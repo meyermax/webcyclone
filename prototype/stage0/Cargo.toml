@@ -26,7 +26,25 @@ gpui-kit = { version = "=0.11.0", features = [
 anyhow = "1"
 # Bench mode: process clock and memory footprint (libc), JSON results (serde_json).
 libc = "0.2"
+# LSP client (stage 0, step 3). Same lsp-types version and feature as
+# gpui-component: its provider traits use these types in their signatures.
+lsp-types = { version = "0.97.0", features = ["proposed"] }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# JSON-RPC transport without tokio (docs/plans/stage-0/research-lsp-bench.md, section B).
+async-process = "2.5"
+futures-lite = "2.6"
+async-channel = "2.5"
+async-io = "2.6"
+# Only for `LineType::LF_CR`: language servers also count a lone `\r` as a
+# line break. The exact version gpui-base pins; its default features already
+# include that line metric, so the editor's rope does not change.
+ropey = "=2.0.0-beta.1"
+
+[target.'cfg(unix)'.dependencies]
+# Sends SIGKILL to a hung language server when the application quits. Already
+# in the tree through async-process, with the same feature.
+rustix = { version = "1", features = ["process"] }
 
 [profile.dev.package]
 gpui-pre = { opt-level = 3 }

@@ -11,7 +11,9 @@ mod editor_panel;
 mod fs_tree;
 mod language;
 mod log_panel;
+mod lsp;
 mod project_panel;
+mod scripted_keys;
 mod workspace;
 #[cfg(test)]
 mod workspace_events_tests;
@@ -59,6 +61,7 @@ fn main() {
         init(cx);
         bench::mark("kit_init");
         cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
+        lsp::bind_keys(cx);
         cx.on_action(|_: &Quit, cx| cx.quit());
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
@@ -91,7 +94,7 @@ fn open_main_window(options: Options, cx: &mut App) -> (AnyWindowHandle, Entity<
     };
 
     let Options { project, file } = options;
-    open_window(window_options, cx, |window, cx| {
+    let (window, workspace) = open_window(window_options, cx, |window, cx| {
         cx.new(|cx| {
             let mut workspace = Workspace::new(project, window, cx);
             if let Some(file) = file {
@@ -100,5 +103,7 @@ fn open_main_window(options: Options, cx: &mut App) -> (AnyWindowHandle, Entity<
             workspace
         })
     })
-    .expect("failed to open the main window")
+    .expect("failed to open the main window");
+    scripted_keys::run_from_env(window, cx);
+    (window, workspace)
 }
