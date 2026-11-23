@@ -7,10 +7,13 @@
 
 mod cli;
 mod editor_panel;
+#[cfg(test)]
+mod editor_probe;
 mod fs_tree;
 mod language;
 mod log_panel;
 mod project_panel;
+mod syntax_ext;
 mod workspace;
 
 use gpui_kit::*;
@@ -34,6 +37,11 @@ fn main() {
 
     application().with_assets(assets::Assets).run(move |cx| {
         init(cx);
+        // ED-1: SCSS grammar and the TSX and JSX queries the bundled set lacks.
+        let missing = syntax_ext::register(component::highlighter::LanguageRegistry::singleton());
+        if !missing.is_empty() {
+            eprintln!("warning: could not register languages: {missing:?}");
+        }
         cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
         cx.on_action(|_: &Quit, cx| cx.quit());
         cx.on_window_closed(|cx, _| {

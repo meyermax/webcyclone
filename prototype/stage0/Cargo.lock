@@ -7378,6 +7378,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "tree-sitter-scss"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "33909a9ca86390ebbf3461e9949c4bbe2767d2d024b486306d27616641d4ba24"
+dependencies = [
+ "cc",
+ "tree-sitter",
+]
+
+[[package]]
 name = "tree-sitter-typescript"
 version = "0.23.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7905,7 +7915,12 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "gpui-kit",
+ "lsp-types",
+ "notify",
+ "regex",
+ "similar",
  "tempfile",
+ "tree-sitter-scss",
 ]
 
 [[package]]

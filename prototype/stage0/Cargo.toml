@@ -22,6 +22,8 @@ gpui-kit = { version = "=0.11.0", features = [
     "tree-sitter-markdown",
 ] }
 anyhow = "1"
+# SCSS grammar, registered through LanguageRegistry (ED-1, src/syntax_ext.rs). MIT.
+tree-sitter-scss = "=1.0.0"
 
 [profile.dev.package]
 gpui-pre = { opt-level = 3 }
@@ -36,3 +38,14 @@ ropey = { opt-level = 3 }
 # Headless UI tests: real components in a window without a screen.
 gpui-kit = { version = "=0.11.0", features = ["test-support"] }
 tempfile = "3"
+# Step 5 editor probes (src/editor_probe.rs).
+# lsp-types stands in the signature of `EditorState::apply_lsp_edits`; same version and
+# feature as gpui-component 0.11.0 uses.
+lsp-types = { version = "0.97.0", features = ["proposed"] }
+# Sketch of a regex search done outside the editor (ED-3).
+regex = "1"
+# Sketch of picking up external file changes (ED-5); already in the tree through gpui-component.
+notify = "8.2"
+# Line diff for the sketch of reloading an external change (ED-5); already in the tree
+# through gpui-component.
+similar = "2.7"
