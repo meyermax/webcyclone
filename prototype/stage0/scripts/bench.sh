@@ -10,6 +10,7 @@
 # Environment:
 #   WEBCYCLONE_FIXTURES   fixture cache (default: the one of fetch-fixtures.sh)
 #   BENCH_QUICK=1         a short run that only checks the script itself
+#   BENCH_ONLY="a b"      run only these parts: startup memory typing open
 #
 # The window must stay visible and active for the whole run (about ten
 # minutes): GPUI drops frame samples of a hidden window and limits an inactive
@@ -31,6 +32,15 @@ else
     warm_runs=30; warmup_runs=3; cold_runs=5; memory_runs=5; keystrokes=2000; open_runs=20
 fi
 max_attempts=3
+only="${BENCH_ONLY:-startup memory typing open}"
+
+# want PART: whether this part of the run was asked for.
+want() {
+    case " $only " in
+        *" $1 "*) return 0 ;;
+    esac
+    return 1
+}
 
 project="$fixtures/typescript"
 # A TypeScript file of about 5 000 lines (5 065) from the fixture project.
@@ -113,7 +123,7 @@ BENCH_POWERMODE="$(pmset -g 2>/dev/null | awk '/powermode/ { print $2 }')" \
 BENCH_DISPLAY="$(system_profiler SPDisplaysDataType 2>/dev/null | awk -F': ' '/Display Type|Resolution/ { printf "%s; ", $2 }')" \
 BENCH_RUSTC="$(cd "$crate" && rustc --version)" \
 BENCH_COLD="$cold_note" \
-BENCH_COUNTS="warm launches $warm_runs, memory launches $memory_runs, keystrokes $keystrokes, open runs $open_runs" \
+BENCH_COUNTS="parts: $only; warm launches $warm_runs, memory launches $memory_runs, keystrokes $keystrokes, open runs $open_runs" \
 python3 -I -c '
 import json, os, sys
 env = os.environ
@@ -137,31 +147,33 @@ json.dump({
 
 # ---- 1. startup ------------------------------------------------------------
 
-echo "== startup: $warmup_runs warm-up and $warm_runs warm launches"
-i=1
-while [ "$i" -le "$warmup_runs" ]; do
-    run "$out/discarded/startup-warmup-$i.json" "$project" "$medium_file" \
-        --bench-scenario startup --bench-label startup-warmup
-    i=$((i + 1))
-done
-i=1
-while [ "$i" -le "$warm_runs" ]; do
-    run "$out/startup-warm-$(printf '%02d' "$i").json" "$project" "$medium_file" \
-        --bench-scenario startup --bench-label startup-warm
-    i=$((i + 1))
-done
-
-if [ "$sudo_available" -eq 1 ]; then
-    echo "== startup: $cold_runs launches after sudo purge"
+if want startup; then
+    echo "== startup: $warmup_runs warm-up and $warm_runs warm launches"
     i=1
-    while [ "$i" -le "$cold_runs" ]; do
-        sudo -n purge
-        run "$out/startup-cold-$(printf '%02d' "$i").json" "$project" "$medium_file" \
-            --bench-scenario startup --bench-label startup-cold
+    while [ "$i" -le "$warmup_runs" ]; do
+        run "$out/discarded/startup-warmup-$i.json" "$project" "$medium_file" \
+            --bench-scenario startup --bench-label startup-warmup
         i=$((i + 1))
     done
-else
-    echo "== startup after purge: $cold_note"
+    i=1
+    while [ "$i" -le "$warm_runs" ]; do
+        run "$out/startup-warm-$(printf '%02d' "$i").json" "$project" "$medium_file" \
+            --bench-scenario startup --bench-label startup-warm
+        i=$((i + 1))
+    done
+
+    if [ "$sudo_available" -eq 1 ]; then
+        echo "== startup: $cold_runs launches after sudo purge"
+        i=1
+        while [ "$i" -le "$cold_runs" ]; do
+            sudo -n purge
+            run "$out/startup-cold-$(printf '%02d' "$i").json" "$project" "$medium_file" \
+                --bench-scenario startup --bench-label startup-cold
+            i=$((i + 1))
+        done
+    else
+        echo "== startup after purge: $cold_note"
+    fi
 fi
 
 # ---- 2. memory -------------------------------------------------------------
@@ -203,28 +215,34 @@ memory() {
     done
 }
 
-echo "== memory: $memory_runs launches with the project and one file, 1 with big.ts"
-memory memory "$memory_runs" "$project" "$medium_file"
-memory memory-big 1 "$fixtures" "$big_file"
+if want memory; then
+    echo "== memory: $memory_runs launches with the project and one file, 1 with big.ts"
+    memory memory "$memory_runs" "$project" "$medium_file"
+    memory memory-big 1 "$fixtures" "$big_file"
+fi
 
 # ---- 3. input latency ------------------------------------------------------
 
-echo "== typing: $keystrokes keystrokes in an empty file, a 5 000-line file and big.ts"
-run "$out/typing-empty.json" "$out/empty-project" empty.ts \
-    --bench-scenario typing --bench-label typing-empty --bench-keystrokes "$keystrokes"
-run "$out/typing-medium.json" "$project" "$medium_file" \
-    --bench-scenario typing --bench-label typing-medium --bench-keystrokes "$keystrokes" \
-    --bench-line 2500
-run "$out/typing-big.json" "$fixtures" "$big_file" \
-    --bench-scenario typing --bench-label typing-big --bench-keystrokes "$keystrokes" \
-    --bench-line 54500
+if want typing; then
+    echo "== typing: $keystrokes keystrokes in an empty file, a 5 000-line file and big.ts"
+    run "$out/typing-empty.json" "$out/empty-project" empty.ts \
+        --bench-scenario typing --bench-label typing-empty --bench-keystrokes "$keystrokes"
+    run "$out/typing-medium.json" "$project" "$medium_file" \
+        --bench-scenario typing --bench-label typing-medium --bench-keystrokes "$keystrokes" \
+        --bench-line 2500
+    run "$out/typing-big.json" "$fixtures" "$big_file" \
+        --bench-scenario typing --bench-label typing-big --bench-keystrokes "$keystrokes" \
+        --bench-line 54500
+fi
 
 # ---- 4. opening the big file -----------------------------------------------
 
-echo "== open: big.ts $open_runs times"
-run "$out/open-big.json" "$fixtures" \
-    --bench-scenario open --bench-label open-big --bench-file "$big_file" \
-    --bench-runs "$open_runs"
+if want open; then
+    echo "== open: big.ts $open_runs times"
+    run "$out/open-big.json" "$fixtures" \
+        --bench-scenario open --bench-label open-big --bench-file "$big_file" \
+        --bench-runs "$open_runs"
+fi
 
 # ---- summary ---------------------------------------------------------------
 

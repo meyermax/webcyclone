@@ -537,20 +537,23 @@ fn render_markdown(summary: &Value) -> String {
     if summary["typing"].is_object() {
         out.push_str("\n## Typing, milliseconds\n\n");
         out.push_str(
-            "| Label | Keys | Latency p50 | p95 | p99 | max | Wait for frame signal p50 | p99 | \
+            "| Label | Keys | Latency p50 | p95 | p99 | max | Key handling p50 | p99 | \
+             Wait for frame signal p50 | p99 | \
              Draw p50 | p99 | max | GPUI dirty-to-present p99 | GPUI input histogram: samples, p99 |\n\
-             |---|---|---|---|---|---|---|---|---|---|---|---|---|\n",
+             |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n",
         );
         for (label, entry) in objects(&summary["typing"]) {
             let result = &entry["result"];
             let pick = |path: &[&str]| show(number(result, path));
             out.push_str(&format!(
-                "| `{label}` | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {}, {} |\n",
+                "| `{label}` | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {}, {} |\n",
                 result["keystrokes_sent"],
                 pick(&["trace", "latency_ms", "median"]),
                 pick(&["trace", "latency_ms", "p95"]),
                 pick(&["trace", "latency_ms", "p99"]),
                 pick(&["trace", "latency_ms", "max"]),
+                pick(&["trace", "key_handling_ms", "median"]),
+                pick(&["trace", "key_handling_ms", "p99"]),
                 pick(&["trace", "wait_for_signal_ms", "median"]),
                 pick(&["trace", "wait_for_signal_ms", "p99"]),
                 pick(&["gpui", "draw_duration_ms", "p50"]),

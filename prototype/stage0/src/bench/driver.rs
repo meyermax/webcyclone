@@ -526,6 +526,9 @@ impl Harness {
 
         let mut jitter = Jitter::new(0x5EED_CAFE);
         let mut keys = Vec::with_capacity(self.options.keystrokes);
+        // How long the main thread was busy handling each keystroke, before
+        // any frame could start.
+        let mut handling = Vec::with_capacity(self.options.keystrokes);
         let mut unhandled = 0u64;
         let typing_started = Instant::now();
         for index in 0..self.options.keystrokes {
@@ -538,6 +541,7 @@ impl Harness {
                 .window
                 .update(cx, |_, window, cx| window.dispatch_keystroke(keystroke, cx))
                 .map_err(|error| format!("cannot dispatch a keystroke: {error}"))?;
+            handling.push(millis(at.elapsed()));
             if !handled {
                 unhandled += 1;
             }
@@ -650,6 +654,7 @@ impl Harness {
                 "keystrokes_with_frame": measured.len(),
                 "keystrokes_without_frame": samples.len() - measured.len(),
                 "latency_ms": series(&|sample| Some(sample.latency)),
+                "key_handling_ms": summary_json(summarize(&handling)),
                 "wait_for_draw_ms": series(&|sample| Some(sample.wait_for_draw)),
                 "wait_for_signal_ms": series(&|sample| sample.wait_for_signal),
                 "draw_ms": series(&|sample| Some(sample.draw)),
