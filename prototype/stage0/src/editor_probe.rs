@@ -336,9 +336,9 @@ mod sketch {
     /// to the last and `replace` it with the rebuilt text.
     ///
     /// Cost: the span between the first and the last edit is rewritten, so
-    /// the highlighter reparses that span and decorations inside it collapse.
-    /// Extra cursors are dropped. A public `replace_text_in_ranges` would
-    /// remove these costs.
+    /// the highlighter reparses that span, and every decoration inside it is
+    /// stretched over the whole span and has to be set anew. Extra cursors
+    /// are dropped. A public `replace_text_in_ranges` would remove these costs.
     pub fn apply_edits_as_one_step(
         state: &mut EditorState,
         mut edits: Vec<(Range<usize>, String)>,
@@ -1346,6 +1346,21 @@ async fn ed_3_workaround_regex_search_with_decorations_and_one_step_replace_all(
             replaced.find("привет ПРИВЕТ").unwrap(),
             "the caret stays on its text"
         );
+
+        // Side effect of the one-replacement trick: decorations inside the
+        // rewritten span are stretched over all of it, so they must be set anew.
+        let span = replaced.find("price_1").unwrap()..replaced.find(" = 20").unwrap();
+        assert_eq!(
+            decorations.get_ranges(cx),
+            [span.clone(), span],
+            "both marks now cover the whole rewritten span"
+        );
+        let found = sketch::regex_matches(replaced, r"price_\d+", false).unwrap();
+        decorations.set(
+            found.iter().cloned().map(RangeDecoration::new).collect(),
+            cx,
+        );
+        assert_eq!(decorations.get_ranges(cx), found);
 
         window.press("cmd-z", cx);
         assert_eq!(
