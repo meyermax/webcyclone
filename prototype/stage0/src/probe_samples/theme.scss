@@ -1,0 +1,54 @@
+@use 'sass:math';
+@import 'reset';
+
+// Переменные темы: строчный комментарий с кириллицей
+$primary: #3366ff;
+$gap: 8px;
+$breakpoints: (small: 480px, wide: 1200px);
+
+@mixin rounded($radius: 4px) {
+  border-radius: $radius;
+}
+
+@function double($value) {
+  @return $value * 2;
+}
+
+%muted {
+  color: rgba(0, 0, 0, 0.6);
+}
+
+.card {
+  color: $primary;
+  padding: double($gap);
+  @include rounded(8px);
+
+  &:hover {
+    color: darken($primary, 10%);
+  }
+
+  &__title {
+    @extend %muted;
+    width: math.div(100%, 3);
+    font: bold 14px/1.5 "Inter", sans-serif;
+  }
+
+  .badge + .badge {
+    margin-left: $gap;
+  }
+
+  @each $name, $width in $breakpoints {
+    @media (min-width: $width) {
+      .card--#{$name} { display: block; }
+    }
+  }
+
+  @if $gap > 4px {
+    margin: 0 auto !important;
+  } @else {
+    margin: 0;
+  }
+}
+
+/* Обычный CSS тоже должен работать */
+#app > a[href^="https"]::after { content: "↗"; }
