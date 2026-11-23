@@ -1,0 +1,56 @@
+# cargo +1.100.0 test --locked -p ide-jsonrpc --no-run (in the OpenIDEA workspace)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 58s
+real 178.28
+user 205.93
+sys 13.71
+
+# cargo +1.100.0 test --locked -p ide-jsonrpc --no-fail-fast (run 1)
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.56s
+     Running unittests src/lib.rs (target/debug/build/ide-jsonrpc/1351e088b72d50fb/out/ide_jsonrpc-1351e088b72d50fb)
+running 35 tests
+test output::tests::utf8_passes_through ... ok
+test output::tests::code_page_text_is_decoded ... ok
+test output::tests::undecodable_text_is_lossy_utf8 ... ok
+test tests::framing_tests::accepts_bare_newlines_and_leading_blank_lines ... ok
+test tests::framing_tests::clean_eof_is_none ... ok
+test output::tests::read_lines_survives_non_utf8_lines ... ok
+test tests::framing_tests::output_between_messages_is_reported_and_skipped ... ok
+test tests::framing_tests::garbage_inside_a_header_is_still_an_error ... ok
+test tests::framing_tests::parses_multiple_messages_and_ignores_extra_headers ... ok
+test output::tests::a_very_long_line_is_cut_and_the_next_one_is_intact ... ok
+test tests::framing_tests::unterminated_output_then_eof_is_reported ... ok
+test tests::framing_tests::rejects_bad_input ... ok
+test tests::framing_tests::utf16_output_of_wsl_exe_before_a_message_does_not_swallow_it ... ok
+test tests::framing_tests::handles_partial_reads ... ok
+test tests::framing_tests::write_then_read_round_trips ... ok
+test tests::line_framing_round_trips_and_skips_blank_lines ... ok
+test tests::exited_resolves_at_once_without_a_process ... ok
+test tests::after_response_messages_follow_the_response ... ok
+test tests::garbage_message_is_skipped ... ok
+test tests::kill_closes_both_sides ... ok
+test tests::out_of_order_responses_and_string_ids ... ok
+test tests::line_framed_peers_talk ... ok
+test tests::incoming_messages_are_normalized_before_dispatch ... ok
+test tests::server_cancelled_error_maps_to_cancelled ... ok
+test tests::request_response_and_errors ... ok
+test tests::kill_terminates_process ... ok
+test tests::server_to_client_request ... ok
+test tests::spawn_process_reports_exit_code_and_stderr ... ok
+test tests::output_before_the_handshake_is_reported_not_dropped ... ok
+test tests::notifications_arrive_in_order ... ok
+test tests::closed_fails_pending_and_resolves ... ok
+test tests::requests_start_after_the_notifications_before_them ... ok
+test tests::slow_handler_does_not_block_responses ... ok
+kill: 73404: No such process
+test tests::exited_resolves_once_the_killed_process_is_reaped ... ok
+test tests::cancellation_sends_cancel_request ... ok
+test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.05s
+   Doc-tests ide_jsonrpc
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+real 11.45
+user 0.30
+sys 0.37

@@ -1,0 +1,128 @@
+{
+ "file": "intellij-macos.ts",
+ "platform": "macos",
+ "actions": 403,
+ "unique_actions": 403,
+ "duplicate_action_ids": [],
+ "actions_without_bindings": 43,
+ "actions_with_bindings": 360,
+ "bindings_total": 390,
+ "bindings_by_kind": {
+  "chord": 10,
+  "double": 2,
+  "double+key": 2,
+  "key": 367,
+  "mouse": 7,
+  "swipe": 2
+ },
+ "conversion_errors": [],
+ "roundtrip_failures": [],
+ "keys_without_settled_gpui_name": {},
+ "bindings_shared_by_several_actions": 55,
+ "actions_in_shared_bindings": 139,
+ "namespaces": {
+  "code": 65,
+  "navigate": 59,
+  "db": 49,
+  "editor": 34,
+  "vcs": 30,
+  "toolwindow": 21,
+  "debug": 20,
+  "project": 19,
+  "find": 17,
+  "refactor": 14,
+  "run": 12,
+  "diff": 9,
+  "file": 7,
+  "agents": 6,
+  "window": 5,
+  "image": 5,
+  "github": 5,
+  "build": 4,
+  "view": 4,
+  "markdown": 3,
+  "layout": 2,
+  "http": 2,
+  "analyze": 1,
+  "web": 1,
+  "workbench": 1,
+  "coverage": 1,
+  "usages": 1,
+  "localHistory": 1,
+  "runAnything": 1,
+  "graphql": 1,
+  "python": 1,
+  "services": 1,
+  "terminal": 1
+ },
+ "meta_modifier_bindings": 218
+}
+{
+ "file": "intellij-windows.ts",
+ "platform": "windows",
+ "actions": 403,
+ "unique_actions": 403,
+ "duplicate_action_ids": [],
+ "actions_without_bindings": 46,
+ "actions_with_bindings": 357,
+ "bindings_total": 374,
+ "bindings_by_kind": {
+  "chord": 10,
+  "double": 2,
+  "double+key": 2,
+  "key": 353,
+  "mouse": 7
+ },
+ "conversion_errors": [],
+ "roundtrip_failures": [],
+ "keys_without_settled_gpui_name": {},
+ "bindings_shared_by_several_actions": 56,
+ "actions_in_shared_bindings": 147,
+ "namespaces": {
+  "code": 65,
+  "navigate": 59,
+  "db": 49,
+  "editor": 34,
+  "vcs": 30,
+  "toolwindow": 21,
+  "debug": 20,
+  "project": 19,
+  "find": 17,
+  "refactor": 14,
+  "run": 12,
+  "diff": 9,
+  "file": 7,
+  "agents": 6,
+  "window": 5,
+  "image": 5,
+  "github": 5,
+  "build": 4,
+  "view": 4,
+  "markdown": 3,
+  "layout": 2,
+  "http": 2,
+  "analyze": 1,
+  "web": 1,
+  "workbench": 1,
+  "coverage": 1,
+  "usages": 1,
+  "localHistory": 1,
+  "runAnything": 1,
+  "graphql": 1,
+  "python": 1,
+  "services": 1,
+  "terminal": 1
+ },
+ "meta_modifier_bindings": 0
+}
+# GPUI Keystroke::parse over every keyboard binding (gpui-kit =0.11.0)
+<scratch>/keymap/jb-macos.json: 377 keyboard bindings, 10 chords, 387 strokes, 0 rejected
+<scratch>/keymap/jb-windows.json: 363 keyboard bindings, 10 chords, 373 strokes, 0 rejected
+sample `cmd-[` -> key="[" modifiers=Modifiers { control: false, alt: false, shift: false, platform: true, function: false }
+sample `cmd--` -> key="-" modifiers=Modifiers { control: false, alt: false, shift: false, platform: true, function: false }
+sample `shift-cmd-*` -> key="*" modifiers=Modifiers { control: false, alt: false, shift: true, platform: true, function: false }
+sample `alt-shift-.` -> key="." modifiers=Modifiers { control: false, alt: true, shift: true, platform: false, function: false }
+sample `ctrl-`` -> key="`" modifiers=Modifiers { control: true, alt: false, shift: false, platform: false, function: false }
+sample `shift` -> key="shift" modifiers=Modifiers { control: false, alt: false, shift: false, platform: false, function: false }
+sample `ctrl-shift-+` -> key="+" modifiers=Modifiers { control: true, alt: false, shift: true, platform: false, function: false }
+sample `win-up` -> key="up" modifiers=Modifiers { control: false, alt: false, shift: false, platform: true, function: false }

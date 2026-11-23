@@ -1,0 +1,45 @@
+# cargo deny --manifest-path <scratch>/iso/ide-vcs/Cargo.toml check (deny.toml copied from the WebCyclone root)
+warning[license-exception-not-encountered]: license exception was not encountered
+   ┌─ <scratch>/iso/ide-vcs/deny.toml:39:16
+   │
+39 │     { crate = "option-ext", allow = ["MPL-2.0"] },
+   │                ━━━━━━━━━━ unmatched license exception
+
+warning[license-exception-not-encountered]: license exception was not encountered
+   ┌─ <scratch>/iso/ide-vcs/deny.toml:40:16
+   │
+40 │     { crate = "cbindgen", allow = ["MPL-2.0"] },
+   │                ━━━━━━━━ unmatched license exception
+
+warning[license-exception-not-encountered]: license exception was not encountered
+   ┌─ <scratch>/iso/ide-vcs/deny.toml:42:16
+   │
+42 │     { crate = "dwrote", allow = ["MPL-2.0"] },
+   │                ━━━━━━ unmatched license exception
+
+warning[license-not-encountered]: license was not encountered
+   ┌─ <scratch>/iso/ide-vcs/deny.toml:30:6
+   │
+30 │     "0BSD",
+   │      ━━━━ unmatched license allowance
+
+warning[license-not-encountered]: license was not encountered
+   ┌─ <scratch>/iso/ide-vcs/deny.toml:31:6
+   │
+31 │     "BSL-1.0",
+   │      ━━━━━━━ unmatched license allowance
+
+error[wildcard]: found 2 wildcard dependencies for crate 'ide-vcs'
+   ┌─ <scratch>/iso/ide-vcs/crates/ide-vcs/Cargo.toml:11:22
+   │
+11 │ ide-core.workspace = true
+   │                      ━━━━ wildcard dependency
+   │
+   ┌─ <scratch>/iso/ide-vcs/Cargo.toml:13:12
+   │
+13 │ ide-core = { path = "crates/ide-core" }
+   │            ──────────────────────────── workspace dependency
+   │
+   ├ ide-vcs v0.1.50
+
+advisories ok, bans FAILED, licenses ok, sources ok

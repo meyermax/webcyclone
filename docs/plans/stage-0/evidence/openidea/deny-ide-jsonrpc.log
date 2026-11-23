@@ -1,0 +1,75 @@
+# cargo deny --manifest-path <scratch>/iso/ide-jsonrpc/Cargo.toml check (deny.toml copied from the WebCyclone root)
+warning[license-exception-not-encountered]: license exception was not encountered
+   ┌─ <scratch>/iso/ide-jsonrpc/deny.toml:39:16
+   │
+39 │     { crate = "option-ext", allow = ["MPL-2.0"] },
+   │                ━━━━━━━━━━ unmatched license exception
+
+warning[license-exception-not-encountered]: license exception was not encountered
+   ┌─ <scratch>/iso/ide-jsonrpc/deny.toml:40:16
+   │
+40 │     { crate = "cbindgen", allow = ["MPL-2.0"] },
+   │                ━━━━━━━━ unmatched license exception
+
+warning[license-exception-not-encountered]: license exception was not encountered
+   ┌─ <scratch>/iso/ide-jsonrpc/deny.toml:42:16
+   │
+42 │     { crate = "dwrote", allow = ["MPL-2.0"] },
+   │                ━━━━━━ unmatched license exception
+
+warning[license-not-encountered]: license was not encountered
+   ┌─ <scratch>/iso/ide-jsonrpc/deny.toml:30:6
+   │
+30 │     "0BSD",
+   │      ━━━━ unmatched license allowance
+
+warning[license-not-encountered]: license was not encountered
+   ┌─ <scratch>/iso/ide-jsonrpc/deny.toml:23:6
+   │
+23 │     "Apache-2.0 WITH LLVM-exception",
+   │      ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ unmatched license allowance
+
+warning[license-not-encountered]: license was not encountered
+   ┌─ <scratch>/iso/ide-jsonrpc/deny.toml:31:6
+   │
+31 │     "BSL-1.0",
+   │      ━━━━━━━ unmatched license allowance
+
+warning[license-not-encountered]: license was not encountered
+   ┌─ <scratch>/iso/ide-jsonrpc/deny.toml:32:6
+   │
+32 │     "CC0-1.0",
+   │      ━━━━━━━ unmatched license allowance
+
+warning[license-not-encountered]: license was not encountered
+   ┌─ <scratch>/iso/ide-jsonrpc/deny.toml:28:6
+   │
+28 │     "ISC",
+   │      ━━━ unmatched license allowance
+
+warning[license-not-encountered]: license was not encountered
+   ┌─ <scratch>/iso/ide-jsonrpc/deny.toml:25:6
+   │
+25 │     "MIT-0",
+   │      ━━━━━ unmatched license allowance
+
+warning[license-not-encountered]: license was not encountered
+   ┌─ <scratch>/iso/ide-jsonrpc/deny.toml:29:6
+   │
+29 │     "Zlib",
+   │      ━━━━ unmatched license allowance
+
+error[wildcard]: found 2 wildcard dependencies for crate 'ide-jsonrpc'
+   ┌─ <scratch>/iso/ide-jsonrpc/crates/ide-jsonrpc/Cargo.toml:9:22
+   │
+ 9 │ ide-core.workspace = true
+   │                      ━━━━ wildcard dependency
+   │
+   ┌─ <scratch>/iso/ide-jsonrpc/Cargo.toml:13:12
+   │
+13 │ ide-core = { path = "crates/ide-core" }
+   │            ──────────────────────────── workspace dependency
+   │
+   ├ ide-jsonrpc v0.1.50
+
+advisories ok, bans FAILED, licenses ok, sources ok

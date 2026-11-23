@@ -1,0 +1,57 @@
+# cargo deny --manifest-path <scratch>/iso/ide-search/Cargo.toml check (deny.toml copied from the WebCyclone root)
+warning[license-exception-not-encountered]: license exception was not encountered
+   ┌─ <scratch>/iso/ide-search/deny.toml:39:16
+   │
+39 │     { crate = "option-ext", allow = ["MPL-2.0"] },
+   │                ━━━━━━━━━━ unmatched license exception
+
+warning[license-exception-not-encountered]: license exception was not encountered
+   ┌─ <scratch>/iso/ide-search/deny.toml:40:16
+   │
+40 │     { crate = "cbindgen", allow = ["MPL-2.0"] },
+   │                ━━━━━━━━ unmatched license exception
+
+warning[license-exception-not-encountered]: license exception was not encountered
+   ┌─ <scratch>/iso/ide-search/deny.toml:42:16
+   │
+42 │     { crate = "dwrote", allow = ["MPL-2.0"] },
+   │                ━━━━━━ unmatched license exception
+
+warning[license-not-encountered]: license was not encountered
+   ┌─ <scratch>/iso/ide-search/deny.toml:31:6
+   │
+31 │     "BSL-1.0",
+   │      ━━━━━━━ unmatched license allowance
+
+error[wildcard]: found 4 wildcard dependencies for crate 'ide-search'
+   ┌─ <scratch>/iso/ide-search/crates/ide-search/Cargo.toml:9:22
+   │
+ 9 │ ide-core.workspace = true
+   │                      ━━━━ wildcard dependency
+10 │ ide-vfs.workspace = true
+   │                     ━━━━ wildcard dependency
+   │
+   ┌─ <scratch>/iso/ide-search/Cargo.toml:13:12
+   │
+13 │ ide-core = { path = "crates/ide-core" }
+   │            ──────────────────────────── workspace dependency
+14 │ ide-vfs = { path = "crates/ide-vfs" }
+   │           ─────────────────────────── workspace dependency
+   │
+   ├ ide-search v0.1.50
+
+error[wildcard]: found 2 wildcard dependencies for crate 'ide-vfs'
+   ┌─ <scratch>/iso/ide-search/crates/ide-vfs/Cargo.toml:11:22
+   │
+11 │ ide-core.workspace = true
+   │                      ━━━━ wildcard dependency
+   │
+   ┌─ <scratch>/iso/ide-search/Cargo.toml:13:12
+   │
+13 │ ide-core = { path = "crates/ide-core" }
+   │            ──────────────────────────── workspace dependency
+   │
+   ├ ide-vfs v0.1.50
+     └── ide-search v0.1.50
+
+advisories ok, bans FAILED, licenses ok, sources ok
