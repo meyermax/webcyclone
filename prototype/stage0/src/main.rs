@@ -10,6 +10,7 @@ mod editor_panel;
 mod fs_tree;
 mod language;
 mod log_panel;
+mod lsp;
 mod project_panel;
 mod workspace;
 
@@ -35,6 +36,7 @@ fn main() {
     application().with_assets(assets::Assets).run(move |cx| {
         init(cx);
         cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
+        lsp::bind_keys(cx);
         cx.on_action(|_: &Quit, cx| cx.quit());
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {

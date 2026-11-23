@@ -7904,7 +7904,14 @@ name = "webcyclone-stage0"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "async-channel",
+ "async-io",
+ "async-process",
+ "futures-lite",
  "gpui-kit",
+ "lsp-types",
+ "serde",
+ "serde_json",
  "tempfile",
 ]
 
