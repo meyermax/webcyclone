@@ -1,0 +1,303 @@
+## ide-jsonrpc (as-is)
+{
+ "crate": "ide-jsonrpc",
+ "variant": "as-is",
+ "copied_crates": {
+  "ide-jsonrpc": {
+   "src_lines": 1613,
+   "all_rs_lines": 1613
+  }
+ },
+ "ide_core_names_used": [
+  "CancellationToken",
+  "IdeError",
+  "error",
+  "process"
+ ],
+ "ide_core_modules_named_directly": [
+  "error",
+  "process"
+ ],
+ "ide_core_modules_in_closure": [
+  "error",
+  "process",
+  "project_env",
+  "proxy_settings"
+ ],
+ "ide_core_lines_copied": 2293,
+ "ide_core_lines_total": 10716,
+ "ide_core_module_lines": {
+  "error": 192,
+  "process": 1505,
+  "project_env": 138,
+  "proxy_settings": 445
+ },
+ "unresolved_references": [],
+ "specta_lines_removed": null,
+ "workspace_dependencies_kept": [
+  "ide-core",
+  "serde",
+  "serde_json",
+  "specta",
+  "tokio",
+  "tokio-util",
+  "parking_lot",
+  "futures",
+  "thiserror",
+  "tracing",
+  "encoding_rs",
+  "tempfile"
+ ]
+}
+## ide-jsonrpc (no-specta): specta_lines_removed=15
+## ide-vfs (as-is)
+{
+ "crate": "ide-vfs",
+ "variant": "as-is",
+ "copied_crates": {
+  "ide-vfs": {
+   "src_lines": 6617,
+   "all_rs_lines": 7137
+  }
+ },
+ "ide_core_names_used": [
+  "CancellationToken",
+  "IdeError",
+  "IdeEvent",
+  "IdeResult",
+  "IpcPath",
+  "NullSink",
+  "SharedSink",
+  "error",
+  "ignored",
+  "ipc_path"
+ ],
+ "ide_core_modules_named_directly": [
+  "error",
+  "event",
+  "ignored",
+  "ipc_path"
+ ],
+ "ide_core_modules_in_closure": [
+  "error",
+  "event",
+  "ids",
+  "ignored",
+  "ipc_path",
+  "text",
+  "updates"
+ ],
+ "ide_core_lines_copied": 1601,
+ "ide_core_lines_total": 10716,
+ "ide_core_module_lines": {
+  "error": 192,
+  "event": 521,
+  "ids": 66,
+  "ignored": 131,
+  "ipc_path": 156,
+  "text": 364,
+  "updates": 151
+ },
+ "unresolved_references": [],
+ "specta_lines_removed": null,
+ "workspace_dependencies_kept": [
+  "ide-core",
+  "serde",
+  "serde_json",
+  "specta",
+  "tokio-util",
+  "parking_lot",
+  "rayon",
+  "thiserror",
+  "tracing",
+  "encoding_rs",
+  "chardetng",
+  "ignore",
+  "globset",
+  "notify",
+  "trash",
+  "dunce",
+  "zip",
+  "flate2",
+  "tar",
+  "gix",
+  "tempfile"
+ ]
+}
+## ide-vfs (no-specta): specta_lines_removed=87
+## ide-search (as-is)
+{
+ "crate": "ide-search",
+ "variant": "as-is",
+ "copied_crates": {
+  "ide-search": {
+   "src_lines": 2627,
+   "all_rs_lines": 4258
+  },
+  "ide-vfs": {
+   "src_lines": 6617,
+   "all_rs_lines": 7137
+  }
+ },
+ "ide_core_names_used": [
+  "CancellationToken",
+  "IdeError",
+  "IdeEvent",
+  "IdeResult",
+  "IpcPath",
+  "NullSink",
+  "Pos",
+  "Range",
+  "SharedSink",
+  "TextEdit",
+  "error",
+  "ignored",
+  "ipc_path"
+ ],
+ "ide_core_modules_named_directly": [
+  "error",
+  "event",
+  "ignored",
+  "ipc_path",
+  "text"
+ ],
+ "ide_core_modules_in_closure": [
+  "error",
+  "event",
+  "ids",
+  "ignored",
+  "ipc_path",
+  "text",
+  "updates"
+ ],
+ "ide_core_lines_copied": 1601,
+ "ide_core_lines_total": 10716,
+ "ide_core_module_lines": {
+  "error": 192,
+  "event": 521,
+  "ids": 66,
+  "ignored": 131,
+  "ipc_path": 156,
+  "text": 364,
+  "updates": 151
+ },
+ "unresolved_references": [],
+ "specta_lines_removed": null,
+ "workspace_dependencies_kept": [
+  "ide-core",
+  "ide-vfs",
+  "serde",
+  "serde_json",
+  "specta",
+  "tokio-util",
+  "parking_lot",
+  "rayon",
+  "thiserror",
+  "tracing",
+  "encoding_rs",
+  "chardetng",
+  "ignore",
+  "globset",
+  "notify",
+  "trash",
+  "dunce",
+  "zip",
+  "flate2",
+  "tar",
+  "grep-searcher",
+  "grep-regex",
+  "grep-matcher",
+  "gix",
+  "insta",
+  "tempfile"
+ ]
+}
+## ide-search (no-specta): specta_lines_removed=105
+## ide-vcs (as-is)
+{
+ "crate": "ide-vcs",
+ "variant": "as-is",
+ "copied_crates": {
+  "ide-vcs": {
+   "src_lines": 22502,
+   "all_rs_lines": 33204
+  }
+ },
+ "ide_core_names_used": [
+  "CancellationToken",
+  "IdeError",
+  "IdeResult",
+  "IpcPath",
+  "RequestId",
+  "error",
+  "ignored",
+  "ipc_path",
+  "process",
+  "project_dir",
+  "settings",
+  "workflow_settings"
+ ],
+ "ide_core_modules_named_directly": [
+  "error",
+  "ids",
+  "ignored",
+  "ipc_path",
+  "process",
+  "project_dir",
+  "settings",
+  "workflow_settings"
+ ],
+ "ide_core_modules_in_closure": [
+  "editor_settings",
+  "error",
+  "ids",
+  "ignored",
+  "inspection_settings",
+  "ipc_path",
+  "process",
+  "project_dir",
+  "project_env",
+  "proxy_settings",
+  "remote_settings",
+  "settings",
+  "workflow_settings"
+ ],
+ "ide_core_lines_copied": 6881,
+ "ide_core_lines_total": 10716,
+ "ide_core_module_lines": {
+  "editor_settings": 587,
+  "error": 192,
+  "ids": 66,
+  "ignored": 131,
+  "inspection_settings": 147,
+  "ipc_path": 156,
+  "process": 1505,
+  "project_dir": 11,
+  "project_env": 138,
+  "proxy_settings": 445,
+  "remote_settings": 297,
+  "settings": 2461,
+  "workflow_settings": 721
+ },
+ "unresolved_references": [],
+ "specta_lines_removed": null,
+ "workspace_dependencies_kept": [
+  "ide-core",
+  "serde",
+  "serde_json",
+  "specta",
+  "specta-typescript",
+  "tokio-util",
+  "thiserror",
+  "tracing",
+  "encoding_rs",
+  "ignore",
+  "notify",
+  "blake3",
+  "dunce",
+  "redb",
+  "gix",
+  "tempfile"
+ ]
+}
+## ide-vcs (no-specta): specta_lines_removed=326

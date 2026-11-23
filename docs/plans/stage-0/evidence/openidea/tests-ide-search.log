@@ -1,0 +1,127 @@
+# cargo +1.100.0 test --locked -p ide-search --no-run (in the OpenIDEA workspace)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 31.72s
+real 31.77
+user 209.89
+sys 13.90
+
+# cargo +1.100.0 test --locked -p ide-search --no-fail-fast (run 1)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.61s
+     Running unittests src/lib.rs (target/debug/build/ide-search/17ac3c4feca05eca/out/ide_search-17ac3c4feca05eca)
+running 32 tests
+test line::tests::a_match_longer_than_the_window_is_cut_to_it ... ok
+test line::tests::long_line_window_at_end ... ok
+test line::tests::long_line_window ... ok
+test engine::tests::checks_utf8_across_read_boundaries ... ok
+test line::tests::long_line_window_never_splits_surrogates ... ok
+test line::tests::matches_outside_the_first_window_get_their_own ... ok
+test line::tests::invalid_utf8_is_replaced ... ok
+test engine::budget_tests::files_in_flight_never_hold_more_matches_than_the_budget ... ok
+test line::tests::utf16_columns ... ok
+test mask::tests::empty_matches_everything ... ok
+test mask::tests::invalid_glob ... ok
+test mask::tests::directory_pruning_uses_the_same_case_rules_as_files ... ok
+test engine::budget_tests::unclaimed_matches_of_a_file_in_flight_stay_within_the_budget ... ok
+test mask::tests::only_negated_includes ... ok
+test mask::tests::negation_in_exclude_list_includes ... ok
+test mask::tests::name_masks ... ok
+test pattern::tests::errors ... ok
+test pattern::tests::idea_recursive_directory_globs ... ok
+test mask::tests::path_masks ... ok
+test query::tests::invalid_regex_is_invalid_input ... ok
+test mask::tests::only_complete_subtree_exclusions_prune_directories ... ok
+test query::tests::multi_line_detection ... ok
+test pattern::tests::names_operators_and_grouping ... ok
+test mask::tests::directory_pruning_preserves_mask_negation_semantics ... ok
+test mask::tests::pruned_directory_descendants_are_already_excluded ... ok
+test words::tests::a_cancelled_search_finds_nothing ... ok
+test files::tests::pattern_scope ... ok
+test files::tests::directory_and_file_scopes ... ok
+test words::tests::stops_at_the_limit ... ok
+test engine::walk_tests::excluded_subtree_is_not_visited ... ok
+test words::tests::whole_word_matches_in_kept_files_only ... ok
+test files::tests::project_scope_skips_ignored_folders_and_honours_masks ... ok
+test result: ok. 32 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+     Running tests/bounded_memory.rs (target/debug/build/ide-search/92225f5cbcc99700/out/bounded_memory-92225f5cbcc99700)
+running 1 test
+test searching_a_big_file_holds_a_bounded_part_of_it ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.07s
+     Running tests/replace.rs (target/debug/build/ide-search/14df690350350d6e/out/replace-14df690350350d6e)
+running 9 tests
+test preserve_case_rules ... ok
+test only_selected_matches_are_replaced ... ok
+test replace_files_runs_off_thread_and_can_be_cancelled_from_outside ... ok
+test edits_use_utf16_positions ... ok
+test replace_files_respects_selected_matches_and_invalid_patterns ... ok
+test replace_files_honours_cancellation ... ok
+test replace_files_one_step_per_file_with_progress ... ok
+test replace_files_in_context_keeps_to_the_search_context ... ok
+test regex_groups_and_escapes ... ok
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/search.rs (target/debug/build/ide-search/bf58aaf6efd9685e/out/search-bf58aaf6efd9685e)
+running 52 tests
+test bench_large_tree ... ignored
+test cancelled_before_start ... ok
+test crlf_lines ... ok
+test adjacent_multi_line_matches ... ok
+test empty_pattern_finds_nothing ... ok
+test archives_are_skipped ... ok
+test a_project_inside_a_repository_keeps_the_repositorys_gitignore ... ok
+test empty_matches_respect_char_boundaries ... ok
+test default_limit_is_ten_thousand ... ok
+test every_match_of_a_long_line_is_reported_in_its_own_window ... ok
+test a_nested_repository_is_not_hidden_by_the_outer_repositorys_gitignore ... ok
+test invalid_mask_is_reported ... ok
+test invalid_regex_is_reported ... ok
+test dropped_matches_give_back_their_budget ... ok
+test case_sensitivity ... ok
+test files_scope_searches_ignored_and_unsaved_files ... ok
+test directory_scope ... ok
+test long_lines_are_truncated ... ok
+test literal_escapes_regex_metacharacters ... ok
+test match_limit_counts_every_match_of_a_long_line ... ok
+test file_set_scope_applies_the_path_filter ... ok
+test cancel_interrupts_large_file ... ok
+test ignore_whitelists_do_not_override_explicit_subtree_masks ... ok
+test non_utf8_files_past_the_limit_show_decoded_text ... ok
+test match_limit ... ok
+test overlay_takes_precedence ... ok
+test replace_escapes ... ok
+test non_utf8_files_use_the_given_decoder ... ok
+test replace_literal ... ok
+test replace_is_line_oriented_unless_multi_line ... ok
+test replace_unicode_and_empty ... ok
+test replace_whole_word_and_case ... ok
+test replace_regex_groups ... ok
+test nested_repository_ignores_outer_repository_rules ... ok
+test search_context_reads_non_utf8_files ... ok
+test non_utf8_files_are_searched_as_text ... ok
+test pattern_scope_intersects_the_file_mask ... ok
+test replace_matches_search_count ... ok
+test skips_binary_files ... ok
+test regex_search ... ok
+test utf16_encoded_files_are_transcoded ... ok
+test file_masks ... ok
+test search_context_filters_comments_and_strings ... ok
+test whole_word ... ok
+test whole_word_needs_a_boundary_only_at_identifier_edges ... ok
+test searches_ignored_and_hidden_files_but_not_ignored_folders ... ok
+test subtree_masks_preserve_results_across_search_scopes ... ok
+test unicode_columns_are_utf16 ... ok
+test literal_search_shape ... ok
+test multi_line_matches ... ok
+test cancelled_mid_search ... ok
+test match_limit_across_parallel_files ... ok
+test result: ok. 51 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.24s
+     Running tests/streaming.rs (target/debug/build/ide-search/5a98af8da172774d/out/streaming-5a98af8da172774d)
+running 4 tests
+test a_file_is_decoded_when_its_search_reaches_the_byte_that_is_not_utf8 ... ok
+test decoded_files_keep_their_multibyte_characters_across_every_read_boundary ... ok
+test nul_characters_in_decoded_text_mark_it_binary_as_in_the_whole_text ... ok
+test decoded_files_give_the_matches_of_their_whole_text ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.27s
+   Doc-tests ide_search
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+real 19.12
+user 14.80
+sys 2.24

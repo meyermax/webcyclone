@@ -1,0 +1,9 @@
+# runs 2 and 3 of the same commands (machine shared with other stations, load average 40-60)
+run2 ide-jsonrpc exit=0 passed=35 failed=0 ignored=0 real 3.49
+run2 ide-vfs exit=0 passed=89 failed=0 ignored=1 real 33.19
+run2 ide-search exit=0 passed=97 failed=0 ignored=1 real 16.62
+run2 ide-vcs exit=0 passed=431 failed=0 ignored=1 real 160.10
+run3 ide-jsonrpc exit=0 passed=35 failed=0 ignored=0 real 8.95
+run3 ide-vfs exit=0 passed=89 failed=0 ignored=1 real 78.47
+run3 ide-search exit=0 passed=97 failed=0 ignored=1 real 17.73
+run3 ide-vcs exit=0 passed=431 failed=0 ignored=1 real 59.96

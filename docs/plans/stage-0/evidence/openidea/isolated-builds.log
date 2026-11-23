@@ -1,0 +1,68 @@
+# isolated builds outside the OpenIDEA workspace: as-is, then with specta removed
+=== as-is ide-jsonrpc
+build exit=0
+test exit=0
+passed=39 failed=0 ignored=0
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 33.28s
+real 33.32
+real 3.60
+=== no-specta ide-jsonrpc
+build exit=0
+test exit=0
+passed=35 failed=0 ignored=0
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.80s
+real 8.83
+real 2.82
+=== as-is ide-vfs
+build exit=0
+test exit=0
+passed=89 failed=0 ignored=1
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 14s
+real 74.80
+real 94.66
+=== no-specta ide-vfs
+build exit=0
+test exit=0
+passed=89 failed=0 ignored=1
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 19.99s
+real 20.04
+real 35.45
+=== as-is ide-search
+build exit=0
+test exit=0
+passed=97 failed=0 ignored=1
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 12s
+real 72.23
+real 17.70
+=== no-specta ide-search
+build exit=0
+test exit=0
+passed=97 failed=0 ignored=1
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 17.88s
+real 17.92
+real 18.86
+=== as-is ide-vcs
+build exit=0
+test exit=0
+passed=431 failed=0 ignored=1
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 21s
+real 81.17
+real 61.20
+=== no-specta ide-vcs
+build exit=0
+test exit=0
+passed=431 failed=0 ignored=1
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 26.84s
+real 26.89
+real 67.37
+
+[exited with code 0]
+
+# foreign executor experiment (iso/ide-jsonrpc, tests/foreign_executor.rs)
+test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.05s
+test spawning_outside_a_tokio_context_panics ... ok
+test rel_1_server_exit_fails_the_pending_request_instead_of_hanging ... ok
+test ar_4_cancellation_from_a_foreign_thread_ends_the_request ... ok
+test ar_4_request_is_awaited_on_a_foreign_executor ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
