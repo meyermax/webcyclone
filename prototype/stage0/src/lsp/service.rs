@@ -291,7 +291,12 @@ impl LanguageService {
 
     fn on_failure(&mut self, restartable: bool, cx: &mut Context<Self>) {
         if !restartable {
-            self.log("language server will not be restarted".into(), cx);
+            self.log(
+                "language server will not be restarted; if its binary is missing, \
+                 run prototype/stage0/scripts/fetch-ts-lsp.sh"
+                    .into(),
+                cx,
+            );
             return;
         }
         if self
