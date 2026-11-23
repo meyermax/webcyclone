@@ -16,6 +16,11 @@ use gpui_kit::*;
 use crate::{
     editor_panel::EditorPanel,
     log_panel::LogPanel,
+    lsp::{
+        self,
+        client::ClientConfig,
+        service::{LanguageService, LspLogLine},
+    },
     project_panel::{OpenFile, ProjectPanel, ScanFinished},
 };
 
@@ -38,16 +43,48 @@ pub struct Workspace {
     dock_area: Entity<DockArea>,
     _skin: Rc<DockSkin>,
     log: Entity<LogPanel>,
+    lsp: Entity<LanguageService>,
     editors: HashMap<PathBuf, Entity<EditorPanel>>,
     _subscriptions: Vec<Subscription>,
 }
 
 impl Workspace {
     pub fn new(root: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        // Tests never start the developer's real language server by accident:
+        // those that need one pass a configuration explicitly.
+        let language_server = if cfg!(test) {
+            None
+        } else {
+            lsp::ts_server::command_from_env()
+                .map(|command| ClientConfig::new(command, lsp::absolute(&root)))
+        };
+        Self::with_language_server(root, language_server, window, cx)
+    }
+
+    /// Like [`Self::new`], with an explicit language server (`None`: no server).
+    pub fn with_language_server(
+        root: PathBuf,
+        language_server: Option<ClientConfig>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let (dock_area, skin) = DockSkin::dock_area("main", Some(LAYOUT_VERSION), window, cx);
 
         let project = cx.new(|cx| ProjectPanel::new(root.clone(), cx));
         let log = cx.new(LogPanel::new);
+        // Go to definition lands here: the service asks the workspace for a tab.
+        let workspace = cx.weak_entity();
+        let lsp = cx.new(|cx| {
+            LanguageService::new(
+                language_server,
+                Rc::new(move |path, position, window, cx| {
+                    workspace
+                        .update(cx, |this, cx| this.open_file_at(path, position, window, cx))
+                        .ok();
+                }),
+                cx,
+            )
+        });
 
         let left = DockLayout::v_split().child(
             DockLayout::tabs().panel_view(panel_handle(project.clone()), cx),
@@ -83,12 +120,17 @@ impl Workspace {
                 this.log(line, cx);
                 cx.emit(WorkspaceEvent::ProjectScanned);
             }),
+            // The language server reports its state and failures into the log (REL-1).
+            cx.subscribe(&lsp, |this, _, line: &LspLogLine, cx| {
+                this.log(line.0.clone(), cx);
+            }),
         ];
 
         let mut this = Self {
             dock_area,
             _skin: skin,
             log,
+            lsp,
             editors: HashMap::new(),
             _subscriptions: subscriptions,
         };
@@ -103,11 +145,29 @@ impl Workspace {
 
     /// Opens `path` in an editor tab, or selects its tab when it is already open.
     pub fn open_file(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_file_at(path, None, window, cx);
+    }
+
+    /// Like [`Self::open_file`], then puts the caret at `position`: a
+    /// position from the language server, with the column in UTF-16 units.
+    pub fn open_file_at(
+        &mut self,
+        path: PathBuf,
+        position: Option<lsp_types::Position>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // One spelling per file: the server answers with absolute paths.
+        let path = lsp::absolute(&path);
         if let Some(editor) = self.editors.get(&path) {
             let id = PanelId::from(editor.entity_id());
             if self.dock_area.read(cx).panel(id).is_some() {
                 self.dock_area
                     .update(cx, |area, cx| area.select_panel(id, window, cx));
+                if let Some(position) = position {
+                    let editor_state = editor.read(cx).editor().clone();
+                    lsp::reveal(&editor_state, position, window, cx);
+                }
                 return;
             }
             // The tab was closed by the user: forget it and open the file again.
@@ -122,7 +182,7 @@ impl Workspace {
                 .background_spawn(async move { std::fs::read_to_string(&read_path) })
                 .await;
             this.update_in(cx, |this, window, cx| match text {
-                Ok(text) => this.show_editor(path, text, started, window, cx),
+                Ok(text) => this.show_editor(path, text, started, position, window, cx),
                 Err(error) => this.log(format!("cannot open {}: {error}", path.display()), cx),
             })
             .ok();
@@ -143,12 +203,16 @@ impl Workspace {
         path: PathBuf,
         text: String,
         started: Instant,
+        position: Option<lsp_types::Position>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let lines = text.lines().count();
         let bytes = text.len();
         let editor = cx.new(|cx| EditorPanel::new(path.clone(), text, window, cx));
+        let editor_state = editor.read(cx).editor().clone();
+        self.lsp
+            .update(cx, |lsp, cx| lsp.attach(&path, &editor_state, cx));
         self.dock_area.update(cx, |area, cx| {
             area.add_panel_view(
                 panel_handle(editor.clone()),
@@ -159,6 +223,9 @@ impl Workspace {
             );
         });
         window.focus(&editor.focus_handle(cx), cx);
+        if let Some(position) = position {
+            lsp::reveal(&editor_state, position, window, cx);
+        }
         self.editors.insert(path.clone(), editor.clone());
         cx.emit(WorkspaceEvent::EditorOpened { panel: editor });
         self.log(
@@ -169,6 +236,23 @@ impl Workspace {
             ),
             cx,
         );
+    }
+}
+
+/// What the language server tests need to see of the workspace.
+#[cfg(test)]
+impl Workspace {
+    pub fn log_lines(&self, cx: &App) -> Vec<String> {
+        let lines = self.log.read(cx).lines();
+        lines.iter().map(|line| line.to_string()).collect()
+    }
+
+    pub fn language_service(&self) -> &Entity<LanguageService> {
+        &self.lsp
+    }
+
+    pub fn editor_panel(&self, path: &std::path::Path) -> Option<&Entity<EditorPanel>> {
+        self.editors.get(path)
     }
 }
 

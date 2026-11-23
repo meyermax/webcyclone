@@ -39,7 +39,7 @@ impl EditorPanel {
         }
     }
 
-    /// The state of the code editor inside this tab.
+    /// The state of the code editor inside this tab (bench mode, language server).
     pub fn editor(&self) -> &Entity<EditorState> {
         &self.editor
     }
