@@ -1,0 +1,591 @@
+{
+  "schema": 1,
+  "env": {
+    "date": "2026-11-24 01:38:34 +0500",
+    "git_commit": "e971cb6",
+    "git_uncommitted_files": 3,
+    "machine": "Mac16,8, Apple M4 Pro",
+    "os": "macOS 26.2 (25C56)",
+    "display": "Built-in Liquid Retina XDR Display; 3024 x 1964 Retina",
+    "power_source": "Battery Power",
+    "pmset_powermode": "2 (0 automatic, 1 low power, 2 high power)",
+    "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+    "build": "cargo build --release, default profile: opt-level 3, no LTO, codegen-units 16",
+    "features": "tree-sitter highlighting, gpui profiler compiled in, runtime_shaders",
+    "window": "1440x900 points, built-in display",
+    "cold_start": "not measured: sudo needs a password, so the file cache could not be purged",
+    "counts": "parts: typing; warm launches 30, memory launches 5, keystrokes 2000, open runs 20"
+  },
+  "targets": {
+    "startup_ms": 500.0,
+    "memory_mb": 300.0,
+    "typing_p99_ms": 16.0,
+    "open_ms": 300.0
+  },
+  "typing": {
+    "typing-big": {
+      "launches": 1,
+      "launches_used": 1,
+      "launches_failed": 0,
+      "power": {
+        "power_mode": "Unknown",
+        "thermal_state": "Nominal"
+      },
+      "window": {
+        "width": 1440.0,
+        "height": 900.0,
+        "scale_factor": 2.0,
+        "visible": true,
+        "active": true,
+        "refresh_interval_ms": 8.333,
+        "refresh_hz": 120.0
+      },
+      "result": {
+        "keystrokes_sent": 2000,
+        "keystrokes_unhandled": 0,
+        "typed_sequence": "l e t space v a l u e space = space i n d e x space + space 1 ; enter",
+        "key_pause_ms": [
+          30.0,
+          50.0
+        ],
+        "typing_took_ms": 85919.037,
+        "highlighted": true,
+        "cursor_line": 54500,
+        "file_before": {
+          "bytes": 6303548,
+          "lines": 108869,
+          "language": "typescript"
+        },
+        "file_after": {
+          "bytes": 6305548,
+          "lines": 108955,
+          "language": "typescript"
+        },
+        "gpui": {
+          "input_latency_ms": {
+            "count": 87,
+            "min": 7.209,
+            "p50": 13.844,
+            "p90": 17.105,
+            "p95": 18.055,
+            "p99": 19.644,
+            "max": 19.644,
+            "mean": 13.507
+          },
+          "events_per_frame": {
+            "count": 87,
+            "min": 1,
+            "p50": 1,
+            "p99": 1,
+            "max": 1,
+            "mean": 1.0
+          },
+          "mid_draw_events_dropped": 0,
+          "draw_duration_ms": {
+            "count": 2042,
+            "min": 0.786,
+            "p50": 4.239,
+            "p90": 5.693,
+            "p95": 5.935,
+            "p99": 6.427,
+            "max": 6.861,
+            "mean": 3.921
+          },
+          "dirty_to_present_ms": {
+            "count": 2028,
+            "min": 1.403,
+            "p50": 9.085,
+            "p90": 13.066,
+            "p95": 13.681,
+            "p99": 14.393,
+            "max": 15.221,
+            "mean": 9.083
+          },
+          "by_refresh_interval": [
+            {
+              "refresh_interval_ms": 8.333,
+              "refresh_hz": 120.0,
+              "frames_drawn": 2042,
+              "frames_on_time": 2028,
+              "frames_late": 0,
+              "missed_refreshes": 0,
+              "frames_unmeasured": 0,
+              "input_frames_on_time": 87,
+              "input_frames_late": 0,
+              "draw_ms": {
+                "count": 2042,
+                "min": 0.786,
+                "p50": 4.239,
+                "p90": 5.693,
+                "p95": 5.935,
+                "p99": 6.427,
+                "max": 6.861,
+                "mean": 3.921
+              },
+              "work_ms": {
+                "count": 2028,
+                "min": 0.801,
+                "p50": 4.28,
+                "p90": 5.738,
+                "p95": 5.972,
+                "p99": 6.463,
+                "max": 6.902,
+                "mean": 3.954
+              },
+              "input_work_ms": {
+                "count": 87,
+                "min": 0.94,
+                "p50": 3.875,
+                "p90": 5.202,
+                "p95": 5.378,
+                "p99": 5.661,
+                "max": 5.661,
+                "mean": 3.579
+              }
+            }
+          ]
+        },
+        "trace": {
+          "keystrokes_with_frame": 2000,
+          "keystrokes_without_frame": 0,
+          "latency_ms": {
+            "count": 2000,
+            "min": 1.456,
+            "median": 9.447,
+            "p90": 13.545,
+            "p95": 14.029,
+            "p99": 16.134,
+            "max": 19.645,
+            "mean": 9.521
+          },
+          "key_handling_ms": {
+            "count": 2000,
+            "min": 0.293,
+            "median": 1.546,
+            "p90": 2.202,
+            "p95": 2.519,
+            "p99": 9.26,
+            "max": 11.366,
+            "mean": 1.762
+          },
+          "wait_for_draw_ms": {
+            "count": 2000,
+            "min": 0.408,
+            "median": 4.85,
+            "p90": 8.299,
+            "p95": 8.379,
+            "p99": 11.262,
+            "max": 13.793,
+            "mean": 5.339
+          },
+          "wait_for_signal_ms": {
+            "count": 2000,
+            "min": 0.403,
+            "median": 4.819,
+            "p90": 8.283,
+            "p95": 8.352,
+            "p99": 11.245,
+            "max": 13.77,
+            "mean": 5.318
+          },
+          "draw_ms": {
+            "count": 2000,
+            "min": 0.786,
+            "median": 4.246,
+            "p90": 5.697,
+            "p95": 5.933,
+            "p99": 6.426,
+            "max": 6.86,
+            "mean": 3.928
+          },
+          "present_ms": {
+            "count": 2000,
+            "min": 0.046,
+            "median": 0.268,
+            "p90": 0.362,
+            "p95": 0.392,
+            "p99": 0.442,
+            "max": 0.646,
+            "mean": 0.246
+          }
+        }
+      }
+    },
+    "typing-empty": {
+      "launches": 1,
+      "launches_used": 1,
+      "launches_failed": 0,
+      "power": {
+        "power_mode": "Unknown",
+        "thermal_state": "Nominal"
+      },
+      "window": {
+        "width": 1440.0,
+        "height": 900.0,
+        "scale_factor": 2.0,
+        "visible": true,
+        "active": true,
+        "refresh_interval_ms": 8.333,
+        "refresh_hz": 120.0
+      },
+      "result": {
+        "keystrokes_sent": 2000,
+        "keystrokes_unhandled": 0,
+        "typed_sequence": "l e t space v a l u e space = space i n d e x space + space 1 ; enter",
+        "key_pause_ms": [
+          30.0,
+          50.0
+        ],
+        "typing_took_ms": 83847.291,
+        "highlighted": false,
+        "cursor_line": 1,
+        "file_before": {
+          "bytes": 0,
+          "lines": 1,
+          "language": "typescript"
+        },
+        "file_after": {
+          "bytes": 2000,
+          "lines": 87,
+          "language": "typescript"
+        },
+        "gpui": {
+          "input_latency_ms": {
+            "count": 87,
+            "min": 2.025,
+            "p50": 8.29,
+            "p90": 12.575,
+            "p95": 13.378,
+            "p99": 13.533,
+            "max": 13.533,
+            "mean": 8.319
+          },
+          "events_per_frame": {
+            "count": 87,
+            "min": 1,
+            "p50": 1,
+            "p99": 1,
+            "max": 1,
+            "mean": 1.0
+          },
+          "mid_draw_events_dropped": 0,
+          "draw_duration_ms": {
+            "count": 2054,
+            "min": 0.599,
+            "p50": 3.348,
+            "p90": 5.153,
+            "p95": 5.325,
+            "p99": 5.64,
+            "max": 5.976,
+            "mean": 3.191
+          },
+          "dirty_to_present_ms": {
+            "count": 2040,
+            "min": 1.029,
+            "p50": 8.577,
+            "p90": 12.247,
+            "p95": 13.074,
+            "p99": 13.689,
+            "max": 14.098,
+            "mean": 8.337
+          },
+          "by_refresh_interval": [
+            {
+              "refresh_interval_ms": 8.333,
+              "refresh_hz": 120.0,
+              "frames_drawn": 2054,
+              "frames_on_time": 2040,
+              "frames_late": 0,
+              "missed_refreshes": 0,
+              "frames_unmeasured": 0,
+              "input_frames_on_time": 87,
+              "input_frames_late": 0,
+              "draw_ms": {
+                "count": 2054,
+                "min": 0.599,
+                "p50": 3.348,
+                "p90": 5.153,
+                "p95": 5.325,
+                "p99": 5.64,
+                "max": 5.976,
+                "mean": 3.191
+              },
+              "work_ms": {
+                "count": 2040,
+                "min": 0.606,
+                "p50": 3.389,
+                "p90": 5.186,
+                "p95": 5.353,
+                "p99": 5.685,
+                "max": 6.013,
+                "mean": 3.219
+              },
+              "input_work_ms": {
+                "count": 87,
+                "min": 0.712,
+                "p50": 3.17,
+                "p90": 5.067,
+                "p95": 5.28,
+                "p99": 5.558,
+                "max": 5.558,
+                "mean": 3.025
+              }
+            }
+          ]
+        },
+        "trace": {
+          "keystrokes_with_frame": 2000,
+          "keystrokes_without_frame": 0,
+          "latency_ms": {
+            "count": 2000,
+            "min": 1.067,
+            "median": 8.75,
+            "p90": 12.408,
+            "p95": 13.242,
+            "p99": 13.816,
+            "max": 15.751,
+            "mean": 8.546
+          },
+          "key_handling_ms": {
+            "count": 2000,
+            "min": 0.112,
+            "median": 0.658,
+            "p90": 1.149,
+            "p95": 1.296,
+            "p99": 1.804,
+            "max": 6.339,
+            "mean": 0.695
+          },
+          "wait_for_draw_ms": {
+            "count": 2000,
+            "min": 0.234,
+            "median": 4.467,
+            "p90": 7.943,
+            "p95": 8.352,
+            "p99": 8.42,
+            "max": 10.571,
+            "mean": 5.134
+          },
+          "wait_for_signal_ms": {
+            "count": 2000,
+            "min": 0.229,
+            "median": 4.438,
+            "p90": 7.905,
+            "p95": 8.333,
+            "p99": 8.382,
+            "max": 10.538,
+            "mean": 5.113
+          },
+          "draw_ms": {
+            "count": 2000,
+            "min": 0.599,
+            "median": 3.363,
+            "p90": 5.154,
+            "p95": 5.324,
+            "p99": 5.638,
+            "max": 5.973,
+            "mean": 3.192
+          },
+          "present_ms": {
+            "count": 2000,
+            "min": 0.042,
+            "median": 0.231,
+            "p90": 0.325,
+            "p95": 0.36,
+            "p99": 0.437,
+            "max": 0.59,
+            "mean": 0.212
+          }
+        }
+      }
+    },
+    "typing-medium": {
+      "launches": 1,
+      "launches_used": 1,
+      "launches_failed": 0,
+      "power": {
+        "power_mode": "Unknown",
+        "thermal_state": "Nominal"
+      },
+      "window": {
+        "width": 1440.0,
+        "height": 900.0,
+        "scale_factor": 2.0,
+        "visible": true,
+        "active": true,
+        "refresh_interval_ms": 8.333,
+        "refresh_hz": 120.0
+      },
+      "result": {
+        "keystrokes_sent": 2000,
+        "keystrokes_unhandled": 0,
+        "typed_sequence": "l e t space v a l u e space = space i n d e x space + space 1 ; enter",
+        "key_pause_ms": [
+          30.0,
+          50.0
+        ],
+        "typing_took_ms": 105197.818,
+        "highlighted": true,
+        "cursor_line": 2500,
+        "file_before": {
+          "bytes": 231365,
+          "lines": 5066,
+          "language": "typescript"
+        },
+        "file_after": {
+          "bytes": 233365,
+          "lines": 5152,
+          "language": "typescript"
+        },
+        "gpui": {
+          "input_latency_ms": {
+            "count": 87,
+            "min": 9.904,
+            "p50": 18.842,
+            "p90": 22.954,
+            "p95": 23.904,
+            "p99": 32.129,
+            "max": 32.129,
+            "mean": 18.346
+          },
+          "events_per_frame": {
+            "count": 87,
+            "min": 1,
+            "p50": 1,
+            "p99": 1,
+            "max": 1,
+            "mean": 1.0
+          },
+          "mid_draw_events_dropped": 0,
+          "draw_duration_ms": {
+            "count": 2065,
+            "min": 0.889,
+            "p50": 2.664,
+            "p90": 4.061,
+            "p95": 4.305,
+            "p99": 4.927,
+            "max": 9.003,
+            "mean": 2.722
+          },
+          "dirty_to_present_ms": {
+            "count": 2033,
+            "min": 4.002,
+            "p50": 15.892,
+            "p90": 20.382,
+            "p95": 20.84,
+            "p99": 22.594,
+            "max": 24.838,
+            "mean": 14.745
+          },
+          "by_refresh_interval": [
+            {
+              "refresh_interval_ms": 8.333,
+              "refresh_hz": 120.0,
+              "frames_drawn": 2065,
+              "frames_on_time": 2033,
+              "frames_late": 0,
+              "missed_refreshes": 0,
+              "frames_unmeasured": 0,
+              "input_frames_on_time": 87,
+              "input_frames_late": 0,
+              "draw_ms": {
+                "count": 2065,
+                "min": 0.889,
+                "p50": 2.664,
+                "p90": 4.061,
+                "p95": 4.305,
+                "p99": 4.927,
+                "max": 9.003,
+                "mean": 2.722
+              },
+              "work_ms": {
+                "count": 2033,
+                "min": 0.895,
+                "p50": 2.675,
+                "p90": 4.078,
+                "p95": 4.301,
+                "p99": 4.85,
+                "max": 6.75,
+                "mean": 2.731
+              },
+              "input_work_ms": {
+                "count": 87,
+                "min": 0.913,
+                "p50": 2.241,
+                "p90": 3.262,
+                "p95": 3.682,
+                "p99": 4.202,
+                "max": 4.202,
+                "mean": 2.272
+              }
+            }
+          ]
+        },
+        "trace": {
+          "keystrokes_with_frame": 2000,
+          "keystrokes_without_frame": 0,
+          "latency_ms": {
+            "count": 2000,
+            "min": 4.287,
+            "median": 16.39,
+            "p90": 20.608,
+            "p95": 21.152,
+            "p99": 23.15,
+            "max": 32.122,
+            "mean": 15.225
+          },
+          "key_handling_ms": {
+            "count": 2000,
+            "min": 2.933,
+            "median": 12.64,
+            "p90": 15.843,
+            "p95": 16.945,
+            "p99": 18.833,
+            "max": 27.848,
+            "mean": 11.359
+          },
+          "wait_for_draw_ms": {
+            "count": 2000,
+            "min": 3.264,
+            "median": 13.414,
+            "p90": 16.6,
+            "p95": 17.169,
+            "p99": 19.084,
+            "max": 28.037,
+            "mean": 12.365
+          },
+          "wait_for_signal_ms": {
+            "count": 2000,
+            "min": 3.259,
+            "median": 13.402,
+            "p90": 16.589,
+            "p95": 17.153,
+            "p99": 19.068,
+            "max": 28.024,
+            "mean": 12.353
+          },
+          "draw_ms": {
+            "count": 2000,
+            "min": 0.889,
+            "median": 2.649,
+            "p90": 4.028,
+            "p95": 4.251,
+            "p99": 4.801,
+            "max": 6.722,
+            "mean": 2.704
+          },
+          "present_ms": {
+            "count": 2000,
+            "min": 0.045,
+            "median": 0.109,
+            "p90": 0.288,
+            "p95": 0.328,
+            "p99": 0.416,
+            "max": 0.613,
+            "mean": 0.151
+          }
+        }
+      }
+    }
+  }
+}
