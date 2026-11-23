@@ -1,0 +1,38 @@
+[package]
+name = "webcyclone-stage0"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Throwaway stage 0 prototype: GPUI window, dock layout, editor, TypeScript LSP, measurements"
+
+[[bin]]
+name = "webcyclone-stage0"
+path = "src/main.rs"
+
+[dependencies]
+# Exact pin: gpui-kit ships weekly with breaking minor versions (docs/plans/stage-0/research-gpui.md).
+gpui-kit = { version = "=0.11.0", features = [
+    "tree-sitter",
+    "tree-sitter-typescript",
+    "tree-sitter-tsx",
+    "tree-sitter-javascript",
+    "tree-sitter-css",
+    "tree-sitter-html",
+    "tree-sitter-markdown",
+] }
+anyhow = "1"
+
+[profile.dev.package]
+gpui-pre = { opt-level = 3 }
+gpui-pre-platform = { opt-level = 3 }
+gpui-component = { opt-level = 3 }
+gpui-kit = { opt-level = 3 }
+taffy = { opt-level = 3 }
+tree-sitter = { opt-level = 3 }
+ropey = { opt-level = 3 }
+
+[dev-dependencies]
+# Headless UI tests: real components in a window without a screen.
+gpui-kit = { version = "=0.11.0", features = ["test-support"] }
+tempfile = "3"
