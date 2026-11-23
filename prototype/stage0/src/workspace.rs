@@ -1,7 +1,12 @@
 //! The main window content: a dock layout with the project tree on the left,
 //! editors in the center and the log at the bottom.
 
-use std::{collections::HashMap, path::PathBuf, rc::Rc, time::Instant};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    rc::Rc,
+    time::Instant,
+};
 
 use gpui_kit::component::dock::{
     DockArea, DockLayout, DockPlacement, DockSkin, PanelId, panel_handle,
@@ -16,6 +21,18 @@ use crate::{
 
 /// Bumped whenever the default layout changes, so a saved layout is not reused.
 const LAYOUT_VERSION: usize = 1;
+
+/// Milestones of the workspace that other modules can wait for. The bench
+/// mode times them.
+#[derive(Debug, Clone)]
+pub enum WorkspaceEvent {
+    /// The project tree finished its background scan.
+    ProjectScanned,
+    /// A file got its editor tab.
+    EditorOpened { panel: Entity<EditorPanel> },
+}
+
+impl EventEmitter<WorkspaceEvent> for Workspace {}
 
 pub struct Workspace {
     dock_area: Entity<DockArea>,
@@ -64,6 +81,7 @@ impl Workspace {
                     ScanFinished::Failed(error) => format!("project tree failed: {error}"),
                 };
                 this.log(line, cx);
+                cx.emit(WorkspaceEvent::ProjectScanned);
             }),
         ];
 
@@ -112,6 +130,14 @@ impl Workspace {
         .detach();
     }
 
+    /// Closes the editor tab of `path`, if there is one.
+    pub fn close_file(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(editor) = self.editors.remove(path) {
+            self.dock_area
+                .update(cx, |area, cx| area.remove_panel(editor, window, cx));
+        }
+    }
+
     fn show_editor(
         &mut self,
         path: PathBuf,
@@ -133,7 +159,8 @@ impl Workspace {
             );
         });
         window.focus(&editor.focus_handle(cx), cx);
-        self.editors.insert(path.clone(), editor);
+        self.editors.insert(path.clone(), editor.clone());
+        cx.emit(WorkspaceEvent::EditorOpened { panel: editor });
         self.log(
             format!(
                 "opened {}: {lines} lines, {bytes} bytes, {} ms until the editor was built",

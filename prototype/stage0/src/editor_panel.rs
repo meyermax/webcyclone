@@ -39,6 +39,11 @@ impl EditorPanel {
         }
     }
 
+    /// The state of the code editor inside this tab.
+    pub fn editor(&self) -> &Entity<EditorState> {
+        &self.editor
+    }
+
     #[cfg(test)]
     pub fn text(&self, cx: &App) -> String {
         self.editor.read(cx).text().to_string()

@@ -1,0 +1,233 @@
+#!/bin/sh
+# Stage 0 measurements without a language server: startup, memory, input
+# latency and opening a 100 000-line file. Builds the release binary, runs
+# every scenario of the bench mode (src/bench.rs) and merges the results into
+# OUT_DIR/summary.json and OUT_DIR/summary.md.
+#
+# Usage: bench.sh [OUT_DIR]
+#   OUT_DIR defaults to target/bench/<timestamp> inside the crate.
+#
+# Environment:
+#   WEBCYCLONE_FIXTURES   fixture cache (default: the one of fetch-fixtures.sh)
+#   BENCH_QUICK=1         a short run that only checks the script itself
+#
+# The window must stay visible and active for the whole run (about ten
+# minutes): GPUI drops frame samples of a hidden window and limits an inactive
+# one to 30 frames per second. A launch that was disturbed is repeated up to
+# three times and is left out of the summary if it never succeeds. Run on
+# mains power: in Low Power Mode macOS and GPUI both slow the frames down.
+
+set -eu
+
+here="$(cd "$(dirname "$0")" && pwd)"
+crate="$(dirname "$here")"
+fixtures="${WEBCYCLONE_FIXTURES:-$HOME/Library/Caches/webcyclone-stage0/fixtures}"
+out="${1:-$crate/target/bench/$(date +%Y%m%d-%H%M%S)}"
+bin="$crate/target/release/webcyclone-stage0"
+
+if [ "${BENCH_QUICK:-0}" = "1" ]; then
+    warm_runs=3; warmup_runs=1; cold_runs=1; memory_runs=1; keystrokes=100; open_runs=3
+else
+    warm_runs=30; warmup_runs=3; cold_runs=5; memory_runs=5; keystrokes=2000; open_runs=20
+fi
+max_attempts=3
+
+project="$fixtures/typescript"
+# A TypeScript file of about 5 000 lines (5 065) from the fixture project.
+medium_file="src/compiler/transformers/es2015.ts"
+big_file="$fixtures/big.ts"
+
+echo "== fixtures"
+sh "$here/fetch-fixtures.sh" "$fixtures"
+
+echo "== release build"
+(cd "$crate" && cargo build --release)
+
+mkdir -p "$out/discarded" "$out/empty-project"
+: > "$out/empty-project/empty.ts"
+echo "== results go to $out"
+
+app_pid=""
+cleanup() {
+    if [ -n "$app_pid" ]; then
+        kill "$app_pid" 2>/dev/null || true
+    fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# Starts the application with the start mark the startup scenario counts
+# from: CLOCK_UPTIME_RAW in nanoseconds, read immediately before exec.
+# python3 replaces itself with the application, so the process id stays.
+launcher='
+import os, sys, time
+os.environ["WEBCYCLONE_BENCH_T0_NS"] = str(time.clock_gettime_ns(time.CLOCK_UPTIME_RAW))
+os.execv(sys.argv[1], sys.argv[1:])
+'
+launch() {
+    python3 -I -c "$launcher" "$bin" "$@"
+}
+
+# run OUT_FILE ARGS...: one measured launch. Exit code 3 means the window was
+# hidden or inactive: the launch is repeated. Other failures are reported and
+# the run goes on, so the summary shows what is missing.
+run() {
+    out_file="$1"
+    shift
+    attempt=1
+    while :; do
+        rm -f "$out_file"
+        status=0
+        launch "$@" --bench-out "$out_file" || status=$?
+        if [ "$status" -eq 0 ]; then
+            return 0
+        fi
+        if [ "$status" -eq 3 ] && [ "$attempt" -lt "$max_attempts" ]; then
+            attempt=$((attempt + 1))
+            echo "   disturbed (window hidden or inactive), attempt $attempt of $max_attempts"
+            continue
+        fi
+        echo "   FAILED with exit code $status: $out_file" >&2
+        return 0
+    done
+}
+
+# ---- conditions ------------------------------------------------------------
+
+if sudo -n true 2>/dev/null; then
+    sudo_available=1
+    cold_note="measured after sudo purge"
+else
+    sudo_available=0
+    cold_note="not measured: sudo needs a password, so the file cache could not be purged"
+fi
+
+BENCH_DATE="$(date '+%Y-%m-%d %H:%M:%S %z')" \
+BENCH_GIT="$(cd "$crate" && git rev-parse --short HEAD 2>/dev/null || echo unknown)" \
+BENCH_GIT_DIRTY="$(cd "$crate" && git status --porcelain 2>/dev/null | wc -l | tr -d ' ')" \
+BENCH_MACHINE="$(sysctl -n hw.model 2>/dev/null || echo unknown), $(sysctl -n machdep.cpu.brand_string 2>/dev/null || echo unknown)" \
+BENCH_OS="$(sw_vers -productName 2>/dev/null) $(sw_vers -productVersion 2>/dev/null) ($(sw_vers -buildVersion 2>/dev/null))" \
+BENCH_POWER="$(pmset -g batt 2>/dev/null | head -n 1 | sed "s/^Now drawing from '\(.*\)'$/\1/")" \
+BENCH_POWERMODE="$(pmset -g 2>/dev/null | awk '/powermode/ { print $2 }')" \
+BENCH_DISPLAY="$(system_profiler SPDisplaysDataType 2>/dev/null | awk -F': ' '/Display Type|Resolution/ { printf "%s; ", $2 }')" \
+BENCH_RUSTC="$(cd "$crate" && rustc --version)" \
+BENCH_COLD="$cold_note" \
+BENCH_COUNTS="warm launches $warm_runs, memory launches $memory_runs, keystrokes $keystrokes, open runs $open_runs" \
+python3 -I -c '
+import json, os, sys
+env = os.environ
+json.dump({
+    "date": env["BENCH_DATE"],
+    "git_commit": env["BENCH_GIT"],
+    "git_uncommitted_files": int(env["BENCH_GIT_DIRTY"] or 0),
+    "machine": env["BENCH_MACHINE"],
+    "os": env["BENCH_OS"],
+    "display": env["BENCH_DISPLAY"].strip("; "),
+    "power_source": env["BENCH_POWER"],
+    "pmset_powermode": env["BENCH_POWERMODE"] + " (0 automatic, 1 low power, 2 high power)",
+    "rustc": env["BENCH_RUSTC"],
+    "build": "cargo build --release, default profile: opt-level 3, no LTO, codegen-units 16",
+    "features": "tree-sitter highlighting, gpui profiler compiled in, runtime_shaders",
+    "window": "1440x900 points, built-in display",
+    "cold_start": env["BENCH_COLD"],
+    "counts": env["BENCH_COUNTS"],
+}, open(sys.argv[1], "w"), indent=2, ensure_ascii=False)
+' "$out/env.json"
+
+# ---- 1. startup ------------------------------------------------------------
+
+echo "== startup: $warmup_runs warm-up and $warm_runs warm launches"
+i=1
+while [ "$i" -le "$warmup_runs" ]; do
+    run "$out/discarded/startup-warmup-$i.json" "$project" "$medium_file" \
+        --bench-scenario startup --bench-label startup-warmup
+    i=$((i + 1))
+done
+i=1
+while [ "$i" -le "$warm_runs" ]; do
+    run "$out/startup-warm-$(printf '%02d' "$i").json" "$project" "$medium_file" \
+        --bench-scenario startup --bench-label startup-warm
+    i=$((i + 1))
+done
+
+if [ "$sudo_available" -eq 1 ]; then
+    echo "== startup: $cold_runs launches after sudo purge"
+    i=1
+    while [ "$i" -le "$cold_runs" ]; do
+        sudo -n purge
+        run "$out/startup-cold-$(printf '%02d' "$i").json" "$project" "$medium_file" \
+            --bench-scenario startup --bench-label startup-cold
+        i=$((i + 1))
+    done
+else
+    echo "== startup after purge: $cold_note"
+fi
+
+# ---- 2. memory -------------------------------------------------------------
+
+# memory LABEL RUNS ARGS...: launches that hold after writing the result, so
+# that vmmap and footprint can look at the live process.
+memory() {
+    label="$1"
+    runs="$2"
+    shift 2
+    i=1
+    while [ "$i" -le "$runs" ]; do
+        out_file="$out/$label-$(printf '%02d' "$i").json"
+        rm -f "$out_file"
+        # Started directly, not through launch(): a function in the
+        # background runs in a subshell, and $! would be the subshell.
+        python3 -I -c "$launcher" "$bin" "$@" --bench-scenario memory --bench-label "$label" \
+            --bench-hold-ms 120000 --bench-out "$out_file" &
+        app_pid=$!
+        waited=0
+        while [ ! -s "$out_file" ] && [ "$waited" -lt 600 ] && kill -0 "$app_pid" 2>/dev/null; do
+            sleep 0.1
+            waited=$((waited + 1))
+        done
+        if [ -s "$out_file" ] && [ "$(ps -o comm= -p "$app_pid" | xargs basename)" != "webcyclone-stage0" ]; then
+            echo "   FAILED: process $app_pid is not the application" >&2
+        elif [ -s "$out_file" ]; then
+            vmmap --summary "$app_pid" > "$out/vmmap-$label.txt" 2>&1 || true
+            footprint -p "$app_pid" > "$out/footprint-$label.txt" 2>&1 || true
+        else
+            echo "   FAILED: no result from the memory launch: $out_file" >&2
+        fi
+        kill "$app_pid" 2>/dev/null || true
+        wait "$app_pid" 2>/dev/null || true
+        app_pid=""
+        i=$((i + 1))
+    done
+}
+
+echo "== memory: $memory_runs launches with the project and one file, 1 with big.ts"
+memory memory "$memory_runs" "$project" "$medium_file"
+memory memory-big 1 "$fixtures" "$big_file"
+
+# ---- 3. input latency ------------------------------------------------------
+
+echo "== typing: $keystrokes keystrokes in an empty file, a 5 000-line file and big.ts"
+run "$out/typing-empty.json" "$out/empty-project" empty.ts \
+    --bench-scenario typing --bench-label typing-empty --bench-keystrokes "$keystrokes"
+run "$out/typing-medium.json" "$project" "$medium_file" \
+    --bench-scenario typing --bench-label typing-medium --bench-keystrokes "$keystrokes" \
+    --bench-line 2500
+run "$out/typing-big.json" "$fixtures" "$big_file" \
+    --bench-scenario typing --bench-label typing-big --bench-keystrokes "$keystrokes" \
+    --bench-line 54500
+
+# ---- 4. opening the big file -----------------------------------------------
+
+echo "== open: big.ts $open_runs times"
+run "$out/open-big.json" "$fixtures" \
+    --bench-scenario open --bench-label open-big --bench-file "$big_file" \
+    --bench-runs "$open_runs"
+
+# ---- summary ---------------------------------------------------------------
+
+echo "== summary"
+"$bin" --bench-summarize "$out"
+echo
+echo "summary: $out/summary.json"
+echo "table:   $out/summary.md"

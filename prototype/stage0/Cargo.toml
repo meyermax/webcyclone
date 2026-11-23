@@ -20,8 +20,13 @@ gpui-kit = { version = "=0.11.0", features = [
     "tree-sitter-css",
     "tree-sitter-html",
     "tree-sitter-markdown",
+    # Bench mode (src/bench.rs): GPUI's own input-latency and frame histograms.
+    "profiler",
 ] }
 anyhow = "1"
+# Bench mode: process clock and memory footprint (libc), JSON results (serde_json).
+libc = "0.2"
+serde_json = "1"
 
 [profile.dev.package]
 gpui-pre = { opt-level = 3 }
