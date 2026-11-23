@@ -44,6 +44,13 @@ const STABLE_AFTER: Duration = Duration::from_secs(60);
 /// column, as the server sent it). Provided by the workspace.
 pub type OpenDocument = Rc<dyn Fn(PathBuf, Option<lsp_types::Position>, &mut Window, &mut App)>;
 
+/// How long a server may take to shut down politely when the application
+/// quits, before it is killed. GPUI exits after `SHUTDOWN_TIMEOUT` (200 ms);
+/// the rest of it is the margin for a late thread wake-up on a busy machine
+/// and for a just-started process that is not signalled yet.
+pub const QUIT_GRACE: Duration = Duration::from_millis(50);
+const _: () = assert!(QUIT_GRACE.as_millis() * 4 <= gpui_kit::SHUTDOWN_TIMEOUT.as_millis());
+
 /// One line for the Log panel.
 pub struct LspLogLine(pub SharedString);
 
@@ -89,13 +96,18 @@ impl LanguageService {
         open_document: OpenDocument,
         cx: &mut Context<Self>,
     ) -> Self {
-        // Quitting waits for this future (GPUI bounds the wait), so the server
-        // gets its `shutdown` and `exit` instead of a closed pipe.
+        // GPUI waits `SHUTDOWN_TIMEOUT` (200 ms) for this future and then
+        // exits. A healthy server answers `shutdown` and leaves in a few
+        // milliseconds; a hung or stopped one is killed after `QUIT_GRACE`,
+        // by a watchdog thread, so it does not outlive the application.
         cx.on_app_quit(|this: &mut Self, _| {
-            let client = this.client.take();
+            let shutdown = this
+                .client
+                .take()
+                .map(|client| client.shutdown_before_exit(QUIT_GRACE));
             async move {
-                if let Some(client) = client {
-                    client.shutdown().await;
+                if let Some(shutdown) = shutdown {
+                    shutdown.await;
                 }
             }
         })

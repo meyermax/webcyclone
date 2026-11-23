@@ -21,6 +21,7 @@
 //! | `bad-json-on-completion` | answers a completion request with a frame that is not JSON |
 //! | `ignore-shutdown` | ignores `shutdown`, `exit` and the end of its input |
 //! | `silent` | reads everything and never answers, not even `initialize` |
+//! | `noisy-stderr` | `normal`, after 300 lines and one 2 MiB line without a newline on stderr |
 //!
 //! Besides LSP it answers `mock/state` with everything it has seen, so a test
 //! can check what really arrived over the pipe.
@@ -50,6 +51,13 @@ fn mock_server_entry() {
     if scenario == "crash-on-start" {
         eprintln!("mock-lsp: crashing on purpose");
         std::process::exit(7);
+    }
+
+    if scenario == "noisy-stderr" {
+        for index in 0..300 {
+            eprintln!("mock-lsp: noise {index}");
+        }
+        eprint!("{}", "y".repeat(2 * 1024 * 1024));
     }
 
     let input = File::open("/dev/fd/3").expect("descriptor 3 is the LSP input");
@@ -238,10 +246,12 @@ impl Server {
         let prefix: String = self
             .documents
             .get(uri)
-            .and_then(|document| document.text.split('\n').nth(line))
-            .map(|line| {
-                let units: Vec<u16> = line.encode_utf16().take(character).collect();
-                String::from_utf16_lossy(&units)
+            .map(|document| {
+                let position = json!({ "line": line, "character": 0 });
+                let start = utf16_position_to_offset(&document.text, &position);
+                let position = json!({ "line": line, "character": character });
+                let end = utf16_position_to_offset(&document.text, &position);
+                document.text[start..end].to_string()
             })
             .unwrap_or_default();
 
@@ -353,23 +363,28 @@ fn utf16_position_to_offset(text: &str, position: &Value) -> usize {
     let line = position["line"].as_u64().unwrap_or(0);
     let character = position["character"].as_u64().unwrap_or(0) as usize;
 
+    // Lines end at `\n`, `\r\n` or a lone `\r`, as the protocol defines them.
+    let bytes = text.as_bytes();
     let mut line_start = 0;
     for _ in 0..line {
-        match text[line_start..].find('\n') {
-            Some(newline) => line_start += newline + 1,
-            None => return text.len(),
+        let Some(found) = bytes[line_start..]
+            .iter()
+            .position(|byte| matches!(byte, b'\n' | b'\r'))
+        else {
+            return text.len();
+        };
+        line_start += found + 1;
+        if bytes[line_start - 1] == b'\r' && bytes.get(line_start) == Some(&b'\n') {
+            line_start += 1;
         }
     }
-    let line_end = text[line_start..]
-        .find('\n')
-        .map_or(text.len(), |newline| line_start + newline);
 
     let mut units = 0;
-    for (index, c) in text[line_start..line_end].char_indices() {
-        if units >= character {
+    for (index, c) in text[line_start..].char_indices() {
+        if matches!(c, '\n' | '\r') || units >= character {
             return line_start + index;
         }
         units += c.len_utf16();
     }
-    line_end
+    text.len()
 }

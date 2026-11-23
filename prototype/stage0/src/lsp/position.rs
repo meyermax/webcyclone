@@ -21,17 +21,50 @@
 use std::ops::Range;
 
 use gpui_kit::component::input::{Position, Rope, RopeExt as _};
+use ropey::LineType;
+
+/// How the protocol counts lines: `\n`, `\r\n` and a lone `\r` each end
+/// one. The editor's rows split on `\n` only, so in a file with a lone `\r`
+/// an editor row and a server line are different things, and every line
+/// number that crosses the client boundary is computed here, from byte
+/// offsets, with this line type. (`tsc --lsp` 7.0.2 follows the protocol:
+/// checked by `tsc_nav_3_a_lone_carriage_return_is_a_line_break_for_the_server`.)
+const SERVER_LINES: LineType = LineType::LF_CR;
+
+/// Byte range of server line `line` without its line break, or `None` past
+/// the end of the document.
+fn server_line(text: &Rope, line: usize) -> Option<Range<usize>> {
+    if line >= text.len_lines(SERVER_LINES) {
+        return None;
+    }
+    let start = text.line_to_byte_idx(line, SERVER_LINES);
+    let mut end = if line + 1 < text.len_lines(SERVER_LINES) {
+        text.line_to_byte_idx(line + 1, SERVER_LINES)
+    } else {
+        text.len()
+    };
+    // Line breaks are ASCII, so stepping back over them stays on character boundaries.
+    if end > start && text.byte(end - 1) == b'\n' {
+        end -= 1;
+    }
+    if end > start && text.byte(end - 1) == b'\r' {
+        end -= 1;
+    }
+    Some(start..end)
+}
 
 /// Byte offset → position for the server (UTF-16 column).
 ///
-/// An offset inside a character is moved back to its start; an offset past
-/// the end gives the end of the document.
+/// An offset inside a character is moved back to its start, an offset inside
+/// a line break to the end of the line's text, and an offset past the end
+/// gives the end of the document.
 pub fn offset_to_lsp(text: &Rope, offset: usize) -> Position {
-    let point = text.offset_to_point(offset.min(text.len()));
-    let line = text.slice_line(point.row);
-    // The line slice has no trailing `\n`; a caret after it belongs to the next row already.
-    let column = line.floor_char_boundary(point.column.min(line.len()));
-    Position::new(point.row as u32, line.byte_to_utf16_idx(column) as u32)
+    let offset = text.floor_char_boundary(offset.min(text.len()));
+    let line = text.byte_to_line_idx(offset, SERVER_LINES);
+    let content = server_line(text, line).unwrap_or(offset..offset);
+    let offset = offset.clamp(content.start, content.end);
+    let column = text.byte_to_utf16_idx(offset) - text.byte_to_utf16_idx(content.start);
+    Position::new(line as u32, column as u32)
 }
 
 /// Byte range → range for the server.
@@ -49,14 +82,12 @@ pub fn range_to_lsp(text: &Rope, range: Range<usize>) -> lsp_types::Range {
 /// column in the middle of a surrogate pair is moved back to the character
 /// start, so the result is always a character boundary.
 pub fn lsp_to_offset(text: &Rope, position: Position) -> usize {
-    let row = position.line as usize;
-    if row >= text.lines_len() {
+    let Some(content) = server_line(text, position.line as usize) else {
         return text.len();
-    }
-    let line = text.slice_line(row);
+    };
+    let line = text.slice(content.clone());
     let column = (position.character as usize).min(line.len_utf16());
-    let byte_column = line.floor_char_boundary(line.utf16_to_byte_idx(column));
-    text.line_start_offset(row) + byte_column
+    content.start + line.floor_char_boundary(line.utf16_to_byte_idx(column))
 }
 
 /// Range from the server → byte range.
@@ -105,14 +136,29 @@ mod tests {
         \n\
         last 🎉";
 
-    /// Reference implementation that knows nothing about ropes: UTF-16 column
-    /// of a byte offset, by encoding the line prefix.
+    /// Reference implementation that knows nothing about ropes: walks the
+    /// string, ends a line at `\n`, `\r\n` or a lone `\r` as the protocol
+    /// says, and counts UTF-16 units of the line's text before `offset`.
     fn reference_position(text: &str, offset: usize) -> Position {
-        let before = &text[..offset];
-        let row = before.matches('\n').count();
-        let line_start = before.rfind('\n').map_or(0, |index| index + 1);
-        let column = text[line_start..offset].encode_utf16().count();
-        Position::new(row as u32, column as u32)
+        let (mut line, mut column) = (0u32, 0u32);
+        let mut characters = text.char_indices().peekable();
+        while let Some((index, character)) = characters.next() {
+            if index >= offset {
+                break;
+            }
+            match character {
+                '\r' if matches!(characters.peek(), Some((_, '\n'))) => {
+                    // The pair is one break; an offset between the two stays at the line end.
+                    if index + 1 < offset {
+                        characters.next();
+                        (line, column) = (line + 1, 0);
+                    }
+                }
+                '\r' | '\n' => (line, column) = (line + 1, 0),
+                _ => column += character.len_utf16() as u32,
+            }
+        }
+        Position::new(line, column)
     }
 
     fn char_boundaries(text: &str) -> impl Iterator<Item = usize> + '_ {
@@ -237,19 +283,89 @@ mod tests {
         let text = "первая\r\nвторая 👋\r\n";
         let rope = Rope::from(text);
         for offset in char_boundaries(text) {
-            // A caret between `\r` and `\n` is still on the same row.
             let position = offset_to_lsp(&rope, offset);
             assert_eq!(
                 position,
                 reference_position(text, offset),
                 "offset {offset}"
             );
-            assert_eq!(lsp_to_offset(&rope, position), offset, "offset {offset}");
+            // An offset between `\r` and `\n` is not a caret position: it
+            // reads as the end of the line and comes back as the place before the pair.
+            let inside_break = offset > 0 && text.as_bytes()[offset - 1] == b'\r';
+            let expected = if inside_break { offset - 1 } else { offset };
+            assert_eq!(lsp_to_offset(&rope, position), expected, "offset {offset}");
         }
+        // The line break itself is not part of the line: columns clamp before it.
+        assert_eq!(lsp_to_offset(&rope, Position::new(0, 100)), "первая".len());
+        assert_eq!(offset_to_lsp(&rope, text.len()), Position::new(2, 0));
 
         let empty = Rope::from("");
         assert_eq!(offset_to_lsp(&empty, 0), Position::new(0, 0));
         assert_eq!(lsp_to_offset(&empty, Position::new(0, 0)), 0);
         assert_eq!(lsp_to_offset(&empty, Position::new(3, 7)), 0);
+    }
+
+    /// Found by the independent review: `tsc --lsp` counts a lone `\r` as a
+    /// line break, the editor does not. Before the fix the client said `0:27`
+    /// where the server meant `1:4`, and every later position was shifted.
+    #[test]
+    fn nav_3_a_lone_carriage_return_is_a_line_break_for_the_server() {
+        let text = "const a = 1; // привет 👋\rlet b = a;\nlet c = b;\r\nlet d = c;\r\rend";
+        let rope = Rope::from(text);
+
+        // The editor sees 3 rows here; the server sees 6 lines.
+        assert_eq!(rope.lines_len(), 3);
+        let b = text.find("b = a").unwrap();
+        assert_eq!(rope.offset_to_point(b).row, 0, "same editor row as line 0");
+        assert_eq!(offset_to_lsp(&rope, b), Position::new(1, 4));
+        assert_eq!(lsp_to_offset(&rope, Position::new(1, 4)), b);
+
+        let expected_lines = [
+            "const a = 1; // привет 👋",
+            "let b = a;",
+            "let c = b;",
+            "let d = c;",
+            "",
+            "end",
+        ];
+        for (line, expected) in expected_lines.iter().enumerate() {
+            let start = lsp_to_offset(&rope, Position::new(line as u32, 0));
+            let end = lsp_to_offset(&rope, Position::new(line as u32, u32::MAX));
+            assert_eq!(&text[start..end], *expected, "line {line}");
+        }
+        assert_eq!(lsp_to_offset(&rope, Position::new(6, 0)), text.len());
+
+        // Every offset agrees with the walk over the string, and comes back.
+        for offset in char_boundaries(text) {
+            let position = offset_to_lsp(&rope, offset);
+            assert_eq!(
+                position,
+                reference_position(text, offset),
+                "offset {offset}"
+            );
+            let inside_crlf = offset > 0
+                && text.as_bytes()[offset - 1] == b'\r'
+                && text.as_bytes().get(offset) == Some(&b'\n');
+            let expected = if inside_crlf { offset - 1 } else { offset };
+            assert_eq!(lsp_to_offset(&rope, position), expected, "offset {offset}");
+        }
+
+        // What the editor reads back lands on the same byte, although its own
+        // row for that byte is another one.
+        let d = text.find("d = c").unwrap();
+        let for_editor = lsp_to_editor_position(&rope, Position::new(3, 4));
+        assert_eq!(rope.position_to_offset(&for_editor), d);
+        assert_eq!(for_editor.line, 2);
+    }
+
+    /// A document that ends in a line break has one more, empty line.
+    #[test]
+    fn nav_3_the_position_after_a_trailing_line_break_is_on_the_next_line() {
+        for (text, last_line) in [("a\n", 1), ("a\r", 1), ("a\r\n", 1), ("a\n\r", 2)] {
+            let rope = Rope::from(text);
+            let end = offset_to_lsp(&rope, text.len());
+            assert_eq!(end, Position::new(last_line, 0), "{text:?}");
+            assert_eq!(lsp_to_offset(&rope, end), text.len(), "{text:?}");
+        }
     }
 }

@@ -31,9 +31,10 @@ use std::{
 
 use async_channel::{Receiver, Sender};
 use async_io::Timer;
-use async_process::{ChildStderr, ChildStdin, ChildStdout, Command};
+use async_process::{ChildStderr, ChildStdout, Command};
 use futures_lite::{
-    AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, future, io::BufReader,
+    AsyncBufRead, AsyncBufReadExt as _, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _, future,
+    io::BufReader,
 };
 use lsp_types::{notification::Notification, request::Request};
 use serde::Serialize;
@@ -50,8 +51,18 @@ use super::{
 
 /// How long the reader waits for the process to exit after its stdout closed.
 const EXIT_GRACE: Duration = Duration::from_secs(1);
+/// Pause between two attempts to kill a process that the system refused to
+/// signal (see [`Inner::kill_blocking`]).
+const KILL_RETRY: Duration = Duration::from_millis(10);
+/// A process younger than this is not signalled yet (see [`Inner::kill_blocking`]).
+const SPAWN_SETTLE: Duration = Duration::from_millis(50);
+/// After this long the killer gives up and says so in the log.
+const KILL_LIMIT: Duration = Duration::from_secs(60);
 /// stderr lines forwarded to the log per server run; the rest is only drained.
 const MAX_STDERR_LINES: usize = 200;
+/// Bytes kept of one stderr line. A server that never ends its line must not
+/// make the client buffer it.
+const MAX_STDERR_LINE_BYTES: usize = 8 * 1024;
 const MAX_LOG_LINE_CHARS: usize = 400;
 
 pub type BoxFuture = Pin<Box<dyn Future<Output = ()> + Send + 'static>>;
@@ -147,6 +158,7 @@ struct Shared {
     pending: PendingRequests,
     shutdown_requested: bool,
     pid: Option<u32>,
+    spawned_at: Option<Instant>,
     capabilities: Option<Arc<lsp_types::ServerCapabilities>>,
 }
 
@@ -158,7 +170,8 @@ struct Inner {
     urgent: Sender<Outgoing>,
     queue: Sender<Outgoing>,
     events: Sender<ClientEvent>,
-    kill: Sender<()>,
+    /// Set once a killer thread has been started for the process.
+    kill_started: AtomicBool,
     /// Closed (never sent to) when the process has exited or failed to start.
     exited: (Sender<()>, Receiver<()>),
 }
@@ -175,34 +188,9 @@ impl LspClient {
     /// Messages sent before the handshake completes are queued and delivered
     /// after it. State changes and log lines arrive on the returned channel.
     pub fn start(config: ClientConfig, spawner: Spawner) -> (Self, Receiver<ClientEvent>) {
-        let (urgent, urgent_rx) = async_channel::unbounded();
-        let (queue, queue_rx) = async_channel::unbounded();
-        let (events, events_rx) = async_channel::unbounded();
-        let (kill, kill_rx) = async_channel::bounded(1);
-        let inner = Arc::new(Inner {
-            config,
-            shared: Mutex::new(Shared {
-                state: ServerState::Starting,
-                pending: PendingRequests::default(),
-                shutdown_requested: false,
-                pid: None,
-                capabilities: None,
-            }),
-            dead: AtomicBool::new(false),
-            urgent,
-            queue,
-            events,
-            kill,
-            exited: async_channel::bounded(1),
-        });
-        spawner(Box::pin(run(
-            inner.clone(),
-            spawner.clone(),
-            urgent_rx,
-            queue_rx,
-            kill_rx,
-        )));
-        (Self { inner }, events_rx)
+        let (inner, channels, events) = Inner::new(config);
+        spawner(Box::pin(run(inner.clone(), spawner.clone(), channels)));
+        (Self { inner }, events)
     }
 
     pub fn state(&self) -> ServerState {
@@ -333,10 +321,39 @@ impl LspClient {
         }
     }
 
-    /// Kills the process without the shutdown handshake.
-    #[cfg(test)]
-    pub fn kill(&self) {
-        self.inner.request_kill();
+    /// [`Self::shutdown`] for the moment the application quits: the server
+    /// is gone at most `grace` later, whatever state it is in.
+    ///
+    /// A healthy server gets its `shutdown` and `exit` and leaves within
+    /// milliseconds. A hung or stopped one would take the polite path's full
+    /// timeouts, which the application does not have when quitting (GPUI
+    /// waits 200 ms for quit handlers), and a process that is still alive
+    /// then outlives the application. So a watchdog kills it after `grace`.
+    ///
+    /// The watchdog is a plain thread on purpose: once the application has
+    /// decided to quit, nothing guarantees that an executor keeps polling
+    /// our tasks and timers.
+    pub fn shutdown_before_exit(
+        &self,
+        grace: Duration,
+    ) -> impl Future<Output = ()> + Send + 'static + use<> {
+        let watchdog = self.inner.clone();
+        let spawned = std::thread::Builder::new()
+            .name("lsp-exit-watchdog".into())
+            .spawn(move || {
+                std::thread::sleep(grace);
+                if !watchdog.kill_started.swap(true, Ordering::SeqCst) {
+                    watchdog.kill_blocking();
+                }
+            });
+        if spawned.is_err() {
+            // No thread to wait in: there is no time for politeness then.
+            self.inner.lock().shutdown_requested = true;
+            self.inner.request_kill();
+        }
+        // Ends when the process is gone: the kill fails the pending
+        // `shutdown` request and the polite path stops waiting.
+        self.shutdown()
     }
 
     /// Waits until the process is gone, up to `timeout`. Returns whether it is.
@@ -350,7 +367,41 @@ impl LspClient {
     }
 }
 
+/// The receiving ends of a client's channels, for the tasks that serve them.
+struct Channels {
+    urgent: Receiver<Outgoing>,
+    queue: Receiver<Outgoing>,
+}
+
 impl Inner {
+    fn new(config: ClientConfig) -> (Arc<Self>, Channels, Receiver<ClientEvent>) {
+        let (urgent, urgent_rx) = async_channel::unbounded();
+        let (queue, queue_rx) = async_channel::unbounded();
+        let (events, events_rx) = async_channel::unbounded();
+        let inner = Arc::new(Inner {
+            config,
+            shared: Mutex::new(Shared {
+                state: ServerState::Starting,
+                pending: PendingRequests::default(),
+                shutdown_requested: false,
+                pid: None,
+                spawned_at: None,
+                capabilities: None,
+            }),
+            dead: AtomicBool::new(false),
+            urgent,
+            queue,
+            events,
+            kill_started: AtomicBool::new(false),
+            exited: async_channel::bounded(1),
+        });
+        let channels = Channels {
+            urgent: urgent_rx,
+            queue: queue_rx,
+        };
+        (inner, channels, events_rx)
+    }
+
     fn lock(&self) -> MutexGuard<'_, Shared> {
         // A panic while holding the lock must not take the UI down with it.
         self.shared.lock().unwrap_or_else(PoisonError::into_inner)
@@ -379,24 +430,97 @@ impl Inner {
     }
 
     /// The connection is unusable: fail everything and get rid of the process.
-    fn fail(&self, reason: String, restartable: bool) {
+    fn fail(self: &Arc<Self>, reason: String, restartable: bool) {
         self.dead.store(true, Ordering::SeqCst);
-        let failed = self
-            .lock()
-            .pending
-            .close(RequestError::ServerGone(reason.clone()));
-        if self.transition(ServerState::Failed {
-            reason: reason.clone(),
-            restartable,
-        }) && failed > 0
+        let (failed, stopping) = {
+            let mut shared = self.lock();
+            let failed = shared
+                .pending
+                .close(RequestError::ServerGone(reason.clone()));
+            (failed, shared.shutdown_requested)
+        };
+        // After our own `shutdown` nothing the server does counts as a
+        // failure: the exit watcher reports `Stopped`. Without this, killing
+        // a server during its handshake raced with the handshake's own error
+        // path and sometimes ended in a restartable `Failed`.
+        if !stopping
+            && self.transition(ServerState::Failed {
+                reason: reason.clone(),
+                restartable,
+            })
+            && failed > 0
         {
             self.log(format!("{failed} pending request(s) failed: {reason}"));
         }
         self.request_kill();
     }
 
-    fn request_kill(&self) {
-        let _ = self.kill.try_send(());
+    /// Makes sure the process dies. Returns at once: the signal is sent by a
+    /// thread started for it (see [`Self::kill_blocking`] for why).
+    fn request_kill(self: &Arc<Self>) {
+        if self.kill_started.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let killer = self.clone();
+        let spawned = std::thread::Builder::new()
+            .name("lsp-kill".into())
+            .spawn(move || killer.kill_blocking());
+        if spawned.is_err() {
+            self.kill_started.store(false, Ordering::SeqCst);
+            self.log("cannot start a thread to kill the server process".into());
+        }
+    }
+
+    /// Sends SIGKILL until the system accepts it or the process is gone.
+    /// Blocks, possibly for seconds: for a dedicated thread only.
+    ///
+    /// One `kill` is not enough, and it must not run on the main thread or
+    /// on an executor. On the development machine (macOS 26.2 with two security
+    /// agents, both Endpoint Security clients) a SIGKILL sent to a
+    /// process 3 to 4 ms after its spawn blocks the caller for 12 s and
+    /// then fails with `EPERM`; the process lives on, and a second kill
+    /// succeeds. Measured in isolation, about once in 300 kills at that
+    /// moment; why, we did not find out. So:
+    ///
+    /// - a process younger than [`SPAWN_SETTLE`] is left alone first, which
+    ///   keeps the kill out of that moment;
+    /// - a refused kill is repeated every [`KILL_RETRY`].
+    fn kill_blocking(&self) {
+        let deadline = Instant::now() + KILL_LIMIT;
+        let mut refused = false;
+        // Until the exit watcher has reaped the process its pid stays ours;
+        // afterwards the number may belong to someone else.
+        while !self.has_exited() && Instant::now() < deadline {
+            let (pid, spawned_at) = {
+                let shared = self.lock();
+                (shared.pid, shared.spawned_at)
+            };
+            let (Some(pid), Some(spawned_at)) = (pid, spawned_at) else {
+                // Not spawned yet: the request arrived first.
+                std::thread::sleep(Duration::from_millis(2));
+                continue;
+            };
+            let settled_at = spawned_at + SPAWN_SETTLE;
+            if let Some(wait) = settled_at.checked_duration_since(Instant::now()) {
+                std::thread::sleep(wait);
+                continue;
+            }
+            match send_sigkill(pid) {
+                Ok(()) => return,
+                Err(error) => {
+                    if !refused {
+                        refused = true;
+                        self.log(format!(
+                            "the system refused to kill the server process ({error}); retrying"
+                        ));
+                    }
+                    std::thread::sleep(KILL_RETRY);
+                }
+            }
+        }
+        if !self.has_exited() {
+            self.log("the server process could not be killed".into());
+        }
     }
 
     fn has_exited(&self) -> bool {
@@ -419,7 +543,7 @@ impl Inner {
         .await
     }
 
-    fn enqueue(&self, lane: Lane, message: Outgoing) {
+    fn enqueue(self: &Arc<Self>, lane: Lane, message: Outgoing) {
         if self.dead.load(Ordering::SeqCst) {
             return;
         }
@@ -451,7 +575,10 @@ impl Inner {
         P: Serialize + Send + 'static,
     {
         let deadline = Instant::now() + timeout;
-        let registered = self.lock().pending.register().map(|(id, reply)| {
+        // The lock is released before the message is queued: on overflow
+        // `enqueue` fails the connection, which takes the same lock.
+        let registered = self.lock().pending.register();
+        let registered = registered.map(|(id, reply)| {
             // From here on, dropping the guard forgets the request and tells the server.
             let guard = PendingGuard {
                 inner: self.clone(),
@@ -526,7 +653,7 @@ impl Inner {
 
     /// Handles one message body from the server. An error means the stream
     /// cannot be trusted any more.
-    fn handle_frame(&self, body: &[u8]) -> Result<(), String> {
+    fn handle_frame(self: &Arc<Self>, body: &[u8]) -> Result<(), String> {
         let message =
             parse_message(body).map_err(|error| format!("invalid JSON-RPC message: {error}"))?;
         self.mark_responsive();
@@ -599,6 +726,49 @@ impl Inner {
     }
 }
 
+impl Inner {
+    /// The end of a client whose process was never started.
+    fn finish_without_process(&self) {
+        self.dead.store(true, Ordering::SeqCst);
+        let was_shutdown = {
+            let mut shared = self.lock();
+            shared.pending.close(RequestError::ServerGone(
+                "the server was stopped before it started".into(),
+            ));
+            shared.shutdown_requested
+        };
+        // A failure has set its own state already.
+        if was_shutdown {
+            self.transition(ServerState::Stopped);
+        }
+        let _ = self.urgent.try_send(Outgoing::Close);
+        self.exited.0.close();
+    }
+}
+
+/// Sends SIGKILL to a process by pid.
+fn send_sigkill(pid: u32) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        let pid = i32::try_from(pid)
+            .ok()
+            .and_then(rustix::process::Pid::from_raw)
+            .ok_or_else(|| std::io::Error::other("not a valid pid"))?;
+        match rustix::process::kill_process(pid, rustix::process::Signal::KILL) {
+            // No such process: it is gone, which is what was wanted.
+            Ok(()) | Err(rustix::io::Errno::SRCH) => Ok(()),
+            Err(error) => Err(error.into()),
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = pid;
+        Err(std::io::Error::other(
+            "killing by pid is not implemented here",
+        ))
+    }
+}
+
 /// Removes a request from the table when its future ends early, and tells
 /// the server it may stop working on it.
 struct PendingGuard {
@@ -626,21 +796,24 @@ impl Drop for PendingGuard {
 }
 
 /// Owns the process: starts it, starts the I/O tasks, waits for the exit.
-async fn run(
-    inner: Arc<Inner>,
-    spawner: Spawner,
-    urgent: Receiver<Outgoing>,
-    queue: Receiver<Outgoing>,
-    kill: Receiver<()>,
-) {
+async fn run(inner: Arc<Inner>, spawner: Spawner, channels: Channels) {
+    let Channels { urgent, queue } = channels;
     let command = &inner.config.command;
+    if inner.kill_started.load(Ordering::SeqCst) {
+        // Stopped or failed before there was a process: do not start one
+        // only to kill it.
+        inner.finish_without_process();
+        return;
+    }
     inner.log(format!(
         "starting {} {}",
         command.program.display(),
         command.args.join(" ")
     ));
 
-    // The process dies with the application even without a clean shutdown.
+    // `kill_on_drop` covers one case only: this task being dropped while the
+    // application keeps running (an executor torn down). It does nothing when
+    // the application process exits; that is `shutdown_before_exit`'s job.
     let spawned = Command::new(&command.program)
         .args(&command.args)
         .current_dir(&inner.config.root)
@@ -660,34 +833,26 @@ async fn run(
             return;
         }
     };
-    let (Some(stdin), Some(stdout), Some(stderr)) =
-        (child.stdin.take(), child.stdout.take(), child.stderr.take())
-    else {
-        inner.fail("server process has no stdio pipes".into(), false);
-        let _ = child.kill();
-        inner.exited.0.close();
-        return;
-    };
-    inner.lock().pid = Some(child.id());
+    {
+        let mut shared = inner.lock();
+        shared.pid = Some(child.id());
+        shared.spawned_at = Some(Instant::now());
+    }
     inner.log(format!("server process started, pid {}", child.id()));
 
-    spawner(Box::pin(write_loop(inner.clone(), stdin, urgent, queue)));
-    spawner(Box::pin(read_loop(inner.clone(), stdout)));
-    spawner(Box::pin(stderr_loop(inner.clone(), stderr)));
-    spawner(Box::pin(handshake(inner.clone())));
-
-    let exit = future::or(async { Some(child.status().await) }, async {
-        let _ = kill.recv().await;
-        None
-    })
-    .await;
-    let status = match exit {
-        Some(status) => status,
-        None => {
-            let _ = child.kill();
-            child.status().await
+    match (child.stdin.take(), child.stdout.take(), child.stderr.take()) {
+        (Some(stdin), Some(stdout), Some(stderr)) => {
+            spawner(Box::pin(write_loop(inner.clone(), stdin, urgent, queue)));
+            spawner(Box::pin(read_loop(inner.clone(), stdout)));
+            spawner(Box::pin(stderr_loop(inner.clone(), stderr)));
+            spawner(Box::pin(handshake(inner.clone())));
         }
-    };
+        _ => inner.fail("server process has no stdio pipes".into(), false),
+    }
+
+    // Killing is not done here: `kill` can block for seconds (see
+    // `Inner::kill_blocking`), and this task runs on a shared executor.
+    let status = child.status().await;
     inner.on_exit(status);
 }
 
@@ -738,7 +903,7 @@ async fn handshake(inner: Arc<Inner>) {
 
 async fn write_loop(
     inner: Arc<Inner>,
-    mut stdin: ChildStdin,
+    mut stdin: impl AsyncWrite + Unpin,
     urgent: Receiver<Outgoing>,
     queue: Receiver<Outgoing>,
 ) {
@@ -771,8 +936,13 @@ async fn write_loop(
         }
         .await;
         if let Err(error) = written {
-            if !inner.has_exited() {
-                inner.log(format!("writing to the server failed: {error}"));
+            // Usually the process is dying and its exit status says more than
+            // a broken pipe, so the exit watcher gets a moment to report it.
+            // A process that lives on without reading is useless: without
+            // failing here it would stay `Running` and every request would
+            // wait for its full timeout.
+            if !inner.wait_for_exit(EXIT_GRACE).await {
+                inner.fail(format!("writing to the server failed: {error}"), true);
             }
             break;
         }
@@ -815,25 +985,70 @@ async fn stderr_loop(inner: Arc<Inner>, stderr: ChildStderr) {
     // blocks on a full pipe.
     let mut reader = BufReader::new(stderr);
     let mut line = Vec::new();
-    let mut forwarded = 0;
-    loop {
-        line.clear();
-        match reader.read_until(b'\n', &mut line).await {
-            Ok(0) | Err(_) => break,
-            Ok(_) => {}
-        }
-        if forwarded == MAX_STDERR_LINES {
-            continue;
-        }
-        forwarded += 1;
-        if forwarded == MAX_STDERR_LINES {
-            inner.log("stderr: further output is not shown".into());
-            continue;
-        }
+    let mut budget = StderrBudget::default();
+    while let Ok(true) = read_line_capped(&mut reader, MAX_STDERR_LINE_BYTES, &mut line).await {
         let text = String::from_utf8_lossy(&line);
         let text = text.trim_end();
-        if !text.is_empty() {
-            inner.log(format!("stderr: {text}"));
+        if text.is_empty() {
+            continue;
+        }
+        match budget.admit() {
+            StderrLine::Forward => inner.log(format!("stderr: {text}")),
+            StderrLine::Notice => inner.log("stderr: further output is not shown".into()),
+            StderrLine::Drop => {}
+        }
+    }
+}
+
+/// Reads one line into `line`, keeping at most `max` bytes of it: the rest
+/// of a longer line is consumed and thrown away, so memory stays bounded
+/// whatever the server writes. Returns `false` at the end of the stream.
+async fn read_line_capped(
+    reader: &mut (impl AsyncBufRead + Unpin),
+    max: usize,
+    line: &mut Vec<u8>,
+) -> std::io::Result<bool> {
+    line.clear();
+    let mut read_any = false;
+    loop {
+        let available = reader.fill_buf().await?;
+        if available.is_empty() {
+            return Ok(read_any);
+        }
+        read_any = true;
+        let newline = available.iter().position(|byte| *byte == b'\n');
+        let part = &available[..newline.unwrap_or(available.len())];
+        let room = max.saturating_sub(line.len());
+        line.extend_from_slice(&part[..part.len().min(room)]);
+        let consumed = part.len() + usize::from(newline.is_some());
+        reader.consume(consumed);
+        if newline.is_some() {
+            return Ok(true);
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum StderrLine {
+    Forward,
+    /// The one line that says the rest is hidden.
+    Notice,
+    Drop,
+}
+
+/// Lets the first [`MAX_STDERR_LINES`] lines of a server run into the log.
+#[derive(Default)]
+struct StderrBudget {
+    seen: usize,
+}
+
+impl StderrBudget {
+    fn admit(&mut self) -> StderrLine {
+        self.seen = self.seen.saturating_add(1);
+        match self.seen {
+            seen if seen <= MAX_STDERR_LINES => StderrLine::Forward,
+            seen if seen == MAX_STDERR_LINES + 1 => StderrLine::Notice,
+            _ => StderrLine::Drop,
         }
     }
 }
@@ -957,6 +1172,239 @@ mod tests {
         assert_eq!(server_message(&json!({"type": 1})), None);
         assert_eq!(server_message(&json!({"type": 1, "message": "\n\n"})), None);
         assert_eq!(server_message(&json!(null)), None);
+    }
+
+    fn test_inner() -> (Arc<Inner>, Channels, Receiver<ClientEvent>) {
+        let command = ServerCommand {
+            program: PathBuf::from("/nonexistent/never-started"),
+            args: Vec::new(),
+        };
+        Inner::new(ClientConfig::new(command, std::env::temp_dir()))
+    }
+
+    /// A pipe whose other end is closed.
+    struct BrokenPipe;
+
+    impl AsyncWrite for BrokenPipe {
+        fn poll_write(
+            self: Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+            _: &[u8],
+        ) -> std::task::Poll<std::io::Result<usize>> {
+            std::task::Poll::Ready(Err(std::io::ErrorKind::BrokenPipe.into()))
+        }
+
+        fn poll_flush(
+            self: Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Ready(Ok(()))
+        }
+
+        fn poll_close(
+            self: Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Ready(Ok(()))
+        }
+    }
+
+    /// Review finding: a failed write ended the writer silently, the server
+    /// stayed `Running` and every request waited for its full timeout.
+    #[test]
+    fn rel_1_a_failed_write_to_a_live_server_fails_the_connection() {
+        let (inner, channels, _events) = test_inner();
+        let request = inner.start_request(
+            Lane::Urgent,
+            "initialize",
+            Value::Null,
+            Duration::from_secs(30),
+        );
+
+        let started = Instant::now();
+        future::block_on(write_loop(
+            inner.clone(),
+            BrokenPipe,
+            channels.urgent,
+            channels.queue,
+        ));
+        // The exit watcher gets `EXIT_GRACE` to report a dying process first.
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed >= EXIT_GRACE && elapsed < EXIT_GRACE * 3,
+            "{elapsed:?}"
+        );
+
+        let state = inner.lock().state.clone();
+        let ServerState::Failed {
+            reason,
+            restartable,
+        } = state
+        else {
+            panic!("expected a failure, got {state:?}");
+        };
+        assert!(restartable);
+        assert!(
+            reason.starts_with("writing to the server failed"),
+            "{reason}"
+        );
+        // The waiting request is answered now, not after its 30 s.
+        let answer = future::block_on(request);
+        assert!(
+            matches!(answer, Err(RequestError::ServerGone(_))),
+            "{answer:?}"
+        );
+    }
+
+    #[test]
+    fn rel_1_a_failed_write_to_an_exited_server_leaves_the_verdict_to_the_exit_watcher() {
+        let (inner, channels, _events) = test_inner();
+        let _request = inner.start_request(
+            Lane::Urgent,
+            "initialize",
+            Value::Null,
+            Duration::from_secs(30),
+        );
+        // The process is known to be gone: what `on_exit` does last.
+        inner.exited.0.close();
+
+        let started = Instant::now();
+        future::block_on(write_loop(
+            inner.clone(),
+            BrokenPipe,
+            channels.urgent,
+            channels.queue,
+        ));
+        assert!(
+            started.elapsed() < EXIT_GRACE,
+            "no waiting when the exit is known"
+        );
+        assert_eq!(
+            inner.lock().state,
+            ServerState::Starting,
+            "not this task's call"
+        );
+    }
+
+    /// Review finding: `shutdown` during the handshake kills the process, and
+    /// then two things report at once: the exit watcher (`Stopped`) and the
+    /// handshake's error path (`Failed`, restartable). Whichever came first
+    /// won, so 7 of 150 shutdowns ended as a failure. Both orders are pinned here.
+    #[test]
+    fn rel_1_a_failure_after_our_own_shutdown_still_ends_in_stopped() {
+        for failure_first in [true, false] {
+            let (inner, _channels, events) = test_inner();
+            let request = inner.start_request(
+                Lane::Urgent,
+                "initialize",
+                Value::Null,
+                Duration::from_secs(30),
+            );
+            // What `shutdown` does before it kills a server that is still starting.
+            inner.lock().shutdown_requested = true;
+            inner.transition(ServerState::Stopping);
+
+            let handshake_fails =
+                || inner.fail("initialize failed: connection closed".into(), true);
+            let process_exits = || inner.on_exit(Err(std::io::Error::other("killed")));
+            if failure_first {
+                handshake_fails();
+                process_exits();
+            } else {
+                process_exits();
+                handshake_fails();
+            }
+
+            assert_eq!(
+                inner.lock().state,
+                ServerState::Stopped,
+                "failure first: {failure_first}"
+            );
+            let mut states = Vec::new();
+            while let Ok(event) = events.try_recv() {
+                if let ClientEvent::State(state) = event {
+                    states.push(state);
+                }
+            }
+            assert_eq!(
+                states,
+                [ServerState::Stopping, ServerState::Stopped],
+                "failure first: {failure_first}"
+            );
+            let answer = future::block_on(request);
+            assert!(
+                matches!(answer, Err(RequestError::ServerGone(_))),
+                "{answer:?}"
+            );
+        }
+    }
+
+    /// Without a shutdown the same failure is a failure.
+    #[test]
+    fn rel_1_a_failure_without_shutdown_is_reported_as_failed() {
+        let (inner, _channels, _events) = test_inner();
+        inner.fail("initialize failed: connection closed".into(), true);
+        inner.on_exit(Err(std::io::Error::other("killed")));
+        assert_eq!(
+            inner.lock().state,
+            ServerState::Failed {
+                reason: "initialize failed: connection closed".into(),
+                restartable: true,
+            }
+        );
+    }
+
+    /// Review finding: `read_until` buffered a line without a newline with no
+    /// limit (348 MB of memory for 400 MB of output).
+    #[test]
+    fn rel_1_an_endless_stderr_line_is_read_without_buffering_it() {
+        let mut output = vec![b'x'; 4 * 1024 * 1024];
+        output.extend_from_slice("\nвторая строка 👋\n\nlast without newline".as_bytes());
+        // A small buffer, as a pipe delivers: the long line arrives in many pieces.
+        let mut reader = BufReader::with_capacity(4096, futures_lite::io::Cursor::new(output));
+        let mut line = Vec::new();
+        let mut next = |line: &mut Vec<u8>| {
+            future::block_on(read_line_capped(&mut reader, MAX_STDERR_LINE_BYTES, line)).unwrap()
+        };
+
+        assert!(next(&mut line));
+        assert_eq!(line.len(), MAX_STDERR_LINE_BYTES, "cut at the limit");
+        assert!(
+            line.capacity() < 4 * MAX_STDERR_LINE_BYTES,
+            "{}",
+            line.capacity()
+        );
+        assert!(next(&mut line));
+        assert_eq!(
+            line,
+            "вторая строка 👋".as_bytes(),
+            "the next line is intact"
+        );
+        assert!(next(&mut line));
+        assert!(line.is_empty());
+        assert!(next(&mut line));
+        assert_eq!(line, b"last without newline");
+        assert!(!next(&mut line), "end of the stream");
+        assert!(!next(&mut line));
+    }
+
+    #[test]
+    fn rel_1_exactly_the_first_200_stderr_lines_are_forwarded_then_one_notice() {
+        let mut budget = StderrBudget::default();
+        let verdicts: Vec<StderrLine> =
+            (0..MAX_STDERR_LINES + 50).map(|_| budget.admit()).collect();
+        assert_eq!(MAX_STDERR_LINES, 200);
+        assert!(
+            verdicts[..200]
+                .iter()
+                .all(|verdict| *verdict == StderrLine::Forward)
+        );
+        assert_eq!(verdicts[200], StderrLine::Notice);
+        assert!(
+            verdicts[201..]
+                .iter()
+                .all(|verdict| *verdict == StderrLine::Drop)
+        );
     }
 
     #[test]

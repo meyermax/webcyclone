@@ -161,27 +161,32 @@ fn incremental_change(
 pub mod model {
     use lsp_types::{Position, TextDocumentContentChangeEvent};
 
-    /// Byte offset of a UTF-16 position, by walking the string.
+    /// Byte offset of a UTF-16 position, by walking the string. Lines end at
+    /// `\n`, `\r\n` or a lone `\r`, as the protocol defines them.
     pub fn utf16_position_to_offset(text: &str, position: Position) -> usize {
+        let bytes = text.as_bytes();
         let mut line_start = 0;
         for _ in 0..position.line {
-            match text[line_start..].find('\n') {
-                Some(newline) => line_start += newline + 1,
-                None => return text.len(),
+            let Some(found) = bytes[line_start..]
+                .iter()
+                .position(|byte| matches!(byte, b'\n' | b'\r'))
+            else {
+                return text.len();
+            };
+            line_start += found + 1;
+            if bytes[line_start - 1] == b'\r' && bytes.get(line_start) == Some(&b'\n') {
+                line_start += 1;
             }
         }
-        let line_end = text[line_start..]
-            .find('\n')
-            .map_or(text.len(), |newline| line_start + newline);
 
         let mut units = 0;
-        for (index, character) in text[line_start..line_end].char_indices() {
-            if units >= position.character as usize {
+        for (index, character) in text[line_start..].char_indices() {
+            if matches!(character, '\n' | '\r') || units >= position.character as usize {
                 return line_start + index;
             }
             units += character.len_utf16();
         }
-        line_end
+        text.len()
     }
 
     pub fn apply_changes(text: &mut String, changes: &[TextDocumentContentChangeEvent]) {
@@ -316,6 +321,49 @@ mod tests {
             assert_eq!(server, editor, "after step {index}");
         }
         assert_eq!(sync.server_len(), editor.len());
+    }
+
+    /// The server counts a lone `\r` as a line break and the editor does
+    /// not: ranges must use the server's line numbers.
+    #[test]
+    fn nav_2_did_change_after_a_lone_carriage_return_uses_the_servers_lines() {
+        let mut editor = String::from("let a = 'привет 👋';\rlet b = a;\r\nlet c = b;\n");
+        let mut server = editor.clone();
+        let mut sync = DocumentSync::new(uri(), "typescript", Rope::from(editor.as_str()));
+
+        // Insert after `b` on the server's line 1, which is the editor's row 0.
+        let at = editor.find(" = a;").unwrap();
+        let (edit, after) = replace(&editor, at..at, "eta");
+        assert_eq!(edit.start_position.row, 0, "the editor's row");
+        let params = sync.did_change(&[(edit, after)]).unwrap();
+        let expected = Position::new(1, 5);
+        assert_eq!(
+            params.content_changes[0].range,
+            Some(lsp_types::Range::new(expected, expected))
+        );
+        editor.replace_range(at..at, "eta");
+        apply_changes(&mut server, &params.content_changes);
+        assert_eq!(server, editor);
+
+        // Replace across the lone `\r`, then edit after the `\r\n`.
+        let start = editor.find(";\rlet beta").unwrap();
+        let range = start..start + ";\r".len();
+        let (edit, after) = replace(&editor, range.clone(), "; ");
+        let params = sync.did_change(&[(edit, after)]).unwrap();
+        editor.replace_range(range, "; ");
+        apply_changes(&mut server, &params.content_changes);
+        assert_eq!(server, editor);
+
+        let at = editor.find("c = b").unwrap();
+        let (edit, after) = replace(&editor, at..at + 1, "гамма");
+        let params = sync.did_change(&[(edit, after)]).unwrap();
+        assert_eq!(
+            params.content_changes[0].range.unwrap().start,
+            Position::new(1, 4)
+        );
+        editor.replace_range(at..at + 1, "гамма");
+        apply_changes(&mut server, &params.content_changes);
+        assert_eq!(server, editor);
     }
 
     #[test]

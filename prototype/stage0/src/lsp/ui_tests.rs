@@ -24,7 +24,7 @@ use super::{
     client::{ClientConfig, LspClient, ServerState},
     position::offset_to_lsp,
     service::MAX_RESTARTS,
-    testing::{MockState, mock_server},
+    testing::{KillOnDrop, MockState, mock_server, process_alive, signal as send_signal},
 };
 use crate::workspace::Workspace;
 
@@ -220,20 +220,19 @@ fn menu_labels(cx: &mut TestAppContext, editor: &Entity<EditorState>) -> Option<
 }
 
 fn signal(pid: u32, signal: &str) {
-    let status = std::process::Command::new("kill")
-        .args([signal, &pid.to_string()])
-        .status()
-        .expect("run kill");
-    assert!(status.success(), "kill {signal} {pid} failed");
+    assert!(send_signal(pid, signal), "kill {signal} {pid} failed");
 }
 
-/// Ends the server when a test is over, also after a failed assertion.
-struct KillOnDrop(LspClient);
+/// Guard for the fixture's server: see [`KillOnDrop`].
+fn kill_on_drop(cx: &mut TestAppContext, fixture: &Fixture) -> KillOnDrop {
+    let pid = client(cx, fixture).pid();
+    KillOnDrop(pid.expect("the server process was started"))
+}
 
-impl Drop for KillOnDrop {
-    fn drop(&mut self) {
-        self.0.kill();
-    }
+fn median(samples: &[Duration]) -> Duration {
+    let mut sorted = samples.to_vec();
+    sorted.sort();
+    sorted[sorted.len() / 2]
 }
 
 #[gpui_kit::test]
@@ -244,7 +243,7 @@ async fn nav_2_typing_in_the_editor_shows_filtered_completions_and_inserts_one(
     let main = fixture.main();
     let editor = open_file(cx, &fixture, &main);
     wait_for_state(cx, &fixture, ServerState::Running);
-    let _cleanup = KillOnDrop(client(cx, &fixture));
+    let _cleanup = kill_on_drop(cx, &fixture);
 
     // Type after `const x = ` on line 1, below a line with an emoji and Cyrillic.
     let at = MAIN.rfind('\n').unwrap();
@@ -349,7 +348,7 @@ async fn nav_2_ctrl_space_opens_the_menu_and_the_dot_is_sent_as_a_trigger_charac
     let main = fixture.main();
     let editor = open_file(cx, &fixture, &main);
     wait_for_state(cx, &fixture, ServerState::Running);
-    let _cleanup = KillOnDrop(client(cx, &fixture));
+    let _cleanup = kill_on_drop(cx, &fixture);
 
     // After the emoji and the Cyrillic comment on line 0.
     let at = MAIN.find('\n').unwrap();
@@ -404,7 +403,7 @@ async fn nav_2_a_text_replaced_without_edit_events_is_sent_in_full_before_a_requ
     let main = fixture.main();
     let editor = open_file(cx, &fixture, &main);
     wait_for_state(cx, &fixture, ServerState::Running);
-    let _cleanup = KillOnDrop(client(cx, &fixture));
+    let _cleanup = kill_on_drop(cx, &fixture);
     let uri = format!("file://{}", main.display());
 
     // `set_value` replaces the document without reporting an edit.
@@ -446,11 +445,22 @@ async fn nav_3_cmd_b_opens_the_definition_in_another_tab_at_the_utf16_column(
     let (main, defs) = (fixture.main(), fixture.defs());
     let editor = open_file(cx, &fixture, &main);
     wait_for_state(cx, &fixture, ServerState::Running);
-    let _cleanup = KillOnDrop(client(cx, &fixture));
+    let _cleanup = kill_on_drop(cx, &fixture);
 
-    let on_wave = MAIN.find("wave").unwrap() + 1;
-    caret_to(cx, &editor, on_wave);
-    cx.update(|cx| assert!(fixture.workspace.read(cx).editor_panel(&defs).is_none()));
+    // The caret stands in `привет`, after the emoji: UTF-16 column 24,
+    // character column 23, byte column 28.
+    let in_comment = MAIN.find("привет").unwrap() + "пр".len();
+    caret_to(cx, &editor, in_comment);
+    cx.update(|cx| {
+        let state = editor.read(cx);
+        assert_eq!(state.cursor_position().character, 23, "character column");
+        assert_eq!(
+            state.text().offset_to_point(state.cursor()).column,
+            28,
+            "byte column"
+        );
+        assert!(fixture.workspace.read(cx).editor_panel(&defs).is_none());
+    });
 
     // WebStorm's Go to Declaration key on macOS.
     press(cx, &fixture, "cmd-b");
@@ -504,7 +514,10 @@ async fn nav_3_cmd_b_opens_the_definition_in_another_tab_at_the_utf16_column(
         format!("file://{}", main.display())
     );
     assert_eq!(params["position"]["line"], 0);
-    assert_eq!(params["position"]["character"], 7);
+    assert_eq!(
+        params["position"]["character"], 24,
+        "UTF-16, not characters or bytes"
+    );
     // The newly opened file was announced to the server too.
     assert!(state["documents"][format!("file://{}", defs.display())].is_object());
 
@@ -538,7 +551,7 @@ async fn nav_3_revealing_a_far_position_scrolls_it_into_view(cx: &mut TestAppCon
     std::fs::write(&long, &text).unwrap();
     let editor = open_file(cx, &fixture, &long);
     wait_for_state(cx, &fixture, ServerState::Running);
-    let _cleanup = KillOnDrop(client(cx, &fixture));
+    let _cleanup = kill_on_drop(cx, &fixture);
 
     cx.update_window(fixture.handle, |_, window, cx| {
         window.render_frame(cx);
@@ -675,7 +688,7 @@ async fn ar_4_typing_is_not_delayed_by_a_server_stopped_with_sigstop(cx: &mut Te
     let editor = open_file(cx, &fixture, &main);
     wait_for_state(cx, &fixture, ServerState::Running);
     let client = client(cx, &fixture);
-    let _cleanup = KillOnDrop(client.clone());
+    let _cleanup = kill_on_drop(cx, &fixture);
     let uri = format!("file://{}", main.display());
 
     let at = MAIN.rfind('\n').unwrap();
@@ -702,12 +715,25 @@ async fn ar_4_typing_is_not_delayed_by_a_server_stopped_with_sigstop(cx: &mut Te
     let slowest_live = live.iter().max().unwrap();
     let slowest_frozen = frozen.iter().max().unwrap();
     eprintln!(
-        "AR-4 (headless, debug build): slowest keystroke {slowest_live:?} with a live server, \
-         {slowest_frozen:?} with a stopped one"
+        "AR-4 (headless, debug build): keystroke median {:?} and slowest {slowest_live:?} with a \
+         live server, median {:?} and slowest {slowest_frozen:?} with a stopped one",
+        median(&live),
+        median(&frozen),
+    );
+    // A keystroke here takes a few milliseconds. Two bounds, because they
+    // catch different regressions (the first version of this test accepted
+    // a 300 ms stall per keystroke):
+    // - absolute, for a handler that got slow whatever the server does;
+    // - relative, for a handler that waits for the server: it would only be
+    //   slow while the server is stopped.
+    const STALL: Duration = Duration::from_millis(100);
+    assert!(
+        *slowest_live < STALL && *slowest_frozen < STALL,
+        "a keystroke stalled: live {live:?}, stopped {frozen:?}"
     );
     assert!(
-        *slowest_frozen < REQUEST_TIMEOUT / 3,
-        "a keystroke waited for the stopped server: {frozen:?}"
+        median(&frozen) < median(&live) * 4 + Duration::from_millis(10),
+        "typing is slower while the server is stopped: live {live:?}, stopped {frozen:?}"
     );
     // Every keystroke is in the editor at once.
     let text = cx.update(|cx| editor.read(cx).text().to_string());
@@ -729,4 +755,43 @@ async fn ar_4_typing_is_not_delayed_by_a_server_stopped_with_sigstop(cx: &mut Te
     assert_eq!(state["documents"][&uri]["text"], expected);
     wait_for_log(cx, &fixture, "lsp: state: running");
     assert_eq!(client.state(), ServerState::Running);
+}
+
+/// Review finding: after Cmd+Q a hung or stopped server was left running,
+/// with launchd as its parent. Quit handlers have 200 ms in GPUI; the polite
+/// shutdown alone can take seconds.
+#[gpui_kit::test]
+async fn rel_1_quitting_the_application_does_not_leave_a_stopped_server_behind(
+    cx: &mut TestAppContext,
+) {
+    let fixture = open_project(cx, "normal", |_| {});
+    let main = fixture.main();
+    open_file(cx, &fixture, &main);
+    wait_for_state(cx, &fixture, ServerState::Running);
+    let pid = client(cx, &fixture).pid().unwrap();
+    let _cleanup = KillOnDrop(pid);
+
+    signal(pid, "-STOP");
+    assert!(process_alive(pid));
+
+    // What GPUI does on Cmd+Q: run the quit handlers, wait `SHUTDOWN_TIMEOUT`.
+    let started = Instant::now();
+    cx.quit();
+
+    // From here on nothing polls our tasks: only what was arranged
+    // synchronously, or on plain threads, can still happen.
+    let deadline = started + Duration::from_secs(2);
+    while process_alive(pid) {
+        assert!(
+            Instant::now() < deadline,
+            "the stopped server outlived the application's quit"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let elapsed = started.elapsed();
+    eprintln!("REL-1: stopped server gone {elapsed:?} after quit");
+    assert!(
+        elapsed < gpui_kit::SHUTDOWN_TIMEOUT + Duration::from_millis(50),
+        "killed too late for GPUI's quit budget: {elapsed:?}"
+    );
 }

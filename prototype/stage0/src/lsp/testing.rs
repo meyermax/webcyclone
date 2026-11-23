@@ -43,6 +43,42 @@ pub fn mock_server(scenario: &str) -> ServerCommand {
     }
 }
 
+/// Whether a process still runs, asked from the system rather than from the
+/// client under test. A zombie (killed, not yet reaped) counts as gone.
+pub fn process_alive(pid: u32) -> bool {
+    let output = std::process::Command::new("ps")
+        .args(["-o", "state=", "-p", &pid.to_string()])
+        .output()
+        .expect("run ps");
+    let state = String::from_utf8_lossy(&output.stdout);
+    let state = state.trim();
+    !state.is_empty() && !state.starts_with('Z')
+}
+
+/// Sends a signal with `kill`, for example `-STOP`. Returns whether it was delivered.
+pub fn signal(pid: u32, signal: &str) -> bool {
+    std::process::Command::new("kill")
+        .args([signal, &pid.to_string()])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+/// Ends a server process when a test is over, also after a failed assertion
+/// and also when the server is stopped with SIGSTOP.
+///
+/// The signal is sent from here, synchronously and by pid: after a panic
+/// nobody polls the client's tasks any more, and a failing test may hold the
+/// client's own lock. (The first version only queued a kill request, and
+/// failed tests left stopped servers behind.)
+pub struct KillOnDrop(pub u32);
+
+impl Drop for KillOnDrop {
+    fn drop(&mut self) {
+        signal(self.0, "-KILL");
+    }
+}
+
 /// The mock's own request: everything it has received so far.
 pub enum MockState {}
 

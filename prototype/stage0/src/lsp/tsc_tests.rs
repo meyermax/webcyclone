@@ -11,7 +11,7 @@
 use std::time::{Duration, Instant};
 
 use futures_lite::future::block_on;
-use gpui_kit::component::input::Rope;
+use gpui_kit::component::input::{InputEdit, Rope, RopeExt as _};
 use lsp_types::{
     CompletionParams, CompletionResponse, GotoDefinitionParams, GotoDefinitionResponse, Position,
     TextDocumentIdentifier, TextDocumentPositionParams, Uri,
@@ -149,37 +149,31 @@ impl Session {
     }
 }
 
-#[test]
-#[ignore = "needs the server binary: sh scripts/fetch-ts-lsp.sh"]
-fn tsc_nav_2_completion_after_an_incremental_edit_lists_members() {
-    let mut session = open_main();
-
-    // Type `admin.` on a new line at the end, as an incremental change whose
-    // range lies after lines with Cyrillic and emoji.
-    let before = Rope::from(session.text.as_str());
-    let insert_at = session.text.len();
-    let typed = "admin.";
-    let after_text = format!("{}{typed}", session.text);
-    let after = Rope::from(after_text.as_str());
-    let edit = gpui_kit::component::input::InputEdit {
-        start_byte: insert_at,
-        old_end_byte: insert_at,
-        new_end_byte: insert_at + typed.len(),
-        start_position: gpui_kit::component::input::RopeExt::offset_to_point(&before, insert_at),
-        old_end_position: gpui_kit::component::input::RopeExt::offset_to_point(&before, insert_at),
-        new_end_position: gpui_kit::component::input::RopeExt::offset_to_point(
-            &after,
-            after_text.len(),
-        ),
+/// The edit the editor reports for replacing `range` of `before` with `new_text`.
+fn replacement(before: &str, range: std::ops::Range<usize>, new_text: &str) -> (InputEdit, Rope) {
+    let old = Rope::from(before);
+    let mut after = before.to_string();
+    after.replace_range(range.clone(), new_text);
+    let new = Rope::from(after.as_str());
+    let new_end = range.start + new_text.len();
+    let edit = InputEdit {
+        start_byte: range.start,
+        old_end_byte: range.end,
+        new_end_byte: new_end,
+        start_position: old.offset_to_point(range.start),
+        old_end_position: old.offset_to_point(range.end),
+        new_end_position: new.offset_to_point(new_end),
     };
-    let change = session.sync.did_change(&[(edit, after)]).unwrap();
-    println!("didChange: {}", serde_json::to_string(&change).unwrap());
-    session.client.notify::<DidChangeTextDocument>(change);
-    session.text = after_text;
+    (edit, new)
+}
 
+fn completion_labels(client: &LspClient, uri: &Uri, position: Position) -> Vec<String> {
     let started = Instant::now();
-    let response = block_on(session.client.request::<Completion>(CompletionParams {
-        text_document_position: session.position_params(session.text.len()),
+    let response = block_on(client.request::<Completion>(CompletionParams {
+        text_document_position: TextDocumentPositionParams {
+            text_document: TextDocumentIdentifier { uri: uri.clone() },
+            position,
+        },
         work_done_progress_params: Default::default(),
         partial_result_params: Default::default(),
         context: None,
@@ -192,23 +186,140 @@ fn tsc_nav_2_completion_after_an_incremental_edit_lists_members() {
         Some(CompletionResponse::List(list)) => ("CompletionList", list.items),
         None => ("null", Vec::new()),
     };
-    let labels: Vec<&str> = items.iter().map(|item| item.label.as_str()).collect();
+    let labels: Vec<String> = items.iter().map(|item| item.label.clone()).collect();
     println!(
-        "completion ({form}) in {} ms: {} items: {labels:?}",
+        "completion ({form}) at {}:{} in {} ms: {} items: {:?}",
+        position.line,
+        position.character,
         elapsed.as_millis(),
-        items.len()
+        items.len(),
+        &labels[..labels.len().min(8)]
     );
     if let Some(item) = items.first() {
         println!("first item: {}", serde_json::to_string(item).unwrap());
     }
+    labels
+}
+
+#[test]
+#[ignore = "needs the server binary: sh scripts/fetch-ts-lsp.sh"]
+fn tsc_nav_2_completion_after_an_incremental_edit_lists_members() {
+    let mut session = open_main();
+
+    // Type ` admin.;` at the end of the line that starts with an emoji and
+    // Cyrillic text. The range of the change is where the units differ:
+    // UTF-16 column 52, character column 51, byte column 60. A client that
+    // sent another unit would corrupt the server's copy of the line, and the
+    // server would not see `admin.` there.
+    let line_end = session.text.find("greet(admin);").unwrap() + "greet(admin);".len();
+    let typed = " admin.;";
+    let (edit, after) = replacement(&session.text, line_end..line_end, typed);
+    assert_eq!(
+        (edit.start_position.row, edit.start_position.column),
+        (6, 60)
+    );
+    let change = session.sync.did_change(&[(edit, after.clone())]).unwrap();
+    println!("didChange: {}", serde_json::to_string(&change).unwrap());
+    let at = Position::new(6, 52);
+    assert_eq!(
+        change.content_changes[0].range,
+        Some(lsp_types::Range::new(at, at))
+    );
+    session.client.notify::<DidChangeTextDocument>(change);
+    session.text = after.to_string();
+
+    // Between the dot and the semicolon.
+    let after_dot = line_end + " admin.".len();
+    let position = session.position_params(after_dot).position;
+    assert_eq!(position, Position::new(6, 59));
+    let labels = completion_labels(&session.client, &session.uri, position);
     // The members of `User`, and nothing global: the server saw `admin.`.
     for member in ["displayName", "greeting", "id"] {
         assert!(
-            labels.contains(&member),
+            labels.iter().any(|label| label == member),
             "{member} is missing from {labels:?}"
         );
     }
-    assert!(!labels.contains(&"console"), "{labels:?}");
+    assert!(!labels.iter().any(|label| label == "console"), "{labels:?}");
+
+    session.finish();
+}
+
+/// Review finding: `tsc --lsp` counts a lone `\r` as a line break, as the
+/// protocol says; the editor's rope does not. This test holds the server to
+/// that and our conversion to the server.
+#[test]
+#[ignore = "needs the server binary: sh scripts/fetch-ts-lsp.sh"]
+fn tsc_nav_3_a_lone_carriage_return_is_a_line_break_for_the_server() {
+    let session = open_main();
+    let client = &session.client;
+
+    // A document that exists only in the editor, with lone `\r` line breaks.
+    let mut text = String::from(
+        "const первый = { имя: 'a' }; // 👋\rconst второй = первый;\rexport const третий = второй;\n",
+    );
+    let uri = path_to_uri(&fixture_project().join("src/carriage.ts")).unwrap();
+    let mut sync = DocumentSync::new(uri.clone(), "typescript", Rope::from(text.as_str()));
+    client.notify_lazy::<DidOpenTextDocument, _>(sync.did_open());
+
+    let definition_of = |text: &str, offset: usize| -> std::ops::Range<usize> {
+        let rope = Rope::from(text);
+        let position = offset_to_lsp(&rope, offset);
+        let response = block_on(client.request::<GotoDefinition>(GotoDefinitionParams {
+            text_document_position_params: TextDocumentPositionParams {
+                text_document: TextDocumentIdentifier { uri: uri.clone() },
+                position,
+            },
+            work_done_progress_params: Default::default(),
+            partial_result_params: Default::default(),
+        }))
+        .expect("definition request");
+        let Some(GotoDefinitionResponse::Link(links)) = response else {
+            panic!("expected links, got {response:?}");
+        };
+        let link = links.first().expect("one definition");
+        assert_eq!(link.target_uri, uri);
+        let range = link.target_selection_range;
+        println!(
+            "definition from {}:{} -> {}:{}-{}:{}",
+            position.line,
+            position.character,
+            range.start.line,
+            range.start.character,
+            range.end.line,
+            range.end.character
+        );
+        lsp_to_offset(&rope, range.start)..lsp_to_offset(&rope, range.end)
+    };
+
+    // `второй` is used on the third line by the server's count; the editor
+    // would call it row 0, since there is no `\n` before it.
+    let usage = text.rfind("второй").unwrap();
+    let rope = Rope::from(text.as_str());
+    assert_eq!(rope.offset_to_point(usage).row, 0, "the editor's row");
+    assert_eq!(offset_to_lsp(&rope, usage), Position::new(2, 22));
+    let declaration = definition_of(&text, usage + 2);
+    assert_eq!(declaration.start, text.find("второй").unwrap());
+    assert_eq!(&text[declaration], "второй");
+
+    // An incremental edit after both `\r`: the server's copy stays right
+    // only if the range used the server's line numbers.
+    let at = text.rfind(';').unwrap();
+    let (edit, after) = replacement(&text, at..at, ".имя");
+    let change = sync.did_change(&[(edit, after.clone())]).unwrap();
+    println!("didChange: {}", serde_json::to_string(&change).unwrap());
+    assert_eq!(
+        change.content_changes[0].range.unwrap().start,
+        Position::new(2, 28)
+    );
+    client.notify::<DidChangeTextDocument>(change);
+    text = after.to_string();
+
+    // `имя` now resolves to the property declared on the first line.
+    let property = text.rfind("имя").unwrap();
+    let declaration = definition_of(&text, property + 2);
+    assert_eq!(declaration.start, text.find("имя").unwrap());
+    assert_eq!(&text[declaration], "имя");
 
     session.finish();
 }

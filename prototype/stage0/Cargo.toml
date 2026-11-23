@@ -32,6 +32,15 @@ async-process = "2.5"
 futures-lite = "2.6"
 async-channel = "2.5"
 async-io = "2.6"
+# Only for `LineType::LF_CR`: language servers also count a lone `\r` as a
+# line break. The exact version gpui-base pins; its default features already
+# include that line metric, so the editor's rope does not change.
+ropey = "=2.0.0-beta.1"
+
+[target.'cfg(unix)'.dependencies]
+# Sends SIGKILL to a hung language server when the application quits. Already
+# in the tree through async-process, with the same feature.
+rustix = { version = "1", features = ["process"] }
 
 [profile.dev.package]
 gpui-pre = { opt-level = 3 }

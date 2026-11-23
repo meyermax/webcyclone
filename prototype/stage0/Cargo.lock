@@ -7910,6 +7910,8 @@ dependencies = [
  "futures-lite",
  "gpui-kit",
  "lsp-types",
+ "ropey",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",
