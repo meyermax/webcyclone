@@ -12,6 +12,7 @@ mod language;
 mod log_panel;
 mod lsp;
 mod project_panel;
+mod scripted_keys;
 mod workspace;
 
 use gpui_kit::*;
@@ -62,7 +63,7 @@ fn open_main_window(options: Options, cx: &mut App) {
     };
 
     let Options { project, file } = options;
-    open_window(window_options, cx, |window, cx| {
+    let (window, _) = open_window(window_options, cx, |window, cx| {
         cx.new(|cx| {
             let mut workspace = Workspace::new(project, window, cx);
             if let Some(file) = file {
@@ -72,4 +73,5 @@ fn open_main_window(options: Options, cx: &mut App) {
         })
     })
     .expect("failed to open the main window");
+    scripted_keys::run_from_env(window, cx);
 }
