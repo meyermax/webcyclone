@@ -36,15 +36,15 @@ const WAIT: Duration = Duration::from_secs(15);
 const DEFS: &str = "// definitions\n/* 👋 привет */target = 1;\n";
 const MAIN: &str = "const wave = '👋'; // привет\nconst x = \n";
 
-struct Fixture {
+pub struct Fixture {
     _dir: tempfile::TempDir,
-    root: PathBuf,
-    handle: AnyWindowHandle,
-    workspace: Entity<Workspace>,
+    pub root: PathBuf,
+    pub handle: AnyWindowHandle,
+    pub workspace: Entity<Workspace>,
 }
 
 impl Fixture {
-    fn main(&self) -> PathBuf {
+    pub fn main(&self) -> PathBuf {
         self.root.join("main.ts")
     }
 
@@ -54,7 +54,7 @@ impl Fixture {
 }
 
 /// A project with `main.ts` and `defs.ts` in a window, served by the mock.
-fn open_project(
+pub fn open_project(
     cx: &mut TestAppContext,
     scenario: &str,
     configure: impl FnOnce(&mut ClientConfig),
@@ -122,7 +122,7 @@ fn wait_until(
     }
 }
 
-fn open_file(cx: &mut TestAppContext, fixture: &Fixture, path: &Path) -> Entity<EditorState> {
+pub fn open_file(cx: &mut TestAppContext, fixture: &Fixture, path: &Path) -> Entity<EditorState> {
     cx.update_window(fixture.handle, |_, window, cx| {
         fixture.workspace.update(cx, |workspace, cx| {
             workspace.open_file(path.to_path_buf(), window, cx);
@@ -143,7 +143,7 @@ fn open_file(cx: &mut TestAppContext, fixture: &Fixture, path: &Path) -> Entity<
     })
 }
 
-fn wait_for_state(cx: &mut TestAppContext, fixture: &Fixture, wanted: ServerState) {
+pub fn wait_for_state(cx: &mut TestAppContext, fixture: &Fixture, wanted: ServerState) {
     wait_until(
         cx,
         fixture.handle,
@@ -224,7 +224,7 @@ fn signal(pid: u32, signal: &str) {
 }
 
 /// Guard for the fixture's server: see [`KillOnDrop`].
-fn kill_on_drop(cx: &mut TestAppContext, fixture: &Fixture) -> KillOnDrop {
+pub fn kill_on_drop(cx: &mut TestAppContext, fixture: &Fixture) -> KillOnDrop {
     let pid = client(cx, fixture).pid();
     KillOnDrop(pid.expect("the server process was started"))
 }

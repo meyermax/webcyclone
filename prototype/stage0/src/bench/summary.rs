@@ -6,7 +6,8 @@
 //! - `*.json` with the envelope of [`super::report`]: one file per launch;
 //! - `env.json`: facts about the machine and the build, written by the script;
 //! - `vmmap-<label>.txt`, `footprint-<label>.txt`: output of the macOS tools
-//!   for the last launch of a memory scenario.
+//!   for the last launch of a memory scenario; `footprint-<label>-server.txt`:
+//!   the same for the language server of that launch.
 //!
 //! Launches whose window was hidden or inactive are counted but kept out of
 //! the numbers.
@@ -156,7 +157,59 @@ fn build_summary(results: &[Value], env: Value, tool_output: &BTreeMap<String, S
         }
         summary.insert((*scenario).into(), Value::Object(section));
     }
+    if let Some(ar_4) = summary.get("typing").and_then(summarize_ar_4) {
+        summary.insert("ar_4".into(), ar_4);
+    }
     Value::Object(summary)
+}
+
+/// Rule AR-4 in numbers: typing next to a language server stopped with
+/// `kill -STOP` against typing in the same file without a server (the
+/// control launches of the same run). The spread of the control launches is
+/// the noise of the measurement; `None` when the run has no stopped launch.
+fn summarize_ar_4(typing: &Value) -> Option<Value> {
+    let mode = |entry: &Value| entry["result"]["lsp"]["mode"].as_str().map(str::to_string);
+    let p99 = |entry: &Value| number(entry, &["result", "trace", "latency_ms", "p99"]);
+    let place = |entry: &Value| {
+        (
+            entry["result"]["file_before"].clone(),
+            entry["result"]["cursor_line"].clone(),
+        )
+    };
+
+    let (stopped_label, stopped) =
+        objects(typing).find(|(_, entry)| mode(entry).as_deref() == Some("stopped"))?;
+    let stopped_p99 = p99(stopped)?;
+    let controls: Vec<(&String, f64)> = objects(typing)
+        .filter(|(_, entry)| mode(entry).is_none() && place(entry) == place(stopped))
+        .filter_map(|(label, entry)| Some((label, p99(entry)?)))
+        .collect();
+
+    let worst = controls.iter().map(|(_, p99)| *p99).reduce(f64::max);
+    let best = controls.iter().map(|(_, p99)| *p99).reduce(f64::min);
+    let spread = worst.zip(best).map(|(worst, best)| worst - best);
+    let excess = worst.map(|worst| stopped_p99 - worst);
+    let verdict = match (excess, spread, controls.len()) {
+        (None, _, _) => "not measured: no control launch without a server",
+        (Some(excess), _, _) if excess <= 0.0 => "pass",
+        (Some(_), _, 1) => "undecided: one control launch gives no noise estimate",
+        (Some(excess), Some(spread), _) if excess <= spread => "pass",
+        _ => "FAIL",
+    };
+    Some(json!({
+        "stopped_label": stopped_label,
+        "stopped_p99_ms": stopped_p99,
+        "server_process_at_start": stopped["result"]["lsp"]["server_process_at_start"],
+        "server_process_at_end": stopped["result"]["lsp"]["server_process_at_end"],
+        "controls": controls
+            .iter()
+            .map(|(label, p99)| json!({ "label": label, "p99_ms": p99 }))
+            .collect::<Vec<_>>(),
+        "control_p99_max_ms": worst.map(round3),
+        "control_p99_spread_ms": spread.map(round3),
+        "excess_over_worst_control_ms": excess.map(round3),
+        "verdict": verdict,
+    }))
 }
 
 fn summarize_startup(good: &[&Value], entry: &mut Map<String, Value>) {
@@ -199,6 +252,35 @@ fn summarize_memory(
     );
     if let Some(first) = good.first() {
         entry.insert("file".into(), at(first, &["result", "file"]).clone());
+    }
+    // Launches with `--bench-lsp`: the language server is a second process.
+    if good
+        .iter()
+        .any(|result| result["result"]["lsp"].is_object())
+    {
+        for key in ["server_footprint_mb", "total_footprint_mb"] {
+            entry.insert(key.into(), series(good, &["result", "lsp", key]));
+        }
+        entry.insert(
+            "server_first_completion_ms".into(),
+            series(good, &["result", "lsp", "ready", "first_completion_ms"]),
+        );
+        if let Some(text) = tool_output.get(&format!("footprint-{label}-server.txt")) {
+            let categories = parse_footprint_categories(text);
+            entry.insert(
+                "server_footprint_tool".into(),
+                json!(
+                    categories
+                        .iter()
+                        .take(6)
+                        .map(|category| json!({
+                            "category": category.name,
+                            "dirty_mb": megabytes(category.dirty),
+                        }))
+                        .collect::<Vec<_>>()
+                ),
+            );
+        }
     }
 
     if let Some(text) = tool_output.get(&format!("vmmap-{label}.txt")) {
@@ -454,6 +536,25 @@ fn render_markdown(summary: &Value) -> String {
             ),
             verdict(without, TARGET_MEMORY_MB),
         );
+        // The specification sets no target for the server or for the sum.
+        for (key, name) in [
+            ("server_footprint_mb", "language server process"),
+            ("total_footprint_mb", "application and language server"),
+        ] {
+            if entry[key].is_object() {
+                row(
+                    format!("Memory, `{label}`: {name}"),
+                    "none".to_string(),
+                    format!(
+                        "median {} MB, max {} MB, {} launches",
+                        show(number(entry, &[key, "median"])),
+                        show(number(entry, &[key, "max"])),
+                        entry["launches_used"],
+                    ),
+                    "no target",
+                );
+            }
+        }
     }
     for (label, entry) in objects(&summary["typing"]) {
         let latency = &entry["result"]["trace"]["latency_ms"];
@@ -564,6 +665,65 @@ fn render_markdown(summary: &Value) -> String {
                 pick(&["gpui", "input_latency_ms", "p99"]),
             ));
         }
+    }
+
+    let with_server: Vec<_> = objects(&summary["typing"])
+        .filter(|(_, entry)| entry["result"]["lsp"].is_object())
+        .collect();
+    if !with_server.is_empty() {
+        out.push_str("\n## Typing with the language server\n\n");
+        out.push_str(
+            "| Label | Server | Server process before, after | Restarted | Keys sent | Measured | \
+             With the menu open | Key to menu frame p50, ms | p99, ms | \
+             First completion, ms | Server memory after, MB |\n\
+             |---|---|---|---|---|---|---|---|---|---|---|\n",
+        );
+        for (label, entry) in with_server {
+            let result = &entry["result"];
+            let lsp = &result["lsp"];
+            out.push_str(&format!(
+                "| `{label}` | {} | {}, {} | {} | {} | {} | {} | {} | {} | {} | {} |\n",
+                lsp["mode"].as_str().unwrap_or("?"),
+                lsp["server_process_at_start"].as_str().unwrap_or("?"),
+                lsp["server_process_at_end"].as_str().unwrap_or("?"),
+                lsp["server_restarted"],
+                result["keystrokes_sent"],
+                result["keystrokes_measured"],
+                lsp["keystrokes_with_menu_open"],
+                show(number(lsp, &["key_to_menu_frame_ms", "median"])),
+                show(number(lsp, &["key_to_menu_frame_ms", "p99"])),
+                show(number(lsp, &["ready", "first_completion_ms"])),
+                show(number(lsp, &["server_footprint_mb"])),
+            ));
+        }
+    }
+
+    if let Some(ar_4) = summary["ar_4"].as_object() {
+        out.push_str("\n## AR-4: typing next to a server stopped with kill -STOP\n\n");
+        out.push_str("| Launch | Server | Latency p99, ms |\n|---|---|---|\n");
+        for control in ar_4["controls"].as_array().into_iter().flatten() {
+            out.push_str(&format!(
+                "| `{}` | none (control) | {} |\n",
+                control["label"].as_str().unwrap_or("?"),
+                show(control["p99_ms"].as_f64()),
+            ));
+        }
+        out.push_str(&format!(
+            "| `{}` | stopped (process {} before, {} after) | {} |\n\n",
+            ar_4["stopped_label"].as_str().unwrap_or("?"),
+            ar_4["server_process_at_start"].as_str().unwrap_or("?"),
+            ar_4["server_process_at_end"].as_str().unwrap_or("?"),
+            show(ar_4["stopped_p99_ms"].as_f64()),
+        ));
+        out.push_str(&format!(
+            "- worst control p99: {} ms; spread of the controls (noise): {} ms\n\
+             - stopped minus worst control: {} ms\n\
+             - verdict (stopped is not above the worst control by more than the spread): {}\n",
+            show(ar_4["control_p99_max_ms"].as_f64()),
+            show(ar_4["control_p99_spread_ms"].as_f64()),
+            show(ar_4["excess_over_worst_control_ms"].as_f64()),
+            ar_4["verdict"].as_str().unwrap_or("?"),
+        ));
     }
 
     for (label, entry) in objects(&summary["memory"]) {
@@ -874,5 +1034,173 @@ Auxiliary data:
         assert!(
             markdown.contains("| Owned physical footprint (unmapped) (graphics) | 107.0 | yes |")
         );
+    }
+
+    /// A typing launch as `--bench-lsp` writes it; `mode` `None` is a launch
+    /// without a server.
+    fn typing(label: &str, mode: Option<&str>, p99: f64, line: u32) -> Value {
+        let lsp = match mode {
+            Some(mode) => json!({
+                "mode": mode,
+                "server_process_at_start": if mode == "stopped" { "stopped" } else { "alive" },
+                "server_process_at_end": if mode == "stopped" { "stopped" } else { "alive" },
+                "server_restarted": false,
+                "keystrokes_with_menu_open": if mode == "popup" { 2000 } else { 0 },
+                "key_to_menu_frame_ms": { "median": 41.0, "p99": 77.5 },
+                "ready": { "first_completion_ms": 130.6 },
+                "server_footprint_mb": 259.0,
+            }),
+            None => Value::Null,
+        };
+        launch(
+            "typing",
+            label,
+            false,
+            json!({
+                "keystrokes_sent": 2444,
+                "keystrokes_measured": 2000,
+                "cursor_line": line,
+                "file_before": { "bytes": 231365, "lines": 5066 },
+                "lsp": lsp,
+                "trace": { "latency_ms": {
+                    "count": 2000, "median": 12.0, "p95": 20.0, "p99": p99, "max": 30.0,
+                } },
+            }),
+        )
+    }
+
+    fn ar_4(results: &[Value]) -> Value {
+        build_summary(results, Value::Null, &BTreeMap::new())["ar_4"].clone()
+    }
+
+    #[test]
+    fn ar_4_bench_summary_compares_the_stopped_server_with_the_controls_of_the_run() {
+        // Controls at 21.0 and 23.0: the noise is 2.0. Stopped at 24.5 is
+        // 1.5 above the worst control, inside the noise.
+        let mut results = vec![
+            typing("typing-nolsp-a", None, 21.0, 2500),
+            typing("typing-nolsp-b", None, 23.0, 2500),
+            typing("typing-lsp", Some("running"), 22.0, 2500),
+            typing("typing-lsp-popup", Some("popup"), 26.0, 2500),
+            typing("typing-lsp-stopped", Some("stopped"), 24.5, 2500),
+            // Another file or another line is not a control for this one.
+            typing("typing-big", None, 15.0, 54500),
+        ];
+        let within = ar_4(&results);
+        assert_eq!(within["stopped_label"], json!("typing-lsp-stopped"));
+        assert_eq!(within["stopped_p99_ms"], json!(24.5));
+        assert_eq!(within["server_process_at_end"], json!("stopped"));
+        assert_eq!(
+            within["controls"],
+            json!([
+                { "label": "typing-nolsp-a", "p99_ms": 21.0 },
+                { "label": "typing-nolsp-b", "p99_ms": 23.0 },
+            ])
+        );
+        assert_eq!(within["control_p99_max_ms"], json!(23.0));
+        assert_eq!(within["control_p99_spread_ms"], json!(2.0));
+        assert_eq!(within["excess_over_worst_control_ms"], json!(1.5));
+        assert_eq!(within["verdict"], json!("pass"));
+
+        // 3.0 above the worst control with a noise of 2.0.
+        results[4] = typing("typing-lsp-stopped", Some("stopped"), 26.0, 2500);
+        assert_eq!(ar_4(&results)["verdict"], json!("FAIL"));
+
+        // Better than a control needs no noise estimate.
+        results[4] = typing("typing-lsp-stopped", Some("stopped"), 22.9, 2500);
+        assert_eq!(ar_4(&results)["verdict"], json!("pass"));
+        assert_eq!(ar_4(&results)["excess_over_worst_control_ms"], json!(-0.1));
+    }
+
+    #[test]
+    fn ar_4_bench_summary_claims_nothing_without_controls_or_without_a_stopped_launch() {
+        let stopped = typing("typing-lsp-stopped", Some("stopped"), 24.5, 2500);
+        let one_control = [typing("typing-nolsp-a", None, 23.0, 2500), stopped.clone()];
+        assert_eq!(
+            ar_4(&one_control)["verdict"],
+            json!("undecided: one control launch gives no noise estimate")
+        );
+        assert_eq!(ar_4(&one_control)["control_p99_spread_ms"], json!(0.0));
+
+        let no_control = [typing("typing-big", None, 15.0, 54500), stopped];
+        assert_eq!(
+            ar_4(&no_control)["verdict"],
+            json!("not measured: no control launch without a server")
+        );
+        assert_eq!(ar_4(&no_control)["control_p99_max_ms"], Value::Null);
+
+        let no_stopped = [
+            typing("typing-nolsp-a", None, 23.0, 2500),
+            typing("typing-lsp", Some("running"), 22.0, 2500),
+        ];
+        assert_eq!(ar_4(&no_stopped), Value::Null);
+    }
+
+    #[test]
+    fn ar_4_bench_summary_markdown_shows_the_server_and_the_verdict() {
+        let server = |megabytes: f64| {
+            launch(
+                "memory",
+                "memory-lsp",
+                false,
+                json!({
+                    "footprint_mb": 240.0,
+                    "lsp": {
+                        "mode": "running",
+                        "server_footprint_mb": megabytes,
+                        "total_footprint_mb": 240.0 + megabytes,
+                        "ready": { "first_completion_ms": 120.0 },
+                    },
+                }),
+            )
+        };
+        let results = [
+            typing("typing-nolsp-a", None, 21.0, 2500),
+            typing("typing-nolsp-b", None, 23.0, 2500),
+            typing("typing-lsp-popup", Some("popup"), 26.0, 2500),
+            typing("typing-lsp-stopped", Some("stopped"), 24.5, 2500),
+            server(180.0),
+            server(184.0),
+            launch("memory", "memory", false, json!({ "footprint_mb": 236.0 })),
+        ];
+        let mut tools = BTreeMap::new();
+        tools.insert(
+            "footprint-memory-lsp-server.txt".to_string(),
+            FOOTPRINT.to_string(),
+        );
+        let summary = build_summary(&results, Value::Null, &tools);
+
+        let memory = &summary["memory"]["memory-lsp"];
+        assert_eq!(memory["server_footprint_mb"]["median"], json!(182.0));
+        assert_eq!(memory["total_footprint_mb"]["max"], json!(424.0));
+        assert_eq!(memory["server_first_completion_ms"]["median"], json!(120.0));
+        assert_eq!(
+            memory["server_footprint_tool"][2],
+            json!({ "category": "MALLOC_SMALL", "dirty_mb": 39.0 })
+        );
+        // A launch without `--bench-lsp` says nothing about a server.
+        assert_eq!(
+            summary["memory"]["memory"]["server_footprint_mb"],
+            Value::Null
+        );
+
+        let markdown = render_markdown(&summary);
+        for expected in [
+            "| Memory, `memory-lsp`: language server process | none | median 182.0 MB, max 184.0 MB, 2 launches | no target |",
+            "| Memory, `memory-lsp`: application and language server | none | median 422.0 MB, max 424.0 MB, 2 launches | no target |",
+            "| `typing-lsp-popup` | popup | alive, alive | false | 2444 | 2000 | 2000 | 41.0 | 77.5 | 130.6 | 259.0 |",
+            "| `typing-lsp-stopped` | stopped | stopped, stopped | false | 2444 | 2000 | 0 | 41.0 | 77.5 | 130.6 | 259.0 |",
+            "| `typing-nolsp-b` | none (control) | 23.0 |",
+            "| `typing-lsp-stopped` | stopped (process stopped before, stopped after) | 24.5 |",
+            "- worst control p99: 23.0 ms; spread of the controls (noise): 2.0 ms",
+            "- stopped minus worst control: 1.5 ms",
+            "- verdict (stopped is not above the worst control by more than the spread): pass",
+        ] {
+            assert!(
+                markdown.contains(expected),
+                "missing line:\n{expected}\nin:\n{markdown}"
+            );
+        }
+        assert!(!markdown.contains("| Memory, `memory`: language server process"));
     }
 }

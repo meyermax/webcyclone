@@ -7,14 +7,14 @@
 //! Frame and input timings come from GPUI's own profiler (feature `profiler`
 //! of `gpui-pre`), not from instrumentation of ours.
 //!
-//! A scenario is a label plus a launch: the measured code does not know what
-//! else runs in the process. "Typing while the language server is running" is
-//! therefore the `typing` scenario with another `--bench-label`, started on a
-//! build that has the LSP client; `--bench-settle-ms` gives the server time
-//! to come up, and the script can stop it with `kill -STOP` meanwhile.
+//! A scenario is a label plus a launch. Without `--bench-lsp` the measured
+//! code does not look at the language server: the script switches it off
+//! with `WEBCYCLONE_TS_LSP=off`. With `--bench-lsp` the scenario first waits
+//! for the server and then measures next to it, see [`lsp`].
 
 mod driver;
 mod frames;
+mod lsp;
 mod report;
 mod stats;
 mod summary;
@@ -23,6 +23,7 @@ mod sys;
 use std::{path::PathBuf, time::Duration};
 
 pub use driver::{Session, mark};
+pub use lsp::LspMode;
 pub use summary::summarize_dir;
 pub use sys::ProcessClock;
 
@@ -34,6 +35,12 @@ Bench mode (one scenario per launch, see scripts/bench.sh):
   --bench-settle-ms <MS>    idle time before measuring (default 1500, memory 5000)
   --bench-keystrokes <N>    typing: synthetic keystrokes to send (default 2000)
   --bench-line <N>          typing: put the cursor on this 1-based line first
+  --bench-lsp <MODE>        typing, memory: measure with the language server.
+                            running: the server answers while keys are typed
+                            popup:   typing only; counts the keystrokes pressed
+                                     while the completion menu is open
+                            stopped: typing only; the server is suspended with
+                                     SIGSTOP (kill -STOP) during the typing
   --bench-file <FILE>       open: the file to open and close repeatedly
   --bench-runs <N>          open: how many times to open the file (default 20)
   --bench-hold-ms <MS>      memory: keep running after the result is written,
@@ -91,6 +98,9 @@ pub struct BenchOptions {
     pub keystrokes: usize,
     /// 1-based line for the cursor before typing.
     pub line: Option<u32>,
+    /// Measure with the language server in this state; `None`: the scenario
+    /// does not look at the server.
+    pub lsp: Option<LspMode>,
     /// The file the `open` scenario opens and closes.
     pub file: Option<PathBuf>,
     pub runs: usize,
@@ -174,9 +184,33 @@ pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args, String
             if scenario == Scenario::Open && file.is_none() {
                 return Err("scenario `open` needs `--bench-file <FILE>`".into());
             }
+            let lsp = match take("--bench-lsp") {
+                Some(name) => Some(LspMode::from_name(&name).ok_or_else(|| {
+                    format!(
+                        "unknown `--bench-lsp` mode `{name}`, expected {}",
+                        LspMode::NAMES
+                    )
+                })?),
+                None => None,
+            };
+            match (scenario, lsp) {
+                (_, None) | (Scenario::Typing, _) | (Scenario::Memory, Some(LspMode::Running)) => {}
+                (Scenario::Memory, Some(mode)) => {
+                    return Err(format!(
+                        "`--bench-lsp {}` applies to the typing scenario only",
+                        mode.name()
+                    ));
+                }
+                (_, Some(_)) => {
+                    return Err(format!(
+                        "`--bench-lsp` applies to the typing and memory scenarios, not to `{name}`"
+                    ));
+                }
+            }
             Mode::Scenario(BenchOptions {
                 scenario,
                 out,
+                lsp,
                 label: take("--bench-label").unwrap_or_else(|| scenario.name().to_string()),
                 settle: millis_flag(
                     take("--bench-settle-ms"),
@@ -284,6 +318,7 @@ mod tests {
                 settle: Duration::from_millis(1500),
                 keystrokes: 2000,
                 line: None,
+                lsp: None,
                 file: None,
                 runs: 20,
                 hold: Duration::ZERO,
@@ -418,6 +453,103 @@ mod tests {
                     "x",
                 ],
                 "given twice",
+            ),
+        ];
+        for (args, expected) in cases {
+            let error = parse(args).expect_err(&format!("{args:?} must be rejected"));
+            assert!(error.contains(expected), "{args:?}: {error}");
+        }
+    }
+
+    #[test]
+    fn ar_4_bench_flags_lsp_mode_is_parsed_for_typing_and_memory() {
+        for (name, mode) in [
+            ("running", LspMode::Running),
+            ("popup", LspMode::Popup),
+            ("stopped", LspMode::Stopped),
+        ] {
+            let options = scenario(&[
+                "--bench-scenario",
+                "typing",
+                "--bench-out",
+                "x.json",
+                "--bench-lsp",
+                name,
+            ]);
+            assert_eq!(options.lsp, Some(mode));
+        }
+        let memory = scenario(&[
+            "--bench-scenario=memory",
+            "--bench-out=m.json",
+            "--bench-lsp=running",
+        ]);
+        assert_eq!(memory.lsp, Some(LspMode::Running));
+        assert_eq!(memory.settle, Duration::from_secs(5));
+    }
+
+    #[test]
+    fn ar_4_bench_flags_lsp_mode_is_rejected_where_it_means_nothing() {
+        let cases: &[(&[&str], &str)] = &[
+            (
+                &[
+                    "--bench-scenario",
+                    "typing",
+                    "--bench-out",
+                    "x",
+                    "--bench-lsp",
+                    "paused",
+                ],
+                "unknown `--bench-lsp` mode `paused`, expected running, popup or stopped",
+            ),
+            (
+                &[
+                    "--bench-scenario",
+                    "memory",
+                    "--bench-out",
+                    "x",
+                    "--bench-lsp",
+                    "stopped",
+                ],
+                "`--bench-lsp stopped` applies to the typing scenario only",
+            ),
+            (
+                &[
+                    "--bench-scenario",
+                    "memory",
+                    "--bench-out",
+                    "x",
+                    "--bench-lsp",
+                    "popup",
+                ],
+                "`--bench-lsp popup` applies to the typing scenario only",
+            ),
+            (
+                &[
+                    "--bench-scenario",
+                    "startup",
+                    "--bench-out",
+                    "x",
+                    "--bench-lsp",
+                    "running",
+                ],
+                "not to `startup`",
+            ),
+            (
+                &[
+                    "--bench-scenario",
+                    "open",
+                    "--bench-out",
+                    "x",
+                    "--bench-file",
+                    "f.ts",
+                    "--bench-lsp",
+                    "running",
+                ],
+                "not to `open`",
+            ),
+            (
+                &["--bench-summarize", "/tmp/r", "--bench-lsp", "running"],
+                "cannot be combined with `--bench-summarize`",
             ),
         ];
         for (args, expected) in cases {

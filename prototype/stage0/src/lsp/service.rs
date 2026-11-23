@@ -132,7 +132,8 @@ impl LanguageService {
         self.client.as_ref().map(LspClient::state)
     }
 
-    #[cfg(test)]
+    /// The current server, `None` before the first start. The bench mode
+    /// reads its state and process id.
     pub fn client(&self) -> Option<&LspClient> {
         self.client.as_ref()
     }

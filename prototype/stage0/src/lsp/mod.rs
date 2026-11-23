@@ -35,7 +35,7 @@ pub mod testing;
 #[cfg(test)]
 mod tsc_tests;
 #[cfg(test)]
-mod ui_tests;
+pub mod ui_tests;
 
 use std::path::{Path, PathBuf};
 

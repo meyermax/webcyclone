@@ -1,18 +1,30 @@
 #!/bin/sh
-# Stage 0 measurements without a language server: startup, memory, input
-# latency and opening a 100 000-line file. Builds the release binary, runs
-# every scenario of the bench mode (src/bench.rs) and merges the results into
-# OUT_DIR/summary.json and OUT_DIR/summary.md.
+# Stage 0 measurements: startup, memory, input latency and opening a
+# 100 000-line file without a language server, then memory and input latency
+# with the TypeScript language server (rule AR-4). Builds the release binary,
+# runs every scenario of the bench mode (src/bench.rs) and merges the results
+# into OUT_DIR/summary.json and OUT_DIR/summary.md.
 #
 # Usage: bench.sh [OUT_DIR]
 #   OUT_DIR defaults to target/bench/<timestamp> inside the crate.
 #
 # Environment:
 #   WEBCYCLONE_FIXTURES   fixture cache (default: the one of fetch-fixtures.sh)
+#   WEBCYCLONE_TS_LSP     another language server binary for the parts with a
+#                         server (default: the one of fetch-ts-lsp.sh)
 #   BENCH_QUICK=1         a short run that only checks the script itself
-#   BENCH_ONLY="a b"      run only these parts: startup memory typing open
+#   BENCH_ONLY="a b"      run only these parts:
+#                         startup memory typing open memory-lsp typing-lsp
 #
-# The window must stay visible and active for the whole run (about ten
+# The parts startup, memory, typing and open run with the language server
+# switched off. memory-lsp and typing-lsp run with it:
+#   memory-lsp   the application and the server process, idle, project loaded
+#   typing-lsp   typing in a 5 000-line file of the project: twice without a
+#                server (control, first and last), with the server running,
+#                counting only keystrokes pressed while the completion menu
+#                is open, and with the server stopped by kill -STOP
+#
+# The window must stay visible and active for the whole run (about twenty
 # minutes): GPUI drops frame samples of a hidden window and limits an inactive
 # one to 30 frames per second. A launch that was disturbed is repeated up to
 # three times and is left out of the summary if it never succeeds. Run on
@@ -32,7 +44,7 @@ else
     warm_runs=30; warmup_runs=3; cold_runs=5; memory_runs=5; keystrokes=2000; open_runs=20
 fi
 max_attempts=3
-only="${BENCH_ONLY:-startup memory typing open}"
+only="${BENCH_ONLY:-startup memory typing open memory-lsp typing-lsp}"
 
 # want PART: whether this part of the run was asked for.
 want() {
@@ -49,6 +61,26 @@ big_file="$fixtures/big.ts"
 
 echo "== fixtures"
 sh "$here/fetch-fixtures.sh" "$fixtures"
+
+# The language server of a launch: "off", or what WEBCYCLONE_TS_LSP said when
+# the script was started (empty: the binary of fetch-ts-lsp.sh).
+server="${WEBCYCLONE_TS_LSP:-}"
+server_setting=off
+server_version="not used"
+if want memory-lsp || want typing-lsp; then
+    if [ "$server" = "off" ]; then
+        echo "error: WEBCYCLONE_TS_LSP=off, but the parts memory-lsp and typing-lsp need the server" >&2
+        exit 2
+    fi
+    echo "== language server"
+    if [ -z "$server" ]; then
+        sh "$here/fetch-ts-lsp.sh"
+        server_bin="$(sh "$here/fetch-ts-lsp.sh" --print-path)"
+    else
+        server_bin="$server"
+    fi
+    server_version="$("$server_bin" --version 2>&1 | head -n 1) ($server_bin)"
+fi
 
 echo "== release build"
 (cd "$crate" && cargo build --release)
@@ -76,7 +108,44 @@ os.environ["WEBCYCLONE_BENCH_T0_NS"] = str(time.clock_gettime_ns(time.CLOCK_UPTI
 os.execv(sys.argv[1], sys.argv[1:])
 '
 launch() {
-    python3 -I -c "$launcher" "$bin" "$@"
+    WEBCYCLONE_TS_LSP="$server_setting" python3 -I -c "$launcher" "$bin" "$@"
+}
+
+# result_field FILE KEY...: one value of a result file, empty when absent.
+result_field() {
+    python3 -I -c '
+import json, sys
+try:
+    value = json.load(open(sys.argv[1]))
+    for key in sys.argv[2:]:
+        value = value[key]
+    print("" if value is None else value)
+except Exception:
+    pass
+' "$@"
+}
+
+# reap_server FILE: the language server of a finished launch must be gone.
+# The application resumes a server it stopped and ends it when it quits; a
+# server that is still there (stopped ones cannot notice that their parent
+# died) is killed here, so no launch leaves a process behind.
+reap_server() {
+    server_pid="$(result_field "$1" result lsp server_pid)"
+    [ -n "$server_pid" ] || return 0
+    waited=0
+    while kill -0 "$server_pid" 2>/dev/null && [ "$waited" -lt 30 ]; do
+        sleep 0.1
+        waited=$((waited + 1))
+    done
+    if kill -0 "$server_pid" 2>/dev/null; then
+        case "$(ps -o comm= -p "$server_pid" 2>/dev/null)" in
+            *tsc)
+                echo "   the language server $server_pid outlived its launch: killed" >&2
+                kill -CONT "$server_pid" 2>/dev/null || true
+                kill -KILL "$server_pid" 2>/dev/null || true
+                ;;
+        esac
+    fi
 }
 
 # run OUT_FILE ARGS...: one measured launch. Exit code 3 means the window was
@@ -123,6 +192,7 @@ BENCH_POWERMODE="$(pmset -g 2>/dev/null | awk '/powermode/ { print $2 }')" \
 BENCH_DISPLAY="$(system_profiler SPDisplaysDataType 2>/dev/null | awk -F': ' '/Display Type|Resolution/ { printf "%s; ", $2 }')" \
 BENCH_RUSTC="$(cd "$crate" && rustc --version)" \
 BENCH_COLD="$cold_note" \
+BENCH_SERVER="$server_version" \
 BENCH_COUNTS="parts: $only; warm launches $warm_runs, memory launches $memory_runs, keystrokes $keystrokes, open runs $open_runs" \
 python3 -I -c '
 import json, os, sys
@@ -138,9 +208,10 @@ json.dump({
     "pmset_powermode": env["BENCH_POWERMODE"] + " (0 automatic, 1 low power, 2 high power)",
     "rustc": env["BENCH_RUSTC"],
     "build": "cargo build --release, default profile: opt-level 3, no LTO, codegen-units 16",
-    "features": "tree-sitter highlighting, gpui profiler compiled in, runtime_shaders",
+    "features": "tree-sitter highlighting, gpui profiler compiled in, runtime_shaders, LSP client",
     "window": "1440x900 points, built-in display",
     "cold_start": env["BENCH_COLD"],
+    "language_server": env["BENCH_SERVER"],
     "counts": env["BENCH_COUNTS"],
 }, open(sys.argv[1], "w"), indent=2, ensure_ascii=False)
 ' "$out/env.json"
@@ -190,7 +261,8 @@ memory() {
         rm -f "$out_file"
         # Started directly, not through launch(): a function in the
         # background runs in a subshell, and $! would be the subshell.
-        python3 -I -c "$launcher" "$bin" "$@" --bench-scenario memory --bench-label "$label" \
+        WEBCYCLONE_TS_LSP="$server_setting" python3 -I -c "$launcher" "$bin" "$@" \
+            --bench-scenario memory --bench-label "$label" \
             --bench-hold-ms 120000 --bench-out "$out_file" &
         app_pid=$!
         waited=0
@@ -205,12 +277,19 @@ memory() {
         elif [ -s "$out_file" ]; then
             vmmap --summary "$app_pid" > "$out/vmmap-$label.txt" 2>&1 || true
             footprint -p "$app_pid" > "$out/footprint-$label.txt" 2>&1 || true
+            # With a language server: the same two looks at its process.
+            server_pid="$(result_field "$out_file" result lsp server_pid)"
+            if [ -n "$server_pid" ]; then
+                vmmap --summary "$server_pid" > "$out/vmmap-$label-server.txt" 2>&1 || true
+                footprint -p "$server_pid" > "$out/footprint-$label-server.txt" 2>&1 || true
+            fi
         else
             echo "   FAILED: no result from the memory launch: $out_file" >&2
         fi
         kill "$app_pid" 2>/dev/null || true
         wait "$app_pid" 2>/dev/null || true
         app_pid=""
+        reap_server "$out_file"
         i=$((i + 1))
     done
 }
@@ -242,6 +321,39 @@ if want open; then
     run "$out/open-big.json" "$fixtures" \
         --bench-scenario open --bench-label open-big --bench-file "$big_file" \
         --bench-runs "$open_runs"
+fi
+
+# ---- 5. memory with the language server ------------------------------------
+
+if want memory-lsp; then
+    echo "== memory with the language server: $memory_runs launches"
+    server_setting="$server"
+    memory memory-lsp "$memory_runs" "$project" "$medium_file" --bench-lsp running
+    server_setting=off
+fi
+
+# ---- 6. input latency with the language server (AR-4) ----------------------
+
+# typing_medium LABEL ARGS...: the typing scenario in the 5 000-line file.
+typing_medium() {
+    label="$1"
+    shift
+    run "$out/$label.json" "$project" "$medium_file" \
+        --bench-scenario typing --bench-label "$label" --bench-keystrokes "$keystrokes" \
+        --bench-line 2500 "$@"
+    reap_server "$out/$label.json"
+}
+
+if want typing-lsp; then
+    echo "== typing with the language server: $keystrokes keystrokes per launch;" \
+        "control, running, menu open, stopped (kill -STOP), control"
+    typing_medium typing-nolsp-a
+    server_setting="$server"
+    typing_medium typing-lsp --bench-lsp running
+    typing_medium typing-lsp-popup --bench-lsp popup
+    typing_medium typing-lsp-stopped --bench-lsp stopped
+    server_setting=off
+    typing_medium typing-nolsp-b
 fi
 
 # ---- summary ---------------------------------------------------------------

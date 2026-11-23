@@ -198,7 +198,6 @@ impl LspClient {
     }
 
     /// Process id once the server has been spawned.
-    #[cfg(test)]
     pub fn pid(&self) -> Option<u32> {
         self.inner.lock().pid
     }
