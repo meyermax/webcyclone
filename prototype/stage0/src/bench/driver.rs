@@ -199,8 +199,10 @@ struct WindowChecks {
 }
 
 impl WindowChecks {
-    fn disturbed(&self) -> bool {
-        self.not_visible > 0 || self.not_active > 0
+    /// Memory does not depend on the frame rate, so for it only a hidden
+    /// window counts; every timing scenario also needs the window active.
+    fn disturbed(&self, scenario: Scenario) -> bool {
+        self.not_visible > 0 || (scenario != Scenario::Memory && self.not_active > 0)
     }
 }
 
@@ -918,7 +920,7 @@ impl Harness {
                 "total": self.window_checks.total,
                 "not_visible": self.window_checks.not_visible,
                 "not_active": self.window_checks.not_active,
-                "disturbed": self.window_checks.disturbed(),
+                "disturbed": self.window_checks.disturbed(self.options.scenario),
             },
             "project_file": self.launch_file.as_ref().map(|file| file.display().to_string()),
             "bench_file": self.options.file.as_ref().map(|file| file.display().to_string()),
@@ -957,7 +959,7 @@ impl Harness {
         if written.is_err() || failure.is_some() {
             std::process::exit(1);
         }
-        if self.window_checks.disturbed() {
+        if self.window_checks.disturbed(self.options.scenario) {
             eprintln!(
                 "bench: scenario `{}` was disturbed: the window was hidden or inactive ({:?})",
                 self.options.label, self.window_checks

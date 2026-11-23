@@ -353,10 +353,9 @@ fn parse_footprint_categories(text: &str) -> Vec<FootprintCategory> {
             parse_size(words[2], words[3])?;
             parse_size(words[4], words[5])?;
             words[6].parse::<u64>().ok()?;
-            Some(FootprintCategory {
-                name: words[7..].join(" "),
-                dirty,
-            })
+            let name = words[7..].join(" ");
+            // The last row of the table is the sum of the others.
+            (name != "TOTAL").then_some(FootprintCategory { name, dirty })
         })
         .collect()
 }
@@ -627,6 +626,11 @@ webcyclone-stage0 [96507]: 64-bit    Footprint: 235 MB (16384 bytes per page)
 5120 KB        0 B          0 B         40    Owned physical footprint (unmapped)
  512 KB        0 B        32 KB         12    stack
     0 B      16 MB          0 B         34    mapped file
+    ---        ---          ---        ---    ---
+ 219 MB      16 MB          0 B        180    TOTAL
+
+Auxiliary data:
+    phys_footprint: 235 MB
 ";
 
     fn mb(megabytes: f64) -> u64 {
@@ -687,7 +691,11 @@ webcyclone-stage0 [96507]: 64-bit    Footprint: 235 MB (16384 bytes per page)
     fn qa_1_bench_summary_splits_footprint_into_graphics_and_the_rest() {
         let categories = parse_footprint_categories(FOOTPRINT);
 
-        assert_eq!(categories.len(), 7, "the header lines are not categories");
+        assert_eq!(
+            categories.len(),
+            7,
+            "the header lines and the TOTAL row are not categories"
+        );
         assert_eq!(
             categories[0],
             FootprintCategory {

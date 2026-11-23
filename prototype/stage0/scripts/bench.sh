@@ -186,7 +186,9 @@ memory() {
             sleep 0.1
             waited=$((waited + 1))
         done
-        if [ -s "$out_file" ] && [ "$(ps -o comm= -p "$app_pid" | xargs basename)" != "webcyclone-stage0" ]; then
+        if [ -s "$out_file" ] && ! kill -0 "$app_pid" 2>/dev/null; then
+            echo "   the launch ended before vmmap could look at it (disturbed): $out_file" >&2
+        elif [ -s "$out_file" ] && [ "$(basename "$(ps -o comm= -p "$app_pid")")" != "webcyclone-stage0" ]; then
             echo "   FAILED: process $app_pid is not the application" >&2
         elif [ -s "$out_file" ]; then
             vmmap --summary "$app_pid" > "$out/vmmap-$label.txt" 2>&1 || true
