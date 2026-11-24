@@ -1,6 +1,112 @@
-//! Built-in plugin: the light and dark themes. Filled in step 6 of stage 1.
+//! Built-in plugin: the light and the dark theme.
 //!
-//! Of our crates it depends only on `webcyclone-plugin-api` (AR-3).
+//! Of our crates it depends only on `webcyclone-plugin-api` (AR-3). The themes are data; the plugin
+//! does not know how they are applied: it asks the core to select one of them.
 
-// The dependency is part of the architecture before there is code that uses it.
-use webcyclone_plugin_api as _;
+use std::sync::Arc;
+
+use webcyclone_plugin_api::{
+    BoxFuture, Handlers, Host, Plugin,
+    command_handler::CommandHandler,
+    commands::{Argument, Command},
+    errors::ApiError,
+    manifest::{Contribution, Manifest, StringResource},
+    themes::{Appearance, Theme},
+    values::Value,
+};
+
+mod palette;
+
+const TOGGLE: &str = "themes.toggle";
+const LIGHT: &str = "themes.light";
+const DARK: &str = "themes.dark";
+
+/// A command and a setting of the core. An empty value of the setting is the look the core has
+/// without a theme.
+const SELECT_THEME: &str = "ui.select-theme";
+const CURRENT_THEME: &str = "ui.theme";
+
+pub fn plugin(host: Host) -> Plugin {
+    Plugin {
+        manifest: manifest(),
+        handlers: Handlers {
+            command_handler: Some(Arc::new(Themes { host })),
+            ..Handlers::default()
+        },
+    }
+}
+
+fn manifest() -> Manifest {
+    Manifest {
+        id: "themes".into(),
+        version: env!("CARGO_PKG_VERSION").into(),
+        api_version: "0.1.0".into(),
+        contributions: contributions(),
+        strings: vec![StringResource {
+            locale: "en".into(),
+            toml: include_str!("../locales/en.toml").into(),
+        }],
+    }
+}
+
+fn contributions() -> Vec<Contribution> {
+    vec![
+        Theme {
+            id: LIGHT.into(),
+            name_key: "themes.light".into(),
+            appearance: Appearance::Light,
+            colors: palette::LIGHT.colors(),
+        }
+        .into(),
+        Theme {
+            id: DARK.into(),
+            name_key: "themes.dark".into(),
+            appearance: Appearance::Dark,
+            colors: palette::DARK.colors(),
+        }
+        .into(),
+        Command {
+            id: TOGGLE.into(),
+            title_key: "commands.toggle".into(),
+            condition: None,
+            parameters: Vec::new(),
+        }
+        .into(),
+    ]
+}
+
+struct Themes {
+    host: Host,
+}
+
+impl Themes {
+    /// Selects the light theme after the dark one and the dark one after anything else: the core
+    /// without a theme is light, and a theme of another plugin is not worth guessing about.
+    fn toggle(&self) -> Result<(), ApiError> {
+        let current = self.host.settings.get(CURRENT_THEME.into())?;
+        let other = match current {
+            Value::Text(current) if current == DARK => LIGHT,
+            _ => DARK,
+        };
+        let args = vec![Argument::new("theme", other)];
+        self.host.commands.execute(SELECT_THEME.into(), args)
+    }
+}
+
+impl CommandHandler for Themes {
+    fn run(&self, command: String, _args: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async move {
+            match command.as_str() {
+                TOGGLE => self.toggle(),
+                // The core calls only what the manifest contributes, so this is a defect of the plugin.
+                _ => Err(ApiError {
+                    code: "themes.unexpected-call".into(),
+                    place: format!("plugin themes, command {command}"),
+                    message: "the plugin has nothing for this call".into(),
+                    expected: "a call for a contribution of the manifest".into(),
+                    fix: "make the manifest and the handlers of the plugin agree".into(),
+                }),
+            }
+        })
+    }
+}

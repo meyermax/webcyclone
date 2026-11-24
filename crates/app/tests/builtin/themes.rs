@@ -1,0 +1,247 @@
+//! The built-in plugin `themes`.
+
+use std::{collections::BTreeMap, iter, path::Path};
+
+use gpui_kit::TestAppContext;
+use webcyclone_app::register_builtin_plugins;
+use webcyclone_core::{
+    ExtensionPoint, Registry,
+    api::{
+        commands::Command,
+        themes::{Appearance, Color, ColorRole, Theme},
+        values::Value,
+    },
+};
+
+use crate::{
+    host::take,
+    support::{Application, application, core, run},
+};
+
+const THEMES: [&str; 2] = ["themes.light", "themes.dark"];
+
+/// Every role of the API. A new one does not compile until it is here.
+fn roles() -> impl Iterator<Item = ColorRole> {
+    use ColorRole::*;
+    iter::successors(Some(Background), |role| {
+        Some(match role {
+            Background => Foreground,
+            Foreground => MutedForeground,
+            MutedForeground => Border,
+            Border => Accent,
+            Accent => AccentForeground,
+            AccentForeground => FocusBorder,
+            FocusBorder => Selection,
+            Selection => Caret,
+            Caret => Link,
+            Link => PanelBackground,
+            PanelBackground => PanelForeground,
+            PanelForeground => TitleBarBackground,
+            TitleBarBackground => StatusBarBackground,
+            StatusBarBackground => TabBarBackground,
+            TabBarBackground => TabActiveBackground,
+            TabActiveBackground => TabActiveForeground,
+            TabActiveForeground => RowHoverBackground,
+            RowHoverBackground => RowSelectedBackground,
+            RowSelectedBackground => PopupBackground,
+            PopupBackground => PopupForeground,
+            PopupForeground => InputBorder,
+            InputBorder => Scrollbar,
+            Scrollbar => Error,
+            Error => Warning,
+            Warning => Success,
+            Success => Info,
+            Info => return None,
+        })
+    })
+}
+
+fn theme(registry: &Registry, id: &str) -> Theme {
+    registry.find::<Theme>(id).unwrap().value.clone()
+}
+
+fn colors(theme: &Theme) -> BTreeMap<ColorRole, Color> {
+    let colors = theme.colors.iter();
+    colors
+        .map(|color| (color.role, color.color.clone()))
+        .collect()
+}
+
+/// WCAG 2.2, relative luminance.
+fn luminance(color: &Color) -> f64 {
+    let channel = |value: u8| {
+        let value = f64::from(value) / 255.;
+        if value <= 0.04045 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * channel(color.red) + 0.7152 * channel(color.green) + 0.0722 * channel(color.blue)
+}
+
+/// WCAG 2.2, contrast ratio.
+fn contrast(a: &Color, b: &Color) -> f64 {
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+#[gpui_kit::test]
+fn ui4_there_is_a_light_and_a_dark_theme(cx: &mut TestAppContext) {
+    let registry = application(Path::new("/work"), cx).registry;
+    let themes = registry.all::<Theme>();
+    let themes: Vec<_> = themes
+        .iter()
+        .map(|entry| {
+            let name = registry.text("themes", &entry.value.name_key, "en");
+            (entry.value.id.as_str(), entry.value.appearance, name)
+        })
+        .collect();
+    let expected = [
+        (THEMES[0], Appearance::Light, "WebCyclone Light".to_owned()),
+        (THEMES[1], Appearance::Dark, "WebCyclone Dark".to_owned()),
+    ];
+    assert_eq!(themes, expected);
+
+    let points = registry.contributions("themes").into_iter();
+    let points: Vec<_> = points.map(|(_, point)| point).collect();
+    use ExtensionPoint::{Commands, Themes};
+    assert_eq!(points, [Themes, Themes, Commands]);
+}
+
+#[gpui_kit::test]
+fn ui4_a_theme_has_one_opaque_color_for_each_role(cx: &mut TestAppContext) {
+    let registry = application(Path::new("/work"), cx).registry;
+    let roles: Vec<_> = roles().collect();
+    assert_eq!(roles.len(), 27);
+    for id in THEMES {
+        let theme = theme(&registry, id);
+        let mut set: Vec<_> = theme.colors.iter().map(|color| color.role).collect();
+        set.sort();
+        assert_eq!(set, roles, "{id}");
+        for color in &theme.colors {
+            assert_eq!(color.color.alpha, 0xff, "{id} {:?}", color.role);
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn ui4_the_appearance_is_what_the_colors_are(cx: &mut TestAppContext) {
+    use ColorRole::*;
+    let registry = application(Path::new("/work"), cx).registry;
+    for id in THEMES {
+        let theme = theme(&registry, id);
+        let colors = colors(&theme);
+        for (text, background) in [
+            (Foreground, Background),
+            (PanelForeground, PanelBackground),
+            (PopupForeground, PopupBackground),
+        ] {
+            let dark = luminance(&colors[&text]) > luminance(&colors[&background]);
+            assert_eq!(dark, theme.appearance == Appearance::Dark, "{id} {text:?}");
+        }
+    }
+}
+
+/// Text can be read: WCAG 2.2 AA, 4.5 for text and 3 for what is not text.
+#[gpui_kit::test]
+fn ui4_text_stands_out_from_what_is_behind_it(cx: &mut TestAppContext) {
+    use ColorRole::*;
+    const TEXT: f64 = 4.5;
+    const NOT_TEXT: f64 = 3.;
+    let places = [Background, PanelBackground, PopupBackground];
+    let bars = [TitleBarBackground, StatusBarBackground, TabBarBackground];
+    let rows = [RowHoverBackground, RowSelectedBackground];
+    let on = |roles: &[ColorRole], behind: &[&[ColorRole]], ratio: f64| {
+        let behind = behind.concat();
+        let pairs = roles.iter().flat_map(|role| {
+            let pairs = behind.iter().map(|behind| (*role, *behind, ratio));
+            pairs.collect::<Vec<_>>()
+        });
+        pairs.collect::<Vec<_>>()
+    };
+    let pairs = [
+        on(&[Foreground], &[&[Background, Selection], &bars], TEXT),
+        on(&[PanelForeground], &[&[PanelBackground], &rows], TEXT),
+        on(&[PopupForeground], &[&[PopupBackground], &rows], TEXT),
+        on(&[TabActiveForeground], &[&[TabActiveBackground]], TEXT),
+        on(&[AccentForeground], &[&[Accent]], TEXT),
+        on(&[MutedForeground], &[&places, &bars, &rows], TEXT),
+        on(&[Link], &[&places], TEXT),
+        on(&[Error, Warning, Success, Info], &[&places, &bars], TEXT),
+        on(&[Accent, FocusBorder, Caret], &[&places], NOT_TEXT),
+    ];
+
+    let registry = application(Path::new("/work"), cx).registry;
+    let mut problems = Vec::new();
+    for id in THEMES {
+        let colors = colors(&theme(&registry, id));
+        for (front, behind, required) in pairs.concat() {
+            let ratio = contrast(&colors[&front], &colors[&behind]);
+            if ratio < required {
+                problems.push(format!(
+                    "{id}: {front:?} on {behind:?}: {ratio:.2} instead of {required}"
+                ));
+            }
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+#[test]
+fn ui4_the_contrast_is_the_one_of_wcag() {
+    let black = Color::rgb(0x000000);
+    let white = Color::rgb(0xffffff);
+    assert_eq!(contrast(&black, &white), 21.);
+    assert_eq!(contrast(&white, &white), 1.);
+    // The lightest grey that text on white may have.
+    let grey = contrast(&Color::rgb(0x767676), &white);
+    assert!((4.54..4.55).contains(&grey), "{grey}");
+}
+
+fn set_current(app: &Application, theme: &str) {
+    let mut values = app.settings.values.lock().unwrap();
+    values.insert("ui.theme".into(), theme.into());
+}
+
+#[gpui_kit::test]
+fn ui4_the_command_selects_the_other_theme(cx: &mut TestAppContext) {
+    let app = application(Path::new("/work"), cx);
+    let command = app.registry.find::<Command>("themes.toggle").unwrap();
+    assert!(command.value.parameters.is_empty(), "for Find Action");
+    let title = app.registry.text("themes", &command.value.title_key, "en");
+    assert_eq!(title, "Toggle Light and Dark Theme");
+
+    // The setting is empty at first: the look of the core, which is light.
+    for selected in ["themes.dark", "themes.light", "themes.dark"] {
+        assert_eq!(run(&app, "themes.toggle", cx), Ok(()));
+        assert_eq!(take(&app.log), [format!("ui.select-theme {selected}")]);
+    }
+    // Both ids are ids of registered themes.
+    for id in THEMES {
+        assert!(app.registry.find::<Theme>(id).is_some());
+    }
+}
+
+/// A theme of another plugin, or one that is not there any more.
+#[gpui_kit::test]
+fn ui4_the_command_leaves_a_foreign_theme(cx: &mut TestAppContext) {
+    let app = application(Path::new("/work"), cx);
+    for current in ["acme.night", "themes", "themes.darker", ""] {
+        set_current(&app, current);
+        assert_eq!(run(&app, "themes.toggle", cx), Ok(()));
+        assert_eq!(take(&app.log), ["ui.select-theme themes.dark"], "{current}");
+    }
+}
+
+/// AG-6: a build without the command of the core says so.
+#[gpui_kit::test]
+fn ag6_the_command_fails_without_the_command_of_the_core(cx: &mut TestAppContext) {
+    let app = core(Path::new("/work"), cx);
+    assert_eq!(register_builtin_plugins(&app.registry, &app.host), []);
+    set_current(&app, "");
+    let error = run(&app, "themes.toggle", cx).unwrap_err();
+    assert_eq!(error.code, "commands.unknown");
+    let values = app.settings.values.lock().unwrap();
+    assert_eq!(values["ui.theme"], Value::Text(String::new()));
+}

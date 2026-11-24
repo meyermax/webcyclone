@@ -1,0 +1,17 @@
+//! The built-in plugins and the service `project`, with the real registry, calls and disk. The
+//! services and the commands that other steps of the stage make are replaced (`host.rs`).
+
+#[path = "../plugin_api/gpui_runtime.rs"]
+mod gpui_runtime;
+#[path = "../plugin_api/host.rs"]
+mod host;
+
+mod project;
+#[cfg(feature = "builtin-project-tree")]
+mod project_tree;
+mod registration;
+#[cfg(feature = "builtin-project-tree")]
+mod scale;
+mod support;
+#[cfg(feature = "builtin-themes")]
+mod themes;

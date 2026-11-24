@@ -1,0 +1,5 @@
+[commands]
+toggle = "Toggle Project Tree"
+
+[tool_windows]
+project = "Project"

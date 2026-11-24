@@ -46,6 +46,7 @@ toml = "1"
 
 # Tests only.
 serde_json = "1"
+tempfile = "3"
 # Reads the WIT files of the plugin API (docs/decisions/0007). wasmtime of stage 4 uses the same parser.
 wit-parser = { version = "0.263.0", default-features = false, features = ["std"] }
 
