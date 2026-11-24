@@ -532,3 +532,23 @@ fn rel1_any_order_of_answers_and_actions_leaves_the_rows_whole() {
         assert_eq!(elements.levels.len(), elements.by_parent.len());
     }
 }
+
+/// QA-1: the benchmark waits for it.
+#[test]
+fn pl9_there_is_content_when_the_top_level_is_there() {
+    assert!(!Elements::new().has_content(), "nobody was asked");
+    let failed = Window::new(&[]);
+    assert!(!failed.elements.has_content(), "an error");
+    let empty = Window::new(&[(TOP, &[])]);
+    assert!(
+        empty.elements.has_content(),
+        "the plugin has nothing to show"
+    );
+
+    let mut window = Window::new(&[(TOP, &["a/", "b"])]);
+    assert!(window.elements.has_content());
+    window.act(|elements| elements.toggle(0));
+    assert!(window.elements.has_content(), "a level below failed");
+    window.elements.refresh();
+    assert!(window.elements.has_content(), "the old content is shown");
+}

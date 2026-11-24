@@ -203,6 +203,20 @@ impl MainWindow {
         count
     }
 
+    /// Every tool window in sight has its content. A window that cannot get it never has it.
+    pub fn shows_content(&self, cx: &App) -> bool {
+        let mut in_sight = self
+            .tool_windows
+            .iter()
+            .filter(|shown| self.is_displayed(shown.placement, shown.panel_id(), cx));
+        in_sight.all(|shown| shown.panel.read(cx).has_content())
+    }
+
+    /// Whether a panel is the tab in front of an open place.
+    fn is_displayed(&self, placement: DockPlacement, panel: PanelId, cx: &App) -> bool {
+        self.dock.read(cx).is_dock_open(placement) && self.front_panel(placement, cx) == Some(panel)
+    }
+
     fn follow_registry(mut changes: Changes, window: &Window, cx: &mut Context<Self>) {
         cx.spawn_in(window, async move |this, cx| {
             while let Some(change) = changes.next().await {
@@ -390,9 +404,7 @@ impl MainWindow {
         let placement = shown.placement;
         let panel = shown.panel_id();
         let focus = shown.focus(cx);
-        let is_displayed = self.dock.read(cx).is_dock_open(placement)
-            && self.front_panel(placement, cx) == Some(panel);
-        let hide = is_displayed && focus.contains_focused(window, cx);
+        let hide = self.is_displayed(placement, panel, cx) && focus.contains_focused(window, cx);
         self.dock.update(cx, |dock, cx| {
             dock.set_zoomed_out(window, cx);
             if !hide {

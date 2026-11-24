@@ -1,0 +1,218 @@
+//! The file of the trend: a table with a row for every run, fields are separated by tabs.
+
+use std::{fs, io::Write as _, path::Path};
+
+use crate::{conditions::Conditions, measurement::Numbers};
+
+/// The trend of a repository.
+pub const FILE: &str = "docs/benchmarks/trend.tsv";
+
+const COLUMNS: [&str; 22] = [
+    "date",
+    "commit",
+    "machine",
+    "system",
+    "power",
+    "load average",
+    "idle, %",
+    "window",
+    "repeated launches",
+    "startup, ms",
+    "startup min",
+    "startup max",
+    "before main, ms",
+    "memory, MiB",
+    "memory min",
+    "memory max",
+    "without graphics, MiB",
+    "without graphics min",
+    "without graphics max",
+    "peak, MiB",
+    "peak min",
+    "peak max",
+];
+
+/// The fields of a row, in the order of the columns.
+fn fields(conditions: &Conditions, numbers: &Numbers) -> [String; COLUMNS.len()] {
+    let number = |number: f64| format!("{number:.1}");
+    let Conditions {
+        date,
+        commit,
+        machine,
+        system,
+        power,
+        load,
+        idle,
+    } = conditions.clone();
+    let Numbers {
+        startup,
+        main,
+        memory,
+        without_graphics,
+        peak,
+        ..
+    } = numbers;
+    [
+        date,
+        commit,
+        machine,
+        system,
+        power,
+        load,
+        idle,
+        numbers.window.clone(),
+        numbers.repeated.to_string(),
+        number(startup.median),
+        number(startup.min),
+        number(startup.max),
+        number(main.median),
+        number(memory.median),
+        number(memory.min),
+        number(memory.max),
+        number(without_graphics.median),
+        number(without_graphics.min),
+        number(without_graphics.max),
+        number(peak.median),
+        number(peak.min),
+        number(peak.max),
+    ]
+}
+
+/// What a run found, for a person.
+pub fn describe(conditions: &Conditions, numbers: &Numbers) -> String {
+    let fields = fields(conditions, numbers);
+    let lines = COLUMNS.iter().zip(&fields);
+    lines
+        .map(|(name, value)| format!("{name:<24}{value}\n"))
+        .collect()
+}
+
+/// An error if a row cannot be added. Looked at before the measurement, which takes a while.
+pub fn check(file: &Path) -> Result<(), String> {
+    let header = COLUMNS.join("\t");
+    match fs::read_to_string(file) {
+        Ok(text) if text.lines().next() != Some(&header) => Err(format!(
+            "{} has other columns: the numbers are not comparable with its rows; move it away or correct \
+             its first line",
+            file.display()
+        )),
+        Ok(text) if !text.ends_with('\n') => {
+            Err(format!("the last line of {} has no end", file.display()))
+        }
+        Ok(_) => Ok(()),
+        Err(error) => Err(format!("cannot read {}: {error}", file.display())),
+    }
+}
+
+/// Adds a row to the end of the file.
+pub fn add(file: &Path, conditions: &Conditions, numbers: &Numbers) -> Result<(), String> {
+    check(file)?;
+    let mut row = fields(conditions, numbers)
+        .map(|field| field.replace(['\t', '\n'], " "))
+        .join("\t");
+    row.push('\n');
+    let opened = fs::OpenOptions::new().append(true).open(file);
+    opened
+        .and_then(|mut file| file.write_all(row.as_bytes()))
+        .map_err(|error| format!("cannot write {}: {error}", file.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::numbers::Summary;
+
+    fn summary(median: f64) -> Summary {
+        Summary {
+            median,
+            min: median - 1.,
+            max: median + 1.,
+        }
+    }
+
+    fn conditions() -> Conditions {
+        Conditions {
+            date: "2026-11-24T17:00:00+0500".into(),
+            commit: "5835d0f+".into(),
+            machine: "Mac16,8, Apple M4 Pro".into(),
+            system: "macOS 26.2".into(),
+            power: "AC Power, high power mode".into(),
+            load: "2.5".into(),
+            idle: "79".into(),
+        }
+    }
+
+    fn numbers() -> Numbers {
+        Numbers {
+            first: None,
+            startup: summary(270.04),
+            main: summary(10.),
+            memory: summary(77.5),
+            without_graphics: summary(30.),
+            peak: summary(183.7),
+            window: "1440x900@2".into(),
+            repeated: 2,
+        }
+    }
+
+    const ROW: &str = "2026-11-24T17:00:00+0500\t5835d0f+\tMac16,8, Apple M4 Pro\tmacOS 26.2\t\
+                       AC Power, high power mode\t2.5\t79\t1440x900@2\t2\t270.0\t269.0\t271.0\t10.0\t\
+                       77.5\t76.5\t78.5\t30.0\t29.0\t31.0\t183.7\t182.7\t184.7\n";
+
+    #[test]
+    fn qa1_every_run_adds_a_row_and_keeps_the_rows_before() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("trend.tsv");
+        let header = COLUMNS.join("\t") + "\n";
+        fs::write(&file, &header).unwrap();
+        add(&file, &conditions(), &numbers()).unwrap();
+        let odd = Conditions {
+            machine: "a\tb\nc".into(),
+            ..conditions()
+        };
+        add(&file, &odd, &numbers()).unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        let second = ROW.replace("Mac16,8, Apple M4 Pro", "a b c");
+        assert_eq!(text, format!("{header}{ROW}{second}"));
+    }
+
+    /// Numbers of another method must not continue the same columns.
+    #[test]
+    fn qa1_a_file_that_is_not_this_trend_is_left_alone() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("trend.tsv");
+        let header = COLUMNS.join("\t");
+        for (text, problem) in [
+            (format!("{header}\tmore\n"), "other columns"),
+            (String::new(), "other columns"),
+            (format!("{header}\nhalf a row"), "has no end"),
+        ] {
+            fs::write(&file, &text).unwrap();
+            let error = add(&file, &conditions(), &numbers()).unwrap_err();
+            assert!(error.contains(problem), "{error}");
+            assert_eq!(fs::read_to_string(&file).unwrap(), text);
+        }
+        let error = check(&directory.path().join("missing.tsv")).unwrap_err();
+        assert!(error.contains("cannot read"), "{error}");
+    }
+
+    /// The file of this repository.
+    #[test]
+    fn qa1_the_trend_in_the_repository_has_the_columns_of_this_tool() {
+        let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../..")
+            .join(FILE);
+        assert_eq!(check(&file), Ok(()));
+        let text = fs::read_to_string(&file).unwrap();
+        for row in text.lines() {
+            assert_eq!(row.split('\t').count(), COLUMNS.len(), "{row}");
+        }
+    }
+
+    #[test]
+    fn qa1_a_person_reads_every_number_with_its_name() {
+        let text = describe(&conditions(), &numbers());
+        assert_eq!(text.lines().count(), COLUMNS.len());
+        assert!(text.contains("startup, ms             270.0\n"), "{text}");
+    }
+}

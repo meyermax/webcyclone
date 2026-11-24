@@ -186,6 +186,15 @@ impl Elements {
         self.rows.len()
     }
 
+    /// The plugin answered what the top level is; it may be empty.
+    pub(super) fn has_content(&self) -> bool {
+        match self.row(0) {
+            // Below the top level they come after an element.
+            None | Some(RowView::Loading { .. } | RowView::Failed { .. }) => false,
+            Some(RowView::Element { .. } | RowView::Empty) => true,
+        }
+    }
+
     pub(super) fn row(&self, row: usize) -> Option<RowView<'_>> {
         Some(match *self.rows.get(row)? {
             Row::Loading { depth } => RowView::Loading { depth },

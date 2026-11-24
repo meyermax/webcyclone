@@ -3,6 +3,7 @@
 
 use std::{path::PathBuf, rc::Rc, sync::Arc};
 
+use async_channel::Receiver;
 use gpui_kit::{AnyWindowHandle, App, Entity, QuitMode, Result, application, assets::Assets};
 use rust_i18n::t;
 use webcyclone_core::{
@@ -18,7 +19,11 @@ use webcyclone_ui::{
     follow_theme, open_main_window,
 };
 
-use crate::{builtin::register_builtin_plugins, plugin};
+use crate::{
+    builtin::register_builtin_plugins,
+    plugin,
+    startup_report::{Milestone, report_startup},
+};
 
 /// What the application is started with.
 pub struct Startup {
@@ -51,19 +56,25 @@ pub struct Application {
     pub settings: SettingsStore,
     pub keymap: KeymapStore,
     pub runner: CommandRunner,
+    /// Closed when the files of the user are read for the first time, also if there was something wrong
+    /// with them. Nothing is sent.
+    pub configuration_read: Receiver<()>,
 }
 
-/// Runs the application until it quits.
-pub fn run(startup: Startup) {
+/// Runs the application until it quits. `report` is told how far the startup is.
+pub fn run(startup: Startup, report: Option<fn(Milestone)>) {
     application()
         .with_assets(Assets)
         // The rule "closing the last window quits" lives in `start`, the same on every platform.
         .with_quit_mode(QuitMode::Explicit)
         .run(move |cx| {
-            if let Err(error) = start(startup, App::quit, cx) {
+            let app = start(startup, App::quit, cx).unwrap_or_else(|error| {
                 let reason = t!("application.start_failed", reason = format!("{error:#}"));
                 eprintln!("{}", t!("cli.error", reason = reason));
                 std::process::exit(1);
+            });
+            if let Some(report) = report {
+                report_startup(&app, report, cx);
             }
             cx.activate(true);
         });
@@ -147,7 +158,7 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
     })?;
 
     messages.not_used(problems);
-    read_configuration(&settings, &keymap, &messages, runtime.as_ref());
+    let configuration_read = read_configuration(&settings, &keymap, &messages, runtime.as_ref());
     Ok(Application {
         window,
         main_window,
@@ -156,14 +167,11 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         settings,
         keymap,
         runner,
+        configuration_read,
     })
 }
 
-fn quit_when_asked(
-    requests: async_channel::Receiver<()>,
-    quit: impl Fn(&App) + 'static,
-    cx: &mut App,
-) {
+fn quit_when_asked(requests: Receiver<()>, quit: impl Fn(&App) + 'static, cx: &mut App) {
     let quit = Rc::new(quit);
     cx.spawn({
         let quit = quit.clone();
@@ -183,13 +191,18 @@ fn quit_when_asked(
 }
 
 /// Reads the files of the user for the first time and says what is wrong with them. Each one on its
-/// own: a disk that hangs with one does not hide what is wrong with the other.
+/// own: a disk that hangs with one does not hide what is wrong with the other. The channel is closed
+/// when both are read.
 fn read_configuration(
     settings: &SettingsStore,
     keymap: &KeymapStore,
     messages: &Messages,
     runtime: &dyn Runtime,
-) {
+) -> Receiver<()> {
+    // Closed when both tasks end.
+    let (reading_settings, read) = async_channel::bounded(1);
+    let reading_keymap = reading_settings.clone();
+
     let reading = settings.reload();
     let (settings, about_settings) = (settings.clone(), messages.clone());
     runtime.spawn(Box::pin(async move {
@@ -199,6 +212,7 @@ fn read_configuration(
         let wrong = diagnostics.filter(|found| found.severity == SettingsSeverity::Error);
         errors.extend(wrong.map(|found| found.error));
         about_settings.not_used(errors);
+        drop(reading_settings);
     }));
 
     let reading = keymap.reload();
@@ -207,5 +221,7 @@ fn read_configuration(
         // Its errors are among the problems of the keymap.
         let _ = reading.await;
         about_keymap.not_used(keymap.keymap().problems().to_vec());
+        drop(reading_keymap);
     }));
+    read
 }

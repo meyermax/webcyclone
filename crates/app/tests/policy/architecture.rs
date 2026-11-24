@@ -17,6 +17,7 @@ const EDITOR: &str = "webcyclone-editor";
 const PLUGIN_HOST: &str = "webcyclone-plugin-host";
 const CONTROL_API: &str = "webcyclone-control-api";
 const APP: &str = "webcyclone-app";
+const APP_BENCHMARK: &str = "webcyclone-app-benchmark";
 
 const BUILTIN_DIR: &str = "crates/builtin/";
 
@@ -24,7 +25,7 @@ const BUILTIN_DIR: &str = "crates/builtin/";
 const WITHOUT_GPUI: [&str; 2] = [PLUGIN_API, CORE];
 
 /// Crates for the developers only: they are not a part of the application.
-const TOOLS: [&str; 1] = [PLUGIN_API_BINDGEN];
+const TOOLS: [&str; 2] = [PLUGIN_API_BINDGEN, APP_BENCHMARK];
 
 /// Which of our crates a crate may depend on.
 #[derive(Debug, PartialEq)]
@@ -35,7 +36,7 @@ enum Allowed {
 
 fn allowed(krate: &Crate) -> Option<Allowed> {
     Some(match krate.name.as_str() {
-        PLUGIN_API | PLUGIN_API_BINDGEN => Allowed::Only(&[]),
+        PLUGIN_API | PLUGIN_API_BINDGEN | APP_BENCHMARK => Allowed::Only(&[]),
         CORE => Allowed::Only(&[PLUGIN_API]),
         UI => Allowed::Only(&[CORE]),
         EDITOR => Allowed::Only(&[CORE, UI]),
@@ -411,16 +412,28 @@ mod detection {
 
     #[test]
     fn ar1_the_app_does_not_depend_on_a_tool_and_no_crate_does() {
-        let tool = krate(PLUGIN_API_BINDGEN, "crates/plugin_api/bindgen", &[]);
-        assert!(app_violations(&[app(&[], &[]), tool.clone()]).is_empty());
-        assert_eq!(
-            app_violations(&[app(&[PLUGIN_API_BINDGEN], &[]), tool]),
-            ["webcyclone-app must not depend on the tool webcyclone-plugin-api-bindgen"]
-        );
-        for name in [PLUGIN_API, CORE, UI, EDITOR, PLUGIN_HOST, CONTROL_API] {
-            let violations =
-                direction_violations(&[krate(name, "crates/x", &[PLUGIN_API_BINDGEN])]);
-            assert_eq!(violations.len(), 1, "{violations:?}");
+        for name in TOOLS {
+            let tool = krate(name, "crates/tool", &[]);
+            assert!(app_violations(&[app(&[], &[]), tool.clone()]).is_empty());
+            assert_eq!(
+                app_violations(&[app(&[name], &[]), tool]),
+                [format!("webcyclone-app must not depend on the tool {name}")]
+            );
+            for krate_name in [PLUGIN_API, CORE, UI, EDITOR, PLUGIN_HOST, CONTROL_API] {
+                let violations = direction_violations(&[krate(krate_name, "crates/x", &[name])]);
+                assert_eq!(violations.len(), 1, "{violations:?}");
+            }
+            for used in [
+                PLUGIN_API,
+                CORE,
+                UI,
+                EDITOR,
+                APP,
+                "webcyclone-builtin-themes",
+            ] {
+                let violations = direction_violations(&[krate(name, "crates/tool", &[used])]);
+                assert_eq!(violations.len(), 1, "{violations:?}");
+            }
         }
     }
 

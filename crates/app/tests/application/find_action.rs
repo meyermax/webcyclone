@@ -7,7 +7,8 @@ use webcyclone_core::{Keys, api::commands::Command};
 use webcyclone_ui::{FIND_ACTION, FIND_ACTION_ID, commands::keystrokes};
 
 use crate::support::{
-    FILE, Profile, Running, TOGGLE_THEME, TOGGLE_TREE, TREE, binding, command, take, user_binding,
+    FILE, HAS_THEMES, HAS_TREE, Profile, Running, TOGGLE_THEME, TOGGLE_TREE, TREE, binding,
+    command, plugins_with_actions, take, user_binding,
 };
 
 const NOTHING: [&str; 0] = [];
@@ -42,15 +43,19 @@ fn ui4_the_palette_lists_the_actions_by_their_titles(cx: &mut TestAppContext) {
     titles.sort();
     running.open_palette();
     let found = running.found();
-    assert!(found.len() >= 4 && titles.starts_with(&found), "{found:?}");
+    let expected = plugins_with_actions();
+    assert!(
+        found.len() >= expected && titles.starts_with(&found),
+        "{found:?}"
+    );
     assert_eq!(running.highlighted(), Some(found[0].clone()));
     running.press("escape");
 
     for (query, is_there) in [
         ("Find Action", true),
         ("Quit", true),
-        ("Toggle Project Tree", true),
-        ("Toggle Light and Dark Theme", true),
+        ("Toggle Project Tree", HAS_TREE),
+        ("Toggle Light and Dark Theme", HAS_THEMES),
         ("Open File", false),
         ("Select Theme", false),
     ] {
@@ -78,6 +83,11 @@ fn ui1_the_default_keys_open_the_palette(cx: &mut TestAppContext) {
     assert!(running.is_palette_open());
 }
 
+#[cfg_attr(
+    not(feature = "builtin-project-tree"),
+    ignore = "needs the project tree"
+)]
+#[cfg_attr(not(feature = "builtin-themes"), ignore = "needs the themes")]
 #[gpui_kit::test]
 fn ui4_the_query_finds_the_best_match_and_enter_runs_it(cx: &mut TestAppContext) {
     let running = Profile::new().start(cx);
@@ -149,6 +159,11 @@ fn ui4_enter_right_after_typing_runs_what_was_typed(cx: &mut TestAppContext) {
     assert_eq!(take(&log), ["test.two"]);
 }
 
+#[cfg_attr(
+    not(feature = "builtin-project-tree"),
+    ignore = "needs the project tree"
+)]
+#[cfg_attr(not(feature = "builtin-themes"), ignore = "needs the themes")]
 #[gpui_kit::test]
 fn ui4_the_strongest_shortcut_is_shown(cx: &mut TestAppContext) {
     let profile = Profile::new();
@@ -201,8 +216,10 @@ fn ui4_escape_closes_the_palette_and_the_focus_is_where_it_was(cx: &mut TestAppC
         }
     };
     close_and_compare("window");
-    running.focus_tool_window(TREE);
-    close_and_compare("tool window");
+    if HAS_TREE {
+        running.focus_tool_window(TREE);
+        close_and_compare("tool window");
+    }
     running.open_file(FILE);
     close_and_compare("editor");
 
@@ -216,7 +233,9 @@ fn ui4_escape_closes_the_palette_and_the_focus_is_where_it_was(cx: &mut TestAppC
 #[gpui_kit::test]
 fn ui4_a_click_outside_closes_the_palette(cx: &mut TestAppContext) {
     let running = Profile::new().start(cx);
-    running.focus_tool_window(TREE);
+    if HAS_TREE {
+        running.focus_tool_window(TREE);
+    }
     let before = running.context();
     running.open_palette();
     running.update(|window, cx| {
@@ -252,6 +271,10 @@ fn ui4_the_palette_opens_with_an_empty_query_and_only_once(cx: &mut TestAppConte
 }
 
 /// The context of the actions is the one before the palette took the focus.
+#[cfg_attr(
+    not(feature = "builtin-project-tree"),
+    ignore = "needs the project tree"
+)]
 #[gpui_kit::test]
 fn ui4_an_action_is_available_where_the_focus_was(cx: &mut TestAppContext) {
     let running = Profile::new().start(cx);
@@ -320,19 +343,20 @@ fn ui4_the_list_follows_the_plugins(cx: &mut TestAppContext) {
 fn ui4_the_list_follows_the_keymap(cx: &mut TestAppContext) {
     let profile = Profile::new();
     let running = profile.start(cx);
+    running.register(vec![command("test.one", None)]);
     running.open_palette();
-    running.type_text("theme");
-    let theme = title(&running, TOGGLE_THEME);
-    assert_eq!(running.shown_shortcut(&theme), None);
+    running.type_text("test.");
+    let title = title(&running, "test.one");
+    assert_eq!(running.shown_shortcut(&title), None);
     for keys in ["f6", "ctrl-k f6"] {
-        std::fs::write(profile.keymap(), user_binding(keys, TOGGLE_THEME)).unwrap();
+        std::fs::write(profile.keymap(), user_binding(keys, "test.one")).unwrap();
         running.read_files_again();
-        assert_eq!(running.shown_shortcut(&theme), shown(keys));
+        assert_eq!(running.shown_shortcut(&title), shown(keys));
     }
     std::fs::remove_file(profile.keymap()).unwrap();
     running.read_files_again();
-    assert_eq!(running.shown_shortcut(&theme), None);
-    assert_eq!(running.found(), [theme], "the query is the same");
+    assert_eq!(running.shown_shortcut(&title), None);
+    assert_eq!(running.found(), [title], "the query is the same");
 }
 
 /// The user runs what they see. A frame may be late.
@@ -354,6 +378,10 @@ fn ui4_the_list_changes_and_enter_runs_what_is_on_the_screen(cx: &mut TestAppCon
 }
 
 /// What had the focus before is gone when the palette closes.
+#[cfg_attr(
+    not(feature = "builtin-project-tree"),
+    ignore = "needs the project tree"
+)]
 #[gpui_kit::test]
 fn ui4_the_focus_goes_to_the_editor_when_there_is_nowhere_to_return(cx: &mut TestAppContext) {
     let running = Profile::new().start(cx);
@@ -368,6 +396,10 @@ fn ui4_the_focus_goes_to_the_editor_when_there_is_nowhere_to_return(cx: &mut Tes
 }
 
 /// Keys work over the palette; what they show must not stay under it.
+#[cfg_attr(
+    not(feature = "builtin-project-tree"),
+    ignore = "needs the project tree"
+)]
 #[gpui_kit::test]
 fn ui4_what_moves_the_focus_closes_the_palette(cx: &mut TestAppContext) {
     let running = Profile::new().start(cx);
@@ -392,6 +424,10 @@ fn ui4_what_moves_the_focus_closes_the_palette(cx: &mut TestAppContext) {
 }
 
 /// The action works where the user was, not in the palette.
+#[cfg_attr(
+    not(feature = "builtin-project-tree"),
+    ignore = "needs the project tree"
+)]
 #[gpui_kit::test]
 fn ui4_an_action_from_the_palette_sees_the_focus_that_was(cx: &mut TestAppContext) {
     let running = Profile::new().start(cx);
@@ -436,8 +472,10 @@ fn ar1_the_window_works_without_the_plugin_of_the_interface(cx: &mut TestAppCont
     running.press("escape");
     running.press_keys(&keys);
     assert!(!running.is_palette_open());
-    running.press_shortcut(TOGGLE_TREE);
-    assert!(running.context().has_value("tool-window", TREE));
+    if HAS_TREE {
+        running.press_shortcut(TOGGLE_TREE);
+        assert!(running.context().has_value("tool-window", TREE));
+    }
 }
 
 #[gpui_kit::test]

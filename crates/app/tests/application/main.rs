@@ -5,4 +5,5 @@ mod find_action;
 mod scenario;
 mod seams;
 mod startup;
+mod startup_report;
 mod support;

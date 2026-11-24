@@ -12,7 +12,8 @@ use webcyclone_ui::{
 };
 
 use crate::support::{
-    FILE, Profile, Running, TOGGLE_THEME, TOGGLE_TREE, TREE, binding, command, take, user_binding,
+    FILE, HAS_TREE, Profile, Running, TOGGLE_THEME, TOGGLE_TREE, TREE, binding, command, take,
+    user_binding,
 };
 
 const NOTHING: [&str; 0] = [];
@@ -46,6 +47,7 @@ fn has_colors_of_a_plugin(running: &Running, mode: ThemeMode) -> bool {
 
 // The theme and the settings.
 
+#[cfg_attr(not(feature = "builtin-themes"), ignore = "needs the themes")]
 #[gpui_kit::test]
 fn ui5_the_choice_of_a_theme_survives_a_restart(cx: &mut TestAppContext) {
     let profile = Profile::new();
@@ -68,6 +70,7 @@ fn ui5_the_choice_of_a_theme_survives_a_restart(cx: &mut TestAppContext) {
     assert!(!is_dark(&profile.start(cx)));
 }
 
+#[cfg_attr(not(feature = "builtin-themes"), ignore = "needs the themes")]
 #[gpui_kit::test]
 fn ui5_a_theme_is_written_to_the_file_of_the_user(cx: &mut TestAppContext) {
     let profile = Profile::new();
@@ -87,6 +90,7 @@ fn ui5_a_theme_is_written_to_the_file_of_the_user(cx: &mut TestAppContext) {
 }
 
 /// Whoever changed the setting: here the file, at the start and later.
+#[cfg_attr(not(feature = "builtin-themes"), ignore = "needs the themes")]
 #[gpui_kit::test]
 fn ui5_the_theme_follows_the_settings_file(cx: &mut TestAppContext) {
     let profile = Profile::new();
@@ -105,6 +109,7 @@ fn ui5_the_theme_follows_the_settings_file(cx: &mut TestAppContext) {
 }
 
 /// The file of the project is stronger than the one of the user.
+#[cfg_attr(not(feature = "builtin-themes"), ignore = "needs the themes")]
 #[gpui_kit::test]
 fn ui6_the_project_decides_about_the_theme(cx: &mut TestAppContext) {
     let profile = Profile::new();
@@ -119,6 +124,7 @@ fn ui6_the_project_decides_about_the_theme(cx: &mut TestAppContext) {
     assert!(!is_dark(&running));
 }
 
+#[cfg_attr(not(feature = "builtin-themes"), ignore = "needs the themes")]
 #[gpui_kit::test]
 fn ui5_a_change_of_another_setting_is_not_a_change_of_the_theme(cx: &mut TestAppContext) {
     let running = Profile::new().start(cx);
@@ -134,6 +140,7 @@ fn ui5_a_change_of_another_setting_is_not_a_change_of_the_theme(cx: &mut TestApp
     assert_eq!(running.theme().caret, red, "nothing is applied again");
 }
 
+#[cfg_attr(not(feature = "builtin-themes"), ignore = "needs the themes")]
 #[gpui_kit::test]
 fn ui5_a_theme_nobody_has_is_the_standard_look(cx: &mut TestAppContext) {
     let profile = Profile::new();
@@ -151,6 +158,7 @@ fn ui5_a_theme_nobody_has_is_the_standard_look(cx: &mut TestAppContext) {
 }
 
 /// The file has a mistake: the user is told, the file is not overwritten.
+#[cfg_attr(not(feature = "builtin-themes"), ignore = "needs the themes")]
 #[gpui_kit::test]
 fn ui6_a_theme_that_cannot_be_written_is_told(cx: &mut TestAppContext) {
     let profile = Profile::new();
@@ -171,6 +179,10 @@ fn ui6_a_theme_that_cannot_be_written_is_told(cx: &mut TestAppContext) {
 
 // The project and the editor.
 
+#[cfg_attr(
+    not(feature = "builtin-project-tree"),
+    ignore = "needs the project tree"
+)]
 #[gpui_kit::test]
 fn ui2_a_file_opens_from_the_tree_by_enter_and_by_a_double_click(cx: &mut TestAppContext) {
     let profile = Profile::new();
@@ -223,6 +235,10 @@ fn ag6_what_cannot_be_opened_is_told_to_the_user(cx: &mut TestAppContext) {
 }
 
 /// The file was removed after the tree was read.
+#[cfg_attr(
+    not(feature = "builtin-project-tree"),
+    ignore = "needs the project tree"
+)]
 #[gpui_kit::test]
 fn ag6_a_file_of_the_tree_that_is_gone_is_told_to_the_user(cx: &mut TestAppContext) {
     let profile = Profile::new();
@@ -239,6 +255,10 @@ fn ag6_a_file_of_the_tree_that_is_gone_is_told_to_the_user(cx: &mut TestAppConte
 
 // Commands, keys and contexts.
 
+#[cfg_attr(
+    not(feature = "builtin-project-tree"),
+    ignore = "needs the project tree"
+)]
 #[gpui_kit::test]
 fn ui2_the_keys_of_the_tree_show_focus_and_hide_it(cx: &mut TestAppContext) {
     let keys = if cfg!(target_os = "macos") {
@@ -260,6 +280,10 @@ fn ui2_the_keys_of_the_tree_show_focus_and_hide_it(cx: &mut TestAppContext) {
 }
 
 /// A plugin writes the id of a window in its condition as it is.
+#[cfg_attr(
+    not(feature = "builtin-project-tree"),
+    ignore = "needs the project tree"
+)]
 #[gpui_kit::test]
 fn ui1_a_condition_of_a_plugin_sees_the_tool_window_of_another(cx: &mut TestAppContext) {
     let running = Profile::new().start(cx);
@@ -285,6 +309,10 @@ fn ui1_a_condition_of_a_plugin_sees_the_tool_window_of_another(cx: &mut TestAppC
 }
 
 /// The keys of the panels and of gpui-kit are not a part of the keymap.
+#[cfg_attr(
+    not(feature = "builtin-project-tree"),
+    ignore = "needs the project tree"
+)]
 #[gpui_kit::test]
 fn ui1_a_new_keymap_leaves_the_keys_of_the_components(cx: &mut TestAppContext) {
     let profile = Profile::new();
@@ -390,8 +418,12 @@ fn rel1_a_message_goes_away_and_the_window_stays(cx: &mut TestAppContext) {
     }
     running.settle();
     assert_eq!(running.messages(), NOTHING);
-    let panel = running.update(|window, _| window.find(tool_window_element_id(TREE)));
-    assert!(panel.visible());
+    let main_window = running.update(|window, _| window.find("main-window"));
+    assert!(main_window.visible());
+    if HAS_TREE {
+        let panel = running.update(|window, _| window.find(tool_window_element_id(TREE)));
+        assert!(panel.visible());
+    }
 }
 
 /// The service of the host and the palette run the same commands.

@@ -1,0 +1,240 @@
+//! What the numbers depend on besides the application: the machine, its power and its load. And whether
+//! there is a screen at all.
+
+use std::{path::Path, process::Command};
+
+use crate::trend;
+
+/// Where and when the numbers were taken.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Conditions {
+    /// Local time with the offset.
+    pub date: String,
+    /// With `+` when the tree has changes on top of it.
+    pub commit: String,
+    pub machine: String,
+    pub system: String,
+    pub power: String,
+    /// The load average over a minute. The build that went before is in it.
+    pub load: String,
+    /// How much of the processor was idle right before the measurement, in percent.
+    pub idle: String,
+}
+
+impl Conditions {
+    pub fn now(repository: &Path) -> Result<Self, String> {
+        let commit = git(repository, &["rev-parse", "--short=7", "HEAD"])?;
+        // The trend changes with every run, which says nothing about the code.
+        let trend = format!(":(top,exclude){}", trend::FILE);
+        let changes = git(repository, &["status", "--porcelain", "--", ":/", &trend])?;
+        let model = output("/usr/sbin/sysctl", &["-n", "hw.model"])?;
+        let processor = output("/usr/sbin/sysctl", &["-n", "machdep.cpu.brand_string"])?;
+        let system = output("/usr/bin/sw_vers", &["-productVersion"])?;
+        let battery = output("/usr/bin/pmset", &["-g", "batt"])?;
+        let settings = output("/usr/bin/pmset", &["-g"])?;
+        let load = output("/usr/sbin/sysctl", &["-n", "vm.loadavg"])?;
+        let usage = output("/usr/bin/top", &["-l", "2", "-n", "0", "-s", "1"])?;
+        Ok(Self {
+            date: output("/bin/date", &["+%Y-%m-%dT%H:%M:%S%z"])?
+                .trim()
+                .into(),
+            commit: commit_name(&commit, &changes),
+            machine: format!("{}, {}", model.trim(), processor.trim()),
+            system: format!("macOS {}", system.trim()),
+            power: power(&battery, &settings)?,
+            load: load_average(&load)?,
+            idle: idle(&usage)?,
+        })
+    }
+}
+
+fn commit_name(commit: &str, changes: &str) -> String {
+    let mark = if changes.trim().is_empty() { "" } else { "+" };
+    format!("{}{mark}", commit.trim())
+}
+
+/// From `pmset -g batt` and `pmset -g`, such as `AC Power, high power mode`.
+fn power(battery: &str, settings: &str) -> Result<String, String> {
+    let source = battery.split('\'').nth(1);
+    let source = source.ok_or_else(|| format!("no source of power in: {battery}"))?;
+    let value = |name: &str| {
+        let mut lines = settings.lines();
+        lines.find_map(|line| line.trim().strip_prefix(name)?.split_whitespace().next())
+    };
+    // Older systems and machines without the high mode have the second name.
+    let mode = match value("powermode ").or_else(|| value("lowpowermode ")) {
+        Some("0") => "automatic mode".into(),
+        Some("1") => "low power mode".into(),
+        Some("2") => "high power mode".into(),
+        Some(other) => format!("mode {other}"),
+        None => "mode unknown".into(),
+    };
+    Ok(format!("{source}, {mode}"))
+}
+
+/// From `sysctl -n vm.loadavg`, such as `{ 8.98 22.62 53.13 }`.
+fn load_average(text: &str) -> Result<String, String> {
+    let mut numbers = text.split_whitespace().skip(1);
+    match numbers.next().and_then(|load| load.parse::<f64>().ok()) {
+        Some(load) => Ok(format!("{load:.1}")),
+        None => Err(format!("no load average in: {text}")),
+    }
+}
+
+/// From `top -l 2`: the first sample is an average since the system started.
+fn idle(text: &str) -> Result<String, String> {
+    let line = text.lines().rfind(|line| line.starts_with("CPU usage:"));
+    let idle = line.and_then(|line| line.split_whitespace().rev().nth(1)?.strip_suffix('%'));
+    match idle.and_then(|idle| idle.parse::<f64>().ok()) {
+        Some(idle) => Ok(format!("{idle:.0}")),
+        None => Err(format!("no use of the processor in: {text}")),
+    }
+}
+
+/// An error that says what to do if a window of this user would not be seen.
+pub fn check_screen() -> Result<(), String> {
+    if !cfg!(target_os = "macos") {
+        return Err("the benchmark works on macOS only so far".into());
+    }
+    let root = output("/usr/sbin/ioreg", &["-n", "Root", "-d", "1", "-w", "0"])?;
+    let user = output("/usr/bin/id", &["-u"])?;
+    screen_problem(&root, user.trim()).map_or(Ok(()), |problem| {
+        Err(format!(
+            "{problem}. The benchmark opens windows: run it in a graphical session of this user, with \
+             the screen unlocked"
+        ))
+    })
+}
+
+/// From the root of the registry of devices: the sessions the window server has.
+fn screen_problem(root: &str, user: &str) -> Option<&'static str> {
+    let value = |name: &str| {
+        let line = root.lines().find(|line| line.contains(name));
+        line.and_then(|line| line.split_once(" = "))
+            .map(|(_, value)| value)
+    };
+    let sessions = value("\"IOConsoleUsers\"").unwrap_or_default();
+    let id = format!("\"kCGSSessionUserIDKey\"={user}");
+    let session = sessions
+        .split('}')
+        .find(|session| session.split([',', '{']).any(|entry| entry == id));
+    let has = |entry: &str| session.is_some_and(|session| session.contains(entry));
+    if !has("\"kCGSSessionOnConsoleKey\"=Yes") {
+        return Some("there is no graphical session");
+    }
+    if has("\"CGSSessionScreenIsLocked\"=Yes") || value("\"IOConsoleLocked\"") == Some("Yes") {
+        return Some("the screen is locked");
+    }
+    None
+}
+
+fn git(repository: &Path, arguments: &[&str]) -> Result<String, String> {
+    let repository = repository.display().to_string();
+    let arguments = [&["-C", repository.as_str()], arguments].concat();
+    output("git", &arguments)
+}
+
+/// What a program prints; its failure is an error.
+pub(crate) fn output(program: &str, arguments: &[&str]) -> Result<String, String> {
+    let name = || format!("{program} {}", arguments.join(" "));
+    let output = Command::new(program)
+        .args(arguments)
+        .output()
+        .map_err(|error| format!("cannot run {}: {error}", name()))?;
+    if !output.status.success() {
+        let errors = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("{} failed: {}", name(), errors.trim()));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SESSION: &str = r#"      "IOConsoleLocked" = No
+      "IOConsoleUsers" = ({"kCGSSessionOnConsoleKey"=Yes,"kCGSSessionUserNameKey"="max","kCGSSessionUserIDKey"=502})
+"#;
+
+    #[test]
+    fn qa1_a_session_on_the_console_is_a_screen() {
+        assert_eq!(screen_problem(SESSION, "502"), None);
+    }
+
+    #[test]
+    fn qa1_without_a_screen_the_problem_is_named() {
+        let no_session = Some("there is no graphical session");
+        let locked = Some("the screen is locked");
+        let replaced = |from: &str, to: &str| {
+            assert!(SESSION.contains(from));
+            SESSION.replace(from, to)
+        };
+        for (root, problem) in [
+            // Over ssh, nobody is logged in.
+            (r#""IOConsoleUsers" = ()"#.to_owned(), no_session),
+            (String::new(), no_session),
+            // The window of login: its user is not we.
+            (replaced("=502", "=88"), no_session),
+            (replaced("=502", "=5020"), no_session),
+            // Another user has the console now.
+            (
+                replaced("OnConsoleKey\"=Yes", "OnConsoleKey\"=No"),
+                no_session,
+            ),
+            (
+                replaced("\"=502}", "\"=502,\"CGSSessionScreenIsLocked\"=Yes}"),
+                locked,
+            ),
+            (replaced("Locked\" = No", "Locked\" = Yes"), locked),
+        ] {
+            assert_eq!(screen_problem(&root, "502"), problem, "{root}");
+        }
+        let two = replaced(
+            "({",
+            "({\"kCGSSessionOnConsoleKey\"=No,\"kCGSSessionUserIDKey\"=502},{\"x\"=1,",
+        );
+        let two = two.replace("UserIDKey\"=502})", "UserIDKey\"=503})");
+        assert_eq!(screen_problem(&two, "502"), no_session, "{two}");
+        assert_eq!(screen_problem(&two, "503"), None, "{two}");
+    }
+
+    #[test]
+    fn qa1_the_conditions_are_read_from_the_tools_of_the_system() {
+        let battery = "Now drawing from 'AC Power'\n -InternalBattery-0 100%; charged\n";
+        let settings = " standby 1\n powermode            2\n womp 1\n";
+        for (settings, power_is) in [
+            (settings.to_owned(), "AC Power, high power mode"),
+            (settings.replace('2', "0"), "AC Power, automatic mode"),
+            (settings.replace('2', "1"), "AC Power, low power mode"),
+            (
+                settings
+                    .replace("powermode", "lowpowermode")
+                    .replace('2', "1"),
+                "AC Power, low power mode",
+            ),
+            (String::new(), "AC Power, mode unknown"),
+        ] {
+            assert_eq!(power(battery, &settings).unwrap(), power_is);
+        }
+        assert!(power("", "").is_err());
+
+        assert_eq!(load_average("{ 8.98 22.62 53.13 }\n").unwrap(), "9.0");
+        assert!(load_average("").is_err());
+
+        let usage = "CPU usage: 1.0% user, 1.0% sys, 98.0% idle \nNetworks: x\n\
+                     CPU usage: 10.57% user, 10.57% sys, 78.85% idle \nNetworks: x\n";
+        assert_eq!(idle(usage).unwrap(), "79");
+        assert!(idle("").is_err());
+
+        assert_eq!(commit_name("5835d0f\n", "\n"), "5835d0f");
+        assert_eq!(commit_name("5835d0f\n", " M a.rs\n"), "5835d0f+");
+    }
+
+    #[test]
+    fn qa1_a_tool_that_fails_is_an_error() {
+        let error = output("/bin/sh", &["-c", "echo broken >&2; exit 3"]).unwrap_err();
+        assert!(error.ends_with("failed: broken"), "{error}");
+        assert!(output("/no/such/tool", &[]).is_err());
+        assert_eq!(output("/bin/sh", &["-c", "echo ok"]).unwrap(), "ok\n");
+    }
+}

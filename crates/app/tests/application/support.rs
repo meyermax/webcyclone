@@ -41,6 +41,16 @@ pub const TREE: &str = "project-tree.project";
 pub const TOGGLE_THEME: &str = "themes.toggle";
 pub const FILE: &str = "src/main.ts";
 
+/// The built-in plugins of this build. A test that cannot do without one of them is ignored in a build
+/// without it, the others leave out a part (AR-1).
+pub const HAS_TREE: bool = cfg!(feature = "builtin-project-tree");
+pub const HAS_THEMES: bool = cfg!(feature = "builtin-themes");
+
+/// How many plugins have an action: `ui`, `app` and the built-in ones.
+pub fn plugins_with_actions() -> usize {
+    2 + usize::from(HAS_TREE) + usize::from(HAS_THEMES)
+}
+
 /// The files of a user and of a project.
 pub struct Profile {
     config: TempDir,
