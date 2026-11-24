@@ -1,0 +1,19 @@
+[package]
+name = "webcyclone-ui"
+description = "Windows, dock, tool windows and palettes on GPUI"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gpui-kit.workspace = true
+rust-i18n.workspace = true
+webcyclone-core.workspace = true
+
+[dev-dependencies]
+gpui-kit = { workspace = true, features = ["test-support"] }

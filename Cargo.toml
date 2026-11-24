@@ -1,0 +1,60 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/app",
+    "crates/builtin/*",
+    "crates/control_api",
+    "crates/core",
+    "crates/editor",
+    "crates/plugin_api",
+    "crates/plugin_host",
+    "crates/ui",
+]
+# The stage 0 prototype is reference code with its own Cargo.lock.
+exclude = ["prototype"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+rust-version = "1.100"
+
+[workspace.dependencies]
+# Our crates. The allowed directions are checked by crates/app/tests/policy/architecture.rs (AR-1, AR-3).
+# The versions keep `cargo deny` happy: a path without a version is a wildcard.
+webcyclone-builtin-project-tree = { version = "0.1.0", path = "crates/builtin/project_tree" }
+webcyclone-builtin-themes = { version = "0.1.0", path = "crates/builtin/themes" }
+webcyclone-control-api = { version = "0.1.0", path = "crates/control_api" }
+webcyclone-core = { version = "0.1.0", path = "crates/core" }
+webcyclone-editor = { version = "0.1.0", path = "crates/editor" }
+webcyclone-plugin-api = { version = "0.1.0", path = "crates/plugin_api" }
+webcyclone-plugin-host = { version = "0.1.0", path = "crates/plugin_host" }
+webcyclone-ui = { version = "0.1.0", path = "crates/ui" }
+
+# Exact pin: gpui-kit ships weekly with breaking minor versions (docs/decisions/0002).
+gpui-kit = "=0.11.0"
+# String resources (QA-4). The version gpui-kit 0.11.0 uses: the current locale is shared with it.
+rust-i18n = "4.2.4"
+
+# Tests only.
+serde_json = "1"
+toml = "1"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+
+# Heavy dependencies are optimized in debug builds too: the window is unusably slow otherwise.
+[profile.dev.package]
+gpui-pre = { opt-level = 3 }
+gpui-pre-platform = { opt-level = 3 }
+gpui-component = { opt-level = 3 }
+gpui-kit = { opt-level = 3 }
+taffy = { opt-level = 3 }
+ropey = { opt-level = 3 }
