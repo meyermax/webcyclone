@@ -127,13 +127,12 @@ fn memory_of(running: &mut Running, method: &Method) -> Result<Option<Memory>, S
         if look > 0 {
             thread::sleep(method.memory_pause);
         }
+        let memory = Memory::of(running.id());
+        // Looked at before the answer: a process that is gone has no memory.
         if !running.was_in_sight()? {
             return Ok(None);
         }
-        looks.push(Memory::of(running.id())?);
-    }
-    if !running.was_in_sight()? {
-        return Ok(None);
+        looks.push(memory?);
     }
     Ok(Some(middle(looks)))
 }

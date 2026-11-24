@@ -156,7 +156,7 @@ impl Running {
                 None => {}
                 Some(Milestone::Main) => {
                     main = Some(elapsed);
-                    last = "main";
+                    last = "main; it drew nothing, as without a screen";
                 }
                 Some(Milestone::FirstFrame) => last = "first frame",
                 Some(Milestone::Hidden) => {

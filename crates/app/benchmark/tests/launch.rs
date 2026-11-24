@@ -157,7 +157,7 @@ fn qa1_an_application_that_crashes_fails_the_benchmark() {
     let error = fake.error(&METHOD);
     assert!(
         error.contains("ended (exit status: 3) before it showed the project")
-            && error.contains("the last milestone: main")
+            && error.contains("the last milestone: main;")
             && error.ends_with("it wrote: error: it is broken"),
         "{error}"
     );
@@ -181,7 +181,8 @@ fn qa1_an_application_that_hangs_fails_the_benchmark() {
     };
     thread::scope(|scope| {
         scope.spawn(|| hangs("exec sleep 60", "none"));
-        scope.spawn(|| hangs("echo startup main; exec sleep 60", "main"));
+        let without_screen = "main; it drew nothing, as without a screen";
+        scope.spawn(|| hangs("echo startup main; exec sleep 60", without_screen));
         let shown = "echo startup main; echo startup first-frame; exec sleep 60";
         scope.spawn(|| hangs(shown, "first frame"));
     });
@@ -260,9 +261,13 @@ fn qa1_the_attempts_are_counted_for_each_launch() {
          *1|*2|*4|*5) echo startup main; echo startup hidden; exec sleep 60;;\n\
          esac\n{WORKS}"
     ));
-    let (numbers, _) = fake.measure(&METHOD);
+    let method = Method {
+        warm_ups: 0,
+        ..METHOD
+    };
+    let (numbers, _) = fake.measure(&method);
     assert_eq!(numbers.unwrap().repeated, 4);
-    assert_eq!(fake.launches().len(), 4 + 5);
+    assert_eq!(fake.launches().len(), 4 + 3 + 1);
 }
 
 /// The user looked at something else while the memory was measured: the system took some of it back.
