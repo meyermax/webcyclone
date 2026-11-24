@@ -1,0 +1,88 @@
+/// Extension point "tool windows": panels around the editor. The plugin describes the content with
+/// data, the core draws it (AR-5).
+///
+/// The core asks for the content when it has to show it, and for a tree one level at a time, so a
+/// project with 100 thousand files costs as much as the part of it that is expanded. When the
+/// content changes, the plugin calls `refresh` and the core asks again.
+interface tool-windows {
+  use errors.{api-error};
+
+  record tool-window {
+    id: string,
+    /// Key of the title in the string resources.
+    title-key: string,
+    /// Where the window is placed until the user moves it.
+    location: location,
+    content: content-kind,
+  }
+
+  enum location {
+    left,
+    right,
+    bottom,
+  }
+
+  /// What the window shows and which function of `tool-window-handler` the core calls for it.
+  enum content-kind {
+    /// `tree-children`
+    tree,
+    /// `list-items`
+    %list,
+    /// `text`
+    text,
+  }
+
+  record tree-node {
+    /// Unique in the window and stable: after `refresh` the core finds the expanded and the
+    /// selected nodes by their ids.
+    id: string,
+    label: string,
+    /// The node may have children. The core asks for them when the user expands the node.
+    expandable: bool,
+  }
+
+  record list-item {
+    /// Unique in the window and stable, see `tree-node.id`.
+    id: string,
+    label: string,
+  }
+
+  /// What the user did in the window. The payload is the id of a tree node or a list item.
+  variant tool-window-event {
+    /// Expanded a tree node. A notification only: the core asks for the children itself.
+    expanded(string),
+    /// Moved the selection to an element.
+    selected(string),
+    /// Pressed Enter on an element or double-clicked it.
+    activated(string),
+  }
+
+  /// Says that the content changed, so the core has to ask for it again. `parent` limits the change
+  /// to the children of one tree node; absent means the whole window. Returns without waiting. The
+  /// core joins repeated calls and asks for nothing while the window is hidden.
+  refresh: func(window: string, parent: option<string>) -> result<_, api-error>;
+
+  /// Shows the window and moves the focus to it; hides it if it already has the focus.
+  toggle: func(window: string) -> result<_, api-error>;
+}
+
+/// What a plugin with tool windows implements. The core calls the function of the content kind of
+/// the window; a plugin answers the other ones with an error.
+interface tool-window-handler {
+  use errors.{api-error};
+  use tool-windows.{list-item, tool-window-event, tree-node};
+
+  /// The children of a tree node in the order they are shown; without `parent` the top level.
+  /// The limit is 5 s.
+  tree-children: async func(window: string, parent: option<string>) -> result<list<tree-node>, api-error>;
+
+  /// The items of a list in the order they are shown. The limit is 5 s.
+  list-items: async func(window: string) -> result<list<list-item>, api-error>;
+
+  /// The text of the window. The limit is 5 s.
+  text: async func(window: string) -> result<string, api-error>;
+
+  /// Event: the user did something in the window. The limit is 50 ms: start a command for anything
+  /// longer.
+  event: async func(window: string, event: tool-window-event) -> result<_, api-error>;
+}

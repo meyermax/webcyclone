@@ -1,0 +1,77 @@
+//! Identifiers.
+
+use std::{fmt, sync::Arc};
+
+/// Id of a registered plugin.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PluginId(Arc<str>);
+
+impl PluginId {
+    pub(crate) fn new(id: &str) -> Self {
+        Self(id.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for PluginId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// Id the registry gives to a contribution: unlike commands or themes, key bindings have no id of
+/// their own. Never reused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ContributionId(pub(crate) u64);
+
+/// Segments joined with dots; a segment is lowercase letters, digits and single dashes and starts
+/// with a letter (`webcyclone:plugin`, the rules of the package).
+pub(crate) fn is_valid(id: &str) -> bool {
+    id.split('.').all(is_segment)
+}
+
+pub(crate) fn is_segment(segment: &str) -> bool {
+    let words_are_valid = segment.split('-').all(|word| {
+        !word.is_empty()
+            && word
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+    });
+    words_are_valid && segment.starts_with(|first: char| first.is_ascii_lowercase())
+}
+
+/// Whether `id` belongs to the plugin: `acme.hello.greet` to `acme.hello` and to `acme`.
+pub(crate) fn is_in_namespace(id: &str, plugin: &str) -> bool {
+    id.strip_prefix(plugin)
+        .is_some_and(|rest| rest.starts_with('.') && rest.len() > 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pl2_ids_are_lowercase_segments_joined_with_dots() {
+        for id in ["themes", "project-tree", "acme.hello", "a.b-2.c3-d"] {
+            assert!(is_valid(id), "{id}");
+        }
+        let invalid = [
+            "", ".", "a.", ".a", "a..b", "A", "a_b", "a b", "-a", "a-", "a--b", "1a", "a.1", "é",
+        ];
+        for id in invalid {
+            assert!(!is_valid(id), "{id}");
+        }
+    }
+
+    #[test]
+    fn pl2_a_contribution_belongs_to_the_plugin_its_id_starts_with() {
+        assert!(is_in_namespace("themes.toggle", "themes"));
+        assert!(is_in_namespace("acme.hello.greet", "acme.hello"));
+        for id in ["themes", "themes.", "themes-2.toggle", "other.toggle"] {
+            assert!(!is_in_namespace(id, "themes"), "{id}");
+        }
+    }
+}

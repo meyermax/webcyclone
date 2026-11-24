@@ -1,0 +1,52 @@
+/// Extension point "commands": actions with a stable id that Find Action, shortcuts and other
+/// plugins run.
+interface commands {
+  use errors.{api-error};
+  use values.{value, value-kind};
+
+  record command {
+    id: string,
+    /// Key of the title in the string resources.
+    title-key: string,
+    /// When the command is available; absent means always. See `keymap.key-binding.context` for
+    /// the syntax.
+    condition: option<string>,
+    /// A command with required parameters is run by other code only: Find Action and shortcuts
+    /// have nothing to pass.
+    parameters: list<parameter>,
+  }
+
+  record parameter {
+    name: string,
+    kind: value-kind,
+    required: bool,
+  }
+
+  record argument {
+    name: string,
+    value: value,
+  }
+
+  /// Starts a command of any plugin or of the core and returns without waiting for it to end. The
+  /// error says why the command was not started: it is unknown or the arguments do not fit. What
+  /// the handler returns goes to the accounting of the plugin that owns the command.
+  ///
+  /// The core registers its own commands the same way. The ones a plugin may rely on in 0.1:
+  ///
+  /// - `editor.open-file`, parameter `path: text` (as in `project.read-directory`): opens a file of
+  ///   the project in an editor tab;
+  /// - `ui.select-theme`, parameter `theme: text`: switches to the theme with this id.
+  ///
+  /// PL-14: a permission check for commands that act on files or processes goes here (stage 4).
+  execute: func(command: string, args: list<argument>) -> result<_, api-error>;
+}
+
+/// What a plugin with commands implements.
+interface command-handler {
+  use commands.{argument};
+  use errors.{api-error};
+
+  /// Runs a command of this plugin. The core has checked the arguments against the parameters.
+  /// The limit is 5 s.
+  run: async func(command: string, args: list<argument>) -> result<_, api-error>;
+}

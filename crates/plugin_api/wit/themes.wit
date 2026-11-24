@@ -1,0 +1,67 @@
+/// Extension point "themes": a color theme is data.
+interface themes {
+  record theme {
+    id: string,
+    /// Key of the name in the string resources.
+    name-key: string,
+    appearance: appearance,
+    /// A role that is not listed keeps the color the core has for this appearance.
+    colors: list<theme-color>,
+  }
+
+  enum appearance {
+    light,
+    dark,
+  }
+
+  record theme-color {
+    role: color-role,
+    color: color,
+  }
+
+  record color {
+    red: u8,
+    green: u8,
+    blue: u8,
+    alpha: u8,
+  }
+
+  /// What a color is used for.
+  enum color-role {
+    /// The window behind everything else.
+    background,
+    foreground,
+    /// Text of secondary importance, such as a description.
+    muted-foreground,
+    border,
+    /// The color that marks what is active: a default button, the focused tab.
+    accent,
+    accent-foreground,
+    /// The ring around the focused element.
+    focus-border,
+    /// Selected text.
+    selection,
+    caret,
+    link,
+    /// Tool windows.
+    panel-background,
+    panel-foreground,
+    title-bar-background,
+    status-bar-background,
+    tab-bar-background,
+    tab-active-background,
+    tab-active-foreground,
+    /// A row of a tree or a list.
+    row-hover-background,
+    row-selected-background,
+    /// Menus, palettes and hints.
+    popup-background,
+    popup-foreground,
+    input-border,
+    scrollbar,
+    error,
+    warning,
+    success,
+    info,
+  }
+}

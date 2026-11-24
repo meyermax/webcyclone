@@ -1,0 +1,15 @@
+[package]
+name = "webcyclone-plugin-api-bindgen"
+description = "Development tool: generates the Rust types of the plugin API from the WIT files (AR-2)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+# Only dev-dependencies: the tool is a test and is not a part of the product.
+[dev-dependencies]
+wit-parser.workspace = true

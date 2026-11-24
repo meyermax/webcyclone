@@ -1,0 +1,202 @@
+//! What a contribution must satisfy to get into the registry.
+
+use std::collections::BTreeSet;
+
+use super::{
+    PluginRecord,
+    tables::{Contributed as _, Tables},
+};
+use crate::{
+    api::{errors::ApiError, manifest::Contribution},
+    error::ErrorCode,
+    id::{self, PluginId},
+    point::{ExtensionPoint, TrustLevel},
+};
+
+/// The id the plugin gave the contribution.
+fn key(contribution: &Contribution) -> Option<&str> {
+    match contribution {
+        Contribution::Command(command) => command.key(),
+        Contribution::KeyBinding(binding) => binding.key(),
+        Contribution::Setting(setting) => setting.key(),
+        Contribution::ToolWindow(window) => window.key(),
+        Contribution::Theme(theme) => theme.key(),
+    }
+}
+
+/// The key of the text the contribution shows.
+fn text_key(contribution: &Contribution) -> Option<&str> {
+    match contribution {
+        Contribution::Command(command) => Some(&command.title_key),
+        Contribution::KeyBinding(_) => None,
+        Contribution::Setting(setting) => Some(&setting.description_key),
+        Contribution::ToolWindow(window) => Some(&window.title_key),
+        Contribution::Theme(theme) => Some(&theme.name_key),
+    }
+}
+
+/// `plugin themes, command themes.toggle`
+fn place(plugin: &PluginId, contribution: &Contribution) -> String {
+    let what = match contribution {
+        Contribution::Command(command) => format!("command {}", command.id),
+        Contribution::KeyBinding(binding) => {
+            format!("key binding {} of {}", binding.keys, binding.command)
+        }
+        Contribution::Setting(setting) => format!("setting {}", setting.key),
+        Contribution::ToolWindow(window) => format!("tool window {}", window.id),
+        Contribution::Theme(theme) => format!("theme {}", theme.id),
+    };
+    format!("plugin {plugin}, {what}")
+}
+
+pub(super) fn trust(
+    record: &PluginRecord,
+    contribution: &Contribution,
+    required_trust: fn(ExtensionPoint) -> TrustLevel,
+) -> Result<(), ApiError> {
+    let point = ExtensionPoint::of(contribution);
+    let required = required_trust(point);
+    if record.info.trust >= required {
+        return Ok(());
+    }
+    Err(ErrorCode::ContributionTrust.error(
+        place(&record.info.id, contribution),
+        format!(
+            "a {} plugin contributes to the point \"{point}\"",
+            record.info.trust
+        ),
+        format!("a {required} plugin"),
+        "remove the contribution: the point is not open to plugins of this trust level",
+    ))
+}
+
+/// The contribution itself, whatever else is in the registry.
+pub(super) fn content(record: &PluginRecord, contribution: &Contribution) -> Result<(), ApiError> {
+    let plugin = &record.info.id;
+    if let Some(key) = key(contribution) {
+        if !id::is_valid(key) {
+            return Err(invalid_id(plugin, contribution, key));
+        }
+        if !id::is_in_namespace(key, plugin.as_str()) {
+            return Err(ErrorCode::ContributionForeignId.error(
+                place(plugin, contribution),
+                format!("`{key}` does not belong to the plugin"),
+                format!("an id that starts with `{plugin}.`"),
+                format!("name it `{plugin}.{key}` or similar"),
+            ));
+        }
+    }
+    if let Some(key) = text_key(contribution)
+        && !record.strings.has_english(key)
+    {
+        return Err(ErrorCode::StringsMissingText.error(
+            place(plugin, contribution),
+            format!("there is no English text `{key}`"),
+            "a key that is in the string resource `en` of the plugin",
+            "add the text to the resource or correct the key",
+        ));
+    }
+
+    match contribution {
+        Contribution::Command(command) => {
+            let mut names = BTreeSet::new();
+            for parameter in &command.parameters {
+                if !names.insert(&parameter.name) {
+                    return Err(ErrorCode::CommandsDuplicateParameter.error(
+                        place(plugin, contribution),
+                        format!("the parameter `{}` is listed twice", parameter.name),
+                        "parameters with different names",
+                        "rename or remove one of them",
+                    ));
+                }
+            }
+            has_handler(
+                plugin,
+                contribution,
+                record.handlers.command_handler.is_some(),
+                "command-handler",
+            )
+        }
+        Contribution::KeyBinding(binding) if !id::is_valid(&binding.command) => {
+            Err(invalid_id(plugin, contribution, &binding.command))
+        }
+        Contribution::Setting(setting) if setting.default.kind() != setting.kind => {
+            Err(ErrorCode::SettingsDefaultKind.error(
+                place(plugin, contribution),
+                format!("the default value has the kind {}", setting.default.kind()),
+                format!("a value of the kind {}", setting.kind),
+                "make `kind` and `default` agree",
+            ))
+        }
+        Contribution::ToolWindow(_) => has_handler(
+            plugin,
+            contribution,
+            record.handlers.tool_window_handler.is_some(),
+            "tool-window-handler",
+        ),
+        Contribution::KeyBinding(_) | Contribution::Setting(_) | Contribution::Theme(_) => Ok(()),
+    }
+}
+
+fn invalid_id(plugin: &PluginId, contribution: &Contribution, id: &str) -> ApiError {
+    ErrorCode::ContributionInvalidId.error(
+        place(plugin, contribution),
+        format!("`{id}` is not an id"),
+        "segments joined with dots; a segment is lowercase letters, digits and single dashes",
+        format!("change the id, for example `{plugin}.greet`"),
+    )
+}
+
+fn has_handler(
+    plugin: &PluginId,
+    contribution: &Contribution,
+    has: bool,
+    handler: &str,
+) -> Result<(), ApiError> {
+    if has {
+        return Ok(());
+    }
+    Err(ErrorCode::PluginMissingHandler.error(
+        place(plugin, contribution),
+        format!("the plugin has no {handler}"),
+        format!("a plugin that implements {handler}"),
+        "add the handler to the plugin or remove the contribution",
+    ))
+}
+
+/// No contribution in the registry has the same id in the same point.
+pub(super) fn unique(
+    tables: &Tables,
+    record: &PluginRecord,
+    contribution: &Contribution,
+) -> Result<(), ApiError> {
+    let point = ExtensionPoint::of(contribution);
+    let owner = key(contribution).and_then(|key| tables.owner(point, key));
+    match owner {
+        Some(owner) => Err(duplicate(&record.info.id, contribution, &owner)),
+        None => Ok(()),
+    }
+}
+
+/// No contribution listed earlier in the manifest has the same id in the same point.
+pub(super) fn unique_in_manifest<'a>(
+    keys: &mut BTreeSet<(ExtensionPoint, &'a str)>,
+    plugin: &PluginId,
+    contribution: &'a Contribution,
+) -> Result<(), ApiError> {
+    match key(contribution) {
+        Some(key) if !keys.insert((ExtensionPoint::of(contribution), key)) => {
+            Err(duplicate(plugin, contribution, plugin))
+        }
+        _ => Ok(()),
+    }
+}
+
+fn duplicate(plugin: &PluginId, contribution: &Contribution, owner: &PluginId) -> ApiError {
+    ErrorCode::ContributionDuplicate.error(
+        place(plugin, contribution),
+        format!("the plugin {owner} already contributes this id"),
+        "an id that is not taken in the extension point",
+        "choose another id",
+    )
+}

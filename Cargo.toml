@@ -7,6 +7,7 @@ members = [
     "crates/core",
     "crates/editor",
     "crates/plugin_api",
+    "crates/plugin_api/bindgen",
     "crates/plugin_host",
     "crates/ui",
 ]
@@ -37,9 +38,16 @@ gpui-kit = "=0.11.0"
 # String resources (QA-4). The version gpui-kit 0.11.0 uses: the current locale is shared with it.
 rust-i18n = "4.2.4"
 
+# The core: channels and futures without an executor, versions, string resources.
+async-channel = "2.5"
+futures-lite = "2.6"
+semver = "1"
+toml = "1"
+
 # Tests only.
 serde_json = "1"
-toml = "1"
+# Reads the WIT files of the plugin API (docs/decisions/0007). wasmtime of stage 4 uses the same parser.
+wit-parser = { version = "0.263.0", default-features = false, features = ["std"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

@@ -47,6 +47,16 @@ fn used_keys(source: &str) -> Result<BTreeSet<String>, String> {
     Ok(keys)
 }
 
+/// The keys that a built-in plugin names in its contributions (`title-key` and the like). The other
+/// direction, a key without a text, is an error of the registry.
+fn contributed_keys(resources: &BTreeSet<String>, sources: &[String]) -> BTreeSet<String> {
+    let named = |key: &&String| {
+        let literal = format!("\"{key}\"");
+        sources.iter().any(|source| source.contains(&literal))
+    };
+    resources.iter().filter(named).cloned().collect()
+}
+
 fn rust_files(dir: &Path, files: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).expect("the source directory is readable") {
         let path = entry.expect("the directory entry is readable").path();
@@ -77,12 +87,14 @@ fn qa4_every_used_string_has_an_english_text_and_every_text_is_used() {
         let mut files = Vec::new();
         rust_files(&dir.join("src"), &mut files);
         let mut used = BTreeSet::new();
+        let mut sources = Vec::new();
         for file in files {
             let source = std::fs::read_to_string(&file).expect("the source file is readable");
             match used_keys(&source) {
                 Ok(keys) => used.extend(keys),
                 Err(problem) => problems.push(format!("{}: {problem}", file.display())),
             }
+            sources.push(source);
         }
 
         let locale = dir.join("locales/en.toml");
@@ -104,6 +116,12 @@ fn qa4_every_used_string_has_an_english_text_and_every_text_is_used() {
         }
         for key in used.difference(&resources) {
             problems.push(format!("{}: no text for `{key}`", locale.display()));
+        }
+        if dir
+            .parent()
+            .is_some_and(|dir| dir.ends_with("crates/builtin"))
+        {
+            used.extend(contributed_keys(&resources, &sources));
         }
         for key in resources.difference(&used) {
             problems.push(format!("{}: `{key}` is not used", locale.display()));
@@ -133,6 +151,19 @@ fn qa4_used_keys_are_found_in_any_layout_of_the_call() {
     assert!(
         used_keys("t!(key)").is_err(),
         "the check cannot see the key"
+    );
+}
+
+#[test]
+fn qa4_keys_in_the_contributions_of_a_builtin_plugin_are_used() {
+    let resources = BTreeSet::from(["a.title", "a.title_2", "b"].map(str::to_owned));
+    let sources = [
+        "title_key: \"a.title\".into(),".to_owned(),
+        "// b".to_owned(),
+    ];
+    assert_eq!(
+        contributed_keys(&resources, &sources),
+        BTreeSet::from(["a.title".to_owned()])
     );
 }
 

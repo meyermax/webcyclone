@@ -2,9 +2,44 @@
 //!
 //! This crate does not depend on GPUI, so the core works and is tested without a user interface.
 //! `crates/app/tests/policy/architecture.rs` checks that (AR-1).
+//!
+//! - [`Registry`] holds the plugins and what they contribute to the extension points.
+//! - [`Calls`] is the only way to call a handler of a plugin: asynchronous, with a limit, guarded
+//!   against panics and counted (AR-4, REL-1). It runs on a [`Runtime`] that the application provides.
+//! - [`api`] is the contract itself; `ui` and `editor` take its types from here.
+
+/// The plugin API (`webcyclone-plugin-api`).
+pub use webcyclone_plugin_api as api;
+
+mod call;
+mod error;
+mod guard;
+mod id;
+mod point;
+mod registry;
+mod runtime;
+mod strings;
+#[cfg(test)]
+mod testing;
+
+pub use call::{Call, Calls, Limits};
+pub use error::ErrorCode;
+pub use id::{ContributionId, PluginId};
+pub use point::{ExtensionPoint, TrustLevel};
+pub use registry::{Change, Changes, Contributed, Entry, PluginInfo, PluginStats, Registry};
+pub use runtime::Runtime;
 
 /// Identifier of the application in the operating system.
 pub const APP_ID: &str = "dev.webcyclone.app";
 
-// The dependency is part of the architecture before there is code that uses it.
-use webcyclone_plugin_api as _;
+// REL-1: a panic of a handler is caught, which needs unwinding.
+#[cfg(not(panic = "unwind"))]
+compile_error!("webcyclone-core must be built with panic = \"unwind\"");
+
+/// A lock that a panic of another thread does not make unusable. The critical sections of the core
+/// do not call foreign code and do not leave a value half-changed.
+fn lock<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}

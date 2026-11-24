@@ -1,0 +1,23 @@
+/// Extension point "key bindings": shortcuts of commands.
+interface keymap {
+  enum platform {
+    macos,
+    windows,
+    linux,
+  }
+
+  record key-binding {
+    /// Id of the command, of this or any other plugin. A command that does not exist is not an
+    /// error: the plugin that owns it may be absent.
+    command: string,
+    /// One or more keystrokes separated with spaces. A keystroke is modifiers and a key joined with
+    /// dashes, all lowercase: `cmd-shift-a`, `ctrl-k ctrl-s`, `f5`. Modifiers: `ctrl`, `alt`,
+    /// `shift`, `fn` and `cmd` (Command on macOS, Win on Windows, Super on Linux).
+    keys: string,
+    /// Where the binding works; empty means everywhere.
+    platforms: list<platform>,
+    /// When the binding works; absent means always. An expression over context keys the core sets:
+    /// a key, `key == value`, `key != value`, `!`, `&&`, `||` and parentheses.
+    context: option<string>,
+  }
+}

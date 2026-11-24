@@ -1,0 +1,167 @@
+//! AR-2: the Rust types of the plugin API are exactly what the WIT files describe.
+
+use std::path::{Path, PathBuf};
+
+use wit_parser::{Resolve, Type, TypeDefKind, WorldItem};
+
+mod generator;
+
+/// Set by `scripts/update-plugin-api.sh`: write the generated file instead of checking it.
+const UPDATE: &str = "WEBCYCLONE_UPDATE_PLUGIN_API";
+
+fn plugin_api() -> PathBuf {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).parent();
+    dir.expect("the crate is inside crates/plugin_api")
+        .to_owned()
+}
+
+#[test]
+fn ar2_the_rust_types_match_the_wit_files() {
+    let (resolve, package) = generator::read_package(&plugin_api().join("wit"));
+    let expected =
+        generator::generate(&resolve, package).unwrap_or_else(|problem| panic!("{problem}"));
+
+    let path = plugin_api().join("src/generated.rs");
+    if std::env::var_os(UPDATE).is_some() {
+        std::fs::write(&path, expected).expect("the generated file is writable");
+        return;
+    }
+    let actual = std::fs::read_to_string(&path).unwrap_or_default();
+    let difference = expected
+        .lines()
+        .zip(actual.lines().chain(std::iter::repeat("")))
+        .enumerate()
+        .find(|(_, (expected, actual))| expected != actual);
+    if let Some((line, (expected, actual))) = difference {
+        panic!(
+            "crates/plugin_api/src/generated.rs does not match the WIT files, \
+             run `sh scripts/update-plugin-api.sh`\nline {}:\n  expected: {expected}\n  found:    {actual}",
+            line + 1
+        );
+    }
+    assert_eq!(expected, actual, "only the ends of the files differ");
+}
+
+/// AR-4, AG-6: the core never waits for a plugin, and a plugin has a way to say what went wrong.
+#[test]
+fn ar4_every_handler_is_async_and_returns_a_structured_error() {
+    let (resolve, package) = generator::read_package(&plugin_api().join("wit"));
+    let world = resolve.packages[package].worlds["plugin"];
+    let mut handlers = 0;
+    for item in resolve.worlds[world].exports.values() {
+        let WorldItem::Interface { id, .. } = item else {
+            panic!("the world exports only interfaces");
+        };
+        for (name, function) in &resolve.interfaces[*id].functions {
+            assert!(function.kind.is_async(), "`{name}` must be an async func");
+            assert!(
+                returns_api_error(&resolve, function.result.as_ref()),
+                "`{name}` must return result<…, api-error>"
+            );
+            handlers += 1;
+        }
+    }
+    assert!(handlers > 0, "the world has handlers");
+}
+
+fn returns_api_error(resolve: &Resolve, result: Option<&Type>) -> bool {
+    let Some(Type::Id(id)) = result else {
+        return false;
+    };
+    let TypeDefKind::Result(result) = &resolve.types[*id].kind else {
+        return false;
+    };
+    let Some(Type::Id(error)) = &result.err else {
+        return false;
+    };
+    resolve.types[*error].name.as_deref() == Some("api-error")
+}
+
+/// The generator itself.
+mod generation {
+    use super::*;
+
+    fn generate(wit: &str) -> Result<String, String> {
+        let mut resolve = Resolve::default();
+        let package = resolve.push_str("test.wit", wit).expect("valid WIT");
+        generator::generate(&resolve, package).map_err(|problem| problem.to_string())
+    }
+
+    #[test]
+    fn ar2_records_enums_and_variants_become_rust_types_with_the_docs() {
+        let source = generate(
+            "package a:b@1.2.3;
+            interface shapes {
+              /// A point.
+              record point { x-axis: s32, label: option<string> }
+              record weight { grams: f64 }
+              enum side { left, right }
+              variant shape { empty, dot(point), line(list<point>), heavy(weight) }
+            }",
+        )
+        .unwrap();
+        for expected in [
+            "pub const VERSION: &str = \"1.2.3\";",
+            "    /// A point.\n    #[derive(Clone, Debug, PartialEq, Eq)]\n    pub struct Point {",
+            "        pub x_axis: i32,\n        pub label: Option<String>,",
+            // A float has no `Eq`, neither has what contains it.
+            "    #[derive(Clone, Debug, PartialEq)]\n    pub struct Weight {",
+            "    #[derive(Clone, Debug, PartialEq)]\n    pub enum Shape {",
+            "Hash)]\n    pub enum Side {\n        Left,\n        Right,\n    }",
+            "        Empty,\n        Dot(Point),\n        Line(Vec<Point>),\n        Heavy(Weight),",
+        ] {
+            assert!(source.contains(expected), "no `{expected}` in:\n{source}");
+        }
+    }
+
+    #[test]
+    fn ar2_functions_become_object_safe_traits_and_async_ones_return_a_future() {
+        let source = generate(
+            "package a:b@0.1.0;
+            interface types { record failure { code: string } }
+            interface only-types { use types.{failure}; record wrap { inner: failure } }
+            interface disk {
+              use types.{failure};
+              size: func() -> u64;
+              flush: func();
+              read: async func(file-name: string) -> result<list<u8>, failure>;
+              sync: async func();
+            }
+            world w { import types; import disk; export only-types; }",
+        )
+        .unwrap();
+        for expected in [
+            "    pub trait Disk: Send + Sync + 'static {",
+            "fn size(&self) -> u64;",
+            "fn flush(&self);",
+            "fn read(\n            &self,\n            file_name: String,\n        ) -> crate::BoxFuture<'_, Result<Vec<u8>, super::types::Failure>>;",
+            "fn sync(&self) -> crate::BoxFuture<'_, ()>;",
+            "pub inner: super::types::Failure,",
+            "    pub struct Imports {\n        pub disk: Arc<dyn super::disk::Disk>,\n    }",
+            // An interface without functions has nothing to implement.
+            "    pub struct Exports {}",
+        ] {
+            assert!(source.contains(expected), "no `{expected}` in:\n{source}");
+        }
+    }
+
+    #[test]
+    fn ar2_constructs_the_generator_does_not_know_are_rejected() {
+        for (wit, expected) in [
+            ("resource r;", "i.r: a type that is resource"),
+            ("flags f { a, b }", "i.f: a type that is flags"),
+            ("f: func() -> tuple<u8, u8>;", "i.f: a type that is tuple"),
+            (
+                "f: async func() -> stream<u8>;",
+                "i.f: a type that is stream",
+            ),
+            ("type name = string;", "i.name: a type that is type"),
+        ] {
+            let wit = format!("package a:b@0.1.0; interface i {{ {wit} }}");
+            let problem = generate(&wit).unwrap_err();
+            assert!(problem.starts_with(expected), "{problem}");
+        }
+        let problem = generate("package a:b@0.1.0; world w { import f: func(); }").unwrap_err();
+        assert!(problem.starts_with("world w: `f`"), "{problem}");
+    }
+}

@@ -10,7 +10,7 @@ Other third-party materials are described in `NOTICE`.
 
 | License | Crates |
 | --- | --- |
-| Apache License 2.0 (`Apache-2.0`) | 437 |
+| Apache License 2.0 (`Apache-2.0`) | 440 |
 | MIT License (`MIT`) | 142 |
 | Unicode License v3 (`Unicode-3.0`) | 24 |
 | BSD 3-Clause "New" or "Revised" License (`BSD-3-Clause`) | 9 |
@@ -2415,9 +2415,12 @@ Software.
 ### Apache License 2.0 (`Apache-2.0`)
 
 - [annotate-snippets 0.12.18](https://github.com/rust-lang/annotate-snippets-rs)
+- [serde_spanned 1.1.3](https://github.com/toml-rs/toml)
+- [toml 1.2.2+spec-1.1.0](https://github.com/toml-rs/toml)
 - [toml_datetime 1.1.3+spec-1.1.0](https://github.com/toml-rs/toml)
 - [toml_edit 0.25.20+spec-1.1.0](https://github.com/toml-rs/toml)
 - [toml_parser 1.1.6+spec-1.1.0](https://github.com/toml-rs/toml)
+- [toml_writer 1.2.0+spec-1.1.0](https://github.com/toml-rs/toml)
 
 ````text
                                  Apache License

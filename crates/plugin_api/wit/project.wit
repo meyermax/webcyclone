@@ -1,0 +1,30 @@
+/// The open project.
+///
+/// Paths are relative to the root of the project, with `/` between the names and without `.` and
+/// `..`; the root itself is the empty string.
+interface project {
+  use errors.{api-error};
+
+  enum entry-kind {
+    file,
+    directory,
+    /// A socket, a device, a broken symbolic link.
+    other,
+  }
+
+  record directory-entry {
+    name: string,
+    /// For a symbolic link it is the kind of what the link points to.
+    kind: entry-kind,
+    symbolic-link: bool,
+  }
+
+  /// The absolute path of the root, for showing to the user.
+  root: func() -> string;
+
+  /// The entries of a directory, without its subdirectories' content, in no particular order.
+  /// Entries whose names are not Unicode are left out.
+  ///
+  /// PL-14: the permission to read files is checked here (stage 4).
+  read-directory: async func(path: string) -> result<list<directory-entry>, api-error>;
+}
