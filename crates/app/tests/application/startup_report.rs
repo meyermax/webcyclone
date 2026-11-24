@@ -288,7 +288,7 @@ fn qa1_a_window_that_goes_out_of_sight_is_reported(cx: &mut TestAppContext) {
     running.frame();
     running.frame();
     assert_eq!(report.names(), [HIDDEN, FIRST_FRAME, CONTENT]);
-    // The memory depends on it too.
+    // While the memory is measured.
     set_visibility(&running, WindowVisibility::Hidden);
     assert_eq!(report.names(), [HIDDEN, FIRST_FRAME, CONTENT, HIDDEN]);
 }

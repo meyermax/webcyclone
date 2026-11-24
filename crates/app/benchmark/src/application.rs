@@ -181,8 +181,8 @@ impl Running {
         }
     }
 
-    /// Whether the window was in sight since the project was shown; without it the system takes memory
-    /// back. An error if the application is gone.
+    /// Whether the window was in sight since the project was shown: a window that nobody sees is not
+    /// what is measured. An error if the application is gone.
     pub fn was_in_sight(&mut self) -> Result<bool, String> {
         match self.child.try_wait() {
             Ok(None) => {

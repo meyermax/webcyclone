@@ -270,7 +270,7 @@ fn qa1_the_attempts_are_counted_for_each_launch() {
     assert_eq!(fake.launches().len(), 4 + 3 + 1);
 }
 
-/// The user looked at something else while the memory was measured: the system took some of it back.
+/// The user looked at something else while the memory was measured.
 #[test]
 fn qa1_a_window_that_goes_away_while_its_memory_is_measured_is_measured_again() {
     let fake = Fake::new(&format!(
