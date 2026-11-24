@@ -1,0 +1,149 @@
+//! The keymap: which keys run which commands.
+//!
+//! Three layers, a later one has priority: the default keymap of the platform, the key bindings that
+//! plugins contribute, the keymap file of the user. Inside a layer the binding that comes later has
+//! priority. [`KeymapStore`] resolves them into a [`Keymap`] whenever something changes.
+
+mod file;
+mod keys;
+mod resolve;
+mod store;
+#[cfg(test)]
+mod tests;
+
+use std::{collections::BTreeMap, fmt};
+
+use crate::{
+    api::{errors::ApiError, keymap::Platform},
+    condition::Condition,
+    id::PluginId,
+};
+
+pub use keys::{Keys, Keystroke, Modifiers};
+pub use store::{KeymapChanges, KeymapStore, Reload};
+
+/// The bindings in force, on one platform.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Keymap {
+    bindings: Vec<Binding>,
+    conflicts: Vec<Conflict>,
+    problems: Vec<ApiError>,
+    shortcuts: BTreeMap<String, Vec<Keys>>,
+}
+
+impl Keymap {
+    /// What the keys run, the binding with the highest priority last. Only actions: a binding of a
+    /// command that does not exist waits for its plugin and is not here.
+    pub fn bindings(&self) -> &[Binding] {
+        &self.bindings
+    }
+
+    /// The keys that run a command now, the ones with the highest priority first. Keys that always
+    /// run something else are not here.
+    pub fn shortcuts(&self, command: &str) -> &[Keys] {
+        self.shortcuts.get(command).map_or(&[], Vec::as_slice)
+    }
+
+    /// The same keys run different commands.
+    pub fn conflicts(&self) -> &[Conflict] {
+        &self.conflicts
+    }
+
+    /// What could not be used: errors of the keymap file and of the contributions of plugins.
+    pub fn problems(&self) -> &[ApiError] {
+        &self.problems
+    }
+}
+
+/// Keys that run an action.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Binding {
+    pub command: String,
+    pub keys: Keys,
+    /// When the binding works, as it was written.
+    pub context: Option<Condition>,
+    /// When the keys run the command: the binding works and the command is available. `None` means
+    /// always.
+    pub when: Option<Condition>,
+    pub source: Source,
+}
+
+/// Where a binding is declared. The order is the priority of the layers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// The default keymap of the platform.
+    Default,
+    /// A contribution.
+    Plugin(PluginId),
+    /// The keymap file of the user.
+    User { line: usize },
+}
+
+impl Source {
+    fn layer(&self) -> u8 {
+        match self {
+            Self::Default => 0,
+            Self::Plugin(_) => 1,
+            Self::User { .. } => 2,
+        }
+    }
+}
+
+impl fmt::Display for Source {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Default => f.write_str("default keymap"),
+            Self::Plugin(plugin) => write!(f, "plugin {plugin}"),
+            Self::User { line } => write!(f, "keymap file, line {line}"),
+        }
+    }
+}
+
+/// Two bindings of the same keys to different commands, in a context where both work.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Conflict {
+    /// What the keys run in that context.
+    pub winner: Binding,
+    pub loser: Binding,
+    pub reason: Reason,
+}
+
+/// Why a binding wins.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reason {
+    /// Its layer has priority.
+    HigherLayer,
+    /// It comes later in the same layer.
+    LaterInLayer,
+}
+
+/// A diagnostic, in English.
+impl fmt::Display for Conflict {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self {
+            winner,
+            loser,
+            reason,
+        } = self;
+        let reason = match reason {
+            Reason::HigherLayer => "its layer has priority",
+            Reason::LaterInLayer => "it comes later in the same layer",
+        };
+        write!(
+            f,
+            "{}: {} ({}) wins over {} ({}): {reason}",
+            winner.keys, winner.command, winner.source, loser.command, loser.source
+        )
+    }
+}
+
+/// The platform this build is for.
+pub fn current_platform() -> Platform {
+    if cfg!(target_os = "macos") {
+        Platform::Macos
+    } else if cfg!(target_os = "windows") {
+        Platform::Windows
+    } else {
+        Platform::Linux
+    }
+}

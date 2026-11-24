@@ -59,3 +59,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+-------------------------------------------------------------------------------
+Default keymaps (crates/core/keymaps)
+
+The shortcuts marked as such in the files are taken from the keymap data of
+OpenIDEA (https://github.com/l0ng-ai/openidea, directory
+src/platform/keymaps, commit 5006e1934da26a991b6369120aef39681755a997),
+Copyright 2026 OpenIDEA contributors, licensed under the Apache License,
+Version 2.0 (see LICENSE). Changes: only the actions that WebCyclone has were
+taken, their identifiers are the ones of WebCyclone, the data were converted to
+TOML and the modifiers to the names that WebCyclone uses.

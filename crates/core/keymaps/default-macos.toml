@@ -1,0 +1,14 @@
+# Default shortcuts of the commands of the core on macOS.
+#
+# How to add one: docs/plans/stage-1/report-step-3.md. A plugin, a built-in one too, contributes the
+# shortcuts of its commands itself.
+
+# OpenIDEA, navigate.findAction (see NOTICE).
+[[bindings]]
+command = "ui.find-action"
+keys = "cmd-shift-a"
+
+# The convention of the system.
+[[bindings]]
+command = "app.quit"
+keys = "cmd-q"

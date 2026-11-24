@@ -1,0 +1,12 @@
+# Default shortcuts of the commands of the core on Windows and Linux.
+#
+# How to add one: docs/plans/stage-1/report-step-3.md. A plugin, a built-in one too, contributes the
+# shortcuts of its commands itself.
+#
+# `app.quit` has no shortcut here: the source has none, and the system closes the last window with
+# its own (Alt+F4).
+
+# OpenIDEA, navigate.findAction (see NOTICE).
+[[bindings]]
+command = "ui.find-action"
+keys = "ctrl-shift-a"

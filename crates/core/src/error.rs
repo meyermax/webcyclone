@@ -42,10 +42,16 @@ pub enum ErrorCode {
     SettingsUnwritableFile,
     SettingsConflict,
     SettingsNoFile,
+    ConditionsSyntax,
+    CommandsUnavailable,
+    KeymapInvalidKeys,
+    KeymapInvalidFile,
+    KeymapUnreadableFile,
+    KeymapNotAnAction,
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 37] = [
+    pub const ALL: [Self; 43] = [
         Self::PluginInvalidId,
         Self::PluginInvalidVersion,
         Self::PluginIncompatibleApi,
@@ -83,6 +89,12 @@ impl ErrorCode {
         Self::SettingsUnwritableFile,
         Self::SettingsConflict,
         Self::SettingsNoFile,
+        Self::ConditionsSyntax,
+        Self::CommandsUnavailable,
+        Self::KeymapInvalidKeys,
+        Self::KeymapInvalidFile,
+        Self::KeymapUnreadableFile,
+        Self::KeymapNotAnAction,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -124,6 +136,12 @@ impl ErrorCode {
             Self::SettingsUnwritableFile => "settings.unwritable-file",
             Self::SettingsConflict => "settings.conflict",
             Self::SettingsNoFile => "settings.no-file",
+            Self::ConditionsSyntax => "conditions.syntax",
+            Self::CommandsUnavailable => "commands.unavailable",
+            Self::KeymapInvalidKeys => "keymap.invalid-keys",
+            Self::KeymapInvalidFile => "keymap.invalid-file",
+            Self::KeymapUnreadableFile => "keymap.unreadable-file",
+            Self::KeymapNotAnAction => "keymap.not-an-action",
         }
     }
 
