@@ -12,15 +12,18 @@ mod sample;
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
+    time::Duration,
 };
 
-use gpui_kit::{App, QuitMode, Result, application, assets::Assets};
+use gpui_kit::{App, Keystroke, QuitMode, Result, TaskExt as _, application, assets::Assets};
 use webcyclone_core::{Calls, Registry, TrustLevel, api::commands::Argument};
 use webcyclone_editor::{EditorTabs, OPEN_FILE};
 use webcyclone_ui::{
     GpuiRuntime, MainWindowServices, MemoryThemeSetting, SELECT_THEME, follow_theme,
     open_main_window,
 };
+
+const KEY_PAUSE: Duration = Duration::from_millis(200);
 
 fn main() {
     let is_bench = std::env::args().any(|arg| arg == "--bench");
@@ -64,7 +67,7 @@ fn start(is_bench: bool, cx: &mut App) -> Result<()> {
         EditorTabs::serve(tabs, &main_window, window, cx);
     })?;
 
-    cx.spawn(async move |_| {
+    cx.spawn(async move |cx| {
         for (command, name, value) in [
             (SELECT_THEME, "theme", sample::THEME),
             (OPEN_FILE, "path", "crates/app/src/main.rs"),
@@ -75,8 +78,18 @@ fn start(is_bench: bool, cx: &mut App) -> Result<()> {
                 eprintln!("{command}: {error}");
             }
         }
+        // The same as a user with the keyboard: the focus in the tree, some levels expanded.
+        service.toggle(sample::FILES.into())?;
+        for key in [
+            "down", "right", "down", "right", "down", "right", "down", "right",
+        ] {
+            cx.background_executor().timer(KEY_PAUSE).await;
+            let key = Keystroke::parse(key)?;
+            window.update(cx, |_, window, cx| window.dispatch_keystroke(key, cx))?;
+        }
+        Ok(()) as Result<()>
     })
-    .detach();
+    .detach_and_log_err(cx);
     Ok(())
 }
 

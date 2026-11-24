@@ -77,6 +77,11 @@ impl Window {
         self.act(|elements| elements.select(elements.row_of(id).expect(id)))
     }
 
+    fn refresh_nodes(&mut self, ids: &[&str]) {
+        let ids = ids.iter().map(|id| (*id).to_owned()).collect();
+        self.elements.refresh_nodes(&ids);
+    }
+
     fn rows(&self) -> Vec<String> {
         rows(&self.elements)
     }
@@ -209,7 +214,7 @@ fn pl9_a_refresh_keeps_what_is_expanded_and_selected_by_id() {
     window.set(TOP, &["0", "b/", "a/"]);
     window.set("a/", &["a/new", "a/x/"]);
     window.set("a/x/", &["a/x/2", "a/x/3"]);
-    window.elements.refresh(None);
+    window.elements.refresh();
     assert_eq!(
         window.rows(),
         ["-a/", "  -a/x/", "    a/x/1", "    a/x/2*", "  a/y", "+b/"],
@@ -250,7 +255,7 @@ fn pl9_a_refresh_does_not_ask_about_nodes_that_are_gone() {
     window.take_asked();
 
     window.set(TOP, &["b/"]);
-    window.elements.refresh(None);
+    window.elements.refresh();
     window.answer();
     assert_eq!(window.rows(), ["-b/", "  b/1"]);
     assert_eq!(window.take_asked(), [TOP, "b/"]);
@@ -259,7 +264,7 @@ fn pl9_a_refresh_does_not_ask_about_nodes_that_are_gone() {
 
     // They are back: expanded and asked for again.
     window.set(TOP, &["a/", "b/"]);
-    window.elements.refresh(None);
+    window.elements.refresh();
     window.answer();
     assert_eq!(
         window.rows(),
@@ -279,15 +284,56 @@ fn pl9_a_refresh_of_a_node_asks_for_its_children_only() {
     window.take_asked();
 
     window.set("a/", &["a/x/", "a/y"]);
-    for parent in ["a/", "a/", "b/", "unknown"] {
-        window.elements.refresh(Some(parent));
-    }
+    window.refresh_nodes(&["a/", "b/", "unknown"]);
     window.answer();
     assert_eq!(
         window.rows(),
         ["-a/", "  -a/x/", "    a/x/1", "  a/y", "+b/"]
     );
     assert_eq!(window.take_asked(), ["a/"]);
+}
+
+#[test]
+fn pl9_nothing_is_kept_of_the_nodes_that_are_gone_from_a_level() {
+    let mut window = Window::new(&[
+        (TOP, &["a/"]),
+        ("a/", &["a/x/", "a/y/"]),
+        ("a/x/", &["a/x/z/"]),
+        ("a/x/z/", &["a/x/z/1"]),
+        ("a/y/", &["a/y/1"]),
+    ]);
+    for id in ["a/", "a/x/", "a/x/z/", "a/y/"] {
+        window.toggle(id);
+    }
+    window.toggle("a/x/");
+    assert_eq!(window.elements.levels.len(), 5);
+
+    window.set("a/", &["a/y/"]);
+    window.refresh_nodes(&["a/"]);
+    window.answer();
+    assert_eq!(window.rows(), ["-a/", "  -a/y/", "    a/y/1"]);
+    assert_eq!(window.elements.levels.len(), 3, "also what was collapsed");
+    assert_eq!(window.elements.take_garbage().len(), 3);
+}
+
+#[test]
+fn pl9_a_label_is_one_line() {
+    let node = TreeNode {
+        id: "a\nb".into(),
+        label: "a\r\nb".into(),
+        expandable: false,
+    };
+    let level = Level::of_nodes(vec![node]);
+    assert_eq!(
+        level.elements[0].id, "a\nb",
+        "the id is what the plugin gave"
+    );
+    assert_eq!(level.elements[0].label, "a  b");
+    let item = ListItem {
+        id: "c".into(),
+        label: "c\nd".into(),
+    };
+    assert_eq!(Level::of_items(vec![item]).elements[0].label, "c d");
 }
 
 #[test]
@@ -298,7 +344,7 @@ fn pl9_a_collapsed_level_is_asked_for_after_a_refresh_when_it_is_expanded() {
     window.take_asked();
 
     window.set("a/", &["a/y"]);
-    window.elements.refresh(None);
+    window.elements.refresh();
     window.answer();
     assert_eq!(window.take_asked(), [TOP]);
     assert_eq!(window.elements.take_garbage().len(), 2, "both old levels");
@@ -314,7 +360,7 @@ fn rel1_an_answer_about_a_node_that_is_gone_is_ignored() {
     elements.loaded(top, Ok(level(&["a/"])));
     elements.toggle(0);
     let children = elements.take_requests().remove(0);
-    elements.refresh(None);
+    elements.refresh();
     let top = elements.take_requests().remove(0);
     elements.loaded(top, Ok(level(&["b"])));
 
@@ -332,7 +378,7 @@ fn pl9_a_node_that_cannot_be_expanded_any_more_is_not() {
     let mut window = Window::new(&[(TOP, &["a/"]), ("a/", &["a/x"])]);
     window.toggle("a/");
     let request = {
-        window.elements.refresh(None);
+        window.elements.refresh();
         window.elements.take_requests().remove(0)
     };
     let leaf = Element {
@@ -421,13 +467,13 @@ fn ui2_expanded_elements_are_found_in_a_level_of_any_size() {
     for id in ["a/", "c/"] {
         window.toggle(id);
     }
-    window.elements.refresh(None);
+    window.elements.refresh();
     window.answer();
     assert_eq!(window.rows(), ["-a/", "  +a/1/", "+b/", "-c/", "  +c/1/"]);
 
     // Fewer elements than expanded ids.
     window.set(TOP, &["c/"]);
-    window.elements.refresh(None);
+    window.elements.refresh();
     window.answer();
     assert_eq!(window.rows(), ["-c/", "  +c/1/"]);
 }
@@ -446,8 +492,11 @@ fn rel1_any_order_of_answers_and_actions_leaves_the_rows_whole() {
     for _ in 0..20_000 {
         let row = random(elements.row_count());
         match random(10) {
-            0 => elements.refresh(None),
-            1 => elements.refresh(Some(IDS[random(IDS.len())])),
+            0 => elements.refresh(),
+            1 => {
+                let ids = [IDS[random(IDS.len())], IDS[random(IDS.len())]];
+                elements.refresh_nodes(&ids.map(str::to_owned).into());
+            }
             2 => elements.retry(),
             3 => drop(elements.select_next()),
             4 => drop(elements.select_previous()),

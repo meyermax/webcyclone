@@ -127,12 +127,8 @@ impl ToolWindowPanel {
     /// The plugin says that the content changed.
     pub(crate) fn refresh(&mut self, refresh: &Refresh, cx: &mut Context<Self>) {
         match (&mut self.content, refresh) {
-            (Content::Elements(elements), Refresh::Window) => elements.refresh(None),
-            (Content::Elements(elements), Refresh::Nodes(parents)) => {
-                for parent in parents {
-                    elements.refresh(Some(parent));
-                }
-            }
+            (Content::Elements(elements), Refresh::Window) => elements.refresh(),
+            (Content::Elements(elements), Refresh::Nodes(ids)) => elements.refresh_nodes(ids),
             (Content::Text(load), Refresh::Window | Refresh::Nodes(_)) => load.refresh(),
         }
         self.changed(cx);
@@ -225,13 +221,12 @@ impl ToolWindowPanel {
         let Content::Elements(elements) = &mut self.content else {
             return;
         };
-        let event = act(elements);
-        if let Some(row) = elements.selected_row()
-            && event.is_some()
-        {
-            self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
-        }
-        if let Some(event) = event {
+        if let Some(event) = act(elements) {
+            if let ToolWindowEvent::Selected(_) = event
+                && let Some(row) = elements.selected_row()
+            {
+                self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+            }
             self.send(event);
         }
         self.changed(cx);

@@ -47,8 +47,11 @@ impl Service {
     }
 
     fn request(&self, add: impl FnOnce(&mut Pending)) {
+        if self.signal.is_closed() {
+            return; // together with the window: nobody will take the request
+        }
         add(&mut lock(&self.pending));
-        // The channel is full when a signal is there already, and closed when the window is.
+        // The channel is full when a signal is there already.
         let _ = self.signal.try_send(());
     }
 }
@@ -128,6 +131,24 @@ fn lock(pending: &Mutex<Pending>) -> MutexGuard<'_, Pending> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A plugin outlives the window: its requests must not be kept for ever.
+    #[test]
+    fn rel1_nothing_is_collected_without_a_window() {
+        let (signal, signals) = async_channel::bounded(1);
+        let pending = Arc::<Mutex<Pending>>::default();
+        let service = Service {
+            registry: Registry::new(),
+            pending: pending.clone(),
+            signal,
+        };
+        let toggle = || service.request(|pending| pending.toggles.push("a.b".into()));
+        toggle();
+        assert_eq!(lock(&pending).toggles.len(), 1);
+        drop(signals);
+        toggle();
+        assert_eq!(lock(&pending).toggles.len(), 1);
+    }
 
     #[test]
     fn pl9_repeated_refreshes_are_joined() {

@@ -131,6 +131,10 @@ mod tests {
         assert!(load.is_missing());
 
         load.ask();
+        load.answer(Err("broken again".into()));
+        load.refresh();
+        assert_eq!(load.content(), None);
+        load.ask();
         load.answer(Ok(1));
         load.retry();
         assert_eq!(load.ready(), Some(&1), "only an error is forgotten");

@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use gpui_kit::{TestAppContext, test::TestWindowExt as _};
+use gpui_kit::{ScrollDelta, TestAppContext, point, px, test::TestWindowExt as _};
 use webcyclone_ui::tool_window_element_id;
 
 use crate::{
@@ -284,6 +284,32 @@ fn rel1_a_window_without_content_says_why(cx: &mut TestAppContext) {
     project(&shell.sample);
     shell.refresh(TREE, cx);
     assert_eq!(shell.rows(TREE, cx), ["+src", "README.md"]);
+}
+
+/// The view follows the selection, not the mouse.
+#[gpui_kit::test]
+fn ui2_expanding_with_the_mouse_does_not_scroll(cx: &mut TestAppContext) {
+    let directories = (0..200).map(|number| format!("d{number}/"));
+    let directories: Vec<String> = directories.collect();
+    let prepare = |sample: &Sample| {
+        sample.set(TREE, TOP, Answer::Content(directories));
+        sample.set(TREE, "d100/", Answer::content(&["file"]));
+    };
+    let shell = open(prepare, cx);
+    shell.press(&["down"], cx);
+    shell.update(cx, |window, cx| {
+        let delta = ScrollDelta::Pixels(point(px(0.), px(-24. * 90.)));
+        window.scroll(tool_window_element_id(TREE), delta, cx);
+    });
+    shell.settle(cx);
+    assert!(
+        !shell.rows(TREE, cx).contains(&"+d0*".to_owned()),
+        "out of view"
+    );
+    click_chevron(&shell, "d100", cx);
+    let rows = shell.rows(TREE, cx);
+    let expanded = rows.iter().position(|row| row == "-d100");
+    assert_eq!(rows[expanded.expect("still in view") + 1], "file");
 }
 
 /// Risk 1 of the plan: a level of 100 thousand nodes.

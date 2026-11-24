@@ -9,7 +9,7 @@ use gpui_kit::{
 };
 use webcyclone_core::{
     TrustLevel,
-    api::tool_windows::{ContentKind, Location},
+    api::tool_windows::{ContentKind, Location, ToolWindow},
 };
 use webcyclone_editor::EDITOR_TAB_ID;
 use webcyclone_ui::MAIN_WINDOW_ID;
@@ -184,6 +184,18 @@ fn ui2_repeated_toggles_are_all_done_in_their_order(cx: &mut TestAppContext) {
     assert!(shell.panel(TREE, cx).is_some() && shell.is_focused(TREE, cx));
 }
 
+/// Whatever put the focus there: the user does not see the window, so toggle shows it.
+#[gpui_kit::test]
+fn ui2_toggle_shows_a_hidden_window_that_has_the_focus(cx: &mut TestAppContext) {
+    let shell = harness::open(vec![tree().into()], |_| {}, cx);
+    shell.focus(TREE, cx);
+    shell.toggle(TREE, cx);
+    assert!(shell.panel(TREE, cx).is_none());
+    shell.focus(TREE, cx);
+    shell.toggle(TREE, cx);
+    assert!(shell.panel(TREE, cx).is_some() && shell.is_focused(TREE, cx));
+}
+
 /// Without an editor the focus goes to the window itself, so key bindings still work.
 #[gpui_kit::test]
 fn ui2_the_window_has_the_focus_when_nothing_else_has(cx: &mut TestAppContext) {
@@ -257,12 +269,21 @@ fn ui2_a_dock_closed_with_the_mouse_gives_the_focus_back(cx: &mut TestAppContext
 #[gpui_kit::test]
 fn ui2_panels_are_not_dragged(cx: &mut TestAppContext) {
     let shell = open_with_file("drag", cx);
+    // The only panel of a dock is never dragged, so there are two.
+    let second = tool_window("sample.second", Location::Left, ContentKind::Text);
+    let second = ToolWindow {
+        title_key: "tool_windows.text".into(),
+        ..second
+    };
+    shell.registry.contribute("sample", second).unwrap();
+    shell.settle(cx);
     let panel = shell.panel(TREE, cx).unwrap().bounds();
     let editor = shell.update(cx, |window, _| window.find(EDITOR_TAB_ID).bounds());
     let tab = point(panel.left() + px(20.), panel.top() - px(16.));
     shell.update(cx, |window, cx| window.drag(tab, editor.center(), cx));
     shell.settle(cx);
     assert_eq!(shell.panel(TREE, cx).expect("still shown").bounds(), panel);
+    assert_eq!(cx.update(|cx| shell.main_window.read(cx).tab_count(cx)), 1);
 }
 
 #[gpui_kit::test]
@@ -278,9 +299,13 @@ fn ui2_a_panel_that_fills_the_window_gives_it_back(cx: &mut TestAppContext) {
         let zoomed = shell.panel(TREE, cx).unwrap().bounds().size;
         assert!(zoomed.width > size.width, "it fills the window");
     };
-    zoom(&shell, cx);
-    shell.run("editor.open-file", "path", "a.ts", cx).unwrap();
-    assert!(shell.update(cx, |window, _| window.find(EDITOR_TAB_ID).visible()));
+    std::fs::write(shell.project.join("b.ts"), "let b;").unwrap();
+    for file in ["a.ts", "b.ts"] {
+        zoom(&shell, cx);
+        shell.run("editor.open-file", "path", file, cx).unwrap();
+        let editor = shell.update(cx, |window, _| window.find(EDITOR_TAB_ID));
+        assert!(editor.visible() && editor.label() == Some(file));
+    }
 
     zoom(&shell, cx);
     shell.toggle(LIST, cx);

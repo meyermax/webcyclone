@@ -27,7 +27,12 @@ pub(super) struct Level {
 impl FromIterator<Element> for Level {
     /// Ids are unique in a window; an element that repeats one is left out.
     fn from_iter<I: IntoIterator<Item = Element>>(elements: I) -> Self {
-        let mut level = Self::default();
+        let elements = elements.into_iter();
+        let (count, _) = elements.size_hint();
+        let mut level = Self {
+            elements: Vec::with_capacity(count),
+            index: HashMap::with_capacity(count),
+        };
         for element in elements {
             if let Entry::Vacant(entry) = level.index.entry(element.id.clone()) {
                 entry.insert(level.elements.len());
@@ -42,7 +47,7 @@ impl Level {
     pub(super) fn of_nodes(nodes: Vec<TreeNode>) -> Self {
         let elements = nodes.into_iter().map(|node| Element {
             id: node.id.into(),
-            label: node.label.into(),
+            label: single_line(node.label),
             expandable: node.expandable,
         });
         elements.collect()
@@ -51,11 +56,20 @@ impl Level {
     pub(super) fn of_items(items: Vec<ListItem>) -> Self {
         let elements = items.into_iter().map(|item| Element {
             id: item.id.into(),
-            label: item.label.into(),
+            label: single_line(item.label),
             expandable: false,
         });
         elements.collect()
     }
+}
+
+/// A row has one line, a name of a file may have several.
+fn single_line(label: String) -> SharedString {
+    let is_break = |byte: &u8| matches!(byte, b'\n' | b'\r');
+    if label.as_bytes().iter().any(is_break) {
+        return label.replace(['\n', '\r'], " ").into();
+    }
+    label.into()
 }
 
 /// The node a level belongs to; the top level has none.
@@ -229,19 +243,20 @@ impl Elements {
         self.build_rows();
     }
 
-    /// The content changed: the children of a node, without it all of it.
-    pub(super) fn refresh(&mut self, parent: Option<&str>) {
-        match parent {
-            None => {
-                for state in self.levels.values_mut() {
-                    state.load.refresh();
-                }
-            }
-            Some(id) => {
-                let level = self.by_parent.get(&Some(SharedString::new(id)));
-                if let Some(state) = level.and_then(|level| self.levels.get_mut(level)) {
-                    state.load.refresh();
-                }
+    /// All of the content changed.
+    pub(super) fn refresh(&mut self) {
+        for state in self.levels.values_mut() {
+            state.load.refresh();
+        }
+        self.build_rows();
+    }
+
+    /// The children of these nodes changed.
+    pub(super) fn refresh_nodes(&mut self, ids: &BTreeSet<String>) {
+        for id in ids {
+            let level = self.by_parent.get(&Some(SharedString::new(id)));
+            if let Some(state) = level.and_then(|level| self.levels.get_mut(level)) {
+                state.load.refresh();
             }
         }
         self.build_rows();
