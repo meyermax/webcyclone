@@ -4,7 +4,6 @@
 use std::{
     cell::RefCell,
     path::PathBuf,
-    rc::Rc,
     sync::{
         Arc,
         atomic::{AtomicU32, Ordering},
@@ -17,7 +16,7 @@ use gpui_kit::{
     Window, WindowOptions, actions, div, test::TestWindowExt as _,
 };
 use webcyclone_core::{
-    Calls, CommandCatalog, KeymapStore, Registry, TrustLevel,
+    Calls, KeymapStore, Registry, TrustLevel,
     api::{
         BoxFuture, Handlers, Plugin,
         command_handler::CommandHandler,
@@ -27,7 +26,10 @@ use webcyclone_core::{
         manifest::{Contribution, Manifest, StringResource},
     },
 };
-use webcyclone_ui::commands;
+use webcyclone_ui::{
+    Message, MessageKind, MessageRequests,
+    commands::{self, CommandRunner},
+};
 
 use crate::{
     gpui_runtime::GpuiRuntime,
@@ -43,8 +45,8 @@ pub struct Application {
     pub keymap: KeymapStore,
     pub window: AnyWindowHandle,
     pub log: Log,
-    /// The codes of refused commands.
-    pub refused: Rc<RefCell<Vec<String>>>,
+    pub runner: CommandRunner,
+    messages: RefCell<MessageRequests>,
     editor: FocusHandle,
     tree: FocusHandle,
     directory: PathBuf,
@@ -71,9 +73,10 @@ pub fn application(contributions: Vec<Contribution>, cx: &mut TestAppContext) ->
         registry.register(plugin, TrustLevel::BuiltIn).unwrap();
     }
 
-    let file = directory.join("keymap.toml");
-    let keymap = KeymapStore::new(registry.clone(), runtime, Platform::Macos, file);
-    let refused: Rc<RefCell<Vec<String>>> = Rc::default();
+    let file = Some(directory.join("keymap.toml"));
+    let keymap = KeymapStore::new(registry.clone(), runtime.clone(), Platform::Macos, file);
+    let (messages, requests) = webcyclone_ui::messages();
+    let runner = CommandRunner::new(calls, runtime, messages);
     let (window, view) = cx
         .update(|cx| {
             gpui_kit::init(cx);
@@ -81,11 +84,7 @@ pub fn application(contributions: Vec<Contribution>, cx: &mut TestAppContext) ->
                 GpuiBinding::new("f1", Component, Some("editor")),
                 GpuiBinding::new("f9", Component, None),
             ]);
-            let refused = refused.clone();
-            let catalog = CommandCatalog::new(calls);
-            let on_refused =
-                move |error: ApiError, _: &mut _| refused.borrow_mut().push(error.code);
-            commands::init(catalog, keymap.clone(), on_refused, cx);
+            commands::init(runner.clone(), keymap.clone(), cx);
 
             let log = log.clone();
             gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
@@ -103,7 +102,8 @@ pub fn application(contributions: Vec<Contribution>, cx: &mut TestAppContext) ->
         keymap,
         window,
         log,
-        refused,
+        runner,
+        messages: RefCell::new(requests),
         editor,
         tree,
         directory,
@@ -142,6 +142,23 @@ impl Application {
     pub fn done(&self, cx: &mut TestAppContext) -> Vec<String> {
         cx.run_until_parked();
         host::take(&self.log)
+    }
+
+    /// What the user was told since the last call.
+    pub fn messages(&self) -> Vec<Message> {
+        let mut messages = self.messages.borrow_mut();
+        std::iter::from_fn(|| messages.try_next()).collect()
+    }
+
+    /// The codes of the commands that were not started since the last call.
+    pub fn refused(&self) -> Vec<String> {
+        let messages = self.messages().into_iter();
+        messages
+            .map(|message| {
+                assert_eq!(message.kind, MessageKind::CommandRefused, "{message:?}");
+                message.errors[0].code.clone()
+            })
+            .collect()
     }
 
     /// Writes the keymap file of the user and has it read.
@@ -183,7 +200,7 @@ pub fn user_binding(keys: &str, command: &str) -> String {
     format!("[[bindings]]\nkeys = \"{keys}\"\ncommand = \"{command}\"\n")
 }
 
-/// Its commands write their ids to the log; `test.hang` never ends.
+/// Its commands write their ids to the log; `test.hang` never ends, `test.fail` ends with an error.
 fn test_plugin(contributions: Vec<Contribution>, log: &Log) -> Plugin {
     struct Handler(Log);
 
@@ -192,6 +209,13 @@ fn test_plugin(contributions: Vec<Contribution>, log: &Log) -> Plugin {
             self.0.lock().unwrap().push(command.clone());
             match command.as_str() {
                 "test.hang" => Box::pin(std::future::pending()),
+                "test.fail" => Box::pin(std::future::ready(Err(ApiError {
+                    code: "test.failed".into(),
+                    place: "command test.fail".into(),
+                    message: "it fails".into(),
+                    expected: "nothing else".into(),
+                    fix: "run another command".into(),
+                }))),
                 _ => Box::pin(std::future::ready(Ok(()))),
             }
         }

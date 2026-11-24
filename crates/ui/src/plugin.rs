@@ -2,9 +2,9 @@
 
 use std::sync::Arc;
 
-use async_channel::Sender;
+use async_channel::{Receiver, Sender};
 use webcyclone_core::{
-    Registry,
+    Registry, SettingsLayer, SettingsStore,
     api::{
         BoxFuture, Handlers, Plugin, VERSION,
         command_handler::CommandHandler,
@@ -12,28 +12,34 @@ use webcyclone_core::{
         errors::ApiError,
         manifest::{Manifest, StringResource},
         settings::Setting,
-        settings_handler::SettingsHandler,
         themes::Theme,
         values::{Value, ValueKind},
     },
 };
 
-use crate::themes::{THEME_SETTING, ThemeChanges, ThemeSetting};
+use crate::themes::THEME_SETTING;
 
 /// Command that switches to the theme whose id is the argument `theme`; an empty id is the standard
 /// look.
 pub const SELECT_THEME: &str = "ui.select-theme";
 
+/// Command that opens the palette with all actions.
+pub const FIND_ACTION: &str = "ui.find-action";
+
 const THEME: &str = "theme";
 
-/// The plugin, and the changes of its setting for [`follow_theme`](crate::follow_theme).
-pub fn plugin(registry: Registry, theme: Arc<dyn ThemeSetting>) -> (Plugin, ThemeChanges) {
-    // One signal is enough: whoever takes it looks at the value.
-    let (changed, changes) = async_channel::bounded(1);
+/// Says that the palette with all actions has to be opened, for
+/// [`open_main_window`](crate::open_main_window).
+pub struct FindActionRequests(pub(crate) Receiver<()>);
+
+/// The plugin, and the requests of its commands to the main window.
+pub fn plugin(registry: Registry, settings: SettingsStore) -> (Plugin, FindActionRequests) {
+    // One signal is enough: the palette is open or it is not.
+    let (find_action, requests) = async_channel::bounded(1);
     let handler = Arc::new(Ui {
         registry,
-        theme,
-        changed,
+        settings,
+        find_action,
     });
     let manifest = Manifest {
         id: "ui".into(),
@@ -58,6 +64,13 @@ pub fn plugin(registry: Registry, theme: Arc<dyn ThemeSetting>) -> (Plugin, Them
                 }],
             }
             .into(),
+            Command {
+                id: FIND_ACTION.into(),
+                title_key: "commands.find_action".into(),
+                condition: None,
+                parameters: Vec::new(),
+            }
+            .into(),
         ],
         strings: vec![StringResource {
             locale: "en".into(),
@@ -65,20 +78,21 @@ pub fn plugin(registry: Registry, theme: Arc<dyn ThemeSetting>) -> (Plugin, Them
         }],
     };
     let handlers = Handlers {
-        command_handler: Some(handler.clone()),
-        settings_handler: Some(handler),
+        command_handler: Some(handler),
         ..Handlers::default()
     };
-    (Plugin { manifest, handlers }, ThemeChanges(changes))
+    let plugin = Plugin { manifest, handlers };
+    (plugin, FindActionRequests(requests))
 }
 
 struct Ui {
     registry: Registry,
-    theme: Arc<dyn ThemeSetting>,
-    changed: Sender<()>,
+    settings: SettingsStore,
+    find_action: Sender<()>,
 }
 
 impl Ui {
+    /// Ends when the choice is in the file of the user; it has an effect earlier.
     async fn select_theme(&self, args: Vec<Argument>) -> Result<(), ApiError> {
         let theme = args.into_iter().find(|arg| arg.name == THEME);
         let Some(Value::Text(theme)) = theme.map(|arg| arg.value) else {
@@ -99,7 +113,23 @@ impl Ui {
                 "correct the id or enable the plugin that has the theme",
             ));
         }
-        self.theme.set(theme).await
+        self.settings
+            .set(SettingsLayer::User, THEME_SETTING, theme)?
+            .await
+    }
+
+    fn find_action(&self) -> Result<(), ApiError> {
+        // The channel is full when a signal is there already.
+        if self.find_action.try_send(()).is_err() && self.find_action.is_closed() {
+            return Err(error(
+                "ui.no-window",
+                format!("command {FIND_ACTION}"),
+                "there is no window to open the palette in".to_owned(),
+                "an open window of the project",
+                "open the project first",
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -108,6 +138,7 @@ impl CommandHandler for Ui {
         Box::pin(async move {
             match command.as_str() {
                 SELECT_THEME => self.select_theme(args).await,
+                FIND_ACTION => self.find_action(),
                 _ => Err(error(
                     "ui.unknown-command",
                     format!("command {command}"),
@@ -116,16 +147,6 @@ impl CommandHandler for Ui {
                     "make the manifest and the handler agree",
                 )),
             }
-        })
-    }
-}
-
-impl SettingsHandler for Ui {
-    fn changed(&self, _key: String, _value: Value) -> BoxFuture<'_, Result<(), ApiError>> {
-        Box::pin(async {
-            // The channel is full when a signal is there already.
-            let _ = self.changed.try_send(());
-            Ok(())
         })
     }
 }

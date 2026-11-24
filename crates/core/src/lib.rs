@@ -16,6 +16,7 @@ mod call;
 mod commands;
 mod condition;
 mod error;
+mod fuzzy;
 mod guard;
 mod id;
 mod keymap;
@@ -34,6 +35,7 @@ pub use call::{Call, Calls, Limits};
 pub use commands::{CommandCatalog, CommandInfo, is_action};
 pub use condition::{Condition, ContextKeys};
 pub use error::ErrorCode;
+pub use fuzzy::fuzzy_score;
 pub use id::{ContributionId, PluginId};
 pub use keymap::{
     Binding, Conflict, Keymap, KeymapChanges, KeymapStore, Keys, Keystroke, Modifiers, Reason,

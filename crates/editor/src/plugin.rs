@@ -1,15 +1,18 @@
 //! What the editor adds through the extension points: the plugin `editor`.
 
-use std::{path::PathBuf, sync::Arc};
+use std::sync::Arc;
 
 use async_channel::Sender;
-use webcyclone_core::api::{
-    BoxFuture, Handlers, Plugin, VERSION,
-    command_handler::CommandHandler,
-    commands::{Argument, Command, Parameter},
-    errors::ApiError,
-    manifest::{Manifest, StringResource},
-    values::{Value, ValueKind},
+use webcyclone_core::{
+    LocalProject,
+    api::{
+        BoxFuture, Handlers, Plugin, VERSION,
+        command_handler::CommandHandler,
+        commands::{Argument, Command, Parameter},
+        errors::ApiError,
+        manifest::{Manifest, StringResource},
+        values::{Value, ValueKind},
+    },
 };
 
 use crate::{
@@ -23,9 +26,8 @@ pub const OPEN_FILE: &str = "editor.open-file";
 
 const PATH: &str = "path";
 
-/// The plugin for the project in this directory, and the requests for
-/// [`EditorTabs`](crate::EditorTabs).
-pub fn plugin(project: PathBuf) -> (Plugin, TabRequests) {
+/// The plugin for this project, and the requests for [`EditorTabs`](crate::EditorTabs).
+pub fn plugin(project: Arc<LocalProject>) -> (Plugin, TabRequests) {
     let (tabs, requests) = tabs::requests();
     let manifest = Manifest {
         id: "editor".into(),
@@ -57,7 +59,7 @@ pub fn plugin(project: PathBuf) -> (Plugin, TabRequests) {
 }
 
 struct EditorCommands {
-    project: PathBuf,
+    project: Arc<LocalProject>,
     tabs: Sender<TabRequest>,
 }
 

@@ -9,16 +9,20 @@ use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Entity, Focusable as _, Role, TestAppContext, Window,
     test::{ElementSnapshot, TestWindowExt as _},
 };
+use tempfile::TempDir;
 use webcyclone_core::{
-    Call, Calls, Registry, TrustLevel,
+    Call, Calls, KeymapStore, LocalProject, Paths, Registry, SettingsFiles, SettingsStore,
+    TrustLevel,
     api::{
         commands::Argument, errors::ApiError, manifest::Contribution, tool_windows::ToolWindows,
     },
+    current_platform,
 };
 use webcyclone_editor::{EditorTab, EditorTabs};
 use webcyclone_ui::{
-    GpuiRuntime, MainWindow, MainWindowServices, MemoryThemeSetting, follow_theme,
-    open_main_window, tool_window_element_id,
+    GpuiRuntime, MainWindow, MainWindowServices,
+    commands::{self, CommandRunner},
+    follow_theme, open_main_window, tool_window_element_id,
 };
 
 use crate::sample::{self, Sample};
@@ -32,6 +36,8 @@ pub struct Shell {
     pub service: Arc<dyn ToolWindows>,
     pub sample: Arc<Sample>,
     pub project: PathBuf,
+    /// With the files of the user.
+    _config: TempDir,
 }
 
 /// Opens the window. `prepare` writes down the answers of the sample before it is asked.
@@ -68,24 +74,37 @@ fn open_window(
     let sample = Arc::new(Sample::default());
     prepare(&sample);
     let registry = Registry::new();
+    let config = tempfile::tempdir().unwrap();
+    let paths = Paths::new(config.path());
     let runtime = Arc::new(GpuiRuntime::new(cx.executor()));
-    let calls = Calls::new(registry.clone(), runtime);
+    let calls = Calls::new(registry.clone(), runtime.clone());
+    let files = SettingsFiles::new(&paths, None);
+    let settings = SettingsStore::new(calls.clone(), runtime.clone(), files);
+    let (messages, message_requests) = webcyclone_ui::messages();
+    let runner = CommandRunner::new(calls.clone(), runtime.clone(), messages);
     let (service, requests) = webcyclone_ui::tool_windows(registry.clone());
-    let theme = Arc::new(MemoryThemeSetting::new(calls.clone()));
-    let (ui, theme_changes) = webcyclone_ui::plugin(registry.clone(), theme.clone());
-    let (editor, tab_requests) = webcyclone_editor::plugin(project.clone());
+    let (ui, find_action) = webcyclone_ui::plugin(registry.clone(), settings.clone());
+    let files = Arc::new(LocalProject::new(&project, runtime.clone()).unwrap());
+    let (editor, tab_requests) = webcyclone_editor::plugin(files);
     for plugin in [ui, editor, sample::plugin(sample.clone(), contributions)] {
         registry.register(plugin, TrustLevel::BuiltIn).unwrap();
     }
+    let keymap_file = Some(paths.keymap());
+    let keymap = KeymapStore::new(registry.clone(), runtime, current_platform(), keymap_file);
     let services = MainWindowServices {
         registry: registry.clone(),
         calls: calls.clone(),
         tool_windows: requests,
+        runner: runner.clone(),
+        keymap: keymap.clone(),
+        find_action,
+        messages: message_requests,
     };
     let (window, main_window) = cx.update(|cx| {
         gpui_kit::init(cx);
         webcyclone_ui::init(cx);
-        follow_theme(registry.clone(), theme, theme_changes, cx);
+        commands::init(runner, keymap, cx);
+        follow_theme(registry.clone(), settings, cx);
         open_main_window(project.clone(), services, cx).expect("the window opens")
     });
     let tabs = cx
@@ -102,6 +121,7 @@ fn open_window(
         service,
         sample,
         project,
+        _config: config,
     };
     shell.settle(cx);
     shell

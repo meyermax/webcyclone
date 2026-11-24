@@ -2,32 +2,28 @@
 //! of gpui-kit is what the windows draw with.
 
 mod apply;
-mod setting;
 
-use std::{cell::RefCell, rc::Rc, sync::Arc};
+use std::{cell::RefCell, rc::Rc};
 
-use async_channel::Receiver;
 use gpui_kit::App;
-use webcyclone_core::{Change, ExtensionPoint, Registry, api::themes::Theme};
+use webcyclone_core::{
+    Change, ExtensionPoint, Registry, SettingsStore,
+    api::{settings::Settings as _, themes::Theme, values::Value},
+};
 
-pub use setting::{MemoryThemeSetting, THEME_SETTING, ThemeSetting};
+/// Key of the setting: the id of the current theme, empty for the standard look.
+pub const THEME_SETTING: &str = "ui.theme";
 
-/// Says that the value of the setting `ui.theme` changed.
-pub struct ThemeChanges(pub(crate) Receiver<()>);
-
-/// Applies the current theme and keeps it applied: when the setting changes, when the theme it names
-/// appears and when the theme is gone. Without the theme the look is the standard one.
-pub fn follow_theme(
-    registry: Registry,
-    setting: Arc<dyn ThemeSetting>,
-    changes: ThemeChanges,
-    cx: &mut App,
-) {
-    // Before the first look at the registry, so that nothing is missed.
+/// Applies the current theme and keeps it applied: when the setting changes, whoever changed it, when
+/// the theme it names appears and when the theme is gone. Without the theme the look is the standard
+/// one.
+pub fn follow_theme(registry: Registry, settings: SettingsStore, cx: &mut App) {
+    // Before the first look at them, so that nothing is missed.
     let mut registry_changes = registry.subscribe();
+    let mut setting_changes = settings.subscribe();
     let follower = Rc::new(Follower {
         registry,
-        setting,
+        settings,
         applied: RefCell::default(),
     });
     follower.update(cx);
@@ -35,8 +31,10 @@ pub fn follow_theme(
     cx.spawn({
         let follower = follower.clone();
         async move |cx| {
-            while changes.0.recv().await.is_ok() {
-                cx.update(|cx| follower.update(cx));
+            while let Some(change) = setting_changes.next().await {
+                if change.key == THEME_SETTING {
+                    cx.update(|cx| follower.update(cx));
+                }
             }
         }
     })
@@ -56,13 +54,18 @@ pub fn follow_theme(
 
 struct Follower {
     registry: Registry,
-    setting: Arc<dyn ThemeSetting>,
+    settings: SettingsStore,
     applied: RefCell<Option<Theme>>,
 }
 
 impl Follower {
     fn update(&self, cx: &mut App) {
-        let theme = self.registry.find::<Theme>(&self.setting.get());
+        // Without the plugin of the setting there is no value.
+        let current = match self.settings.get(THEME_SETTING.into()) {
+            Ok(Value::Text(current)) => current,
+            _ => String::new(),
+        };
+        let theme = self.registry.find::<Theme>(&current);
         let theme = theme.map(|entry| entry.value.clone());
         if *self.applied.borrow() == theme {
             return;

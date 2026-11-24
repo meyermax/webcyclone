@@ -470,6 +470,16 @@ fn ar3_subscribers_see_the_changes_in_order() {
 }
 
 #[test]
+fn rel1_dropped_subscriptions_are_not_collected() {
+    let registry = Registry::new();
+    let _changes = registry.subscribe();
+    for _ in 0..10 {
+        drop(registry.subscribe());
+    }
+    assert_eq!(lock(&registry.state).subscribers.len(), 2);
+}
+
+#[test]
 fn ar4_a_waiting_subscriber_is_woken_by_a_change_on_another_thread() {
     let registry = Registry::new();
     let mut changes = registry.subscribe();

@@ -39,7 +39,7 @@ struct Inner {
     default: KeymapFile,
     /// A defect of the application.
     default_errors: Vec<ApiError>,
-    user_path: PathBuf,
+    user_path: Option<PathBuf>,
     user: Mutex<User>,
     /// Held while a keymap is resolved, so the last one to finish has seen the last change.
     resolving: Mutex<()>,
@@ -61,12 +61,12 @@ struct User {
 
 impl KeymapStore {
     /// The keymap without the file of the user: [`reload`](Self::reload) reads it. The file does not
-    /// have to exist.
+    /// have to exist; without a place for it the user has no bindings.
     pub fn new(
         registry: Registry,
         runtime: Arc<dyn Runtime>,
         platform: Platform,
-        user_file: impl Into<PathBuf>,
+        user_file: Option<PathBuf>,
     ) -> Self {
         let mut changes = registry.subscribe();
         let default = default_keymap(platform);
@@ -76,7 +76,7 @@ impl KeymapStore {
             platform,
             default: default.file.unwrap_or_default(),
             default_errors: default.errors,
-            user_path: user_file.into(),
+            user_path: user_file,
             user: Mutex::default(),
             resolving: Mutex::default(),
             keymap: Mutex::default(),
@@ -122,7 +122,10 @@ impl KeymapStore {
         let (sender, receiver) = async_channel::bounded(1);
         let inner = self.0.clone();
         self.0.runtime.spawn(Box::pin(async move {
-            let parsed = read(&inner.user_path);
+            let parsed = match &inner.user_path {
+                Some(path) => read(path),
+                None => no_bindings(),
+            };
             let result = match parsed.errors.as_slice() {
                 [] => Ok(()),
                 errors => Err(errors.to_vec()),
@@ -149,14 +152,18 @@ impl KeymapStore {
     /// The changes of the keymap from now on.
     pub fn subscribe(&self) -> KeymapChanges {
         let (sender, receiver) = async_channel::bounded(1);
-        lock(&self.0.subscribers).push(sender);
+        let mut subscribers = lock(&self.0.subscribers);
+        // Subscriptions come and go while nothing changes.
+        subscribers.retain(|subscriber| !subscriber.is_closed());
+        subscribers.push(sender);
         KeymapChanges(receiver)
     }
 }
 
 impl Inner {
     fn user_file(&self) -> String {
-        self.user_path.display().to_string()
+        let path = self.user_path.as_ref();
+        path.map_or_else(String::new, |path| path.display().to_string())
     }
 
     /// Whether something about the file changed.
@@ -225,10 +232,7 @@ fn read(path: &Path) -> ParsedFile {
     let name = path.display().to_string();
     match std::fs::read_to_string(path) {
         Ok(text) => file::parse(&text, &name),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => ParsedFile {
-            file: Some(KeymapFile::default()),
-            errors: Vec::new(),
-        },
+        Err(error) if error.kind() == io::ErrorKind::NotFound => no_bindings(),
         Err(error) => ParsedFile {
             file: None,
             errors: vec![ErrorCode::KeymapUnreadableFile.error(
@@ -238,6 +242,13 @@ fn read(path: &Path) -> ParsedFile {
                 "correct the file or its permissions",
             )],
         },
+    }
+}
+
+fn no_bindings() -> ParsedFile {
+    ParsedFile {
+        file: Some(KeymapFile::default()),
+        errors: Vec::new(),
     }
 }
 

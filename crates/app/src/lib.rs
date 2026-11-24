@@ -3,9 +3,11 @@
 mod application;
 mod builtin;
 pub mod cli;
+mod plugin;
 
-pub use application::{run, start};
+pub use application::{Application, Startup, run, start};
 pub use builtin::register_builtin_plugins;
+pub use plugin::QUIT;
 
 // The dependencies are part of the architecture before there is code that uses them.
 use webcyclone_control_api as _;

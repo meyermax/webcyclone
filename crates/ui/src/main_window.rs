@@ -11,7 +11,8 @@ use gpui_kit::{
     Styled as _, Subscription, TestSupportExt as _, TitlebarOptions, Window, WindowBounds,
     WindowOptions,
     component::{
-        ActiveTheme as _,
+        ActiveTheme as _, WindowExt as _,
+        dialog::DialogEntrance,
         dock::{
             BasePanelView, DockArea, DockPlacement, DockSkin, DockToggleEvent, PaneRef, PanelId,
             PanelStyle, panel_handle,
@@ -21,12 +22,16 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 use webcyclone_core::{
-    Calls, Change, Changes, ContributionId, ExtensionPoint, Registry,
+    Calls, Change, Changes, ContributionId, ExtensionPoint, KeymapStore, Registry,
     api::tool_windows::{Location, ToolWindow},
 };
 
 use crate::{
+    commands::{CommandRunner, context_keys},
+    find_action::FindAction,
     key_contexts,
+    messages::MessageRequests,
+    plugin::FindActionRequests,
     tool_windows::{Pending, ToolWindowPanel, ToolWindowRequests},
 };
 
@@ -36,6 +41,7 @@ pub const MAIN_WINDOW_ID: &str = "main-window";
 const INITIAL_SIZE: Size<Pixels> = size(px(1440.), px(900.));
 const SIDE_DOCK_SIZE: Pixels = px(280.);
 const BOTTOM_DOCK_SIZE: Pixels = px(200.);
+const PALETTE_WIDTH: Pixels = px(640.);
 
 /// What a main window works with.
 pub struct MainWindowServices {
@@ -43,6 +49,13 @@ pub struct MainWindowServices {
     pub calls: Calls,
     /// From [`tool_windows`](crate::tool_windows).
     pub tool_windows: ToolWindowRequests,
+    /// Runs the actions of the palette; the keymap has their shortcuts.
+    pub runner: CommandRunner,
+    pub keymap: KeymapStore,
+    /// From [`plugin`](crate::plugin).
+    pub find_action: FindActionRequests,
+    /// From [`messages`](crate::messages).
+    pub messages: MessageRequests,
 }
 
 /// The root view of a project window.
@@ -53,7 +66,11 @@ pub struct MainWindow {
     focus: FocusHandle,
     dock: Entity<DockArea>,
     tool_windows: Vec<ShownToolWindow>,
-    _subscription: Subscription,
+    runner: CommandRunner,
+    keymap: KeymapStore,
+    /// The palette while it is open.
+    find_action: Option<Entity<FindAction>>,
+    _subscriptions: [Subscription; 2],
 }
 
 /// A contribution and its panel.
@@ -84,16 +101,26 @@ impl MainWindow {
             registry,
             calls,
             tool_windows,
+            runner,
+            keymap,
+            find_action,
+            messages,
         } = services;
         let (dock, skin) = DockSkin::dock_area("main", None, window, cx);
         skin.set_panel_style(PanelStyle::TabBar, cx);
         dock.update(cx, |dock, cx| dock.set_locked(true, window, cx));
-        let subscription = cx.subscribe_in(&dock, window, Self::on_dock_toggled);
+        let subscriptions = [
+            cx.subscribe_in(&dock, window, Self::on_dock_toggled),
+            // Something is always focused, else the key bindings with conditions do not work.
+            cx.on_focus_lost(window, |this, window, cx| this.focus_center(window, cx)),
+        ];
 
         // Before the first look at the registry, so that nothing is missed.
         let changes = registry.subscribe();
         Self::follow_registry(changes, window, cx);
         Self::follow_requests(tool_windows, window, cx);
+        Self::follow_find_action(find_action, window, cx);
+        Self::follow_messages(messages, window, cx);
 
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -104,7 +131,10 @@ impl MainWindow {
             focus,
             dock,
             tool_windows: Vec::new(),
-            _subscription: subscription,
+            runner,
+            keymap,
+            find_action: None,
+            _subscriptions: subscriptions,
         };
         this.sync_tool_windows(window, cx);
         this
@@ -132,6 +162,7 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.close_find_action(window, cx);
         let focus = tab.focus_handle(cx);
         self.dock.update(cx, |dock, cx| {
             dock.set_zoomed_out(window, cx);
@@ -150,6 +181,7 @@ impl MainWindow {
         let Some(view) = self.dock.read(cx).panel(tab).cloned() else {
             return false;
         };
+        self.close_find_action(window, cx);
         self.dock.update(cx, |dock, cx| {
             dock.set_zoomed_out(window, cx);
             dock.select_panel(tab, window, cx);
@@ -203,6 +235,68 @@ impl MainWindow {
             }
         })
         .detach();
+    }
+
+    fn follow_find_action(requests: FindActionRequests, window: &Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |this, cx| {
+            while requests.0.recv().await.is_ok() {
+                let done = this.update_in(cx, Self::open_find_action);
+                if done.is_err() {
+                    return; // the window is closed
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn follow_messages(mut messages: MessageRequests, window: &Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |_, cx| {
+            while let Some(message) = messages.next().await {
+                if cx.update(|window, cx| message.show(window, cx)).is_err() {
+                    return; // the window is closed
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Opens the palette with all actions, unless it is open already.
+    fn open_find_action(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.find_action.is_some() {
+            return;
+        }
+        // Before the palette takes the focus.
+        let context = context_keys(window);
+        let this = cx.weak_entity();
+        let palette = cx.new(|cx| {
+            let (runner, keymap) = (self.runner.clone(), self.keymap.clone());
+            FindAction::new(this.clone(), runner, keymap, context, window, cx)
+        });
+        self.find_action = Some(palette.clone());
+        let content = palette.clone();
+        window.open_dialog(cx, move |dialog, _, _| {
+            let this = this.clone();
+            dialog
+                .w(PALETTE_WIDTH)
+                .p_0()
+                .close_button(false)
+                // It comes and goes at once.
+                .entrance(DialogEntrance::None)
+                // A click outside of it: the dialog is closed already.
+                .on_close(move |_, _, cx| {
+                    let _ = this.update(cx, |this, _| this.find_action = None);
+                })
+                .child(content.clone())
+        });
+        window.focus(&palette.focus_handle(cx), cx);
+    }
+
+    /// Closes the palette, if it is open, and gives the focus back. Whatever moves the focus calls it:
+    /// the rest of the window cannot be used under the palette.
+    pub(crate) fn close_find_action(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.find_action.take().is_some() {
+            window.close_dialog(cx);
+        }
     }
 
     /// Makes the panels agree with the contributions.
@@ -289,6 +383,7 @@ impl MainWindow {
 
     /// Shows a tool window and moves the focus to it; hides it if it has the focus already.
     fn toggle_tool_window(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_find_action(window, cx);
         let Some(shown) = self.find_tool_window(id, cx) else {
             return;
         };

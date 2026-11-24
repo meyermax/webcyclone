@@ -121,7 +121,8 @@ fn qa4_every_used_string_has_an_english_text_and_every_text_is_used() {
             .parent()
             .is_some_and(|dir| dir.ends_with("crates/builtin"));
         // The crates of the core that register a plugin of their own.
-        let is_core_plugin = dir.ends_with("crates/ui") || dir.ends_with("crates/editor");
+        let core_plugins = ["crates/app", "crates/editor", "crates/ui"];
+        let is_core_plugin = core_plugins.iter().any(|plugin| dir.ends_with(plugin));
         if is_builtin || is_core_plugin {
             used.extend(contributed_keys(&resources, &sources));
         }

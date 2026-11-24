@@ -16,11 +16,15 @@ use std::{
 };
 
 use gpui_kit::{App, Keystroke, QuitMode, Result, TaskExt as _, application, assets::Assets};
-use webcyclone_core::{Calls, Registry, TrustLevel, api::commands::Argument};
+use webcyclone_core::{
+    Calls, KeymapStore, LocalProject, Registry, SettingsFiles, SettingsStore, TrustLevel,
+    api::commands::Argument, current_platform,
+};
 use webcyclone_editor::{EditorTabs, OPEN_FILE};
 use webcyclone_ui::{
-    GpuiRuntime, MainWindowServices, MemoryThemeSetting, SELECT_THEME, follow_theme,
-    open_main_window,
+    GpuiRuntime, MainWindowServices, SELECT_THEME,
+    commands::{self, CommandRunner},
+    follow_theme, open_main_window,
 };
 
 const KEY_PAUSE: Duration = Duration::from_millis(200);
@@ -43,21 +47,35 @@ fn start(is_bench: bool, cx: &mut App) -> Result<()> {
     let project = repository();
     let registry = Registry::new();
     let runtime = Arc::new(GpuiRuntime::new(cx.background_executor().clone()));
-    let calls = Calls::new(registry.clone(), runtime);
+    let calls = Calls::new(registry.clone(), runtime.clone());
+    // The theme is kept in a file nobody needs after the run.
+    let files = SettingsFiles {
+        user: Some(std::env::temp_dir().join("webcyclone-shell-example.toml")),
+        project: None,
+    };
+    let settings = SettingsStore::new(calls.clone(), runtime.clone(), files);
+    let (messages, message_requests) = webcyclone_ui::messages();
+    let runner = CommandRunner::new(calls.clone(), runtime.clone(), messages);
     let (service, requests) = webcyclone_ui::tool_windows(registry.clone());
-    let theme = Arc::new(MemoryThemeSetting::new(calls.clone()));
-    let (ui, theme_changes) = webcyclone_ui::plugin(registry.clone(), theme.clone());
+    let (ui, find_action) = webcyclone_ui::plugin(registry.clone(), settings.clone());
     registry.register(ui, TrustLevel::BuiltIn)?;
-    let (editor, tabs) = webcyclone_editor::plugin(project.clone());
+    let files = Arc::new(LocalProject::new(&project, runtime.clone())?);
+    let (editor, tabs) = webcyclone_editor::plugin(files);
     registry.register(editor, TrustLevel::BuiltIn)?;
-    let sample = Arc::new(sample::Sample::new(Arc::new(calls.clone())));
+    let sample = Arc::new(sample::Sample::new(Arc::new(runner.clone())));
     registry.register(sample::plugin(sample.clone()), TrustLevel::ThirdParty)?;
 
-    follow_theme(registry.clone(), theme, theme_changes, cx);
+    let keymap = KeymapStore::new(registry.clone(), runtime, current_platform(), None);
+    commands::init(runner.clone(), keymap.clone(), cx);
+    follow_theme(registry.clone(), settings, cx);
     let services = MainWindowServices {
         registry,
         calls: calls.clone(),
         tool_windows: requests,
+        runner,
+        keymap,
+        find_action,
+        messages: message_requests,
     };
     if is_bench {
         return bench::run(project, services, service, sample, cx);

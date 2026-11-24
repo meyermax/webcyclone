@@ -253,6 +253,8 @@ fn ui5_every_role_has_colors_of_its_own(cx: &mut TestAppContext) {
         ("tab_active_foreground", ColorRole::TabActiveForeground),
         ("list_hover", ColorRole::RowHoverBackground),
         ("list_active", ColorRole::RowSelectedBackground),
+        ("accent", ColorRole::RowSelectedBackground),
+        ("accent_foreground", ColorRole::PopupForeground),
         ("popover", ColorRole::PopupBackground),
         ("popover_foreground", ColorRole::PopupForeground),
         ("input", ColorRole::InputBorder),

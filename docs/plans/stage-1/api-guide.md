@@ -1,6 +1,6 @@
 # Как встроенному плагину зарегистрировать вклад
 
-Для шагов 3–6 этапа 1. Фрагменты взяты из образца `crates/app/tests/plugin_api/sample.rs`; тест `guide` проверяет, что каждый блок `rust` ниже есть в образце дословно.
+Фрагменты взяты из образца `crates/app/tests/plugin_api/sample.rs`; тест `guide` проверяет, что каждый блок `rust` ниже есть в образце дословно.
 
 ## Где что лежит
 
@@ -9,9 +9,11 @@
 | Описание API | `crates/plugin_api/wit/*.wit`. Правила для всего API — в начале `world.wit` |
 | Rust-типы и трейты | `crates/plugin_api/src/generated.rs`, генерируется. После правки WIT: `sh scripts/update-plugin-api.sh` |
 | Реестр, вызовы обработчиков | `crates/core`: `Registry`, `Calls`, `Runtime` |
-| Почему так | `docs/decisions/0007`, `0008` |
+| Встроенные плагины | `crates/builtin/project_tree`, `crates/builtin/themes`; список сборки — `crates/app/src/builtin.rs` |
+| Запуск приложения, службы `Host` | `crates/app/src/application.rs` |
+| Почему так | `docs/decisions/0007`, `0008`, `0012`, `0013` |
 
-Плагин видит только `webcyclone_plugin_api` (AR-3). `ui` и `editor` берут те же типы из `webcyclone_core::api`. Если API не хватает, меняется WIT, а не делается обход.
+Плагин видит только `webcyclone_plugin_api` (AR-3). Крейты ядра `ui`, `editor` и `app` регистрируют свои команды обычным плагином с коротким `id` и берут те же типы из `webcyclone_core::api`. Если API не хватает, меняется WIT, а не делается обход.
 
 ## Плагин
 
@@ -46,7 +48,7 @@ pub fn plugin(host: Host) -> Plugin {
     }
 ```
 
-Приложение регистрирует его так: `registry.register(sample::plugin(host), TrustLevel::BuiltIn)?`. Регистрируется либо всё, либо ничего. Всё, что не сошлось (дубликат, чужое имя, нет текста, нет обработчика, другая версия API), возвращается ошибкой с кодом, местом, ожиданием и способом исправить; коды — `webcyclone_core::ErrorCode`.
+Приложение регистрирует его так: `registry.register(sample::plugin(host), TrustLevel::BuiltIn)`. Ошибку регистрации оно показывает в окне и работает без этого плагина. Регистрируется либо всё, либо ничего. Всё, что не сошлось (дубликат, чужое имя, нет текста, нет обработчика, другая версия API), возвращается ошибкой с кодом, местом, ожиданием и способом исправить; коды — `webcyclone_core::ErrorCode`.
 
 Тексты вкладов лежат в `locales/en.toml` плагина (`docs/decisions/0005`), в манифест они попадают через `include_str!`, а во вкладе стоит ключ строковым литералом. Текст для показа: `registry.text(плагин, ключ, язык)`.
 
@@ -75,11 +77,15 @@ impl CommandHandler for Sample {
 }
 ```
 
-Команда с обязательными параметрами вызывается только из кода: палитре и шорткату нечего передать. Аргументы ядро проверяет до вызова.
+Команда без обязательных параметров — действие: она сама появляется в Find Action по заголовку, и ей можно назначить сочетание. Команда с обязательными параметрами вызывается только из кода: палитре и шорткату нечего передать. Аргументы ядро проверяет до вызова.
+
+`condition` — когда команда доступна. В Find Action недоступное действие показано неактивным, нажатие сочетания достаётся следующей привязке. Ошибку, с которой закончилась команда, ядро показывает пользователю: `message` и `fix` пишутся для человека.
+
+Команды ядра, на которые можно рассчитывать (`commands.wit`): `editor.open-file(path: text)`, `ui.select-theme(theme: text)`.
 
 ## Привязка клавиш
 
-`platforms` пустой — везде. Синтаксис клавиш и условия описан в `keymap.wit`; он совпадает с синтаксисом GPUI.
+`platforms` пустой — везде. Синтаксис клавиш и условия описан в `keymap.wit`. При одном сочетании сильнее файл пользователя, затем вклады плагинов (последний добавленный), затем набор по умолчанию.
 
 ```rust
         KeyBinding {
@@ -90,6 +96,19 @@ impl CommandHandler for Sample {
         }
         .into(),
 ```
+
+### Контекстные ключи
+
+Условие команды и привязки — выражение над ключами, которые говорят, что в фокусе. Плагин может рассчитывать на эти (`keymap.wit`; тест сверяет список с кодом):
+
+| Ключ | Когда есть | Значение |
+| --- | --- | --- |
+| `main-window` | Фокус в главном окне, но не в палитре поверх него | — |
+| `editor` | Во вкладке редактора | — |
+| `tool-window` | В tool window | Идентификатор окна как он есть: `tool-window == project-tree.project` |
+| `tool-window-content` | Там же | `tree`, `list`, `text` |
+
+Пример: `tool-window == sample.files && !editor`. Другие ключи, которые видны условиям, принадлежат gpui-kit и могут измениться.
 
 ## Настройка
 
@@ -113,7 +132,9 @@ impl SettingsHandler for Sample {
 }
 ```
 
-Записи настроек в API нет: значение меняет команда ядра (например, `ui.select-theme`).
+Файлы: значение по умолчанию → `settings.toml` пользователя → `.webcyclone/settings.toml` проекта (`docs/decisions/0010`). До конца первого чтения файлов, которое начинается при запуске, `get` отвечает значением по умолчанию; если в файле другое, придёт событие.
+
+Записи настроек в API нет: значение меняет команда ядра (например, `ui.select-theme` пишет `ui.theme` в файл пользователя).
 
 ## Tool window
 
@@ -184,18 +205,24 @@ impl SettingsHandler for Sample {
 4. События одного плагина идут по порядку и по одному. Команды и запросы содержимого не ждут ни друг друга, ни событий.
 5. Паника или ошибка не роняет ядро и попадает в `registry.stats(плагин)`.
 
-## Что предстоит другим шагам
+## Новый плагин в сборке
 
-Сервисов `Settings`, `ToolWindows`, `Project` и команд ядра пока нет: в тестах их заменяет `crates/app/tests/plugin_api/host.rs`.
+1. Каталог `crates/builtin/<имя>`, пакет `webcyclone-builtin-<имя>`; из наших крейтов он зависит только от `webcyclone-plugin-api` (AR-3, проверяет тест).
+2. Feature `builtin-<имя>` в `crates/app/Cargo.toml` и в `default`, строка в `crates/app/src/builtin.rs`.
+3. Тексты в `locales/en.toml` и `build.rs`, как у соседних плагинов (`docs/decisions/0005`).
+4. Новое действие само попадает в сценарный тест приёмки `crates/app/tests/application/scenario.rs`. Тест сравнивает всё, что видит пользователь (`State` в `support.rs`); если действие меняет что-то ещё, допишите это туда.
 
-| Что | Как подключить | Кому нужно |
+## Службы ядра
+
+Все четыре службы `Host` настоящие. Плагин вызывает их из обработчиков, приложение собирает их в `crates/app/src/application.rs`.
+
+| Служба | Реализация | Что важно плагину |
 | --- | --- | --- |
-| Исполнитель | `Runtime` поверх `BackgroundExecutor`: готовый образец `crates/app/tests/plugin_api/gpui_runtime.rs`. На нём же тесты интерфейса управляют временем (`advance_clock`) | шаг 5 |
-| `commands` | готово: `Arc::new(calls.clone())` | — |
-| Доступность команды (`condition`) и раскладка | `registry.all::<Command>()`, `all::<KeyBinding>()`, `subscribe()`. `Calls::run_command` условие не проверяет | шаг 3 |
-| `settings` | реализовать трейт `api::settings::Settings`; при изменении звать `calls.setting_changed(ключ, значение)` | шаг 4 |
-| `tool_windows` | реализовать `api::tool_windows::ToolWindows`; содержимое — `calls.tree_children`, `list_items`, `text`; действия — `calls.tool_window_event` | шаг 5 |
-| `project` | реализовать `api::project::Project`: чтение каталога на фоновом исполнителе | шаг 6 |
-| Команды ядра | крейт регистрирует их обычным `Plugin` со своим коротким `id`: `ui`, `editor` (образец — `register_editor` в `host.rs`). Имена, на которые уже рассчитывают плагины: `editor.open-file(path: text)`, `ui.select-theme(theme: text)` | шаги 3, 5, 6 |
+| `commands` | `webcyclone_ui::commands::CommandRunner` | `execute` не ждёт команду и условие не проверяет; ошибку запуска возвращает, ошибку самой команды показывает пользователю |
+| `settings` | `webcyclone_core::SettingsStore` | `get` из памяти |
+| `tool_windows` | `webcyclone_ui::tool_windows` | `refresh` и `toggle` возвращаются сразу, окно выполняет их в главном потоке |
+| `project` | `webcyclone_core::LocalProject` | Каталог читается в фоне; пути по правилам `project.wit` |
 
-Изменения реестра читает `registry.subscribe()`: в интерфейсе — задача переднего плана с циклом `while let Some(change) = changes.next().await`. Все методы `Registry` и `Calls` возвращаются сразу, их можно звать из главного потока; ждать `Call` в нём нельзя — результат забирает задача.
+Изменения реестра читает `registry.subscribe()`, настроек — `SettingsStore::subscribe()`, раскладки — `KeymapStore::subscribe()`: в интерфейсе это задача переднего плана с циклом `while let Some(change) = changes.next().await`. Все методы `Registry` и `Calls` возвращаются сразу, их можно звать из главного потока; ждать `Call` в нём нельзя — результат забирает задача.
+
+В тестах плагина службы заменяет `crates/app/tests/plugin_api/host.rs`; собранное приложение в безоконном окне — `crates/app/tests/application/support.rs`.

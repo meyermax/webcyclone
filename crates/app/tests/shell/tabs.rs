@@ -131,12 +131,12 @@ fn ag6_what_cannot_be_opened_is_an_error_and_the_window_is_whole(cx: &mut TestAp
         ("src", "editor.is-directory"),
         ("", "editor.is-directory"),
         ("image.png", "editor.not-text"),
-        ("../errors/good.ts", "editor.invalid-path"),
-        ("./good.ts", "editor.invalid-path"),
-        ("src//a.ts", "editor.invalid-path"),
-        ("src/", "editor.invalid-path"),
-        ("/etc/hosts", "editor.invalid-path"),
-        ("a\0b", "editor.invalid-path"),
+        ("../errors/good.ts", "project.outside-root"),
+        ("./good.ts", "project.invalid-path"),
+        ("src//a.ts", "project.invalid-path"),
+        ("src/", "project.invalid-path"),
+        ("/etc/hosts", "project.outside-root"),
+        ("a\0b", "project.invalid-path"),
     ] {
         assert_eq!(open_file(&shell, path, cx), Err(code.to_owned()), "{path}");
         assert_eq!(in_front(&shell, cx).as_deref(), Some("good.ts"));

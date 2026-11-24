@@ -1,8 +1,14 @@
 //! UI-1: from a key to the handler of a command.
 
 use gpui_kit::{Action as _, AppContext as _, TestAppContext};
-use webcyclone_core::{ContextKeys, api::keymap::KeyBinding};
-use webcyclone_ui::commands::{RunCommand, context_keys};
+use webcyclone_core::{
+    ContextKeys,
+    api::{commands::Commands as _, keymap::KeyBinding},
+};
+use webcyclone_ui::{
+    MessageKind,
+    commands::{RunCommand, context_keys},
+};
 
 use crate::application::{Application, application, binding, command, user_binding};
 
@@ -54,7 +60,7 @@ fn ui1_a_command_that_is_not_available_is_not_called(cx: &mut TestAppContext) {
     assert_eq!(app.press("f1", cx), ["test.in-editor"]);
     assert_eq!(app.press("f2", cx), NOTHING);
     assert_eq!(app.registry.stats("test").unwrap().calls, 2);
-    assert_eq!(*app.refused.borrow(), NOTHING, "the keys do not ask for it");
+    assert_eq!(app.refused(), NOTHING, "the keys do not ask for it");
 }
 
 /// Keys of a command that is not available are free for whatever is below.
@@ -237,7 +243,7 @@ fn ui1_the_action_runs_a_command_without_keys(cx: &mut TestAppContext) {
     app.focus_editor(cx);
     assert_eq!(choose("test.one", cx), ["test.one"]);
     assert_eq!(choose("test.in-editor", cx), NOTHING);
-    assert_eq!(app.refused.take(), ["commands.unavailable"]);
+    assert_eq!(app.refused(), ["commands.unavailable"]);
 
     cx.update_window(app.window, |_, window, _| window.activate_window())
         .unwrap();
@@ -250,7 +256,7 @@ fn ui1_the_action_runs_a_command_without_keys(cx: &mut TestAppContext) {
     assert_eq!(dispatch(&app, "test.in-editor", cx), NOTHING);
     assert_eq!(dispatch(&app, "test.none", cx), NOTHING);
     assert_eq!(
-        app.refused.take(),
+        app.refused(),
         [
             "commands.unavailable",
             "commands.unavailable",
@@ -285,6 +291,54 @@ fn ar4_a_command_that_hangs_does_not_hold_the_keys(cx: &mut TestAppContext) {
 
     assert_eq!(app.press("f5", cx), ["test.hang"], "it still runs");
     assert_eq!(app.press("f6", cx), ["test.one"]);
+}
+
+/// Nobody waits for a command that keys or a plugin started, so the user is told how it ended.
+#[gpui_kit::test]
+fn rel1_the_user_is_told_that_a_command_failed(cx: &mut TestAppContext) {
+    let contributions = vec![
+        command("test.fail", None),
+        command("test.one", None),
+        binding("f5", "test.fail", None),
+        binding("f6", "test.one", None),
+    ];
+    let app = application(contributions, cx);
+    app.focus_tree(cx);
+
+    let failed = |app: &Application| {
+        let messages = app.messages().into_iter();
+        let codes = messages.map(|message| {
+            assert_eq!(message.kind, MessageKind::CommandFailed);
+            message.errors[0].code.clone()
+        });
+        codes.collect::<Vec<_>>()
+    };
+    app.press("f6", cx);
+    assert_eq!(failed(&app), NOTHING);
+    app.press("f5", cx);
+    assert_eq!(failed(&app), ["test.failed"]);
+
+    app.runner.execute("test.fail".into(), Vec::new()).unwrap();
+    app.runner.execute("test.one".into(), Vec::new()).unwrap();
+    app.done(cx);
+    assert_eq!(failed(&app), ["test.failed"]);
+    let unknown = app.runner.execute("test.none".into(), Vec::new());
+    assert_eq!(unknown.unwrap_err().code, "commands.unknown");
+    app.done(cx);
+    assert_eq!(failed(&app), NOTHING, "whoever asked was told");
+}
+
+/// The queue to the window does not grow: what does not fit is not told.
+#[gpui_kit::test]
+fn rel1_commands_that_fail_in_a_loop_do_not_fill_the_memory(cx: &mut TestAppContext) {
+    let app = application(vec![command("test.fail", None)], cx);
+    for _ in 0..1000 {
+        app.runner.execute("test.fail".into(), Vec::new()).unwrap();
+    }
+    app.done(cx);
+    assert_eq!(app.registry.stats("test").unwrap().errors, 1000);
+    let told = app.messages().len();
+    assert!((1..100).contains(&told), "{told}");
 }
 
 /// The keys a palette takes before it moves the focus.
@@ -329,10 +383,10 @@ fn ui1_the_context_is_of_the_window_that_got_the_key(cx: &mut TestAppContext) {
         .unwrap();
     cx.run_until_parked();
     assert_eq!(app.press("f5", cx), ["test.in-editor"]);
-    assert_eq!(app.refused.take(), NOTHING);
+    assert_eq!(app.refused(), NOTHING);
 
     // Without a key the active window counts again.
     cx.update(|cx| cx.dispatch_action(&RunCommand::new("test.in-editor")));
     assert_eq!(app.done(cx), NOTHING);
-    assert_eq!(app.refused.take(), ["commands.unavailable"]);
+    assert_eq!(app.refused(), ["commands.unavailable"]);
 }

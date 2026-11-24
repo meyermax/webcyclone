@@ -9,7 +9,8 @@ interface commands {
     /// Key of the title in the string resources.
     title-key: string,
     /// When the command is available; absent means always. See `keymap.key-binding.context` for
-    /// the syntax.
+    /// the syntax. Where it is not, Find Action shows it as inactive and its keys are free for the
+    /// next binding.
     condition: option<string>,
     /// A command with required parameters is run by other code only: Find Action and shortcuts
     /// have nothing to pass.
@@ -29,7 +30,8 @@ interface commands {
 
   /// Starts a command of any plugin or of the core and returns without waiting for it to end. The
   /// error says why the command was not started: it is unknown or the arguments do not fit. What
-  /// the handler returns goes to the accounting of the plugin that owns the command.
+  /// the handler returns goes to the accounting of the plugin that owns the command; an error is
+  /// shown to the user too.
   ///
   /// The core registers its own commands the same way. The ones a plugin may rely on in 0.1:
   ///

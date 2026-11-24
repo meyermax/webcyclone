@@ -108,9 +108,10 @@ fn pl9_enter_activates_the_selected_node(cx: &mut TestAppContext) {
         shell.rows(TREE, cx),
         ["-src*", "+ui", "main.rs", "README.md"]
     );
-    let log = shell.sample.take_log();
-    assert_eq!(log[..2], ["selected src/", "activated src/"], "{log:?}");
-    assert!(log.contains(&"expanded src/".to_owned()), "{log:?}");
+    // Events come in their order, a request for content whenever there is a thread.
+    let mut log = shell.sample.take_log();
+    log.retain(|entry| entry != "tree src/");
+    assert_eq!(log, ["selected src/", "activated src/", "expanded src/"]);
     shell.press(&["enter"], cx);
     assert_eq!(shell.rows(TREE, cx), ["+src*", "README.md"]);
 }

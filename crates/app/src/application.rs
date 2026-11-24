@@ -1,31 +1,67 @@
-//! Application startup and shutdown.
+//! Application startup and shutdown. The order of the startup and what owns what:
+//! `docs/decisions/0013`.
 
-use std::{rc::Rc, sync::Arc};
+use std::{path::PathBuf, rc::Rc, sync::Arc};
 
-use gpui_kit::{
-    AnyWindowHandle, App, Entity, KeyBinding, QuitMode, Result, actions, application,
-    assets::Assets,
-};
+use gpui_kit::{AnyWindowHandle, App, Entity, QuitMode, Result, application, assets::Assets};
 use rust_i18n::t;
-use webcyclone_core::{Calls, Registry, TrustLevel};
+use webcyclone_core::{
+    Calls, KeymapStore, LocalProject, Paths, Registry, Runtime, SettingsFiles, SettingsSeverity,
+    SettingsStore, TrustLevel,
+    api::{Host, errors::ApiError},
+    current_platform,
+};
 use webcyclone_editor::EditorTabs;
 use webcyclone_ui::{
-    GpuiRuntime, MainWindow, MainWindowServices, MemoryThemeSetting, follow_theme, open_main_window,
+    GpuiRuntime, MainWindow, MainWindowServices, Messages,
+    commands::{self, CommandRunner},
+    follow_theme, open_main_window,
 };
 
-use crate::cli::Options;
+use crate::{builtin::register_builtin_plugins, plugin};
 
-actions!(webcyclone, [Quit]);
+/// What the application is started with.
+pub struct Startup {
+    /// The directory of the project; a relative one is relative to the current directory.
+    pub project: PathBuf,
+    /// Where the files of the user are. Without them the application works with default values.
+    pub paths: Result<Paths, ApiError>,
+    /// Registers the plugins that are not a part of the core; returns the errors of the ones that could
+    /// not be registered.
+    pub register_plugins: fn(&Registry, &Host) -> Vec<ApiError>,
+}
+
+impl Startup {
+    /// With the files of the user who runs the application and with the plugins of this build.
+    pub fn new(project: PathBuf) -> Self {
+        Self {
+            project,
+            paths: Paths::of_user(),
+            register_plugins: register_builtin_plugins,
+        }
+    }
+}
+
+/// The running application. Dropping it changes nothing: the window and the tasks have all they need.
+pub struct Application {
+    pub window: AnyWindowHandle,
+    pub main_window: Entity<MainWindow>,
+    pub tabs: Entity<EditorTabs>,
+    pub registry: Registry,
+    pub settings: SettingsStore,
+    pub keymap: KeymapStore,
+    pub runner: CommandRunner,
+}
 
 /// Runs the application until it quits.
-pub fn run(options: Options) {
+pub fn run(startup: Startup) {
     application()
         .with_assets(Assets)
         // The rule "closing the last window quits" lives in `start`, the same on every platform.
         .with_quit_mode(QuitMode::Explicit)
         .run(move |cx| {
-            if let Err(error) = start(options, App::quit, cx) {
-                let reason = t!("application.window_failed", reason = format!("{error:#}"));
+            if let Err(error) = start(startup, App::quit, cx) {
+                let reason = t!("application.start_failed", reason = format!("{error:#}"));
                 eprintln!("{}", t!("cli.error", reason = reason));
                 std::process::exit(1);
             }
@@ -33,53 +69,143 @@ pub fn run(options: Options) {
         });
 }
 
-/// Sets the application up with the plugins of the core and opens the main window.
+/// Puts the application together and opens the main window. Does not touch the disk: the files of the
+/// user are read in the background, the window does not wait for them (AR-4).
 ///
-/// `quit` is called on Cmd+Q and when the last window closes: [`run`] passes [`App::quit`], tests
-/// observe the call, because the test platform ignores `App::quit`.
-pub fn start(
-    options: Options,
-    quit: impl Fn(&App) + 'static,
-    cx: &mut App,
-) -> Result<(AnyWindowHandle, Entity<MainWindow>)> {
+/// The error means that there is nothing to work with: no project or no window. Everything else is
+/// shown in the window, the application works without it.
+///
+/// `quit` is called by the command `app.quit` and when the last window closes: [`run`] passes
+/// [`App::quit`], tests observe the call, because the test platform ignores `App::quit`.
+pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> Result<Application> {
+    let Startup {
+        project,
+        paths,
+        register_plugins,
+    } = startup;
     gpui_kit::init(cx);
     webcyclone_ui::init(cx);
     cx.set_app_identity(webcyclone_core::APP_ID, &t!("application.name"));
 
+    let registry = Registry::new();
+    let runtime: Arc<dyn Runtime> = Arc::new(GpuiRuntime::new(cx.background_executor().clone()));
+    let calls = Calls::new(registry.clone(), runtime.clone());
+    let project = Arc::new(LocalProject::new(&project, runtime.clone())?);
+    let root = project.resolve("")?;
+
+    let mut problems = Vec::new();
+    let paths = paths.map_err(|error| problems.push(error)).ok();
+    let files = SettingsFiles {
+        user: paths.as_ref().map(Paths::settings),
+        project: Some(Paths::project_settings(&root)),
+    };
+    let settings = SettingsStore::new(calls.clone(), runtime.clone(), files);
+    let (messages, message_requests) = webcyclone_ui::messages();
+    let runner = CommandRunner::new(calls.clone(), runtime.clone(), messages.clone());
+    let (tool_windows, tool_window_requests) = webcyclone_ui::tool_windows(registry.clone());
+
+    let (ui, find_action) = webcyclone_ui::plugin(registry.clone(), settings.clone());
+    let (editor, tabs) = webcyclone_editor::plugin(project.clone());
+    let (app, quit_requests) = plugin::plugin();
+    for plugin in [ui, editor, app] {
+        problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
+    }
+    let host = Host {
+        commands: Arc::new(runner.clone()),
+        settings: Arc::new(settings.clone()),
+        tool_windows,
+        project,
+    };
+    problems.extend(register_plugins(&registry, &host));
+    problems.extend(runner.catalog().problems());
+
+    let keymap_file = paths.as_ref().map(Paths::keymap);
+    let keymap = KeymapStore::new(
+        registry.clone(),
+        runtime.clone(),
+        current_platform(),
+        keymap_file,
+    );
+    commands::init(runner.clone(), keymap.clone(), cx);
+    follow_theme(registry.clone(), settings.clone(), cx);
+    quit_when_asked(quit_requests, quit, cx);
+
+    let services = MainWindowServices {
+        registry: registry.clone(),
+        calls,
+        tool_windows: tool_window_requests,
+        runner: runner.clone(),
+        keymap: keymap.clone(),
+        find_action,
+        messages: message_requests,
+    };
+    let opened = open_main_window(root, services, cx);
+    let (window, main_window) =
+        opened.map_err(|error| error.context(t!("application.no_window").into_owned()))?;
+    let tabs = window.update(cx, |_, window, cx| {
+        EditorTabs::serve(tabs, &main_window, window, cx)
+    })?;
+
+    messages.not_used(problems);
+    read_configuration(&settings, &keymap, &messages, runtime.as_ref());
+    Ok(Application {
+        window,
+        main_window,
+        tabs,
+        registry,
+        settings,
+        keymap,
+        runner,
+    })
+}
+
+fn quit_when_asked(
+    requests: async_channel::Receiver<()>,
+    quit: impl Fn(&App) + 'static,
+    cx: &mut App,
+) {
     let quit = Rc::new(quit);
-    cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
-    cx.on_action({
+    cx.spawn({
         let quit = quit.clone();
-        move |_: &Quit, cx| quit(cx)
-    });
+        async move |cx| {
+            while requests.recv().await.is_ok() {
+                cx.update(|cx| quit(cx));
+            }
+        }
+    })
+    .detach();
     cx.on_window_closed(move |cx, _| {
         if cx.windows().is_empty() {
             quit(cx);
         }
     })
     .detach();
+}
 
-    let registry = Registry::new();
-    let runtime = Arc::new(GpuiRuntime::new(cx.background_executor().clone()));
-    let calls = Calls::new(registry.clone(), runtime);
-    // The service is for the plugins that step 7 registers here.
-    let (_tool_windows, tool_windows) = webcyclone_ui::tool_windows(registry.clone());
+/// Reads the files of the user for the first time and says what is wrong with them. Each one on its
+/// own: a disk that hangs with one does not hide what is wrong with the other.
+fn read_configuration(
+    settings: &SettingsStore,
+    keymap: &KeymapStore,
+    messages: &Messages,
+    runtime: &dyn Runtime,
+) {
+    let reading = settings.reload();
+    let (settings, about_settings) = (settings.clone(), messages.clone());
+    runtime.spawn(Box::pin(async move {
+        let mut errors: Vec<ApiError> = reading.await.err().into_iter().collect();
+        let diagnostics = settings.diagnostics().into_iter();
+        // A key without a setting is only a note: its plugin may come back.
+        let wrong = diagnostics.filter(|found| found.severity == SettingsSeverity::Error);
+        errors.extend(wrong.map(|found| found.error));
+        about_settings.not_used(errors);
+    }));
 
-    let theme = Arc::new(MemoryThemeSetting::new(calls.clone()));
-    let (ui, theme_changes) = webcyclone_ui::plugin(registry.clone(), theme.clone());
-    registry.register(ui, TrustLevel::BuiltIn)?;
-    let (editor, tabs) = webcyclone_editor::plugin(options.project.clone());
-    registry.register(editor, TrustLevel::BuiltIn)?;
-
-    follow_theme(registry.clone(), theme, theme_changes, cx);
-    let services = MainWindowServices {
-        registry,
-        calls,
-        tool_windows,
-    };
-    let (window, main_window) = open_main_window(options.project, services, cx)?;
-    window.update(cx, |_, window, cx| {
-        EditorTabs::serve(tabs, &main_window, window, cx);
-    })?;
-    Ok((window, main_window))
+    let reading = keymap.reload();
+    let (keymap, about_keymap) = (keymap.clone(), messages.clone());
+    runtime.spawn(Box::pin(async move {
+        // Its errors are among the problems of the keymap.
+        let _ = reading.await;
+        about_keymap.not_used(keymap.keymap().problems().to_vec());
+    }));
 }
