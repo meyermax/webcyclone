@@ -1,0 +1,49 @@
+======================================================================
+webcyclone-stage0 [65147]: 64-bit    Footprint: 245 MB (16384 bytes per page)
+======================================================================
+
+  Dirty      Clean  Reclaimable    Regions    Category
+    ---        ---          ---        ---    ---
+ 107 MB        0 B          0 B         35    Owned physical footprint (unmapped) (graphics)
+  81 MB        0 B          0 B          6    IOSurface
+  32 MB        0 B      1952 KB         25    MALLOC_SMALL
+6592 KB        0 B          0 B         29    IOAccelerator (graphics)
+5120 KB        0 B          0 B         40    Owned physical footprint (unmapped)
+4096 KB        0 B          0 B          1    MALLOC_LARGE
+1577 KB        0 B          0 B        601    __DATA_DIRTY
+1184 KB        0 B          0 B         13    MALLOC metadata
+1120 KB        0 B          0 B        696    __DATA_CONST
+1009 KB        0 B          0 B        645    __DATA
+ 673 KB        0 B          0 B          1    page table
+ 624 KB        0 B          0 B         10    CoreAnimation
+ 560 KB        0 B          0 B         18    stack
+ 528 KB        0 B          0 B          1    CG image
+ 496 KB        0 B          0 B          4    CoreUI image data
+ 425 KB        0 B          0 B       1759    unused dyld shared cache area
+ 384 KB        0 B          0 B          1    libdispatch
+ 368 KB        0 B          0 B         29    untagged (VM_ALLOCATE)
+ 349 KB        0 B          0 B        385    __AUTH
+ 304 KB        0 B          0 B          1    MALLOC_TINY
+ 128 KB        0 B          0 B          1    Accelerate image backing stores
+ 112 KB        0 B          0 B        691    __AUTH_CONST
+  64 KB        0 B          0 B          2    IOAccelerator
+  64 KB        0 B          0 B          4    CoreGraphics
+  64 KB        0 B          0 B          7    IOKit
+  64 KB        0 B          0 B          2    __TPRO_CONST
+  32 KB        0 B          0 B          1    Activity Tracing
+  16 KB        0 B          0 B          1    Foundation
+  16 KB        0 B          0 B          1    os_alloc_once
+  16 KB        0 B          0 B          1    ColorSync
+    0 B      16 MB          0 B         33    mapped file
+    0 B      15 MB          0 B        713    __TEXT
+    0 B      96 KB          0 B          5    __LINKEDIT
+    0 B        0 B          0 B          1    __FONT_DATA
+    0 B        0 B          0 B          1    __INFO_FILTER
+    0 B        0 B          0 B          1    __CTF
+    ---        ---          ---        ---    ---
+ 245 MB      32 MB      1952 KB       5767    TOTAL
+
+Auxiliary data:
+    phys_footprint: 246 MB
+    phys_footprint_peak: 246 MB
+

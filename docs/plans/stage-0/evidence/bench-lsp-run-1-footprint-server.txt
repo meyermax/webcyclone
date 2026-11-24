@@ -1,0 +1,33 @@
+======================================================================
+tsc [65152]: 64-bit    Footprint: 167 MB (16384 bytes per page)
+======================================================================
+
+  Dirty      Clean  Reclaimable    Regions    Category
+    ---        ---          ---        ---    ---
+ 161 MB        0 B          0 B        153    untagged (VM_ALLOCATE)
+3344 KB     416 KB          0 B        330    __DATA_CONST
+ 671 KB      80 KB          0 B        288    __DATA
+ 513 KB        0 B          0 B          1    page table
+ 432 KB        0 B          0 B         44    stack
+ 365 KB        0 B          0 B        276    __DATA_DIRTY
+ 208 KB        0 B          0 B          5    MALLOC_TINY
+ 176 KB        0 B          0 B         12    MALLOC metadata
+ 144 KB        0 B          0 B          4    MALLOC_SMALL
+  99 KB        0 B          0 B        815    unused dyld shared cache area
+  96 KB        0 B          0 B          1    libdispatch
+  48 KB        0 B          0 B          2    __TPRO_CONST
+  16 KB        0 B          0 B          1    os_alloc_once
+  968 B        0 B          0 B        141    __AUTH
+    0 B    8944 KB          0 B        339    __TEXT
+    0 B     576 KB          0 B          3    __LINKEDIT
+    0 B        0 B          0 B          1    __CTF
+    0 B        0 B          0 B        330    __AUTH_CONST
+    0 B        0 B          0 B          1    __FONT_DATA
+    0 B        0 B          0 B          1    mapped file
+    ---        ---          ---        ---    ---
+ 167 MB      10 MB          0 B       2750    TOTAL
+
+Auxiliary data:
+    phys_footprint: 167 MB
+    phys_footprint_peak: 167 MB
+
