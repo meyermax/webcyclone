@@ -7829,6 +7829,7 @@ dependencies = [
  "gpui-kit",
  "rust-i18n",
  "serde_json",
+ "tempfile",
  "toml 1.2.2+spec-1.1.0",
  "webcyclone-builtin-project-tree",
  "webcyclone-builtin-themes",

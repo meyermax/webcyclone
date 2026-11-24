@@ -16,6 +16,7 @@ mod error;
 mod guard;
 mod id;
 mod point;
+mod project;
 mod registry;
 mod runtime;
 mod strings;
@@ -26,6 +27,7 @@ pub use call::{Call, Calls, Limits};
 pub use error::ErrorCode;
 pub use id::{ContributionId, PluginId};
 pub use point::{ExtensionPoint, TrustLevel};
+pub use project::LocalProject;
 pub use registry::{Change, Changes, Contributed, Entry, PluginInfo, PluginStats, Registry};
 pub use runtime::Runtime;
 

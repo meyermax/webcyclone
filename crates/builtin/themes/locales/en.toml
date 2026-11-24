@@ -1,0 +1,6 @@
+[commands]
+toggle = "Toggle Light and Dark Theme"
+
+[themes]
+light = "WebCyclone Light"
+dark = "WebCyclone Dark"

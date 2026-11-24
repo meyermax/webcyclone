@@ -1,6 +1,199 @@
-//! Built-in plugin: the project tree. Filled in step 6 of stage 1.
+//! Built-in plugin: the project tree.
 //!
-//! Of our crates it depends only on `webcyclone-plugin-api` (AR-3).
+//! Of our crates it depends only on `webcyclone-plugin-api` (AR-3): the tool window is the same
+//! declarative tree a third-party plugin gets, the files come from the service `project`.
 
-// The dependency is part of the architecture before there is code that uses it.
-use webcyclone_plugin_api as _;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+};
+
+use webcyclone_plugin_api::{
+    BoxFuture, Handlers, Host, Plugin,
+    command_handler::CommandHandler,
+    commands::{Argument, Command},
+    errors::ApiError,
+    keymap::{KeyBinding, Platform},
+    manifest::{Contribution, Manifest, StringResource},
+    project::{DirectoryEntry, EntryKind},
+    tool_window_handler::ToolWindowHandler,
+    tool_windows::{ContentKind, ListItem, Location, ToolWindow, ToolWindowEvent, TreeNode},
+};
+
+const TOGGLE: &str = "project-tree.toggle";
+const WINDOW: &str = "project-tree.project";
+
+/// A command of the core.
+const OPEN_FILE: &str = "editor.open-file";
+
+pub fn plugin(host: Host) -> Plugin {
+    let tree = Arc::new(ProjectTree {
+        host,
+        not_files: Mutex::default(),
+    });
+    Plugin {
+        manifest: manifest(),
+        handlers: Handlers {
+            command_handler: Some(tree.clone()),
+            settings_handler: None,
+            tool_window_handler: Some(tree),
+        },
+    }
+}
+
+fn manifest() -> Manifest {
+    Manifest {
+        id: "project-tree".into(),
+        version: env!("CARGO_PKG_VERSION").into(),
+        api_version: "0.1.0".into(),
+        contributions: contributions(),
+        strings: vec![StringResource {
+            locale: "en".into(),
+            toml: include_str!("../locales/en.toml").into(),
+        }],
+    }
+}
+
+fn contributions() -> Vec<Contribution> {
+    vec![
+        ToolWindow {
+            id: WINDOW.into(),
+            title_key: "tool_windows.project".into(),
+            location: Location::Left,
+            content: ContentKind::Tree,
+        }
+        .into(),
+        Command {
+            id: TOGGLE.into(),
+            title_key: "commands.toggle".into(),
+            condition: None,
+            parameters: Vec::new(),
+        }
+        .into(),
+        KeyBinding {
+            command: TOGGLE.into(),
+            keys: "cmd-1".into(),
+            platforms: vec![Platform::Macos],
+            context: None,
+        }
+        .into(),
+        KeyBinding {
+            command: TOGGLE.into(),
+            keys: "alt-1".into(),
+            platforms: vec![Platform::Windows, Platform::Linux],
+            context: None,
+        }
+        .into(),
+    ]
+}
+
+struct ProjectTree {
+    host: Host,
+    /// What cannot be opened in an editor, by the directory it is in: an event names only the node.
+    /// Directories are fewer than files, so this is the shorter of the two lists.
+    not_files: Mutex<BTreeMap<String, BTreeSet<String>>>,
+}
+
+impl ProjectTree {
+    async fn children(&self, directory: String) -> Result<Vec<TreeNode>, ApiError> {
+        let mut entries = self.host.project.read_directory(directory.clone()).await?;
+        entries.sort_by_cached_key(|entry| {
+            let is_directory = entry.kind == EntryKind::Directory;
+            // The exact name orders names that differ only in case.
+            (!is_directory, entry.name.to_lowercase(), entry.name.clone())
+        });
+
+        let not_files = entries.iter().filter(|entry| entry.kind != EntryKind::File);
+        let not_files = not_files.map(|entry| entry.name.clone()).collect();
+        let nodes = entries
+            .into_iter()
+            .map(|entry| node(&directory, entry))
+            .collect();
+        let previous = self.not_files().insert(directory, not_files);
+        drop(previous); // may be big: not under the lock
+        Ok(nodes)
+    }
+
+    /// Whether the node may be opened. A node that is gone since it was shown may: the editor says
+    /// what is wrong with it.
+    fn is_file(&self, id: &str) -> bool {
+        let (directory, name) = id.rsplit_once('/').unwrap_or(("", id));
+        let not_files = self.not_files();
+        let siblings = not_files.get(directory);
+        !siblings.is_some_and(|siblings| siblings.contains(name))
+    }
+
+    fn not_files(&self) -> MutexGuard<'_, BTreeMap<String, BTreeSet<String>>> {
+        self.not_files
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// The id of a node is its path in the project.
+fn node(directory: &str, entry: DirectoryEntry) -> TreeNode {
+    TreeNode {
+        id: match directory {
+            "" => entry.name.clone(),
+            directory => format!("{directory}/{}", entry.name),
+        },
+        label: entry.name,
+        expandable: entry.kind == EntryKind::Directory,
+    }
+}
+
+impl CommandHandler for ProjectTree {
+    fn run(&self, command: String, _args: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async move {
+            match command.as_str() {
+                TOGGLE => self.host.tool_windows.toggle(WINDOW.into()),
+                _ => Err(unexpected("command", &command)),
+            }
+        })
+    }
+}
+
+impl ToolWindowHandler for ProjectTree {
+    fn tree_children(
+        &self,
+        _window: String,
+        parent: Option<String>,
+    ) -> BoxFuture<'_, Result<Vec<TreeNode>, ApiError>> {
+        Box::pin(self.children(parent.unwrap_or_default()))
+    }
+
+    fn event(
+        &self,
+        _window: String,
+        event: ToolWindowEvent,
+    ) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async move {
+            match event {
+                ToolWindowEvent::Activated(path) if self.is_file(&path) => {
+                    let args = vec![Argument::new("path", path)];
+                    self.host.commands.execute(OPEN_FILE.into(), args)
+                }
+                _ => Ok(()),
+            }
+        })
+    }
+
+    fn list_items(&self, window: String) -> BoxFuture<'_, Result<Vec<ListItem>, ApiError>> {
+        Box::pin(async move { Err(unexpected("tool window", &window)) })
+    }
+
+    fn text(&self, window: String) -> BoxFuture<'_, Result<String, ApiError>> {
+        Box::pin(async move { Err(unexpected("tool window", &window)) })
+    }
+}
+
+/// The core calls only what the manifest contributes, so this is a defect of the plugin.
+fn unexpected(what: &str, id: &str) -> ApiError {
+    ApiError {
+        code: "project-tree.unexpected-call".into(),
+        place: format!("plugin project-tree, {what} {id}"),
+        message: "the plugin has nothing for this call".into(),
+        expected: "a call for a contribution of the manifest".into(),
+        fix: "make the manifest and the handlers of the plugin agree".into(),
+    }
+}
