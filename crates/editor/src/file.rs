@@ -1,18 +1,14 @@
 //! Reading a file of the project.
 
-use std::{
-    fs,
-    io::ErrorKind,
-    path::{Path, PathBuf},
-};
+use std::{fs, io::ErrorKind};
 
-use webcyclone_core::api::errors::ApiError;
+use webcyclone_core::{LocalProject, api::errors::ApiError};
 
 use crate::OPEN_FILE;
 
 /// The text of a file. `path` is relative to the root of the project, as in `project.read-directory`.
 /// Takes as long as the disk does: not for the main thread.
-pub(crate) fn read(project: &Path, path: &str) -> Result<String, ApiError> {
+pub(crate) fn read(project: &LocalProject, path: &str) -> Result<String, ApiError> {
     let unreadable = |error: std::io::Error| match error.kind() {
         ErrorKind::NotFound | ErrorKind::NotADirectory => failure(
             path,
@@ -37,7 +33,7 @@ pub(crate) fn read(project: &Path, path: &str) -> Result<String, ApiError> {
             "check the permissions of the file",
         ),
     };
-    let file = resolve(project, path)?;
+    let file = project.resolve(path)?;
     // Opening a pipe or reading a device might never end.
     let kind = fs::metadata(&file).map_err(unreadable)?.file_type();
     if kind.is_dir() {
@@ -53,23 +49,6 @@ pub(crate) fn read(project: &Path, path: &str) -> Result<String, ApiError> {
         ));
     }
     fs::read_to_string(&file).map_err(unreadable)
-}
-
-/// The root of the project itself is a directory, so the empty path is as good as any other here.
-fn resolve(project: &Path, path: &str) -> Result<PathBuf, ApiError> {
-    let is_name = |name: &str| !matches!(name, "" | "." | "..") && !name.contains('\0');
-    // On Windows also what would leave the project: `C:`, `a\..\..`.
-    let is_plain = |name: &str| !cfg!(windows) || !name.contains(['\\', ':']);
-    if path.is_empty() || path.split('/').all(|name| is_name(name) && is_plain(name)) {
-        return Ok(project.join(path));
-    }
-    Err(failure(
-        path,
-        "editor.invalid-path",
-        "it is not a path in the project".to_owned(),
-        "names separated with `/`, without `.` and `..`, relative to the root of the project",
-        "correct the path",
-    ))
 }
 
 fn is_directory(path: &str) -> ApiError {

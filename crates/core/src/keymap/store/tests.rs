@@ -28,7 +28,7 @@ impl Fixture {
         let directory = std::env::temp_dir().join(name);
         std::fs::create_dir_all(&directory).unwrap();
         let runtime = ManualRuntime::new();
-        let file = directory.join("keymap.toml");
+        let file = Some(directory.join("keymap.toml"));
         let store = KeymapStore::new(registry.clone(), runtime.clone(), Platform::Macos, file);
         Self {
             changes: store.subscribe(),
@@ -230,9 +230,20 @@ fn ui1_the_keymap_is_of_the_platform_of_the_store() {
         (Platform::Linux, &["alt-1 a.one"]),
         (Platform::Windows, &[]),
     ] {
-        let store = KeymapStore::new(registry.clone(), ManualRuntime::new(), platform, "");
+        let store = KeymapStore::new(registry.clone(), ManualRuntime::new(), platform, None);
         assert_eq!(list(&store.keymap()), expected, "{platform:?}");
     }
+}
+
+/// The home directory is not known.
+#[test]
+fn rel1_without_a_place_for_the_file_the_user_has_no_bindings() {
+    let runtime = ManualRuntime::new();
+    let store = KeymapStore::new(registry(), runtime.clone(), Platform::Macos, None);
+    let before = store.keymap();
+    assert_eq!(runtime.result(&mut store.reload()), Some(Ok(())));
+    assert_eq!(store.keymap(), before);
+    assert_eq!(before.problems(), []);
 }
 
 #[test]
@@ -254,6 +265,16 @@ fn ui1_an_earlier_reading_does_not_replace_a_later_one() {
     assert!(!inner.use_file(1, parsed("cmd-1")));
     inner.update();
     assert_eq!(fixture.list(), ["cmd-2 a.one"]);
+}
+
+#[test]
+fn rel1_dropped_subscriptions_are_not_collected() {
+    let fixture = Fixture::new(registry());
+    for _ in 0..10 {
+        drop(fixture.store.subscribe());
+    }
+    // One of the fixture and the last one.
+    assert_eq!(lock(&fixture.store.0.subscribers).len(), 2);
 }
 
 /// The task that follows the registry does not keep the store alive.

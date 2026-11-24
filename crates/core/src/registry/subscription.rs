@@ -50,6 +50,8 @@ pub(super) struct Subscribers(Vec<Sender<Change>>);
 impl Subscribers {
     pub(super) fn add(&mut self) -> Changes {
         let (sender, receiver) = async_channel::unbounded();
+        // Subscriptions come and go while nothing changes.
+        self.0.retain(|subscriber| !subscriber.is_closed());
         self.0.push(sender);
         Changes(receiver)
     }

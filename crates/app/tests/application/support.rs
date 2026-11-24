@@ -1,0 +1,448 @@
+//! The whole application in a headless window: the real built-in plugins, a project and a configuration
+//! directory of the test.
+
+use std::{
+    cell::{Cell, RefCell},
+    collections::{BTreeMap, BTreeSet},
+    path::{Path, PathBuf},
+    rc::Rc,
+    sync::{Arc, Mutex},
+};
+
+use gpui_kit::{
+    App, AppContext as _, Entity, Focusable as _, Hsla, Role, TestAppContext, Window,
+    component::Theme as KitTheme,
+    test::{ElementSnapshot, TestWindowExt as _},
+};
+use tempfile::TempDir;
+use webcyclone_app::{Application, Startup, start};
+use webcyclone_core::{
+    ContextKeys, Keys, Paths, TrustLevel,
+    api::{
+        BoxFuture, Handlers, Plugin,
+        command_handler::CommandHandler,
+        commands::{Argument, Command, Commands as _},
+        errors::ApiError,
+        keymap::KeyBinding,
+        manifest::{Contribution, Manifest, StringResource},
+        settings::{Setting, Settings as _},
+        tool_windows::ToolWindow,
+        values::Value,
+    },
+};
+use webcyclone_editor::EditorTab;
+use webcyclone_ui::{
+    ACTION_SHORTCUT_ID, FIND_ACTION, FIND_ACTION_ID, MESSAGE_ID, commands::context_keys,
+    tool_window_element_id,
+};
+
+pub const TOGGLE_TREE: &str = "project-tree.toggle";
+pub const TREE: &str = "project-tree.project";
+pub const TOGGLE_THEME: &str = "themes.toggle";
+pub const FILE: &str = "src/main.ts";
+
+/// The files of a user and of a project.
+pub struct Profile {
+    config: TempDir,
+    project: TempDir,
+}
+
+impl Profile {
+    /// The project has one file, [`FILE`].
+    pub fn new() -> Rc<Self> {
+        let this = Self {
+            config: tempfile::tempdir().unwrap(),
+            project: tempfile::tempdir().unwrap(),
+        };
+        let file = this.project().join(FILE);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, "let a;\n").unwrap();
+        Rc::new(this)
+    }
+
+    pub fn project(&self) -> &Path {
+        self.project.path()
+    }
+
+    pub fn settings(&self) -> PathBuf {
+        Paths::new(self.config.path()).settings()
+    }
+
+    pub fn keymap(&self) -> PathBuf {
+        Paths::new(self.config.path()).keymap()
+    }
+
+    pub fn startup(&self) -> Startup {
+        Startup {
+            paths: Ok(Paths::new(self.config.path())),
+            ..Startup::new(self.project().to_owned())
+        }
+    }
+
+    /// Starts an application of its own and lets it do all it has to do.
+    pub fn start(self: &Rc<Self>, cx: &TestAppContext) -> Running {
+        self.start_with(self.startup(), cx)
+    }
+
+    pub fn start_with(self: &Rc<Self>, startup: Startup, cx: &TestAppContext) -> Running {
+        let running = self.start_and_look(startup, cx);
+        running.settle();
+        running
+    }
+
+    /// Right after the start: no task has run yet.
+    pub fn start_and_look(self: &Rc<Self>, startup: Startup, cx: &TestAppContext) -> Running {
+        let cx = cx.new_app();
+        let quits = Rc::new(Cell::new(0));
+        let counted = quits.clone();
+        let app = cx.update(|cx| start(startup, move |_| counted.set(counted.get() + 1), cx));
+        Running {
+            app: app.expect("the application starts"),
+            quits,
+            cx: RefCell::new(cx),
+            _profile: self.clone(),
+        }
+    }
+}
+
+pub struct Running {
+    pub app: Application,
+    /// How many times the application was asked to quit.
+    pub quits: Rc<Cell<usize>>,
+    pub cx: RefCell<TestAppContext>,
+    /// The files are there as long as the application works with them.
+    _profile: Rc<Profile>,
+}
+
+impl Running {
+    /// Runs everything that can run and draws a frame.
+    pub fn settle(&self) {
+        for _ in 0..2 {
+            self.cx.borrow().run_until_parked();
+            self.update(|window, cx| window.render_frame(cx));
+        }
+    }
+
+    pub fn update<R>(&self, update: impl FnOnce(&mut Window, &mut App) -> R) -> R {
+        let mut cx = self.cx.borrow_mut();
+        cx.update_window(self.app.window, |_, window, cx| update(window, cx))
+            .expect("the window is open")
+    }
+
+    /// Presses keystrokes one after another.
+    pub fn press(&self, keys: &str) {
+        for key in keys.split(' ') {
+            self.update(|window, cx| window.press(key, cx));
+        }
+        self.settle();
+    }
+
+    pub fn press_keys(&self, keys: &Keys) {
+        self.press(&keys.to_string());
+    }
+
+    /// Presses the strongest shortcut of a command.
+    pub fn press_shortcut(&self, command: &str) {
+        self.press_keys(&self.shortcut(command));
+    }
+
+    pub fn shortcut(&self, command: &str) -> Keys {
+        let keymap = self.app.keymap.keymap();
+        let keys = keymap.shortcuts(command).first();
+        keys.unwrap_or_else(|| panic!("{command} has no shortcut"))
+            .clone()
+    }
+
+    pub fn type_text(&self, text: &str) {
+        self.update(|window, cx| window.input(text, cx));
+        self.settle();
+    }
+
+    /// Runs a command as a plugin does.
+    pub fn execute(&self, command: &str, args: Vec<Argument>) {
+        self.app.runner.execute(command.into(), args).unwrap();
+        self.settle();
+    }
+
+    pub fn open_file(&self, path: &str) {
+        self.execute("editor.open-file", vec![Argument::new("path", path)]);
+    }
+
+    /// Where the focus is.
+    pub fn context(&self) -> ContextKeys {
+        self.update(|window, _| context_keys(window))
+    }
+
+    pub fn focus_tool_window(&self, id: &str) {
+        self.update(|window, cx| {
+            let panel = self.app.main_window.read(cx).tool_window(id, cx);
+            let focus = panel.expect(id).read(cx).focus_handle(cx);
+            window.focus(&focus, cx);
+        });
+        self.settle();
+    }
+
+    /// The labels of the rows of a tool window that is shown.
+    pub fn rows(&self, id: &str) -> Option<Vec<String>> {
+        let rows = self.row_elements(id)?;
+        let labels = rows.iter().map(|row| row.label().unwrap().to_owned());
+        Some(labels.collect())
+    }
+
+    fn row_elements(&self, id: &str) -> Option<Vec<ElementSnapshot>> {
+        let id = tool_window_element_id(id);
+        self.update(|window, _| {
+            window
+                .try_find(id.clone())
+                .filter(|panel| panel.visible())?;
+            Some(window.within(id).find_all_by_role(Role::TreeItem))
+        })
+    }
+
+    pub fn click_row(&self, window_id: &str, label: &str, clicks: usize) {
+        let rows = self.row_elements(window_id);
+        let rows = rows.expect("the window is shown");
+        let row = rows.into_iter().find(|row| row.label() == Some(label));
+        let row = row.expect(label).bounds().center();
+        self.update(|window, cx| {
+            let at = row
+                - window
+                    .find(tool_window_element_id(window_id))
+                    .bounds()
+                    .origin;
+            let options = gpui_kit::test::ClickOptions::new();
+            let options = options.with_offset(at).with_count(clicks);
+            window.click_with_options(tool_window_element_id(window_id), options, cx);
+        });
+        self.settle();
+    }
+
+    pub fn tab(&self, path: &str) -> Option<Entity<EditorTab>> {
+        let cx = self.cx.borrow();
+        cx.read(|cx| self.app.tabs.read(cx).tab(path).cloned())
+    }
+
+    /// What the user is told in the window.
+    pub fn messages(&self) -> Vec<String> {
+        let messages = self.update(|window, _| window.find_all(MESSAGE_ID));
+        let texts = messages.iter().map(|message| message.label().unwrap());
+        texts.map(str::to_owned).collect()
+    }
+
+    pub fn theme(&self) -> KitTheme {
+        self.cx.borrow().read(|cx| KitTheme::global(cx).clone())
+    }
+
+    pub fn setting(&self, key: &str) -> Value {
+        self.app.settings.get(key.into()).unwrap()
+    }
+
+    pub fn read_files_again(&self) {
+        self.app.settings.reload().detach();
+        self.app.keymap.reload().detach();
+        self.settle();
+    }
+
+    // The palette.
+
+    pub fn is_palette_open(&self) -> bool {
+        self.update(|window, _| window.try_find(FIND_ACTION_ID).is_some())
+    }
+
+    pub fn open_palette(&self) {
+        self.press_shortcut(FIND_ACTION);
+        assert!(self.is_palette_open(), "the palette opens");
+    }
+
+    fn palette_rows(&self) -> Vec<ElementSnapshot> {
+        self.update(|window, _| {
+            if window.try_find(FIND_ACTION_ID).is_none() {
+                return Vec::new();
+            }
+            let palette = window.within(FIND_ACTION_ID);
+            let mut rows = palette.find_all_by_role(Role::ListBoxOption);
+            rows.retain(ElementSnapshot::visible);
+            rows
+        })
+    }
+
+    /// The titles in the palette.
+    pub fn found(&self) -> Vec<String> {
+        let rows = self.palette_rows();
+        let titles = rows.iter().map(|row| row.label().unwrap().to_owned());
+        titles.collect()
+    }
+
+    pub fn highlighted(&self) -> Option<String> {
+        let rows = self.palette_rows();
+        let row = rows.iter().find(|row| row.selected() == Some(true))?;
+        Some(row.label().unwrap().to_owned())
+    }
+
+    /// The shortcut next to an action in the palette.
+    pub fn shown_shortcut(&self, title: &str) -> Option<String> {
+        let rows = self.palette_rows();
+        let row = rows.iter().find(|row| row.label() == Some(title));
+        let row = row.unwrap_or_else(|| panic!("`{title}` is not in the palette"));
+        let row = row.bounds();
+        let shortcuts = self.update(|window, _| {
+            let palette = window.within(FIND_ACTION_ID);
+            palette.find_all(ACTION_SHORTCUT_ID)
+        });
+        let mut shortcuts = shortcuts.iter().filter(|shortcut| {
+            let center = shortcut.bounds().center();
+            shortcut.visible() && row.contains(&center)
+        });
+        Some(shortcuts.next()?.label().unwrap().to_owned())
+    }
+
+    pub fn click_in_palette(&self, title: &str) {
+        let rows = self.palette_rows();
+        let row = rows.iter().find(|row| row.label() == Some(title));
+        let at = row.expect(title).bounds().center();
+        self.update(|window, cx| {
+            let origin = window.find(FIND_ACTION_ID).bounds().origin;
+            window.click_at(FIND_ACTION_ID, at - origin, cx);
+        });
+        self.settle();
+    }
+
+    /// Opens the palette, finds an action and runs it.
+    pub fn run_from_palette(&self, query: &str) {
+        self.open_palette();
+        self.type_text(query);
+        self.press("enter");
+    }
+
+    /// All that a user can see of the application.
+    pub fn state(&self) -> State {
+        let windows = self.app.registry.all::<ToolWindow>();
+        let windows = windows.iter().map(|window| window.value.id.clone());
+        let settings = self.app.registry.all::<Setting>();
+        let settings = settings.iter().map(|setting| setting.value.key.clone());
+        let theme = self.theme();
+        State {
+            context: self.context(),
+            palette: self.is_palette_open().then(|| self.found()),
+            tool_windows: windows.filter(|id| self.rows(id).is_some()).collect(),
+            tabs: {
+                let cx = self.cx.borrow();
+                cx.read(|cx| self.app.main_window.read(cx).tab_count(cx))
+            },
+            colors: [theme.background, theme.foreground],
+            settings: settings
+                .map(|key| (key.clone(), self.setting(&key)))
+                .collect(),
+            messages: self.messages(),
+            quits: self.quits.get(),
+        }
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            self.cx.borrow().quit();
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct State {
+    context: ContextKeys,
+    palette: Option<Vec<String>>,
+    tool_windows: Vec<String>,
+    tabs: usize,
+    colors: [Hsla; 2],
+    settings: BTreeMap<String, Value>,
+    messages: Vec<String>,
+    quits: usize,
+}
+
+// A plugin of the test.
+
+/// The commands that were run.
+pub type Log = Arc<Mutex<Vec<String>>>;
+
+pub fn command(id: &str, condition: Option<&str>) -> Contribution {
+    Command {
+        id: id.into(),
+        title_key: id.replace('.', "_"),
+        condition: condition.map(str::to_owned),
+        parameters: Vec::new(),
+    }
+    .into()
+}
+
+pub fn binding(keys: &str, command: &str, context: Option<&str>) -> Contribution {
+    KeyBinding {
+        command: command.into(),
+        keys: keys.into(),
+        platforms: Vec::new(),
+        context: context.map(str::to_owned),
+    }
+    .into()
+}
+
+pub fn user_binding(keys: &str, command: &str) -> String {
+    format!("[[bindings]]\nkeys = \"{keys}\"\ncommand = \"{command}\"\n")
+}
+
+/// The plugin `test`. The title of `test.one` is `Test.one`; commands write their ids to the log, the
+/// one that is called `test.hang` never ends. `test.later` may be contributed later.
+pub fn test_plugin(contributions: Vec<Contribution>, log: &Log) -> Plugin {
+    struct Handler(Log);
+
+    impl CommandHandler for Handler {
+        fn run(&self, command: String, _: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
+            self.0.lock().unwrap().push(command.clone());
+            match command.as_str() {
+                "test.hang" => Box::pin(std::future::pending()),
+                _ => Box::pin(std::future::ready(Ok(()))),
+            }
+        }
+    }
+
+    let of_commands = contributions.iter().filter_map(|contribution| {
+        let Contribution::Command(command) = contribution else {
+            return None;
+        };
+        Some(command.id.as_str())
+    });
+    let ids: BTreeSet<&str> = of_commands.chain(["test.later"]).collect();
+    let titles = ids.into_iter().map(|id| {
+        let title = id.replacen("test", "Test", 1);
+        format!("{} = \"{title}\"\n", id.replace('.', "_"))
+    });
+    Plugin {
+        manifest: Manifest {
+            id: "test".into(),
+            version: "0.1.0".into(),
+            api_version: "0.1.0".into(),
+            strings: vec![StringResource {
+                locale: "en".into(),
+                toml: titles.collect(),
+            }],
+            contributions,
+        },
+        handlers: Handlers {
+            command_handler: Some(Arc::new(Handler(log.clone()))),
+            ..Handlers::default()
+        },
+    }
+}
+
+impl Running {
+    pub fn register(&self, contributions: Vec<Contribution>) -> Log {
+        let log = Log::default();
+        let plugin = test_plugin(contributions, &log);
+        let registry = &self.app.registry;
+        registry.register(plugin, TrustLevel::ThirdParty).unwrap();
+        self.settle();
+        log
+    }
+}
+
+pub fn take(log: &Log) -> Vec<String> {
+    std::mem::take(&mut log.lock().unwrap())
+}

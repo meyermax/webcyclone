@@ -1,17 +1,21 @@
 //! Windows, dock, tool windows and palettes on GPUI.
 
 pub mod commands;
+mod find_action;
 pub mod key_contexts;
 mod main_window;
+mod messages;
 mod plugin;
 mod runtime;
 mod themes;
 mod tool_windows;
 
+pub use find_action::{ACTION_SHORTCUT_ID, FIND_ACTION_ID};
 pub use main_window::{MAIN_WINDOW_ID, MainWindow, MainWindowServices, open_main_window};
-pub use plugin::{SELECT_THEME, plugin};
+pub use messages::{MESSAGE_ID, Message, MessageKind, MessageRequests, Messages, messages};
+pub use plugin::{FIND_ACTION, FindActionRequests, SELECT_THEME, plugin};
 pub use runtime::GpuiRuntime;
-pub use themes::{MemoryThemeSetting, THEME_SETTING, ThemeChanges, ThemeSetting, follow_theme};
+pub use themes::{THEME_SETTING, follow_theme};
 pub use tool_windows::{ToolWindowPanel, ToolWindowRequests, tool_window_element_id, tool_windows};
 
 // String resources of this crate (QA-4, docs/decisions/0005).

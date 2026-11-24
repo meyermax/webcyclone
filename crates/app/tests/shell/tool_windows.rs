@@ -1,12 +1,7 @@
 //! The extension point "tool windows" and the service `tool-windows` (UI-2).
 
-use std::{cell::Cell, rc::Rc};
-
 // Explicit imports: a glob of `gpui_kit` would shadow Rust's `#[test]`.
-use gpui_kit::{
-    App, KeyBinding, TestAppContext, actions, component::dock::ToggleZoom, point, px,
-    test::TestWindowExt as _,
-};
+use gpui_kit::{TestAppContext, component::dock::ToggleZoom, point, px, test::TestWindowExt as _};
 use webcyclone_core::{
     TrustLevel,
     api::tool_windows::{ContentKind, Location, ToolWindow},
@@ -19,12 +14,7 @@ use crate::{
     sample::{self, Answer, LIST, TEXT, TOP, TREE, list, text, tool_window, tree},
 };
 
-actions!(
-    shell_tests,
-    [InMainWindow, InTree, InAnyToolWindow, InEditor]
-);
-
-fn open_with_file(test: &str, cx: &mut TestAppContext) -> Shell {
+pub fn open_with_file(test: &str, cx: &mut TestAppContext) -> Shell {
     let contributions = vec![tree().into(), list().into(), text().into()];
     let shell = harness::open_project(test, contributions, |_| {}, cx);
     std::fs::write(shell.project.join("a.ts"), "let a;\n").unwrap();
@@ -194,63 +184,6 @@ fn ui2_toggle_shows_a_hidden_window_that_has_the_focus(cx: &mut TestAppContext) 
     shell.focus(TREE, cx);
     shell.toggle(TREE, cx);
     assert!(shell.panel(TREE, cx).is_some() && shell.is_focused(TREE, cx));
-}
-
-/// Without an editor the focus goes to the window itself, so key bindings still work.
-#[gpui_kit::test]
-fn ui2_the_window_has_the_focus_when_nothing_else_has(cx: &mut TestAppContext) {
-    let shell = harness::open(vec![tree().into()], |_| {}, cx);
-    let presses = count_presses::<InMainWindow>(cx);
-    let pressed = |shell: &Shell, cx: &mut TestAppContext| {
-        shell.press(&["f9"], cx);
-        presses.take()
-    };
-    cx.update(|cx| cx.bind_keys([KeyBinding::new("f9", InMainWindow, Some("MainWindow"))]));
-    assert_eq!(pressed(&shell, cx), 1, "at the start");
-    shell.toggle(TREE, cx);
-    assert_eq!(pressed(&shell, cx), 1, "in a tool window");
-    shell.toggle(TREE, cx);
-    assert_eq!(pressed(&shell, cx), 1, "after it is hidden");
-    shell.toggle(TREE, cx);
-    shell.registry.unregister("sample").unwrap();
-    shell.settle(cx);
-    assert_eq!(pressed(&shell, cx), 1, "after it is gone");
-}
-
-fn count_presses<A: gpui_kit::Action>(cx: &mut TestAppContext) -> Rc<Cell<usize>> {
-    let presses = Rc::new(Cell::new(0));
-    let counted = presses.clone();
-    cx.update(|cx: &mut App| {
-        cx.on_action(move |_: &A, _| counted.set(counted.get() + 1));
-    });
-    presses
-}
-
-#[gpui_kit::test]
-fn ui2_conditions_of_key_bindings_see_where_the_focus_is(cx: &mut TestAppContext) {
-    let shell = open_with_file("contexts", cx);
-    let main_window = count_presses::<InMainWindow>(cx);
-    let any = count_presses::<InAnyToolWindow>(cx);
-    let in_tree = count_presses::<InTree>(cx);
-    let editor = count_presses::<InEditor>(cx);
-    let only_tree = "ToolWindow && tool_window == sample_tree && content == tree";
-    cx.update(|cx| {
-        cx.bind_keys([
-            KeyBinding::new("f6", InMainWindow, Some("MainWindow")),
-            KeyBinding::new("f7", InAnyToolWindow, Some("ToolWindow")),
-            KeyBinding::new("f8", InTree, Some(only_tree)),
-            KeyBinding::new("f9", InEditor, Some("Editor")),
-        ]);
-    });
-    let pressed = |shell: &Shell, cx: &mut TestAppContext| {
-        shell.press(&["f6", "f7", "f8", "f9"], cx);
-        [&main_window, &any, &in_tree, &editor].map(|presses| presses.take())
-    };
-    assert_eq!(pressed(&shell, cx), [1, 0, 0, 1], "in the editor");
-    shell.focus(TREE, cx);
-    assert_eq!(pressed(&shell, cx), [1, 1, 1, 0], "in the tree");
-    shell.focus(TEXT, cx);
-    assert_eq!(pressed(&shell, cx), [1, 1, 0, 0], "in another tool window");
 }
 
 #[gpui_kit::test]

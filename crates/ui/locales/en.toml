@@ -7,8 +7,20 @@ empty = "Nothing to show"
 timeout = "The plugin did not answer in time"
 failed = "Cannot show the content: %{reason}"
 
+[find_action]
+placeholder = "Type the name of an action"
+nothing = "There is no such action"
+
+[messages]
+command_refused = "The action cannot be run"
+command_failed = "The action did not work"
+not_used = "Something does not work as it is set up"
+error = "%{place}: %{message}. To fix it: %{fix}."
+more = "And %{count} more"
+
 [commands]
 select_theme = "Select Theme"
+find_action = "Find Action"
 
 [settings]
 theme = "The color theme; empty means the standard look"

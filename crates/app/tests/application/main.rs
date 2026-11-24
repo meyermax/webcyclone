@@ -1,0 +1,8 @@
+//! The application put together: startup, the seams between its parts, Find Action, the acceptance
+//! scenario of stage 1.
+
+mod find_action;
+mod scenario;
+mod seams;
+mod startup;
+mod support;

@@ -22,6 +22,13 @@ interface keymap {
     /// When the binding works; absent means always. An expression over context keys the core sets:
     /// a key, `key == value`, `key != value`, `!`, `&&`, `||` and parentheses. Keys and values are
     /// ASCII letters, digits, `-`, `_` and `.`. `key != value` holds without the key too.
+    ///
+    /// The keys say what is focused. These are the ones a plugin may rely on:
+    ///
+    /// - `main-window`: the main window, whatever is focused in it, but not a palette over it;
+    /// - `editor`: an editor tab;
+    /// - `tool-window`: a tool window, the value is its id: `tool-window == project-tree.project`;
+    /// - `tool-window-content`: what is in the tool window: `tree`, `list` or `text`.
     context: option<string>,
   }
 }

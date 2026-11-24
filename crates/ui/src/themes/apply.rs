@@ -117,13 +117,18 @@ fn set_color(theme: &mut KitTheme, role: ColorRole, color: Hsla) {
             theme.table_hover = color;
         }
         ColorRole::RowSelectedBackground => {
+            // The highlighted row of a palette or a menu.
+            theme.accent = color;
             theme.list_active = color;
             theme.list_active_border = color;
             theme.table_active = color;
             theme.table_active_border = color;
         }
         ColorRole::PopupBackground => theme.popover = color,
-        ColorRole::PopupForeground => theme.popover_foreground = color,
+        ColorRole::PopupForeground => {
+            theme.popover_foreground = color;
+            theme.accent_foreground = color;
+        }
         ColorRole::InputBorder => theme.input = color,
         ColorRole::Scrollbar => {
             theme.scrollbar_thumb = color;

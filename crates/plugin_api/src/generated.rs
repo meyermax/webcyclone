@@ -59,7 +59,8 @@ pub mod commands {
         /// Key of the title in the string resources.
         pub title_key: String,
         /// When the command is available; absent means always. See `keymap.key-binding.context` for
-        /// the syntax.
+        /// the syntax. Where it is not, Find Action shows it as inactive and its keys are free for the
+        /// next binding.
         pub condition: Option<String>,
         /// A command with required parameters is run by other code only: Find Action and shortcuts
         /// have nothing to pass.
@@ -75,7 +76,8 @@ pub mod commands {
     pub trait Commands: Send + Sync + 'static {
         /// Starts a command of any plugin or of the core and returns without waiting for it to end. The
         /// error says why the command was not started: it is unknown or the arguments do not fit. What
-        /// the handler returns goes to the accounting of the plugin that owns the command.
+        /// the handler returns goes to the accounting of the plugin that owns the command; an error is
+        /// shown to the user too.
         ///
         /// The core registers its own commands the same way. The ones a plugin may rely on in 0.1:
         ///
@@ -136,6 +138,13 @@ pub mod keymap {
         /// When the binding works; absent means always. An expression over context keys the core sets:
         /// a key, `key == value`, `key != value`, `!`, `&&`, `||` and parentheses. Keys and values are
         /// ASCII letters, digits, `-`, `_` and `.`. `key != value` holds without the key too.
+        ///
+        /// The keys say what is focused. These are the ones a plugin may rely on:
+        ///
+        /// - `main-window`: the main window, whatever is focused in it, but not a palette over it;
+        /// - `editor`: an editor tab;
+        /// - `tool-window`: a tool window, the value is its id: `tool-window == project-tree.project`;
+        /// - `tool-window-content`: what is in the tool window: `tree`, `list` or `text`.
         pub context: Option<String>,
     }
 }

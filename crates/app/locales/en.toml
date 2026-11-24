@@ -1,6 +1,10 @@
 [application]
 name = "WebCyclone"
-window_failed = "cannot open the main window: %{reason}"
+start_failed = "cannot start: %{reason}"
+no_window = "the main window does not open"
+
+[commands]
+quit = "Quit"
 
 [cli]
 help = """

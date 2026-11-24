@@ -11,11 +11,13 @@
 use std::{cell::Cell, rc::Rc};
 
 use gpui_kit::{Action, AnyWindowHandle, App, KeyBinding, Keystroke, Modifiers, SharedString};
-use webcyclone_core::{Binding, CommandCatalog, Keymap, KeymapStore, Keys, api::errors::ApiError};
+use webcyclone_core::{Binding, Keymap, KeymapStore, Keys};
 
 mod context;
+mod runner;
 
 pub use context::context_keys;
+pub use runner::CommandRunner;
 
 /// Runs a command of the registry without arguments. To run one from an element:
 /// `window.dispatch_action(RunCommand::new(id).boxed_clone(), cx)`.
@@ -31,20 +33,14 @@ impl RunCommand {
     }
 }
 
-/// Makes the keys of `keymap` and [`RunCommand`] run the commands of `catalog`. Call once, after
-/// `gpui_kit::init`.
+/// Makes the keys of `keymap` and [`RunCommand`] run commands with `runner`. Call once, after
+/// `gpui_kit::init` and [`init`](crate::init): the keys of the keymap are stronger than the ones that
+/// are bound earlier.
 ///
-/// `refused` gets the error of a command that was not started: it does not exist any more or is not
-/// available where the focus is. Keys of such a command do not run it, so this concerns
-/// [`RunCommand`] that came from somewhere else. How a started command ended is in the statistics of
-/// its plugin.
-pub fn init(
-    catalog: CommandCatalog,
-    keymap: KeymapStore,
-    refused: impl Fn(ApiError, &mut App) + 'static,
-    cx: &mut App,
-) {
-    run_commands(catalog, refused, cx);
+/// A command that is not available where the focus is leaves its keys to the next binding, so a refusal
+/// concerns [`RunCommand`] that came from somewhere else.
+pub fn init(runner: CommandRunner, keymap: KeymapStore, cx: &mut App) {
+    run_commands(runner, cx);
     follow_keymap(keymap, cx);
 }
 
@@ -114,11 +110,7 @@ pub fn keystrokes(keys: &Keys) -> Vec<Keystroke> {
         .collect()
 }
 
-fn run_commands(
-    catalog: CommandCatalog,
-    refused: impl Fn(ApiError, &mut App) + 'static,
-    cx: &mut App,
-) {
+fn run_commands(runner: CommandRunner, cx: &mut App) {
     // The window of the keystroke that is being handled. GPUI does not tell it to a global handler.
     let key_window: Rc<Cell<Option<AnyWindowHandle>>> = Rc::default();
     cx.intercept_keystrokes({
@@ -131,10 +123,9 @@ fn run_commands(
     })
     .detach();
 
-    let refused = Rc::new(refused);
     // A global handler works when nothing is focused too.
     cx.on_action(move |action: &RunCommand, cx| {
-        let (catalog, refused) = (catalog.clone(), refused.clone());
+        let runner = runner.clone();
         let window = key_window.get().or_else(|| cx.active_window());
         let id = action.id.clone();
         // The window that handles the action cannot be looked at until it is done.
@@ -143,11 +134,7 @@ fn run_commands(
                 let context = window.update(cx, |_, window, _| context_keys(window));
                 context.ok()
             });
-            // AR-4: the handler runs on the background executor, nobody waits for it here.
-            match catalog.run(&id, Vec::new(), &context.unwrap_or_default()) {
-                Ok(call) => call.detach(),
-                Err(error) => refused(error, cx),
-            }
+            runner.run(&id, &context.unwrap_or_default());
         });
     });
 }
