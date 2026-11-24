@@ -1,0 +1,19 @@
+interface values {
+  /// The type of a setting or of a command argument.
+  enum value-kind {
+    boolean,
+    integer,
+    number,
+    text,
+    texts,
+  }
+
+  /// The value of a setting or of a command argument.
+  variant value {
+    boolean(bool),
+    integer(s64),
+    number(f64),
+    text(string),
+    texts(list<string>),
+  }
+}

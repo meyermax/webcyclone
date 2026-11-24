@@ -1,0 +1,16 @@
+interface errors {
+  /// An error that a person or an agent can act on (AG-6). The texts are English diagnostics, not
+  /// texts of the interface.
+  record api-error {
+    /// Stable identifier of the kind of error, `<area>.<reason>`: `commands.unknown`.
+    code: string,
+    /// Where it happened: `plugin themes, command themes.toggle`.
+    place: string,
+    /// What happened.
+    message: string,
+    /// What was expected instead.
+    expected: string,
+    /// How to fix it.
+    fix: string,
+  }
+}

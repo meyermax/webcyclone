@@ -1,0 +1,123 @@
+//! Errors of the core (AG-6).
+
+use crate::api::errors::ApiError;
+
+/// The stable codes of the errors the core makes. A plugin returns errors with its own codes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ErrorCode {
+    PluginInvalidId,
+    PluginInvalidVersion,
+    PluginIncompatibleApi,
+    PluginDuplicate,
+    PluginUnknown,
+    PluginMissingHandler,
+    ContributionInvalidId,
+    ContributionForeignId,
+    ContributionDuplicate,
+    ContributionTrust,
+    ContributionUnknown,
+    CommandsDuplicateParameter,
+    CommandsUnknown,
+    CommandsInvalidArguments,
+    SettingsDefaultKind,
+    SettingsUnknown,
+    ToolWindowsUnknown,
+    ToolWindowsWrongContent,
+    StringsInvalidResource,
+    StringsMissingText,
+    CallTimeout,
+    CallPanic,
+    CallCancelled,
+}
+
+impl ErrorCode {
+    pub const ALL: [Self; 23] = [
+        Self::PluginInvalidId,
+        Self::PluginInvalidVersion,
+        Self::PluginIncompatibleApi,
+        Self::PluginDuplicate,
+        Self::PluginUnknown,
+        Self::PluginMissingHandler,
+        Self::ContributionInvalidId,
+        Self::ContributionForeignId,
+        Self::ContributionDuplicate,
+        Self::ContributionTrust,
+        Self::ContributionUnknown,
+        Self::CommandsDuplicateParameter,
+        Self::CommandsUnknown,
+        Self::CommandsInvalidArguments,
+        Self::SettingsDefaultKind,
+        Self::SettingsUnknown,
+        Self::ToolWindowsUnknown,
+        Self::ToolWindowsWrongContent,
+        Self::StringsInvalidResource,
+        Self::StringsMissingText,
+        Self::CallTimeout,
+        Self::CallPanic,
+        Self::CallCancelled,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::PluginInvalidId => "plugin.invalid-id",
+            Self::PluginInvalidVersion => "plugin.invalid-version",
+            Self::PluginIncompatibleApi => "plugin.incompatible-api",
+            Self::PluginDuplicate => "plugin.duplicate",
+            Self::PluginUnknown => "plugin.unknown",
+            Self::PluginMissingHandler => "plugin.missing-handler",
+            Self::ContributionInvalidId => "contribution.invalid-id",
+            Self::ContributionForeignId => "contribution.foreign-id",
+            Self::ContributionDuplicate => "contribution.duplicate",
+            Self::ContributionTrust => "contribution.trust",
+            Self::ContributionUnknown => "contribution.unknown",
+            Self::CommandsDuplicateParameter => "commands.duplicate-parameter",
+            Self::CommandsUnknown => "commands.unknown",
+            Self::CommandsInvalidArguments => "commands.invalid-arguments",
+            Self::SettingsDefaultKind => "settings.default-kind",
+            Self::SettingsUnknown => "settings.unknown",
+            Self::ToolWindowsUnknown => "tool-windows.unknown",
+            Self::ToolWindowsWrongContent => "tool-windows.wrong-content",
+            Self::StringsInvalidResource => "strings.invalid-resource",
+            Self::StringsMissingText => "strings.missing-text",
+            Self::CallTimeout => "call.timeout",
+            Self::CallPanic => "call.panic",
+            Self::CallCancelled => "call.cancelled",
+        }
+    }
+
+    /// An error with this code. `place`: where; `message`: what happened; `expected`: what should have
+    /// been there; `fix`: what to do.
+    pub fn error(
+        self,
+        place: impl Into<String>,
+        message: impl Into<String>,
+        expected: impl Into<String>,
+        fix: impl Into<String>,
+    ) -> ApiError {
+        ApiError {
+            code: self.as_str().to_owned(),
+            place: place.into(),
+            message: message.into(),
+            expected: expected.into(),
+            fix: fix.into(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::ErrorCode;
+    use crate::id;
+
+    #[test]
+    fn ag6_codes_are_unique_and_look_like_area_and_reason() {
+        let codes: BTreeSet<_> = ErrorCode::ALL.iter().map(|code| code.as_str()).collect();
+        assert_eq!(codes.len(), ErrorCode::ALL.len());
+        for code in codes {
+            assert!(id::is_valid(code), "{code}");
+            assert_eq!(code.split('.').count(), 2, "{code}");
+        }
+    }
+}

@@ -1,0 +1,40 @@
+/// The plugin API of WebCyclone: the only description of the contract between the core and a
+/// plugin (AR-2). Rust types and traits are generated from these files
+/// (`docs/decisions/0007`); since stage 4 the bindings of the WASM host and the TypeScript types of
+/// the SDK come from the same files.
+///
+/// One API, two trust levels: built-in plugins call it inside the process, third-party plugins are
+/// WASM components (stage 4). What a plugin adds is described with data in its manifest
+/// (`manifest.contribution`); the core calls the handlers below and draws everything itself (AR-5).
+///
+/// Rules that hold for the whole API:
+///
+/// - Ids. A plugin id is one or more segments joined with dots; a segment is lowercase letters,
+///   digits and single dashes and starts with a letter: `themes`, `acme.hello`. The id of a
+///   contribution is the plugin id, a dot and one or more segments: `acme.hello.greet`.
+/// - Texts. What a user reads is a key of the plugin's string resources (`manifest.strings`), never
+///   a literal. Names that come from data, such as file names in a tree, are passed as they are.
+/// - Functions marked `async` may take time. The core never waits for them while it handles input
+///   or draws a frame (AR-4). The other functions answer at once from memory.
+/// - Handlers have limits: 50 ms for an event, 5 s for a command or a content request. A call
+///   that takes longer is cancelled and ends with an error. Events reach a plugin one at a
+///   time in the order they happened; commands and content requests may run at the same time.
+/// - Permissions (PL-14) are checked where a call of a third-party plugin enters the host, before
+///   it reaches a service. Stage 4 adds the check; the functions that need it are marked below.
+///
+/// Versions follow semver (PL-4). Before 1.0 a minor version may break the contract.
+package webcyclone:plugin@0.1.0;
+
+/// What a plugin calls (imports) and what it implements (exports).
+world plugin {
+  import errors;
+  import values;
+  import commands;
+  import settings;
+  import tool-windows;
+  import project;
+
+  export command-handler;
+  export settings-handler;
+  export tool-window-handler;
+}

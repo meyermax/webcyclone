@@ -1,0 +1,41 @@
+/// What the core knows about a plugin before it runs any of its code (PL-2, PL-3). A built-in plugin
+/// fills the record in; for a third-party plugin the host reads it from `plugin.toml` (stage 4), so
+/// this interface is not a part of the world.
+interface manifest {
+  use commands.{command};
+  use keymap.{key-binding};
+  use settings.{setting};
+  use themes.{theme};
+  use tool-windows.{tool-window};
+
+  record manifest {
+    id: string,
+    /// Version of the plugin, semver.
+    version: string,
+    /// Version of this API the plugin is written for, semver. The core accepts the plugin when its
+    /// own version is compatible: `0.1.2` works with 0.1.2 and later 0.1.x, `1.2.0` with 1.2.0 and
+    /// later 1.x.
+    api-version: string,
+    contributions: list<contribution>,
+    /// English is required when a contribution has texts.
+    strings: list<string-resource>,
+  }
+
+  /// What a plugin adds, one case per extension point. Which trust level a point needs is decided
+  /// by the core; in 0.1 all of them are open to third-party plugins.
+  variant contribution {
+    command(command),
+    key-binding(key-binding),
+    setting(setting),
+    tool-window(tool-window),
+    theme(theme),
+  }
+
+  /// The texts of the plugin in one language.
+  record string-resource {
+    /// `en`, `pt-BR`.
+    locale: string,
+    /// TOML: tables and strings. The key of a text is its path: `commands.greet`.
+    toml: string,
+  }
+}

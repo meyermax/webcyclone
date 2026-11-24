@@ -1,0 +1,75 @@
+//! QA-3: the license settings agree with each other and with the pinned dependencies.
+//!
+//! `scripts/update-licenses.sh --check`, a step of `scripts/ci.sh`, compares
+//! `THIRD_PARTY_LICENSES.md` with the dependency graph.
+
+use std::{collections::BTreeSet, path::Path};
+
+use crate::workspace::{self, list, text};
+
+fn read_toml(file: &str) -> toml::Table {
+    let text = std::fs::read_to_string(workspace::root().join(file)).expect("the file is readable");
+    text.parse()
+        .unwrap_or_else(|error| panic!("{file}: {error}"))
+}
+
+fn strings(value: &toml::Value) -> Vec<&str> {
+    let values = value.as_array().expect("a list");
+    values.iter().filter_map(toml::Value::as_str).collect()
+}
+
+/// Build tools are checked by cargo-deny but are not a part of the product, so cargo-about does
+/// not see them.
+const BUILD_ONLY: [&str; 1] = ["cbindgen"];
+
+#[test]
+fn qa3_the_license_list_is_generated_by_the_rules_of_the_dependency_policy() {
+    let deny = read_toml("deny.toml");
+    let about = read_toml("about.toml");
+
+    assert_eq!(
+        strings(&about["accepted"]),
+        strings(&deny["licenses"]["allow"])
+    );
+    assert_eq!(
+        strings(&about["targets"]),
+        strings(&deny["graph"]["targets"])
+    );
+
+    // License exceptions of single crates.
+    let denied: BTreeSet<_> = deny["licenses"]["exceptions"]
+        .as_array()
+        .expect("a list")
+        .iter()
+        .map(|exception| {
+            let name = exception["crate"].as_str().expect("a crate name");
+            (name, strings(&exception["allow"]))
+        })
+        .filter(|(name, _)| !BUILD_ONLY.contains(name))
+        .collect();
+    let accepted: BTreeSet<_> = about
+        .iter()
+        .filter_map(|(name, settings)| Some((name.as_str(), strings(settings.get("accepted")?))))
+        .collect();
+    assert_eq!(accepted, denied);
+}
+
+/// The icons compiled into gpui-kit-assets are not covered by the license of that crate.
+#[test]
+fn qa3_notice_carries_the_license_of_the_bundled_icons() {
+    let metadata = workspace::metadata();
+    let assets = list(&metadata, "packages")
+        .iter()
+        .find(|package| text(package, "name") == "gpui-kit-assets")
+        .expect("gpui-kit-assets is in the dependency graph");
+    let license = Path::new(text(assets, "manifest_path")).with_file_name("LICENSE-LUCIDE");
+    let license = std::fs::read_to_string(&license)
+        .unwrap_or_else(|error| panic!("{}: {error}", license.display()));
+
+    let notice = std::fs::read_to_string(workspace::root().join("NOTICE")).expect("NOTICE exists");
+    assert!(
+        notice.contains(license.trim()),
+        "NOTICE must contain the whole text of LICENSE-LUCIDE of gpui-kit-assets {}",
+        text(assets, "version")
+    );
+}

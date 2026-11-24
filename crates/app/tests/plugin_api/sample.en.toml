@@ -1,0 +1,11 @@
+[commands]
+toggle = "Sample Files"
+
+[settings]
+show-hidden = "Show files whose names start with a dot"
+
+[tool_windows]
+files = "Files"
+
+[themes]
+night = "Sample Night"

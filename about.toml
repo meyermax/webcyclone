@@ -1,0 +1,55 @@
+# Settings of THIRD_PARTY_LICENSES.md (QA-3), see scripts/update-licenses.sh.
+#
+# The licenses, their exceptions and the targets repeat deny.toml;
+# crates/app/tests/policy/licenses.rs checks that. The order is the order of preference for a
+# crate offered under several licenses.
+
+accepted = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "MIT",
+    "MIT-0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "0BSD",
+    "BSL-1.0",
+    "CC0-1.0",
+    "Unlicense",
+    "Unicode-3.0",
+]
+targets = [
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+]
+# Build tools and test dependencies are not a part of the product.
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+# Our own crates.
+private = { ignore = true }
+
+[option-ext]
+accepted = ["MPL-2.0"]
+
+[dwrote]
+accepted = ["MPL-2.0"]
+
+# The crate is Apache-2.0; the Lucide icons inside it have their own licenses.
+[gpui-kit-assets.clarify]
+license = "Apache-2.0 AND ISC AND MIT"
+
+[[gpui-kit-assets.clarify.files]]
+path = "LICENSE-LUCIDE"
+license = "ISC"
+checksum = "bb4e713d5d93acd16e464fedb99d294f779e6b1bc984357aac96d9524aedcb8c"
+end = "PERFORMANCE OF THIS SOFTWARE."
+
+# The icons that Lucide derived from Feather.
+[[gpui-kit-assets.clarify.files]]
+path = "LICENSE-LUCIDE"
+license = "MIT"
+checksum = "b5e665ef74d9f58eff9140502a615d9438edb7ef96af3bc4ab1fdad7ddc8ad73"
+start = "The following Lucide icons are derived from the Feather project:"

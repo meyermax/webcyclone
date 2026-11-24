@@ -1,0 +1,29 @@
+/// Extension point "settings": the schema of what a plugin lets its user configure.
+interface settings {
+  use errors.{api-error};
+  use values.{value, value-kind};
+
+  record setting {
+    /// Also the place in the settings file: `themes.current` is `current` in the table `[themes]`.
+    key: string,
+    kind: value-kind,
+    /// Has the kind `kind`.
+    default: value,
+    /// Key of the description in the string resources.
+    description-key: string,
+  }
+
+  /// The current value of a setting of any plugin or of the core.
+  ///
+  /// PL-14: what a third-party plugin may read is checked here (stage 4).
+  get: func(key: string) -> result<value, api-error>;
+}
+
+/// What a plugin that reacts to changes of its settings implements.
+interface settings-handler {
+  use errors.{api-error};
+  use values.{value};
+
+  /// Event: the value of a setting of this plugin changed. The limit is 50 ms.
+  changed: async func(key: string, value: value) -> result<_, api-error>;
+}
