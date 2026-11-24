@@ -118,7 +118,7 @@ pub trait ThemeSetting: Send + Sync + 'static {
 ## Живая проверка
 
 - Пример: `cargo build -p webcyclone-app --example shell`, окно найдено по PID, снимок `evidence/step-5-shell.png`: дерево, список, текст, два открытых файла, тема плагина, раскрытые уровни. Клавиши в примере посылает он сам через `Window::dispatch_keystroke`. Завершён по PID.
-- Продукт: бинарник из `cargo build -p webcyclone-app`, окно 1440×932 по PID, пустой центр без панелей. Завершён по PID.
+- Продукт: `cargo run -p webcyclone-app`, окно 1440×932 найдено по PID, пустой центр без панелей. Завершён по PID.
 - Закрытие: проба вне репозитория на том же `webcyclone_app::start` с настоящим окном: `remove_window` и `cmd-q` через `dispatch_keystroke` завершают процесс с кодом 0.
 
 ## Мутации
