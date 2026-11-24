@@ -1,0 +1,132 @@
+//! Conditions: when a command is available and when a key binding works. The syntax is described
+//! in `keymap.wit`.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt,
+    str::FromStr,
+};
+
+use crate::syntax::SyntaxError;
+
+mod overlap;
+mod parse;
+#[cfg(test)]
+mod tests;
+
+pub(crate) use overlap::can_hold;
+
+/// The state of the interface that conditions ask about: what is focused and around it.
+///
+/// The interface sets the keys, the core does not know their names. A key has at most one value at
+/// a place of the interface; when elements inside each other set the same key to different values,
+/// all of them count.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ContextKeys(BTreeMap<String, BTreeSet<String>>);
+
+impl ContextKeys {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Adds a key without a value: the condition `key` holds.
+    pub fn add(&mut self, key: impl Into<String>) {
+        self.0.entry(key.into()).or_default();
+    }
+
+    /// Adds a key with a value: the conditions `key` and `key == value` hold.
+    pub fn set(&mut self, key: impl Into<String>, value: impl Into<String>) {
+        self.0.entry(key.into()).or_default().insert(value.into());
+    }
+
+    pub fn contains(&self, key: &str) -> bool {
+        self.0.contains_key(key)
+    }
+
+    pub fn has_value(&self, key: &str, value: &str) -> bool {
+        self.0.get(key).is_some_and(|values| values.contains(value))
+    }
+}
+
+/// A parsed condition.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Condition {
+    /// `key`
+    Key(String),
+    /// `key == value`. `key != value` is the negation of it, so it holds without the key too.
+    Equal { key: String, value: String },
+    /// `!a`
+    Not(Box<Condition>),
+    /// `a && b`. Always holds when it is empty.
+    All(Vec<Condition>),
+    /// `a || b`. Never holds when it is empty.
+    Any(Vec<Condition>),
+}
+
+impl Condition {
+    /// The longest text of a condition, in bytes.
+    pub const MAX_LENGTH: usize = 1000;
+    /// How deep parentheses and `!` may be nested.
+    pub const MAX_DEPTH: usize = 32;
+
+    pub fn parse(text: &str) -> Result<Self, SyntaxError> {
+        parse::parse(text)
+    }
+
+    pub fn holds(&self, keys: &ContextKeys) -> bool {
+        match self {
+            Self::Key(key) => keys.contains(key),
+            Self::Equal { key, value } => keys.has_value(key, value),
+            Self::Not(condition) => !condition.holds(keys),
+            Self::All(conditions) => conditions.iter().all(|condition| condition.holds(keys)),
+            Self::Any(conditions) => conditions.iter().any(|condition| condition.holds(keys)),
+        }
+    }
+
+    /// The condition that all these hold. `None` is a condition that always holds.
+    pub(crate) fn all(conditions: impl IntoIterator<Item = Option<Self>>) -> Option<Self> {
+        let mut conditions: Vec<_> = conditions.into_iter().flatten().collect();
+        match conditions.len() {
+            0 | 1 => conditions.pop(),
+            _ => Some(Self::All(conditions)),
+        }
+    }
+}
+
+impl FromStr for Condition {
+    type Err = SyntaxError;
+
+    fn from_str(text: &str) -> Result<Self, SyntaxError> {
+        Self::parse(text)
+    }
+}
+
+/// A text with the same meaning.
+impl fmt::Display for Condition {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Key(key) => f.write_str(key),
+            Self::Equal { key, value } => write!(f, "{key} == {value}"),
+            Self::Not(condition) => match condition.as_ref() {
+                Self::Equal { key, value } => write!(f, "{key} != {value}"),
+                Self::Key(key) => write!(f, "!{key}"),
+                condition => write!(f, "!({condition})"),
+            },
+            Self::All(conditions) => join(f, conditions, " && "),
+            Self::Any(conditions) => join(f, conditions, " || "),
+        }
+    }
+}
+
+fn join(f: &mut fmt::Formatter<'_>, conditions: &[Condition], operator: &str) -> fmt::Result {
+    for (index, condition) in conditions.iter().enumerate() {
+        if index > 0 {
+            f.write_str(operator)?;
+        }
+        match condition {
+            Condition::All(_) | Condition::Any(_) => write!(f, "({condition})")?,
+            condition => write!(f, "{condition}")?,
+        }
+    }
+    Ok(())
+}

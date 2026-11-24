@@ -107,14 +107,8 @@ impl Calls {
     /// Runs a command. Does not look at [`Command::condition`]: whether a command is available
     /// depends on what is focused.
     pub fn run_command(&self, command: &str, args: Vec<Argument>) -> Result<Call<()>, ApiError> {
-        let entry = self.registry.find::<Command>(command).ok_or_else(|| {
-            ErrorCode::CommandsUnknown.error(
-                format!("command {command}"),
-                "there is no such command",
-                "the id of a registered command",
-                "correct the id or enable the plugin that has the command",
-            )
-        })?;
+        let entry = self.registry.find::<Command>(command);
+        let entry = entry.ok_or_else(|| unknown_command(command))?;
         check_arguments(&entry.value, &args)?;
 
         let record = self.registry.record(entry.plugin.as_str())?;
@@ -396,6 +390,15 @@ impl<T: Send + 'static> Running<T> {
 /// Nothing is ever sent to these channels.
 async fn closed(channel: Receiver<()>) {
     while channel.recv().await.is_ok() {}
+}
+
+pub(crate) fn unknown_command(command: &str) -> ApiError {
+    ErrorCode::CommandsUnknown.error(
+        format!("command {command}"),
+        "there is no such command",
+        "the id of a registered command",
+        "correct the id or enable the plugin that has the command",
+    )
 }
 
 fn missing_handler(place: &str, handler: &str) -> ApiError {

@@ -1,0 +1,790 @@
+use super::{
+    file::{KeymapFile, ParsedFile},
+    resolve::{Layers, default_keymap, resolve},
+    *,
+};
+use crate::{
+    api::{
+        commands::{Command, Parameter},
+        keymap::KeyBinding,
+        manifest::Contribution,
+        values::ValueKind,
+    },
+    point::TrustLevel,
+    registry::Registry,
+    testing,
+};
+
+const PLATFORMS: [Platform; 3] = [Platform::Macos, Platform::Windows, Platform::Linux];
+
+/// A registry with the plugin `a`, its commands `a.one`…`a.four`, and the plugin `b` without
+/// contributions.
+pub(super) fn registry() -> Registry {
+    let registry = Registry::new();
+    let commands = ["a.one", "a.two", "a.three", "a.four"];
+    register(&registry, "a", commands.map(|id| command(id, None)).into());
+    register(&registry, "b", Vec::new());
+    registry
+}
+
+pub(super) fn register(registry: &Registry, id: &str, contributions: Vec<Contribution>) {
+    let mut plugin = testing::plugin(id, contributions);
+    plugin.handlers = testing::handlers(|_| std::future::ready(Ok(())));
+    registry.register(plugin, TrustLevel::ThirdParty).unwrap();
+}
+
+pub(super) fn command(id: &str, condition: Option<&str>) -> Contribution {
+    Command {
+        condition: condition.map(str::to_owned),
+        ..testing::command(id)
+    }
+    .into()
+}
+
+pub(super) fn binding(keys: &str, command: &str) -> KeyBinding {
+    KeyBinding {
+        command: command.into(),
+        keys: keys.into(),
+        platforms: Vec::new(),
+        context: None,
+    }
+}
+
+fn binding_in(context: &str, keys: &str, command: &str) -> KeyBinding {
+    KeyBinding {
+        context: Some(context.into()),
+        ..binding(keys, command)
+    }
+}
+
+/// A file without errors.
+fn file(text: &str) -> KeymapFile {
+    let ParsedFile { file, errors } = file::parse(text, "test.toml");
+    assert_eq!(errors, []);
+    file.expect("the file is TOML")
+}
+
+fn entry(list: &str, keys: &str, command: &str) -> String {
+    format!("[[{list}]]\nkeys = \"{keys}\"\ncommand = \"{command}\"\n")
+}
+
+pub(super) fn bind(keys: &str, command: &str) -> String {
+    entry("bindings", keys, command)
+}
+
+pub(super) fn unbind(keys: &str, command: &str) -> String {
+    entry("unbind", keys, command)
+}
+
+/// The keymap of the default layer, the registry and the user.
+fn resolved(default: &str, registry: &Registry, user: &str) -> Keymap {
+    resolved_on(Platform::Macos, default, registry, user)
+}
+
+fn resolved_on(platform: Platform, default: &str, registry: &Registry, user: &str) -> Keymap {
+    let layers = Layers {
+        platform,
+        default: &file(default),
+        user: &file(user),
+        user_file: "test.toml",
+    };
+    resolve(&layers, registry)
+}
+
+/// `"cmd-1 a.one"`, the highest priority last.
+pub(super) fn list(keymap: &Keymap) -> Vec<String> {
+    let bindings = keymap.bindings().iter();
+    bindings
+        .map(|binding| format!("{} {}", binding.keys, binding.command))
+        .collect()
+}
+
+fn conflicts(keymap: &Keymap) -> Vec<String> {
+    keymap.conflicts().iter().map(Conflict::to_string).collect()
+}
+
+fn shortcuts(keymap: &Keymap, command: &str) -> Vec<String> {
+    let keys = keymap.shortcuts(command).iter();
+    keys.map(Keys::to_string).collect()
+}
+
+pub(super) fn codes(errors: &[ApiError]) -> Vec<&str> {
+    errors.iter().map(|error| error.code.as_str()).collect()
+}
+
+// The layers.
+
+#[test]
+fn ui1_layers_follow_each_other_default_plugins_user() {
+    let registry = registry();
+    registry.contribute("b", binding("cmd-2", "a.two")).unwrap();
+    registry.contribute("a", binding("cmd-3", "a.two")).unwrap();
+    let user = bind("cmd-4", "a.three");
+    let keymap = resolved(&bind("cmd-1", "a.one"), &registry, &user);
+
+    assert_eq!(
+        list(&keymap),
+        ["cmd-1 a.one", "cmd-2 a.two", "cmd-3 a.two", "cmd-4 a.three"]
+    );
+    let sources = keymap.bindings().iter();
+    let sources: Vec<_> = sources.map(|binding| binding.source.to_string()).collect();
+    assert_eq!(
+        sources,
+        [
+            "default keymap",
+            "plugin b",
+            "plugin a",
+            "keymap file, line 1"
+        ]
+    );
+    assert_eq!(keymap.problems(), []);
+    assert_eq!(keymap.conflicts(), []);
+}
+
+#[test]
+fn ui1_a_binding_works_on_its_platforms() {
+    let registry = registry();
+    let on = |platforms: &[Platform], keys: &str| KeyBinding {
+        platforms: platforms.to_vec(),
+        ..binding(keys, "a.one")
+    };
+    for (platforms, keys) in [
+        (&[Platform::Macos][..], "cmd-1"),
+        (&[Platform::Windows, Platform::Linux], "alt-1"),
+        (&[], "f1"),
+    ] {
+        registry.contribute("a", on(platforms, keys)).unwrap();
+    }
+    let user = "[[bindings]]\nkeys = \"f2\"\ncommand = \"a.one\"\nplatforms = [\"linux\"]\n\
+                [[unbind]]\nkeys = \"f1\"\ncommand = \"a.one\"\nplatforms = [\"windows\"]\n";
+    for (platform, expected) in [
+        (Platform::Macos, &["cmd-1 a.one", "f1 a.one"][..]),
+        (Platform::Windows, &["alt-1 a.one"]),
+        (Platform::Linux, &["alt-1 a.one", "f1 a.one", "f2 a.one"]),
+    ] {
+        let keymap = resolved_on(platform, "", &registry, user);
+        assert_eq!(list(&keymap), expected, "{platform:?}");
+    }
+}
+
+#[test]
+fn ui1_the_user_removes_bindings_of_lower_layers() {
+    let registry = registry();
+    let default = bind("cmd-1", "a.one") + &bind("cmd-1", "a.two") + &bind("cmd-2", "a.one");
+    registry
+        .contribute("b", binding("cmd-3", "a.three"))
+        .unwrap();
+    registry
+        .contribute("b", binding_in("x", "cmd-3", "a.three"))
+        .unwrap();
+
+    let user = unbind("cmd-1", "a.one") + &unbind("cmd-3", "a.three");
+    let keymap = resolved(&default, &registry, &user);
+    assert_eq!(list(&keymap), ["cmd-1 a.two", "cmd-2 a.one"]);
+    assert_eq!(shortcuts(&keymap, "a.three"), [""; 0]);
+
+    // The order of modifiers does not matter, the own bindings of the user stay, what is not there
+    // is not an error.
+    let default = bind("cmd-shift-1", "a.one");
+    let user = unbind("shift-cmd-1", "a.one")
+        + &unbind("cmd-9", "a.one")
+        + &unbind("cmd-9", "none.such")
+        + &bind("cmd-shift-1", "a.one");
+    let keymap = resolved(&default, &registry, &user);
+    let own = keymap.bindings().last().expect("the binding of the user");
+    assert_eq!(own.source, Source::User { line: 10 });
+    assert_eq!(
+        list(&keymap),
+        ["cmd-3 a.three", "cmd-3 a.three", "cmd-shift-1 a.one"]
+    );
+    assert_eq!(keymap.problems(), []);
+}
+
+/// The plugin that has the command may be absent.
+#[test]
+fn ui1_a_binding_of_a_command_that_does_not_exist_waits_for_it() {
+    let registry = registry();
+    registry
+        .contribute("b", binding("cmd-1", "c.later"))
+        .unwrap();
+    let (default, user) = (bind("cmd-2", "c.later"), bind("cmd-3", "c.later"));
+    let keymap = resolved(&default, &registry, &user);
+    assert_eq!(list(&keymap), [""; 0]);
+    assert_eq!(keymap.problems(), []);
+
+    register(&registry, "c", vec![command("c.later", None)]);
+    let keymap = resolved(&default, &registry, &user);
+    assert_eq!(
+        list(&keymap),
+        ["cmd-2 c.later", "cmd-1 c.later", "cmd-3 c.later"]
+    );
+}
+
+#[test]
+fn ag6_keys_are_bound_to_actions_only() {
+    let registry = registry();
+    let mut open = testing::command("a.open");
+    open.parameters = vec![Parameter {
+        name: "path".into(),
+        kind: ValueKind::Text,
+        required: true,
+    }];
+    registry.contribute("a", open).unwrap();
+    registry
+        .contribute("a", binding("cmd-1", "a.open"))
+        .unwrap();
+    let keymap = resolved("", &registry, &format!("\n{}", bind("cmd-2", "a.open")));
+
+    assert_eq!(list(&keymap), [""; 0]);
+    assert_eq!(codes(keymap.problems()), ["keymap.not-an-action"; 2]);
+    let places: Vec<_> = keymap
+        .problems()
+        .iter()
+        .map(|it| it.place.as_str())
+        .collect();
+    assert_eq!(
+        places,
+        [
+            "plugin a, key binding cmd-1 of a.open",
+            "file test.toml, line 2"
+        ]
+    );
+}
+
+/// REL-1: a wrong contribution concerns itself and nothing else.
+#[test]
+fn rel1_a_wrong_contribution_is_reported_and_left_out() {
+    let registry = registry();
+    for wrong in [
+        binding("cmd-A", "a.one"),
+        binding("", "a.one"),
+        binding_in("x &", "cmd-1", "a.one"),
+    ] {
+        registry.contribute("a", wrong).unwrap();
+    }
+    registry
+        .contribute("a", command("a.broken", Some("(")))
+        .unwrap();
+    registry
+        .contribute("a", binding("cmd-2", "a.broken"))
+        .unwrap();
+    registry.contribute("a", binding("cmd-3", "a.one")).unwrap();
+    let keymap = resolved("", &registry, "");
+
+    assert_eq!(list(&keymap), ["cmd-3 a.one"]);
+    let places: Vec<_> = keymap
+        .problems()
+        .iter()
+        .map(|it| it.place.as_str())
+        .collect();
+    assert_eq!(
+        places,
+        [
+            "plugin a, key binding cmd-A of a.one, keys, column 5",
+            "plugin a, key binding  of a.one, keys, column 1",
+            "plugin a, key binding cmd-1 of a.one, context, column 3",
+        ]
+    );
+    assert_eq!(
+        codes(keymap.problems()),
+        [
+            "keymap.invalid-keys",
+            "keymap.invalid-keys",
+            "conditions.syntax"
+        ]
+    );
+}
+
+#[test]
+fn ui1_a_binding_works_when_its_context_holds_and_the_command_is_available() {
+    let registry = registry();
+    registry
+        .contribute("a", command("a.five", Some("editor")))
+        .unwrap();
+    for contributed in [
+        binding("cmd-1", "a.one"),
+        binding_in("x || y", "cmd-2", "a.one"),
+        binding("cmd-3", "a.five"),
+        binding_in("x || y", "cmd-4", "a.five"),
+    ] {
+        registry.contribute("a", contributed).unwrap();
+    }
+    let keymap = resolved("", &registry, "");
+    let when = keymap.bindings().iter().map(|binding| {
+        let when = binding.when.as_ref().map(Condition::to_string);
+        let context = binding.context.as_ref().map(Condition::to_string);
+        (when.unwrap_or_default(), context.unwrap_or_default())
+    });
+    let when: Vec<_> = when.collect();
+    let row = |when: &str, context: &str| (when.to_owned(), context.to_owned());
+    assert_eq!(
+        when,
+        [
+            row("", ""),
+            row("x || y", "x || y"),
+            row("editor", ""),
+            row("(x || y) && editor", "x || y")
+        ]
+    );
+}
+
+// Conflicts.
+
+#[test]
+fn ui1_the_same_keys_of_different_commands_are_a_conflict() {
+    let registry = registry();
+    registry.contribute("b", binding("cmd-1", "a.two")).unwrap();
+    let keymap = resolved(&bind("cmd-1", "a.one"), &registry, "");
+    assert_eq!(
+        conflicts(&keymap),
+        ["cmd-1: a.two (plugin b) wins over a.one (default keymap): its layer has priority"]
+    );
+    let [conflict] = keymap.conflicts() else {
+        panic!("one conflict");
+    };
+    assert_eq!(conflict.reason, Reason::HigherLayer);
+    assert_eq!(conflict.winner.command, "a.two");
+    assert_eq!(conflict.loser.source, Source::Default);
+
+    // Two bindings of the same layer.
+    let user = bind("cmd-2", "a.one") + &bind("cmd-2", "a.two");
+    let keymap = resolved("", &self::registry(), &user);
+    assert_eq!(
+        conflicts(&keymap),
+        [
+            "cmd-2: a.two (keymap file, line 4) wins over a.one (keymap file, line 1): \
+          it comes later in the same layer"
+        ]
+    );
+    assert_eq!(keymap.conflicts()[0].reason, Reason::LaterInLayer);
+
+    // The same for a chord, in any spelling.
+    let user = bind("ctrl-shift-k s", "a.one") + &bind("shift-ctrl-k  s", "a.two");
+    assert_eq!(resolved("", &self::registry(), &user).conflicts().len(), 1);
+}
+
+#[test]
+fn ui1_bindings_that_never_meet_are_not_a_conflict() {
+    let registry = || {
+        let registry = registry();
+        for (id, condition) in [("a.in-editor", "editor"), ("a.elsewhere", "!editor")] {
+            registry
+                .contribute("a", command(id, Some(condition)))
+                .unwrap();
+        }
+        registry
+    };
+    for (first, second, is_conflict) in [
+        (binding("cmd-1", "a.one"), binding("cmd-2", "a.two"), false),
+        (binding("cmd-1", "a.one"), binding("cmd-1", "a.one"), false),
+        (
+            binding("cmd-1", "a.one"),
+            binding("cmd-1", "none.such"),
+            false,
+        ),
+        (
+            binding("cmd-1", "a.one"),
+            binding_in("x", "cmd-1", "a.two"),
+            true,
+        ),
+        (
+            binding_in("x", "cmd-1", "a.one"),
+            binding("cmd-1", "a.two"),
+            true,
+        ),
+        (
+            binding_in("x", "cmd-1", "a.one"),
+            binding_in("y", "cmd-1", "a.two"),
+            true,
+        ),
+        (
+            binding_in("x", "cmd-1", "a.one"),
+            binding_in("!x", "cmd-1", "a.two"),
+            false,
+        ),
+        (
+            binding_in("panel == left", "cmd-1", "a.one"),
+            binding_in("panel == right", "cmd-1", "a.two"),
+            false,
+        ),
+        // The conditions of the commands count too.
+        (
+            binding("cmd-1", "a.in-editor"),
+            binding("cmd-1", "a.elsewhere"),
+            false,
+        ),
+        (
+            binding("cmd-1", "a.in-editor"),
+            binding("cmd-1", "a.one"),
+            true,
+        ),
+        (
+            binding_in("!editor", "cmd-1", "a.in-editor"),
+            binding("cmd-1", "a.one"),
+            false,
+        ),
+    ] {
+        let registry = registry();
+        let name = format!("{first:?} {second:?}");
+        registry.contribute("b", first).unwrap();
+        registry.contribute("b", second).unwrap();
+        let keymap = resolved("", &registry, "");
+        assert_eq!(!keymap.conflicts().is_empty(), is_conflict, "{name}");
+    }
+
+    let on = |platform| KeyBinding {
+        platforms: vec![platform],
+        ..binding("cmd-1", "a.two")
+    };
+    let registry = registry();
+    registry.contribute("b", binding("cmd-1", "a.one")).unwrap();
+    registry.contribute("b", on(Platform::Linux)).unwrap();
+    assert!(resolved("", &registry, "").conflicts().is_empty());
+    let linux = resolved_on(Platform::Linux, "", &registry, "");
+    assert_eq!(linux.conflicts().len(), 1);
+}
+
+#[test]
+fn ui1_the_winner_of_a_conflict_is_what_the_keys_run() {
+    // `a.two` never runs, so it is not the winner over `a.one`.
+    let user = bind("cmd-1", "a.one") + &bind("cmd-1", "a.two") + &bind("cmd-1", "a.three");
+    let keymap = resolved("", &registry(), &user);
+    let pairs = keymap.conflicts().iter();
+    let pairs: Vec<_> = pairs
+        .map(|it| (it.winner.command.as_str(), it.loser.command.as_str()))
+        .collect();
+    assert_eq!(pairs, [("a.three", "a.one"), ("a.three", "a.two")]);
+
+    // With contexts each of them wins somewhere.
+    let in_context = |context: &str, command: &str| {
+        format!("{}context = \"{context}\"\n", bind("cmd-1", command))
+    };
+    let user = bind("cmd-1", "a.one") + &in_context("x", "a.two") + &in_context("y", "a.three");
+    let keymap = resolved("", &registry(), &user);
+    let pairs = keymap.conflicts().iter();
+    let pairs: Vec<_> = pairs
+        .map(|it| (it.winner.command.as_str(), it.loser.command.as_str()))
+        .collect();
+    assert_eq!(
+        pairs,
+        [
+            ("a.two", "a.one"),
+            ("a.three", "a.one"),
+            ("a.three", "a.two")
+        ]
+    );
+}
+
+#[test]
+fn ui1_removing_a_binding_removes_the_conflict() {
+    let registry = registry();
+    registry.contribute("b", binding("cmd-1", "a.two")).unwrap();
+    let default = bind("cmd-1", "a.one");
+    let user = unbind("cmd-1", "a.two");
+    let keymap = resolved(&default, &registry, &user);
+    assert_eq!(keymap.conflicts(), []);
+    assert_eq!(shortcuts(&keymap, "a.one"), ["cmd-1"]);
+}
+
+// From a command to its keys.
+
+#[test]
+fn ui1_the_shortcuts_of_a_command_are_the_keys_that_run_it() {
+    let registry = registry();
+    registry.contribute("b", binding("cmd-2", "a.one")).unwrap();
+    registry
+        .contribute("b", binding("ctrl-k s", "a.one"))
+        .unwrap();
+    let default = bind("cmd-1", "a.one") + &bind("cmd-9", "a.two");
+    let keymap = resolved(&default, &registry, &bind("cmd-2", "a.one"));
+
+    assert_eq!(shortcuts(&keymap, "a.one"), ["cmd-2", "ctrl-k s", "cmd-1"]);
+    assert_eq!(shortcuts(&keymap, "a.two"), ["cmd-9"]);
+    assert_eq!(shortcuts(&keymap, "a.three"), [""; 0]);
+    assert_eq!(shortcuts(&keymap, "none.such"), [""; 0]);
+}
+
+#[test]
+fn ui1_keys_that_always_run_something_else_are_not_a_shortcut() {
+    let default = bind("cmd-1", "a.one") + &bind("cmd-2", "a.one");
+    let keymap = resolved(&default, &registry(), &bind("cmd-1", "a.two"));
+    assert_eq!(shortcuts(&keymap, "a.one"), ["cmd-2"]);
+    assert_eq!(shortcuts(&keymap, "a.two"), ["cmd-1"]);
+
+    // They still run it where the other binding does not work.
+    let in_x = bind("cmd-1", "a.two") + "context = \"x\"\n";
+    let keymap = resolved(&default, &registry(), &in_x);
+    assert_eq!(shortcuts(&keymap, "a.one"), ["cmd-2", "cmd-1"]);
+
+    // Unless another one takes the rest.
+    let rest = bind("cmd-1", "a.three") + "context = \"!x\"\n";
+    let keymap = resolved(&default, &registry(), &(in_x + &rest));
+    assert_eq!(shortcuts(&keymap, "a.one"), ["cmd-2"]);
+}
+
+/// Both bindings run the command somewhere, the keys are the same.
+#[test]
+fn ui1_a_shortcut_is_listed_once() {
+    let in_x = bind("cmd-1", "a.one") + "context = \"x\"\n";
+    let keymap = resolved(&bind("cmd-1", "a.one"), &registry(), &in_x);
+    assert_eq!(list(&keymap), ["cmd-1 a.one", "cmd-1 a.one"]);
+    assert_eq!(shortcuts(&keymap, "a.one"), ["cmd-1"]);
+    assert_eq!(keymap.conflicts(), []);
+}
+
+/// GPUI waits for the rest of a chord unless a binding of higher priority takes its start.
+#[test]
+fn ui1_a_chord_whose_start_is_taken_is_not_a_shortcut() {
+    let chord = bind("ctrl-k s", "a.one");
+    let start = bind("ctrl-k", "a.two");
+    let taken = resolved("", &registry(), &(chord.clone() + &start));
+    assert_eq!(shortcuts(&taken, "a.one"), [""; 0]);
+    assert_eq!(shortcuts(&taken, "a.two"), ["ctrl-k"]);
+
+    let waits = resolved("", &registry(), &(start + &chord));
+    assert_eq!(shortcuts(&waits, "a.one"), ["ctrl-k s"]);
+    assert_eq!(shortcuts(&waits, "a.two"), ["ctrl-k"]);
+}
+
+// Keymap files.
+
+#[test]
+fn ui1_a_file_adds_and_removes_bindings() {
+    let file = file(
+        r#"
+# A comment.
+[[bindings]]
+keys = "cmd-k s"
+command = "a.one"
+context = "editor && !x"
+platforms = ["macos", "linux"]
+
+[[unbind]]
+keys = 'cmd-1'
+command = "a.two"
+
+[[bindings]]
+keys = "cmd-2"
+command = "a.two"
+"#,
+    );
+    let [first, second] = file.bindings.as_slice() else {
+        panic!("{file:?}");
+    };
+    assert_eq!(first.command, "a.one");
+    assert_eq!(first.keys, Keys::parse("cmd-k s").unwrap());
+    let context = first.context.as_ref().expect("a context");
+    assert_eq!(context.to_string(), "editor && !x");
+    assert_eq!(first.platforms, [Platform::Macos, Platform::Linux]);
+    assert_eq!((first.line, second.line), (3, 13));
+    assert_eq!((second.context.as_ref(), second.platforms.len()), (None, 0));
+    let [unbind] = file.unbind.as_slice() else {
+        panic!("{file:?}");
+    };
+    assert_eq!(
+        (unbind.command.as_str(), unbind.platforms.len()),
+        ("a.two", 0)
+    );
+    assert_eq!(unbind.keys, Keys::parse("cmd-1").unwrap());
+
+    assert_eq!(self::file(""), KeymapFile::default());
+    // The other ways to write the same.
+    let inline = self::file("bindings = [{ keys = \"f1\", command = \"a.one\" }]");
+    assert_eq!(inline.bindings.len(), 1);
+}
+
+/// AG-6: every error says the file and the line.
+#[test]
+fn ag6_every_error_of_a_file_has_its_place() {
+    for (text, place, message) in [
+        ("[[bindings]\n", "line 1, column 12", ""),
+        ("\n\nkeys = ", "line 3, column 8", ""),
+        (
+            "\n[[binding]]\n",
+            "line 2, column 3",
+            "unknown name `binding`",
+        ),
+        ("a = 1\n", "line 1, column 1", "unknown name `a`"),
+        (
+            "bindings = 1\n",
+            "line 1, column 12",
+            "`bindings` is a integer",
+        ),
+        ("[unbind]\n", "line 1, column 1", "`unbind` is a table"),
+        (
+            "bindings = [\n  1]\n",
+            "line 2, column 3",
+            "an entry of `bindings` is a integer",
+        ),
+        (
+            "\n[[bindings]]\ncommand = \"a.b\"\n",
+            "line 2, column 1",
+            "there is no `keys`",
+        ),
+        (
+            "[[unbind]]\nkeys = \"f1\"\n",
+            "line 1, column 1",
+            "there is no `command` in [[unbind]]",
+        ),
+        (
+            "[[bindings]]\nkeys = \"f1\"\ncommand = \"a.b\"\nwhen = \"x\"\n",
+            "line 4, column 1",
+            "unknown name `when` in [[bindings]]",
+        ),
+        (
+            "[[unbind]]\nkeys = \"f1\"\ncommand = \"a.b\"\ncontext = \"x\"\n",
+            "line 4, column 1",
+            "unknown name `context` in [[unbind]]",
+        ),
+        (
+            "[[bindings]]\nkeys = 1\ncommand = \"a.b\"\n",
+            "line 2, column 8",
+            "a value of `keys` is a integer",
+        ),
+        (
+            "[[bindings]]\nkeys = \"f1\"\ncommand = \"A\"\n",
+            "line 3, column 11",
+            "`A` is not an id of a command",
+        ),
+        (
+            "[[bindings]]\nkeys = \"f1\"\ncommand = \"a.b\"\nplatforms = [\"linux\",\n  \"mac\"]\n",
+            "line 5, column 3",
+            "unknown platform `mac`",
+        ),
+        (
+            "[[bindings]]\nkeys = \"f1\"\ncommand = \"a.b\"\nplatforms = \"macos\"\n",
+            "line 4, column 13",
+            "`platforms` is a string",
+        ),
+        (
+            "[[bindings]]\nkeys = \"cmd-k  ctrl-B\"\ncommand = \"a.b\"\n",
+            "line 2, column 21, keys",
+            "`B` is not lowercase",
+        ),
+        (
+            "[[bindings]]\nkeys = \"f1\"\ncommand = \"a.b\"\ncontext = '''x && '''\n",
+            "line 4, column 19, context",
+            "the condition ends too early",
+        ),
+        // With an escape in the text the column is the one in the text.
+        (
+            "[[bindings]]\nkeys = \"f1\"\ncommand = \"a.b\"\ncontext = \"\\u0078 & y\"\n",
+            "line 4, column 11, context, column 3",
+            "unexpected `&`",
+        ),
+    ] {
+        let ParsedFile { errors, .. } = file::parse(text, "/home/keymap.toml");
+        let [error] = errors.as_slice() else {
+            panic!("{text:?}: {errors:?}");
+        };
+        let expected = format!("file /home/keymap.toml, {place}");
+        assert_eq!(error.place, expected, "{text:?}: {error:?}");
+        assert!(error.message.contains(message), "{text:?}: {error:?}");
+        assert!(
+            !error.message.is_empty() && !error.fix.is_empty(),
+            "{text:?}"
+        );
+    }
+}
+
+#[test]
+fn ag6_all_errors_of_a_file_are_reported_at_once() {
+    let text = "[[bindings]]\nkeys = \"A\"\ncommand = \"B\"\ncontext = \"&\"\nx = 1\n\
+                [[unbind]]\n[[bindings]]\nkeys = \"f1\"\ncommand = \"a.one\"\n";
+    let ParsedFile { file, errors } = file::parse(text, "x");
+    let lines: Vec<_> = errors
+        .iter()
+        .map(|error| error.place.split(", ").nth(1).unwrap())
+        .collect();
+    let mut sorted = lines.clone();
+    sorted.sort_unstable();
+    assert_eq!(
+        sorted,
+        ["line 2", "line 3", "line 4", "line 5", "line 6", "line 6"],
+        "{errors:?}"
+    );
+    // The entry without errors is there.
+    let file = file.expect("the file is TOML");
+    assert_eq!(file.bindings.len(), 1);
+    assert_eq!(file.unbind.len(), 0);
+}
+
+/// Without its wrong part an entry would do more than it says: work in every context, for example.
+#[test]
+fn rel1_an_entry_with_an_error_in_any_part_is_not_used() {
+    for wrong in [
+        "context = \"x &\"",
+        "platforms = [\"mac\"]",
+        "platforms = \"macos\"",
+        "when = \"x\"",
+    ] {
+        let text = bind("cmd-1", "a.one") + wrong + "\n" + &bind("cmd-2", "a.two");
+        let ParsedFile { file, errors } = file::parse(&text, "x");
+        assert_eq!(errors.len(), 1, "{wrong}: {errors:?}");
+        let commands = file.expect("the file is TOML").bindings.into_iter();
+        let commands: Vec<_> = commands.map(|binding| binding.command).collect();
+        assert_eq!(commands, ["a.two"], "{wrong}");
+    }
+}
+
+// The default keymaps.
+
+#[test]
+fn ui1_the_default_keymaps_have_no_errors() {
+    for platform in PLATFORMS {
+        let ParsedFile { file, errors } = default_keymap(platform);
+        assert_eq!(errors, [], "{platform:?}");
+        let file = file.expect("the keymap is TOML");
+        assert_eq!(file.unbind, [], "there is nothing below");
+        for binding in &file.bindings {
+            assert_eq!(
+                binding.platforms,
+                [],
+                "each platform has its file: {binding:?}"
+            );
+        }
+    }
+}
+
+/// The names the steps of stage 1 agreed on: only commands of the core are here.
+#[test]
+fn ui1_the_default_keymaps_have_the_agreed_commands() {
+    let registry = Registry::new();
+    register(&registry, "ui", vec![command("ui.find-action", None)]);
+    register(&registry, "app", vec![command("app.quit", None)]);
+    for (platform, expected) in [
+        (
+            Platform::Macos,
+            &["cmd-shift-a ui.find-action", "cmd-q app.quit"][..],
+        ),
+        (Platform::Windows, &["ctrl-shift-a ui.find-action"]),
+        (Platform::Linux, &["ctrl-shift-a ui.find-action"]),
+    ] {
+        let default = default_keymap(platform).file.expect("the keymap is TOML");
+        let layers = Layers {
+            platform,
+            default: &default,
+            user: &KeymapFile::default(),
+            user_file: "",
+        };
+        let keymap = resolve(&layers, &registry);
+        assert_eq!(list(&keymap), expected, "{platform:?}");
+        assert_eq!(keymap.bindings().len(), default.bindings.len());
+        assert_eq!(keymap.conflicts(), []);
+        assert_eq!(keymap.problems(), []);
+    }
+}
+
+/// Decision 0004: the data name neither the products they resemble nor their vendor.
+#[test]
+fn ui1_the_default_keymaps_have_no_foreign_names() {
+    for text in [
+        include_str!("../../keymaps/default-macos.toml"),
+        include_str!("../../keymaps/default-windows-linux.toml"),
+    ] {
+        let text = text.to_lowercase();
+        for name in ["intellij", "jetbrains", "webstorm"] {
+            assert!(!text.contains(name), "{name}");
+        }
+    }
+}

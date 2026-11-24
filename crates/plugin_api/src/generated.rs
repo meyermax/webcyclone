@@ -126,12 +126,16 @@ pub mod keymap {
         pub command: String,
         /// One or more keystrokes separated with spaces. A keystroke is modifiers and a key joined with
         /// dashes, all lowercase: `cmd-shift-a`, `ctrl-k ctrl-s`, `f5`. Modifiers: `ctrl`, `alt`,
-        /// `shift`, `fn` and `cmd` (Command on macOS, Win on Windows, Super on Linux).
+        /// `shift`, `fn` and `cmd` (Command on macOS, Win on Windows, Super on Linux). A key is a single
+        /// character, `f1` to `f35` or one of `backspace`, `back`, `delete`, `down`, `end`, `enter`,
+        /// `escape`, `forward`, `home`, `insert`, `left`, `menu`, `pagedown`, `pageup`, `right`, `space`,
+        /// `tab`, `up`.
         pub keys: String,
         /// Where the binding works; empty means everywhere.
         pub platforms: Vec<Platform>,
         /// When the binding works; absent means always. An expression over context keys the core sets:
-        /// a key, `key == value`, `key != value`, `!`, `&&`, `||` and parentheses.
+        /// a key, `key == value`, `key != value`, `!`, `&&`, `||` and parentheses. Keys and values are
+        /// ASCII letters, digits, `-`, `_` and `.`. `key != value` holds without the key too.
         pub context: Option<String>,
     }
 }

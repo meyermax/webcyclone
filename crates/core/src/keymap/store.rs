@@ -1,0 +1,272 @@
+//! The keymap of the application and its changes.
+
+use std::{
+    io,
+    path::{Path, PathBuf},
+    pin::Pin,
+    sync::{Arc, Mutex},
+    task::{Context, Poll},
+};
+
+use async_channel::{Receiver, Sender};
+
+use super::{
+    Keymap,
+    file::{self, KeymapFile, ParsedFile},
+    resolve::{self, Layers, default_keymap},
+};
+use crate::{
+    api::{BoxFuture, errors::ApiError, keymap::Platform},
+    error::ErrorCode,
+    lock,
+    point::ExtensionPoint,
+    registry::{Change, Registry},
+    runtime::Runtime,
+};
+
+/// Keeps the [`Keymap`] in step with the registry and with the keymap file of the user. A clone is
+/// the same store.
+///
+/// All methods return at once and may be called on the thread that draws: the file is read and the
+/// bindings are resolved by tasks of the [`Runtime`] (AR-4).
+#[derive(Clone)]
+pub struct KeymapStore(Arc<Inner>);
+
+struct Inner {
+    registry: Registry,
+    runtime: Arc<dyn Runtime>,
+    platform: Platform,
+    default: KeymapFile,
+    /// A defect of the application.
+    default_errors: Vec<ApiError>,
+    user_path: PathBuf,
+    user: Mutex<User>,
+    /// Held while a keymap is resolved, so the last one to finish has seen the last change.
+    resolving: Mutex<()>,
+    keymap: Mutex<Arc<Keymap>>,
+    subscribers: Mutex<Vec<Sender<()>>>,
+}
+
+/// What is known about the file of the user.
+#[derive(Default)]
+struct User {
+    /// The bindings in force. `None` until something could be read.
+    file: Option<KeymapFile>,
+    /// What is wrong with the file as it is now.
+    errors: Vec<ApiError>,
+    /// The number of the last reading that was started and of the last one that was used.
+    started: u64,
+    used: u64,
+}
+
+impl KeymapStore {
+    /// The keymap without the file of the user: [`reload`](Self::reload) reads it. The file does not
+    /// have to exist.
+    pub fn new(
+        registry: Registry,
+        runtime: Arc<dyn Runtime>,
+        platform: Platform,
+        user_file: impl Into<PathBuf>,
+    ) -> Self {
+        let mut changes = registry.subscribe();
+        let default = default_keymap(platform);
+        let store = Self(Arc::new(Inner {
+            registry,
+            runtime,
+            platform,
+            default: default.file.unwrap_or_default(),
+            default_errors: default.errors,
+            user_path: user_file.into(),
+            user: Mutex::default(),
+            resolving: Mutex::default(),
+            keymap: Mutex::default(),
+            subscribers: Mutex::default(),
+        }));
+        store.0.update();
+
+        let inner = Arc::downgrade(&store.0);
+        store.0.runtime.spawn(Box::pin(async move {
+            while let Some(change) = changes.next().await {
+                let mut is_ours = concerns_keymap(&change);
+                // A plugin comes with many contributions: one keymap for all of them.
+                while let Some(change) = changes.try_next() {
+                    is_ours |= concerns_keymap(&change);
+                }
+                let Some(inner) = inner.upgrade() else {
+                    return;
+                };
+                if is_ours {
+                    inner.update();
+                }
+            }
+        }));
+        store
+    }
+
+    /// The bindings in force.
+    pub fn keymap(&self) -> Arc<Keymap> {
+        lock(&self.0.keymap).clone()
+    }
+
+    /// Reads the file of the user again, in the background. The future says when the keymap is
+    /// updated and what is wrong with the file; the reading does not need it.
+    ///
+    /// A file with errors does not replace the bindings that are in force. If there are none yet
+    /// because the file had errors from the start, its entries without errors are used.
+    pub fn reload(&self) -> Reload {
+        let number = {
+            let mut user = lock(&self.0.user);
+            user.started += 1;
+            user.started
+        };
+        let (sender, receiver) = async_channel::bounded(1);
+        let inner = self.0.clone();
+        self.0.runtime.spawn(Box::pin(async move {
+            let parsed = read(&inner.user_path);
+            let result = match parsed.errors.as_slice() {
+                [] => Ok(()),
+                errors => Err(errors.to_vec()),
+            };
+            if inner.use_file(number, parsed) {
+                inner.update();
+            }
+            // The caller may have dropped the other side.
+            let _ = sender.try_send(result);
+        }));
+        let place = self.0.user_file();
+        Reload(Box::pin(async move {
+            receiver.recv().await.unwrap_or_else(|_| {
+                Err(vec![ErrorCode::CallCancelled.error(
+                    format!("file {place}"),
+                    "the reading was cancelled before it ended",
+                    "a runtime that runs its tasks to the end",
+                    "repeat it; nothing to do if the application is quitting",
+                )])
+            })
+        }))
+    }
+
+    /// The changes of the keymap from now on.
+    pub fn subscribe(&self) -> KeymapChanges {
+        let (sender, receiver) = async_channel::bounded(1);
+        lock(&self.0.subscribers).push(sender);
+        KeymapChanges(receiver)
+    }
+}
+
+impl Inner {
+    fn user_file(&self) -> String {
+        self.user_path.display().to_string()
+    }
+
+    /// Whether something about the file changed.
+    fn use_file(&self, number: u64, parsed: ParsedFile) -> bool {
+        let mut user = lock(&self.user);
+        if number < user.used {
+            return false; // a later reading was faster
+        }
+        user.used = number;
+        let ParsedFile { file, errors } = parsed;
+        if let Some(file) = file
+            && (errors.is_empty() || user.file.is_none())
+        {
+            user.file = Some(file);
+        }
+        user.errors = errors;
+        true
+    }
+
+    fn update(&self) {
+        let _resolving = lock(&self.resolving);
+        let (user, errors) = {
+            let user = lock(&self.user);
+            (user.file.clone().unwrap_or_default(), user.errors.clone())
+        };
+        let layers = Layers {
+            platform: self.platform,
+            default: &self.default,
+            user: &user,
+            user_file: &self.user_file(),
+        };
+        let mut keymap = resolve::resolve(&layers, &self.registry);
+        let file_errors = self.default_errors.iter().cloned().chain(errors);
+        keymap.problems.splice(0..0, file_errors);
+
+        let mut current = lock(&self.keymap);
+        if **current == keymap {
+            return;
+        }
+        *current = Arc::new(keymap);
+        drop(current);
+        // A full channel means that the subscriber has not looked yet.
+        lock(&self.subscribers).retain(|subscriber| {
+            !matches!(
+                subscriber.try_send(()),
+                Err(async_channel::TrySendError::Closed(()))
+            )
+        });
+    }
+}
+
+fn concerns_keymap(change: &Change) -> bool {
+    match change {
+        Change::Added { point, .. } | Change::Removed { point, .. } => {
+            matches!(
+                point,
+                ExtensionPoint::Commands | ExtensionPoint::KeyBindings
+            )
+        }
+        Change::PluginRegistered(_) | Change::PluginUnregistered(_) => false,
+    }
+}
+
+/// A file that does not exist has no bindings.
+fn read(path: &Path) -> ParsedFile {
+    let name = path.display().to_string();
+    match std::fs::read_to_string(path) {
+        Ok(text) => file::parse(&text, &name),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => ParsedFile {
+            file: Some(KeymapFile::default()),
+            errors: Vec::new(),
+        },
+        Err(error) => ParsedFile {
+            file: None,
+            errors: vec![ErrorCode::KeymapUnreadableFile.error(
+                format!("file {name}"),
+                format!("cannot read the file: {error}"),
+                "a readable text file in UTF-8, or no file",
+                "correct the file or its permissions",
+            )],
+        },
+    }
+}
+
+/// A reading of the keymap file that was started. `Err` has all the errors of the file.
+pub struct Reload(BoxFuture<'static, Result<(), Vec<ApiError>>>);
+
+impl Reload {
+    /// Lets the reading run without waiting for it. Its errors are in [`Keymap::problems`].
+    pub fn detach(self) {}
+}
+
+impl Future for Reload {
+    type Output = Result<(), Vec<ApiError>>;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        self.0.as_mut().poll(cx)
+    }
+}
+
+/// The changes since [`KeymapStore::subscribe`]. Dropping it ends the subscription.
+#[derive(Debug)]
+pub struct KeymapChanges(Receiver<()>);
+
+impl KeymapChanges {
+    /// Waits until the keymap is another one than at the last call. `None` when the store is gone.
+    pub async fn next(&mut self) -> Option<()> {
+        self.0.recv().await.ok()
+    }
+}
+
+#[cfg(test)]
+mod tests;

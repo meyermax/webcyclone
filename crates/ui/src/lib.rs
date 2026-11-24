@@ -1,5 +1,6 @@
 //! Windows, dock, tool windows and palettes on GPUI.
 
+pub mod commands;
 mod main_window;
 
 pub use main_window::{MAIN_WINDOW_ID, MainWindow, open_main_window};

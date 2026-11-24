@@ -12,22 +12,33 @@
 pub use webcyclone_plugin_api as api;
 
 mod call;
+mod commands;
+mod condition;
 mod error;
 mod guard;
 mod id;
+mod keymap;
 mod point;
 mod registry;
 mod runtime;
 mod strings;
+mod syntax;
 #[cfg(test)]
 mod testing;
 
 pub use call::{Call, Calls, Limits};
+pub use commands::{CommandCatalog, CommandInfo, is_action};
+pub use condition::{Condition, ContextKeys};
 pub use error::ErrorCode;
 pub use id::{ContributionId, PluginId};
+pub use keymap::{
+    Binding, Conflict, Keymap, KeymapChanges, KeymapStore, Keys, Keystroke, Modifiers, Reason,
+    Reload, Source, current_platform,
+};
 pub use point::{ExtensionPoint, TrustLevel};
 pub use registry::{Change, Changes, Contributed, Entry, PluginInfo, PluginStats, Registry};
 pub use runtime::Runtime;
+pub use syntax::SyntaxError;
 
 /// Identifier of the application in the operating system.
 pub const APP_ID: &str = "dev.webcyclone.app";

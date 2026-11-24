@@ -28,10 +28,16 @@ pub enum ErrorCode {
     CallTimeout,
     CallPanic,
     CallCancelled,
+    ConditionsSyntax,
+    CommandsUnavailable,
+    KeymapInvalidKeys,
+    KeymapInvalidFile,
+    KeymapUnreadableFile,
+    KeymapNotAnAction,
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 29] = [
         Self::PluginInvalidId,
         Self::PluginInvalidVersion,
         Self::PluginIncompatibleApi,
@@ -55,6 +61,12 @@ impl ErrorCode {
         Self::CallTimeout,
         Self::CallPanic,
         Self::CallCancelled,
+        Self::ConditionsSyntax,
+        Self::CommandsUnavailable,
+        Self::KeymapInvalidKeys,
+        Self::KeymapInvalidFile,
+        Self::KeymapUnreadableFile,
+        Self::KeymapNotAnAction,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -82,6 +94,12 @@ impl ErrorCode {
             Self::CallTimeout => "call.timeout",
             Self::CallPanic => "call.panic",
             Self::CallCancelled => "call.cancelled",
+            Self::ConditionsSyntax => "conditions.syntax",
+            Self::CommandsUnavailable => "commands.unavailable",
+            Self::KeymapInvalidKeys => "keymap.invalid-keys",
+            Self::KeymapInvalidFile => "keymap.invalid-file",
+            Self::KeymapUnreadableFile => "keymap.unreadable-file",
+            Self::KeymapNotAnAction => "keymap.not-an-action",
         }
     }
 
