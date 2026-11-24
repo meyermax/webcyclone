@@ -1,0 +1,466 @@
+//! The settings (UI-6): the default values that plugins contribute, then the file of the user, then
+//! the file of the project.
+//!
+//! [`SettingsStore`] answers from memory. The disk is read and written by tasks of the [`Runtime`], one
+//! after another, so the order of changes and repeated reading never mix (AR-4).
+
+use std::{
+    collections::BTreeMap,
+    mem,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+use async_channel::Receiver;
+use futures_lite::future;
+
+use crate::{
+    api::{
+        errors::ApiError,
+        settings::{Setting, Settings},
+        values::Value,
+    },
+    call::{Call, Calls},
+    error::ErrorCode,
+    id::ContributionId,
+    lock,
+    paths::Paths,
+    point::ExtensionPoint,
+    registry::{Change, Entry, Registry},
+    runtime::Runtime,
+};
+
+mod diagnostic;
+mod document;
+mod edit;
+mod file;
+mod layer;
+mod subscription;
+#[cfg(test)]
+mod testing;
+#[cfg(test)]
+mod tests;
+
+pub use diagnostic::{SettingsDiagnostic, SettingsSeverity};
+pub use layer::SettingsLayer;
+pub use subscription::{SettingChange, SettingChanges};
+
+use diagnostic::Problem;
+use document::{Contents, same};
+use layer::Layer;
+use subscription::Subscribers;
+
+/// How long a [`Call`] of the store waits for the disk.
+const DISK_LIMIT: Duration = Duration::from_secs(5);
+
+/// The files of the layers. Without a file the layer is empty and cannot be changed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SettingsFiles {
+    pub user: Option<PathBuf>,
+    pub project: Option<PathBuf>,
+}
+
+impl SettingsFiles {
+    /// The files of the user and of a project, at their usual places.
+    pub fn new(paths: &Paths, project: Option<&Path>) -> Self {
+        Self {
+            user: Some(paths.settings()),
+            project: project.map(Paths::project_settings),
+        }
+    }
+}
+
+/// The current values of the settings in a [`Registry`]. A clone is the same store.
+///
+/// It is the service `settings` of the host. All methods return at once and may be called on any
+/// thread, on the one that draws too.
+///
+/// The store and the plugins refer to each other through the services of the host: it is freed
+/// after the plugins are unregistered.
+#[derive(Clone)]
+pub struct SettingsStore(Arc<Shared>);
+
+struct Shared {
+    calls: Calls,
+    runtime: Arc<dyn Runtime>,
+    layers: Mutex<Layers>,
+    reported: Mutex<Reported>,
+    /// Closed when the last operation with the disk that was started ends.
+    last_operation: Mutex<Option<Receiver<()>>>,
+}
+
+/// Only for a moment: what is under this lock answers `get`.
+struct Layers {
+    /// From the strongest one.
+    layers: Vec<Layer>,
+    last_change: u64,
+}
+
+/// Held while changes are found and sent, so they are sent in the order they happen.
+#[derive(Default)]
+struct Reported {
+    /// The values that are known outside, with the contribution each one belongs to.
+    values: BTreeMap<String, (ContributionId, Value)>,
+    subscribers: Subscribers,
+}
+
+impl SettingsStore {
+    /// Until [`SettingsStore::reload`] reads the files for the first time, the settings have their
+    /// default values.
+    pub fn new(calls: Calls, runtime: Arc<dyn Runtime>, files: SettingsFiles) -> Self {
+        let SettingsFiles { user, project } = files;
+        let layers = [
+            project.map(|file| Layer::new(SettingsLayer::Project, file)),
+            user.map(|file| Layer::new(SettingsLayer::User, file)),
+        ];
+        let mut changes = calls.registry().subscribe();
+        let store = Self(Arc::new(Shared {
+            calls,
+            runtime: runtime.clone(),
+            layers: Mutex::new(Layers {
+                layers: layers.into_iter().flatten().collect(),
+                last_change: 0,
+            }),
+            reported: Mutex::default(),
+            last_operation: Mutex::default(),
+        }));
+        let shared = Arc::downgrade(&store.0);
+        runtime.spawn(Box::pin(async move {
+            while let Some(change) = changes.next().await {
+                let Some(shared) = shared.upgrade() else {
+                    return;
+                };
+                if let Change::Added { point, .. } | Change::Removed { point, .. } = change
+                    && point == ExtensionPoint::Settings
+                {
+                    shared.report();
+                }
+            }
+        }));
+        store
+    }
+
+    /// Reads the files, for the first time or again. The call ends when they are read; what is wrong
+    /// with them is in [`SettingsStore::diagnostics`] and is not an error of the call.
+    ///
+    /// A file with an error keeps the values it had before. Without a file the layer is empty.
+    pub fn reload(&self) -> Call<()> {
+        let mut last_operation = lock(&self.0.last_operation);
+        self.start(&mut last_operation, "settings files", |shared| {
+            let files: Vec<_> = {
+                let layers = lock(&shared.layers);
+                let layers = layers.layers.iter();
+                layers
+                    .map(|layer| (layer.layer, layer.file.clone()))
+                    .collect()
+            };
+            for (layer, file) in files {
+                // The problem is remembered in the layer.
+                let _ = shared.read(layer, &file);
+                shared.update(layer, |layer| layer.write_problem = None);
+            }
+            shared.report();
+            Ok(())
+        })
+    }
+
+    /// Sets a value in a layer. It has an effect at once; the call ends when it is in the file. If
+    /// it cannot be written, the call ends with an error, the value is taken back and
+    /// [`SettingsStore::diagnostics`] says why.
+    ///
+    /// The file is created when there is none. The rest of it, with comments and formatting, stays as
+    /// it is.
+    pub fn set(
+        &self,
+        layer: SettingsLayer,
+        key: &str,
+        value: impl Into<Value>,
+    ) -> Result<Call<()>, ApiError> {
+        let value = value.into();
+        let place = format!("setting {key}");
+        let kind = self.0.find(key)?.value.kind;
+        if value.kind() != kind {
+            return Err(ErrorCode::SettingsWrongKind.error(
+                place,
+                format!("the value is of the kind {}", value.kind()),
+                layer::expected(kind),
+                "pass a value of the right kind",
+            ));
+        }
+
+        // Held until the operation is started: the last change is the last one to be written.
+        let mut last_operation = lock(&self.0.last_operation);
+        let pending = lock(&self.0.layers).add_pending(layer, key, &value);
+        let (file, change) = pending.ok_or_else(|| {
+            ErrorCode::SettingsNoFile.error(
+                place.clone(),
+                format!("there is no settings file of the {layer}"),
+                "a layer that has a file",
+                "set the value in another layer",
+            )
+        })?;
+        let pending = Pending {
+            shared: self.0.clone(),
+            layer,
+            key: key.to_owned(),
+            change,
+        };
+        let call = self.start(&mut last_operation, &place, move |shared| {
+            shared.write(layer, &file, &pending.key, &value)
+        });
+        drop(last_operation);
+        self.0.report();
+        Ok(call)
+    }
+
+    /// What is wrong with the files, and the keys that no setting has. From the weakest layer to the
+    /// strongest one, in the order of lines.
+    pub fn diagnostics(&self) -> Vec<SettingsDiagnostic> {
+        let settings = self.0.registry().all::<Setting>();
+        let kinds = settings.iter().map(|entry| &entry.value);
+        let kinds = kinds.map(|setting| (setting.key.as_str(), setting.kind));
+        let kinds = kinds.collect();
+        let layers = lock(&self.0.layers);
+        let layers = layers.layers.iter().rev();
+        layers.flat_map(|layer| layer.diagnostics(&kinds)).collect()
+    }
+
+    /// The changes of current values from now on.
+    pub fn subscribe(&self) -> SettingChanges {
+        // The registry may have changed a moment ago: that is not from now on.
+        self.0.report();
+        lock(&self.0.reported).subscribers.add()
+    }
+
+    /// Runs an operation with the disk after the ones that were started before it.
+    fn start(
+        &self,
+        last_operation: &mut Option<Receiver<()>>,
+        place: &str,
+        operation: impl FnOnce(&Shared) -> Result<(), ApiError> + Send + 'static,
+    ) -> Call<()> {
+        let (result, receiver) = async_channel::bounded(1);
+        let (end, ended) = async_channel::bounded::<()>(1);
+        let previous = last_operation.replace(ended);
+        let shared = self.0.clone();
+        self.0.runtime.spawn(Box::pin(async move {
+            if let Some(previous) = previous {
+                // Nothing is ever sent.
+                let _ = previous.recv().await;
+            }
+            let ended = operation(&shared);
+            // The caller may have dropped the other side.
+            let _ = result.try_send(ended);
+            drop(end);
+        }));
+
+        let (runtime, place) = (self.0.runtime.clone(), place.to_owned());
+        Call(Box::pin(async move {
+            let ended = async {
+                receiver.recv().await.unwrap_or_else(|_| {
+                    Err(ErrorCode::CallCancelled.error(
+                        place.clone(),
+                        "the operation was cancelled before it ended",
+                        "a runtime that runs its tasks to the end",
+                        "repeat the call; nothing to do if the application is quitting",
+                    ))
+                })
+            };
+            let time_is_up = async {
+                runtime.timer(DISK_LIMIT).await;
+                Err(ErrorCode::CallTimeout.error(
+                    place.clone(),
+                    format!(
+                        "the disk did not answer within {} ms",
+                        DISK_LIMIT.as_millis()
+                    ),
+                    "an answer within the limit",
+                    "check the disk with the file; the operation goes on and may still succeed",
+                ))
+            };
+            future::or(ended, time_is_up).await
+        }))
+    }
+}
+
+/// The service `settings` of the host.
+impl Settings for SettingsStore {
+    fn get(&self, key: String) -> Result<Value, ApiError> {
+        let setting = self.0.find(&key)?;
+        Ok(lock(&self.0.layers).value(&setting.value))
+    }
+}
+
+impl Shared {
+    fn registry(&self) -> &Registry {
+        self.calls.registry()
+    }
+
+    fn find(&self, key: &str) -> Result<Arc<Entry<Setting>>, ApiError> {
+        self.registry().find(key).ok_or_else(|| {
+            ErrorCode::SettingsUnknown.error(
+                format!("setting {key}"),
+                "there is no such setting",
+                "the key of a registered setting",
+                "correct the key or enable the plugin that has the setting",
+            )
+        })
+    }
+
+    /// The current values of all settings.
+    fn values(&self) -> BTreeMap<String, (ContributionId, Value)> {
+        let settings = self.registry().all::<Setting>();
+        let layers = lock(&self.layers);
+        let values = settings.iter().map(|entry| {
+            let value = layers.value(&entry.value);
+            (entry.value.key.clone(), (entry.id, value))
+        });
+        values.collect()
+    }
+
+    /// Finds the values that are not what is known outside and tells the subscribers and the plugins.
+    fn report(&self) {
+        let mut reported = lock(&self.reported);
+        let values = self.values();
+        let before = mem::replace(&mut reported.values, values.clone());
+
+        for key in before.keys().filter(|key| !values.contains_key(*key)) {
+            reported.subscribers.notify(&SettingChange {
+                key: key.clone(),
+                value: None,
+            });
+        }
+        for (key, (id, value)) in values {
+            let before = before.get(&key);
+            if before.is_none_or(|(_, before)| !same(before, &value)) {
+                reported.subscribers.notify(&SettingChange {
+                    key: key.clone(),
+                    value: Some(value.clone()),
+                });
+            }
+            let is_new_to_owner = match before {
+                Some((before_id, before)) if *before_id == id => !same(before, &value),
+                // All the plugin knows about a setting it has just contributed is the default.
+                _ => self
+                    .registry()
+                    .get::<Setting>(id)
+                    .is_some_and(|entry| !same(&entry.value.default, &value)),
+            };
+            if is_new_to_owner && let Ok(call) = self.calls.setting_changed(&key, value) {
+                call.detach();
+            }
+        }
+    }
+
+    /// Runs the part of an operation that reads a file. The problem is also remembered in the layer.
+    fn read(&self, layer: SettingsLayer, file: &Path) -> Result<String, Problem> {
+        let text = file::read(file).map(Option::unwrap_or_default);
+        match text.and_then(|text| Ok((Contents::parse(&text)?, text))) {
+            Ok((contents, text)) => {
+                self.update(layer, |layer| {
+                    layer.contents = contents;
+                    layer.read_problem = None;
+                });
+                Ok(text)
+            }
+            Err(problem) => {
+                self.update(layer, |layer| layer.read_problem = Some(problem.clone()));
+                Err(problem)
+            }
+        }
+    }
+
+    /// Runs the operation that sets a value in a file. The file is read again: it may have been
+    /// changed elsewhere, and that must not be lost.
+    fn write(
+        &self,
+        layer: SettingsLayer,
+        file: &Path,
+        key: &str,
+        value: &Value,
+    ) -> Result<(), ApiError> {
+        let error = |problem: Problem| problem.in_file(SettingsSeverity::Error, layer, file).error;
+        let text = self.read(layer, file).map_err(error)?;
+        let written = edit::set(&text, key, value).and_then(|edited| {
+            if edited != text {
+                file::replace(file, &edited)?;
+            }
+            Contents::parse(&edited)
+        });
+        match written {
+            Ok(contents) => {
+                self.update(layer, |layer| {
+                    layer.contents = contents;
+                    layer.write_problem = None;
+                });
+                Ok(())
+            }
+            Err(problem) => {
+                let key = Some(key.to_owned());
+                let problem = Problem { key, ..problem };
+                self.update(layer, |layer| layer.write_problem = Some(problem.clone()));
+                Err(error(problem))
+            }
+        }
+    }
+
+    fn update(&self, layer: SettingsLayer, update: impl FnOnce(&mut Layer)) {
+        let mut layers = lock(&self.layers);
+        if let Some(layer) = layers.of(layer) {
+            update(layer);
+        }
+    }
+}
+
+/// A value that is being written. However the operation ends, then it is the file that counts.
+struct Pending {
+    shared: Arc<Shared>,
+    layer: SettingsLayer,
+    key: String,
+    change: u64,
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        self.shared.update(self.layer, |layer| {
+            // A later change of the same setting is still to be written.
+            let last = layer.pending.get(&self.key);
+            if last.is_some_and(|(last, _)| *last == self.change) {
+                layer.pending.remove(&self.key);
+            }
+        });
+        self.shared.report();
+    }
+}
+
+impl Layers {
+    fn of(&mut self, layer: SettingsLayer) -> Option<&mut Layer> {
+        self.layers.iter_mut().find(|known| known.layer == layer)
+    }
+
+    /// The current value: from the strongest layer that has one, else the default.
+    fn value(&self, setting: &Setting) -> Value {
+        let mut layers = self.layers.iter();
+        let value = layers.find_map(|layer| layer.value(setting));
+        value.unwrap_or_else(|| setting.default.clone())
+    }
+
+    /// Puts a value over the contents of the file while it is being written. The result is the file
+    /// and the number of the change.
+    fn add_pending(
+        &mut self,
+        layer: SettingsLayer,
+        key: &str,
+        value: &Value,
+    ) -> Option<(PathBuf, u64)> {
+        let change = self.last_change + 1;
+        let layer = self.of(layer)?;
+        layer
+            .pending
+            .insert(key.to_owned(), (change, value.clone()));
+        let file = layer.file.clone();
+        self.last_change = change;
+        Some((file, change))
+    }
+}

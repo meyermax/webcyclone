@@ -57,7 +57,7 @@ impl Default for Limits {
 
 /// A call that was started. The future completes when the call ends. The call does not need it: it
 /// runs to its end or to its limit when the future is dropped too.
-pub struct Call<T>(BoxFuture<'static, Result<T, ApiError>>);
+pub struct Call<T>(pub(crate) BoxFuture<'static, Result<T, ApiError>>);
 
 impl<T: Send + 'static> Call<T> {
     /// Lets the call run without waiting for it. Its error is in the statistics of the plugin.

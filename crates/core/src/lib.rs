@@ -6,6 +6,7 @@
 //! - [`Registry`] holds the plugins and what they contribute to the extension points.
 //! - [`Calls`] is the only way to call a handler of a plugin: asynchronous, with a limit, guarded
 //!   against panics and counted (AR-4, REL-1). It runs on a [`Runtime`] that the application provides.
+//! - [`SettingsStore`] has the current values of the settings, [`Paths`] knows where their files are.
 //! - [`api`] is the contract itself; `ui` and `editor` take its types from here.
 
 /// The plugin API (`webcyclone-plugin-api`).
@@ -15,10 +16,12 @@ mod call;
 mod error;
 mod guard;
 mod id;
+mod paths;
 mod point;
 mod project;
 mod registry;
 mod runtime;
+mod settings;
 mod strings;
 #[cfg(test)]
 mod testing;
@@ -26,10 +29,15 @@ mod testing;
 pub use call::{Call, Calls, Limits};
 pub use error::ErrorCode;
 pub use id::{ContributionId, PluginId};
+pub use paths::{CONFIG_DIR_VARIABLE, Paths};
 pub use point::{ExtensionPoint, TrustLevel};
 pub use project::LocalProject;
 pub use registry::{Change, Changes, Contributed, Entry, PluginInfo, PluginStats, Registry};
 pub use runtime::Runtime;
+pub use settings::{
+    SettingChange, SettingChanges, SettingsDiagnostic, SettingsFiles, SettingsLayer,
+    SettingsSeverity, SettingsStore,
+};
 
 /// Identifier of the application in the operating system.
 pub const APP_ID: &str = "dev.webcyclone.app";
