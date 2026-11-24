@@ -203,3 +203,14 @@ impl<S: FnMut(&str)> Launches<'_, S> {
         thread::sleep(self.method.pause);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// As on stage 0: the numbers are compared with the ones of docs/decisions/0003.
+    #[test]
+    fn qa1_sizes_are_in_mebibytes() {
+        assert!((mebibytes(3 << 19) - 1.5).abs() < 1e-9);
+    }
+}

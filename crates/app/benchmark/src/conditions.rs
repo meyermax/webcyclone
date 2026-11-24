@@ -23,10 +23,6 @@ pub struct Conditions {
 
 impl Conditions {
     pub fn now(repository: &Path) -> Result<Self, String> {
-        let commit = git(repository, &["rev-parse", "--short=7", "HEAD"])?;
-        // The trend changes with every run, which says nothing about the code.
-        let trend = format!(":(top,exclude){}", trend::FILE);
-        let changes = git(repository, &["status", "--porcelain", "--", ":/", &trend])?;
         let model = output("/usr/sbin/sysctl", &["-n", "hw.model"])?;
         let processor = output("/usr/sbin/sysctl", &["-n", "machdep.cpu.brand_string"])?;
         let system = output("/usr/bin/sw_vers", &["-productVersion"])?;
@@ -38,7 +34,7 @@ impl Conditions {
             date: output("/bin/date", &["+%Y-%m-%dT%H:%M:%S%z"])?
                 .trim()
                 .into(),
-            commit: commit_name(&commit, &changes),
+            commit: commit(repository)?,
             machine: format!("{}, {}", model.trim(), processor.trim()),
             system: format!("macOS {}", system.trim()),
             power: power(&battery, &settings)?,
@@ -48,9 +44,13 @@ impl Conditions {
     }
 }
 
-fn commit_name(commit: &str, changes: &str) -> String {
+fn commit(repository: &Path) -> Result<String, String> {
+    let commit = git(repository, &["rev-parse", "--short=7", "HEAD"])?;
+    // The trend changes with every run, which says nothing about the code.
+    let trend = format!(":(top,exclude){}", trend::FILE);
+    let changes = git(repository, &["status", "--porcelain", "--", ":/", &trend])?;
     let mark = if changes.trim().is_empty() { "" } else { "+" };
-    format!("{}{mark}", commit.trim())
+    Ok(format!("{}{mark}", commit.trim()))
 }
 
 /// From `pmset -g batt` and `pmset -g`, such as `AC Power, high power mode`.
@@ -225,9 +225,51 @@ mod tests {
                      CPU usage: 10.57% user, 10.57% sys, 78.85% idle \nNetworks: x\n";
         assert_eq!(idle(usage).unwrap(), "79");
         assert!(idle("").is_err());
+    }
 
-        assert_eq!(commit_name("5835d0f\n", "\n"), "5835d0f");
-        assert_eq!(commit_name("5835d0f\n", " M a.rs\n"), "5835d0f+");
+    #[test]
+    fn qa1_the_commit_is_marked_when_the_code_is_not_what_was_committed() {
+        let repository = tempfile::tempdir().unwrap();
+        let path = repository.path();
+        let run = |arguments: &[&str]| git(path, arguments).unwrap();
+        run(&["init", "--quiet"]);
+        std::fs::create_dir_all(path.join("docs/benchmarks")).unwrap();
+        std::fs::write(path.join(trend::FILE), "1\n").unwrap();
+        std::fs::write(path.join("code.rs"), "1\n").unwrap();
+        run(&["add", "."]);
+        let identity = ["-c", "user.name=test", "-c", "user.email=test@localhost"];
+        let options = [
+            "commit",
+            "--quiet",
+            "--no-verify",
+            "--no-gpg-sign",
+            "-m",
+            "1",
+        ];
+        run(&[&identity[..], &options].concat());
+        let id = run(&["rev-parse", "HEAD"]);
+        assert_eq!(commit(path), Ok(id[..7].to_owned()));
+
+        std::fs::write(path.join(trend::FILE), "2\n").unwrap();
+        assert_eq!(commit(path), Ok(id[..7].to_owned()), "a row of the trend");
+        for (name, text) in [("new.rs", "1\n"), ("code.rs", "2\n")] {
+            std::fs::write(path.join(name), text).unwrap();
+            assert_eq!(commit(path), Ok(format!("{}+", &id[..7])), "{name}");
+            run(&["checkout", "--quiet", "--", "code.rs"]);
+            let _ = std::fs::remove_file(path.join("new.rs"));
+        }
+        // From a directory of the repository.
+        assert_eq!(commit(&path.join("docs")), Ok(id[..7].to_owned()));
+        assert!(commit(Path::new("/")).is_err());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn qa1_the_conditions_of_this_machine_are_read() {
+        let conditions = Conditions::now(Path::new(env!("CARGO_MANIFEST_DIR"))).unwrap();
+        assert_eq!(conditions.date.len(), "2026-11-24T17:00:00+0500".len());
+        assert!(conditions.system.starts_with("macOS "), "{conditions:?}");
+        assert!(conditions.power.contains(" mode"), "{conditions:?}");
     }
 
     #[test]

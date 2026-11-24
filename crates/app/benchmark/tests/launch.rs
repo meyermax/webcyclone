@@ -119,6 +119,20 @@ fn qa1_an_application_that_works_is_measured() {
     }
 }
 
+/// The system checks a new binary: the first launch is told and not counted.
+#[test]
+fn qa1_the_warm_up_is_not_counted() {
+    let fake = Fake::new(&format!(
+        "case $(wc -l < \"$launches\") in *1) sleep 3;; esac\n{WORKS}"
+    ));
+    let (numbers, _) = fake.measure(&METHOD);
+    let numbers = numbers.unwrap();
+    let first = numbers.first.clone().unwrap();
+    assert!(first.content >= Duration::from_secs(3), "{first:?}");
+    assert!(numbers.startup.max < 3000., "{numbers:?}");
+    assert!(numbers.main.max < 3000., "{numbers:?}");
+}
+
 /// Every kind of time: the start of the process to the line.
 #[test]
 fn qa1_the_startup_is_the_time_to_the_project() {
@@ -173,6 +187,17 @@ fn qa1_an_application_that_hangs_fails_the_benchmark() {
     });
 }
 
+/// Without it the time of the system cannot be told from the time of the application.
+#[test]
+fn qa1_a_report_without_its_beginning_fails_the_benchmark() {
+    let fake = Fake::new(&WORKS.replace("echo startup main\n", ""));
+    let error = fake.error(&METHOD);
+    assert_eq!(
+        error,
+        "the application showed the project without `startup main`"
+    );
+}
+
 #[test]
 fn qa1_an_application_that_dies_while_its_memory_is_measured_fails_the_benchmark() {
     let fake = Fake::new(&WORKS.replace("exec sleep 60", "sleep 0.3; exit 7"));
@@ -209,6 +234,19 @@ fn qa1_a_disturbed_launch_is_repeated_and_not_counted() {
     assert_eq!(fake.launches().len(), 2 + 3 + 1);
     assert!(said.iter().any(|said| said.contains("out of sight")));
     assert!(said.iter().any(|said| said.contains("not active")));
+}
+
+/// Three times in a row is too much, three times in all is not.
+#[test]
+fn qa1_the_attempts_are_counted_for_each_launch() {
+    let fake = Fake::new(&format!(
+        "case $(wc -l < \"$launches\") in\n\
+         *1|*2|*4|*5) echo startup main; echo startup hidden; exec sleep 60;;\n\
+         esac\n{WORKS}"
+    ));
+    let (numbers, _) = fake.measure(&METHOD);
+    assert_eq!(numbers.unwrap().repeated, 4);
+    assert_eq!(fake.launches().len(), 4 + 5);
 }
 
 /// The user looked at something else while the memory was measured: the system took some of it back.
