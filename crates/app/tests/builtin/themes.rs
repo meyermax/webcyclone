@@ -87,7 +87,7 @@ fn contrast(a: &Color, b: &Color) -> f64 {
 }
 
 #[gpui_kit::test]
-fn ui4_there_is_a_light_and_a_dark_theme(cx: &mut TestAppContext) {
+fn ui5_there_is_a_light_and_a_dark_theme(cx: &mut TestAppContext) {
     let registry = application(Path::new("/work"), cx).registry;
     let themes = registry.all::<Theme>();
     let themes: Vec<_> = themes
@@ -110,7 +110,7 @@ fn ui4_there_is_a_light_and_a_dark_theme(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn ui4_a_theme_has_one_opaque_color_for_each_role(cx: &mut TestAppContext) {
+fn ui5_a_theme_has_one_opaque_color_for_each_role(cx: &mut TestAppContext) {
     let registry = application(Path::new("/work"), cx).registry;
     let roles: Vec<_> = roles().collect();
     assert_eq!(roles.len(), 27);
@@ -126,7 +126,7 @@ fn ui4_a_theme_has_one_opaque_color_for_each_role(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn ui4_the_appearance_is_what_the_colors_are(cx: &mut TestAppContext) {
+fn ui5_the_appearance_is_what_the_colors_are(cx: &mut TestAppContext) {
     use ColorRole::*;
     let registry = application(Path::new("/work"), cx).registry;
     for id in THEMES {
@@ -145,7 +145,7 @@ fn ui4_the_appearance_is_what_the_colors_are(cx: &mut TestAppContext) {
 
 /// Text can be read: WCAG 2.2 AA, 4.5 for text and 3 for what is not text.
 #[gpui_kit::test]
-fn ui4_text_stands_out_from_what_is_behind_it(cx: &mut TestAppContext) {
+fn ui5_text_stands_out_from_what_is_behind_it(cx: &mut TestAppContext) {
     use ColorRole::*;
     const TEXT: f64 = 4.5;
     const NOT_TEXT: f64 = 3.;
@@ -189,7 +189,7 @@ fn ui4_text_stands_out_from_what_is_behind_it(cx: &mut TestAppContext) {
 }
 
 #[test]
-fn ui4_the_contrast_is_the_one_of_wcag() {
+fn ui5_the_contrast_is_the_one_of_wcag() {
     let black = Color::rgb(0x000000);
     let white = Color::rgb(0xffffff);
     assert_eq!(contrast(&black, &white), 21.);
@@ -205,7 +205,7 @@ fn set_current(app: &Application, theme: &str) {
 }
 
 #[gpui_kit::test]
-fn ui4_the_command_selects_the_other_theme(cx: &mut TestAppContext) {
+fn ui5_the_command_selects_the_other_theme(cx: &mut TestAppContext) {
     let app = application(Path::new("/work"), cx);
     let command = app.registry.find::<Command>("themes.toggle").unwrap();
     assert!(command.value.parameters.is_empty(), "for Find Action");
@@ -225,7 +225,7 @@ fn ui4_the_command_selects_the_other_theme(cx: &mut TestAppContext) {
 
 /// A theme of another plugin, or one that is not there any more.
 #[gpui_kit::test]
-fn ui4_the_command_leaves_a_foreign_theme(cx: &mut TestAppContext) {
+fn ui5_the_command_leaves_a_foreign_theme(cx: &mut TestAppContext) {
     let app = application(Path::new("/work"), cx);
     for current in ["acme.night", "themes", "themes.darker", ""] {
         set_current(&app, current);
