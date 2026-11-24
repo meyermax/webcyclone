@@ -11,6 +11,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+async-channel.workspace = true
 gpui-kit.workspace = true
 rust-i18n.workspace = true
 webcyclone-core.workspace = true

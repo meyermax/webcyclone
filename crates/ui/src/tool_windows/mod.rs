@@ -1,0 +1,11 @@
+//! Tool windows: the service plugins call and the panels with what the plugins contribute.
+
+mod elements;
+mod load;
+mod panel;
+mod service;
+
+pub(crate) use panel::init;
+pub use panel::{ToolWindowPanel, tool_window_element_id};
+pub(crate) use service::Pending;
+pub use service::{ToolWindowRequests, tool_windows};

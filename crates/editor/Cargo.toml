@@ -11,5 +11,16 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+async-channel.workspace = true
+# The grammars of the languages of ED-1 that gpui-kit bundles, as on stage 0.
+gpui-kit = { workspace = true, features = [
+    "tree-sitter",
+    "tree-sitter-css",
+    "tree-sitter-html",
+    "tree-sitter-javascript",
+    "tree-sitter-markdown",
+    "tree-sitter-tsx",
+    "tree-sitter-typescript",
+] }
 webcyclone-core.workspace = true
 webcyclone-ui.workspace = true

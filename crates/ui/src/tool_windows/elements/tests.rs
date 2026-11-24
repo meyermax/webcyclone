@@ -1,0 +1,534 @@
+use super::*;
+
+/// A level from the ids of its elements; the ones that end with `/` can be expanded.
+fn level(ids: &[&str]) -> Level {
+    let elements = ids.iter().map(|id| Element {
+        id: SharedString::new(id),
+        label: SharedString::new(id),
+        expandable: id.ends_with('/'),
+    });
+    elements.collect()
+}
+
+/// The elements of a window whose plugin answers at once.
+struct Window {
+    elements: Elements,
+    levels: HashMap<String, Vec<&'static str>>,
+    /// What was asked for, `-` is the top level.
+    asked: Vec<String>,
+}
+
+const TOP: &str = "-";
+
+impl Window {
+    fn new(levels: &[(&str, &[&'static str])]) -> Self {
+        let mut this = Self {
+            elements: Elements::new(),
+            levels: HashMap::new(),
+            asked: Vec::new(),
+        };
+        for (parent, ids) in levels {
+            this.set(parent, ids);
+        }
+        this.answer();
+        this
+    }
+
+    fn set(&mut self, parent: &str, ids: &[&'static str]) {
+        self.levels.insert(parent.to_owned(), ids.to_vec());
+    }
+
+    fn answer(&mut self) {
+        loop {
+            let requests = self.elements.take_requests();
+            if requests.is_empty() {
+                return;
+            }
+            for request in requests {
+                let parent = request.parent.as_deref().unwrap_or(TOP).to_owned();
+                let answer = match self.levels.get(&parent) {
+                    Some(ids) => Ok(level(ids)),
+                    None => Err("no such level".into()),
+                };
+                self.asked.push(parent);
+                self.elements.loaded(request, answer);
+            }
+        }
+    }
+
+    fn take_asked(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.asked)
+    }
+
+    fn act(
+        &mut self,
+        act: impl FnOnce(&mut Elements) -> Option<ToolWindowEvent>,
+    ) -> Option<ToolWindowEvent> {
+        let event = act(&mut self.elements);
+        self.answer();
+        event
+    }
+
+    fn toggle(&mut self, id: &str) -> Option<ToolWindowEvent> {
+        self.act(|elements| elements.toggle(elements.row_of(id).expect(id)))
+    }
+
+    fn select(&mut self, id: &str) -> Option<ToolWindowEvent> {
+        self.act(|elements| elements.select(elements.row_of(id).expect(id)))
+    }
+
+    fn refresh_nodes(&mut self, ids: &[&str]) {
+        let ids = ids.iter().map(|id| (*id).to_owned()).collect();
+        self.elements.refresh_nodes(&ids);
+    }
+
+    fn rows(&self) -> Vec<String> {
+        rows(&self.elements)
+    }
+}
+
+/// The rows as they are drawn: `-` is an expanded element, `+` one that can be, `*` the selected one.
+fn rows(elements: &Elements) -> Vec<String> {
+    let rows = 0..elements.row_count();
+    let row = |row| match elements.row(row).expect("every row can be drawn") {
+        RowView::Element {
+            element,
+            depth,
+            expanded,
+            selected,
+        } => {
+            let state = match (element.expandable, expanded) {
+                (true, true) => "-",
+                (true, false) => "+",
+                (false, _) => "",
+            };
+            let selected = if selected { "*" } else { "" };
+            format!("{}{state}{}{selected}", "  ".repeat(depth), element.label)
+        }
+        RowView::Loading { depth } => format!("{}...", "  ".repeat(depth)),
+        RowView::Failed { depth, reason } => format!("{}!{reason}", "  ".repeat(depth)),
+        RowView::Empty => "empty".to_owned(),
+    };
+    rows.map(row).collect()
+}
+
+fn expanded(id: &str) -> Option<ToolWindowEvent> {
+    Some(ToolWindowEvent::Expanded(id.into()))
+}
+
+fn selected(id: &str) -> Option<ToolWindowEvent> {
+    Some(ToolWindowEvent::Selected(id.into()))
+}
+
+#[test]
+fn pl9_only_expanded_levels_are_asked_for() {
+    let mut window = Window::new(&[(TOP, &["a/", "b/", "c"]), ("a/", &["a/x/", "a/y"])]);
+    assert_eq!(window.rows(), ["+a/", "+b/", "c"]);
+    assert_eq!(window.take_asked(), [TOP]);
+
+    assert_eq!(window.toggle("a/"), expanded("a/"));
+    assert_eq!(window.rows(), ["-a/", "  +a/x/", "  a/y", "+b/", "c"]);
+    assert_eq!(window.take_asked(), ["a/"]);
+}
+
+#[test]
+fn pl9_a_level_that_was_loaded_is_not_asked_for_again() {
+    let mut window = Window::new(&[(TOP, &["a/"]), ("a/", &["a/x"])]);
+    window.toggle("a/");
+    assert_eq!(window.toggle("a/"), None, "collapsing is not an event");
+    assert_eq!(window.rows(), ["+a/"]);
+    window.take_asked();
+    assert_eq!(window.toggle("a/"), expanded("a/"));
+    assert_eq!(window.rows(), ["-a/", "  a/x"]);
+    assert!(window.take_asked().is_empty());
+}
+
+#[test]
+fn pl9_a_leaf_cannot_be_expanded() {
+    let mut window = Window::new(&[(TOP, &["a"])]);
+    assert_eq!(window.toggle("a"), None);
+    window.select("a");
+    assert_eq!(window.act(Elements::expand_selected), None);
+    assert_eq!(window.rows(), ["a*"]);
+}
+
+#[test]
+fn ar4_a_level_has_a_place_while_it_is_loaded() {
+    let mut elements = Elements::new();
+    assert_eq!(rows(&elements), ["..."]);
+    let mut requests = elements.take_requests();
+    assert!(elements.take_requests().is_empty(), "asked once");
+    elements.loaded(requests.remove(0), Ok(level(&["a/", "b"])));
+    elements.toggle(0);
+    assert_eq!(rows(&elements), ["-a/", "  ...", "b"]);
+
+    // The place is not an element: it is stepped over and is not selected.
+    elements.select(0);
+    assert_eq!(elements.expand_selected(), None);
+    assert_eq!(elements.select(1), None);
+    assert_eq!(elements.select_next(), selected("b"));
+    assert_eq!(elements.select_previous(), selected("a/"));
+}
+
+#[test]
+fn rel1_a_failed_level_says_why_and_is_asked_for_when_it_is_expanded_again() {
+    let mut window = Window::new(&[(TOP, &["a/", "b"])]);
+    window.toggle("a/");
+    assert_eq!(window.rows(), ["-a/", "  !no such level", "b"]);
+    window.take_asked();
+    window.answer();
+    assert!(window.take_asked().is_empty(), "not asked for by itself");
+
+    window.set("a/", &["a/x"]);
+    window.toggle("a/");
+    window.toggle("a/");
+    assert_eq!(window.rows(), ["-a/", "  a/x", "b"]);
+    assert_eq!(window.take_asked(), ["a/"]);
+}
+
+#[test]
+fn rel1_a_window_without_content_says_why_and_may_be_asked_again() {
+    let mut window = Window::new(&[]);
+    assert_eq!(window.rows(), ["!no such level"]);
+    window.set(TOP, &[]);
+    window.elements.retry();
+    window.answer();
+    assert_eq!(window.rows(), ["empty"]);
+    assert_eq!(window.act(Elements::select_next), None);
+    assert_eq!(window.act(Elements::select_previous), None);
+}
+
+#[test]
+fn pl9_a_refresh_keeps_what_is_expanded_and_selected_by_id() {
+    let mut window = Window::new(&[
+        (TOP, &["a/", "b/"]),
+        ("a/", &["a/x/", "a/y"]),
+        ("a/x/", &["a/x/1", "a/x/2"]),
+    ]);
+    window.toggle("a/");
+    window.toggle("a/x/");
+    window.select("a/x/2");
+    window.take_asked();
+
+    // Everything moves, something appears, something disappears.
+    window.set(TOP, &["0", "b/", "a/"]);
+    window.set("a/", &["a/new", "a/x/"]);
+    window.set("a/x/", &["a/x/2", "a/x/3"]);
+    window.elements.refresh();
+    assert_eq!(
+        window.rows(),
+        ["-a/", "  -a/x/", "    a/x/1", "    a/x/2*", "  a/y", "+b/"],
+        "what was there stays until the answers come"
+    );
+    window.answer();
+    assert_eq!(
+        window.rows(),
+        [
+            "0",
+            "+b/",
+            "-a/",
+            "  a/new",
+            "  -a/x/",
+            "    a/x/2*",
+            "    a/x/3"
+        ]
+    );
+    assert_eq!(
+        window.take_asked(),
+        [TOP, "a/", "a/x/"],
+        "from the top, so nothing is asked about nodes that are gone"
+    );
+}
+
+#[test]
+fn pl9_a_refresh_does_not_ask_about_nodes_that_are_gone() {
+    let mut window = Window::new(&[
+        (TOP, &["a/", "b/"]),
+        ("a/", &["a/x/"]),
+        ("a/x/", &["a/x/1"]),
+        ("b/", &["b/1"]),
+    ]);
+    for id in ["a/", "a/x/", "b/"] {
+        window.toggle(id);
+    }
+    window.select("a/x/1");
+    window.take_asked();
+
+    window.set(TOP, &["b/"]);
+    window.elements.refresh();
+    window.answer();
+    assert_eq!(window.rows(), ["-b/", "  b/1"]);
+    assert_eq!(window.take_asked(), [TOP, "b/"]);
+    assert_eq!(window.elements.levels.len(), 2, "nothing is kept of them");
+    assert_eq!(window.act(Elements::select_next), selected("b/"));
+
+    // They are back: expanded and asked for again.
+    window.set(TOP, &["a/", "b/"]);
+    window.elements.refresh();
+    window.answer();
+    assert_eq!(
+        window.rows(),
+        ["-a/", "  -a/x/", "    a/x/1", "-b/*", "  b/1"]
+    );
+}
+
+#[test]
+fn pl9_a_refresh_of_a_node_asks_for_its_children_only() {
+    let mut window = Window::new(&[
+        (TOP, &["a/", "b/"]),
+        ("a/", &["a/x/"]),
+        ("a/x/", &["a/x/1"]),
+    ]);
+    window.toggle("a/");
+    window.toggle("a/x/");
+    window.take_asked();
+
+    window.set("a/", &["a/x/", "a/y"]);
+    window.refresh_nodes(&["a/", "b/", "unknown"]);
+    window.answer();
+    assert_eq!(
+        window.rows(),
+        ["-a/", "  -a/x/", "    a/x/1", "  a/y", "+b/"]
+    );
+    assert_eq!(window.take_asked(), ["a/"]);
+}
+
+#[test]
+fn pl9_nothing_is_kept_of_the_nodes_that_are_gone_from_a_level() {
+    let mut window = Window::new(&[
+        (TOP, &["a/"]),
+        ("a/", &["a/x/", "a/y/"]),
+        ("a/x/", &["a/x/z/"]),
+        ("a/x/z/", &["a/x/z/1"]),
+        ("a/y/", &["a/y/1"]),
+    ]);
+    for id in ["a/", "a/x/", "a/x/z/", "a/y/"] {
+        window.toggle(id);
+    }
+    window.toggle("a/x/");
+    assert_eq!(window.elements.levels.len(), 5);
+
+    window.set("a/", &["a/y/"]);
+    window.refresh_nodes(&["a/"]);
+    window.answer();
+    assert_eq!(window.rows(), ["-a/", "  -a/y/", "    a/y/1"]);
+    assert_eq!(window.elements.levels.len(), 3, "also what was collapsed");
+    assert_eq!(window.elements.take_garbage().len(), 3);
+}
+
+#[test]
+fn pl9_a_label_is_one_line() {
+    let node = TreeNode {
+        id: "a\nb".into(),
+        label: "a\r\nb".into(),
+        expandable: false,
+    };
+    let level = Level::of_nodes(vec![node]);
+    assert_eq!(
+        level.elements[0].id, "a\nb",
+        "the id is what the plugin gave"
+    );
+    assert_eq!(level.elements[0].label, "a  b");
+    let item = ListItem {
+        id: "c".into(),
+        label: "c\nd".into(),
+    };
+    assert_eq!(Level::of_items(vec![item]).elements[0].label, "c d");
+}
+
+#[test]
+fn pl9_a_collapsed_level_is_asked_for_after_a_refresh_when_it_is_expanded() {
+    let mut window = Window::new(&[(TOP, &["a/"]), ("a/", &["a/x"])]);
+    window.toggle("a/");
+    window.toggle("a/");
+    window.take_asked();
+
+    window.set("a/", &["a/y"]);
+    window.elements.refresh();
+    window.answer();
+    assert_eq!(window.take_asked(), [TOP]);
+    assert_eq!(window.elements.take_garbage().len(), 2, "both old levels");
+    window.toggle("a/");
+    assert_eq!(window.rows(), ["-a/", "  a/y"]);
+    assert_eq!(window.take_asked(), ["a/"]);
+}
+
+#[test]
+fn rel1_an_answer_about_a_node_that_is_gone_is_ignored() {
+    let mut elements = Elements::new();
+    let top = elements.take_requests().remove(0);
+    elements.loaded(top, Ok(level(&["a/"])));
+    elements.toggle(0);
+    let children = elements.take_requests().remove(0);
+    elements.refresh();
+    let top = elements.take_requests().remove(0);
+    elements.loaded(top, Ok(level(&["b"])));
+
+    elements.loaded(children, Ok(level(&["a/x"])));
+    assert_eq!(rows(&elements), ["b"]);
+    assert_eq!(
+        elements.take_garbage().len(),
+        2,
+        "the answer and the old top"
+    );
+}
+
+#[test]
+fn pl9_a_node_that_cannot_be_expanded_any_more_is_not() {
+    let mut window = Window::new(&[(TOP, &["a/"]), ("a/", &["a/x"])]);
+    window.toggle("a/");
+    let request = {
+        window.elements.refresh();
+        window.elements.take_requests().remove(0)
+    };
+    let leaf = Element {
+        id: "a/".into(),
+        label: "a/".into(),
+        expandable: false,
+    };
+    window
+        .elements
+        .loaded(request, Ok([leaf].into_iter().collect()));
+    assert_eq!(window.rows(), ["a/"]);
+}
+
+#[test]
+fn ui2_keys_move_the_selection_over_what_is_shown() {
+    let mut window = Window::new(&[(TOP, &["a/", "b"]), ("a/", &["a/x", "a/y"])]);
+    assert_eq!(window.act(Elements::select_previous), selected("a/"));
+    assert_eq!(window.act(Elements::select_previous), None, "the first one");
+    window.toggle("a/");
+    for id in ["a/x", "a/y", "b"] {
+        assert_eq!(window.act(Elements::select_next), selected(id));
+    }
+    assert_eq!(window.act(Elements::select_next), None, "the last one");
+    assert_eq!(window.rows(), ["-a/", "  a/x", "  a/y", "b*"]);
+    assert_eq!(window.act(Elements::select_previous), selected("a/y"));
+    assert_eq!(window.select("a/y"), None, "selected already");
+}
+
+#[test]
+fn ui2_right_expands_and_goes_in_left_collapses_and_goes_out() {
+    let mut window = Window::new(&[(TOP, &["a/", "b"]), ("a/", &["a/x", "a/y"])]);
+    window.select("a/");
+    assert_eq!(window.act(Elements::expand_selected), expanded("a/"));
+    assert_eq!(window.act(Elements::expand_selected), selected("a/x"));
+    assert_eq!(window.act(Elements::expand_selected), None, "a leaf");
+    window.select("a/y");
+    assert_eq!(window.act(Elements::collapse_selected), selected("a/"));
+    assert_eq!(window.act(Elements::collapse_selected), None);
+    assert_eq!(window.rows(), ["+a/*", "b"]);
+    assert_eq!(window.act(Elements::collapse_selected), None, "no parent");
+}
+
+#[test]
+fn ui2_the_selection_moves_to_the_element_that_is_collapsed_over_it() {
+    let mut window = Window::new(&[(TOP, &["a/", "b"]), ("a/", &["a/x/"]), ("a/x/", &["a/x/1"])]);
+    window.toggle("a/");
+    window.toggle("a/x/");
+    window.select("a/x/1");
+    assert_eq!(window.toggle("a/"), selected("a/"));
+    assert_eq!(window.rows(), ["+a/*", "b"]);
+    window.toggle("a/");
+    assert_eq!(
+        window.rows(),
+        ["-a/*", "  -a/x/", "    a/x/1", "b"],
+        "what was expanded inside is expanded again"
+    );
+    window.select("b");
+    assert_eq!(window.toggle("a/"), None, "the selection is elsewhere");
+    assert_eq!(window.rows(), ["+a/", "b*"]);
+}
+
+/// REL-1: ids are unique in a window, but a plugin may break that.
+#[test]
+fn rel1_repeated_ids_do_not_make_the_rows_endless() {
+    let mut window = Window::new(&[(TOP, &["a/", "b", "b"]), ("a/", &["a/", "b", "c/"])]);
+    assert_eq!(window.rows(), ["+a/", "b"], "once in a level");
+    window.toggle("a/");
+    assert_eq!(window.rows()[..2], ["-a/", "  -a/"]);
+    assert!(window.elements.row_count() < 10, "{:?}", window.rows());
+
+    window.set("c/", &["a/"]);
+    window.toggle("c/");
+    assert!(window.elements.row_count() < 10, "{:?}", window.rows());
+    for row in 0..window.elements.row_count() {
+        window.elements.select(row);
+        window.elements.collapse_selected();
+    }
+}
+
+#[test]
+fn ui2_expanded_elements_are_found_in_a_level_of_any_size() {
+    let mut window = Window::new(&[(TOP, &["a/", "b/", "c/"])]);
+    for (id, children) in [("a/", ["a/1/"]), ("b/", ["b/1/"]), ("c/", ["c/1/"])] {
+        window.set(id, &children.map(|id| id));
+    }
+    for id in ["a/", "c/"] {
+        window.toggle(id);
+    }
+    window.elements.refresh();
+    window.answer();
+    assert_eq!(window.rows(), ["-a/", "  +a/1/", "+b/", "-c/", "  +c/1/"]);
+
+    // Fewer elements than expanded ids.
+    window.set(TOP, &["c/"]);
+    window.elements.refresh();
+    window.answer();
+    assert_eq!(window.rows(), ["-c/", "  +c/1/"]);
+}
+
+/// REL-1: whatever a plugin answers and in whatever order, the rows can be drawn.
+#[test]
+fn rel1_any_order_of_answers_and_actions_leaves_the_rows_whole() {
+    const IDS: [&str; 8] = ["a/", "b/", "c/", "d/", "e", "f", "g", "h"];
+    let mut seed = 1_u64;
+    let mut random = |below: usize| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        ((seed >> 33) as usize) % below
+    };
+    let mut elements = Elements::new();
+    let mut requests = Vec::new();
+    for _ in 0..20_000 {
+        let row = random(elements.row_count());
+        match random(10) {
+            0 => elements.refresh(),
+            1 => {
+                let ids = [IDS[random(IDS.len())], IDS[random(IDS.len())]];
+                elements.refresh_nodes(&ids.map(str::to_owned).into());
+            }
+            2 => elements.retry(),
+            3 => drop(elements.select_next()),
+            4 => drop(elements.select_previous()),
+            5 => drop(elements.expand_selected()),
+            6 => drop(elements.collapse_selected()),
+            7 => drop(elements.toggle(row)),
+            8 => drop(elements.select(row)),
+            _ if requests.is_empty() => {}
+            _ => {
+                let request = requests.swap_remove(random(requests.len()));
+                let ids: Vec<_> = IDS.iter().filter(|_| random(2) == 0).copied().collect();
+                let answer = match random(4) {
+                    0 => Err("broken".into()),
+                    _ => Ok(level(&ids)),
+                };
+                elements.loaded(request, answer);
+            }
+        }
+        requests.extend(elements.take_requests());
+        elements.take_garbage();
+
+        let shown = rows(&elements);
+        let selected: Vec<_> = shown.iter().filter(|row| row.ends_with('*')).collect();
+        assert_eq!(selected.len(), elements.selected_row().iter().count());
+        assert!(
+            shown.len() <= IDS.len() * IDS.len() + IDS.len(),
+            "{shown:?}"
+        );
+        if let Some(row) = elements.selected_row() {
+            let id = &elements.element_at(row).expect("an element").id;
+            assert_eq!(elements.selected.as_ref(), Some(id));
+        }
+        assert_eq!(elements.levels.len(), elements.by_parent.len());
+    }
+}

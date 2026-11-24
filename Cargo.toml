@@ -69,3 +69,4 @@ gpui-component = { opt-level = 3 }
 gpui-kit = { opt-level = 3 }
 taffy = { opt-level = 3 }
 ropey = { opt-level = 3 }
+tree-sitter = { opt-level = 3 }

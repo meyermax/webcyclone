@@ -1,0 +1,8 @@
+[tool_windows]
+tree = "Sample Tree"
+list = "Sample List"
+text = "Sample Text"
+
+[themes]
+dark = "Sample Dark"
+light = "Sample Light"

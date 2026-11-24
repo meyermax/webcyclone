@@ -1,0 +1,11 @@
+//! The shell of the interface with a sample plugin, in a headless window: tool windows, editor tabs and
+//! themes.
+
+mod harness;
+mod responsiveness;
+mod sample;
+mod tabs;
+mod themes;
+mod tool_windows;
+mod tree;
+mod views;

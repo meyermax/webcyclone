@@ -1,2 +1,14 @@
 [main_window]
 title = "WebCyclone"
+
+[tool_windows]
+loading = "Loading…"
+empty = "Nothing to show"
+timeout = "The plugin did not answer in time"
+failed = "Cannot show the content: %{reason}"
+
+[commands]
+select_theme = "Select Theme"
+
+[settings]
+theme = "The color theme; empty means the standard look"

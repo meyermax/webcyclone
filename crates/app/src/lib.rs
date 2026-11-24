@@ -9,7 +9,6 @@ pub use builtin::register_builtin_plugins;
 
 // The dependencies are part of the architecture before there is code that uses them.
 use webcyclone_control_api as _;
-use webcyclone_editor as _;
 use webcyclone_plugin_api as _;
 use webcyclone_plugin_host as _;
 

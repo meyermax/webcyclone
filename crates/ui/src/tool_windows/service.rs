@@ -1,0 +1,174 @@
+//! The service `tool-windows` of the host. Plugins call it on background threads; the window takes the
+//! requests on the main thread.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+};
+
+use async_channel::{Receiver, Sender};
+use webcyclone_core::{
+    Entry, ErrorCode, Registry,
+    api::{
+        errors::ApiError,
+        tool_windows::{ContentKind, ToolWindow, ToolWindows},
+    },
+};
+
+/// The service and the requests it collects, for [`open_main_window`](crate::open_main_window).
+pub fn tool_windows(registry: Registry) -> (Arc<dyn ToolWindows>, ToolWindowRequests) {
+    // One signal is enough: whoever takes it takes everything that is pending.
+    let (signal, signals) = async_channel::bounded(1);
+    let pending = Arc::<Mutex<Pending>>::default();
+    let service = Service {
+        registry,
+        pending: pending.clone(),
+        signal,
+    };
+    (Arc::new(service), ToolWindowRequests { pending, signals })
+}
+
+struct Service {
+    registry: Registry,
+    pending: Arc<Mutex<Pending>>,
+    signal: Sender<()>,
+}
+
+impl Service {
+    fn window(&self, id: &str) -> Result<Arc<Entry<ToolWindow>>, ApiError> {
+        self.registry.find::<ToolWindow>(id).ok_or_else(|| {
+            ErrorCode::ToolWindowsUnknown.error(
+                format!("tool window {id}"),
+                "there is no such tool window",
+                "the id of a registered tool window",
+                "correct the id or enable the plugin that has the tool window",
+            )
+        })
+    }
+
+    fn request(&self, add: impl FnOnce(&mut Pending)) {
+        if self.signal.is_closed() {
+            return; // together with the window: nobody will take the request
+        }
+        add(&mut lock(&self.pending));
+        // The channel is full when a signal is there already.
+        let _ = self.signal.try_send(());
+    }
+}
+
+impl ToolWindows for Service {
+    fn refresh(&self, window: String, parent: Option<String>) -> Result<(), ApiError> {
+        let entry = self.window(&window)?;
+        if parent.is_some() && entry.value.content != ContentKind::Tree {
+            return Err(ErrorCode::ToolWindowsWrongContent.error(
+                format!("plugin {}, tool window {window}", entry.plugin),
+                format!("the content of the window is {:?}", entry.value.content),
+                "a window whose content is Tree",
+                "refresh the whole window, without `parent`",
+            ));
+        }
+        self.request(|pending| pending.refresh(window, parent));
+        Ok(())
+    }
+
+    fn toggle(&self, window: String) -> Result<(), ApiError> {
+        self.window(&window)?;
+        self.request(|pending| pending.toggles.push(window));
+        Ok(())
+    }
+}
+
+/// What plugins asked for and the window has not done yet.
+pub struct ToolWindowRequests {
+    pending: Arc<Mutex<Pending>>,
+    signals: Receiver<()>,
+}
+
+impl ToolWindowRequests {
+    /// Waits for requests and takes all of them. `None` when the service is gone.
+    pub(crate) async fn next(&mut self) -> Option<Pending> {
+        self.signals.recv().await.ok()?;
+        Some(std::mem::take(&mut *lock(&self.pending)))
+    }
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Pending {
+    /// In the order they came.
+    pub(crate) toggles: Vec<String>,
+    /// By the window.
+    pub(crate) refreshes: BTreeMap<String, Refresh>,
+}
+
+impl Pending {
+    fn refresh(&mut self, window: String, parent: Option<String>) {
+        let refresh = self.refreshes.entry(window);
+        match parent {
+            None => {
+                refresh.insert_entry(Refresh::Window);
+            }
+            Some(parent) => {
+                let refresh = refresh.or_insert_with(|| Refresh::Nodes(BTreeSet::new()));
+                if let Refresh::Nodes(parents) = refresh {
+                    parents.insert(parent);
+                }
+            }
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Refresh {
+    Window,
+    /// The children of these nodes.
+    Nodes(BTreeSet<String>),
+}
+
+fn lock(pending: &Mutex<Pending>) -> MutexGuard<'_, Pending> {
+    pending.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A plugin outlives the window: its requests must not be kept for ever.
+    #[test]
+    fn rel1_nothing_is_collected_without_a_window() {
+        let (signal, signals) = async_channel::bounded(1);
+        let pending = Arc::<Mutex<Pending>>::default();
+        let service = Service {
+            registry: Registry::new(),
+            pending: pending.clone(),
+            signal,
+        };
+        let toggle = || service.request(|pending| pending.toggles.push("a.b".into()));
+        toggle();
+        assert_eq!(lock(&pending).toggles.len(), 1);
+        drop(signals);
+        toggle();
+        assert_eq!(lock(&pending).toggles.len(), 1);
+    }
+
+    #[test]
+    fn pl9_repeated_refreshes_are_joined() {
+        let mut pending = Pending::default();
+        for parent in ["b", "a", "b"] {
+            pending.refresh("p.tree".into(), Some(parent.into()));
+        }
+        pending.refresh("p.list".into(), None);
+        pending.refresh("p.list".into(), None);
+        let nodes = BTreeSet::from(["a".to_owned(), "b".to_owned()]);
+        assert_eq!(
+            pending.refreshes,
+            BTreeMap::from([
+                ("p.list".to_owned(), Refresh::Window),
+                ("p.tree".to_owned(), Refresh::Nodes(nodes)),
+            ])
+        );
+
+        pending.refresh("p.tree".into(), None);
+        pending.refresh("p.tree".into(), Some("c".into()));
+        assert_eq!(pending.refreshes["p.tree"], Refresh::Window);
+    }
+}
