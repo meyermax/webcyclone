@@ -28,10 +28,17 @@ pub enum ErrorCode {
     CallTimeout,
     CallPanic,
     CallCancelled,
+    PathsNoConfigDirectory,
+    SettingsWrongKind,
+    SettingsInvalidFile,
+    SettingsUnreadableFile,
+    SettingsUnwritableFile,
+    SettingsConflict,
+    SettingsNoFile,
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 30] = [
         Self::PluginInvalidId,
         Self::PluginInvalidVersion,
         Self::PluginIncompatibleApi,
@@ -55,6 +62,13 @@ impl ErrorCode {
         Self::CallTimeout,
         Self::CallPanic,
         Self::CallCancelled,
+        Self::PathsNoConfigDirectory,
+        Self::SettingsWrongKind,
+        Self::SettingsInvalidFile,
+        Self::SettingsUnreadableFile,
+        Self::SettingsUnwritableFile,
+        Self::SettingsConflict,
+        Self::SettingsNoFile,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -82,6 +96,13 @@ impl ErrorCode {
             Self::CallTimeout => "call.timeout",
             Self::CallPanic => "call.panic",
             Self::CallCancelled => "call.cancelled",
+            Self::PathsNoConfigDirectory => "paths.no-config-directory",
+            Self::SettingsWrongKind => "settings.wrong-kind",
+            Self::SettingsInvalidFile => "settings.invalid-file",
+            Self::SettingsUnreadableFile => "settings.unreadable-file",
+            Self::SettingsUnwritableFile => "settings.unwritable-file",
+            Self::SettingsConflict => "settings.conflict",
+            Self::SettingsNoFile => "settings.no-file",
         }
     }
 

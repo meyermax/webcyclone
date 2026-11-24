@@ -15,4 +15,5 @@ async-channel.workspace = true
 futures-lite.workspace = true
 semver.workspace = true
 toml.workspace = true
+toml_edit.workspace = true
 webcyclone-plugin-api.workspace = true

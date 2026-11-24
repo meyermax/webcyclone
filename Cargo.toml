@@ -43,6 +43,8 @@ async-channel = "2.5"
 futures-lite = "2.6"
 semver = "1"
 toml = "1"
+# Settings files: the place of every key in the text. The version the GPUI tree already has.
+toml_edit = "0.25.20"
 
 # Tests only.
 serde_json = "1"
