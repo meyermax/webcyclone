@@ -135,8 +135,13 @@ fn memory_of(running: &mut Running, method: &Method) -> Result<Option<Memory>, S
     if !running.was_in_sight()? {
         return Ok(None);
     }
+    Ok(Some(middle(looks)))
+}
+
+/// The look whose total is the median: its other numbers were taken at the same moment.
+fn middle(mut looks: Vec<Memory>) -> Memory {
     looks.sort_by_key(|look| look.total);
-    Ok(Some(looks[LOOKS_AT_MEMORY / 2]))
+    looks[looks.len() / 2]
 }
 
 #[expect(clippy::cast_precision_loss, reason = "sizes are far below 2^52")]
@@ -207,6 +212,16 @@ impl<S: FnMut(&str)> Launches<'_, S> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn qa1_the_look_in_the_middle_is_taken_as_a_whole() {
+        let look = |total| Memory {
+            total,
+            without_graphics: total - 1,
+            peak: total + 1,
+        };
+        assert_eq!(middle(vec![look(30), look(10), look(20)]), look(20));
+    }
 
     /// As on stage 0: the numbers are compared with the ones of docs/decisions/0003.
     #[test]

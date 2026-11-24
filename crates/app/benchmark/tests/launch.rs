@@ -44,11 +44,15 @@ impl Fake {
         let binary = directory.path().join("application");
         let launches = directory.path().join("launches");
         let text = format!(
-            "#!/bin/sh\nlaunches='{}'\necho \"$$ $1 $2 $WEBCYCLONE_CONFIG_DIR\" >> \"$launches\"\n{script}\n",
+            "#!/bin/sh\n[ -z \"$WARM_UP\" ] || exit 0\nlaunches='{}'\n\
+             echo \"$$ $1 $2 $WEBCYCLONE_CONFIG_DIR\" >> \"$launches\"\n{script}\n",
             launches.display()
         );
         fs::write(&binary, text).unwrap();
         fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
+        // The system may take seconds to let a new script run; after that it is quick.
+        let warm_up = Command::new(&binary).env("WARM_UP", "1").status();
+        assert!(warm_up.unwrap().success());
         Self { directory, binary }
     }
 
@@ -98,9 +102,6 @@ fn qa1_an_application_that_works_is_measured() {
     assert!(numbers.first.is_some());
     assert!(numbers.main.min > 0.);
     assert!(numbers.startup.min >= numbers.main.min);
-    // `sleep` is smaller than 100 MiB and bigger than nothing.
-    assert!((0.1..100.).contains(&numbers.memory.median), "{numbers:?}");
-    assert!(numbers.peak.median >= numbers.memory.median);
     assert_eq!(
         said,
         [
@@ -166,14 +167,13 @@ fn qa1_an_application_that_crashes_fails_the_benchmark() {
 /// Without the window server it waits forever.
 #[test]
 fn qa1_an_application_that_hangs_fails_the_benchmark() {
-    // The system may take seconds to let a new script run.
-    let limit = Duration::from_secs(6);
+    let limit = Duration::from_secs(4);
     let hangs = |script: &str, last: &str| {
         let fake = Fake::new(script);
         let began = Instant::now();
         let error = fake.error(&Method { limit, ..METHOD });
         let expected = format!(
-            "the application did not show the project within 6 s (the last milestone: {last})"
+            "the application did not show the project within 4 s (the last milestone: {last})"
         );
         assert_eq!(error, expected);
         assert!(began.elapsed() < limit * 4);
@@ -234,6 +234,22 @@ fn qa1_a_disturbed_launch_is_repeated_and_not_counted() {
     assert_eq!(fake.launches().len(), 2 + 3 + 1);
     assert!(said.iter().any(|said| said.contains("out of sight")));
     assert!(said.iter().any(|said| said.contains("not active")));
+}
+
+/// The memory of the application, not of the benchmark.
+#[test]
+fn qa1_the_memory_is_the_one_of_the_application() {
+    let big = "exec /usr/bin/perl -e '$x = \"a\" x (200 << 20); sleep 60'";
+    let fake = Fake::new(&WORKS.replace("exec sleep 60", big));
+    let method = Method {
+        settle: Duration::from_secs(2),
+        ..METHOD
+    };
+    let (numbers, _) = fake.measure(&method);
+    let numbers = numbers.unwrap();
+    for size in [numbers.memory, numbers.without_graphics, numbers.peak] {
+        assert!((200. ..900.).contains(&size.min), "{numbers:?}");
+    }
 }
 
 /// Three times in a row is too much, three times in all is not.
