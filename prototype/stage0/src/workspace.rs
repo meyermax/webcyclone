@@ -190,6 +190,12 @@ impl Workspace {
         .detach();
     }
 
+    /// The language service of this project: tests and the bench mode look
+    /// at the server behind it.
+    pub fn language_service(&self) -> &Entity<LanguageService> {
+        &self.lsp
+    }
+
     /// Closes the editor tab of `path`, if there is one.
     pub fn close_file(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(editor) = self.editors.remove(path) {
@@ -245,10 +251,6 @@ impl Workspace {
     pub fn log_lines(&self, cx: &App) -> Vec<String> {
         let lines = self.log.read(cx).lines();
         lines.iter().map(|line| line.to_string()).collect()
-    }
-
-    pub fn language_service(&self) -> &Entity<LanguageService> {
-        &self.lsp
     }
 
     pub fn editor_panel(&self, path: &std::path::Path) -> Option<&Entity<EditorPanel>> {

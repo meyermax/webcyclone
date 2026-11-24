@@ -24,6 +24,7 @@ use serde_json::{Value, json};
 use super::{
     BenchOptions, Scenario,
     frames::{Draw, Frame, FrameLog, first_frame_drawn_after, key_samples},
+    lsp::{self, LspMode},
     report::{self, histogram_stats, round3, summary_json},
     stats::{Jitter, millis, summarize},
     sys::{self, ProcessClock},
@@ -464,9 +465,23 @@ impl Harness {
     /// Memory footprint with the project and one file open, after idling.
     async fn memory(&mut self, cx: &mut AsyncApp) -> Result<Value, String> {
         let ready = self.ready(cx).await?;
+        // With `--bench-lsp` the server first loads the project and answers
+        // a completion request; both processes then idle together.
+        let server = match (self.options.lsp, &ready) {
+            (Some(mode), Some((opened, _))) => {
+                let (workspace, timeout) = (self.workspace.clone(), self.options.timeout);
+                Some(
+                    lsp::prepare(mode, &workspace, self.window, &opened.editor, timeout, cx)
+                        .await?,
+                )
+            }
+            (Some(_), None) => return Err("`--bench-lsp` needs a FILE argument".into()),
+            (None, _) => None,
+        };
         sleep(cx, self.options.settle).await;
 
         let mut samples = Vec::new();
+        let mut server_samples = Vec::new();
         let mut lifetime_max = 0;
         for index in 0..3 {
             if index > 0 {
@@ -476,12 +491,31 @@ impl Harness {
             let footprint = sys::footprint().ok_or("cannot read phys_footprint")?;
             samples.push(footprint.current);
             lifetime_max = footprint.lifetime_max;
+            if let Some(server) = &server {
+                server_samples.push(
+                    server
+                        .footprint_bytes()
+                        .ok_or("cannot read phys_footprint of the language server")?,
+                );
+            }
         }
         let megabytes = |bytes: u64| round3(bytes as f64 / (1024.0 * 1024.0));
         let mut sorted = samples.clone();
         sorted.sort_unstable();
+        let lsp = match server {
+            Some(server) => {
+                let mut lsp = server.finish(cx).await;
+                server_samples.sort_unstable();
+                lsp["server_samples_bytes"] = json!(server_samples);
+                lsp["server_footprint_mb"] = json!(megabytes(server_samples[1]));
+                lsp["total_footprint_mb"] = json!(megabytes(sorted[1] + server_samples[1]));
+                lsp
+            }
+            None => Value::Null,
+        };
 
         Ok(json!({
+            "lsp": lsp,
             "settle_ms": self.options.settle.as_millis() as u64,
             "samples_bytes": samples,
             "footprint_bytes": sorted[1],
@@ -510,6 +544,28 @@ impl Harness {
                 })
                 .map_err(|error| format!("cannot move the cursor: {error}"))?;
         }
+        // With `--bench-lsp` the server is brought into the asked state
+        // first; the settle pause then lets both processes calm down.
+        let server = match self.options.lsp {
+            Some(mode) => {
+                let (workspace, timeout) = (self.workspace.clone(), self.options.timeout);
+                Some(lsp::prepare(mode, &workspace, self.window, &editor, timeout, cx).await?)
+            }
+            None => None,
+        };
+        // The popup mode measures only the keystrokes pressed while the
+        // completion menu is on screen, and types until it has enough.
+        let popup = server
+            .as_ref()
+            .is_some_and(|server| server.mode() == LspMode::Popup);
+        let (typed_keys, key_budget) = if popup {
+            (
+                lsp::POPUP_KEYS,
+                self.options.keystrokes * lsp::POPUP_KEY_BUDGET,
+            )
+        } else {
+            (TYPED_KEYS, self.options.keystrokes)
+        };
         sleep(cx, self.options.settle).await;
 
         let file_before = self.file_json(Some(&opened), cx);
@@ -525,17 +581,23 @@ impl Harness {
             .map_err(|error| format!("cannot read the profiler: {error}"))?;
 
         let mut jitter = Jitter::new(0x5EED_CAFE);
-        let mut keys = Vec::with_capacity(self.options.keystrokes);
+        let mut keys = Vec::with_capacity(key_budget);
         // How long the main thread was busy handling each keystroke, before
         // any frame could start.
-        let mut handling = Vec::with_capacity(self.options.keystrokes);
+        let mut handling = Vec::with_capacity(key_budget);
+        // Whether the completion menu was on screen when the key was pressed.
+        let mut menu_open = Vec::with_capacity(key_budget);
+        let mut counted = 0;
         let mut unhandled = 0u64;
         let typing_started = Instant::now();
-        for index in 0..self.options.keystrokes {
-            let key = TYPED_KEYS[index % TYPED_KEYS.len()];
+        while counted < self.options.keystrokes && keys.len() < key_budget {
+            let key = typed_keys[keys.len() % typed_keys.len()];
             let keystroke =
                 Keystroke::parse(key).map_err(|error| format!("bad key `{key}`: {error}"))?;
             self.check_window(cx);
+            let open = server.as_ref().is_some_and(|server| server.menu_open(cx));
+            menu_open.push(open);
+            counted += usize::from(open || !popup);
             let at = Instant::now();
             let handled = self
                 .window
@@ -552,6 +614,13 @@ impl Harness {
         // Let the frame of the last keystroke reach the screen.
         sleep(cx, Duration::from_millis(500)).await;
         self.poll_frames();
+        if counted < self.options.keystrokes {
+            return Err(format!(
+                "the completion menu was open at only {counted} of {} keystrokes, {} are needed",
+                keys.len(),
+                self.options.keystrokes
+            ));
+        }
 
         let after = self
             .window
@@ -621,7 +690,38 @@ impl Harness {
         // Our own reading of the same run from the frame journal: every
         // keystroke tied to the frame that showed it.
         let samples = key_samples(&keys, self.frames.frames());
-        let measured: Vec<_> = samples.iter().flatten().collect();
+        let is_measured = |index: usize| menu_open[index] || !popup;
+        let measured: Vec<_> = samples
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| is_measured(*index))
+            .filter_map(|(_, sample)| sample.as_ref())
+            .collect();
+        let handling: Vec<f64> = handling
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| is_measured(*index))
+            .map(|(_, handling)| *handling)
+            .collect();
+        let keys_measured = handling.len();
+        let lsp = match server {
+            Some(server) => {
+                let shown: Vec<f64> = lsp::menu_shown_latencies(
+                    &keys,
+                    &server.menu_opened_at(),
+                    self.frames.frames(),
+                )
+                .into_iter()
+                .map(millis)
+                .collect();
+                let mut lsp = server.finish(cx).await;
+                lsp["keystrokes_with_menu_open"] =
+                    json!(menu_open.iter().filter(|open| **open).count());
+                lsp["key_to_menu_frame_ms"] = summary_json(summarize(&shown));
+                lsp
+            }
+            None => Value::Null,
+        };
         let series = |pick: &dyn Fn(&super::frames::KeySample) -> Option<Duration>| {
             let values: Vec<f64> = measured
                 .iter()
@@ -633,8 +733,10 @@ impl Harness {
 
         Ok(json!({
             "keystrokes_sent": keys.len(),
+            "keystrokes_measured": keys_measured,
             "keystrokes_unhandled": unhandled,
-            "typed_sequence": TYPED_KEYS.join(" "),
+            "typed_sequence": typed_keys.join(" "),
+            "lsp": lsp,
             "key_pause_ms": [millis(KEY_PAUSE_MIN), millis(KEY_PAUSE_MAX)],
             "typing_took_ms": millis(typing_took),
             "highlighted": highlighted,
@@ -652,7 +754,7 @@ impl Harness {
             },
             "trace": {
                 "keystrokes_with_frame": measured.len(),
-                "keystrokes_without_frame": samples.len() - measured.len(),
+                "keystrokes_without_frame": keys_measured - measured.len(),
                 "latency_ms": series(&|sample| Some(sample.latency)),
                 "key_handling_ms": summary_json(summarize(&handling)),
                 "wait_for_draw_ms": series(&|sample| Some(sample.wait_for_draw)),
@@ -918,6 +1020,7 @@ impl Harness {
             .unwrap_or(Value::Null);
         json!({
             "pid": std::process::id(),
+            "lsp_mode": self.options.lsp.map(LspMode::name),
             "debug_build": cfg!(debug_assertions),
             "power": power,
             "window": window,

@@ -1,0 +1,113 @@
+{
+ "idle": {
+  "power": {
+   "power_mode": "Unknown",
+   "thermal_state": "Nominal"
+  },
+  "keystrokes": 500,
+  "latency_ms": {
+   "count": 500,
+   "min": 4.159,
+   "median": 16.16,
+   "p90": 20.608,
+   "p95": 21.519,
+   "p99": 22.311,
+   "max": 32.796,
+   "mean": 14.883
+  },
+  "key_handling_ms": {
+   "count": 500,
+   "min": 3.08,
+   "median": 12.107,
+   "p90": 15.259,
+   "p95": 16.501,
+   "p99": 18.448,
+   "max": 28.546,
+   "mean": 10.869
+  },
+  "draw_duration_ms": {
+   "count": 514,
+   "min": 0.905,
+   "p50": 2.716,
+   "p90": 4.202,
+   "p95": 4.461,
+   "p99": 5.042,
+   "max": 8.139,
+   "mean": 2.843
+  }
+ },
+ "one-busy-core": {
+  "power": {
+   "power_mode": "Unknown",
+   "thermal_state": "Nominal"
+  },
+  "keystrokes": 500,
+  "latency_ms": {
+   "count": 500,
+   "min": 3.786,
+   "median": 6.242,
+   "p90": 9.422,
+   "p95": 9.542,
+   "p99": 11.23,
+   "max": 13.531,
+   "mean": 6.591
+  },
+  "key_handling_ms": {
+   "count": 500,
+   "min": 2.919,
+   "median": 3.213,
+   "p90": 3.469,
+   "p95": 3.676,
+   "p99": 8.715,
+   "max": 9.521,
+   "mean": 3.456
+  },
+  "draw_duration_ms": {
+   "count": 516,
+   "min": 0.72,
+   "p50": 0.969,
+   "p90": 1.105,
+   "p95": 1.169,
+   "p99": 1.287,
+   "max": 1.443,
+   "mean": 0.98
+  }
+ },
+ "idle-again": {
+  "power": {
+   "power_mode": "Unknown",
+   "thermal_state": "Nominal"
+  },
+  "keystrokes": 500,
+  "latency_ms": {
+   "count": 500,
+   "min": 4.563,
+   "median": 16.845,
+   "p90": 20.973,
+   "p95": 21.472,
+   "p99": 22.785,
+   "max": 28.478,
+   "mean": 15.696
+  },
+  "key_handling_ms": {
+   "count": 500,
+   "min": 2.735,
+   "median": 12.785,
+   "p90": 15.939,
+   "p95": 17.042,
+   "p99": 18.683,
+   "max": 24.235,
+   "mean": 11.653
+  },
+  "draw_duration_ms": {
+   "count": 521,
+   "min": 1.014,
+   "p50": 3.236,
+   "p90": 4.272,
+   "p95": 4.461,
+   "p99": 5.067,
+   "max": 5.98,
+   "mean": 3.012
+  }
+ }
+}
