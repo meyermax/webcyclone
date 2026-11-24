@@ -8,13 +8,15 @@ quit = "Quit"
 
 [cli]
 help = """
-Usage: webcyclone [PROJECT_DIR]
+Usage: webcyclone [OPTIONS] [PROJECT_DIR]
 
   PROJECT_DIR    project directory to open (default: current directory)
 
 Options:
-  -h, --help     print this help
-  -V, --version  print the version"""
+  -h, --help            print this help
+  -V, --version         print the version
+      --report-startup  print a line when the first frame is shown and when the
+                        project is shown (for benchmarks)"""
 version = "webcyclone %{version}"
 error = "error: %{reason}"
 unknown_option = "unknown option `%{option}`"

@@ -210,7 +210,8 @@ impl SettingsHandler for Sample {
 1. Каталог `crates/builtin/<имя>`, пакет `webcyclone-builtin-<имя>`; из наших крейтов он зависит только от `webcyclone-plugin-api` (AR-3, проверяет тест).
 2. Feature `builtin-<имя>` в `crates/app/Cargo.toml` и в `default`, строка в `crates/app/src/builtin.rs`.
 3. Тексты в `locales/en.toml` и `build.rs`, как у соседних плагинов (`docs/decisions/0005`).
-4. Новое действие само попадает в сценарный тест приёмки `crates/app/tests/application/scenario.rs`. Тест сравнивает всё, что видит пользователь (`State` в `support.rs`); если действие меняет что-то ещё, допишите это туда.
+4. Приложение собирается и проходит тесты и без нового плагина: это шаги AR-1 в `scripts/ci.sh`. Тест, которому нужен именно этот плагин, в сборке без него пропускается (`cfg_attr(not(feature = …), ignore = …)`, образцы — в `crates/app/tests/application`), остальные обходят его часть по константе вида `HAS_TREE` из `support.rs`.
+5. Новое действие само попадает в сценарный тест приёмки `crates/app/tests/application/scenario.rs`. Тест сравнивает всё, что видит пользователь (`State` в `support.rs`); если действие меняет что-то ещё, допишите это туда.
 
 ## Службы ядра
 

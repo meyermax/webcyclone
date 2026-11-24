@@ -1,0 +1,4 @@
+date	commit	machine	system	power	load average	idle, %	window	repeated launches	startup, ms	startup min	startup max	before main, ms	memory, MiB	memory min	memory max	without graphics, MiB	without graphics min	without graphics max	peak, MiB	peak min	peak max
+2026-11-24T17:32:23+0500	197108d	Mac16,8, Apple M4 Pro	macOS 26.2	AC Power, high power mode	21.4	59	1440x900@2	0	320.1	278.0	353.7	24.4	96.8	77.0	98.0	29.4	28.8	29.9	203.2	183.3	204.3
+2026-11-24T17:43:14+0500	197108d	Mac16,8, Apple M4 Pro	macOS 26.2	AC Power, high power mode	9.4	74	1440x900@2	0	331.4	277.0	362.4	24.2	97.2	76.8	97.4	29.2	28.9	29.3	203.6	183.3	203.7
+2026-11-24T17:44:22+0500	197108d	Mac16,8, Apple M4 Pro	macOS 26.2	AC Power, high power mode	6.4	70	1440x900@2	0	331.9	288.2	368.6	23.2	77.5	77.0	97.3	29.3	28.9	29.6	183.9	183.3	203.6

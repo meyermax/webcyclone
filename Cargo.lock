@@ -7937,6 +7937,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "webcyclone-app-benchmark"
+version = "0.1.0"
+dependencies = [
+ "tempfile",
+]
+
+[[package]]
 name = "webcyclone-builtin-project-tree"
 version = "0.1.0"
 dependencies = [

@@ -9,8 +9,8 @@ use webcyclone_core::{
 use webcyclone_ui::{FIND_ACTION, THEME_SETTING, tool_window_element_id};
 
 use crate::support::{
-    FILE, Log, Profile, TOGGLE_THEME, TOGGLE_TREE, TREE, binding, command, test_plugin,
-    user_binding,
+    FILE, HAS_THEMES, HAS_TREE, Log, Profile, TOGGLE_THEME, TOGGLE_TREE, TREE, binding, command,
+    test_plugin, user_binding,
 };
 
 const NOTHING: [&str; 0] = [];
@@ -21,7 +21,7 @@ fn ar4_the_window_does_not_wait_for_the_files(cx: &mut TestAppContext) {
     let profile = Profile::new();
     let text = "[ui]\ntheme = \"themes.dark\"\n";
     std::fs::write(profile.settings(), text).unwrap();
-    std::fs::write(profile.keymap(), user_binding("f6", TOGGLE_TREE)).unwrap();
+    std::fs::write(profile.keymap(), user_binding("f6", FIND_ACTION)).unwrap();
 
     let running = profile.start_and_look(profile.startup(), cx);
     // The executor of the test has run no task yet.
@@ -30,18 +30,22 @@ fn ar4_the_window_does_not_wait_for_the_files(cx: &mut TestAppContext) {
     assert!(is_visible);
     assert_eq!(running.setting(THEME_SETTING), Value::from(""));
     assert!(!running.theme().is_dark());
-    assert_ne!(running.shortcut(TOGGLE_TREE).to_string(), "f6");
+    let shortcut = running.shortcut(FIND_ACTION).to_string();
     assert!(
-        !running.shortcut(FIND_ACTION).to_string().is_empty(),
+        !shortcut.is_empty() && shortcut != "f6",
         "the default keymap is there"
     );
-    assert_eq!(running.rows(TREE).unwrap(), NOTHING, "the panel is there");
+    if HAS_TREE {
+        assert_eq!(running.rows(TREE).unwrap(), NOTHING, "the panel is there");
+    }
 
     running.settle();
     assert_eq!(running.setting(THEME_SETTING), Value::from("themes.dark"));
-    assert!(running.theme().is_dark());
-    assert_eq!(running.shortcut(TOGGLE_TREE).to_string(), "f6");
-    assert_eq!(running.rows(TREE).unwrap(), ["src"]);
+    assert_eq!(running.theme().is_dark(), HAS_THEMES);
+    assert_eq!(running.shortcut(FIND_ACTION).to_string(), "f6");
+    if HAS_TREE {
+        assert_eq!(running.rows(TREE).unwrap(), ["src"]);
+    }
     assert_eq!(running.messages(), NOTHING);
 }
 
@@ -55,7 +59,11 @@ fn ar1_the_plugins_of_the_core_and_of_the_build_are_registered(cx: &mut TestAppC
             plugin.id.to_string()
         })
         .collect();
-    assert_eq!(plugins, ["app", "editor", "project-tree", "themes", "ui"]);
+    let mut expected = vec!["app", "editor", "ui"];
+    expected.extend(HAS_TREE.then_some("project-tree"));
+    expected.extend(HAS_THEMES.then_some("themes"));
+    expected.sort_unstable();
+    assert_eq!(plugins, expected);
     for plugin in plugins {
         let stats = running.app.registry.stats(&plugin).unwrap();
         assert_eq!(stats.errors, 0, "{plugin}: {:?}", stats.last_error);
@@ -101,18 +109,25 @@ fn rel1_the_application_starts_without_a_configuration_directory(cx: &mut TestAp
     assert!(messages[0].contains("the home directory of the user is not known"));
     assert!(messages[0].contains("To fix it: set WEBCYCLONE_CONFIG_DIR"));
 
-    running.press_shortcut(TOGGLE_TREE);
-    assert!(running.context().has_value("tool-window", TREE));
-    // There is nowhere to keep the choice.
-    running.execute(TOGGLE_THEME, Vec::new());
-    assert!(!running.theme().is_dark());
-    let messages = running.messages();
-    assert_eq!(messages.len(), 2, "{messages:?}");
-    let is_about_file = |message: &String| message.contains("there is no settings file");
-    assert!(messages.iter().any(is_about_file), "{messages:?}");
+    if HAS_TREE {
+        running.press_shortcut(TOGGLE_TREE);
+        assert!(running.context().has_value("tool-window", TREE));
+    }
+    if HAS_THEMES {
+        // There is nowhere to keep the choice.
+        running.execute(TOGGLE_THEME, Vec::new());
+        assert!(!running.theme().is_dark());
+        let messages = running.messages();
+        assert_eq!(messages.len(), 2, "{messages:?}");
+        let is_about_file = |message: &String| message.contains("there is no settings file");
+        assert!(messages.iter().any(is_about_file), "{messages:?}");
+    }
+    running.open_palette();
+    assert!(running.found().contains(&"Quit".to_owned()));
 }
 
 /// The settings of the project work without the ones of the user.
+#[cfg_attr(not(feature = "builtin-themes"), ignore = "needs the themes")]
 #[gpui_kit::test]
 fn ui6_the_settings_of_the_project_are_read_without_the_user(cx: &mut TestAppContext) {
     let profile = Profile::new();
@@ -146,9 +161,15 @@ fn rel1_the_application_starts_without_a_plugin_that_is_wrong(cx: &mut TestAppCo
     let messages = running.messages();
     assert_eq!(messages.len(), 1, "{messages:?}");
     assert!(messages[0].contains("foreign.one"), "{messages:?}");
-    assert_eq!(running.rows(TREE).unwrap(), ["src"]);
-    running.run_from_palette("toggle light and dark");
-    assert!(running.theme().is_dark());
+    if HAS_TREE {
+        assert_eq!(running.rows(TREE).unwrap(), ["src"]);
+    }
+    if HAS_THEMES {
+        running.run_from_palette("toggle light and dark");
+        assert!(running.theme().is_dark());
+    }
+    running.run_from_palette("quit");
+    assert_eq!(running.quits.get(), 1);
 }
 
 /// A contribution that does not work is told too: the plugin is there without it.
@@ -189,7 +210,7 @@ fn ag6_a_contribution_with_a_wrong_condition_is_told(cx: &mut TestAppContext) {
 fn rel1_the_application_starts_with_mistakes_in_the_files_of_the_user(cx: &mut TestAppContext) {
     let profile = Profile::new();
     std::fs::write(profile.settings(), "[ui]\ntheme = 5\n[gone]\nkey = 1\n").unwrap();
-    let keymap = user_binding("f6", TOGGLE_TREE) + "[[bindings]]\nkeys = \"Cmd+X\"\n";
+    let keymap = user_binding("f6", FIND_ACTION) + "[[bindings]]\nkeys = \"Cmd+X\"\n";
     std::fs::write(profile.keymap(), keymap).unwrap();
     let running = profile.start(cx);
 
@@ -207,7 +228,7 @@ fn rel1_the_application_starts_with_mistakes_in_the_files_of_the_user(cx: &mut T
 
     assert!(!running.theme().is_dark());
     running.press("f6");
-    assert!(running.context().has_value("tool-window", TREE));
+    assert!(running.is_palette_open());
 }
 
 #[gpui_kit::test]
@@ -250,6 +271,10 @@ fn rel1_what_is_wrong_at_the_start_stays_on_the_screen(cx: &mut TestAppContext) 
     assert_eq!(running.messages().len(), 1);
 }
 
+#[cfg_attr(
+    not(feature = "builtin-project-tree"),
+    ignore = "needs the project tree"
+)]
 #[gpui_kit::test]
 fn rel1_a_project_that_does_not_exist_is_told_in_the_tree(cx: &mut TestAppContext) {
     let profile = Profile::new();
@@ -264,8 +289,10 @@ fn rel1_a_project_that_does_not_exist_is_told_in_the_tree(cx: &mut TestAppContex
     });
     assert!(told.contains("there is no such directory"), "{told}");
     assert_eq!(running.messages(), NOTHING);
-    running.run_from_palette("toggle light");
-    assert!(running.theme().is_dark());
+    if HAS_THEMES {
+        running.run_from_palette("toggle light");
+        assert!(running.theme().is_dark());
+    }
 }
 
 /// There is nothing to open.
@@ -293,12 +320,10 @@ fn ui2_a_relative_project_is_found_from_the_current_directory(cx: &mut TestAppCo
         ..profile.startup()
     };
     let running = profile.start_with(startup, cx);
-    assert!(
-        running
-            .rows(TREE)
-            .unwrap()
-            .contains(&"Cargo.toml".to_owned())
-    );
+    if HAS_TREE {
+        let rows = running.rows(TREE).unwrap();
+        assert!(rows.contains(&"Cargo.toml".to_owned()), "{rows:?}");
+    }
     let cx = running.cx.borrow();
     let project = cx.read_entity(&running.app.main_window, |main_window, _| {
         main_window.project().to_owned()

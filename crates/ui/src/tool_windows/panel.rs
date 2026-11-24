@@ -124,6 +124,14 @@ impl ToolWindowPanel {
         }
     }
 
+    /// There is something of the plugin to show: neither a place for an answer nor an error.
+    pub(crate) fn has_content(&self) -> bool {
+        match &self.content {
+            Content::Elements(elements) => elements.has_content(),
+            Content::Text(load) => load.ready().is_some(),
+        }
+    }
+
     /// The plugin says that the content changed.
     pub(crate) fn refresh(&mut self, refresh: &Refresh, cx: &mut Context<Self>) {
         match (&mut self.content, refresh) {

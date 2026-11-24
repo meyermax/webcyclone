@@ -8,6 +8,8 @@ use rust_i18n::t;
 pub struct Options {
     /// The project directory, as given or the current directory.
     pub project: PathBuf,
+    /// Print how far the startup is, see [`crate::Milestone`].
+    pub report_startup: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,11 +40,16 @@ impl std::error::Error for ParseError {}
 /// Parses the arguments after the program name.
 pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Parsed, ParseError> {
     let mut positional = Vec::new();
+    let mut report_startup = false;
     for arg in args {
         // Only a directory may be not valid UTF-8: the lossy text just finds the options.
         match &*arg.to_string_lossy() {
             "-h" | "--help" => return Ok(Parsed::Help),
             "-V" | "--version" => return Ok(Parsed::Version),
+            "--report-startup" => {
+                report_startup = true;
+                continue;
+            }
             option if option.starts_with('-') => {
                 return Err(ParseError::UnknownOption(option.to_owned()));
             }
@@ -57,7 +64,10 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Parsed, ParseEr
     }
 
     let project = positional.pop().unwrap_or_else(|| PathBuf::from("."));
-    Ok(Parsed::Run(Options { project }))
+    Ok(Parsed::Run(Options {
+        project,
+        report_startup,
+    }))
 }
 
 /// The text of `--help`.
@@ -86,6 +96,7 @@ mod tests {
     fn run(project: &str) -> Result<Parsed, ParseError> {
         Ok(Parsed::Run(Options {
             project: PathBuf::from(project),
+            report_startup: false,
         }))
     }
 
@@ -106,8 +117,25 @@ mod tests {
             parse([dir.clone()]),
             Ok(Parsed::Run(Options {
                 project: PathBuf::from(dir),
+                report_startup: false,
             }))
         );
+    }
+
+    #[test]
+    fn qa1_cli_reports_the_startup_only_when_it_is_asked_to() {
+        for args in [
+            &["--report-startup", "/work/app"][..],
+            &["/work/app", "--report-startup"],
+        ] {
+            let expected = Options {
+                project: PathBuf::from("/work/app"),
+                report_startup: true,
+            };
+            assert_eq!(parse_strs(args), Ok(Parsed::Run(expected)));
+        }
+        assert_eq!(parse_strs(&["/work/app"]), run("/work/app"));
+        assert!(parse_strs(&["--report-startup=1"]).is_err());
     }
 
     #[test]
@@ -134,11 +162,11 @@ mod tests {
     #[test]
     fn cli_texts_come_from_the_string_resources() {
         assert!(
-            help().starts_with("Usage: webcyclone [PROJECT_DIR]\n"),
+            help().starts_with("Usage: webcyclone [OPTIONS] [PROJECT_DIR]\n"),
             "{}",
             help()
         );
-        for option in ["--help", "--version"] {
+        for option in ["--help", "--version", "--report-startup"] {
             assert!(
                 help().contains(option),
                 "{option} is documented: {}",

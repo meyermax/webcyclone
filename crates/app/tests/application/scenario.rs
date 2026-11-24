@@ -12,7 +12,9 @@ use std::{
 use gpui_kit::TestAppContext;
 use webcyclone_core::{CommandInfo, ContextKeys, Source};
 
-use crate::support::{FILE, Profile, Running, State, TREE, user_binding};
+use crate::support::{
+    FILE, HAS_THEMES, HAS_TREE, Profile, Running, State, TREE, plugins_with_actions, user_binding,
+};
 
 /// Where the user may be when they run an action.
 #[derive(Clone, Copy, Debug)]
@@ -23,7 +25,12 @@ enum Place {
 }
 
 impl Place {
-    const ALL: [Self; 3] = [Self::Window, Self::ToolWindow, Self::Editor];
+    /// The tree is the only tool window, so a build without it has no such place.
+    fn all() -> impl Iterator<Item = Self> {
+        let all = [Self::Window, Self::ToolWindow, Self::Editor];
+        all.into_iter()
+            .filter(|place| HAS_TREE || !matches!(place, Self::ToolWindow))
+    }
 
     /// Starts an application and goes there.
     fn start(self, profile: &Rc<Profile>, cx: &TestAppContext) -> Running {
@@ -43,12 +50,11 @@ fn place_where(
     cx: &TestAppContext,
     holds: impl Fn(&Running, &ContextKeys) -> bool,
 ) -> Place {
-    let mut places = Place::ALL.into_iter();
-    let place = places.find(|place| {
+    let place = Place::all().find(|place| {
         let running = place.start(&Profile::new(), cx);
         holds(&running, &running.context())
     });
-    place.unwrap_or_else(|| panic!("{what} works in none of {:?}", Place::ALL))
+    place.unwrap_or_else(|| panic!("{what} works in none of the places"))
 }
 
 fn place_of(action: &str, cx: &TestAppContext) -> Place {
@@ -64,7 +70,7 @@ fn actions(cx: &TestAppContext) -> Vec<CommandInfo> {
         .runner
         .catalog()
         .actions(&ContextKeys::new(), "en");
-    assert!(actions.len() >= 4, "{actions:?}");
+    assert!(actions.len() >= plugins_with_actions(), "{actions:?}");
     actions
 }
 
@@ -134,7 +140,7 @@ fn ui1_every_action_with_a_default_shortcut_runs_by_it(cx: &mut TestAppContext) 
     let sources: Vec<_> = bindings.iter().map(|binding| &binding.source).collect();
     assert!(sources.contains(&&Source::Default), "{sources:?}");
     let of_plugins = |source: &&Source| matches!(source, Source::Plugin(_));
-    assert!(sources.iter().any(of_plugins), "{sources:?}");
+    assert_eq!(sources.iter().any(of_plugins), HAS_TREE, "{sources:?}");
 
     for binding in bindings {
         let (action, keys) = (&binding.command, &binding.keys);
@@ -164,7 +170,7 @@ fn ui1_every_action_runs_by_a_shortcut_of_the_user(cx: &mut TestAppContext) {
         with_shortcuts.map(|action| action.id.clone()).collect()
     };
     assert!(
-        with_shortcuts.len() < actions.len(),
+        with_shortcuts.len() < actions.len() || !HAS_THEMES,
         "some action has no shortcut by default: {with_shortcuts:?}"
     );
 
@@ -231,5 +237,5 @@ fn ar1_without_a_plugin_its_actions_are_not_in_the_palette(cx: &mut TestAppConte
         assert!(running.context().contains("editor"));
         assert_eq!(running.messages(), [""; 0], "without {plugin}");
     }
-    assert!(plugins.len() >= 4, "{plugins:?}");
+    assert!(plugins.len() >= plugins_with_actions(), "{plugins:?}");
 }
