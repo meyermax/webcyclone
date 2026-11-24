@@ -47,7 +47,7 @@ fn used_keys(source: &str) -> Result<BTreeSet<String>, String> {
     Ok(keys)
 }
 
-/// The keys that a built-in plugin names in its contributions (`title-key` and the like). The other
+/// The keys that a plugin names in its contributions (`title-key` and the like). The other
 /// direction, a key without a text, is an error of the registry.
 fn contributed_keys(resources: &BTreeSet<String>, sources: &[String]) -> BTreeSet<String> {
     let named = |key: &&String| {
@@ -117,10 +117,12 @@ fn qa4_every_used_string_has_an_english_text_and_every_text_is_used() {
         for key in used.difference(&resources) {
             problems.push(format!("{}: no text for `{key}`", locale.display()));
         }
-        if dir
+        let is_builtin = dir
             .parent()
-            .is_some_and(|dir| dir.ends_with("crates/builtin"))
-        {
+            .is_some_and(|dir| dir.ends_with("crates/builtin"));
+        // The crates of the core that register a plugin of their own.
+        let is_core_plugin = dir.ends_with("crates/ui") || dir.ends_with("crates/editor");
+        if is_builtin || is_core_plugin {
             used.extend(contributed_keys(&resources, &sources));
         }
         for key in resources.difference(&used) {

@@ -10,8 +10,8 @@ Other third-party materials are described in `NOTICE`.
 
 | License | Crates |
 | --- | --- |
-| Apache License 2.0 (`Apache-2.0`) | 440 |
-| MIT License (`MIT`) | 142 |
+| Apache License 2.0 (`Apache-2.0`) | 441 |
+| MIT License (`MIT`) | 150 |
 | Unicode License v3 (`Unicode-3.0`) | 24 |
 | BSD 3-Clause "New" or "Revised" License (`BSD-3-Clause`) | 9 |
 | ISC License (`ISC`) | 4 |
@@ -3060,6 +3060,7 @@ Software.
 - [hex 0.4.3](https://github.com/KokaKiwi/rust-hex) by KokaKiwi <kokakiwi@kokakiwi.net>
 - [quick-error 2.0.1](http://github.com/tailhook/quick-error) by Paul Colomiets <paul@colomiets.name>, Colin Kiegel <kiegel@gmx.de>
 - [serde_spanned 0.6.9](https://github.com/toml-rs/toml)
+- [streaming-iterator 0.1.9](https://github.com/sfackler/streaming-iterator) by Steven Fackler <sfackler@gmail.com>
 - [toml 0.8.23](https://github.com/toml-rs/toml)
 - [toml_datetime 0.6.11](https://github.com/toml-rs/toml)
 - [toml_edit 0.22.27](https://github.com/toml-rs/toml)
@@ -12523,6 +12524,12 @@ SOFTWARE.
 - [rust-i18n-support 4.2.4](https://github.com/longbridge/rust-i18n)
 - [seahash 4.1.0](https://gitlab.redox-os.org/redox-os/seahash) by ticki <ticki@users.noreply.github.com>, Tom Almeida <tom@tommoa.me>
 - [taffy 0.15.1](https://github.com/DioxusLabs/taffy) by Alice Cecile <alice.i.cecile@gmail.com>, Johnathan Kelley <jkelleyrtp@gmail.com>, Nico Burns <nico@nicoburns.com>
+- [tree-sitter-css 0.23.2](https://github.com/tree-sitter/tree-sitter-css) by Max Brunsfeld <maxbrunsfeld@gmail.com>, Amaan Qureshi <amaanq12@gmail.com>
+- [tree-sitter-html 0.23.2](https://github.com/tree-sitter/tree-sitter-html) by Max Brunsfeld <maxbrunsfeld@gmail.com>, Amaan Qureshi <amaanq12@gmail.com>
+- [tree-sitter-javascript 0.23.1](https://github.com/tree-sitter/tree-sitter-javascript) by Max Brunsfeld <maxbrunsfeld@gmail.com>, Amaan Qureshi <amaanq12@gmail.com>
+- [tree-sitter-json 0.24.8](https://github.com/tree-sitter/tree-sitter-json) by Max Brunsfeld <maxbrunsfeld@gmail.com>, Amaan Qureshi <amaanq12@gmail.com>
+- [tree-sitter-md 0.5.4](https://github.com/tree-sitter-grammars/tree-sitter-markdown) by MDeiml
+- [tree-sitter-typescript 0.23.2](https://github.com/tree-sitter/tree-sitter-typescript) by Max Brunsfeld <maxbrunsfeld@gmail.com>, Amaan Qureshi <amaanq12@gmail.com>
 - [xim-ctext 0.3.0](https://github.com/Riey/xim-rs) by Riey <creeper844@gmail.com>
 - [xim-parser 0.2.2](https://github.com/Riey/xim-rs) by Riey <creeper844@gmail.com>
 
@@ -13029,6 +13036,36 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+````
+
+### MIT License (`MIT`)
+
+- [tree-sitter-language 0.1.9](https://github.com/tree-sitter/tree-sitter) by Max Brunsfeld <maxbrunsfeld@gmail.com>, Amaan Qureshi <amaanq12@gmail.com>
+- [tree-sitter 0.26.13](https://github.com/tree-sitter/tree-sitter) by Max Brunsfeld <maxbrunsfeld@gmail.com>, Amaan Qureshi <amaanq12@gmail.com>
+
+````text
+The MIT License (MIT)
+
+Copyright (c) 2018 Max Brunsfeld
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ````
 

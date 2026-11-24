@@ -1,0 +1,554 @@
+//! The panel of one tool window: asks the plugin for the content, draws it and tells the plugin what
+//! the user does (AR-5). Nothing here waits for the plugin (AR-4).
+
+use std::{ops::Range, sync::Arc};
+
+use gpui_kit::{
+    AnyElement, App, AppContext as _, ClickEvent, Context, ElementId, EventEmitter, FocusHandle,
+    Focusable, InteractiveElement as _, IntoElement, KeyBinding, ListHorizontalSizingBehavior,
+    ParentElement as _, Pixels, Render, Role, ScrollStrategy, SharedString,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, UniformListScrollHandle,
+    Window,
+    base::actions::{Confirm, SelectDown, SelectLeft, SelectRight, SelectUp},
+    component::{
+        ActiveTheme as _, Icon, IconName, Sizable as _,
+        dock::{BasePanel, Panel, PanelEvent},
+        scroll::ScrollableElement as _,
+    },
+    div,
+    prelude::FluentBuilder as _,
+    px, uniform_list,
+};
+use rust_i18n::t;
+use webcyclone_core::{
+    Call, Calls, Entry, ErrorCode,
+    api::{
+        errors::ApiError,
+        tool_windows::{ContentKind, ToolWindow, ToolWindowEvent},
+    },
+};
+
+use super::{
+    elements::{Elements, Level, Request, RowView},
+    load::Load,
+    service::Refresh,
+};
+use crate::key_contexts;
+
+const ROW_HEIGHT: Pixels = px(24.);
+const INDENT: Pixels = px(14.);
+const PADDING: Pixels = px(8.);
+const CHEVRON: Pixels = px(16.);
+
+/// Element id of the panel of a tool window.
+pub fn tool_window_element_id(id: &str) -> ElementId {
+    ElementId::Name(format!("tool-window:{id}").into())
+}
+
+/// The keys that work inside a tool window.
+pub(crate) fn init(cx: &mut App) {
+    let context = Some(key_contexts::TOOL_WINDOW);
+    cx.bind_keys([
+        KeyBinding::new("up", SelectUp, context),
+        KeyBinding::new("down", SelectDown, context),
+        KeyBinding::new("left", SelectLeft, context),
+        KeyBinding::new("right", SelectRight, context),
+        KeyBinding::new("enter", Confirm { secondary: false }, context),
+    ]);
+}
+
+pub struct ToolWindowPanel {
+    entry: Arc<Entry<ToolWindow>>,
+    title: SharedString,
+    calls: Calls,
+    focus: FocusHandle,
+    /// It is the tab in front of an open dock. The content is asked for only then.
+    is_displayed: bool,
+    content: Content,
+    scroll: UniformListScrollHandle,
+}
+
+enum Content {
+    /// A tree or a list.
+    Elements(Box<Elements>),
+    Text(Load<Text>),
+}
+
+/// The text of a window by lines: only the visible ones are drawn.
+#[derive(Default)]
+struct Text {
+    lines: Vec<SharedString>,
+    longest: usize,
+}
+
+impl Text {
+    fn new(text: &str) -> Self {
+        let lines: Vec<SharedString> = text.lines().map(SharedString::new).collect();
+        let longest = lines.iter().enumerate().max_by_key(|(_, line)| line.len());
+        let longest = longest.map_or(0, |(index, _)| index);
+        Self { lines, longest }
+    }
+}
+
+impl ToolWindowPanel {
+    pub(crate) fn new(entry: Arc<Entry<ToolWindow>>, calls: Calls, cx: &mut Context<Self>) -> Self {
+        let title = calls.registry().text(
+            entry.plugin.as_str(),
+            &entry.value.title_key,
+            &rust_i18n::locale(),
+        );
+        let content = match entry.value.content {
+            ContentKind::Tree | ContentKind::List => Content::Elements(Box::new(Elements::new())),
+            ContentKind::Text => Content::Text(Load::default()),
+        };
+        Self {
+            entry,
+            title: title.into(),
+            calls,
+            focus: cx.focus_handle(),
+            is_displayed: false,
+            content,
+            scroll: UniformListScrollHandle::new(),
+        }
+    }
+
+    pub(crate) fn tool_window(&self) -> &ToolWindow {
+        &self.entry.value
+    }
+
+    /// How many rows the content has, the ones out of view too.
+    pub fn row_count(&self) -> usize {
+        match &self.content {
+            Content::Elements(elements) => elements.row_count(),
+            Content::Text(load) => load.ready().map_or(0, |text| text.lines.len()),
+        }
+    }
+
+    /// The plugin says that the content changed.
+    pub(crate) fn refresh(&mut self, refresh: &Refresh, cx: &mut Context<Self>) {
+        match (&mut self.content, refresh) {
+            (Content::Elements(elements), Refresh::Window) => elements.refresh(None),
+            (Content::Elements(elements), Refresh::Nodes(parents)) => {
+                for parent in parents {
+                    elements.refresh(Some(parent));
+                }
+            }
+            (Content::Text(load), Refresh::Window | Refresh::Nodes(_)) => load.refresh(),
+        }
+        self.changed(cx);
+    }
+
+    /// Asks for what has to be shown and is not there.
+    fn changed(&mut self, cx: &mut Context<Self>) {
+        match &mut self.content {
+            Content::Elements(elements) => {
+                let garbage = elements.take_garbage();
+                if !garbage.is_empty() {
+                    cx.background_spawn(async move { drop(garbage) }).detach();
+                }
+                if self.is_displayed {
+                    for request in elements.take_requests() {
+                        self.request_level(request, cx);
+                    }
+                }
+            }
+            Content::Text(load) => {
+                if self.is_displayed && (load.is_missing() || load.is_outdated()) {
+                    load.ask();
+                    self.request_text(cx);
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    fn request_level(&self, request: Request, cx: &mut Context<Self>) {
+        let window = &self.entry.value.id;
+        match self.entry.value.content {
+            ContentKind::List => {
+                let call = self.calls.list_items(window);
+                self.receive(call, Level::of_items, cx, move |this, level| {
+                    this.level_loaded(request, level);
+                });
+            }
+            ContentKind::Tree | ContentKind::Text => {
+                let call = self.calls.tree_children(window, request.parent.as_deref());
+                self.receive(call, Level::of_nodes, cx, move |this, level| {
+                    this.level_loaded(request, level);
+                });
+            }
+        }
+    }
+
+    fn request_text(&self, cx: &mut Context<Self>) {
+        let call = self.calls.text(&self.entry.value.id);
+        let prepare = |text: String| Text::new(&text);
+        self.receive(call, prepare, cx, |this, text| {
+            if let Content::Text(load) = &mut this.content {
+                load.answer(text);
+            }
+        });
+    }
+
+    fn level_loaded(&mut self, request: Request, level: Result<Level, SharedString>) {
+        if let Content::Elements(elements) = &mut self.content {
+            elements.loaded(request, level);
+        }
+    }
+
+    /// Takes the answer of the plugin when it comes; `prepare` runs off the main thread.
+    fn receive<T: Send + 'static, P: Send + 'static>(
+        &self,
+        call: Result<Call<T>, ApiError>,
+        prepare: fn(T) -> P,
+        cx: &mut Context<Self>,
+        done: impl FnOnce(&mut Self, Result<P, SharedString>) + 'static,
+    ) {
+        let answer = cx.background_spawn(async move { call?.await.map(prepare) });
+        cx.spawn(async move |this, cx| {
+            let answer = answer.await.map_err(|error| failure(&error));
+            // The window may be gone.
+            let _ = this.update(cx, |this, cx| {
+                done(this, answer);
+                this.changed(cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Does something with the elements and tells the plugin about it.
+    fn act(
+        &mut self,
+        cx: &mut Context<Self>,
+        act: impl FnOnce(&mut Elements) -> Option<ToolWindowEvent>,
+    ) {
+        let Content::Elements(elements) = &mut self.content else {
+            return;
+        };
+        let event = act(elements);
+        if let Some(row) = elements.selected_row()
+            && event.is_some()
+        {
+            self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+        }
+        if let Some(event) = event {
+            self.send(event);
+        }
+        self.changed(cx);
+    }
+
+    /// The error, if there is one, is in the statistics of the plugin.
+    fn send(&self, event: ToolWindowEvent) {
+        if let Ok(call) = self.calls.tool_window_event(&self.entry.value.id, event) {
+            call.detach();
+        }
+    }
+
+    /// Enter or a double click: the plugin decides what it means, an expandable element is expanded or
+    /// collapsed too.
+    fn activate(&mut self, row: usize, cx: &mut Context<Self>) {
+        let Content::Elements(elements) = &self.content else {
+            return;
+        };
+        let Some(element) = elements.element_at(row) else {
+            return;
+        };
+        self.send(ToolWindowEvent::Activated(element.id.to_string()));
+        if element.expandable {
+            self.act(cx, |elements| elements.toggle(row));
+        }
+    }
+
+    fn on_confirm(&mut self, _: &Confirm, _: &mut Window, cx: &mut Context<Self>) {
+        if let Content::Elements(elements) = &self.content
+            && let Some(row) = elements.selected_row()
+        {
+            self.activate(row, cx);
+        }
+    }
+
+    /// The rows may have changed since they were drawn, so the element is found by its id.
+    fn on_click(&mut self, id: &str, event: &ClickEvent, cx: &mut Context<Self>) {
+        let Content::Elements(elements) = &self.content else {
+            return;
+        };
+        let Some(row) = elements.row_of(id) else {
+            return;
+        };
+        self.act(cx, |elements| elements.select(row));
+        if event.click_count() == 2 {
+            self.activate(row, cx);
+        }
+    }
+
+    fn on_chevron_click(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.act(cx, |elements| {
+            let row = elements.row_of(id)?;
+            elements.toggle(row)
+        });
+    }
+
+    fn render_elements(&self, elements: &Elements, cx: &mut Context<Self>) -> AnyElement {
+        match (elements.row_count(), elements.row(0)) {
+            (1, Some(RowView::Loading { .. })) => return loading(cx),
+            (1, Some(RowView::Failed { reason, .. })) => return failed(reason.clone(), cx),
+            (1, Some(RowView::Empty)) => return empty(cx),
+            _ => {}
+        }
+        let is_tree = self.entry.value.content == ContentKind::Tree;
+        let rows = cx.processor(|this, rows: Range<usize>, _, cx| {
+            let Content::Elements(elements) = &this.content else {
+                return Vec::new();
+            };
+            let rows = rows.filter_map(|row| this.render_row(elements, row, cx));
+            rows.collect()
+        });
+        div()
+            .id("elements")
+            .size_full()
+            .role(if is_tree { Role::Tree } else { Role::List })
+            .child(
+                uniform_list("rows", elements.row_count(), rows)
+                    .track_scroll(&self.scroll)
+                    .size_full(),
+            )
+            .vertical_scrollbar(&self.scroll)
+            .into_any_element()
+    }
+
+    fn render_row(
+        &self,
+        elements: &Elements,
+        row: usize,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let is_tree = self.entry.value.content == ContentKind::Tree;
+        let theme = cx.theme();
+        let base = |depth: usize| {
+            div()
+                .id(row)
+                .test_support()
+                .h(ROW_HEIGHT)
+                .w_full()
+                .flex()
+                .items_center()
+                .pl(PADDING + INDENT * depth as f32)
+                .pr(PADDING)
+        };
+        Some(
+            match elements.row(row)? {
+                RowView::Element {
+                    element,
+                    depth,
+                    expanded,
+                    selected,
+                } => {
+                    let id = element.id.clone();
+                    let chevron = element.expandable.then(|| {
+                        let id = id.clone();
+                        let icon = if expanded {
+                            IconName::ChevronDown
+                        } else {
+                            IconName::ChevronRight
+                        };
+                        div()
+                            .id("chevron")
+                            .test_support()
+                            .child(Icon::new(icon).xsmall())
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.on_chevron_click(&id, cx);
+                            }))
+                    });
+                    base(depth)
+                        .role(if is_tree {
+                            Role::TreeItem
+                        } else {
+                            Role::ListItem
+                        })
+                        .aria_label(element.label.clone())
+                        .aria_selected(selected)
+                        .when(element.expandable, |row| row.aria_expanded(expanded))
+                        .when(selected, |row| row.bg(theme.list_active))
+                        .when(!selected, |row| {
+                            let hover = theme.list_hover;
+                            row.hover(move |row| row.bg(hover))
+                        })
+                        .when(is_tree, |row| {
+                            let place = div().w(CHEVRON).flex_none().children(chevron);
+                            row.child(place)
+                        })
+                        .child(div().min_w_0().truncate().child(element.label.clone()))
+                        .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                            this.on_click(&id, event, cx);
+                        }))
+                }
+                RowView::Loading { depth } => {
+                    let text: SharedString = t!("tool_windows.loading").into();
+                    base(depth)
+                        .pl(PADDING + INDENT * depth as f32 + CHEVRON)
+                        .role(Role::Status)
+                        .aria_label(text.clone())
+                        .text_color(theme.muted_foreground)
+                        .child(text)
+                }
+                RowView::Failed { depth, reason } => base(depth)
+                    .pl(PADDING + INDENT * depth as f32 + CHEVRON)
+                    .role(Role::Alert)
+                    .aria_label(reason.clone())
+                    .text_color(theme.danger)
+                    .child(div().min_w_0().truncate().child(reason.clone())),
+                RowView::Empty => base(0),
+            }
+            .into_any_element(),
+        )
+    }
+
+    fn render_text(&self, load: &Load<Text>, cx: &mut Context<Self>) -> AnyElement {
+        let text = match load.content() {
+            None => return loading(cx),
+            Some(Err(reason)) => return failed(reason.clone(), cx),
+            Some(Ok(text)) if text.lines.is_empty() => return empty(cx),
+            Some(Ok(text)) => text,
+        };
+        let lines = cx.processor(|this, lines: Range<usize>, _, _| {
+            let Content::Text(load) = &this.content else {
+                return Vec::new();
+            };
+            let text = load.ready();
+            let lines = lines.filter_map(|index| {
+                let line = text?.lines.get(index)?.clone();
+                Some(
+                    div()
+                        .id(index)
+                        .test_support()
+                        .role(Role::Paragraph)
+                        .aria_label(line.clone())
+                        .px(PADDING)
+                        .whitespace_nowrap()
+                        .child(line),
+                )
+            });
+            lines.collect()
+        });
+        div()
+            .id("text")
+            .size_full()
+            .py(PADDING / 2.)
+            .font_family(cx.theme().mono_font_family.clone())
+            .child(
+                uniform_list("lines", text.lines.len(), lines)
+                    .track_scroll(&self.scroll)
+                    .with_width_from_item(Some(text.longest))
+                    .with_horizontal_sizing_behavior(ListHorizontalSizingBehavior::Unconstrained)
+                    .size_full(),
+            )
+            .vertical_scrollbar(&self.scroll)
+            .into_any_element()
+    }
+}
+
+/// What the user reads when there is no content.
+fn failure(error: &ApiError) -> SharedString {
+    if error.code == ErrorCode::CallTimeout.as_str() {
+        return t!("tool_windows.timeout").into();
+    }
+    t!("tool_windows.failed", reason = error.message).into()
+}
+
+fn loading(cx: &App) -> AnyElement {
+    let color = cx.theme().muted_foreground;
+    message(Role::Status, t!("tool_windows.loading").into(), color)
+}
+
+fn empty(cx: &App) -> AnyElement {
+    let color = cx.theme().muted_foreground;
+    message(Role::Status, t!("tool_windows.empty").into(), color)
+}
+
+fn failed(reason: SharedString, cx: &App) -> AnyElement {
+    message(Role::Alert, reason, cx.theme().danger)
+}
+
+/// A text instead of the content.
+fn message(role: Role, text: SharedString, color: gpui_kit::Hsla) -> AnyElement {
+    div()
+        .id("message")
+        .test_support()
+        .role(role)
+        .aria_label(text.clone())
+        .p(PADDING)
+        .text_color(color)
+        .child(text)
+        .into_any_element()
+}
+
+impl EventEmitter<PanelEvent> for ToolWindowPanel {}
+
+impl Focusable for ToolWindowPanel {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl BasePanel for ToolWindowPanel {
+    fn panel_name(&self) -> &'static str {
+        "ToolWindow"
+    }
+
+    fn set_active(&mut self, active: bool, _: &mut Window, cx: &mut Context<Self>) {
+        self.is_displayed = active;
+        if !active {
+            return;
+        }
+        match &mut self.content {
+            Content::Elements(elements) => elements.retry(),
+            Content::Text(load) => load.retry(),
+        }
+        self.changed(cx);
+    }
+}
+
+impl Panel for ToolWindowPanel {
+    fn title(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        self.title.clone()
+    }
+
+    fn inner_padding(&self, _: &App) -> bool {
+        false
+    }
+}
+
+impl Render for ToolWindowPanel {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = match &self.content {
+            Content::Elements(elements) => self.render_elements(elements, cx),
+            Content::Text(load) => self.render_text(load, cx),
+        };
+        div()
+            .id(tool_window_element_id(&self.entry.value.id))
+            .test_support()
+            .role(Role::Region)
+            .aria_label(self.title.clone())
+            .key_context(key_contexts::tool_window(&self.entry.value))
+            .track_focus(&self.focus)
+            .on_action(cx.listener(|this, _: &SelectUp, _, cx| {
+                this.act(cx, Elements::select_previous);
+            }))
+            .on_action(cx.listener(|this, _: &SelectDown, _, cx| {
+                this.act(cx, Elements::select_next);
+            }))
+            .on_action(cx.listener(|this, _: &SelectLeft, _, cx| {
+                this.act(cx, Elements::collapse_selected);
+            }))
+            .on_action(cx.listener(|this, _: &SelectRight, _, cx| {
+                this.act(cx, Elements::expand_selected);
+            }))
+            .on_action(cx.listener(Self::on_confirm))
+            .size_full()
+            .text_sm()
+            .bg(cx.theme().sidebar)
+            .text_color(cx.theme().sidebar_foreground)
+            .child(content)
+    }
+}

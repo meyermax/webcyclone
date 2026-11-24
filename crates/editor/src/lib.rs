@@ -1,5 +1,11 @@
-//! The editor: tabs, splits and the text area. Filled starting with step 5 of stage 1.
+//! Editor tabs. The editor itself is the one of gpui-kit, the layer of documents comes on stage 2.
 
-// The dependencies are part of the architecture before there is code that uses it.
-use webcyclone_core as _;
-use webcyclone_ui as _;
+mod file;
+mod language;
+mod plugin;
+mod tab;
+mod tabs;
+
+pub use plugin::{OPEN_FILE, plugin};
+pub use tab::{EDITOR_TAB_ID, EditorTab};
+pub use tabs::{EditorTabs, TabRequests};

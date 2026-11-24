@@ -1,0 +1,543 @@
+//! The elements of a tree or a list: what is loaded, expanded and selected, and the rows that follow
+//! from it. A list is a tree of one level. Nothing here draws or calls a plugin.
+
+use std::collections::{BTreeSet, HashMap, HashSet, hash_map::Entry};
+
+use gpui_kit::SharedString;
+use webcyclone_core::api::tool_windows::{ListItem, ToolWindowEvent, TreeNode};
+
+use super::load::Load;
+
+/// A tree node or a list item.
+#[derive(Debug)]
+pub(super) struct Element {
+    pub(super) id: SharedString,
+    pub(super) label: SharedString,
+    pub(super) expandable: bool,
+}
+
+/// What a plugin answered for one level. Preparing and freeing a big one takes a while, so it is done
+/// off the main thread.
+#[derive(Debug, Default)]
+pub(super) struct Level {
+    elements: Vec<Element>,
+    index: HashMap<SharedString, usize>,
+}
+
+impl FromIterator<Element> for Level {
+    /// Ids are unique in a window; an element that repeats one is left out.
+    fn from_iter<I: IntoIterator<Item = Element>>(elements: I) -> Self {
+        let mut level = Self::default();
+        for element in elements {
+            if let Entry::Vacant(entry) = level.index.entry(element.id.clone()) {
+                entry.insert(level.elements.len());
+                level.elements.push(element);
+            }
+        }
+        level
+    }
+}
+
+impl Level {
+    pub(super) fn of_nodes(nodes: Vec<TreeNode>) -> Self {
+        let elements = nodes.into_iter().map(|node| Element {
+            id: node.id.into(),
+            label: node.label.into(),
+            expandable: node.expandable,
+        });
+        elements.collect()
+    }
+
+    pub(super) fn of_items(items: Vec<ListItem>) -> Self {
+        let elements = items.into_iter().map(|item| Element {
+            id: item.id.into(),
+            label: item.label.into(),
+            expandable: false,
+        });
+        elements.collect()
+    }
+}
+
+/// The node a level belongs to; the top level has none.
+type Parent = Option<SharedString>;
+
+/// A level to ask a plugin for.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Request {
+    pub(super) parent: Parent,
+    level: usize,
+}
+
+#[derive(Debug)]
+struct LevelState {
+    parent: Parent,
+    load: Load<Level>,
+    /// Which elements are expanded, from `Elements::expanded`.
+    expanded: BTreeSet<usize>,
+}
+
+impl LevelState {
+    /// Finds the expanded elements by their ids. Costs as much as the smaller of the two sets.
+    fn find_expanded(&mut self, ids: &HashSet<SharedString>) {
+        self.expanded = match self.load.ready() {
+            None => BTreeSet::new(),
+            Some(level) if level.elements.len() <= ids.len() => {
+                let elements = level.elements.iter().enumerate();
+                let expanded = elements.filter(|(_, element)| ids.contains(&element.id));
+                expanded.map(|(index, _)| index).collect()
+            }
+            Some(level) => {
+                let indices = ids.iter().filter_map(|id| level.index.get(id).copied());
+                indices.collect()
+            }
+        };
+        if let Some(level) = self.load.ready() {
+            self.expanded
+                .retain(|&index| level.elements[index].expandable);
+        }
+    }
+}
+
+/// Where an element is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Position {
+    level: usize,
+    index: usize,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Row {
+    Element { position: Position, depth: usize },
+    Loading { depth: usize },
+    Failed { level: usize, depth: usize },
+    Empty,
+}
+
+/// What to draw in a row.
+#[derive(Debug)]
+pub(super) enum RowView<'a> {
+    Element {
+        element: &'a Element,
+        depth: usize,
+        expanded: bool,
+        selected: bool,
+    },
+    /// The place of a level that is being loaded.
+    Loading { depth: usize },
+    /// The place of a level that cannot be loaded, and why.
+    Failed {
+        depth: usize,
+        reason: &'a SharedString,
+    },
+    /// The whole window has no elements.
+    Empty,
+}
+
+#[derive(Debug)]
+pub(super) struct Elements {
+    /// By a number that is not reused.
+    levels: HashMap<usize, LevelState>,
+    by_parent: HashMap<Parent, usize>,
+    last_level: usize,
+    /// Also the ids of elements that are out of sight or gone: they are expanded again when they are
+    /// back.
+    expanded: HashSet<SharedString>,
+    selected: Option<SharedString>,
+    rows: Vec<Row>,
+    selected_row: Option<usize>,
+    /// The levels to ask for, in the order they are shown.
+    wanted: Vec<usize>,
+    /// Levels that are not needed any more.
+    garbage: Vec<Level>,
+}
+
+impl Elements {
+    pub(super) fn new() -> Self {
+        let mut this = Self {
+            levels: HashMap::new(),
+            by_parent: HashMap::new(),
+            last_level: 0,
+            expanded: HashSet::new(),
+            selected: None,
+            rows: Vec::new(),
+            selected_row: None,
+            wanted: Vec::new(),
+            garbage: Vec::new(),
+        };
+        this.build_rows();
+        this
+    }
+
+    pub(super) fn row_count(&self) -> usize {
+        self.rows.len()
+    }
+
+    pub(super) fn row(&self, row: usize) -> Option<RowView<'_>> {
+        Some(match *self.rows.get(row)? {
+            Row::Loading { depth } => RowView::Loading { depth },
+            Row::Failed { level, depth } => RowView::Failed {
+                depth,
+                reason: self.levels.get(&level)?.load.content()?.err()?,
+            },
+            Row::Empty => RowView::Empty,
+            Row::Element { position, depth } => {
+                let element = self.element(position)?;
+                RowView::Element {
+                    element,
+                    depth,
+                    expanded: self.levels[&position.level]
+                        .expanded
+                        .contains(&position.index),
+                    selected: self.selected_row == Some(row),
+                }
+            }
+        })
+    }
+
+    pub(super) fn selected_row(&self) -> Option<usize> {
+        self.selected_row
+    }
+
+    /// The levels to ask the plugin for now.
+    pub(super) fn take_requests(&mut self) -> Vec<Request> {
+        let wanted = std::mem::take(&mut self.wanted);
+        let requests = wanted.into_iter().filter_map(|level| {
+            let state = self.levels.get_mut(&level)?;
+            state.load.ask();
+            let parent = state.parent.clone();
+            Some(Request { parent, level })
+        });
+        requests.collect()
+    }
+
+    /// Levels that are not needed any more. Freeing a big one takes a while.
+    pub(super) fn take_garbage(&mut self) -> Vec<Level> {
+        std::mem::take(&mut self.garbage)
+    }
+
+    /// The answer to a request. It may come when the level is not needed any more.
+    pub(super) fn loaded(&mut self, request: Request, answer: Result<Level, SharedString>) {
+        let Some(state) = self.levels.get_mut(&request.level) else {
+            self.garbage.extend(answer);
+            return;
+        };
+        let before = state.load.answer(answer);
+        state.find_expanded(&self.expanded);
+        if let Some(before) = before {
+            self.remove_levels_below(before);
+        }
+        self.build_rows();
+    }
+
+    /// The content changed: the children of a node, without it all of it.
+    pub(super) fn refresh(&mut self, parent: Option<&str>) {
+        match parent {
+            None => {
+                for state in self.levels.values_mut() {
+                    state.load.refresh();
+                }
+            }
+            Some(id) => {
+                let level = self.by_parent.get(&Some(SharedString::new(id)));
+                if let Some(state) = level.and_then(|level| self.levels.get_mut(level)) {
+                    state.load.refresh();
+                }
+            }
+        }
+        self.build_rows();
+    }
+
+    /// Asks again for what could not be loaded.
+    pub(super) fn retry(&mut self) {
+        for state in self.levels.values_mut() {
+            state.load.retry();
+        }
+        self.build_rows();
+    }
+
+    pub(super) fn row_of(&self, id: &str) -> Option<usize> {
+        let target = self.locate(id)?;
+        self.rows
+            .iter()
+            .position(|row| matches!(row, Row::Element { position, .. } if *position == target))
+    }
+
+    pub(super) fn select(&mut self, row: usize) -> Option<ToolWindowEvent> {
+        let id = self.element_at(row)?.id.clone();
+        self.selected_row = Some(row);
+        if self.selected.as_ref() == Some(&id) {
+            return None;
+        }
+        self.selected = Some(id.clone());
+        Some(ToolWindowEvent::Selected(id.into()))
+    }
+
+    /// Moves the selection down; without one selects the first element.
+    pub(super) fn select_next(&mut self) -> Option<ToolWindowEvent> {
+        let start = self.selected_row.map_or(0, |row| row + 1);
+        let row = (start..self.rows.len()).find(|&row| self.is_element(row))?;
+        self.select(row)
+    }
+
+    /// Moves the selection up; without one selects the first element.
+    pub(super) fn select_previous(&mut self) -> Option<ToolWindowEvent> {
+        let Some(selected) = self.selected_row else {
+            return self.select_next();
+        };
+        let row = (0..selected).rev().find(|&row| self.is_element(row))?;
+        self.select(row)
+    }
+
+    /// Expands the selected element; if it is expanded, selects its first child.
+    pub(super) fn expand_selected(&mut self) -> Option<ToolWindowEvent> {
+        let row = self.selected_row?;
+        if !self.element_at(row)?.expandable {
+            return None;
+        }
+        if !self.is_expanded(row) {
+            return self.expand(row);
+        }
+        let child = row + 1;
+        (self.depth(child)? > self.depth(row)?)
+            .then(|| self.select(child))
+            .flatten()
+    }
+
+    /// Collapses the selected element; if it is not expanded, selects its parent.
+    pub(super) fn collapse_selected(&mut self) -> Option<ToolWindowEvent> {
+        let row = self.selected_row?;
+        if self.is_expanded(row) {
+            return self.collapse(row);
+        }
+        let depth = self.depth(row)?;
+        let parent = (0..row)
+            .rev()
+            .find(|&row| self.depth(row).is_some_and(|above| above < depth))?;
+        self.select(parent)
+    }
+
+    /// Expands or collapses an element.
+    pub(super) fn toggle(&mut self, row: usize) -> Option<ToolWindowEvent> {
+        if self.is_expanded(row) {
+            self.collapse(row)
+        } else {
+            self.expand(row)
+        }
+    }
+
+    fn expand(&mut self, row: usize) -> Option<ToolWindowEvent> {
+        let position = self.position(row)?;
+        let element = self.element(position)?;
+        if !element.expandable {
+            return None;
+        }
+        let id = element.id.clone();
+        self.expanded.insert(id.clone());
+        let level = self.levels.get_mut(&position.level)?;
+        level.expanded.insert(position.index);
+        if let Some(children) = self.by_parent.get(&Some(id.clone()))
+            && let Some(children) = self.levels.get_mut(children)
+        {
+            children.load.retry();
+        }
+        self.build_rows();
+        Some(ToolWindowEvent::Expanded(id.into()))
+    }
+
+    /// The selection does not stay out of sight: it moves to the element that was collapsed.
+    fn collapse(&mut self, row: usize) -> Option<ToolWindowEvent> {
+        let position = self.position(row)?;
+        let id = self.element(position)?.id.clone();
+        self.expanded.remove(&id);
+        let level = self.levels.get_mut(&position.level)?;
+        level.expanded.remove(&position.index);
+        let was_visible = self.selected_row.is_some();
+        self.build_rows();
+        if was_visible && self.selected_row.is_none() {
+            return self.select(row);
+        }
+        None
+    }
+
+    fn element(&self, position: Position) -> Option<&Element> {
+        let level = self.levels.get(&position.level)?.load.ready()?;
+        level.elements.get(position.index)
+    }
+
+    fn position(&self, row: usize) -> Option<Position> {
+        match self.rows.get(row)? {
+            Row::Element { position, .. } => Some(*position),
+            Row::Loading { .. } | Row::Failed { .. } | Row::Empty => None,
+        }
+    }
+
+    pub(super) fn element_at(&self, row: usize) -> Option<&Element> {
+        self.element(self.position(row)?)
+    }
+
+    fn is_element(&self, row: usize) -> bool {
+        self.position(row).is_some()
+    }
+
+    fn is_expanded(&self, row: usize) -> bool {
+        self.position(row).is_some_and(|position| {
+            let level = self.levels.get(&position.level);
+            level.is_some_and(|level| level.expanded.contains(&position.index))
+        })
+    }
+
+    fn depth(&self, row: usize) -> Option<usize> {
+        match self.rows.get(row)? {
+            Row::Element { depth, .. } => Some(*depth),
+            Row::Loading { .. } | Row::Failed { .. } | Row::Empty => None,
+        }
+    }
+
+    fn locate(&self, id: &str) -> Option<Position> {
+        self.levels.iter().find_map(|(&level, state)| {
+            let index = *state.load.ready()?.index.get(id)?;
+            Some(Position { level, index })
+        })
+    }
+
+    fn level_of(&mut self, parent: Parent) -> usize {
+        if let Some(&level) = self.by_parent.get(&parent) {
+            return level;
+        }
+        self.last_level += 1;
+        let state = LevelState {
+            parent: parent.clone(),
+            load: Load::default(),
+            expanded: BTreeSet::new(),
+        };
+        self.levels.insert(self.last_level, state);
+        self.by_parent.insert(parent, self.last_level);
+        self.last_level
+    }
+
+    /// Removes the levels of the elements that were in `before` and are nowhere now.
+    fn remove_levels_below(&mut self, before: Level) {
+        let mut gone = vec![before];
+        while let Some(before) = gone.pop() {
+            let parents = self.by_parent.keys().flatten();
+            let orphans: Vec<_> = parents
+                .filter(|id| before.index.contains_key(*id) && self.locate(id).is_none())
+                .cloned()
+                .collect();
+            for id in orphans {
+                let level = self.by_parent.remove(&Some(id));
+                let state = level.and_then(|level| self.levels.remove(&level));
+                gone.extend(state.and_then(|mut state| state.load.take()));
+            }
+            self.garbage.push(before);
+        }
+    }
+
+    /// The rows, the levels to ask for and the row of the selection, from everything else.
+    fn build_rows(&mut self) {
+        struct Visit {
+            level: usize,
+            depth: usize,
+            next: usize,
+            /// All levels above are what the plugin said last.
+            is_fresh: bool,
+        }
+
+        let mut rows = std::mem::take(&mut self.rows);
+        rows.clear();
+        self.wanted.clear();
+        self.selected_row = None;
+        let selected = self.selected.clone();
+        let selected = selected.and_then(|id| self.locate(&id));
+
+        let mut shown = HashSet::new();
+        let mut stack = Vec::new();
+        let top = self.level_of(None);
+        let mut enter = Some(Visit {
+            level: top,
+            depth: 0,
+            next: 0,
+            is_fresh: true,
+        });
+        loop {
+            if let Some(visit) = enter.take() {
+                let Visit { level, depth, .. } = visit;
+                shown.insert(level);
+                let load = &self.levels[&level].load;
+                if load.is_missing() || (visit.is_fresh && load.is_outdated()) {
+                    self.wanted.push(level);
+                }
+                match load.content() {
+                    None => rows.push(Row::Loading { depth }),
+                    Some(Err(_)) => rows.push(Row::Failed { level, depth }),
+                    Some(Ok(content)) if content.elements.is_empty() => {
+                        if depth == 0 {
+                            rows.push(Row::Empty);
+                        }
+                    }
+                    Some(Ok(_)) => stack.push(Visit {
+                        is_fresh: visit.is_fresh && load.is_fresh(),
+                        ..visit
+                    }),
+                }
+            }
+            let Some(visit) = stack.last_mut() else {
+                break;
+            };
+            let (level, depth) = (visit.level, visit.depth);
+            let state = &self.levels[&level];
+            let Some(content) = state.load.ready() else {
+                stack.pop();
+                continue;
+            };
+            // The elements up to the next expanded one, then its children.
+            let expanded = state.expanded.range(visit.next..).next().copied();
+            let end = expanded.map_or(content.elements.len(), |index| index + 1);
+            let range = visit.next..end;
+            if let Some(selected) = selected
+                && selected.level == level
+                && range.contains(&selected.index)
+            {
+                self.selected_row = Some(rows.len() + selected.index - range.start);
+            }
+            rows.extend(range.map(|index| Row::Element {
+                position: Position { level, index },
+                depth,
+            }));
+            visit.next = end;
+            let is_fresh = visit.is_fresh;
+            let Some(expanded) = expanded else {
+                stack.pop();
+                continue;
+            };
+            let parent = Some(content.elements[expanded].id.clone());
+            let children = self.level_of(parent);
+            // A plugin that repeats an id in its own subtree does not make the rows endless.
+            if !shown.contains(&children) {
+                enter = Some(Visit {
+                    level: children,
+                    depth: depth + 1,
+                    next: 0,
+                    is_fresh,
+                });
+            }
+        }
+        self.rows = rows;
+
+        // What is out of sight and out of date is asked for when it is expanded again.
+        self.by_parent.retain(|_, level| {
+            let Entry::Occupied(mut state) = self.levels.entry(*level) else {
+                return false;
+            };
+            let keep = shown.contains(level) || !state.get().load.is_stale();
+            if !keep {
+                self.garbage.extend(state.get_mut().load.take());
+                state.remove();
+            }
+            keep
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests;

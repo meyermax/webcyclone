@@ -1,0 +1,7 @@
+[tool_windows]
+files = "Files"
+tasks = "Tasks"
+log = "Log"
+
+[themes]
+dusk = "Dusk"
