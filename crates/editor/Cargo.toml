@@ -24,3 +24,6 @@ gpui-kit = { workspace = true, features = [
 ] }
 webcyclone-core.workspace = true
 webcyclone-ui.workspace = true
+
+[dev-dependencies]
+gpui-kit = { workspace = true, features = ["test-support"] }

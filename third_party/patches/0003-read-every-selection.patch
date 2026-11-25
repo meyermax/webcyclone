@@ -1,0 +1,35 @@
+InputBaseState::selected_ranges: read every selection
+
+Why: selected_range reads the active selection only. A command that works for every cursor, such as
+    expanding the selection by syntax, has to know all of them.
+Requirement: ED-2
+Decision: docs/decisions/0020-thin-fork-of-the-editor.md
+Upstream: docs/plans/stage-2/upstream/02-selected-ranges.md
+Test: crates/editor/tests/fork/selections.rs ed2_every_selection_is_readable_the_active_one_first
+Test: crates/editor/tests/fork/selections.rs ed2_cursors_made_with_the_keyboard_are_readable
+
+diff --git a/gpui-base/src/input/base/state.rs b/gpui-base/src/input/base/state.rs
+index 0430001..e88ff0a 100644
+--- a/gpui-base/src/input/base/state.rs
++++ b/gpui-base/src/input/base/state.rs
+@@ -3786,6 +3786,20 @@ impl<M: InputModeKind> InputBaseState<M> {
+         (*self.selections.active()).into()
+     }
+ 
++    /// Returns every selection as a byte range into the text, the active one first, and whether
++    /// its caret is at the start of the range.
++    ///
++    /// The ranges do not overlap. An empty one is a cursor and is not reversed.
++    pub fn selected_ranges(&self) -> Vec<(Range<usize>, bool)> {
++        self.selections
++            .iter()
++            .map(|selection| {
++                let reversed = !selection.is_empty() && selection.reversed;
++                ((*selection).into(), reversed)
++            })
++            .collect()
++    }
++
+     /// Whether the active selection's caret is at the start of its range.
+     ///
+     /// Collapsed selections are not reversed. Use this with [`Self::selected_range`]

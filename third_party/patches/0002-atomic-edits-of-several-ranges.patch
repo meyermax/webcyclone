@@ -1,0 +1,302 @@
+EditorState::apply_edits: edits of several ranges as one change
+
+Why: "replace all", formatting, renaming and a file changed on the disk edit several ranges at once. The
+    atomic edit of the editor, replace_text_in_ranges, is pub(crate) and moves the cursors to the edits.
+    apply_lsp_edits makes an undo step of every edit, takes the cursor and the view along and corrupts the
+    text when the edits are given from the top down. One replacement of the whole span reparses the span,
+    stretches its decorations and drops the other cursors.
+    Two changes in state.rs make the batch one change to the end. Undo and redo replayed a batch edit by
+    edit, with a parse and an event of each: 4 s for 1000 edits of a file of 5 thousand lines. And the folds
+    were read from the syntax tree once for every edit: 10 s for 1000 edits of a file of 104 thousand lines.
+Requirement: ED-2, ED-3, ED-6
+Decision: docs/decisions/0020-thin-fork-of-the-editor.md
+Upstream: docs/plans/stage-2/upstream/01-atomic-edits.md
+Test: crates/editor/tests/fork/edits.rs ed3_edits_of_several_ranges_are_one_change_and_one_undo_step
+Test: crates/editor/tests/fork/edits.rs ed3_ed7_any_edits_are_made_undone_and_made_again
+Test: crates/editor/tests/fork/edits.rs ed6_the_order_in_which_edits_are_given_does_not_matter
+Test: crates/editor/tests/fork/edits.rs ed2_ed6_cursors_and_selections_stay_on_their_text
+Test: crates/editor/tests/fork/edits.rs ed6_the_view_stays_on_its_text_whatever_is_edited_around_it
+Test: crates/editor/tests/fork/edits.rs ed1_ed6_the_highlighter_reparses_once_and_only_the_edited_ranges
+Test: crates/editor/tests/fork/edits.rs ed3_ed6_decorations_outside_of_the_edits_only_move
+Test: crates/editor/tests/fork/edits.rs ed4_ed6_folds_outside_of_the_edits_stay_folded
+
+diff --git a/gpui-base/src/input/base/state.rs b/gpui-base/src/input/base/state.rs
+index 1549043..0430001 100644
+--- a/gpui-base/src/input/base/state.rs
++++ b/gpui-base/src/input/base/state.rs
+@@ -3600,7 +3600,16 @@ impl<M: InputModeKind> InputBaseState<M> {
+         }
+         self.replaying_history = token_aware;
+         self.undo_manager.set_ignoring(true);
+-        for change in &replay.changes {
++        let mut changes = replay.changes.as_slice();
++        if self.is_code_editor()
++            && !token_aware
++            && let Some(edits) = super::edits::batch_edits(changes, undo)
++        {
++            self.pause_blink_cursor(cx);
++            self.replace_text_in_ranges(&edits, window, cx);
++            changes = &[];
++        }
++        for change in changes {
+             let (range, text) = if undo {
+                 (change.new_range.into(), &change.old_text)
+             } else {
+@@ -4661,15 +4670,15 @@ impl<M: InputModeKind> InputBaseState<M> {
+             self.mode
+                 .update_highlighter_batch::<M>(&highlighter_edits, window, cx);
+ 
+-            // Fold candidates are read from the reparsed document, so each
+-            // edit is located where it ended up once every edit was applied.
++            // Fold candidates are read from the reparsed document, once for the
++            // span of the edits: every reading walks all the top-level nodes.
+             // `sorted` runs from the highest offset down.
+-            let mut shift = 0isize;
+-            for (range, new_text) in sorted.iter().rev() {
+-                let start = (range.start as isize + shift) as usize;
+-                self.update_fold_candidates_incremental(&(start..start), new_text);
+-                shift += new_text.len() as isize - range.len() as isize;
+-            }
++            let growth = sorted.iter().fold(0isize, |growth, (range, new_text)| {
++                growth + new_text.len() as isize - range.len() as isize
++            });
++            let start = sorted[sorted.len() - 1].0.start;
++            let end = sorted[0].0.end.saturating_add_signed(growth);
++            self.update_fold_candidates_in(start..end);
+ 
+             self.undo_manager.commit_transaction();
+         }
+@@ -4788,6 +4797,12 @@ impl<M: InputModeKind> InputBaseState<M> {
+     /// Incrementally update fold candidates after a text edit.
+     /// Only traverses the edited region of the syntax tree instead of the full tree.
+     fn update_fold_candidates_incremental(&mut self, edit_range: &Range<usize>, new_text: &str) {
++        // The new byte range in the updated text after the edit
++        self.update_fold_candidates_in(edit_range.start..edit_range.start + new_text.len());
++    }
++
++    /// The same for several edits of a text, with the byte range of all of them after the edits.
++    fn update_fold_candidates_in(&mut self, edited_range: Range<usize>) {
+         if !self.mode.is_folding() {
+             return;
+         }
+@@ -4801,11 +4816,9 @@ impl<M: InputModeKind> InputBaseState<M> {
+             return;
+         };
+ 
+-        // The new byte range in the updated text after the edit
+-        let new_end = edit_range.start + new_text.len();
+         self.display_map.update_fold_candidates_for_edit(
+             |range, text| highlighter.fold_ranges_for_edit(range, text),
+-            edit_range.start..new_end,
++            edited_range,
+             &self.text,
+         );
+     }
+diff --git b/gpui-base/src/input/editor/edits.rs b/gpui-base/src/input/editor/edits.rs
+new file mode 100644
+index 0000000..68fc0e4
+--- /dev/null
++++ b/gpui-base/src/input/editor/edits.rs
+@@ -0,0 +1,189 @@
++// Added by The WebCyclone Authors, see third_party/README.md.
++use std::ops::Range;
++
++use gpui::{Context, Window};
++use ropey::Rope;
++use sum_tree::Bias;
++
++use crate::input::{EditorMode, InputBaseState, change::Change, cursor::CursorSelection};
++
++impl InputBaseState<EditorMode> {
++    /// Replace several ranges of the text as one change: one undo step, one reparse and one
++    /// [`crate::input::InputEvent::Change`].
++    ///
++    /// `edits` are pairs of a UTF-8 byte range of the current text and its replacement, in any
++    /// order. Insertions at the same offset are made in the order given, before a replacement
++    /// that starts there.
++    ///
++    /// The edits belong to no cursor. Every selection stays on its text, and so does the view:
++    /// the first visible line keeps its place, unless it is the first line of the text. A cursor
++    /// stays before text inserted at its offset, a selection does not grow at its edges, and
++    /// inside a replaced range an offset keeps its distance from the start of it, in bytes.
++    ///
++    /// Changes nothing and returns `false` when the ranges overlap, when one of them is not a
++    /// range of whole characters of the text, and while an input method composes text.
++    pub fn apply_edits(
++        &mut self,
++        edits: Vec<(Range<usize>, String)>,
++        window: &mut Window,
++        cx: &mut Context<Self>,
++    ) -> bool {
++        if self.ime_marked_range.is_some() {
++            return false;
++        }
++        let Some(edits) = disjoint_edits(&self.text, edits) else {
++            return false;
++        };
++        if edits.is_empty() {
++            return true;
++        }
++
++        let moved = OffsetsAfter::new(&edits);
++        let before: Vec<CursorSelection> = self.selections.iter().copied().collect();
++        let mut after = before.clone();
++        for selection in &mut after {
++            // A cursor has one offset, not two edges.
++            let start_bias = if selection.is_collapsed() {
++                Bias::Left
++            } else {
++                Bias::Right
++            };
++            selection.start = moved.offset(selection.start, start_bias);
++            selection.end = moved.offset(selection.end, Bias::Left);
++            selection.column_anchor = None;
++        }
++        // Where the first visible line is, if there is a layout and it is scrolled.
++        let scroll_y = self
++            .deferred_scroll_y_f64
++            .unwrap_or_else(|| self.effective_scroll_y_f64());
++        let view = self.last_layout.as_ref().map(|layout| {
++            let line_height = f64::from(f32::from(layout.line_height));
++            let row = (-scroll_y / line_height) as usize;
++            let first_line = (scroll_y < 0.).then(|| {
++                let offset = self.display_map.display_row_column_to_offset(row, 0);
++                (row, moved.offset(offset, Bias::Right))
++            });
++            (line_height, first_line)
++        });
++
++        self.with_edits_allowed(|this| {
++            this.undo_manager.begin_transaction();
++            this.replace_text_in_ranges(&edits, window, cx);
++            for selection in &mut after {
++                selection.start = this.cursor_boundary(selection.start, Bias::Left);
++                selection.end = this.cursor_boundary(selection.end, Bias::Left);
++            }
++            this.selections.replace_all(after);
++            this.selections.merge_overlapping();
++            let after = this.selections.iter().copied().collect();
++            this.undo_manager.record_selections(before, after);
++            this.undo_manager.commit_transaction();
++        });
++        self.selected_word_range = None;
++        self.update_preferred_column();
++
++        if let Some((line_height, first_line)) = view {
++            // Without this the next layout would bring the moved cursor into view.
++            let rows = first_line.map_or(0., |(row, offset)| {
++                self.display_map.offset_to_display_row(offset, false) as f64 - row as f64
++            });
++            self.set_scroll_y_f64(scroll_y - rows * line_height, cx);
++        }
++        true
++    }
++}
++
++/// `edits` in the order of their offsets, without those that change nothing. `None` if they
++/// cannot be made.
++fn disjoint_edits(
++    text: &Rope,
++    mut edits: Vec<(Range<usize>, String)>,
++) -> Option<Vec<(Range<usize>, String)>> {
++    let is_boundary = |offset| offset <= text.len() && text.is_char_boundary(offset);
++    let is_range = |range: &Range<usize>| {
++        range.start <= range.end && is_boundary(range.start) && is_boundary(range.end)
++    };
++    if !edits.iter().all(|(range, _)| is_range(range)) {
++        return None;
++    }
++    // Stable: insertions at one offset keep their order.
++    edits.sort_by_key(|(range, _)| (range.start, range.end));
++    let mut edits = join_edits(edits)?;
++    edits.retain(|(range, new_text)| text.slice(range.clone()) != new_text.as_str());
++    Some(edits)
++}
++
++/// Make one edit of those that start at the same offset. `None` if the edits overlap or are not
++/// sorted.
++fn join_edits(
++    edits: impl IntoIterator<Item = (Range<usize>, String)>,
++) -> Option<Vec<(Range<usize>, String)>> {
++    let mut joined: Vec<(Range<usize>, String)> = Vec::new();
++    for (range, new_text) in edits {
++        match joined.last_mut() {
++            Some((last, last_text)) if last.start == last.end && last.end == range.start => {
++                last.end = range.end;
++                last_text.push_str(&new_text);
++            }
++            Some((last, _)) if range.start < last.end => return None,
++            _ => joined.push((range, new_text)),
++        }
++    }
++    Some(joined)
++}
++
++/// Where the offsets of a text are after `edits`, which are disjoint and sorted.
++struct OffsetsAfter<'a> {
++    edits: &'a [(Range<usize>, String)],
++    /// How far the edits before the one with the same index move the text.
++    shifts: Vec<isize>,
++}
++
++impl<'a> OffsetsAfter<'a> {
++    fn new(edits: &'a [(Range<usize>, String)]) -> Self {
++        let mut shift = 0;
++        let mut shifts = vec![shift];
++        for (range, new_text) in edits {
++            shift += new_text.len() as isize - range.len() as isize;
++            shifts.push(shift);
++        }
++        Self { edits, shifts }
++    }
++
++    /// `bias` says on which side of text inserted at `offset` the result is. In replaced text
++    /// the result may be inside of a character.
++    fn offset(&self, offset: usize, bias: Bias) -> usize {
++        let before = self.edits.partition_point(|(range, _)| {
++            range.end < offset || range.end == offset && (!range.is_empty() || bias == Bias::Right)
++        });
++        let offset = match self.edits.get(before) {
++            Some((range, new_text)) if range.start < offset => {
++                range.start + (offset - range.start).min(new_text.len())
++            }
++            _ => offset,
++        };
++        offset.saturating_add_signed(self.shifts[before])
++    }
++}
++
++/// The changes of a transaction, in the order of their replay, as edits of the text they are
++/// replayed on, so that a batch is replayed as one. `None` if they were not a batch: then one of
++/// them was made where, or behind where, the one before it was.
++pub(super) fn batch_edits(changes: &[Change], undo: bool) -> Option<Vec<(Range<usize>, String)>> {
++    if changes.len() < 2 {
++        return None;
++    }
++    // A batch is made from its last edit to the first, so undo goes over the edits in their order.
++    if !undo {
++        let redo = |change: &Change| (change.old_range.into(), change.new_text.clone());
++        return join_edits(changes.iter().rev().map(redo));
++    }
++    // A change was made when those before it in the text were not.
++    let mut shift = 0;
++    join_edits(changes.iter().map(|change| {
++        let Range { start, end } = change.new_range.into();
++        let range = start.saturating_add_signed(shift)..end.saturating_add_signed(shift);
++        shift += change.new_range.len() as isize - change.old_range.len() as isize;
++        (range, change.old_text.clone())
++    }))
++}
+diff --git a/gpui-base/src/input/mod.rs b/gpui-base/src/input/mod.rs
+index 5f1e1fc..809a522 100644
+--- a/gpui-base/src/input/mod.rs
++++ b/gpui-base/src/input/mod.rs
+@@ -26,6 +26,8 @@ mod decorations;
+ mod diagnostics;
+ #[path = "editor/display_map/mod.rs"]
+ mod display_map;
++#[path = "editor/edits.rs"]
++mod edits;
+ mod editor;
+ #[path = "base/element.rs"]
+ mod element;

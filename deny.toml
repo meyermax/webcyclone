@@ -12,6 +12,8 @@ targets = [
     "x86_64-pc-windows-msvc",
 ]
 
+# The copies in third_party are packages on this disk, so neither their advisories nor their sources are
+# checked here: scripts/ci.sh and crates/app/tests/policy/architecture.rs do it. Their licenses are.
 [advisories]
 version = 2
 yanked = "warn"

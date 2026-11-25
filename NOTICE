@@ -61,6 +61,16 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 -------------------------------------------------------------------------------
+gpui-base 0.11.0 and gpui-component 0.11.0 (https://github.com/longbridge/gpui-kit)
+
+Copyright 2024 - 2026 Longbridge, licensed under the Apache License, Version
+2.0 (see LICENSE). The product is built from copies of these crates that
+WebCyclone changes. The copies are in third_party, the changes are the files in
+third_party/patches, and every changed file says so in its first line. The text
+of the license as distributed with the crates is in LICENSE-APACHE of each copy
+and in THIRD_PARTY_LICENSES.md.
+
+-------------------------------------------------------------------------------
 Default keymaps (crates/core/keymaps)
 
 The shortcuts marked as such in the files are taken from the keymap data of
