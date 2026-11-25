@@ -1,0 +1,275 @@
+//! use and forward
+@use 'sass:map';
+@use "sass:math" as m;
+@use 'sass:list' as *;
+@use 'library' with ($black: #222, $border-radius: 0.1rem);
+@forward 'src/list' hide list-reset, $horizontal-list-gap;
+@forward "src/list" as list-*;
+@import 'legacy';
+
+//! variables and flags
+$primary: #3366ff !default;
+$gap: 8px !global;
+$größe: 10px;
+$stack: -apple-system, "Segoe UI", sans-serif;
+$sides: 0 auto 0 -1px;
+
+//! map
+$breakpoints: (small: 480px, wide: 1200px);
+$quoted: ("small": 480px, 'wide': 1200px);
+$multiline: (
+  xs: 0,
+  sm: 576px, // the comma at the end is allowed
+  md: 768px,
+);
+$empty: ();
+
+//! nested map
+$theme: (
+  primary: (
+    base: #3366ff,
+    hover: darken(#3366ff, 10%),
+    states: (
+      focus: rgba(0, 0, 0, 0.6),
+      disabled: null,
+    ),
+  ),
+  "font sizes": (12px 14px 16px),
+  shadows: (0 1px 2px #000, 0 2px 4px #000),
+  $gap: 1px,
+);
+
+//! comments
+// A line comment with Cyrillic: комментарий
+/* A block
+   comment */
+.a { color: red; } // after a block
+.b {
+  // inside
+  color: red; // after a declaration
+}
+
+//! mixin and include
+@mixin rounded($radius: 4px) { border-radius: $radius; }
+@mixin reset { margin: 0; }
+@mixin empty() { margin: 0; }
+@mixin shadows($list...) { box-shadow: $list; }
+@mixin theme($theme: DarkGray, $important: false) {
+  color: $theme;
+  @content;
+}
+@mixin media($types...) {
+  @each $type in $types {
+    @media #{$type} {
+      @content($type);
+    }
+  }
+}
+.a {
+  @include reset;
+  @include rounded;
+  @include rounded();
+  @include rounded(8px);
+  @include rounded($radius: 8px);
+  @include theme(DarkRed, $important: true);
+  @include theme { color: blue; }
+  @include theme($theme: teal) { &:hover { color: blue; } }
+  @include media(screen, print) using ($type) {
+    content: "#{$type}";
+  }
+}
+
+//! include of several lines
+.a {
+  @include theme(
+    $theme: teal,
+    $important: true
+  );
+  @include theme(
+    $theme: teal,
+    $important: true,
+  ) {
+    color: blue;
+  }
+  @include tokens((
+    gap: 4px,
+    color: red,
+  ));
+}
+
+//! include with lists
+.a {
+  @include transition(opacity 0s ease-in-out);
+  @include transition(opacity 0s ease-in-out, transform 1s);
+  @include shadows(0 1px 2px #000, 0 2px 4px #000);
+  @include breakpoint(small only) { display: none; }
+}
+
+//! include of a module
+.a {
+  @include library.rounded;
+  @include library.rounded(8px);
+  color: library.$primary;
+  width: m.div(100%, 3);
+  gap: map.get($theme, primary, base);
+}
+
+//! function
+@function double($value) { @return $value * 2; }
+@function z-index($name) {
+  @if not map-has-key($layers, $name) {
+    @error "Unknown layer `#{$name}`.";
+  } @else if $name == null {
+    @warn "No name";
+    @debug "name: #{$name}";
+  }
+  @return map-get($layers, $name);
+}
+@function noop() { @return null; }
+
+//! return of a list
+@function corners($value) {
+  @return $value 0 $value 0;
+}
+@function colors($value) {
+  @return red($value), green($value), blue($value);
+}
+
+//! each over a map
+@each $name, $width in $breakpoints {
+  .w-#{$name} { width: $width; }
+}
+@each $name, $glyph in ("add": "\f101", "delete": "\f102") {
+  .icon-#{$name}:before { content: $glyph; }
+}
+@each $animal, $color, $cursor in (puma, black, default), (egret, white, move) {
+  .#{$animal}-icon { color: $color; }
+}
+@each $side in top, right, bottom { .m-#{$side} { margin-#{$side}: 0; } }
+
+//! for and while
+@for $i from 1 through 3 {
+  .item-#{$i} { width: 2em * $i; }
+}
+@for $i from 1 to $count { .n:nth-child(#{$i}) { order: $i; } }
+@while $i > 0 { .w-#{$i} { width: 10px * $i; } }
+
+//! if
+.a {
+  @if $gap > 4px and $gap <= 10px { margin: 0 auto !important; }
+  @else if ($gap == 4px) or not $flag { margin: 1px; }
+  @else { margin: 0; }
+  width: if($condition, 1px, 2px);
+}
+
+//! placeholders
+%muted { color: rgba(0, 0, 0, 0.6); }
+.a { @extend %muted; }
+.b { @extend .a; @extend %muted !optional; }
+%button:hover { color: red; }
+
+//! placeholders with interpolation
+%container-#{$name} { color: red; }
+.a { @extend %container-#{$name}; }
+
+//! interpolation in selectors
+.card--#{$name} { display: block; }
+#{$selector} { color: red; }
+.a-#{$name}-b:hover > .c { color: red; }
+[data-theme="#{$name}"] { color: red; }
+#id-#{$name} { color: red; }
+.a { &--#{$name} { color: red; } #{$self}__b & { color: blue; } }
+@media #{$query} and (min-width: #{$width}) { .a { color: red; } }
+@keyframes #{$name} { from { left: 0; } 50% { left: 1px; } to { left: 10px; } }
+
+//! interpolation followed by a number in selectors
+.col-#{$name}-1 { width: 10%; }
+.p-#{$name}2 { width: 10%; }
+
+//! interpolation in properties
+.a {
+  border-#{$side}: 1px solid;
+  #{$property}: 0;
+  #{$prefix}-color: red;
+  --#{$prefix}gap: 1px;
+  --bs-#{$name}-rgb: #{to-rgb($value)};
+}
+
+//! interpolation in values
+.a {
+  padding: 0 #{$gap};
+  width: calc(100% - #{$gap * 2});
+  background: url("#{$path}/a.png") no-repeat;
+  font: #{$size}/#{$line} "Inter", sans-serif;
+  grid-area: #{$row} / span #{$n};
+  content: "a #{if($x, "b", 'c')} d";
+  margin: -#{$gap};
+  color: var(--#{$prefix}color);
+}
+
+//! nesting
+.card {
+  color: $primary;
+  &:hover, &.is-active { color: red; }
+  &__title { font: { family: x; size: 12px; } }
+  .badge + .badge { margin-left: $gap; }
+  > li { margin: 0; }
+  + .b, ~ .c { margin: 0; }
+  .dark & { color: #fff; }
+  &:not(.a):nth-child(2n + 1)::before { content: "\201C"; }
+  @at-root .d { color: red; }
+  @media (min-width: $width) and (max-width: 1px) { color: red; }
+  @supports (display: grid) and (not (display: inline-grid)) { float: none; }
+}
+
+//! operators
+.a {
+  width: 100% - $gap;
+  height: ($a + $b) * 2;
+  margin: -$gap;
+  top: -($gap + 1px);
+  left: $a % 2;
+  width: 1px+$b;
+  color: $a == $b;
+  right: -(m.$gutter-half);
+}
+
+//! plain css
+@charset "utf-8";
+@font-face { font-family: "A"; src: url(a.woff2) format("woff2"); unicode-range: U+0025-00FF, U+4??; }
+#app > a[href^="https"]::after { content: "↗"; }
+.grid { grid-template-areas: "a b" "c d"; transform: translate(-50%, -50%) rotate(45deg); }
+@layer base { html { color-scheme: light dark; } }
+@container sidebar (min-width: 400px) { .a { color: red; } }
+:root { --a: 1px; --b: { a: b }; }
+.a { width: min(100%, calc(1px + 2rem)); filter: progid:DXImageTransform.Microsoft.gradient(startColorstr='#1', endColorstr='#2'); }
+
+//! bootstrap
+$grid-columns: 12 !default;
+$utilities: map-merge(
+  (
+    "align": (
+      property: vertical-align,
+      class: align,
+      values: baseline top middle bottom text-bottom text-top
+    ),
+    "opacity": (
+      property: opacity,
+      values: (
+        0: 0,
+        25: .25,
+        100: 1,
+      )
+    ),
+  ),
+  $utilities
+);
+.btn {
+  --#{$prefix}btn-padding-x: #{$btn-padding-x};
+  @include font-size(var(--#{$prefix}btn-font-size));
+  @include border-radius($border-radius, 0);
+  @include media-breakpoint-up(md) { width: 1px; }
+  .btn-check:checked + &,
+  :not(.btn-check) + &:active,
+  &:first-child:active { color: var(--#{$prefix}btn-active-color); }
+}
