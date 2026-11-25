@@ -1,3 +1,4 @@
+// Changed by The WebCyclone Authors, see third_party/README.md.
 #[cfg(test)]
 use crate::highlighter::HighlightTheme;
 use crate::highlighter::LanguageRegistry;
@@ -545,6 +546,18 @@ impl SyntaxHighlighter {
     /// Get the parsed tree (if available)
     pub fn tree(&self) -> Option<&Tree> {
         self.tree.as_ref()
+    }
+
+    /// The trees that describe the text at the byte `offset`: the tree of the document, then
+    /// those of the languages embedded in it there, such as a script in HTML.
+    ///
+    /// An embedded tree covers ranges of the document and has the offsets of the document.
+    pub fn trees_at(&self, offset: usize) -> impl Iterator<Item = &Tree> {
+        let embedded = self.injection_layers.iter().filter(move |layer| {
+            let mut ranges = layer.ranges.iter();
+            ranges.any(|range| range.start_byte <= offset && offset <= range.end_byte)
+        });
+        self.tree.iter().chain(embedded.map(|layer| &layer.tree))
     }
 
     /// Apply only the structural `edit` to the existing tree and update the stored text,

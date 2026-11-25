@@ -1,0 +1,127 @@
+read_syntax_highlighter: read the syntax tree of an editor
+
+Why: expanding the selection by syntax needs the syntax tree. The editor has one and does not hand it out;
+    a parse of our own of a file of 104 thousand lines takes 0.7 s and as much memory again.
+Requirement: ED-2
+Decision: docs/decisions/0020-thin-fork-of-the-editor.md
+Upstream: docs/plans/stage-2/upstream/03-syntax-tree.md
+Test: crates/editor/tests/fork/syntax.rs ed2_the_tree_of_the_editor_is_the_tree_of_its_text
+Test: crates/editor/tests/fork/syntax.rs ed2_the_selection_expands_by_the_tree_of_the_editor_for_every_cursor
+Test: crates/editor/tests/fork/syntax.rs ed2_the_tree_of_a_large_text_says_that_it_waits_for_a_parse
+Test: crates/editor/tests/fork/syntax.rs ed2_the_tree_of_an_embedded_language_is_readable
+
+diff --git a/gpui-base/src/input/editor/highlighting.rs b/gpui-base/src/input/editor/highlighting.rs
+index 59b596e..46f7fa5 100644
+--- a/gpui-base/src/input/editor/highlighting.rs
++++ b/gpui-base/src/input/editor/highlighting.rs
+@@ -31,6 +31,12 @@ impl HighlightStyleResolver for NoHighlightStyles {
+ pub trait InputHighlighter {
+     fn language(&self) -> SharedString;
+ 
++    /// The implementation itself, for the crate that provides it: Base knows no parser and cannot
++    /// hand out a syntax tree. See [`EditorState::read_highlighter`].
++    fn as_any(&self) -> Option<&dyn std::any::Any> {
++        None
++    }
++
+     fn update(
+         &mut self,
+         edit: Option<InputEdit>,
+diff --git a/gpui-base/src/input/editor/mod.rs b/gpui-base/src/input/editor/mod.rs
+index 1b97472..ba90e9a 100644
+--- a/gpui-base/src/input/editor/mod.rs
++++ b/gpui-base/src/input/editor/mod.rs
+@@ -312,6 +312,16 @@ impl EditorState {
+         &mut self.extras.lsp
+     }
+ 
++    /// Read the installed highlighter. `None` until the first render creates it, and when there is
++    /// none for the language.
++    pub fn read_highlighter<R>(
++        &self,
++        read: impl FnOnce(&dyn super::InputHighlighter) -> R,
++    ) -> Option<R> {
++        let highlighter = self.mode.highlighter()?.borrow();
++        highlighter.as_deref().map(read)
++    }
++
+     /// Syntax context at `offset`, or `Code` when the language has no provider.
+     pub(crate) fn syntax_context_at(&self, offset: usize) -> super::SyntaxContext {
+         self.mode.syntax_context_at(&self.text, offset)
+diff --git a/gpui-component/src/highlighter/highlighter.rs b/gpui-component/src/highlighter/highlighter.rs
+index 46ff399..d2006ee 100644
+--- a/gpui-component/src/highlighter/highlighter.rs
++++ b/gpui-component/src/highlighter/highlighter.rs
+@@ -548,6 +548,18 @@ impl SyntaxHighlighter {
+         self.tree.as_ref()
+     }
+ 
++    /// The trees that describe the text at the byte `offset`: the tree of the document, then
++    /// those of the languages embedded in it there, such as a script in HTML.
++    ///
++    /// An embedded tree covers ranges of the document and has the offsets of the document.
++    pub fn trees_at(&self, offset: usize) -> impl Iterator<Item = &Tree> {
++        let embedded = self.injection_layers.iter().filter(move |layer| {
++            let mut ranges = layer.ranges.iter();
++            ranges.any(|range| range.start_byte <= offset && offset <= range.end_byte)
++        });
++        self.tree.iter().chain(embedded.map(|layer| &layer.tree))
++    }
++
+     /// Apply only the structural `edit` to the existing tree and update the stored text,
+     /// without re-parsing.
+     pub fn edit_tree(&mut self, edit: Option<InputEdit>, text: &Rope) {
+diff --git a/gpui-component/src/highlighter/input_adapter.rs b/gpui-component/src/highlighter/input_adapter.rs
+index 432c623..251f389 100644
+--- a/gpui-component/src/highlighter/input_adapter.rs
++++ b/gpui-component/src/highlighter/input_adapter.rs
+@@ -31,6 +31,25 @@ pub(crate) fn input_highlighter_factory() -> InputHighlighterFactory {
+     })
+ }
+ 
++/// Read the syntax highlighter of an editor: its language, its text and its trees. `None` until the
++/// first render creates it, and when there is no parser for the language.
++///
++/// The text is always the text of the editor. A tree is behind it while a parse runs in the
++/// background: then it has only been moved by the edits, and
++/// [`has_changes`](tree_sitter::Node::has_changes) of its root node is true.
++pub fn read_syntax_highlighter<R>(
++    editor: &EditorState,
++    read: impl FnOnce(&SyntaxHighlighter) -> R,
++) -> Option<R> {
++    let read = |highlighter: &dyn InputHighlighter| {
++        let highlighter = highlighter
++            .as_any()?
++            .downcast_ref::<TreeSitterInputHighlighter>()?;
++        Some(read(&highlighter.inner.borrow()))
++    };
++    editor.read_highlighter(read)?
++}
++
+ const SYNC_PARSE_TIMEOUT: Duration = Duration::from_millis(2);
+ const SYNC_PARSE_MAX_BYTES: usize = 256 * 1024;
+ const PARSE_DEBOUNCE: Duration = Duration::from_millis(150);
+@@ -153,6 +172,10 @@ impl InputHighlighter for TreeSitterInputHighlighter {
+         self.inner.borrow().language().clone()
+     }
+ 
++    fn as_any(&self) -> Option<&dyn std::any::Any> {
++        Some(self)
++    }
++
+     fn update(
+         &mut self,
+         edit: Option<BaseInputEdit>,
+diff --git a/gpui-component/src/highlighter/mod.rs b/gpui-component/src/highlighter/mod.rs
+index 170ed6c..d6345f3 100644
+--- a/gpui-component/src/highlighter/mod.rs
++++ b/gpui-component/src/highlighter/mod.rs
+@@ -13,6 +13,8 @@ pub(crate) use diagnostic_styles::*;
+ mod input_adapter;
+ #[cfg(feature = "tree-sitter")]
+ pub(crate) use input_adapter::input_highlighter_factory;
++#[cfg(feature = "tree-sitter")]
++pub use input_adapter::read_syntax_highlighter;
+ 
+ // The lighter highlighter, used when tree-sitter is not enabled.
+ #[cfg(all(feature = "syntect", not(feature = "tree-sitter")))]

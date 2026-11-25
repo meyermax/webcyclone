@@ -1,0 +1,72 @@
+Notices in the files that the other patches change
+
+Why: section 4(b) of the Apache License 2.0: a modified file carries a prominent notice that it was changed.
+    One line at the top, apart from the changes themselves, which are written for upstream too. A file that a
+    patch adds has a notice of its own in that patch.
+Requirement: QA-3
+Decision: docs/decisions/0020-thin-fork-of-the-editor.md
+Test: crates/app/tests/policy/third_party.rs qa3_every_file_that_a_patch_changes_says_so
+
+diff --git a/gpui-base/src/input/base/state.rs b/gpui-base/src/input/base/state.rs
+index e0bbda8..1549043 100644
+--- a/gpui-base/src/input/base/state.rs
++++ b/gpui-base/src/input/base/state.rs
+@@ -1,3 +1,4 @@
++// Changed by The WebCyclone Authors, see third_party/README.md.
+ //! A text input field that allows the user to enter text.
+ //!
+ //! Based on the `Input` example from the `gpui` crate.
+diff --git a/gpui-base/src/input/editor/highlighting.rs b/gpui-base/src/input/editor/highlighting.rs
+index b4f52ae..59b596e 100644
+--- a/gpui-base/src/input/editor/highlighting.rs
++++ b/gpui-base/src/input/editor/highlighting.rs
+@@ -1,3 +1,4 @@
++// Changed by The WebCyclone Authors, see third_party/README.md.
+ use std::{ops::Range, rc::Rc, sync::Arc};
+ 
+ use gpui::{AnyElement, Context, HighlightStyle, Hsla, SharedString, Window};
+diff --git a/gpui-base/src/input/editor/mod.rs b/gpui-base/src/input/editor/mod.rs
+index 7dcd32e..1b97472 100644
+--- a/gpui-base/src/input/editor/mod.rs
++++ b/gpui-base/src/input/editor/mod.rs
+@@ -1,3 +1,4 @@
++// Changed by The WebCyclone Authors, see third_party/README.md.
+ use gpui::{
+     App, Div, Entity, EntityId, InteractiveElement as _, IntoElement, Pixels, ShapedLine,
+     SharedString, Stateful, TextRun, TextStyle, View, ViewElement, Window, px,
+diff --git a/gpui-base/src/input/mod.rs b/gpui-base/src/input/mod.rs
+index 29c6909..5f1e1fc 100644
+--- a/gpui-base/src/input/mod.rs
++++ b/gpui-base/src/input/mod.rs
+@@ -1,3 +1,4 @@
++// Changed by The WebCyclone Authors, see third_party/README.md.
+ //! Text input: the shared editing engine and the three states built on it.
+ //!
+ //! Nothing here should be `pub` unless it is reachable from outside the crate.
+diff --git a/gpui-component/src/highlighter/highlighter.rs b/gpui-component/src/highlighter/highlighter.rs
+index 59c2842..46ff399 100644
+--- a/gpui-component/src/highlighter/highlighter.rs
++++ b/gpui-component/src/highlighter/highlighter.rs
+@@ -1,3 +1,4 @@
++// Changed by The WebCyclone Authors, see third_party/README.md.
+ #[cfg(test)]
+ use crate::highlighter::HighlightTheme;
+ use crate::highlighter::LanguageRegistry;
+diff --git a/gpui-component/src/highlighter/input_adapter.rs b/gpui-component/src/highlighter/input_adapter.rs
+index be93222..432c623 100644
+--- a/gpui-component/src/highlighter/input_adapter.rs
++++ b/gpui-component/src/highlighter/input_adapter.rs
+@@ -1,3 +1,4 @@
++// Changed by The WebCyclone Authors, see third_party/README.md.
+ use std::{
+     cell::RefCell,
+     ops::Range,
+diff --git a/gpui-component/src/highlighter/mod.rs b/gpui-component/src/highlighter/mod.rs
+index f8ec7f7..170ed6c 100644
+--- a/gpui-component/src/highlighter/mod.rs
++++ b/gpui-component/src/highlighter/mod.rs
+@@ -1,3 +1,4 @@
++// Changed by The WebCyclone Authors, see third_party/README.md.
+ mod language_name;
+ pub use gpui_base::input::{
+     Diagnostic, DiagnosticEntry, DiagnosticRelatedInformation, DiagnosticSet, DiagnosticSeverity,

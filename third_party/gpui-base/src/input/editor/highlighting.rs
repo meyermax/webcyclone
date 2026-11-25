@@ -1,3 +1,4 @@
+// Changed by The WebCyclone Authors, see third_party/README.md.
 use std::{ops::Range, rc::Rc, sync::Arc};
 
 use gpui::{AnyElement, Context, HighlightStyle, Hsla, SharedString, Window};
@@ -29,6 +30,12 @@ impl HighlightStyleResolver for NoHighlightStyles {
 /// behavior. Base only asks for styled ranges and fold candidates.
 pub trait InputHighlighter {
     fn language(&self) -> SharedString;
+
+    /// The implementation itself, for the crate that provides it: Base knows no parser and cannot
+    /// hand out a syntax tree. See [`EditorState::read_highlighter`].
+    fn as_any(&self) -> Option<&dyn std::any::Any> {
+        None
+    }
 
     fn update(
         &mut self,

@@ -1,3 +1,4 @@
+// Changed by The WebCyclone Authors, see third_party/README.md.
 use gpui::{
     App, Div, Entity, EntityId, InteractiveElement as _, IntoElement, Pixels, ShapedLine,
     SharedString, Stateful, TextRun, TextStyle, View, ViewElement, Window, px,
@@ -309,6 +310,16 @@ impl EditorState {
     /// The LSP providers, mutably. Configure the providers through this.
     pub fn lsp_mut(&mut self) -> &mut super::Lsp {
         &mut self.extras.lsp
+    }
+
+    /// Read the installed highlighter. `None` until the first render creates it, and when there is
+    /// none for the language.
+    pub fn read_highlighter<R>(
+        &self,
+        read: impl FnOnce(&dyn super::InputHighlighter) -> R,
+    ) -> Option<R> {
+        let highlighter = self.mode.highlighter()?.borrow();
+        highlighter.as_deref().map(read)
     }
 
     /// Syntax context at `offset`, or `Code` when the language has no provider.

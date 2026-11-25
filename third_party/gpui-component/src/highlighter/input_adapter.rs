@@ -1,3 +1,4 @@
+// Changed by The WebCyclone Authors, see third_party/README.md.
 use std::{
     cell::RefCell,
     ops::Range,
@@ -28,6 +29,25 @@ pub(crate) fn input_highlighter_factory() -> InputHighlighterFactory {
             Box::new(TreeSitterInputHighlighter::new(language)) as Box<dyn InputHighlighter>
         })
     })
+}
+
+/// Read the syntax highlighter of an editor: its language, its text and its trees. `None` until the
+/// first render creates it, and when there is no parser for the language.
+///
+/// The text is always the text of the editor. A tree is behind it while a parse runs in the
+/// background: then it has only been moved by the edits, and
+/// [`has_changes`](tree_sitter::Node::has_changes) of its root node is true.
+pub fn read_syntax_highlighter<R>(
+    editor: &EditorState,
+    read: impl FnOnce(&SyntaxHighlighter) -> R,
+) -> Option<R> {
+    let read = |highlighter: &dyn InputHighlighter| {
+        let highlighter = highlighter
+            .as_any()?
+            .downcast_ref::<TreeSitterInputHighlighter>()?;
+        Some(read(&highlighter.inner.borrow()))
+    };
+    editor.read_highlighter(read)?
 }
 
 const SYNC_PARSE_TIMEOUT: Duration = Duration::from_millis(2);
@@ -150,6 +170,10 @@ impl SyntaxHighlighter {
 impl InputHighlighter for TreeSitterInputHighlighter {
     fn language(&self) -> SharedString {
         self.inner.borrow().language().clone()
+    }
+
+    fn as_any(&self) -> Option<&dyn std::any::Any> {
+        Some(self)
     }
 
     fn update(

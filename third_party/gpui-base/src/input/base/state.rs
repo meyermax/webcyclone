@@ -1,3 +1,4 @@
+// Changed by The WebCyclone Authors, see third_party/README.md.
 //! A text input field that allows the user to enter text.
 //!
 //! Based on the `Input` example from the `gpui` crate.
@@ -3599,7 +3600,16 @@ impl<M: InputModeKind> InputBaseState<M> {
         }
         self.replaying_history = token_aware;
         self.undo_manager.set_ignoring(true);
-        for change in &replay.changes {
+        let mut changes = replay.changes.as_slice();
+        if self.is_code_editor()
+            && !token_aware
+            && let Some(edits) = super::edits::batch_edits(changes, undo)
+        {
+            self.pause_blink_cursor(cx);
+            self.replace_text_in_ranges(&edits, window, cx);
+            changes = &[];
+        }
+        for change in changes {
             let (range, text) = if undo {
                 (change.new_range.into(), &change.old_text)
             } else {
@@ -3774,6 +3784,20 @@ impl<M: InputModeKind> InputBaseState<M> {
     /// in the underlying rope's byte units.
     pub fn selected_range(&self) -> std::ops::Range<usize> {
         (*self.selections.active()).into()
+    }
+
+    /// Returns every selection as a byte range into the text, the active one first, and whether
+    /// its caret is at the start of the range.
+    ///
+    /// The ranges do not overlap. An empty one is a cursor and is not reversed.
+    pub fn selected_ranges(&self) -> Vec<(Range<usize>, bool)> {
+        self.selections
+            .iter()
+            .map(|selection| {
+                let reversed = !selection.is_empty() && selection.reversed;
+                ((*selection).into(), reversed)
+            })
+            .collect()
     }
 
     /// Whether the active selection's caret is at the start of its range.
@@ -4660,15 +4684,15 @@ impl<M: InputModeKind> InputBaseState<M> {
             self.mode
                 .update_highlighter_batch::<M>(&highlighter_edits, window, cx);
 
-            // Fold candidates are read from the reparsed document, so each
-            // edit is located where it ended up once every edit was applied.
+            // Fold candidates are read from the reparsed document, once for the
+            // span of the edits: every reading walks all the top-level nodes.
             // `sorted` runs from the highest offset down.
-            let mut shift = 0isize;
-            for (range, new_text) in sorted.iter().rev() {
-                let start = (range.start as isize + shift) as usize;
-                self.update_fold_candidates_incremental(&(start..start), new_text);
-                shift += new_text.len() as isize - range.len() as isize;
-            }
+            let growth = sorted.iter().fold(0isize, |growth, (range, new_text)| {
+                growth + new_text.len() as isize - range.len() as isize
+            });
+            let start = sorted[sorted.len() - 1].0.start;
+            let end = sorted[0].0.end.saturating_add_signed(growth);
+            self.update_fold_candidates_in(start..end);
 
             self.undo_manager.commit_transaction();
         }
@@ -4787,6 +4811,12 @@ impl<M: InputModeKind> InputBaseState<M> {
     /// Incrementally update fold candidates after a text edit.
     /// Only traverses the edited region of the syntax tree instead of the full tree.
     fn update_fold_candidates_incremental(&mut self, edit_range: &Range<usize>, new_text: &str) {
+        // The new byte range in the updated text after the edit
+        self.update_fold_candidates_in(edit_range.start..edit_range.start + new_text.len());
+    }
+
+    /// The same for several edits of a text, with the byte range of all of them after the edits.
+    fn update_fold_candidates_in(&mut self, edited_range: Range<usize>) {
         if !self.mode.is_folding() {
             return;
         }
@@ -4800,11 +4830,9 @@ impl<M: InputModeKind> InputBaseState<M> {
             return;
         };
 
-        // The new byte range in the updated text after the edit
-        let new_end = edit_range.start + new_text.len();
         self.display_map.update_fold_candidates_for_edit(
             |range, text| highlighter.fold_ranges_for_edit(range, text),
-            edit_range.start..new_end,
+            edited_range,
             &self.text,
         );
     }

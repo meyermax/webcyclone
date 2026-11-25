@@ -8,7 +8,8 @@
 # The benchmark is not a part of every run (docs/decisions/0014): it needs a release build, the screen
 # and a quiet machine, and it opens windows for a minute or two.
 #
-# Needs cargo-deny and cargo-about (the version is in scripts/update-licenses.sh).
+# Needs cargo-deny, cargo-about (the version is in scripts/update-licenses.sh), git and, to download the
+# archives of third_party once, curl.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -40,10 +41,46 @@ step() {
 "
 }
 
+# The compiler does not silence a package on this disk the way it silences one of the registry, and
+# -D warnings is for the members of the workspace only: for them a warning is an error, so what is left is
+# about the copies in third_party. The files are built by the step before, this shows its messages again.
+no_warnings() {
+    messages=$(cargo clippy --workspace --all-targets --locked -- -D warnings 2>&1) || {
+        echo "$messages" >&2
+        return 1
+    }
+    if echo "$messages" | grep -q '^warning'; then
+        echo "$messages" >&2
+        return 1
+    fi
+}
+
+# cargo-deny has no advisories for a package on this disk: it looks for those of a registry only.
+no_advisories() {
+    database=
+    for crates in "${CARGO_HOME:-$HOME/.cargo}"/advisory-dbs/*/crates; do
+        [ -d "$crates" ] || continue
+        database=$crates
+        while read -r name version _; do
+            if [ -d "$crates/$name" ]; then
+                echo "third_party/$name $version: read the advisories in $crates/$name" >&2
+                return 1
+            fi
+        done <third_party/archives.txt
+    done
+    if [ -z "$database" ]; then
+        echo "no database of advisories, cargo deny check must have downloaded it" >&2
+        return 1
+    fi
+}
+
+step "third-party copies (QA-3)" sh scripts/update-third-party.sh --check
 step "format" cargo fmt --all --check
 step "clippy" cargo clippy --workspace --all-targets --locked -- -D warnings
+step "warnings of the third-party copies" no_warnings
 step "tests" cargo test --workspace --locked
 step "dependency policy (QA-3)" cargo deny --locked check
+step "advisories of the third-party copies (QA-3)" no_advisories
 step "third-party licenses (QA-3)" sh scripts/update-licenses.sh --check
 
 # AR-1: the application builds and passes its tests without each built-in plugin, one by one, and without
