@@ -1,13 +1,21 @@
 //! AR-2: the Rust types of the plugin API are exactly what the WIT files describe.
 
-use std::path::{Path, PathBuf};
+use std::{
+    ffi::OsStr,
+    path::{Path, PathBuf},
+};
 
 use wit_parser::{Resolve, Type, TypeDefKind, WorldItem};
 
 mod generator;
 
-/// Set by `scripts/update-plugin-api.sh`: write the generated file instead of checking it.
+/// Set to `1` by `scripts/update-plugin-api.sh`: write the generated file instead of checking it.
 const UPDATE: &str = "WEBCYCLONE_UPDATE_PLUGIN_API";
+
+/// Anything but `1` is not a wish to overwrite the file: the check must not pass by accident.
+fn is_update(variable: Option<&OsStr>) -> bool {
+    variable.is_some_and(|value| value == "1")
+}
 
 fn plugin_api() -> PathBuf {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).parent();
@@ -22,7 +30,7 @@ fn ar2_the_rust_types_match_the_wit_files() {
         generator::generate(&resolve, package).unwrap_or_else(|problem| panic!("{problem}"));
 
     let path = plugin_api().join("src/generated.rs");
-    if std::env::var_os(UPDATE).is_some() {
+    if is_update(std::env::var_os(UPDATE).as_deref()) {
         std::fs::write(&path, expected).expect("the generated file is writable");
         return;
     }
@@ -40,6 +48,15 @@ fn ar2_the_rust_types_match_the_wit_files() {
         );
     }
     assert_eq!(expected, actual, "only the ends of the files differ");
+}
+
+#[test]
+fn ar2_the_check_becomes_an_update_only_on_purpose() {
+    assert!(is_update(Some(OsStr::new("1"))));
+    for value in ["", "0", "no", "false", "true", "11", " 1"] {
+        assert!(!is_update(Some(OsStr::new(value))), "`{value}`");
+    }
+    assert!(!is_update(None));
 }
 
 /// AR-4, AG-6: the core never waits for a plugin, and a plugin has a way to say what went wrong.
