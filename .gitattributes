@@ -1,1 +1,5 @@
 docs/backlog.md merge=union
+# Byte for byte what crates.io has, with the patches applied: no conversion of line ends.
+third_party/gpui-base/** -text
+third_party/gpui-component/** -text
+third_party/patches/** -text

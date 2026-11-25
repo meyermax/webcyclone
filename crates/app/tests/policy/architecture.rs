@@ -33,6 +33,13 @@ const TOOLS: [&str; 2] = [PLUGIN_API_BINDGEN, APP_BENCHMARK];
 /// (docs/decisions/0016).
 const ALLOWED_TO_PLUGINS: &[(&str, &str)] = &[];
 
+/// The thin fork of the editor (docs/decisions/0020): the only packages on this disk that are not ours, with
+/// their directories. Another one needs a decision of its own.
+const THIRD_PARTY_COPIES: [(&str, &str); 2] = [
+    ("gpui-base", "third_party/gpui-base"),
+    ("gpui-component", "third_party/gpui-component"),
+];
+
 /// Which of our crates a crate may depend on.
 #[derive(Debug, PartialEq)]
 enum Allowed {
@@ -107,12 +114,7 @@ fn crates(metadata: &Value) -> Vec<Crate> {
                 list(package, "dependencies").iter().partition(is_own);
             Crate {
                 name: text(package, "name").to_owned(),
-                dir: text(package, "manifest_path")
-                    .trim_start_matches(root)
-                    .trim_end_matches("Cargo.toml")
-                    .replace('\\', "/")
-                    .trim_matches('/')
-                    .to_owned(),
+                dir: directory(package, root),
                 own_dependencies: own
                     .iter()
                     .map(|dependency| OwnDependency {
@@ -139,13 +141,33 @@ fn crates(metadata: &Value) -> Vec<Crate> {
         .collect()
 }
 
+/// The directory of a package relative to the workspace root, with `/` as the separator. A package outside of
+/// the workspace keeps its absolute path.
+fn directory(package: &Value, root: &str) -> String {
+    let path = text(package, "manifest_path");
+    let relative = path
+        .strip_prefix(root)
+        .filter(|path| path.starts_with(['/', '\\']))
+        .map_or(path, |path| &path[1..]);
+    let dir = relative.trim_end_matches("Cargo.toml").replace('\\', "/");
+    dir.trim_end_matches('/').to_owned()
+}
+
+/// Whether a package on this disk is one of the copies, by its name and its directory.
+fn is_copy(package: &Value, root: &str) -> bool {
+    let dir = directory(package, root);
+    THIRD_PARTY_COPIES.contains(&(text(package, "name"), &dir))
+}
+
 /// AR-1, AR-3: the packages on this disk that the rules do not see. Through such a package a plugin would
 /// reach the core, or the core a plugin.
 fn foreign_packages(metadata: &Value) -> Vec<String> {
     let members = workspace::members(metadata);
+    let root = text(metadata, "workspace_root");
     let packages = list(metadata, "packages").iter();
     packages
         .filter(|package| package["source"].is_null() && !members.contains(package))
+        .filter(|package| !is_copy(package, root))
         .map(|package| {
             format!(
                 "{} ({}) is neither a member of the workspace nor from a registry: make it a member",
@@ -154,6 +176,81 @@ fn foreign_packages(metadata: &Value) -> Vec<String> {
             )
         })
         .collect()
+}
+
+/// AR-1: what is wrong with the copies of third-party crates. Both are there, neither is a member, and
+/// nothing they are built from is on this disk except the two of them: a copy behind which one of our crates
+/// hides would be a bridge around every other rule.
+fn copy_violations(metadata: &Value) -> Vec<String> {
+    let packages = list(metadata, "packages");
+    let members = workspace::members(metadata);
+    let root = text(metadata, "workspace_root");
+    let by_id: BTreeMap<_, _> = packages
+        .iter()
+        .map(|package| (text(package, "id"), package))
+        .collect();
+    let nodes: BTreeMap<_, _> = list(&metadata["resolve"], "nodes")
+        .iter()
+        .map(|node| (text(node, "id"), list(node, "deps")))
+        .collect();
+
+    let mut violations = Vec::new();
+    for (name, dir) in THIRD_PARTY_COPIES {
+        let found = packages.iter().find(|package| {
+            text(package, "name") == name
+                && package["source"].is_null()
+                && directory(package, root) == dir
+        });
+        let Some(copy) = found else {
+            violations.push(format!("{name} is not built from {dir}"));
+            continue;
+        };
+        if members.contains(&copy) {
+            violations.push(format!(
+                "{name} must not be a member of the workspace: exclude third_party"
+            ));
+        }
+        // An optional or a test dependency is not in the graph.
+        let mut declared = BTreeSet::new();
+        for dependency in list(copy, "dependencies") {
+            let dependency_name = text(dependency, "name");
+            let is_local = dependency["source"].is_null() || is_ours(dependency_name);
+            if is_local && declared.insert(dependency_name) {
+                violations.push(format!("{name} must not depend on {dependency_name}"));
+            }
+        }
+        // [patch] may put one of our crates behind any crate of the registry.
+        let id = text(copy, "id");
+        let mut queue = VecDeque::from([vec![id]]);
+        let mut seen = BTreeSet::from([id]);
+        while let Some(path) = queue.pop_front() {
+            for dependency in nodes[path[path.len() - 1]] {
+                let id = text(dependency, "pkg");
+                if !seen.insert(id) {
+                    continue;
+                }
+                let path = [path.as_slice(), &[id]].concat();
+                let package = by_id[id];
+                if package["source"].is_null() && !is_copy(package, root) {
+                    let local = text(package, "name");
+                    let path: Vec<_> = path.iter().map(|id| text(by_id[id], "name")).collect();
+                    if !declared.contains(local) {
+                        violations.push(format!(
+                            "{name} must not be built from {local}: {}",
+                            path.join(" -> ")
+                        ));
+                    }
+                    continue;
+                }
+                queue.push_back(path);
+            }
+        }
+    }
+    violations
+}
+
+fn is_ours(package: &str) -> bool {
+    package.starts_with("webcyclone-")
 }
 
 /// The names that do not say where the crate is.
@@ -339,8 +436,13 @@ fn ar1_ar3_our_crates_depend_on_each_other_only_as_the_architecture_allows() {
 }
 
 #[test]
-fn ar1_ar3_every_local_package_is_a_member_of_the_workspace() {
+fn ar1_ar3_every_local_package_is_a_member_of_the_workspace_or_a_known_copy() {
     assert_none(foreign_packages(&workspace::metadata()));
+}
+
+#[test]
+fn ar1_the_copies_of_third_party_crates_know_nothing_about_ours() {
+    assert_none(copy_violations(&workspace::metadata()));
 }
 
 #[test]
@@ -489,14 +591,22 @@ mod detection {
         let core = package(CORE, "/work/crates/core", None, &[]);
         let registry = package("serde", "/registry/serde", REGISTRY, &[]);
         let git = package("zed", "/git/zed", Some("git+https://example.com/zed"), &[]);
-        let good = [core, registry, git];
+        let base = package("gpui-base", "/work/third_party/gpui-base", None, &[]);
+        let good = [core, registry, git, base];
         assert_eq!(foreign_packages(&workspace_of(&good)), [""; 0]);
 
-        // Excluded from the workspace, next to it, instead of a crate of the registry.
         for (name, dir) in [
+            // Excluded from the workspace, next to it, instead of a crate of the registry.
             ("bridge", "/work/prototype/bridge"),
             ("bridge", "/elsewhere/bridge"),
             ("serde", "/elsewhere/serde"),
+            // One more copy, a copy somewhere else, another package where a copy must be.
+            ("ropey", "/work/third_party/ropey"),
+            ("gpui-base", "/work/third_party/gpui-base-2"),
+            ("gpui-base", "/work/prototype/third_party/gpui-base"),
+            ("gpui-base", "/elsewhere/third_party/gpui-base"),
+            ("gpui-base", "/work-2/third_party/gpui-base"),
+            ("bridge", "/work/third_party/gpui-base"),
         ] {
             let mut packages = good.to_vec();
             packages.push(package(name, dir, None, &[]));
@@ -505,6 +615,115 @@ mod detection {
             let expected = format!("{name} ({dir}/Cargo.toml) is neither a member");
             assert!(violations[0].starts_with(&expected), "{violations:?}");
         }
+    }
+
+    /// The two copies in `packages`, and what each package is built from.
+    fn with_graph(packages: &[Value], graph: &[(&str, &[&str])]) -> Value {
+        let mut metadata = workspace_of(packages);
+        let nodes: Vec<_> = graph
+            .iter()
+            .map(|(name, dependencies)| {
+                let deps: Vec<_> = dependencies
+                    .iter()
+                    .map(|id| serde_json::json!({ "pkg": id }))
+                    .collect();
+                serde_json::json!({ "id": name, "deps": deps })
+            })
+            .collect();
+        metadata["resolve"] = serde_json::json!({ "nodes": nodes });
+        metadata
+    }
+
+    #[test]
+    fn ar1_a_copy_of_a_third_party_crate_that_is_not_one_is_reported() {
+        let copy = |name: &str, dependencies: &[Value]| {
+            package(
+                name,
+                &format!("/work/third_party/{name}"),
+                None,
+                dependencies,
+            )
+        };
+        let base_of_registry = dependency("gpui-base", REGISTRY, None);
+        let component = copy("gpui-component", std::slice::from_ref(&base_of_registry));
+        let others = [
+            package(CORE, "/work/crates/core", None, &[]),
+            package("ropey", "/registry/ropey", REGISTRY, &[]),
+            package("bridge", "/elsewhere/bridge", None, &[]),
+        ];
+        let check = |base: Value, component: Value, base_deps: &[&str], ropey_deps: &[&str]| {
+            let mut packages = others.to_vec();
+            packages.extend([base, component]);
+            let graph: [(&str, &[&str]); 5] = [
+                (CORE, &[]),
+                ("bridge", &[]),
+                ("ropey", ropey_deps),
+                ("gpui-base", base_deps),
+                ("gpui-component", &["gpui-base"]),
+            ];
+            copy_violations(&with_graph(&packages, &graph))
+        };
+        let base = || copy("gpui-base", &[]);
+        let built_from = |base: Value, base_deps: &[&str], ropey_deps: &[&str]| {
+            check(base, component.clone(), base_deps, ropey_deps)
+        };
+        assert_eq!(built_from(base(), &["ropey"], &[]), [""; 0]);
+
+        // Not there: from the registry again, or from another directory.
+        for (dir, source) in [
+            ("/registry/gpui-component", REGISTRY),
+            ("/elsewhere/gpui-component", None),
+            ("/work/third_party/gpui-component-2", None),
+        ] {
+            assert_eq!(
+                check(
+                    base(),
+                    package("gpui-component", dir, source, &[]),
+                    &[],
+                    &[]
+                ),
+                ["gpui-component is not built from third_party/gpui-component"]
+            );
+        }
+
+        // A dependency that is declared, of any kind and whether it is built or not.
+        for kind in [None, Some("dev"), Some("build")] {
+            for (name, source) in [(CORE, None), ("bridge", None), (CORE, REGISTRY)] {
+                let base = copy("gpui-base", &[dependency(name, source, kind)]);
+                let violations = built_from(base, &[], &[]);
+                assert_eq!(violations, [format!("gpui-base must not depend on {name}")]);
+            }
+        }
+
+        // A dependency that [patch] puts behind a crate of the registry. Both copies are built from it.
+        for (base_deps, ropey_deps, path) in [
+            (&["bridge"], &[][..], "gpui-base -> bridge"),
+            (&["ropey"], &[CORE], "gpui-base -> ropey -> webcyclone-core"),
+        ] {
+            let last = path.rsplit(" -> ").next().unwrap();
+            assert_eq!(
+                built_from(base(), base_deps, ropey_deps),
+                [
+                    format!("gpui-base must not be built from {last}: {path}"),
+                    format!(
+                        "gpui-component must not be built from {last}: gpui-component -> {path}"
+                    ),
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn ar1_a_copy_of_a_third_party_crate_is_not_a_member_of_the_workspace() {
+        let copy = |name: &str| package(name, &format!("/work/third_party/{name}"), None, &[]);
+        let packages = [copy("gpui-base"), copy("gpui-component")];
+        let mut metadata = with_graph(&packages, &[("gpui-base", &[]), ("gpui-component", &[])]);
+        assert_eq!(copy_violations(&metadata), [""; 0]);
+        metadata["workspace_members"] = serde_json::json!(["gpui-base"]);
+        assert_eq!(
+            copy_violations(&metadata),
+            ["gpui-base must not be a member of the workspace: exclude third_party"]
+        );
     }
 
     #[test]

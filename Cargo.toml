@@ -12,8 +12,9 @@ members = [
     "crates/plugin_host",
     "crates/ui",
 ]
-# The stage 0 prototype is reference code with its own Cargo.lock.
-exclude = ["prototype"]
+# The stage 0 prototype is reference code with its own Cargo.lock. The copies of third-party crates are not
+# ours: neither clippy nor rustfmt looks at them.
+exclude = ["prototype", "third_party"]
 
 [workspace.package]
 version = "0.1.0"
@@ -71,3 +72,9 @@ gpui-kit = { opt-level = 3 }
 taffy = { opt-level = 3 }
 ropey = { opt-level = 3 }
 tree-sitter = { opt-level = 3 }
+
+# The thin fork of the editor (docs/decisions/0020): these two crates are built from the copies in
+# third_party, the archive of crates.io with the patches of third_party/patches applied.
+[patch.crates-io]
+gpui-base = { path = "third_party/gpui-base" }
+gpui-component = { path = "third_party/gpui-component" }
