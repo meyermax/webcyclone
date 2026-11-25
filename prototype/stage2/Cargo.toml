@@ -1,0 +1,54 @@
+[package]
+name = "webcyclone-stage2-probes"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Throwaway probes of stage 2: double Shift, splits with tabs that can be dragged, SCSS grammars"
+
+# Reference code with its own Cargo.lock, not a member of the workspace in the root.
+[workspace]
+
+[lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[dependencies]
+# The exact version of the product (docs/decisions/0002).
+gpui-kit = { version = "=0.11.0", features = ["tree-sitter"] }
+# Probe C (ED-1): the only grammar found on crates.io that reads Sass maps. MIT.
+tree-sitter-scss-modern = "=0.2.0"
+
+[dev-dependencies]
+# Windows without a screen.
+gpui-kit = { version = "=0.11.0", features = ["test-support"] }
+# Counts the errors of a tree. The version gpui-component has.
+tree-sitter = "=0.26.13"
+
+# `examples/live.rs` makes events of AppKit. All of it is in the tree of GPUI already.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "NSApplication",
+    "NSEvent",
+    "NSGraphicsContext",
+    "NSResponder",
+    "NSWindow",
+    "objc2-core-foundation",
+] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+    "NSArray",
+    "NSGeometry",
+    "NSString",
+    "objc2-core-foundation",
+] }
+
+# Heavy dependencies are optimized in debug builds too, as in the product.
+[profile.dev.package]
+gpui-pre = { opt-level = 3 }
+gpui-pre-platform = { opt-level = 3 }
+gpui-component = { opt-level = 3 }
+gpui-kit = { opt-level = 3 }
+taffy = { opt-level = 3 }
+ropey = { opt-level = 3 }
+tree-sitter = { opt-level = 3 }

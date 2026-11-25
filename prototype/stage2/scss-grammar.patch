@@ -1,0 +1,71 @@
+--- grammar.js
++++ grammar.js
+@@ -77,6 +77,8 @@
+           alias(choice($.identifier, $._concatenated_identifier), $.class_name),
+         ),
+       ),
++
++    id_selector: ($) => seq(optional($._selector), '#', alias(choice($.identifier, $._concatenated_identifier), $.id_name)),
+ 
+     pseudo_class_selector: ($) =>
+       seq(
+@@ -145,6 +147,8 @@
+ 
+     flag: (_) => choice('!default', '!global', '!optional'),
+ 
++    keyframes_statement: ($) => seq(choice('@keyframes', alias(/@[-a-z]+keyframes/, $.at_keyword)), alias(choice($.identifier, $._concatenated_identifier), $.keyframes_name), $.keyframe_block_list),
++
+     keyframe_block: ($) =>
+       seq(sep1(',', choice($.from, $.to, $.integer_value, $.float_value)), $.block),
+ 
+@@ -252,21 +256,22 @@
+       seq(
+         token.immediate('('),
+         sep(',', alias($._include_argument, $.argument)),
+-        token.immediate(')'),
++        optional(','),
++        ')',
+       ),
+ 
+     _include_argument: ($) =>
+-      seq(optional(seq(field('name', $.variable), ':')), field('value', $._value), optional('...')),
++      seq(optional(seq(field('name', $.variable), ':')), repeat1(field('value', $._value)), optional('...')),
+ 
+     function_statement: ($) =>
+       seq('@function', field('name', $.identifier), optional($.parameters), $.block),
+ 
+-    parameters: ($) => seq('(', sep1(',', $.parameter), ')'),
++    parameters: ($) => seq('(', sep(',', $.parameter), optional(','), ')'),
+ 
+     parameter: ($) =>
+       seq($.variable, optional(choice(seq(':', field('default', $._value)), '...'))),
+ 
+-    return_statement: ($) => seq('@return', $._value, ';'),
++    return_statement: ($) => seq('@return', sep1(',', repeat1($._value)), ';'),
+ 
+     extend_statement: ($) =>
+       seq(
+@@ -368,11 +373,14 @@
+             choice(
+               alias(token.immediate(VARIABLE), $.variable),
+               alias($._immediate_interpolation, $.interpolation),
++              alias($._immediate_parenthesized, $.parenthesized_value),
+             ),
+           ),
+         ),
+       ),
+ 
++    _immediate_parenthesized: ($) => seq(token.immediate('('), $._value, ')'),
++
+     _immediate_interpolation: ($) => seq(alias(token.immediate('#{'), '#{'), $._value, '}'),
+ 
+     // `@content ($args...)` passes a spread through the base rule for a parenthesized value.
+@@ -388,7 +396,7 @@
+     // Non-ASCII characters are valid in a name, as in `.café` and `$größe`.
+     identifier: (_) => /(--|-?[a-zA-Z_\u0080-\uFFFF])[a-zA-Z0-9_\u0080-\uFFFF-]*/,
+ 
+-    placeholder: ($) => seq('%', $.identifier),
++    placeholder: ($) => seq('%', choice($.identifier, $._concatenated_identifier)),
+ 
+     _concatenated_identifier: ($) =>
+       choice(
