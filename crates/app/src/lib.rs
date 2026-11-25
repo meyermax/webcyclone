@@ -1,12 +1,14 @@
 //! The WebCyclone application: the command line, the windows and the set of built-in plugins.
 
 mod application;
+mod benchmark;
 mod builtin;
 pub mod cli;
 mod plugin;
 mod startup_report;
 
-pub use application::{Application, Startup, run, start};
+pub use application::{Application, Reports, Startup, run, start};
+pub use benchmark::{KeystrokeTimes, Measurement, Scenario, benchmark};
 pub use builtin::register_builtin_plugins;
 pub use plugin::QUIT;
 pub use startup_report::{Milestone, WindowState, report_startup};

@@ -4,12 +4,16 @@ use std::{ffi::OsString, fmt, path::PathBuf};
 
 use rust_i18n::t;
 
+use crate::benchmark::Scenario;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Options {
     /// The project directory, as given or the current directory.
     pub project: PathBuf,
     /// Print how far the startup is, see [`crate::Milestone`].
     pub report_startup: bool,
+    /// What to measure, see [`crate::Measurement`]. Reports the startup too.
+    pub benchmark: Option<Scenario>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,7 +26,11 @@ pub enum Parsed {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ParseError {
     UnknownOption(String),
-    TooManyArguments { count: usize },
+    TooManyArguments {
+        count: usize,
+    },
+    /// What follows `--benchmark`, empty if nothing does.
+    UnknownScenario(String),
 }
 
 impl fmt::Display for ParseError {
@@ -30,6 +38,7 @@ impl fmt::Display for ParseError {
         let message = match self {
             Self::UnknownOption(option) => t!("cli.unknown_option", option = option),
             Self::TooManyArguments { count } => t!("cli.too_many_arguments", count = count),
+            Self::UnknownScenario(scenario) => t!("cli.unknown_scenario", scenario = scenario),
         };
         f.write_str(&message)
     }
@@ -41,13 +50,23 @@ impl std::error::Error for ParseError {}
 pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Parsed, ParseError> {
     let mut positional = Vec::new();
     let mut report_startup = false;
-    for arg in args {
+    let mut benchmark = None;
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
         // Only a directory may be not valid UTF-8: the lossy text just finds the options.
         match &*arg.to_string_lossy() {
             "-h" | "--help" => return Ok(Parsed::Help),
             "-V" | "--version" => return Ok(Parsed::Version),
             "--report-startup" => {
                 report_startup = true;
+                continue;
+            }
+            "--benchmark" => {
+                let scenario = args.next().unwrap_or_default();
+                let scenario = scenario.to_string_lossy();
+                let parsed = scenario.parse();
+                let unknown = |()| ParseError::UnknownScenario(scenario.into_owned());
+                benchmark = Some(parsed.map_err(unknown)?);
                 continue;
             }
             option if option.starts_with('-') => {
@@ -67,6 +86,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Parsed, ParseEr
     Ok(Parsed::Run(Options {
         project,
         report_startup,
+        benchmark,
     }))
 }
 
@@ -97,6 +117,7 @@ mod tests {
         Ok(Parsed::Run(Options {
             project: PathBuf::from(project),
             report_startup: false,
+            benchmark: None,
         }))
     }
 
@@ -118,6 +139,7 @@ mod tests {
             Ok(Parsed::Run(Options {
                 project: PathBuf::from(dir),
                 report_startup: false,
+                benchmark: None,
             }))
         );
     }
@@ -131,11 +153,53 @@ mod tests {
             let expected = Options {
                 project: PathBuf::from("/work/app"),
                 report_startup: true,
+                benchmark: None,
             };
             assert_eq!(parse_strs(args), Ok(Parsed::Run(expected)));
         }
         assert_eq!(parse_strs(&["/work/app"]), run("/work/app"));
         assert!(parse_strs(&["--report-startup=1"]).is_err());
+    }
+
+    #[test]
+    fn qa1_cli_takes_what_to_measure() {
+        let typing = Scenario::Typing {
+            keystrokes: 2000,
+            path: "src/a:b.ts".into(),
+        };
+        let open = Scenario::Open {
+            path: "файл 1.ts".into(),
+        };
+        for (argument, scenario) in [("typing:2000:src/a:b.ts", typing), ("open:файл 1.ts", open)]
+        {
+            for args in [
+                ["--benchmark", argument, "/work/app"],
+                ["/work/app", "--benchmark", argument],
+            ] {
+                let expected = Options {
+                    project: PathBuf::from("/work/app"),
+                    report_startup: false,
+                    benchmark: Some(scenario.clone()),
+                };
+                assert_eq!(parse_strs(&args), Ok(Parsed::Run(expected)));
+            }
+        }
+        for wrong in [
+            "",
+            "typing",
+            "typing:a.ts",
+            "typing:0:a.ts",
+            "typing:-1:a.ts",
+            "typing:5:",
+            "open",
+            "open:",
+            "close:a.ts",
+        ] {
+            let error = ParseError::UnknownScenario(wrong.into());
+            assert_eq!(parse_strs(&["--benchmark", wrong]), Err(error), "{wrong}");
+        }
+        let error = ParseError::UnknownScenario(String::new());
+        assert_eq!(parse_strs(&["/work/app", "--benchmark"]), Err(error));
     }
 
     #[test]
@@ -166,7 +230,7 @@ mod tests {
             "{}",
             help()
         );
-        for option in ["--help", "--version", "--report-startup"] {
+        for option in ["--help", "--version", "--report-startup", "--benchmark"] {
             assert!(
                 help().contains(option),
                 "{option} is documented: {}",
@@ -184,5 +248,10 @@ mod tests {
         );
         let error = ParseError::TooManyArguments { count: 2 }.to_string();
         assert_eq!(error, "expected at most one argument, got 2");
+        let error = ParseError::UnknownScenario("close:a.ts".into()).to_string();
+        assert_eq!(
+            error,
+            "`close:a.ts` is not typing:KEYSTROKES:PATH or open:PATH"
+        );
     }
 }

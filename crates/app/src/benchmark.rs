@@ -1,0 +1,480 @@
+//! What `webcyclone --benchmark` does: it types in a file of the project or opens one the way the user
+//! does and prints how long that took. What the numbers mean and why: `docs/decisions/0023`.
+
+use std::{
+    cell::{Cell, RefCell},
+    fmt,
+    io::{self, Write as _},
+    rc::Rc,
+    str::FromStr,
+    time::{Duration, Instant},
+};
+
+use async_channel::{Receiver, Sender};
+use gpui_kit::{
+    AnyWindowHandle, App, AppContext as _, AsyncApp, Entity, Keystroke, Modifiers, Window,
+    component::{
+        highlighter::read_syntax_highlighter,
+        input::{EditorState, Position, RopeExt as _},
+    },
+};
+use webcyclone_core::api::commands::{Argument, Commands as _};
+use webcyclone_editor::{EditorTabs, OPEN_FILE};
+use webcyclone_ui::commands::CommandRunner;
+
+use crate::{
+    application::Application,
+    startup_report::{Milestone, report_startup},
+};
+
+/// What the application does once the project is shown. The path of the file is relative to the project.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Scenario {
+    /// `typing:KEYSTROKES:PATH`
+    Typing { keystrokes: usize, path: String },
+    /// `open:PATH`
+    Open { path: String },
+}
+
+impl FromStr for Scenario {
+    type Err = ();
+
+    fn from_str(text: &str) -> Result<Self, ()> {
+        if let Some(path) = text.strip_prefix("open:") {
+            let path = path.to_owned();
+            return if path.is_empty() {
+                Err(())
+            } else {
+                Ok(Self::Open { path })
+            };
+        }
+        let (keystrokes, path) = text
+            .strip_prefix("typing:")
+            .and_then(|rest| rest.split_once(':'))
+            .ok_or(())?;
+        match keystrokes.parse() {
+            Ok(keystrokes @ 1..) if !path.is_empty() => Ok(Self::Typing {
+                keystrokes,
+                path: path.to_owned(),
+            }),
+            _ => Err(()),
+        }
+    }
+}
+
+/// A line of the report.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Measurement {
+    Keystroke(KeystrokeTimes),
+    /// From the command that opens the file to the first frame with its text.
+    Text(Duration),
+    /// The same to the first frame with the colours of its syntax.
+    Highlighting(Duration),
+    /// Nothing comes after that.
+    Done,
+    /// The window is out of sight or not active: frames come less often or not at all. Nothing comes
+    /// after that.
+    Disturbed,
+    /// Nothing comes after that.
+    Failed(String),
+}
+
+/// Where the time of one keystroke went.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct KeystrokeTimes {
+    /// The main thread was busy with something else.
+    pub queued: Duration,
+    /// The main thread worked on the keystroke.
+    pub handled: Duration,
+    /// The main thread worked on the first frame after that. The time between the two is not here: the
+    /// display was waited for.
+    pub drawn: Duration,
+    /// From the keystroke to the end of showing that frame.
+    pub shown: Duration,
+}
+
+impl fmt::Display for Measurement {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Keystroke(times) => {
+                let [queued, handled, drawn, shown] =
+                    [times.queued, times.handled, times.drawn, times.shown]
+                        .map(|time| time.as_micros());
+                write!(f, "benchmark keystroke {queued} {handled} {drawn} {shown}")
+            }
+            Self::Text(time) => write!(f, "benchmark text {}", time.as_micros()),
+            Self::Highlighting(time) => write!(f, "benchmark highlighting {}", time.as_micros()),
+            Self::Done => f.write_str("benchmark done"),
+            Self::Disturbed => f.write_str("benchmark disturbed"),
+            Self::Failed(reason) => write!(f, "benchmark failed {}", reason.escape_debug()),
+        }
+    }
+}
+
+impl Measurement {
+    pub fn print(self) {
+        // Nobody may be reading.
+        let _ = writeln!(io::stdout(), "{self}");
+    }
+}
+
+/// Between two keystrokes: slower than frames come, with a jitter so that the keystrokes do not fall into
+/// step with the display.
+const PAUSE: Duration = Duration::from_millis(30);
+const JITTER: Duration = Duration::from_millis(20);
+
+/// What is typed, over and over: whole lines, so the file stays the TypeScript it was. Brackets and quotes
+/// that the editor closes by itself are typed too.
+const LINES: [&str; 3] = [
+    "const total = prices.reduce((sum, price) => sum + price, 0);\n",
+    "// the sum of all the prices, сумма всех цен\n",
+    "log(\"total\", total > limit ? `over ${limit}` : total);\n",
+];
+
+/// After the file is shown and highlighted: whatever goes on around it is over.
+const QUIET: Duration = Duration::from_secs(1);
+
+/// Runs the scenario when the project is shown. `milestone` and `measurement` are told what
+/// `--report-startup` and what this module say.
+pub fn benchmark(
+    app: &Application,
+    scenario: Scenario,
+    milestone: impl Fn(Milestone) + 'static,
+    measurement: impl Fn(Measurement) + 'static,
+    cx: &mut App,
+) {
+    let (content, shown) = async_channel::bounded(1);
+    let report = move |reached: Milestone| {
+        let is_content = matches!(reached, Milestone::Content(_));
+        milestone(reached);
+        if is_content {
+            let _ = content.try_send(());
+        }
+    };
+    report_startup(app, report, cx);
+    let run = Run {
+        window: app.window,
+        tabs: app.tabs.clone(),
+        runner: app.runner.clone(),
+    };
+    cx.spawn(async move |cx| {
+        if shown.recv().await.is_err() {
+            return; // there is no project, the milestones say so
+        }
+        match run.scenario(scenario, cx).await {
+            Ok(measurements) => {
+                measurements.into_iter().for_each(&measurement);
+                measurement(Measurement::Done);
+            }
+            Err(stopped) => measurement(stopped),
+        }
+    })
+    .detach();
+}
+
+struct Run {
+    window: AnyWindowHandle,
+    tabs: Entity<EditorTabs>,
+    runner: CommandRunner,
+}
+
+/// The measurement says why.
+type Stopped = Measurement;
+
+fn failed(reason: &str) -> Stopped {
+    Measurement::Failed(reason.to_owned())
+}
+
+impl Run {
+    async fn scenario(
+        &self,
+        scenario: Scenario,
+        cx: &mut AsyncApp,
+    ) -> Result<Vec<Measurement>, Stopped> {
+        match scenario {
+            Scenario::Open { path } => {
+                let times = self.open(path, cx).await?;
+                Ok(vec![
+                    Measurement::Text(times.text),
+                    Measurement::Highlighting(times.highlighting),
+                ])
+            }
+            Scenario::Typing { keystrokes, path } => {
+                self.open(path.clone(), cx).await?;
+                let editor = self
+                    .editor(&path, cx)
+                    .ok_or_else(|| failed("the tab is gone"))?;
+                self.go_to_middle(&editor, cx)?;
+                cx.background_executor().timer(QUIET).await;
+                self.type_in(&editor, keystrokes, cx).await
+            }
+        }
+    }
+
+    fn editor(&self, path: &str, cx: &AsyncApp) -> Option<Entity<EditorState>> {
+        cx.read_entity(&self.tabs, |tabs, cx| {
+            Some(tabs.tab(path)?.read(cx).editor().clone())
+        })
+    }
+
+    fn update<R>(
+        &self,
+        cx: &mut AsyncApp,
+        update: impl FnOnce(&mut Window, &mut App) -> R,
+    ) -> Result<R, Stopped> {
+        self.window
+            .update(cx, |_, window, cx| update(window, cx))
+            .map_err(|_| failed("the window is closed"))
+    }
+
+    fn check_in_sight(&self, cx: &mut AsyncApp) -> Result<(), Stopped> {
+        let is_in_sight = self.update(cx, |window, _| {
+            window.is_window_active() && window.is_visible()
+        })?;
+        if is_in_sight {
+            Ok(())
+        } else {
+            Err(Measurement::Disturbed)
+        }
+    }
+
+    /// Opens a file by the command a user runs and looks at the frames until it is highlighted.
+    async fn open(&self, path: String, cx: &mut AsyncApp) -> Result<OpenTimes, Stopped> {
+        self.check_in_sight(cx)?;
+        let began = Instant::now();
+        let argument = Argument::new("path", path.as_str());
+        self.runner
+            .execute(OPEN_FILE.into(), vec![argument])
+            .map_err(|error| Measurement::Failed(error.message))?;
+        let mut text = None;
+        loop {
+            let (drawing, drawn) = async_channel::bounded(1);
+            self.update(cx, |window, _| {
+                let (tabs, path) = (self.tabs.clone(), path.clone());
+                // Runs right before the frame is drawn, so the frame has what is seen here.
+                window.on_next_frame(move |_, cx| {
+                    let tab = tabs.read(cx).tab(&path);
+                    let editor = tab.map(|tab| tab.read(cx).editor().clone());
+                    let is_highlighted = editor
+                        .as_ref()
+                        .is_some_and(|editor| is_highlighted(editor.read(cx)));
+                    let _ = drawing.try_send((editor, is_highlighted));
+                });
+            })?;
+            // The main thread draws and presents the frame before it goes on with this task.
+            let Ok((editor, is_highlighted)) = drawn.recv().await else {
+                return Err(failed("the window is closed"));
+            };
+            let shown = began.elapsed();
+            self.check_in_sight(cx)?;
+            let has_text = editor.is_some_and(|editor| {
+                cx.read_entity(&editor, |editor, _| editor.visible_row_range().is_some())
+            });
+            if !has_text {
+                continue;
+            }
+            let text = *text.get_or_insert(shown);
+            if is_highlighted {
+                return Ok(OpenTimes {
+                    text,
+                    highlighting: shown,
+                });
+            }
+        }
+    }
+
+    /// To the first empty line of the second half of the file: it is between two declarations.
+    fn go_to_middle(&self, editor: &Entity<EditorState>, cx: &mut AsyncApp) -> Result<(), Stopped> {
+        self.update(cx, |window, cx| {
+            editor.update(cx, |editor, cx| {
+                let text = editor.text();
+                let lines = text.lines_len();
+                let is_empty = |line: &usize| text.slice_line(*line).len() == 0;
+                let line = (lines / 2..lines).find(is_empty).unwrap_or(lines / 2);
+                #[expect(clippy::cast_possible_truncation, reason = "a number of a line")]
+                let position = Position::new(line as u32, 0);
+                editor.set_cursor_position(position, window, cx);
+            });
+        })
+    }
+
+    async fn type_in(
+        &self,
+        editor: &Entity<EditorState>,
+        count: usize,
+        cx: &mut AsyncApp,
+    ) -> Result<Vec<Measurement>, Stopped> {
+        let length = |cx: &AsyncApp| cx.read_entity(editor, |editor, _| editor.text().len());
+        let before = length(cx);
+        let characters: Vec<char> = LINES.concat().chars().cycle().take(count).collect();
+
+        let presses = press_keys(count, cx);
+        let (draw, frames) = async_channel::unbounded();
+        let pressed = Rc::new(RefCell::new(Vec::new()));
+        let shown = cx.spawn(async move |_| collect(count, frames).await);
+        for &character in &characters {
+            let Ok(sent) = presses.recv().await else {
+                break;
+            };
+            self.check_in_sight(cx)?;
+            let began = Instant::now();
+            self.press(character, &pressed, &draw, cx)?;
+            // What the keystroke changed is told around before the update ends.
+            let handled = began.elapsed();
+            if let Some(last) = pressed.borrow_mut().last_mut() {
+                let last: &mut Pressed = last;
+                last.sent = sent;
+                last.queued = began.duration_since(sent);
+                last.handled = handled;
+            }
+        }
+        drop(draw);
+        let keystrokes = shown.await;
+        if keystrokes.len() < count {
+            return Err(failed("a keystroke has no frame"));
+        }
+        // Less than the characters by the closing brackets and quotes that were there already.
+        if length(cx) < before + count / 2 {
+            return Err(failed("the keystrokes did not reach the editor"));
+        }
+        Ok(keystrokes.into_iter().map(Measurement::Keystroke).collect())
+    }
+
+    /// Dispatches a keystroke and asks for the next frame, which draws what it changed.
+    fn press(
+        &self,
+        character: char,
+        pressed: &Rc<RefCell<Vec<Pressed>>>,
+        draw: &Sender<Frame>,
+        cx: &mut AsyncApp,
+    ) -> Result<(), Stopped> {
+        let (pending, draw) = (pressed.clone(), draw.clone());
+        self.update(cx, |window, cx| {
+            window.dispatch_keystroke(keystroke(character), cx);
+            pressed.borrow_mut().push(Pressed::new());
+            window.on_next_frame(move |window, cx| {
+                // Keystrokes that came before one frame are drawn by it.
+                let pressed = pending.take();
+                if pressed.is_empty() {
+                    return;
+                }
+                // GPUI would draw right after the callbacks, here the time is seen. It does not draw
+                // again, only presents.
+                let began = Instant::now();
+                window.draw(cx).clear(cx);
+                let drawn = began.elapsed();
+                let _ = draw.try_send(Frame { pressed, drawn });
+            });
+        })
+    }
+}
+
+struct OpenTimes {
+    text: Duration,
+    highlighting: Duration,
+}
+
+/// A keystroke that waits for its frame.
+struct Pressed {
+    sent: Instant,
+    queued: Duration,
+    handled: Duration,
+}
+
+impl Pressed {
+    fn new() -> Self {
+        Self {
+            sent: Instant::now(),
+            queued: Duration::ZERO,
+            handled: Duration::ZERO,
+        }
+    }
+}
+
+struct Frame {
+    pressed: Vec<Pressed>,
+    drawn: Duration,
+}
+
+/// Whether the syntax tree is of the text as it is. A text without anything in it has none.
+fn is_highlighted(editor: &EditorState) -> bool {
+    let is_parsed = read_syntax_highlighter(editor, |highlighter| {
+        highlighter
+            .tree()
+            .is_some_and(|tree| !tree.root_node().has_changes())
+    });
+    editor.text().len() == 0 || is_parsed == Some(true)
+}
+
+/// Sends the moments the keys are pressed at. They come from another thread: what the main thread is busy
+/// with does not move them.
+fn press_keys(count: usize, cx: &AsyncApp) -> Receiver<Instant> {
+    let (press, presses) = async_channel::unbounded();
+    let executor = cx.background_executor().clone();
+    let timer = executor.clone();
+    executor
+        .spawn(async move {
+            let random = Random::default();
+            for _ in 0..count {
+                timer.timer(PAUSE + random.up_to(JITTER)).await;
+                if press.send(Instant::now()).await.is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
+    presses
+}
+
+/// Waits for the frames of all the keystrokes. Fewer if the window is closed.
+async fn collect(count: usize, frames: Receiver<Frame>) -> Vec<KeystrokeTimes> {
+    let mut keystrokes = Vec::with_capacity(count);
+    while keystrokes.len() < count
+        && let Ok(frame) = frames.recv().await
+    {
+        for pressed in frame.pressed {
+            keystrokes.push(KeystrokeTimes {
+                queued: pressed.queued,
+                handled: pressed.handled,
+                drawn: frame.drawn,
+                shown: pressed.sent.elapsed(),
+            });
+        }
+    }
+    keystrokes
+}
+
+fn keystroke(character: char) -> Keystroke {
+    let (key, key_char) = match character {
+        '\n' => ("enter".to_owned(), None),
+        ' ' => ("space".to_owned(), Some(" ".to_owned())),
+        other => (other.to_lowercase().to_string(), Some(other.to_string())),
+    };
+    Keystroke {
+        modifiers: Modifiers::default(),
+        key,
+        key_char,
+    }
+}
+
+/// The same numbers every time (xorshift).
+struct Random(Cell<u64>);
+
+impl Default for Random {
+    fn default() -> Self {
+        Self(Cell::new(0x9e37_79b9_7f4a_7c15))
+    }
+}
+
+impl Random {
+    fn up_to(&self, limit: Duration) -> Duration {
+        let mut state = self.0.get();
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        self.0.set(state);
+        #[expect(clippy::cast_possible_truncation, reason = "a fraction of a second")]
+        let micros = limit.as_micros() as u64;
+        Duration::from_micros(state % (micros + 1))
+    }
+}

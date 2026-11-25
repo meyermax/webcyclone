@@ -1,6 +1,7 @@
 //! The application put together: startup, the seams between its parts, Find Action, the acceptance
 //! scenario of stage 1.
 
+mod benchmark;
 mod find_action;
 mod interface;
 mod scenario;

@@ -25,6 +25,7 @@ use webcyclone_ui::{
 };
 
 use crate::{
+    benchmark::{Measurement, Scenario, benchmark},
     builtin::register_builtin_plugins,
     plugin,
     startup_report::{Milestone, report_startup},
@@ -70,8 +71,17 @@ pub struct Application {
     pub project_checked: Receiver<Result<(), ApiError>>,
 }
 
-/// Runs the application until it quits. `report` is told how far the startup is.
-pub fn run(startup: Startup, report: Option<fn(Milestone)>) {
+/// What the application says on its standard output.
+#[derive(Default)]
+pub struct Reports {
+    /// How far the startup is.
+    pub startup: bool,
+    /// Measures it and says what it found; says how far the startup is too.
+    pub benchmark: Option<Scenario>,
+}
+
+/// Runs the application until it quits.
+pub fn run(startup: Startup, reports: Reports) {
     application()
         .with_assets(Assets)
         // The rule "closing the last window quits" lives in `start`, the same on every platform.
@@ -82,8 +92,12 @@ pub fn run(startup: Startup, report: Option<fn(Milestone)>) {
                 eprintln!("{}", t!("cli.error", reason = reason));
                 std::process::exit(1);
             });
-            if let Some(report) = report {
-                report_startup(&app, report, cx);
+            match reports.benchmark {
+                Some(scenario) => {
+                    benchmark(&app, scenario, Milestone::print, Measurement::print, cx);
+                }
+                None if reports.startup => report_startup(&app, Milestone::print, cx),
+                None => {}
             }
             cx.activate(true);
         });

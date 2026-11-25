@@ -7,6 +7,8 @@ use std::{
     sync::atomic::{AtomicU32, Ordering},
 };
 
+use crate::source;
+
 const DIRECTORIES: usize = 40;
 const FILES_IN_DIRECTORY: usize = 25;
 /// With the directories they fill the tree from top to bottom.
@@ -42,6 +44,9 @@ impl Fixture {
         }
         for file in 0..FILES_IN_ROOT {
             fs::write(this.project().join(format!("file-{file:02}.json")), "{}\n")?;
+        }
+        for file in source::FILES {
+            fs::write(this.project().join(file.path), file.text())?;
         }
         Ok(this)
     }
@@ -79,6 +84,11 @@ mod tests {
         assert_eq!(names(&one), names(&two));
         let package = one.project().join("package-39");
         assert_eq!(fs::read_dir(package).unwrap().count(), FILES_IN_DIRECTORY);
+
+        for file in source::FILES {
+            let text = fs::read_to_string(one.project().join(file.path)).unwrap();
+            assert_eq!(text, file.text());
+        }
 
         let root = one.root.clone();
         drop(one);
