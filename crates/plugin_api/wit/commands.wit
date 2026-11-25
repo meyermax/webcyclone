@@ -18,6 +18,7 @@ interface commands {
   }
 
   record parameter {
+    /// Not blank, unique in the command.
     name: string,
     kind: value-kind,
     required: bool,

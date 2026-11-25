@@ -17,7 +17,8 @@ interface manifest {
     /// later 1.x.
     api-version: string,
     contributions: list<contribution>,
-    /// English is required when a contribution has texts.
+    /// English is required when a contribution has texts. What a contribution shows is not blank in
+    /// any language.
     strings: list<string-resource>,
   }
 
@@ -35,7 +36,7 @@ interface manifest {
   record string-resource {
     /// `en`, `pt-BR`.
     locale: string,
-    /// TOML: tables and strings. The key of a text is its path: `commands.greet`.
+    /// TOML: tables and strings. The key of a text is its path: `commands.greet`. A key is given once.
     toml: string,
   }
 }

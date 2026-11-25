@@ -14,14 +14,23 @@
 //!
 //! - Ids. A plugin id is one or more segments joined with dots; a segment is lowercase letters,
 //!   digits and single dashes and starts with a letter: `themes`, `acme.hello`. The id of a
-//!   contribution is the plugin id, a dot and one or more segments: `acme.hello.greet`.
+//!   contribution is the plugin id, a dot and one or more segments: `acme.hello.greet`. So the id of
+//!   a plugin does not continue the id of another registered plugin, nor the other way round:
+//!   `acme` and `acme.hello` cannot be registered together, `acme.hello` and `acme.bye` can.
 //! - Texts. What a user reads is a key of the plugin's string resources (`manifest.strings`), never
 //!   a literal. Names that come from data, such as file names in a tree, are passed as they are.
 //! - Functions marked `async` may take time. The core never waits for them while it handles input
 //!   or draws a frame (AR-4). The other functions answer at once from memory.
 //! - Handlers have limits: 50 ms for an event, 5 s for a command or a content request. A call
 //!   that takes longer is cancelled and ends with an error. Events reach a plugin one at a
-//!   time in the order they happened; commands and content requests may run at the same time.
+//!   time in the order they happened: the next one comes when nothing is left of the handler of the
+//!   last one, after a timeout too. Commands and content requests may run at the same time.
+//! - Handlers do not block their threads. The ones of a plugin may take two threads at the same time,
+//!   or one on a machine with one or two processors; a handler that waits at an `await` takes none.
+//!   A call whose handler cannot be started within 5 s ends with an error without being started, and
+//!   while the handler of an event does not return, so do the events after it.
+//! - After a plugin is removed none of its handlers is started: calls that have not begun end with an
+//!   error.
 //! - Permissions (PL-14) are checked where a call of a third-party plugin enters the host, before
 //!   it reaches a service. Stage 4 adds the check; the functions that need it are marked below.
 //!
@@ -48,6 +57,7 @@ pub mod command_handler {
 pub mod commands {
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct Parameter {
+        /// Not blank, unique in the command.
         pub name: String,
         pub kind: super::values::ValueKind,
         pub required: bool,
@@ -145,6 +155,10 @@ pub mod keymap {
         /// - `editor`: an editor tab;
         /// - `tool-window`: a tool window, the value is its id: `tool-window == project-tree.project`;
         /// - `tool-window-content`: what is in the tool window: `tree`, `list` or `text`.
+        ///
+        /// A binding without a condition, or with one that holds in a palette too, such as `!editor`,
+        /// takes its keys from the palette: Enter, Escape, the arrows, letters. Add `main-window` to
+        /// leave them to it: `main-window && !editor`.
         pub context: Option<String>,
     }
 }
@@ -169,7 +183,7 @@ pub mod manifest {
     pub struct StringResource {
         /// `en`, `pt-BR`.
         pub locale: String,
-        /// TOML: tables and strings. The key of a text is its path: `commands.greet`.
+        /// TOML: tables and strings. The key of a text is its path: `commands.greet`. A key is given once.
         pub toml: String,
     }
 
@@ -183,7 +197,8 @@ pub mod manifest {
         /// later 1.x.
         pub api_version: String,
         pub contributions: Vec<Contribution>,
-        /// English is required when a contribution has texts.
+        /// English is required when a contribution has texts. What a contribution shows is not blank in
+        /// any language.
         pub strings: Vec<StringResource>,
     }
 }

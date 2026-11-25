@@ -91,8 +91,9 @@ impl CommandCatalog {
         args: Vec<Argument>,
         context: &ContextKeys,
     ) -> Result<Call<()>, ApiError> {
-        self.check(command, context)?;
-        self.calls.run_command(command, args)
+        let command = self.calls.command(command)?;
+        check(&command.entry, context)?;
+        self.calls.run(command, args)
     }
 
     /// What is wrong with the commands themselves: their conditions. Such a command is never

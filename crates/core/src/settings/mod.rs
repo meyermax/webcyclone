@@ -28,7 +28,7 @@ use crate::{
     paths::Paths,
     point::ExtensionPoint,
     registry::{Change, Entry, Registry},
-    runtime::Runtime,
+    runtime::{self, Runtime},
 };
 
 mod diagnostic;
@@ -84,6 +84,7 @@ pub struct SettingsStore(Arc<Shared>);
 struct Shared {
     calls: Calls,
     runtime: Arc<dyn Runtime>,
+    disk_limit: Duration,
     layers: Mutex<Layers>,
     reported: Mutex<Reported>,
     /// Closed when the last operation with the disk that was started ends.
@@ -109,6 +110,15 @@ impl SettingsStore {
     /// Until [`SettingsStore::reload`] reads the files for the first time, the settings have their
     /// default values.
     pub fn new(calls: Calls, runtime: Arc<dyn Runtime>, files: SettingsFiles) -> Self {
+        Self::with_disk_limit(calls, runtime, files, DISK_LIMIT)
+    }
+
+    fn with_disk_limit(
+        calls: Calls,
+        runtime: Arc<dyn Runtime>,
+        files: SettingsFiles,
+        disk_limit: Duration,
+    ) -> Self {
         let SettingsFiles { user, project } = files;
         let layers = [
             project.map(|file| Layer::new(SettingsLayer::Project, file)),
@@ -118,6 +128,7 @@ impl SettingsStore {
         let store = Self(Arc::new(Shared {
             calls,
             runtime: runtime.clone(),
+            disk_limit,
             layers: Mutex::new(Layers {
                 layers: layers.into_iter().flatten().collect(),
                 last_change: 0,
@@ -256,6 +267,7 @@ impl SettingsStore {
         }));
 
         let (runtime, place) = (self.0.runtime.clone(), place.to_owned());
+        let limit = self.0.disk_limit;
         Call(Box::pin(async move {
             let ended = async {
                 receiver.recv().await.unwrap_or_else(|_| {
@@ -268,13 +280,10 @@ impl SettingsStore {
                 })
             };
             let time_is_up = async {
-                runtime.timer(DISK_LIMIT).await;
+                runtime::sleep(&*runtime, limit).await;
                 Err(ErrorCode::CallTimeout.error(
                     place.clone(),
-                    format!(
-                        "the disk did not answer within {} ms",
-                        DISK_LIMIT.as_millis()
-                    ),
+                    format!("the disk did not answer within {} ms", limit.as_millis()),
                     "an answer within the limit",
                     "check the disk with the file; the operation goes on and may still succeed",
                 ))
@@ -347,7 +356,9 @@ impl Shared {
                     .get::<Setting>(id)
                     .is_some_and(|entry| !same(&entry.value.default, &value)),
             };
-            if is_new_to_owner && let Ok(call) = self.calls.setting_changed(&key, value) {
+            // To the plugin this value was found for: the setting may belong to another one by now.
+            if is_new_to_owner && let Some(call) = self.calls.contributed_setting_changed(id, value)
+            {
                 call.detach();
             }
         }

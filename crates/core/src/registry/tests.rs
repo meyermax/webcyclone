@@ -1,6 +1,7 @@
 use std::{
     future::ready,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicUsize, Ordering},
+    thread,
 };
 
 use futures_lite::future::block_on;
@@ -17,7 +18,10 @@ use crate::{
         tool_windows::{ContentKind, ToolWindow},
         values::{Value, ValueKind},
     },
-    testing::{command, handlers, plugin, setting, theme, tool_window},
+    call::Calls,
+    testing::{
+        Gate, ManualRuntime, command, eventually, handlers, plugin, setting, theme, tool_window,
+    },
 };
 
 fn key_binding(command: &str) -> KeyBinding {
@@ -166,10 +170,6 @@ fn ag6_an_id_in_a_point_can_be_taken_once() {
     assert_eq!(error.place, "plugin a, command a.command");
     assert_eq!(error.message, "the plugin a already contributes this id");
 
-    // Inside the namespace of the first plugin too.
-    registry.contribute("a", command("a.b.c")).unwrap();
-    let error = register(&registry, full_plugin("a.b", vec![command("a.b.c").into()])).unwrap_err();
-    assert_eq!(error.code, "contribution.duplicate");
     // In one manifest.
     let twice = vec![command("c.x").into(), command("c.x").into()];
     let error = register(&registry, full_plugin("c", twice)).unwrap_err();
@@ -178,6 +178,93 @@ fn ag6_an_id_in_a_point_can_be_taken_once() {
     // The same id in different points is not a duplicate.
     let points = vec![command("d.x").into(), theme("d.x").into()];
     register(&registry, full_plugin("d", points)).unwrap();
+}
+
+/// `ui` and `ui.window` would share the ids that start with `ui.window.`.
+#[test]
+fn ag6_the_id_of_a_plugin_does_not_continue_the_id_of_another_one() {
+    for (first, second) in [("ui", "ui.window"), ("ui.window", "ui"), ("a.b", "a.b.c.d")] {
+        let registry = Registry::new();
+        register(&registry, plugin(first, Vec::new())).unwrap();
+        let mut changes = registry.subscribe();
+        for trust in [TrustLevel::ThirdParty, TrustLevel::BuiltIn] {
+            let error = registry
+                .register(full_plugin(second, everything(second)), trust)
+                .unwrap_err();
+            assert_eq!(error.code, "plugin.namespace");
+            assert_eq!(error.place, format!("plugin {second}"));
+            assert!(error.fix.contains(&format!("the plugin {first}")));
+            assert_complete(&error);
+        }
+        assert_eq!(registry.plugin(second), None);
+        assert_eq!(changes.try_next(), None);
+
+        registry.unregister(first).unwrap();
+        register(&registry, full_plugin(second, everything(second))).unwrap();
+    }
+
+    // A dot makes the difference.
+    let registry = Registry::new();
+    for id in [
+        "ui",
+        "ui2",
+        "ui-kit",
+        "u",
+        "acme.hello",
+        "acme.bye",
+        "other.ui",
+    ] {
+        register(&registry, full_plugin(id, everything(id))).unwrap();
+    }
+}
+
+/// The ids of plugins may start with the same letters.
+#[test]
+fn ar3_a_plugin_is_not_mixed_up_with_one_whose_id_starts_the_same_way() {
+    let registry = Registry::new();
+    for id in ["a", "ab", "a-b"] {
+        register(&registry, full_plugin(id, everything(id))).unwrap();
+    }
+    for id in ["a", "ab", "a-b"] {
+        assert_eq!(registry.contributions(id).len(), 5);
+    }
+    registry.withdraw_all("a").unwrap();
+    assert!(registry.contributions("a").is_empty());
+    assert_eq!(contribution_count(&registry), 10);
+    registry.unregister("a").unwrap();
+    for id in ["ab", "a-b"] {
+        assert_eq!(registry.contributions(id).len(), 5);
+        assert!(registry.find::<Command>(&format!("{id}.command")).is_some());
+    }
+}
+
+/// A contribution that is added later must be what one in a manifest must be.
+#[test]
+fn ag6_a_contribution_that_is_added_later_is_checked_too() {
+    let registry = Registry::new();
+    register(&registry, plugin("a", Vec::new())).unwrap();
+    let mut no_text = setting("a.setting", 1);
+    no_text.description_key = "missing".into();
+    let wrong_default = Setting {
+        kind: ValueKind::Text,
+        ..setting("a.setting", 1)
+    };
+    let cases: Vec<(&str, Contribution)> = vec![
+        ("contribution.invalid-id", setting("a.X", 1).into()),
+        ("contribution.foreign-id", setting("b.setting", 1).into()),
+        ("contribution.invalid-id", key_binding("").into()),
+        ("strings.missing-text", no_text.into()),
+        ("plugin.missing-handler", command("a.command").into()),
+        ("settings.default-kind", wrong_default.into()),
+    ];
+    let mut changes = registry.subscribe();
+    for (code, contribution) in cases {
+        let error = registry.contribute("a", contribution).unwrap_err();
+        assert_eq!(error.code, code);
+        assert_complete(&error);
+    }
+    assert_eq!(contribution_count(&registry), 0);
+    assert_eq!(changes.try_next(), None);
 }
 
 #[test]
@@ -315,6 +402,18 @@ fn pl4_a_plugin_for_another_api_version_is_rejected() {
     }
 }
 
+fn nameless_parameter(name: &str) -> Plugin {
+    let command = Command {
+        parameters: vec![Parameter {
+            name: name.into(),
+            kind: ValueKind::Text,
+            required: false,
+        }],
+        ..command("a.command")
+    };
+    full_plugin("a", vec![command.into()])
+}
+
 #[test]
 fn ag6_a_broken_manifest_is_reported_with_the_place() {
     let cases: Vec<(&str, &str, Plugin)> = vec![
@@ -373,6 +472,22 @@ fn ag6_a_broken_manifest_is_reported_with_the_place() {
                 full_plugin("a", vec![command.into()])
             },
         ),
+        (
+            "commands.invalid-parameter",
+            "plugin a, command a.command",
+            nameless_parameter(""),
+        ),
+        (
+            "commands.invalid-parameter",
+            "plugin a, command a.command",
+            nameless_parameter(" \t"),
+        ),
+        ("strings.invalid-resource", "plugin a, strings `en`", {
+            let mut plugin = plugin("a", Vec::new());
+            let toml = &mut plugin.manifest.strings[0].toml;
+            toml.push_str("\n\"x.y\" = \"first\"\n[x]\ny = \"second\"");
+            plugin
+        }),
         ("settings.default-kind", "plugin a, setting a.setting", {
             let setting = Setting {
                 kind: ValueKind::Text,
@@ -405,6 +520,47 @@ fn qa4_every_text_of_a_contribution_must_be_in_english() {
             }
         }
     }
+}
+
+/// An action without a title is an empty row of the palette.
+#[test]
+fn qa4_every_text_of_a_contribution_has_something_to_see() {
+    for contribution in everything("a") {
+        for blank in ["", " ", "\\t \\n\u{a0}"] {
+            let mut plugin = full_plugin("a", vec![contribution.clone()]);
+            plugin.manifest.strings[0].toml = format!("title = \"{blank}\"");
+            let registered = register(&Registry::new(), plugin);
+            if matches!(contribution, Contribution::KeyBinding(_)) {
+                registered.unwrap();
+                continue;
+            }
+            let error = registered.unwrap_err();
+            assert_eq!(error.code, "strings.missing-text");
+            assert!(error.place.ends_with(", strings `en`"), "{}", error.place);
+            assert!(error.place.starts_with("plugin a, "), "{}", error.place);
+            assert_eq!(error.message, "the text `title` is empty");
+            assert_complete(&error);
+        }
+    }
+
+    // A text that no contribution shows may be anything.
+    let mut plugin = full_plugin("a", vec![command("a.command").into()]);
+    plugin.manifest.strings[0].toml = "title = \"Title\"\nother = \"\"".into();
+    plugin.manifest.strings.push(StringResource {
+        locale: "de".into(),
+        toml: "other = \"\"".into(),
+    });
+    register(&Registry::new(), plugin).unwrap();
+
+    // Another language.
+    let mut plugin = full_plugin("a", vec![command("a.command").into()]);
+    plugin.manifest.strings.push(StringResource {
+        locale: "ru".into(),
+        toml: "title = \" \"".into(),
+    });
+    let error = register(&Registry::new(), plugin).unwrap_err();
+    assert_eq!(error.code, "strings.missing-text");
+    assert_eq!(error.place, "plugin a, command a.command, strings `ru`");
 }
 
 #[test]
@@ -494,33 +650,238 @@ fn ar4_a_waiting_subscriber_is_woken_by_a_change_on_another_thread() {
     thread.join().unwrap().unwrap();
 }
 
-/// REL-1: the handlers are foreign code when they are dropped too.
+/// Whoever does not read its changes for long loses none of them.
 #[test]
-fn rel1_dropping_a_plugin_may_use_the_registry_and_panic() {
-    static DROPPED: AtomicBool = AtomicBool::new(false);
+fn ar3_a_subscriber_gets_every_change_however_late_it_reads() {
+    let registry = Registry::new();
+    let mut changes = registry.subscribe();
+    register(&registry, full_plugin("a", Vec::new())).unwrap();
+    for n in 0..1_000 {
+        let theme = theme(&format!("a.theme-{n}"));
+        registry.contribute("a", theme).unwrap();
+    }
+    registry.unregister("a").unwrap();
+    let registered = Change::PluginRegistered(PluginId::new("a"));
+    assert_eq!(changes.try_next(), Some(registered));
+    let (mut added, mut removed) = (0, 0);
+    loop {
+        match changes.try_next() {
+            Some(Change::Added { .. }) => added += 1,
+            Some(Change::Removed { .. }) => removed += 1,
+            last => {
+                let plugin = PluginId::new("a");
+                assert_eq!(last, Some(Change::PluginUnregistered(plugin)));
+                break;
+            }
+        }
+    }
+    assert_eq!((added, removed), (1_000, 1_000));
+    assert_eq!(changes.try_next(), None);
+}
 
-    struct UsesRegistryOnDrop(Registry);
+/// Handlers whose `drop` does what the test says. One value per handler, as in a plugin with a type for
+/// each of them.
+fn with_drop(plugin: Plugin, on_drop: impl Fn() + Clone + Send + Sync + 'static) -> Plugin {
+    struct OnDrop<F: Fn()>(F);
 
-    impl Drop for UsesRegistryOnDrop {
+    impl<F: Fn()> Drop for OnDrop<F> {
         fn drop(&mut self) {
-            assert!(self.0.plugins().is_empty());
-            DROPPED.store(true, Ordering::Relaxed);
-            panic!("dropped");
+            (self.0)();
         }
     }
 
-    let registry = Registry::new();
-    let value = UsesRegistryOnDrop(registry.clone());
-    let handlers: Handlers = handlers(move |_| {
-        let _captured = &value;
-        ready(Ok(()))
-    });
-    let plugin = Plugin {
-        handlers,
-        ..plugin("a", Vec::new())
+    let handlers = || {
+        let on_drop = OnDrop(on_drop.clone());
+        handlers(move |_| {
+            let _captured = &on_drop;
+            ready(Ok(()))
+        })
     };
-    register(&registry, plugin).unwrap();
+    Plugin {
+        handlers: Handlers {
+            command_handler: handlers().command_handler,
+            settings_handler: handlers().settings_handler,
+            tool_window_handler: handlers().tool_window_handler,
+        },
+        ..plugin
+    }
+}
+
+/// Plugins that are refused, for every reason there is.
+fn refused(on_drop: impl Fn() + Clone + Send + Sync + 'static) -> Vec<(&'static str, Plugin)> {
+    let changed = |change: fn(&mut Plugin)| {
+        let mut plugin = plugin("a", Vec::new());
+        change(&mut plugin);
+        with_drop(plugin, on_drop.clone())
+    };
+    vec![
+        ("plugin.invalid-id", changed(|a| a.manifest.id = "A".into())),
+        (
+            "plugin.invalid-version",
+            changed(|a| a.manifest.version = "one".into()),
+        ),
+        (
+            "plugin.incompatible-api",
+            changed(|a| a.manifest.api_version = "9.0.0".into()),
+        ),
+        (
+            "strings.invalid-resource",
+            changed(|a| a.manifest.strings[0].toml = "=".into()),
+        ),
+        ("plugin.duplicate", changed(|a| a.manifest.id = "b".into())),
+        (
+            "plugin.namespace",
+            changed(|a| a.manifest.id = "b.c".into()),
+        ),
+        (
+            "contribution.foreign-id",
+            changed(|a| a.manifest.contributions = vec![theme("c.theme").into()]),
+        ),
+        (
+            "contribution.duplicate",
+            changed(|a| {
+                a.manifest.contributions = vec![theme("a.x").into(), theme("a.x").into()];
+            }),
+        ),
+    ]
+}
+
+/// REL-1: the handlers are foreign code when they are dropped too. Every one is dropped on its own: a
+/// panic of one of them while another one unwinds would end the process.
+#[test]
+fn rel1_handlers_that_panic_in_their_drop_harm_nobody() {
+    let dropped = Arc::new(AtomicUsize::new(0));
+    let on_drop = {
+        let dropped = dropped.clone();
+        move || {
+            dropped.fetch_add(1, Ordering::SeqCst);
+            panic!("dropped");
+        }
+    };
+    for with_runtime in [false, true] {
+        dropped.store(0, Ordering::SeqCst);
+        let registry = Registry::new();
+        let runtime = ManualRuntime::new();
+        if with_runtime {
+            Calls::new(registry.clone(), runtime.clone());
+        }
+        register(&registry, plugin("b", Vec::new())).unwrap();
+        let refused = refused(on_drop.clone());
+        let mut count = refused.len();
+        for (code, plugin) in refused {
+            assert_eq!(register(&registry, plugin).unwrap_err().code, code);
+        }
+        let plugin = with_drop(plugin("a", Vec::new()), on_drop.clone());
+        register(&registry, plugin).unwrap();
+        registry.unregister("a").unwrap();
+        count += 1;
+
+        runtime.run();
+        eventually(|| dropped.load(Ordering::SeqCst) == 3 * count);
+        let error = registry.unregister("a").unwrap_err();
+        assert_eq!(error.code, "plugin.unknown", "the registry goes on");
+    }
+}
+
+/// AR-4: the thread that draws may remove a plugin, and the plugin decides what its `drop` does.
+#[test]
+fn ar4_nobody_waits_for_the_drop_of_handlers() {
+    let (gate, dropping) = (Gate::new(), Arc::new(AtomicUsize::new(0)));
+    let on_drop = {
+        let (gate, dropping) = (gate.clone(), dropping.clone());
+        move || {
+            dropping.fetch_add(1, Ordering::SeqCst);
+            gate.block();
+        }
+    };
+    let registry = Registry::new();
+    register(&registry, plugin("b", Vec::new())).unwrap();
+    let refused = refused(on_drop.clone());
+    let count = refused.len() + 1;
+    let removed = with_drop(plugin("a", Vec::new()), on_drop);
+    let thread = thread::spawn(move || {
+        for (_, plugin) in refused {
+            register(&registry, plugin).unwrap_err();
+        }
+        register(&registry, removed).unwrap();
+        registry.unregister("a").unwrap();
+    });
+    eventually(|| thread.is_finished());
+    thread.join().unwrap();
+    // Every `drop` is at its first handler.
+    eventually(|| dropping.load(Ordering::SeqCst) == count);
+    gate.open();
+    eventually(|| dropping.load(Ordering::SeqCst) == 3 * count);
+}
+
+/// With a runtime its tasks drop the handlers, whoever removed the plugin.
+#[test]
+fn ar4_handlers_are_dropped_by_a_task_of_the_runtime() {
+    let registry = Registry::new();
+    let runtime = ManualRuntime::new();
+    Calls::new(registry.clone(), runtime.clone());
+    let threads = Arc::new(Mutex::new(Vec::new()));
+    let on_drop = {
+        let threads = threads.clone();
+        move || lock(&threads).push(thread::current().id())
+    };
+    register(
+        &registry,
+        with_drop(plugin("a", Vec::new()), on_drop.clone()),
+    )
+    .unwrap();
+    register(&registry, with_drop(plugin("a", Vec::new()), on_drop)).unwrap_err();
+    let remover = registry.clone();
+    let removed = thread::spawn(move || remover.unregister("a"));
+    removed.join().unwrap().unwrap();
+    assert!(lock(&threads).is_empty());
+    runtime.run();
+    assert_eq!(*lock(&threads), [thread::current().id(); 6]);
+}
+
+#[test]
+fn rel1_dropping_a_plugin_may_use_the_registry() {
+    let registry = Registry::new();
+    let plugins = Arc::new(AtomicUsize::new(usize::MAX));
+    let on_drop = {
+        let (registry, plugins) = (registry.clone(), plugins.clone());
+        move || plugins.store(registry.plugins().len(), Ordering::SeqCst)
+    };
+    register(&registry, with_drop(plugin("a", Vec::new()), on_drop)).unwrap();
     registry.unregister("a").unwrap();
-    assert!(DROPPED.load(Ordering::Relaxed));
-    assert!(registry.plugins().is_empty());
+    eventually(|| plugins.load(Ordering::SeqCst) == 0);
+}
+
+/// REL-1: what makes a plugin is its code as well.
+#[test]
+fn rel1_a_plugin_that_panics_while_it_is_created_is_refused() {
+    let registry = Registry::new();
+    let mut changes = registry.subscribe();
+    let create = || -> Plugin { panic!("no {}", "luck") };
+    let error = registry
+        .register_created("themes", create, TrustLevel::BuiltIn)
+        .unwrap_err();
+    assert_eq!(error.code, "plugin.panic");
+    assert_eq!(error.place, "plugin themes");
+    assert_eq!(
+        error.message,
+        "the plugin panicked while it was created: no luck"
+    );
+    assert_complete(&error);
+    assert_eq!(changes.try_next(), None);
+
+    // The same as `register` otherwise.
+    let create = || full_plugin("themes", everything("themes"));
+    let id = registry
+        .register_created("themes", create, TrustLevel::BuiltIn)
+        .unwrap();
+    assert_eq!(
+        registry.plugin("themes").unwrap().trust,
+        TrustLevel::BuiltIn
+    );
+    assert_eq!(id.as_str(), "themes");
+    let error = registry
+        .register_created("themes", create, TrustLevel::BuiltIn)
+        .unwrap_err();
+    assert_eq!(error.code, "plugin.duplicate");
 }

@@ -29,6 +29,10 @@ interface keymap {
     /// - `editor`: an editor tab;
     /// - `tool-window`: a tool window, the value is its id: `tool-window == project-tree.project`;
     /// - `tool-window-content`: what is in the tool window: `tree`, `list` or `text`.
+    ///
+    /// A binding without a condition, or with one that holds in a palette too, such as `!editor`,
+    /// takes its keys from the palette: Enter, Escape, the arrows, letters. Add `main-window` to
+    /// leave them to it: `main-window && !editor`.
     context: option<string>,
   }
 }

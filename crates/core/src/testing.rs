@@ -25,6 +25,155 @@ use crate::{
     runtime::Runtime,
 };
 
+/// `condition` becomes true soon.
+pub(crate) fn eventually(condition: impl Fn() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !condition() {
+        assert!(
+            Instant::now() < deadline,
+            "the condition did not become true"
+        );
+        thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// The result of a future that runs elsewhere. Instead of hanging, the test says that there is none.
+pub(crate) fn wait<T>(future: impl Future<Output = T>) -> T {
+    struct Unpark(thread::Thread);
+
+    impl Wake for Unpark {
+        fn wake(self: Arc<Self>) {
+            self.0.unpark();
+        }
+    }
+
+    let waker = Waker::from(Arc::new(Unpark(thread::current())));
+    let mut context = Context::from_waker(&waker);
+    let mut future = std::pin::pin!(future);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        if let Poll::Ready(result) = future.as_mut().poll(&mut context) {
+            return result;
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        assert!(!left.is_zero(), "neither a result nor an error");
+        thread::park_timeout(left);
+    }
+}
+
+/// Closed by the test: what waits for it on a thread goes on.
+#[derive(Clone)]
+pub(crate) struct Gate(async_channel::Sender<()>, async_channel::Receiver<()>);
+
+impl Gate {
+    pub(crate) fn new() -> Self {
+        let (sender, receiver) = async_channel::bounded(1);
+        Self(sender, receiver)
+    }
+
+    pub(crate) fn open(&self) {
+        self.0.close();
+    }
+
+    /// Takes the thread.
+    pub(crate) fn block(&self) {
+        let _ = self.1.recv_blocking();
+    }
+}
+
+/// A fixed number of threads, like the executor of GPUI on Linux.
+pub(crate) struct Pool(async_channel::Sender<Arc<PoolTask>>);
+
+struct PoolTask {
+    state: Mutex<PoolTaskState>,
+    queue: async_channel::Sender<Arc<PoolTask>>,
+}
+
+struct PoolTaskState {
+    future: Option<BoxFuture<'static, ()>>,
+    is_queued: bool,
+    is_running: bool,
+}
+
+impl Pool {
+    pub(crate) fn new(threads: usize) -> Arc<Self> {
+        let (queue, tasks) = async_channel::unbounded::<Arc<PoolTask>>();
+        for _ in 0..threads {
+            let tasks = tasks.clone();
+            thread::spawn(move || {
+                while let Ok(task) = tasks.recv_blocking() {
+                    task.run();
+                }
+            });
+        }
+        Arc::new(Self(queue))
+    }
+}
+
+impl Runtime for Pool {
+    fn spawn(&self, task: BoxFuture<'static, ()>) {
+        let task = Arc::new(PoolTask {
+            state: Mutex::new(PoolTaskState {
+                future: Some(task),
+                is_queued: false,
+                is_running: false,
+            }),
+            queue: self.0.clone(),
+        });
+        task.wake();
+    }
+
+    /// Like the one of GPUI: without a free thread it does not complete.
+    fn timer(&self, duration: Duration) -> BoxFuture<'static, ()> {
+        let (sender, receiver) = async_channel::bounded::<()>(1);
+        self.spawn(Box::pin(async move {
+            ThreadRuntime.timer(duration).await;
+            sender.close();
+        }));
+        Box::pin(async move {
+            let _ = receiver.recv().await;
+        })
+    }
+}
+
+impl PoolTask {
+    fn run(self: Arc<Self>) {
+        let future = {
+            let mut state = self.state.lock().unwrap();
+            state.is_queued = false;
+            state.is_running = true;
+            state.future.take()
+        };
+        let Some(mut future) = future else {
+            return;
+        };
+        let waker = Waker::from(self.clone());
+        let poll = future.as_mut().poll(&mut Context::from_waker(&waker));
+        let mut state = self.state.lock().unwrap();
+        state.is_running = false;
+        if poll.is_pending() {
+            state.future = Some(future);
+            if state.is_queued {
+                let _ = self.queue.try_send(self.clone());
+            }
+        }
+    }
+}
+
+impl Wake for PoolTask {
+    fn wake(self: Arc<Self>) {
+        let mut state = self.state.lock().unwrap();
+        if state.is_queued {
+            return;
+        }
+        state.is_queued = true;
+        // Otherwise it is queued when the thread it runs on lets it go.
+        if !state.is_running {
+            let _ = self.queue.try_send(self.clone());
+        }
+    }
+}
+
 /// A thread per task.
 pub(crate) struct ThreadRuntime;
 
@@ -139,6 +288,10 @@ impl Runtime for ManualRuntime {
 
     fn now(&self) -> Instant {
         *self.now.lock().unwrap()
+    }
+
+    fn is_real_time(&self) -> bool {
+        false
     }
 }
 

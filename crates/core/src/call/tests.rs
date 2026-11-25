@@ -1,6 +1,9 @@
 use std::{
     future::{pending, ready},
-    sync::Mutex,
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     thread,
 };
 
@@ -11,13 +14,23 @@ use crate::{
     api::{Plugin, values::ValueKind},
     point::TrustLevel,
     registry::PluginStats,
-    testing::{ManualRuntime, ThreadRuntime, command, handlers, plugin, setting, tool_window},
+    testing::{
+        ManualRuntime, ThreadRuntime, command, eventually, handlers, plugin, setting, tool_window,
+        wait,
+    },
 };
+
+/// What a handler that blocks its thread can and cannot do.
+mod blocking;
+/// What happens to the calls of a plugin that is removed or replaced.
+mod removed;
 
 /// Enough for a handler that answers, on a busy machine too.
 const LONG: Limits = Limits {
     event: Duration::from_secs(10),
     command: Duration::from_secs(10),
+    start: Duration::from_secs(10),
+    threads: 2,
 };
 
 type Log = Arc<Mutex<Vec<String>>>;
@@ -58,7 +71,7 @@ fn logging_calls() -> (Calls, Log) {
 }
 
 fn run(calls: &Calls) -> Result<(), ApiError> {
-    block_on(calls.run_command("a.command", Vec::new()).unwrap())
+    wait(calls.run_command("a.command", Vec::new()).unwrap())
 }
 
 fn select(calls: &Calls, id: &str) -> Call<()> {
@@ -80,23 +93,13 @@ fn failure() -> ApiError {
     }
 }
 
-/// `condition` becomes true soon.
-fn eventually(condition: impl Fn() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !condition() {
-        assert!(
-            Instant::now() < deadline,
-            "the condition did not become true"
-        );
-        thread::sleep(Duration::from_millis(2));
-    }
-}
-
 #[test]
 fn ar4_the_limits_are_the_ones_of_the_specification() {
     let limits = Limits::default();
     assert_eq!(limits.event, Duration::from_millis(50));
     assert_eq!(limits.command, Duration::from_secs(5));
+    assert_eq!(limits.start, Duration::from_secs(5));
+    assert!((1..=2).contains(&limits.threads));
 }
 
 #[test]
@@ -104,21 +107,21 @@ fn ar3_every_handler_is_called_and_its_result_comes_back() {
     let (calls, log) = logging_calls();
     run(&calls).unwrap();
     let children = calls.tree_children("a.tree", Some("src")).unwrap();
-    assert_eq!(block_on(children).unwrap()[0].id, "node");
+    assert_eq!(wait(children).unwrap()[0].id, "node");
     let roots = calls.tree_children("a.tree", None).unwrap();
-    assert_eq!(block_on(roots).unwrap().len(), 1);
+    assert_eq!(wait(roots).unwrap().len(), 1);
     let items = calls.list_items("a.list").unwrap();
-    assert_eq!(block_on(items).unwrap()[0].id, "item");
-    assert_eq!(block_on(calls.text("a.text").unwrap()).unwrap(), "Text");
+    assert_eq!(wait(items).unwrap()[0].id, "item");
+    assert_eq!(wait(calls.text("a.text").unwrap()).unwrap(), "Text");
     for event in [
         ToolWindowEvent::Expanded("x".into()),
         ToolWindowEvent::Selected("x".into()),
         ToolWindowEvent::Activated("x".into()),
     ] {
-        block_on(calls.tool_window_event("a.tree", event).unwrap()).unwrap();
+        wait(calls.tool_window_event("a.tree", event).unwrap()).unwrap();
     }
     let changed = calls.setting_changed("a.setting", Value::Integer(2));
-    block_on(changed.unwrap()).unwrap();
+    wait(changed.unwrap()).unwrap();
 
     assert_eq!(
         *log.lock().unwrap(),
@@ -210,7 +213,7 @@ fn ag6_arguments_are_checked_before_the_handler_is_called() {
     let path = || Argument::new("path", "x");
     let line = || Argument::new("line", 1);
     for args in [vec![path()], vec![line(), path()]] {
-        block_on(calls.run_command("a.open", args).unwrap()).unwrap();
+        wait(calls.run_command("a.open", args).unwrap()).unwrap();
     }
     assert_eq!(
         *log.lock().unwrap(),
@@ -457,8 +460,8 @@ fn pl18_calls_errors_and_time_are_counted_per_plugin() {
         .unwrap();
 
     assert_eq!(run(&calls), Err(failure()));
-    block_on(select(&calls, "x")).unwrap();
-    block_on(calls.text("a.text").unwrap()).unwrap();
+    wait(select(&calls, "x")).unwrap();
+    wait(calls.text("a.text").unwrap()).unwrap();
 
     let stats = stats(&calls);
     assert_eq!((stats.calls, stats.errors), (3, 1));
@@ -487,7 +490,7 @@ fn ar4_events_reach_a_plugin_in_order_and_one_at_a_time() {
     });
     let events: Vec<_> = (0..5).map(|n| select(&calls, &n.to_string())).collect();
     for event in events {
-        block_on(event).unwrap();
+        wait(event).unwrap();
     }
     let expected: Vec<_> = (0..5)
         .flat_map(|n| [format!("selected {n} begins"), format!("selected {n} ends")])
@@ -519,6 +522,94 @@ fn ar4_an_event_that_hangs_delays_the_next_ones_by_its_limit_and_waiting_is_not_
     assert_eq!(stats(&calls).total_time, Duration::from_millis(100));
 }
 
+/// An event that was cancelled long ago says nothing about the ones that run now.
+#[test]
+fn rel1_an_event_that_was_cancelled_and_dropped_does_not_make_a_plugin_busy() {
+    let calls = calls(|call| async move {
+        match call.as_str() {
+            "selected hangs" => pending().await,
+            _ => Ok(()),
+        }
+    });
+    let runtime = ManualRuntime::new();
+    let calls = Calls::new(calls.registry().clone(), runtime.clone());
+    for _ in 0..3 {
+        let mut first = select(&calls, "hangs");
+        runtime.advance(Duration::from_millis(50));
+        assert!(runtime.result(&mut first).unwrap().is_err());
+        // The time after which the events behind the first one would be refused.
+        runtime.advance(Duration::from_millis(4_980));
+        let mut second = select(&calls, "hangs");
+        let mut third = select(&calls, "x");
+        runtime.advance(Duration::from_millis(30));
+        assert_eq!(runtime.result(&mut second), None);
+        runtime.advance(Duration::from_millis(20));
+        let error = runtime.result(&mut second).unwrap().unwrap_err();
+        assert_eq!(error.code, "call.timeout");
+        assert_eq!(runtime.result(&mut third), Some(Ok(())));
+    }
+}
+
+/// A setting that changed is an event, a request for items is not.
+#[test]
+fn ar4_a_changed_setting_has_the_limit_and_the_order_of_an_event_and_items_the_limit_of_a_command()
+{
+    let log = Log::default();
+    let calls = calls({
+        let log = log.clone();
+        move |call| {
+            log.lock().unwrap().push(call);
+            pending()
+        }
+    });
+    let runtime = ManualRuntime::new();
+    let calls = Calls::new(calls.registry().clone(), runtime.clone());
+    let mut first = calls.setting_changed("a.setting", 2.into()).unwrap();
+    let mut second = calls.setting_changed("a.setting", 3.into()).unwrap();
+    let mut items = calls.list_items("a.list").unwrap();
+    runtime.advance(Duration::from_millis(49));
+    assert_eq!(runtime.result(&mut first), None);
+    runtime.advance(Duration::from_millis(1));
+    let error = runtime.result(&mut first).unwrap().unwrap_err();
+    assert_eq!(error.code, "call.timeout");
+    assert_eq!(error.place, "plugin a, setting a.setting");
+    assert_eq!(runtime.result(&mut second), None, "its turn has just come");
+    let mut log = log.lock().unwrap().clone();
+    log.sort();
+    let expected = [
+        "changed a.setting Integer(2)",
+        "changed a.setting Integer(3)",
+        "items a.list",
+    ];
+    assert_eq!(log, expected);
+    runtime.advance(Duration::from_millis(50));
+    assert!(runtime.result(&mut second).unwrap().is_err());
+
+    runtime.advance(Duration::from_millis(4_899));
+    assert_eq!(runtime.result(&mut items), None);
+    runtime.advance(Duration::from_millis(1));
+    let error = runtime.result(&mut items).unwrap().unwrap_err();
+    assert_eq!(error.code, "call.timeout");
+    assert_eq!(error.place, "plugin a, tool window a.list");
+}
+
+#[test]
+fn rel1_a_plugin_that_hangs_does_not_delay_the_events_of_another_one() {
+    let calls = calls(|_| pending());
+    let other = Plugin {
+        handlers: handlers(|_| ready(Ok(()))),
+        ..plugin("b", vec![setting("b.setting", 1).into()])
+    };
+    let registry = calls.registry().clone();
+    registry.register(other, TrustLevel::BuiltIn).unwrap();
+    let runtime = ManualRuntime::new();
+    let calls = Calls::new(registry, runtime.clone());
+    let mut hangs = select(&calls, "x");
+    let mut other = calls.setting_changed("b.setting", 2.into()).unwrap();
+    assert_eq!(runtime.result(&mut other), Some(Ok(())));
+    assert_eq!(runtime.result(&mut hangs), None);
+}
+
 #[test]
 fn ar4_commands_do_not_wait_for_each_other_and_for_events() {
     let (release, released) = async_channel::bounded::<()>(1);
@@ -537,9 +628,9 @@ fn ar4_commands_do_not_wait_for_each_other_and_for_events() {
     });
     let command = calls.run_command("a.command", Vec::new()).unwrap();
     let event = select(&calls, "x");
-    block_on(calls.text("a.text").unwrap()).unwrap();
-    block_on(command).unwrap();
-    block_on(event).unwrap();
+    wait(calls.text("a.text").unwrap()).unwrap();
+    wait(command).unwrap();
+    wait(event).unwrap();
 }
 
 #[test]
@@ -570,7 +661,7 @@ fn pl13_a_plugin_without_a_settings_handler_is_not_told_about_changes() {
     registry.register(quiet, TrustLevel::BuiltIn).unwrap();
     let calls = Calls::new(registry, Arc::new(ThreadRuntime));
     let changed = calls.setting_changed("a.setting", 2.into()).unwrap();
-    assert_eq!(block_on(changed), Ok(()));
+    assert_eq!(wait(changed), Ok(()));
     assert_eq!(stats(&calls), PluginStats::default());
 }
 

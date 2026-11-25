@@ -2,7 +2,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock},
 };
 
 use crate::{
@@ -12,9 +12,11 @@ use crate::{
         manifest::{Contribution, Manifest},
     },
     error::ErrorCode,
+    guard::guarded,
     id::{ContributionId, PluginId},
     lock,
     point::{ExtensionPoint, TrustLevel},
+    runtime::Runtime,
     strings::Strings,
 };
 
@@ -30,19 +32,27 @@ pub use plugin::{PluginInfo, PluginStats};
 pub use subscription::{Change, Changes};
 pub use tables::{Contributed, Entry};
 
+use plugin::OwnedHandlers;
 use subscription::Subscribers;
 use tables::Tables;
+
+/// The runtime that handlers are dropped on, once there is one.
+type SharedRuntime = Arc<OnceLock<Arc<dyn Runtime>>>;
 
 /// The plugins of the application and their contributions. A clone is the same registry.
 ///
 /// All methods answer at once and may be called on any thread, on the one that draws too (AR-4).
-/// None of them runs code of a plugin.
+/// None of them waits for code of a plugin: the handlers of a plugin that is removed or refused, which are
+/// foreign code in their `drop` as well, are dropped by a task of the runtime of the first
+/// [`Calls`](crate::Calls) over the registry, or by a thread if there are none yet. A panic stays there
+/// (REL-1).
 ///
 /// The handlers of a plugin hold the services of the host, and those usually hold the registry: it is
 /// freed only after its plugins are unregistered.
 #[derive(Clone)]
 pub struct Registry {
     state: Arc<Mutex<State>>,
+    runtime: SharedRuntime,
     required_trust: fn(ExtensionPoint) -> TrustLevel,
 }
 
@@ -72,6 +82,7 @@ impl Registry {
     fn with_required_trust(required_trust: fn(ExtensionPoint) -> TrustLevel) -> Self {
         Self {
             state: Arc::default(),
+            runtime: SharedRuntime::default(),
             required_trust,
         }
     }
@@ -84,6 +95,8 @@ impl Registry {
     /// [`TrustLevel::ThirdParty`].
     pub fn register(&self, plugin: Plugin, trust: TrustLevel) -> Result<PluginId, ApiError> {
         let Plugin { manifest, handlers } = plugin;
+        // Before anything that can fail: from here on they are dropped with care.
+        let handlers = OwnedHandlers::new(handlers, self.runtime.clone());
         let Manifest {
             id,
             version,
@@ -107,6 +120,7 @@ impl Registry {
                 "change the id in the manifest or remove the other plugin",
             ));
         }
+        check::namespace(state.plugins.keys(), &plugin)?;
         let mut keys = BTreeSet::new();
         for contribution in &contributions {
             self.check(&state, &record, contribution)?;
@@ -123,16 +137,37 @@ impl Registry {
         Ok(plugin)
     }
 
+    /// Adds the plugin that `create` returns, the same way. `create` is code of the plugin: a panic of it
+    /// becomes an error (REL-1). The plugin does not say its id then, so `name` is who it is for people.
+    pub fn register_created(
+        &self,
+        name: &str,
+        create: impl FnOnce() -> Plugin,
+        trust: TrustLevel,
+    ) -> Result<PluginId, ApiError> {
+        let plugin = guarded(create).map_err(|panic| {
+            ErrorCode::PluginPanic.error(
+                format!("plugin {name}"),
+                format!("the plugin panicked while it was created: {panic}"),
+                "a plugin that is ready to be registered",
+                "correct the plugin; a panic is always a defect of it",
+            )
+        })?;
+        self.register(plugin, trust)
+    }
+
     /// Removes a plugin with all its contributions. Calls of its handlers that are running end on
-    /// their own.
+    /// their own; the ones that have not begun end with the error `call.cancelled`.
     pub fn unregister(&self, plugin: &str) -> Result<(), ApiError> {
         let mut state = lock(&self.state);
         let record = state.record(plugin)?;
+        let waiting = record.events.close();
         state.remove_all(&record.info.id);
         state.plugins.remove(&record.info.id);
         let id = record.info.id.clone();
         state.subscribers.notify(Change::PluginUnregistered(id));
-        drop(state); // before `record`: the handlers may be dropped with it, which is foreign code
+        drop(state);
+        drop(waiting);
         Ok(())
     }
 
@@ -228,7 +263,24 @@ impl Registry {
         lock(&self.state).subscribers.add()
     }
 
-    pub(crate) fn record(&self, plugin: &str) -> Result<Arc<PluginRecord>, ApiError> {
+    /// The contribution to a point by its own id, together with the plugin that has it.
+    pub(crate) fn look_up<T: Contributed>(&self, id: &str) -> Option<Found<T>> {
+        let state = lock(&self.state);
+        state.found(T::table(&state.tables).find(id)?)
+    }
+
+    /// The same by the id the registry gave to the contribution.
+    pub(crate) fn look_up_by_id<T: Contributed>(&self, id: ContributionId) -> Option<Found<T>> {
+        let state = lock(&self.state);
+        state.found(T::table(&state.tables).get(id)?)
+    }
+
+    /// The first one stays.
+    pub(crate) fn set_runtime(&self, runtime: &Arc<dyn Runtime>) {
+        self.runtime.get_or_init(|| runtime.clone());
+    }
+
+    fn record(&self, plugin: &str) -> Result<Arc<PluginRecord>, ApiError> {
         lock(&self.state).record(plugin)
     }
 
@@ -245,7 +297,19 @@ impl Registry {
     }
 }
 
+/// A contribution and its plugin, taken at once: a moment later there may be another plugin with the
+/// same id.
+pub(crate) struct Found<T> {
+    pub(crate) entry: Arc<Entry<T>>,
+    pub(crate) record: Arc<PluginRecord>,
+}
+
 impl State {
+    fn found<T>(&self, entry: Arc<Entry<T>>) -> Option<Found<T>> {
+        let record = self.plugins.get(&entry.plugin)?.clone();
+        Some(Found { entry, record })
+    }
+
     fn record(&self, plugin: &str) -> Result<Arc<PluginRecord>, ApiError> {
         let record = self.plugins.get(&PluginId::new(plugin));
         record.cloned().ok_or_else(|| {

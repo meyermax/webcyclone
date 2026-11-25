@@ -78,6 +78,8 @@ fn ar1_nothing_stays_of_a_plugin_that_was_removed(cx: &mut TestAppContext) {
             assert!(app.registry.contributions(plugin).is_empty(), "{plugin}");
         }
         assert_eq!(registered(&app.registry), [""; 0]);
+        // The handlers are dropped in the background.
+        cx.run_until_parked();
         let left = (contributions(&app.registry), owners(&app));
         assert_eq!(left, empty, "the registry and the services are as before");
     }
