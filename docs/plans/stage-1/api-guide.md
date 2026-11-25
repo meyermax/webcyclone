@@ -1,5 +1,7 @@
 # Как встроенному плагину зарегистрировать вклад
 
+Что добавил контракт 0.2.0 (документы, языки, поиск, процессы, строка состояния, уведомления) и его службы — `docs/plans/stage-2/api-guide.md`.
+
 Фрагменты взяты из образца `crates/app/tests/plugin_api/sample.rs`; тест `guide` проверяет, что каждый блок `rust` ниже есть в образце дословно.
 
 ## Где что лежит
@@ -28,6 +30,7 @@ pub fn plugin(host: Host) -> Plugin {
             command_handler: Some(sample.clone()),
             settings_handler: Some(sample.clone()),
             tool_window_handler: Some(sample),
+            ..Handlers::default()
         },
     }
 }
@@ -39,7 +42,7 @@ pub fn plugin(host: Host) -> Plugin {
     Manifest {
         id: "sample".into(),
         version: env!("CARGO_PKG_VERSION").into(),
-        api_version: "0.1.0".into(),
+        api_version: "0.2.0".into(),
         contributions: contributions(),
         strings: vec![StringResource {
             locale: "en".into(),
@@ -81,7 +84,7 @@ impl CommandHandler for Sample {
 
 `condition` — когда команда доступна. В Find Action недоступное действие показано неактивным, нажатие сочетания достаётся следующей привязке. Ошибку, с которой закончилась команда, ядро показывает пользователю: `message` и `fix` пишутся для человека.
 
-Команды ядра, на которые можно рассчитывать (`commands.wit`): `editor.open-file(path: text)`, `ui.select-theme(theme: text)`.
+Команды ядра, на которые можно рассчитывать (`commands.wit`): `editor.open-file(path: text)`, `ui.select-theme(theme: text)`, с 0.2 — место в `editor.open-file` и `app.trust-project`.
 
 ## Привязка клавиш
 
@@ -144,6 +147,7 @@ impl SettingsHandler for Sample {
             title_key: "tool_windows.files".into(),
             location: Location::Left,
             content: ContentKind::Tree,
+            open_at_start: true,
         }
         .into(),
 ```
@@ -158,13 +162,15 @@ impl SettingsHandler for Sample {
 ```
 
 ```rust
-            let nodes = entries.into_iter().map(|entry| TreeNode {
-                id: match directory.as_str() {
+            let nodes = entries.into_iter().map(|entry| {
+                let id = match directory.as_str() {
                     "" => entry.name.clone(),
                     directory => format!("{directory}/{}", entry.name),
-                },
-                label: entry.name,
-                expandable: entry.kind == EntryKind::Directory,
+                };
+                TreeNode {
+                    expandable: entry.kind == EntryKind::Directory,
+                    ..TreeNode::new(id, entry.name)
+                }
             });
 ```
 
@@ -218,7 +224,7 @@ impl SettingsHandler for Sample {
 
 ## Службы ядра
 
-Все четыре службы `Host` настоящие. Плагин вызывает их из обработчиков, приложение собирает их в `crates/app/src/application.rs`.
+Службы контракта 0.1 — четыре, все настоящие; восемь служб 0.2 — в `docs/plans/stage-2/api-guide.md`. Плагин вызывает их из обработчиков, приложение собирает их в `crates/app/src/application.rs`.
 
 | Служба | Реализация | Что важно плагину |
 | --- | --- | --- |

@@ -1,0 +1,150 @@
+use super::*;
+use crate::{
+    api::{manifest::StringResource, texts::Message},
+    point::TrustLevel,
+    testing::{plugin, status_item},
+};
+
+fn registry() -> Registry {
+    let registry = Registry::new();
+    let mut a = plugin(
+        "a",
+        vec![
+            StatusItem {
+                side: Side::Right,
+                order: 5,
+                ..status_item("a.server")
+            }
+            .into(),
+            StatusItem {
+                side: Side::Left,
+                order: -1,
+                ..status_item("a.branch")
+            }
+            .into(),
+        ],
+    );
+    a.manifest.strings = vec![
+        StringResource {
+            locale: "en".into(),
+            toml: "ready = \"TypeScript %{version}\"\nbusy = \"Loading\"".into(),
+        },
+        StringResource {
+            locale: "ru".into(),
+            toml: "ready = \"TypeScript %{version}: готов\"".into(),
+        },
+    ];
+    // PL-9: open to third-party plugins.
+    registry.register(a, TrustLevel::ThirdParty).unwrap();
+    registry
+}
+
+fn status(key: &str) -> Status {
+    Status {
+        text: Message::new(key).with("version", "7.0.2"),
+        tooltip: None,
+        level: StatusLevel::Normal,
+        command: Some("a.restart".into()),
+    }
+}
+
+#[test]
+fn ui7_an_item_shows_what_the_plugin_said_last() {
+    let items = StatusItems::new(registry());
+    let mut updates = items.subscribe();
+    assert_eq!(items.items("en"), []);
+    let busy = Status {
+        level: StatusLevel::Busy,
+        tooltip: Some(Message::new("ready").with("version", "7")),
+        ..status("busy")
+    };
+    items.update("a.server".into(), Some(busy)).unwrap();
+    items
+        .update("a.server".into(), Some(status("ready")))
+        .unwrap();
+    assert!(updates.try_next().contains("a.server"));
+    let shown = items.items("ru").remove(0);
+    assert_eq!(shown.id, "a.server");
+    assert_eq!(shown.text, "TypeScript 7.0.2: готов");
+    assert_eq!((shown.side, shown.order), (Side::Right, 5));
+    assert_eq!(shown.level, StatusLevel::Normal);
+    assert_eq!(shown.command.as_deref(), Some("a.restart"));
+    assert_eq!(shown.tooltip, None);
+
+    items
+        .update("a.server".into(), Some(status("ready")))
+        .unwrap();
+    assert!(updates.try_next().is_empty(), "nothing changed");
+    items.update("a.server".into(), None).unwrap();
+    assert_eq!(items.items("en"), []);
+    assert!(updates.try_next().contains("a.server"));
+    items.update("a.server".into(), None).unwrap();
+    assert!(updates.try_next().is_empty(), "it was hidden already");
+}
+
+#[test]
+fn ui7_items_are_in_the_order_they_are_drawn() {
+    let registry = registry();
+    let more = vec![
+        StatusItem {
+            order: 1,
+            ..status_item("b.first")
+        }
+        .into(),
+        StatusItem {
+            side: Side::Left,
+            order: 0,
+            ..status_item("b.left")
+        }
+        .into(),
+    ];
+    registry
+        .register(plugin("b", more), TrustLevel::BuiltIn)
+        .unwrap();
+    let items = StatusItems::new(registry);
+    for id in ["a.server", "a.branch"] {
+        items.update(id.into(), Some(status("ready"))).unwrap();
+    }
+    for id in ["b.first", "b.left"] {
+        items.update(id.into(), Some(status("title"))).unwrap();
+    }
+    let items = items.items("en").into_iter().map(|item| item.id);
+    let expected = ["a.branch", "b.left", "b.first", "a.server"];
+    assert_eq!(items.collect::<Vec<_>>(), expected);
+}
+
+#[test]
+fn rel1_the_item_of_a_removed_plugin_is_not_shown() {
+    let registry = registry();
+    let items = StatusItems::new(registry.clone());
+    items
+        .update("a.server".into(), Some(status("ready")))
+        .unwrap();
+    registry.unregister("a").unwrap();
+    assert_eq!(items.items("en"), []);
+    // The same plugin again says nothing yet.
+    let again = plugin("a", vec![status_item("a.server").into()]);
+    registry.register(again, TrustLevel::BuiltIn).unwrap();
+    assert_eq!(items.items("en"), []);
+    items
+        .update("a.server".into(), Some(status("title")))
+        .unwrap();
+    assert_eq!(lock(&items.state).shown.len(), 1, "the old one is gone");
+}
+
+#[test]
+fn ag6_an_update_names_an_item_and_texts_of_the_plugin() {
+    let items = StatusItems::new(registry());
+    let error = items.update("a.other".into(), None).unwrap_err();
+    assert_eq!(error.code, "status-bar.unknown");
+    let tooltip = Status {
+        tooltip: Some(Message::new("absent")),
+        ..status("ready")
+    };
+    for status in [status("absent"), tooltip] {
+        let error = items.update("a.server".into(), Some(status)).unwrap_err();
+        assert_eq!(error.code, "strings.missing-text");
+        assert_eq!(error.place, "plugin a, status item a.server");
+    }
+    assert_eq!(items.items("en"), []);
+}

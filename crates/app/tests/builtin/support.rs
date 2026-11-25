@@ -106,7 +106,7 @@ fn register_ui(app: &Application) {
         manifest: Manifest {
             id: "ui".into(),
             version: "0.1.0".into(),
-            api_version: "0.1.0".into(),
+            api_version: "0.2.0".into(),
             contributions: vec![select_theme.into(), theme.into()],
             strings: vec![StringResource {
                 locale: "en".into(),

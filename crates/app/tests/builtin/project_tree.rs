@@ -121,6 +121,10 @@ fn ar3_names_that_differ_in_case_have_an_order(cx: &mut TestAppContext) {
             "/work".into()
         }
 
+        fn is_trusted(&self) -> bool {
+            false
+        }
+
         fn read_directory(
             &self,
             _: String,

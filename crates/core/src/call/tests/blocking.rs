@@ -22,6 +22,7 @@ const IMPATIENT: Limits = Limits {
 /// For a test that does not wait for any limit.
 const UNLIMITED: Limits = Limits {
     start: Duration::from_secs(3600),
+    waiting_events: usize::MAX,
     ..LONG
 };
 

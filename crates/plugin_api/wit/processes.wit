@@ -1,0 +1,61 @@
+/// Extension point "processes": other programs. Built-in plugins only.
+///
+/// A process belongs to a contribution. When that is removed and when the application quits, the core
+/// closes the input of the process and 50 ms later kills it.
+///
+/// PL-14: the list of commands the plugin may run goes to the contribution (stage 4).
+interface processes {
+  use errors.{api-error};
+
+  record process {
+    id: string,
+  }
+
+  record process-command {
+    /// The path of the program, see `documents`, or a name without separators, which is looked for in
+    /// the directories of `PATH`.
+    program: string,
+    arguments: list<string>,
+    /// Absent means the root of the project.
+    directory: option<string>,
+    /// Added to the environment of the application.
+    environment: list<environment-variable>,
+  }
+
+  record environment-variable {
+    name: string,
+    value: string,
+  }
+
+  variant process-output {
+    /// Bytes of the standard output, at most 64 KiB.
+    standard(list<u8>),
+    /// Bytes of the error output, at most 64 KiB.
+    error(list<u8>),
+    /// The last one: everything the process wrote was read. The payload is the exit code; there is none
+    /// when the process was killed.
+    exited(option<s32>),
+  }
+
+  /// Starts a program and returns the number of the process. `process` is the id of the contribution.
+  ///
+  /// While the project is not trusted, a program inside of it is not started (`processes.untrusted`).
+  /// That another program does not run the code of the project is up to the plugin.
+  start: async func(process: string, command: process-command) -> result<u32, api-error>;
+
+  /// Puts bytes into the queue of the input of the process and returns at once. When more than 16 MiB
+  /// are waiting there, nothing is added (`processes.queue-full`): the process does not read.
+  write: func(process: u32, data: list<u8>) -> result<_, api-error>;
+
+  /// Closes the input of the process when what is in the queue is written.
+  close-input: func(process: u32) -> result<_, api-error>;
+
+  /// The next part of what the process writes, in order for each of the two outputs. Waits until there
+  /// is one. While the plugin does not read, the core keeps a little of it and the process waits; a call
+  /// that is dropped loses nothing. After `exited` there is nothing to read (`processes.ended`).
+  read: async func(process: u32) -> result<process-output, api-error>;
+
+  /// Ends the process by force. Returns at once; `read` gives `exited` when it is gone. Does nothing to a
+  /// process that has ended.
+  kill: func(process: u32) -> result<_, api-error>;
+}

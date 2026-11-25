@@ -12,8 +12,8 @@ use async_channel::Receiver;
 use gpui_kit::{AnyWindowHandle, App, Entity, QuitMode, Result, application, assets::Assets};
 use rust_i18n::t;
 use webcyclone_core::{
-    Calls, ErrorCode, KeymapStore, LocalProject, Paths, Registry, Runtime, SettingsFiles,
-    SettingsSeverity, SettingsStore, TrustLevel,
+    Calls, CoreServices, ErrorCode, KeymapStore, LocalProject, NotConnected, Paths, ProjectTrust,
+    Registry, Runtime, SettingsFiles, SettingsSeverity, SettingsStore, TrustLevel,
     api::{Host, errors::ApiError},
     current_platform,
 };
@@ -61,6 +61,8 @@ pub struct Application {
     pub settings: SettingsStore,
     pub keymap: KeymapStore,
     pub runner: CommandRunner,
+    pub services: CoreServices,
+    pub trust: ProjectTrust,
     /// Closed when the files of the user are read for the first time, also if there was something wrong
     /// with them. Nothing is sent.
     pub configuration_read: Receiver<()>,
@@ -108,8 +110,13 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
     let registry = Registry::new();
     let runtime: Arc<dyn Runtime> = Arc::new(GpuiRuntime::new(cx.background_executor().clone()));
     let calls = Calls::new(registry.clone(), runtime.clone());
-    let project = Arc::new(LocalProject::new(&project, runtime.clone())?);
+    let trust = ProjectTrust::new(calls.clone());
+    let project = LocalProject::new(&project, runtime.clone())?.with_trust(trust.clone());
+    let project = Arc::new(project);
     let root = project.resolve("")?;
+    let services = CoreServices::new(&calls, &runtime, project.paths().clone());
+    let paths_of_project = project.paths().clone();
+    runtime.spawn(Box::pin(async move { paths_of_project.find_real_root() }));
 
     let mut problems = Vec::new();
     let paths = paths.map_err(|error| problems.push(error)).ok();
@@ -133,6 +140,15 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         settings: Arc::new(settings.clone()),
         tool_windows,
         project,
+        diagnostics: Arc::new(services.diagnostics.clone()),
+        search: Arc::new(services.search.clone()),
+        status_bar: Arc::new(services.status_items.clone()),
+        notifications: Arc::new(services.notifications.clone()),
+        background: Arc::new(services.background.clone()),
+        // Steps 3 and 6 of stage 2 connect these (docs/plans/stage-2/api-guide.md).
+        documents: Arc::new(NotConnected),
+        processes: Arc::new(NotConnected),
+        downloads: Arc::new(NotConnected),
     };
     problems.extend(register_plugins(&registry, &host));
     problems.extend(runner.catalog().problems());
@@ -149,7 +165,7 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
     follow_theme(registry.clone(), settings.clone(), set_appearance, cx);
     quit_when_asked(quit_requests, quit, cx);
 
-    let services = MainWindowServices {
+    let window_services = MainWindowServices {
         registry: registry.clone(),
         calls,
         tool_windows: tool_window_requests,
@@ -158,7 +174,7 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         find_action,
         messages: message_requests,
     };
-    let opened = open_main_window(root.clone(), services, cx);
+    let opened = open_main_window(root.clone(), window_services, cx);
     let (window, main_window) =
         opened.map_err(|error| error.context(t!("application.no_window").into_owned()))?;
     let tabs = window.update(cx, |_, window, cx| {
@@ -176,6 +192,8 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         settings,
         keymap,
         runner,
+        services,
+        trust,
         configuration_read,
         project_checked,
     })

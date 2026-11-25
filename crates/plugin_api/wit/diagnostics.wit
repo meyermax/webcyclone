@@ -1,0 +1,38 @@
+/// What is wrong with the code. The editor and the window Problems show it.
+interface diagnostics {
+  use errors.{api-error};
+  use text.{range};
+
+  record diagnostic {
+    range: range,
+    severity: severity,
+    /// In the language of the provider.
+    message: string,
+    /// `2304`
+    code: option<string>,
+    /// Who found it, for showing: `ts`.
+    source: option<string>,
+    tags: list<diagnostic-tag>,
+  }
+
+  enum severity {
+    error,
+    warning,
+    information,
+    /// Not shown among the problems, only in the editor.
+    hint,
+  }
+
+  enum diagnostic-tag {
+    /// The code is not used: the editor fades it.
+    unnecessary,
+    /// The editor strikes it out.
+    deprecated,
+  }
+
+  /// Replaces everything that the provider published about the file; an empty list takes it back.
+  /// `provider` is the id of a language provider; when it is removed, so is what it published. `version`
+  /// is the one of the open document the ranges belong to; an older one than published before is
+  /// ignored. Of more than 10 000 diagnostics of a file the first ones are kept.
+  publish: func(provider: string, path: string, version: option<u32>, diagnostics: list<diagnostic>) -> result<_, api-error>;
+}

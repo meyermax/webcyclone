@@ -1,0 +1,39 @@
+/// Extension point "status items": texts in the status bar (PL-9, UI-7).
+interface status-bar {
+  use errors.{api-error};
+  use texts.{message};
+
+  /// Nothing is shown until the plugin calls `update`.
+  record status-item {
+    id: string,
+    side: side,
+    /// Of the items of one side the ones with a smaller number are closer to the edge of the window; the
+    /// ones of the core are tens: 10, 20 and so on.
+    order: s32,
+  }
+
+  enum side {
+    left,
+    right,
+  }
+
+  record status {
+    text: message,
+    /// Shown when the pointer is over the item.
+    tooltip: option<message>,
+    level: status-level,
+    /// Run when the user presses the item.
+    command: option<string>,
+  }
+
+  enum status-level {
+    normal,
+    /// Something is going on: the core shows that it is.
+    busy,
+    warning,
+    error,
+  }
+
+  /// Changes what the item shows; absent hides it. Returns at once.
+  update: func(item: string, status: option<status>) -> result<_, api-error>;
+}

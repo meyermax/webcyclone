@@ -2,9 +2,17 @@
 /// fills the record in; for a third-party plugin the host reads it from `plugin.toml` (stage 4), so
 /// this interface is not a part of the world.
 interface manifest {
+  use background.{background-task};
   use commands.{command};
+  use downloads.{download};
   use keymap.{key-binding};
+  use languages.{language-provider};
+  use listeners.{document-listener, project-listener};
+  use notifications.{notification};
+  use processes.{process};
+  use search.{search-source};
   use settings.{setting};
+  use status-bar.{status-item};
   use themes.{theme};
   use tool-windows.{tool-window};
 
@@ -23,13 +31,23 @@ interface manifest {
   }
 
   /// What a plugin adds, one case per extension point. Which trust level a point needs is decided
-  /// by the core; in 0.1 all of them are open to third-party plugins.
+  /// by the core; in 0.2 language providers, background tasks, processes and downloads are for built-in
+  /// plugins only.
   variant contribution {
     command(command),
     key-binding(key-binding),
     setting(setting),
     tool-window(tool-window),
     theme(theme),
+    document-listener(document-listener),
+    project-listener(project-listener),
+    language-provider(language-provider),
+    search-source(search-source),
+    status-item(status-item),
+    notification(notification),
+    background-task(background-task),
+    process(process),
+    download(download),
   }
 
   /// The texts of the plugin in one language.

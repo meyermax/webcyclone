@@ -1,0 +1,112 @@
+/// The files that are open in the editor and the texts of files.
+///
+/// A path here and everywhere else in the API names a file: relative to the root of the project, with
+/// `/` between the names and without `.` and `..`, or, for a file outside of the project, absolute, as
+/// the system writes it. A plugin may pass the absolute path of a file of the project too, also through
+/// a symbolic link to the root; the core always gives the relative one.
+///
+/// The language of a document is one of `typescript`, `typescriptreact`, `javascript`,
+/// `javascriptreact`, `json`, `jsonc`, `css`, `scss`, `html`, `markdown` and `plaintext`, which is
+/// everything else.
+///
+/// PL-14: the permission to read and to change files is checked here (stage 4).
+interface documents {
+  use errors.{api-error};
+  use text.{position, range, text-edit};
+
+  /// An open file.
+  record document {
+    path: string,
+    language: string,
+    /// Grows with every change of the text. A path never gets the same version twice while the
+    /// application runs, also when the file is closed and opened again.
+    version: u32,
+  }
+
+  record document-text {
+    version: u32,
+    text: string,
+  }
+
+  /// Something that happened to an open document, see `document-handler.event`.
+  variant document-event {
+    /// It is open now. `text` gives its text.
+    opened(document),
+    changed(document-change),
+    /// Its text is on the disk now.
+    saved(document),
+    /// The payload is the path.
+    closed(string),
+    /// Some events did not reach the plugin: too many were waiting or a handler did not end in time.
+    /// What is open is in `open-documents`, the texts are in `text`.
+    lost,
+  }
+
+  /// The change of a text from one version to another. Changes are joined while the plugin handles an
+  /// earlier event, so the versions may be more than one apart.
+  ///
+  /// A plugin with a copy of the text compares the versions. `version` not newer than its copy: it has
+  /// the change already, because `text` gave it. `previous-version` other than the one of its copy: it
+  /// missed something and takes the text anew.
+  record document-change {
+    path: string,
+    previous-version: u32,
+    version: u32,
+    /// One after another: each range is in the text that the edits before it left. Absent when there
+    /// are too many of them: take the text with `text`.
+    edits: option<list<text-edit>>,
+  }
+
+  /// The edits of one file. All ranges are in the same text, the one before the edits; the edits do not
+  /// overlap. Insertions at the same position are made in the order of the list, and before a replacement
+  /// that starts there.
+  record document-edits {
+    path: string,
+    /// The version of the open document the ranges belong to: if it is another one by now or the file is
+    /// not open any more, the edits are refused (`documents.stale`). Absent when the plugin took the text
+    /// of a file that was not open: nothing is compared.
+    version: option<u32>,
+    edits: list<text-edit>,
+  }
+
+  /// Where the user is.
+  record active-editor {
+    path: string,
+    version: u32,
+    /// Empty when nothing is selected.
+    selection: range,
+    /// The end of the selection that moves.
+    caret: position,
+  }
+
+  open-documents: func() -> list<document>;
+
+  /// The editor that has the focus, or had it last.
+  active: func() -> option<active-editor>;
+
+  /// The current text of an open document, with changes that are not saved; absent if it is not open.
+  /// It is never older than the last event that the plugin got about the document. Its line breaks may
+  /// be other ones than the file has; positions are the same. A byte order mark is not a part of a text.
+  text: func(path: string) -> option<document-text>;
+
+  /// The text of any file: the current one of an open document, otherwise the one on the disk. Files
+  /// that are not text (`documents.not-text`) or too big (`documents.too-big`) are refused. Edits of an
+  /// open document are made for what `text` gives: it has the version too.
+  read: async func(path: string) -> result<string, api-error>;
+
+  /// Changes several files at once, each of them listed once: all of them or, after an error, none. The change is one step of
+  /// undo, in every file. An open document is changed like by typing and stays unsaved; a file that is
+  /// not open is changed on the disk. Returns when it is done: `text` and `read` give the new texts.
+  apply: async func(edits: list<document-edits>) -> result<_, api-error>;
+}
+
+/// What a plugin with a `document-listener` implements.
+interface document-handler {
+  use documents.{document-event};
+  use errors.{api-error};
+
+  /// Event: something happened to a document in one of the languages of the listener. The limit is
+  /// 50 ms. The documents that are open when the plugin is registered are in
+  /// `documents.open-documents`.
+  event: async func(event: document-event) -> result<_, api-error>;
+}

@@ -10,17 +10,28 @@ use super::*;
 use crate::{
     api::{
         Handlers,
+        background::BackgroundTask,
         commands::{Command, Parameter},
+        downloads::Download,
         keymap::KeyBinding,
+        languages::LanguageProvider,
+        listeners::{DocumentListener, ProjectListener},
         manifest::StringResource,
+        notifications::Notification,
+        processes::Process,
+        search::{SearchKind, SearchSource},
         settings::Setting,
+        status_bar::StatusItem,
+        texts::Message,
         themes::Theme,
         tool_windows::{ContentKind, ToolWindow},
         values::{Value, ValueKind},
     },
     call::Calls,
     testing::{
-        Gate, ManualRuntime, command, eventually, handlers, plugin, setting, theme, tool_window,
+        Gate, ManualRuntime, background_task, command, download, eventually, handlers,
+        language_provider, notification, plugin, process, search_source, setting, status_item,
+        theme, tool_window,
     },
 };
 
@@ -49,19 +60,77 @@ fn everything(id: &str) -> Vec<Contribution> {
         setting(&format!("{id}.setting"), 1).into(),
         tool_window(&format!("{id}.window"), ContentKind::Tree).into(),
         theme(&format!("{id}.theme")).into(),
+        DocumentListener {
+            languages: vec!["typescript".into()],
+        }
+        .into(),
+        ProjectListener { file_changes: true }.into(),
+        language_provider(&format!("{id}.language")).into(),
+        search_source(&format!("{id}.search"), SearchKind::Files).into(),
+        status_item(&format!("{id}.status")).into(),
+        notification(&format!("{id}.notification"), &format!("{id}.command")).into(),
+        background_task(&format!("{id}.background"), false).into(),
+        process(&format!("{id}.process")).into(),
+        download(&format!("{id}.download")).into(),
     ]
 }
 
-fn register(registry: &Registry, plugin: Plugin) -> Result<PluginId, ApiError> {
-    registry.register(plugin, TrustLevel::ThirdParty)
+/// What a third-party plugin may contribute of it.
+fn everything_open(id: &str) -> Vec<Contribution> {
+    let mut contributions = everything(id);
+    contributions.retain(|contribution| {
+        ExtensionPoint::of(contribution).required_trust() == TrustLevel::ThirdParty
+    });
+    contributions
 }
 
+fn register(registry: &Registry, plugin: Plugin) -> Result<PluginId, ApiError> {
+    registry.register(plugin, TrustLevel::BuiltIn)
+}
+
+/// How many contributions [`everything`] is.
+const POINTS: usize = ExtensionPoint::ALL.len();
+
+/// In every point: the tables must agree with the list of who contributes what.
 fn contribution_count(registry: &Registry) -> usize {
-    registry.all::<Command>().len()
+    let in_tables = registry.all::<Command>().len()
         + registry.all::<KeyBinding>().len()
         + registry.all::<Setting>().len()
         + registry.all::<ToolWindow>().len()
         + registry.all::<Theme>().len()
+        + registry.all::<DocumentListener>().len()
+        + registry.all::<ProjectListener>().len()
+        + registry.all::<LanguageProvider>().len()
+        + registry.all::<SearchSource>().len()
+        + registry.all::<StatusItem>().len()
+        + registry.all::<Notification>().len()
+        + registry.all::<BackgroundTask>().len()
+        + registry.all::<Process>().len()
+        + registry.all::<Download>().len();
+    assert_eq!(in_tables, lock(&registry.state).contributions.len());
+    in_tables
+}
+
+/// Whether the contribution has an id of its own.
+fn has_id(contribution: &Contribution) -> bool {
+    !matches!(
+        contribution,
+        Contribution::KeyBinding(_)
+            | Contribution::DocumentListener(_)
+            | Contribution::ProjectListener(_)
+    )
+}
+
+/// Whether the contribution shows a text.
+fn has_text(contribution: &Contribution) -> bool {
+    matches!(
+        contribution,
+        Contribution::Command(_)
+            | Contribution::Setting(_)
+            | Contribution::ToolWindow(_)
+            | Contribution::Theme(_)
+            | Contribution::Notification(_)
+    )
 }
 
 /// AG-6: every field says something.
@@ -91,6 +160,23 @@ fn ar3_contributions_of_a_registered_plugin_are_found_in_every_point() {
     );
     assert!(registry.find::<ToolWindow>("a.window").is_some());
     assert!(registry.find::<Theme>("a.theme").is_some());
+    let listener = registry.all::<DocumentListener>().remove(0);
+    assert_eq!(listener.value.languages, ["typescript"]);
+    assert!(
+        registry
+            .all::<ProjectListener>()
+            .remove(0)
+            .value
+            .file_changes
+    );
+    let provider = registry.find::<LanguageProvider>("a.language").unwrap();
+    assert_eq!(provider.value, language_provider("a.language"));
+    assert!(registry.find::<SearchSource>("a.search").is_some());
+    assert!(registry.find::<StatusItem>("a.status").is_some());
+    assert!(registry.find::<Notification>("a.notification").is_some());
+    assert!(registry.find::<BackgroundTask>("a.background").is_some());
+    assert!(registry.find::<Process>("a.process").is_some());
+    assert!(registry.find::<Download>("a.download").is_some());
 
     assert!(registry.find::<Command>("a.theme").is_none());
     assert!(registry.find::<KeyBinding>("a.command").is_none());
@@ -144,7 +230,7 @@ fn ag6_a_plugin_id_can_be_registered_once() {
     assert_eq!(error.code, "plugin.duplicate");
     assert_eq!(error.place, "plugin a");
     assert_complete(&error);
-    assert_eq!(contribution_count(&registry), 5);
+    assert_eq!(contribution_count(&registry), POINTS);
 
     registry.unregister("a").unwrap();
     register(&registry, plugin("a", Vec::new())).unwrap();
@@ -156,10 +242,10 @@ fn ag6_an_id_in_a_point_can_be_taken_once() {
     register(&registry, full_plugin("a", everything("a"))).unwrap();
 
     for contribution in everything("a") {
-        let is_key_binding = matches!(contribution, Contribution::KeyBinding(_));
+        let has_id = has_id(&contribution);
         let result = registry.contribute("a", contribution);
-        if is_key_binding {
-            result.unwrap(); // has no id
+        if !has_id {
+            result.unwrap();
         } else {
             let error = result.unwrap_err();
             assert_eq!(error.code, "contribution.duplicate");
@@ -226,14 +312,14 @@ fn ar3_a_plugin_is_not_mixed_up_with_one_whose_id_starts_the_same_way() {
         register(&registry, full_plugin(id, everything(id))).unwrap();
     }
     for id in ["a", "ab", "a-b"] {
-        assert_eq!(registry.contributions(id).len(), 5);
+        assert_eq!(registry.contributions(id).len(), POINTS);
     }
     registry.withdraw_all("a").unwrap();
     assert!(registry.contributions("a").is_empty());
-    assert_eq!(contribution_count(&registry), 10);
+    assert_eq!(contribution_count(&registry), 2 * POINTS);
     registry.unregister("a").unwrap();
     for id in ["ab", "a-b"] {
-        assert_eq!(registry.contributions(id).len(), 5);
+        assert_eq!(registry.contributions(id).len(), POINTS);
         assert!(registry.find::<Command>(&format!("{id}.command")).is_some());
     }
 }
@@ -267,6 +353,139 @@ fn ag6_a_contribution_that_is_added_later_is_checked_too() {
     assert_eq!(changes.try_next(), None);
 }
 
+/// What a contribution needs a handler for, and the handler.
+#[test]
+fn ag6_a_contribution_without_its_handler_is_refused() {
+    let handler = |contribution: &Contribution| match contribution {
+        Contribution::Command(_) => Some("command-handler"),
+        Contribution::ToolWindow(_) => Some("tool-window-handler"),
+        Contribution::DocumentListener(_) => Some("document-handler"),
+        Contribution::ProjectListener(_) => Some("project-handler"),
+        Contribution::LanguageProvider(_) => Some("language-handler"),
+        Contribution::SearchSource(_) => Some("search-handler"),
+        Contribution::BackgroundTask(_) => Some("background-handler"),
+        _ => None,
+    };
+    for contribution in everything("a") {
+        let expected = handler(&contribution);
+        let registered = register(&Registry::new(), plugin("a", vec![contribution]));
+        let Some(handler) = expected else {
+            registered.unwrap();
+            continue;
+        };
+        let error = registered.expect_err(handler);
+        assert_eq!(error.code, "plugin.missing-handler");
+        assert_eq!(error.message, format!("the plugin has no {handler}"));
+        assert_complete(&error);
+    }
+    // A provider that only publishes diagnostics is never asked.
+    let provider = LanguageProvider {
+        features: Vec::new(),
+        ..language_provider("a.language")
+    };
+    register(&Registry::new(), plugin("a", vec![provider.into()])).unwrap();
+}
+
+#[test]
+fn ag6_a_language_provider_says_which_languages_and_characters() {
+    let provider = |change: fn(&mut LanguageProvider)| {
+        let mut provider = language_provider("a.language");
+        change(&mut provider);
+        let plugin = full_plugin("a", vec![provider.into()]);
+        register(&Registry::new(), plugin)
+    };
+    provider(|provider| provider.completion_triggers = vec!["й".into(), "\"".into()]).unwrap();
+    for (code, change) in [
+        (
+            "languages.invalid-provider",
+            (|provider| provider.languages.clear()) as fn(&mut LanguageProvider),
+        ),
+        ("languages.unknown", |provider| {
+            provider.languages = vec!["typescript".into(), "TypeScript".into()];
+        }),
+        ("languages.invalid-provider", |provider| {
+            provider.completion_triggers = vec![".".into(), "=>".into()];
+        }),
+        ("languages.invalid-provider", |provider| {
+            provider.signature_triggers = vec!["".into()];
+        }),
+    ] {
+        let error = provider(change).expect_err(code);
+        assert_eq!(error.code, code);
+        assert_eq!(error.place, "plugin a, language provider a.language");
+        assert_complete(&error);
+    }
+
+    let listener = DocumentListener {
+        languages: vec!["cobol".into()],
+    };
+    let error = register(&Registry::new(), full_plugin("a", vec![listener.into()])).unwrap_err();
+    assert_eq!(error.code, "languages.unknown");
+    assert!(error.expected.contains("typescriptreact"), "{error}");
+}
+
+/// What is not a command id can never be run by the button.
+#[test]
+fn ag6_a_button_of_a_notification_runs_a_command() {
+    let error = register(
+        &Registry::new(),
+        full_plugin("a", vec![notification("a.notification", "Install").into()]),
+    )
+    .unwrap_err();
+    assert_eq!(error.code, "contribution.invalid-id");
+    assert_eq!(error.place, "plugin a, notification a.notification");
+}
+
+/// SEC-3: the place and the content are pinned in the manifest.
+#[test]
+fn sec3_a_download_has_a_secure_address_and_a_checksum() {
+    let sha512 = |digits: &str| format!("{digits}==");
+    let register = |url: &str, sha512: &str| {
+        let download = Download {
+            url: url.into(),
+            sha512: sha512.into(),
+            ..download("a.download")
+        };
+        register(&Registry::new(), full_plugin("a", vec![download.into()]))
+    };
+    let good = sha512(&"aB3+/".repeat(18)[..86]);
+    register("https://registry.npmjs.org/a.tgz", &good).unwrap();
+    for (url, sha512) in [
+        ("http://registry.npmjs.org/a.tgz", good.as_str()),
+        ("file:///a.tgz", &good),
+        ("", &good),
+        ("https://a.org/a", ""),
+        ("https://a.org/a", &good[1..]),
+        ("https://a.org/a", &format!("sha512-{good}")),
+        ("https://a.org/a", &sha512(&"*".repeat(86))),
+        ("https://a.org/a", &"a".repeat(88)),
+        ("https://a.org/a", &sha512(&"a".repeat(90))),
+    ] {
+        let error = register(url, sha512).expect_err(&format!("{url} {sha512}"));
+        assert_eq!(error.code, "downloads.invalid", "{url} {sha512}");
+        assert_eq!(error.place, "plugin a, download a.download");
+        assert_complete(&error);
+    }
+}
+
+#[test]
+fn qa4_a_message_of_a_plugin_is_put_together_in_its_language() {
+    let registry = Registry::new();
+    let mut translated = plugin("a", Vec::new());
+    translated.manifest.strings[0].toml = "found = \"%{count} in %{file}\"".into();
+    translated.manifest.strings.push(StringResource {
+        locale: "ru".into(),
+        toml: "found = \"в %{file}: %{count}\"".into(),
+    });
+    register(&registry, translated).unwrap();
+    let message = Message::new("found")
+        .with("count", "3")
+        .with("file", "a.ts");
+    assert_eq!(registry.message("a", &message, "en"), "3 in a.ts");
+    assert_eq!(registry.message("a", &message, "ru"), "в a.ts: 3");
+    assert_eq!(registry.message("b", &message, "en"), "found");
+}
+
 #[test]
 fn ag6_a_plugin_is_registered_with_all_its_contributions_or_not_at_all() {
     let registry = Registry::new();
@@ -289,7 +508,7 @@ fn ar3_a_contribution_is_removed_alone() {
     registry.withdraw(id).unwrap();
     assert!(registry.find::<Command>("a.command").is_none());
     assert!(registry.get::<Command>(id).is_none());
-    assert_eq!(contribution_count(&registry), 4);
+    assert_eq!(contribution_count(&registry), POINTS - 1);
     let error = registry.withdraw(id).unwrap_err();
     assert_eq!(error.code, "contribution.unknown");
     assert_complete(&error);
@@ -315,9 +534,9 @@ fn ar3_all_contributions_of_a_plugin_are_removed_at_once() {
     register(&registry, full_plugin("b", everything("b"))).unwrap();
 
     registry.withdraw_all("a").unwrap();
-    assert_eq!(contribution_count(&registry), 5);
+    assert_eq!(contribution_count(&registry), POINTS);
     assert!(registry.contributions("a").is_empty());
-    assert_eq!(registry.contributions("b").len(), 5);
+    assert_eq!(registry.contributions("b").len(), POINTS);
     registry.contribute("a", command("a.command")).unwrap();
 
     registry.unregister("b").unwrap();
@@ -367,14 +586,41 @@ fn ar5_a_point_can_require_a_trust_level() {
 }
 
 #[test]
-fn ar5_the_points_of_stage_1_are_open_to_third_party_plugins() {
+fn ar5_the_points_that_are_not_in_the_specification_are_for_built_in_plugins_only() {
+    let closed = [
+        ExtensionPoint::LanguageProviders,
+        ExtensionPoint::BackgroundTasks,
+        ExtensionPoint::Processes,
+        ExtensionPoint::Downloads,
+    ];
     for point in ExtensionPoint::ALL {
-        assert_eq!(point.required_trust(), TrustLevel::ThirdParty, "{point}");
+        let expected = match closed.contains(&point) {
+            true => TrustLevel::BuiltIn,
+            false => TrustLevel::ThirdParty,
+        };
+        assert_eq!(point.required_trust(), expected, "{point}");
     }
+
     let registry = Registry::new();
-    registry
-        .register(full_plugin("a", everything("a")), TrustLevel::ThirdParty)
-        .unwrap();
+    for contribution in everything("a") {
+        let point = ExtensionPoint::of(&contribution);
+        let plugin = full_plugin("a", vec![contribution]);
+        let registered = registry.register(plugin, TrustLevel::ThirdParty);
+        if !closed.contains(&point) {
+            registered.unwrap_or_else(|error| panic!("{point}: {error}"));
+            registry.unregister("a").unwrap();
+            continue;
+        }
+        let error = registered.unwrap_err();
+        assert_eq!(error.code, "contribution.trust", "{point}");
+        assert_eq!(error.expected, "a built-in plugin");
+        assert!(error.message.contains(&point.to_string()), "{error}");
+        assert_complete(&error);
+    }
+    let open = full_plugin("a", everything_open("a"));
+    registry.register(open, TrustLevel::ThirdParty).unwrap();
+    let error = registry.contribute("a", process("a.process")).unwrap_err();
+    assert_eq!(error.code, "contribution.trust");
 }
 
 #[test]
@@ -384,14 +630,14 @@ fn pl4_a_plugin_for_another_api_version_is_rejected() {
         plugin.manifest.api_version = api_version.into();
         register(&Registry::new(), plugin)
     };
-    with_api_version("0.1.0").unwrap();
-    for version in ["0.0.1", "0.1.1", "0.2.0", "1.0.0"] {
+    with_api_version("0.2.0").unwrap();
+    for version in ["0.0.1", "0.1.0", "0.1.9", "0.2.1", "0.3.0", "1.0.0"] {
         let error = with_api_version(version).unwrap_err();
         assert_eq!(error.code, "plugin.incompatible-api");
         assert_eq!(error.place, "plugin a, api-version");
         assert_eq!(
             error.expected,
-            "a version that the API 0.1.0 is compatible with"
+            "a version that the API 0.2.0 is compatible with"
         );
         assert_complete(&error);
     }
@@ -508,13 +754,11 @@ fn qa4_every_text_of_a_contribution_must_be_in_english() {
     for contribution in everything("a") {
         let mut plugin = full_plugin("a", vec![contribution]);
         plugin.manifest.strings[0].locale = "ru".into();
-        let is_key_binding = matches!(
-            plugin.manifest.contributions[0],
-            Contribution::KeyBinding(_)
-        );
+        let has_text = has_text(&plugin.manifest.contributions[0]);
         match register(&Registry::new(), plugin) {
-            Ok(_) => assert!(is_key_binding, "only a key binding shows no text"),
+            Ok(_) => assert!(!has_text),
             Err(error) => {
+                assert!(has_text, "{error}");
                 assert_eq!(error.code, "strings.missing-text");
                 assert_complete(&error);
             }
@@ -530,7 +774,7 @@ fn qa4_every_text_of_a_contribution_has_something_to_see() {
             let mut plugin = full_plugin("a", vec![contribution.clone()]);
             plugin.manifest.strings[0].toml = format!("title = \"{blank}\"");
             let registered = register(&Registry::new(), plugin);
-            if matches!(contribution, Contribution::KeyBinding(_)) {
+            if !has_text(&contribution) {
                 registered.unwrap();
                 continue;
             }
@@ -679,6 +923,9 @@ fn ar3_a_subscriber_gets_every_change_however_late_it_reads() {
     assert_eq!(changes.try_next(), None);
 }
 
+/// How many handlers a plugin may have.
+const HANDLERS: usize = 8;
+
 /// Handlers whose `drop` does what the test says. One value per handler, as in a plugin with a type for
 /// each of them.
 fn with_drop(plugin: Plugin, on_drop: impl Fn() + Clone + Send + Sync + 'static) -> Plugin {
@@ -702,6 +949,11 @@ fn with_drop(plugin: Plugin, on_drop: impl Fn() + Clone + Send + Sync + 'static)
             command_handler: handlers().command_handler,
             settings_handler: handlers().settings_handler,
             tool_window_handler: handlers().tool_window_handler,
+            document_handler: handlers().document_handler,
+            project_handler: handlers().project_handler,
+            language_handler: handlers().language_handler,
+            search_handler: handlers().search_handler,
+            background_handler: handlers().background_handler,
         },
         ..plugin
     }
@@ -777,7 +1029,7 @@ fn rel1_handlers_that_panic_in_their_drop_harm_nobody() {
         count += 1;
 
         runtime.run();
-        eventually(|| dropped.load(Ordering::SeqCst) == 3 * count);
+        eventually(|| dropped.load(Ordering::SeqCst) == HANDLERS * count);
         let error = registry.unregister("a").unwrap_err();
         assert_eq!(error.code, "plugin.unknown", "the registry goes on");
     }
@@ -811,7 +1063,7 @@ fn ar4_nobody_waits_for_the_drop_of_handlers() {
     // Every `drop` is at its first handler.
     eventually(|| dropping.load(Ordering::SeqCst) == count);
     gate.open();
-    eventually(|| dropping.load(Ordering::SeqCst) == 3 * count);
+    eventually(|| dropping.load(Ordering::SeqCst) == HANDLERS * count);
 }
 
 /// With a runtime its tasks drop the handlers, whoever removed the plugin.
@@ -836,7 +1088,7 @@ fn ar4_handlers_are_dropped_by_a_task_of_the_runtime() {
     removed.join().unwrap().unwrap();
     assert!(lock(&threads).is_empty());
     runtime.run();
-    assert_eq!(*lock(&threads), [thread::current().id(); 6]);
+    assert_eq!(*lock(&threads), [thread::current().id(); 2 * HANDLERS]);
 }
 
 #[test]

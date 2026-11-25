@@ -1,0 +1,37 @@
+/// Places in a text.
+///
+/// There is one unit of positions in the whole API: a line and a column counted in UTF-16 code units,
+/// both from zero. A line ends with `\n`, `\r\n` or a `\r` without a `\n` after it. It is the unit of
+/// the Language Server Protocol and of the strings of JavaScript, and it stays the same when the
+/// line breaks of a file are converted.
+///
+/// - A character outside the basic plane, such as most of the emoji, takes two units. A position
+///   between the two is the position before the character.
+/// - A column past the end of the line is the end of the line, before its line break. A line past the
+///   end of the text is the end of the text.
+interface text {
+  record position {
+    line: u32,
+    /// UTF-16 code units from the start of the line.
+    character: u32,
+  }
+
+  /// From `start` up to and not including `end`, which is not before `start`.
+  record range {
+    start: position,
+    end: position,
+  }
+
+  /// A replacement of a range; an empty range is an insertion, an empty text a deletion.
+  record text-edit {
+    range: range,
+    new-text: string,
+  }
+
+  /// A part of a text of one line, such as a label: UTF-16 code units from the start of it, up to and
+  /// not including `end`.
+  record span {
+    start: u32,
+    end: u32,
+  }
+}

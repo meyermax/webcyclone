@@ -45,6 +45,7 @@ pub fn plugin(sample: Arc<Sample>) -> Plugin {
         title_key: title.into(),
         location,
         content,
+        open_at_start: true,
     };
     let color = |role, rgb| ThemeColor {
         role,
@@ -73,7 +74,7 @@ pub fn plugin(sample: Arc<Sample>) -> Plugin {
         manifest: Manifest {
             id: "sample".into(),
             version: "0.1.0".into(),
-            api_version: "0.1.0".into(),
+            api_version: "0.2.0".into(),
             contributions: vec![
                 window(
                     FILES,
@@ -120,9 +121,8 @@ fn level(parent: &str) -> Vec<TreeNode> {
         _ => &[],
     };
     let node = |id: &str| TreeNode {
-        id: id.into(),
-        label: id.rsplit('/').next().unwrap_or(id).into(),
         expandable: !id.contains('.'),
+        ..TreeNode::new(id, id.rsplit('/').next().unwrap_or(id))
     };
     names.iter().map(|id| node(id)).collect()
 }
@@ -138,11 +138,13 @@ impl ToolWindowHandler for Sample {
             if parent != BIG {
                 return Ok(level(&parent));
             }
-            let nodes = (0..BIG_LEVEL).map(|number| TreeNode {
-                id: format!("{parent}/component-{number}.generated.ts"),
-                label: format!("component-{number}.generated.ts"),
-                // Every other node can be expanded: such a level is the harder one.
-                expandable: number % 2 == 0,
+            let nodes = (0..BIG_LEVEL).map(|number| {
+                let label = format!("component-{number}.generated.ts");
+                TreeNode {
+                    // Every other node can be expanded: such a level is the harder one.
+                    expandable: number % 2 == 0,
+                    ..TreeNode::new(format!("{parent}/{label}"), label)
+                }
             });
             let nodes = nodes.collect();
             *self.answered.lock().unwrap() = Some(Instant::now());

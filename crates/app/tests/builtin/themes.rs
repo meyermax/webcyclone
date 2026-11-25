@@ -62,9 +62,7 @@ fn theme(registry: &Registry, id: &str) -> Theme {
 
 fn colors(theme: &Theme) -> BTreeMap<ColorRole, Color> {
     let colors = theme.colors.iter();
-    colors
-        .map(|color| (color.role, color.color.clone()))
-        .collect()
+    colors.map(|color| (color.role, color.color)).collect()
 }
 
 /// WCAG 2.2, relative luminance.

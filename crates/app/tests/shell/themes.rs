@@ -49,7 +49,7 @@ const ROLES: [ColorRole; 27] = [
 fn theme(id: &str, appearance: Appearance, colors: &[(ColorRole, Color)]) -> Theme {
     let colors = colors.iter().map(|(role, color)| ThemeColor {
         role: *role,
-        color: color.clone(),
+        color: *color,
     });
     Theme {
         id: id.into(),
@@ -243,7 +243,7 @@ fn ui5_every_role_has_colors_of_its_own(cx: &mut TestAppContext) {
     let mut owners = BTreeMap::new();
     for role in ROLES {
         shell.registry.withdraw_all("sample").unwrap();
-        let one = theme(DARK, Appearance::Dark, &[(role, color.clone())]);
+        let one = theme(DARK, Appearance::Dark, &[(role, color)]);
         shell.registry.contribute("sample", one).unwrap();
         shell.settle(cx);
         let changed: BTreeSet<_> = fields(cx)

@@ -31,15 +31,33 @@ pub enum ExtensionPoint {
     Settings,
     ToolWindows,
     Themes,
+    DocumentListeners,
+    ProjectListeners,
+    LanguageProviders,
+    SearchSources,
+    StatusItems,
+    Notifications,
+    BackgroundTasks,
+    Processes,
+    Downloads,
 }
 
 impl ExtensionPoint {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 14] = [
         Self::Commands,
         Self::KeyBindings,
         Self::Settings,
         Self::ToolWindows,
         Self::Themes,
+        Self::DocumentListeners,
+        Self::ProjectListeners,
+        Self::LanguageProviders,
+        Self::SearchSources,
+        Self::StatusItems,
+        Self::Notifications,
+        Self::BackgroundTasks,
+        Self::Processes,
+        Self::Downloads,
     ];
 
     /// The point a contribution goes to.
@@ -50,18 +68,36 @@ impl ExtensionPoint {
             Contribution::Setting(_) => Self::Settings,
             Contribution::ToolWindow(_) => Self::ToolWindows,
             Contribution::Theme(_) => Self::Themes,
+            Contribution::DocumentListener(_) => Self::DocumentListeners,
+            Contribution::ProjectListener(_) => Self::ProjectListeners,
+            Contribution::LanguageProvider(_) => Self::LanguageProviders,
+            Contribution::SearchSource(_) => Self::SearchSources,
+            Contribution::StatusItem(_) => Self::StatusItems,
+            Contribution::Notification(_) => Self::Notifications,
+            Contribution::BackgroundTask(_) => Self::BackgroundTasks,
+            Contribution::Process(_) => Self::Processes,
+            Contribution::Download(_) => Self::Downloads,
         }
     }
 
-    /// The trust level a plugin needs to contribute to the point (docs/decisions/0004). All points of
-    /// stage 1 are open; native views (stage 3) will be for built-in plugins only.
+    /// The trust level a plugin needs to contribute to the point. What is not in the list of the
+    /// specification for third-party plugins (PL-5 to PL-13) is for built-in plugins only
+    /// (docs/decisions/0019, 0021).
     pub fn required_trust(self) -> TrustLevel {
         match self {
             Self::Commands
             | Self::KeyBindings
             | Self::Settings
             | Self::ToolWindows
-            | Self::Themes => TrustLevel::ThirdParty,
+            | Self::Themes
+            | Self::DocumentListeners
+            | Self::ProjectListeners
+            | Self::SearchSources
+            | Self::StatusItems
+            | Self::Notifications => TrustLevel::ThirdParty,
+            Self::LanguageProviders | Self::BackgroundTasks | Self::Processes | Self::Downloads => {
+                TrustLevel::BuiltIn
+            }
         }
     }
 }
@@ -74,6 +110,15 @@ impl fmt::Display for ExtensionPoint {
             Self::Settings => "settings",
             Self::ToolWindows => "tool windows",
             Self::Themes => "themes",
+            Self::DocumentListeners => "document listeners",
+            Self::ProjectListeners => "project listeners",
+            Self::LanguageProviders => "language providers",
+            Self::SearchSources => "search sources",
+            Self::StatusItems => "status items",
+            Self::Notifications => "notifications",
+            Self::BackgroundTasks => "background tasks",
+            Self::Processes => "processes",
+            Self::Downloads => "downloads",
         })
     }
 }

@@ -7,9 +7,13 @@ use super::{
     tables::{Contributed as _, Tables},
 };
 use crate::{
-    api::{errors::ApiError, manifest::Contribution},
+    api::{
+        Handlers, commands::Parameter, downloads::Download, errors::ApiError,
+        languages::LanguageProvider, manifest::Contribution,
+    },
     error::ErrorCode,
     id::{self, PluginId},
+    languages::LANGUAGES,
     point::{ExtensionPoint, TrustLevel},
 };
 
@@ -21,17 +25,39 @@ fn key(contribution: &Contribution) -> Option<&str> {
         Contribution::Setting(setting) => setting.key(),
         Contribution::ToolWindow(window) => window.key(),
         Contribution::Theme(theme) => theme.key(),
+        Contribution::DocumentListener(listener) => listener.key(),
+        Contribution::ProjectListener(listener) => listener.key(),
+        Contribution::LanguageProvider(provider) => provider.key(),
+        Contribution::SearchSource(source) => source.key(),
+        Contribution::StatusItem(item) => item.key(),
+        Contribution::Notification(notification) => notification.key(),
+        Contribution::BackgroundTask(task) => task.key(),
+        Contribution::Process(process) => process.key(),
+        Contribution::Download(download) => download.key(),
     }
 }
 
-/// The key of the text the contribution shows.
-fn text_key(contribution: &Contribution) -> Option<&str> {
+/// The keys of the texts the contribution shows.
+fn text_keys(contribution: &Contribution) -> Vec<&str> {
     match contribution {
-        Contribution::Command(command) => Some(&command.title_key),
-        Contribution::KeyBinding(_) => None,
-        Contribution::Setting(setting) => Some(&setting.description_key),
-        Contribution::ToolWindow(window) => Some(&window.title_key),
-        Contribution::Theme(theme) => Some(&theme.name_key),
+        Contribution::Command(command) => vec![&command.title_key],
+        Contribution::Setting(setting) => vec![&setting.description_key],
+        Contribution::ToolWindow(window) => vec![&window.title_key],
+        Contribution::Theme(theme) => vec![&theme.name_key],
+        Contribution::Notification(notification) => {
+            let titles = notification.actions.iter().map(|action| &action.title_key);
+            let keys = std::iter::once(&notification.text_key).chain(titles);
+            keys.map(String::as_str).collect()
+        }
+        Contribution::KeyBinding(_)
+        | Contribution::DocumentListener(_)
+        | Contribution::ProjectListener(_)
+        | Contribution::LanguageProvider(_)
+        | Contribution::SearchSource(_)
+        | Contribution::StatusItem(_)
+        | Contribution::BackgroundTask(_)
+        | Contribution::Process(_)
+        | Contribution::Download(_) => Vec::new(),
     }
 }
 
@@ -45,6 +71,15 @@ fn place(plugin: &PluginId, contribution: &Contribution) -> String {
         Contribution::Setting(setting) => format!("setting {}", setting.key),
         Contribution::ToolWindow(window) => format!("tool window {}", window.id),
         Contribution::Theme(theme) => format!("theme {}", theme.id),
+        Contribution::DocumentListener(_) => "document listener".to_owned(),
+        Contribution::ProjectListener(_) => "project listener".to_owned(),
+        Contribution::LanguageProvider(provider) => format!("language provider {}", provider.id),
+        Contribution::SearchSource(source) => format!("search source {}", source.id),
+        Contribution::StatusItem(item) => format!("status item {}", item.id),
+        Contribution::Notification(notification) => format!("notification {}", notification.id),
+        Contribution::BackgroundTask(task) => format!("background task {}", task.id),
+        Contribution::Process(process) => format!("process {}", process.id),
+        Contribution::Download(download) => format!("download {}", download.id),
     };
     format!("plugin {plugin}, {what}")
 }
@@ -106,38 +141,17 @@ pub(super) fn content(record: &PluginRecord, contribution: &Contribution) -> Res
             ));
         }
     }
-    if let Some(key) = text_key(contribution) {
-        text(record, contribution, key)?;
+    for key in text_keys(contribution) {
+        text(record, &place(plugin, contribution), key)?;
+    }
+    if let Some((has, handler)) = handler(&record.handlers, contribution)
+        && !has
+    {
+        return Err(missing_handler(plugin, contribution, handler));
     }
 
     match contribution {
-        Contribution::Command(command) => {
-            let mut names = BTreeSet::new();
-            for parameter in &command.parameters {
-                if parameter.name.trim().is_empty() {
-                    return Err(ErrorCode::CommandsInvalidParameter.error(
-                        place(plugin, contribution),
-                        "a parameter has no name",
-                        "a name for each parameter",
-                        "name the parameter in the manifest",
-                    ));
-                }
-                if !names.insert(&parameter.name) {
-                    return Err(ErrorCode::CommandsDuplicateParameter.error(
-                        place(plugin, contribution),
-                        format!("the parameter `{}` is listed twice", parameter.name),
-                        "parameters with different names",
-                        "rename or remove one of them",
-                    ));
-                }
-            }
-            has_handler(
-                plugin,
-                contribution,
-                record.handlers.command_handler.is_some(),
-                "command-handler",
-            )
-        }
+        Contribution::Command(command) => parameters(plugin, contribution, &command.parameters),
         Contribution::KeyBinding(binding) if !id::is_valid(&binding.command) => {
             Err(invalid_id(plugin, contribution, &binding.command))
         }
@@ -149,19 +163,158 @@ pub(super) fn content(record: &PluginRecord, contribution: &Contribution) -> Res
                 "make `kind` and `default` agree",
             ))
         }
-        Contribution::ToolWindow(_) => has_handler(
-            plugin,
-            contribution,
-            record.handlers.tool_window_handler.is_some(),
-            "tool-window-handler",
-        ),
-        Contribution::KeyBinding(_) | Contribution::Setting(_) | Contribution::Theme(_) => Ok(()),
+        Contribution::LanguageProvider(provider) => {
+            language_provider(&place(plugin, contribution), provider)
+        }
+        Contribution::Notification(notification) => {
+            let mut commands = notification.actions.iter().map(|action| &action.command);
+            match commands.find(|command| !id::is_valid(command)) {
+                Some(command) => Err(invalid_id(plugin, contribution, command)),
+                None => Ok(()),
+            }
+        }
+        Contribution::Download(content) => download(&place(plugin, contribution), content),
+        Contribution::DocumentListener(listener) => {
+            languages(&place(plugin, contribution), &listener.languages)
+        }
+        Contribution::KeyBinding(_)
+        | Contribution::Setting(_)
+        | Contribution::ToolWindow(_)
+        | Contribution::Theme(_)
+        | Contribution::ProjectListener(_)
+        | Contribution::SearchSource(_)
+        | Contribution::StatusItem(_)
+        | Contribution::BackgroundTask(_)
+        | Contribution::Process(_) => Ok(()),
     }
 }
 
+/// Whether the plugin has the handler that the contribution needs, and the name of it.
+fn handler(handlers: &Handlers, contribution: &Contribution) -> Option<(bool, &'static str)> {
+    Some(match contribution {
+        Contribution::Command(_) => (handlers.command_handler.is_some(), "command-handler"),
+        Contribution::ToolWindow(_) => (
+            handlers.tool_window_handler.is_some(),
+            "tool-window-handler",
+        ),
+        Contribution::DocumentListener(_) => {
+            (handlers.document_handler.is_some(), "document-handler")
+        }
+        Contribution::ProjectListener(_) => (handlers.project_handler.is_some(), "project-handler"),
+        // Without features it only publishes diagnostics.
+        Contribution::LanguageProvider(provider) if !provider.features.is_empty() => {
+            (handlers.language_handler.is_some(), "language-handler")
+        }
+        Contribution::SearchSource(_) => (handlers.search_handler.is_some(), "search-handler"),
+        Contribution::BackgroundTask(_) => {
+            (handlers.background_handler.is_some(), "background-handler")
+        }
+        Contribution::KeyBinding(_)
+        | Contribution::Setting(_)
+        | Contribution::Theme(_)
+        | Contribution::LanguageProvider(_)
+        | Contribution::StatusItem(_)
+        | Contribution::Notification(_)
+        | Contribution::Process(_)
+        | Contribution::Download(_) => return None,
+    })
+}
+
+fn parameters(
+    plugin: &PluginId,
+    contribution: &Contribution,
+    parameters: &[Parameter],
+) -> Result<(), ApiError> {
+    let mut names = BTreeSet::new();
+    for parameter in parameters {
+        if parameter.name.trim().is_empty() {
+            return Err(ErrorCode::CommandsInvalidParameter.error(
+                place(plugin, contribution),
+                "a parameter has no name",
+                "a name for each parameter",
+                "name the parameter in the manifest",
+            ));
+        }
+        if !names.insert(&parameter.name) {
+            return Err(ErrorCode::CommandsDuplicateParameter.error(
+                place(plugin, contribution),
+                format!("the parameter `{}` is listed twice", parameter.name),
+                "parameters with different names",
+                "rename or remove one of them",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The languages are the ones of `documents.wit`: with another name nothing would ever happen.
+fn languages(place: &str, languages: &[String]) -> Result<(), ApiError> {
+    let unknown = languages
+        .iter()
+        .find(|language| !LANGUAGES.contains(&language.as_str()));
+    match unknown {
+        Some(language) => Err(ErrorCode::LanguagesUnknown.error(
+            place,
+            format!("there is no language `{language}`"),
+            format!("one of {}", LANGUAGES.join(", ")),
+            "correct the name in the manifest",
+        )),
+        None => Ok(()),
+    }
+}
+
+fn language_provider(place: &str, provider: &LanguageProvider) -> Result<(), ApiError> {
+    languages(place, &provider.languages)?;
+    let invalid = |message: String, expected: &str, fix: &str| {
+        Err(ErrorCode::LanguagesInvalidProvider.error(place, message, expected, fix))
+    };
+    if provider.languages.is_empty() {
+        return invalid(
+            "the provider has no languages".to_owned(),
+            "at least one language",
+            "name the languages of the provider in the manifest",
+        );
+    }
+    let mut triggers = provider
+        .completion_triggers
+        .iter()
+        .chain(&provider.signature_triggers);
+    match triggers.find(|trigger| trigger.chars().count() != 1) {
+        Some(trigger) => invalid(
+            format!("the trigger `{trigger}` is not one character"),
+            "one character for each trigger",
+            "correct the triggers in the manifest",
+        ),
+        None => Ok(()),
+    }
+}
+
+/// SEC-3: the place is pinned, so is the content.
+fn download(place: &str, download: &Download) -> Result<(), ApiError> {
+    let invalid = |message: String, expected: &str, fix: &str| {
+        Err(ErrorCode::DownloadsInvalid.error(place, message, expected, fix))
+    };
+    if !download.url.starts_with("https://") {
+        return invalid(
+            format!("`{}` is not a secure address", download.url),
+            "an address that starts with `https://`",
+            "give the address the file is served from over https",
+        );
+    }
+    let is_base64 = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'+' || byte == b'/';
+    let digits = download.sha512.strip_suffix("==");
+    if !digits.is_some_and(|digits| digits.len() == 86 && digits.bytes().all(is_base64)) {
+        return invalid(
+            format!("`{}` is not a sha512", download.sha512),
+            "64 bytes in base64: 88 characters, the last two of them `==`",
+            "copy `dist.integrity` of the package without `sha512-`",
+        );
+    }
+    Ok(())
+}
+
 /// What the user sees is there in English, and there is something to see in every language.
-fn text(record: &PluginRecord, contribution: &Contribution, key: &str) -> Result<(), ApiError> {
-    let place = place(&record.info.id, contribution);
+pub(super) fn text(record: &PluginRecord, place: &str, key: &str) -> Result<(), ApiError> {
     if !record.strings.has_english(key) {
         return Err(ErrorCode::StringsMissingText.error(
             place,
@@ -190,21 +343,13 @@ fn invalid_id(plugin: &PluginId, contribution: &Contribution, id: &str) -> ApiEr
     )
 }
 
-fn has_handler(
-    plugin: &PluginId,
-    contribution: &Contribution,
-    has: bool,
-    handler: &str,
-) -> Result<(), ApiError> {
-    if has {
-        return Ok(());
-    }
-    Err(ErrorCode::PluginMissingHandler.error(
+fn missing_handler(plugin: &PluginId, contribution: &Contribution, handler: &str) -> ApiError {
+    ErrorCode::PluginMissingHandler.error(
         place(plugin, contribution),
         format!("the plugin has no {handler}"),
         format!("a plugin that implements {handler}"),
         "add the handler to the plugin or remove the contribution",
-    ))
+    )
 }
 
 /// No contribution in the registry has the same id in the same point.

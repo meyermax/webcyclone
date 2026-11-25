@@ -71,9 +71,15 @@ impl ToolWindows for Service {
         Ok(())
     }
 
+    fn show(&self, window: String, focus: bool) -> Result<(), ApiError> {
+        self.window(&window)?;
+        self.request(|pending| pending.moves.push(Move::Show { window, focus }));
+        Ok(())
+    }
+
     fn toggle(&self, window: String) -> Result<(), ApiError> {
         self.window(&window)?;
-        self.request(|pending| pending.toggles.push(window));
+        self.request(|pending| pending.moves.push(Move::Toggle(window)));
         Ok(())
     }
 }
@@ -95,7 +101,7 @@ impl ToolWindowRequests {
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Pending {
     /// In the order they came.
-    pub(crate) toggles: Vec<String>,
+    pub(crate) moves: Vec<Move>,
     /// By the window.
     pub(crate) refreshes: BTreeMap<String, Refresh>,
 }
@@ -115,6 +121,13 @@ impl Pending {
             }
         }
     }
+}
+
+/// The payload is the id of a window.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Move {
+    Show { window: String, focus: bool },
+    Toggle(String),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -142,12 +155,15 @@ mod tests {
             pending: pending.clone(),
             signal,
         };
-        let toggle = || service.request(|pending| pending.toggles.push("a.b".into()));
+        let toggle = || {
+            let toggle = Move::Toggle("a.b".into());
+            service.request(|pending| pending.moves.push(toggle));
+        };
         toggle();
-        assert_eq!(lock(&pending).toggles.len(), 1);
+        assert_eq!(lock(&pending).moves.len(), 1);
         drop(signals);
         toggle();
-        assert_eq!(lock(&pending).toggles.len(), 1);
+        assert_eq!(lock(&pending).moves.len(), 1);
     }
 
     #[test]

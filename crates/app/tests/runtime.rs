@@ -157,6 +157,7 @@ fn register(registry: &Registry, id: &str, handlers: Handlers) {
             title_key: title_key(),
             location: Location::Left,
             content: ContentKind::Tree,
+            open_at_start: true,
         };
         contributions.push(window.into());
     }

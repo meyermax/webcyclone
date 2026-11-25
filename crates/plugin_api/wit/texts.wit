@@ -1,0 +1,15 @@
+/// What a user reads.
+interface texts {
+  /// A text of the plugin's string resources. `%{name}` in it is replaced with the value of the
+  /// argument `name`. The values are data, such as the name of a file or a version: they are shown as
+  /// they are.
+  record message {
+    key: string,
+    arguments: list<message-argument>,
+  }
+
+  record message-argument {
+    name: string,
+    value: string,
+  }
+}

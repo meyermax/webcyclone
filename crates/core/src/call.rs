@@ -12,8 +12,12 @@
 //! - the handlers of one plugin take at most [`Limits::threads`] threads;
 //! - the next event of the plugin starts when nothing is left of the handler of the last one;
 //! - a call that cannot start within [`Limits::start`] ends with an error.
+//!
+//! Events about documents and the project are joined while they wait, and a request to a language
+//! provider waits for them (docs/decisions/0021).
 
 use std::{
+    collections::BTreeSet,
     pin::Pin,
     sync::Arc,
     task::{Context, Poll},
@@ -27,8 +31,13 @@ use futures_lite::future;
 use crate::{
     api::{
         BoxFuture,
+        background::BackgroundTask,
         commands::{Argument, Command, Commands, Parameter},
+        documents::DocumentEvent,
         errors::ApiError,
+        listeners::{DocumentListener, ProjectListener},
+        project::ProjectEvent,
+        search::{SearchQuery, SearchSource},
         settings::Setting,
         tool_windows::{ContentKind, ListItem, ToolWindow, ToolWindowEvent, TreeNode},
         values::Value,
@@ -40,13 +49,18 @@ use crate::{
 };
 
 mod events;
+mod languages;
+mod notices;
 mod running;
 mod threads;
 
 pub(crate) use events::Events;
+pub use languages::Answer;
+pub(crate) use languages::unknown_provider;
 pub(crate) use threads::Threads;
 
-use running::{Handle, Running, WaitingEvent};
+use notices::Notice;
+use running::{Handle, Running, WaitingEvent, WaitingNotice, WaitingRequest};
 
 /// How much a handler may take.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,6 +69,14 @@ pub struct Limits {
     pub event: Duration,
     /// The time of a command or of a request for the content of a tool window.
     pub command: Duration,
+    /// The time of what a language provider is asked while the user types: completions and their
+    /// details, the text under the pointer, the signature, the symbols of the document.
+    pub suggestion: Duration,
+    /// The time of what a language provider is asked when the user waits for the answer: places, renaming,
+    /// actions, formatting. The first question to a language server waits for it to load the project.
+    pub answer: Duration,
+    /// The time of a search.
+    pub search: Duration,
     /// How long a call may wait until its handler starts, whatever it is. The time an event waits for
     /// the events before it does not count unless one of them is over and its handler still runs.
     pub start: Duration,
@@ -62,6 +84,9 @@ pub struct Limits {
     /// while its code runs, not while it waits at an `await`. The calls of a [`Registry`] that are the
     /// first to reach a plugin decide.
     pub threads: usize,
+    /// How many events of one plugin may wait. The ones after that are refused; about documents and the
+    /// project the plugin is told that some are lost.
+    pub waiting_events: usize,
 }
 
 impl Default for Limits {
@@ -71,8 +96,12 @@ impl Default for Limits {
         Self {
             event: Duration::from_millis(50),
             command: Duration::from_secs(5),
+            suggestion: Duration::from_secs(5),
+            answer: Duration::from_secs(30),
+            search: Duration::from_secs(60),
             start: Duration::from_secs(5),
             threads: processors.saturating_sub(1).clamp(1, 2),
+            waiting_events: 1000,
         }
     }
 }
@@ -95,6 +124,45 @@ impl<T> Future for Call<T> {
 
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         self.0.as_mut().poll(cx)
+    }
+}
+
+/// A question to a plugin. Unlike a [`Call`] it is for whoever asked: dropping it cancels it. The future
+/// of the handler is dropped at its next `await`, a handler that has not begun is not called. Dropping it
+/// returns at once and may happen on the thread that draws.
+pub struct Request<T>(BoxFuture<'static, Result<T, ApiError>>);
+
+impl<T> Future for Request<T> {
+    type Output = Result<T, ApiError>;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        self.0.as_mut().poll(cx)
+    }
+}
+
+/// A call that was started for a [`Request`].
+struct Started<T: Send + 'static> {
+    call: Arc<Running<T>>,
+    result: Call<T>,
+}
+
+impl<T: Send + 'static> Started<T> {
+    fn request(self) -> Request<T> {
+        Request(Box::pin(self))
+    }
+}
+
+impl<T: Send + 'static> Future for Started<T> {
+    type Output = Result<T, ApiError>;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        Pin::new(&mut self.result).poll(cx)
+    }
+}
+
+impl<T: Send + 'static> Drop for Started<T> {
+    fn drop(&mut self) {
+        self.call.cancel();
     }
 }
 
@@ -257,6 +325,75 @@ impl Calls {
         )
     }
 
+    /// Tells the plugins that listen to documents in this language what happened to one. Returns at once:
+    /// the event waits for its turn, and changes of the same document that wait are joined.
+    ///
+    /// The documents must be what the event says already: a plugin may ask for the text before it hears
+    /// of it (`documents.text`).
+    pub fn document_event(&self, language: &str, event: DocumentEvent) {
+        let mut told = BTreeSet::new();
+        for Found { entry, record } in self.registry.look_up_all::<DocumentListener>() {
+            let languages = &entry.value.languages;
+            let listens = languages.is_empty() || languages.iter().any(|own| own == language);
+            if listens && told.insert(entry.plugin.clone()) {
+                self.notify(record, Notice::document(event.clone()));
+            }
+        }
+    }
+
+    /// Tells the plugins that listen to the project what happened to it. Returns at once.
+    pub fn project_event(&self, event: ProjectEvent) {
+        let is_about_files = match event {
+            ProjectEvent::FilesChanged(_) | ProjectEvent::Rescan => true,
+            ProjectEvent::TrustChanged(_) => false,
+        };
+        let mut told = BTreeSet::new();
+        for Found { entry, record } in self.registry.look_up_all::<ProjectListener>() {
+            let listens = entry.value.file_changes || !is_about_files;
+            if listens && told.insert(entry.plugin.clone()) {
+                self.notify(record, Notice::project(event.clone()));
+            }
+        }
+    }
+
+    fn notify(&self, record: Arc<PluginRecord>, notice: Notice) {
+        let event = WaitingNotice::new(self.clone(), record.clone(), notice);
+        Events::add(&record, Box::new(event), self.limits.waiting_events);
+    }
+
+    /// Starts a search in one source. See [`SearchResults`](crate::SearchResults) for the results.
+    pub(crate) fn search(
+        &self,
+        source: Found<SearchSource>,
+        query: SearchQuery,
+    ) -> (Request<()>, Cancel) {
+        let Found { entry, record } = source;
+        let id = entry.value.id.clone();
+        let place = format!("plugin {}, search source {id}", entry.plugin);
+        let started = self.started(
+            record,
+            place,
+            Some(self.limits.search),
+            Box::new(move |handlers| Some(handlers.search_handler.as_ref()?.search(id, query))),
+        );
+        let call = started.call.clone();
+        (started.request(), Cancel(Box::new(move || call.cancel())))
+    }
+
+    /// Runs a background task.
+    pub(crate) fn background(&self, task: Found<BackgroundTask>) -> Request<()> {
+        let Found { entry, record } = task;
+        let id = entry.value.id.clone();
+        let place = format!("plugin {}, background task {id}", entry.plugin);
+        let started = self.started(
+            record,
+            place,
+            None,
+            Box::new(move |handlers| Some(handlers.background_handler.as_ref()?.run(id))),
+        );
+        started.request()
+    }
+
     /// The plugin that has the window, and the place for errors.
     fn tool_window(
         &self,
@@ -293,9 +430,40 @@ impl Calls {
         place: String,
         handle: Handle<T>,
     ) -> Call<T> {
-        let (call, result) = self.call(record, place, self.limits.command);
-        call.start(handle, None);
+        let (call, result) = self.call(record, place, Some(self.limits.command));
+        call.start(handle);
         result
+    }
+
+    /// The same for a request.
+    fn started<T: Send + 'static>(
+        &self,
+        record: Arc<PluginRecord>,
+        place: String,
+        limit: Option<Duration>,
+        handle: Handle<T>,
+    ) -> Started<T> {
+        let (call, result) = self.call(record, place, limit);
+        call.clone().start(handle);
+        Started { call, result }
+    }
+
+    /// A request that starts when the plugin has handled the events before it.
+    fn started_after_events<T: Send + 'static>(
+        &self,
+        record: Arc<PluginRecord>,
+        place: String,
+        limit: Duration,
+        handle: Handle<T>,
+    ) -> Started<T> {
+        let (call, result) = self.call(record.clone(), place, Some(limit));
+        call.do_not_wait_long();
+        let request = WaitingRequest {
+            call: call.clone(),
+            handle,
+        };
+        Events::add(&record, Box::new(request), self.limits.waiting_events);
+        Started { call, result }
     }
 
     /// An event waits for the ones before it.
@@ -305,8 +473,9 @@ impl Calls {
         place: String,
         handle: Handle<()>,
     ) -> Call<()> {
-        let (call, result) = self.call(record.clone(), place, self.limits.event);
-        Events::add(&record, Box::new(WaitingEvent { call, handle }));
+        let (call, result) = self.call(record.clone(), place, Some(self.limits.event));
+        let event = WaitingEvent { call, handle };
+        Events::add(&record, Box::new(event), self.limits.waiting_events);
         result
     }
 
@@ -314,7 +483,7 @@ impl Calls {
         &self,
         record: Arc<PluginRecord>,
         place: String,
-        limit: Duration,
+        limit: Option<Duration>,
     ) -> (Arc<Running<T>>, Call<T>) {
         let runtime = self.runtime.clone();
         let (call, receiver) = Running::new(record, place.clone(), limit, &self.limits, runtime);
@@ -332,6 +501,15 @@ impl Calls {
     }
 }
 
+/// Cancels a request when it is dropped, whoever waits for it.
+pub(crate) struct Cancel(Box<dyn Fn() + Send + Sync>);
+
+impl Drop for Cancel {
+    fn drop(&mut self) {
+        (self.0)();
+    }
+}
+
 /// The service `commands` of the host.
 impl Commands for Calls {
     fn execute(&self, command: String, args: Vec<Argument>) -> Result<(), ApiError> {
@@ -340,7 +518,7 @@ impl Commands for Calls {
 }
 
 /// Nothing is ever sent to these channels.
-async fn closed(channel: Receiver<()>) {
+pub(crate) async fn closed(channel: Receiver<()>) {
     while channel.recv().await.is_ok() {}
 }
 

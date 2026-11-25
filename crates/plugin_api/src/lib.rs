@@ -1,17 +1,17 @@
 //! The plugin API: the only crate of ours that a built-in plugin sees (AR-3).
 //!
-//! The WIT files in `wit/` are the only description of the API (AR-2). The modules [`commands`],
-//! [`keymap`], [`settings`], [`tool_windows`], [`themes`], [`project`], [`manifest`], [`errors`] and
-//! [`values`] are generated from them, see `docs/decisions/0007`. Written by hand are only the
-//! conversions below and [`Plugin`], the way a built-in plugin reaches the application.
+//! The WIT files in `wit/` are the only description of the API (AR-2). The modules with the names of their
+//! interfaces are generated from them, see `docs/decisions/0007`. Written by hand are only the
+//! conversions below, [`positions`] and [`Plugin`], the way a built-in plugin reaches the application.
 //!
-//! How to write a built-in plugin: `docs/plans/stage-1/api-guide.md`.
+//! How to write a built-in plugin: `docs/plans/stage-1/api-guide.md`; what 0.2 adds:
+//! `docs/plans/stage-2/api-guide.md`.
 
 use std::pin::Pin;
 
 mod conversions;
-
 mod generated;
+pub mod positions;
 
 pub use generated::plugin::{Exports as Handlers, Imports as Host};
 pub use generated::*;

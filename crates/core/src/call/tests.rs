@@ -22,6 +22,8 @@ use crate::{
 
 /// What a handler that blocks its thread can and cannot do.
 mod blocking;
+mod languages;
+mod notices;
 /// What happens to the calls of a plugin that is removed or replaced.
 mod removed;
 
@@ -29,8 +31,12 @@ mod removed;
 const LONG: Limits = Limits {
     event: Duration::from_secs(10),
     command: Duration::from_secs(10),
+    suggestion: Duration::from_secs(10),
+    answer: Duration::from_secs(10),
+    search: Duration::from_secs(10),
     start: Duration::from_secs(10),
     threads: 2,
+    waiting_events: 1000,
 };
 
 type Log = Arc<Mutex<Vec<String>>>;
@@ -98,7 +104,11 @@ fn ar4_the_limits_are_the_ones_of_the_specification() {
     let limits = Limits::default();
     assert_eq!(limits.event, Duration::from_millis(50));
     assert_eq!(limits.command, Duration::from_secs(5));
+    assert_eq!(limits.suggestion, Duration::from_secs(5));
+    assert_eq!(limits.answer, Duration::from_secs(30));
+    assert_eq!(limits.search, Duration::from_secs(60));
     assert_eq!(limits.start, Duration::from_secs(5));
+    assert_eq!(limits.waiting_events, 1000);
     assert!((1..=2).contains(&limits.threads));
 }
 

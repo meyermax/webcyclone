@@ -1,0 +1,12 @@
+/// Extension points "document listeners" and "project listeners": which events a plugin is told about.
+interface listeners {
+  record document-listener {
+    /// The languages of the documents, see `documents`; empty means all of them.
+    languages: list<string>,
+  }
+
+  record project-listener {
+    /// Whether the plugin is told about changes of files. It is told about the rest anyway.
+    file-changes: bool,
+  }
+}

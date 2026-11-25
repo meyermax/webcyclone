@@ -19,10 +19,10 @@ use std::{
 // Explicit imports: a glob of `gpui_kit` would shadow Rust's `#[test]`.
 use gpui_kit::{BackgroundExecutor, TestAppContext};
 use webcyclone_core::{
-    Call, Calls, Paths, Registry, SettingChange, SettingsFiles, SettingsLayer, SettingsSeverity,
-    SettingsStore, TrustLevel,
+    Call, Calls, NotConnected, Paths, Registry, SettingChange, SettingsFiles, SettingsLayer,
+    SettingsSeverity, SettingsStore, TrustLevel,
     api::{
-        BoxFuture, Host,
+        BoxFuture,
         errors::ApiError,
         project::{DirectoryEntry, EntryKind, Project},
         settings::Settings as _,
@@ -81,12 +81,12 @@ impl Application {
     }
 
     fn register(&self) {
-        let host = Host {
-            commands: Arc::new(self.calls.clone()),
-            settings: Arc::new(self.settings.clone()),
-            tool_windows: Arc::new(LoggedToolWindows(self.log.clone())),
-            project: Arc::new(FixedProject),
-        };
+        let host = NotConnected::host(
+            Arc::new(self.calls.clone()),
+            Arc::new(self.settings.clone()),
+            Arc::new(LoggedToolWindows(self.log.clone())),
+            Arc::new(FixedProject),
+        );
         let plugin = sample::plugin(host);
         self.registry.register(plugin, TrustLevel::BuiltIn).unwrap();
     }
@@ -137,6 +137,11 @@ impl ToolWindows for LoggedToolWindows {
         Ok(())
     }
 
+    fn show(&self, window: String, _focus: bool) -> Result<(), ApiError> {
+        self.0.lock().unwrap().push(format!("show {window}"));
+        Ok(())
+    }
+
     fn toggle(&self, window: String) -> Result<(), ApiError> {
         self.0.lock().unwrap().push(format!("toggle {window}"));
         Ok(())
@@ -149,6 +154,10 @@ struct FixedProject;
 impl Project for FixedProject {
     fn root(&self) -> String {
         "/project".into()
+    }
+
+    fn is_trusted(&self) -> bool {
+        false
     }
 
     fn read_directory(&self, _: String) -> BoxFuture<'_, Result<Vec<DirectoryEntry>, ApiError>> {

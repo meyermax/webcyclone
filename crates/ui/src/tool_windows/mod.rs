@@ -7,5 +7,5 @@ mod service;
 
 pub(crate) use panel::init;
 pub use panel::{ToolWindowPanel, tool_window_element_id};
-pub(crate) use service::Pending;
+pub(crate) use service::{Move, Pending};
 pub use service::{ToolWindowRequests, tool_windows};
