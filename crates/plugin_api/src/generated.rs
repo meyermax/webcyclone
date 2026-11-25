@@ -268,7 +268,8 @@ pub mod documents {
     }
 
     /// The edits of one file. All ranges are in the same text, the one before the edits; the edits do not
-    /// overlap. Insertions at the same position are made in the order of the list.
+    /// overlap. Insertions at the same position are made in the order of the list, and before a replacement
+    /// that starts there.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct DocumentEdits {
         pub path: String,
@@ -295,15 +296,17 @@ pub mod documents {
         /// The editor that has the focus, or had it last.
         fn active(&self) -> Option<ActiveEditor>;
         /// The current text of an open document, with changes that are not saved; absent if it is not open.
-        /// It is never older than the last event that the plugin got about the document.
+        /// It is never older than the last event that the plugin got about the document. Its line breaks may
+        /// be other ones than the file has; positions are the same. A byte order mark is not a part of a text.
         fn text(&self, path: String) -> Option<DocumentText>;
         /// The text of any file: the current one of an open document, otherwise the one on the disk. Files
-        /// that are not text (`documents.not-text`) or too big (`documents.too-big`) are refused.
+        /// that are not text (`documents.not-text`) or too big (`documents.too-big`) are refused. Edits of an
+        /// open document are made for what `text` gives: it has the version too.
         fn read(
             &self,
             path: String,
         ) -> crate::BoxFuture<'_, Result<String, super::errors::ApiError>>;
-        /// Changes several files at once: all of them or, after an error, none. The change is one step of
+        /// Changes several files at once, each of them listed once: all of them or, after an error, none. The change is one step of
         /// undo, in every file. An open document is changed like by typing and stays unsaved; a file that is
         /// not open is changed on the disk. Returns when it is done: `text` and `read` give the new texts.
         fn apply(
@@ -576,10 +579,9 @@ pub mod languages {
         /// See `documents`. At least one.
         pub languages: Vec<String>,
         pub features: Vec<Feature>,
-        /// Typing one of these characters, or a letter, a digit or `_` after something else, asks for
-        /// completions; one character each.
+        /// Typing one of these characters asks for completions, as typing a name does; one character each.
         pub completion_triggers: Vec<String>,
-        /// The same for the signature of a function.
+        /// Typing one of these characters asks for the signature; one character each.
         pub signature_triggers: Vec<String>,
     }
 
@@ -871,8 +873,8 @@ pub mod processes {
 
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct ProcessCommand {
-        /// The path of the program, see `documents`, or its name: it is looked for in the directories of
-        /// `PATH`.
+        /// The path of the program, see `documents`, or a name without separators, which is looked for in
+        /// the directories of `PATH`.
         pub program: String,
         pub arguments: Vec<String>,
         /// Absent means the root of the project.

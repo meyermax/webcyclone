@@ -198,3 +198,57 @@ impl Background for NotConnected {
         Box::pin(std::future::ready(()))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use futures_lite::future::block_on;
+
+    use super::*;
+
+    /// A plugin that needs a service the build does not have is told so.
+    #[test]
+    fn ag6_a_service_that_is_not_connected_says_so() {
+        let none = NotConnected;
+        assert!(none.open_documents().is_empty());
+        assert_eq!(none.active(), None);
+        assert_eq!(none.text("a.ts".into()), None);
+        block_on(none.sleep(1));
+        let command = ProcessCommand {
+            program: "node".into(),
+            arguments: Vec::new(),
+            directory: None,
+            environment: Vec::new(),
+        };
+        for (service, error) in [
+            (
+                "documents",
+                block_on(Documents::read(&none, "a.ts".into())).err(),
+            ),
+            ("documents", block_on(none.apply(Vec::new())).err()),
+            (
+                "processes",
+                block_on(Processes::start(&none, "a.b".into(), command)).err(),
+            ),
+            ("processes", none.write(1, Vec::new()).err()),
+            ("processes", none.close_input(1).err()),
+            ("processes", block_on(Processes::read(&none, 1)).err()),
+            ("processes", none.kill(1).err()),
+            ("downloads", block_on(none.fetch("a.b".into())).err()),
+            ("downloads", block_on(none.find("a.b".into())).err()),
+            ("search", none.add(1, Vec::new()).err()),
+            ("status-bar", none.update("a.b".into(), None).err()),
+            ("notifications", none.show("a.b".into(), Vec::new()).err()),
+            ("notifications", none.hide("a.b".into()).err()),
+            ("background", Background::start(&none, "a.b".into()).err()),
+            (
+                "diagnostics",
+                none.publish("a.b".into(), "a".into(), None, Vec::new())
+                    .err(),
+            ),
+        ] {
+            let error = error.expect("there is no such service");
+            assert_eq!(error.code, "host.not-connected");
+            assert_eq!(error.place, format!("service {service}"));
+        }
+    }
+}

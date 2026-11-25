@@ -403,7 +403,12 @@ where
         target: Target,
     ) -> BoxFuture<'_, Result<Vec<Location>, ApiError>> {
         let call = format!("locate {provider} {} {target:?}", described(&place));
-        self.answer(call, || vec![location(provider)])
+        // One that has nothing to say.
+        let is_silent = provider.ends_with("silent");
+        self.answer(call, || match is_silent {
+            true => Vec::new(),
+            false => vec![location(provider)],
+        })
     }
 
     fn prepare_rename(

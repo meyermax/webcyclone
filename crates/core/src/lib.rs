@@ -6,6 +6,8 @@
 //! - [`Registry`] holds the plugins and what they contribute to the extension points.
 //! - [`Calls`] is the only way to call a handler of a plugin: asynchronous, with a limit, guarded
 //!   against panics and counted (AR-4, REL-1). It runs on a [`Runtime`] that the application provides.
+//! - [`CoreServices`] are the services of the host that need neither an interface nor a disk: the
+//!   diagnostics, the searches, the status items, the notifications, the background tasks.
 //! - [`SettingsStore`] has the current values of the settings, [`Paths`] knows where their files are.
 //! - [`api`] is the contract itself; `ui` and `editor` take its types from here.
 

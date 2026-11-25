@@ -374,6 +374,10 @@ fn pl7_edits_of_several_files_are_all_made_or_none(cx: &mut TestAppContext) {
             edit(OTHER, None, &[(0, 3), (2, 4)]),
         ),
         ("project.outside-root", edit("../a.ts", None, &[(0, 1)])),
+        (
+            "documents.overlapping-edits",
+            edit(&format!("/project/{MAIN}"), None, &[(5, 6)]),
+        ),
     ] {
         let error = contract.apply(vec![good(), bad], cx).unwrap_err();
         assert_eq!(error.code, code);
@@ -590,6 +594,7 @@ fn nav6_files_are_found_in_parts_until_the_next_key(cx: &mut TestAppContext) {
     // The next key.
     let mut next = search.start(SearchKind::Files, "user.", 10, &options());
     drop(run);
+    assert!(!search.add(1, Vec::new()).unwrap(), "the first run is over");
     cx.executor().advance_clock(Duration::from_secs(1));
     cx.run_until_parked();
     let mut results: Vec<_> = updates(&mut next).into_iter().flatten().collect();
@@ -604,7 +609,6 @@ fn nav6_files_are_found_in_parts_until_the_next_key(cx: &mut TestAppContext) {
     assert_eq!(last.target, SearchTarget::File("lib/УЗЕР-user.ts".into()));
     assert_eq!(last.detail.as_deref(), Some("lib"));
     assert_eq!(contract.stats(), (0, None));
-    assert!(!search.add(1, Vec::new()).unwrap(), "the first run is over");
 }
 
 /// Sequence 7: a server that talks, hangs, is flooded and dies.
@@ -656,6 +660,11 @@ fn nav1_a_process_is_talked_to(cx: &mut TestAppContext) {
         contract.result(async move { processes.read(number).await }, cx)
     };
     assert_eq!(read.unwrap_err().code, "processes.ended");
+    let (errors, error) = contract.stats();
+    assert_eq!(
+        errors, 1,
+        "the conversation ended, the question failed: {error:?}"
+    );
 
     // The next document starts it again, and it gets everything that is open.
     documents.open(OTHER);
@@ -791,6 +800,7 @@ fn rel1_a_plugin_that_lost_events_catches_up(cx: &mut TestAppContext) {
         "{heard:?}"
     );
     assert_eq!(contract.document(OTHER).version, version);
+    index(&heard, &format!("close {MAIN}"));
 
     // And it goes on from there.
     contract.host.documents.type_after(OTHER, "й !", "?");

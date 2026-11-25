@@ -84,6 +84,7 @@ mod tests {
     use futures_lite::future::{block_on, poll_once};
 
     use super::*;
+    use crate::testing::wait;
 
     #[test]
     fn ar4_a_slow_reader_gets_everything_that_changed_once() {
@@ -92,10 +93,7 @@ mod tests {
         for changed in [["a", "b"], ["b", "c"], ["a", "c"]] {
             subscribers.notify(changed);
         }
-        assert_eq!(
-            block_on(updates.next()),
-            Some(BTreeSet::from(["a", "b", "c"]))
-        );
+        assert_eq!(wait(updates.next()), Some(BTreeSet::from(["a", "b", "c"])));
         assert_eq!(block_on(poll_once(updates.next())), None);
         subscribers.notify(["d"]);
         assert_eq!(updates.try_next(), BTreeSet::from(["d"]));
@@ -106,9 +104,9 @@ mod tests {
         );
         subscribers.notify([]);
         subscribers.notify(["e"]);
-        assert_eq!(block_on(updates.next()), Some(BTreeSet::from(["e"])));
+        assert_eq!(wait(updates.next()), Some(BTreeSet::from(["e"])));
         drop(subscribers);
-        assert_eq!(block_on(updates.next()), None);
+        assert_eq!(wait(updates.next()), None);
     }
 
     #[test]

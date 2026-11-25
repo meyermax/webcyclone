@@ -324,11 +324,16 @@ impl Mini {
         let Some(server) = state.server else {
             return Ok(());
         };
-        state.sent.clear();
+        let mut sent = std::mem::take(&mut state.sent);
         for document in self.host.documents.open_documents() {
             if document.language == "typescript" {
                 self.send_text(&mut state, server, &document.path)?;
+                sent.remove(&document.path);
             }
+        }
+        // What it had and what is not open any more.
+        for path in sent.into_keys() {
+            self.send(server, &format!("close {path}"))?;
         }
         Ok(())
     }
@@ -671,25 +676,24 @@ impl LanguageHandler for Mini {
     ) -> BoxFuture<'_, Result<Vec<DocumentEdits>, ApiError>> {
         Box::pin(async move {
             let (word, _) = self.word(&place.document.path, place.position).await?;
-            let mut by_file = BTreeMap::<String, Vec<TextEdit>>::new();
-            for Location { path, range } in self.usages_of(&word).await? {
-                let edits = by_file.entry(path).or_default();
-                edits.push(TextEdit::new(range, new_name.clone()));
+            let mut edits = Vec::new();
+            for path in self.files_in(String::new()).await? {
+                let (version, text) = self.text_of(&path).await?;
+                let lines = Lines::new(&text);
+                let in_file = text.match_indices(&word).map(|(start, word)| {
+                    let range = lines.range(&text, start..start + word.len());
+                    TextEdit::new(range, new_name.clone())
+                });
+                let in_file: Vec<_> = in_file.collect();
+                if !in_file.is_empty() {
+                    edits.push(DocumentEdits {
+                        path,
+                        version,
+                        edits: in_file,
+                    });
+                }
             }
-            let open = self.host.documents.open_documents();
-            let edits = by_file.into_iter().map(|(path, edits)| DocumentEdits {
-                version: match path == place.document.path {
-                    // The ranges are in the text the user sees.
-                    true => Some(place.document.version),
-                    false => open
-                        .iter()
-                        .find(|document| document.path == path)
-                        .map(|document| document.version),
-                },
-                path,
-                edits,
-            });
-            Ok(edits.collect())
+            Ok(edits)
         })
     }
 
@@ -758,6 +762,15 @@ impl Mini {
         let end = text.len() - text[at..].trim_start_matches(is_part).len();
         let range = lines.range(&text, start..end);
         Ok((text[start..end].to_owned(), range))
+    }
+
+    /// The text of a file and, if it is open, the version it belongs to: taken together, so that edits made
+    /// for it are refused when the user typed meanwhile.
+    async fn text_of(&self, path: &str) -> Result<(Option<u32>, String), ApiError> {
+        match self.host.documents.text(path.to_owned()) {
+            Some(open) => Ok((Some(open.version), open.text)),
+            None => Ok((None, self.host.documents.read(path.to_owned()).await?)),
+        }
     }
 
     /// In every file of the project, open or not.

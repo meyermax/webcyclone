@@ -58,7 +58,8 @@ interface documents {
   }
 
   /// The edits of one file. All ranges are in the same text, the one before the edits; the edits do not
-  /// overlap. Insertions at the same position are made in the order of the list.
+  /// overlap. Insertions at the same position are made in the order of the list, and before a replacement
+  /// that starts there.
   record document-edits {
     path: string,
     /// The version of the open document the ranges belong to: if it is another one by now or the file is
@@ -84,14 +85,16 @@ interface documents {
   active: func() -> option<active-editor>;
 
   /// The current text of an open document, with changes that are not saved; absent if it is not open.
-  /// It is never older than the last event that the plugin got about the document.
+  /// It is never older than the last event that the plugin got about the document. Its line breaks may
+  /// be other ones than the file has; positions are the same. A byte order mark is not a part of a text.
   text: func(path: string) -> option<document-text>;
 
   /// The text of any file: the current one of an open document, otherwise the one on the disk. Files
-  /// that are not text (`documents.not-text`) or too big (`documents.too-big`) are refused.
+  /// that are not text (`documents.not-text`) or too big (`documents.too-big`) are refused. Edits of an
+  /// open document are made for what `text` gives: it has the version too.
   read: async func(path: string) -> result<string, api-error>;
 
-  /// Changes several files at once: all of them or, after an error, none. The change is one step of
+  /// Changes several files at once, each of them listed once: all of them or, after an error, none. The change is one step of
   /// undo, in every file. An open document is changed like by typing and stays unsaved; a file that is
   /// not open is changed on the disk. Returns when it is done: `text` and `read` give the new texts.
   apply: async func(edits: list<document-edits>) -> result<_, api-error>;

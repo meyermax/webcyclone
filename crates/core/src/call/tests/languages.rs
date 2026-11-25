@@ -194,6 +194,13 @@ fn ed6_the_next_provider_is_asked_when_one_has_nothing_to_say() {
         take(&log),
         ["signatures a.ts a.ts 7 1:2", "signatures b.ts a.ts 7 1:2"]
     );
+    // An empty list is nothing either.
+    let silent = providers(
+        vec![language_provider("a.silent"), language_provider("b.ts")],
+        |_| ready(Ok(())),
+    );
+    let place = silent.0.locate(&document(), AT, Target::Usages).unwrap();
+    assert_eq!(wait(place).unwrap().unwrap().provider, "b.ts");
     // An error of one does not hide the other.
     let hover = calls.hover(&document(), AT).unwrap();
     assert_eq!(wait(hover).unwrap().unwrap().provider, "b.ts");

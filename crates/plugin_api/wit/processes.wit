@@ -12,8 +12,8 @@ interface processes {
   }
 
   record process-command {
-    /// The path of the program, see `documents`, or its name: it is looked for in the directories of
-    /// `PATH`.
+    /// The path of the program, see `documents`, or a name without separators, which is looked for in
+    /// the directories of `PATH`.
     program: string,
     arguments: list<string>,
     /// Absent means the root of the project.

@@ -144,18 +144,16 @@ fn rel1_a_task_ends_with_its_contribution() {
     assert_eq!(tasks.take(), ["background a.task"]);
 }
 
-/// Removed before the core heard of it.
+/// The contribution was found, removed, and the core has heard of that: nobody would end the task.
 #[test]
-fn rel1_a_task_that_is_removed_at_once_is_not_left_running() {
+fn rel1_a_task_that_is_removed_while_it_is_started_does_not_run() {
     let tasks = Tasks::new();
-    tasks.register("a", vec![background_task("a.task", true).into()]);
-    tasks.start();
-    tasks.registry.unregister("a").unwrap();
-    let log = tasks.take();
-    assert!(
-        log.is_empty() || log == ["background a.task", "background a.task is over"],
-        "{log:?}"
-    );
+    tasks.register("a", vec![background_task("a.task", false).into()]);
+    let found = tasks.registry.look_up::<BackgroundTask>("a.task").unwrap();
+    tasks.registry.withdraw_all("a").unwrap();
+    tasks.runtime.run();
+    tasks.tasks.0.start(found);
+    assert_eq!(tasks.take(), Vec::<String>::new());
     assert!(lock(&tasks.tasks.0.running).is_empty());
 }
 

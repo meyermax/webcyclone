@@ -13,7 +13,7 @@ use crate::{
     },
     point::TrustLevel,
     registry::Registry,
-    testing::{ManualRuntime, plugin, search_source},
+    testing::{ManualRuntime, plugin, search_source, wait},
 };
 
 type Looking = dyn Fn(&str, SearchQuery) -> BoxFuture<'static, Result<(), ApiError>> + Send + Sync;
@@ -121,13 +121,13 @@ fn results(labels: &[&str]) -> Vec<SearchResult> {
 #[test]
 fn nav6_the_results_come_in_parts_before_the_search_ends() {
     let found = Found::new();
-    let (go_on, wait) = async_channel::unbounded::<()>();
+    let (go_on, pause) = async_channel::unbounded::<()>();
     let results_service = found.results.clone();
     found.register("a", &[SearchKind::Files], move |_, query| {
-        let (service, wait) = (results_service.clone(), wait.clone());
+        let (service, pause) = (results_service.clone(), pause.clone());
         Box::pin(async move {
             assert!(service.add(query.run, results(&["one", "two"]))?);
-            let _ = wait.recv().await;
+            let _ = pause.recv().await;
             assert!(service.add(query.run, results(&["three"]))?);
             Ok(())
         })
@@ -137,7 +137,7 @@ fn nav6_the_results_come_in_parts_before_the_search_ends() {
     assert_eq!(block_on(poll_once(run.next())), None);
     go_on.try_send(()).unwrap();
     assert_eq!(found.updates(&mut run), ["a.files: three", "a.files ended"]);
-    assert_eq!(block_on(run.next()), None);
+    assert_eq!(wait(run.next()), None);
 }
 
 #[test]
@@ -276,9 +276,11 @@ fn rel1_a_source_that_fails_does_not_stop_the_others() {
         found.updates(&mut run),
         ["a.files call.panic", "b.files: x", "b.files ended"]
     );
-    found.runtime.advance(Duration::from_secs(60));
+    found.runtime.advance(Duration::from_millis(59_999));
+    assert_eq!(found.updates(&mut run), Vec::<String>::new());
+    found.runtime.advance(Duration::from_millis(1));
     assert_eq!(found.updates(&mut run), ["c.files call.timeout"]);
-    assert_eq!(block_on(run.next()), None);
+    assert_eq!(wait(run.next()), None);
 }
 
 #[test]
@@ -288,7 +290,7 @@ fn nav6_nothing_is_looked_for_without_a_text_or_a_source() {
     for (kind, text) in [(SearchKind::Files, " \t"), (SearchKind::Symbols, "a")] {
         let mut run = found.start(kind, text, 10);
         found.runtime.run();
-        assert_eq!(block_on(run.next()), None);
+        assert_eq!(wait(run.next()), None);
     }
     assert!(!found.results.add(77, results(&["x"])).unwrap());
 }

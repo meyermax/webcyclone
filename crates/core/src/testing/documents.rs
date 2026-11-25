@@ -192,6 +192,9 @@ impl MemoryDocuments {
         } in &edits
         {
             let path = self.paths.name(path)?;
+            if before.iter().any(|(earlier, _)| *earlier == path) {
+                return Err(overlapping(&path, "the file is listed twice"));
+            }
             let open = state.open.get(&path);
             if version.is_some() && *version != open.map(|open| open.version) {
                 return Err(ErrorCode::DocumentsStale.error(
@@ -205,14 +208,8 @@ impl MemoryDocuments {
                 Some(open) => &open.text,
                 None => state.files.get(&path).ok_or_else(|| not_found(&path))?,
             };
-            positions::apply(text, edits).map_err(|overlap| {
-                ErrorCode::DocumentsOverlappingEdits.error(
-                    format!("document {path}"),
-                    overlap.to_string(),
-                    "edits of different parts of the text",
-                    "join the edits",
-                )
-            })?;
+            positions::apply(text, edits)
+                .map_err(|overlap| overlapping(&path, &overlap.to_string()))?;
             before.push((path, text.clone()));
         }
         // Nothing can go wrong from here on.
@@ -277,6 +274,15 @@ impl Documents for MemoryDocuments {
     fn apply(&self, edits: Vec<DocumentEdits>) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move { self.apply_all(edits) })
     }
+}
+
+fn overlapping(path: &str, message: &str) -> ApiError {
+    ErrorCode::DocumentsOverlappingEdits.error(
+        format!("document {path}"),
+        message,
+        "edits of different parts of the text, in one list",
+        "join the edits",
+    )
 }
 
 fn not_found(path: &str) -> ApiError {

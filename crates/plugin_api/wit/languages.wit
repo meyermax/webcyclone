@@ -18,10 +18,9 @@ interface languages {
     /// See `documents`. At least one.
     languages: list<string>,
     features: list<feature>,
-    /// Typing one of these characters, or a letter, a digit or `_` after something else, asks for
-    /// completions; one character each.
+    /// Typing one of these characters asks for completions, as typing a name does; one character each.
     completion-triggers: list<string>,
-    /// The same for the signature of a function.
+    /// Typing one of these characters asks for the signature; one character each.
     signature-triggers: list<string>,
   }
 

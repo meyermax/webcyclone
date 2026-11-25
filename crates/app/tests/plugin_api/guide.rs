@@ -72,7 +72,7 @@ fn ag8_the_guide_names_every_service_and_handler() {
     let mut count = 0;
     for name in fields {
         // In the text or as a field in the code.
-        let names = [format!("`{name}"), format!("{}:", name.replace('-', "_"))];
+        let names = [format!("`{name}`"), format!("{}:", name.replace('-', "_"))];
         assert!(
             names.iter().any(|name| guides.contains(name)),
             "no `{name}`"

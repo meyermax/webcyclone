@@ -11,7 +11,7 @@ use crate::{
         text::{Position, Range},
     },
     point::TrustLevel,
-    testing::{ManualRuntime, handlers, language_provider, plugin},
+    testing::{ManualRuntime, handlers, language_provider, plugin, wait},
 };
 
 struct Published {
@@ -129,7 +129,7 @@ fn nav5_readers_learn_which_files_changed() {
     published.publish("a.ts", "a.ts", Some(1), &["x"]);
     published.publish("a.ts", "/project/src/b.ts", None, &["x"]);
     published.publish("a.ts", "a.ts", Some(2), &["x"]);
-    let changed = block_on(updates.next()).unwrap();
+    let changed = wait(updates.next()).unwrap();
     let paths: Vec<_> = changed.iter().map(String::as_str).collect();
     assert_eq!(paths, ["a.ts", "src/b.ts"], "a file has one name");
 }

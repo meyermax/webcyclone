@@ -179,6 +179,37 @@ fn ui2_repeated_toggles_are_all_done_in_their_order(cx: &mut TestAppContext) {
     assert!(shell.panel(TREE, cx).is_some() && shell.is_focused(TREE, cx));
 }
 
+/// Find Usages shows its window again and again: it must not hide it.
+#[gpui_kit::test]
+fn pl9_a_plugin_shows_its_window_with_the_focus_or_without(cx: &mut TestAppContext) {
+    let shell = open_with_file("show", cx);
+    let show = |focus, cx: &mut TestAppContext| {
+        shell.service.show(TREE.into(), focus).unwrap();
+        shell.settle(cx);
+    };
+    let editor = |cx: &mut TestAppContext| !shell.is_focused(TREE, cx);
+    show(false, cx);
+    assert!(shell.panel(TREE, cx).is_some() && editor(cx));
+    shell.toggle(TREE, cx);
+    shell.toggle(TREE, cx);
+    assert!(shell.panel(TREE, cx).is_none(), "hidden");
+    show(false, cx);
+    assert!(shell.panel(TREE, cx).is_some(), "shown");
+    assert!(editor(cx), "the user goes on typing");
+    for _ in 0..2 {
+        show(true, cx);
+        assert!(shell.panel(TREE, cx).is_some());
+        assert!(shell.is_focused(TREE, cx));
+    }
+    show(false, cx);
+    assert!(shell.is_focused(TREE, cx), "the focus is not taken away");
+    let error = shell
+        .service
+        .show("sample.absent".into(), true)
+        .unwrap_err();
+    assert_eq!(error.code, "tool-windows.unknown");
+}
+
 /// Whatever put the focus there: the user does not see the window, so toggle shows it.
 #[gpui_kit::test]
 fn ui2_toggle_shows_a_hidden_window_that_has_the_focus(cx: &mut TestAppContext) {

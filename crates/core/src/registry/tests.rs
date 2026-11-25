@@ -373,7 +373,7 @@ fn ag6_a_contribution_without_its_handler_is_refused() {
             registered.unwrap();
             continue;
         };
-        let error = registered.unwrap_err();
+        let error = registered.expect_err(handler);
         assert_eq!(error.code, "plugin.missing-handler");
         assert_eq!(error.message, format!("the plugin has no {handler}"));
         assert_complete(&error);
@@ -410,7 +410,7 @@ fn ag6_a_language_provider_says_which_languages_and_characters() {
             provider.signature_triggers = vec!["".into()];
         }),
     ] {
-        let error = provider(change).unwrap_err();
+        let error = provider(change).expect_err(code);
         assert_eq!(error.code, code);
         assert_eq!(error.place, "plugin a, language provider a.language");
         assert_complete(&error);
@@ -459,8 +459,9 @@ fn sec3_a_download_has_a_secure_address_and_a_checksum() {
         ("https://a.org/a", &format!("sha512-{good}")),
         ("https://a.org/a", &sha512(&"*".repeat(86))),
         ("https://a.org/a", &"a".repeat(88)),
+        ("https://a.org/a", &sha512(&"a".repeat(90))),
     ] {
-        let error = register(url, sha512).unwrap_err();
+        let error = register(url, sha512).expect_err(&format!("{url} {sha512}"));
         assert_eq!(error.code, "downloads.invalid", "{url} {sha512}");
         assert_eq!(error.place, "plugin a, download a.download");
         assert_complete(&error);

@@ -117,6 +117,8 @@ impl DocumentHandler for Mini {
             _ => self.send_text(&mut state, server, &path),
 ```
 
+Большой документ не укладывается в 50 мс: JSON файла на 2,5 МБ в отладочной сборке собирается дольше. В обработчике отметьте документ и положите сообщение в свою очередь, собирайте его в фоновой задаче; запросы кладите в ту же очередь, тогда порядок сообщений серверу — порядок событий.
+
 Что обязан слой документа (шаг 3):
 
 1. Снимок текста с версией доступен любому потоку и обновлён **до** вызова `Calls::document_event`.
@@ -189,22 +191,27 @@ impl Drop for Request<'_> {
 - Порядок для редактора: снимок → `document_event` → запрос.
 - Форматирование при сохранении со своим пределом — отбросить `Request` по своему таймеру.
 
-Переименование и правки возвращаются, применяет их ядро:
+Переименование и правки возвращаются, применяет их ядро. Версию берут вместе с текстом, по которому считали (сервер LSP — ту, что ему отправлена): иначе правка старого текста пройдёт проверку.
 
 ```rust
-            let edits = by_file.into_iter().map(|(path, edits)| DocumentEdits {
-                version: match path == place.document.path {
-                    // The ranges are in the text the user sees.
-                    true => Some(place.document.version),
-                    false => open
-                        .iter()
-                        .find(|document| document.path == path)
-                        .map(|document| document.version),
-                },
-                path,
-                edits,
-            });
-            Ok(edits.collect())
+    /// The text of a file and, if it is open, the version it belongs to: taken together, so that edits made
+    /// for it are refused when the user typed meanwhile.
+    async fn text_of(&self, path: &str) -> Result<(Option<u32>, String), ApiError> {
+        match self.host.documents.text(path.to_owned()) {
+            Some(open) => Ok((Some(open.version), open.text)),
+            None => Ok((None, self.host.documents.read(path.to_owned()).await?)),
+        }
+    }
+```
+
+```rust
+                if !in_file.is_empty() {
+                    edits.push(DocumentEdits {
+                        path,
+                        version,
+                        edits: in_file,
+                    });
+                }
 ```
 
 Коды ошибок плагина видит пользователь (`message` ответа `rename` — что не так с именем).
