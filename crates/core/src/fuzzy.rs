@@ -4,19 +4,25 @@
 const TEXT_LIMIT: usize = 200;
 const QUERY_LIMIT: usize = 100;
 
-/// For a character that is the first one of a word and for one right after the previous match.
+/// For a character that is the first one of a word and for one right after the previous match. Side by
+/// side is better: `quit` is rather `Force Quit` than `Quick UI Test`.
 const WORD_START: i32 = 8;
-const CONSECUTIVE: i32 = 4;
+const CONSECUTIVE: i32 = 10;
 /// For any matched character.
 const MATCH: i32 = 1;
+/// For a query that is the whole text or the start of it. More than all the rest together can give.
+const WHOLE: i32 = 20_000;
+const START: i32 = 10_000;
 
 /// How well a query matches a text, the greater the better. `None` if it does not.
 ///
-/// The words of the query may come in any order. A word matches when all its characters are in the text
-/// one after another, not necessarily side by side: `tpt` finds `Toggle Project Tree`. Case does not
-/// matter. An empty query matches everything.
+/// The best one is the text itself, then the start of it, however the case and the spaces are. Otherwise
+/// the words of the query may come in any order. A word matches when all its characters are in the text
+/// one after another, better at the starts of words and side by side, but not necessarily so: `tpt` finds
+/// `Toggle Project Tree`. An empty query matches everything.
 pub fn fuzzy_score(query: &str, text: &str) -> Option<i32> {
-    let text = Text::new(text);
+    let title = text;
+    let text = Text::new(title);
     let mut left = QUERY_LIMIT;
     let mut score = 0;
     for word in query.split_whitespace() {
@@ -24,7 +30,34 @@ pub fn fuzzy_score(query: &str, text: &str) -> Option<i32> {
         left -= word.len();
         score += text.score(&word)?;
     }
-    Some(score)
+    Some(score + start_score(query, title))
+}
+
+/// What it gives that the query is the whole text or the start of it.
+fn start_score(query: &str, text: &str) -> i32 {
+    let mut query = normalized(query).peekable();
+    if query.peek().is_none() {
+        return 0;
+    }
+    let mut text = normalized(text);
+    loop {
+        match (query.next(), text.next()) {
+            (None, None) => return WHOLE,
+            (None, Some(_)) => return START,
+            (Some(wanted), Some(character)) if wanted == character => {}
+            (Some(_), _) => return 0,
+        }
+    }
+}
+
+/// The characters in lower case with one space between the words, not more of them than is looked at.
+fn normalized(text: &str) -> impl Iterator<Item = char> {
+    let words = text.split_whitespace().enumerate();
+    let characters = words.flat_map(|(index, word)| {
+        let space = (index > 0).then_some(' ');
+        space.into_iter().chain(word.chars().map(lowercase))
+    });
+    characters.take(TEXT_LIMIT)
 }
 
 /// The characters in lower case, and what it gives to match each of them.
@@ -32,19 +65,25 @@ struct Text(Vec<(char, i32)>);
 
 impl Text {
     fn new(text: &str) -> Self {
+        let mut characters = text.chars().take(TEXT_LIMIT).peekable();
         let mut previous = None;
-        let characters = text.chars().take(TEXT_LIMIT).map(|character| {
+        let mut text = Vec::new();
+        while let Some(character) = characters.next() {
             let is_start = match previous.replace(character) {
                 None => true,
+                Some(previous) if !previous.is_alphanumeric() => true,
+                Some(_) if !character.is_uppercase() => false,
+                // `closeTab`, `HTTPProxy`
                 Some(previous) => {
-                    !previous.is_alphanumeric()
-                        || previous.is_lowercase() && character.is_uppercase()
+                    let next = characters.peek();
+                    previous.is_lowercase()
+                        || previous.is_uppercase() && next.is_some_and(|next| next.is_lowercase())
                 }
             };
             let bonus = if is_start { MATCH + WORD_START } else { MATCH };
-            (lowercase(character), bonus)
-        });
-        Self(characters.collect())
+            text.push((lowercase(character), bonus));
+        }
+        Self(text)
     }
 
     /// The best of all the ways to find the word in the text.
@@ -123,6 +162,10 @@ mod tests {
             ("ct", "closeTab", "closetab"),
             ("theme", "Select Theme", "The Home"),
             ("find", "Find Action", "Unfinished"),
+            ("p", "HTTPProxy", "Help"),
+            ("proxy", "HTTPProxy", "Pay rows or xyz y"),
+            ("hp", "HTTPProxy", "HTTPPROXY"),
+            ("html", "Open HTML", "Hide Tool Menu Left"),
         ] {
             let score = |text| fuzzy_score(query, text).expect(text);
             assert!(
@@ -137,6 +180,138 @@ mod tests {
         );
     }
 
+    /// The order of a palette: the greater score first, then by the alphabet.
+    fn found<'a>(query: &str, titles: &[&'a str]) -> Vec<&'a str> {
+        let mut found: Vec<_> = titles
+            .iter()
+            .filter_map(|title| Some((fuzzy_score(query, title)?, *title)))
+            .collect();
+        found.sort_by(|(score, title), (other_score, other)| {
+            other_score.cmp(score).then(title.cmp(other))
+        });
+        found.into_iter().map(|(_, title)| title).collect()
+    }
+
+    /// The whole title, the start of a title, then the starts of words and what is side by side.
+    #[test]
+    fn ui4_the_best_matches_come_first() {
+        for (query, expected) in [
+            ("quit", &["Quit", "Force Quit", "Quick UI Test"][..]),
+            ("set", &["Set", "Settings", "Select Editor Tab", "Reset"]),
+            ("new", &["New", "New File", "Next Editor Window"]),
+            ("find action", &["Find Action", "Advanced Find Action"]),
+            ("Find Action", &["Find Action", "Advanced Find Action"]),
+            ("find", &["Find", "Find Action", "Advanced Find Action"]),
+            (
+                "project",
+                &[
+                    "Project",
+                    "Project Tree",
+                    "Toggle Project Tree",
+                    "Print Rows Object Act",
+                ],
+            ),
+            ("run", &["Run", "Rename Unused Names", "Rerun"]),
+            ("tab", &["Tab", "Close Tab", "Toggle All Bookmarks"]),
+            ("git", &["Git", "Go to Implementation Test", "Legit Tool"]),
+            (
+                "action",
+                &[
+                    "Action",
+                    "Find Action",
+                    "Analyze Code Then Inspect Other Nodes",
+                ],
+            ),
+            (
+                "theme",
+                &["Theme", "Toggle Light and Dark Theme", "The Home"],
+            ),
+            ("tpt", &["Toggle Project Tree", "Stop Tests"]),
+        ] {
+            let mut titles = expected.to_vec();
+            titles.reverse();
+            assert_eq!(found(query, &titles), expected, "`{query}`");
+        }
+    }
+
+    /// Enter runs the first one, so a title that is typed to its end must be it.
+    #[test]
+    fn ui4_a_title_that_is_typed_to_its_end_is_the_first_one() {
+        let mut titles: Vec<String> = [
+            "Quit",
+            "Force Quit",
+            "Quick UI Test",
+            "Set",
+            "Settings",
+            "New File",
+            "New",
+            "Find Action",
+            "Advanced Find Action",
+            "Find Action Find Action",
+            "HTTPProxy",
+            "HTTP Proxy",
+            "a",
+            "A B",
+            "AB",
+            "B A",
+            "Toggle Project Tree",
+            "Tree Project Toggle",
+            "Дерево",
+            "Показать Дерево",
+            "Two\nLines",
+            " Spaces  around ",
+            "Straße",
+        ]
+        .map(str::to_owned)
+        .into();
+        titles.push("w ".repeat(60) + "end");
+        titles.push("w ".repeat(60) + "end of it");
+        titles.push("x".repeat(TEXT_LIMIT));
+        titles.push("x".repeat(TEXT_LIMIT - 1));
+        let titles: Vec<&str> = titles.iter().map(String::as_str).collect();
+        for title in &titles {
+            let typed = [
+                title.to_string(),
+                title.to_uppercase().replace("SS", "ß"),
+                title.to_lowercase(),
+                format!("  {title} "),
+            ];
+            for typed in typed {
+                assert_eq!(found(&typed, &titles)[0], *title, "`{typed}`");
+            }
+        }
+    }
+
+    /// The order of the words does not matter, but then the query is not the title.
+    #[test]
+    fn ui4_the_words_of_a_title_in_another_order_are_not_the_title() {
+        let score = |query| fuzzy_score(query, "Find Action").unwrap();
+        assert!(score("find action") > score("find"));
+        assert!(score("find") > score("action find"));
+        assert!(score("find action") >= WHOLE);
+        assert!(score("action find") < START);
+        assert!(score("findaction") < START, "it is not how it is written");
+    }
+
+    #[test]
+    fn ui4_an_empty_query_matches_everything_alike() {
+        for text in ["", "Quit", "Force Quit"] {
+            assert_eq!(fuzzy_score("", text), Some(0));
+            assert_eq!(fuzzy_score(" \t", text), Some(0));
+        }
+    }
+
+    /// Nothing else gives as much as the start of a title.
+    #[test]
+    fn ui4_the_tiers_do_not_mix() {
+        let text: String = ["Ab"; TEXT_LIMIT / 2].concat();
+        let most = fuzzy_score(&format!("b{}", &text[..QUERY_LIMIT - 1]), &text).unwrap();
+        assert!(most < START, "{most}");
+        let start = fuzzy_score(&text[..QUERY_LIMIT], &text).unwrap();
+        assert!((START..WHOLE).contains(&start), "{start}");
+        assert!(fuzzy_score("a", "A").unwrap() >= WHOLE);
+    }
+
     /// The work does not grow with what a plugin or the user wrote.
     #[test]
     fn rel1_long_texts_are_cut() {
@@ -145,5 +320,6 @@ mod tests {
         assert!(matches(&"x".repeat(10 * TEXT_LIMIT), &text));
         let words = "x ".repeat(QUERY_LIMIT) + "end";
         assert!(matches(&words, &text), "the rest is not looked at");
+        assert_eq!(normalized(&"x".repeat(10 * TEXT_LIMIT)).count(), TEXT_LIMIT);
     }
 }
