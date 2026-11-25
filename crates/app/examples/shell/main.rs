@@ -67,7 +67,8 @@ fn start(is_bench: bool, cx: &mut App) -> Result<()> {
 
     let keymap = KeymapStore::new(registry.clone(), runtime, current_platform(), None);
     commands::init(runner.clone(), keymap.clone(), cx);
-    follow_theme(registry.clone(), settings, cx);
+    let set_appearance = |appearance, cx: &App| cx.set_window_appearance(Some(appearance));
+    follow_theme(registry.clone(), settings, set_appearance, cx);
     let services = MainWindowServices {
         registry,
         calls: calls.clone(),

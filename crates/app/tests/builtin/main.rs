@@ -1,6 +1,12 @@
 //! The built-in plugins and the service `project`, with the real registry, calls and disk. The
 //! services and the commands that other steps of the stage make are replaced (`host.rs`).
 
+// Without both plugins most of what is prepared for them has no use.
+#![cfg_attr(
+    not(any(feature = "builtin-project-tree", feature = "builtin-themes")),
+    allow(dead_code)
+)]
+
 #[path = "../plugin_api/gpui_runtime.rs"]
 mod gpui_runtime;
 #[path = "../plugin_api/host.rs"]

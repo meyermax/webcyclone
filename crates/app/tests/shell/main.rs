@@ -3,6 +3,7 @@
 
 mod contexts;
 mod harness;
+mod messages;
 mod responsiveness;
 mod sample;
 mod tabs;

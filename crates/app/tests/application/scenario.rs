@@ -3,6 +3,7 @@
 //! The actions are the ones in the registry, so a new one is tested without changing this file. What
 //! an action does is compared with what it does when the core runs it directly, in all that a user can
 //! see; different actions must be seen to do different things, else the test could not tell them apart.
+//! All of it in every place where the action is available: what works in one place may not in another.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -10,68 +11,72 @@ use std::{
 };
 
 use gpui_kit::TestAppContext;
-use webcyclone_core::{CommandInfo, ContextKeys, Source};
+use webcyclone_core::{Condition, ContextKeys, Source, api::commands::Command};
 
 use crate::support::{
-    FILE, HAS_THEMES, HAS_TREE, Profile, Running, State, TREE, plugins_with_actions, user_binding,
+    FILE, HAS_THEMES, HAS_TREE, Place, Profile, Running, State, plugins_with_actions, user_binding,
 };
 
-/// Where the user may be when they run an action.
-#[derive(Clone, Copy, Debug)]
-enum Place {
-    Window,
-    ToolWindow,
-    Editor,
+/// An action as its plugin contributes it.
+struct Action {
+    id: String,
+    plugin: String,
+    title: String,
+    condition: Option<Condition>,
 }
 
-impl Place {
-    /// The tree is the only tool window, so a build without it has no such place.
-    fn all() -> impl Iterator<Item = Self> {
-        let all = [Self::Window, Self::ToolWindow, Self::Editor];
-        all.into_iter()
-            .filter(|place| HAS_TREE || !matches!(place, Self::ToolWindow))
-    }
-
-    /// Starts an application and goes there.
-    fn start(self, profile: &Rc<Profile>, cx: &TestAppContext) -> Running {
-        let running = profile.start(cx);
-        match self {
-            Self::Window => {}
-            Self::ToolWindow => running.focus_tool_window(TREE),
-            Self::Editor => running.open_file(FILE),
-        }
-        running
-    }
-}
-
-/// The first place where the condition holds.
-fn place_where(
-    what: &str,
-    cx: &TestAppContext,
-    holds: impl Fn(&Running, &ContextKeys) -> bool,
-) -> Place {
-    let place = Place::all().find(|place| {
-        let running = place.start(&Profile::new(), cx);
-        holds(&running, &running.context())
+/// Asks the registry and not the catalog of the core: the palette is made of the catalog, so what is
+/// lost there would be lost for the test too. The rule of what an action is comes from `commands.wit`.
+fn actions(running: &Running) -> Vec<Action> {
+    let registry = &running.app.registry;
+    let commands = registry.all::<Command>().into_iter();
+    let actions = commands.filter(|entry| {
+        let mut parameters = entry.value.parameters.iter();
+        parameters.all(|parameter| !parameter.required)
     });
-    place.unwrap_or_else(|| panic!("{what} works in none of the places"))
-}
-
-fn place_of(action: &str, cx: &TestAppContext) -> Place {
-    place_where(action, cx, |running, context| {
-        running.app.runner.catalog().check(action, context).is_ok()
-    })
-}
-
-fn actions(cx: &TestAppContext) -> Vec<CommandInfo> {
-    let running = Profile::new().start(cx);
-    let actions = running
-        .app
-        .runner
-        .catalog()
-        .actions(&ContextKeys::new(), "en");
-    assert!(actions.len() >= plugins_with_actions(), "{actions:?}");
+    let actions: Vec<_> = actions
+        .map(|entry| {
+            let command = &entry.value;
+            let condition = command.condition.as_deref().map(Condition::parse);
+            Action {
+                id: command.id.clone(),
+                plugin: entry.plugin.to_string(),
+                title: registry.text(entry.plugin.as_str(), &command.title_key, "en"),
+                condition: condition.transpose().expect("the condition is right"),
+            }
+        })
+        .collect();
+    let plugins: BTreeSet<_> = actions.iter().map(|action| &action.plugin).collect();
+    assert!(plugins.len() >= plugins_with_actions(), "{plugins:?}");
     actions
+}
+
+/// The places and what conditions see there.
+struct Places(Vec<(Place, ContextKeys)>);
+
+impl Places {
+    fn new(cx: &TestAppContext) -> Self {
+        let places = Place::all().map(|place| {
+            let running = place.start(&Profile::new(), cx);
+            (place, running.context())
+        });
+        Self(places.collect())
+    }
+
+    /// Where a condition holds.
+    fn of(&self, what: &str, condition: Option<&Condition>) -> Vec<Place> {
+        let places = self.0.iter().filter(|(_, context)| {
+            let mut condition = condition.iter();
+            condition.all(|condition| condition.holds(context))
+        });
+        let places: Vec<_> = places.map(|(place, _)| *place).collect();
+        assert!(!places.is_empty(), "{what} works in none of the places");
+        places
+    }
+
+    fn of_action(&self, action: &Action) -> Vec<Place> {
+        self.of(&action.id, action.condition.as_ref())
+    }
 }
 
 /// What is seen after the core ran an action.
@@ -83,50 +88,85 @@ fn result_of(action: &str, place: Place, profile: &Rc<Profile>, cx: &TestAppCont
     let after = running.state();
     assert_ne!(
         before, after,
-        "{action} changes nothing the test sees: add what it changes to `State`"
+        "{action} in {place:?} changes nothing the test sees: add what it changes to `State`"
     );
     after
 }
 
 #[gpui_kit::test]
 fn ui4_every_action_is_found_by_its_title_and_runs_from_the_palette(cx: &mut TestAppContext) {
-    for action in actions(cx) {
-        let place = place_of(&action.id, cx);
-        // Profiles of their own: the actions change the files of the user.
-        let expected = result_of(&action.id, place, &Profile::new(), cx);
+    let places = Places::new(cx);
+    for action in actions(&Profile::new().start(cx)) {
+        for place in places.of_action(&action) {
+            let what = format!("{} in {place:?}", action.id);
+            // Profiles of their own: the actions change the files of the user.
+            let expected = result_of(&action.id, place, &Profile::new(), cx);
 
+            let running = place.start(&Profile::new(), cx);
+            running.open_palette();
+            running.type_text(&action.title);
+            let found = running.found();
+            assert!(found.contains(&action.title), "{what}: {found:?}");
+            assert_eq!(
+                running.highlighted().as_deref(),
+                Some(&*action.title),
+                "{what}: the title itself is the best match"
+            );
+            running.press("enter");
+            assert_eq!(running.state(), expected, "{what} from the palette");
+            assert_eq!(running.messages(), [""; 0], "{what}");
+        }
+    }
+}
+
+/// The other way round: what the palette offers is what the registry has. Every place has all of it, what
+/// cannot be run there too.
+#[gpui_kit::test]
+fn ui4_the_palette_shows_the_actions_of_the_registry(cx: &mut TestAppContext) {
+    for place in Place::all() {
         let running = place.start(&Profile::new(), cx);
+        let actions = actions(&running).into_iter();
+        let titles: BTreeSet<_> = actions.map(|action| action.title).collect();
         running.open_palette();
-        running.type_text(&action.title);
-        assert!(
-            running.found().contains(&action.title),
-            "{}: {:?}",
-            action.id,
-            running.found()
-        );
-        assert_eq!(
-            running.highlighted().as_deref(),
-            Some(&*action.title),
-            "the title itself is the best match"
-        );
-        running.press("enter");
-        assert_eq!(running.state(), expected, "{} from the palette", action.id);
-        assert_eq!(running.messages(), [""; 0], "{}", action.id);
+        // The rows in sight, if there are more than fit.
+        let shown = running.found();
+        assert!(!shown.is_empty());
+        for title in &shown {
+            assert!(titles.contains(title), "{title} in {place:?}");
+        }
+        running.press("escape");
+        for title in &titles {
+            running.open_palette();
+            running.type_text(title);
+            let found = running.found();
+            assert!(found.contains(title), "{title} in {place:?}: {found:?}");
+            running.press("escape");
+        }
     }
 }
 
 /// The test would not notice that one action runs instead of another if they did the same.
 #[gpui_kit::test]
 fn ui4_different_actions_are_seen_to_do_different_things(cx: &mut TestAppContext) {
-    let mut results: Vec<(String, State)> = Vec::new();
-    let mut titles = BTreeMap::new();
-    for action in actions(cx) {
-        let result = result_of(&action.id, Place::Window, &Profile::new(), cx);
-        if let Some((other, _)) = results.iter().find(|(_, other)| *other == result) {
-            panic!("{} and {other} look the same", action.id);
+    let places = Places::new(cx);
+    let actions = actions(&Profile::new().start(cx));
+    let mut results: Vec<(Place, &str, State)> = Vec::new();
+    for action in &actions {
+        for place in places.of_action(action) {
+            let result = result_of(&action.id, place, &Profile::new(), cx);
+            let same =
+                |(there, _, other): &&(Place, &str, State)| *there == place && *other == result;
+            if let Some((_, other, _)) = results.iter().find(same) {
+                panic!("{} and {other} look the same in {place:?}", action.id);
+            }
+            results.push((place, &action.id, result));
         }
-        results.push((action.id.clone(), result));
-        let other = titles.insert(action.title.clone(), action.id.clone());
+    }
+
+    let mut titles = BTreeMap::new();
+    for action in &actions {
+        assert_ne!(action.title.trim(), "", "{} has no title", action.id);
+        let other = titles.insert(&action.title, &action.id);
         assert_eq!(other, None, "{} has the same title", action.id);
     }
 }
@@ -135,43 +175,43 @@ fn ui4_different_actions_are_seen_to_do_different_things(cx: &mut TestAppContext
 fn ui1_every_action_with_a_default_shortcut_runs_by_it(cx: &mut TestAppContext) {
     let bindings = {
         let running = Profile::new().start(cx);
-        running.app.keymap.keymap().bindings().to_vec()
+        let keymap = running.app.keymap.keymap();
+        // Else a binding would not run its action where a stronger one works.
+        assert_eq!(keymap.conflicts(), []);
+        keymap.bindings().to_vec()
     };
     let sources: Vec<_> = bindings.iter().map(|binding| &binding.source).collect();
     assert!(sources.contains(&&Source::Default), "{sources:?}");
     let of_plugins = |source: &&Source| matches!(source, Source::Plugin(_));
     assert_eq!(sources.iter().any(of_plugins), HAS_TREE, "{sources:?}");
 
+    let places = Places::new(cx);
     for binding in bindings {
         let (action, keys) = (&binding.command, &binding.keys);
         let what = format!("{keys} of {action}");
-        let place = place_where(&what, cx, |_, context| {
-            let mut when = binding.when.iter();
-            when.all(|when| when.holds(context))
-        });
-        let expected = result_of(action, place, &Profile::new(), cx);
-
-        let running = place.start(&Profile::new(), cx);
-        running.press_keys(keys);
-        assert_eq!(running.state(), expected, "{what}");
+        for place in places.of(&what, binding.when.as_ref()) {
+            let expected = result_of(action, place, &Profile::new(), cx);
+            let running = place.start(&Profile::new(), cx);
+            running.press_keys(keys);
+            assert_eq!(running.state(), expected, "{what} in {place:?}");
+        }
     }
 }
 
 /// Every action can be given a shortcut, also one that has none by default (docs/decisions/0004).
 #[gpui_kit::test]
 fn ui1_every_action_runs_by_a_shortcut_of_the_user(cx: &mut TestAppContext) {
-    let actions = actions(cx);
-    let with_shortcuts: Vec<String> = {
+    let (actions, with_shortcuts) = {
         let running = Profile::new().start(cx);
+        let actions = actions(&running);
         let keymap = running.app.keymap.keymap();
-        let with_shortcuts = actions
-            .iter()
-            .filter(|action| !keymap.shortcuts(&action.id).is_empty());
-        with_shortcuts.map(|action| action.id.clone()).collect()
+        let has_shortcut = |action: &&Action| !keymap.shortcuts(&action.id).is_empty();
+        let with_shortcuts = actions.iter().filter(has_shortcut).count();
+        (actions, with_shortcuts)
     };
     assert!(
-        with_shortcuts.len() < actions.len() || !HAS_THEMES,
-        "some action has no shortcut by default: {with_shortcuts:?}"
+        with_shortcuts < actions.len() || !HAS_THEMES,
+        "some action has no shortcut by default"
     );
 
     // `ctrl-alt-f1`, …, `ctrl-alt-f35`, `ctrl-alt-shift-f1`, …
@@ -190,30 +230,31 @@ fn ui1_every_action_runs_by_a_shortcut_of_the_user(cx: &mut TestAppContext) {
         std::fs::write(profile.keymap(), &file).unwrap();
         profile
     };
+    let places = Places::new(cx);
     for (action, keys) in actions.iter().zip(&keys) {
-        let place = place_of(&action.id, cx);
-        // With the same file: the palette shows its shortcuts.
-        let expected = result_of(&action.id, place, &with_file(), cx);
-        let running = place.start(&with_file(), cx);
-        assert_eq!(running.app.keymap.keymap().problems(), []);
-        running.press(keys);
-        assert_eq!(running.state(), expected, "{keys} of {}", action.id);
+        for place in places.of_action(action) {
+            // With the same file: the palette shows its shortcuts.
+            let expected = result_of(&action.id, place, &with_file(), cx);
+            let running = place.start(&with_file(), cx);
+            assert_eq!(running.app.keymap.keymap().problems(), []);
+            running.press(keys);
+            let what = format!("{keys} of {} in {place:?}", action.id);
+            assert_eq!(running.state(), expected, "{what}");
+        }
     }
 }
 
 /// AR-1: a plugin leaves with its actions, the rest works.
 #[gpui_kit::test]
 fn ar1_without_a_plugin_its_actions_are_not_in_the_palette(cx: &mut TestAppContext) {
-    let all = actions(cx);
-    let plugins = all.iter().map(|action| action.plugin.as_str().to_owned());
-    let plugins: BTreeSet<_> = plugins.collect();
+    let all = actions(&Profile::new().start(cx));
+    let plugins: BTreeSet<_> = all.iter().map(|action| &action.plugin).collect();
     // The palette itself belongs to `ui`.
-    for plugin in plugins.iter().filter(|plugin| *plugin != "ui") {
+    for plugin in plugins.into_iter().filter(|plugin| *plugin != "ui") {
         let running = Profile::new().start(cx);
-        let is_found = |action: &CommandInfo| running.found().contains(&action.title);
-        let (gone, left): (Vec<_>, Vec<_>) = all
-            .iter()
-            .partition(|action| action.plugin.as_str() == plugin);
+        let is_found = |action: &Action| running.found().contains(&action.title);
+        let (gone, left): (Vec<_>, Vec<_>) =
+            all.iter().partition(|action| action.plugin == *plugin);
         // While the palette shows one of them.
         running.open_palette();
         running.type_text(&gone[0].title);
@@ -237,5 +278,4 @@ fn ar1_without_a_plugin_its_actions_are_not_in_the_palette(cx: &mut TestAppConte
         assert!(running.context().contains("editor"));
         assert_eq!(running.messages(), [""; 0], "without {plugin}");
     }
-    assert!(plugins.len() >= plugins_with_actions(), "{plugins:?}");
 }

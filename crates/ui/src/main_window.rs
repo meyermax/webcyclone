@@ -7,15 +7,14 @@ use std::{
 
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, FocusHandle, Focusable as _,
-    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, Result, Size,
-    Styled as _, Subscription, TestSupportExt as _, TitlebarOptions, Window, WindowBounds,
-    WindowOptions,
+    InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _, Pixels,
+    Render, Result, Size, Styled as _, Subscription, TestSupportExt as _, TitlebarOptions, Window,
+    WindowBounds, WindowOptions, canvas,
     component::{
         ActiveTheme as _, WindowExt as _,
         dialog::DialogEntrance,
         dock::{
-            BasePanelView, DockArea, DockPlacement, DockSkin, DockToggleEvent, PaneRef, PanelId,
-            PanelStyle, panel_handle,
+            BasePanelView, DockArea, DockPlacement, DockToggleEvent, PaneRef, PanelId, panel_handle,
         },
     },
     div, px, size,
@@ -28,9 +27,10 @@ use webcyclone_core::{
 
 use crate::{
     commands::{CommandRunner, context_keys},
+    dock,
     find_action::FindAction,
     key_contexts,
-    messages::MessageRequests,
+    messages::{MessageCards, MessageRequests},
     plugin::FindActionRequests,
     tool_windows::{Pending, ToolWindowPanel, ToolWindowRequests},
 };
@@ -106,11 +106,10 @@ impl MainWindow {
             find_action,
             messages,
         } = services;
-        let (dock, skin) = DockSkin::dock_area("main", None, window, cx);
-        skin.set_panel_style(PanelStyle::TabBar, cx);
+        let dock = dock::dock_area(cx.weak_entity(), window, cx);
         dock.update(cx, |dock, cx| dock.set_locked(true, window, cx));
         let subscriptions = [
-            cx.subscribe_in(&dock, window, Self::on_dock_toggled),
+            cx.subscribe_in(&dock, window, Self::on_dock_dragged),
             // Something is always focused, else the key bindings with conditions do not work.
             cx.on_focus_lost(window, |this, window, cx| this.focus_center(window, cx)),
         ];
@@ -165,7 +164,6 @@ impl MainWindow {
         self.close_find_action(window, cx);
         let focus = tab.focus_handle(cx);
         self.dock.update(cx, |dock, cx| {
-            dock.set_zoomed_out(window, cx);
             dock.add_panel_view(tab, DockPlacement::Center, None, window, cx);
         });
         window.focus(&focus, cx);
@@ -183,7 +181,6 @@ impl MainWindow {
         };
         self.close_find_action(window, cx);
         self.dock.update(cx, |dock, cx| {
-            dock.set_zoomed_out(window, cx);
             dock.select_panel(tab, window, cx);
         });
         window.focus(&view.focus_handle(cx), cx);
@@ -265,8 +262,10 @@ impl MainWindow {
 
     fn follow_messages(mut messages: MessageRequests, window: &Window, cx: &mut Context<Self>) {
         cx.spawn_in(window, async move |_, cx| {
+            let cards = MessageCards::default();
             while let Some(message) = messages.next().await {
-                if cx.update(|window, cx| message.show(window, cx)).is_err() {
+                let shown = cx.update(|window, cx| cards.show(message, window, cx));
+                if shown.is_err() {
                     return; // the window is closed
                 }
             }
@@ -406,7 +405,6 @@ impl MainWindow {
         let focus = shown.focus(cx);
         let hide = self.is_displayed(placement, panel, cx) && focus.contains_focused(window, cx);
         self.dock.update(cx, |dock, cx| {
-            dock.set_zoomed_out(window, cx);
             if !hide {
                 dock.select_panel(panel, window, cx);
             }
@@ -421,18 +419,41 @@ impl MainWindow {
         }
     }
 
-    /// The user closed a dock with the mouse: the focus does not stay in what is out of sight.
-    fn on_dock_toggled(
+    /// The user hides or shows a place with the mouse.
+    pub(crate) fn toggle_dock(
+        &mut self,
+        placement: DockPlacement,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.dock
+            .update(cx, |dock, cx| dock.toggle_dock(placement, window, cx));
+        self.leave_hidden_dock(placement, window, cx);
+    }
+
+    /// The user dragged the edge of a place until it closed or opened.
+    fn on_dock_dragged(
         &mut self,
         _: &Entity<DockArea>,
         event: &DockToggleEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.leave_hidden_dock(event.placement(), window, cx);
+    }
+
+    /// The focus does not stay in what is out of sight.
+    fn leave_hidden_dock(
+        &self,
+        placement: DockPlacement,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let has_focus = |shown: &ShownToolWindow| {
-            shown.placement == event.placement() && shown.focus(cx).is_focused(window)
+            shown.placement == placement && shown.focus(cx).is_focused(window)
         };
-        if !event.is_open() && self.tool_windows.iter().any(has_focus) {
+        let is_hidden = !self.dock.read(cx).is_dock_open(placement);
+        if is_hidden && self.tool_windows.iter().any(has_focus) {
             self.focus_center(window, cx);
         }
     }
@@ -481,8 +502,27 @@ impl Render for MainWindow {
             .size_full()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
+            .child(ignore_right_clicks())
             .child(self.dock.clone())
     }
+}
+
+/// The text fields of gpui-kit, also the ones of the palette, answer a right click with a menu of their
+/// own. Its items are not in the registry, so there is no such menu (UI-4, docs/decisions/0016). This
+/// has to be drawn before everything that could answer.
+fn ignore_right_clicks() -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        |_, (), window, _| {
+            window.on_mouse_event(|event: &MouseDownEvent, phase, _, cx| {
+                if phase.capture() && event.button == MouseButton::Right {
+                    cx.stop_propagation();
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_0()
 }
 
 /// Opens a window for `project`. Call after [`init`](crate::init).

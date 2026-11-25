@@ -1,8 +1,12 @@
 //! What the user has to know about although nobody asked: a command that did not work, a file of the
 //! user that cannot be used. The main window shows it over its corner.
 
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash as _, Hasher as _};
+use std::{
+    cell::RefCell,
+    collections::hash_map::DefaultHasher,
+    hash::{Hash as _, Hasher as _},
+    rc::Rc,
+};
 
 use async_channel::{Receiver, Sender};
 use gpui_kit::{
@@ -96,49 +100,78 @@ impl Message {
             MessageKind::NotUsed => t!("messages.not_used").into(),
         }
     }
+}
 
-    /// A line for an error.
-    fn text(&self) -> SharedString {
-        let mut lines: Vec<String> = self.errors.iter().take(ERRORS_SHOWN).map(line).collect();
-        let more = self.errors.len().saturating_sub(ERRORS_SHOWN);
-        if more > 0 {
-            lines.push(t!("messages.more", count = more).into_owned());
-        }
-        lines.join("\n").into()
-    }
+/// Shows messages in a window.
+#[derive(Default)]
+pub(crate) struct MessageCards {
+    /// What is in the card about what is not used, as long as it is on the screen. There is one such card:
+    /// cards lie on top of each other, so the second one would hide the first.
+    not_used: Rc<RefCell<Vec<Message>>>,
+}
 
-    /// The same message again replaces the one that is shown.
-    fn key(&self) -> SharedString {
-        let mut hasher = DefaultHasher::new();
-        self.kind.hash(&mut hasher);
-        self.text().hash(&mut hasher);
-        format!("{:x}", hasher.finish()).into()
-    }
-
-    pub(crate) fn show(&self, window: &mut Window, cx: &mut App) {
+impl MessageCards {
+    pub(crate) fn show(&self, message: Message, window: &mut Window, cx: &mut App) {
         struct Shown;
 
-        let text = self.text();
-        let notification = Notification::new()
-            .id1::<Shown>(self.key())
-            .with_type(match self.kind {
-                MessageKind::CommandRefused => NotificationType::Warning,
-                MessageKind::CommandFailed | MessageKind::NotUsed => NotificationType::Error,
-            })
-            .title(self.title())
-            .autohide(self.kind != MessageKind::NotUsed)
-            .content(move |_, _, _| {
-                div()
-                    .id(MESSAGE_ID)
-                    .test_support()
-                    .role(Role::Alert)
-                    .aria_label(text.clone())
-                    .text_sm()
-                    .child(text.clone())
-                    .into_any_element()
-            });
+        let title = message.title();
+        let kind = message.kind;
+        let notification = match kind {
+            MessageKind::NotUsed => {
+                let mut not_used = self.not_used.borrow_mut();
+                if !not_used.contains(&message) {
+                    not_used.push(message);
+                }
+                let closed = self.not_used.clone();
+                card(text(&not_used))
+                    .id1::<Shown>("not-used")
+                    .autohide(false)
+                    .on_close(move |_, _| closed.borrow_mut().clear())
+            }
+            MessageKind::CommandRefused | MessageKind::CommandFailed => {
+                let text = text(&[message]);
+                // The same message again replaces the one that is shown.
+                let mut hasher = DefaultHasher::new();
+                (kind, &text).hash(&mut hasher);
+                let key = format!("{:x}", hasher.finish());
+                card(text).id1::<Shown>(SharedString::from(key))
+            }
+        };
+        let notification = notification.title(title).with_type(match kind {
+            MessageKind::CommandRefused => NotificationType::Warning,
+            MessageKind::CommandFailed | MessageKind::NotUsed => NotificationType::Error,
+        });
         window.push_notification(notification, cx);
     }
+}
+
+fn card(text: SharedString) -> Notification {
+    Notification::new().content(move |_, _, _| {
+        div()
+            .id(MESSAGE_ID)
+            .test_support()
+            .role(Role::Alert)
+            .aria_label(text.clone())
+            .text_sm()
+            .child(text.clone())
+            .into_any_element()
+    })
+}
+
+/// A line for an error: first the first one of every message, so that each message is heard.
+fn text(messages: &[Message]) -> SharedString {
+    let errors = messages
+        .iter()
+        .flat_map(|message| message.errors.iter().enumerate());
+    let mut errors: Vec<(usize, &ApiError)> = errors.collect();
+    errors.sort_by_key(|(index, _)| *index);
+    let named = errors.iter().take(ERRORS_SHOWN);
+    let mut lines: Vec<String> = named.map(|(_, error)| line(error)).collect();
+    let more = errors.len().saturating_sub(ERRORS_SHOWN);
+    if more > 0 {
+        lines.push(t!("messages.more", count = more).into_owned());
+    }
+    lines.join("\n").into()
 }
 
 fn line(error: &ApiError) -> String {

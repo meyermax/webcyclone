@@ -2,6 +2,8 @@
 # AGPL dependencies are forbidden. Run: cargo deny --manifest-path <Cargo.toml> check
 
 [graph]
+# Dependencies of optional features too: a feature may become a default one.
+all-features = true
 # macOS is the first-release platform; the others are kept buildable.
 targets = [
     "aarch64-apple-darwin",
@@ -16,6 +18,8 @@ yanked = "warn"
 
 [licenses]
 version = 2
+# Dependencies of tests too (QA-3 has no exception for them). Build dependencies always are.
+include-dev = true
 confidence-threshold = 0.8
 # Permissive licenses only. Anything else needs an explicit exception below.
 allow = [

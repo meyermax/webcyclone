@@ -51,6 +51,38 @@ pub fn plugins_with_actions() -> usize {
     2 + usize::from(HAS_TREE) + usize::from(HAS_THEMES)
 }
 
+/// Where the user may be when they run an action.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Place {
+    Window,
+    ToolWindow,
+    Editor,
+}
+
+impl Place {
+    /// The tree is the only tool window, so a build without it has no such place.
+    pub fn all() -> impl Iterator<Item = Self> {
+        let all = [Self::Window, Self::ToolWindow, Self::Editor];
+        all.into_iter()
+            .filter(|place| HAS_TREE || !matches!(place, Self::ToolWindow))
+    }
+
+    /// Starts an application and goes there.
+    pub fn start(self, profile: &Rc<Profile>, cx: &TestAppContext) -> Running {
+        let running = profile.start(cx);
+        self.go(&running);
+        running
+    }
+
+    pub fn go(self, running: &Running) {
+        match self {
+            Self::Window => {}
+            Self::ToolWindow => running.focus_tool_window(TREE),
+            Self::Editor => running.open_file(FILE),
+        }
+    }
+}
+
 /// The files of a user and of a project.
 pub struct Profile {
     config: TempDir,
@@ -237,6 +269,13 @@ impl Running {
         let messages = self.update(|window, _| window.find_all(MESSAGE_ID));
         let texts = messages.iter().map(|message| message.label().unwrap());
         texts.map(str::to_owned).collect()
+    }
+
+    /// The only message there is.
+    pub fn the_message(&self) -> String {
+        let mut messages = self.messages();
+        assert_eq!(messages.len(), 1, "{messages:?}");
+        messages.remove(0)
     }
 
     pub fn theme(&self) -> KitTheme {

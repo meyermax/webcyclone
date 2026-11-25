@@ -10,6 +10,7 @@ use std::{
 };
 
 use gpui_kit::{App, Window};
+use webcyclone_core::api::errors::ApiError;
 
 use crate::application::Application;
 
@@ -26,6 +27,8 @@ pub enum Milestone {
     /// The window showed a frame with the project: every tool window in sight has its content, what the
     /// files of the user say is applied.
     Content(WindowState),
+    /// There is no project that could be shown, and why. No content comes after that.
+    Failed(String),
     /// The window is behind another one, minimized or on a display that sleeps: no frames are drawn. May
     /// come before the project is shown and after that, more than once.
     Hidden,
@@ -68,6 +71,8 @@ impl fmt::Display for Milestone {
             Self::Main => f.write_str("startup main"),
             Self::FirstFrame => f.write_str("startup first-frame"),
             Self::Content(window) => write!(f, "startup content {window}"),
+            // A path may have any characters.
+            Self::Failed(reason) => write!(f, "startup failed {}", reason.escape_debug()),
             Self::Hidden => f.write_str("startup hidden"),
         }
     }
@@ -81,8 +86,8 @@ impl Milestone {
 }
 
 /// Reports the first frame of the main window and the first one with the project, each when it is
-/// presented, and every time the window goes out of sight. A project that cannot be shown is never
-/// reported.
+/// presented, and every time the window goes out of sight. A project that is not there is reported as a
+/// failure; one that a plugin cannot show is never reported.
 pub fn report_startup(app: &Application, report: impl Fn(Milestone) + 'static, cx: &mut App) {
     let (window, main_window) = (app.window, app.main_window.clone());
     let report = Rc::new(report);
@@ -110,14 +115,20 @@ pub fn report_startup(app: &Application, report: impl Fn(Milestone) + 'static, c
         }
     });
 
-    let is_configured = Rc::new(Cell::new(false));
+    let is_ready = Rc::new(Cell::new(false));
     let configuration_read = app.configuration_read.clone();
+    let project_checked = app.project_checked.clone();
     cx.spawn({
-        let is_configured = is_configured.clone();
+        let (is_ready, report) = (is_ready.clone(), report.clone());
         async move |_| {
+            if let Ok(Err(error)) = project_checked.recv().await {
+                let ApiError { place, message, .. } = error;
+                report(Milestone::Failed(format!("{place}: {message}")));
+                return;
+            }
             // Closed. The tasks that apply what was read were woken earlier, so they have run.
             let _ = configuration_read.recv().await;
-            is_configured.set(true);
+            is_ready.set(true);
         }
     })
     .detach();
@@ -126,12 +137,12 @@ pub fn report_startup(app: &Application, report: impl Fn(Milestone) + 'static, c
         let mut is_first = true;
         loop {
             let (drawing, drawn) = async_channel::bounded(1);
-            let is_configured = is_configured.clone();
+            let is_ready = is_ready.clone();
             let main_window = main_window.clone();
             let asked = window.update(cx, |_, window, _| {
                 // Runs right before the frame is drawn, so the frame has what is seen here.
                 window.on_next_frame(move |window, cx| {
-                    let has_content = is_configured.get() && main_window.read(cx).shows_content(cx);
+                    let has_content = is_ready.get() && main_window.read(cx).shows_content(cx);
                     let content = has_content.then(|| WindowState::of(window));
                     let _ = drawing.try_send(content);
                 });

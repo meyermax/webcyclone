@@ -84,10 +84,9 @@ fn ui1_the_default_keys_open_the_palette(cx: &mut TestAppContext) {
 }
 
 #[cfg_attr(
-    not(feature = "builtin-project-tree"),
-    ignore = "needs the project tree"
+    not(all(feature = "builtin-project-tree", feature = "builtin-themes")),
+    ignore = "needs the project tree and the themes"
 )]
-#[cfg_attr(not(feature = "builtin-themes"), ignore = "needs the themes")]
 #[gpui_kit::test]
 fn ui4_the_query_finds_the_best_match_and_enter_runs_it(cx: &mut TestAppContext) {
     let running = Profile::new().start(cx);
@@ -160,10 +159,9 @@ fn ui4_enter_right_after_typing_runs_what_was_typed(cx: &mut TestAppContext) {
 }
 
 #[cfg_attr(
-    not(feature = "builtin-project-tree"),
-    ignore = "needs the project tree"
+    not(all(feature = "builtin-project-tree", feature = "builtin-themes")),
+    ignore = "needs the project tree and the themes"
 )]
-#[cfg_attr(not(feature = "builtin-themes"), ignore = "needs the themes")]
 #[gpui_kit::test]
 fn ui4_the_strongest_shortcut_is_shown(cx: &mut TestAppContext) {
     let profile = Profile::new();
@@ -251,6 +249,32 @@ fn ui4_a_click_outside_closes_the_palette(cx: &mut TestAppContext) {
 }
 
 /// The query of the last time is not kept.
+/// A plugin that names `main-window` leaves the keys of the palette alone. One that does not has them in
+/// the palette too: its bindings are stronger than the ones of the components (docs/decisions/0016).
+#[gpui_kit::test]
+fn ui1_a_binding_for_the_main_window_leaves_the_palette_its_keys(cx: &mut TestAppContext) {
+    let keys = ["enter", "escape", "down", "a", "backspace"];
+    for (condition, is_taken) in [
+        (Some("main-window"), false),
+        (Some("main-window && !editor"), false),
+        (None, true),
+        (Some("!editor"), true),
+    ] {
+        for keys in keys {
+            let running = Profile::new().start(cx);
+            let binding = binding(keys, "test.one", condition);
+            let log = running.register(vec![command("test.one", None), binding]);
+            running.open_palette();
+            running.type_text("nothing like that");
+            running.press(keys);
+            let ran = !take(&log).is_empty();
+            assert_eq!(ran, is_taken, "{keys}, condition {condition:?}");
+            let is_closed = !is_taken && keys == "escape";
+            assert_eq!(running.is_palette_open(), !is_closed, "{keys}");
+        }
+    }
+}
+
 #[gpui_kit::test]
 fn ui4_the_palette_opens_with_an_empty_query_and_only_once(cx: &mut TestAppContext) {
     let running = Profile::new().start(cx);

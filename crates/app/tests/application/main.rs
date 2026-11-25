@@ -2,6 +2,7 @@
 //! scenario of stage 1.
 
 mod find_action;
+mod interface;
 mod scenario;
 mod seams;
 mod startup;
