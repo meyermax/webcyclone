@@ -1,0 +1,27 @@
+/// Extension point "background tasks": work that takes longer than a command may and that nobody waits
+/// for, such as the conversation with a process. Built-in plugins only.
+interface background {
+  use errors.{api-error};
+
+  record background-task {
+    id: string,
+    /// The core starts the task when the plugin is registered.
+    at-start: bool,
+  }
+
+  /// Starts a task of the plugin and returns at once. If it runs already, it is run once more after it
+  /// ends, however many times it was started meanwhile.
+  start: func(task: string) -> result<_, api-error>;
+
+  sleep: async func(milliseconds: u32);
+}
+
+/// What a plugin with background tasks implements.
+interface background-handler {
+  use errors.{api-error};
+
+  /// Runs a task. There is no limit of time, but the rules for threads hold: work that takes long gives
+  /// its thread back at an `await` now and then. When the contribution is removed, the future is dropped
+  /// at its next `await`.
+  run: async func(task: string) -> result<_, api-error>;
+}

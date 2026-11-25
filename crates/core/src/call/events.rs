@@ -5,17 +5,23 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+use super::notices::Notice;
 use crate::{lock, registry::PluginRecord};
 
 /// The events of one plugin. The next one starts when nothing is left of the handler of the last one:
 /// it returned or, after its time was up, it was dropped. A handler that blocks its thread does
 /// neither, so the events after it wait without a thread and, when it is too long, are refused.
+///
+/// Events do not pile up: the ones that can be joined are, and there is a limit. The ones that say what
+/// changed leave a mark when they are lost, and the plugin gets it as an event (docs/decisions/0021).
 #[derive(Default)]
 pub(crate) struct Events(Mutex<State>);
 
 #[derive(Default)]
 struct State {
     waiting: VecDeque<Box<dyn Event>>,
+    /// What to say about the events that were lost, when the plugin can hear it.
+    losses: Vec<Box<dyn Event>>,
     /// The number of the event whose turn it is.
     current: Option<u64>,
     last: u64,
@@ -26,16 +32,32 @@ struct State {
     is_closed: bool,
 }
 
-/// An event that is not started yet.
+/// An event that is not started yet, or a request that waits for the events before it.
 pub(crate) trait Event: Send {
     fn start(self: Box<Self>, turn: Turn);
     fn refuse(self: Box<Self>, why: Refusal);
+
+    /// Whether there is nothing to start any more.
+    fn is_over(&self) -> bool {
+        false
+    }
+
+    /// What the event says, if it can be joined with others.
+    fn notice(&mut self) -> Option<&mut Notice> {
+        None
+    }
+
+    /// The event that says that this one is lost. One that says so itself has none.
+    fn loss(&self) -> Option<Box<dyn Event>> {
+        None
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Refusal {
     Removed,
     Stuck,
+    TooMany,
 }
 
 /// The turn of an event. Dropping it starts the next one.
@@ -48,23 +70,39 @@ pub(crate) struct Turn {
 pub(crate) struct Closed(VecDeque<Box<dyn Event>>);
 
 impl Events {
-    pub(super) fn add(record: &Arc<PluginRecord>, event: Box<dyn Event>) {
+    /// At most `limit` events wait, besides the ones that say that some are lost.
+    pub(super) fn add(record: &Arc<PluginRecord>, mut event: Box<dyn Event>, limit: usize) {
         let mut state = lock(&record.events.0);
-        let refusal = match (state.is_closed, state.is_stuck) {
-            (true, _) => Some(Refusal::Removed),
-            (false, true) => Some(Refusal::Stuck),
-            (false, false) => None,
+        let refusal = if state.is_closed {
+            Refusal::Removed
+        } else if state.is_stuck {
+            state.lose(event.loss());
+            Refusal::Stuck
+        } else if state.join(&mut *event) {
+            return;
+        } else if state.waiting.len() < limit {
+            state.waiting.push_back(event);
+            drop(state);
+            Self::start_next(record);
+            return;
+        } else {
+            // After the events that wait: they are older.
+            if let Some(mut loss) = event.loss()
+                && !join_any(state.waiting.iter_mut().skip(limit), &mut *loss)
+            {
+                state.waiting.push_back(loss);
+            }
+            Refusal::TooMany
         };
-        match refusal {
-            Some(why) => {
-                drop(state);
-                event.refuse(why);
-            }
-            None => {
-                state.waiting.push_back(event);
-                drop(state);
-                Self::start_next(record);
-            }
+        drop(state);
+        event.refuse(refusal);
+    }
+
+    /// An event began and its handler did not end by itself.
+    pub(super) fn lose(&self, loss: Option<Box<dyn Event>>) {
+        let mut state = lock(&self.0);
+        if !state.is_closed {
+            state.lose(loss);
         }
     }
 
@@ -99,6 +137,9 @@ impl Events {
         }
         state.is_stuck = true;
         let waiting = std::mem::take(&mut state.waiting);
+        for event in &waiting {
+            state.lose(event.loss());
+        }
         drop(state);
         for event in waiting {
             event.refuse(Refusal::Stuck);
@@ -110,12 +151,48 @@ impl Events {
     pub(crate) fn close(&self) -> Closed {
         let mut state = lock(&self.0);
         state.is_closed = true;
+        state.losses.clear();
         Closed(std::mem::take(&mut state.waiting))
     }
 
     pub(super) fn is_closed(&self) -> bool {
         lock(&self.0).is_closed
     }
+
+    #[cfg(test)]
+    pub(super) fn waiting(&self) -> usize {
+        lock(&self.0).waiting.len()
+    }
+}
+
+impl State {
+    /// Whether the last event that waits says it all now.
+    fn join(&mut self, event: &mut dyn Event) -> bool {
+        while self.waiting.back().is_some_and(|event| event.is_over()) {
+            self.waiting.pop_back();
+        }
+        join_any(self.waiting.back_mut().into_iter(), event)
+    }
+
+    /// One mark for each kind of events.
+    fn lose(&mut self, loss: Option<Box<dyn Event>>) {
+        if let Some(mut loss) = loss
+            && !join_any(self.losses.iter_mut(), &mut *loss)
+        {
+            self.losses.push(loss);
+        }
+    }
+}
+
+/// Whether one of the earlier events says now what the later one does.
+fn join_any<'a>(
+    mut earlier: impl Iterator<Item = &'a mut Box<dyn Event>>,
+    later: &mut dyn Event,
+) -> bool {
+    let Some(later) = later.notice() else {
+        return false;
+    };
+    earlier.any(|event| event.notice().is_some_and(|earlier| earlier.join(later)))
 }
 
 impl Turn {
@@ -129,6 +206,9 @@ impl Drop for Turn {
         let mut state = lock(&self.record.events.0);
         state.current = None;
         state.is_stuck = false;
+        for loss in std::mem::take(&mut state.losses) {
+            state.waiting.push_front(loss);
+        }
         drop(state);
         Events::start_next(&self.record);
     }
@@ -173,7 +253,7 @@ mod tests {
 
     impl Log {
         fn add(&self, record: &Arc<PluginRecord>, event: &'static str) {
-            Events::add(record, Box::new(Logged(event, self.clone())));
+            Events::add(record, Box::new(Logged(event, self.clone())), 3);
         }
 
         fn take(&self) -> Vec<String> {
@@ -231,6 +311,22 @@ mod tests {
         drop(second);
         log.add(&record, "sixth");
         assert_eq!(log.take(), ["sixth started"]);
+    }
+
+    #[test]
+    fn ar4_not_more_events_wait_than_the_limit() {
+        let (record, log) = (record(), Log::default());
+        for event in ["first", "second", "third", "fourth", "fifth", "sixth"] {
+            log.add(&record, event);
+        }
+        assert_eq!(
+            log.take(),
+            ["first started", "fifth TooMany", "sixth TooMany"]
+        );
+        drop(log.turn());
+        log.add(&record, "seventh");
+        assert_eq!(log.take(), ["second started"]);
+        assert_eq!(record.events.waiting(), 3);
     }
 
     #[test]

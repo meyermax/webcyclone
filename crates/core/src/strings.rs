@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    api::{errors::ApiError, manifest::StringResource},
+    api::{errors::ApiError, manifest::StringResource, texts::MessageArgument},
     error::ErrorCode,
 };
 
@@ -80,6 +80,32 @@ impl Strings {
     }
 }
 
+/// The text with the values of the arguments in the place of `%{name}`. A name without an argument stays
+/// as it is written. Values are not looked into.
+pub(crate) fn substitute(text: &str, arguments: &[MessageArgument]) -> String {
+    let mut result = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once("%{") {
+        result.push_str(before);
+        let argument = after.split_once('}').and_then(|(name, after)| {
+            let argument = arguments.iter().find(|argument| argument.name == name)?;
+            Some((argument, after))
+        });
+        match argument {
+            Some((argument, after)) => {
+                result.push_str(&argument.value);
+                rest = after;
+            }
+            None => {
+                result.push_str("%{");
+                rest = after;
+            }
+        }
+    }
+    result.push_str(rest);
+    result
+}
+
 /// What is wrong with a key.
 enum KeyProblem {
     NotText(String),
@@ -137,6 +163,27 @@ mod tests {
         assert_eq!(strings.text("commands", "en"), None);
         assert!(strings.has_english("top"));
         assert!(!strings.has_english("bottom"));
+    }
+
+    #[test]
+    fn qa4_the_arguments_of_a_message_get_into_its_text() {
+        let arguments = [("name", "a.ts"), ("count", "3"), ("trick", "%{name}")];
+        let arguments = arguments.map(|(name, value)| MessageArgument {
+            name: name.into(),
+            value: value.into(),
+        });
+        for (text, expected) in [
+            ("", ""),
+            ("no arguments, 100%", "no arguments, 100%"),
+            ("%{name}: %{count}", "a.ts: 3"),
+            ("%{count}%{count}", "33"),
+            ("%{unknown} in %{name}", "%{unknown} in a.ts"),
+            ("%{trick}", "%{name}"),
+            ("%{name", "%{name"),
+            ("%{%{name}", "%{a.ts"),
+        ] {
+            assert_eq!(substitute(text, &arguments), expected, "{text}");
+        }
     }
 
     #[test]

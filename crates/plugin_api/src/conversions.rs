@@ -3,13 +3,23 @@
 use std::{error::Error, fmt};
 
 use crate::{
+    background::BackgroundTask,
     commands::{Argument, Command},
+    downloads::Download,
     errors::ApiError,
     keymap::KeyBinding,
+    languages::{Feature, LanguageProvider, Location, Target},
+    listeners::{DocumentListener, ProjectListener},
     manifest::Contribution,
+    notifications::Notification,
+    processes::Process,
+    search::SearchSource,
     settings::Setting,
+    status_bar::StatusItem,
+    text::{Position, Range, TextEdit},
+    texts::{Message, MessageArgument},
     themes::{Color, Theme},
-    tool_windows::ToolWindow,
+    tool_windows::{ToolWindow, TreeNode},
     values::{Value, ValueKind},
 };
 
@@ -119,35 +129,136 @@ impl Color {
     }
 }
 
-impl From<Command> for Contribution {
-    fn from(command: Command) -> Self {
-        Self::Command(command)
+impl Position {
+    pub const fn new(line: u32, character: u32) -> Self {
+        Self { line, character }
     }
 }
 
-impl From<KeyBinding> for Contribution {
-    fn from(key_binding: KeyBinding) -> Self {
-        Self::KeyBinding(key_binding)
+/// `3:14`, both from zero as in the API.
+impl fmt::Display for Position {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}:{}", self.line, self.character)
     }
 }
 
-impl From<Setting> for Contribution {
-    fn from(setting: Setting) -> Self {
-        Self::Setting(setting)
+impl Range {
+    pub const fn new(start: Position, end: Position) -> Self {
+        Self { start, end }
+    }
+
+    /// Nothing but a place.
+    pub const fn at(position: Position) -> Self {
+        Self::new(position, position)
     }
 }
 
-impl From<ToolWindow> for Contribution {
-    fn from(tool_window: ToolWindow) -> Self {
-        Self::ToolWindow(tool_window)
+impl fmt::Display for Range {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}-{}", self.start, self.end)
     }
 }
 
-impl From<Theme> for Contribution {
-    fn from(theme: Theme) -> Self {
-        Self::Theme(theme)
+impl TextEdit {
+    pub fn new(range: Range, new_text: impl Into<String>) -> Self {
+        Self {
+            range,
+            new_text: new_text.into(),
+        }
     }
 }
+
+impl Location {
+    /// The arguments with which the command `editor.open-file` opens the file at this place.
+    pub fn open_arguments(&self) -> Vec<Argument> {
+        let Range { start, end } = self.range;
+        let mut arguments = vec![
+            Argument::new("path", self.path.clone()),
+            Argument::new("line", i64::from(start.line)),
+            Argument::new("character", i64::from(start.character)),
+        ];
+        if start != end {
+            arguments.push(Argument::new("end-line", i64::from(end.line)));
+            arguments.push(Argument::new("end-character", i64::from(end.character)));
+        }
+        arguments
+    }
+}
+
+impl Target {
+    /// What a provider must have to be asked.
+    pub const fn feature(self) -> Feature {
+        match self {
+            Self::Declaration => Feature::Declaration,
+            Self::Implementation => Feature::Implementation,
+            Self::TypeDefinition => Feature::TypeDefinition,
+            Self::Usages => Feature::Usages,
+        }
+    }
+}
+
+impl Message {
+    pub fn new(key: impl Into<String>) -> Self {
+        Self {
+            key: key.into(),
+            arguments: Vec::new(),
+        }
+    }
+
+    /// With `value` in the place of `%{name}`.
+    pub fn with(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
+        self.arguments.push(MessageArgument {
+            name: name.into(),
+            value: value.into(),
+        });
+        self
+    }
+}
+
+impl TreeNode {
+    /// A node without children and with nothing but a label.
+    pub fn new(id: impl Into<String>, label: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            matches: Vec::new(),
+            detail: None,
+            icon: None,
+            expandable: false,
+            expanded: false,
+        }
+    }
+}
+
+/// `Contribution::Command(command)` is `command.into()`, and so on.
+macro_rules! contributions {
+    ($($contribution:ident),* $(,)?) => {
+        $(
+            impl From<$contribution> for Contribution {
+                fn from(contribution: $contribution) -> Self {
+                    Self::$contribution(contribution)
+                }
+            }
+        )*
+    };
+}
+
+contributions!(
+    Command,
+    KeyBinding,
+    Setting,
+    ToolWindow,
+    Theme,
+    DocumentListener,
+    ProjectListener,
+    LanguageProvider,
+    SearchSource,
+    StatusItem,
+    Notification,
+    BackgroundTask,
+    Process,
+    Download,
+);
 
 #[cfg(test)]
 mod tests {
@@ -191,5 +302,49 @@ mod tests {
             (1, 2, 3, 4)
         );
         assert_eq!(Color::rgb(0xffe080), Color::rgba(0xffe080ff));
+    }
+
+    /// The names of the arguments are the ones in `commands.wit`.
+    #[test]
+    fn nav3_a_location_becomes_the_arguments_that_open_it() {
+        let mut location = Location {
+            path: "src/a.ts".into(),
+            range: Range::new(Position::new(3, 14), Position::new(4, 0)),
+        };
+        let named = |location: &Location| {
+            let arguments = location.open_arguments().into_iter();
+            arguments
+                .map(|argument| (argument.name, argument.value))
+                .collect::<Vec<_>>()
+        };
+        let expected = [
+            ("path", Value::from("src/a.ts")),
+            ("line", Value::from(3)),
+            ("character", Value::from(14)),
+            ("end-line", Value::from(4)),
+            ("end-character", Value::from(0)),
+        ];
+        let expected = expected.map(|(name, value)| (name.to_owned(), value));
+        assert_eq!(named(&location), expected);
+        location.range = Range::at(location.range.start);
+        assert_eq!(named(&location), expected[..3]);
+
+        let commands = include_str!("../wit/commands.wit");
+        for (name, _) in &expected {
+            assert!(commands.contains(&format!("`{name}")), "{name}");
+        }
+    }
+
+    #[test]
+    fn nav3_every_target_has_a_feature_of_its_own() {
+        let targets = [
+            (Target::Declaration, Feature::Declaration),
+            (Target::Implementation, Feature::Implementation),
+            (Target::TypeDefinition, Feature::TypeDefinition),
+            (Target::Usages, Feature::Usages),
+        ];
+        for (target, feature) in targets {
+            assert_eq!(target.feature(), feature);
+        }
     }
 }

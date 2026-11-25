@@ -1,0 +1,255 @@
+/// Extension point "language providers": what a plugin knows about the code in some languages. The core
+/// asks, draws the answers and applies the edits. Built-in plugins only.
+///
+/// For a document the core asks the providers of its language that have the feature, in the order they
+/// were registered, until one has something to say: an empty list or an absent value means that it has
+/// not.
+///
+/// A request about a document reaches the plugin when the plugin has handled the events of documents
+/// that came before it. When the answer is not needed any more, the request is cancelled: the future of
+/// the handler is dropped at its next `await`, and the answer goes nowhere. The positions of an answer
+/// belong to the version in the request.
+interface languages {
+  use documents.{document, document-edits};
+  use text.{position, range, span, text-edit};
+
+  record language-provider {
+    id: string,
+    /// See `documents`. At least one.
+    languages: list<string>,
+    features: list<feature>,
+    /// Typing one of these characters, or a letter, a digit or `_` after something else, asks for
+    /// completions; one character each.
+    completion-triggers: list<string>,
+    /// The same for the signature of a function.
+    signature-triggers: list<string>,
+  }
+
+  /// What a provider can be asked, a function of `language-handler` each.
+  enum feature {
+    /// `complete` and `resolve-completion`
+    completion,
+    hover,
+    /// `signatures`
+    signatures,
+    /// `locate` with `declaration`
+    declaration,
+    /// `locate` with `implementation`
+    implementation,
+    /// `locate` with `type-definition`
+    type-definition,
+    /// `locate` with `usages`
+    usages,
+    /// `prepare-rename` and `rename`
+    rename,
+    /// `code-actions` and `resolve-code-action`
+    code-actions,
+    /// `format`
+    formatting,
+    /// `document-symbols`
+    document-symbols,
+  }
+
+  /// What the user asks about.
+  record place {
+    document: document,
+    position: position,
+  }
+
+  record location {
+    path: string,
+    range: range,
+  }
+
+  record completion-list {
+    items: list<completion-item>,
+    /// There are more: ask again when the user types on. Otherwise the core filters this list.
+    incomplete: bool,
+  }
+
+  record completion-item {
+    label: string,
+    kind: symbol-kind,
+    /// Shown after the label: a signature, a type.
+    detail: option<string>,
+    /// Shown at the end of the row: the module it comes from.
+    origin: option<string>,
+    /// What is compared with the word before the caret; absent means the label.
+    filter-text: option<string>,
+    /// The items are ordered by it; absent means the label.
+    sort-text: option<string>,
+    /// What is inserted; absent means the label in the place of the word before the caret.
+    edit: option<text-edit>,
+    /// The one the provider recommends.
+    preselected: bool,
+    deprecated: bool,
+    /// Of the provider, for `resolve-completion`.
+    data: string,
+  }
+
+  /// What is needed only for one item of the list.
+  record completion-details {
+    /// Absent means the one of the item.
+    detail: option<string>,
+    /// Markdown.
+    documentation: option<string>,
+    /// Made together with the one of the item, such as an import. They do not overlap it.
+    additional-edits: list<text-edit>,
+  }
+
+  record hover-text {
+    /// Markdown.
+    contents: string,
+    /// What it is about; absent means the word at the position.
+    range: option<range>,
+  }
+
+  record signature-help {
+    /// Not empty.
+    signatures: list<signature>,
+    /// The index of the one that is called.
+    active-signature: u32,
+    /// The index of the parameter at the caret, if there is one.
+    active-parameter: option<u32>,
+  }
+
+  record signature {
+    label: string,
+    /// Markdown.
+    documentation: option<string>,
+    parameters: list<signature-parameter>,
+  }
+
+  record signature-parameter {
+    /// In the label of the signature.
+    label: span,
+    /// Markdown.
+    documentation: option<string>,
+  }
+
+  /// What `locate` looks for.
+  enum target {
+    declaration,
+    implementation,
+    type-definition,
+    usages,
+  }
+
+  record rename-target {
+    /// The name to change.
+    range: range,
+    /// What the field for the new name shows first.
+    placeholder: string,
+  }
+
+  record code-action {
+    /// In the language of the provider.
+    title: string,
+    kind: code-action-kind,
+    /// The one that is suggested for the problem.
+    preferred: bool,
+    /// Of the provider, for `resolve-code-action`.
+    data: string,
+  }
+
+  enum code-action-kind {
+    quick-fix,
+    refactoring,
+    organize-imports,
+    /// Anything else about the whole file, such as "fix all".
+    source,
+  }
+
+  /// How the file is indented.
+  record indentation {
+    /// Columns.
+    size: u32,
+    tabs: bool,
+  }
+
+  /// The symbols are listed before the ones inside them.
+  record document-symbol {
+    name: string,
+    /// Shown after the name: a signature.
+    detail: option<string>,
+    kind: symbol-kind,
+    /// How many symbols it is inside of.
+    depth: u32,
+    /// The whole symbol.
+    range: range,
+    /// Its name: where the caret goes.
+    selection: range,
+  }
+
+  /// What a name stands for. It decides the icon.
+  enum symbol-kind {
+    file,
+    directory,
+    module,
+    class,
+    %interface,
+    type-alias,
+    %enum,
+    enum-member,
+    function,
+    method,
+    %constructor,
+    property,
+    variable,
+    constant,
+    type-parameter,
+    keyword,
+    /// Everything else.
+    text,
+  }
+}
+
+/// What a plugin with a `language-provider` implements: the functions of the features of its providers;
+/// it answers the other ones with an error. `provider` is the id of the contribution.
+///
+/// The limit is 5 s for what is asked while the user types (`complete`, `resolve-completion`, `hover`,
+/// `signatures`, `document-symbols`) and 30 s for the rest, where the user asked and waits.
+interface language-handler {
+  use documents.{document, document-edits};
+  use errors.{api-error};
+  use languages.{
+    code-action, code-action-kind, completion-details, completion-list, document-symbol, hover-text,
+    indentation, location, place, rename-target, signature-help, target,
+  };
+  use text.{range, text-edit};
+
+  /// `trigger` is the character that the user typed; absent when the user asked or goes on typing a
+  /// word.
+  complete: async func(provider: string, place: place, trigger: option<string>) -> result<completion-list, api-error>;
+
+  /// `data` is the one of an item of the last answer to `complete`.
+  resolve-completion: async func(provider: string, document: document, data: string) -> result<completion-details, api-error>;
+
+  hover: async func(provider: string, place: place) -> result<option<hover-text>, api-error>;
+
+  /// `trigger` as in `complete`. Asked again when the caret moves while the answer is shown.
+  signatures: async func(provider: string, place: place, trigger: option<string>) -> result<option<signature-help>, api-error>;
+
+  /// The usages include the declaration.
+  locate: async func(provider: string, place: place, target: target) -> result<list<location>, api-error>;
+
+  /// Absent if what is there cannot be renamed.
+  prepare-rename: async func(provider: string, place: place) -> result<option<rename-target>, api-error>;
+
+  /// The edits that give it the new name. The core applies them. The error says what is wrong with the
+  /// name: it is shown to the user.
+  rename: async func(provider: string, place: place, new-name: string) -> result<list<document-edits>, api-error>;
+
+  /// What can be done about the range; `kind` limits it to one kind.
+  code-actions: async func(provider: string, document: document, range: range, kind: option<code-action-kind>) -> result<list<code-action>, api-error>;
+
+  /// The edits of an action of the last answer to `code-actions`. The core applies them. Empty if the
+  /// provider did it all with `documents.apply`.
+  resolve-code-action: async func(provider: string, document: document, data: string) -> result<list<document-edits>, api-error>;
+
+  /// The edits that format the document, possibly none. Absent if the provider does not format it: the
+  /// next one is asked.
+  format: async func(provider: string, document: document, indentation: indentation) -> result<option<list<text-edit>>, api-error>;
+
+  document-symbols: async func(provider: string, document: document) -> result<list<document-symbol>, api-error>;
+}

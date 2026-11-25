@@ -7,8 +7,20 @@ use std::{
 
 use crate::{
     api::{
-        commands::Command, keymap::KeyBinding, manifest::Contribution, settings::Setting,
-        themes::Theme, tool_windows::ToolWindow,
+        background::BackgroundTask,
+        commands::Command,
+        downloads::Download,
+        keymap::KeyBinding,
+        languages::LanguageProvider,
+        listeners::{DocumentListener, ProjectListener},
+        manifest::Contribution,
+        notifications::Notification,
+        processes::Process,
+        search::SearchSource,
+        settings::Setting,
+        status_bar::StatusItem,
+        themes::Theme,
+        tool_windows::ToolWindow,
     },
     id::{ContributionId, PluginId},
     point::ExtensionPoint,
@@ -83,119 +95,72 @@ impl<T: Contributed> Table<T> {
     }
 }
 
-#[derive(Default)]
-pub struct Tables {
-    commands: Table<Command>,
-    key_bindings: Table<KeyBinding>,
-    settings: Table<Setting>,
-    tool_windows: Table<ToolWindow>,
-    themes: Table<Theme>,
-}
-
-impl Tables {
-    pub(super) fn insert(
-        &mut self,
-        id: ContributionId,
-        plugin: &PluginId,
-        contribution: Contribution,
-    ) {
-        match contribution {
-            Contribution::Command(value) => self.commands.insert(id, plugin, value),
-            Contribution::KeyBinding(value) => self.key_bindings.insert(id, plugin, value),
-            Contribution::Setting(value) => self.settings.insert(id, plugin, value),
-            Contribution::ToolWindow(value) => self.tool_windows.insert(id, plugin, value),
-            Contribution::Theme(value) => self.themes.insert(id, plugin, value),
+/// The tables of all points: the type of a contribution, its point, its table and its id in the point.
+macro_rules! points {
+    ($($value:ident: $point:ident in $table:ident, $key:expr;)*) => {
+        #[derive(Default)]
+        pub struct Tables {
+            $($table: Table<$value>,)*
         }
-    }
 
-    pub(super) fn remove(&mut self, point: ExtensionPoint, id: ContributionId) {
-        match point {
-            ExtensionPoint::Commands => self.commands.remove(id),
-            ExtensionPoint::KeyBindings => self.key_bindings.remove(id),
-            ExtensionPoint::Settings => self.settings.remove(id),
-            ExtensionPoint::ToolWindows => self.tool_windows.remove(id),
-            ExtensionPoint::Themes => self.themes.remove(id),
+        impl Tables {
+            pub(super) fn insert(
+                &mut self,
+                id: ContributionId,
+                plugin: &PluginId,
+                contribution: Contribution,
+            ) {
+                match contribution {
+                    $(Contribution::$value(value) => self.$table.insert(id, plugin, value),)*
+                }
+            }
+
+            pub(super) fn remove(&mut self, point: ExtensionPoint, id: ContributionId) {
+                match point {
+                    $(ExtensionPoint::$point => self.$table.remove(id),)*
+                }
+            }
+
+            /// The plugin that has this id in the point.
+            pub(super) fn owner(&self, point: ExtensionPoint, key: &str) -> Option<PluginId> {
+                match point {
+                    $(ExtensionPoint::$point => self.$table.owner(key),)*
+                }
+            }
         }
-    }
 
-    /// The plugin that has this id in the point.
-    pub(super) fn owner(&self, point: ExtensionPoint, key: &str) -> Option<PluginId> {
-        match point {
-            ExtensionPoint::Commands => self.commands.owner(key),
-            ExtensionPoint::KeyBindings => self.key_bindings.owner(key),
-            ExtensionPoint::Settings => self.settings.owner(key),
-            ExtensionPoint::ToolWindows => self.tool_windows.owner(key),
-            ExtensionPoint::Themes => self.themes.owner(key),
-        }
-    }
+        $(
+            impl Stored for $value {
+                fn table(tables: &Tables) -> &Table<Self> {
+                    &tables.$table
+                }
+            }
+
+            impl Contributed for $value {
+                const POINT: ExtensionPoint = ExtensionPoint::$point;
+
+                fn key(&self) -> Option<&str> {
+                    let key: fn(&Self) -> Option<&str> = $key;
+                    key(self)
+                }
+            }
+        )*
+    };
 }
 
-impl Stored for Command {
-    fn table(tables: &Tables) -> &Table<Self> {
-        &tables.commands
-    }
-}
-
-impl Contributed for Command {
-    const POINT: ExtensionPoint = ExtensionPoint::Commands;
-
-    fn key(&self) -> Option<&str> {
-        Some(&self.id)
-    }
-}
-
-impl Stored for KeyBinding {
-    fn table(tables: &Tables) -> &Table<Self> {
-        &tables.key_bindings
-    }
-}
-
-impl Contributed for KeyBinding {
-    const POINT: ExtensionPoint = ExtensionPoint::KeyBindings;
-
-    fn key(&self) -> Option<&str> {
-        None
-    }
-}
-
-impl Stored for Setting {
-    fn table(tables: &Tables) -> &Table<Self> {
-        &tables.settings
-    }
-}
-
-impl Contributed for Setting {
-    const POINT: ExtensionPoint = ExtensionPoint::Settings;
-
-    fn key(&self) -> Option<&str> {
-        Some(&self.key)
-    }
-}
-
-impl Stored for ToolWindow {
-    fn table(tables: &Tables) -> &Table<Self> {
-        &tables.tool_windows
-    }
-}
-
-impl Contributed for ToolWindow {
-    const POINT: ExtensionPoint = ExtensionPoint::ToolWindows;
-
-    fn key(&self) -> Option<&str> {
-        Some(&self.id)
-    }
-}
-
-impl Stored for Theme {
-    fn table(tables: &Tables) -> &Table<Self> {
-        &tables.themes
-    }
-}
-
-impl Contributed for Theme {
-    const POINT: ExtensionPoint = ExtensionPoint::Themes;
-
-    fn key(&self) -> Option<&str> {
-        Some(&self.id)
-    }
+points! {
+    Command: Commands in commands, |command| Some(&command.id);
+    KeyBinding: KeyBindings in key_bindings, |_| None;
+    Setting: Settings in settings, |setting| Some(&setting.key);
+    ToolWindow: ToolWindows in tool_windows, |window| Some(&window.id);
+    Theme: Themes in themes, |theme| Some(&theme.id);
+    DocumentListener: DocumentListeners in document_listeners, |_| None;
+    ProjectListener: ProjectListeners in project_listeners, |_| None;
+    LanguageProvider: LanguageProviders in language_providers, |provider| Some(&provider.id);
+    SearchSource: SearchSources in search_sources, |source| Some(&source.id);
+    StatusItem: StatusItems in status_items, |item| Some(&item.id);
+    Notification: Notifications in notifications, |notification| Some(&notification.id);
+    BackgroundTask: BackgroundTasks in background_tasks, |task| Some(&task.id);
+    Process: Processes in processes, |process| Some(&process.id);
+    Download: Downloads in downloads, |download| Some(&download.id);
 }

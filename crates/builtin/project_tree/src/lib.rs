@@ -35,8 +35,8 @@ pub fn plugin(host: Host) -> Plugin {
         manifest: manifest(),
         handlers: Handlers {
             command_handler: Some(tree.clone()),
-            settings_handler: None,
             tool_window_handler: Some(tree),
+            ..Handlers::default()
         },
     }
 }
@@ -45,7 +45,7 @@ fn manifest() -> Manifest {
     Manifest {
         id: "project-tree".into(),
         version: env!("CARGO_PKG_VERSION").into(),
-        api_version: "0.1.0".into(),
+        api_version: "0.2.0".into(),
         contributions: contributions(),
         strings: vec![StringResource {
             locale: "en".into(),
@@ -61,6 +61,7 @@ fn contributions() -> Vec<Contribution> {
             title_key: "tool_windows.project".into(),
             location: Location::Left,
             content: ContentKind::Tree,
+            open_at_start: true,
         }
         .into(),
         Command {
@@ -132,13 +133,13 @@ impl ProjectTree {
 
 /// The id of a node is its path in the project.
 fn node(directory: &str, entry: DirectoryEntry) -> TreeNode {
+    let id = match directory {
+        "" => entry.name.clone(),
+        directory => format!("{directory}/{}", entry.name),
+    };
     TreeNode {
-        id: match directory {
-            "" => entry.name.clone(),
-            directory => format!("{directory}/{}", entry.name),
-        },
-        label: entry.name,
         expandable: entry.kind == EntryKind::Directory,
+        ..TreeNode::new(id, entry.name)
     }
 }
 

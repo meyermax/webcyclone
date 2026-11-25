@@ -1,0 +1,81 @@
+/// Extension point "search sources": where the results of Search Everywhere and of Find in Files come
+/// from.
+interface search {
+  use errors.{api-error};
+  use icons.{icon};
+  use languages.{location};
+  use text.{span};
+
+  record search-source {
+    id: string,
+    kind: search-kind,
+  }
+
+  /// The tabs of Search Everywhere. Find in Files asks the sources of the kind `text`.
+  enum search-kind {
+    files,
+    symbols,
+    actions,
+    text,
+  }
+
+  record search-query {
+    /// For `search.add`.
+    run: u32,
+    /// What the user typed. Not blank.
+    text: string,
+    /// How many results are needed.
+    limit: u32,
+    options: search-options,
+  }
+
+  /// For the kind `text`; the other ones match the way they think best.
+  record search-options {
+    match-case: bool,
+    whole-word: bool,
+    regular-expression: bool,
+    /// Masks of file names, such as `*.ts`; one that starts with `!` leaves files out. Empty means
+    /// every file.
+    files: list<string>,
+  }
+
+  record search-result {
+    /// The name of the file or of the symbol, the title of the action, the line of the text.
+    label: string,
+    /// The parts of the label that match, in order.
+    matches: list<span>,
+    /// Shown after the label: the directory, the symbol it is in.
+    detail: option<string>,
+    icon: option<icon>,
+    /// Of the results of a source the ones with a bigger rank come first, whenever they were added;
+    /// then the ones that were added earlier.
+    rank: s32,
+    target: search-target,
+  }
+
+  /// What choosing a result does.
+  variant search-target {
+    /// Opens the file. The payload is the path.
+    file(string),
+    /// Opens the file at a place. The preview shows it too.
+    location(location),
+    /// Runs the command, without arguments. The payload is the id.
+    command(string),
+  }
+
+  /// Adds results to a search that runs, at most 1000 at once. The answer says whether more are needed:
+  /// not when there are enough of them and not when the search is cancelled. Results that are not needed
+  /// are dropped. Returns at once.
+  add: func(run: u32, results: list<search-result>) -> result<bool, api-error>;
+}
+
+/// What a plugin with search sources implements.
+interface search-handler {
+  use errors.{api-error};
+  use search.{search-query};
+
+  /// Looks for the query and adds the results with `search.add` as it finds them. Ends when there are no
+  /// more. A search that is not needed any more is cancelled: the future is dropped at its next `await`
+  /// and `search.add` answers no. The limit is 60 s.
+  search: async func(source: string, query: search-query) -> result<_, api-error>;
+}

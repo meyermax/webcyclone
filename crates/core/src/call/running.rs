@@ -9,8 +9,9 @@ use async_channel::{Receiver, Sender};
 use futures_lite::future;
 
 use super::{
-    Limits, closed,
+    Calls, Limits, closed,
     events::{Event, Refusal, Turn},
+    notices::Notice,
     threads::{OnThread, Threads},
 };
 use crate::{
@@ -32,8 +33,8 @@ pub(super) type Handle<T> = Box<
 pub(super) struct Running<T> {
     record: Arc<PluginRecord>,
     place: String,
-    /// How long the handler may run.
-    limit: Duration,
+    /// How long the handler may run, if there is a limit.
+    limit: Option<Duration>,
     /// How long the call may wait until the handler starts.
     start_limit: Duration,
     /// How many threads the plugin may take.
@@ -44,6 +45,13 @@ pub(super) struct Running<T> {
     /// Closed when the call ends.
     end: Sender<()>,
     ended: Receiver<()>,
+}
+
+/// How a call that ends gets into the statistics of the plugin.
+enum Counted {
+    AsItIs,
+    /// The error is not the plugin's.
+    AsASuccess,
 }
 
 enum Phase {
@@ -57,7 +65,7 @@ impl<T: Send + 'static> Running<T> {
     pub(super) fn new(
         record: Arc<PluginRecord>,
         place: String,
-        limit: Duration,
+        limit: Option<Duration>,
         limits: &Limits,
         runtime: Arc<dyn Runtime>,
     ) -> (Arc<Self>, Receiver<Result<T, ApiError>>) {
@@ -79,7 +87,17 @@ impl<T: Send + 'static> Running<T> {
     }
 
     /// Calls the handler in a task of its own, as soon as there is a thread for it.
-    pub(super) fn start(self: Arc<Self>, handle: Handle<T>, turn: Option<Turn>) {
+    pub(super) fn start(self: Arc<Self>, handle: Handle<T>) {
+        self.start_in_turn(handle, None, None);
+    }
+
+    /// The same for an event. `loss` is the event for a plugin whose handler does not end by itself.
+    pub(super) fn start_in_turn(
+        self: Arc<Self>,
+        handle: Handle<T>,
+        turn: Option<Turn>,
+        loss: Option<Box<dyn Event>>,
+    ) {
         let number = turn.as_ref().map(Turn::number);
         self.alarm(self.start_limit, move |call| {
             if call.end_if_waiting(|| call.not_started_error()) {
@@ -87,11 +105,23 @@ impl<T: Send + 'static> Running<T> {
             }
         });
         let runtime = self.runtime.clone();
-        runtime.spawn(Box::pin(self.run(handle, turn)));
+        runtime.spawn(Box::pin(self.run(handle, turn, loss)));
+    }
+
+    /// For a request that waits for events: it does not wait longer than a call may.
+    pub(super) fn do_not_wait_long(self: &Arc<Self>) {
+        self.alarm(self.start_limit, |call| {
+            call.end_if_waiting(|| call.busy_error("the events before it are not handled yet"));
+        });
     }
 
     /// `turn` is dropped last, when nothing is left of the handler.
-    async fn run(self: Arc<Self>, handle: Handle<T>, turn: Option<Turn>) {
+    async fn run(
+        self: Arc<Self>,
+        handle: Handle<T>,
+        turn: Option<Turn>,
+        loss: Option<Box<dyn Event>>,
+    ) {
         let number = turn.as_ref().map(Turn::number);
         let threads = self
             .record
@@ -118,13 +148,28 @@ impl<T: Send + 'static> Running<T> {
             }
             Some(Err(panic)) => {
                 self.end(Err(self.panic_error(&panic)));
+                self.record.events.lose(loss);
             }
-            Some(Ok(None)) => {}
-            // The time is up. What has begun is dropped with a thread too: it is foreign code.
-            None if self.had_begun() => handler.discard().await,
-            None => {}
+            // The time is up or the call is cancelled. What has begun is dropped with a thread too: it
+            // is foreign code.
+            None if self.had_begun() => {
+                handler.discard().await;
+                self.record.events.lose(loss);
+            }
+            Some(Ok(None)) | None => self.record.events.lose(loss),
         }
         drop(turn);
+    }
+
+    /// Nobody needs the result. What has begun is dropped at its next `await`, what has not is not
+    /// started. Returns at once: the code of the plugin runs on its own threads.
+    pub(super) fn cancel(&self) {
+        let error = || Err(self.cancelled_error());
+        self.end_if(|_| true, error, Counted::AsASuccess);
+    }
+
+    pub(super) fn is_over(&self) -> bool {
+        matches!(*lock(&self.phase), Phase::Over { .. })
     }
 
     /// Whether the handler may be called now.
@@ -140,8 +185,11 @@ impl<T: Send + 'static> Running<T> {
             }
             *phase = Phase::Running(self.runtime.now());
         }
-        self.alarm(self.limit, move |call| {
-            if call.end(Err(call.timeout_error())) {
+        let Some(limit) = self.limit else {
+            return true;
+        };
+        self.alarm(limit, move |call| {
+            if call.end(Err(call.timeout_error(limit))) {
                 // Without the thread of the handler nothing more happens to it.
                 call.alarm(call.start_limit, move |call| call.give_up(number));
             }
@@ -170,20 +218,21 @@ impl<T: Send + 'static> Running<T> {
         }
     }
 
-    fn refuse(&self, why: Refusal) {
+    pub(super) fn refuse(&self, why: Refusal) {
         self.end_if_waiting(|| match why {
             Refusal::Removed => self.removed_error(),
             Refusal::Stuck => self.stuck_error(),
+            Refusal::TooMany => self.busy_error("too many events wait for the plugin"),
         });
     }
 
     fn end(&self, outcome: Result<T, ApiError>) -> bool {
-        self.end_if(|_| true, || outcome)
+        self.end_if(|_| true, || outcome, Counted::AsItIs)
     }
 
     fn end_if_waiting(&self, error: impl FnOnce() -> ApiError) -> bool {
         let is_waiting = |phase: &Phase| matches!(phase, Phase::Waiting);
-        self.end_if(is_waiting, || Err(error()))
+        self.end_if(is_waiting, || Err(error()), Counted::AsItIs)
     }
 
     /// Whether the call ends with this.
@@ -191,6 +240,7 @@ impl<T: Send + 'static> Running<T> {
         &self,
         condition: impl FnOnce(&Phase) -> bool,
         outcome: impl FnOnce() -> Result<T, ApiError>,
+        counted: Counted,
     ) -> bool {
         let mut phase = lock(&self.phase);
         if !condition(&phase) {
@@ -210,7 +260,14 @@ impl<T: Send + 'static> Running<T> {
             now.saturating_duration_since(started)
         });
         let outcome = outcome();
-        self.record.count_call(time, outcome.as_ref().err());
+        let error = match counted {
+            Counted::AsItIs => outcome.as_ref().err(),
+            Counted::AsASuccess => None,
+        };
+        // A call that was cancelled before it began is none.
+        if had_begun || error.is_some() {
+            self.record.count_call(time, error);
+        }
         // The caller may have dropped the other side.
         let _ = self.result.try_send(outcome);
         self.end.close();
@@ -234,13 +291,10 @@ impl<T: Send + 'static> Running<T> {
         )
     }
 
-    fn timeout_error(&self) -> ApiError {
+    fn timeout_error(&self, limit: Duration) -> ApiError {
         ErrorCode::CallTimeout.error(
             self.place.clone(),
-            format!(
-                "the handler did not answer within {} ms",
-                self.limit.as_millis()
-            ),
+            format!("the handler did not answer within {} ms", limit.as_millis()),
             "an answer within the limit",
             "do less work in the handler; start a command for what takes longer than an event may",
         )
@@ -275,6 +329,15 @@ impl<T: Send + 'static> Running<T> {
         )
     }
 
+    fn cancelled_error(&self) -> ApiError {
+        ErrorCode::CallCancelled.error(
+            self.place.clone(),
+            "the call was cancelled: the answer is not needed any more",
+            "a caller that waits for the answer",
+            "nothing to do",
+        )
+    }
+
     fn removed_error(&self) -> ApiError {
         ErrorCode::CallCancelled.error(
             self.place.clone(),
@@ -302,10 +365,89 @@ pub(super) struct WaitingEvent {
 
 impl Event for WaitingEvent {
     fn start(self: Box<Self>, turn: Turn) {
-        self.call.start(self.handle, Some(turn));
+        self.call.start_in_turn(self.handle, Some(turn), None);
     }
 
     fn refuse(self: Box<Self>, why: Refusal) {
         self.call.refuse(why);
+    }
+}
+
+/// An event about a document or the project. Nobody waits for the end of it.
+pub(super) struct WaitingNotice {
+    calls: Calls,
+    record: Arc<PluginRecord>,
+    call: Arc<Running<()>>,
+    notice: Notice,
+}
+
+impl WaitingNotice {
+    pub(super) fn new(calls: Calls, record: Arc<PluginRecord>, notice: Notice) -> Self {
+        let place = format!("plugin {}, {}", record.info.id, notice.describe());
+        let limit = Some(calls.limits.event);
+        let (call, _) = Running::new(
+            record.clone(),
+            place,
+            limit,
+            &calls.limits,
+            calls.runtime.clone(),
+        );
+        Self {
+            calls,
+            record,
+            call,
+            notice,
+        }
+    }
+}
+
+impl Event for WaitingNotice {
+    fn start(self: Box<Self>, turn: Turn) {
+        let loss = self.loss();
+        let handle: Handle<()> = match self.notice {
+            Notice::Document(event) => {
+                Box::new(move |handlers| Some(handlers.document_handler.as_ref()?.event(event)))
+            }
+            Notice::Project(event) => {
+                Box::new(move |handlers| Some(handlers.project_handler.as_ref()?.event(event)))
+            }
+        };
+        self.call.start_in_turn(handle, Some(turn), loss);
+    }
+
+    fn refuse(self: Box<Self>, why: Refusal) {
+        self.call.refuse(why);
+    }
+
+    fn notice(&mut self) -> Option<&mut Notice> {
+        Some(&mut self.notice)
+    }
+
+    fn loss(&self) -> Option<Box<dyn Event>> {
+        let loss = self.notice.loss()?;
+        let loss = Self::new(self.calls.clone(), self.record.clone(), loss);
+        Some(Box::new(loss))
+    }
+}
+
+/// A request that starts when the plugin has handled the events before it. The events after it do not
+/// wait for it.
+pub(super) struct WaitingRequest<T> {
+    pub(super) call: Arc<Running<T>>,
+    pub(super) handle: Handle<T>,
+}
+
+impl<T: Send + 'static> Event for WaitingRequest<T> {
+    fn start(self: Box<Self>, turn: Turn) {
+        self.call.start(self.handle);
+        drop(turn);
+    }
+
+    fn refuse(self: Box<Self>, why: Refusal) {
+        self.call.refuse(why);
+    }
+
+    fn is_over(&self) -> bool {
+        self.call.is_over()
     }
 }

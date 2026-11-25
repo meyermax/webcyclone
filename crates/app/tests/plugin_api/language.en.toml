@@ -1,0 +1,15 @@
+usages = "Usages"
+
+[commands]
+find-usages = "Find Usages"
+install = "Install Mini Server"
+
+[server]
+missing = "The server of %{language} is not installed"
+install = "Install"
+trust = "Trust Project…"
+
+[status]
+starting = "Mini: starting"
+ready = "Mini %{version}"
+failed = "Mini: not running"

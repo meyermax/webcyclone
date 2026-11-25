@@ -185,28 +185,67 @@ impl Drop for OwnedHandlers {
 /// Handlers nobody needs any more.
 struct Discarded(Handlers);
 
-impl Discarded {
-    fn is_empty(&self) -> bool {
+/// What is done with every handler, so that none is forgotten.
+macro_rules! each_handler {
+    ($handlers:expr, $handler:ident => $do:expr) => {{
         let Handlers {
             command_handler,
             settings_handler,
             tool_window_handler,
-        } = &self.0;
-        command_handler.is_none() && settings_handler.is_none() && tool_window_handler.is_none()
+            document_handler,
+            project_handler,
+            language_handler,
+            search_handler,
+            background_handler,
+        } = $handlers;
+        [
+            {
+                let $handler = command_handler;
+                $do
+            },
+            {
+                let $handler = settings_handler;
+                $do
+            },
+            {
+                let $handler = tool_window_handler;
+                $do
+            },
+            {
+                let $handler = document_handler;
+                $do
+            },
+            {
+                let $handler = project_handler;
+                $do
+            },
+            {
+                let $handler = language_handler;
+                $do
+            },
+            {
+                let $handler = search_handler;
+                $do
+            },
+            {
+                let $handler = background_handler;
+                $do
+            },
+        ]
+    }};
+}
+
+impl Discarded {
+    fn is_empty(&self) -> bool {
+        let empty = each_handler!(&self.0, handler => handler.is_none());
+        empty.into_iter().all(|is_none| is_none)
     }
 }
 
 impl Drop for Discarded {
     fn drop(&mut self) {
         // One by one: a panic of one while another one unwinds would end the process.
-        let Handlers {
-            command_handler,
-            settings_handler,
-            tool_window_handler,
-        } = mem::take(&mut self.0);
-        drop_quietly(command_handler);
-        drop_quietly(settings_handler);
-        drop_quietly(tool_window_handler);
+        each_handler!(mem::take(&mut self.0), handler => drop_quietly(handler));
     }
 }
 

@@ -1,0 +1,339 @@
+//! A host for the plugin under test.
+
+use std::{
+    collections::BTreeMap,
+    path::Path,
+    sync::{Arc, Mutex},
+};
+
+use super::{MemoryDocuments, MemoryDownloads, MemoryProcesses};
+use crate::{
+    api::{
+        BoxFuture, Handlers, Host, Plugin,
+        command_handler::CommandHandler,
+        commands::{Argument, Command, Parameter},
+        errors::ApiError,
+        manifest::{Contribution, Manifest, StringResource},
+        project::{DirectoryEntry, EntryKind, Project},
+        settings::{Setting, Settings},
+        text::{Position, Range},
+        tool_windows::ToolWindows,
+        values::{Value, ValueKind},
+    },
+    call::Calls,
+    id::PluginId,
+    point::TrustLevel,
+    project_paths::ProjectPaths,
+    registry::Registry,
+    runtime::Runtime,
+    services::CoreServices,
+    trust::ProjectTrust,
+};
+
+/// What plugins did with the services that only write it down, in order.
+pub type Log = Arc<Mutex<Vec<String>>>;
+
+/// Reads a log and empties it.
+pub fn take(log: &Log) -> Vec<String> {
+    std::mem::take(&mut log.lock().unwrap())
+}
+
+/// The core with a project in memory and the services for plugins. The core's own plugins are small: the
+/// commands `editor.open-file`, which opens a document and writes itself down, and `app.trust-project`,
+/// which trusts the project.
+pub struct TestHost {
+    pub registry: Registry,
+    pub calls: Calls,
+    pub paths: Arc<ProjectPaths>,
+    pub trust: ProjectTrust,
+    pub services: CoreServices,
+    pub documents: MemoryDocuments,
+    pub processes: MemoryProcesses,
+    pub downloads: MemoryDownloads,
+    pub settings: MemorySettings,
+    /// What plugins did with tool windows, and the files they opened.
+    pub log: Log,
+}
+
+impl TestHost {
+    /// The project is in `/project` and empty.
+    pub fn new(runtime: Arc<dyn Runtime>) -> Self {
+        let registry = Registry::new();
+        let calls = Calls::new(registry.clone(), runtime.clone());
+        Self::with_calls(calls, runtime)
+    }
+
+    /// With limits of its own.
+    pub fn with_calls(calls: Calls, runtime: Arc<dyn Runtime>) -> Self {
+        let registry = calls.registry().clone();
+        let paths = ProjectPaths::new(Path::new("/project")).expect("an absolute path");
+        let paths = Arc::new(paths);
+        let trust = ProjectTrust::new(calls.clone());
+        let host = Self {
+            services: CoreServices::new(&calls, &runtime, paths.clone()),
+            documents: MemoryDocuments::new(calls.clone(), paths.clone()),
+            processes: MemoryProcesses::new(
+                registry.clone(),
+                paths.clone(),
+                trust.clone(),
+                &*runtime,
+            ),
+            downloads: MemoryDownloads::new(registry.clone()),
+            settings: MemorySettings {
+                calls: calls.clone(),
+                values: Arc::default(),
+            },
+            log: Log::default(),
+            registry,
+            calls,
+            paths,
+            trust,
+        };
+        host.register_core();
+        host
+    }
+
+    /// The services for a plugin.
+    pub fn host(&self) -> Host {
+        Host {
+            commands: Arc::new(self.calls.clone()),
+            settings: Arc::new(self.settings.clone()),
+            tool_windows: Arc::new(LoggedToolWindows(self.log.clone())),
+            project: Arc::new(MemoryProject {
+                paths: self.paths.clone(),
+                documents: self.documents.clone(),
+                trust: self.trust.clone(),
+            }),
+            documents: Arc::new(self.documents.clone()),
+            diagnostics: Arc::new(self.services.diagnostics.clone()),
+            search: Arc::new(self.services.search.clone()),
+            status_bar: Arc::new(self.services.status_items.clone()),
+            notifications: Arc::new(self.services.notifications.clone()),
+            background: Arc::new(self.services.background.clone()),
+            processes: Arc::new(self.processes.clone()),
+            downloads: Arc::new(self.downloads.clone()),
+        }
+    }
+
+    /// Registers a plugin the way the application registers the built-in ones.
+    pub fn register(&self, plugin: fn(Host) -> Plugin) -> PluginId {
+        let registered = self
+            .registry
+            .register(plugin(self.host()), TrustLevel::BuiltIn);
+        registered.unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    pub fn take_log(&self) -> Vec<String> {
+        take(&self.log)
+    }
+
+    fn register_core(&self) {
+        let parameter = |name: &str, kind, required| Parameter {
+            name: name.into(),
+            kind,
+            required,
+        };
+        let integer = |name| parameter(name, ValueKind::Integer, false);
+        let command = |id: &str, parameters| -> Contribution {
+            Command {
+                id: id.into(),
+                title_key: "title".into(),
+                condition: None,
+                parameters,
+            }
+            .into()
+        };
+        let open_file = command(
+            "editor.open-file",
+            vec![
+                parameter("path", ValueKind::Text, true),
+                integer("line"),
+                integer("character"),
+                integer("end-line"),
+                integer("end-character"),
+            ],
+        );
+        let trust_project = command("app.trust-project", Vec::new());
+        for (id, contribution) in [("editor", open_file), ("app", trust_project)] {
+            let plugin = Plugin {
+                manifest: Manifest {
+                    id: id.into(),
+                    version: "0.1.0".into(),
+                    api_version: crate::api::VERSION.into(),
+                    contributions: vec![contribution],
+                    strings: vec![StringResource {
+                        locale: "en".into(),
+                        toml: "title = \"Title\"".into(),
+                    }],
+                },
+                handlers: Handlers {
+                    command_handler: Some(Arc::new(CoreCommands {
+                        paths: self.paths.clone(),
+                        documents: self.documents.clone(),
+                        trust: self.trust.clone(),
+                        log: self.log.clone(),
+                    })),
+                    ..Handlers::default()
+                },
+            };
+            let registered = self.registry.register(plugin, TrustLevel::BuiltIn);
+            registered.expect("the plugins of the core are correct");
+        }
+    }
+}
+
+struct CoreCommands {
+    paths: Arc<ProjectPaths>,
+    documents: MemoryDocuments,
+    trust: ProjectTrust,
+    log: Log,
+}
+
+impl CoreCommands {
+    fn open_file(&self, args: Vec<Argument>) -> Result<(), ApiError> {
+        let mut path = String::new();
+        let mut numbers = BTreeMap::new();
+        for Argument { name, value } in args {
+            match value {
+                Value::Text(text) => path = self.paths.name(&text)?,
+                Value::Integer(number) => {
+                    numbers.insert(name, u32::try_from(number).unwrap_or_default());
+                }
+                other => panic!("the core checked the arguments: {other:?}"),
+            }
+        }
+        let number = |name: &str| numbers.get(name).copied();
+        let start = number("line").map(|line| {
+            let character = number("character").unwrap_or_default();
+            Position::new(line, character)
+        });
+        let end = number("end-line").map(|line| {
+            let character = number("end-character").unwrap_or_default();
+            Position::new(line, character)
+        });
+        self.documents.open(&path);
+        let mut line = format!("open {path}");
+        if let Some(start) = start {
+            let range = Range::new(start, end.unwrap_or(start));
+            self.documents.select(range);
+            line.push_str(&format!(" {range}"));
+        }
+        self.log.lock().unwrap().push(line);
+        Ok(())
+    }
+}
+
+impl CommandHandler for CoreCommands {
+    fn run(&self, command: String, args: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async move {
+            match command.as_str() {
+                "editor.open-file" => self.open_file(args),
+                _ => {
+                    self.trust.set(true);
+                    Ok(())
+                }
+            }
+        })
+    }
+}
+
+/// The default values of the registered settings and the values a test sets. A clone is the same settings.
+#[derive(Clone)]
+pub struct MemorySettings {
+    calls: Calls,
+    values: Arc<Mutex<BTreeMap<String, Value>>>,
+}
+
+impl MemorySettings {
+    /// Changes a setting and tells the plugin that has it.
+    pub fn set(&self, key: &str, value: impl Into<Value>) {
+        let value = value.into();
+        self.values
+            .lock()
+            .unwrap()
+            .insert(key.to_owned(), value.clone());
+        let changed = self.calls.setting_changed(key, value);
+        changed.expect("a registered setting").detach();
+    }
+}
+
+impl Settings for MemorySettings {
+    fn get(&self, key: String) -> Result<Value, ApiError> {
+        if let Some(value) = self.values.lock().unwrap().get(&key) {
+            return Ok(value.clone());
+        }
+        let entry = self.calls.registry().find::<Setting>(&key);
+        Ok(entry.expect("a registered setting").value.default.clone())
+    }
+}
+
+struct LoggedToolWindows(Log);
+
+impl LoggedToolWindows {
+    fn write(&self, line: String) -> Result<(), ApiError> {
+        self.0.lock().unwrap().push(line);
+        Ok(())
+    }
+}
+
+impl ToolWindows for LoggedToolWindows {
+    fn refresh(&self, window: String, parent: Option<String>) -> Result<(), ApiError> {
+        match parent {
+            Some(parent) => self.write(format!("refresh {window} {parent}")),
+            None => self.write(format!("refresh {window}")),
+        }
+    }
+
+    fn show(&self, window: String, focus: bool) -> Result<(), ApiError> {
+        let how = if focus { " with focus" } else { "" };
+        self.write(format!("show {window}{how}"))
+    }
+
+    fn toggle(&self, window: String) -> Result<(), ApiError> {
+        self.write(format!("toggle {window}"))
+    }
+}
+
+/// The project whose files are the ones of [`MemoryDocuments`].
+pub struct MemoryProject {
+    paths: Arc<ProjectPaths>,
+    documents: MemoryDocuments,
+    trust: ProjectTrust,
+}
+
+impl Project for MemoryProject {
+    fn root(&self) -> String {
+        self.paths.root().to_string_lossy().into_owned()
+    }
+
+    fn read_directory(&self, path: String) -> BoxFuture<'_, Result<Vec<DirectoryEntry>, ApiError>> {
+        Box::pin(async move {
+            self.paths.resolve(&path)?;
+            let prefix = match path.as_str() {
+                "" => String::new(),
+                path => format!("{path}/"),
+            };
+            let mut entries = BTreeMap::new();
+            let files = self.documents.files().into_iter();
+            for file in files.filter(|file| !Path::new(file).is_absolute()) {
+                if let Some(rest) = file.strip_prefix(&prefix) {
+                    let (name, kind) = match rest.split_once('/') {
+                        Some((name, _)) => (name, EntryKind::Directory),
+                        None => (rest, EntryKind::File),
+                    };
+                    entries.insert(name.to_owned(), kind);
+                }
+            }
+            let entries = entries.into_iter().map(|(name, kind)| DirectoryEntry {
+                name,
+                kind,
+                symbolic_link: false,
+            });
+            Ok(entries.collect())
+        })
+    }
+
+    fn is_trusted(&self) -> bool {
+        self.trust.is_trusted()
+    }
+}

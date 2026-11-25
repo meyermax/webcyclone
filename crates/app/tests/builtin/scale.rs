@@ -17,9 +17,9 @@ use std::{
 
 use gpui_kit::{BackgroundExecutor, ThreadedDispatcher};
 use webcyclone_core::{
-    Calls, Limits, LocalProject, Registry, Runtime as _, TrustLevel,
+    Calls, Limits, LocalProject, NotConnected, Registry, Runtime as _, TrustLevel,
     api::{
-        BoxFuture, Host,
+        BoxFuture,
         errors::ApiError,
         project::Project as _,
         settings::Settings,
@@ -112,6 +112,10 @@ impl ToolWindows for Nothing {
         unreachable!()
     }
 
+    fn show(&self, _: String, _: bool) -> Result<(), ApiError> {
+        unreachable!()
+    }
+
     fn toggle(&self, _: String) -> Result<(), ApiError> {
         unreachable!()
     }
@@ -131,12 +135,12 @@ impl Tree {
         let registry = Registry::new();
         let calls = Calls::new(registry.clone(), runtime.clone());
         let project = Arc::new(LocalProject::new(root, runtime.clone()).unwrap());
-        let host = Host {
-            commands: Arc::new(calls.clone()),
-            settings: Arc::new(Nothing),
-            tool_windows: Arc::new(Nothing),
-            project: project.clone(),
-        };
+        let host = NotConnected::host(
+            Arc::new(calls.clone()),
+            Arc::new(Nothing),
+            Arc::new(Nothing),
+            project.clone(),
+        );
         let plugin = webcyclone_builtin_project_tree::plugin(host);
         registry.register(plugin, TrustLevel::BuiltIn).unwrap();
         Self {

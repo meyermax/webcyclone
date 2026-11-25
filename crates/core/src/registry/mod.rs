@@ -10,6 +10,7 @@ use crate::{
         Plugin,
         errors::ApiError,
         manifest::{Contribution, Manifest},
+        texts::Message,
     },
     error::ErrorCode,
     guard::guarded,
@@ -17,7 +18,7 @@ use crate::{
     lock,
     point::{ExtensionPoint, TrustLevel},
     runtime::Runtime,
-    strings::Strings,
+    strings::{self, Strings},
 };
 
 mod check;
@@ -258,6 +259,22 @@ impl Registry {
         text.unwrap_or(key).to_owned()
     }
 
+    /// The text of a message of a plugin in a language, with its arguments.
+    pub fn message(&self, plugin: &str, message: &Message, locale: &str) -> String {
+        strings::substitute(&self.text(plugin, &message.key, locale), &message.arguments)
+    }
+
+    /// Whether the plugin has the text of a message (QA-4).
+    pub(crate) fn check_message(
+        &self,
+        plugin: &str,
+        message: &Message,
+        place: &str,
+    ) -> Result<(), ApiError> {
+        let record = self.record(plugin)?;
+        check::text(&record, place, &message.key)
+    }
+
     /// The changes from now on.
     pub fn subscribe(&self) -> Changes {
         lock(&self.state).subscribers.add()
@@ -273,6 +290,13 @@ impl Registry {
     pub(crate) fn look_up_by_id<T: Contributed>(&self, id: ContributionId) -> Option<Found<T>> {
         let state = lock(&self.state);
         state.found(T::table(&state.tables).get(id)?)
+    }
+
+    /// Everything contributed to a point together with the plugins, in the order it was added.
+    pub(crate) fn look_up_all<T: Contributed>(&self) -> Vec<Found<T>> {
+        let state = lock(&self.state);
+        let entries = T::table(&state.tables).all().into_iter();
+        entries.filter_map(|entry| state.found(entry)).collect()
     }
 
     /// The first one stays.

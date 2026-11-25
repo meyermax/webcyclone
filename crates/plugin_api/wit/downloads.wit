@@ -1,0 +1,32 @@
+/// Extension point "downloads": files that the application gets from a pinned place (SEC-3). Built-in
+/// plugins only.
+///
+/// PL-14: the hosts a plugin may reach are in its manifest (stage 4).
+interface downloads {
+  use errors.{api-error};
+
+  record download {
+    id: string,
+    /// Starts with `https://`.
+    url: string,
+    /// Of the file, in base64, as npm writes it: 88 characters.
+    sha512: string,
+    content: download-content,
+  }
+
+  enum download-content {
+    /// Stays as it is.
+    file,
+    /// Is unpacked.
+    tar-gz,
+  }
+
+  /// The absolute path of the directory with what was downloaded: the file or what was in the archive.
+  /// Downloads it if it is not there. Nothing is unpacked or kept before the checksum is compared
+  /// (`downloads.checksum`). It may take minutes: call it from a background task. A call that is dropped
+  /// stops the download.
+  fetch: async func(download: string) -> result<string, api-error>;
+
+  /// The same directory if it is downloaded already. Does not use the network.
+  find: async func(download: string) -> result<option<string>, api-error>;
+}

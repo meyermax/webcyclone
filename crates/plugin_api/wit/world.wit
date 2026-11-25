@@ -16,12 +16,22 @@
 ///   `acme` and `acme.hello` cannot be registered together, `acme.hello` and `acme.bye` can.
 /// - Texts. What a user reads is a key of the plugin's string resources (`manifest.strings`), never
 ///   a literal. Names that come from data, such as file names in a tree, are passed as they are.
+/// - Positions have one unit: a line and UTF-16 code units, see `text`. Paths: see `documents`.
+/// - What a plugin does with a service belongs to a contribution, which is named in the call: the status
+///   of a status item, the diagnostics of a language provider, a process. It ends with the contribution.
 /// - Functions marked `async` may take time. The core never waits for them while it handles input
 ///   or draws a frame (AR-4). The other functions answer at once from memory.
-/// - Handlers have limits: 50 ms for an event, 5 s for a command or a content request. A call
-///   that takes longer is cancelled and ends with an error. Events reach a plugin one at a
-///   time in the order they happened: the next one comes when nothing is left of the handler of the
-///   last one, after a timeout too. Commands and content requests may run at the same time.
+/// - Handlers have limits: 50 ms for an event, 5 s for a command or a content request, more for a
+///   request where it says so. A call that takes longer is cancelled and ends with an error. Events
+///   reach a plugin one at a time in the order they happened: the next one comes when nothing is left of
+///   the handler of the last one, after a timeout too. Commands and requests may run at the same time.
+/// - Events do not pile up. While one is handled, changes of the same document are joined, and so are
+///   changes of files. When more than 1000 events wait, when a handler does not return, and when it
+///   does not end within its limit or panics, the plugin gets one event that says that some are lost
+///   (`document-event.lost`, `project-event.rescan`) and takes what it needs from the services.
+/// - A request to a language provider or a search source that is not needed any more is cancelled: its
+///   future is dropped at its next `await`, and it is not started if it has not begun. That is not an
+///   error of the plugin.
 /// - Handlers do not block their threads. The ones of a plugin may take two threads at the same time,
 ///   or one on a machine with one or two processors; a handler that waits at an `await` takes none.
 ///   A call whose handler cannot be started within 5 s ends with an error without being started, and
@@ -31,19 +41,37 @@
 /// - Permissions (PL-14) are checked where a call of a third-party plugin enters the host, before
 ///   it reaches a service. Stage 4 adds the check; the functions that need it are marked below.
 ///
-/// Versions follow semver (PL-4). Before 1.0 a minor version may break the contract.
-package webcyclone:plugin@0.1.0;
+/// Versions follow semver (PL-4). Before 1.0 a minor version may break the contract; what changed and
+/// how to migrate is in `crates/plugin_api/CHANGELOG.md`.
+package webcyclone:plugin@0.2.0;
 
 /// What a plugin calls (imports) and what it implements (exports).
 world plugin {
   import errors;
   import values;
+  import text;
+  import texts;
+  import icons;
+  import languages;
   import commands;
   import settings;
   import tool-windows;
   import project;
+  import documents;
+  import diagnostics;
+  import search;
+  import status-bar;
+  import notifications;
+  import background;
+  import processes;
+  import downloads;
 
   export command-handler;
   export settings-handler;
   export tool-window-handler;
+  export document-handler;
+  export project-handler;
+  export language-handler;
+  export search-handler;
+  export background-handler;
 }

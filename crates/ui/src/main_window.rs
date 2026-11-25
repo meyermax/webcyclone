@@ -32,7 +32,7 @@ use crate::{
     key_contexts,
     messages::{MessageCards, MessageRequests},
     plugin::FindActionRequests,
-    tool_windows::{Pending, ToolWindowPanel, ToolWindowRequests},
+    tool_windows::{Move, Pending, ToolWindowPanel, ToolWindowRequests},
 };
 
 /// Element id of the root view.
@@ -389,8 +389,41 @@ impl MainWindow {
                 panel.update(cx, |panel, cx| panel.refresh(refresh, cx));
             }
         }
-        for id in &pending.toggles {
-            self.toggle_tool_window(id, window, cx);
+        for request in &pending.moves {
+            match request {
+                Move::Show { window: id, focus } => {
+                    self.show_tool_window(id, *focus, window, cx);
+                }
+                Move::Toggle(id) => self.toggle_tool_window(id, window, cx),
+            }
+        }
+    }
+
+    /// Shows a tool window; the focus moves to it only if the plugin wants that.
+    fn show_tool_window(
+        &mut self,
+        id: &str,
+        focus: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if focus {
+            self.close_find_action(window, cx);
+        }
+        let Some(shown) = self.find_tool_window(id, cx) else {
+            return;
+        };
+        let placement = shown.placement;
+        let panel = shown.panel_id();
+        let handle = shown.focus(cx);
+        self.dock.update(cx, |dock, cx| {
+            dock.select_panel(panel, window, cx);
+            if !dock.is_dock_open(placement) {
+                dock.toggle_dock(placement, window, cx);
+            }
+        });
+        if focus {
+            window.focus(&handle, cx);
         }
     }
 

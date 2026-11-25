@@ -1,8 +1,10 @@
 //! The plugin API end to end: a built-in plugin, the registry and the calls on the executor of GPUI.
 
+mod contract;
 mod gpui_runtime;
 mod guide;
 mod host;
+mod language;
 mod sample;
 
 use std::{

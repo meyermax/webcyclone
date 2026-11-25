@@ -26,6 +26,7 @@ pub fn tool_window(id: &str, location: Location, content: ContentKind) -> ToolWi
         title_key: id.replace("sample.", "tool_windows."),
         location,
         content,
+        open_at_start: true,
     }
 }
 
@@ -109,7 +110,7 @@ pub fn plugin(sample: Arc<Sample>, contributions: Vec<Contribution>) -> Plugin {
         manifest: Manifest {
             id: "sample".into(),
             version: "0.1.0".into(),
-            api_version: "0.1.0".into(),
+            api_version: "0.2.0".into(),
             contributions,
             strings: vec![StringResource {
                 locale: "en".into(),
@@ -134,9 +135,8 @@ impl ToolWindowHandler for Sample {
             self.log(format!("tree {parent}").trim_end().to_owned());
             let nodes = self.answer(window, &parent).give().await?;
             let nodes = nodes.into_iter().map(|id| TreeNode {
-                label: label(&id),
                 expandable: id.ends_with('/'),
-                id,
+                ..TreeNode::new(id.clone(), label(&id))
             });
             Ok(nodes.collect())
         })

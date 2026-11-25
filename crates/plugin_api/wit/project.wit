@@ -1,7 +1,4 @@
 /// The open project.
-///
-/// Paths are relative to the root of the project, with `/` between the names and without `.` and
-/// `..`; the root itself is the empty string.
 interface project {
   use errors.{api-error};
 
@@ -19,12 +16,51 @@ interface project {
     symbolic-link: bool,
   }
 
-  /// The absolute path of the root, for showing to the user.
+  /// Something that happened to the project, see `project-handler.event`.
+  variant project-event {
+    /// Whether the project is trusted now.
+    trust-changed(bool),
+    /// Files and directories changed on the disk, whoever changed them. What is inside `.git` is left
+    /// out. The plugin may have seen some of it already.
+    files-changed(list<file-change>),
+    /// Too much changed to list it, or some events did not reach the plugin: read what you need again,
+    /// `is-trusted` too.
+    rescan,
+  }
+
+  record file-change {
+    path: string,
+    kind: change-kind,
+  }
+
+  enum change-kind {
+    /// For a directory its contents are new too.
+    created,
+    changed,
+    /// For a directory its contents are gone too.
+    deleted,
+  }
+
+  /// The absolute path of the root, as the system writes it.
   root: func() -> string;
 
-  /// The entries of a directory, without its subdirectories' content, in no particular order.
-  /// Entries whose names are not Unicode are left out.
+  /// The entries of a directory of the project, without its subdirectories' content, in no particular
+  /// order. The root is the empty path. Entries whose names are not Unicode are left out.
   ///
   /// PL-14: the permission to read files is checked here (stage 4).
   read-directory: async func(path: string) -> result<list<directory-entry>, api-error>;
+
+  /// Whether the user said that the project is trusted (SEC-2). A plugin runs nothing that the project
+  /// brings, such as its programs and its scripts, while it is not. The command `app.trust-project`
+  /// asks the user.
+  is-trusted: func() -> bool;
+}
+
+/// What a plugin with a `project-listener` implements.
+interface project-handler {
+  use errors.{api-error};
+  use project.{project-event};
+
+  /// Event: something happened to the project. The limit is 50 ms.
+  event: async func(event: project-event) -> result<_, api-error>;
 }

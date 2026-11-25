@@ -1,0 +1,383 @@
+//! Questions to language providers (`languages.wit`).
+
+use std::{sync::Arc, time::Duration};
+
+use super::{Calls, Request, Started, running::Handle};
+use crate::{
+    api::{
+        BoxFuture, Handlers,
+        documents::{Document, DocumentEdits},
+        errors::ApiError,
+        language_handler::LanguageHandler,
+        languages::{
+            CodeAction, CodeActionKind, CompletionDetails, CompletionList, DocumentSymbol, Feature,
+            HoverText, Indentation, LanguageProvider, Location, Place, RenameTarget, SignatureHelp,
+            Target,
+        },
+        text::{Position, Range, TextEdit},
+    },
+    error::ErrorCode,
+    registry::Found,
+};
+
+/// What a provider said. Details are asked of the same one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Answer<T> {
+    pub provider: String,
+    pub value: T,
+}
+
+/// An answer that may say nothing: then the next provider is asked.
+trait Reply: Send + 'static {
+    type Said: Send + 'static;
+
+    fn said(self) -> Option<Self::Said>;
+}
+
+impl<T: Send + 'static> Reply for Option<T> {
+    type Said = T;
+
+    fn said(self) -> Option<T> {
+        self
+    }
+}
+
+impl<T: Send + 'static> Reply for Vec<T> {
+    type Said = Self;
+
+    fn said(self) -> Option<Self> {
+        (!self.is_empty()).then_some(self)
+    }
+}
+
+impl Reply for CompletionList {
+    type Said = Self;
+
+    fn said(self) -> Option<Self> {
+        (!self.items.is_empty() || self.incomplete).then_some(self)
+    }
+}
+
+/// Asks a handler, possibly several times: one provider after another.
+type Ask<T> = Arc<
+    dyn for<'a> Fn(&'a dyn LanguageHandler, String) -> BoxFuture<'a, Result<T, ApiError>>
+        + Send
+        + Sync,
+>;
+
+/// Makes a closure one that answers for any lifetime of the handler.
+fn ask<T, F>(ask: F) -> Ask<T>
+where
+    F: for<'a> Fn(&'a dyn LanguageHandler, String) -> BoxFuture<'a, Result<T, ApiError>>
+        + Send
+        + Sync
+        + 'static,
+{
+    Arc::new(ask)
+}
+
+/// The requests start when the plugins have handled the events of documents before them, and they are
+/// cancelled when they are dropped. `None` means that no provider has anything to say; the error of a
+/// method means that there is no provider at all.
+///
+/// The positions of an answer belong to the version of the document that was passed: whoever asked
+/// compares it with the current one.
+impl Calls {
+    /// Whether a provider of the language has the feature.
+    pub fn has_feature(&self, language: &str, feature: Feature) -> bool {
+        !self.providers(language, feature).is_empty()
+    }
+
+    /// The characters that, when they are typed in this language, ask for completions, and the ones that
+    /// ask for signatures.
+    pub fn triggers(&self, language: &str, feature: Feature) -> Vec<String> {
+        let mut triggers = Vec::new();
+        for found in self.providers(language, feature) {
+            let provider = &found.entry.value;
+            let of_provider = match feature {
+                Feature::Completion => &provider.completion_triggers,
+                Feature::Signatures => &provider.signature_triggers,
+                _ => continue,
+            };
+            for trigger in of_provider {
+                if !triggers.contains(trigger) {
+                    triggers.push(trigger.clone());
+                }
+            }
+        }
+        triggers
+    }
+
+    pub fn complete(
+        &self,
+        document: &Document,
+        position: Position,
+        trigger: Option<String>,
+    ) -> Result<Request<Option<Answer<CompletionList>>>, ApiError> {
+        let place = place(document, position);
+        self.ask_in_turn(
+            document,
+            Feature::Completion,
+            self.limits.suggestion,
+            ask(move |handler, provider| {
+                handler.complete(provider, place.clone(), trigger.clone())
+            }),
+        )
+    }
+
+    /// The details of an item of the last answer of the provider.
+    pub fn resolve_completion(
+        &self,
+        provider: &str,
+        document: &Document,
+        data: &str,
+    ) -> Result<Request<CompletionDetails>, ApiError> {
+        let (document, data) = (document.clone(), data.to_owned());
+        self.ask_one(
+            provider,
+            self.limits.suggestion,
+            ask(move |handler, provider| {
+                handler.resolve_completion(provider, document.clone(), data.clone())
+            }),
+        )
+    }
+
+    pub fn hover(
+        &self,
+        document: &Document,
+        position: Position,
+    ) -> Result<Request<Option<Answer<HoverText>>>, ApiError> {
+        let place = place(document, position);
+        self.ask_in_turn(
+            document,
+            Feature::Hover,
+            self.limits.suggestion,
+            ask(move |handler, provider| handler.hover(provider, place.clone())),
+        )
+    }
+
+    pub fn signatures(
+        &self,
+        document: &Document,
+        position: Position,
+        trigger: Option<String>,
+    ) -> Result<Request<Option<Answer<SignatureHelp>>>, ApiError> {
+        let place = place(document, position);
+        self.ask_in_turn(
+            document,
+            Feature::Signatures,
+            self.limits.suggestion,
+            ask(move |handler, provider| {
+                handler.signatures(provider, place.clone(), trigger.clone())
+            }),
+        )
+    }
+
+    pub fn locate(
+        &self,
+        document: &Document,
+        position: Position,
+        target: Target,
+    ) -> Result<Request<Option<Answer<Vec<Location>>>>, ApiError> {
+        let place = place(document, position);
+        self.ask_in_turn(
+            document,
+            target.feature(),
+            self.limits.answer,
+            ask(move |handler, provider| handler.locate(provider, place.clone(), target)),
+        )
+    }
+
+    /// What would be renamed. The provider that says so is the one to ask for the edits.
+    pub fn prepare_rename(
+        &self,
+        document: &Document,
+        position: Position,
+    ) -> Result<Request<Option<Answer<RenameTarget>>>, ApiError> {
+        let place = place(document, position);
+        self.ask_in_turn(
+            document,
+            Feature::Rename,
+            self.limits.answer,
+            ask(move |handler, provider| handler.prepare_rename(provider, place.clone())),
+        )
+    }
+
+    /// The edits that rename, for `documents.apply`.
+    pub fn rename(
+        &self,
+        provider: &str,
+        document: &Document,
+        position: Position,
+        new_name: &str,
+    ) -> Result<Request<Vec<DocumentEdits>>, ApiError> {
+        let (place, new_name) = (place(document, position), new_name.to_owned());
+        self.ask_one(
+            provider,
+            self.limits.answer,
+            ask(move |handler, provider| handler.rename(provider, place.clone(), new_name.clone())),
+        )
+    }
+
+    pub fn code_actions(
+        &self,
+        document: &Document,
+        range: Range,
+        kind: Option<CodeActionKind>,
+    ) -> Result<Request<Option<Answer<Vec<CodeAction>>>>, ApiError> {
+        let asked = document.clone();
+        self.ask_in_turn(
+            document,
+            Feature::CodeActions,
+            self.limits.answer,
+            ask(move |handler, provider| {
+                handler.code_actions(provider, asked.clone(), range, kind)
+            }),
+        )
+    }
+
+    /// The edits of an action of the last answer of the provider, for `documents.apply`.
+    pub fn resolve_code_action(
+        &self,
+        provider: &str,
+        document: &Document,
+        data: &str,
+    ) -> Result<Request<Vec<DocumentEdits>>, ApiError> {
+        let (document, data) = (document.clone(), data.to_owned());
+        self.ask_one(
+            provider,
+            self.limits.answer,
+            ask(move |handler, provider| {
+                handler.resolve_code_action(provider, document.clone(), data.clone())
+            }),
+        )
+    }
+
+    /// The edits that format the document, for `documents.apply`. No edits are an answer too: there is
+    /// nothing to change.
+    pub fn format(
+        &self,
+        document: &Document,
+        indentation: Indentation,
+    ) -> Result<Request<Option<Answer<Vec<TextEdit>>>>, ApiError> {
+        let asked = document.clone();
+        self.ask_in_turn(
+            document,
+            Feature::Formatting,
+            self.limits.answer,
+            ask(move |handler, provider| handler.format(provider, asked.clone(), indentation)),
+        )
+    }
+
+    pub fn document_symbols(
+        &self,
+        document: &Document,
+    ) -> Result<Request<Option<Answer<Vec<DocumentSymbol>>>>, ApiError> {
+        let asked = document.clone();
+        self.ask_in_turn(
+            document,
+            Feature::DocumentSymbols,
+            self.limits.suggestion,
+            ask(move |handler, provider| handler.document_symbols(provider, asked.clone())),
+        )
+    }
+
+    /// The providers that may be asked, in the order they were registered.
+    fn providers(&self, language: &str, feature: Feature) -> Vec<Found<LanguageProvider>> {
+        let mut providers = self.registry.look_up_all::<LanguageProvider>();
+        providers.retain(|found| {
+            let provider = &found.entry.value;
+            provider.languages.iter().any(|own| own == language)
+                && provider.features.contains(&feature)
+        });
+        providers
+    }
+
+    /// Asks the providers until one has something to say. An error of one does not hide the next one.
+    fn ask_in_turn<T: Reply>(
+        &self,
+        document: &Document,
+        feature: Feature,
+        limit: Duration,
+        ask: Ask<T>,
+    ) -> Result<Request<Option<Answer<T::Said>>>, ApiError> {
+        let mut providers = self.providers(&document.language, feature).into_iter();
+        let Some(first) = providers.next() else {
+            return Err(ErrorCode::LanguagesNoProvider.error(
+                format!("document {}", document.path),
+                format!(
+                    "no plugin has the feature {feature:?} for the language `{}`",
+                    document.language
+                ),
+                "a language provider with the feature",
+                "enable the plugin for the language",
+            ));
+        };
+        // Now, not when the request is polled: it has its place among the events.
+        let mut started = self.question(first, limit, &ask);
+        let calls = self.clone();
+        Ok(Request(Box::pin(async move {
+            let mut failure = None;
+            loop {
+                let (provider, question) = started;
+                match question.await {
+                    Ok(reply) => {
+                        if let Some(value) = reply.said() {
+                            return Ok(Some(Answer { provider, value }));
+                        }
+                    }
+                    Err(error) => failure = failure.or(Some(error)),
+                }
+                let Some(next) = providers.next() else {
+                    return failure.map_or(Ok(None), Err);
+                };
+                started = calls.question(next, limit, &ask);
+            }
+        })))
+    }
+
+    fn ask_one<T: Send + 'static>(
+        &self,
+        provider: &str,
+        limit: Duration,
+        ask: Ask<T>,
+    ) -> Result<Request<T>, ApiError> {
+        let found = self.registry.look_up::<LanguageProvider>(provider);
+        let found = found.ok_or_else(|| unknown_provider(provider))?;
+        let (_, question) = self.question(found, limit, &ask);
+        Ok(question.request())
+    }
+
+    fn question<T: Send + 'static>(
+        &self,
+        provider: Found<LanguageProvider>,
+        limit: Duration,
+        ask: &Ask<T>,
+    ) -> (String, Started<T>) {
+        let Found { entry, record } = provider;
+        let id = entry.value.id.clone();
+        let place = format!("plugin {}, language provider {id}", entry.plugin);
+        let (ask, provider) = (ask.clone(), id.clone());
+        let handle: Handle<T> = Box::new(move |handlers: &Handlers| {
+            let handler = handlers.language_handler.as_ref()?;
+            Some(ask(&**handler, provider))
+        });
+        (id, self.started_after_events(record, place, limit, handle))
+    }
+}
+
+fn place(document: &Document, position: Position) -> Place {
+    Place {
+        document: document.clone(),
+        position,
+    }
+}
+
+pub(crate) fn unknown_provider(provider: &str) -> ApiError {
+    ErrorCode::LanguagesUnknownProvider.error(
+        format!("language provider {provider}"),
+        "there is no such language provider",
+        "the id of a registered language provider",
+        "correct the id or enable the plugin that has the provider",
+    )
+}

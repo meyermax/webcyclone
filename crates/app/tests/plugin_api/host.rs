@@ -6,7 +6,7 @@ use std::{
 };
 
 use webcyclone_core::{
-    Calls, Registry, TrustLevel,
+    Calls, NotConnected, Registry, TrustLevel,
     api::{
         BoxFuture, Handlers, Host, Plugin,
         command_handler::CommandHandler,
@@ -29,15 +29,16 @@ pub fn take(log: &Log) -> Vec<String> {
 
 /// The services for plugins; everything goes to `log`.
 pub fn host(calls: &Calls, project: MemoryProject, settings: &MemorySettings, log: &Log) -> Host {
-    Host {
-        commands: Arc::new(calls.clone()),
-        settings: Arc::new(settings.clone()),
-        tool_windows: Arc::new(LoggedToolWindows(log.clone())),
-        project: Arc::new(MemoryProject {
-            log: log.clone(),
-            ..project
-        }),
-    }
+    let project = MemoryProject {
+        log: log.clone(),
+        ..project
+    };
+    NotConnected::host(
+        Arc::new(calls.clone()),
+        Arc::new(settings.clone()),
+        Arc::new(LoggedToolWindows(log.clone())),
+        Arc::new(project),
+    )
 }
 
 /// The default values of the registered settings and the values a test set.
@@ -66,6 +67,12 @@ impl ToolWindows for LoggedToolWindows {
         Ok(())
     }
 
+    fn show(&self, window: String, focus: bool) -> Result<(), ApiError> {
+        let mut log = self.0.lock().unwrap();
+        log.push(format!("show {window} {focus}"));
+        Ok(())
+    }
+
     fn toggle(&self, window: String) -> Result<(), ApiError> {
         self.0.lock().unwrap().push(format!("toggle {window}"));
         Ok(())
@@ -82,6 +89,10 @@ pub struct MemoryProject {
 impl Project for MemoryProject {
     fn root(&self) -> String {
         "/project".into()
+    }
+
+    fn is_trusted(&self) -> bool {
+        false
     }
 
     fn read_directory(&self, path: String) -> BoxFuture<'_, Result<Vec<DirectoryEntry>, ApiError>> {
@@ -139,7 +150,7 @@ pub fn register_editor(registry: &Registry, log: &Log) {
         manifest: Manifest {
             id: "editor".into(),
             version: "0.1.0".into(),
-            api_version: "0.1.0".into(),
+            api_version: "0.2.0".into(),
             contributions: vec![open_file.into()],
             strings: vec![StringResource {
                 locale: "en".into(),

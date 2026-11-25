@@ -189,11 +189,7 @@ impl InterfaceSource<'_> {
             }
             TypeDefKind::Enum(cases) => {
                 write_docs("///", &def.docs, source);
-                writeln!(
-                    source,
-                    "#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]"
-                )
-                .unwrap();
+                writeln!(source, "#[derive({PLAIN})]").unwrap();
                 writeln!(source, "pub enum {} {{", camel(name)).unwrap();
                 for case in &cases.cases {
                     write_docs("///", &case.docs, source);
@@ -317,9 +313,33 @@ impl InterfaceSource<'_> {
     fn derives(&self, id: TypeId) -> &'static str {
         if contains_float(self.resolve, &Type::Id(id), &mut BTreeSet::new()) {
             "Clone, Debug, PartialEq"
+        } else if is_plain(self.resolve, &Type::Id(id)) {
+            PLAIN
         } else {
             "Clone, Debug, PartialEq, Eq"
         }
+    }
+}
+
+/// What a type of a few numbers derives, and an enum.
+const PLAIN: &str = "Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash";
+
+/// Numbers without floats, `bool`, `char`, enums and records of them.
+fn is_plain(resolve: &Resolve, ty: &Type) -> bool {
+    let Type::Id(id) = ty else {
+        return !matches!(
+            ty,
+            Type::F32 | Type::F64 | Type::String | Type::ErrorContext
+        );
+    };
+    match &resolve.types[*id].kind {
+        TypeDefKind::Enum(_) => true,
+        TypeDefKind::Record(record) => record
+            .fields
+            .iter()
+            .all(|field| is_plain(resolve, &field.ty)),
+        TypeDefKind::Type(ty) => is_plain(resolve, ty),
+        _ => false,
     }
 }
 

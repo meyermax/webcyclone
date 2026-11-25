@@ -40,7 +40,7 @@ fn manifest() -> Manifest {
     Manifest {
         id: "themes".into(),
         version: env!("CARGO_PKG_VERSION").into(),
-        api_version: "0.1.0".into(),
+        api_version: "0.2.0".into(),
         contributions: contributions(),
         strings: vec![StringResource {
             locale: "en".into(),

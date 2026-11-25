@@ -59,6 +59,51 @@ fn ar2_the_check_becomes_an_update_only_on_purpose() {
     assert!(!is_update(None));
 }
 
+/// A version without a description cannot be released: whoever wrote a plugin has to know what to do.
+#[test]
+fn pl4_the_changelog_begins_with_the_version_of_the_package() {
+    let (resolve, package) = generator::read_package(&plugin_api().join("wit"));
+    let version = resolve.packages[package].name.version.as_ref().unwrap();
+    let path = plugin_api().join("CHANGELOG.md");
+    let changelog = std::fs::read_to_string(&path).expect("the changelog is readable");
+    let first = changelog.lines().find(|line| line.starts_with("## "));
+    let first = first.expect("the changelog has versions");
+    let expected = format!("## {version} ");
+    assert!(
+        first.starts_with(&expected),
+        "{}: the first version is `{first}`, expected `{expected}…`",
+        path.display()
+    );
+    assert!(
+        changelog.contains("### Ломает"),
+        "what breaks, and how to migrate"
+    );
+}
+
+/// The unit of positions is one: no function of the API speaks of offsets or bytes of a text.
+#[test]
+fn ed7_the_only_positions_are_the_ones_of_the_interface_text() {
+    let (resolve, package) = generator::read_package(&plugin_api().join("wit"));
+    let mut positions = 0;
+    for (name, &id) in &resolve.packages[package].interfaces {
+        for &ty in resolve.interfaces[id].types.values() {
+            let TypeDefKind::Record(record) = &resolve.types[ty].kind else {
+                continue;
+            };
+            for field in &record.fields {
+                let is_place = ["offset", "column", "line", "character", "byte"]
+                    .iter()
+                    .any(|word| field.name.split('-').any(|part| part == *word));
+                if is_place {
+                    assert_eq!(name, "text", "{}", field.name);
+                    positions += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(positions, 2, "a line and a character");
+}
+
 /// AR-4, AG-6: the core never waits for a plugin, and a plugin has a way to say what went wrong.
 #[test]
 fn ar4_every_handler_is_async_and_returns_a_structured_error() {
@@ -111,6 +156,8 @@ mod generation {
             interface shapes {
               /// A point.
               record point { x-axis: s32, label: option<string> }
+              record cell { row: u32, side: side }
+              record block { first: cell, last: cell }
               record weight { grams: f64 }
               enum side { left, right }
               variant shape { empty, dot(point), line(list<point>), heavy(weight) }
@@ -121,6 +168,9 @@ mod generation {
             "pub const VERSION: &str = \"1.2.3\";",
             "    /// A point.\n    #[derive(Clone, Debug, PartialEq, Eq)]\n    pub struct Point {",
             "        pub x_axis: i32,\n        pub label: Option<String>,",
+            // What is nothing but numbers can be copied, compared and be a key.
+            "Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]\n    pub struct Cell {",
+            "Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]\n    pub struct Block {",
             // A float has no `Eq`, neither has what contains it.
             "    #[derive(Clone, Debug, PartialEq)]\n    pub struct Weight {",
             "    #[derive(Clone, Debug, PartialEq)]\n    pub enum Shape {",

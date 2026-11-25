@@ -318,11 +318,7 @@ fn pl9_nothing_is_kept_of_the_nodes_that_are_gone_from_a_level() {
 
 #[test]
 fn pl9_a_label_is_one_line() {
-    let node = TreeNode {
-        id: "a\nb".into(),
-        label: "a\r\nb".into(),
-        expandable: false,
-    };
+    let node = TreeNode::new("a\nb", "a\r\nb");
     let level = Level::of_nodes(vec![node]);
     assert_eq!(
         level.elements[0].id, "a\nb",

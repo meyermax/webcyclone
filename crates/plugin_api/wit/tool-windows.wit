@@ -6,6 +6,8 @@
 /// content changes, the plugin calls `refresh` and the core asks again.
 interface tool-windows {
   use errors.{api-error};
+  use icons.{icon};
+  use text.{span};
 
   record tool-window {
     id: string,
@@ -14,6 +16,8 @@ interface tool-windows {
     /// Where the window is placed until the user moves it.
     location: location,
     content: content-kind,
+    /// Whether it is shown before the user or the plugin shows it for the first time.
+    open-at-start: bool,
   }
 
   enum location {
@@ -37,8 +41,15 @@ interface tool-windows {
     /// selected nodes by their ids.
     id: string,
     label: string,
+    /// The parts of the label that stand out, in order.
+    matches: list<span>,
+    /// Shown after the label: a path, a count, a signature.
+    detail: option<string>,
+    icon: option<icon>,
     /// The node may have children. The core asks for them when the user expands the node.
     expandable: bool,
+    /// The node is shown expanded until the user collapses it.
+    expanded: bool,
   }
 
   record list-item {
@@ -62,7 +73,11 @@ interface tool-windows {
   /// core joins repeated calls and asks for nothing while the window is hidden.
   refresh: func(window: string, parent: option<string>) -> result<_, api-error>;
 
-  /// Shows the window and moves the focus to it; hides it if it already has the focus.
+  /// Shows the window and, with `focus`, moves the focus to it. Returns without waiting.
+  show: func(window: string, focus: bool) -> result<_, api-error>;
+
+  /// Shows the window and moves the focus to it; hides it if it already has the focus. Returns without
+  /// waiting.
   toggle: func(window: string) -> result<_, api-error>;
 }
 

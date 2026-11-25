@@ -1,4 +1,4 @@
-//! What the tests of the core share.
+//! Executors and clocks that a test controls.
 
 use std::{
     collections::VecDeque,
@@ -8,25 +8,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::{
-    api::{
-        BoxFuture, Handlers, Plugin,
-        command_handler::CommandHandler,
-        commands::{Argument, Command},
-        errors::ApiError,
-        manifest::{Contribution, Manifest, StringResource},
-        settings::Setting,
-        settings_handler::SettingsHandler,
-        themes::{Appearance, Theme},
-        tool_window_handler::ToolWindowHandler,
-        tool_windows::{ContentKind, ListItem, Location, ToolWindow, ToolWindowEvent, TreeNode},
-        values::Value,
-    },
-    runtime::Runtime,
-};
+use crate::{api::BoxFuture, runtime::Runtime};
 
 /// `condition` becomes true soon.
-pub(crate) fn eventually(condition: impl Fn() -> bool) {
+pub fn eventually(condition: impl Fn() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(20);
     while !condition() {
         assert!(
@@ -38,7 +23,7 @@ pub(crate) fn eventually(condition: impl Fn() -> bool) {
 }
 
 /// The result of a future that runs elsewhere. Instead of hanging, the test says that there is none.
-pub(crate) fn wait<T>(future: impl Future<Output = T>) -> T {
+pub fn wait<T>(future: impl Future<Output = T>) -> T {
     struct Unpark(thread::Thread);
 
     impl Wake for Unpark {
@@ -63,26 +48,32 @@ pub(crate) fn wait<T>(future: impl Future<Output = T>) -> T {
 
 /// Closed by the test: what waits for it on a thread goes on.
 #[derive(Clone)]
-pub(crate) struct Gate(async_channel::Sender<()>, async_channel::Receiver<()>);
+pub struct Gate(async_channel::Sender<()>, async_channel::Receiver<()>);
+
+impl Default for Gate {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 impl Gate {
-    pub(crate) fn new() -> Self {
+    pub fn new() -> Self {
         let (sender, receiver) = async_channel::bounded(1);
         Self(sender, receiver)
     }
 
-    pub(crate) fn open(&self) {
+    pub fn open(&self) {
         self.0.close();
     }
 
     /// Takes the thread.
-    pub(crate) fn block(&self) {
+    pub fn block(&self) {
         let _ = self.1.recv_blocking();
     }
 }
 
 /// A fixed number of threads, like the executor of GPUI on Linux.
-pub(crate) struct Pool(async_channel::Sender<Arc<PoolTask>>);
+pub struct Pool(async_channel::Sender<Arc<PoolTask>>);
 
 struct PoolTask {
     state: Mutex<PoolTaskState>,
@@ -96,7 +87,7 @@ struct PoolTaskState {
 }
 
 impl Pool {
-    pub(crate) fn new(threads: usize) -> Arc<Self> {
+    pub fn new(threads: usize) -> Arc<Self> {
         let (queue, tasks) = async_channel::unbounded::<Arc<PoolTask>>();
         for _ in 0..threads {
             let tasks = tasks.clone();
@@ -175,7 +166,7 @@ impl Wake for PoolTask {
 }
 
 /// A thread per task.
-pub(crate) struct ThreadRuntime;
+pub struct ThreadRuntime;
 
 impl Runtime for ThreadRuntime {
     fn spawn(&self, task: BoxFuture<'static, ()>) {
@@ -195,7 +186,7 @@ impl Runtime for ThreadRuntime {
 }
 
 /// Tasks run on the thread of the test when it says so, and time moves when it says so.
-pub(crate) struct ManualRuntime {
+pub struct ManualRuntime {
     tasks: TaskQueue,
     now: Mutex<Instant>,
     /// When a timer is over, and the channel that is closed then.
@@ -210,7 +201,7 @@ struct ManualTask {
 }
 
 impl ManualRuntime {
-    pub(crate) fn new() -> Arc<Self> {
+    pub fn new() -> Arc<Self> {
         Arc::new(Self {
             tasks: TaskQueue::default(),
             now: Mutex::new(Instant::now()),
@@ -219,7 +210,7 @@ impl ManualRuntime {
     }
 
     /// Runs the tasks until each one has ended or waits for something.
-    pub(crate) fn run(&self) {
+    pub fn run(&self) {
         loop {
             let Some(task) = self.tasks.lock().unwrap().pop_front() else {
                 return;
@@ -238,7 +229,7 @@ impl ManualRuntime {
     }
 
     /// Runs the tasks until nothing happens for this long.
-    pub(crate) fn advance(&self, duration: Duration) {
+    pub fn advance(&self, duration: Duration) {
         self.run();
         let end = *self.now.lock().unwrap() + duration;
         loop {
@@ -258,7 +249,7 @@ impl ManualRuntime {
     }
 
     /// The result of a future if it is there already.
-    pub(crate) fn result<T>(&self, future: &mut (impl Future<Output = T> + Unpin)) -> Option<T> {
+    pub fn result<T>(&self, future: &mut (impl Future<Output = T> + Unpin)) -> Option<T> {
         self.run();
         let mut context = Context::from_waker(Waker::noop());
         match std::pin::Pin::new(future).poll(&mut context) {
@@ -299,151 +290,5 @@ impl Wake for ManualTask {
     fn wake(self: Arc<Self>) {
         let queue = self.queue.clone();
         queue.lock().unwrap().push_back(self);
-    }
-}
-
-/// A plugin with the text `title` and without handlers.
-pub(crate) fn plugin(id: &str, contributions: Vec<Contribution>) -> Plugin {
-    Plugin {
-        manifest: Manifest {
-            id: id.into(),
-            version: "1.0.0".into(),
-            api_version: crate::api::VERSION.into(),
-            contributions,
-            strings: vec![StringResource {
-                locale: "en".into(),
-                toml: "title = \"Title\"".into(),
-            }],
-        },
-        handlers: Handlers::default(),
-    }
-}
-
-pub(crate) fn command(id: &str) -> Command {
-    Command {
-        id: id.into(),
-        title_key: "title".into(),
-        condition: None,
-        parameters: Vec::new(),
-    }
-}
-
-pub(crate) fn setting(key: &str, default: impl Into<Value>) -> Setting {
-    let default = default.into();
-    Setting {
-        key: key.into(),
-        kind: default.kind(),
-        default,
-        description_key: "title".into(),
-    }
-}
-
-pub(crate) fn tool_window(id: &str, content: ContentKind) -> ToolWindow {
-    ToolWindow {
-        id: id.into(),
-        title_key: "title".into(),
-        location: Location::Left,
-        content,
-    }
-}
-
-pub(crate) fn theme(id: &str) -> Theme {
-    Theme {
-        id: id.into(),
-        name_key: "title".into(),
-        appearance: Appearance::Dark,
-        colors: Vec::new(),
-    }
-}
-
-/// Handlers that do the same for every call.
-pub(crate) struct Handler<F>(F);
-
-/// `handle` gets a description of the call: `run a.greet`, `expanded x`.
-pub(crate) fn handlers<F, R>(handle: F) -> Handlers
-where
-    F: Fn(String) -> R + Send + Sync + 'static,
-    R: Future<Output = Result<(), ApiError>> + Send + 'static,
-{
-    let handler = Arc::new(Handler(handle));
-    Handlers {
-        command_handler: Some(handler.clone()),
-        settings_handler: Some(handler.clone()),
-        tool_window_handler: Some(handler),
-    }
-}
-
-impl<F, R> CommandHandler for Handler<F>
-where
-    F: Fn(String) -> R + Send + Sync + 'static,
-    R: Future<Output = Result<(), ApiError>> + Send + 'static,
-{
-    fn run(&self, command: String, args: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
-        let names = args.into_iter().map(|arg| format!(" {}", arg.name));
-        let call = format!("run {command}{}", names.collect::<String>());
-        Box::pin((self.0)(call))
-    }
-}
-
-impl<F, R> SettingsHandler for Handler<F>
-where
-    F: Fn(String) -> R + Send + Sync + 'static,
-    R: Future<Output = Result<(), ApiError>> + Send + 'static,
-{
-    fn changed(&self, key: String, value: Value) -> BoxFuture<'_, Result<(), ApiError>> {
-        Box::pin((self.0)(format!("changed {key} {value:?}")))
-    }
-}
-
-impl<F, R> ToolWindowHandler for Handler<F>
-where
-    F: Fn(String) -> R + Send + Sync + 'static,
-    R: Future<Output = Result<(), ApiError>> + Send + 'static,
-{
-    fn tree_children(
-        &self,
-        window: String,
-        parent: Option<String>,
-    ) -> BoxFuture<'_, Result<Vec<TreeNode>, ApiError>> {
-        let handled = (self.0)(format!("children {window} {parent:?}"));
-        Box::pin(async move {
-            handled.await?;
-            Ok(vec![TreeNode {
-                id: "node".into(),
-                label: "Node".into(),
-                expandable: true,
-            }])
-        })
-    }
-
-    fn list_items(&self, window: String) -> BoxFuture<'_, Result<Vec<ListItem>, ApiError>> {
-        let handled = (self.0)(format!("items {window}"));
-        Box::pin(async move {
-            handled.await?;
-            Ok(vec![ListItem {
-                id: "item".into(),
-                label: "Item".into(),
-            }])
-        })
-    }
-
-    fn text(&self, window: String) -> BoxFuture<'_, Result<String, ApiError>> {
-        let handled = (self.0)(format!("text {window}"));
-        Box::pin(async move {
-            handled.await?;
-            Ok("Text".to_owned())
-        })
-    }
-
-    fn event(
-        &self,
-        _window: String,
-        event: ToolWindowEvent,
-    ) -> BoxFuture<'_, Result<(), ApiError>> {
-        Box::pin((self.0)(match event {
-            ToolWindowEvent::Expanded(id) => format!("expanded {id}"),
-            ToolWindowEvent::Selected(id) => format!("selected {id}"),
-            ToolWindowEvent::Activated(id) => format!("activated {id}"),
-        }))
     }
 }

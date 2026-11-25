@@ -28,6 +28,7 @@ pub fn plugin(host: Host) -> Plugin {
             command_handler: Some(sample.clone()),
             settings_handler: Some(sample.clone()),
             tool_window_handler: Some(sample),
+            ..Handlers::default()
         },
     }
 }
@@ -39,7 +40,7 @@ pub fn plugin(host: Host) -> Plugin {
     Manifest {
         id: "sample".into(),
         version: env!("CARGO_PKG_VERSION").into(),
-        api_version: "0.1.0".into(),
+        api_version: "0.2.0".into(),
         contributions: contributions(),
         strings: vec![StringResource {
             locale: "en".into(),
@@ -144,6 +145,7 @@ impl SettingsHandler for Sample {
             title_key: "tool_windows.files".into(),
             location: Location::Left,
             content: ContentKind::Tree,
+            open_at_start: true,
         }
         .into(),
 ```
@@ -158,13 +160,15 @@ impl SettingsHandler for Sample {
 ```
 
 ```rust
-            let nodes = entries.into_iter().map(|entry| TreeNode {
-                id: match directory.as_str() {
+            let nodes = entries.into_iter().map(|entry| {
+                let id = match directory.as_str() {
                     "" => entry.name.clone(),
                     directory => format!("{directory}/{}", entry.name),
-                },
-                label: entry.name,
-                expandable: entry.kind == EntryKind::Directory,
+                };
+                TreeNode {
+                    expandable: entry.kind == EntryKind::Directory,
+                    ..TreeNode::new(id, entry.name)
+                }
             });
 ```
 

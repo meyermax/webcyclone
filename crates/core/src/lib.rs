@@ -12,29 +12,41 @@
 /// The plugin API (`webcyclone-plugin-api`).
 pub use webcyclone_plugin_api as api;
 
+mod background;
 mod call;
 mod commands;
 mod condition;
+mod diagnostics;
 mod error;
 mod fuzzy;
 mod guard;
 mod id;
 mod keymap;
+mod languages;
+mod notifications;
 mod paths;
 mod point;
 mod project;
+mod project_paths;
 mod registry;
 mod runtime;
+mod search;
+mod services;
 mod settings;
+mod status_items;
 mod strings;
 mod syntax;
-#[cfg(test)]
-mod testing;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
+mod trust;
+mod updates;
 mod watchdog;
 
-pub use call::{Call, Calls, Limits};
+pub use background::BackgroundTasks;
+pub use call::{Answer, Call, Calls, Limits, Request};
 pub use commands::{CommandCatalog, CommandInfo, is_action};
 pub use condition::{Condition, ContextKeys};
+pub use diagnostics::{DiagnosticsStore, Published};
 pub use error::ErrorCode;
 pub use fuzzy::fuzzy_score;
 pub use id::{ContributionId, PluginId};
@@ -42,16 +54,24 @@ pub use keymap::{
     Binding, Conflict, Keymap, KeymapChanges, KeymapStore, Keys, Keystroke, Modifiers, Reason,
     Reload, Source, current_platform,
 };
+pub use languages::{LANGUAGES, language_of};
+pub use notifications::{NotificationStore, ShownAction, ShownNotification};
 pub use paths::{CONFIG_DIR_VARIABLE, Paths};
 pub use point::{ExtensionPoint, TrustLevel};
 pub use project::LocalProject;
+pub use project_paths::ProjectPaths;
 pub use registry::{Change, Changes, Contributed, Entry, PluginInfo, PluginStats, Registry};
 pub use runtime::Runtime;
+pub use search::{SearchResults, SearchRun, SearchUpdate};
+pub use services::{CoreServices, NotConnected};
 pub use settings::{
     SettingChange, SettingChanges, SettingsDiagnostic, SettingsFiles, SettingsLayer,
     SettingsSeverity, SettingsStore,
 };
+pub use status_items::{ShownStatusItem, StatusItems};
 pub use syntax::SyntaxError;
+pub use trust::ProjectTrust;
+pub use updates::Updates;
 
 /// Identifier of the application in the operating system.
 pub const APP_ID: &str = "dev.webcyclone.app";

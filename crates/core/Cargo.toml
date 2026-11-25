@@ -10,6 +10,10 @@ rust-version.workspace = true
 [lints]
 workspace = true
 
+# What tests of other crates need: hosts and executors without a window. Not for the product.
+[features]
+testing = []
+
 [dependencies]
 async-channel.workspace = true
 futures-lite.workspace = true

@@ -5,7 +5,7 @@
 
 use std::{
     fs, io,
-    path::{self, Component, Path, PathBuf},
+    path::{Path, PathBuf},
     sync::Arc,
 };
 
@@ -16,71 +16,47 @@ use crate::{
         project::{DirectoryEntry, EntryKind, Project},
     },
     error::ErrorCode,
+    project_paths::ProjectPaths,
     runtime::Runtime,
+    trust::ProjectTrust,
 };
 
 /// A project in a directory of the file system. Nothing is cached: every answer is what the disk has
 /// at that moment.
 pub struct LocalProject {
-    root: PathBuf,
+    paths: Arc<ProjectPaths>,
     runtime: Arc<dyn Runtime>,
+    trust: Option<ProjectTrust>,
 }
 
 impl LocalProject {
     /// The project in `root`; a relative path is relative to the current directory. Does not look at
     /// the disk: whether the directory exists, the first reading of it tells.
     pub fn new(root: &Path, runtime: Arc<dyn Runtime>) -> Result<Self, ApiError> {
-        let absolute = path::absolute(root).map_err(|error| {
-            ErrorCode::ProjectInvalidRoot.error(
-                format!("project `{}`", root.display()),
-                format!("there is no absolute path for it: {error}"),
-                "the path of a directory",
-                "give the absolute path of the project directory",
-            )
-        })?;
         Ok(Self {
-            // Without a slash at the end.
-            root: absolute.components().collect(),
+            paths: Arc::new(ProjectPaths::new(root)?),
             runtime,
+            trust: None,
         })
     }
 
-    /// The absolute path of a file or a directory that is named the way the API names it
-    /// (`project.wit`). Does not look at the disk.
-    pub fn resolve(&self, path: &str) -> Result<PathBuf, ApiError> {
-        let mut resolved = self.root.clone();
-        if path.is_empty() {
-            return Ok(resolved);
-        }
-        for name in path.split('/') {
-            if is_name(name) {
-                resolved.push(name);
-            } else if leaves_the_root(path) {
-                return Err(ErrorCode::ProjectOutsideRoot.error(
-                    self.place(path),
-                    "the path leads out of the project",
-                    "a path relative to the root of the project",
-                    "pass the path of something inside the project",
-                ));
-            } else {
-                return Err(ErrorCode::ProjectInvalidPath.error(
-                    self.place(path),
-                    format!("`{}` is not a name", name.escape_debug()),
-                    "names joined with `/`, without `.` and `..`; the root is the empty string",
-                    "join the names of the entries the project gave",
-                ));
-            }
-        }
-        Ok(resolved)
+    /// With this, the project may be trusted; without, it never is.
+    pub fn with_trust(self, trust: ProjectTrust) -> Self {
+        let trust = Some(trust);
+        Self { trust, ..self }
     }
 
-    /// `project /work/app, path src/lib`
+    pub fn paths(&self) -> &Arc<ProjectPaths> {
+        &self.paths
+    }
+
+    /// [`ProjectPaths::resolve`]
+    pub fn resolve(&self, path: &str) -> Result<PathBuf, ApiError> {
+        self.paths.resolve(path)
+    }
+
     fn place(&self, path: &str) -> String {
-        let root = self.root.display();
-        match path {
-            "" => format!("project {root}, the root"),
-            path => format!("project {root}, path {path}"),
-        }
+        self.paths.place(path)
     }
 
     fn read_error(&self, path: &str, error: &io::Error) -> ApiError {
@@ -116,7 +92,11 @@ impl LocalProject {
 
 impl Project for LocalProject {
     fn root(&self) -> String {
-        self.root.to_string_lossy().into_owned()
+        self.paths.root().to_string_lossy().into_owned()
+    }
+
+    fn is_trusted(&self) -> bool {
+        self.trust.as_ref().is_some_and(ProjectTrust::is_trusted)
     }
 
     fn read_directory(&self, path: String) -> BoxFuture<'_, Result<Vec<DirectoryEntry>, ApiError>> {
@@ -139,33 +119,6 @@ impl Project for LocalProject {
             }
         })
     }
-}
-
-/// Whether it is the name of one entry of a directory. A part of a path, such as `..`, or on Windows
-/// `C:` and `a\b`, would change the directory.
-fn is_name(name: &str) -> bool {
-    let mut components = Path::new(name).components();
-    let first = components.next();
-    let is_one = matches!(first, Some(Component::Normal(first)) if first == name);
-    is_one && components.next().is_none() && !name.contains('\0')
-}
-
-/// Whether a path that is not valid is an absolute one or climbs above the root.
-fn leaves_the_root(path: &str) -> bool {
-    let mut depth = 0_usize;
-    for name in path.split(path::is_separator) {
-        match name {
-            "" | "." => {}
-            ".." => match depth.checked_sub(1) {
-                Some(parent) => depth = parent,
-                None => return true,
-            },
-            _ => depth += 1,
-        }
-    }
-    // Has a root or, on Windows, a drive.
-    let first = Path::new(path).components().next();
-    matches!(first, Some(Component::RootDir | Component::Prefix(_)))
 }
 
 /// The entries of a directory; stops early, with some of them, when they are not needed any more.

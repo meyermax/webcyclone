@@ -34,11 +34,15 @@ interface commands {
   /// the handler returns goes to the accounting of the plugin that owns the command; an error is
   /// shown to the user too.
   ///
-  /// The core registers its own commands the same way. The ones a plugin may rely on in 0.1:
+  /// The core registers its own commands the same way. The ones a plugin may rely on in 0.2:
   ///
-  /// - `editor.open-file`, parameter `path: text` (as in `project.read-directory`): opens a file of
-  ///   the project in an editor tab;
-  /// - `ui.select-theme`, parameter `theme: text`: switches to the theme with this id.
+  /// - `editor.open-file`, parameter `path: text` (see `documents`): opens a file in an editor tab. The
+  ///   optional parameters `line`, `character`, `end-line` and `end-character`, all `integer`, are a
+  ///   range (see `text`): it is selected, with the caret at its start. `line` is required for the other
+  ///   ones, `end-line` for `end-character`; `character` and `end-character` are 0 when absent; without
+  ///   `end-line` nothing is selected;
+  /// - `ui.select-theme`, parameter `theme: text`: switches to the theme with this id;
+  /// - `app.trust-project`: asks the user whether the project is trusted (SEC-2).
   ///
   /// PL-14: a permission check for commands that act on files or processes goes here (stage 4).
   execute: func(command: string, args: list<argument>) -> result<_, api-error>;

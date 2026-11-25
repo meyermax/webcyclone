@@ -102,6 +102,7 @@ fn plugin(answers: async_channel::Receiver<Answer>) -> Plugin {
             title_key: "title".into(),
             location: Location::Left,
             content: ContentKind::Text,
+            open_at_start: true,
         }
         .into()
     });
@@ -109,7 +110,7 @@ fn plugin(answers: async_channel::Receiver<Answer>) -> Plugin {
         manifest: Manifest {
             id: "test".into(),
             version: "0.1.0".into(),
-            api_version: "0.1.0".into(),
+            api_version: "0.2.0".into(),
             strings: vec![StringResource {
                 locale: "en".into(),
                 toml: "title = \"Window\"\n".into(),
