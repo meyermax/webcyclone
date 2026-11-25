@@ -1,14 +1,19 @@
 //! Application startup and shutdown. The order of the startup and what owns what:
 //! `docs/decisions/0013`.
 
-use std::{path::PathBuf, rc::Rc, sync::Arc};
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+    rc::Rc,
+    sync::Arc,
+};
 
 use async_channel::Receiver;
 use gpui_kit::{AnyWindowHandle, App, Entity, QuitMode, Result, application, assets::Assets};
 use rust_i18n::t;
 use webcyclone_core::{
-    Calls, KeymapStore, LocalProject, Paths, Registry, Runtime, SettingsFiles, SettingsSeverity,
-    SettingsStore, TrustLevel,
+    Calls, ErrorCode, KeymapStore, LocalProject, Paths, Registry, Runtime, SettingsFiles,
+    SettingsSeverity, SettingsStore, TrustLevel,
     api::{Host, errors::ApiError},
     current_platform,
 };
@@ -59,6 +64,8 @@ pub struct Application {
     /// Closed when the files of the user are read for the first time, also if there was something wrong
     /// with them. Nothing is sent.
     pub configuration_read: Receiver<()>,
+    /// Whether there is a project to show, once that is known. Sent one time.
+    pub project_checked: Receiver<Result<(), ApiError>>,
 }
 
 /// Runs the application until it quits. `report` is told how far the startup is.
@@ -138,7 +145,8 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         keymap_file,
     );
     commands::init(runner.clone(), keymap.clone(), cx);
-    follow_theme(registry.clone(), settings.clone(), cx);
+    let set_appearance = |appearance, cx: &App| cx.set_window_appearance(Some(appearance));
+    follow_theme(registry.clone(), settings.clone(), set_appearance, cx);
     quit_when_asked(quit_requests, quit, cx);
 
     let services = MainWindowServices {
@@ -150,7 +158,7 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         find_action,
         messages: message_requests,
     };
-    let opened = open_main_window(root, services, cx);
+    let opened = open_main_window(root.clone(), services, cx);
     let (window, main_window) =
         opened.map_err(|error| error.context(t!("application.no_window").into_owned()))?;
     let tabs = window.update(cx, |_, window, cx| {
@@ -158,6 +166,7 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
     })?;
 
     messages.not_used(problems);
+    let project_checked = check_project(root, &messages, runtime.as_ref());
     let configuration_read = read_configuration(&settings, &keymap, &messages, runtime.as_ref());
     Ok(Application {
         window,
@@ -168,6 +177,7 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         keymap,
         runner,
         configuration_read,
+        project_checked,
     })
 }
 
@@ -224,4 +234,51 @@ fn read_configuration(
         drop(reading_keymap);
     }));
     read
+}
+
+/// Looks in the background whether the project can be read and says so if it cannot. Plugins show the
+/// project, but not every build has one that does, and the window of it may be hidden.
+fn check_project(
+    root: PathBuf,
+    messages: &Messages,
+    runtime: &dyn Runtime,
+) -> Receiver<Result<(), ApiError>> {
+    let (result, checked) = async_channel::bounded(1);
+    let messages = messages.clone();
+    runtime.spawn(Box::pin(async move {
+        let found = fs::read_dir(&root).map_err(|error| project_error(&root, &error));
+        if let Err(error) = &found {
+            messages.not_used(vec![error.clone()]);
+        }
+        // Nobody may be waiting.
+        let _ = result.try_send(found.map(drop));
+    }));
+    checked
+}
+
+fn project_error(root: &Path, error: &io::Error) -> ApiError {
+    let (code, message) = match error.kind() {
+        io::ErrorKind::NotFound => (
+            ErrorCode::ProjectNotFound,
+            "there is no such directory".to_owned(),
+        ),
+        io::ErrorKind::NotADirectory => (
+            ErrorCode::ProjectNotADirectory,
+            "it is not a directory".to_owned(),
+        ),
+        io::ErrorKind::PermissionDenied => (
+            ErrorCode::ProjectAccessDenied,
+            format!("the system does not let the application read it: {error}"),
+        ),
+        _ => (
+            ErrorCode::ProjectUnreadable,
+            format!("the system cannot read it: {error}"),
+        ),
+    };
+    code.error(
+        format!("project {}", root.display()),
+        message,
+        "a directory that can be read",
+        "start the application with the path of a directory that you may read",
+    )
 }

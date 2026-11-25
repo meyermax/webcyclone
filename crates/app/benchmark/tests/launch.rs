@@ -188,6 +188,22 @@ fn qa1_an_application_that_hangs_fails_the_benchmark() {
     });
 }
 
+/// What it shows would be measured without the project.
+#[test]
+fn qa1_an_application_without_a_project_fails_the_benchmark() {
+    let fake = Fake::new(
+        "echo startup main; echo startup first-frame; \
+         echo startup failed project /no such: there is no such directory; exec sleep 60",
+    );
+    let began = Instant::now();
+    assert_eq!(
+        fake.error(&METHOD),
+        "the application cannot show the project: project /no such: there is no such directory"
+    );
+    assert!(began.elapsed() < METHOD.limit, "it does not wait for it");
+    assert_eq!(fake.launches().len(), 1, "nobody tries again");
+}
+
 /// Without it the time of the system cannot be told from the time of the application.
 #[test]
 fn qa1_a_report_without_its_beginning_fails_the_benchmark() {

@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use gpui_kit::{Hsla, TestAppContext, component::Theme as KitTheme};
+use gpui_kit::{Hsla, TestAppContext, WindowAppearance, component::Theme as KitTheme};
 use webcyclone_core::api::{
     commands::Command,
     settings::Setting,
@@ -75,6 +75,31 @@ fn open(themes: Vec<Theme>, cx: &mut TestAppContext) -> Shell {
 fn select(shell: &Shell, theme: &str, cx: &mut TestAppContext) -> Result<(), String> {
     let result = shell.run(SELECT_THEME, "theme", theme, cx);
     result.map_err(|error| error.code)
+}
+
+/// The system draws the title bar: without this it follows the system and not the theme.
+#[gpui_kit::test]
+fn ui5_what_the_system_draws_follows_the_theme(cx: &mut TestAppContext) {
+    use WindowAppearance::{Dark, Light};
+
+    let light = theme(LIGHT, Appearance::Light, &[]);
+    let shell = open(vec![dark(), light], cx);
+    let told = |shell: &Shell| std::mem::take(&mut *shell.appearances.borrow_mut());
+    assert_eq!(told(&shell), [Light], "the standard look");
+    for (theme, expected) in [
+        (DARK, vec![Dark]),
+        (DARK, vec![]),
+        (LIGHT, vec![Light]),
+        (DARK, vec![Dark]),
+        ("", vec![Light]),
+        (DARK, vec![Dark]),
+    ] {
+        select(&shell, theme, cx).unwrap();
+        assert_eq!(told(&shell), expected, "`{theme}`");
+    }
+    shell.registry.unregister("sample").unwrap();
+    shell.settle(cx);
+    assert_eq!(told(&shell), [Light], "the theme is gone");
 }
 
 fn kit(cx: &mut TestAppContext) -> KitTheme {

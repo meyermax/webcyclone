@@ -22,6 +22,10 @@ case "$*" in
     ;;
 esac
 
+# With this variable the check of the plugin API (AR-2) would write the generated file instead of
+# comparing it, and pass.
+unset WEBCYCLONE_UPDATE_PLUGIN_API
+
 times=
 step() {
     step_name=$1
@@ -51,6 +55,7 @@ check_app() {
     without=$1
     set -- -p webcyclone-app --locked --no-default-features --features "$2"
     step "build of the app without $without (AR-1)" cargo check "$@"
+    step "clippy of the app without $without (AR-1)" cargo clippy "$@" --all-targets -- -D warnings
     step "tests of the app without $without (AR-1)" cargo test "$@"
 }
 

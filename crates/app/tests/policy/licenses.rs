@@ -54,6 +54,25 @@ fn qa3_the_license_list_is_generated_by_the_rules_of_the_dependency_policy() {
     assert_eq!(accepted, denied);
 }
 
+/// By default cargo-deny looks neither at the licenses of dev-dependencies nor at what is behind features
+/// that are not default ones.
+#[test]
+fn qa3_the_dependency_policy_covers_tests_and_all_features() {
+    let deny = read_toml("deny.toml");
+    let yes = toml::Value::Boolean(true);
+    assert_eq!(deny["licenses"].get("include-dev"), Some(&yes));
+    assert_eq!(deny["licenses"].get("include-build").unwrap_or(&yes), &yes);
+    assert_eq!(deny["graph"].get("all-features"), Some(&yes));
+    for narrower in [
+        "exclude",
+        "exclude-dev",
+        "exclude-unpublished",
+        "no-default-features",
+    ] {
+        assert_eq!(deny["graph"].get(narrower), None, "{narrower}");
+    }
+}
+
 /// The icons compiled into gpui-kit-assets are not covered by the license of that crate.
 #[test]
 fn qa3_notice_carries_the_license_of_the_bundled_icons() {

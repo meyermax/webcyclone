@@ -56,12 +56,16 @@ enum Milestone<'a> {
     Main,
     FirstFrame,
     Content { is_active: bool, window: &'a str },
+    Failed(&'a str),
     Hidden,
 }
 
 impl<'a> Milestone<'a> {
     /// `None` for what the application prints about something else.
     fn parse(line: &'a str) -> Option<Self> {
+        if let Some(reason) = line.strip_prefix("startup failed ") {
+            return Some(Self::Failed(reason));
+        }
         let words: Vec<&str> = line.split(' ').collect();
         Some(match words.as_slice() {
             ["startup", "main"] => Self::Main,
@@ -159,6 +163,9 @@ impl Running {
                     last = "main; it drew nothing, as without a screen";
                 }
                 Some(Milestone::FirstFrame) => last = "first frame",
+                Some(Milestone::Failed(reason)) => {
+                    return Err(self.failure(&format!("cannot show the project: {reason}")));
+                }
                 Some(Milestone::Hidden) => {
                     return Ok(Outcome::Disturbed(OUT_OF_SIGHT));
                 }
@@ -238,6 +245,12 @@ mod tests {
             ("startup main", Some(Milestone::Main)),
             ("startup first-frame", Some(Milestone::FirstFrame)),
             ("startup hidden", Some(Milestone::Hidden)),
+            (
+                "startup failed project /a b: there is no such directory",
+                Some(Milestone::Failed(
+                    "project /a b: there is no such directory",
+                )),
+            ),
             (
                 "startup content active 1440x899.5@2",
                 content(true, "1440x899.5@2"),

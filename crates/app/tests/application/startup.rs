@@ -104,10 +104,9 @@ fn rel1_the_application_starts_without_a_configuration_directory(cx: &mut TestAp
         ..profile.startup()
     };
     let running = profile.start_with(startup, cx);
-    let messages = running.messages();
-    assert_eq!(messages.len(), 1, "{messages:?}");
-    assert!(messages[0].contains("the home directory of the user is not known"));
-    assert!(messages[0].contains("To fix it: set WEBCYCLONE_CONFIG_DIR"));
+    let message = running.the_message();
+    assert!(message.contains("the home directory of the user is not known"));
+    assert!(message.contains("To fix it: set WEBCYCLONE_CONFIG_DIR"));
 
     if HAS_TREE {
         running.press_shortcut(TOGGLE_TREE);
@@ -158,9 +157,8 @@ fn rel1_the_application_starts_without_a_plugin_that_is_wrong(cx: &mut TestAppCo
         ..profile.startup()
     };
     let running = profile.start_with(startup, cx);
-    let messages = running.messages();
-    assert_eq!(messages.len(), 1, "{messages:?}");
-    assert!(messages[0].contains("foreign.one"), "{messages:?}");
+    let message = running.the_message();
+    assert!(message.contains("foreign.one"), "{message}");
     if HAS_TREE {
         assert_eq!(running.rows(TREE).unwrap(), ["src"]);
     }
@@ -194,12 +192,12 @@ fn ag6_a_contribution_with_a_wrong_condition_is_told(cx: &mut TestAppContext) {
         ..profile.startup()
     };
     let running = profile.start_with(startup, cx);
-    let messages = running.messages().join("\n");
+    let message = running.the_message();
     for place in [
         "plugin test, command test.one, condition",
         "plugin test, key binding Ctrl+T of test.two, keys",
     ] {
-        assert!(messages.contains(place), "{messages}");
+        assert!(message.contains(place), "{message}");
     }
     running.run_from_palette("test.two");
     assert!(!running.is_palette_open());
@@ -214,17 +212,12 @@ fn rel1_the_application_starts_with_mistakes_in_the_files_of_the_user(cx: &mut T
     std::fs::write(profile.keymap(), keymap).unwrap();
     let running = profile.start(cx);
 
-    let messages = running.messages();
-    assert_eq!(messages.len(), 2, "{messages:?}");
-    let about = |file: &str| {
-        let mut messages = messages.iter();
-        messages.find(|message| message.contains(file)).expect(file)
-    };
-    let settings = about("settings.toml, line 2");
-    assert!(settings.contains("setting ui.theme"), "{settings}");
+    let message = running.the_message();
+    assert!(message.contains("settings.toml, line 2"), "{message}");
+    assert!(message.contains("setting ui.theme"), "{message}");
     // A key nobody has is not a mistake: its plugin may come back.
-    assert!(!settings.contains("gone"), "{settings}");
-    assert!(about("keymap.toml").contains("line 5"), "{messages:?}");
+    assert!(!message.contains("gone"), "{message}");
+    assert!(message.contains("keymap.toml, line 5"), "{message}");
 
     assert!(!running.theme().is_dark());
     running.press("f6");
@@ -237,22 +230,65 @@ fn rel1_the_application_starts_with_a_file_that_cannot_be_parsed(cx: &mut TestAp
     std::fs::write(profile.settings(), "[ui\n").unwrap();
     std::fs::write(profile.keymap(), "[[bindings\n").unwrap();
     let running = profile.start(cx);
-    assert_eq!(running.messages().len(), 2, "{:?}", running.messages());
+    let message = running.the_message();
+    for file in ["settings.toml", "keymap.toml"] {
+        assert!(message.contains(file), "{message}");
+    }
     running.press_shortcut(FIND_ACTION);
     assert!(running.is_palette_open(), "the default keymap works");
 }
 
-/// One message for a file, however many mistakes it has.
+/// Whatever is wrong, the user sees that there is more than one thing: the messages of gpui-kit lie on
+/// top of each other.
+#[gpui_kit::test]
+fn rel1_all_that_is_wrong_at_the_start_is_in_sight(cx: &mut TestAppContext) {
+    fn register(registry: &Registry, _: &Host) -> Vec<ApiError> {
+        let contributions = vec![
+            command("test.one", Some("editor &")),
+            binding("Ctrl+T", "test.one", None),
+        ];
+        let plugin = test_plugin(contributions, &Log::default());
+        let registered = registry.register(plugin, TrustLevel::BuiltIn);
+        registered.err().into_iter().collect()
+    }
+    let profile = Profile::new();
+    std::fs::write(profile.settings(), "[ui\n").unwrap();
+    let line = "[[bindings]]\nkeys = \"Cmd+X\"\ncommand = \"a.b\"\n";
+    std::fs::write(profile.keymap(), line.repeat(20)).unwrap();
+    let startup = Startup {
+        register_plugins: register,
+        ..profile.startup()
+    };
+    let running = profile.start_with(startup, cx);
+    let message = running.the_message();
+    for part in [
+        "plugin test, command test.one, condition",
+        "settings.toml, line 1",
+        "keymap.toml, line 2",
+    ] {
+        assert!(message.contains(part), "{part} is not in {message}");
+    }
+    // 20 in the file, the key binding of the plugin and the two others.
+    assert!(message.ends_with("And 18 more"), "{message}");
+
+    let (card, window) = running.update(|window, _| {
+        let card = window.find(webcyclone_ui::MESSAGE_ID);
+        assert!(card.visible());
+        (card.bounds(), window.find("main-window").bounds())
+    });
+    assert!(window.contains(&card.origin), "{card:?}");
+    assert!(window.contains(&card.bottom_right()), "{card:?}");
+}
+
+/// One message, however many mistakes a file has.
 #[gpui_kit::test]
 fn ag6_many_mistakes_are_one_message(cx: &mut TestAppContext) {
     let profile = Profile::new();
     let line = "[[bindings]]\nkeys = \"Cmd+X\"\ncommand = \"a.b\"\n";
     std::fs::write(profile.keymap(), line.repeat(20)).unwrap();
-    let running = profile.start(cx);
-    let messages = running.messages();
-    assert_eq!(messages.len(), 1);
-    assert!(messages[0].ends_with("And 15 more"), "{messages:?}");
-    assert_eq!(messages[0].lines().count(), 6, "{messages:?}");
+    let message = profile.start(cx).the_message();
+    assert!(message.ends_with("And 15 more"), "{message}");
+    assert_eq!(message.lines().count(), 6, "{message}");
 }
 
 /// What the user has to correct stays on the screen until it is closed.
@@ -271,12 +307,51 @@ fn rel1_what_is_wrong_at_the_start_stays_on_the_screen(cx: &mut TestAppContext) 
     assert_eq!(running.messages().len(), 1);
 }
 
+/// The application says it itself: a build may have no plugin that shows the project (AR-1).
+#[gpui_kit::test]
+fn rel1_a_project_that_cannot_be_read_is_told(cx: &mut TestAppContext) {
+    let profile = Profile::new();
+    let closed = profile.project().join("closed");
+    std::fs::create_dir(&closed).unwrap();
+    let set_mode = |mode| {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    set_mode(0o000);
+    for (project, message) in [
+        ("missing", "there is no such directory"),
+        (FILE, "it is not a directory"),
+        (
+            "closed",
+            "the system does not let the application read it: Permission denied",
+        ),
+    ] {
+        for register_plugins in [register_builtin_plugins, |_: &_, _: &_| Vec::new()] {
+            let project = profile.project().join(project);
+            let startup = Startup {
+                project: project.clone(),
+                register_plugins,
+                ..profile.startup()
+            };
+            let running = profile.start_with(startup, cx);
+            let told = running.the_message();
+            let expected = format!("project {}: {message}", project.display());
+            assert!(told.contains(&expected), "{told}");
+            assert_eq!(told.matches("project /").count(), 1, "{told}");
+            // The rest works.
+            running.run_from_palette("quit");
+            assert_eq!(running.quits.get(), 1);
+        }
+    }
+    set_mode(0o700);
+}
+
 #[cfg_attr(
     not(feature = "builtin-project-tree"),
     ignore = "needs the project tree"
 )]
 #[gpui_kit::test]
-fn rel1_a_project_that_does_not_exist_is_told_in_the_tree(cx: &mut TestAppContext) {
+fn rel1_a_project_that_does_not_exist_is_told_in_the_tree_too(cx: &mut TestAppContext) {
     let profile = Profile::new();
     let startup = Startup {
         project: profile.project().join("missing"),
@@ -288,11 +363,24 @@ fn rel1_a_project_that_does_not_exist_is_told_in_the_tree(cx: &mut TestAppContex
         panel.find("message").label().unwrap().to_owned()
     });
     assert!(told.contains("there is no such directory"), "{told}");
-    assert_eq!(running.messages(), NOTHING);
     if HAS_THEMES {
         running.run_from_palette("toggle light");
         assert!(running.theme().is_dark());
     }
+}
+
+/// AR-4: a disk that does not answer does not keep the window.
+#[gpui_kit::test]
+fn ar4_the_window_does_not_wait_for_the_project(cx: &mut TestAppContext) {
+    let profile = Profile::new();
+    let running = profile.start_and_look(profile.startup(), cx);
+    running.update(|window, cx| window.render_frame(cx));
+    assert!(
+        running.app.project_checked.is_empty(),
+        "no task has run yet"
+    );
+    running.settle();
+    assert_eq!(running.app.project_checked.try_recv(), Ok(Ok(())));
 }
 
 /// There is nothing to open.

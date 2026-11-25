@@ -1,6 +1,7 @@
 //! Windows, dock, tool windows and palettes on GPUI.
 
 pub mod commands;
+mod dock;
 mod find_action;
 pub mod key_contexts;
 mod main_window;

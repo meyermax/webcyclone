@@ -1,7 +1,12 @@
 //! The extension point "tool windows" and the service `tool-windows` (UI-2).
 
 // Explicit imports: a glob of `gpui_kit` would shadow Rust's `#[test]`.
-use gpui_kit::{TestAppContext, component::dock::ToggleZoom, point, px, test::TestWindowExt as _};
+use gpui_kit::{
+    Pixels, Point, Role, TestAppContext,
+    component::dock::ToggleZoom,
+    point, px,
+    test::{ElementSnapshot, TestQueryExt as _, TestWindowExt as _},
+};
 use webcyclone_core::{
     TrustLevel,
     api::tool_windows::{ContentKind, Location, ToolWindow},
@@ -187,15 +192,134 @@ fn ui2_toggle_shows_a_hidden_window_that_has_the_focus(cx: &mut TestAppContext) 
 }
 
 #[gpui_kit::test]
-fn ui2_a_dock_closed_with_the_mouse_gives_the_focus_back(cx: &mut TestAppContext) {
+fn ui2_a_place_hidden_with_the_mouse_gives_the_focus_back(cx: &mut TestAppContext) {
     let shell = open_with_file("mouse", cx);
-    shell.focus(TREE, cx);
-    shell.update(cx, |window, cx| window.click("toggle-dock:Left", cx));
+    for (id, button) in [
+        (TREE, "toggle-dock:Left"),
+        (LIST, "toggle-dock:Right"),
+        (TEXT, "toggle-dock:Bottom"),
+    ] {
+        shell.focus(id, cx);
+        shell.update(cx, |window, cx| window.click(button, cx));
+        shell.settle(cx);
+        assert!(shell.panel(id, cx).is_none(), "{id}");
+        assert!(
+            !shell.is_focused(id, cx),
+            "{id}: the focus is in what is shown"
+        );
+        shell.toggle(id, cx);
+        assert!(shell.panel(id, cx).is_some() && shell.is_focused(id, cx));
+        // Without the focus in it the button only hides and shows.
+        for is_shown in [false, true] {
+            shell.run("editor.open-file", "path", "a.ts", cx).unwrap();
+            shell.update(cx, |window, cx| window.click(button, cx));
+            shell.settle(cx);
+            assert_eq!(shell.panel(id, cx).is_some(), is_shown, "{id}");
+        }
+    }
+}
+
+/// The edge of a place is dragged until it closes. The tabs of the bottom stay, and with them the focus
+/// would.
+#[gpui_kit::test]
+fn ui2_a_place_closed_by_its_edge_gives_the_focus_back(cx: &mut TestAppContext) {
+    let shell = open_with_file("edge", cx);
+    shell.focus(TEXT, cx);
+    let panel = shell.panel(TEXT, cx).unwrap().bounds();
+    // Above the panel there are the tabs.
+    let edge = point(panel.center().x, panel.top() - px(31.));
+    let end = point(edge.x, panel.bottom() - px(2.));
+    shell.update(cx, |window, cx| window.drag(edge, end, cx));
     shell.settle(cx);
-    assert!(shell.panel(TREE, cx).is_none());
-    assert!(!shell.is_focused(TREE, cx), "the focus is in what is shown");
-    shell.toggle(TREE, cx);
-    assert!(shell.panel(TREE, cx).is_some() && shell.is_focused(TREE, cx));
+    assert!(shell.panel(TEXT, cx).is_none());
+    assert!(!shell.is_focused(TEXT, cx));
+}
+
+/// The tabs in the order they are on the screen.
+fn tabs(shell: &Shell, cx: &mut TestAppContext) -> Vec<ElementSnapshot> {
+    let mut tabs = shell.update(cx, |window, _| window.find_all_by_role(Role::Tab));
+    tabs.retain(ElementSnapshot::visible);
+    tabs.sort_by(|a, b| f32::from(a.bounds().left()).total_cmp(&b.bounds().left().into()));
+    tabs
+}
+
+fn click(shell: &Shell, at: Point<Pixels>, cx: &mut TestAppContext) {
+    shell.update(cx, |window, cx| window.click_at(MAIN_WINDOW_ID, at, cx));
+    shell.settle(cx);
+}
+
+#[gpui_kit::test]
+fn ui3_a_click_on_a_tab_brings_it_to_the_front(cx: &mut TestAppContext) {
+    let shell = harness::open_project("tab-clicks", Vec::new(), |_| {}, cx);
+    let files = ["a.ts", "b.ts", "c.ts"];
+    for file in files {
+        std::fs::write(shell.project.join(file), "let a;\n").unwrap();
+        shell.run("editor.open-file", "path", file, cx).unwrap();
+    }
+    let places = tabs(&shell, cx);
+    assert_eq!(places.len(), files.len());
+    for index in [0, 2, 1] {
+        click(&shell, places[index].bounds().center(), cx);
+        let editor = shell.update(cx, |window, _| window.find(EDITOR_TAB_ID));
+        assert_eq!(editor.label(), Some(files[index]));
+        let selected = tabs(&shell, cx).into_iter();
+        let selected: Vec<_> = selected.map(|tab| tab.selected()).collect();
+        let expected = (0..files.len()).map(|tab| Some(tab == index));
+        assert_eq!(selected, expected.collect::<Vec<_>>());
+    }
+}
+
+/// Its tabs are the way to it.
+#[gpui_kit::test]
+fn ui2_a_click_on_a_tab_of_the_hidden_bottom_shows_it(cx: &mut TestAppContext) {
+    let second = tool_window("sample.second", Location::Bottom, ContentKind::Text);
+    let second = ToolWindow {
+        title_key: "tool_windows.text".into(),
+        ..second
+    };
+    let contributions = vec![text().into(), second.into()];
+    let shell = harness::open(contributions, |_| {}, cx);
+    assert!(shell.panel(TEXT, cx).is_some());
+    shell.update(cx, |window, cx| window.click("toggle-dock:Bottom", cx));
+    shell.settle(cx);
+    assert!(shell.panel(TEXT, cx).is_none());
+    let strip = tabs(&shell, cx);
+    assert_eq!(strip.len(), 2);
+    for tab in &strip {
+        assert_eq!(tab.selected(), Some(false), "nothing is in front");
+    }
+
+    click(&shell, strip[1].bounds().center(), cx);
+    assert!(shell.panel("sample.second", cx).is_some());
+    assert!(shell.panel(TEXT, cx).is_none());
+    // A place that is shown stays so.
+    click(&shell, tabs(&shell, cx)[0].bounds().center(), cx);
+    assert!(shell.panel(TEXT, cx).is_some());
+}
+
+#[gpui_kit::test]
+fn ui3_the_tab_in_front_is_scrolled_into_view(cx: &mut TestAppContext) {
+    let shell = harness::open_project("many-tabs", Vec::new(), |_| {}, cx);
+    for number in 0..30 {
+        let file = format!("a-file-with-a-long-name-{number:02}.ts");
+        std::fs::write(shell.project.join(&file), "let a;\n").unwrap();
+        shell.run("editor.open-file", "path", &file, cx).unwrap();
+    }
+    let in_front = |shell: &Shell, cx: &mut TestAppContext| {
+        // The bar scrolls after it was measured.
+        shell.settle(cx);
+        let window = shell.update(cx, |window, _| window.find(MAIN_WINDOW_ID).bounds());
+        let tabs = tabs(shell, cx).into_iter();
+        let mut selected = tabs.filter(|tab| tab.selected() == Some(true));
+        let tab = selected.next().expect("it is in view").bounds();
+        assert!(selected.next().is_none());
+        // The line at the left of the first tab is cut off.
+        assert!(tab.left() >= window.left() - px(1.) && tab.right() <= window.right());
+    };
+    in_front(&shell, cx);
+    let first = "a-file-with-a-long-name-00.ts";
+    shell.run("editor.open-file", "path", first, cx).unwrap();
+    in_front(&shell, cx);
 }
 
 /// Rearranging panels comes later; what cannot be put back must not be moved.
@@ -219,35 +343,30 @@ fn ui2_panels_are_not_dragged(cx: &mut TestAppContext) {
     assert_eq!(cx.update(|cx| shell.main_window.read(cx).tab_count(cx)), 1);
 }
 
+/// UI-4: gpui-kit has an action for it that the registry does not have.
 #[gpui_kit::test]
-fn ui2_a_panel_that_fills_the_window_gives_it_back(cx: &mut TestAppContext) {
+fn ui4_a_panel_does_not_fill_the_window(cx: &mut TestAppContext) {
     let shell = open_with_file("zoom", cx);
-    let zoom = |shell: &Shell, cx: &mut TestAppContext| {
-        let size = shell.panel(TREE, cx).unwrap().bounds().size;
-        shell.focus(TREE, cx);
+    let sizes = |shell: &Shell, cx: &mut TestAppContext| {
+        let panels = [TREE, LIST, TEXT].map(|id| shell.panel(id, cx).unwrap().bounds());
+        let editor = shell.update(cx, |window, _| window.find(EDITOR_TAB_ID).bounds());
+        (panels, editor)
+    };
+    let before = sizes(&shell, cx);
+    for id in [TREE, LIST, TEXT] {
+        shell.focus(id, cx);
         shell.update(cx, |window, cx| {
             window.dispatch_action(Box::new(ToggleZoom), cx)
         });
         shell.settle(cx);
-        let zoomed = shell.panel(TREE, cx).unwrap().bounds().size;
-        assert!(zoomed.width > size.width, "it fills the window");
-    };
-    std::fs::write(shell.project.join("b.ts"), "let b;").unwrap();
-    for file in ["a.ts", "b.ts"] {
-        zoom(&shell, cx);
-        shell.run("editor.open-file", "path", file, cx).unwrap();
-        let editor = shell.update(cx, |window, _| window.find(EDITOR_TAB_ID));
-        assert!(editor.visible() && editor.label() == Some(file));
+        assert_eq!(sizes(&shell, cx), before, "{id}");
     }
-
-    zoom(&shell, cx);
-    shell.toggle(LIST, cx);
-    assert!(shell.panel(LIST, cx).is_some() && shell.is_focused(LIST, cx));
-
-    zoom(&shell, cx);
-    shell.toggle(TREE, cx);
-    assert!(shell.panel(TREE, cx).is_none());
-    assert!(shell.update(cx, |window, _| window.find(EDITOR_TAB_ID).visible()));
+    shell.run("editor.open-file", "path", "a.ts", cx).unwrap();
+    shell.update(cx, |window, cx| {
+        window.dispatch_action(Box::new(ToggleZoom), cx)
+    });
+    shell.settle(cx);
+    assert_eq!(sizes(&shell, cx), before, "the editor");
 }
 
 #[gpui_kit::test]

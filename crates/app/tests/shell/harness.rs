@@ -1,12 +1,15 @@
 //! A main window with the plugins of the core and the sample.
 
 use std::{
+    cell::RefCell,
     path::{Path, PathBuf},
+    rc::Rc,
     sync::{Arc, Mutex},
 };
 
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Entity, Focusable as _, Role, TestAppContext, Window,
+    WindowAppearance,
     test::{ElementSnapshot, TestWindowExt as _},
 };
 use tempfile::TempDir;
@@ -20,7 +23,7 @@ use webcyclone_core::{
 };
 use webcyclone_editor::{EditorTab, EditorTabs};
 use webcyclone_ui::{
-    GpuiRuntime, MainWindow, MainWindowServices,
+    GpuiRuntime, MainWindow, MainWindowServices, Messages,
     commands::{self, CommandRunner},
     follow_theme, open_main_window, tool_window_element_id,
 };
@@ -34,6 +37,9 @@ pub struct Shell {
     pub registry: Registry,
     pub calls: Calls,
     pub service: Arc<dyn ToolWindows>,
+    pub messages: Messages,
+    /// What the system was told to draw light or dark, one after another.
+    pub appearances: Rc<RefCell<Vec<WindowAppearance>>>,
     pub sample: Arc<Sample>,
     pub project: PathBuf,
     /// With the files of the user.
@@ -81,7 +87,7 @@ fn open_window(
     let files = SettingsFiles::new(&paths, None);
     let settings = SettingsStore::new(calls.clone(), runtime.clone(), files);
     let (messages, message_requests) = webcyclone_ui::messages();
-    let runner = CommandRunner::new(calls.clone(), runtime.clone(), messages);
+    let runner = CommandRunner::new(calls.clone(), runtime.clone(), messages.clone());
     let (service, requests) = webcyclone_ui::tool_windows(registry.clone());
     let (ui, find_action) = webcyclone_ui::plugin(registry.clone(), settings.clone());
     let files = Arc::new(LocalProject::new(&project, runtime.clone()).unwrap());
@@ -100,11 +106,14 @@ fn open_window(
         find_action,
         messages: message_requests,
     };
+    let appearances = Rc::<RefCell<Vec<WindowAppearance>>>::default();
     let (window, main_window) = cx.update(|cx| {
         gpui_kit::init(cx);
         webcyclone_ui::init(cx);
         commands::init(runner, keymap, cx);
-        follow_theme(registry.clone(), settings, cx);
+        let appearances = appearances.clone();
+        let set_appearance = move |appearance, _: &App| appearances.borrow_mut().push(appearance);
+        follow_theme(registry.clone(), settings, set_appearance, cx);
         open_main_window(project.clone(), services, cx).expect("the window opens")
     });
     let tabs = cx
@@ -119,6 +128,8 @@ fn open_window(
         registry,
         calls,
         service,
+        messages,
+        appearances,
         sample,
         project,
         _config: config,

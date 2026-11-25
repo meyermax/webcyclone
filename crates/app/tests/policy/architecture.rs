@@ -27,6 +27,12 @@ const WITHOUT_GPUI: [&str; 2] = [PLUGIN_API, CORE];
 /// Crates for the developers only: they are not a part of the application.
 const TOOLS: [&str; 2] = [PLUGIN_API_BINDGEN, APP_BENCHMARK];
 
+/// What a built-in plugin may depend on besides `webcyclone-plugin-api`, as pairs of a plugin and a
+/// crate. A third-party crate may have the state of the whole process, such as the grammars or the
+/// current language, and a plugin changes the core through it (AR-3). A line here needs a decision
+/// (docs/decisions/0016).
+const ALLOWED_TO_PLUGINS: &[(&str, &str)] = &[];
+
 /// Which of our crates a crate may depend on.
 #[derive(Debug, PartialEq)]
 enum Allowed {
@@ -55,6 +61,8 @@ struct Crate {
     dir: String,
     /// Our crates this crate depends on.
     own_dependencies: Vec<OwnDependency>,
+    /// The names of all others, whatever they are for and on whatever platform.
+    other_dependencies: BTreeSet<String>,
     features: BTreeMap<String, Vec<String>>,
 }
 
@@ -69,6 +77,12 @@ impl Crate {
         self.dir.starts_with(BUILTIN_DIR)
     }
 
+    /// The name a crate in this directory must have (docs/decisions/0006).
+    fn expected_name(&self) -> String {
+        let dir = self.dir.trim_start_matches("crates/");
+        format!("webcyclone-{}", dir.replace(['/', '_'], "-"))
+    }
+
     /// The feature of the application that switches this built-in plugin on.
     fn builtin_feature(&self) -> String {
         let dir = self.dir.trim_start_matches(BUILTIN_DIR);
@@ -81,37 +95,95 @@ fn crates(metadata: &Value) -> Vec<Crate> {
     let packages = workspace::members(metadata);
     let names: BTreeSet<_> = packages.iter().map(|p| text(p, "name")).collect();
     let root = text(metadata, "workspace_root");
+    // A crate of somebody else may have the name of ours.
+    let is_own = |dependency: &&Value| {
+        dependency["source"].is_null() && names.contains(text(dependency, "name"))
+    };
 
     packages
         .iter()
-        .map(|package| Crate {
-            name: text(package, "name").to_owned(),
-            dir: text(package, "manifest_path")
-                .trim_start_matches(root)
-                .trim_end_matches("Cargo.toml")
-                .replace('\\', "/")
-                .trim_matches('/')
-                .to_owned(),
-            own_dependencies: list(package, "dependencies")
-                .iter()
-                .filter(|dependency| names.contains(text(dependency, "name")))
-                .map(|dependency| OwnDependency {
-                    name: text(dependency, "name").to_owned(),
-                    optional: dependency["optional"] == Value::Bool(true),
-                })
-                .collect(),
-            features: package["features"]
-                .as_object()
-                .expect("features is a map")
-                .iter()
-                .map(|(feature, enables)| {
-                    let enables = enables.as_array().expect("a feature enables a list");
-                    let enables = enables.iter().filter_map(Value::as_str);
-                    (feature.clone(), enables.map(str::to_owned).collect())
-                })
-                .collect(),
+        .map(|package| {
+            let (own, other): (Vec<_>, Vec<_>) =
+                list(package, "dependencies").iter().partition(is_own);
+            Crate {
+                name: text(package, "name").to_owned(),
+                dir: text(package, "manifest_path")
+                    .trim_start_matches(root)
+                    .trim_end_matches("Cargo.toml")
+                    .replace('\\', "/")
+                    .trim_matches('/')
+                    .to_owned(),
+                own_dependencies: own
+                    .iter()
+                    .map(|dependency| OwnDependency {
+                        name: text(dependency, "name").to_owned(),
+                        optional: dependency["optional"] == Value::Bool(true),
+                    })
+                    .collect(),
+                other_dependencies: other
+                    .iter()
+                    .map(|dependency| text(dependency, "name").to_owned())
+                    .collect(),
+                features: package["features"]
+                    .as_object()
+                    .expect("features is a map")
+                    .iter()
+                    .map(|(feature, enables)| {
+                        let enables = enables.as_array().expect("a feature enables a list");
+                        let enables = enables.iter().filter_map(Value::as_str);
+                        (feature.clone(), enables.map(str::to_owned).collect())
+                    })
+                    .collect(),
+            }
         })
         .collect()
+}
+
+/// AR-1, AR-3: the packages on this disk that the rules do not see. Through such a package a plugin would
+/// reach the core, or the core a plugin.
+fn foreign_packages(metadata: &Value) -> Vec<String> {
+    let members = workspace::members(metadata);
+    let packages = list(metadata, "packages").iter();
+    packages
+        .filter(|package| package["source"].is_null() && !members.contains(package))
+        .map(|package| {
+            format!(
+                "{} ({}) is neither a member of the workspace nor from a registry: make it a member",
+                text(package, "name"),
+                text(package, "manifest_path")
+            )
+        })
+        .collect()
+}
+
+/// The names that do not say where the crate is.
+fn name_violations(crates: &[Crate]) -> Vec<String> {
+    let wrong = crates
+        .iter()
+        .filter(|krate| krate.name != krate.expected_name());
+    wrong
+        .map(|krate| {
+            let expected = krate.expected_name();
+            format!("{} ({}) must be called {expected}", krate.name, krate.dir)
+        })
+        .collect()
+}
+
+/// AR-3: what built-in plugins depend on besides our crates.
+fn plugin_violations(crates: &[Crate]) -> Vec<String> {
+    let mut violations = Vec::new();
+    for krate in crates.iter().filter(|krate| krate.is_builtin()) {
+        for dependency in &krate.other_dependencies {
+            let name = krate.name.as_str();
+            if !ALLOWED_TO_PLUGINS.contains(&(name, dependency)) {
+                violations.push(format!(
+                    "the built-in plugin {name} must not depend on {dependency}: \
+                     see ALLOWED_TO_PLUGINS in crates/app/tests/policy/architecture.rs"
+                ));
+            }
+        }
+    }
+    violations
 }
 
 /// AR-1, AR-3: the dependencies between our crates that the architecture does not allow.
@@ -190,8 +262,7 @@ fn app_violations(crates: &[Crate]) -> Vec<String> {
         }
         for (other, enables) in &app.features {
             let enabled = enables.iter().any(|enabled| {
-                enabled.trim_start_matches("dep:") == name
-                    || (other != "default" && *enabled == feature)
+                switches_on(enabled, name) || (other != "default" && *enabled == feature)
             });
             if enabled && *other != feature {
                 violations.push(format!(
@@ -201,6 +272,13 @@ fn app_violations(crates: &[Crate]) -> Vec<String> {
         }
     }
     violations
+}
+
+/// Whether an entry of a feature switches an optional dependency on: `name`, `dep:name` or `name/feature`.
+/// The weak form, `name?/feature`, does not.
+fn switches_on(entry: &str, dependency: &str) -> bool {
+    let entry = entry.strip_prefix("dep:").unwrap_or(entry);
+    entry.split_once('/').map_or(entry, |(name, _)| name) == dependency
 }
 
 /// The shortest dependency path from each crate of `WITHOUT_GPUI` to a GPUI crate, if there is one.
@@ -261,6 +339,33 @@ fn ar1_ar3_our_crates_depend_on_each_other_only_as_the_architecture_allows() {
 }
 
 #[test]
+fn ar1_ar3_every_local_package_is_a_member_of_the_workspace() {
+    assert_none(foreign_packages(&workspace::metadata()));
+}
+
+#[test]
+fn ar3_the_builtin_plugins_depend_on_the_plugin_api_only() {
+    let crates = crates(&workspace::metadata());
+    // Else the test would look at nothing.
+    let app = crates.iter().find(|krate| krate.name == APP).expect(APP);
+    assert!(app.other_dependencies.contains("gpui-kit"), "{app:?}");
+    assert_none(plugin_violations(&crates));
+    for (plugin, dependency) in ALLOWED_TO_PLUGINS {
+        let mut crates = crates.iter();
+        let krate = crates.find(|krate| krate.name == *plugin);
+        assert!(
+            krate.is_some_and(|krate| krate.other_dependencies.contains(*dependency)),
+            "{plugin} does not depend on {dependency}: remove the line from ALLOWED_TO_PLUGINS"
+        );
+    }
+}
+
+#[test]
+fn the_crates_are_called_by_their_directories() {
+    assert_none(name_violations(&crates(&workspace::metadata())));
+}
+
+#[test]
 fn ar1_the_app_puts_each_builtin_plugin_behind_its_own_default_feature() {
     let crates = crates(&workspace::metadata());
     assert!(crates.iter().any(Crate::is_builtin), "{crates:?}");
@@ -303,6 +408,7 @@ mod detection {
                     optional: name.starts_with("webcyclone-builtin-"),
                 })
                 .collect(),
+            other_dependencies: BTreeSet::new(),
             features: BTreeMap::new(),
         }
     }
@@ -352,6 +458,109 @@ mod detection {
         }
     }
 
+    /// A package as `cargo metadata` describes it.
+    fn package(name: &str, dir: &str, source: Option<&str>, dependencies: &[Value]) -> Value {
+        serde_json::json!({
+            "id": name,
+            "name": name,
+            "manifest_path": format!("{dir}/Cargo.toml"),
+            "source": source,
+            "dependencies": dependencies,
+            "features": {},
+        })
+    }
+
+    fn dependency(name: &str, source: Option<&str>, kind: Option<&str>) -> Value {
+        serde_json::json!({ "name": name, "source": source, "kind": kind, "optional": false })
+    }
+
+    const REGISTRY: Option<&str> = Some("registry+https://github.com/rust-lang/crates.io-index");
+
+    fn workspace_of(packages: &[Value]) -> Value {
+        serde_json::json!({
+            "packages": packages,
+            "workspace_members": [PLUGIN_API, CORE, "webcyclone-builtin-themes"],
+            "workspace_root": "/work",
+        })
+    }
+
+    #[test]
+    fn ar1_ar3_a_bridge_outside_the_workspace_is_reported() {
+        let core = package(CORE, "/work/crates/core", None, &[]);
+        let registry = package("serde", "/registry/serde", REGISTRY, &[]);
+        let git = package("zed", "/git/zed", Some("git+https://example.com/zed"), &[]);
+        let good = [core, registry, git];
+        assert_eq!(foreign_packages(&workspace_of(&good)), [""; 0]);
+
+        // Excluded from the workspace, next to it, instead of a crate of the registry.
+        for (name, dir) in [
+            ("bridge", "/work/prototype/bridge"),
+            ("bridge", "/elsewhere/bridge"),
+            ("serde", "/elsewhere/serde"),
+        ] {
+            let mut packages = good.to_vec();
+            packages.push(package(name, dir, None, &[]));
+            let violations = foreign_packages(&workspace_of(&packages));
+            assert_eq!(violations.len(), 1, "{violations:?}");
+            let expected = format!("{name} ({dir}/Cargo.toml) is neither a member");
+            assert!(violations[0].starts_with(&expected), "{violations:?}");
+        }
+    }
+
+    #[test]
+    fn ar3_a_builtin_plugin_with_a_foreign_dependency_is_reported() {
+        let themes = |dependencies: &[Value]| {
+            let dir = "/work/crates/builtin/themes";
+            let themes = package("webcyclone-builtin-themes", dir, None, dependencies);
+            let api = package(PLUGIN_API, "/work/crates/plugin_api", None, &[]);
+            plugin_violations(&crates(&workspace_of(&[api, themes])))
+        };
+        assert_eq!(themes(&[dependency(PLUGIN_API, None, None)]), [""; 0]);
+        for kind in [None, Some("dev"), Some("build")] {
+            for (name, source) in [
+                ("gpui-kit", REGISTRY),
+                ("rust-i18n", REGISTRY),
+                ("bridge", None),
+                // Not ours, though it is called so.
+                (PLUGIN_API, REGISTRY),
+            ] {
+                let violations = themes(&[dependency(name, source, kind)]);
+                assert_eq!(violations.len(), 1, "{violations:?}");
+                let expected = format!(
+                    "the built-in plugin webcyclone-builtin-themes must not depend on {name}:"
+                );
+                assert!(violations[0].starts_with(&expected), "{violations:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_crate_that_is_not_called_by_its_directory_is_reported() {
+        for (name, dir, expected) in [
+            (CORE, "crates/core", CORE),
+            (
+                PLUGIN_API_BINDGEN,
+                "crates/plugin_api/bindgen",
+                PLUGIN_API_BINDGEN,
+            ),
+            (
+                "themes-plugin",
+                "crates/builtin/themes",
+                "webcyclone-builtin-themes",
+            ),
+            (
+                "webcyclone-project-tree",
+                "crates/builtin/project_tree",
+                "webcyclone-builtin-project-tree",
+            ),
+        ] {
+            let violations = name_violations(&[krate(name, dir, &[])]);
+            let wrong =
+                (name != expected).then(|| format!("{name} ({dir}) must be called {expected}"));
+            assert_eq!(violations, wrong.into_iter().collect::<Vec<_>>());
+        }
+    }
+
     #[test]
     fn ar1_a_crate_without_a_rule_is_reported() {
         let violations = direction_violations(&[krate("webcyclone-new", "crates/new", &[])]);
@@ -372,8 +581,28 @@ mod detection {
         );
         assert!(app_violations(&[good.clone(), themes(&[])]).is_empty());
 
-        let mut not_optional = good;
+        let mut not_optional = good.clone();
         not_optional.own_dependencies[0].optional = false;
+        for entry in [
+            name,
+            "dep:webcyclone-builtin-themes",
+            "webcyclone-builtin-themes/x",
+        ] {
+            let mut extra = good.clone();
+            extra.features.insert("extra".into(), vec![entry.into()]);
+            assert_eq!(
+                app_violations(&[extra, themes(&[])]),
+                [format!(
+                    "the feature `extra` of {APP} must not switch the built-in plugin {name} on"
+                )]
+            );
+        }
+        // Says something about the plugin only if it is on.
+        let mut weak = good.clone();
+        let entry = "webcyclone-builtin-themes?/x";
+        weak.features.insert("extra".into(), vec![entry.into()]);
+        assert!(app_violations(&[weak, themes(&[])]).is_empty());
+
         let broken: [(Crate, &str); 5] = [
             (not_optional, "as an optional dependency"),
             (

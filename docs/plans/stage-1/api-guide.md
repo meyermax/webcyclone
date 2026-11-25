@@ -108,7 +108,7 @@ impl CommandHandler for Sample {
 | `tool-window` | В tool window | Идентификатор окна как он есть: `tool-window == project-tree.project` |
 | `tool-window-content` | Там же | `tree`, `list`, `text` |
 
-Пример: `tool-window == sample.files && !editor`. Другие ключи, которые видны условиям, принадлежат gpui-kit и могут измениться.
+Пример: `tool-window == sample.files && !editor`. Привязка без условия или с условием, которое выполняется и в палитре (например, `!editor`), забирает у палитры её клавиши — Enter, Escape, стрелки, буквы: добавьте `main-window`. Другие ключи, которые видны условиям, принадлежат gpui-kit и могут измениться.
 
 ## Настройка
 
@@ -207,7 +207,7 @@ impl SettingsHandler for Sample {
 
 ## Новый плагин в сборке
 
-1. Каталог `crates/builtin/<имя>`, пакет `webcyclone-builtin-<имя>`; из наших крейтов он зависит только от `webcyclone-plugin-api` (AR-3, проверяет тест).
+1. Каталог `crates/builtin/<имя>`, пакет `webcyclone-builtin-<имя>`; он зависит только от `webcyclone-plugin-api`, другие крейты запрещены и в тестах, и в сборке (AR-3, `docs/decisions/0016`, проверяет тест).
 2. Feature `builtin-<имя>` в `crates/app/Cargo.toml` и в `default`, строка в `crates/app/src/builtin.rs`.
 3. Тексты в `locales/en.toml` и `build.rs`, как у соседних плагинов (`docs/decisions/0005`).
 4. Приложение собирается и проходит тесты и без нового плагина: это шаги AR-1 в `scripts/ci.sh`. Тест, которому нужен именно этот плагин, в сборке без него пропускается (`cfg_attr(not(feature = …), ignore = …)`, образцы — в `crates/app/tests/application`), остальные обходят его часть по константе вида `HAS_TREE` из `support.rs`.

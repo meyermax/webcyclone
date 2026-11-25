@@ -20,6 +20,7 @@ use crate::support::{Profile, Running, TOGGLE_TREE, TREE};
 
 const CONTENT: &str = "content";
 const FIRST_FRAME: &str = "first-frame";
+const FAILED: &str = "failed";
 const HIDDEN: &str = "hidden";
 
 /// The milestones so far.
@@ -45,6 +46,7 @@ impl Report {
             Milestone::Main => "main",
             Milestone::FirstFrame => FIRST_FRAME,
             Milestone::Content(_) => CONTENT,
+            Milestone::Failed(_) => FAILED,
             Milestone::Hidden => HIDDEN,
         });
         names.collect()
@@ -188,7 +190,11 @@ fn qa1_a_window_that_is_hidden_is_not_waited_for(cx: &mut TestAppContext) {
         project: profile.project().join("missing"),
         ..profile.startup()
     };
-    let running = profile.start_with(startup, cx);
+    let mut running = profile.start_with(startup, cx);
+    // The project was there a moment ago.
+    let (check, checked) = async_channel::bounded(1);
+    check.try_send(Ok(())).unwrap();
+    running.app.project_checked = checked;
     let report = Report::of(&running);
     running.frame();
     running.frame();
@@ -196,6 +202,52 @@ fn qa1_a_window_that_is_hidden_is_not_waited_for(cx: &mut TestAppContext) {
     running.press_shortcut(TOGGLE_TREE);
     running.press_shortcut(TOGGLE_TREE);
     assert_eq!(running.rows(TREE), None);
+    running.frame();
+    assert_eq!(report.names(), [FIRST_FRAME, CONTENT]);
+}
+
+/// An empty window is not a project: a build without a plugin that shows it has nothing in sight that
+/// could fail.
+#[gpui_kit::test]
+fn qa1_a_project_that_is_not_there_is_a_failure(cx: &mut TestAppContext) {
+    let profile = Profile::new();
+    let project = profile.project().join("missing");
+    let startup = Startup {
+        project: project.clone(),
+        register_plugins: |_, _| Vec::new(),
+        ..profile.startup()
+    };
+    let running = profile.start_with(startup, cx);
+    let report = Report::of(&running);
+    for _ in 0..3 {
+        running.frame();
+        assert_eq!(report.names(), [FAILED, FIRST_FRAME]);
+    }
+    let reason = format!("project {}: there is no such directory", project.display());
+    assert_eq!(report.0.borrow()[0], Milestone::Failed(reason));
+
+    let startup = Startup {
+        register_plugins: |_, _| Vec::new(),
+        ..profile.startup()
+    };
+    let running = profile.start_with(startup, cx);
+    let report = Report::of(&running);
+    running.frame();
+    assert_eq!(report.names(), [FIRST_FRAME, CONTENT], "there is one");
+}
+
+#[gpui_kit::test]
+fn qa1_the_project_is_not_reported_before_it_is_known_to_be_there(cx: &mut TestAppContext) {
+    let mut running = Profile::new().start(cx);
+    let (check, checked) = async_channel::bounded(1);
+    running.app.project_checked = checked;
+    let report = Report::of(&running);
+    for _ in 0..3 {
+        running.frame();
+        assert_eq!(report.names(), [FIRST_FRAME]);
+    }
+    check.try_send(Ok(())).unwrap();
+    running.cx.borrow().run_until_parked();
     running.frame();
     assert_eq!(report.names(), [FIRST_FRAME, CONTENT]);
 }
@@ -322,6 +374,10 @@ fn qa1_a_milestone_is_one_line_of_words() {
         (
             Milestone::Content(window(false)),
             "startup content inactive 1440x899.5@2",
+        ),
+        (
+            Milestone::Failed("project /a b\nc: it is gone".into()),
+            "startup failed project /a b\\nc: it is gone",
         ),
         (Milestone::Hidden, "startup hidden"),
     ] {

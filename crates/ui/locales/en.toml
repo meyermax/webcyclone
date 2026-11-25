@@ -1,6 +1,10 @@
 [main_window]
 title = "WebCyclone"
 
+[dock]
+collapse = "Collapse"
+expand = "Expand"
+
 [tool_windows]
 loading = "Loading…"
 empty = "Nothing to show"
