@@ -19,4 +19,8 @@ impl Runtime for GpuiRuntime {
     fn now(&self) -> Instant {
         self.0.now()
     }
+
+    fn is_real_time(&self) -> bool {
+        !self.0.is_test()
+    }
 }

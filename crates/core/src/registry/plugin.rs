@@ -1,11 +1,19 @@
 //! A registered plugin.
 
-use std::{sync::Mutex, time::Duration};
+use std::{
+    mem,
+    ops::Deref,
+    sync::{Mutex, OnceLock},
+    thread,
+    time::Duration,
+};
 
 use semver::{Comparator, Op, Version, VersionReq};
 
+use super::SharedRuntime;
 use crate::{
     api::{self, Handlers, errors::ApiError},
+    call::{Events, Threads},
     error::ErrorCode,
     guard::drop_quietly,
     id::{self, PluginId},
@@ -102,20 +110,22 @@ pub struct PluginStats {
 pub(crate) struct PluginRecord {
     pub(crate) info: PluginInfo,
     pub(crate) strings: Strings,
-    pub(crate) handlers: Handlers,
+    pub(crate) handlers: OwnedHandlers,
+    pub(crate) events: Events,
+    /// Made by the first call.
+    pub(crate) threads: OnceLock<Threads>,
     stats: Mutex<PluginStats>,
-    /// Closed when the last event the plugin was sent ends.
-    pub(crate) last_event: Mutex<Option<async_channel::Receiver<()>>>,
 }
 
 impl PluginRecord {
-    pub(super) fn new(info: PluginInfo, strings: Strings, handlers: Handlers) -> Self {
+    pub(super) fn new(info: PluginInfo, strings: Strings, handlers: OwnedHandlers) -> Self {
         Self {
             info,
             strings,
             handlers,
+            events: Events::default(),
+            threads: OnceLock::new(),
             stats: Mutex::default(),
-            last_event: Mutex::default(),
         }
     }
 
@@ -134,9 +144,69 @@ impl PluginRecord {
     }
 }
 
-impl Drop for PluginRecord {
+/// The handlers of a plugin. Their `drop` is foreign code, so whoever drops them does not run it: a task
+/// of the runtime does, or a thread while there is no runtime yet.
+pub(crate) struct OwnedHandlers {
+    handlers: Handlers,
+    runtime: SharedRuntime,
+}
+
+impl OwnedHandlers {
+    pub(super) fn new(handlers: Handlers, runtime: SharedRuntime) -> Self {
+        Self { handlers, runtime }
+    }
+}
+
+impl Deref for OwnedHandlers {
+    type Target = Handlers;
+
+    fn deref(&self) -> &Handlers {
+        &self.handlers
+    }
+}
+
+impl Drop for OwnedHandlers {
     fn drop(&mut self) {
-        drop_quietly(std::mem::take(&mut self.handlers));
+        let handlers = Discarded(mem::take(&mut self.handlers));
+        if handlers.is_empty() {
+            return;
+        }
+        match self.runtime.get() {
+            Some(runtime) => runtime.spawn(Box::pin(async move { drop(handlers) })),
+            None => {
+                let thread = thread::Builder::new().name("dropped handlers".into());
+                // Without a thread they are dropped here: that is slow at worst.
+                let _ = thread.spawn(move || drop(handlers));
+            }
+        }
+    }
+}
+
+/// Handlers nobody needs any more.
+struct Discarded(Handlers);
+
+impl Discarded {
+    fn is_empty(&self) -> bool {
+        let Handlers {
+            command_handler,
+            settings_handler,
+            tool_window_handler,
+        } = &self.0;
+        command_handler.is_none() && settings_handler.is_none() && tool_window_handler.is_none()
+    }
+}
+
+impl Drop for Discarded {
+    fn drop(&mut self) {
+        // One by one: a panic of one while another one unwinds would end the process.
+        let Handlers {
+            command_handler,
+            settings_handler,
+            tool_window_handler,
+        } = mem::take(&mut self.0);
+        drop_quietly(command_handler);
+        drop_quietly(settings_handler);
+        drop_quietly(tool_window_handler);
     }
 }
 

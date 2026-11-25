@@ -298,11 +298,13 @@ fn ui1_a_condition_of_a_plugin_sees_the_tool_window_of_another(cx: &mut TestAppC
     ]);
     let pressed = || {
         running.press("f6 f7 f8");
-        take(&log)
+        let mut ran = take(&log);
+        ran.sort(); // commands do not wait for each other
+        ran
     };
     assert_eq!(pressed(), ["test.anywhere"], "in the window");
     running.focus_tool_window(TREE);
-    assert_eq!(pressed(), ["test.in-tree", "test.anywhere"], "in the tree");
+    assert_eq!(pressed(), ["test.anywhere", "test.in-tree"], "in the tree");
     running.open_file(FILE);
     assert_eq!(pressed(), ["test.in-editor"], "in the editor");
     assert_eq!(running.messages(), NOTHING);

@@ -12,7 +12,9 @@ use super::{testing::TempDir, *};
 use crate::{
     api::{BoxFuture, manifest::Contribution, values::ValueKind},
     point::TrustLevel,
-    testing::{ManualRuntime, ThreadRuntime, handlers, plugin, setting},
+    testing::{
+        Gate, ManualRuntime, Pool, ThreadRuntime, eventually, handlers, plugin, setting, wait,
+    },
 };
 
 use SettingsLayer::{Project, User};
@@ -199,10 +201,13 @@ fn ui6_every_kind_is_read() {
 fn ui6_a_plugin_id_of_several_segments_is_a_path_of_tables() {
     let f = Fixture::new();
     f.register("acme.hello", vec![setting("acme.hello.greet", "hi").into()]);
-    f.register("acme", vec![setting("acme.name", "acme").into()]);
-    f.load(User, "[acme]\nname = \"n\"\n[acme.hello]\ngreet = \"g\"\n");
+    f.register("acme.bye", vec![setting("acme.bye.name", "acme").into()]);
+    f.load(
+        User,
+        "[acme]\nbye.name = \"n\"\n[acme.hello]\ngreet = \"g\"\n",
+    );
     assert_eq!(f.get("acme.hello.greet"), "g".into());
-    assert_eq!(f.get("acme.name"), "n".into());
+    assert_eq!(f.get("acme.bye.name"), "n".into());
     assert_eq!(f.diagnostics(), [""; 0]);
 }
 
@@ -376,9 +381,9 @@ fn ui6_a_key_without_a_setting_is_a_note_and_stays_in_the_file() {
     assert_eq!(f.diagnostics().len(), 3);
 }
 
-/// `acme.hello` may be both a setting of one plugin and the table of another one.
+/// `acme.hello` may be both a setting and the table of another one.
 #[test]
-fn ag6_the_table_of_another_plugin_is_not_a_value_of_another_kind() {
+fn ag6_the_table_of_another_setting_is_not_a_value_of_another_kind() {
     let f = Fixture::new();
     f.register("acme", vec![setting("acme.hello", true).into()]);
     f.load(User, "[acme.hello]\ngreet = 1\n");
@@ -389,7 +394,8 @@ fn ag6_the_table_of_another_plugin_is_not_a_value_of_another_kind() {
             "Note user:2 acme.hello.greet settings.unknown",
         ]
     );
-    f.register("acme.hello", vec![setting("acme.hello.greet", 0).into()]);
+    let greet = setting("acme.hello.greet", 0);
+    f.registry.contribute("acme", greet).unwrap();
     assert_eq!(f.diagnostics(), [""; 0]);
     assert_eq!(f.get("acme.hello"), true.into());
     assert_eq!(f.get("acme.hello.greet"), 1.into());
@@ -728,6 +734,16 @@ fn ui6_a_dropped_subscription_ends() {
     assert_eq!(lock(&f.store.0.reported).subscribers.len(), 0);
 }
 
+#[test]
+fn rel1_dropped_subscriptions_are_not_collected() {
+    let f = Fixture::with_plugin();
+    let _subscription = f.store.subscribe();
+    for _ in 0..10 {
+        drop(f.store.subscribe());
+    }
+    assert_eq!(lock(&f.store.0.reported).subscribers.len(), 2);
+}
+
 /// The caller does not wait for the disk: nothing is read or written until the task runs.
 #[test]
 fn ar4_the_disk_is_read_and_written_in_the_background() {
@@ -812,6 +828,32 @@ fn ar4_the_disk_has_a_limit() {
     assert_eq!(f.read(User), "[a]\ntext = \"new\"\n");
 }
 
+/// The threads are taken by handlers that block: there is no answer, but there is an error.
+#[test]
+fn ar4_the_limit_of_the_disk_does_not_need_a_free_thread() {
+    let dir = TempDir::new();
+    let registry = Registry::new();
+    let pool = Pool::new(1);
+    let files = SettingsFiles::new(&Paths::new(dir.path("config")), None);
+    let calls = Calls::new(registry.clone(), pool.clone());
+    let store =
+        SettingsStore::with_disk_limit(calls, pool.clone(), files, Duration::from_millis(20));
+    let plugin = plugin("a", vec![setting("a.text", "default").into()]);
+    registry.register(plugin, TrustLevel::BuiltIn).unwrap();
+
+    let gate = Gate::new();
+    let blocking = gate.clone();
+    pool.spawn(Box::pin(async move { blocking.block() }));
+    let set = store.set(User, "a.text", "new").unwrap();
+    let error = wait(set).unwrap_err();
+    assert_eq!(error.code, "call.timeout");
+    assert_eq!(error.message, "the disk did not answer within 20 ms");
+
+    gate.open();
+    let file = dir.path("config/settings.toml");
+    eventually(|| fs::read_to_string(&file).is_ok_and(|text| text == "[a]\ntext = \"new\"\n"));
+}
+
 /// A task that was dropped does not stop the ones after it, and its value is taken back.
 #[test]
 fn rel1_an_operation_that_was_cancelled_does_not_stop_the_next_ones() {
@@ -825,6 +867,9 @@ fn rel1_an_operation_that_was_cancelled_does_not_stop_the_next_ones() {
         }
         fn timer(&self, duration: Duration) -> BoxFuture<'static, ()> {
             self.1.timer(duration)
+        }
+        fn is_real_time(&self) -> bool {
+            false
         }
     }
 

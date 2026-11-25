@@ -1,4 +1,7 @@
 //! Code of a plugin must not unwind into the core (REL-1).
+//!
+//! What cannot be caught is a panic while another one unwinds, for example in the `drop` of a local
+//! variable of a handler that panicked: Rust ends the process (docs/decisions/0015).
 
 use std::{
     any::Any,
@@ -26,11 +29,10 @@ impl<T> Future for Guarded<T> {
         let Some(future) = &mut self.0 else {
             return Poll::Pending; // ended already
         };
-        let poll = catch_unwind(AssertUnwindSafe(|| future.as_mut().poll(cx)));
-        let output = match poll {
+        let output = match guarded(|| future.as_mut().poll(cx)) {
             Ok(Poll::Pending) => return Poll::Pending,
             Ok(Poll::Ready(output)) => Ok(output),
-            Err(payload) => Err(panic_message(payload)),
+            Err(panic) => Err(panic),
         };
         if let Some(future) = self.0.take() {
             drop_quietly(future);
@@ -47,11 +49,14 @@ impl<T> Drop for Guarded<T> {
     }
 }
 
+/// Runs code of a plugin. The error is what the panic said.
+pub(crate) fn guarded<T>(code: impl FnOnce() -> T) -> Result<T, String> {
+    catch_unwind(AssertUnwindSafe(code)).map_err(panic_message)
+}
+
 /// Drops a value that belongs to a plugin.
 pub(crate) fn drop_quietly<T>(value: T) {
-    if let Err(payload) = catch_unwind(AssertUnwindSafe(|| drop(value))) {
-        panic_message(payload);
-    }
+    let _ = guarded(|| drop(value));
 }
 
 fn panic_message(payload: Box<dyn Any + Send>) -> String {

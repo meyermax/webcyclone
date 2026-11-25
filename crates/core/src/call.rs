@@ -3,21 +3,25 @@
 //! The core calls a plugin only through [`Calls`]. A call runs on the [`Runtime`], never on the thread
 //! that asks for it (AR-4). It ends with the result of the handler, with the error `call.panic`, or
 //! with the error `call.timeout` when the limit is over: the handler is then dropped at its next
-//! `await`. A built-in handler that blocks its thread keeps the thread, only the call ends; the CPU
-//! time of third-party plugins will be limited by the WASM runtime (PL-16). Every call is counted
-//! (PL-18).
+//! `await`. Every call is counted (PL-18).
+//!
+//! The thread of a handler that blocks cannot be taken away from it, the CPU time of third-party plugins
+//! will be limited by the WASM runtime (PL-16). What the core does about it (docs/decisions/0015):
+//!
+//! - the limits are watched by a thread of the core, so a call ends without a free thread too;
+//! - the handlers of one plugin take at most [`Limits::threads`] threads;
+//! - the next event of the plugin starts when nothing is left of the handler of the last one;
+//! - a call that cannot start within [`Limits::start`] ends with an error.
 
 use std::{
     pin::Pin,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::Arc,
     task::{Context, Poll},
-    time::{Duration, Instant},
+    thread,
+    time::Duration,
 };
 
-use async_channel::{Receiver, Sender};
+use async_channel::Receiver;
 use futures_lite::future;
 
 use crate::{
@@ -26,31 +30,49 @@ use crate::{
         commands::{Argument, Command, Commands, Parameter},
         errors::ApiError,
         settings::Setting,
-        tool_window_handler::ToolWindowHandler,
         tool_windows::{ContentKind, ListItem, ToolWindow, ToolWindowEvent, TreeNode},
         values::Value,
     },
     error::ErrorCode,
-    guard::Guarded,
-    lock,
-    registry::{PluginRecord, Registry},
+    id::ContributionId,
+    registry::{Found, PluginRecord, Registry},
     runtime::Runtime,
 };
 
-/// How long a handler may run.
+mod events;
+mod running;
+mod threads;
+
+pub(crate) use events::Events;
+pub(crate) use threads::Threads;
+
+use running::{Handle, Running, WaitingEvent};
+
+/// How much a handler may take.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
-    /// Events: a setting changed, the user did something in a tool window.
+    /// The time of an event: a setting changed, the user did something in a tool window.
     pub event: Duration,
-    /// Commands and requests for the content of a tool window.
+    /// The time of a command or of a request for the content of a tool window.
     pub command: Duration,
+    /// How long a call may wait until its handler starts, whatever it is. The time an event waits for
+    /// the events before it does not count unless one of them is over and its handler still runs.
+    pub start: Duration,
+    /// How many threads the handlers of one plugin may take at the same time. A handler takes one only
+    /// while its code runs, not while it waits at an `await`. The calls of a [`Registry`] that are the
+    /// first to reach a plugin decide.
+    pub threads: usize,
 }
 
 impl Default for Limits {
     fn default() -> Self {
+        // One plugin leaves a thread to the core where the runtime has a thread per processor.
+        let processors = thread::available_parallelism().map_or(1, |count| count.get());
         Self {
             event: Duration::from_millis(50),
             command: Duration::from_secs(5),
+            start: Duration::from_secs(5),
+            threads: processors.saturating_sub(1).clamp(1, 2),
         }
     }
 }
@@ -93,6 +115,7 @@ impl Calls {
     }
 
     pub fn with_limits(registry: Registry, runtime: Arc<dyn Runtime>, limits: Limits) -> Self {
+        registry.set_runtime(&runtime);
         Self {
             registry,
             runtime,
@@ -107,18 +130,28 @@ impl Calls {
     /// Runs a command. Does not look at [`Command::condition`]: whether a command is available
     /// depends on what is focused.
     pub fn run_command(&self, command: &str, args: Vec<Argument>) -> Result<Call<()>, ApiError> {
-        let entry = self.registry.find::<Command>(command);
-        let entry = entry.ok_or_else(|| unknown_command(command))?;
-        check_arguments(&entry.value, &args)?;
+        self.run(self.command(command)?, args)
+    }
 
-        let record = self.registry.record(entry.plugin.as_str())?;
-        let place = format!("plugin {}, command {command}", entry.plugin);
-        let handler = record.handlers.command_handler.clone();
-        let handler = handler.ok_or_else(|| missing_handler(&place, "command-handler"))?;
-        let command = command.to_owned();
-        Ok(self.start(record, place, Kind::Command, async move {
-            handler.run(command, args).await
-        }))
+    pub(crate) fn command(&self, command: &str) -> Result<Found<Command>, ApiError> {
+        let found = self.registry.look_up(command);
+        found.ok_or_else(|| unknown_command(command))
+    }
+
+    pub(crate) fn run(
+        &self,
+        command: Found<Command>,
+        args: Vec<Argument>,
+    ) -> Result<Call<()>, ApiError> {
+        let Found { entry, record } = command;
+        check_arguments(&entry.value, &args)?;
+        let id = entry.value.id.clone();
+        let place = format!("plugin {}, command {id}", entry.plugin);
+        Ok(self.start(
+            record,
+            place,
+            Box::new(move |handlers| Some(handlers.command_handler.as_ref()?.run(id, args))),
+        ))
     }
 
     /// Asks for the children of a tree node, without `parent` for the top level.
@@ -127,42 +160,45 @@ impl Calls {
         window: &str,
         parent: Option<&str>,
     ) -> Result<Call<Vec<TreeNode>>, ApiError> {
-        let Target {
-            record,
-            place,
-            handler,
-        } = self.tool_window(window, Some(ContentKind::Tree))?;
+        let (record, place) = self.tool_window(window, Some(ContentKind::Tree))?;
         let window = window.to_owned();
         let parent = parent.map(str::to_owned);
-        Ok(self.start(record, place, Kind::Command, async move {
-            handler.tree_children(window, parent).await
-        }))
+        Ok(self.start(
+            record,
+            place,
+            Box::new(move |handlers| {
+                let handler = handlers.tool_window_handler.as_ref()?;
+                Some(handler.tree_children(window, parent))
+            }),
+        ))
     }
 
     /// Asks for the items of a list.
     pub fn list_items(&self, window: &str) -> Result<Call<Vec<ListItem>>, ApiError> {
-        let Target {
+        let (record, place) = self.tool_window(window, Some(ContentKind::List))?;
+        let window = window.to_owned();
+        Ok(self.start(
             record,
             place,
-            handler,
-        } = self.tool_window(window, Some(ContentKind::List))?;
-        let window = window.to_owned();
-        Ok(self.start(record, place, Kind::Command, async move {
-            handler.list_items(window).await
-        }))
+            Box::new(move |handlers| {
+                let handler = handlers.tool_window_handler.as_ref()?;
+                Some(handler.list_items(window))
+            }),
+        ))
     }
 
     /// Asks for the text of a window.
     pub fn text(&self, window: &str) -> Result<Call<String>, ApiError> {
-        let Target {
+        let (record, place) = self.tool_window(window, Some(ContentKind::Text))?;
+        let window = window.to_owned();
+        Ok(self.start(
             record,
             place,
-            handler,
-        } = self.tool_window(window, Some(ContentKind::Text))?;
-        let window = window.to_owned();
-        Ok(self.start(record, place, Kind::Command, async move {
-            handler.text(window).await
-        }))
+            Box::new(move |handlers| {
+                let handler = handlers.tool_window_handler.as_ref()?;
+                Some(handler.text(window))
+            }),
+        ))
     }
 
     /// Tells a plugin what the user did in its tool window.
@@ -171,21 +207,22 @@ impl Calls {
         window: &str,
         event: ToolWindowEvent,
     ) -> Result<Call<()>, ApiError> {
-        let Target {
+        let (record, place) = self.tool_window(window, None)?;
+        let window = window.to_owned();
+        Ok(self.start_event(
             record,
             place,
-            handler,
-        } = self.tool_window(window, None)?;
-        let window = window.to_owned();
-        Ok(self.start(record, place, Kind::Event, async move {
-            handler.event(window, event).await
-        }))
+            Box::new(move |handlers| {
+                let handler = handlers.tool_window_handler.as_ref()?;
+                Some(handler.event(window, event))
+            }),
+        ))
     }
 
     /// Tells the plugin that has the setting about its new value. A plugin without a handler for that
     /// is not called.
     pub fn setting_changed(&self, key: &str, value: Value) -> Result<Call<()>, ApiError> {
-        let entry = self.registry.find::<Setting>(key).ok_or_else(|| {
+        let setting = self.registry.look_up::<Setting>(key).ok_or_else(|| {
             ErrorCode::SettingsUnknown.error(
                 format!("setting {key}"),
                 "there is no such setting",
@@ -193,19 +230,41 @@ impl Calls {
                 "correct the key or enable the plugin that has the setting",
             )
         })?;
-        let record = self.registry.record(entry.plugin.as_str())?;
-        let Some(handler) = record.handlers.settings_handler.clone() else {
-            return Ok(Call::ready(Ok(())));
-        };
-        let place = format!("plugin {}, setting {key}", entry.plugin);
-        let key = key.to_owned();
-        Ok(self.start(record, place, Kind::Event, async move {
-            handler.changed(key, value).await
-        }))
+        Ok(self.setting_event(setting, value))
     }
 
-    fn tool_window(&self, window: &str, content: Option<ContentKind>) -> Result<Target, ApiError> {
-        let entry = self.registry.find::<ToolWindow>(window).ok_or_else(|| {
+    /// The same for one contribution: whoever contributes the setting later is not told.
+    pub(crate) fn contributed_setting_changed(
+        &self,
+        setting: ContributionId,
+        value: Value,
+    ) -> Option<Call<()>> {
+        let setting = self.registry.look_up_by_id::<Setting>(setting)?;
+        Some(self.setting_event(setting, value))
+    }
+
+    fn setting_event(&self, setting: Found<Setting>, value: Value) -> Call<()> {
+        let Found { entry, record } = setting;
+        if record.handlers.settings_handler.is_none() {
+            return Call::ready(Ok(()));
+        }
+        let key = entry.value.key.clone();
+        let place = format!("plugin {}, setting {key}", entry.plugin);
+        self.start_event(
+            record,
+            place,
+            Box::new(move |handlers| Some(handlers.settings_handler.as_ref()?.changed(key, value))),
+        )
+    }
+
+    /// The plugin that has the window, and the place for errors.
+    fn tool_window(
+        &self,
+        window: &str,
+        content: Option<ContentKind>,
+    ) -> Result<(Arc<PluginRecord>, String), ApiError> {
+        let found = self.registry.look_up::<ToolWindow>(window);
+        let Found { entry, record } = found.ok_or_else(|| {
             ErrorCode::ToolWindowsUnknown.error(
                 format!("tool window {window}"),
                 "there is no such tool window",
@@ -224,51 +283,42 @@ impl Calls {
                 "ask for the content the window has",
             ));
         }
-        let record = self.registry.record(entry.plugin.as_str())?;
-        let handler = record.handlers.tool_window_handler.clone();
-        let handler = handler.ok_or_else(|| missing_handler(&place, "tool-window-handler"))?;
-        Ok(Target {
-            record,
-            place,
-            handler,
-        })
+        Ok((record, place))
     }
 
-    /// `handler` is foreign code from its first poll on: calling the trait method is a part of it.
+    /// A command or a request for content: it does not wait for other calls.
     fn start<T: Send + 'static>(
         &self,
         record: Arc<PluginRecord>,
         place: String,
-        kind: Kind,
-        handler: impl Future<Output = Result<T, ApiError>> + Send + 'static,
+        handle: Handle<T>,
     ) -> Call<T> {
-        let limit = match kind {
-            Kind::Event => self.limits.event,
-            Kind::Command => self.limits.command,
-        };
-        let (result, receiver) = async_channel::bounded(1);
-        let (end, ended) = async_channel::bounded::<()>(1);
-        let previous = match kind {
-            // Events reach a plugin in order, one at a time.
-            Kind::Event => lock(&record.last_event).replace(ended.clone()),
-            Kind::Command => None,
-        };
+        let (call, result) = self.call(record, place, self.limits.command);
+        call.start(handle, None);
+        result
+    }
 
-        let call = Arc::new(Running {
-            record,
-            place: place.clone(),
-            limit,
-            runtime: self.runtime.clone(),
-            is_over: AtomicBool::new(false),
-            result,
-            end,
-            ended,
-        });
-        self.runtime.spawn(Box::pin(
-            call.run(previous, Guarded::new(Box::pin(handler))),
-        ));
+    /// An event waits for the ones before it.
+    fn start_event(
+        &self,
+        record: Arc<PluginRecord>,
+        place: String,
+        handle: Handle<()>,
+    ) -> Call<()> {
+        let (call, result) = self.call(record.clone(), place, self.limits.event);
+        Events::add(&record, Box::new(WaitingEvent { call, handle }));
+        result
+    }
 
-        Call(Box::pin(async move {
+    fn call<T: Send + 'static>(
+        &self,
+        record: Arc<PluginRecord>,
+        place: String,
+        limit: Duration,
+    ) -> (Arc<Running<T>>, Call<T>) {
+        let runtime = self.runtime.clone();
+        let (call, receiver) = Running::new(record, place.clone(), limit, &self.limits, runtime);
+        let result = Call(Box::pin(async move {
             receiver.recv().await.unwrap_or_else(|_| {
                 Err(ErrorCode::CallCancelled.error(
                     place,
@@ -277,7 +327,8 @@ impl Calls {
                     "repeat the call; nothing to do if the application is quitting",
                 ))
             })
-        }))
+        }));
+        (call, result)
     }
 }
 
@@ -285,105 +336,6 @@ impl Calls {
 impl Commands for Calls {
     fn execute(&self, command: String, args: Vec<Argument>) -> Result<(), ApiError> {
         self.run_command(&command, args).map(Call::detach)
-    }
-}
-
-/// The handler of a tool window.
-struct Target {
-    record: Arc<PluginRecord>,
-    place: String,
-    handler: Arc<dyn ToolWindowHandler>,
-}
-
-#[derive(Clone, Copy)]
-enum Kind {
-    Event,
-    Command,
-}
-
-/// A call that has not ended. It ends once, with whatever happens first.
-struct Running<T> {
-    record: Arc<PluginRecord>,
-    place: String,
-    limit: Duration,
-    runtime: Arc<dyn Runtime>,
-    is_over: AtomicBool,
-    result: Sender<Result<T, ApiError>>,
-    /// Closed when the call ends.
-    end: Sender<()>,
-    ended: Receiver<()>,
-}
-
-impl<T: Send + 'static> Running<T> {
-    /// Calls the handler. A separate task watches the time: the handler may block its own one.
-    async fn run(
-        self: Arc<Self>,
-        previous: Option<Receiver<()>>,
-        handler: Guarded<Result<T, ApiError>>,
-    ) {
-        if let Some(previous) = previous {
-            closed(previous).await;
-        }
-        let started = self.runtime.now();
-        self.runtime
-            .spawn(Box::pin(self.clone().watch_time(started)));
-
-        let outcome = future::or(async { Some(handler.await) }, async {
-            closed(self.ended.clone()).await;
-            None
-        });
-        if let Some(outcome) = outcome.await {
-            let outcome = outcome.unwrap_or_else(|panic| Err(self.panic_error(&panic)));
-            self.end(started, outcome);
-        }
-    }
-
-    async fn watch_time(self: Arc<Self>, started: Instant) {
-        let time_is_up = future::or(
-            async {
-                self.runtime.timer(self.limit).await;
-                true
-            },
-            async {
-                closed(self.ended.clone()).await;
-                false
-            },
-        );
-        if time_is_up.await {
-            self.end(started, Err(self.timeout_error()));
-        }
-    }
-
-    fn end(&self, started: Instant, outcome: Result<T, ApiError>) {
-        if self.is_over.swap(true, Ordering::AcqRel) {
-            return;
-        }
-        let time = self.runtime.now().saturating_duration_since(started);
-        self.record.count_call(time, outcome.as_ref().err());
-        // The caller may have dropped the other side.
-        let _ = self.result.try_send(outcome);
-        self.end.close();
-    }
-
-    fn panic_error(&self, panic: &str) -> ApiError {
-        ErrorCode::CallPanic.error(
-            self.place.clone(),
-            format!("the handler panicked: {panic}"),
-            "a handler that returns a result or an error",
-            "correct the plugin; a panic is always a defect of it",
-        )
-    }
-
-    fn timeout_error(&self) -> ApiError {
-        ErrorCode::CallTimeout.error(
-            self.place.clone(),
-            format!(
-                "the handler did not answer within {} ms",
-                self.limit.as_millis()
-            ),
-            "an answer within the limit",
-            "do less work in the handler; start a command for what takes longer than an event may",
-        )
     }
 }
 
@@ -398,15 +350,6 @@ pub(crate) fn unknown_command(command: &str) -> ApiError {
         "there is no such command",
         "the id of a registered command",
         "correct the id or enable the plugin that has the command",
-    )
-}
-
-fn missing_handler(place: &str, handler: &str) -> ApiError {
-    ErrorCode::PluginMissingHandler.error(
-        place,
-        format!("the plugin has no {handler}"),
-        format!("a plugin that implements {handler}"),
-        "add the handler to the plugin",
     )
 }
 

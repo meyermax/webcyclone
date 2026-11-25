@@ -34,12 +34,17 @@ impl Strings {
                 )
             })?;
             let mut keys = BTreeMap::new();
-            flatten(table, "", &mut keys).map_err(|key| {
-                invalid(
+            flatten(table, "", &mut keys).map_err(|problem| match problem {
+                KeyProblem::NotText(key) => invalid(
                     format!("`{key}` is not a string"),
                     "tables and strings only",
                     "make the value a string",
-                )
+                ),
+                KeyProblem::Repeated(key) => invalid(
+                    format!("the text `{key}` is given twice"),
+                    "one text per key",
+                    "remove one of them; a quoted key with dots is the same as a table",
+                ),
             })?;
             if texts.insert(locale.clone(), keys).is_some() {
                 return Err(invalid(
@@ -60,17 +65,33 @@ impl Strings {
             .map(String::as_str)
     }
 
+    /// A language whose text is nothing but spaces.
+    pub(crate) fn blank_in(&self, key: &str) -> Option<&str> {
+        let mut languages = self.texts.iter();
+        let (locale, _) = languages.find(|(_, texts)| {
+            let text = texts.get(key);
+            text.is_some_and(|text| text.trim().is_empty())
+        })?;
+        Some(locale)
+    }
+
     pub(crate) fn has_english(&self, key: &str) -> bool {
         self.text(key, FALLBACK).is_some()
     }
 }
 
-/// Nested tables joined with dots. The error is the key of a value that is not a text.
+/// What is wrong with a key.
+enum KeyProblem {
+    NotText(String),
+    Repeated(String),
+}
+
+/// Nested tables joined with dots.
 fn flatten(
     table: toml::Table,
     prefix: &str,
     texts: &mut BTreeMap<String, String>,
-) -> Result<(), String> {
+) -> Result<(), KeyProblem> {
     for (name, value) in table {
         let key = match prefix {
             "" => name,
@@ -78,10 +99,14 @@ fn flatten(
         };
         match value {
             toml::Value::Table(table) => flatten(table, &key, texts)?,
+            // `"a.b" = …` and `[a]` with `b = …` are different keys of TOML and the same text.
+            toml::Value::String(_) if texts.contains_key(&key) => {
+                return Err(KeyProblem::Repeated(key));
+            }
             toml::Value::String(text) => {
                 texts.insert(key, text);
             }
-            _ => return Err(key),
+            _ => return Err(KeyProblem::NotText(key)),
         }
     }
     Ok(())
@@ -123,6 +148,18 @@ mod tests {
 
         let error = Strings::parse(&[resource("en", "[a]\nb = 1")], "p").unwrap_err();
         assert_eq!(error.message, "`a.b` is not a string");
+
+        for (toml, key) in [
+            ("\"x.y\" = \"1\"\n[x]\ny = \"2\"", "x.y"),
+            ("[a]\n\"b.c\" = \"1\"\n[a.b]\nc = \"2\"", "a.b.c"),
+            ("x = \"1\"\n[\"\"]\nx = \"2\"", "x"),
+        ] {
+            let error = Strings::parse(&[resource("ru", toml)], "p").unwrap_err();
+            assert_eq!(error.code, "strings.invalid-resource");
+            assert_eq!(error.place, "plugin p, strings `ru`");
+            assert_eq!(error.message, format!("the text `{key}` is given twice"));
+        }
+        Strings::parse(&[resource("en", "x.y = \"1\"\n[a]\ny = \"2\"")], "p").unwrap();
 
         let twice = [resource("en", ""), resource("en", "")];
         let error = Strings::parse(&twice, "p").unwrap_err();

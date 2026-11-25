@@ -1,6 +1,11 @@
-use std::sync::{
-    Arc,
-    atomic::{AtomicU32, Ordering},
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+        mpsc,
+    },
+    thread,
+    time::{Duration, Instant},
 };
 
 use super::*;
@@ -232,6 +237,32 @@ fn ui1_the_keymap_is_of_the_platform_of_the_store() {
     ] {
         let store = KeymapStore::new(registry.clone(), ManualRuntime::new(), platform, None);
         assert_eq!(list(&store.keymap()), expected, "{platform:?}");
+    }
+}
+
+/// A change that comes while the store is made, after its first look at the registry too.
+#[test]
+fn ui1_a_binding_that_is_added_while_the_store_is_made_is_not_lost() {
+    for delay in (0..500).map(|n| Duration::from_micros(n % 100)) {
+        let registry = registry();
+        let runtime = ManualRuntime::new();
+        let (began, start) = mpsc::channel();
+        let adding = thread::spawn({
+            let registry = registry.clone();
+            move || {
+                start.recv().unwrap();
+                let end = Instant::now() + delay;
+                while Instant::now() < end {
+                    std::hint::spin_loop();
+                }
+                registry.contribute("a", binding("f1", "a.one")).unwrap();
+            }
+        });
+        began.send(()).unwrap();
+        let store = KeymapStore::new(registry, runtime.clone(), Platform::Macos, None);
+        adding.join().unwrap();
+        runtime.run();
+        assert_eq!(list(&store.keymap()), ["f1 a.one"], "after {delay:?}");
     }
 }
 

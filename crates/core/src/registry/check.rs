@@ -70,6 +70,26 @@ pub(super) fn trust(
     ))
 }
 
+/// The ids of the contributions of one plugin can never be the ids of another one.
+pub(super) fn namespace<'a>(
+    mut plugins: impl Iterator<Item = &'a PluginId>,
+    plugin: &PluginId,
+) -> Result<(), ApiError> {
+    let overlapping = plugins.find(|other| {
+        id::is_in_namespace(plugin.as_str(), other.as_str())
+            || id::is_in_namespace(other.as_str(), plugin.as_str())
+    });
+    let Some(other) = overlapping else {
+        return Ok(());
+    };
+    Err(ErrorCode::PluginNamespace.error(
+        format!("plugin {plugin}"),
+        format!("the ids of its contributions could be the ones of the plugin {other}"),
+        "an id that does not continue the id of another plugin, nor the other way round",
+        format!("change the id in the manifest or remove the plugin {other}"),
+    ))
+}
+
 /// The contribution itself, whatever else is in the registry.
 pub(super) fn content(record: &PluginRecord, contribution: &Contribution) -> Result<(), ApiError> {
     let plugin = &record.info.id;
@@ -86,21 +106,22 @@ pub(super) fn content(record: &PluginRecord, contribution: &Contribution) -> Res
             ));
         }
     }
-    if let Some(key) = text_key(contribution)
-        && !record.strings.has_english(key)
-    {
-        return Err(ErrorCode::StringsMissingText.error(
-            place(plugin, contribution),
-            format!("there is no English text `{key}`"),
-            "a key that is in the string resource `en` of the plugin",
-            "add the text to the resource or correct the key",
-        ));
+    if let Some(key) = text_key(contribution) {
+        text(record, contribution, key)?;
     }
 
     match contribution {
         Contribution::Command(command) => {
             let mut names = BTreeSet::new();
             for parameter in &command.parameters {
+                if parameter.name.trim().is_empty() {
+                    return Err(ErrorCode::CommandsInvalidParameter.error(
+                        place(plugin, contribution),
+                        "a parameter has no name",
+                        "a name for each parameter",
+                        "name the parameter in the manifest",
+                    ));
+                }
                 if !names.insert(&parameter.name) {
                     return Err(ErrorCode::CommandsDuplicateParameter.error(
                         place(plugin, contribution),
@@ -135,6 +156,28 @@ pub(super) fn content(record: &PluginRecord, contribution: &Contribution) -> Res
             "tool-window-handler",
         ),
         Contribution::KeyBinding(_) | Contribution::Setting(_) | Contribution::Theme(_) => Ok(()),
+    }
+}
+
+/// What the user sees is there in English, and there is something to see in every language.
+fn text(record: &PluginRecord, contribution: &Contribution, key: &str) -> Result<(), ApiError> {
+    let place = place(&record.info.id, contribution);
+    if !record.strings.has_english(key) {
+        return Err(ErrorCode::StringsMissingText.error(
+            place,
+            format!("there is no English text `{key}`"),
+            "a key that is in the string resource `en` of the plugin",
+            "add the text to the resource or correct the key",
+        ));
+    }
+    match record.strings.blank_in(key) {
+        Some(locale) => Err(ErrorCode::StringsMissingText.error(
+            format!("{place}, strings `{locale}`"),
+            format!("the text `{key}` is empty"),
+            "a text with at least one visible character",
+            "write the text or correct the key",
+        )),
+        None => Ok(()),
     }
 }
 
