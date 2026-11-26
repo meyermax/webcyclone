@@ -1,10 +1,14 @@
 //! ED-2: selections by syntax, by columns and by occurrences, and typing at many carets with the layer of
 //! documents.
 
-use std::time::Instant;
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
 
 use gpui_kit::{
-    Modifiers, MouseButton, TestAppContext, component::highlighter::read_syntax_highlighter,
+    Modifiers, MouseButton, TestAppContext,
+    component::highlighter::{LanguageRegistry, read_syntax_highlighter},
     test::TestEventExt as _,
 };
 use webcyclone_core::api::documents::DocumentEvent;
@@ -71,36 +75,62 @@ fn ed2_the_selection_extends_by_the_syntax_of_an_embedded_language(cx: &mut Test
 }
 
 /// AR-4: the selection of a file of a hundred thousand lines grows by the tree the editor has; nothing is
-/// parsed again.
+/// parsed again. Every parse of a highlighter takes a parser from the registry of gpui-kit: a factory that
+/// counts them sees none while the selection grows and shrinks.
 #[gpui_kit::test]
 fn ar4_the_selection_of_a_large_file_extends_without_a_parse_of_its_own(cx: &mut TestAppContext) {
+    static PARSERS: AtomicUsize = AtomicUsize::new(0);
+    let registry = LanguageRegistry::singleton();
+    let mut counted = registry.language("typescript").expect("bundled");
+    counted.name = COUNTED.into();
+    registry.register(COUNTED, &counted);
+    let grammar = counted.language.clone().expect("a grammar");
+    registry.register_parser_factory(
+        COUNTED,
+        Arc::new(move || {
+            PARSERS.fetch_add(1, Ordering::SeqCst);
+            Ok((tree_sitter::Parser::new(), grammar.clone()))
+        }),
+    );
+
     let line = "export const цена_1 = f(\"🚀\", [1, 2]);\n";
     let text = line.repeat(100_000);
     let desk = desk::open(&[("big.ts", text.as_bytes())], cx);
     desk.open_file("big.ts", cx);
+    desk.edit(
+        "big.ts",
+        |editor, _, cx| editor.set_highlighter(COUNTED, cx),
+        cx,
+    );
     let at = text.len() - line.len() + line.find('2').unwrap();
     select(&desk, "big.ts", at..at, cx);
     let editor = desk.editor("big.ts", cx);
     let is_parsed = cx.read(|cx| {
         read_syntax_highlighter(editor.read(cx), |highlighter| {
-            highlighter
-                .tree()
-                .is_some_and(|tree| !tree.root_node().has_changes())
+            let tree = highlighter.tree();
+            let is_whole = tree.is_some_and(|tree| !tree.root_node().has_changes());
+            is_whole && highlighter.language() == COUNTED
         })
     });
     assert_eq!(is_parsed, Some(true), "the editor has the tree");
-    let began = Instant::now();
-    desk.update(cx, |window, cx| {
-        window.dispatch_keystroke(gpui_kit::Keystroke::parse("alt-up").unwrap(), cx)
-    });
-    let took = began.elapsed();
-    desk.settle(cx);
+    let parsed = PARSERS.load(Ordering::SeqCst);
+    assert!(parsed > 0, "the factory counts");
+
+    desk.press("alt-up", cx);
     assert_eq!(selected(&desk, "big.ts", cx), ["2"]);
     desk.press("alt-up", cx);
     assert_eq!(selected(&desk, "big.ts", cx), ["1, 2"]);
-    // A parse of the text of its own took 0.7 s on stage 0; the tree of the editor answers at once.
-    assert!(took.as_millis() < 200, "{took:?}");
+    desk.press("alt-down alt-down", cx);
+    assert_eq!(ranges(&desk, "big.ts", cx), [at..at]);
+    assert_eq!(
+        PARSERS.load(Ordering::SeqCst),
+        parsed,
+        "no parse of its own"
+    );
 }
+
+/// The name of the grammar of TypeScript whose parses are counted.
+const COUNTED: &str = "typescript-counted";
 
 /// Column Selection Mode: Shift and the arrows make a block, a column is a grapheme cluster, typing goes
 /// into every line and undo takes it back at once.

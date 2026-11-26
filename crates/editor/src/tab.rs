@@ -808,6 +808,11 @@ impl BasePanel for EditorTab {
 }
 
 impl Panel for EditorTab {
+    /// The name of the document: the tab bar draws the icon of its type (UI-5).
+    fn tab_name(&self, cx: &App) -> Option<SharedString> {
+        Some(SharedString::new(self.path(cx)))
+    }
+
     fn title(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let document = self.document.read(cx);
         let name = self.file_name(cx);

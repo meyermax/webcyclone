@@ -259,16 +259,6 @@ macos = ["f12"]
 windows-linux = ["f12"]
 
 [[actions]]
-command = "ui.focus-editor"
-title = "Focus Editor"
-step = 10
-requirement = "UI-2"
-source = "toolwindow.focusEditor"
-macos = ["escape"]
-windows-linux = ["escape"]
-note = "Escape is taken by palettes and fields: the binding needs a context of tool windows."
-
-[[actions]]
 command = "ui.switcher"
 title = "Switcher"
 step = 10
@@ -298,25 +288,6 @@ windows-linux = ["alt-left"]
 note = "macOS: Ctrl+Left switches the desktop by default."
 
 [[actions]]
-command = "ui.split-right"
-title = "Split Right"
-step = 10
-requirement = "UI-3"
-source = "editor.splitRight"
-macos = ["cmd-\\"]
-windows-linux = []
-
-[[actions]]
-command = "ui.next-split"
-title = "Go to Next Splitter"
-step = 10
-requirement = "UI-3"
-source = "editor.nextSplitter"
-macos = ["alt-tab"]
-windows-linux = ["alt-tab"]
-note = "Windows and Linux: Alt+Tab switches the windows of the system."
-
-[[actions]]
 command = "ui.previous-split"
 title = "Go to Previous Splitter"
 step = 10
@@ -324,7 +295,7 @@ requirement = "UI-3"
 source = "editor.prevSplitter"
 macos = ["alt-shift-tab"]
 windows-linux = ["alt-shift-tab"]
-note = "The same as Go to Next Splitter."
+note = "The same keys as Go to Next Splitter, ui.next-split: they switch the windows of Windows and Linux, and on macOS Option with Tab counts as typing. ui.next-split has no shortcut for that reason."
 
 [[actions]]
 command = "ui.reopen-closed-tab"

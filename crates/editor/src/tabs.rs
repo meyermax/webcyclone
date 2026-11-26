@@ -9,14 +9,15 @@ use std::{
 };
 
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, EntityId, ParentElement as _, SharedString, Styled as _,
-    Subscription, WeakEntity, Window,
+    App, AppContext as _, Context, Entity, EntityId, InteractiveElement as _, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _,
+    WeakEntity, Window,
     component::{
         WindowExt as _,
         button::{Button, ButtonVariants as _},
         dialog::DialogFooter,
         dock::panel_handle,
-        input::Rope,
+        input::{Rope, RopeExt as _},
     },
     div,
 };
@@ -24,6 +25,7 @@ use rust_i18n::t;
 use webcyclone_core::{
     ProjectWatcher,
     api::{
+        commands::Argument,
         documents::DocumentEvent,
         errors::ApiError,
         project::{ChangeKind, FileChange, ProjectEvent},
@@ -34,12 +36,15 @@ use webcyclone_core::{
         editorconfig::{DEFAULT_INDENTATION, FILE_NAME},
     },
 };
-use webcyclone_ui::{MainWindow, commands};
+use webcyclone_ui::{MainWindow, commands, editor_area::CurrentTab, status_bar::DocumentStatus};
 
 use crate::{
     disk_news::{self, News, Question},
     document::{Document, DocumentUpdate, OnDisk, Opened},
-    plugin::{CLOSE_TAB, ForWindow, KEEP_CHANGES, RELOAD_FROM_DISK, SAVE, SAVE_ALL},
+    plugin::{
+        CLOSE_OTHER_TABS, CLOSE_TAB, ForWindow, KEEP_CHANGES, PATH, RELOAD_FROM_DISK, SAVE,
+        SAVE_ALL,
+    },
     requests::EditorRequest,
     rope,
     services::Services,
@@ -50,6 +55,8 @@ use crate::{
 pub const SAVE_CHANGES_ID: &str = "save-changes";
 pub const DISCARD_CHANGES_ID: &str = "discard-changes";
 pub const KEEP_OPEN_ID: &str = "keep-open";
+/// Element id of the question whether to save a document that is closed; its label names the document.
+pub const CLOSE_QUESTION_ID: &str = "close-question";
 
 /// How many changes of several files at once can be taken back as one.
 const UNDO_GROUPS: usize = 16;
@@ -66,6 +73,8 @@ pub struct EditorTabs {
     /// The changes of several files that undo in one of them takes back in all.
     groups: Vec<UndoGroup>,
     subscriptions: HashMap<EntityId, [Subscription; 2]>,
+    /// The documents that "Close Other Tabs" still has to close, one question at a time.
+    closing: Vec<WeakEntity<Document>>,
     _window: Subscription,
 }
 
@@ -113,6 +122,7 @@ impl EditorTabs {
                 tabs: HashMap::new(),
                 groups: Vec::new(),
                 subscriptions: HashMap::new(),
+                closing: Vec::new(),
                 _window: activation,
             }
         });
@@ -135,7 +145,60 @@ impl EditorTabs {
         Self::add_commands(&tabs, cx);
         crate::actions::add_commands(&tabs, cx);
         commands::serve(main_thread, window, cx);
+        // The close button of a tab runs the command of closing with its name (UI-3), the status bar
+        // shows where the caret is (UI-7).
+        // The area says which tab is current also where GPUI does not tell about the focus.
+        let area = main_window.read(cx).editor_area().clone();
+        tabs.update(cx, |_, cx| {
+            cx.subscribe(&area, |tabs, _, current: &CurrentTab, cx| {
+                tabs.activate_view(current.0.entity_id(), cx);
+            })
+            .detach();
+        });
+        let source = tabs.downgrade();
+        main_window.update(cx, |main_window, cx| {
+            main_window.set_close_tab_command(CLOSE_TAB, PATH, cx);
+            let status = move |cx: &App| source.upgrade()?.read(cx).document_status(cx);
+            main_window.set_document_status(Rc::new(status), cx);
+        });
         tabs
+    }
+
+    /// The document of the tab of this view is the active one now.
+    fn activate_view(&self, view: EntityId, cx: &mut Context<Self>) {
+        let document = self.tabs.iter().find(|(_, tab)| tab.entity_id() == view);
+        let document = document.and_then(|(document, _)| {
+            self.by_name
+                .values()
+                .find(|open| open.entity_id() == *document)
+        });
+        if let Some(document) = document.cloned() {
+            document.update(cx, |document, cx| document.activate(cx));
+        }
+    }
+
+    /// Where the caret of the current document is and how its file is written (UI-7). The line breaks are
+    /// the ones of the editor, as its gutter counts them; positions are counted on its rope.
+    pub fn document_status(&self, cx: &App) -> Option<DocumentStatus> {
+        let document = self.active()?;
+        let document = document.read(cx);
+        let editor = document.editor().read(cx);
+        let text = editor.text();
+        let caret = rope::position(text, editor.cursor(), false);
+        let ranges = editor.selected_ranges();
+        let selected = ranges.iter().map(|(range, _)| {
+            let end = text.offset_to_char_index(range.end.min(text.len()));
+            end - text.offset_to_char_index(range.start.min(text.len()))
+        });
+        let format = document.format();
+        Some(DocumentStatus {
+            line: caret.line + 1,
+            column: caret.character + 1,
+            selected: selected.sum(),
+            carets: ranges.len(),
+            encoding: format.encoding.name().into(),
+            line_breaks: format.line_break.name().into(),
+        })
     }
 
     /// The tab of a file, if it is open.
@@ -211,21 +274,26 @@ impl EditorTabs {
     }
 
     fn add_commands(tabs: &Entity<Self>, cx: &mut App) {
-        type Action = fn(&mut EditorTabs, &mut Window, &mut Context<EditorTabs>);
-        let commands: [(&str, Action); 5] = [
-            (SAVE, |tabs, _, cx| tabs.save_active(cx)),
-            (SAVE_ALL, |tabs, _, cx| tabs.save_all(cx)),
-            (CLOSE_TAB, |tabs, window, cx| tabs.close_active(window, cx)),
-            (KEEP_CHANGES, |tabs, _, cx| tabs.keep_changes(cx)),
-            (RELOAD_FROM_DISK, |tabs, window, cx| {
+        type Action = fn(&mut EditorTabs, Vec<Argument>, &mut Window, &mut Context<EditorTabs>);
+        let commands: [(&str, Action); 6] = [
+            (SAVE, |tabs, _, _, cx| tabs.save_active(cx)),
+            (SAVE_ALL, |tabs, _, _, cx| tabs.save_all(cx)),
+            (CLOSE_TAB, |tabs, args, window, cx| {
+                tabs.close_tab(args, window, cx)
+            }),
+            (CLOSE_OTHER_TABS, |tabs, _, window, cx| {
+                tabs.close_other_tabs(window, cx);
+            }),
+            (KEEP_CHANGES, |tabs, _, _, cx| tabs.keep_changes(cx)),
+            (RELOAD_FROM_DISK, |tabs, _, window, cx| {
                 tabs.reload_from_disk(window, cx);
             }),
         ];
         for (id, action) in commands {
             let tabs = tabs.downgrade();
-            let command = move |_, window: &mut Window, cx: &mut App| {
+            let command = move |args, window: &mut Window, cx: &mut App| {
                 // Without the window there is nothing to do it to.
-                let _ = tabs.update(cx, |tabs, cx| action(tabs, window, cx));
+                let _ = tabs.update(cx, |tabs, cx| action(tabs, args, window, cx));
                 Ok(())
             };
             commands::add_main_thread_command(id, command, cx);
@@ -298,7 +366,7 @@ impl EditorTabs {
         let Some(tab) = self.tabs.get(&document.entity_id()) else {
             return;
         };
-        let panel = tab.entity_id().into();
+        let panel = tab.entity_id();
         let _ = self.main_window.update(cx, |main_window, cx| {
             main_window.select_tab(panel, window, cx);
         });
@@ -328,20 +396,69 @@ impl EditorTabs {
             .then_some(active)
     }
 
-    fn close_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(document) = self.active() {
+    /// The tab the argument `path` names, as the close button of a tab does, or the current one.
+    fn close_tab(&mut self, args: Vec<Argument>, window: &mut Window, cx: &mut Context<Self>) {
+        let named = args.into_iter().find(|arg| arg.name == PATH);
+        let document = match named.map(|arg| arg.value) {
+            Some(webcyclone_core::api::values::Value::Text(name)) => {
+                self.by_name.get(&name).cloned()
+            }
+            _ => self.active(),
+        };
+        if let Some(document) = document {
             self.close(document, window, cx);
+        }
+    }
+
+    /// Closes the tabs in the split of the current one but the current one (UI-3). The ones with changes
+    /// that are not saved are asked about one after another, as closing one asks; "Cancel" stops.
+    fn close_other_tabs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let area = self.main_window.upgrade().map(|main_window| {
+            let area = main_window.read(cx).editor_area().read(cx);
+            (area.current_view(cx), area.views_in_current_split(cx))
+        });
+        let Some((Some(current), in_split)) = area else {
+            return;
+        };
+        let others = in_split.into_iter().filter(|view| *view != current);
+        let others: Vec<_> = others
+            .filter_map(|view| {
+                let mut tabs = self.tabs.iter();
+                let (document, _) = tabs.find(|(_, tab)| tab.entity_id() == view.entity_id())?;
+                let document = self
+                    .by_name
+                    .values()
+                    .find(|open| open.entity_id() == *document);
+                document.map(Entity::downgrade)
+            })
+            .collect();
+        self.closing = others;
+        self.close_next(window, cx);
+    }
+
+    /// The next one of "Close Other Tabs", if there is one.
+    fn close_next(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        while let Some(document) = self.closing.pop() {
+            let Some(document) = document.upgrade() else {
+                continue; // closed meanwhile
+            };
+            let asks = self.close(document, window, cx);
+            if asks {
+                return; // the answer goes on
+            }
         }
     }
 
     /// Closes the tab of a document. Its changes are saved if the documents save themselves, otherwise
     /// the user is asked. The text of a file that is gone is never thrown away without a question.
+    ///
+    /// `true` when the user is asked.
     pub fn close(
         &mut self,
         document: Entity<Document>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
         let (is_modified, is_deleted, has_conflict, name) = {
             let document = document.read(cx);
             let name = document.name().to_owned();
@@ -349,12 +466,15 @@ impl EditorTabs {
             (state.0, state.1, document.has_conflict(), name)
         };
         if !is_modified {
-            return self.forget(&document, window, cx);
+            self.forget(&document, window, cx);
+            return false;
         }
         if self.services.autosaves(cx) && !is_deleted && !has_conflict {
-            return self.save_and_close(document, window, cx);
+            self.save_and_close(document, window, cx);
+            return false;
         }
         self.ask_to_save(document, name, window, cx);
+        true
     }
 
     fn save_and_close(
@@ -390,11 +510,16 @@ impl EditorTabs {
                 (this.clone(), document.clone()),
                 (this.clone(), document.clone()),
             );
+            let cancel = this.clone();
             let footer = DialogFooter::new()
                 .child(
                     button(KEEP_OPEN_ID, t!("close.cancel").into_owned())
                         .ghost()
-                        .on_click(|_, window, cx| window.close_dialog(cx)),
+                        .on_click(move |_, window, cx| {
+                            window.close_dialog(cx);
+                            // The other tabs that wait for closing stay too.
+                            let _ = cancel.update(cx, |this, _| this.closing.clear());
+                        }),
                 )
                 .child(
                     button(DISCARD_CHANGES_ID, t!("close.discard").into_owned())
@@ -402,7 +527,10 @@ impl EditorTabs {
                         .on_click(move |_, window, cx| {
                             window.close_dialog(cx);
                             let (this, document) = &discard;
-                            let _ = this.update(cx, |this, cx| this.forget(document, window, cx));
+                            let _ = this.update(cx, |this, cx| {
+                                this.forget(document, window, cx);
+                                this.close_next(window, cx);
+                            });
                         }),
                 )
                 .child(
@@ -413,11 +541,19 @@ impl EditorTabs {
                             let (this, document) = &save;
                             let _ = this.update(cx, |this, cx| {
                                 this.save_and_close(document.clone(), window, cx);
+                                this.close_next(window, cx);
                             });
                         }),
                 );
+            let title = SharedString::from(title.clone());
             dialog
-                .title(div().child(SharedString::from(title.clone())))
+                .title(
+                    div()
+                        .id(CLOSE_QUESTION_ID)
+                        .aria_label(title.clone())
+                        .test_support()
+                        .child(title),
+                )
                 .child(div().text_sm().child(SharedString::from(question.clone())))
                 .footer(footer)
         });

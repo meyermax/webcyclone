@@ -13,7 +13,8 @@ use gpui_kit::{
 use tempfile::TempDir;
 use webcyclone_app::{Application, QUIT, Startup, start};
 use webcyclone_core::{
-    Calls, KeymapStore, Paths, Registry, SettingsFiles, SettingsStore, TrustLevel,
+    Calls, KeymapStore, NotificationStore, Paths, Registry, SettingsFiles, SettingsStore,
+    StatusItems, TrustLevel,
     api::commands::{Argument, Command, Commands as _},
     current_platform,
 };
@@ -64,6 +65,8 @@ fn services(cx: &App) -> MainWindowServices {
     MainWindowServices {
         runner: CommandRunner::new(calls.clone(), runtime.clone(), sender),
         keymap: KeymapStore::new(registry.clone(), runtime, current_platform(), None),
+        status_items: StatusItems::new(registry.clone()),
+        notifications: NotificationStore::new(registry.clone()),
         calls,
         registry,
         tool_windows,

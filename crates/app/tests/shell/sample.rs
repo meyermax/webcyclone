@@ -14,7 +14,9 @@ use webcyclone_core::{
         errors::ApiError,
         manifest::{Contribution, Manifest, StringResource},
         tool_window_handler::ToolWindowHandler,
-        tool_windows::{ContentKind, ListItem, Location, ToolWindow, ToolWindowEvent, TreeNode},
+        tool_windows::{
+            ContentKind, ListItem, Location, ToolWindow, ToolWindowEvent, ToolWindows, TreeNode,
+        },
     },
 };
 
@@ -40,6 +42,15 @@ pub fn tool_window(id: &str, location: Location, content: ContentKind) -> ToolWi
     }
 }
 
+/// The same window with a command of its own that shows and hides it, as a real plugin has.
+pub fn toggled(window: ToolWindow) -> ToolWindow {
+    let name = window.id.trim_start_matches("sample.");
+    ToolWindow {
+        toggle_command: format!("{TOGGLE}-{name}"),
+        ..window
+    }
+}
+
 pub fn tree() -> ToolWindow {
     tool_window(TREE, Location::Left, ContentKind::Tree)
 }
@@ -61,6 +72,8 @@ pub enum Answer {
     Panic,
     /// Never answers.
     Hang,
+    /// Tree nodes as they are.
+    Nodes(Vec<TreeNode>),
 }
 
 impl Answer {
@@ -71,6 +84,7 @@ impl Answer {
     async fn give(self) -> Result<Vec<String>, ApiError> {
         match self {
             Self::Content(lines) => Ok(lines),
+            Self::Nodes(nodes) => Ok(nodes.into_iter().map(|node| node.id).collect()),
             Self::Error(message) => Err(ApiError {
                 code: "sample.failed".into(),
                 place: "plugin sample".into(),
@@ -91,6 +105,10 @@ pub struct Sample {
     /// How events are handled when not at once.
     pub events: Mutex<Option<Answer>>,
     log: Mutex<Vec<String>>,
+    /// The commands that were run.
+    commands: Mutex<Vec<String>>,
+    /// For the commands that show and hide the windows.
+    service: Mutex<Option<Arc<dyn ToolWindows>>>,
 }
 
 impl Sample {
@@ -102,6 +120,15 @@ impl Sample {
     /// What the core asked for since the last time: `tree <parent>`, `list`, `text`, and the events.
     pub fn take_log(&self) -> Vec<String> {
         std::mem::take(&mut self.log.lock().unwrap())
+    }
+
+    /// The commands that were run since the last time.
+    pub fn take_commands(&self) -> Vec<String> {
+        std::mem::take(&mut self.commands.lock().unwrap())
+    }
+
+    pub fn set_service(&self, service: Arc<dyn ToolWindows>) {
+        *self.service.lock().unwrap() = Some(service);
     }
 
     fn log(&self, entry: String) {
@@ -157,19 +184,27 @@ pub fn plugin(sample: Arc<Sample>, mut contributions: Vec<Contribution>) -> Plug
             }],
         },
         handlers: Handlers {
-            command_handler: Some(Arc::new(Nothing)),
+            command_handler: Some(Arc::new(Commands(sample.clone()))),
             tool_window_handler: Some(sample),
             ..Handlers::default()
         },
     }
 }
 
-/// The tests show and hide the windows themselves.
-struct Nothing;
+/// `sample.toggle` does nothing: the tests show and hide those windows themselves. The command of a
+/// window made by [`toggled`] toggles it, as the plugin of a real window does.
+struct Commands(Arc<Sample>);
 
-impl CommandHandler for Nothing {
-    fn run(&self, _: String, _: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
-        Box::pin(std::future::ready(Ok(())))
+impl CommandHandler for Commands {
+    fn run(&self, command: String, _: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
+        self.0.commands.lock().unwrap().push(command.clone());
+        let window = command.strip_prefix(&format!("{TOGGLE}-"));
+        let service = self.0.service.lock().unwrap().clone();
+        let done = match (window, service) {
+            (Some(window), Some(service)) => service.toggle(format!("sample.{window}")),
+            _ => Ok(()),
+        };
+        Box::pin(std::future::ready(done))
     }
 }
 
@@ -182,7 +217,11 @@ impl ToolWindowHandler for Sample {
         Box::pin(async move {
             let parent = parent.unwrap_or_default();
             self.log(format!("tree {parent}").trim_end().to_owned());
-            let nodes = self.answer(window, &parent).give().await?;
+            let answer = self.answer(window, &parent);
+            if let Answer::Nodes(nodes) = answer {
+                return Ok(nodes);
+            }
+            let nodes = answer.give().await?;
             let nodes = nodes.into_iter().map(|id| TreeNode {
                 expandable: id.ends_with('/'),
                 ..TreeNode::new(id.clone(), label(&id))
