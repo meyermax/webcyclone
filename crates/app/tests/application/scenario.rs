@@ -157,7 +157,7 @@ fn ui4_the_palette_shows_the_actions_of_the_registry(cx: &mut TestAppContext) {
         for title in &titles {
             running.open_palette();
             running.type_text(title);
-            let found = running.found();
+            let found = running.found_from_the_top();
             assert!(found.contains(title), "{title} in {place:?}: {found:?}");
             running.press("escape");
         }
@@ -276,7 +276,7 @@ fn ar1_without_a_plugin_its_actions_are_not_in_the_palette(cx: &mut TestAppConte
     let is_core = |plugin: &&&String| ["ui", "editor"].contains(&plugin.as_str());
     for plugin in plugins.into_iter().filter(|plugin| !is_core(&plugin)) {
         let running = Profile::new().start(cx);
-        let is_found = |action: &Action| running.found().contains(&action.title);
+        let is_found = |action: &Action| running.found_from_the_top().contains(&action.title);
         let (gone, left): (Vec<_>, Vec<_>) =
             all.iter().partition(|action| action.plugin == *plugin);
         // While the palette shows one of them.

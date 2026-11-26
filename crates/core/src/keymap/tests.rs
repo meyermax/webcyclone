@@ -781,10 +781,63 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
         "editor.parameter-info",
         "editor.quick-documentation",
     ];
+    // The actions of the editor (step 4 of stage 2).
+    let actions = [
+        "editor.undo",
+        "editor.redo",
+        "editor.cut",
+        "editor.copy",
+        "editor.paste",
+        "editor.select-all",
+        "editor.find",
+        "editor.replace",
+        "editor.find-next",
+        "editor.find-previous",
+        "editor.extend-selection",
+        "editor.shrink-selection",
+        "editor.toggle-column-selection",
+        "editor.select-next-occurrence",
+        "editor.select-all-occurrences",
+        "editor.unselect-occurrence",
+        "editor.fold",
+        "editor.unfold",
+        "editor.fold-all",
+        "editor.unfold-all",
+        "editor.fold-recursively",
+        "editor.unfold-recursively",
+        "editor.comment-line",
+        "editor.comment-block",
+        "editor.duplicate-line",
+        "editor.delete-line",
+        "editor.move-line-up",
+        "editor.move-line-down",
+        "editor.move-statement-up",
+        "editor.move-statement-down",
+        "editor.join-lines",
+        "editor.toggle-case",
+        "editor.start-new-line-before",
+        "editor.split-line",
+        "editor.go-to-line",
+        "editor.match-brace",
+    ];
+    let editor = editor.into_iter().chain(actions);
     register(
         &registry,
         "editor",
-        editor.map(|id| command(id, None)).into(),
+        editor.map(|id| command(id, None)).collect(),
+    );
+    // Navigation (step 9 of stage 2): a plugin of the core.
+    let navigation = [
+        "navigation.recent-files",
+        "navigation.back",
+        "navigation.forward",
+        "navigation.file-structure",
+        "navigation.toggle-structure",
+    ];
+    register(
+        &registry,
+        "navigation",
+        navigation.map(|id| command(id, None)).into(),
     );
     let windows_linux = &[
         "ctrl-shift-a ui.find-action",
@@ -804,6 +857,49 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
         "ctrl-alt-shift-up ui.stretch-tool-window",
         "ctrl-alt-shift-left ui.shrink-tool-window",
         "ctrl-alt-shift-down ui.shrink-tool-window",
+        "ctrl-z editor.undo",
+        "ctrl-shift-z editor.redo",
+        "ctrl-x editor.cut",
+        "ctrl-c editor.copy",
+        "ctrl-v editor.paste",
+        "ctrl-a editor.select-all",
+        "ctrl-f editor.find",
+        "ctrl-r editor.replace",
+        "f3 editor.find-next",
+        "ctrl-l editor.find-next",
+        "shift-f3 editor.find-previous",
+        "ctrl-shift-l editor.find-previous",
+        "ctrl-w editor.extend-selection",
+        "ctrl-shift-w editor.shrink-selection",
+        "alt-shift-insert editor.toggle-column-selection",
+        "alt-j editor.select-next-occurrence",
+        "ctrl-alt-shift-j editor.select-all-occurrences",
+        "alt-shift-j editor.unselect-occurrence",
+        "ctrl-- editor.fold",
+        "ctrl-= editor.unfold",
+        "ctrl-shift-- editor.fold-all",
+        "ctrl-shift-= editor.unfold-all",
+        "ctrl-alt-- editor.fold-recursively",
+        "ctrl-alt-= editor.unfold-recursively",
+        "ctrl-/ editor.comment-line",
+        "ctrl-shift-/ editor.comment-block",
+        "ctrl-d editor.duplicate-line",
+        "ctrl-y editor.delete-line",
+        "alt-shift-up editor.move-line-up",
+        "alt-shift-down editor.move-line-down",
+        "ctrl-shift-up editor.move-statement-up",
+        "ctrl-shift-down editor.move-statement-down",
+        "ctrl-shift-j editor.join-lines",
+        "ctrl-shift-u editor.toggle-case",
+        "ctrl-alt-enter editor.start-new-line-before",
+        "ctrl-enter editor.split-line",
+        "ctrl-g editor.go-to-line",
+        "ctrl-shift-m editor.match-brace",
+        "ctrl-e navigation.recent-files",
+        "ctrl-alt-left navigation.back",
+        "ctrl-alt-right navigation.forward",
+        "ctrl-f12 navigation.file-structure",
+        "alt-7 navigation.toggle-structure",
     ];
     for (platform, expected) in [
         (
@@ -829,6 +925,50 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
                 "ctrl-alt-left ui.shrink-tool-window",
                 "ctrl-alt-down ui.shrink-tool-window",
                 "cmd-\\ ui.split-and-move-right",
+                "cmd-z editor.undo",
+                "cmd-shift-z editor.redo",
+                "cmd-x editor.cut",
+                "cmd-c editor.copy",
+                "cmd-v editor.paste",
+                "cmd-a editor.select-all",
+                "cmd-f editor.find",
+                "cmd-r editor.replace",
+                "cmd-g editor.find-next",
+                "cmd-shift-g editor.find-previous",
+                "alt-up editor.extend-selection",
+                "alt-down editor.shrink-selection",
+                "cmd-* editor.toggle-column-selection",
+                "ctrl-g editor.select-next-occurrence",
+                "ctrl-cmd-g editor.select-all-occurrences",
+                "ctrl-shift-g editor.unselect-occurrence",
+                "cmd-- editor.fold",
+                "cmd-= editor.unfold",
+                "cmd-_ editor.fold-all",
+                "cmd-+ editor.unfold-all",
+                "alt-cmd-- editor.fold-recursively",
+                "alt-cmd-= editor.unfold-recursively",
+                "cmd-/ editor.comment-line",
+                "alt-cmd-/ editor.comment-block",
+                "ctrl-? editor.comment-block",
+                "cmd-d editor.duplicate-line",
+                "cmd-backspace editor.delete-line",
+                "alt-shift-up editor.move-line-up",
+                "alt-shift-down editor.move-line-down",
+                "cmd-shift-up editor.move-statement-up",
+                "cmd-shift-down editor.move-statement-down",
+                "ctrl-shift-j editor.join-lines",
+                "cmd-shift-u editor.toggle-case",
+                "alt-cmd-enter editor.start-new-line-before",
+                "cmd-enter editor.split-line",
+                "cmd-l editor.go-to-line",
+                "ctrl-m editor.match-brace",
+                "cmd-e navigation.recent-files",
+                "cmd-[ navigation.back",
+                "alt-cmd-left navigation.back",
+                "cmd-] navigation.forward",
+                "alt-cmd-right navigation.forward",
+                "cmd-f12 navigation.file-structure",
+                "cmd-7 navigation.toggle-structure",
             ][..],
         ),
         (Platform::Windows, windows_linux),
@@ -1027,7 +1167,14 @@ fn ui1_the_shortcuts_of_the_systems_are_known() {
     }
 }
 
-/// The default keymaps take no keys from the system or from typing.
+/// The keys of the system that the default keymaps take as the source does: the owner keeps them, and the
+/// Keymap page of the settings window says so (docs/decisions/0031, the shortcuts taken on Linux).
+const ACCEPTED_CLASHES: [(Platform, &str); 2] = [
+    (Platform::Linux, "ctrl-alt-left System(SwitchDesktop)"),
+    (Platform::Linux, "ctrl-alt-right System(SwitchDesktop)"),
+];
+
+/// The default keymaps take no keys from the system or from typing, except the accepted ones.
 #[test]
 fn ui1_the_default_keymaps_do_not_clash() {
     for platform in PLATFORMS {
@@ -1057,6 +1204,9 @@ fn ui1_the_default_keymaps_do_not_clash() {
             default.bindings.len(),
             "{platform:?}"
         );
-        assert_eq!(clashes(&keymap), [""; 0], "{platform:?}");
+        let accepted = ACCEPTED_CLASHES.iter();
+        let accepted = accepted.filter(|(on, _)| *on == platform);
+        let accepted: Vec<_> = accepted.map(|(_, clash)| clash.to_string()).collect();
+        assert_eq!(clashes(&keymap), accepted, "{platform:?}");
     }
 }

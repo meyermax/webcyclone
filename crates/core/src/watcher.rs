@@ -280,7 +280,8 @@ impl Shared {
         self.paths.find_real_root();
         let mut files = Vec::new();
         for (path, may_be_new) in pending.paths {
-            let Some(name) = self.name(&path) else {
+            // The system tells about the root itself too: it is no file of the project.
+            let Some(name) = self.name(&path).filter(|name| !name.is_empty()) else {
                 continue;
             };
             let (kind, id) = match fs::symlink_metadata(&path) {

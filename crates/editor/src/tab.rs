@@ -1,29 +1,52 @@
-//! One editor tab: a view of a document. The tab knows its document, the document knows no tab.
+//! One editor tab: a view of a document. The tab knows its document, the document knows no view.
+//!
+//! The tab has what the actions of the editor work with besides the text (docs/decisions/0029): the panel of
+//! search and replace, the bar of Go to Line, the menu of the right button, the column selection by keys and
+//! what the last extensions and occurrences of the selection were.
+
+use std::ops::Range;
 
 use gpui_kit::{
-    Action as _, App, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight,
-    InteractiveElement as _, IntoElement, KeyContext, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window,
+    Action as _, AnyElement, App, AppContext as _, Context, DismissEvent, Entity,
+    EntityInputHandler as _, EventEmitter, FocusHandle, Focusable, FontWeight,
+    InteractiveElement as _, IntoElement, KeyContext, MouseButton, MouseUpEvent,
+    ParentElement as _, Pixels, Point, Render, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Subscription, TestSupportExt as _, Window, anchored,
+    base::actions::{SelectDown, SelectLeft, SelectRight, SelectUp},
     component::{
         ActiveTheme as _, Sizable as _,
         button::Button,
         dock::{BasePanel, Panel, PanelEvent},
         h_flex,
-        input::{Editor, EditorState, Undo},
+        highlighter::{SyntaxHighlighter, read_syntax_highlighter},
+        input::{Editor, EditorState, Rope, RopeExt as _, Undo},
+        menu::PopupMenu,
     },
-    div,
+    deferred, div,
     prelude::FluentBuilder as _,
+    px,
 };
 use rust_i18n::t;
-use webcyclone_ui::{commands::RunCommand, key_contexts};
+use webcyclone_core::{CommandCatalog, api::menus::Menu};
+use webcyclone_ui::{
+    commands::{RunCommand, context_keys},
+    key_contexts,
+};
 
 use crate::{
     document::Document,
+    find_panel::{Closed, FindPanel, FindState},
+    folding,
+    go_to_line::{Done, GoToLine},
+    lines::{self, Change},
     plugin::{KEEP_CHANGES, RELOAD_FROM_DISK},
+    selection::{self, Column, Selected},
 };
 
 /// Element id of the editor in front.
 pub const EDITOR_TAB_ID: &str = "editor-tab";
+/// Element id of the text of the editor in front, without the bars above it.
+pub const EDITOR_TEXT_ID: &str = "editor-text";
 /// Element id of the bar that says that the file changed on the disk while the text had changes.
 pub const CONFLICT_BAR_ID: &str = "conflict-bar";
 /// Element id of the bar that says that the file is gone.
@@ -35,11 +58,52 @@ pub const RELOAD_FROM_DISK_ID: &str = "reload-from-disk";
 /// The tab is not in front any more: the time to save it (ED-5).
 pub(crate) struct LeftTab;
 
+/// The menu of the right button while it is open.
+struct OpenMenu {
+    menu: Entity<PopupMenu>,
+    position: Point<Pixels>,
+    _subscription: Subscription,
+}
+
+/// A block of a column selection that keys make, and the selections it gave.
+struct ColumnBlock {
+    anchor: Column,
+    head: Column,
+    selections: Vec<Selected>,
+}
+
+/// What the tab looks like to someone who checks it: for the tests and the state of the application.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TabState {
+    pub selections: Vec<Selected>,
+    /// The first lines of the folded regions.
+    pub folded: Vec<usize>,
+    pub find: Option<FindState>,
+    pub column_mode: bool,
+    pub go_to_line: bool,
+    /// The titles of the items of the menu of the right button, while it is open, and whether their
+    /// commands are available.
+    pub menu: Option<Vec<(String, bool)>>,
+}
+
 pub struct EditorTab {
     document: Entity<Document>,
     /// The one of the document, which never changes.
     editor: Entity<EditorState>,
-    _subscription: Subscription,
+    find: Option<Entity<FindPanel>>,
+    go_to_line: Option<Entity<GoToLine>>,
+    menu: Option<OpenMenu>,
+    /// The titles of the open menu, as it was built, and whether they are available.
+    menu_titles: Vec<(String, bool)>,
+    column_mode: bool,
+    column: Option<ColumnBlock>,
+    /// The selections before each extension, and the ones the last extension made.
+    extended: Vec<Vec<Selected>>,
+    extended_to: Option<Vec<Selected>>,
+    /// The occurrences in the order they were added, and the selections they gave.
+    occurrences: Vec<Range<usize>>,
+    occurrences_to: Option<Vec<Selected>>,
+    subscriptions: Vec<Subscription>,
 }
 
 impl EventEmitter<PanelEvent> for EditorTab {}
@@ -49,10 +113,25 @@ impl EditorTab {
     pub(crate) fn new(document: Entity<Document>, cx: &mut Context<Self>) -> Self {
         let subscription = cx.observe(&document, |_, _, cx| cx.notify());
         let editor = document.read(cx).editor().clone();
+        editor.update(cx, |editor, cx| {
+            // The panel of the tab searches, and the menu of the right button is the tab's (UI-4).
+            editor.set_searchable(false, cx);
+            editor.set_context_menu_enabled(false);
+        });
         Self {
             document,
             editor,
-            _subscription: subscription,
+            find: None,
+            go_to_line: None,
+            menu: None,
+            menu_titles: Vec::new(),
+            column_mode: false,
+            column: None,
+            extended: Vec::new(),
+            extended_to: None,
+            occurrences: Vec::new(),
+            occurrences_to: None,
+            subscriptions: vec![subscription],
         }
     }
 
@@ -69,6 +148,53 @@ impl EditorTab {
         &self.editor
     }
 
+    pub fn find_panel(&self) -> Option<&Entity<FindPanel>> {
+        self.find.as_ref()
+    }
+
+    pub fn state(&self, cx: &App) -> TabState {
+        let editor = self.editor.read(cx);
+        let folded = editor.display_map().folded_ranges().iter();
+        TabState {
+            selections: editor.selected_ranges(),
+            folded: folded.map(|region| region.start_line).collect(),
+            find: self
+                .find
+                .as_ref()
+                .map(|find| find.read(cx).state(cx))
+                .filter(|find| find.is_open || !find.query.text.is_empty()),
+            column_mode: self.column_mode,
+            go_to_line: self.go_to_line.is_some(),
+            menu: self.menu.as_ref().map(|_| self.menu_titles.clone()),
+        }
+    }
+
+    pub(crate) fn editor_focus_handle(&self, cx: &App) -> FocusHandle {
+        self.editor.read(cx).focus_handle(cx)
+    }
+
+    /// A field of the tab other than the text that has the focus: of the find panel or of Go to Line.
+    pub(crate) fn focused_field(&self, window: &Window, cx: &App) -> Option<FocusHandle> {
+        let find = self
+            .find
+            .iter()
+            .flat_map(|find| find.read(cx).focus_handles(cx));
+        let go_to_line = self
+            .go_to_line
+            .iter()
+            .map(|bar| bar.read(cx).focus_handle(cx));
+        let mut fields = find.chain(go_to_line);
+        fields.find(|field| field.is_focused(window))
+    }
+
+    /// Whether the focus is somewhere in the tab: in the text, in a field or in the menu.
+    pub(crate) fn has_focus(&self, window: &Window, cx: &App) -> bool {
+        let menu = self.menu.as_ref().map(|open| open.menu.focus_handle(cx));
+        self.editor_focus_handle(cx).is_focused(window)
+            || menu.is_some_and(|menu| menu.contains_focused(window, cx))
+            || self.focused_field(window, cx).is_some()
+    }
+
     /// The name of the file, which the tab shows.
     fn file_name(&self, cx: &App) -> SharedString {
         let name = self.document.read(cx).name();
@@ -76,7 +202,7 @@ impl EditorTab {
         SharedString::new(name)
     }
 
-    fn bar(&self, cx: &App) -> Option<gpui_kit::AnyElement> {
+    fn bar(&self, cx: &App) -> Option<AnyElement> {
         let document = self.document.read(cx);
         let bar = |id: &'static str, text: String| {
             h_flex()
@@ -122,6 +248,543 @@ impl EditorTab {
             return Some(bar.into_any_element());
         }
         None
+    }
+
+    // What the actions do (crate::actions).
+
+    fn selections(&self, cx: &App) -> Vec<Selected> {
+        self.editor.read(cx).selected_ranges()
+    }
+
+    /// Edits as one step of undo, then the selections.
+    fn apply(&mut self, change: Change, window: &mut Window, cx: &mut Context<Self>) {
+        self.editor.update(cx, |editor, cx| {
+            if !change.edits.is_empty() && !editor.apply_edits(change.edits, window, cx) {
+                return; // an input method composes text
+            }
+            if let Some(selections) = change.selections {
+                set_selections(editor, selections, cx);
+            }
+        });
+    }
+
+    /// What a function of the text and the selections changes, with the tree of the editor if it has one.
+    fn change(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        change: impl FnOnce(Option<&SyntaxHighlighter>, &Rope, &[Selected], &str) -> Change,
+    ) {
+        let language = self.document.read(cx).language();
+        let editor = self.editor.read(cx);
+        let selections = editor.selected_ranges();
+        let text = editor.text().clone();
+        let mut change = Some(change);
+        let with_tree = read_syntax_highlighter(editor, |highlighter| {
+            let change = change.take().expect("called once");
+            change(Some(highlighter), &text, &selections, language)
+        });
+        let made = match (with_tree, change) {
+            (Some(made), _) => made,
+            (None, Some(change)) => change(None, &text, &selections, language),
+            (None, None) => return,
+        };
+        self.apply(made, window, cx);
+    }
+
+    fn find_panel_or_new(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<FindPanel> {
+        if let Some(find) = &self.find {
+            return find.clone();
+        }
+        let editor = self.editor.clone();
+        let find = cx.new(|cx| FindPanel::new(editor, window, cx));
+        let closed = cx.subscribe_in(&find, window, |this, _, _: &Closed, window, cx| {
+            this.editor
+                .update(cx, |editor, cx| editor.focus(window, cx));
+            cx.notify();
+        });
+        self.subscriptions.push(closed);
+        self.find = Some(find.clone());
+        find
+    }
+
+    pub(crate) fn open_find(
+        &mut self,
+        replaces: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.close_go_to_line(window, cx);
+        let find = self.find_panel_or_new(window, cx);
+        find.update(cx, |find, cx| find.open(replaces, window, cx));
+        cx.notify();
+    }
+
+    pub(crate) fn find(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let find = self.find_panel_or_new(window, cx);
+        find.update(cx, |find, cx| find.find(forward, window, cx));
+    }
+
+    pub(crate) fn replace_match(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let find = self.find_panel_or_new(window, cx);
+        find.update(cx, |find, cx| find.replace_match(window, cx));
+    }
+
+    pub(crate) fn replace_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let find = self.find_panel_or_new(window, cx);
+        find.update(cx, |find, cx| find.replace_all(window, cx));
+    }
+
+    /// Extend Selection: every selection grows to the next node of the tree around it.
+    pub(crate) fn extend_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let current = self.selections(cx);
+        if self.extended_to.as_ref() != Some(&current) {
+            self.extended.clear();
+        }
+        let extended = {
+            let editor = self.editor.read(cx);
+            read_syntax_highlighter(editor, |highlighter| {
+                let grown = current.iter().map(|(range, reversed)| {
+                    let larger = selection::extend(highlighter, range);
+                    (larger.unwrap_or_else(|| range.clone()), *reversed)
+                });
+                grown.collect::<Vec<_>>()
+            })
+        };
+        let Some(extended) = extended.filter(|extended| *extended != current) else {
+            return;
+        };
+        self.extended.push(current);
+        self.editor
+            .update(cx, |editor, cx| set_selections(editor, extended, cx));
+        self.extended_to = Some(self.selections(cx));
+        let _ = window;
+        cx.notify();
+    }
+
+    /// Shrink Selection: back to what the selections were before the last extension.
+    pub(crate) fn shrink_selection(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        let current = self.selections(cx);
+        if self.extended_to.as_ref() != Some(&current) {
+            self.extended.clear();
+            return;
+        }
+        let Some(before) = self.extended.pop() else {
+            return;
+        };
+        self.editor
+            .update(cx, |editor, cx| set_selections(editor, before, cx));
+        self.extended_to = Some(self.selections(cx));
+        cx.notify();
+    }
+
+    pub(crate) fn toggle_column_mode(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        self.column_mode = !self.column_mode;
+        self.column = None;
+        cx.notify();
+    }
+
+    /// Shift with an arrow in the column selection mode: the block grows by a line or a column.
+    fn column_move(&mut self, lines: isize, columns: isize, cx: &mut Context<Self>) {
+        let text = self.editor.read(cx).text().clone();
+        let current = self.selections(cx);
+        let block = self
+            .column
+            .take()
+            .filter(|block| block.selections == current);
+        let (anchor, head) = match block {
+            Some(block) => (block.anchor, block.head),
+            None => {
+                let (range, reversed) = &current[0];
+                let caret = if *reversed { range.start } else { range.end };
+                let at = Column::of(&text, caret);
+                (at, at)
+            }
+        };
+        let last = text.lines_len().saturating_sub(1) as isize;
+        let head = Column {
+            line: (head.line as isize + lines).clamp(0, last) as usize,
+            column: (head.column as isize + columns).max(0) as usize,
+        };
+        let block = selection::block(&text, anchor, head);
+        self.editor
+            .update(cx, |editor, cx| set_selections(editor, block, cx));
+        self.column = Some(ColumnBlock {
+            anchor,
+            head,
+            selections: self.selections(cx),
+        });
+        cx.notify();
+    }
+
+    /// Add Selection for Next Occurrence: the word at the caret first, then the next occurrence of the
+    /// selected text after the last one added.
+    pub(crate) fn select_next_occurrence(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        let current = self.selections(cx);
+        let editor = self.editor.read(cx);
+        let text = editor.text().clone();
+        let (active, _) = current[0].clone();
+        if self.occurrences_to.as_ref() != Some(&current) {
+            if current.len() == 1 && active.is_empty() {
+                let Some(word) = selection::word_at(&text, active.start) else {
+                    return;
+                };
+                self.editor
+                    .update(cx, |editor, cx| editor.set_selected_range(word.clone(), cx));
+                self.occurrences = vec![word];
+                self.occurrences_to = Some(self.selections(cx));
+                return;
+            }
+            self.occurrences = vec![active.clone()];
+        }
+        let wanted = text.slice(active.clone()).to_string();
+        let whole = text.to_string();
+        let after = self.occurrences.last().map_or(active.end, |last| last.end);
+        let taken: Vec<_> = current.iter().map(|(range, _)| range.clone()).collect();
+        let Some(next) = selection::next_occurrence(&whole, &wanted, after, &taken) else {
+            return;
+        };
+        self.editor
+            .update(cx, |editor, cx| editor.add_selection(next.clone(), cx));
+        self.occurrences.push(next);
+        self.occurrences_to = Some(self.selections(cx));
+        cx.notify();
+    }
+
+    /// Select All Occurrences of the selected text, or of the word at the caret.
+    pub(crate) fn select_all_occurrences(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        let editor = self.editor.read(cx);
+        let text = editor.text().clone();
+        let (active, _) = editor.selected_ranges()[0].clone();
+        let wanted = match active.is_empty() {
+            true => selection::word_at(&text, active.start),
+            false => Some(active.clone()),
+        };
+        let Some(wanted) = wanted else {
+            return;
+        };
+        let wanted_text = text.slice(wanted.clone()).to_string();
+        let all = selection::all_occurrences(&text.to_string(), &wanted_text);
+        let others = all.iter().filter(|range| **range != wanted).cloned();
+        let selections: Vec<Selected> = std::iter::once((wanted.clone(), false))
+            .chain(others.map(|range| (range, false)))
+            .collect();
+        self.editor
+            .update(cx, |editor, cx| set_selections(editor, selections, cx));
+        self.occurrences = all;
+        self.occurrences_to = Some(self.selections(cx));
+        cx.notify();
+    }
+
+    /// Unselect Occurrence: the last occurrence added goes; a single selection becomes a caret at its end.
+    pub(crate) fn unselect_occurrence(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        let current = self.selections(cx);
+        let is_ours = self.occurrences_to.as_ref() == Some(&current);
+        if current.len() == 1 {
+            let (range, _) = &current[0];
+            if range.is_empty() {
+                return;
+            }
+            let end = range.end;
+            self.editor
+                .update(cx, |editor, cx| editor.set_selected_range(end..end, cx));
+            self.occurrences.clear();
+            self.occurrences_to = None;
+            cx.notify();
+            return;
+        }
+        let gone = match is_ours {
+            true => self.occurrences.pop(),
+            false => current
+                .iter()
+                .map(|(range, _)| range.clone())
+                .max_by_key(|range| range.start),
+        };
+        let Some(gone) = gone else {
+            return;
+        };
+        let left: Vec<Selected> = current
+            .into_iter()
+            .filter(|(range, _)| *range != gone)
+            .collect();
+        self.editor
+            .update(cx, |editor, cx| set_selections(editor, left, cx));
+        self.occurrences_to = is_ours.then(|| self.selections(cx));
+        cx.notify();
+    }
+
+    /// The lines of the carets.
+    fn caret_lines(&self, cx: &App) -> Vec<usize> {
+        let editor = self.editor.read(cx);
+        let text = editor.text();
+        let mut lines: Vec<usize> = editor
+            .selected_ranges()
+            .iter()
+            .map(|(range, reversed)| {
+                let caret = if *reversed { range.start } else { range.end };
+                text.offset_to_point(caret).row
+            })
+            .collect();
+        lines.dedup();
+        lines
+    }
+
+    fn folds(
+        &mut self,
+        cx: &mut Context<Self>,
+        which: impl Fn(
+            &[gpui_kit::component::input::FoldRange],
+            &[gpui_kit::component::input::FoldRange],
+            usize,
+        ) -> Vec<(usize, bool)>,
+    ) {
+        let lines = self.caret_lines(cx);
+        self.editor.update(cx, |editor, cx| {
+            for line in lines {
+                let candidates = editor.fold_candidates().to_vec();
+                let folded = editor.display_map().folded_ranges().to_vec();
+                for (start, fold) in which(&candidates, &folded, line) {
+                    editor.set_folded(start, fold, cx);
+                }
+            }
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn fold(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        self.folds(cx, |candidates, folded, line| {
+            let start = folding::to_fold(candidates, folded, line);
+            start.map(|start| (start, true)).into_iter().collect()
+        });
+    }
+
+    pub(crate) fn unfold(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        self.folds(cx, |_, folded, line| {
+            let start = folding::to_unfold(folded, line);
+            start.map(|start| (start, false)).into_iter().collect()
+        });
+    }
+
+    pub(crate) fn fold_recursively(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        self.folds(cx, |candidates, folded, line| {
+            let starts = folding::to_fold_recursively(candidates, folded, line);
+            starts.into_iter().map(|start| (start, true)).collect()
+        });
+    }
+
+    pub(crate) fn unfold_recursively(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        self.folds(cx, |_, folded, line| {
+            let starts = folding::to_unfold_recursively(folded, line);
+            starts.into_iter().map(|start| (start, false)).collect()
+        });
+    }
+
+    pub(crate) fn fold_all(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        self.editor.update(cx, |editor, cx| editor.fold_all(cx));
+        cx.notify();
+    }
+
+    pub(crate) fn unfold_all(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        self.editor.update(cx, |editor, cx| editor.unfold_all(cx));
+        cx.notify();
+    }
+
+    pub(crate) fn comment_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.change(window, cx, |highlighter, text, selections, language| {
+            lines::comment_lines(text, selections, |offset| {
+                lines::comments_at(highlighter, language, offset)
+            })
+        });
+    }
+
+    pub(crate) fn comment_block(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.change(window, cx, |highlighter, text, selections, language| {
+            lines::comment_block(highlighter, text, selections, |offset| {
+                lines::comments_at(highlighter, language, offset)
+            })
+        });
+    }
+
+    pub(crate) fn duplicate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.change(window, cx, |_, text, selections, _| {
+            lines::duplicate(text, selections)
+        });
+    }
+
+    pub(crate) fn delete_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.change(window, cx, |_, text, selections, _| {
+            lines::delete_lines(text, selections)
+        });
+    }
+
+    pub(crate) fn move_lines(&mut self, up: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.change(window, cx, |_, text, selections, _| {
+            lines::move_lines(text, selections, up)
+        });
+    }
+
+    pub(crate) fn move_statement(&mut self, up: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.change(window, cx, |highlighter, text, selections, _| {
+            lines::move_statement(highlighter, text, selections, up)
+        });
+    }
+
+    pub(crate) fn join_lines(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.change(window, cx, |_, text, selections, _| {
+            lines::join_lines(text, selections)
+        });
+    }
+
+    pub(crate) fn toggle_case(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.change(window, cx, |_, text, selections, _| {
+            lines::toggle_case(text, selections)
+        });
+    }
+
+    /// Indent and Unindent Line or Selection, by the indentation of the document (`.editorconfig`).
+    pub(crate) fn indent(&mut self, outdent: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let indentation = self.document.read(cx).indentation();
+        let unit = match indentation.tabs {
+            true => "\t".to_owned(),
+            false => " ".repeat(indentation.size.max(1) as usize),
+        };
+        self.change(window, cx, |_, text, selections, _| {
+            lines::indent_lines(text, selections, &unit, outdent)
+        });
+    }
+
+    pub(crate) fn new_line_before(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.change(window, cx, |_, text, selections, _| {
+            lines::new_line_before(text, selections)
+        });
+    }
+
+    pub(crate) fn split_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.change(window, cx, |_, text, selections, _| {
+            lines::split_lines(text, selections)
+        });
+    }
+
+    /// Move Caret to Matching Brace, for every caret.
+    pub(crate) fn match_brace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.change(window, cx, |highlighter, _, selections, _| {
+            let Some(highlighter) = highlighter else {
+                return Change::default();
+            };
+            let carets = selections.iter().map(|(range, reversed)| {
+                let caret = if *reversed { range.start } else { range.end };
+                let at = lines::matching_brace(highlighter, caret).unwrap_or(caret);
+                (at..at, false)
+            });
+            Change {
+                edits: Vec::new(),
+                selections: Some(carets.collect()),
+            }
+        });
+    }
+
+    pub(crate) fn open_go_to_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(find) = self.find.clone() {
+            find.update(cx, |find, cx| find.close(window, cx));
+        }
+        let editor = self.editor.clone();
+        let bar = cx.new(|cx| GoToLine::new(editor, window, cx));
+        let done = cx.subscribe_in(&bar, window, |this, _, _: &Done, window, cx| {
+            // The user asked for the place: Back returns to where the caret was (NAV-7).
+            crate::history::mark_jump(&this.document, cx);
+            this.close_go_to_line(window, cx);
+        });
+        self.subscriptions.push(done);
+        self.go_to_line = Some(bar);
+        cx.notify();
+    }
+
+    fn close_go_to_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.go_to_line.take().is_some() {
+            self.editor
+                .update(cx, |editor, cx| editor.focus(window, cx));
+            cx.notify();
+        }
+    }
+
+    /// The menu of the right button (PL-5, UI-4): the items that plugins add to the menu of the editor, gray
+    /// where their command is not available. The caret goes where the button was pressed, unless that is in
+    /// the selection.
+    fn open_menu(&mut self, event: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let position = event.position;
+        self.editor.update(cx, |editor, cx| {
+            let at = editor.character_index_for_point(position, window, cx);
+            let at = at.map(|utf16| editor.text().offset_utf16_to_offset(utf16));
+            let is_selected = |offset: usize| {
+                let selections = editor.selected_ranges();
+                selections
+                    .iter()
+                    .any(|(range, _)| range.start <= offset && offset <= range.end)
+            };
+            if let Some(offset) = at.filter(|offset| !is_selected(*offset)) {
+                editor.set_selected_range(offset..offset, cx);
+            }
+            editor.focus(window, cx);
+        });
+        let catalog = CommandCatalog::new(self.document.read(cx).calls().clone());
+        let entries = catalog.menu(&Menu::Editor, &context_keys(window), &rust_i18n::locale());
+        if entries.is_empty() {
+            return;
+        }
+        let titles = entries
+            .iter()
+            .map(|entry| (entry.title.clone(), entry.is_available));
+        self.menu_titles = titles.collect();
+        let focus = self.editor_focus_handle(cx);
+        let menu = PopupMenu::build(window, cx, move |mut menu, _, _| {
+            let mut group = None;
+            for entry in entries {
+                if group.is_some_and(|group| group != entry.group) {
+                    menu = menu.separator();
+                }
+                group = Some(entry.group);
+                let action = RunCommand::new(entry.command).boxed_clone();
+                menu = menu.menu_with_disabled(entry.title, action, !entry.is_available);
+            }
+            menu.action_context(focus)
+        });
+        let menu_focus = menu.focus_handle(cx);
+        self.editor.update(cx, |editor, cx| {
+            editor.set_selection_focus(Some(menu_focus.clone()), cx);
+        });
+        menu_focus.focus(window, cx);
+        let dismissed = cx.subscribe(&menu, |this, _, _: &DismissEvent, cx| {
+            this.menu = None;
+            this.editor
+                .update(cx, |editor, cx| editor.set_selection_focus(None, cx));
+            cx.notify();
+        });
+        self.menu = Some(OpenMenu {
+            menu,
+            position,
+            _subscription: dismissed,
+        });
+        cx.notify();
+    }
+}
+
+/// The selections of an editor: the first one is the active one.
+fn set_selections(
+    editor: &mut EditorState,
+    selections: Vec<Selected>,
+    cx: &mut Context<EditorState>,
+) {
+    let mut selections = selections.into_iter();
+    let Some((first, reversed)) = selections.next() else {
+        return;
+    };
+    editor.set_selected_range_with_direction(first, reversed, cx);
+    for (range, _) in selections {
+        editor.add_selection(range, cx);
     }
 }
 
@@ -181,26 +844,72 @@ impl Render for EditorTab {
         context.set(key_contexts::EDITOR_LANGUAGE, document.language());
         let editor = document.editor().clone();
         let undone = self.document.downgrade();
-        // NAV-2: the completion list, the signature and the hover of the language providers.
+        let find = self.find.clone().filter(|find| find.read(cx).is_open());
+        let menu = self.menu.as_ref().map(|open| {
+            deferred(
+                anchored()
+                    .position(open.position)
+                    .snap_to_window_with_margin(px(8.))
+                    .child(open.menu.clone()),
+            )
+            .with_priority(1)
+        });
+        let column_mode = self.column_mode;
+        // NAV-2: the completion list, the signature and the hover of the language providers. Their keys
+        // are the ones of the text, not of the fields of the panels above it.
         let assist = crate::language::assist(&self.document, window, cx);
-        crate::language::keys(div().id(EDITOR_TAB_ID), &assist)
+        let text = crate::language::keys(div().id(EDITOR_TEXT_ID), &assist)
             .test_support()
-            .aria_label(name.clone())
-            .key_context(context)
-            .size_full()
-            .flex()
-            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .w_full()
             // Before the editor takes it back: a change of several files may follow (PL-7).
             .capture_action(move |_: &Undo, _, cx| {
                 let _ = undone.update(cx, |document, _| document.press_undo());
             })
-            .children(self.bar(cx))
+            .when(column_mode, |text| {
+                text.capture_action(cx.listener(|this, _: &SelectUp, _, cx| {
+                    this.column_move(-1, 0, cx);
+                    cx.stop_propagation();
+                }))
+                .capture_action(cx.listener(|this, _: &SelectDown, _, cx| {
+                    this.column_move(1, 0, cx);
+                    cx.stop_propagation();
+                }))
+                .capture_action(cx.listener(|this, _: &SelectLeft, _, cx| {
+                    this.column_move(0, -1, cx);
+                    cx.stop_propagation();
+                }))
+                .capture_action(cx.listener(|this, _: &SelectRight, _, cx| {
+                    this.column_move(0, 1, cx);
+                    cx.stop_propagation();
+                }))
+            })
+            // The press of the right button never comes here: the window keeps it from the text fields of
+            // gpui-kit, whose menus are not of the registry (docs/decisions/0016).
+            .on_mouse_up(
+                MouseButton::Right,
+                cx.listener(|this, event, window, cx| this.open_menu(event, window, cx)),
+            )
             .child(
                 Editor::new(&editor)
                     .appearance(false)
-                    .aria_label(name)
+                    .aria_label(name.clone())
                     .size_full(),
             )
-            .child(assist)
+            .children(menu)
+            .child(assist);
+        div()
+            .id(EDITOR_TAB_ID)
+            .test_support()
+            .aria_label(name)
+            .key_context(context)
+            .size_full()
+            .flex()
+            .flex_col()
+            .children(self.bar(cx))
+            .children(self.go_to_line.clone())
+            .children(find)
+            .child(text)
     }
 }

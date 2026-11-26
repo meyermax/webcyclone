@@ -21,10 +21,11 @@ impl Running {
         self.settle();
     }
 
-    /// The labels of the items of the menus that are open.
+    /// The labels of the items of the menus that are open. A line between groups is an item of
+    /// gpui-kit without a label.
     fn menu_items(&self) -> Vec<String> {
         let items = self.update(|window, _| window.find_all_by_role(Role::MenuItem));
-        let items = items.iter().map(|item| item.label().unwrap_or_default());
+        let items = items.iter().filter_map(|item| item.label());
         items.map(str::to_owned).collect()
     }
 
@@ -110,16 +111,20 @@ fn ui4_no_menu_has_an_item_that_is_not_an_action(cx: &mut TestAppContext) {
 }
 
 /// The menus of text fields are drawn by the system, the test does not see them. The field knows where
-/// its menu was opened.
+/// its menu was opened. The editor has the menu of the registry instead (PL-5, docs/decisions/0029).
 #[gpui_kit::test]
 fn ui4_a_text_field_has_no_menu_of_its_own(cx: &mut TestAppContext) {
     let running = start(Place::Editor, &profile(), cx);
     let tab = running.tab(FILE).unwrap();
     let editor = running.update(|_, cx| tab.read(cx).editor().clone());
-    let text = running.update(|window, _| window.find(webcyclone_editor::EDITOR_TAB_ID).bounds());
+    let text = running.update(|window, _| window.find(webcyclone_editor::EDITOR_TEXT_ID).bounds());
     running.click_anywhere(text.center(), MouseButton::Right);
     let menu = running.update(|_, cx| editor.read(cx).context_menu_offset());
-    assert_eq!(menu, None, "the editor opened a menu");
+    assert_eq!(menu, None, "the editor opened a menu of its own");
+    let menu = running.update(|_, cx| tab.read(cx).state(cx).menu);
+    let menu = menu.expect("the menu of the registry");
+    assert!(menu.iter().any(|(title, _)| title == "Copy"), "{menu:?}");
+    running.press("escape");
 
     // A field that opens a menu first moves its caret to the pointer.
     running.open_palette();
