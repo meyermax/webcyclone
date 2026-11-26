@@ -55,6 +55,9 @@ fn run((binary, repository, cache): (&Path, &Path, &Path), is_quick: bool) -> Re
     let trend = repository.join(trend::FILE);
     trend::check(&trend)?;
     conditions::check_screen()?;
+    // The application gets absolute paths: its directory of the user links into the cache.
+    let made = std::fs::create_dir_all(cache).and_then(|()| std::fs::canonicalize(cache));
+    let cache = &made.map_err(|error| format!("cannot make {}: {error}", cache.display()))?;
     let mut say = |what: &str| println!("{what}");
     let reference = reference::prepare(cache, &mut say)?;
     let downloads = fetch::language_server(cache, &mut say)?;

@@ -225,9 +225,16 @@ fn fields(conditions: &Conditions, numbers: &Numbers) -> Vec<String> {
 
 /// What a run found, for a person.
 pub fn describe(conditions: &Conditions, numbers: &Numbers) -> String {
-    let lines = columns().into_iter().zip(fields(conditions, numbers));
+    let columns = columns();
+    let width = columns
+        .iter()
+        .map(|name| name.chars().count())
+        .max()
+        .unwrap_or(0)
+        + 2;
+    let lines = columns.into_iter().zip(fields(conditions, numbers));
     lines
-        .map(|(name, value)| format!("{name:<52}{value}\n"))
+        .map(|(name, value)| format!("{name:<width$}{value}\n"))
         .collect()
 }
 
@@ -447,7 +454,8 @@ mod tests {
     fn qa1_a_person_reads_every_number_with_its_name() {
         let text = describe(&conditions(), &numbers());
         assert_eq!(text.lines().count(), columns().len());
-        let line = |name: &str, value: &str| format!("{name:<52}{value}\n");
+        let width = "typing empty file with the server: keystrokes with the list  ".len();
+        let line = |name: &str, value: &str| format!("{name:<width$}{value}\n");
         for line in [
             line("startup, ms", "270.0"),
             line("open text min", "49.0"),
@@ -456,6 +464,7 @@ mod tests {
             line("language server: memory, MiB", "170.0"),
             line("search 100k files: first results p99", "13.50"),
             line("busy machine", "no"),
+            line("typing 100k lines with the server: server CPU, s", "12.3"),
         ] {
             assert!(text.contains(&line), "{text}");
         }

@@ -81,7 +81,8 @@ impl Fixture {
         let trusted = format!("projects = [{}]\n", toml_string(project));
         fs::write(config.join("trusted-projects.toml"), trusted)?;
         if let Some(downloads) = downloads {
-            std::os::unix::fs::symlink(downloads, config.join("downloads"))?;
+            // A relative link would be relative to this directory.
+            std::os::unix::fs::symlink(fs::canonicalize(downloads)?, config.join("downloads"))?;
         }
         Ok(config)
     }
@@ -153,8 +154,14 @@ mod tests {
         let fixture = Fixture::new().unwrap();
         let project = fixture.root.join("проект \"1\"");
         fs::create_dir_all(&project).unwrap();
-        let downloads = fixture.root.join("downloads");
-        let with = fixture.trusting_config(&project, Some(&downloads)).unwrap();
+        // Given as a path with a step back, as a relative one would be: the link is to the real place.
+        fs::create_dir_all(fixture.root.join("downloads")).unwrap();
+        let downloads = fs::canonicalize(fixture.root.join("downloads")).unwrap();
+        let roundabout = project.join("..").join("downloads");
+        let with = fixture
+            .trusting_config(&project, Some(&roundabout))
+            .unwrap();
+        assert!(with.join("downloads").is_dir());
         let without = fixture.trusting_config(&project, None).unwrap();
         assert_ne!(with, without);
         let real = fs::canonicalize(&project).unwrap();

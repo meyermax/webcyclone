@@ -8,7 +8,7 @@
 #                              the run got and the target
 #
 # The benchmark is not a part of every run (docs/decisions/0014): it needs a release build, the screen
-# and a quiet machine, the network once, and it opens windows for about 20 minutes.
+# and a quiet machine, the network once, and it opens windows for about 14 minutes.
 #
 # Needs cargo-deny, cargo-about (the version is in scripts/update-licenses.sh), cargo-nextest (0.9.152 or
 # later: cargo install cargo-nextest --locked), git and, to download the archives of third_party once,
