@@ -99,16 +99,19 @@ const COMMANDS: [(&str, &str); 15] = [
     (SHOW_ERROR_DESCRIPTION, "commands.show_error_description"),
 ];
 
-/// The items of the menu of the editor: navigation, refactoring, code. The core's groups are tens.
+/// The items of the menu of the editor, among the groups of its actions (`crate::actions`: the clipboard 10,
+/// the selection 30, the code 40, the folding 50, the search 60) as the reference has them: the context
+/// actions on top, the usages and the renaming after the clipboard, the formatting with the code, the
+/// places last. The core's groups are tens.
 const MENU: [(&str, i32, i32); 8] = [
-    (GO_TO_DECLARATION, 20, 1),
-    (GO_TO_IMPLEMENTATION, 20, 2),
-    (GO_TO_TYPE_DECLARATION, 20, 3),
-    (FIND_USAGES, 20, 4),
-    (RENAME, 30, 1),
-    (SHOW_INTENTIONS, 30, 2),
-    (REFORMAT, 40, 1),
-    (OPTIMIZE_IMPORTS, 40, 2),
+    (SHOW_INTENTIONS, 0, 10),
+    (FIND_USAGES, 20, 10),
+    (RENAME, 20, 20),
+    (REFORMAT, 40, 100),
+    (OPTIMIZE_IMPORTS, 40, 110),
+    (GO_TO_DECLARATION, 70, 10),
+    (GO_TO_IMPLEMENTATION, 70, 20),
+    (GO_TO_TYPE_DECLARATION, 70, 30),
 ];
 
 /// Element ids of the views, for the tests and the readers of the screen.

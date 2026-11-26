@@ -16,7 +16,7 @@ use crate::support::{HAS_THEMES, HAS_TREE, Profile, TOGGLE_THEME, TOGGLE_TREE};
 const PLATFORMS: [Platform; 3] = [Platform::Macos, Platform::Windows, Platform::Linux];
 
 /// Actions without a shortcut by default, and why.
-const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 8] = [
+const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 22] = [
     (
         "ui.open-keymap-file",
         &PLATFORMS,
@@ -42,6 +42,43 @@ const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 8] = [
         &PLATFORMS,
         "the source has no such action; the bar of a conflict in the tab has a button",
     ),
+    // The splits (step 10).
+    (
+        "ui.split-and-move-right",
+        &[Platform::Windows, Platform::Linux],
+        "the source has Split Right without a shortcut there; the mouse drags a tab there too",
+    ),
+    (
+        "ui.split-and-move-left",
+        &PLATFORMS,
+        "the source has the action without a shortcut; the mouse drags a tab there too",
+    ),
+    (
+        "ui.split-and-move-up",
+        &PLATFORMS,
+        "the same as Split and Move Right",
+    ),
+    (
+        "ui.split-and-move-down",
+        &PLATFORMS,
+        "the same as Split and Move Right",
+    ),
+    (
+        "ui.move-to-next-split",
+        &PLATFORMS,
+        "the source has the action without a shortcut; the mouse drags a tab there too",
+    ),
+    (
+        "ui.next-split",
+        &PLATFORMS,
+        "the keys of the source, Alt+Tab, switch the windows of Windows and Linux, and Option with \
+         Tab types on macOS (docs/plans/stage-2/report-step-10.md)",
+    ),
+    (
+        "editor.close-other-tabs",
+        &PLATFORMS,
+        "the source has the action without a shortcut",
+    ),
     (
         "app.trust-project",
         &PLATFORMS,
@@ -57,6 +94,50 @@ const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 8] = [
         &PLATFORMS,
         "the source has no such action; the notification and the status bar run it",
     ),
+    // The actions of the editor (step 4, docs/decisions/0029).
+    (
+        "editor.clone-caret-above",
+        &PLATFORMS,
+        "the source has a double tap of Alt held down with an arrow, the keymap cannot write it \
+         (docs/decisions/0026)",
+    ),
+    ("editor.clone-caret-below", &PLATFORMS, "the same as above"),
+    (
+        "editor.start-new-line",
+        &PLATFORMS,
+        "Shift+Enter of the source types a line break in the editor, and the default keymaps take no \
+         keys from typing (docs/decisions/0026)",
+    ),
+    (
+        "editor.replace-match",
+        &PLATFORMS,
+        "the source has no keys for it; the find panel has a button and Enter in its field",
+    ),
+    (
+        "editor.replace-all",
+        &PLATFORMS,
+        "the source has no keys for it; the find panel has a button",
+    ),
+    (
+        "editor.indent",
+        &PLATFORMS,
+        "Tab indents as typing does, and the default keymaps take no keys from typing",
+    ),
+    (
+        "editor.unindent",
+        &PLATFORMS,
+        "Shift+Tab unindents as typing does, the same as above",
+    ),
+];
+
+/// Keys of the system or of typing that the default keymaps take as the source does, and why
+/// (docs/decisions/0031 and 0033: the owner keeps them, the Keymap page of the settings window says so).
+const ACCEPTED_CLASHES: [(Platform, &str, &str); 5] = [
+    (Platform::Macos, "editor.show-intentions", "alt-enter"),
+    (Platform::Linux, "navigation.back", "ctrl-alt-left"),
+    (Platform::Linux, "navigation.forward", "ctrl-alt-right"),
+    (Platform::Linux, "editor.show-usages", "ctrl-alt-f7"),
+    (Platform::Linux, "editor.reformat", "ctrl-alt-l"),
 ];
 
 fn default_keymap(platform: Platform) -> toml::Table {
@@ -155,29 +236,22 @@ fn ui1_every_binding_of_the_default_keymaps_runs_an_action_of_the_registry(
         assert_eq!(keymap.problems(), [], "{platform:?}");
         assert_eq!(keymap.conflicts(), [], "{platform:?}");
         let clashes = keymap.clashes().iter();
-        let clashes: Vec<(String, &str)> = clashes
+        let clashes: Vec<_> = clashes
             .map(|clash| {
                 (
-                    clash.binding.keys.to_string(),
                     clash.binding.command.as_str(),
+                    clash.binding.keys.to_string(),
                 )
             })
             .collect();
-        let known = KNOWN_CLASHES.iter().filter(|(on, _, _)| *on == platform);
-        let known: Vec<(String, &str)> = known
-            .map(|(_, keys, command)| ((*keys).to_owned(), *command))
+        let accepted = ACCEPTED_CLASHES.iter();
+        let accepted = accepted.filter(|(on, _, _)| *on == platform);
+        let accepted: Vec<_> = accepted
+            .map(|(_, command, keys)| (*command, (*keys).to_owned()))
             .collect();
-        assert_eq!(clashes, known, "{platform:?}");
+        assert_eq!(clashes, accepted, "{platform:?}");
     }
 }
-
-/// Shortcuts of the reference that the system takes: they stay, the keymap window shows the clash
-/// (docs/decisions/0031).
-const KNOWN_CLASHES: [(Platform, &str, &str); 3] = [
-    (Platform::Macos, "alt-enter", "editor.show-intentions"),
-    (Platform::Linux, "ctrl-alt-f7", "editor.show-usages"),
-    (Platform::Linux, "ctrl-alt-l", "editor.reformat"),
-];
 
 /// Every action of the registry has a shortcut on every platform, except the listed ones.
 #[gpui_kit::test]
@@ -252,8 +326,8 @@ fn ui1_every_action_of_the_registry_has_a_shortcut_on_every_platform(cx: &mut Te
 fn ui1_the_shortcuts_that_wait_for_their_actions_are_known(cx: &mut TestAppContext) {
     let registry = registry(cx);
     let pending = pending();
-    // Step 8 took the four actions of search, step 6 the three of the editor, step 7 fourteen.
-    assert!(pending.len() >= 55, "{}", pending.len());
+    // The list shrinks as the actions come (steps 4, 6, 7, 8, 9 and 10 took theirs).
+    assert!(pending.len() >= 12, "{}", pending.len());
     let mut commands = BTreeSet::new();
     for entry in &pending {
         let command = &entry.command;

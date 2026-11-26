@@ -19,6 +19,8 @@ pub(crate) struct Services {
     pub settings: SettingsStore,
     pub messages: Messages,
     pub editorconfigs: Arc<EditorConfigs>,
+    /// Where the user was (NAV-7).
+    pub navigation: crate::history::Navigation,
     /// The document of the editor that has the focus or had it last.
     active: RefCell<Option<WeakEntity<Document>>>,
 }
@@ -39,12 +41,14 @@ impl Services {
             settings,
             messages,
             editorconfigs,
+            navigation: crate::history::Navigation::default(),
             active: RefCell::default(),
         }
     }
 
     /// Tells the plugins that listen to documents of the language, after the snapshot is there.
     pub(crate) fn tell(&self, language: &str, event: DocumentEvent) {
+        self.navigation.heard(&event);
         self.calls.document_event(language, event);
     }
 

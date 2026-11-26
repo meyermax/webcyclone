@@ -9,9 +9,7 @@ use std::{
 };
 
 use async_channel::Receiver;
-use gpui_kit::{
-    AnyWindowHandle, App, Entity, QuitMode, Result, WeakEntity, Window, application, assets::Assets,
-};
+use gpui_kit::{AnyWindowHandle, App, Entity, QuitMode, Result, WeakEntity, Window, application};
 use rust_i18n::t;
 use webcyclone_core::{
     Calls, CoreServices, Curl, ErrorCode, Fetch, KeymapStore, LocalProject, NetworkDownloads,
@@ -21,11 +19,14 @@ use webcyclone_core::{
     current_platform,
     documents::DocumentService,
 };
-use webcyclone_editor::EditorTabs;
+use webcyclone_editor::{EditorTabs, Quit};
 use webcyclone_ui::{
     GpuiRuntime, MainWindow, MainWindowServices, Messages, SearchServices,
     commands::{self, CommandRunner},
-    connect_search, follow_theme, open_main_window,
+    connect_search, follow_theme,
+    icons::UiAssets,
+    navigation::{self, NavigationParts},
+    open_main_window,
     settings_window::{self, OpenFile, SettingsWindowServices},
 };
 
@@ -107,7 +108,8 @@ pub struct Reports {
 /// Runs the application until it quits.
 pub fn run(startup: Startup, reports: Reports) {
     application()
-        .with_assets(Assets)
+        // Our icons, the ones of Lucide we use, and the ones of gpui-kit (UI-5).
+        .with_assets(UiAssets)
         // The rule "closing the last window quits" lives in `start`, the same on every platform.
         .with_quit_mode(QuitMode::Explicit)
         .run(move |cx| {
@@ -211,6 +213,13 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         cx,
     );
     let documents = editor.documents.clone();
+    // Recent Files, Back and Forward, File Structure and the window Structure (docs/decisions/0032).
+    let parts = NavigationParts {
+        calls: calls.clone(),
+        commands: Arc::new(runner.clone()),
+        tool_windows: tool_windows.clone(),
+    };
+    let (navigation, navigation_requests) = navigation::plugin(parts, cx);
     let (app, quit_requests) = plugin::plugin();
     for plugin in [ui, editor.plugin, app] {
         problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
@@ -236,6 +245,9 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
     };
     connect_search(search, cx);
     problems.extend(register_plugins(&registry, &host));
+    // After the built-in plugins: the first window of a side decides whether the side is open at the start,
+    // and Structure is not; the project tree on the same side is.
+    problems.extend(registry.register(navigation, TrustLevel::BuiltIn).err());
     problems.extend(runner.catalog().problems());
 
     let keymap_file = paths.as_ref().map(Paths::keymap);
@@ -275,15 +287,21 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         keymap: keymap.clone(),
         main_thread,
         messages: message_requests,
+        status_items: services.status_items.clone(),
+        notifications: services.notifications.clone(),
     };
     let opened = open_main_window(root.clone(), window_services, cx);
     let (window, main_window) =
         opened.map_err(|error| error.context(t!("application.no_window").into_owned()))?;
     let tabs = window.update(cx, |_, window, cx| {
         commands::serve(quit_requests, window, cx);
+        commands::serve(navigation_requests, window, cx);
         EditorTabs::serve(editor.window, Some(&watcher), &main_window, window, cx)
     })?;
-    quit_when_asked(quit, tabs.downgrade(), cx);
+    let weak_tabs = tabs.downgrade();
+    window.update(cx, |_, window, cx| {
+        quit_when_asked(quit, window, weak_tabs, cx)
+    })?;
 
     messages.not_used(problems);
     let about_watching = messages.clone();
@@ -298,6 +316,14 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
     follow_files_of_user(&settings, &keymap, &messages, read, runtime.as_ref());
     settings.watch(WATCH_INTERVAL);
     keymap.watch(WATCH_INTERVAL);
+    // The watches end with the application: nobody is there to tell what they see.
+    let watched = (settings.clone(), keymap.clone());
+    cx.on_app_quit(move |_| {
+        watched.0.stop_watching();
+        watched.1.stop_watching();
+        async {}
+    })
+    .detach();
     Ok(Application {
         window,
         main_window,
@@ -316,28 +342,47 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
     })
 }
 
-/// The documents with changes are saved first, if they save themselves (ED-5).
-fn quit_when_asked(quit: impl Fn(&App) + 'static, tabs: WeakEntity<EditorTabs>, cx: &mut App) {
+/// Quitting by the command and by the close button of the window go one way: the documents decide
+/// whether to save first and whether to ask (ED-5, decision 0031; `EditorTabs::quit`).
+///
+/// The system can end the application without asking it (the Dock, the end of a session): GPUI 0.3.14
+/// on macOS does not let it refuse, so there is no question then. The documents that save themselves were
+/// saved when the window lost the focus.
+fn quit_when_asked(
+    quit: impl Fn(&App) + 'static,
+    window: &mut Window,
+    tabs: WeakEntity<EditorTabs>,
+    cx: &mut App,
+) {
     let quit = Rc::new(quit);
-    let command = {
+    let documents_let_it: Quit = {
         let quit = quit.clone();
-        move |_, _: &mut Window, cx: &mut App| {
-            let saving = tabs.update(cx, |tabs, cx| tabs.save_before_quitting(cx));
-            match saving.ok().flatten() {
-                Some(saving) => {
-                    let quit = quit.clone();
-                    cx.spawn(async move |cx| {
-                        saving.await;
-                        cx.update(|cx| quit(cx));
-                    })
-                    .detach();
-                }
-                None => quit(cx),
+        Rc::new(move |cx: &mut App| quit(cx))
+    };
+    let leave = {
+        let tabs = tabs.clone();
+        move |window: &mut Window, cx: &mut App| {
+            let quit = documents_let_it.clone();
+            let asked = tabs.update(cx, |tabs, cx| tabs.quit(quit.clone(), window, cx));
+            // Without the documents there is nothing to save.
+            if asked.is_err() {
+                quit(cx);
             }
+        }
+    };
+    let command = {
+        let leave = leave.clone();
+        move |_, window: &mut Window, cx: &mut App| {
+            leave(window, cx);
             Ok(())
         }
     };
     commands::add_main_thread_command(plugin::QUIT, command, cx);
+    // The close button: the window stays until the documents let the application quit.
+    window.on_window_should_close(cx, move |window, cx| {
+        leave(window, cx);
+        false
+    });
     cx.on_window_closed(move |cx, _| {
         if cx.windows().is_empty() {
             quit(cx);

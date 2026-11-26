@@ -152,8 +152,15 @@ fn node(directory: &str, entry: DirectoryEntry) -> TreeNode {
         "" => entry.name.clone(),
         directory => format!("{directory}/{}", entry.name),
     };
+    let is_directory = entry.kind == EntryKind::Directory;
+    // What the core draws for the type of the file (UI-5).
+    let icon = match is_directory {
+        true => Icon::Directory,
+        false => Icon::File(entry.name.clone()),
+    };
     TreeNode {
-        expandable: entry.kind == EntryKind::Directory,
+        expandable: is_directory,
+        icon: Some(icon),
         ..TreeNode::new(id, entry.name)
     }
 }

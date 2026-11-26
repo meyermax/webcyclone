@@ -4,7 +4,7 @@ use gpui_kit::{AppContext as _, TestAppContext, test::TestWindowExt as _};
 use webcyclone_app::{Startup, register_builtin_plugins, start};
 use webcyclone_core::{
     ErrorCode, Registry, TrustLevel,
-    api::{Host, errors::ApiError, values::Value},
+    api::{Host, commands::Command, errors::ApiError, values::Value},
 };
 use webcyclone_ui::{FIND_ACTION, THEME_SETTING, tool_window_element_id};
 
@@ -59,7 +59,7 @@ fn ar1_the_plugins_of_the_core_and_of_the_build_are_registered(cx: &mut TestAppC
             plugin.id.to_string()
         })
         .collect();
-    let mut expected = vec!["app", "editor", "ui"];
+    let mut expected = vec!["app", "editor", "navigation", "ui"];
     expected.extend(HAS_LSP.then_some("lsp"));
     expected.extend(HAS_TREE.then_some("project-tree"));
     expected.extend(HAS_SEARCH.then_some("search"));
@@ -85,18 +85,25 @@ fn ar1_the_application_starts_without_built_in_plugins(cx: &mut TestAppContext) 
     };
     let running = profile.start_with(startup, cx);
     let core = [
+        "Back",
         "Basic Completion",
+        "Close Other Tabs",
         "Close Tab",
-        "Find",
+        "File Structure",
+        "Find Tool Window",
         "Find Action",
         "Find Usages",
         "Find in Files",
+        "Focus Editor",
+        "Forward",
         "Go to Declaration",
         "Go to File",
         "Go to Implementation",
+        "Go to Next Split",
         "Go to Symbol",
         "Go to Type Declaration",
         "Keep Unsaved Changes",
+        "Move Tab to Next Split",
         "Next Highlighted Error",
         "Open Keymap File",
         "Open Settings File",
@@ -106,6 +113,7 @@ fn ar1_the_application_starts_without_built_in_plugins(cx: &mut TestAppContext) 
         "Problems",
         "Quick Documentation",
         "Quit",
+        "Recent Files",
         "Reformat Code",
         "Reload from Disk",
         "Rename…",
@@ -116,18 +124,33 @@ fn ar1_the_application_starts_without_built_in_plugins(cx: &mut TestAppContext) 
         "Show Context Actions",
         "Show Error Description",
         "Show Usages",
+        "Shrink Tool Window",
+        "Split and Move Down",
+        "Split and Move Left",
+        "Split and Move Right",
+        "Split and Move Up",
+        "Stretch Tool Window",
+        "Structure",
         "Trust Project",
     ];
+    // The actions of the editor (docs/decisions/0029) are a part of the core too.
+    let registry = &running.app.registry;
+    let editor = webcyclone_editor::editor_actions().into_iter().map(|id| {
+        let entry = registry.find::<Command>(id).unwrap();
+        registry.text("editor", &entry.value.title_key, "en")
+    });
+    let mut core: Vec<String> = core.into_iter().map(str::to_owned).chain(editor).collect();
+    core.sort();
     let catalog = running.app.runner.catalog();
     let titles = catalog.actions(&running.context(), "en").into_iter();
     let mut titles: Vec<_> = titles.map(|action| action.title).collect();
     titles.sort();
     assert_eq!(titles, core, "the actions of the core only");
     running.open_palette();
-    // As many as there are rows in sight.
+    // As many as there are rows in sight, around the highlighted one.
     let found = running.found();
-    let shown = core.iter().take(found.len());
-    assert!(found.len() >= 5 && found.iter().eq(shown), "{found:?}");
+    let in_order = core.windows(found.len()).any(|rows| rows == found);
+    assert!(found.len() >= 5 && in_order, "{found:?}");
     running.press("escape");
     running.open_file(FILE);
     assert!(running.tab(FILE).is_some());

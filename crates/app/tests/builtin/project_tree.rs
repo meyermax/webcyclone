@@ -10,6 +10,7 @@ use webcyclone_core::{
         BoxFuture, Host,
         commands::Command,
         errors::ApiError,
+        icons::Icon,
         keymap::{KeyBinding, Platform},
         project::{ChangeKind, DirectoryEntry, EntryKind, FileChange, Project, ProjectEvent},
         tool_windows::{ContentKind, Location, ToolWindow, ToolWindowEvent, TreeNode},
@@ -151,6 +152,12 @@ fn ar3_the_tree_is_directories_and_then_files_by_name_in_any_case(cx: &mut TestA
     for (index, node) in top.iter().enumerate() {
         assert_eq!(node.label, node.id);
         assert_eq!(node.expandable, index < 3, "{}", node.id);
+        // UI-5: the core draws the picture of the type of the file.
+        let icon = match index < 3 {
+            true => Icon::Directory,
+            false => Icon::File(node.label.clone()),
+        };
+        assert_eq!(node.icon, Some(icon), "{}", node.id);
     }
 
     // The id is the path in the project, the label is the name.

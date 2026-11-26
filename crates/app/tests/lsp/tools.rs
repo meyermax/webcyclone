@@ -8,7 +8,11 @@ use std::{
     time::Duration,
 };
 
-use gpui_kit::{TestAppContext, component::input::Undo};
+use gpui_kit::{
+    MouseButton, TestAppContext,
+    component::input::Undo,
+    test::{TestEventExt as _, TestWindowExt as _},
+};
 use webcyclone_core::{
     SettingsLayer,
     api::{
@@ -72,15 +76,23 @@ fn pick(running: &Running) -> Vec<String> {
 }
 
 #[gpui_kit::test]
-fn nav3_one_place_opens_and_more_places_are_a_list_at_the_caret(cx: &mut TestAppContext) {
+fn nav3_nav7_one_place_opens_and_more_places_are_a_list_at_the_caret(cx: &mut TestAppContext) {
     let (running, fake) = started(cx);
     *fake.locations.lock().unwrap() = vec![place(OTHER, (1, 13), (1, 14))];
     press(&running, GO_TO_DECLARATION);
     assert_eq!(fake.take_log(), ["locate declaration 1:6 v1"]);
     assert_eq!(
         running.caret_line(OTHER),
-        ("export const x = user;".to_owned(), 14)
+        ("export const x = user;".to_owned(), 13)
     );
+    // The jump is in the history of the places (NAV-7): Back returns, Forward goes again.
+    assert_eq!(running.active().as_deref(), Some(OTHER));
+    press(&running, "navigation.back");
+    assert_eq!(running.active().as_deref(), Some(FILE), "back");
+    assert_eq!(running.caret_line(FILE).1, 6);
+    press(&running, "navigation.forward");
+    assert_eq!(running.active().as_deref(), Some(OTHER), "forward");
+    assert_eq!(running.caret_line(OTHER).1, 13);
 
     running.open_file(FILE);
     running.caret_after(FILE, "let us");
@@ -110,7 +122,7 @@ fn nav3_one_place_opens_and_more_places_are_a_list_at_the_caret(cx: &mut TestApp
     running.press("enter");
     assert_eq!(
         running.caret_line(OTHER),
-        ("export const x = user;".to_owned(), 21)
+        ("export const x = user;".to_owned(), 17)
     );
 
     // Escape closes the list; nothing found is said.
@@ -127,6 +139,58 @@ fn nav3_one_place_opens_and_more_places_are_a_list_at_the_caret(cx: &mut TestApp
     );
     running.press("escape");
     assert_eq!(note(&running), None);
+
+    // A jump of one line in the document is a jump too: Back returns to where the caret was.
+    running.caret_after(FILE, "let us");
+    *fake.locations.lock().unwrap() = vec![place(FILE, (2, 0), (2, 4))];
+    press(&running, GO_TO_DECLARATION);
+    assert_eq!(running.caret_line(FILE), ("user.имя;".to_owned(), 0));
+    press(&running, "navigation.back");
+    assert_eq!(
+        running.caret_line(FILE),
+        ("let user = { имя: 1 };".to_owned(), 6),
+        "back in the document"
+    );
+}
+
+/// The tools are items of the menu of the editor (PL-5), drawn by the editor among its own actions: the
+/// context actions on top, the usages and the renaming after the clipboard, the formatting with the code,
+/// the places last.
+#[gpui_kit::test]
+fn pl5_nav3_nav4_ed6_the_tools_are_in_the_menu_of_the_editor(cx: &mut TestAppContext) {
+    let (running, _fake) = started(cx);
+    let at = running.update(|window, _| window.find(webcyclone_editor::EDITOR_TEXT_ID).bounds());
+    running.update(|window, cx| {
+        window.pointer_down(at.center(), MouseButton::Right, cx);
+        window.pointer_up(at.center(), MouseButton::Right, cx);
+    });
+    running.settle();
+    let menu = running.read(|cx| {
+        let tab = running.app.tabs.read(cx).tab(FILE).unwrap();
+        tab.read(cx).state(cx).menu
+    });
+    let menu: Vec<String> = menu
+        .expect("the menu is open")
+        .into_iter()
+        .map(|(title, _)| title)
+        .collect();
+    let at = |title: &str| {
+        menu.iter()
+            .position(|item| item == title)
+            .unwrap_or_else(|| panic!("{title} is not in {menu:?}"))
+    };
+    assert_eq!(at("Show Context Actions"), 0, "{menu:?}");
+    assert!(at("Paste") < at("Find Usages"), "{menu:?}");
+    assert_eq!(at("Rename…"), at("Find Usages") + 1, "{menu:?}");
+    assert!(at("Find Usages") < at("Reformat Code"), "{menu:?}");
+    assert_eq!(at("Optimize Imports"), at("Reformat Code") + 1, "{menu:?}");
+    let places = [
+        "Go to Declaration",
+        "Go to Implementation",
+        "Go to Type Declaration",
+    ];
+    assert_eq!(menu[menu.len() - 3..], places, "{menu:?}");
+    running.press("escape");
 }
 
 /// Cmd+click is Go to Declaration: the editor asks under the pointer while Cmd is held, the click opens.
@@ -172,7 +236,7 @@ fn nav3_cmd_click_asks_under_the_pointer_and_opens_the_place(cx: &mut TestAppCon
     running.settle();
     assert_eq!(
         running.caret_line(OTHER),
-        ("export const x = user;".to_owned(), 14)
+        ("export const x = user;".to_owned(), 13)
     );
 }
 
@@ -192,7 +256,6 @@ fn nav3_find_usages_fills_the_window_find_and_a_usage_opens(cx: &mut TestAppCont
     );
     press(&running, FIND_USAGES);
     assert_eq!(fake.take_log(), ["locate usages 1:6 v1"]);
-    running.expand_all(FIND_WINDOW);
     let rows = running.rows(FIND_WINDOW).expect("the window is shown");
     assert_eq!(
         rows,
@@ -205,11 +268,16 @@ fn nav3_find_usages_fills_the_window_find_and_a_usage_opens(cx: &mut TestAppCont
             "export const x = user;",
         ]
     );
+    // The files with the number of their usages, the usages with their line and column.
+    assert_eq!(
+        running.details(FIND_WINDOW),
+        ["2", "2:5", "3:1", "1", "2:18"]
+    );
     // A usage in a file that is not open opens it there.
     running.click_row(FIND_WINDOW, "export const x = user;", 2);
     assert_eq!(
         running.caret_line(OTHER),
-        ("export const x = user;".to_owned(), 21)
+        ("export const x = user;".to_owned(), 17)
     );
 
     // A new search replaces the results.
@@ -217,7 +285,6 @@ fn nav3_find_usages_fills_the_window_find_and_a_usage_opens(cx: &mut TestAppCont
     running.caret_after(FILE, "let us");
     *fake.locations.lock().unwrap() = vec![place(FILE, (1, 4), (1, 8))];
     press(&running, FIND_USAGES);
-    running.expand_all(FIND_WINDOW);
     let rows = running.rows(FIND_WINDOW).unwrap();
     assert_eq!(
         rows,
@@ -438,7 +505,6 @@ fn nav5_the_problems_are_marked_walked_and_listed_in_their_window(cx: &mut TestA
 
     // The window: no hints, a count, a problem opens.
     press(&running, TOGGLE_PROBLEMS);
-    running.expand_all(PROBLEMS_WINDOW);
     let rows = running.rows(PROBLEMS_WINDOW).expect("shown");
     assert_eq!(
         rows,
@@ -448,6 +514,11 @@ fn nav5_the_problems_are_marked_walked_and_listed_in_their_window(cx: &mut TestA
             "unused 👋",
             "Тип 😀"
         ]
+    );
+    // The file with the number of its problems, a problem with its place, source and code.
+    assert_eq!(
+        running.details(PROBLEMS_WINDOW),
+        ["2", "1:7 ts(2322)", "2:14 ts(2322)"]
     );
     running.caret_after(FILE, "con");
     running.click_row(PROBLEMS_WINDOW, "Тип 😀", 2);

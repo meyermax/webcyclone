@@ -15,7 +15,7 @@ use gpui_kit::{
 };
 use webcyclone_core::{Binding, ContextKeys, Keymap, KeymapStore, Keys};
 
-use crate::double_tap;
+use crate::{alive::Alive, double_tap};
 
 mod context;
 mod main_thread;
@@ -59,8 +59,13 @@ pub fn init(runner: CommandRunner, keymap: KeymapStore, cx: &mut App) {
 fn follow_keymap(keymap: KeymapStore, cx: &mut App) {
     let mut changes = keymap.subscribe();
     bind_keymap(&keymap.keymap(), cx);
+    // The keymap may change after the application is gone: the task ends then.
+    let alive = Alive::of(cx);
     cx.spawn(async move |cx| {
         while changes.next().await.is_some() {
+            if !alive.is_alive() {
+                return;
+            }
             cx.update(|cx| bind_keymap(&keymap.keymap(), cx));
         }
     })

@@ -241,11 +241,18 @@ fn nav6_the_actions_are_the_ones_of_find_action(cx: &mut TestAppContext) {
         running.press("shift-tab");
         running.press("shift-tab");
         assert_eq!(tab(&running), Some(Tab::Actions));
-        // The palettes are of different heights: the rows in sight of both.
+        // The palettes are of different heights, and Find Action scrolls to the first action that can run
+        // there: the rows in sight of both are the same, in the same order.
         let shown = rows(&running, SEARCH_EVERYWHERE_ID);
-        let both = shown.len().min(of_find_action.len());
-        assert!(both > 0, "`{query}`");
-        assert_eq!(shown[..both], of_find_action[..both], "`{query}`");
+        let in_both = |one: &[String], other: &[String]| -> Vec<String> {
+            one.iter()
+                .filter(|row| other.contains(row))
+                .cloned()
+                .collect()
+        };
+        let both = in_both(&shown, &of_find_action);
+        assert!(!both.is_empty(), "`{query}`: {shown:?} {of_find_action:?}");
+        assert_eq!(both, in_both(&of_find_action, &shown), "`{query}`");
         running.press("escape");
     }
     running.execute(SEARCH_EVERYWHERE, Vec::new());
@@ -371,6 +378,16 @@ fn nav6_the_symbols_come_from_a_source_of_a_plugin(cx: &mut TestAppContext) {
     running.press("down");
     running.press("enter");
     assert!(running.tab("src/main.ts").is_some(), "the place is opened");
+    let active = running
+        .app
+        .documents
+        .active()
+        .expect("an editor has the focus");
+    assert_eq!(active.selection.start, Position::new(1, 0));
+    assert_eq!(
+        active.caret, active.selection.start,
+        "at the start of the place"
+    );
     // On the tab with everything they are among the rest.
     running.execute(SEARCH_EVERYWHERE, Vec::new());
     running.type_text("username");
@@ -609,10 +626,10 @@ fn nav7_enter_opens_the_place_of_the_match(cx: &mut TestAppContext) {
         .active()
         .expect("an editor has the focus");
     assert_eq!(active.path, "src/components/MainMenu.tsx");
-    // Where the caret is in the selection is the editor's (step 3 puts it at the end, `commands.wit` says
-    // the start: docs/plans/stage-2/report-step-8.md, the merge with main).
+    // The caret at the start of the match, as `commands.wit` says of `editor.open-file`.
     let (start, end) = (Position::new(1, 33), Position::new(1, 39));
     assert_eq!(active.selection, Range::new(start, end));
+    assert_eq!(active.caret, start);
 }
 
 /// The tab of text in Search Everywhere: lines of files, Enter opens the place.
@@ -635,6 +652,7 @@ fn nav6_the_tab_of_text_finds_lines(cx: &mut TestAppContext) {
     assert_eq!(active.path, "docs/guide.md");
     let (start, end) = (Position::new(3, 0), Position::new(3, 12));
     assert_eq!(active.selection, Range::new(start, end));
+    assert_eq!(active.caret, start, "at the start of the match");
 }
 
 /// The list follows the watcher of the project: a new file, a new `.gitignore`, a file that is gone.

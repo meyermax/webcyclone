@@ -70,6 +70,254 @@ command = "editor.quick-documentation"
 keys = "ctrl-q"
 context = "editor"
 
+# OpenIDEA, toolwindow.focusEditor (see NOTICE). Only in a tool window: palettes and fields take Escape.
+[[bindings]]
+command = "ui.focus-editor"
+keys = "escape"
+context = "tool-window"
+
+# OpenIDEA, toolwindow.resizeRight and toolwindow.resizeUp (see NOTICE): the place of the tool window with
+# the focus grows. One command for both: a condition cannot tell on which side the window is.
+[[bindings]]
+command = "ui.stretch-tool-window"
+keys = "ctrl-alt-shift-right"
+context = "tool-window"
+
+[[bindings]]
+command = "ui.stretch-tool-window"
+keys = "ctrl-alt-shift-up"
+context = "tool-window"
+
+# OpenIDEA, toolwindow.resizeLeft and toolwindow.resizeDown (see NOTICE): the place shrinks.
+[[bindings]]
+command = "ui.shrink-tool-window"
+keys = "ctrl-alt-shift-left"
+context = "tool-window"
+
+[[bindings]]
+command = "ui.shrink-tool-window"
+keys = "ctrl-alt-shift-down"
+context = "tool-window"
+
+# The actions of the editor (step 4 of stage 2, docs/decisions/0029).
+
+# The convention of the systems.
+[[bindings]]
+command = "editor.undo"
+keys = "ctrl-z"
+
+# The convention of the systems.
+[[bindings]]
+command = "editor.redo"
+keys = "ctrl-shift-z"
+
+# The convention of the systems.
+[[bindings]]
+command = "editor.cut"
+keys = "ctrl-x"
+
+# The convention of the systems.
+[[bindings]]
+command = "editor.copy"
+keys = "ctrl-c"
+
+# The convention of the systems.
+[[bindings]]
+command = "editor.paste"
+keys = "ctrl-v"
+
+# The convention of the systems.
+[[bindings]]
+command = "editor.select-all"
+keys = "ctrl-a"
+
+# OpenIDEA, find.inFile (see NOTICE).
+[[bindings]]
+command = "editor.find"
+keys = "ctrl-f"
+
+# OpenIDEA, find.replaceInFile (see NOTICE).
+[[bindings]]
+command = "editor.replace"
+keys = "ctrl-r"
+
+# OpenIDEA, find.next (see NOTICE).
+[[bindings]]
+command = "editor.find-next"
+keys = "f3"
+
+# OpenIDEA, find.next (see NOTICE).
+[[bindings]]
+command = "editor.find-next"
+keys = "ctrl-l"
+
+# OpenIDEA, find.previous (see NOTICE).
+[[bindings]]
+command = "editor.find-previous"
+keys = "shift-f3"
+
+# OpenIDEA, find.previous (see NOTICE).
+[[bindings]]
+command = "editor.find-previous"
+keys = "ctrl-shift-l"
+
+# OpenIDEA, code.extendSelection (see NOTICE).
+[[bindings]]
+command = "editor.extend-selection"
+keys = "ctrl-w"
+
+# OpenIDEA, code.shrinkSelection (see NOTICE).
+[[bindings]]
+command = "editor.shrink-selection"
+keys = "ctrl-shift-w"
+
+# OpenIDEA, editor.toggleColumnSelection (see NOTICE).
+[[bindings]]
+command = "editor.toggle-column-selection"
+keys = "alt-shift-insert"
+
+# OpenIDEA, code.addCaretNextOccurrence (see NOTICE).
+[[bindings]]
+command = "editor.select-next-occurrence"
+keys = "alt-j"
+
+# OpenIDEA, code.selectAllOccurrences (see NOTICE).
+[[bindings]]
+command = "editor.select-all-occurrences"
+keys = "ctrl-alt-shift-j"
+
+# OpenIDEA, code.unselectOccurrence (see NOTICE).
+[[bindings]]
+command = "editor.unselect-occurrence"
+keys = "alt-shift-j"
+
+# OpenIDEA, code.fold (see NOTICE).
+[[bindings]]
+command = "editor.fold"
+keys = "ctrl--"
+
+# OpenIDEA, code.unfold (see NOTICE).
+[[bindings]]
+command = "editor.unfold"
+keys = "ctrl-="
+
+# OpenIDEA, code.foldAll (see NOTICE).
+[[bindings]]
+command = "editor.fold-all"
+keys = "ctrl-shift--"
+
+# OpenIDEA, code.unfoldAll (see NOTICE).
+[[bindings]]
+command = "editor.unfold-all"
+keys = "ctrl-shift-="
+
+# OpenIDEA, code.collapseRecursively (see NOTICE).
+[[bindings]]
+command = "editor.fold-recursively"
+keys = "ctrl-alt--"
+
+# OpenIDEA, code.expandRecursively (see NOTICE).
+[[bindings]]
+command = "editor.unfold-recursively"
+keys = "ctrl-alt-="
+
+# OpenIDEA, code.commentLine (see NOTICE).
+[[bindings]]
+command = "editor.comment-line"
+keys = "ctrl-/"
+
+# OpenIDEA, code.commentBlock (see NOTICE).
+[[bindings]]
+command = "editor.comment-block"
+keys = "ctrl-shift-/"
+
+# OpenIDEA, code.duplicateLine (see NOTICE).
+[[bindings]]
+command = "editor.duplicate-line"
+keys = "ctrl-d"
+
+# OpenIDEA, code.deleteLine (see NOTICE).
+[[bindings]]
+command = "editor.delete-line"
+keys = "ctrl-y"
+
+# OpenIDEA, code.moveLineUp (see NOTICE).
+[[bindings]]
+command = "editor.move-line-up"
+keys = "alt-shift-up"
+
+# OpenIDEA, code.moveLineDown (see NOTICE).
+[[bindings]]
+command = "editor.move-line-down"
+keys = "alt-shift-down"
+
+# OpenIDEA, code.moveStatementUp (see NOTICE).
+[[bindings]]
+command = "editor.move-statement-up"
+keys = "ctrl-shift-up"
+
+# OpenIDEA, code.moveStatementDown (see NOTICE).
+[[bindings]]
+command = "editor.move-statement-down"
+keys = "ctrl-shift-down"
+
+# OpenIDEA, code.joinLines (see NOTICE).
+[[bindings]]
+command = "editor.join-lines"
+keys = "ctrl-shift-j"
+
+# OpenIDEA, code.toggleCase (see NOTICE).
+[[bindings]]
+command = "editor.toggle-case"
+keys = "ctrl-shift-u"
+
+# OpenIDEA, code.startNewLineBefore (see NOTICE).
+[[bindings]]
+command = "editor.start-new-line-before"
+keys = "ctrl-alt-enter"
+
+# OpenIDEA, code.splitLine (see NOTICE).
+[[bindings]]
+command = "editor.split-line"
+keys = "ctrl-enter"
+
+# OpenIDEA, navigate.gotoLine (see NOTICE).
+[[bindings]]
+command = "editor.go-to-line"
+keys = "ctrl-g"
+
+# OpenIDEA, editor.matchBrace (see NOTICE).
+[[bindings]]
+command = "editor.match-brace"
+keys = "ctrl-shift-m"
+
+# OpenIDEA, navigate.recentFiles (see NOTICE).
+[[bindings]]
+command = "navigation.recent-files"
+keys = "ctrl-e"
+
+# OpenIDEA, navigate.back (see NOTICE); the mouse buttons and gestures of the source are left out. On Linux
+# several desktops switch the workspace with these keys: the Keymap page of the settings window says so
+# (docs/decisions/0031).
+[[bindings]]
+command = "navigation.back"
+keys = "ctrl-alt-left"
+
+# OpenIDEA, navigate.forward (see NOTICE); the same as Back on Linux.
+[[bindings]]
+command = "navigation.forward"
+keys = "ctrl-alt-right"
+
+# OpenIDEA, navigate.fileStructure (see NOTICE).
+[[bindings]]
+command = "navigation.file-structure"
+keys = "ctrl-f12"
+
+# OpenIDEA, toolwindow.structure (see NOTICE): shows and hides the window Structure.
+[[bindings]]
+command = "navigation.toggle-structure"
+keys = "alt-7"
+
 # The navigation and the edits of the language providers (step 7 of stage 2, docs/decisions/0033).
 
 # OpenIDEA, navigate.declaration (see NOTICE).

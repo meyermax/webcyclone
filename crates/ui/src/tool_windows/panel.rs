@@ -5,10 +5,10 @@ use std::{ops::Range, sync::Arc};
 
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, ElementId, EventEmitter, FocusHandle,
-    Focusable, InteractiveElement as _, IntoElement, KeyBinding, ListHorizontalSizingBehavior,
-    ParentElement as _, Pixels, Render, Role, ScrollStrategy, SharedString,
-    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, UniformListScrollHandle,
-    Window,
+    Focusable, FontWeight, HighlightStyle, InteractiveElement as _, IntoElement, KeyBinding,
+    ListHorizontalSizingBehavior, ParentElement as _, Pixels, Render, Role, ScrollStrategy,
+    SharedString, StatefulInteractiveElement as _, Styled as _, StyledText, TestSupportExt as _,
+    UniformListScrollHandle, Window,
     base::actions::{Confirm, SelectDown, SelectLeft, SelectRight, SelectUp},
     component::{
         ActiveTheme as _, Icon, IconName, Sizable as _,
@@ -29,11 +29,11 @@ use webcyclone_core::{
 };
 
 use super::{
-    elements::{Elements, Level, Request, RowView},
+    elements::{Element, Elements, Level, Request, RowView},
     load::Load,
     service::Refresh,
 };
-use crate::key_contexts;
+use crate::{icons, key_contexts};
 
 const ROW_HEIGHT: Pixels = px(24.);
 const INDENT: Pixels = px(14.);
@@ -114,6 +114,11 @@ impl ToolWindowPanel {
 
     pub(crate) fn tool_window(&self) -> &ToolWindow {
         &self.entry.value
+    }
+
+    /// In the language of the interface.
+    pub(crate) fn title(&self) -> SharedString {
+        self.title.clone()
     }
 
     /// How many rows the content has, the ones out of view too.
@@ -381,7 +386,23 @@ impl ToolWindowPanel {
                             let place = div().w(CHEVRON).flex_none().children(chevron);
                             row.child(place)
                         })
-                        .child(div().min_w_0().truncate().child(element.label.clone()))
+                        .children(element.icon.as_ref().map(|icon| {
+                            let icon = icons::icon(icon, cx).small();
+                            div().flex_none().mr_1p5().child(icon)
+                        }))
+                        .child(div().min_w_0().truncate().child(label(element, cx)))
+                        .children(element.detail.clone().map(|detail| {
+                            div()
+                                .id(DETAIL_ID)
+                                .test_support()
+                                .aria_label(detail.clone())
+                                .flex_none()
+                                .max_w(px(320.))
+                                .ml_2()
+                                .truncate()
+                                .text_color(theme.muted_foreground)
+                                .child(detail)
+                        }))
                         .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                             this.on_click(&id, event, cx);
                         }))
@@ -449,6 +470,20 @@ impl ToolWindowPanel {
             .vertical_scrollbar(&self.scroll)
             .into_any_element()
     }
+}
+
+/// Element id of the gray text after the label of a tree node.
+pub const DETAIL_ID: &str = "detail";
+
+/// The label of an element with its matches in bold, in the color of links.
+fn label(element: &Element, cx: &App) -> StyledText {
+    let style = HighlightStyle {
+        color: Some(cx.theme().link),
+        font_weight: Some(FontWeight::BOLD),
+        ..HighlightStyle::default()
+    };
+    let matches = element.matches.iter().map(|range| (range.clone(), style));
+    StyledText::new(element.label.clone()).with_highlights(matches)
 }
 
 /// What the user reads when there is no content.

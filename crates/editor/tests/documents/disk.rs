@@ -168,6 +168,10 @@ fn pl6_a_renamed_file_is_closed_and_opened_with_its_new_name(cx: &mut TestAppCon
     );
     assert!(desk.tab("src/old.ts", cx).is_none());
     assert!(desk.tab("src/new.js", cx).is_some());
+    // The editor highlights the language of the new name (ED-1).
+    let editor = desk.editor("src/new.js", cx);
+    let grammar = cx.read(|cx| editor.read(cx).language_name());
+    assert_eq!(grammar, "javascript");
     assert!(desk.is_modified("src/new.js", cx), "the changes stay");
     assert_eq!(desk.documents.text("src/old.ts".into()), None);
     assert_eq!(

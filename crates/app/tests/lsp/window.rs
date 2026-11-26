@@ -305,22 +305,16 @@ impl Running {
         }
     }
 
-    /// Expands the rows of a tool window that are collapsed: the tree does not draw `expanded` of a node
-    /// yet (step 10 of stage 2).
-    pub fn expand_all(&self, window_id: &str) {
-        for _ in 0..10 {
-            let rows = self.row_elements(window_id).unwrap_or_default();
-            let Some(index) = rows.iter().position(|row| row.expanded() == Some(false)) else {
-                return;
-            };
-            // By the keyboard: a row below the part in sight cannot be clicked.
-            let first = rows[0].label().unwrap_or_default().to_owned();
-            self.click_row(window_id, &first, 1);
-            for _ in 0..index {
-                self.press("down");
-            }
-            self.press("enter");
-        }
+    /// The gray texts after the labels of the rows of a tool window, in their order.
+    pub fn details(&self, window_id: &str) -> Vec<String> {
+        let id = webcyclone_ui::tool_window_element_id(window_id);
+        self.update(|window, _| {
+            let details = window.within(id).find_all(webcyclone_ui::DETAIL_ID);
+            let details = details.into_iter();
+            details
+                .map(|detail| detail.label().unwrap_or_default().to_owned())
+                .collect()
+        })
     }
 
     /// Clicks a row of a tool window `clicks` times: two open what it is.
@@ -354,6 +348,14 @@ impl Running {
     }
 
     /// The text of the line the caret is on, and the column of the caret in it in characters.
+    /// The name of the document in front.
+    pub fn active(&self) -> Option<String> {
+        self.read(|cx| {
+            let document = self.app.tabs.read(cx).active_document()?;
+            Some(document.read(cx).name().to_owned())
+        })
+    }
+
     pub fn caret_line(&self, path: &str) -> (String, usize) {
         let editor = self.editor(path);
         self.read(|cx| {

@@ -15,6 +15,8 @@ use webcyclone_core::{
     },
 };
 
+use crate::alive::Alive;
+
 /// Key of the setting: the id of the current theme, empty for the standard look.
 pub const THEME_SETTING: &str = "ui.theme";
 
@@ -43,10 +45,15 @@ pub fn follow_theme(
     follower.apply(None, cx);
     follower.update(cx);
 
+    // The settings and the registry may change after the application is gone: the tasks end then.
+    let alive = Alive::of(cx);
     cx.spawn({
-        let follower = follower.clone();
+        let (follower, alive) = (follower.clone(), alive.clone());
         async move |cx| {
             while let Some(change) = setting_changes.next().await {
+                if !alive.is_alive() {
+                    return;
+                }
                 if change.key == THEME_SETTING {
                     cx.update(|cx| follower.update(cx));
                 }
@@ -56,6 +63,9 @@ pub fn follow_theme(
     .detach();
     cx.spawn(async move |cx| {
         while let Some(change) = registry_changes.next().await {
+            if !alive.is_alive() {
+                return;
+            }
             let (Change::Added { point, .. } | Change::Removed { point, .. }) = change else {
                 continue;
             };

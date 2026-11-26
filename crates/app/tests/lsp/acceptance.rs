@@ -13,7 +13,11 @@ use std::{
     sync::Arc,
 };
 
-use gpui_kit::{TestAppContext, component::input::Undo, test::TestQueryExt as _};
+use gpui_kit::{
+    Role, TestAppContext,
+    component::input::Undo,
+    test::{TestQueryExt as _, TestWindowExt as _},
+};
 use webcyclone_builtin_lsp as lsp;
 use webcyclone_core::{
     Curl, NetworkDownloads, Registry, TrustLevel,
@@ -28,6 +32,8 @@ use webcyclone_editor::{
     FIND_USAGES, FIND_WINDOW, GO_TO_DECLARATION, GO_TO_IMPLEMENTATION, OPTIMIZE_IMPORTS, REFORMAT,
     RENAME, SHOW_INTENTIONS,
 };
+
+use webcyclone_ui::navigation::{self, BACK, FILE_STRUCTURE, FILE_STRUCTURE_ID, TOGGLE_STRUCTURE};
 
 use crate::window::Running;
 
@@ -194,7 +200,7 @@ fn nav5_nav3_nav4_the_real_server_diagnoses_navigates_fixes_and_renames(cx: &mut
     running.wait_until("the declaration", |running| {
         line(running, A).is_some_and(|line| line.starts_with("export function приветствовать"))
     });
-    assert_eq!(running.caret_line(A).1, 30, "the end of the name");
+    assert_eq!(running.caret_line(A).1, 16, "the start of the name");
     running.open_file(B);
     running.caret_after(B, "const фигура: Фиг");
     press(&running, GO_TO_IMPLEMENTATION);
@@ -386,7 +392,6 @@ fn nav6_nav3_nav4_the_acceptance_scenario_of_the_stage(cx: &mut TestAppContext) 
             .rows(FIND_WINDOW)
             .is_some_and(|rows| !rows.is_empty())
     });
-    running.expand_all(FIND_WINDOW);
     let rows = running.rows(FIND_WINDOW).unwrap();
     let usage = rows
         .iter()
@@ -487,4 +492,140 @@ fn nav6_nav3_the_symbols_of_a_monorepo_before_a_file_is_open(cx: &mut TestAppCon
         line(running, "packages/пакет7/src/index.ts").is_some_and(|line| line.contains("функция7"))
     });
     wait(running.app.processes.quit());
+}
+
+const MENU: &str = "src/menu.ts";
+/// A string with an emoji before a name on its line: the columns are UTF-16.
+const MENU_TEXT: &str = "const привет = \"👋 мир\"; export class Меню {\n\
+\u{20}\u{20}открыть() {\n\
+\u{20}\u{20}\u{20}\u{20}const items = [привет];\n\
+\u{20}\u{20}\u{20}\u{20}function вложенная() { return items; }\n\
+\u{20}\u{20}\u{20}\u{20}return вложенная();\n\
+\u{20}\u{20}}\n\
+\u{20}\u{20}close() {}\n\
+}\n\
+export function main() { new Меню().открыть(); }\n\
+export interface Вид { имя: string }\n";
+
+/// The rows of a palette with their depth.
+type Rows = Vec<(usize, String)>;
+
+/// The rows of File Structure, and the highlighted one.
+fn file_structure(running: &Running) -> Option<(Rows, Option<String>)> {
+    let palette = running.read(|cx| navigation::inspect::palette(&running.app.main_window, cx))?;
+    let rows = palette.rows.into_iter().map(|row| (row.depth, row.label));
+    let highlighted = running.update(|window, _| {
+        let rows = window
+            .within(FILE_STRUCTURE_ID)
+            .find_all_by_role(Role::ListBoxOption);
+        let row = rows.into_iter().find(|row| row.selected() == Some(true))?;
+        Some(row.label()?.to_owned())
+    });
+    Some((rows.collect(), highlighted))
+}
+
+fn structure(running: &Running) -> navigation::inspect::StructureState {
+    running
+        .read(navigation::inspect::structure)
+        .expect("the plugin navigation is there")
+}
+
+/// File Structure and the window Structure of step 9 with the symbols of the real server (NAV-6, NAV-7,
+/// UI-2): the scenario of `docs/plans/stage-2/report-step-9.md`.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn nav6_nav7_file_structure_and_structure_with_the_real_server(cx: &mut TestAppContext) {
+    let Some(running) = project(&[(MENU, MENU_TEXT)], None, MENU, cx) else {
+        return;
+    };
+    running.caret_after(MENU, "const it");
+    let before = running.caret_line(MENU);
+    assert_eq!(before, ("    const items = [привет];".to_owned(), 12));
+
+    // File Structure: the tree of the server, flat with its depth, on the symbol with the caret.
+    press(&running, FILE_STRUCTURE);
+    running.wait_until("the structure", |running| {
+        file_structure(running).is_some_and(|(rows, _)| !rows.is_empty())
+    });
+    let all = [
+        (0, "привет"),
+        (0, "Меню"),
+        (1, "открыть"),
+        (2, "items"),
+        (2, "вложенная"),
+        (1, "close"),
+        (0, "main"),
+        (0, "Вид"),
+        (1, "имя"),
+    ];
+    let all: Vec<_> = all.map(|(depth, name)| (depth, name.to_owned())).to_vec();
+    assert_eq!(
+        file_structure(&running),
+        Some((all, Some("items".to_owned())))
+    );
+    // A part of a name: what has it, with its parents; Enter goes to the start of the name, after the
+    // emoji of the line.
+    running.type_text("влож");
+    let found = [(0, "Меню"), (1, "открыть"), (2, "вложенная")];
+    let found: Vec<_> = found.map(|(depth, name)| (depth, name.to_owned())).to_vec();
+    assert_eq!(file_structure(&running).unwrap().0, found);
+    running.press("cmd-a");
+    running.type_text("Мен");
+    assert_eq!(
+        file_structure(&running).unwrap().0,
+        [(0, "Меню".to_owned())]
+    );
+    running.press("enter");
+    assert_eq!(file_structure(&running), None);
+    let class = "const привет = \"👋 мир\"; export class Меню {";
+    let name = class.find("Меню").unwrap();
+    assert_eq!(
+        running.caret_line(MENU),
+        (class.to_owned(), class[..name].chars().count())
+    );
+    press(&running, BACK);
+    assert_eq!(running.caret_line(MENU), before, "back");
+
+    // The window Structure: the same symbols, the one with the caret marked; a new method comes after
+    // the pause and the answer of the server.
+    press(&running, TOGGLE_STRUCTURE);
+    running.wait_until("the window", |running| {
+        !structure(running).symbols.is_empty()
+    });
+    let state = structure(&running);
+    assert_eq!(state.path.as_deref(), Some(MENU));
+    assert_eq!(
+        state.symbols,
+        [
+            "привет",
+            "Меню",
+            " открыть",
+            "  items",
+            "  вложенная",
+            " close",
+            "main",
+            "Вид",
+            " имя"
+        ]
+    );
+    assert_eq!(state.with_caret.as_deref(), Some("items"));
+    running.open_file(MENU);
+    running.caret_after(MENU, "close() {}");
+    running.type_text(" новый() {}");
+    running.wait_with_the_clock("the new method", |running| {
+        structure(running).symbols.contains(&" новый".to_owned())
+    });
+    running.caret_after(MENU, "clo");
+    running.wait_with_the_clock("the caret in close", |running| {
+        structure(running).with_caret.as_deref() == Some("close")
+    });
+    // A double click in the window goes to the symbol.
+    running.click_row(navigation::STRUCTURE, "main", 2);
+    assert_eq!(
+        running.caret_line(MENU),
+        (
+            "export function main() { new Меню().открыть(); }".to_owned(),
+            16
+        )
+    );
 }

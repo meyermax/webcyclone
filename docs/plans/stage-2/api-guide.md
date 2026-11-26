@@ -18,7 +18,7 @@
 | `background` | `core::BackgroundTasks` | Готово | — |
 | `project.is-trusted` | `core::ProjectTrust`, хранение — `core::TrustedProjects` | Готово: команда `app.trust-project` с вопросом, отметка вне проекта (шаг 6) | Не доверенный |
 | `tool-windows.show` | `crates/ui` | Готово | — |
-| Точка `menu-item` | `CommandCatalog::menu` | Готово; рисует шаг 4 | — |
+| Точка `menu-item` | `CommandCatalog::menu` | Готово; меню редактора рисует вкладка (шаг 4, `docs/decisions/0029`), меню окон инструментов — нет | — |
 
 Собирает их `crates/app/src/application.rs`: `CoreServices::new` и строки `Host`. Станция, которая приносит настоящую службу, меняет там одну строку `NotConnected`. Что читает интерфейс, лежит в `Application::services` и `Application::trust`. Когда `NotConnected` не останется в приложении, он останется для тестов плагинов, написанных для 0.1.
 
@@ -356,7 +356,7 @@ impl Drop for Request<'_> {
 
 ## Окна: `tool-windows`
 
-Find Usages — обычное окно с деревом, скрытое до первого показа (`open-at-start`); вклад — выше. Окно Structure вносит плагин ядра, а не встроенный плагин: символы документа спрашивает ядро (`Calls::document_symbols`), службы запроса символов у плагинов нет.
+Find Usages — обычное окно с деревом, скрытое до первого показа (`open-at-start`); вклад — выше. Окно Structure вносит плагин ядра, а не встроенный плагин: символы документа спрашивает ядро (`Calls::document_symbols`), службы запроса символов у плагинов нет. Это плагин `navigation` (шаг 9, `docs/decisions/0032`). Переход, который ставит каретку кодом (объявление, использование — шаг 7), — прыжок для «назад»: откройте место через `editor.open-file` с местом или, если каретку ставит сам редактор, вызовите перед этим `webcyclone_editor::mark_jump(документ, cx)`.
 
 ```rust
     let nodes = counts.into_iter().map(|(path, count)| TreeNode {

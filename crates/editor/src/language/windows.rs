@@ -36,8 +36,8 @@ use webcyclone_ui::commands;
 
 use crate::plugin::{EditorPlugin, OPEN_FILE};
 
-/// The window of what Find Usages found.
-pub const FIND_WINDOW: &str = "editor.find";
+/// The window of what Find Usages found. Not `editor.find`: that is the command that finds in the document.
+pub const FIND_WINDOW: &str = "editor.find-results";
 /// The window of the problems of the open documents.
 pub const PROBLEMS_WINDOW: &str = "editor.problems";
 /// Shows and hides the windows.
@@ -174,7 +174,7 @@ fn contributions() -> Vec<Contribution> {
             ActionIcon::Problems,
             TOGGLE_PROBLEMS,
         ),
-        command(TOGGLE_FIND, "windows.find"),
+        command(TOGGLE_FIND, "windows.toggle_find"),
         command(TOGGLE_PROBLEMS, "windows.problems"),
     ]
 }

@@ -139,10 +139,9 @@ impl Assist {
         Some(line.trim().to_owned())
     }
 
-    /// Opens a place. Every jump of the language goes through here: the history of the places, back and
-    /// forward (step 9 of stage 2), records it in this one place.
+    /// Opens a place. Every jump of the language goes through here, to `editor.open-file` with the place:
+    /// that marks the jump, and Back returns to where the caret was (NAV-7, docs/decisions/0032).
     pub(crate) fn jump(&mut self, place: Location, _window: &mut Window, cx: &mut Context<Self>) {
-        record_jump(&place);
         let call = self
             .calls
             .run_command(crate::plugin::OPEN_FILE, windows::open_arguments(&place));
@@ -959,9 +958,6 @@ fn kind_title(kind: Option<CodeActionKind>) -> String {
     }
     .into()
 }
-
-/// Where the history of the places of step 9 records a jump; until it is in `main`, nothing.
-fn record_jump(_to: &Location) {}
 
 fn title_of(target: Target) -> String {
     match target {
