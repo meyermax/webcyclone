@@ -1,6 +1,6 @@
 //! NAV-6: a double tap of Shift in the application. The gestures of probe A of step 1 of stage 2, with the
-//! real recognizer, keymap, bridge and places to focus. The command of Search Everywhere is step 8: the test
-//! binds `shift shift` to a command of its own.
+//! real recognizer, keymap, bridge and places to focus. The default keymaps bind `shift shift` to Search
+//! Everywhere (step 8, `search.rs`); here a keymap file binds it to a command of the test, which is stronger.
 
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
@@ -51,6 +51,11 @@ impl Running {
         self.tap();
     }
 }
+
+/// The default keymaps bind `shift shift` to Search Everywhere (step 8); a test of what no binding does takes
+/// it away.
+const WITHOUT_SEARCH_EVERYWHERE: &str =
+    "[[unbind]]\ncommand = \"ui.search-everywhere\"\nkeys = \"shift shift\"\n";
 
 /// An application whose keymap file binds `shift shift`, with the commands `test.one` and `test.two`; the
 /// latter works only in a tool window.
@@ -117,7 +122,8 @@ fn nav_6_a_double_shift_runs_the_binding_of_the_place(cx: &mut TestAppContext) {
 /// not exist, and nothing is typed.
 #[gpui_kit::test]
 fn nav_6_a_double_shift_that_runs_nothing_types_nothing(cx: &mut TestAppContext) {
-    let (running, log) = start(&bound(None, "test.two"), cx);
+    let keymap = bound(None, "test.two") + WITHOUT_SEARCH_EVERYWHERE;
+    let (running, log) = start(&keymap, cx);
     running.open_file(FILE);
     let text = |running: &Running| {
         let tab = running.tab(FILE).expect("the file is open");
@@ -130,7 +136,7 @@ fn nav_6_a_double_shift_that_runs_nothing_types_nothing(cx: &mut TestAppContext)
     assert_eq!(text(&running), before);
 
     // Without a binding at all the key of the double tap is not even dispatched.
-    let (running, log) = start("", cx);
+    let (running, log) = start(WITHOUT_SEARCH_EVERYWHERE, cx);
     running.open_file(FILE);
     let heard: Rc<RefCell<Vec<String>>> = Rc::default();
     let observer = {

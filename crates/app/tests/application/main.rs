@@ -9,6 +9,7 @@ mod interface;
 mod keymap;
 mod scenario;
 mod seams;
+mod search;
 mod settings_window;
 mod startup;
 mod startup_report;

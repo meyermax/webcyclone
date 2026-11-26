@@ -22,10 +22,11 @@ Options:
                         project is shown (for benchmarks)
       --benchmark SCENARIO
                         when the project is shown, type in a file
-                        (typing:KEYSTROKES:PATH) or open one (open:PATH) and
-                        print how long it took; reports the startup too"""
+                        (typing:KEYSTROKES:PATH), open one (open:PATH) or look
+                        for a file by its name (search:QUERY) and print how
+                        long it took; reports the startup too"""
 version = "webcyclone %{version}"
 error = "error: %{reason}"
 unknown_option = "unknown option `%{option}`"
 too_many_arguments = "expected at most one argument, got %{count}"
-unknown_scenario = "`%{scenario}` is not typing:KEYSTROKES:PATH or open:PATH"
+unknown_scenario = "`%{scenario}` is not typing:KEYSTROKES:PATH, open:PATH or search:QUERY"

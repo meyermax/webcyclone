@@ -60,6 +60,10 @@ pub struct Measured {
     pub text: Option<Duration>,
     /// The same to the frame with the colours of the syntax.
     pub highlighting: Option<Duration>,
+    /// From the frame with the project to the moment the list of files of the search is complete.
+    pub list: Option<Duration>,
+    /// From the last key of a query in Search Everywhere to the first frame with its files.
+    pub searches: Vec<Duration>,
 }
 
 /// Where the time of a keystroke went.
@@ -86,6 +90,8 @@ enum Finding<'a> {
     Keystroke(Keystroke),
     Text(Duration),
     Highlighting(Duration),
+    List(Duration),
+    Search(Duration),
     Done,
     Disturbed,
     Failed(&'a str),
@@ -108,6 +114,8 @@ impl<'a> Finding<'a> {
             }),
             ["text", text] => Self::Text(time(text)?),
             ["highlighting", highlighting] => Self::Highlighting(time(highlighting)?),
+            ["list", list] => Self::List(time(list)?),
+            ["search", search] => Self::Search(time(search)?),
             ["done"] => Self::Done,
             ["disturbed"] => Self::Disturbed,
             _ => return None,
@@ -151,7 +159,7 @@ impl<'a> Milestone<'a> {
 }
 
 impl Application<'_> {
-    /// `scenario` is what it measures itself: `typing:KEYSTROKES:PATH` or `open:PATH`.
+    /// `scenario` is what it measures itself: `typing:KEYSTROKES:PATH`, `open:PATH` or `search:QUERY`.
     pub fn start(&self, scenario: Option<&str>) -> Result<Running, String> {
         let mut command = Command::new(self.binary);
         match scenario {
@@ -283,6 +291,8 @@ impl Running {
                 Some(Finding::Keystroke(keystroke)) => measured.keystrokes.push(keystroke),
                 Some(Finding::Text(text)) => measured.text = Some(text),
                 Some(Finding::Highlighting(time)) => measured.highlighting = Some(time),
+                Some(Finding::List(time)) => measured.list = Some(time),
+                Some(Finding::Search(time)) => measured.searches.push(time),
                 Some(Finding::Done) => return Ok(Some(measured)),
                 Some(Finding::Disturbed) => return Ok(None),
                 Some(Finding::Failed(reason)) => {
@@ -391,6 +401,15 @@ mod tests {
                 "benchmark highlighting 552000",
                 Some(Finding::Highlighting(micros(552_000))),
             ),
+            (
+                "benchmark list 1200300",
+                Some(Finding::List(micros(1_200_300))),
+            ),
+            (
+                "benchmark search 31337",
+                Some(Finding::Search(micros(31_337))),
+            ),
+            ("benchmark search", None),
             ("benchmark done", Some(Finding::Done)),
             ("benchmark disturbed", Some(Finding::Disturbed)),
             (

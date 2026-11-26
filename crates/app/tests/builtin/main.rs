@@ -18,6 +18,10 @@ mod project_tree;
 mod registration;
 #[cfg(feature = "builtin-project-tree")]
 mod scale;
+#[cfg(feature = "builtin-search")]
+mod search;
+#[cfg(feature = "builtin-search")]
+mod search_scale;
 mod support;
 #[cfg(feature = "builtin-themes")]
 mod themes;

@@ -33,3 +33,23 @@ keys = "cmd-w"
 [[bindings]]
 command = "editor.reload-from-disk"
 keys = "alt-cmd-y"
+
+# OpenIDEA, navigate.searchEverywhere (see NOTICE): a double tap of Shift (docs/decisions/0026).
+[[bindings]]
+command = "ui.search-everywhere"
+keys = "shift shift"
+
+# OpenIDEA, navigate.gotoFile (see NOTICE).
+[[bindings]]
+command = "ui.go-to-file"
+keys = "cmd-shift-o"
+
+# OpenIDEA, navigate.gotoSymbol (see NOTICE).
+[[bindings]]
+command = "ui.go-to-symbol"
+keys = "alt-cmd-o"
+
+# OpenIDEA, find.inPath (see NOTICE).
+[[bindings]]
+command = "ui.find-in-files"
+keys = "cmd-shift-f"

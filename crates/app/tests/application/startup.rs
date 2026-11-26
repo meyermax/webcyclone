@@ -9,8 +9,8 @@ use webcyclone_core::{
 use webcyclone_ui::{FIND_ACTION, THEME_SETTING, tool_window_element_id};
 
 use crate::support::{
-    FILE, HAS_THEMES, HAS_TREE, Log, Profile, TOGGLE_THEME, TOGGLE_TREE, TREE, binding, command,
-    test_plugin, user_binding,
+    FILE, HAS_SEARCH, HAS_THEMES, HAS_TREE, Log, Profile, TOGGLE_THEME, TOGGLE_TREE, TREE, binding,
+    command, test_plugin, user_binding,
 };
 
 const NOTHING: [&str; 0] = [];
@@ -61,6 +61,7 @@ fn ar1_the_plugins_of_the_core_and_of_the_build_are_registered(cx: &mut TestAppC
         .collect();
     let mut expected = vec!["app", "editor", "ui"];
     expected.extend(HAS_TREE.then_some("project-tree"));
+    expected.extend(HAS_SEARCH.then_some("search"));
     expected.extend(HAS_THEMES.then_some("themes"));
     expected.sort_unstable();
     assert_eq!(plugins, expected);
@@ -85,6 +86,9 @@ fn ar1_the_application_starts_without_built_in_plugins(cx: &mut TestAppContext) 
     let core = [
         "Close Tab",
         "Find Action",
+        "Find in Files",
+        "Go to File",
+        "Go to Symbol",
         "Keep Unsaved Changes",
         "Open Keymap File",
         "Open Settings File",
@@ -92,6 +96,7 @@ fn ar1_the_application_starts_without_built_in_plugins(cx: &mut TestAppContext) 
         "Reload from Disk",
         "Save",
         "Save All",
+        "Search Everywhere",
         "Settings",
     ];
     let catalog = running.app.runner.catalog();

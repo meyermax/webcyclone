@@ -170,8 +170,14 @@ mod tests {
         let open = Scenario::Open {
             path: "файл 1.ts".into(),
         };
-        for (argument, scenario) in [("typing:2000:src/a:b.ts", typing), ("open:файл 1.ts", open)]
-        {
+        let search = Scenario::Search {
+            query: "главная:12".into(),
+        };
+        for (argument, scenario) in [
+            ("typing:2000:src/a:b.ts", typing),
+            ("open:файл 1.ts", open),
+            ("search:главная:12", search),
+        ] {
             for args in [
                 ["--benchmark", argument, "/work/app"],
                 ["/work/app", "--benchmark", argument],
@@ -193,6 +199,7 @@ mod tests {
             "typing:5:",
             "open",
             "open:",
+            "search:",
             "close:a.ts",
         ] {
             let error = ParseError::UnknownScenario(wrong.into());
@@ -251,7 +258,7 @@ mod tests {
         let error = ParseError::UnknownScenario("close:a.ts".into()).to_string();
         assert_eq!(
             error,
-            "`close:a.ts` is not typing:KEYSTROKES:PATH or open:PATH"
+            "`close:a.ts` is not typing:KEYSTROKES:PATH, open:PATH or search:QUERY"
         );
     }
 }

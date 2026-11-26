@@ -7,6 +7,7 @@
 mod application;
 pub mod conditions;
 mod fixture;
+pub mod large_project;
 mod measurement;
 mod memory;
 mod numbers;
@@ -15,6 +16,8 @@ pub mod trend;
 
 pub use application::{Application, Keystroke, Measured, Outcome, Shown};
 pub use fixture::Fixture;
-pub use measurement::{Method, Numbers, TYPING, Typing, TypingScenario, measure};
+pub use measurement::{
+    Method, Numbers, Searching, TYPING, Typing, TypingScenario, measure, measure_search,
+};
 pub use memory::{Memory, parse_footprint};
 pub use numbers::{Percentiles, Summary};

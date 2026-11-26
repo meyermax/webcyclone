@@ -50,12 +50,12 @@ pub(crate) struct FindAction {
 }
 
 #[derive(Clone)]
-struct Action {
-    id: SharedString,
-    title: SharedString,
-    is_available: bool,
+pub(crate) struct Action {
+    pub(crate) id: SharedString,
+    pub(crate) title: SharedString,
+    pub(crate) is_available: bool,
     /// The strongest shortcut.
-    keys: Vec<Keystroke>,
+    pub(crate) keys: Vec<Keystroke>,
 }
 
 impl FindAction {
@@ -124,29 +124,8 @@ impl FindAction {
     }
 
     fn find(&mut self) {
-        let keymap = self.keymap.keymap();
-        let catalog = self.runner.catalog();
-        let actions = catalog.actions(&self.context, &rust_i18n::locale());
-        let mut found: Vec<_> = actions
-            .into_iter()
-            .filter_map(|action| Some((fuzzy_score(&self.query, &action.title)?, action)))
-            .collect();
-        found.sort_by(|(score, action), (other_score, other)| {
-            let by_score = other_score.cmp(score);
-            by_score
-                .then_with(|| action.title.cmp(&other.title))
-                .then_with(|| action.id.cmp(&other.id))
-        });
-        let shown = found.into_iter().map(|(_, action)| Action {
-            keys: match keymap.shortcuts(&action.id).first() {
-                Some(keys) => commands::keystrokes(keys),
-                None => Vec::new(),
-            },
-            id: action.id.into(),
-            title: action.title.into(),
-            is_available: action.is_available,
-        });
-        self.shown = shown.collect();
+        let found = find_actions(&self.query, &self.runner, &self.keymap, &self.context);
+        self.shown = found.into();
     }
 
     fn on_query(&mut self, query: &str, cx: &mut Context<Self>) {
@@ -170,7 +149,7 @@ impl FindAction {
 
     fn close(&self, window: &mut Window, cx: &mut Context<Self>) {
         let _ = self.main_window.update(cx, |main_window, cx| {
-            main_window.close_find_action(window, cx);
+            main_window.close_palette(window, cx);
         });
     }
 
@@ -185,7 +164,40 @@ impl FindAction {
     }
 }
 
-fn concerns_actions(change: &Change) -> bool {
+/// The actions that match a query, the best match first: the list of Find Action and the one of the tab of
+/// Search Everywhere.
+pub(crate) fn find_actions(
+    query: &str,
+    runner: &CommandRunner,
+    keymap: &KeymapStore,
+    context: &ContextKeys,
+) -> Vec<Action> {
+    let keymap = keymap.keymap();
+    let catalog = runner.catalog();
+    let actions = catalog.actions(context, &rust_i18n::locale());
+    let mut found: Vec<_> = actions
+        .into_iter()
+        .filter_map(|action| Some((fuzzy_score(query, &action.title)?, action)))
+        .collect();
+    found.sort_by(|(score, action), (other_score, other)| {
+        let by_score = other_score.cmp(score);
+        by_score
+            .then_with(|| action.title.cmp(&other.title))
+            .then_with(|| action.id.cmp(&other.id))
+    });
+    let shown = found.into_iter().map(|(_, action)| Action {
+        keys: match keymap.shortcuts(&action.id).first() {
+            Some(keys) => commands::keystrokes(keys),
+            None => Vec::new(),
+        },
+        id: action.id.into(),
+        title: action.title.into(),
+        is_available: action.is_available,
+    });
+    shown.collect()
+}
+
+pub(crate) fn concerns_actions(change: &Change) -> bool {
     match change {
         Change::Added { point, .. } | Change::Removed { point, .. } => {
             *point == ExtensionPoint::Commands
@@ -194,7 +206,7 @@ fn concerns_actions(change: &Change) -> bool {
     }
 }
 
-fn item(action: &Action) -> CommandItem {
+pub(crate) fn item(action: &Action) -> CommandItem {
     let Action { title, keys, .. } = action.clone();
     CommandItem::new()
         .label(title.clone())
