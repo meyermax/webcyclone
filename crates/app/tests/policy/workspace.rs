@@ -3,6 +3,7 @@
 use std::{
     path::{Path, PathBuf},
     process::Command,
+    sync::OnceLock,
 };
 
 use serde_json::Value;
@@ -14,7 +15,15 @@ pub fn root() -> PathBuf {
 }
 
 /// The output of `cargo metadata` with the resolved dependency graph of all platforms.
+///
+/// Cargo is asked once for all the tests of this binary: its answers are the same, and the calls
+/// wait for one another on the lock of Cargo, which made a dozen of them take seconds.
 pub fn metadata() -> Value {
+    static METADATA: OnceLock<Value> = OnceLock::new();
+    METADATA.get_or_init(ask_cargo).clone()
+}
+
+fn ask_cargo() -> Value {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let output = Command::new(cargo)
         .args(["metadata", "--format-version", "1", "--all-features"])
