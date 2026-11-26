@@ -43,6 +43,9 @@ webcyclone-ui.workspace = true
 
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }
+# The places of Cmd+click as the editor of gpui-kit gives them (crates/app/tests/lsp/tools.rs); the version
+# gpui-base has.
+lsp-types = "0.97"
 serde_json.workspace = true
 tempfile.workspace = true
 toml.workspace = true

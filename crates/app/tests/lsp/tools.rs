@@ -1,0 +1,557 @@
+//! The tools of step 7 in the editor of the application, against a provider that the test plays: the places
+//! of a name and Cmd+click (NAV-3), Find Usages and its window (NAV-3), Rename and the code actions
+//! (NAV-4), the problems in the editor and in their window (NAV-5), Reformat Code and formatting on save
+//! (ED-6); a provider that hangs holds nothing (AR-4). The keys are the ones of the default keymap.
+
+use std::{
+    sync::{Arc, Mutex, atomic::Ordering},
+    time::Duration,
+};
+
+use gpui_kit::{TestAppContext, component::input::Undo};
+use webcyclone_core::{
+    SettingsLayer,
+    api::{
+        diagnostics::{Diagnostic, DiagnosticTag, Severity},
+        documents::DocumentEdits,
+        languages::{
+            CodeAction, CodeActionKind, Location, RenameAnswer, RenameCheck, RenameTarget,
+        },
+        text::{Position, Range, TextEdit},
+        texts::Message,
+    },
+};
+use webcyclone_editor::{
+    FIND_USAGES, FIND_WINDOW, FORMAT_ON_SAVE, GO_TO_DECLARATION, GO_TO_IMPLEMENTATION,
+    GO_TO_TYPE_DECLARATION, NEXT_ERROR, OPTIMIZE_IMPORTS, PREVIOUS_ERROR, PROBLEMS_WINDOW,
+    REFORMAT, RENAME, SHOW_ERROR_DESCRIPTION, SHOW_INTENTIONS, TOGGLE_PROBLEMS,
+};
+
+use crate::window::{Fake, Running, with_fake};
+
+const FILE: &str = "src/главная.ts";
+/// The emoji and the Cyrillic before the places: bytes, characters and UTF-16 do not agree.
+const TEXT: &str = "const 👋 = 'привет';\nlet user = { имя: 1 };\nuser.имя;\n";
+/// Not open: the core edits it on the disk.
+const OTHER: &str = "src/другой.ts";
+const OTHER_TEXT: &str = "import { user } from './главная';\nexport const x = user;\n";
+
+fn started(cx: &TestAppContext) -> (Running, Arc<Fake>) {
+    let fake = Arc::new(Fake::default());
+    let files = [(FILE, TEXT), (OTHER, OTHER_TEXT)];
+    let running = Running::start(&files, |_, _| {}, with_fake(fake.clone()), cx);
+    running.open_file(FILE);
+    running.caret_after(FILE, "let us");
+    fake.take_log();
+    (running, fake)
+}
+
+fn place(path: &str, start: (u32, u32), end: (u32, u32)) -> Location {
+    Location {
+        path: path.into(),
+        range: range(start, end),
+    }
+}
+
+fn range(start: (u32, u32), end: (u32, u32)) -> Range {
+    Range::new(Position::new(start.0, start.1), Position::new(end.0, end.1))
+}
+
+fn press(running: &Running, command: &str) {
+    running.press(&running.shortcut(command));
+}
+
+fn note(running: &Running) -> Option<String> {
+    let assist = running.assist(FILE);
+    running.read(|cx| assist.read(cx).note())
+}
+
+fn pick(running: &Running) -> Vec<String> {
+    let assist = running.assist(FILE);
+    running.read(|cx| assist.read(cx).pick_rows())
+}
+
+#[gpui_kit::test]
+fn nav3_one_place_opens_and_more_places_are_a_list_at_the_caret(cx: &mut TestAppContext) {
+    let (running, fake) = started(cx);
+    *fake.locations.lock().unwrap() = vec![place(OTHER, (1, 13), (1, 14))];
+    press(&running, GO_TO_DECLARATION);
+    assert_eq!(fake.take_log(), ["locate declaration 1:6 v1"]);
+    assert_eq!(
+        running.caret_line(OTHER),
+        ("export const x = user;".to_owned(), 14)
+    );
+
+    running.open_file(FILE);
+    running.caret_after(FILE, "let us");
+    *fake.locations.lock().unwrap() =
+        vec![place(FILE, (2, 0), (2, 4)), place(OTHER, (1, 17), (1, 21))];
+    press(&running, GO_TO_IMPLEMENTATION);
+    assert_eq!(pick(&running), ["> src/главная.ts:3", "src/другой.ts:2"]);
+    running.press("down");
+    assert_eq!(pick(&running), ["src/главная.ts:3", "> src/другой.ts:2"]);
+    running.press("enter");
+    assert_eq!(
+        running.caret_line(OTHER),
+        ("export const x = user;".to_owned(), 21)
+    );
+
+    // Escape closes the list; nothing found is said.
+    running.open_file(FILE);
+    press(&running, GO_TO_IMPLEMENTATION);
+    assert_eq!(pick(&running).len(), 2);
+    running.press("escape");
+    assert_eq!(pick(&running), Vec::<String>::new());
+    *fake.locations.lock().unwrap() = Vec::new();
+    press(&running, GO_TO_TYPE_DECLARATION);
+    assert_eq!(
+        note(&running).as_deref(),
+        Some("Type Declaration: nothing found")
+    );
+    running.press("escape");
+    assert_eq!(note(&running), None);
+}
+
+/// Cmd+click is Go to Declaration: the editor asks under the pointer while Cmd is held, the click opens.
+#[gpui_kit::test]
+fn nav3_cmd_click_asks_under_the_pointer_and_opens_the_place(cx: &mut TestAppContext) {
+    let (running, fake) = started(cx);
+    *fake.locations.lock().unwrap() = vec![place(OTHER, (1, 13), (1, 14))];
+    let editor = running.editor(FILE);
+    let offset = TEXT.find("user = ").unwrap() + 2;
+    let found = Arc::new(Mutex::new(None));
+    let slot = found.clone();
+    running.update(|window, cx| {
+        let provider = editor.read(cx).lsp().definition_provider.clone().unwrap();
+        let text = editor.read(cx).text().clone();
+        let task = provider.definitions(&text, offset, window, cx);
+        cx.spawn(async move |_| {
+            *slot.lock().unwrap() = Some(task.await);
+        })
+        .detach();
+    });
+    running.settle();
+    assert_eq!(
+        fake.take_log(),
+        ["locate declaration 1:6 v1"],
+        "UTF-16 after the emoji"
+    );
+    let links = found.lock().unwrap().take().unwrap().unwrap();
+    assert_eq!(links.len(), 1);
+    // The click.
+    running.update(|window, cx| {
+        let show = editor.read(cx).lsp().show_document.clone().unwrap();
+        let params = lsp_types::ShowDocumentParams {
+            uri: links[0].target_uri.clone(),
+            external: Some(false),
+            take_focus: Some(true),
+            selection: Some(links[0].target_selection_range),
+        };
+        assert!(
+            show(&params, window, cx),
+            "the editor does not move by itself"
+        );
+    });
+    running.settle();
+    assert_eq!(
+        running.caret_line(OTHER),
+        ("export const x = user;".to_owned(), 14)
+    );
+}
+
+#[gpui_kit::test]
+fn nav3_find_usages_fills_the_window_find_and_a_usage_opens(cx: &mut TestAppContext) {
+    let (running, fake) = started(cx);
+    *fake.locations.lock().unwrap() = vec![
+        place(FILE, (1, 4), (1, 8)),
+        place(FILE, (2, 0), (2, 4)),
+        place(OTHER, (1, 17), (1, 21)),
+    ];
+    let before = running.rows(FIND_WINDOW).unwrap_or_default();
+    assert_eq!(
+        before,
+        Vec::<String>::new(),
+        "nothing before it has something"
+    );
+    press(&running, FIND_USAGES);
+    assert_eq!(fake.take_log(), ["locate usages 1:6 v1"]);
+    running.expand_all(FIND_WINDOW);
+    let rows = running.rows(FIND_WINDOW).expect("the window is shown");
+    assert_eq!(
+        rows,
+        [
+            "3 usages of user in 2 files",
+            "src/главная.ts",
+            "let user = { имя: 1 };",
+            "user.имя;",
+            "src/другой.ts",
+            "export const x = user;",
+        ]
+    );
+    // A usage in a file that is not open opens it there.
+    running.click_row(FIND_WINDOW, "export const x = user;", 2);
+    assert_eq!(
+        running.caret_line(OTHER),
+        ("export const x = user;".to_owned(), 21)
+    );
+
+    // A new search replaces the results.
+    running.open_file(FILE);
+    running.caret_after(FILE, "let us");
+    *fake.locations.lock().unwrap() = vec![place(FILE, (1, 4), (1, 8))];
+    press(&running, FIND_USAGES);
+    running.expand_all(FIND_WINDOW);
+    let rows = running.rows(FIND_WINDOW).unwrap();
+    assert_eq!(
+        rows,
+        [
+            "1 usages of user in 1 files",
+            "src/главная.ts",
+            "let user = { имя: 1 };"
+        ]
+    );
+}
+
+#[gpui_kit::test]
+fn nav4_rename_takes_the_new_name_at_the_caret_and_edits_every_file_at_once(
+    cx: &mut TestAppContext,
+) {
+    let (running, fake) = started(cx);
+    *fake.rename_check.lock().unwrap() = Some(RenameCheck::Possible(RenameTarget {
+        range: range((1, 4), (1, 8)),
+        placeholder: "user".into(),
+    }));
+    press(&running, RENAME);
+    assert_eq!(fake.take_log(), ["prepare-rename 1:6"]);
+    let assist = running.assist(FILE);
+    let value = || running.read(|cx| assist.read(cx).rename_value(cx));
+    assert_eq!(value().as_deref(), Some("user"));
+    // The name is selected: typing replaces it, the document does not change.
+    running.type_text("пользователь");
+    assert_eq!(value().as_deref(), Some("пользователь"));
+    assert_eq!(running.text(FILE), TEXT);
+    let version = running.record(FILE).version;
+    let edit = |at: Range| TextEdit::new(at, "пользователь".to_owned());
+    *fake.renamed.lock().unwrap() = Some(RenameAnswer::Edits(vec![
+        DocumentEdits {
+            path: FILE.into(),
+            version: Some(version),
+            edits: vec![edit(range((1, 4), (1, 8))), edit(range((2, 0), (2, 4)))],
+        },
+        DocumentEdits {
+            path: OTHER.into(),
+            version: None,
+            edits: vec![edit(range((0, 9), (0, 13))), edit(range((1, 17), (1, 21)))],
+        },
+    ]));
+    running.press("enter");
+    assert_eq!(fake.take_log(), ["rename 1:4 to пользователь"]);
+    assert_eq!(value(), None, "the field is gone");
+    let renamed = TEXT.replace("user", "пользователь");
+    assert_eq!(running.text(FILE), renamed);
+    assert_eq!(
+        running.file(OTHER),
+        OTHER_TEXT.replace("user", "пользователь")
+    );
+    // The focus is in the editor again; one undo takes the edits of the document back.
+    running.update(|window, cx| window.dispatch_action(Box::new(Undo), cx));
+    running.settle();
+    assert_eq!(running.text(FILE), TEXT);
+
+    // The text changed meanwhile: nothing is renamed, the user is told.
+    press(&running, RENAME);
+    *fake.renamed.lock().unwrap() = Some(RenameAnswer::Edits(vec![DocumentEdits {
+        path: FILE.into(),
+        version: Some(version),
+        edits: vec![edit(range((1, 4), (1, 8)))],
+    }]));
+    running.press("enter");
+    assert_eq!(running.text(FILE), TEXT);
+    let said = note(&running).unwrap_or_default();
+    assert!(said.contains("nothing was renamed"), "{said}");
+    running.press("escape");
+
+    // A refusal of the provider is its text.
+    *fake.rename_check.lock().unwrap() = Some(RenameCheck::Refused(Message::new("cannot")));
+    press(&running, RENAME);
+    assert_eq!(value(), None);
+    assert!(note(&running).is_some_and(|said| said.contains("cannot")));
+}
+
+#[gpui_kit::test]
+fn nav4_alt_enter_lists_the_fixes_first_and_makes_the_chosen_action(cx: &mut TestAppContext) {
+    let (running, fake) = started(cx);
+    let action = |title: &str, kind, preferred, data: &str| CodeAction {
+        title: title.into(),
+        kind,
+        preferred,
+        data: data.into(),
+    };
+    *fake.actions.lock().unwrap() = vec![
+        action(
+            "Extract to function",
+            CodeActionKind::Refactoring,
+            false,
+            "extract",
+        ),
+        action(
+            "Add import from \"./u\"",
+            CodeActionKind::QuickFix,
+            true,
+            "import",
+        ),
+    ];
+    let version = running.record(FILE).version;
+    let import = "import { u } from './u';\n";
+    *fake.action_edits.lock().unwrap() = vec![DocumentEdits {
+        path: FILE.into(),
+        version: Some(version),
+        edits: vec![TextEdit::new(range((0, 0), (0, 0)), import.to_owned())],
+    }];
+    press(&running, SHOW_INTENTIONS);
+    assert_eq!(fake.take_log(), ["code-actions 1:6-1:6 any"]);
+    assert_eq!(
+        pick(&running),
+        ["> Add import from \"./u\"", "Extract to function"]
+    );
+    running.press("enter");
+    assert_eq!(fake.take_log(), ["resolve-action import"]);
+    assert_eq!(running.text(FILE), format!("{import}{TEXT}"));
+
+    // Optimize Imports makes the action of its kind at once.
+    *fake.actions.lock().unwrap() = vec![action(
+        "Organize Imports",
+        CodeActionKind::OrganizeImports,
+        false,
+        "organize",
+    )];
+    *fake.action_edits.lock().unwrap() = vec![DocumentEdits {
+        path: FILE.into(),
+        version: Some(running.record(FILE).version),
+        edits: vec![TextEdit::new(range((0, 0), (1, 0)), String::new())],
+    }];
+    press(&running, OPTIMIZE_IMPORTS);
+    assert_eq!(
+        fake.take_log(),
+        [
+            "code-actions 0:0-0:0 OrganizeImports",
+            "resolve-action organize"
+        ]
+    );
+    assert_eq!(running.text(FILE), TEXT);
+    *fake.actions.lock().unwrap() = Vec::new();
+    press(&running, OPTIMIZE_IMPORTS);
+    assert_eq!(note(&running).as_deref(), Some("The imports are in order"));
+}
+
+fn diagnostic(
+    at: Range,
+    severity: Severity,
+    message: &str,
+    tags: Vec<DiagnosticTag>,
+) -> Diagnostic {
+    Diagnostic {
+        range: at,
+        severity,
+        message: message.into(),
+        code: Some("2322".into()),
+        source: Some("ts".into()),
+        tags,
+        related: Vec::new(),
+    }
+}
+
+#[gpui_kit::test]
+fn nav5_the_problems_are_marked_walked_and_listed_in_their_window(cx: &mut TestAppContext) {
+    let (running, _fake) = started(cx);
+    let version = running.record(FILE).version;
+    running.publish(
+        FILE,
+        Some(version),
+        vec![
+            diagnostic(
+                range((1, 13), (1, 16)),
+                Severity::Error,
+                "Тип 😀",
+                Vec::new(),
+            ),
+            diagnostic(
+                range((0, 6), (0, 8)),
+                Severity::Warning,
+                "unused 👋",
+                vec![DiagnosticTag::Unnecessary],
+            ),
+            diagnostic(
+                range((2, 0), (2, 4)),
+                Severity::Hint,
+                "old",
+                vec![DiagnosticTag::Deprecated],
+            ),
+        ],
+    );
+    let assist = running.assist(FILE);
+    let marked = running.read(|cx| assist.read(cx).marked_problems());
+    assert_eq!(marked.len(), 3);
+    let editor = running.editor(FILE);
+    let underlined = running.read(|cx| {
+        let set = editor.read(cx).diagnostics().unwrap();
+        set.iter()
+            .map(|entry| (entry.range.clone(), entry.message.to_string()))
+            .collect::<Vec<_>>()
+    });
+    let at = |marker: &str| TEXT.find(marker).unwrap();
+    assert!(
+        underlined.contains(&(at("имя")..at(": 1"), "Тип 😀".to_owned())),
+        "bytes after the emoji: {underlined:?}"
+    );
+
+    // F2 and Shift+F2: errors and warnings, around the end; the message is said there.
+    press(&running, NEXT_ERROR);
+    assert_eq!(
+        running.caret_line(FILE),
+        ("let user = { имя: 1 };".to_owned(), 13)
+    );
+    assert_eq!(note(&running).as_deref(), Some("Тип 😀"));
+    press(&running, NEXT_ERROR);
+    assert_eq!(running.caret_line(FILE).1, 6, "the hint is not walked");
+    press(&running, PREVIOUS_ERROR);
+    assert_eq!(running.caret_line(FILE).1, 13);
+    press(&running, SHOW_ERROR_DESCRIPTION);
+    assert_eq!(note(&running).as_deref(), Some("Тип 😀"));
+
+    // The window: no hints, a count, a problem opens.
+    press(&running, TOGGLE_PROBLEMS);
+    running.expand_all(PROBLEMS_WINDOW);
+    let rows = running.rows(PROBLEMS_WINDOW).expect("shown");
+    assert_eq!(
+        rows,
+        [
+            "1 errors, 1 warnings, 0 infos",
+            "src/главная.ts",
+            "unused 👋",
+            "Тип 😀"
+        ]
+    );
+    running.caret_after(FILE, "con");
+    running.click_row(PROBLEMS_WINDOW, "Тип 😀", 2);
+    assert_eq!(running.caret_line(FILE).1, 13);
+
+    // Of an older text: not marked, the next one is waited for.
+    running.caret_after(FILE, "user.");
+    running.type_text("x");
+    running.publish(
+        FILE,
+        Some(version),
+        vec![diagnostic(
+            range((0, 0), (0, 1)),
+            Severity::Error,
+            "old",
+            Vec::new(),
+        )],
+    );
+    assert_eq!(
+        running.read(|cx| assist.read(cx).marked_problems()).len(),
+        0
+    );
+}
+
+#[gpui_kit::test]
+fn ed6_reformat_makes_the_edits_in_one_step_and_the_caret_stays(cx: &mut TestAppContext) {
+    let (running, fake) = started(cx);
+    *fake.formatted.lock().unwrap() = Some(Ok(vec![TextEdit::new(
+        range((0, 11), (0, 19)),
+        "\"привет\"".to_owned(),
+    )]));
+    press(&running, REFORMAT);
+    assert_eq!(fake.take_log(), ["format v1"]);
+    let formatted = TEXT.replace("'привет'", "\"привет\"");
+    assert_eq!(running.text(FILE), formatted);
+    assert_eq!(
+        running.caret_line(FILE),
+        ("let user = { имя: 1 };".to_owned(), 6)
+    );
+    running.update(|window, cx| window.dispatch_action(Box::new(Undo), cx));
+    running.settle();
+    assert_eq!(running.text(FILE), TEXT);
+
+    // An error of the provider is the answer.
+    *fake.formatted.lock().unwrap() = Some(Err("SyntaxError 😀 (1:7)".into()));
+    press(&running, REFORMAT);
+    assert_eq!(
+        note(&running).as_deref(),
+        Some("Reformat Code: SyntaxError 😀 (1:7)")
+    );
+    assert_eq!(running.text(FILE), TEXT);
+}
+
+/// With the setting, Save formats first; a provider that does not answer in time does not keep the
+/// document from being saved, and typing goes on meanwhile (AR-4).
+#[gpui_kit::test]
+fn ed6_save_formats_first_when_the_setting_says_so_within_its_limit(cx: &mut TestAppContext) {
+    let (running, fake) = started(cx);
+    let set = running
+        .app
+        .settings
+        .set(SettingsLayer::User, FORMAT_ON_SAVE, true);
+    set.unwrap().detach();
+    running.settle();
+    *fake.formatted.lock().unwrap() = Some(Ok(vec![TextEdit::new(
+        range((0, 11), (0, 19)),
+        "\"привет\"".to_owned(),
+    )]));
+    running.type_text("x");
+    running.execute("editor.save-all", Vec::new());
+    assert!(
+        fake.take_log()
+            .iter()
+            .any(|line| line.starts_with("format"))
+    );
+    let expected = TEXT
+        .replace("'привет'", "\"привет\"")
+        .replace("let us", "let usx");
+    assert_eq!(running.file(FILE), expected);
+
+    fake.hangs.store(true, Ordering::SeqCst);
+    running.type_text("y");
+    running.execute("editor.save-all", Vec::new());
+    running.type_text("z");
+    assert!(running.text(FILE).contains("usxyz"), "typing goes on");
+    assert_eq!(running.file(FILE), expected, "not yet");
+    running.advance(Duration::from_secs(2));
+    let log = fake.take_log();
+    let formats: Vec<&String> = log.iter().filter(|line| line.contains("format")).collect();
+    assert_eq!(formats.len(), 2, "{log:?}");
+    assert!(
+        formats[0].starts_with("format v") && formats[1] == "cancelled format",
+        "{log:?}"
+    );
+    assert!(
+        running.file(FILE).contains("usxyz"),
+        "saved without the formatting"
+    );
+}
+
+/// A provider that hangs: typing goes on, Escape and the limit of the core cancel the question.
+#[gpui_kit::test]
+fn ar4_a_tool_that_waits_for_its_provider_holds_nothing(cx: &mut TestAppContext) {
+    let (running, fake) = started(cx);
+    fake.hangs.store(true, Ordering::SeqCst);
+    press(&running, GO_TO_DECLARATION);
+    running.type_text("x");
+    assert!(running.text(FILE).contains("let usx"));
+    running.press("escape");
+    assert_eq!(
+        located(&fake),
+        ["locate declaration 1:6 v1", "cancelled locate"]
+    );
+    press(&running, FIND_USAGES);
+    running.advance(Duration::from_secs(30));
+    assert_eq!(located(&fake), ["locate usages 1:7 v2", "cancelled locate"]);
+    assert!(note(&running).is_some_and(|said| said.starts_with("Find Usages: ")));
+}
+
+/// What the log says about the places of names: typing asks for completions too.
+fn located(fake: &Fake) -> Vec<String> {
+    let log = fake.take_log().into_iter();
+    log.filter(|line| line.contains("locate")).collect()
+}

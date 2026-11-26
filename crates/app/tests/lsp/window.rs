@@ -13,8 +13,9 @@ use std::{
 };
 
 use gpui_kit::{
-    App, AppContext as _, Entity, Focusable as _, TestAppContext, Window,
-    component::input::EditorState, test::TestWindowExt as _,
+    App, AppContext as _, Entity, Focusable as _, Role, TestAppContext, Window,
+    component::input::EditorState,
+    test::{ElementSnapshot, TestEventExt as _, TestWindowExt as _},
 };
 use tempfile::TempDir;
 use webcyclone_app::{Application, Startup, start};
@@ -219,6 +220,20 @@ impl Running {
         }
     }
 
+    /// Like [`Running::wait_until`] for what waits for a timer too, such as the pause before the
+    /// diagnostics are asked: the clock of the test goes twice as fast as the real one.
+    pub fn wait_with_the_clock(&self, what: &str, condition: impl Fn(&Self) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            self.advance(Duration::from_millis(20));
+            if condition(self) {
+                return;
+            }
+            assert!(Instant::now() < deadline, "{what}: not in 30 s");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     pub fn advance(&self, duration: Duration) {
         self.cx.borrow().executor().advance_clock(duration);
         self.settle();
@@ -232,6 +247,126 @@ impl Running {
     pub fn notifications(&self) -> Vec<String> {
         let shown = self.app.services.notifications.shown("en").into_iter();
         shown.map(|shown| shown.id).collect()
+    }
+
+    /// The rows of a tool window that is shown, as they are drawn.
+    pub fn rows(&self, id: &str) -> Option<Vec<String>> {
+        let rows = self.row_elements(id)?;
+        let labels = rows
+            .iter()
+            .map(|row| row.label().unwrap_or_default().to_owned());
+        Some(labels.collect())
+    }
+
+    fn row_elements(&self, id: &str) -> Option<Vec<ElementSnapshot>> {
+        let id = webcyclone_ui::tool_window_element_id(id);
+        self.update(|window, _| {
+            window
+                .try_find(id.clone())
+                .filter(|panel| panel.visible())?;
+            Some(window.within(id).find_all_by_role(Role::TreeItem))
+        })
+    }
+
+    /// The children of a node of a tool window, as the core asks its plugin; `None` is the top level.
+    pub fn tree(&self, window_id: &str, parent: Option<&str>) -> Vec<String> {
+        let runtime =
+            self.read(|cx| webcyclone_ui::GpuiRuntime::new(cx.background_executor().clone()));
+        let calls = webcyclone_core::Calls::new(self.app.registry.clone(), Arc::new(runtime));
+        let call = calls.tree_children(window_id, parent).unwrap();
+        let slot = Arc::new(Mutex::new(None));
+        let sent = slot.clone();
+        let executor = self.cx.borrow().executor();
+        executor
+            .spawn(async move {
+                *sent.lock().unwrap() = Some(call.await);
+            })
+            .detach();
+        self.wait_until("the children", |_| slot.lock().unwrap().is_some());
+        let nodes = slot.lock().unwrap().take().unwrap().unwrap();
+        nodes.into_iter().map(|node| node.label).collect()
+    }
+
+    /// A double tap of a modifier, `shift shift` (docs/decisions/0026): pressed and released twice.
+    pub fn tap_twice(&self, modifier: &str) {
+        let pressed = gpui_kit::Modifiers {
+            shift: modifier == "shift",
+            control: modifier == "ctrl",
+            alt: modifier == "alt",
+            platform: modifier == "cmd",
+            function: false,
+        };
+        for _ in 0..2 {
+            for modifiers in [pressed, gpui_kit::Modifiers::default()] {
+                self.update(|window, cx| window.change_modifiers(modifiers, cx));
+                self.settle();
+                self.advance(Duration::from_millis(50));
+            }
+        }
+    }
+
+    /// Expands the rows of a tool window that are collapsed: the tree does not draw `expanded` of a node
+    /// yet (step 10 of stage 2).
+    pub fn expand_all(&self, window_id: &str) {
+        for _ in 0..10 {
+            let rows = self.row_elements(window_id).unwrap_or_default();
+            let Some(index) = rows.iter().position(|row| row.expanded() == Some(false)) else {
+                return;
+            };
+            // By the keyboard: a row below the part in sight cannot be clicked.
+            let first = rows[0].label().unwrap_or_default().to_owned();
+            self.click_row(window_id, &first, 1);
+            for _ in 0..index {
+                self.press("down");
+            }
+            self.press("enter");
+        }
+    }
+
+    /// Clicks a row of a tool window `clicks` times: two open what it is.
+    pub fn click_row(&self, window_id: &str, label: &str, clicks: usize) {
+        let rows = self.row_elements(window_id).expect("the window is shown");
+        let row = rows.into_iter().find(|row| row.label() == Some(label));
+        let row = row.unwrap_or_else(|| panic!("{label}")).bounds().center();
+        let id = webcyclone_ui::tool_window_element_id(window_id);
+        self.update(|window, cx| {
+            let at = row - window.find(id.clone()).bounds().origin;
+            let options = gpui_kit::test::ClickOptions::new();
+            let options = options.with_offset(at).with_count(clicks);
+            window.click_with_options(id, options, cx);
+        });
+        self.settle();
+    }
+
+    /// Publishes diagnostics as the provider of the test.
+    pub fn publish(
+        &self,
+        path: &str,
+        version: Option<u32>,
+        found: Vec<webcyclone_core::api::diagnostics::Diagnostic>,
+    ) {
+        use webcyclone_core::api::diagnostics::Diagnostics as _;
+        let store = &self.app.services.diagnostics;
+        store
+            .publish(PROVIDER.into(), path.into(), version, found)
+            .unwrap();
+        self.settle();
+    }
+
+    /// The text of the line the caret is on, and the column of the caret in it in characters.
+    pub fn caret_line(&self, path: &str) -> (String, usize) {
+        let editor = self.editor(path);
+        self.read(|cx| {
+            let editor = editor.read(cx);
+            let text = editor.text().to_string();
+            let caret = editor.cursor();
+            let start = text[..caret].rfind('\n').map_or(0, |at| at + 1);
+            let end = text[caret..].find('\n').map_or(text.len(), |at| caret + at);
+            (
+                text[start..end].to_owned(),
+                text[start..caret].chars().count(),
+            )
+        })
     }
 }
 
@@ -270,6 +405,14 @@ pub struct Fake {
     pub details: Mutex<Option<CompletionDetails>>,
     pub hover: Mutex<Option<HoverText>>,
     pub signature: Mutex<Option<SignatureHelp>>,
+    /// Step 7: the places of a name, the check and the edits of a new name, the code actions and their
+    /// edits, the formatting or the error of it.
+    pub locations: Mutex<Vec<Location>>,
+    pub rename_check: Mutex<Option<RenameCheck>>,
+    pub renamed: Mutex<Option<RenameAnswer>>,
+    pub actions: Mutex<Vec<CodeAction>>,
+    pub action_edits: Mutex<Vec<DocumentEdits>>,
+    pub formatted: Mutex<Option<Result<Vec<TextEdit>, String>>>,
     /// The questions are not answered.
     pub hangs: AtomicBool,
 }
@@ -306,7 +449,19 @@ pub fn fake_plugin(fake: Arc<Fake>) -> Plugin {
     let provider = LanguageProvider {
         id: PROVIDER.into(),
         languages: vec!["typescript".into()],
-        features: vec![Feature::Completion, Feature::Hover, Feature::Signatures],
+        features: vec![
+            Feature::Completion,
+            Feature::Hover,
+            Feature::Signatures,
+            Feature::Declaration,
+            Feature::Implementation,
+            Feature::TypeDefinition,
+            Feature::Usages,
+            Feature::Rename,
+            Feature::CodeActions,
+            Feature::Formatting,
+            Feature::DocumentSymbols,
+        ],
         completion_triggers: vec![".".into()],
         signature_triggers: vec!["(".into(), ",".into()],
     };
@@ -412,55 +567,101 @@ impl LanguageHandler for FakeHandler {
     fn locate(
         &self,
         _: String,
-        _: Place,
-        _: Target,
+        place: Place,
+        target: Target,
     ) -> BoxFuture<'_, Result<Vec<Location>, ApiError>> {
-        Box::pin(async { Ok(Vec::new()) })
+        Box::pin(async move {
+            let what = format!("{target:?}").to_lowercase();
+            let version = place.document.version;
+            self.0
+                .note(format!("locate {what} {} v{version}", at(place.position)));
+            let locations = self.0.locations.lock().unwrap().clone();
+            self.0.answer("locate", move || Ok(locations)).await
+        })
     }
 
     fn prepare_rename(
         &self,
         _: String,
-        _: Place,
+        place: Place,
     ) -> BoxFuture<'_, Result<Option<RenameCheck>, ApiError>> {
-        Box::pin(async { Ok(None) })
+        Box::pin(async move {
+            self.0
+                .note(format!("prepare-rename {}", at(place.position)));
+            let check = self.0.rename_check.lock().unwrap().clone();
+            self.0.answer("prepare-rename", move || Ok(check)).await
+        })
     }
 
     fn rename(
         &self,
         _: String,
-        _: Place,
-        _: String,
+        place: Place,
+        new_name: String,
     ) -> BoxFuture<'_, Result<RenameAnswer, ApiError>> {
-        Box::pin(async { Ok(RenameAnswer::Edits(Vec::new())) })
+        Box::pin(async move {
+            self.0
+                .note(format!("rename {} to {new_name}", at(place.position)));
+            let answer = self.0.renamed.lock().unwrap().clone();
+            let answer = answer.unwrap_or(RenameAnswer::Edits(Vec::new()));
+            self.0.answer("rename", move || Ok(answer)).await
+        })
     }
 
     fn code_actions(
         &self,
         _: String,
         _: DocumentRecord,
-        _: Range,
-        _: Option<CodeActionKind>,
+        range: Range,
+        kind: Option<CodeActionKind>,
     ) -> BoxFuture<'_, Result<Vec<CodeAction>, ApiError>> {
-        Box::pin(async { Ok(Vec::new()) })
+        Box::pin(async move {
+            let kind = kind.map_or("any".to_owned(), |kind| format!("{kind:?}"));
+            self.0.note(format!(
+                "code-actions {}-{} {kind}",
+                at(range.start),
+                at(range.end)
+            ));
+            let actions = self.0.actions.lock().unwrap().clone();
+            self.0.answer("code-actions", move || Ok(actions)).await
+        })
     }
 
     fn resolve_code_action(
         &self,
         _: String,
         _: DocumentRecord,
-        _: String,
+        data: String,
     ) -> BoxFuture<'_, Result<Vec<DocumentEdits>, ApiError>> {
-        Box::pin(async { Ok(Vec::new()) })
+        Box::pin(async move {
+            self.0.note(format!("resolve-action {data}"));
+            let edits = self.0.action_edits.lock().unwrap().clone();
+            self.0.answer("resolve-action", move || Ok(edits)).await
+        })
     }
 
     fn format(
         &self,
         _: String,
-        _: DocumentRecord,
+        document: DocumentRecord,
         _: Option<Range>,
     ) -> BoxFuture<'_, Result<Option<Vec<TextEdit>>, ApiError>> {
-        Box::pin(async { Ok(None) })
+        Box::pin(async move {
+            self.0.note(format!("format v{}", document.version));
+            let formatted = self.0.formatted.lock().unwrap().clone();
+            let answer = move || match formatted {
+                Some(Ok(edits)) => Ok(Some(edits)),
+                Some(Err(reason)) => Err(ApiError {
+                    code: "fake.format-failed".into(),
+                    place: "plugin fake".into(),
+                    message: reason,
+                    expected: "a document that formats".into(),
+                    fix: "correct it".into(),
+                }),
+                None => Ok(None),
+            };
+            self.0.answer("format", answer).await
+        })
     }
 
     fn document_symbols(

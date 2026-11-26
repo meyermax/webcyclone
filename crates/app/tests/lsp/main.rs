@@ -3,6 +3,7 @@
 
 #![cfg(feature = "builtin-lsp")]
 
+mod acceptance;
 mod editor;
 mod failures;
 #[path = "../plugin_api/gpui_runtime.rs"]
@@ -14,4 +15,5 @@ mod protocol;
 mod real;
 mod scenario;
 mod support;
+mod tools;
 mod window;

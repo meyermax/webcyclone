@@ -1053,7 +1053,14 @@ fn link(root: &str, place: &Location) -> Option<lsp_types::LocationLink> {
         true => place.path.clone(),
         false => format!("{root}/{}", place.path),
     };
-    let uri = format!("file://{}", path.replace(' ', "%20"));
+    // Every byte but the unreserved ones and `/` escaped: the URI of the protocol is ASCII.
+    let mut uri = "file://".to_owned();
+    for byte in path.bytes() {
+        match byte.is_ascii_alphanumeric() || b"-._~/".contains(&byte) {
+            true => uri.push(char::from(byte)),
+            false => uri.push_str(&format!("%{byte:02X}")),
+        }
+    }
     let at = |position: Position| lsp_types::Position::new(position.line, position.character);
     let range = lsp_types::Range::new(at(place.range.start), at(place.range.end));
     Some(lsp_types::LocationLink {

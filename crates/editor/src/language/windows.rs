@@ -250,14 +250,7 @@ impl ToolWindowHandler for Windows {
                 PROBLEMS_WINDOW => node.strip_prefix(PROBLEM).and_then(problem_place),
                 _ => None,
             };
-            let location = location.or_else(|| {
-                let path = node.strip_prefix(FILE)?;
-                let start = Position::new(0, 0);
-                Some(Location {
-                    path: path.to_owned(),
-                    range: webcyclone_core::api::text::Range::new(start, start),
-                })
-            });
+            // A file is expanded and collapsed by the tree itself.
             if let Some(location) = location {
                 self.0.open(&location);
             }
