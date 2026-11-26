@@ -31,3 +31,21 @@ keys = "ctrl-f4"
 [[bindings]]
 command = "editor.reload-from-disk"
 keys = "ctrl-alt-y"
+
+# OpenIDEA, code.completion (see NOTICE).
+[[bindings]]
+command = "editor.complete"
+keys = "ctrl-space"
+context = "editor"
+
+# OpenIDEA, code.parameterInfo (see NOTICE).
+[[bindings]]
+command = "editor.parameter-info"
+keys = "ctrl-p"
+context = "editor"
+
+# OpenIDEA, code.quickDocumentation (see NOTICE).
+[[bindings]]
+command = "editor.quick-documentation"
+keys = "ctrl-q"
+context = "editor"

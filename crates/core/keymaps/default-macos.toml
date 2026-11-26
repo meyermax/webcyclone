@@ -33,3 +33,28 @@ keys = "cmd-w"
 [[bindings]]
 command = "editor.reload-from-disk"
 keys = "alt-cmd-y"
+
+# OpenIDEA, code.completion (see NOTICE), has Ctrl+Space, which macOS takes to switch the input source
+# (crates/core/src/keymap/reserved.rs). Ctrl+Shift+Space is free here: the other completions of the source
+# that it means are not in WebCyclone (docs/decisions/0025). Who does not switch layouts binds Ctrl+Space.
+[[bindings]]
+command = "editor.complete"
+keys = "ctrl-shift-space"
+context = "editor"
+
+# OpenIDEA, code.parameterInfo (see NOTICE).
+[[bindings]]
+command = "editor.parameter-info"
+keys = "cmd-p"
+context = "editor"
+
+# OpenIDEA, code.quickDocumentation (see NOTICE).
+[[bindings]]
+command = "editor.quick-documentation"
+keys = "f1"
+context = "editor"
+
+[[bindings]]
+command = "editor.quick-documentation"
+keys = "ctrl-j"
+context = "editor"

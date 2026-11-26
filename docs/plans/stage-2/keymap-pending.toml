@@ -379,34 +379,6 @@ macos = ["ctrl-m"]
 windows-linux = ["ctrl-shift-m"]
 
 [[actions]]
-command = "lsp.complete"
-title = "Basic Completion"
-step = 6
-requirement = "NAV-2"
-source = "code.completion"
-macos = ["ctrl-space"]
-windows-linux = ["ctrl-space"]
-note = "macOS: Ctrl+Space switches the input source by default."
-
-[[actions]]
-command = "lsp.parameter-info"
-title = "Parameter Info"
-step = 6
-requirement = "NAV-2"
-source = "code.parameterInfo"
-macos = ["cmd-p"]
-windows-linux = ["ctrl-p"]
-
-[[actions]]
-command = "lsp.quick-documentation"
-title = "Quick Documentation"
-step = 6
-requirement = "NAV-2"
-source = "code.quickDocumentation"
-macos = ["f1", "ctrl-j"]
-windows-linux = ["ctrl-q"]
-
-[[actions]]
 command = "lsp.go-to-declaration"
 title = "Go to Declaration"
 step = 7

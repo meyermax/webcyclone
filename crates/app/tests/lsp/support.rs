@@ -187,7 +187,7 @@ pub struct Server {
 }
 
 impl Server {
-    fn new(process: MemoryProcess) -> Self {
+    pub fn new(process: MemoryProcess) -> Self {
         Self {
             process,
             unread: RefCell::default(),

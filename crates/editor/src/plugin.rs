@@ -179,7 +179,10 @@ fn manifest() -> Manifest {
                 choices: Vec::new(),
             }
             .into(),
-        ],
+        ]
+        .into_iter()
+        .chain(crate::language::contributions())
+        .collect(),
         strings: vec![StringResource {
             locale: "en".into(),
             toml: include_str!("../locales/en.toml").into(),
@@ -259,6 +262,7 @@ impl CommandHandler for EditorCommands {
                 SAVE | SAVE_ALL | CLOSE_TAB | KEEP_CHANGES | RELOAD_FROM_DISK => {
                     self.main_thread.run(command, args).await
                 }
+                id if crate::language::is_command(id) => self.main_thread.run(command, args).await,
                 _ => Err(unexpected(&command)),
             }
         })

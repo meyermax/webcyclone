@@ -13,6 +13,10 @@ mod tab;
 mod tabs;
 
 pub use document::{Document, FileFormat};
+pub use language::{
+    Assist, COMPLETE, COMPLETE_WHILE_TYPING, COMPLETION_DOCUMENTATION_ID, COMPLETION_LIST_ID,
+    PARAMETER_INFO, QUICK_DOCUMENTATION, SIGNATURE_ID, assist_of,
+};
 pub use plugin::{
     AUTOSAVE, CLOSE_TAB, EditorPlugin, ForWindow, KEEP_CHANGES, OPEN_FILE, RELOAD_FROM_DISK, SAVE,
     SAVE_ALL, plugin,

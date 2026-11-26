@@ -2,6 +2,16 @@
 
 use std::path::Path;
 
+mod assist;
+mod completion;
+mod popup;
+
+pub use assist::{
+    Assist, COMPLETE, COMPLETE_WHILE_TYPING, COMPLETION_DOCUMENTATION_ID, COMPLETION_LIST_ID,
+    PARAMETER_INFO, QUICK_DOCUMENTATION, SIGNATURE_ID, assist, keys, of as assist_of,
+};
+pub(crate) use assist::{add_commands, contributions, is_command};
+
 /// No highlighting.
 const PLAIN_TEXT: &str = "text";
 

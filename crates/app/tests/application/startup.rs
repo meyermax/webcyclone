@@ -84,11 +84,14 @@ fn ar1_the_application_starts_without_built_in_plugins(cx: &mut TestAppContext) 
     };
     let running = profile.start_with(startup, cx);
     let core = [
+        "Basic Completion",
         "Close Tab",
         "Find Action",
         "Keep Unsaved Changes",
         "Open Keymap File",
         "Open Settings File",
+        "Parameter Info",
+        "Quick Documentation",
         "Quit",
         "Reload from Disk",
         "Save",
@@ -144,7 +147,8 @@ fn rel1_the_application_starts_without_a_configuration_directory(cx: &mut TestAp
         assert!(messages.iter().any(is_about_file), "{messages:?}");
     }
     running.open_palette();
-    assert!(running.found().contains(&"Quit".to_owned()));
+    running.type_text("quit");
+    assert_eq!(running.found().first().map(String::as_str), Some("Quit"));
 }
 
 /// The settings of the project work without the ones of the user.

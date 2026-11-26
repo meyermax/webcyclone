@@ -3,10 +3,14 @@
 
 #![cfg(feature = "builtin-lsp")]
 
+mod editor;
 mod failures;
 #[path = "../plugin_api/gpui_runtime.rs"]
 mod gpui_runtime;
 mod locate;
+mod on_disk;
 mod protocol;
 mod real;
+mod scenario;
 mod support;
+mod window;

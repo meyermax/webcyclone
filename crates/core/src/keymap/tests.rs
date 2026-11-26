@@ -758,6 +758,10 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
         "editor.save-all",
         "editor.close-tab",
         "editor.reload-from-disk",
+        // What the language providers say (step 6 of stage 2).
+        "editor.complete",
+        "editor.parameter-info",
+        "editor.quick-documentation",
     ];
     register(
         &registry,
@@ -770,6 +774,9 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
         "ctrl-s editor.save-all",
         "ctrl-f4 editor.close-tab",
         "ctrl-alt-y editor.reload-from-disk",
+        "ctrl-space editor.complete",
+        "ctrl-p editor.parameter-info",
+        "ctrl-q editor.quick-documentation",
     ];
     for (platform, expected) in [
         (
@@ -781,6 +788,10 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
                 "cmd-s editor.save-all",
                 "cmd-w editor.close-tab",
                 "alt-cmd-y editor.reload-from-disk",
+                "ctrl-shift-space editor.complete",
+                "cmd-p editor.parameter-info",
+                "f1 editor.quick-documentation",
+                "ctrl-j editor.quick-documentation",
             ][..],
         ),
         (Platform::Windows, windows_linux),
