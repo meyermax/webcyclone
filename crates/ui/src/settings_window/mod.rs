@@ -32,7 +32,7 @@ use crate::{
     plugin::{FIND_ACTION, OPEN_KEYMAP_FILE, OPEN_SETTINGS, OPEN_SETTINGS_FILE},
 };
 
-pub use view::SettingsView;
+pub use view::{Page, SettingsView};
 
 /// Element id of the settings window.
 pub const SETTINGS_WINDOW_ID: &str = "settings-window";
@@ -127,7 +127,6 @@ pub fn open(window: &mut Window, cx: &mut App) {
         dialog
             .w(px(WIDTH))
             .p_0()
-            .title(t!("settings_window.title").to_string())
             // It comes and goes at once, as the palette does.
             .entrance(DialogEntrance::None)
             .on_close(move |_, _, cx| {

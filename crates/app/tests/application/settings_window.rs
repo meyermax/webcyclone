@@ -134,6 +134,14 @@ impl Running {
         self.in_settings(|window| window.find(format!("setting:{key}")))
     }
 
+    /// The text in the field of a setting, as the field shows it.
+    fn field_text(&self, key: &str) -> Option<String> {
+        let row = format!("setting:{key}");
+        let fields =
+            self.in_settings(|window| window.within(row).find_all_by_role(Role::TextInput));
+        Some(fields.first()?.value()?.to_owned())
+    }
+
     fn is_modified(&self, key: &str) -> bool {
         let id = format!("setting:{key}");
         self.in_settings(|window| window.within(id).try_find(SETTING_RESET_ID).is_some())
@@ -396,13 +404,54 @@ fn ui6_an_edit_of_the_file_elsewhere_is_seen_and_used(cx: &mut TestAppContext) {
     running.let_the_files_be_looked_at();
     assert_eq!(running.setting(SIZE), Value::from(20));
     assert_eq!(running.row(SIZE).value(), Some("20"));
-    assert_eq!(running.row(GREETING).value(), Some("hey"));
+    assert_eq!(running.field_text(SIZE).as_deref(), Some("20"));
+    assert_eq!(running.field_text(GREETING).as_deref(), Some("hey"));
     assert!(running.is_modified(SIZE));
 
     std::fs::remove_file(profile.settings()).unwrap();
     running.let_the_files_be_looked_at();
     assert_eq!(running.setting(SIZE), Value::from(14));
-    assert_eq!(running.row(SIZE).value(), Some("14"));
+    assert_eq!(running.field_text(SIZE).as_deref(), Some("14"));
+}
+
+/// A value of the file of the project counts over the one of the user; the row says so, and a change and a
+/// reset go to the file of the project.
+#[gpui_kit::test]
+fn ui6_a_value_of_the_project_is_changed_and_reset_in_its_file(cx: &mut TestAppContext) {
+    let profile = Profile::new();
+    settings_file(&profile, "[acme]\nfont-size = 20\n");
+    let project = profile.project().join(".webcyclone/settings.toml");
+    std::fs::create_dir_all(project.parent().unwrap()).unwrap();
+    std::fs::write(&project, "# The project.\nacme.font-size = 30\n").unwrap();
+    let running = profile.start(cx).with_acme();
+    running.open_settings();
+    running.click_page("Acme Tools");
+    assert_eq!(running.field_text(SIZE).as_deref(), Some("30"));
+    assert!(running.is_modified(SIZE));
+
+    running.edit(SIZE, "31");
+    assert_eq!(running.setting(SIZE), Value::from(31));
+    let project_text = std::fs::read_to_string(&project).unwrap();
+    assert_eq!(project_text, "# The project.\nacme.font-size = 31\n");
+    assert_eq!(
+        std::fs::read_to_string(profile.settings()).unwrap(),
+        "[acme]\nfont-size = 20\n"
+    );
+
+    running.click_in_row(SIZE, SETTING_RESET_ID);
+    assert_eq!(
+        running.setting(SIZE),
+        Value::from(20),
+        "the user's value again"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&project).unwrap(),
+        "# The project.\n"
+    );
+    assert!(
+        running.is_modified(SIZE),
+        "the file of the user still has it"
+    );
 }
 
 /// AG-6: an error in the file is shown in the window and in a message; the values from before stay.

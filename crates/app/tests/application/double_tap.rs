@@ -2,11 +2,11 @@
 //! real recognizer, keymap, bridge and places to focus. The command of Search Everywhere is step 8: the test
 //! binds `shift shift` to a command of its own.
 
-use std::time::Duration;
+use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use gpui_kit::{
-    Capslock, InputEvent as _, Modifiers, ModifiersChangedEvent, MouseButton, ScrollDelta,
-    ScrollEvent, TestAppContext, point, px, test::TestEventExt as _,
+    AppContext as _, Capslock, InputEvent as _, Modifiers, ModifiersChangedEvent, MouseButton,
+    ScrollDelta, ScrollEvent, TestAppContext, point, px, test::TestEventExt as _,
 };
 use webcyclone_core::{DOUBLE_TAP_INTERVAL_SETTING, api::values::Value};
 
@@ -129,13 +129,28 @@ fn nav_6_a_double_shift_that_runs_nothing_types_nothing(cx: &mut TestAppContext)
     assert_eq!(take(&log), [""; 0]);
     assert_eq!(text(&running), before);
 
-    // Without a binding at all.
+    // Without a binding at all the key of the double tap is not even dispatched.
     let (running, log) = start("", cx);
     running.open_file(FILE);
+    let heard: Rc<RefCell<Vec<String>>> = Rc::default();
+    let observer = {
+        let heard = heard.clone();
+        running.cx.borrow_mut().update(|cx| {
+            cx.observe_keystrokes(move |event, _, _| {
+                heard.borrow_mut().push(event.keystroke.key.clone());
+            })
+        })
+    };
     running.double_tap();
     assert_eq!(take(&log), [""; 0]);
     assert_eq!(text(&running), before);
     assert_eq!(running.messages(), [""; 0]);
+    let heard = heard.borrow().clone();
+    assert!(
+        !heard.iter().any(|key| key.starts_with("double")),
+        "{heard:?}"
+    );
+    drop(observer);
 }
 
 type Gesture = fn(&Running);
@@ -302,4 +317,47 @@ fn nav_6_find_action_shows_a_double_shift(cx: &mut TestAppContext) {
     running.open_palette();
     running.type_text("Test.one");
     assert_eq!(running.shown_shortcut("Test.one").as_deref(), Some("⇧ ⇧"));
+}
+
+/// The release may go to another window: a change of the active window starts over.
+#[gpui_kit::test]
+fn nav_6_the_taps_have_to_be_in_one_window(cx: &mut TestAppContext) {
+    struct Blank;
+
+    impl gpui_kit::Render for Blank {
+        fn render(
+            &mut self,
+            _: &mut gpui_kit::Window,
+            _: &mut gpui_kit::Context<Self>,
+        ) -> impl gpui_kit::IntoElement {
+            gpui_kit::div()
+        }
+    }
+
+    let (running, log) = start(&bound(None, "test.one"), cx);
+    running.update(|window, _| window.activate_window());
+    running.open_file(FILE);
+    running.double_tap();
+    assert_eq!(take(&log), ["test.one"]);
+
+    running.tap();
+    let other = running.cx.borrow_mut().update(|cx| {
+        let options = gpui_kit::WindowOptions::default();
+        let opened = gpui_kit::open_window(options, cx, |_, cx| cx.new(|_| Blank));
+        opened.unwrap().0
+    });
+    let activate = |window: gpui_kit::AnyWindowHandle, running: &Running| {
+        let mut cx = running.cx.borrow_mut();
+        cx.update_window(window, |_, window, _| window.activate_window())
+            .unwrap();
+        cx.run_until_parked();
+    };
+    activate(other, &running);
+    activate(running.app.window, &running);
+    // The focus does not count for the recognizer, it only lets the modifiers reach it.
+    running.open_file(FILE);
+    running.tap();
+    assert_eq!(take(&log), [""; 0]);
+    running.double_tap();
+    assert_eq!(take(&log), ["test.one"], "and then it works again");
 }

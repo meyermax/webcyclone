@@ -108,12 +108,26 @@ mod tests {
         fs::write(&file, "a = 22").unwrap();
         assert_ne!(Stamp::of(&file), first, "longer");
 
-        // An editor that writes a new file and renames it over the old one, the same length.
+        // An editor that writes a new file and renames it over the old one: the same length and time.
         let before = Stamp::of(&file);
         let new = dir.path("new.toml");
         fs::write(&new, "a = 33").unwrap();
+        let modified = fs::metadata(&file).unwrap().modified().unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&new)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
         fs::rename(&new, &file).unwrap();
-        assert_ne!(Stamp::of(&file), before, "another file");
+        let after = Stamp::of(&file);
+        assert!(
+            matches!(after, Stamp::Present { length: 6, .. }),
+            "{after:?}"
+        );
+        if cfg!(unix) {
+            assert_ne!(after, before, "another file");
+        }
 
         fs::remove_file(&file).unwrap();
         assert_eq!(Stamp::of(&file), Stamp::Missing);

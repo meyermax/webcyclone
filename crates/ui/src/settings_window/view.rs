@@ -21,7 +21,7 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 use webcyclone_core::{
-    Change, ContextKeys, ExtensionPoint, SettingsLayer, SettingsSeverity,
+    Change, ContextKeys, ExtensionPoint, SettingsLayer, SettingsSeverity, SettingsStore,
     api::{
         errors::ApiError,
         settings::{Setting, Settings as _},
@@ -44,6 +44,10 @@ use crate::{
 /// The height of the content of the window.
 const HEIGHT: f32 = 600.;
 const SIDEBAR_WIDTH: f32 = 220.;
+/// The columns of the keymap page after the action.
+const SHORTCUT_WIDTH: f32 = 140.;
+const CONTEXT_WIDTH: f32 = 160.;
+const SOURCE_WIDTH: f32 = 130.;
 
 /// A page of the window.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -65,6 +69,8 @@ pub struct SettingsView {
     fields: HashMap<String, Field>,
     /// Why the last change of a setting did not work, by key.
     errors: HashMap<String, String>,
+    /// What is wrong with the settings files, as of the last change: a file may be long.
+    problems: Vec<ApiError>,
     _followers: Vec<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
@@ -141,6 +147,7 @@ impl SettingsView {
         let mut pages = pages.map(|(page, _)| page);
         let page = pages.find(|page| *page != Page::Keymap);
         let page = page.unwrap_or(Page::Keymap);
+        let problems = problems_of(&services.settings);
         Self {
             services,
             page,
@@ -149,6 +156,7 @@ impl SettingsView {
             problems_only: false,
             fields: HashMap::new(),
             errors: HashMap::new(),
+            problems,
             _followers: followers,
             _subscriptions: subscriptions,
         }
@@ -237,6 +245,7 @@ impl SettingsView {
         }
         let known: Vec<_> = rows.iter().map(|row| row.key.clone()).collect();
         self.fields.retain(|key, _| known.contains(key));
+        self.problems = problems_of(&self.services.settings);
         cx.notify();
     }
 
@@ -492,11 +501,7 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let theme = cx.theme().clone();
-        let diagnostics = self.services.settings.diagnostics();
-        let errors = diagnostics
-            .into_iter()
-            .filter(|found| found.severity == SettingsSeverity::Error);
-        let problems: Vec<_> = errors.map(|found| found.error).collect();
+        let problems = self.problems.clone();
         let shown: Vec<SettingRow> = match (&self.page, query.is_empty()) {
             (_, false) => rows.into_iter().filter(|row| row.matches(query)).collect(),
             (Page::Plugin(plugin), true) => rows
@@ -727,17 +732,17 @@ impl SettingsView {
             )
             .child(
                 div()
-                    .w(px(200.))
+                    .w(px(SHORTCUT_WIDTH))
                     .child(SharedString::from(t!("settings_window.keymap.shortcut"))),
             )
             .child(
                 div()
-                    .w(px(200.))
+                    .w(px(CONTEXT_WIDTH))
                     .child(SharedString::from(t!("settings_window.keymap.context"))),
             )
             .child(
                 div()
-                    .w(px(140.))
+                    .w(px(SOURCE_WIDTH))
                     .child(SharedString::from(t!("settings_window.keymap.source"))),
             );
         let rows = rows.into_iter().enumerate();
@@ -755,6 +760,13 @@ impl SettingsView {
             .child(header)
             .children(rows)
     }
+}
+
+/// What is wrong with the settings files; a key without a setting is only a note.
+fn problems_of(settings: &SettingsStore) -> Vec<ApiError> {
+    let diagnostics = settings.diagnostics().into_iter();
+    let errors = diagnostics.filter(|found| found.severity == SettingsSeverity::Error);
+    errors.map(|found| found.error).collect()
 }
 
 fn concerns_window(change: &Change) -> bool {
@@ -862,10 +874,10 @@ fn keymap_row(index: usize, row: KeymapRow, theme: &Theme) -> impl IntoElement +
                 .gap_3()
                 .text_sm()
                 .child(div().flex_1().min_w_0().truncate().child(row.title.clone()))
-                .child(div().w(px(200.)).child(shortcut))
+                .child(div().w(px(SHORTCUT_WIDTH)).child(shortcut))
                 .child(
                     div()
-                        .w(px(200.))
+                        .w(px(CONTEXT_WIDTH))
                         .truncate()
                         .text_xs()
                         .text_color(theme.muted_foreground)
@@ -873,7 +885,7 @@ fn keymap_row(index: usize, row: KeymapRow, theme: &Theme) -> impl IntoElement +
                 )
                 .child(
                     div()
-                        .w(px(140.))
+                        .w(px(SOURCE_WIDTH))
                         .truncate()
                         .text_xs()
                         .text_color(theme.muted_foreground)
@@ -917,10 +929,18 @@ impl Render for SettingsView {
             .child(
                 div()
                     .flex()
+                    .items_center()
+                    .gap_4()
                     .px_3()
                     .py_2()
                     .border_b_1()
                     .border_color(theme.border)
+                    .child(
+                        div()
+                            .w(px(SIDEBAR_WIDTH - 12.))
+                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                            .child(SharedString::from(t!("settings_window.title"))),
+                    )
                     .child(
                         div()
                             .id(SETTINGS_SEARCH_ID)
