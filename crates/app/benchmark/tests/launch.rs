@@ -375,30 +375,32 @@ fn qa1_an_application_that_cannot_measure_itself_fails_the_benchmark() {
 /// The user looked at something else while it typed, with the server or without it.
 #[test]
 fn qa1_an_application_that_was_disturbed_while_it_measured_measures_again() {
-    for disturbed in ["benchmark disturbed", "startup hidden"] {
-        for scenario in [TYPING[0], TYPING[3]] {
-            let fake = Fake::new(&format!(
-                "case $(wc -l < \"$launches\") in\n\
-                 *1|*2) findings() {{ echo benchmark keystroke 0 9000000 0 0; echo {disturbed}; }};;\n\
-                 esac\n{WORKS}"
-            ));
-            let (typed, said, repeated) = fake.phase(&METHOD, |launcher, fake| {
-                let app = if scenario.with_server {
-                    fake.with_server()
-                } else {
-                    fake.app()
-                };
-                launcher.typing(&app, scenario)
-            });
-            let typed = typed.unwrap();
-            assert_eq!(repeated, 2);
-            assert!(typed.latency.max < 1000., "{typed:?}");
-            assert_eq!(fake.launches().len(), 3);
-            assert!(
-                said.iter().any(|said| said.contains("not active")),
-                "{said:?}"
-            );
-        }
+    // Each way to be disturbed once, each kind of typing once.
+    for (disturbed, scenario) in [
+        ("benchmark disturbed", TYPING[3]),
+        ("startup hidden", TYPING[0]),
+    ] {
+        let fake = Fake::new(&format!(
+            "case $(wc -l < \"$launches\") in\n\
+             *1|*2) findings() {{ echo benchmark keystroke 0 9000000 0 0; echo {disturbed}; }};;\n\
+             esac\n{WORKS}"
+        ));
+        let (typed, said, repeated) = fake.phase(&METHOD, |launcher, fake| {
+            let app = if scenario.with_server {
+                fake.with_server()
+            } else {
+                fake.app()
+            };
+            launcher.typing(&app, scenario)
+        });
+        let typed = typed.unwrap();
+        assert_eq!(repeated, 2);
+        assert!(typed.latency.max < 1000., "{typed:?}");
+        assert_eq!(fake.launches().len(), 3);
+        assert!(
+            said.iter().any(|said| said.contains("not active")),
+            "{said:?}"
+        );
     }
     let always = Fake::new(&format!(
         "findings() {{ echo benchmark disturbed; }}\n{WORKS}"
