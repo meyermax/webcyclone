@@ -83,9 +83,13 @@ fn ar1_the_application_starts_without_built_in_plugins(cx: &mut TestAppContext) 
     };
     let running = profile.start_with(startup, cx);
     let core = [
+        "Close Other Tabs",
         "Close Tab",
         "Find Action",
+        "Focus Editor",
+        "Go to Next Split",
         "Keep Unsaved Changes",
+        "Move Tab to Next Split",
         "Open Keymap File",
         "Open Settings File",
         "Quit",
@@ -93,6 +97,12 @@ fn ar1_the_application_starts_without_built_in_plugins(cx: &mut TestAppContext) 
         "Save",
         "Save All",
         "Settings",
+        "Shrink Tool Window",
+        "Split and Move Down",
+        "Split and Move Left",
+        "Split and Move Right",
+        "Split and Move Up",
+        "Stretch Tool Window",
     ];
     let catalog = running.app.runner.catalog();
     let titles = catalog.actions(&running.context(), "en").into_iter();
@@ -142,6 +152,8 @@ fn rel1_the_application_starts_without_a_configuration_directory(cx: &mut TestAp
         assert!(messages.iter().any(is_about_file), "{messages:?}");
     }
     running.open_palette();
+    // More actions than rows in sight: the palette finds it.
+    running.type_text("quit");
     assert!(running.found().contains(&"Quit".to_owned()));
 }
 

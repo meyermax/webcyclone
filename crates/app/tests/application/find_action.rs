@@ -103,15 +103,9 @@ fn ui4_the_query_finds_the_best_match_and_enter_runs_it(cx: &mut TestAppContext)
         command("test.other", None),
     ]);
     for (query, found) in [
-        ("oth", &["Test.other", "Toggle Light and Dark Theme"][..]),
-        (
-            "TRE ",
-            &[
-                "Test.tree",
-                "Toggle Project Tree",
-                "Toggle Light and Dark Theme",
-            ],
-        ),
+        // "oth" alone finds "Close Other Tabs" of the editor first (step 10): the word starts there.
+        ("test oth", &["Test.other"][..]),
+        ("TRE ", &["Test.tree", "Toggle Project Tree"]),
         ("tree project", &["Toggle Project Tree"]),
         ("tpt", &["Toggle Project Tree"]),
     ] {
@@ -122,7 +116,7 @@ fn ui4_the_query_finds_the_best_match_and_enter_runs_it(cx: &mut TestAppContext)
         assert_eq!(running.highlighted().as_deref(), Some(found[0]), "{query}");
         running.press("escape");
     }
-    running.run_from_palette("other");
+    running.run_from_palette("test other");
     assert_eq!(take(&log), ["test.other"]);
     assert!(!running.is_palette_open());
 

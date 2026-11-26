@@ -19,6 +19,7 @@ use webcyclone_core::{
 
 use crate::{
     commands::{MainThreadCommands, MainThreadRequests, main_thread_commands},
+    key_contexts,
     themes::THEME_SETTING,
 };
 
@@ -38,12 +39,40 @@ pub const OPEN_KEYMAP_FILE: &str = "ui.open-keymap-file";
 /// Command that opens the settings file of the user, and creates it if there is none (UI-6).
 pub const OPEN_SETTINGS_FILE: &str = "ui.open-settings-file";
 
+/// Command that moves the focus from a tool window to the current editor (UI-2).
+pub const FOCUS_EDITOR: &str = "ui.focus-editor";
+
+/// Commands that make the place of the tool window with the focus bigger and smaller (UI-2).
+pub const STRETCH_TOOL_WINDOW: &str = "ui.stretch-tool-window";
+pub const SHRINK_TOOL_WINDOW: &str = "ui.shrink-tool-window";
+
+/// Commands that move the current editor tab into a new split beside its own one (UI-3).
+pub const SPLIT_AND_MOVE_RIGHT: &str = "ui.split-and-move-right";
+pub const SPLIT_AND_MOVE_LEFT: &str = "ui.split-and-move-left";
+pub const SPLIT_AND_MOVE_UP: &str = "ui.split-and-move-up";
+pub const SPLIT_AND_MOVE_DOWN: &str = "ui.split-and-move-down";
+
+/// Command that moves the current editor tab into the next split, or a new one on the right (UI-3).
+pub const MOVE_TO_NEXT_SPLIT: &str = "ui.move-to-next-split";
+
+/// Command that moves the focus to the tab in front of the next split (UI-3).
+pub const NEXT_SPLIT: &str = "ui.next-split";
+
 /// The commands that the main thread does.
-const MAIN_THREAD: [&str; 4] = [
+const MAIN_THREAD: [&str; 13] = [
     FIND_ACTION,
     OPEN_SETTINGS,
     OPEN_KEYMAP_FILE,
     OPEN_SETTINGS_FILE,
+    FOCUS_EDITOR,
+    STRETCH_TOOL_WINDOW,
+    SHRINK_TOOL_WINDOW,
+    SPLIT_AND_MOVE_RIGHT,
+    SPLIT_AND_MOVE_LEFT,
+    SPLIT_AND_MOVE_UP,
+    SPLIT_AND_MOVE_DOWN,
+    MOVE_TO_NEXT_SPLIT,
+    NEXT_SPLIT,
 ];
 
 const THEME: &str = "theme";
@@ -100,6 +129,29 @@ pub fn plugin(registry: Registry, settings: SettingsStore) -> (Plugin, MainThrea
             action(OPEN_SETTINGS, "commands.open_settings"),
             action(OPEN_KEYMAP_FILE, "commands.open_keymap_file"),
             action(OPEN_SETTINGS_FILE, "commands.open_settings_file"),
+            // Where the focus is in a tool window.
+            action_in(FOCUS_EDITOR, "commands.focus_editor", TOOL_WINDOW),
+            action_in(
+                STRETCH_TOOL_WINDOW,
+                "commands.stretch_tool_window",
+                TOOL_WINDOW,
+            ),
+            action_in(
+                SHRINK_TOOL_WINDOW,
+                "commands.shrink_tool_window",
+                TOOL_WINDOW,
+            ),
+            // Where the focus is in an editor.
+            action_in(
+                SPLIT_AND_MOVE_RIGHT,
+                "commands.split_and_move_right",
+                EDITOR,
+            ),
+            action_in(SPLIT_AND_MOVE_LEFT, "commands.split_and_move_left", EDITOR),
+            action_in(SPLIT_AND_MOVE_UP, "commands.split_and_move_up", EDITOR),
+            action_in(SPLIT_AND_MOVE_DOWN, "commands.split_and_move_down", EDITOR),
+            action_in(MOVE_TO_NEXT_SPLIT, "commands.move_to_next_split", EDITOR),
+            action_in(NEXT_SPLIT, "commands.next_split", EDITOR),
         ],
         strings: vec![StringResource {
             locale: "en".into(),
@@ -178,6 +230,20 @@ fn action(id: &str, title_key: &str) -> Contribution {
     }
     .into()
 }
+
+/// A command without parameters that works where a key context is.
+fn action_in(id: &str, title_key: &str, context: &str) -> Contribution {
+    Command {
+        id: id.into(),
+        title_key: title_key.into(),
+        condition: Some(context.into()),
+        parameters: Vec::new(),
+    }
+    .into()
+}
+
+const TOOL_WINDOW: &str = key_contexts::TOOL_WINDOW;
+const EDITOR: &str = key_contexts::EDITOR;
 
 fn error(code: &str, place: String, message: String, expected: &str, fix: &str) -> ApiError {
     ApiError {

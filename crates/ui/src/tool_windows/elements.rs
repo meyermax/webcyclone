@@ -1,19 +1,41 @@
 //! The elements of a tree or a list: what is loaded, expanded and selected, and the rows that follow
 //! from it. A list is a tree of one level. Nothing here draws or calls a plugin.
 
-use std::collections::{BTreeSet, HashMap, HashSet, hash_map::Entry};
+use std::{
+    collections::{BTreeSet, HashMap, HashSet, hash_map::Entry},
+    ops::Range,
+};
 
 use gpui_kit::SharedString;
-use webcyclone_core::api::tool_windows::{ListItem, ToolWindowEvent, TreeNode};
+use webcyclone_core::api::{
+    icons::Icon,
+    positions,
+    text::{Position as TextPosition, Span},
+    tool_windows::{ListItem, ToolWindowEvent, TreeNode},
+};
 
 use super::load::Load;
 
+/// A label longer than this, in UTF-16 units, is shown in part (`tool-windows.wit`).
+pub(super) const LABEL_LIMIT: u32 = 500;
+/// How much of a long label is shown before its first match.
+const BEFORE_MATCH: u32 = 100;
+/// What stands for the part of a label that is cut off.
+const CUT: &str = "…";
+
 /// A tree node or a list item.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(super) struct Element {
     pub(super) id: SharedString,
     pub(super) label: SharedString,
+    /// The parts of the label that stand out, as byte ranges of `label`.
+    pub(super) matches: Vec<Range<usize>>,
+    /// Shown after the label, in gray.
+    pub(super) detail: Option<SharedString>,
+    pub(super) icon: Option<Icon>,
     pub(super) expandable: bool,
+    /// The plugin wants it expanded until the user collapses it.
+    pub(super) starts_expanded: bool,
 }
 
 /// What a plugin answered for one level. Preparing and freeing a big one takes a while, so it is done
@@ -45,10 +67,18 @@ impl FromIterator<Element> for Level {
 
 impl Level {
     pub(super) fn of_nodes(nodes: Vec<TreeNode>) -> Self {
-        let elements = nodes.into_iter().map(|node| Element {
-            id: node.id.into(),
-            label: single_line(node.label),
-            expandable: node.expandable,
+        let elements = nodes.into_iter().map(|node| {
+            let label = single_line(node.label);
+            let (label, matches) = shown_part(&label, &node.matches);
+            Element {
+                id: node.id.into(),
+                label,
+                matches,
+                detail: node.detail.map(single_line),
+                icon: node.icon,
+                expandable: node.expandable,
+                starts_expanded: node.expanded,
+            }
         });
         elements.collect()
     }
@@ -57,10 +87,49 @@ impl Level {
         let elements = items.into_iter().map(|item| Element {
             id: item.id.into(),
             label: single_line(item.label),
-            expandable: false,
+            ..Element::default()
         });
         elements.collect()
     }
+}
+
+/// What is shown of a label and where its matches are in it, as byte ranges. A label of more than
+/// [`LABEL_LIMIT`] UTF-16 units is cut around its first match, the cut parts are `…`. Matches that are
+/// empty, out of the label or not in order are left out.
+pub(super) fn shown_part(label: &str, matches: &[Span]) -> (SharedString, Vec<Range<usize>>) {
+    let length = positions::utf16_len(label);
+    let mut previous = 0;
+    let matches: Vec<Span> = matches
+        .iter()
+        .filter(|span| {
+            let fits = span.start < span.end && span.end <= length && span.start >= previous;
+            if fits {
+                previous = span.end;
+            }
+            fits
+        })
+        .copied()
+        .collect();
+    let (from, to) = match length > LABEL_LIMIT {
+        false => (0, length),
+        true => {
+            let first = matches.first().map_or(0, |span| span.start);
+            let from = first.saturating_sub(BEFORE_MATCH).min(length - LABEL_LIMIT);
+            (from, from + LABEL_LIMIT)
+        }
+    };
+    let byte = |unit: u32| positions::offset(label, TextPosition::new(0, unit));
+    let (start, end) = (byte(from), byte(to));
+    let before = if start > 0 { CUT } else { "" };
+    let after = if end < label.len() { CUT } else { "" };
+    let shown = format!("{before}{}{after}", &label[start..end]);
+    let shift = before.len();
+    let ranges = matches.iter().filter_map(|span| {
+        let (span_start, span_end) = (span.start.max(from), span.end.min(to));
+        (span_start < span_end)
+            .then(|| byte(span_start) - start + shift..byte(span_end) - start + shift)
+    });
+    (shown.into(), ranges.collect())
 }
 
 /// A row has one line, a name of a file may have several.
@@ -156,6 +225,8 @@ pub(super) struct Elements {
     /// Also the ids of elements that are out of sight or gone: they are expanded again when they are
     /// back.
     expanded: HashSet<SharedString>,
+    /// The elements that the plugin wants expanded and the user collapsed: they stay so.
+    collapsed: HashSet<SharedString>,
     selected: Option<SharedString>,
     rows: Vec<Row>,
     selected_row: Option<usize>,
@@ -172,6 +243,7 @@ impl Elements {
             by_parent: HashMap::new(),
             last_level: 0,
             expanded: HashSet::new(),
+            collapsed: HashSet::new(),
             selected: None,
             rows: Vec::new(),
             selected_row: None,
@@ -245,6 +317,15 @@ impl Elements {
             return;
         };
         let before = state.load.answer(answer);
+        if let Some(level) = state.load.ready() {
+            let wanted = level.elements.iter().filter(|element| {
+                element.starts_expanded
+                    && element.expandable
+                    && !self.collapsed.contains(&element.id)
+            });
+            self.expanded
+                .extend(wanted.map(|element| element.id.clone()));
+        }
         state.find_expanded(&self.expanded);
         if let Some(before) = before {
             self.remove_levels_below(before);
@@ -357,6 +438,7 @@ impl Elements {
         }
         let id = element.id.clone();
         self.expanded.insert(id.clone());
+        self.collapsed.remove(&id);
         let level = self.levels.get_mut(&position.level)?;
         level.expanded.insert(position.index);
         if let Some(children) = self.by_parent.get(&Some(id.clone()))
@@ -373,6 +455,7 @@ impl Elements {
         let position = self.position(row)?;
         let id = self.element(position)?.id.clone();
         self.expanded.remove(&id);
+        self.collapsed.insert(id.clone());
         let level = self.levels.get_mut(&position.level)?;
         level.expanded.remove(&position.index);
         let was_visible = self.selected_row.is_some();

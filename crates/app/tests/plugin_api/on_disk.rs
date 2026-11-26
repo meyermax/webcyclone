@@ -19,8 +19,8 @@ use gpui_kit::{
 };
 use tempfile::TempDir;
 use webcyclone_core::{
-    Calls, CoreServices, KeymapStore, LocalProject, ProjectTrust, ProjectWatcher, Registry,
-    SettingsFiles, SettingsStore, TrustLevel,
+    Calls, CoreServices, KeymapStore, LocalProject, NotificationStore, ProjectTrust,
+    ProjectWatcher, Registry, SettingsFiles, SettingsStore, StatusItems, TrustLevel,
     api::{
         BoxFuture, Handlers, Host, Plugin,
         command_handler::CommandHandler,
@@ -168,6 +168,8 @@ impl OnDisk {
             keymap: keymap.clone(),
             main_thread,
             messages: message_requests,
+            status_items: StatusItems::new(registry.clone()),
+            notifications: NotificationStore::new(registry.clone()),
         };
         let (window, main_window) = cx.update(|cx| {
             gpui_kit::init(cx);

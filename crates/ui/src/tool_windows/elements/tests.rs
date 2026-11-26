@@ -6,6 +6,9 @@ fn level(ids: &[&str]) -> Level {
         id: SharedString::new(id),
         label: SharedString::new(id),
         expandable: id.ends_with('/'),
+        // With `+` the plugin wants it expanded.
+        starts_expanded: id.contains('+'),
+        ..Element::default()
     });
     elements.collect()
 }
@@ -380,7 +383,7 @@ fn pl9_a_node_that_cannot_be_expanded_any_more_is_not() {
     let leaf = Element {
         id: "a/".into(),
         label: "a/".into(),
-        expandable: false,
+        ..Element::default()
     };
     window
         .elements
@@ -547,4 +550,72 @@ fn pl9_there_is_content_when_the_top_level_is_there() {
     assert!(window.elements.has_content(), "a level below failed");
     window.elements.refresh();
     assert!(window.elements.has_content(), "the old content is shown");
+}
+
+/// PL-9: a group the plugin marks `expanded` is shown expanded at once, its children are asked for, and
+/// it stays the way the user leaves it, also after a refresh.
+#[test]
+fn pl9_a_node_that_wants_to_be_expanded_is_until_the_user_collapses_it() {
+    let mut window = Window::new(&[
+        (TOP, &["a+/", "b/", "c+"]),
+        ("a+/", &["a+/x+/", "a+/y"]),
+        ("a+/x+/", &["a+/x+/z"]),
+    ]);
+    assert_eq!(
+        window.rows(),
+        ["-a+/", "  -a+/x+/", "    a+/x+/z", "  a+/y", "+b/", "c+"],
+        "a leaf is never expanded"
+    );
+    assert_eq!(window.take_asked(), [TOP, "a+/", "a+/x+/"]);
+
+    assert_eq!(window.toggle("a+/"), None, "collapsed");
+    assert_eq!(window.rows(), ["+a+/", "+b/", "c+"]);
+    window.elements.refresh();
+    window.answer();
+    assert_eq!(window.rows(), ["+a+/", "+b/", "c+"], "after a refresh too");
+    assert_eq!(window.toggle("a+/"), expanded("a+/"));
+    assert_eq!(window.rows()[..2], ["-a+/", "  -a+/x+/"]);
+}
+
+fn span(start: u32, end: u32) -> Span {
+    Span { start, end }
+}
+
+/// PL-9: the parts of a label that stand out are byte ranges of what is shown, in UTF-16 units of the
+/// contract: Cyrillic and emoji count as one and two.
+#[test]
+fn pl9_the_matches_of_a_label_are_found_in_its_text() {
+    let label = "файл😀name.ts";
+    let (shown, ranges) = shown_part(label, &[span(0, 2), span(4, 6), span(6, 10)]);
+    assert_eq!(shown, label);
+    let parts: Vec<_> = ranges.iter().map(|range| &label[range.clone()]).collect();
+    assert_eq!(parts, ["фа", "😀", "name"]);
+
+    // Out of the label, empty, not in order: left out.
+    let (_, ranges) = shown_part("abc", &[span(1, 1), span(2, 9), span(1, 2), span(0, 1)]);
+    assert_eq!(ranges, vec![1..2_usize; 1]);
+}
+
+/// PL-9: of a label longer than 500 UTF-16 units the part around the first match is shown.
+#[test]
+fn pl9_a_long_label_is_cut_around_its_first_match() {
+    let label = format!("{}needle{}", "a".repeat(700), "b".repeat(700));
+    let (shown, ranges) = shown_part(&label, &[span(700, 706)]);
+    assert!(shown.starts_with('…') && shown.ends_with('…'), "{shown}");
+    let inner = shown.trim_start_matches('…').trim_end_matches('…');
+    assert_eq!(positions::utf16_len(inner), LABEL_LIMIT);
+    assert_eq!(&shown[ranges[0].clone()], "needle");
+    assert!(inner.starts_with(&"a".repeat(100)) && inner[100..].starts_with("needle"));
+
+    // Without matches, the start; a match near the end, the end.
+    let (shown, ranges) = shown_part(&label, &[]);
+    assert!(!shown.starts_with('…') && shown.ends_with('…'));
+    assert!(ranges.is_empty());
+    let (shown, ranges) = shown_part(&label, &[span(1400, 1406)]);
+    assert!(shown.starts_with('…') && !shown.ends_with('…'));
+    assert_eq!(&shown[ranges[0].clone()], "bbbbbb");
+    // A match that is cut is shown in part: from its start, 100 units after the cut, to the end.
+    let (shown, ranges) = shown_part(&label, &[span(650, 1300)]);
+    assert_eq!(ranges.len(), 1);
+    assert_eq!(ranges[0].len(), 400, "{shown}");
 }

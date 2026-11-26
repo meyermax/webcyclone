@@ -38,6 +38,8 @@ pub const OPEN_FILE: &str = "editor.open-file";
 pub const SAVE: &str = "editor.save";
 pub const SAVE_ALL: &str = "editor.save-all";
 pub const CLOSE_TAB: &str = "editor.close-tab";
+/// Closes the tabs in the split of the current one but the current one (UI-3).
+pub const CLOSE_OTHER_TABS: &str = "editor.close-other-tabs";
 /// The answers to a file that changed on the disk while the text had changes: the text stays, and saving
 /// writes it over the disk; or the text of the disk replaces it, which undo takes back.
 pub const KEEP_CHANGES: &str = "editor.keep-changes";
@@ -47,7 +49,9 @@ pub const RELOAD_FROM_DISK: &str = "editor.reload-from-disk";
 /// or closed (ED-5).
 pub const AUTOSAVE: &str = "editor.autosave";
 
-const PATH: &str = "path";
+/// The argument of `editor.open-file`; of `editor.close-tab` too, where it is the name of the document
+/// whose tab is closed, as the close button of the tab says.
+pub(crate) const PATH: &str = "path";
 const LINE: &str = "line";
 const CHARACTER: &str = "character";
 const END_LINE: &str = "end-line";
@@ -163,7 +167,18 @@ fn manifest() -> Manifest {
             ),
             command(SAVE, "commands.save", in_editor, Vec::new()),
             command(SAVE_ALL, "commands.save_all", with_documents, Vec::new()),
-            command(CLOSE_TAB, "commands.close_tab", in_editor, Vec::new()),
+            command(
+                CLOSE_TAB,
+                "commands.close_tab",
+                in_editor,
+                vec![parameter(PATH, ValueKind::Text, false)],
+            ),
+            command(
+                CLOSE_OTHER_TABS,
+                "commands.close_other_tabs",
+                in_editor,
+                Vec::new(),
+            ),
             command(KEEP_CHANGES, "commands.keep_changes", in_editor, Vec::new()),
             command(
                 RELOAD_FROM_DISK,
@@ -256,9 +271,8 @@ impl CommandHandler for EditorCommands {
         Box::pin(async move {
             match command.as_str() {
                 OPEN_FILE => self.open_file(args).await,
-                SAVE | SAVE_ALL | CLOSE_TAB | KEEP_CHANGES | RELOAD_FROM_DISK => {
-                    self.main_thread.run(command, args).await
-                }
+                SAVE | SAVE_ALL | CLOSE_TAB | CLOSE_OTHER_TABS | KEEP_CHANGES
+                | RELOAD_FROM_DISK => self.main_thread.run(command, args).await,
                 _ => Err(unexpected(&command)),
             }
         })

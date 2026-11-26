@@ -9,9 +9,7 @@ use std::{
 };
 
 use async_channel::Receiver;
-use gpui_kit::{
-    AnyWindowHandle, App, Entity, QuitMode, Result, WeakEntity, Window, application, assets::Assets,
-};
+use gpui_kit::{AnyWindowHandle, App, Entity, QuitMode, Result, WeakEntity, Window, application};
 use rust_i18n::t;
 use webcyclone_core::{
     Calls, CoreServices, ErrorCode, KeymapStore, LocalProject, NotConnected, Paths, ProjectTrust,
@@ -25,7 +23,9 @@ use webcyclone_editor::EditorTabs;
 use webcyclone_ui::{
     GpuiRuntime, MainWindow, MainWindowServices, Messages,
     commands::{self, CommandRunner},
-    follow_theme, open_main_window,
+    follow_theme,
+    icons::UiAssets,
+    open_main_window,
     settings_window::{self, OpenFile, SettingsWindowServices},
 };
 
@@ -101,7 +101,8 @@ pub struct Reports {
 /// Runs the application until it quits.
 pub fn run(startup: Startup, reports: Reports) {
     application()
-        .with_assets(Assets)
+        // Our icons, the ones of Lucide we use, and the ones of gpui-kit (UI-5).
+        .with_assets(UiAssets)
         // The rule "closing the last window quits" lives in `start`, the same on every platform.
         .with_quit_mode(QuitMode::Explicit)
         .run(move |cx| {
@@ -232,6 +233,8 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         keymap: keymap.clone(),
         main_thread,
         messages: message_requests,
+        status_items: services.status_items.clone(),
+        notifications: services.notifications.clone(),
     };
     let opened = open_main_window(root.clone(), window_services, cx);
     let (window, main_window) =

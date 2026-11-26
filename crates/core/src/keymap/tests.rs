@@ -751,7 +751,15 @@ fn ui1_the_default_keymaps_have_no_errors() {
 fn ui1_the_default_keymaps_have_the_agreed_commands() {
     let registry = Registry::new();
     let ui = ["ui.find-action", "ui.open-settings"].map(|id| command(id, None));
-    register(&registry, "ui", ui.into());
+    let mut ui: Vec<_> = ui.into();
+    // The tool windows (step 10 of stage 2).
+    let in_tool_windows = [
+        "ui.focus-editor",
+        "ui.stretch-tool-window",
+        "ui.shrink-tool-window",
+    ];
+    ui.extend(in_tool_windows.map(|id| command(id, Some("tool-window"))));
+    register(&registry, "ui", ui);
     register(&registry, "app", vec![command("app.quit", None)]);
     // The documents (step 3 of stage 2): the editor is a part of the core.
     let editor = [
@@ -770,6 +778,11 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
         "ctrl-s editor.save-all",
         "ctrl-f4 editor.close-tab",
         "ctrl-alt-y editor.reload-from-disk",
+        "escape ui.focus-editor",
+        "ctrl-alt-shift-right ui.stretch-tool-window",
+        "ctrl-alt-shift-up ui.stretch-tool-window",
+        "ctrl-alt-shift-left ui.shrink-tool-window",
+        "ctrl-alt-shift-down ui.shrink-tool-window",
     ];
     for (platform, expected) in [
         (
@@ -781,6 +794,11 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
                 "cmd-s editor.save-all",
                 "cmd-w editor.close-tab",
                 "alt-cmd-y editor.reload-from-disk",
+                "escape ui.focus-editor",
+                "ctrl-alt-right ui.stretch-tool-window",
+                "ctrl-alt-up ui.stretch-tool-window",
+                "ctrl-alt-left ui.shrink-tool-window",
+                "ctrl-alt-down ui.shrink-tool-window",
             ][..],
         ),
         (Platform::Windows, windows_linux),

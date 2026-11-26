@@ -12,11 +12,15 @@ use webcyclone_core::{
     api::tool_windows::{ContentKind, Location, ToolWindow},
 };
 use webcyclone_editor::EDITOR_TAB_ID;
-use webcyclone_ui::MAIN_WINDOW_ID;
+use webcyclone_ui::{
+    MAIN_WINDOW_ID,
+    status_bar::STATUS_BAR_ID,
+    stripes::{LEFT_STRIPE_ID, RIGHT_STRIPE_ID, tool_window_button_id},
+};
 
 use crate::{
     harness::{self, Shell},
-    sample::{self, Answer, LIST, TEXT, TOP, TREE, list, text, tool_window, tree},
+    sample::{self, Answer, LIST, TEXT, TOP, TREE, list, text, toggled, tool_window, tree},
 };
 
 pub fn open_with_file(test: &str, cx: &mut TestAppContext) -> Shell {
@@ -27,22 +31,31 @@ pub fn open_with_file(test: &str, cx: &mut TestAppContext) -> Shell {
     shell
 }
 
+/// The columns of buttons are at the edges of the window, the status bar at its bottom, the places of the
+/// tool windows between them and the editors.
 #[gpui_kit::test]
 fn ui2_tool_windows_are_placed_around_the_editor(cx: &mut TestAppContext) {
     let shell = open_with_file("placement", cx);
     let left = shell.panel(TREE, cx).expect("on the left").bounds();
     let right = shell.panel(LIST, cx).expect("on the right").bounds();
     let bottom = shell.panel(TEXT, cx).expect("at the bottom").bounds();
-    let (editor, window) = shell.update(cx, |window, _| {
-        let editor = window.find(EDITOR_TAB_ID).bounds();
-        (editor, window.find(MAIN_WINDOW_ID).bounds())
-    });
-    assert_eq!(left.left(), window.left());
+    let (editor, window, [left_stripe, right_stripe, status_bar]) =
+        shell.update(cx, |window, _| {
+            let editor = window.find(EDITOR_TAB_ID).bounds();
+            let edges = [LEFT_STRIPE_ID, RIGHT_STRIPE_ID, STATUS_BAR_ID];
+            let edges = edges.map(|id| window.find(id).bounds());
+            (editor, window.find(MAIN_WINDOW_ID).bounds(), edges)
+        });
+    assert_eq!(left_stripe.left(), window.left());
+    assert_eq!(left.left(), left_stripe.right());
     assert!(left.right() <= editor.left(), "{left:?} {editor:?}");
     assert!(editor.right() <= right.left(), "{editor:?} {right:?}");
-    assert_eq!(right.right(), window.right());
+    assert_eq!(right.right(), right_stripe.left());
+    assert_eq!(right_stripe.right(), window.right());
     assert!(editor.bottom() <= bottom.top(), "{editor:?} {bottom:?}");
-    assert_eq!(bottom.bottom(), window.bottom());
+    assert_eq!(bottom.bottom(), status_bar.top());
+    assert_eq!(status_bar.bottom(), window.bottom());
+    assert!(left_stripe.bottom() <= status_bar.top() && right_stripe.bottom() <= status_bar.top());
     assert!(left.right() <= bottom.left() && bottom.right() <= right.left());
     for panel in [left, right, bottom, editor] {
         assert!(panel.size.width > px(100.), "{panel:?}");
@@ -224,32 +237,54 @@ fn ui2_toggle_shows_a_hidden_window_that_has_the_focus(cx: &mut TestAppContext) 
     assert!(shell.panel(TREE, cx).is_some() && shell.is_focused(TREE, cx));
 }
 
+/// The button of a window runs its command: it shows the window with the focus, and hides it when it has
+/// the focus. The focus goes back to the editor.
 #[gpui_kit::test]
 fn ui2_a_place_hidden_with_the_mouse_gives_the_focus_back(cx: &mut TestAppContext) {
-    let shell = open_with_file("mouse", cx);
-    for (id, button) in [
-        (TREE, "toggle-dock:Left"),
-        (LIST, "toggle-dock:Right"),
-        (TEXT, "toggle-dock:Bottom"),
-    ] {
+    let contributions = [tree(), list(), text()].map(|window| toggled(window).into());
+    let shell = harness::open_project("mouse", contributions.into(), |_| {}, cx);
+    std::fs::write(shell.project.join("a.ts"), "let a;\n").unwrap();
+    shell.run("editor.open-file", "path", "a.ts", cx).unwrap();
+    for id in [TREE, LIST, TEXT] {
+        let button = tool_window_button_id(id);
         shell.focus(id, cx);
-        shell.update(cx, |window, cx| window.click(button, cx));
+        shell.update(cx, |window, cx| window.click(button.clone(), cx));
         shell.settle(cx);
         assert!(shell.panel(id, cx).is_none(), "{id}");
         assert!(
             !shell.is_focused(id, cx),
             "{id}: the focus is in what is shown"
         );
-        shell.toggle(id, cx);
-        assert!(shell.panel(id, cx).is_some() && shell.is_focused(id, cx));
-        // Without the focus in it the button only hides and shows.
-        for is_shown in [false, true] {
-            shell.run("editor.open-file", "path", "a.ts", cx).unwrap();
-            shell.update(cx, |window, cx| window.click(button, cx));
-            shell.settle(cx);
-            assert_eq!(shell.panel(id, cx).is_some(), is_shown, "{id}");
-        }
+        assert!(is_editor_focused(&shell, "a.ts", cx), "{id}");
+        shell.update(cx, |window, cx| window.click(button.clone(), cx));
+        shell.settle(cx);
+        assert!(
+            shell.panel(id, cx).is_some() && shell.is_focused(id, cx),
+            "{id}"
+        );
+        // Without the focus in it the button gives it the focus, as the command does.
+        shell.run("editor.open-file", "path", "a.ts", cx).unwrap();
+        shell.update(cx, |window, cx| window.click(button.clone(), cx));
+        shell.settle(cx);
+        assert!(
+            shell.panel(id, cx).is_some() && shell.is_focused(id, cx),
+            "{id}"
+        );
     }
+    let name = |id: &str| format!("sample.toggle-{}", id.trim_start_matches("sample."));
+    let expected: Vec<_> = [TREE, LIST, TEXT]
+        .iter()
+        .flat_map(|id| [name(id), name(id), name(id)])
+        .collect();
+    assert_eq!(shell.sample.take_commands(), expected);
+}
+
+fn is_editor_focused(shell: &Shell, path: &str, cx: &mut TestAppContext) -> bool {
+    let tab = shell.tab(path, cx).expect("it is open");
+    shell.update(cx, |window, cx| {
+        let editor = tab.read(cx).editor().read(cx);
+        gpui_kit::Focusable::focus_handle(editor, cx).is_focused(window)
+    })
 }
 
 /// The edge of a place is dragged until it closes. The tabs of the bottom stay, and with them the focus
@@ -302,32 +337,36 @@ fn ui3_a_click_on_a_tab_brings_it_to_the_front(cx: &mut TestAppContext) {
     }
 }
 
-/// Its tabs are the way to it.
+/// A place shows one window at a time, the titles of the others are tabs above it; the button of one that
+/// is not in front brings it there, also when the place is hidden.
 #[gpui_kit::test]
 fn ui2_a_click_on_a_tab_of_the_hidden_bottom_shows_it(cx: &mut TestAppContext) {
     let second = tool_window("sample.second", Location::Bottom, ContentKind::Text);
     let second = ToolWindow {
         title_key: "tool_windows.text".into(),
-        ..second
+        ..toggled(second)
     };
-    let contributions = vec![text().into(), second.into()];
+    let contributions = vec![toggled(text()).into(), second.into()];
     let shell = harness::open(contributions, |_| {}, cx);
     assert!(shell.panel(TEXT, cx).is_some());
-    shell.update(cx, |window, cx| window.click("toggle-dock:Bottom", cx));
-    shell.settle(cx);
-    assert!(shell.panel(TEXT, cx).is_none());
     let strip = tabs(&shell, cx);
-    assert_eq!(strip.len(), 2);
-    for tab in &strip {
-        assert_eq!(tab.selected(), Some(false), "nothing is in front");
-    }
-
+    assert_eq!(strip.len(), 2, "both titles are above the place");
     click(&shell, strip[1].bounds().center(), cx);
     assert!(shell.panel("sample.second", cx).is_some());
     assert!(shell.panel(TEXT, cx).is_none());
-    // A place that is shown stays so.
-    click(&shell, tabs(&shell, cx)[0].bounds().center(), cx);
-    assert!(shell.panel(TEXT, cx).is_some());
+
+    shell.focus("sample.second", cx);
+    let button = tool_window_button_id("sample.second");
+    shell.update(cx, |window, cx| window.click(button.clone(), cx));
+    shell.settle(cx);
+    assert!(shell.panel("sample.second", cx).is_none(), "hidden");
+    assert!(tabs(&shell, cx).is_empty(), "a hidden place takes no room");
+    shell.update(cx, |window, cx| {
+        window.click(tool_window_button_id(TEXT), cx)
+    });
+    shell.settle(cx);
+    assert!(shell.panel(TEXT, cx).is_some() && shell.is_focused(TEXT, cx));
+    assert!(shell.panel("sample.second", cx).is_none());
 }
 
 #[gpui_kit::test]

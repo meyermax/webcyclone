@@ -4,9 +4,20 @@ name = "Interface"
 [main_window]
 title = "WebCyclone"
 
-[dock]
-collapse = "Collapse"
-expand = "Expand"
+[editor_area]
+close = "Close the tab"
+
+[status_bar]
+title = "Status bar"
+carets = "%{count} carets"
+selected_one = "%{place} (1 char)"
+selected = "%{place} (%{count} chars)"
+caret_tooltip = "Where the caret is: the line and the column"
+line_breaks_tooltip = "The line breaks of the file"
+encoding_tooltip = "The encoding of the file"
+
+[notifications]
+close = "Close the notification"
 
 [tool_windows]
 loading = "Loading…"
@@ -31,6 +42,15 @@ find_action = "Find Action"
 open_settings = "Settings"
 open_keymap_file = "Open Keymap File"
 open_settings_file = "Open Settings File"
+focus_editor = "Focus Editor"
+stretch_tool_window = "Stretch Tool Window"
+shrink_tool_window = "Shrink Tool Window"
+split_and_move_right = "Split and Move Right"
+split_and_move_left = "Split and Move Left"
+split_and_move_up = "Split and Move Up"
+split_and_move_down = "Split and Move Down"
+move_to_next_split = "Move Tab to Next Split"
+next_split = "Go to Next Split"
 
 [settings]
 theme = "The color theme; empty means the standard look"

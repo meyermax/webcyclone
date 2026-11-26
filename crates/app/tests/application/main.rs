@@ -10,6 +10,7 @@ mod keymap;
 mod scenario;
 mod seams;
 mod settings_window;
+mod splits;
 mod startup;
 mod startup_report;
 mod support;

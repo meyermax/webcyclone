@@ -17,8 +17,8 @@ use std::{
 
 use gpui_kit::{App, Keystroke, QuitMode, Result, TaskExt as _, application, assets::Assets};
 use webcyclone_core::{
-    Calls, KeymapStore, LocalProject, Registry, SettingsFiles, SettingsStore, TrustLevel,
-    api::commands::Argument, current_platform,
+    Calls, KeymapStore, LocalProject, NotificationStore, Registry, SettingsFiles, SettingsStore,
+    StatusItems, TrustLevel, api::commands::Argument, current_platform,
 };
 use webcyclone_editor::{EditorTabs, OPEN_FILE};
 use webcyclone_ui::{
@@ -76,6 +76,8 @@ fn start(is_bench: bool, cx: &mut App) -> Result<()> {
     let set_appearance = |appearance, cx: &App| cx.set_window_appearance(Some(appearance));
     follow_theme(registry.clone(), settings, set_appearance, cx);
     let services = MainWindowServices {
+        status_items: StatusItems::new(registry.clone()),
+        notifications: NotificationStore::new(registry.clone()),
         registry,
         calls: calls.clone(),
         tool_windows: requests,
