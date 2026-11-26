@@ -8,6 +8,7 @@ mod main_window;
 mod messages;
 mod plugin;
 mod runtime;
+pub mod search;
 mod themes;
 mod tool_windows;
 
@@ -16,6 +17,7 @@ pub use main_window::{MAIN_WINDOW_ID, MainWindow, MainWindowServices, open_main_
 pub use messages::{MESSAGE_ID, Message, MessageKind, MessageRequests, Messages, messages};
 pub use plugin::{FIND_ACTION, SELECT_THEME, plugin};
 pub use runtime::GpuiRuntime;
+pub use search::{SearchServices, connect_search};
 pub use themes::{THEME_SETTING, follow_theme};
 pub use tool_windows::{ToolWindowPanel, ToolWindowRequests, tool_window_element_id, tool_windows};
 
@@ -25,4 +27,5 @@ rust_i18n::i18n!("locales", fallback = "en");
 /// Call once, after `gpui_kit::init`.
 pub fn init(cx: &mut gpui_kit::App) {
     tool_windows::init(cx);
+    search::init(cx);
 }

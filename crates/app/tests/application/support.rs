@@ -33,7 +33,7 @@ use webcyclone_core::{
 use webcyclone_editor::EditorTab;
 use webcyclone_ui::{
     ACTION_SHORTCUT_ID, FIND_ACTION, FIND_ACTION_ID, MESSAGE_ID, commands::context_keys,
-    tool_window_element_id,
+    search::inspect, tool_window_element_id,
 };
 
 pub const TOGGLE_TREE: &str = "project-tree.toggle";
@@ -45,6 +45,7 @@ pub const FILE: &str = "src/main.ts";
 /// without it, the others leave out a part (AR-1).
 pub const HAS_TREE: bool = cfg!(feature = "builtin-project-tree");
 pub const HAS_THEMES: bool = cfg!(feature = "builtin-themes");
+pub const HAS_SEARCH: bool = cfg!(feature = "builtin-search");
 
 /// How many plugins have an action: `ui`, `app` and the built-in ones.
 pub fn plugins_with_actions() -> usize {
@@ -363,6 +364,18 @@ impl Running {
         self.press("enter");
     }
 
+    /// The palette of search that is open.
+    pub fn search_palette(&self) -> Option<String> {
+        let cx = self.cx.borrow();
+        let main_window = &self.app.main_window;
+        cx.read(|cx| {
+            if let Some(tab) = inspect::search_everywhere_tab(main_window, cx) {
+                return Some(format!("Search Everywhere: {}", tab.title()));
+            }
+            inspect::find_in_files_options(main_window, cx).map(|_| "Find in Files".into())
+        })
+    }
+
     /// All that a user can see of the application.
     pub fn state(&self) -> State {
         let windows = self.app.registry.all::<ToolWindow>();
@@ -373,6 +386,7 @@ impl Running {
         State {
             context: self.context(),
             palette: self.is_palette_open().then(|| self.found()),
+            search: self.search_palette(),
             tool_windows: windows.filter(|id| self.rows(id).is_some()).collect(),
             tabs: {
                 let cx = self.cx.borrow();
@@ -400,6 +414,8 @@ impl Drop for Running {
 pub struct State {
     context: ContextKeys,
     palette: Option<Vec<String>>,
+    /// Search Everywhere and its tab, or Find in Files.
+    search: Option<String>,
     tool_windows: Vec<String>,
     tabs: usize,
     colors: [Hsla; 2],

@@ -18,6 +18,7 @@ use webcyclone_core::{
 
 use crate::{
     commands::{MainThreadCommands, MainThreadRequests, main_thread_commands},
+    search,
     themes::THEME_SETTING,
 };
 
@@ -44,7 +45,7 @@ pub fn plugin(registry: Registry, settings: SettingsStore) -> (Plugin, MainThrea
         name_key: "plugin.name".into(),
         version: env!("CARGO_PKG_VERSION").into(),
         api_version: VERSION.into(),
-        contributions: vec![
+        contributions: [
             Setting {
                 key: THEME_SETTING.into(),
                 kind: ValueKind::Text,
@@ -71,7 +72,10 @@ pub fn plugin(registry: Registry, settings: SettingsStore) -> (Plugin, MainThrea
                 parameters: Vec::new(),
             }
             .into(),
-        ],
+        ]
+        .into_iter()
+        .chain(search::contributions())
+        .collect(),
         strings: vec![StringResource {
             locale: "en".into(),
             toml: include_str!("../locales/en.toml").into(),
@@ -125,6 +129,7 @@ impl CommandHandler for Ui {
             match command.as_str() {
                 SELECT_THEME => self.select_theme(args).await,
                 FIND_ACTION => self.main_thread.run(command, args).await,
+                _ if search::is_command(&command) => self.main_thread.run(command, args).await,
                 _ => Err(error(
                     "ui.unknown-command",
                     format!("command {command}"),

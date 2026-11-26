@@ -1,0 +1,162 @@
+//! Built-in plugin: what Search Everywhere and Find in Files find in the project (NAV-6, NAV-7, PL-10).
+//!
+//! Of our crates it depends only on `webcyclone-plugin-api` (AR-3, docs/decisions/0019): the files come from
+//! `project.read-directory`, the texts and the rules of `.gitignore` from `documents.read`, the results go to
+//! `search.add`. The palette and the window of results are drawn by the core. Why it is made this way:
+//! `docs/decisions/0028`.
+//!
+//! - The source `search.files` (kind `files`) matches the names of the files, the best first.
+//! - The source `search.text` (kind `text`) looks for a text, a whole word or a regular expression in the
+//!   files, also in what is not saved.
+//! - The background task `search.list` builds the list of files when the plugin is registered; the events
+//!   of the project keep it up to date.
+
+use std::sync::Arc;
+
+use webcyclone_plugin_api::{
+    BoxFuture, Handlers, Host, Plugin,
+    background::BackgroundTask,
+    background_handler::BackgroundHandler,
+    errors::ApiError,
+    listeners::ProjectListener,
+    manifest::{Contribution, Manifest, StringResource},
+    project::ProjectEvent,
+    project_handler::ProjectHandler,
+    search::{SearchKind, SearchQuery, SearchSource},
+    search_handler::SearchHandler,
+};
+
+mod files;
+mod fuzzy;
+mod names;
+mod rules;
+mod tasks;
+mod text;
+
+use files::Files;
+
+/// The source of names of files.
+pub const FILES: &str = "search.files";
+/// The source of the text in files.
+pub const TEXT: &str = "search.text";
+/// The task that builds and updates the list of files.
+pub const LIST: &str = "search.list";
+
+pub fn plugin(host: Host) -> Plugin {
+    let search = Arc::new(Search {
+        host,
+        files: Files::new(),
+    });
+    Plugin {
+        manifest: manifest(),
+        handlers: Handlers {
+            search_handler: Some(search.clone()),
+            background_handler: Some(search.clone()),
+            project_handler: Some(search),
+            ..Handlers::default()
+        },
+    }
+}
+
+fn manifest() -> Manifest {
+    Manifest {
+        id: "search".into(),
+        name_key: "plugin.name".into(),
+        version: env!("CARGO_PKG_VERSION").into(),
+        api_version: "0.2.0".into(),
+        contributions: contributions(),
+        strings: vec![StringResource {
+            locale: "en".into(),
+            toml: include_str!("../locales/en.toml").into(),
+        }],
+    }
+}
+
+fn contributions() -> Vec<Contribution> {
+    vec![
+        SearchSource {
+            id: FILES.into(),
+            kind: SearchKind::Files,
+        }
+        .into(),
+        SearchSource {
+            id: TEXT.into(),
+            kind: SearchKind::Text,
+        }
+        .into(),
+        // The list is there before the first search.
+        BackgroundTask {
+            id: LIST.into(),
+            at_start: true,
+        }
+        .into(),
+        ProjectListener { file_changes: true }.into(),
+    ]
+}
+
+struct Search {
+    host: Host,
+    files: Files,
+}
+
+impl Search {
+    fn start_list(&self, needed: bool) -> Result<(), ApiError> {
+        match needed {
+            true => self.host.background.start(LIST.into()),
+            false => Ok(()), // it works and finds what was written down
+        }
+    }
+}
+
+impl SearchHandler for Search {
+    fn search(&self, source: String, query: SearchQuery) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async move {
+            match source.as_str() {
+                FILES => names::search(&self.files, &self.host, query).await,
+                TEXT => text::search(&self.files, &self.host, query).await,
+                _ => Err(unexpected("search source", &source)),
+            }
+        })
+    }
+}
+
+impl BackgroundHandler for Search {
+    fn run(&self, task: String) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async move {
+            match task.as_str() {
+                LIST => self.files.work(&self.host).await,
+                _ => Err(unexpected("background task", &task)),
+            }
+        })
+    }
+}
+
+/// Within the 50 ms of an event only what happened is written down; the task reads the disk.
+impl ProjectHandler for Search {
+    fn event(&self, event: ProjectEvent) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async move {
+            match event {
+                ProjectEvent::TrustChanged(_) => Ok(()),
+                ProjectEvent::FilesChanged(changes) => {
+                    let needed = self.files.record(changes);
+                    self.start_list(needed)
+                }
+                ProjectEvent::Rescan(paths) => {
+                    let needed = self.files.record_rescan(paths);
+                    self.start_list(needed)
+                }
+            }
+        })
+    }
+}
+
+/// The core calls only what the manifest contributes, so this is a defect of the plugin.
+fn unexpected(what: &str, id: &str) -> ApiError {
+    ApiError {
+        code: "search.unexpected-call".into(),
+        place: format!("plugin search, {what} {id}"),
+        message: "the plugin has nothing for this call".into(),
+        expected: "a call for a contribution of the manifest".into(),
+        fix: "make the manifest and the handlers of the plugin agree".into(),
+    }
+}

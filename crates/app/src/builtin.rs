@@ -12,6 +12,8 @@ type BuiltIn = (&'static str, fn(Host) -> Plugin);
 const PLUGINS: &[BuiltIn] = &[
     #[cfg(feature = "builtin-project-tree")]
     ("project-tree", webcyclone_builtin_project_tree::plugin),
+    #[cfg(feature = "builtin-search")]
+    ("search", webcyclone_builtin_search::plugin),
     #[cfg(feature = "builtin-themes")]
     ("themes", webcyclone_builtin_themes::plugin),
 ];

@@ -7923,6 +7923,7 @@ dependencies = [
  "tempfile",
  "toml 1.2.2+spec-1.1.0",
  "webcyclone-builtin-project-tree",
+ "webcyclone-builtin-search",
  "webcyclone-builtin-themes",
  "webcyclone-control-api",
  "webcyclone-core",
@@ -7943,6 +7944,15 @@ dependencies = [
 name = "webcyclone-builtin-project-tree"
 version = "0.1.0"
 dependencies = [
+ "webcyclone-plugin-api",
+]
+
+[[package]]
+name = "webcyclone-builtin-search"
+version = "0.1.0"
+dependencies = [
+ "ignore",
+ "regex",
  "webcyclone-plugin-api",
 ]
 

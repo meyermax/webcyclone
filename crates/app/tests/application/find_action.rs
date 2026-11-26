@@ -176,7 +176,6 @@ fn ui4_the_strongest_shortcut_is_shown(cx: &mut TestAppContext) {
         binding("f7", "test.one", None),
         binding("f8", "test.two", None),
     ]);
-    running.open_palette();
     for (command, keys) in [
         // Of the user, over the one of the plugin.
         (TOGGLE_TREE, shown("ctrl-alt-f1")),
@@ -190,8 +189,12 @@ fn ui4_the_strongest_shortcut_is_shown(cx: &mut TestAppContext) {
             shown(&running.shortcut(FIND_ACTION).to_string()),
         ),
     ] {
+        // The list is longer than the palette.
         let title = title(&running, command);
+        running.open_palette();
+        running.type_text(&title);
         assert_eq!(running.shown_shortcut(&title), keys, "{command}");
+        running.press("escape");
     }
     let running = Profile::new().start(cx);
     running.open_palette();

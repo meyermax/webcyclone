@@ -1,0 +1,18 @@
+[package]
+name = "webcyclone-builtin-search"
+description = "Built-in plugin: the files of the project and the text in them for Search Everywhere and Find in Files"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# The rules of `.gitignore`, read from texts that the service `documents` gives: the module `gitignore` only,
+# never the walking of the disk (docs/decisions/0028).
+ignore.workspace = true
+regex.workspace = true
+webcyclone-plugin-api.workspace = true

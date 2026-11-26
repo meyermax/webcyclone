@@ -7,6 +7,7 @@
 mod application;
 pub mod conditions;
 mod fixture;
+pub mod large_project;
 mod measurement;
 mod memory;
 mod numbers;

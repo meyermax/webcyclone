@@ -6,6 +6,7 @@ mod find_action;
 mod interface;
 mod scenario;
 mod seams;
+mod search;
 mod startup;
 mod startup_report;
 mod support;
