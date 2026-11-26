@@ -80,13 +80,17 @@ impl Places {
 }
 
 /// Actions that may leave all as it was, and why.
-const MAY_CHANGE_NOTHING: [(&str, &str); 4] = [
+const MAY_CHANGE_NOTHING: [(&str, &str); 5] = [
     (
         "editor.complete",
         "the project of the test has no language server: the question has no answer (crates/app/tests/lsp)",
     ),
     ("editor.parameter-info", "the same"),
     ("editor.quick-documentation", "the same"),
+    (
+        "editor.previous-error",
+        "without problems it says what Next Highlighted Error says: there are none (crates/app/tests/lsp)",
+    ),
     (
         "lsp.restart",
         "the project of the test has no language server: with a TypeScript file open it was looked for \

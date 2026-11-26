@@ -259,7 +259,7 @@ fn ui6_the_window_has_a_page_of_each_plugin_with_its_settings(cx: &mut TestAppCo
     running.open_settings();
     assert_eq!(
         running.pages(),
-        ["Keymap", "Interface", "Editor", "Acme Tools"]
+        pages_with(&["Keymap", "Interface", "Editor", "Acme Tools"])
     );
     assert_eq!(running.shown_settings(), ["ui.theme", INTERVAL]);
     let interval = running.row(INTERVAL);
@@ -272,7 +272,11 @@ fn ui6_the_window_has_a_page_of_each_plugin_with_its_settings(cx: &mut TestAppCo
     // NAV-2: the list of completions while typing, unless the user says otherwise.
     assert_eq!(
         running.shown_settings(),
-        ["editor.autosave", "editor.complete-while-typing"]
+        [
+            "editor.autosave",
+            "editor.complete-while-typing",
+            "editor.format-on-save"
+        ]
     );
 
     running.click_page("Acme Tools");
@@ -285,7 +289,10 @@ fn ui6_the_window_has_a_page_of_each_plugin_with_its_settings(cx: &mut TestAppCo
     // A plugin that goes takes its page with it.
     running.app.registry.unregister("acme").unwrap();
     running.settle();
-    assert_eq!(running.pages(), ["Keymap", "Interface", "Editor"]);
+    assert_eq!(
+        running.pages(),
+        pages_with(&["Keymap", "Interface", "Editor"])
+    );
 }
 
 /// UI-6: the search finds a setting by its description, its key and the name of its plugin.
@@ -314,7 +321,10 @@ fn ui6_the_search_finds_settings_by_description_key_and_plugin(cx: &mut TestAppC
     // The pages say how many of theirs are found.
     running.search("line");
     let pages = running.pages();
-    assert_eq!(pages, ["Keymap", "Interface", "Editor", "Acme Tools"]);
+    assert_eq!(
+        pages,
+        pages_with(&["Keymap", "Interface", "Editor", "Acme Tools"])
+    );
     running.search("");
     assert_eq!(running.shown_settings(), ["ui.theme", INTERVAL]);
 }
@@ -636,10 +646,22 @@ fn ui1_a_conflict_is_seen_in_the_keymap_page(cx: &mut TestAppContext) {
         .iter()
         .map(|(title, keys, _)| format!("{title} {keys}"))
         .collect();
-    assert_eq!(
-        titles,
-        [format!("Find Action {keys}"), format!("Settings {keys}")]
-    );
+    // The keys of the reference that the system takes stay (docs/decisions/0031, 0033).
+    let mut expected = vec![format!("Find Action {keys}"), format!("Settings {keys}")];
+    expected.extend(match webcyclone_core::current_platform() {
+        webcyclone_core::api::keymap::Platform::Macos => {
+            vec!["Show Context Actions alt-enter".to_owned()]
+        }
+        webcyclone_core::api::keymap::Platform::Linux => vec![
+            "Show Usages ctrl-alt-f7".to_owned(),
+            "Reformat Code ctrl-alt-l".to_owned(),
+        ],
+        webcyclone_core::api::keymap::Platform::Windows => Vec::new(),
+    });
+    let mut titles = titles;
+    titles.sort();
+    expected.sort();
+    assert_eq!(titles, expected);
 }
 
 /// UI-1: keys that the system or typing takes are seen in the keymap page.
@@ -730,4 +752,17 @@ fn ui1_an_edit_of_the_keymap_file_counts_without_a_restart(cx: &mut TestAppConte
         running.settings_page().is_some(),
         "the bindings in force stay"
     );
+}
+
+/// The pages of the window: the plugin `lsp` has one of its own (`lsp.node`).
+fn pages_with(pages: &[&str]) -> Vec<String> {
+    let mut pages: Vec<String> = pages.iter().map(|page| (*page).to_owned()).collect();
+    if crate::support::HAS_LSP {
+        let at = pages
+            .iter()
+            .position(|page| page == "Editor")
+            .map_or(0, |at| at + 1);
+        pages.insert(at, "TypeScript Language Server".to_owned());
+    }
+    pages
 }

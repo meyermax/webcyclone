@@ -36,7 +36,7 @@ use webcyclone_ui::navigation::{
     TOGGLE_STRUCTURE, inspect::StructureState,
 };
 
-use crate::support::{FILE, OTHER_FILE, Profile, Running};
+use crate::support::{FILE, HAS_LSP, OTHER_FILE, Profile, Running};
 
 const MENU: &str = "\
 class Меню {
@@ -451,6 +451,17 @@ fn nav7_enter_in_file_structure_puts_the_caret_on_the_symbol_and_back_returns(
 fn ar4_file_structure_without_a_provider_says_so(cx: &mut TestAppContext) {
     let running = project().start(cx);
     running.open_file(FILE);
+    if HAS_LSP {
+        // The plugin of step 7 gives the structure of TypeScript; here it has no server to ask.
+        running.press_shortcut(FILE_STRUCTURE);
+        assert_eq!(
+            running.note_of(FILE_STRUCTURE_NOTE_ID).as_deref(),
+            Some("Cannot get the structure: the TypeScript language server is not running")
+        );
+        running.press("escape");
+        running.app.registry.unregister("lsp").unwrap();
+        running.settle();
+    }
     running.press_shortcut(FILE_STRUCTURE);
     assert_eq!(running.file_structure(), Some(Vec::new()));
     assert_eq!(
@@ -466,6 +477,10 @@ fn ar4_file_structure_without_a_provider_says_so(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn ar4_a_slow_provider_keeps_nothing_waiting(cx: &mut TestAppContext) {
     let running = project().start(cx);
+    if HAS_LSP {
+        // The provider of the test is the only one: the plugin of step 7 would answer first.
+        running.app.registry.unregister("lsp").unwrap();
+    }
     let (answer, held) = async_channel::unbounded();
     let asked = running.provide_symbols(Some(held));
     running.open_file(FILE);
@@ -681,6 +696,10 @@ fn ui2_enter_and_a_double_click_in_structure_go_to_the_symbol(cx: &mut TestAppCo
 #[gpui_kit::test]
 fn ui2_structure_without_a_provider_says_why(cx: &mut TestAppContext) {
     let running = project().start(cx);
+    if HAS_LSP {
+        // The plugin of step 7 gives the structure of TypeScript.
+        running.app.registry.unregister("lsp").unwrap();
+    }
     running.open_file(FILE);
     running.press_shortcut(TOGGLE_STRUCTURE);
     assert_eq!(

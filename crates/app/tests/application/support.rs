@@ -700,6 +700,7 @@ impl Running {
         let theme = self.theme();
         // Not inside the record: its temporaries live until its end, and others borrow the context too.
         let asks = self.cx.borrow().has_pending_prompt();
+        let tools = self.tools();
         State {
             context: self.context(),
             palette: self.is_palette_open().then(|| self.found()),
@@ -739,7 +740,29 @@ impl Running {
             clipboard: self.clipboard(),
             place: self.place(),
             navigation: self.navigation_palette(),
+            tools,
         }
+    }
+
+    /// What the tools of the language show at the caret of the open documents (step 7): what they said,
+    /// a list to choose from, the field of a new name.
+    pub fn tools(&self) -> Vec<String> {
+        let cx = self.cx.borrow();
+        cx.read(|cx| {
+            let tabs = self.app.tabs.read(cx);
+            let documents = [FILE, OTHER_FILE].into_iter();
+            let assists = documents
+                .filter_map(|path| tabs.document(path))
+                .filter_map(|document| webcyclone_editor::assist_of(document, cx));
+            let mut tools = Vec::new();
+            for assist in assists {
+                let assist = assist.read(cx);
+                tools.extend(assist.note());
+                tools.extend(assist.pick_rows());
+                tools.extend(assist.rename_value(cx));
+            }
+            tools
+        })
     }
 
     /// The open documents: name, text, whether they have changes and a conflict with the disk.
@@ -804,6 +827,8 @@ pub struct State {
     place: Option<(String, usize)>,
     /// Recent Files or File Structure.
     navigation: Option<OpenPalette>,
+    /// The list, the note or the field of a tool of the language at the caret.
+    tools: Vec<String>,
 }
 
 // A plugin of the test.

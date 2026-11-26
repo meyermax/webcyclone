@@ -334,3 +334,92 @@ keys = "cmd-f12"
 [[bindings]]
 command = "navigation.toggle-structure"
 keys = "cmd-7"
+
+# The navigation and the edits of the language providers (step 7 of stage 2, docs/decisions/0033).
+
+# OpenIDEA, navigate.declaration (see NOTICE).
+[[bindings]]
+command = "editor.go-to-declaration"
+keys = "cmd-b"
+context = "editor"
+
+# OpenIDEA, navigate.implementation (see NOTICE).
+[[bindings]]
+command = "editor.go-to-implementation"
+keys = "alt-cmd-b"
+context = "editor"
+
+# OpenIDEA, navigate.typeDeclaration (see NOTICE).
+[[bindings]]
+command = "editor.go-to-type-declaration"
+keys = "cmd-shift-b"
+context = "editor"
+
+[[bindings]]
+command = "editor.go-to-type-declaration"
+keys = "ctrl-shift-b"
+context = "editor"
+
+# OpenIDEA, find.usages (see NOTICE).
+[[bindings]]
+command = "editor.find-usages"
+keys = "alt-f7"
+context = "editor"
+
+# OpenIDEA, find.showUsages (see NOTICE).
+[[bindings]]
+command = "editor.show-usages"
+keys = "alt-cmd-f7"
+context = "editor"
+
+# OpenIDEA, refactor.rename (see NOTICE).
+[[bindings]]
+command = "editor.rename"
+keys = "shift-f6"
+context = "editor"
+
+# OpenIDEA, code.showIntentions (see NOTICE).
+[[bindings]]
+command = "editor.show-intentions"
+keys = "alt-enter"
+context = "editor"
+
+# OpenIDEA, code.optimizeImports (see NOTICE).
+[[bindings]]
+command = "editor.optimize-imports"
+keys = "ctrl-alt-o"
+context = "editor"
+
+# OpenIDEA, code.reformat (see NOTICE).
+[[bindings]]
+command = "editor.reformat"
+keys = "alt-cmd-l"
+context = "editor"
+
+# OpenIDEA, navigate.nextError (see NOTICE).
+[[bindings]]
+command = "editor.next-error"
+keys = "f2"
+context = "editor"
+
+# OpenIDEA, navigate.prevError (see NOTICE).
+[[bindings]]
+command = "editor.previous-error"
+keys = "shift-f2"
+context = "editor"
+
+# OpenIDEA, code.showErrorDescription (see NOTICE).
+[[bindings]]
+command = "editor.show-error-description"
+keys = "cmd-f1"
+context = "editor"
+
+# OpenIDEA, toolwindow.problems (see NOTICE).
+[[bindings]]
+command = "editor.toggle-problems"
+keys = "cmd-6"
+
+# OpenIDEA, toolwindow.find (see NOTICE).
+[[bindings]]
+command = "editor.toggle-find"
+keys = "cmd-3"

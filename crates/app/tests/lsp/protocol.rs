@@ -53,7 +53,7 @@ fn nav1_the_first_document_starts_the_server_which_gets_what_is_open(cx: &mut Te
     let completion = &capabilities["textDocument"]["completion"]["completionItem"];
     assert_eq!(completion["insertReplaceSupport"], true);
     assert_eq!(completion["snippetSupport"], false);
-    // Only what the client does: the rest of the features is step 7.
+    // Only what the client does (steps 6 and 7).
     let mut features: Vec<&String> = capabilities["textDocument"]
         .as_object()
         .unwrap()
@@ -62,7 +62,28 @@ fn nav1_the_first_document_starts_the_server_which_gets_what_is_open(cx: &mut Te
     features.sort();
     assert_eq!(
         features,
-        ["completion", "hover", "signatureHelp", "synchronization"]
+        [
+            "codeAction",
+            "completion",
+            "definition",
+            "diagnostic",
+            "documentSymbol",
+            "formatting",
+            "hover",
+            "implementation",
+            "references",
+            "rename",
+            "signatureHelp",
+            "synchronization",
+            "typeDefinition"
+        ]
+    );
+    // The diagnostics come with their tags: unused, deprecated (NAV-5).
+    let diagnostic = &capabilities["textDocument"]["diagnostic"];
+    assert_eq!(diagnostic["tagSupport"], json!({"valueSet": [1, 2]}));
+    assert_eq!(
+        capabilities["textDocument"]["rename"]["prepareSupport"],
+        true
     );
     assert_eq!(server.heard(), Vec::<Value>::new(), "nothing but the hello");
 

@@ -32,3 +32,11 @@ download = "Download"
 trust = "Trust Project"
 start = "Start Again"
 retry = "Try Again"
+
+[rename]
+impossible = "This cannot be renamed: %{reason}"
+not-a-name = "“%{name}” is not a name"
+keyword = "“%{name}” is a reserved word"
+
+[settings]
+node = "The program node that runs Prettier of the project; empty means the one found in PATH"
