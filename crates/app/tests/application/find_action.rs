@@ -48,7 +48,15 @@ fn ui4_the_palette_lists_the_actions_by_their_titles(cx: &mut TestAppContext) {
         found.len() >= expected && titles.starts_with(&found),
         "{found:?}"
     );
-    assert_eq!(running.highlighted(), Some(found[0].clone()));
+    // The editor has no document here: its actions are not available, and the first one that is is
+    // highlighted.
+    let catalog = running.app.runner.catalog();
+    let available = catalog.actions(&running.context(), "en").into_iter();
+    let available: Vec<_> = available.filter(|action| action.is_available).collect();
+    let first = found
+        .iter()
+        .find(|title| available.iter().any(|action| &action.title == *title));
+    assert_eq!(running.highlighted().as_ref(), first);
     running.press("escape");
 
     for (query, is_there) in [
@@ -176,7 +184,6 @@ fn ui4_the_strongest_shortcut_is_shown(cx: &mut TestAppContext) {
         binding("f7", "test.one", None),
         binding("f8", "test.two", None),
     ]);
-    running.open_palette();
     for (command, keys) in [
         // Of the user, over the one of the plugin.
         (TOGGLE_TREE, shown("ctrl-alt-f1")),
@@ -191,7 +198,11 @@ fn ui4_the_strongest_shortcut_is_shown(cx: &mut TestAppContext) {
         ),
     ] {
         let title = title(&running, command);
+        // More actions than rows in sight.
+        running.open_palette();
+        running.type_text(&title);
         assert_eq!(running.shown_shortcut(&title), keys, "{command}");
+        running.press("escape");
     }
     // An action without a shortcut by default.
     let running = Profile::new().start(cx);

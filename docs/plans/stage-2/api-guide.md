@@ -8,7 +8,7 @@
 
 | Служба (`Host`) | Настоящая реализация | Кто делает | До тех пор |
 | --- | --- | --- | --- |
-| `documents` | Слой документа в `crates/editor` | Шаг 3 | `core::NotConnected`: открытых нет, остальное — `host.not-connected` |
+| `documents` | `core::documents::DocumentService`, редакторы — `crates/editor` (`docs/decisions/0024`) | Готово (шаг 3) | — |
 | `processes` | `crates/app` или `core`, на выбор шага | Шаг 6 | `NotConnected` |
 | `downloads` | Там же | Шаг 6 | `NotConnected` |
 | `diagnostics` | `core::DiagnosticsStore` | Готово; читают шаги 7 (редактор, Problems) | — |
@@ -194,7 +194,7 @@ impl DocumentHandler for Mini {
 11. Конфликт с диском — полоса во вкладке, а не уведомление: уведомления — вклады плагинов, их показывает шаг 10, а полоса относится к документу.
 12. Ключ условия `editor-language` (`key_contexts::EDITOR_LANGUAGE`) — язык документа вкладки, `core::language_of`.
 
-Образец поведения — `core::testing::MemoryDocuments`; пункты 5–7, переводы строк, переименование и удаление проверяют сценарии `contract::pl7_…` и `pl6_…`.
+Образец поведения — `core::testing::MemoryDocuments`; пункты 5–7, переводы строк, переименование и удаление проверяют сценарии `contract::pl7_…` и `pl6_…`, на настоящей службе — `crates/app/tests/plugin_api/on_disk.rs` (шаг 3). Изменения файлов на диске сообщает `core::ProjectWatcher`: один на приложение, `Application::watcher`; в тестах на исполнителе GPUI — `ProjectWatcher::without_system` и `saw`, у приложения `Startup::watch_the_disk = false`.
 
 ## Проект: `project-handler`
 
@@ -382,7 +382,7 @@ Find Usages — обычное окно с деревом, скрытое до �
                 .execute("editor.open-file".into(), arguments)
 ```
 
-Рисуют новые поля узла и `open-at-start` шаги 10 и 7: до них они ни на что не влияют. `editor.open-file` получает необязательные параметры и абсолютные пути на шагах 3 и 9; до этого `line` отвергает реестр (`commands.invalid-arguments`).
+Рисуют новые поля узла и `open-at-start` шаги 10 и 7: до них они ни на что не влияют. `editor.open-file` принимает `line`, `character`, `end-line`, `end-character` и абсолютный путь (шаг 3).
 
 ## Строка состояния: `status-bar`
 
@@ -631,5 +631,5 @@ Find Usages — обычное окно с деревом, скрытое до �
 4. Отменённый запрос в учёте плагина не ошибка.
 5. Вклад чужого уровня доверия — `contribution.trust`, плагин не регистрируется целиком.
 6. Модификатор, нажатый дважды, — `shift shift` в `keys`; `core` его разбирает, `ui` распознаёт (`double_tap`, шаг 11), Find Action показывает «⇧ ⇧». Интервал — настройка `ui.double-tap-interval`, 500 мс. Запись и интервал владелец ещё не подтверждал (`0026`). Частью аккорда он не бывает, `fn` не бывает.
-7. Ключи условий: добавлен `editor-language` (`editor-language == typescript`), значение даёт шаг 3.
+7. Ключи условий: добавлен `editor-language` (`editor-language == typescript`), значение — язык документа вкладки (шаг 3).
 8. Сочетания действий этапа 2, которых ещё нет в реестре, — `docs/plans/stage-2/keymap-pending.toml`: станция, которая вносит такое действие, берёт оттуда идентификатор и сочетания (или называет свой идентификатор в отчёте). Сочетание встроенного плагина вносит сам плагин; ядро — в `crates/core/keymaps`. Тест приложения падает, если команда из перечня появилась в реестре, а сочетания остались в перечне.

@@ -34,6 +34,7 @@ fn start_app(project: &str, cx: &mut TestAppContext) -> Started {
     let config = tempfile::tempdir().unwrap();
     let startup = Startup {
         paths: Ok(Paths::new(config.path())),
+        watch_the_disk: false,
         ..Startup::new(PathBuf::from(project))
     };
     let quits = Rc::new(Cell::new(0));

@@ -5,6 +5,7 @@ mod gpui_runtime;
 mod guide;
 mod host;
 mod language;
+mod on_disk;
 mod sample;
 
 use std::{

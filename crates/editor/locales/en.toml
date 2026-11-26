@@ -3,3 +3,24 @@ name = "Editor"
 
 [commands]
 open_file = "Open File"
+save = "Save"
+save_all = "Save All"
+close_tab = "Close Tab"
+keep_changes = "Keep Unsaved Changes"
+reload_from_disk = "Reload from Disk"
+
+[settings]
+autosave = "Save the documents when the window loses the focus and when their tab is left or closed"
+
+[tab]
+conflict = "The file changed on the disk, and the editor has changes that are not saved."
+keep_changes = "Keep Mine"
+reload_from_disk = "Take from the Disk"
+deleted = "The file is not on the disk any more. Saving writes it again."
+
+[close]
+title = "Save the changes of %{name}?"
+question = "If you do not save them, they are lost."
+save = "Save"
+discard = "Do Not Save"
+cancel = "Cancel"

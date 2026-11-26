@@ -1,49 +1,182 @@
-//! What the editor adds through the extension points: the plugin `editor`.
+//! What the editor adds through the extension points: the plugin `editor`, with the service `documents`.
 
 use std::sync::Arc;
 
-use async_channel::Sender;
 use webcyclone_core::{
-    LocalProject,
+    Calls, LocalProject, ProjectPaths, Runtime, SettingsStore,
     api::{
         BoxFuture, Handlers, Plugin, VERSION,
         command_handler::CommandHandler,
         commands::{Argument, Command, Parameter},
         errors::ApiError,
         manifest::{Manifest, StringResource},
+        settings::Setting,
+        text::{Position, Range},
         values::{Value, ValueKind},
     },
+    documents::{
+        DocumentService, DocumentStore, disk,
+        editorconfig::{DEFAULT_INDENTATION, EditorConfigs},
+    },
+};
+use webcyclone_ui::{
+    Messages,
+    commands::{MainThreadCommands, MainThreadRequests, main_thread_commands},
+    key_contexts,
 };
 
 use crate::{
-    file,
-    tabs::{self, TabRequest, TabRequests},
+    document::Opened,
+    requests::{self, Asker, EditorRequest, EditorRequests, WindowEditors},
 };
 
-/// Command that opens a file of the project in a tab or brings its tab to the front. The argument
-/// `path` is relative to the root of the project, as in `project.read-directory`.
+/// Command that opens a file in a tab or brings its tab to the front. The argument `path` is relative to
+/// the root of the project or absolute; `line`, `character`, `end-line` and `end-character` select a
+/// place (`text.wit`).
 pub const OPEN_FILE: &str = "editor.open-file";
+/// Commands of the document in the editor that has the focus or had it last.
+pub const SAVE: &str = "editor.save";
+pub const SAVE_ALL: &str = "editor.save-all";
+pub const CLOSE_TAB: &str = "editor.close-tab";
+/// The answers to a file that changed on the disk while the text had changes: the text stays, and saving
+/// writes it over the disk; or the text of the disk replaces it, which undo takes back.
+pub const KEEP_CHANGES: &str = "editor.keep-changes";
+pub const RELOAD_FROM_DISK: &str = "editor.reload-from-disk";
+
+/// The setting: whether documents are saved when the window loses the focus and when their tab is left
+/// or closed (ED-5).
+pub const AUTOSAVE: &str = "editor.autosave";
 
 const PATH: &str = "path";
+const LINE: &str = "line";
+const CHARACTER: &str = "character";
+const END_LINE: &str = "end-line";
+const END_CHARACTER: &str = "end-character";
 
-/// The plugin for this project, and the requests for [`EditorTabs`](crate::EditorTabs).
-pub fn plugin(project: Arc<LocalProject>) -> (Plugin, TabRequests) {
-    let (tabs, requests) = tabs::requests();
-    let manifest = Manifest {
+/// The plugin of the editor and what goes with it.
+pub struct EditorPlugin {
+    pub plugin: Plugin,
+    /// The service `documents` of the host.
+    pub documents: DocumentService,
+    /// For [`EditorTabs::serve`](crate::EditorTabs::serve).
+    pub window: ForWindow,
+}
+
+/// What the window that has the editors gets.
+pub struct ForWindow {
+    pub(crate) requests: EditorRequests,
+    pub(crate) main_thread: MainThreadRequests,
+    pub(crate) store: DocumentStore,
+    pub(crate) calls: Calls,
+    pub(crate) paths: Arc<ProjectPaths>,
+    pub(crate) settings: SettingsStore,
+    pub(crate) messages: Messages,
+    pub(crate) editorconfigs: Arc<EditorConfigs>,
+}
+
+/// The plugin for this project. Made before the plugins are registered; the documents are there when the
+/// window serves [`EditorPlugin::window`].
+pub fn plugin(
+    project: Arc<LocalProject>,
+    calls: Calls,
+    runtime: Arc<dyn Runtime>,
+    settings: SettingsStore,
+    messages: Messages,
+) -> EditorPlugin {
+    let (asker, requests) = requests::requests();
+    let (main_thread, main_thread_requests) = main_thread_commands();
+    let store = DocumentStore::new();
+    let paths = project.paths().clone();
+    let editorconfigs = Arc::new(EditorConfigs::new());
+    let documents = DocumentService::new(
+        store.clone(),
+        paths.clone(),
+        calls.clone(),
+        runtime,
+        Arc::new(WindowEditors(asker.clone())),
+    );
+    let handler = EditorCommands {
+        paths: paths.clone(),
+        editorconfigs: editorconfigs.clone(),
+        asker,
+        main_thread,
+    };
+    let plugin = Plugin {
+        manifest: manifest(),
+        handlers: Handlers {
+            command_handler: Some(Arc::new(handler)),
+            ..Handlers::default()
+        },
+    };
+    EditorPlugin {
+        plugin,
+        documents,
+        window: ForWindow {
+            requests,
+            main_thread: main_thread_requests,
+            store,
+            calls,
+            paths,
+            settings,
+            messages,
+            editorconfigs,
+        },
+    }
+}
+
+fn manifest() -> Manifest {
+    let parameter = |name: &str, kind, required| Parameter {
+        name: name.into(),
+        kind,
+        required,
+    };
+    let number = |name| parameter(name, ValueKind::Integer, false);
+    let command = |id: &str, title_key: &str, condition: Option<&str>, parameters| {
+        Command {
+            id: id.into(),
+            title_key: title_key.into(),
+            condition: condition.map(str::to_owned),
+            parameters,
+        }
+        .into()
+    };
+    // What a document is for, where there is one: in an editor, or in a tool window next to them.
+    let in_editor = Some(key_contexts::EDITOR);
+    let with_documents = Some("editor || tool-window");
+    Manifest {
         id: "editor".into(),
         name_key: "plugin.name".into(),
         version: env!("CARGO_PKG_VERSION").into(),
         api_version: VERSION.into(),
         contributions: vec![
-            Command {
-                id: OPEN_FILE.into(),
-                title_key: "commands.open_file".into(),
-                condition: None,
-                parameters: vec![Parameter {
-                    name: PATH.into(),
-                    kind: ValueKind::Text,
-                    required: true,
-                }],
+            command(
+                OPEN_FILE,
+                "commands.open_file",
+                None,
+                vec![
+                    parameter(PATH, ValueKind::Text, true),
+                    number(LINE),
+                    number(CHARACTER),
+                    number(END_LINE),
+                    number(END_CHARACTER),
+                ],
+            ),
+            command(SAVE, "commands.save", in_editor, Vec::new()),
+            command(SAVE_ALL, "commands.save_all", with_documents, Vec::new()),
+            command(CLOSE_TAB, "commands.close_tab", in_editor, Vec::new()),
+            command(KEEP_CHANGES, "commands.keep_changes", in_editor, Vec::new()),
+            command(
+                RELOAD_FROM_DISK,
+                "commands.reload_from_disk",
+                in_editor,
+                Vec::new(),
+            ),
+            Setting {
+                key: AUTOSAVE.into(),
+                kind: ValueKind::Boolean,
+                default: Value::Boolean(true),
+                description_key: "settings.autosave".into(),
+                choices: Vec::new(),
             }
             .into(),
         ],
@@ -51,63 +184,93 @@ pub fn plugin(project: Arc<LocalProject>) -> (Plugin, TabRequests) {
             locale: "en".into(),
             toml: include_str!("../locales/en.toml").into(),
         }],
-    };
-    let handlers = Handlers {
-        command_handler: Some(Arc::new(EditorCommands { project, tabs })),
-        ..Handlers::default()
-    };
-    (Plugin { manifest, handlers }, requests)
+    }
 }
 
 struct EditorCommands {
-    project: Arc<LocalProject>,
-    tabs: Sender<TabRequest>,
+    paths: Arc<ProjectPaths>,
+    editorconfigs: Arc<EditorConfigs>,
+    asker: Asker,
+    main_thread: MainThreadCommands,
 }
 
 impl EditorCommands {
     /// The file is read here, on a background thread; tabs are made in the main one.
-    async fn open_file(&self, path: String) -> Result<(), ApiError> {
-        if self
-            .ask(|answer| TabRequest::Select(path.clone(), answer))
-            .await?
-        {
+    async fn open_file(&self, args: Vec<Argument>) -> Result<(), ApiError> {
+        let (path, place) = arguments(args)?;
+        let name = self.paths.name(&path)?;
+        let asked = format!("command {OPEN_FILE}");
+        let select = |answer| EditorRequest::Select {
+            name: name.clone(),
+            place,
+            answer,
+        };
+        if self.asker.ask(&asked, select).await? {
             return Ok(());
         }
-        let text = file::read(&self.project, &path)?.into();
-        self.ask(|answer| TabRequest::Open(path, text, answer))
-            .await?;
-        Ok(())
+        let file = self.paths.absolute(&name)?;
+        let read = disk::read(&file, &name)?;
+        let properties = self.editorconfigs.properties(&file);
+        let opened = Opened {
+            name,
+            file,
+            read,
+            indent: properties.indent(DEFAULT_INDENTATION),
+            end_of_line: properties.end_of_line,
+        };
+        let open = |answer| EditorRequest::Open {
+            opened: Box::new(opened),
+            place,
+            answer,
+        };
+        self.asker.ask(&asked, open).await
     }
+}
 
-    /// Waits for the main thread.
-    async fn ask<T>(&self, request: impl FnOnce(Sender<T>) -> TabRequest) -> Result<T, ApiError> {
-        let (answer, answers) = async_channel::bounded(1);
-        // A request that cannot be sent is dropped together with the sender of the answer.
-        let _ = self.tabs.try_send(request(answer));
-        answers.recv().await.map_err(|_| ApiError {
-            code: "editor.no-window".into(),
-            place: format!("command {OPEN_FILE}"),
-            message: "there is no window to open a tab in".into(),
-            expected: "an open window of the project".into(),
-            fix: "open the project first".into(),
-        })
+/// The path and the place of `editor.open-file`.
+fn arguments(args: Vec<Argument>) -> Result<(String, Option<Range>), ApiError> {
+    let mut path = None;
+    let mut numbers = std::collections::BTreeMap::new();
+    for Argument { name, value } in args {
+        match (name.as_str(), value) {
+            (PATH, Value::Text(text)) => path = Some(text),
+            (_, Value::Integer(number)) => {
+                numbers.insert(name, u32::try_from(number).unwrap_or_default());
+            }
+            _ => {}
+        }
     }
+    let path = path.ok_or_else(|| unexpected(OPEN_FILE))?;
+    let number = |name: &str| numbers.get(name).copied();
+    let place = number(LINE).map(|line| {
+        let start = Position::new(line, number(CHARACTER).unwrap_or_default());
+        let end = number(END_LINE)
+            .map(|line| Position::new(line, number(END_CHARACTER).unwrap_or_default()));
+        Range::new(start, end.unwrap_or(start))
+    });
+    Ok((path, place))
 }
 
 impl CommandHandler for EditorCommands {
     fn run(&self, command: String, args: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
-            let path = args.into_iter().find(|arg| arg.name == PATH);
-            match (command.as_str(), path.map(|arg| arg.value)) {
-                (OPEN_FILE, Some(Value::Text(path))) => self.open_file(path).await,
-                _ => Err(ApiError {
-                    code: "editor.unexpected-call".into(),
-                    place: format!("command {command}"),
-                    message: "the plugin has no such command or the arguments do not fit".into(),
-                    expected: "a command of the manifest with its arguments".into(),
-                    fix: "make the manifest and the handler agree".into(),
-                }),
+            match command.as_str() {
+                OPEN_FILE => self.open_file(args).await,
+                SAVE | SAVE_ALL | CLOSE_TAB | KEEP_CHANGES | RELOAD_FROM_DISK => {
+                    self.main_thread.run(command, args).await
+                }
+                _ => Err(unexpected(&command)),
             }
         })
+    }
+}
+
+fn unexpected(command: &str) -> ApiError {
+    ApiError {
+        code: "editor.unexpected-call".into(),
+        place: format!("command {command}"),
+        message: "the plugin has no such command or the arguments do not fit".into(),
+        expected: "a command of the manifest with its arguments".into(),
+        fix: "make the manifest and the handler agree".into(),
     }
 }

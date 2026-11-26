@@ -16,7 +16,7 @@ use crate::support::{HAS_THEMES, HAS_TREE, Profile, TOGGLE_THEME, TOGGLE_TREE};
 const PLATFORMS: [Platform; 3] = [Platform::Macos, Platform::Windows, Platform::Linux];
 
 /// Actions without a shortcut by default, and why.
-const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 3] = [
+const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 5] = [
     (
         "ui.open-keymap-file",
         &PLATFORMS,
@@ -31,6 +31,16 @@ const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 3] = [
         "app.quit",
         &[Platform::Windows, Platform::Linux],
         "the system closes the last window with its own (docs/decisions/0018, question 21)",
+    ),
+    (
+        "editor.save",
+        &PLATFORMS,
+        "the keys of saving in the source save all documents: they are the ones of editor.save-all",
+    ),
+    (
+        "editor.keep-changes",
+        &PLATFORMS,
+        "the source has no such action; the bar of a conflict in the tab has a button",
     ),
 ];
 
@@ -168,6 +178,19 @@ fn ui1_every_action_of_the_registry_has_a_shortcut_on_every_platform(cx: &mut Te
             .collect::<Vec<_>>()
     };
     assert_eq!(shown("ui.open-settings"), ["cmd-,"]);
+    // The editor is a part of the core: its keys are in the keymaps of the core (step 3).
+    assert_eq!(shown("editor.save-all"), ["cmd-s"]);
+    assert_eq!(shown("editor.close-tab"), ["cmd-w"]);
+    let windows = keymap_on(Platform::Windows, &registry, cx);
+    let keys: Vec<_> = [
+        "editor.save-all",
+        "editor.close-tab",
+        "editor.reload-from-disk",
+    ]
+    .into_iter()
+    .map(|command| windows.shortcuts(command)[0].to_string())
+    .collect();
+    assert_eq!(keys, ["ctrl-s", "ctrl-f4", "ctrl-alt-y"]);
     if HAS_TREE {
         assert_eq!(shown(TOGGLE_TREE), ["cmd-1"]);
     }

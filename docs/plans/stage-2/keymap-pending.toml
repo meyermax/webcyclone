@@ -17,44 +17,6 @@
 # - note: what part B has to decide.
 
 [[actions]]
-command = "editor.save-all"
-title = "Save All"
-step = 3
-requirement = "ED-5"
-source = "file.save"
-macos = ["cmd-s"]
-windows-linux = ["ctrl-s"]
-note = "The reference saves all documents with these keys; a separate Save has no shortcut there."
-
-[[actions]]
-command = "editor.save"
-title = "Save"
-step = 3
-requirement = "ED-5"
-source = ""
-macos = []
-windows-linux = []
-note = "No shortcut in the reference: its Save is Save All."
-
-[[actions]]
-command = "editor.close-tab"
-title = "Close Tab"
-step = 3
-requirement = "ED-5"
-source = "editor.closeTab"
-macos = ["cmd-w"]
-windows-linux = ["ctrl-f4"]
-
-[[actions]]
-command = "editor.reload-from-disk"
-title = "Reload from Disk"
-step = 3
-requirement = "ED-5"
-source = "file.reloadFromDisk"
-macos = ["alt-cmd-y"]
-windows-linux = ["ctrl-alt-y"]
-
-[[actions]]
 command = "editor.undo"
 title = "Undo"
 step = 4

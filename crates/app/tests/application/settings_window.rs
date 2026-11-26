@@ -256,12 +256,19 @@ fn ui6_the_settings_window_opens_by_its_shortcut_and_from_find_action(cx: &mut T
 fn ui6_the_window_has_a_page_of_each_plugin_with_its_settings(cx: &mut TestAppContext) {
     let running = Profile::new().start(cx).with_acme();
     running.open_settings();
-    assert_eq!(running.pages(), ["Keymap", "Interface", "Acme Tools"]);
+    assert_eq!(
+        running.pages(),
+        ["Keymap", "Interface", "Editor", "Acme Tools"]
+    );
     assert_eq!(running.shown_settings(), ["ui.theme", INTERVAL]);
     let interval = running.row(INTERVAL);
     assert_eq!(interval.value(), Some("500"));
     let description = interval.description().unwrap();
     assert!(description.contains("Shift Shift"), "{description}");
+
+    // ED-5: the documents save themselves unless the user says otherwise.
+    running.click_page("Editor");
+    assert_eq!(running.shown_settings(), ["editor.autosave"]);
 
     running.click_page("Acme Tools");
     assert_eq!(
@@ -273,7 +280,7 @@ fn ui6_the_window_has_a_page_of_each_plugin_with_its_settings(cx: &mut TestAppCo
     // A plugin that goes takes its page with it.
     running.app.registry.unregister("acme").unwrap();
     running.settle();
-    assert_eq!(running.pages(), ["Keymap", "Interface"]);
+    assert_eq!(running.pages(), ["Keymap", "Interface", "Editor"]);
 }
 
 /// UI-6: the search finds a setting by its description, its key and the name of its plugin.
@@ -293,6 +300,7 @@ fn ui6_the_search_finds_settings_by_description_key_and_plugin(cx: &mut TestAppC
         ("theme", &["ui.theme"]),
         ("shift", &[INTERVAL]),
         ("code", &[FORMATTER]),
+        ("loses the focus", &["editor.autosave"]),
         ("nothing like it", &[]),
     ] {
         running.search(query);
@@ -301,7 +309,7 @@ fn ui6_the_search_finds_settings_by_description_key_and_plugin(cx: &mut TestAppC
     // The pages say how many of theirs are found.
     running.search("line");
     let pages = running.pages();
-    assert_eq!(pages, ["Keymap", "Interface", "Acme Tools"]);
+    assert_eq!(pages, ["Keymap", "Interface", "Editor", "Acme Tools"]);
     running.search("");
     assert_eq!(running.shown_settings(), ["ui.theme", INTERVAL]);
 }
@@ -548,6 +556,32 @@ fn ui1_the_keymap_page_lists_the_actions_and_their_keys(cx: &mut TestAppContext)
         "the file of the user and the default: {rows:?}"
     );
     assert_eq!(settings[0].1, "f6", "the strongest first");
+}
+
+/// UI-1, ED-5: the actions of the documents are on the keymap page with the keys of the keymap of the core,
+/// and nothing is wrong with them.
+#[gpui_kit::test]
+fn ui1_the_keymap_page_lists_the_actions_of_the_documents(cx: &mut TestAppContext) {
+    let running = Profile::new().start(cx);
+    running.open_settings();
+    running.click_page("Keymap");
+    for (query, title, command) in [
+        ("save", "Save All", Some("editor.save-all")),
+        ("save", "Save", None),
+        ("close tab", "Close Tab", Some("editor.close-tab")),
+        (
+            "reload",
+            "Reload from Disk",
+            Some("editor.reload-from-disk"),
+        ),
+        ("unsaved", "Keep Unsaved Changes", None),
+    ] {
+        running.search_keymap(query);
+        let keys = command.map(|command| running.shortcut(command).to_string());
+        let keys = keys.unwrap_or_default();
+        let (_, _, issue) = running.keymap_row(title, &keys);
+        assert_eq!(issue, "", "{title}");
+    }
 }
 
 /// UI-1: a conflict is seen in the keymap page on both bindings.

@@ -10,14 +10,16 @@ use std::{
 
 use async_channel::Receiver;
 use gpui_kit::{
-    AnyWindowHandle, App, Entity, QuitMode, Result, Window, application, assets::Assets,
+    AnyWindowHandle, App, Entity, QuitMode, Result, WeakEntity, Window, application, assets::Assets,
 };
 use rust_i18n::t;
 use webcyclone_core::{
     Calls, CoreServices, ErrorCode, KeymapStore, LocalProject, NotConnected, Paths, ProjectTrust,
-    Registry, Runtime, SettingsFiles, SettingsSeverity, SettingsStore, TrustLevel, WATCH_INTERVAL,
+    ProjectWatcher, Registry, Runtime, SettingsFiles, SettingsSeverity, SettingsStore, TrustLevel,
+    WATCH_INTERVAL,
     api::{Host, errors::ApiError},
     current_platform,
+    documents::DocumentService,
 };
 use webcyclone_editor::EditorTabs;
 use webcyclone_ui::{
@@ -43,6 +45,10 @@ pub struct Startup {
     /// Registers the plugins that are not a part of the core; returns the errors of the ones that could
     /// not be registered.
     pub register_plugins: fn(&Registry, &Host) -> Vec<ApiError>,
+    /// Whether the system tells the application about the changes of the files of the project. Without
+    /// it only [`ProjectWatcher::saw`] does: for tests on the executor of GPUI, whose order of tasks a
+    /// thread of the system would break.
+    pub watch_the_disk: bool,
     /// Opens a file of the user, such as the keymap file, for editing.
     pub open_file: OpenFile,
 }
@@ -54,6 +60,7 @@ impl Startup {
             project,
             paths: Paths::of_user(),
             register_plugins: register_builtin_plugins,
+            watch_the_disk: true,
             // The editor opens only the files of the project so far (docs/decisions/0026).
             open_file: Rc::new(|path, _, cx| cx.open_with_system(path)),
         }
@@ -71,6 +78,10 @@ pub struct Application {
     pub runner: CommandRunner,
     pub services: CoreServices,
     pub trust: ProjectTrust,
+    /// The service `documents` (PL-7).
+    pub documents: DocumentService,
+    /// The one watcher of the directory of the project (ED-5, PL-6).
+    pub watcher: ProjectWatcher,
     /// Closed when the files of the user are read for the first time, also if there was something wrong
     /// with them. Nothing is sent.
     pub configuration_read: Receiver<()>,
@@ -123,6 +134,7 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         project,
         paths,
         register_plugins,
+        watch_the_disk,
         open_file,
     } = startup;
     gpui_kit::init(cx);
@@ -137,6 +149,7 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
     let project = Arc::new(project);
     let root = project.resolve("")?;
     let services = CoreServices::new(&calls, &runtime, project.paths().clone());
+    let project_paths = project.paths().clone();
     let paths_of_project = project.paths().clone();
     runtime.spawn(Box::pin(async move { paths_of_project.find_real_root() }));
 
@@ -152,9 +165,16 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
     let (tool_windows, tool_window_requests) = webcyclone_ui::tool_windows(registry.clone());
 
     let (ui, main_thread) = webcyclone_ui::plugin(registry.clone(), settings.clone());
-    let (editor, tabs) = webcyclone_editor::plugin(project.clone());
+    let editor = webcyclone_editor::plugin(
+        project.clone(),
+        calls.clone(),
+        runtime.clone(),
+        settings.clone(),
+        messages.clone(),
+    );
+    let documents = editor.documents.clone();
     let (app, quit_requests) = plugin::plugin();
-    for plugin in [ui, editor, app] {
+    for plugin in [ui, editor.plugin, app] {
         problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     }
     let host = Host {
@@ -167,8 +187,8 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         status_bar: Arc::new(services.status_items.clone()),
         notifications: Arc::new(services.notifications.clone()),
         background: Arc::new(services.background.clone()),
-        // Steps 3 and 6 of stage 2 connect these (docs/plans/stage-2/api-guide.md).
-        documents: Arc::new(NotConnected),
+        documents: Arc::new(documents.clone()),
+        // Step 6 of stage 2 connects these (docs/plans/stage-2/api-guide.md).
         processes: Arc::new(NotConnected),
         downloads: Arc::new(NotConnected),
     };
@@ -195,7 +215,14 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
     keymap_and_settings(settings_window, cx);
     let set_appearance = |appearance, cx: &App| cx.set_window_appearance(Some(appearance));
     follow_theme(registry.clone(), settings.clone(), set_appearance, cx);
-    quit_when_asked(quit, cx);
+    let (watcher, watching) = match watch_the_disk {
+        true => ProjectWatcher::start(project_paths, calls.clone(), runtime.clone()),
+        false => {
+            let watcher =
+                ProjectWatcher::without_system(project_paths, calls.clone(), runtime.clone());
+            (watcher, async_channel::bounded(1).1)
+        }
+    };
 
     let window_services = MainWindowServices {
         registry: registry.clone(),
@@ -211,10 +238,17 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         opened.map_err(|error| error.context(t!("application.no_window").into_owned()))?;
     let tabs = window.update(cx, |_, window, cx| {
         commands::serve(quit_requests, window, cx);
-        EditorTabs::serve(tabs, &main_window, window, cx)
+        EditorTabs::serve(editor.window, Some(&watcher), &main_window, window, cx)
     })?;
+    quit_when_asked(quit, tabs.downgrade(), cx);
 
     messages.not_used(problems);
+    let about_watching = messages.clone();
+    runtime.spawn(Box::pin(async move {
+        if let Ok(Err(error)) = watching.recv().await {
+            about_watching.not_used(vec![error]);
+        }
+    }));
     let project_checked = check_project(root, &messages, runtime.as_ref());
     let configuration_read = read_configuration(&settings, &keymap, &messages, runtime.as_ref());
     let read = &configuration_read;
@@ -231,17 +265,31 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         runner,
         services,
         trust,
+        documents,
+        watcher,
         configuration_read,
         project_checked,
     })
 }
 
-fn quit_when_asked(quit: impl Fn(&App) + 'static, cx: &mut App) {
+/// The documents with changes are saved first, if they save themselves (ED-5).
+fn quit_when_asked(quit: impl Fn(&App) + 'static, tabs: WeakEntity<EditorTabs>, cx: &mut App) {
     let quit = Rc::new(quit);
     let command = {
         let quit = quit.clone();
         move |_, _: &mut Window, cx: &mut App| {
-            quit(cx);
+            let saving = tabs.update(cx, |tabs, cx| tabs.save_before_quitting(cx));
+            match saving.ok().flatten() {
+                Some(saving) => {
+                    let quit = quit.clone();
+                    cx.spawn(async move |cx| {
+                        saving.await;
+                        cx.update(|cx| quit(cx));
+                    })
+                    .detach();
+                }
+                None => quit(cx),
+            }
             Ok(())
         }
     };

@@ -753,7 +753,24 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
     let ui = ["ui.find-action", "ui.open-settings"].map(|id| command(id, None));
     register(&registry, "ui", ui.into());
     register(&registry, "app", vec![command("app.quit", None)]);
-    let windows_linux = &["ctrl-shift-a ui.find-action", "ctrl-alt-s ui.open-settings"];
+    // The documents (step 3 of stage 2): the editor is a part of the core.
+    let editor = [
+        "editor.save-all",
+        "editor.close-tab",
+        "editor.reload-from-disk",
+    ];
+    register(
+        &registry,
+        "editor",
+        editor.map(|id| command(id, None)).into(),
+    );
+    let windows_linux = &[
+        "ctrl-shift-a ui.find-action",
+        "ctrl-alt-s ui.open-settings",
+        "ctrl-s editor.save-all",
+        "ctrl-f4 editor.close-tab",
+        "ctrl-alt-y editor.reload-from-disk",
+    ];
     for (platform, expected) in [
         (
             Platform::Macos,
@@ -761,6 +778,9 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
                 "cmd-shift-a ui.find-action",
                 "cmd-, ui.open-settings",
                 "cmd-q app.quit",
+                "cmd-s editor.save-all",
+                "cmd-w editor.close-tab",
+                "alt-cmd-y editor.reload-from-disk",
             ][..],
         ),
         (Platform::Windows, windows_linux),

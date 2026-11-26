@@ -11,7 +11,7 @@ use webcyclone_core::{
         commands::Command,
         errors::ApiError,
         keymap::{KeyBinding, Platform},
-        project::{DirectoryEntry, EntryKind, Project},
+        project::{ChangeKind, DirectoryEntry, EntryKind, FileChange, Project, ProjectEvent},
         tool_windows::{ContentKind, Location, ToolWindow, ToolWindowEvent, TreeNode},
     },
 };
@@ -59,8 +59,61 @@ fn ar5_the_project_is_a_tree_on_the_left(cx: &mut TestAppContext) {
 
     let points = registry.contributions("project-tree").into_iter();
     let points: Vec<_> = points.map(|(_, point)| point).collect();
-    use ExtensionPoint::{Commands, KeyBindings, ToolWindows};
-    assert_eq!(points, [ToolWindows, Commands, KeyBindings, KeyBindings]);
+    use ExtensionPoint::{Commands, KeyBindings, ProjectListeners, ToolWindows};
+    assert_eq!(
+        points,
+        [
+            ToolWindows,
+            Commands,
+            KeyBindings,
+            KeyBindings,
+            ProjectListeners
+        ]
+    );
+}
+
+/// ED-5: what the watcher of the core saw comes as events of the project, the tree reads again the
+/// directories whose entries came or went.
+#[gpui_kit::test]
+fn ed5_the_tree_reads_again_the_directories_whose_entries_came_or_went(cx: &mut TestAppContext) {
+    let app = application(Path::new("/work"), cx);
+    let file = |path: &str, kind| FileChange {
+        path: path.into(),
+        kind,
+    };
+    let told = |event: ProjectEvent, cx: &mut TestAppContext| {
+        app.calls.project_event(event);
+        cx.run_until_parked();
+        take(&app.log)
+    };
+    let changes = ProjectEvent::FilesChanged(vec![
+        file("src/new.ts", ChangeKind::Created),
+        file("src/deep/gone.ts", ChangeKind::Deleted),
+        file("src/other.ts", ChangeKind::Created),
+        file("README.md", ChangeKind::Changed),
+    ]);
+    assert_eq!(
+        told(changes, cx),
+        [
+            "refresh project-tree.project Some(\"src\")",
+            "refresh project-tree.project Some(\"src/deep\")",
+        ]
+    );
+    let changes = ProjectEvent::FilesChanged(vec![file("src/a.ts", ChangeKind::Changed)]);
+    assert_eq!(told(changes, cx), [""; 0], "the entries are the same");
+    let at_the_top = ProjectEvent::FilesChanged(vec![file("new.ts", ChangeKind::Created)]);
+    assert_eq!(told(at_the_top, cx), ["refresh project-tree.project None"]);
+    let again = ProjectEvent::Rescan(vec!["node_modules/a".into()]);
+    assert_eq!(
+        told(again, cx),
+        [
+            "refresh project-tree.project Some(\"node_modules\")",
+            "refresh project-tree.project Some(\"node_modules/a\")",
+        ]
+    );
+    let everything = ProjectEvent::Rescan(Vec::new());
+    assert_eq!(told(everything, cx), ["refresh project-tree.project None"]);
+    assert_eq!(told(ProjectEvent::TrustChanged(true), cx), [""; 0]);
 }
 
 #[gpui_kit::test]

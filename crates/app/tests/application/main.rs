@@ -2,6 +2,7 @@
 //! scenario of stage 1.
 
 mod benchmark;
+mod documents;
 mod double_tap;
 mod find_action;
 mod interface;

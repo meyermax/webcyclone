@@ -18,3 +18,18 @@ keys = "cmd-,"
 [[bindings]]
 command = "app.quit"
 keys = "cmd-q"
+
+# OpenIDEA, file.save (see NOTICE): there these keys save all documents; a separate Save has none.
+[[bindings]]
+command = "editor.save-all"
+keys = "cmd-s"
+
+# OpenIDEA, editor.closeTab (see NOTICE).
+[[bindings]]
+command = "editor.close-tab"
+keys = "cmd-w"
+
+# OpenIDEA, file.reloadFromDisk (see NOTICE).
+[[bindings]]
+command = "editor.reload-from-disk"
+keys = "alt-cmd-y"
