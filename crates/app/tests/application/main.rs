@@ -4,6 +4,7 @@
 mod benchmark;
 mod documents;
 mod double_tap;
+mod editor_actions;
 mod find_action;
 mod interface;
 mod keymap;

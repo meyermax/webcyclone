@@ -16,7 +16,7 @@ use crate::support::{HAS_THEMES, HAS_TREE, Profile, TOGGLE_THEME, TOGGLE_TREE};
 const PLATFORMS: [Platform; 3] = [Platform::Macos, Platform::Windows, Platform::Linux];
 
 /// Actions without a shortcut by default, and why.
-const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 5] = [
+const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 12] = [
     (
         "ui.open-keymap-file",
         &PLATFORMS,
@@ -41,6 +41,40 @@ const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 5] = [
         "editor.keep-changes",
         &PLATFORMS,
         "the source has no such action; the bar of a conflict in the tab has a button",
+    ),
+    // The actions of the editor (step 4, docs/decisions/0029).
+    (
+        "editor.clone-caret-above",
+        &PLATFORMS,
+        "the source has a double tap of Alt held down with an arrow, the keymap cannot write it \
+         (docs/decisions/0026)",
+    ),
+    ("editor.clone-caret-below", &PLATFORMS, "the same as above"),
+    (
+        "editor.start-new-line",
+        &PLATFORMS,
+        "Shift+Enter of the source types a line break in the editor, and the default keymaps take no \
+         keys from typing (docs/decisions/0026)",
+    ),
+    (
+        "editor.replace-match",
+        &PLATFORMS,
+        "the source has no keys for it; the find panel has a button and Enter in its field",
+    ),
+    (
+        "editor.replace-all",
+        &PLATFORMS,
+        "the source has no keys for it; the find panel has a button",
+    ),
+    (
+        "editor.indent",
+        &PLATFORMS,
+        "Tab indents as typing does, and the default keymaps take no keys from typing",
+    ),
+    (
+        "editor.unindent",
+        &PLATFORMS,
+        "Shift+Tab unindents as typing does, the same as above",
     ),
 ];
 
@@ -216,7 +250,8 @@ fn ui1_every_action_of_the_registry_has_a_shortcut_on_every_platform(cx: &mut Te
 fn ui1_the_shortcuts_that_wait_for_their_actions_are_known(cx: &mut TestAppContext) {
     let registry = registry(cx);
     let pending = pending();
-    assert!(pending.len() >= 80, "{}", pending.len());
+    // The steps that make the actions take their entries out: what is left is checked.
+    assert!(!pending.is_empty());
     let mut commands = BTreeSet::new();
     for entry in &pending {
         let command = &entry.command;

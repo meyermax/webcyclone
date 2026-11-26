@@ -30,7 +30,7 @@ use webcyclone_core::{
         values::Value,
     },
 };
-use webcyclone_editor::{EditorTab, KEEP_OPEN_ID};
+use webcyclone_editor::{EditorTab, KEEP_OPEN_ID, TabState};
 use webcyclone_ui::{
     ACTION_SHORTCUT_ID, FIND_ACTION, FIND_ACTION_ID, MESSAGE_ID,
     commands::context_keys,
@@ -75,8 +75,13 @@ impl Place {
     /// saved, and the file of the one in front changed on the disk meanwhile: every action of the editor
     /// changes something then. The documents do not save themselves, else leaving a tab would save it. The
     /// window itself has the focus only without tabs: the editor in front takes it.
+    ///
+    /// The document in front has [`PROGRAM`] and a state where every action of the editor changes
+    /// something else (docs/decisions/0029): an edit to redo, a text on the clipboard, a search that was
+    /// made and closed, folded regions and a selection that was extended once.
     pub fn start(self, profile: &Rc<Profile>, cx: &TestAppContext) -> Running {
         std::fs::write(profile.settings(), "[editor]\nautosave = false\n").unwrap();
+        std::fs::write(profile.project().join(FILE), PROGRAM).unwrap();
         let running = profile.start(cx);
         if self != Self::Window {
             running.open_file(OTHER_FILE);
@@ -84,6 +89,7 @@ impl Place {
             running.open_file(FILE);
             running.type_text("// mine\n");
             running.write(FILE, "let b;\n");
+            running.prepare_the_editor();
         }
         self.go(&running);
         running
@@ -97,6 +103,40 @@ impl Place {
         }
     }
 }
+
+/// The text of [`FILE`] in the places with tabs: functions in a function, a statement before them, classes,
+/// and a name three times.
+pub const PROGRAM: &str = "\
+function a() {
+  let q = 1;
+  function bee() {
+    if (bee) {
+      bee();
+    }
+  }
+  if (q) {
+    q++;
+  }
+}
+class C {
+  m() {
+    return 1;
+  }
+}
+class D {
+  n() {
+    return 2;
+  }
+}
+let a;
+";
+
+/// The first lines of the regions [`Place::start`] folds, with `// mine` above [`PROGRAM`]: the function
+/// `bee`, the `if` in it, and the class `D`.
+const FOLDED: [usize; 3] = [3, 4, 17];
+
+/// What the clipboard has in the places with tabs.
+pub const CLIPBOARD: &str = "zz-clip";
 
 /// The files of a user and of a project.
 pub struct Profile {
@@ -310,6 +350,62 @@ impl Running {
         self.settle();
     }
 
+    /// The state of the editor in front that [`Place::start`] makes, by what a user does.
+    fn prepare_the_editor(&self) {
+        // An edit that redo makes again.
+        self.execute("editor.duplicate-line", Vec::new());
+        self.execute("editor.undo", Vec::new());
+        self.update(|_, cx| {
+            cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(CLIPBOARD.into()));
+        });
+        // A search for `bee` with the replacement `zz`, closed.
+        let bee = PROGRAM.find("bee").unwrap() + "// mine\n".len();
+        self.select(bee..bee + 3);
+        self.press_shortcut("editor.replace");
+        self.update(|window, cx| window.click(webcyclone_editor::REPLACE_FIELD_ID, cx));
+        self.settle();
+        self.type_text("zz");
+        self.press("escape");
+        // The caret in `bee`, and the selection extended to the name.
+        self.select(bee + 1..bee + 1);
+        self.execute("editor.extend-selection", Vec::new());
+        let editor = self.tab(FILE).unwrap();
+        let editor = self.update(|_, cx| editor.read(cx).editor().clone());
+        self.update(|_, cx| {
+            editor.update(cx, |editor, cx| {
+                for line in FOLDED {
+                    assert!(editor.set_folded(line, true, cx), "line {line} folds");
+                }
+            })
+        });
+        self.settle();
+    }
+
+    /// Selects a range of the editor of [`FILE`].
+    pub fn select(&self, range: std::ops::Range<usize>) {
+        let tab = self.tab(FILE).unwrap();
+        self.update(|_, cx| {
+            let editor = tab.read(cx).editor().clone();
+            editor.update(cx, |editor, cx| editor.set_selected_range(range, cx));
+        });
+        self.settle();
+    }
+
+    /// What the editor of the tab in front looks like.
+    pub fn editor_state(&self) -> Option<TabState> {
+        let cx = self.cx.borrow();
+        cx.read(|cx| {
+            let document = self.app.tabs.read(cx).active_document()?;
+            let name = document.read(cx).name().to_owned();
+            let tab = self.app.tabs.read(cx).tab(&name)?;
+            Some(tab.read(cx).state(cx))
+        })
+    }
+
+    pub fn clipboard(&self) -> Option<String> {
+        self.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()))
+    }
+
     pub fn tab(&self, path: &str) -> Option<Entity<EditorTab>> {
         let cx = self.cx.borrow();
         cx.read(|cx| self.app.tabs.read(cx).tab(path).cloned())
@@ -456,6 +552,8 @@ impl Running {
             dialog: self.update(|window, _| window.try_find(KEEP_OPEN_ID).is_some()),
             settings_window: self.settings_page(),
             opened: self.opened(),
+            editor: self.editor_state(),
+            clipboard: self.clipboard(),
         }
     }
 
@@ -500,6 +598,9 @@ pub struct State {
     settings_window: Option<String>,
     /// The files of the user opened for editing.
     opened: Vec<String>,
+    /// The selections, folds, the find panel and the modes of the editor in front.
+    editor: Option<TabState>,
+    clipboard: Option<String>,
 }
 
 // A plugin of the test.

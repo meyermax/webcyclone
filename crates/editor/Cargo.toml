@@ -22,8 +22,11 @@ gpui-kit = { workspace = true, features = [
     "tree-sitter-tsx",
     "tree-sitter-typescript",
 ] }
+regex.workspace = true
 rust-i18n.workspace = true
 similar.workspace = true
+tree-sitter-scss-modern.workspace = true
+unicode-segmentation.workspace = true
 webcyclone-core.workspace = true
 webcyclone-ui.workspace = true
 
@@ -32,4 +35,5 @@ webcyclone-ui.workspace = true
 lsp-types = "0.97"
 gpui-kit = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
+toml.workspace = true
 webcyclone-core = { workspace = true, features = ["testing"] }

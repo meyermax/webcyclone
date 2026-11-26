@@ -52,6 +52,13 @@ toml = "1"
 # Settings files: the place of every key in the text. The version the GPUI tree already has.
 toml_edit = "0.25.20"
 
+# The editor (docs/decisions/0029): search in a file with regular expressions, the version the GPUI tree
+# already has; the grammar of SCSS that reads Sass maps (ED-1), an exact pin: it is young and has one author.
+regex = "1.13.2"
+tree-sitter-scss-modern = "=0.2.0"
+# Columns of a column selection are grapheme clusters (ED-7). The version the GPUI tree already has.
+unicode-segmentation = "1.13"
+
 # Tests only.
 serde_json = "1"
 tempfile = "3"

@@ -4,7 +4,7 @@ use gpui_kit::{AppContext as _, TestAppContext, test::TestWindowExt as _};
 use webcyclone_app::{Startup, register_builtin_plugins, start};
 use webcyclone_core::{
     ErrorCode, Registry, TrustLevel,
-    api::{Host, errors::ApiError, values::Value},
+    api::{Host, commands::Command, errors::ApiError, values::Value},
 };
 use webcyclone_ui::{FIND_ACTION, THEME_SETTING, tool_window_element_id};
 
@@ -94,16 +94,24 @@ fn ar1_the_application_starts_without_built_in_plugins(cx: &mut TestAppContext) 
         "Save All",
         "Settings",
     ];
+    // The actions of the editor (docs/decisions/0029) are a part of the core too.
+    let registry = &running.app.registry;
+    let editor = webcyclone_editor::editor_actions().into_iter().map(|id| {
+        let entry = registry.find::<Command>(id).unwrap();
+        registry.text("editor", &entry.value.title_key, "en")
+    });
+    let mut core: Vec<String> = core.into_iter().map(str::to_owned).chain(editor).collect();
+    core.sort();
     let catalog = running.app.runner.catalog();
     let titles = catalog.actions(&running.context(), "en").into_iter();
     let mut titles: Vec<_> = titles.map(|action| action.title).collect();
     titles.sort();
     assert_eq!(titles, core, "the actions of the core only");
     running.open_palette();
-    // As many as there are rows in sight.
+    // As many as there are rows in sight, around the highlighted one.
     let found = running.found();
-    let shown = core.iter().take(found.len());
-    assert!(found.len() >= 5 && found.iter().eq(shown), "{found:?}");
+    let in_order = core.windows(found.len()).any(|rows| rows == found);
+    assert!(found.len() >= 5 && in_order, "{found:?}");
     running.press("escape");
     running.open_file(FILE);
     assert!(running.tab(FILE).is_some());
@@ -142,6 +150,7 @@ fn rel1_the_application_starts_without_a_configuration_directory(cx: &mut TestAp
         assert!(messages.iter().any(is_about_file), "{messages:?}");
     }
     running.open_palette();
+    running.type_text("Quit");
     assert!(running.found().contains(&"Quit".to_owned()));
 }
 
