@@ -94,6 +94,8 @@
 
 ## Вопросы владельцу
 
+Ответы — `docs/decisions/0031-owner-decisions-stage-2-in-progress.md`, раздел «Шаг 8»: все четыре подтверждены как сделано.
+
 | № | Вопрос | Сейчас |
 | --- | --- | --- |
 | 1 | Вид Find in Files | Диалог с предпросмотром, как всплывающее окно эталона; окно инструмента Find — backlog |
@@ -141,7 +143,7 @@
 | Двойной Shift открывает Search Everywhere | `nav6_a_double_shift_opens_search_everywhere` (новый) | Из окна и из редактора; повтор при открытой палитре — вкладка «всё» |
 | Команды поиска на странице Keymap окна настроек | `ui1_the_keymap_page_lists_the_commands_of_search` (новый) | Четыре строки с сочетаниями набора, замечаний нет |
 | Сверки раскладки | `ui1_every_action_of_the_registry_has_a_shortcut_on_every_platform`, `ui1_the_shortcuts_that_wait_for_their_actions_are_known` | Проходят |
-| Всё вместе | `sh scripts/ci.sh`; `application` и `builtin` с `SEED` 101, 202, 303 | Все шаги прошли: 977 тестов, 0 упали, 3 пропущены (разовые замеры); с каждым `SEED` — 127 и 49 прошли |
+| Всё вместе | `sh scripts/ci.sh`; `application` и `builtin` с `SEED` 101, 202, 303 | Все шаги прошли: 977 тестов, 0 упали, 3 пропущены (разовые замеры); с каждым `SEED` — 127 и 49 прошли. После второго слияния (`main` тем временем перешёл на cargo-nextest, решение 0031) — снова все шаги, 977 прошли, 3 пропущены |
 | Новые тесты ловят ошибки | Мутации вне репозитория | 7 из 7 пойманы (одна — зависанием теста: предпросмотр без показа перерисовывается без конца) |
 
 **Расхождение, которое я не правил.** `commands.wit` говорит о `editor.open-file` с диапазоном: «it is selected, with the caret at its start». Шаг 3 ставит каретку в конец выделения и проверяет это тестом (`crates/editor/src/tabs.rs`, `crates/editor/tests/documents/files.rs`, `ed7_open_file_selects_a_place_and_takes_absolute_paths`). Код редактора не мой; мои тесты проверяют выделенное место, не каретку. Решить надо одно из двух: текст WIT или поведение редактора.
