@@ -240,7 +240,7 @@ impl Matcher {
             at = usize::from(self.from[index * length + at]);
             places.push(at);
         }
-        places.reverse();
+        // In any order: `positions` sorts them with the places of the other words.
         Some((score, places))
     }
 }

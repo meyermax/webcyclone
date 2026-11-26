@@ -221,6 +221,7 @@ fn nav6_the_files_that_git_ignores_are_not_in_the_list(cx: &mut TestAppContext) 
             (".gitignore", "node_modules/\n*.log\n/dist\n"),
             (".git/info/exclude", "secret.ts\n"),
             (".git/HEAD", "ref: refs/heads/main\n"),
+            (".git/hooks/pre-commit.sample", ""),
             ("node_modules/lib/index.js", ""),
             ("dist/app.js", ""),
             ("src/dist/keep.ts", ""),

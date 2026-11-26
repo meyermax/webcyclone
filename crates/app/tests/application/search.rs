@@ -15,12 +15,16 @@ use webcyclone_core::{
     Registry, SearchResults, TrustLevel,
     api::{
         BoxFuture, Handlers, Host, Plugin,
+        commands::Argument,
         documents::{ActiveEditor, Document, DocumentEdits, DocumentText, Documents},
         errors::ApiError,
         languages::Location,
         manifest::{Manifest, StringResource},
         project::Project,
-        search::{Search as _, SearchKind, SearchQuery, SearchResult, SearchSource, SearchTarget},
+        search::{
+            CommandTarget, Search as _, SearchKind, SearchQuery, SearchResult, SearchSource,
+            SearchTarget,
+        },
         search_handler::SearchHandler,
         text::{Position, Range, Span},
     },
@@ -100,13 +104,26 @@ const FILES: &[(&str, &str)] = &[
         "src/components/MainMenu.tsx",
         "export const MainMenu = () => null;\nexport function menu() { return 'needle'; }\n",
     ),
-    ("docs/guide.md", "# Guide\n\nA NEEDLE in the guide.\n"),
+    (
+        "docs/guide.md",
+        "# Guide\n\nA NEEDLE in the guide.\nneedle again\n",
+    ),
     (".gitignore", "build/\n"),
     ("build/main.js", "needle\n"),
 ];
 
+/// A line far down a file.
+const FAR: u32 = 250;
+
 /// The application with the files, and with the documents from the disk for the search and the preview.
 fn start(profile: &std::rc::Rc<Profile>, cx: &TestAppContext) -> Running {
+    let long: String = (0..300)
+        .map(|line| match line == FAR {
+            true => format!("const line{line} = 'needle';\n"),
+            false => format!("const line{line} = {line};\n"),
+        })
+        .collect();
+    std::fs::write(profile.project().join("src/long.ts"), long).unwrap();
     for (path, text) in FILES {
         let path = profile.project().join(path);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -297,6 +314,23 @@ impl SearchHandler for Symbols {
             if query.text.contains("slow") {
                 return std::future::pending().await;
             }
+            if query.text == "dark" {
+                let theme = Argument::new("theme", "themes.dark");
+                let target = SearchTarget::Command(CommandTarget {
+                    command: "ui.select-theme".into(),
+                    arguments: vec![theme],
+                });
+                let result = SearchResult {
+                    label: "Dark Theme".into(),
+                    matches: Vec::new(),
+                    detail: None,
+                    icon: None,
+                    rank: 0,
+                    target,
+                };
+                self.0.add(query.run, vec![result])?;
+                return Ok(());
+            }
             let found = ["userName", "userId", "User"]
                 .into_iter()
                 .filter(|name| name.to_lowercase().starts_with(&query.text.to_lowercase()))
@@ -387,6 +421,21 @@ fn nav6_the_symbols_come_from_a_source_of_a_plugin(cx: &mut TestAppContext) {
     );
 }
 
+/// A result may be a command with arguments: Enter runs it and closes the palette.
+#[cfg_attr(not(feature = "builtin-themes"), ignore = "needs the themes")]
+#[gpui_kit::test]
+fn nav6_a_result_runs_a_command_with_its_arguments(cx: &mut TestAppContext) {
+    let running = Profile::new().start(cx);
+    register_symbols(&running);
+    running.execute(GO_TO_SYMBOL, Vec::new());
+    running.type_text("dark");
+    assert_eq!(rows(&running, SEARCH_EVERYWHERE_ID), ["Dark Theme"]);
+    running.press("enter");
+    assert_eq!(tab(&running), None, "the palette is closed");
+    assert_eq!(running.setting("ui.theme"), "themes.dark".into());
+    assert_eq!(running.messages(), [""; 0]);
+}
+
 /// The results of the previous query stay while the new ones are slow, and do not blink on every key.
 #[gpui_kit::test]
 fn nav6_the_results_do_not_blink_while_the_user_types(cx: &mut TestAppContext) {
@@ -431,15 +480,22 @@ fn nav7_find_in_files_shows_the_lines_by_files_with_a_preview(cx: &mut TestAppCo
         lines,
         [
             "A NEEDLE in the guide.",
+            "needle again",
             "export function menu() { return 'needle'; }",
+            "const line250 = 'needle';",
             "menu(); // needle",
         ],
         "the files in the order of their paths, what git leaves out is not there"
     );
     assert_eq!(
         label_of(&running, STATUS_ID).as_deref(),
-        Some("3 lines in 3 files")
+        Some("5 lines in 4 files")
     );
+    let marks = || {
+        let cx = running.cx.borrow();
+        cx.read(|cx| inspect::preview_marks(&running.app.main_window, cx))
+            .expect("the dialog is open")
+    };
     let previewed = || {
         let cx = running.cx.borrow();
         cx.read(|cx| {
@@ -454,22 +510,50 @@ fn nav7_find_in_files_shows_the_lines_by_files_with_a_preview(cx: &mut TestAppCo
         place.range,
         Range::new(Position::new(2, 2), Position::new(2, 8))
     );
-    assert_eq!(text, "# Guide\n\nA NEEDLE in the guide.\n");
+    assert_eq!(text, "# Guide\n\nA NEEDLE in the guide.\nneedle again\n");
     assert!(running.update(|window, _| window.try_find(PREVIEW_ID).is_some()));
+    let at = text.find("NEEDLE").unwrap();
+    let marked = at..at + 6;
+    assert_eq!(marks().marked, [marked], "the match is marked");
+
+    // Another line of the same file: the file is not read again, the mark moves.
+    running.press("down");
+    let ((path, place), _) = previewed().expect("the preview follows");
+    assert_eq!(path, "docs/guide.md");
+    assert_eq!(place.range.start, Position::new(3, 0));
+    let at = text.find("needle again").unwrap();
+    let marked = at..at + 6;
+    assert_eq!(marks().marked, [marked]);
 
     running.press("down");
     let ((path, place), _) = previewed().expect("the preview follows");
     assert_eq!(path, "src/components/MainMenu.tsx");
     assert_eq!(place.range.start, Position::new(1, 33));
 
+    // A line far down is in the middle of what is shown.
+    running.press("down");
+    let ((path, place), _) = previewed().expect("the preview follows");
+    assert_eq!(
+        (path.as_str(), place.range.start.line),
+        ("src/long.ts", FAR)
+    );
+    running.settle();
+    let shown = marks().lines.expect("the lines are laid out");
+    let middle = (shown.start + shown.end) / 2;
+    assert!(shown.contains(&(FAR as usize)), "{shown:?}");
+    assert!(middle.abs_diff(FAR as usize) <= 2, "{shown:?}");
+
     // Match case.
     running.press("alt-c");
-    assert_eq!(rows(&running, FIND_IN_FILES_ID).len(), 2);
+    assert_eq!(rows(&running, FIND_IN_FILES_ID).len(), 4);
     running.press("alt-c");
     // A mask.
     click_field(&running, webcyclone_ui::search::MASK_ID);
     running.type_text("*.ts");
-    assert_eq!(rows(&running, FIND_IN_FILES_ID), ["menu(); // needle"]);
+    assert_eq!(
+        rows(&running, FIND_IN_FILES_ID),
+        ["const line250 = 'needle';", "menu(); // needle"]
+    );
     let options = {
         let cx = running.cx.borrow();
         cx.read(|cx| inspect::find_in_files_options(&running.app.main_window, cx))
@@ -478,7 +562,7 @@ fn nav7_find_in_files_shows_the_lines_by_files_with_a_preview(cx: &mut TestAppCo
     // Enter in the field of the query opens the highlighted line.
     click_field(&running, FIND_IN_FILES_ID);
     running.press("enter");
-    assert!(running.tab("src/main.ts").is_some());
+    assert!(running.tab("src/long.ts").is_some());
     assert!(running.update(|window, _| window.try_find(FIND_IN_FILES_ID).is_none()));
     assert_eq!(running.messages(), [""; 0]);
 }

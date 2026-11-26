@@ -205,6 +205,24 @@ pub mod inspect {
         Some((path.to_owned(), location.clone()))
     }
 
+    /// What the preview of Find in Files marks and shows.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct PreviewMarks {
+        /// The match, as byte ranges of the text.
+        pub marked: Vec<std::ops::Range<usize>>,
+        /// The lines in sight, once the editor has laid them out.
+        pub lines: Option<std::ops::Range<usize>>,
+    }
+
+    pub fn preview_marks(main_window: &Entity<MainWindow>, cx: &App) -> Option<PreviewMarks> {
+        let palette = main_window.read(cx).palette::<FindInFiles>()?;
+        let preview = palette.read(cx).preview().read(cx);
+        Some(PreviewMarks {
+            marked: preview.marked(cx),
+            lines: preview.visible_lines(cx),
+        })
+    }
+
     /// The text of the preview, as the editor has it.
     pub fn previewed_text(main_window: &Entity<MainWindow>, cx: &App) -> Option<String> {
         let palette = main_window.read(cx).palette::<FindInFiles>()?;

@@ -29,6 +29,8 @@ pub(crate) struct Preview {
     state: Shown,
     /// The place that is to be shown.
     wanted: Option<Location>,
+    /// The line to put in the middle, and how many frames more to look at it.
+    to_center: Option<(usize, usize)>,
     _reading: Option<Task<()>>,
 }
 
@@ -54,6 +56,7 @@ impl Preview {
             documents,
             state: Shown::Nothing,
             wanted: None,
+            to_center: None,
             _reading: None,
         }
     }
@@ -65,6 +68,22 @@ impl Preview {
                 Some((path, wanted))
             }
             _ => None,
+        }
+    }
+
+    /// What is marked as the match, as byte ranges of the text.
+    pub fn marked(&self, cx: &gpui_kit::App) -> Vec<std::ops::Range<usize>> {
+        match &self.state {
+            Shown::File { marks, .. } => marks.get_ranges(cx),
+            Shown::Nothing | Shown::Reading | Shown::Failed(_) => Vec::new(),
+        }
+    }
+
+    /// The lines that the editor of the preview shows, once it has laid them out.
+    pub fn visible_lines(&self, cx: &gpui_kit::App) -> Option<std::ops::Range<usize>> {
+        match &self.state {
+            Shown::File { editor, .. } => editor.read(cx).visible_row_range(),
+            Shown::Nothing | Shown::Reading | Shown::Failed(_) => None,
         }
     }
 
@@ -91,7 +110,7 @@ impl Preview {
         let same_file = matches!(&self.state, Shown::File { path, .. } if *path == place.path);
         self.wanted = Some(place.clone());
         if same_file {
-            self.mark(window, cx);
+            self.mark(cx);
             return;
         }
         let Some(documents) = self.documents.clone() else {
@@ -128,14 +147,14 @@ impl Preview {
                         Shown::Failed(t!("find_in_files.unreadable", reason = error.message).into())
                     }
                 };
-                this.mark(window, cx);
+                this.mark(cx);
             });
         }));
         cx.notify();
     }
 
     /// Marks the match and puts it in the middle, once the editor knows the size of its lines.
-    fn mark(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn mark(&mut self, cx: &mut Context<Self>) {
         let (
             Shown::File {
                 text,
@@ -158,7 +177,19 @@ impl Preview {
         editor.update(cx, |editor, cx| {
             editor.set_selected_range(range.start..range.start, cx)
         });
-        center_later(editor.clone(), line, FRAMES_TO_CENTER, window);
+        self.to_center = Some((line, FRAMES_TO_CENTER));
+        cx.notify();
+    }
+
+    /// After a frame, when the editor has laid its lines out. The first layout of a new editor may see
+    /// another number of lines than the next ones, so it is done for a few frames.
+    fn center_after_frame(&mut self, cx: &mut Context<Self>) {
+        let (Some((line, frames)), Shown::File { editor, .. }) = (self.to_center, &self.state)
+        else {
+            return;
+        };
+        editor.update(cx, |editor, cx| center(editor, line, cx));
+        self.to_center = (frames > 1).then_some((line, frames - 1));
         cx.notify();
     }
 }
@@ -198,30 +229,22 @@ fn highlighting(language: &str) -> &'static str {
     }
 }
 
-/// After the next frame, when the editor has laid its lines out.
-fn center_later(editor: Entity<EditorState>, line: usize, frames: usize, window: &mut Window) {
-    window.on_next_frame(move |window, cx| {
-        let centered = editor.update(cx, |editor, cx| center(editor, line, cx));
-        if !centered && frames > 1 {
-            center_later(editor, line, frames - 1, window);
-        }
-    });
-}
-
-/// Scrolls so that the line is in the middle of what is seen. `false` before the first layout.
-fn center(editor: &mut EditorState, line: usize, cx: &mut Context<EditorState>) -> bool {
+/// Scrolls so that the line is in the middle of what is seen; nothing before the first layout.
+fn center(editor: &mut EditorState, line: usize, cx: &mut Context<EditorState>) {
     let (Some(height), Some(visible)) = (editor.line_height(), editor.visible_row_range()) else {
-        return false;
+        return;
     };
     let rows = visible.len().max(1);
     let top = line.saturating_sub(rows / 2);
     let y = -(top as f64) * f64::from(f32::from(height));
     editor.set_scroll_y_f64(y, cx);
-    true
 }
 
 impl Render for Preview {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.to_center.is_some() {
+            cx.defer_in(window, |this, _, cx| this.center_after_frame(cx));
+        }
         let note = |text: SharedString| {
             div()
                 .size_full()
