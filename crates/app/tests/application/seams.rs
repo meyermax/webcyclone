@@ -389,10 +389,8 @@ fn qa4_the_texts_of_a_message_are_resources(cx: &mut TestAppContext) {
     running.open_file("missing.ts");
     assert_eq!(
         running.messages(),
-        [
-            "command editor.open-file, file `missing.ts`: there is no such file. \
-             To fix it: correct the path."
-        ]
+        ["document missing.ts: there is no such file. \
+             To fix it: read the directory again: the file was removed or renamed."]
     );
     for (key, text) in [
         ("messages.command_refused", "The action cannot be run"),

@@ -14,7 +14,8 @@ use gpui_kit::{
         ActiveTheme as _, WindowExt as _,
         dialog::DialogEntrance,
         dock::{
-            BasePanelView, DockArea, DockPlacement, DockToggleEvent, PaneRef, PanelId, panel_handle,
+            BasePanel, BasePanelView, DockArea, DockPlacement, DockToggleEvent, PaneRef, PanelId,
+            panel_handle,
         },
     },
     div, px, size,
@@ -187,6 +188,18 @@ impl MainWindow {
         });
         window.focus(&view.focus_handle(cx), cx);
         true
+    }
+
+    /// Closes an editor tab; the focus goes to the one in front.
+    pub fn close_tab<P: BasePanel>(
+        &mut self,
+        tab: Entity<P>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.dock
+            .update(cx, |dock, cx| dock.remove_panel(tab, window, cx));
+        self.focus_center(window, cx);
     }
 
     /// How many editor tabs are open.

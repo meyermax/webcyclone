@@ -151,8 +151,10 @@ impl FindAction {
 
     fn on_query(&mut self, query: &str, cx: &mut Context<Self>) {
         self.query = SharedString::new(query);
-        self.highlighted = None;
         self.find();
+        // The best match that can be run: the list keeps the row it had, which may be another one now.
+        let first = self.shown.iter().find(|action| action.is_available);
+        self.highlighted = first.map(|action| action.id.clone());
         cx.notify();
     }
 

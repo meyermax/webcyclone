@@ -19,6 +19,7 @@ mod call;
 mod commands;
 mod condition;
 mod diagnostics;
+pub mod documents;
 mod error;
 mod fuzzy;
 mod guard;
@@ -44,6 +45,7 @@ pub mod testing;
 mod trust;
 mod updates;
 mod watchdog;
+mod watcher;
 
 pub use background::BackgroundTasks;
 pub use call::{Answer, Call, Calls, Limits, Request};
@@ -75,6 +77,7 @@ pub use status_items::{ShownStatusItem, StatusItems};
 pub use syntax::SyntaxError;
 pub use trust::ProjectTrust;
 pub use updates::Updates;
+pub use watcher::{ChangedFile, FileChanges, ProjectWatcher, WatchedChanges};
 
 /// Identifier of the application in the operating system.
 pub const APP_ID: &str = "dev.webcyclone.app";

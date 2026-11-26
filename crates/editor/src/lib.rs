@@ -1,11 +1,27 @@
-//! Editor tabs. The editor itself is the one of gpui-kit, the layer of documents comes on stage 2.
+//! The layer of documents and the editor tabs (ED-4, ED-5, ED-7, PL-6, PL-7). The editor itself is the one
+//! of gpui-kit, with the patches of `third_party`; the parts without a window are in
+//! `webcyclone_core::documents` (`docs/decisions/0024`).
 
-mod file;
+mod disk_news;
+mod document;
 mod language;
 mod plugin;
+mod requests;
+mod rope;
+mod services;
 mod tab;
 mod tabs;
 
-pub use plugin::{OPEN_FILE, plugin};
-pub use tab::{EDITOR_TAB_ID, EditorTab};
-pub use tabs::{EditorTabs, TabRequests};
+pub use document::{Document, FileFormat};
+pub use plugin::{
+    AUTOSAVE, CLOSE_TAB, EditorPlugin, ForWindow, KEEP_CHANGES, OPEN_FILE, RELOAD_FROM_DISK, SAVE,
+    SAVE_ALL, plugin,
+};
+pub use requests::EditorRequests;
+pub use tab::{
+    CONFLICT_BAR_ID, DELETED_BAR_ID, EDITOR_TAB_ID, EditorTab, KEEP_CHANGES_ID, RELOAD_FROM_DISK_ID,
+};
+pub use tabs::{DISCARD_CHANGES_ID, EditorTabs, KEEP_OPEN_ID, SAVE_CHANGES_ID};
+
+// String resources of this crate (QA-4, docs/decisions/0005).
+rust_i18n::i18n!("locales", fallback = "en");

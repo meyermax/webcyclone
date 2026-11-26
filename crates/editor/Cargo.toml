@@ -1,6 +1,6 @@
 [package]
 name = "webcyclone-editor"
-description = "Editor tabs and splits"
+description = "The layer of documents and the editor tabs"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -22,8 +22,12 @@ gpui-kit = { workspace = true, features = [
     "tree-sitter-tsx",
     "tree-sitter-typescript",
 ] }
+rust-i18n.workspace = true
+similar.workspace = true
 webcyclone-core.workspace = true
 webcyclone-ui.workspace = true
 
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }
+tempfile.workspace = true
+webcyclone-core = { workspace = true, features = ["testing"] }
