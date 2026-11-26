@@ -84,12 +84,29 @@ fn nav3_one_place_opens_and_more_places_are_a_list_at_the_caret(cx: &mut TestApp
 
     running.open_file(FILE);
     running.caret_after(FILE, "let us");
-    *fake.locations.lock().unwrap() =
-        vec![place(FILE, (2, 0), (2, 4)), place(OTHER, (1, 17), (1, 21))];
+    *fake.locations.lock().unwrap() = vec![
+        place(FILE, (2, 0), (2, 4)),
+        place(OTHER, (1, 17), (1, 21)),
+        place(FILE, (1, 4), (1, 8)),
+    ];
     press(&running, GO_TO_IMPLEMENTATION);
-    assert_eq!(pick(&running), ["> src/главная.ts:3", "src/другой.ts:2"]);
+    assert_eq!(
+        pick(&running),
+        ["> src/главная.ts:3", "src/другой.ts:2", "src/главная.ts:2"]
+    );
+    running.press("up");
+    assert_eq!(
+        pick(&running),
+        ["src/главная.ts:3", "src/другой.ts:2", "> src/главная.ts:2"],
+        "around the start"
+    );
+    running.press("up");
     running.press("down");
-    assert_eq!(pick(&running), ["src/главная.ts:3", "> src/другой.ts:2"]);
+    running.press("up");
+    assert_eq!(
+        pick(&running),
+        ["src/главная.ts:3", "> src/другой.ts:2", "src/главная.ts:2"]
+    );
     running.press("enter");
     assert_eq!(
         running.caret_line(OTHER),
@@ -99,7 +116,7 @@ fn nav3_one_place_opens_and_more_places_are_a_list_at_the_caret(cx: &mut TestApp
     // Escape closes the list; nothing found is said.
     running.open_file(FILE);
     press(&running, GO_TO_IMPLEMENTATION);
-    assert_eq!(pick(&running).len(), 2);
+    assert_eq!(pick(&running).len(), 3);
     running.press("escape");
     assert_eq!(pick(&running), Vec::<String>::new());
     *fake.locations.lock().unwrap() = Vec::new();
@@ -489,6 +506,12 @@ fn ed6_reformat_makes_the_edits_in_one_step_and_the_caret_stays(cx: &mut TestApp
 #[gpui_kit::test]
 fn ed6_save_formats_first_when_the_setting_says_so_within_its_limit(cx: &mut TestAppContext) {
     let (running, fake) = started(cx);
+    // Without the setting: saved as it is.
+    running.type_text("w");
+    running.execute("editor.save-all", Vec::new());
+    assert!(fake.take_log().iter().all(|line| !line.contains("format")));
+    assert!(running.file(FILE).contains("let usw"));
+    running.press("backspace");
     let set = running
         .app
         .settings

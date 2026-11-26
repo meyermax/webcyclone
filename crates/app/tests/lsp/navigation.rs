@@ -539,8 +539,13 @@ fn nav4_the_code_actions_know_the_diagnostics_under_the_caret(cx: &mut TestAppCo
         question["params"]["context"]["only"],
         json!(["source.organizeImports"])
     );
-    server.answer(&question["id"], json!([]));
-    assert!(client.result(asked, cx).unwrap().is_none());
+    let organize = json!({"changes": {uri(MAIN): [{"range": lsp_range((0, 0), (0, 0)), "newText": "// imports\n"}]}});
+    server.answer(
+        &question["id"],
+        json!([{"title": "Organize Imports", "kind": "source.organizeImports", "edit": organize}]),
+    );
+    let organized = client.result(asked, cx).unwrap().unwrap();
+    assert_eq!(organized.value[0].kind, CodeActionKind::OrganizeImports);
     let old = calls
         .resolve_code_action(&answer.provider, &document, &answer.value[0].data)
         .unwrap();
