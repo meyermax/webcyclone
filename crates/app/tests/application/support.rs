@@ -153,10 +153,17 @@ impl Profile {
         let cx = cx.new_app();
         let quits = Rc::new(Cell::new(0));
         let counted = quits.clone();
-        let app = cx.update(|cx| start(startup, move |_| counted.set(counted.get() + 1), cx));
+        let file_at_quit = Rc::new(RefCell::new(None));
+        let (seen, file) = (file_at_quit.clone(), self.project().join(FILE));
+        let quit = move |_: &App| {
+            counted.set(counted.get() + 1);
+            *seen.borrow_mut() = std::fs::read_to_string(&file).ok();
+        };
+        let app = cx.update(|cx| start(startup, quit, cx));
         Running {
             app: app.expect("the application starts"),
             quits,
+            file_at_quit,
             cx: RefCell::new(cx),
             _profile: self.clone(),
         }
@@ -167,6 +174,8 @@ pub struct Running {
     pub app: Application,
     /// How many times the application was asked to quit.
     pub quits: Rc<Cell<usize>>,
+    /// What [`FILE`] had on the disk when the application was asked to quit the last time.
+    pub file_at_quit: Rc<RefCell<Option<String>>>,
     pub cx: RefCell<TestAppContext>,
     /// The files are there as long as the application works with them.
     _profile: Rc<Profile>,

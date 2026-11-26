@@ -191,3 +191,21 @@ fn ui1_the_key_context_of_an_editor_has_the_language_of_its_document(cx: &mut Te
         assert!(condition.holds(&context));
     }
 }
+
+/// UI-7: the status bar shows the encoding and the line breaks of the document in front.
+#[gpui_kit::test]
+fn ui7_the_encoding_and_the_line_breaks_of_the_active_document_are_known(cx: &mut TestAppContext) {
+    let desk = desk::open(&[("crlf.ts", CRLF), ("lf.ts", b"let a;\n")], cx);
+    assert!(cx.read(|cx| desk.tabs.read(cx).active_document()).is_none());
+    for (name, line_break) in [("crlf.ts", "CRLF"), ("lf.ts", "LF"), ("crlf.ts", "CRLF")] {
+        desk.open_file(name, cx);
+        let active = cx.read(|cx| desk.tabs.read(cx).active_document()).unwrap();
+        let (shown, format) = cx.read(|cx| {
+            let document = active.read(cx);
+            (document.name().to_owned(), document.format())
+        });
+        assert_eq!(shown, name);
+        assert_eq!(format.line_break.name(), line_break);
+        assert_eq!(format.encoding.name(), "UTF-8");
+    }
+}

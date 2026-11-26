@@ -148,6 +148,12 @@ impl EditorTabs {
         self.by_name.get(path)
     }
 
+    /// The document of the editor that has the focus or had it last: its file, encoding and line breaks
+    /// for the status bar (UI-7).
+    pub fn active_document(&self) -> Option<Entity<Document>> {
+        self.active()
+    }
+
     /// The open documents, by their names.
     pub fn documents(&self) -> Vec<(&str, &Entity<Document>)> {
         let mut documents: Vec<_> = self
@@ -934,8 +940,8 @@ impl EditorTabs {
 /// The edits that take back `edits` of `before`: ranges of the text after them.
 fn back(before: &Rope, edits: &[(Offsets<usize>, String)]) -> Vec<(Offsets<usize>, String)> {
     let mut sorted: Vec<_> = edits.iter().collect();
-    // At one offset the insertions come first, in their order.
-    sorted.sort_by_key(|(offsets, _)| (offsets.start, !offsets.is_empty()));
+    // What starts at one offset is one piece of the text after them, whatever the order inside.
+    sorted.sort_by_key(|(offsets, _)| offsets.start);
     let mut shift = 0isize;
     let mut back = Vec::with_capacity(edits.len());
     for (offsets, new_text) in sorted {

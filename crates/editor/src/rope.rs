@@ -43,12 +43,8 @@ pub(crate) fn offset(rope: &Rope, position: Position, has_carriage_return: bool)
     let start_utf16 = rope.offset_to_offset_utf16(start);
     let end_utf16 = rope.offset_to_offset_utf16(end);
     let wanted = (start_utf16 + position.character as usize).min(end_utf16);
-    let offset = rope.offset_utf16_to_offset(wanted);
-    // Inside a pair of surrogates: the character it belongs to.
-    if rope.offset_to_offset_utf16(offset) > wanted {
-        return rope.floor_char_boundary(offset.saturating_sub(1));
-    }
-    offset
+    // Inside a pair of surrogates the rope gives the start of the character, as the contract wants.
+    rope.offset_utf16_to_offset(wanted)
 }
 
 pub(crate) fn range(rope: &Rope, offsets: Offsets<usize>, has_carriage_return: bool) -> Range {

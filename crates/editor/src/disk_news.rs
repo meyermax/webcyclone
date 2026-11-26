@@ -92,15 +92,7 @@ pub(crate) fn edits(old: &str, new: &str) -> Vec<(Offsets<usize>, String)> {
             continue;
         }
         let range = old_starts[old_lines.start]..old_starts[old_lines.end];
-        let text = new_lines[new_range].concat();
-        // Neighbours are one edit: two edits at one place would be an overlap.
-        match edits.last_mut() {
-            Some((last, last_text)) if last.end == range.start => {
-                last.end = range.end;
-                last_text.push_str(&text);
-            }
-            _ => edits.push((range, text)),
-        }
+        edits.push((range, new_lines[new_range].concat()));
     }
     edits
 }

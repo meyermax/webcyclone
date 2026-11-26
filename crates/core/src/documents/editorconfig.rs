@@ -193,12 +193,10 @@ impl Raw {
         }
     }
 
+    /// `unset` takes back what a weaker file said: like every value that is not one of the property, it
+    /// is not used.
     fn get(&self, key: &str) -> Option<&str> {
-        // `unset` takes back what a weaker file said.
-        self.0
-            .get(key)
-            .map(String::as_str)
-            .filter(|value| *value != "unset")
+        self.0.get(key).map(String::as_str)
     }
 
     fn resolve(&self) -> Properties {
@@ -557,6 +555,12 @@ mod tests {
             resolve(&[("indent_size", "tab"), ("tab_width", "3")]),
             indent(3, false, 3)
         );
+        let mut raw = Raw::default();
+        raw.extend(&[
+            ("indent_size".into(), "tab".into()),
+            ("tab_width".into(), "3".into()),
+        ]);
+        assert_eq!(raw.resolve().indent_size, Some(IndentSize::Columns(3)));
         assert_eq!(
             resolve(&[("indent_size", "2"), ("tab_width", "8")]),
             indent(2, false, 8)
@@ -588,7 +592,10 @@ mod tests {
             fs::write(path, text).unwrap();
         };
         // Above the root: never read.
-        write(".editorconfig", "[*]\nindent_size = 7\nend_of_line = cr\n");
+        write(
+            ".editorconfig",
+            "[*]\nindent_size = 7\nend_of_line = cr\ntab_width = 9\n",
+        );
         write(
             "project/.editorconfig",
             "# comment\nroot = true\n\n[*]\nindent_style = space\nindent_size = 4\n\
@@ -615,6 +622,11 @@ mod tests {
             }
         );
         assert_eq!(at("project/main.ts").end_of_line, Some(LineBreak::Lf));
+        assert_eq!(
+            at("project/main.ts").tab_width,
+            Some(4),
+            "not the one above the root"
+        );
         assert_eq!(at("elsewhere.ts").indent_size, Some(IndentSize::Columns(7)));
 
         // What was read is kept until it is forgotten.
