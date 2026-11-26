@@ -1,12 +1,18 @@
-# Default shortcuts of the commands of the core on macOS.
+# Default shortcuts of the commands of the core on macOS (UI-1).
 #
 # How to add one: docs/plans/stage-1/report-step-3.md. A plugin, a built-in one too, contributes the
-# shortcuts of its commands itself.
+# shortcuts of its commands itself. The shortcuts of the actions of stage 2 that are not in the registry
+# yet are in docs/plans/stage-2/keymap-pending.toml.
 
 # OpenIDEA, navigate.findAction (see NOTICE).
 [[bindings]]
 command = "ui.find-action"
 keys = "cmd-shift-a"
+
+# OpenIDEA, file.settings (see NOTICE).
+[[bindings]]
+command = "ui.open-settings"
+keys = "cmd-,"
 
 # The convention of the system.
 [[bindings]]

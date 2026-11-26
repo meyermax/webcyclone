@@ -2,10 +2,13 @@
 //! scenario of stage 1.
 
 mod benchmark;
+mod double_tap;
 mod find_action;
 mod interface;
+mod keymap;
 mod scenario;
 mod seams;
+mod settings_window;
 mod startup;
 mod startup_report;
 mod support;

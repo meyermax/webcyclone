@@ -1,0 +1,801 @@
+# Shortcuts of the actions of stage 2 that are not in the registry yet (UI-1).
+#
+# Step 11, part A, made the mechanism and bound every command that the registry has. This list is for
+# part B: when an action of another step is in the registry, its shortcuts move from here into
+# crates/core/keymaps (or into the contributions of its plugin) and the entry is removed. A test of
+# crates/app (`keymap.rs`) parses every entry and fails when the command of one is in the registry.
+#
+# - command: the id that is proposed; the step that makes the action names it, and part B follows it.
+# - title: what the action does, for people. It is not a text of the interface: the plugin of the action
+#   has its own.
+# - source: the action of the keymap data of OpenIDEA (commit 5006e1934da26a991b6369120aef39681755a997,
+#   directory src/platform/keymaps, see NOTICE), or "system" for a convention of the platforms.
+# - macos, windows-linux: the keys in the syntax of the keymap file, the highest priority first. Empty:
+#   the source has none. macOS writes Shift with a key that is not a letter as the character it types
+#   (`cmd-_`, not `cmd-shift--`): that is what the system reports. Mouse buttons and gestures of the
+#   source are left out.
+# - note: what part B has to decide.
+
+[[actions]]
+command = "editor.save-all"
+title = "Save All"
+step = 3
+requirement = "ED-5"
+source = "file.save"
+macos = ["cmd-s"]
+windows-linux = ["ctrl-s"]
+note = "The reference saves all documents with these keys; a separate Save has no shortcut there."
+
+[[actions]]
+command = "editor.save"
+title = "Save"
+step = 3
+requirement = "ED-5"
+source = ""
+macos = []
+windows-linux = []
+note = "No shortcut in the reference: its Save is Save All."
+
+[[actions]]
+command = "editor.close-tab"
+title = "Close Tab"
+step = 3
+requirement = "ED-5"
+source = "editor.closeTab"
+macos = ["cmd-w"]
+windows-linux = ["ctrl-f4"]
+
+[[actions]]
+command = "editor.reload-from-disk"
+title = "Reload from Disk"
+step = 3
+requirement = "ED-5"
+source = "file.reloadFromDisk"
+macos = ["alt-cmd-y"]
+windows-linux = ["ctrl-alt-y"]
+
+[[actions]]
+command = "editor.undo"
+title = "Undo"
+step = 4
+requirement = "ED-2"
+source = "system"
+macos = ["cmd-z"]
+windows-linux = ["ctrl-z"]
+note = "A convention of the systems; the reference has no data for it."
+
+[[actions]]
+command = "editor.redo"
+title = "Redo"
+step = 4
+requirement = "ED-2"
+source = "system"
+macos = ["cmd-shift-z"]
+windows-linux = ["ctrl-shift-z"]
+note = "A convention of the systems; the reference has no data for it."
+
+[[actions]]
+command = "editor.cut"
+title = "Cut"
+step = 4
+requirement = "ED-2"
+source = "system"
+macos = ["cmd-x"]
+windows-linux = ["ctrl-x"]
+note = "A convention of the systems."
+
+[[actions]]
+command = "editor.copy"
+title = "Copy"
+step = 4
+requirement = "ED-2"
+source = "system"
+macos = ["cmd-c"]
+windows-linux = ["ctrl-c"]
+note = "A convention of the systems."
+
+[[actions]]
+command = "editor.paste"
+title = "Paste"
+step = 4
+requirement = "ED-2"
+source = "system"
+macos = ["cmd-v"]
+windows-linux = ["ctrl-v"]
+note = "A convention of the systems."
+
+[[actions]]
+command = "editor.select-all"
+title = "Select All"
+step = 4
+requirement = "ED-2"
+source = "system"
+macos = ["cmd-a"]
+windows-linux = ["ctrl-a"]
+note = "A convention of the systems."
+
+[[actions]]
+command = "editor.find"
+title = "Find"
+step = 4
+requirement = "ED-3"
+source = "find.inFile"
+macos = ["cmd-f"]
+windows-linux = ["ctrl-f"]
+
+[[actions]]
+command = "editor.replace"
+title = "Replace"
+step = 4
+requirement = "ED-3"
+source = "find.replaceInFile"
+macos = ["cmd-r"]
+windows-linux = ["ctrl-r"]
+
+[[actions]]
+command = "editor.find-next"
+title = "Find Next"
+step = 4
+requirement = "ED-3"
+source = "find.next"
+macos = ["cmd-g"]
+windows-linux = ["f3", "ctrl-l"]
+
+[[actions]]
+command = "editor.find-previous"
+title = "Find Previous"
+step = 4
+requirement = "ED-3"
+source = "find.previous"
+macos = ["cmd-shift-g"]
+windows-linux = ["shift-f3", "ctrl-shift-l"]
+
+[[actions]]
+command = "editor.extend-selection"
+title = "Extend Selection"
+step = 4
+requirement = "ED-2"
+source = "code.extendSelection"
+macos = ["alt-up"]
+windows-linux = ["ctrl-w"]
+
+[[actions]]
+command = "editor.shrink-selection"
+title = "Shrink Selection"
+step = 4
+requirement = "ED-2"
+source = "code.shrinkSelection"
+macos = ["alt-down"]
+windows-linux = ["ctrl-shift-w"]
+
+[[actions]]
+command = "editor.toggle-column-selection"
+title = "Column Selection Mode"
+step = 4
+requirement = "ED-2"
+source = "editor.toggleColumnSelection"
+macos = ["cmd-*"]
+windows-linux = ["alt-shift-insert"]
+note = "macOS: Shift with 8 is written as the character it types."
+
+[[actions]]
+command = "editor.select-next-occurrence"
+title = "Add Selection for Next Occurrence"
+step = 4
+requirement = "ED-2"
+source = "code.addCaretNextOccurrence"
+macos = ["ctrl-g"]
+windows-linux = ["alt-j"]
+
+[[actions]]
+command = "editor.select-all-occurrences"
+title = "Select All Occurrences"
+step = 4
+requirement = "ED-2"
+source = "code.selectAllOccurrences"
+macos = ["ctrl-cmd-g"]
+windows-linux = ["ctrl-alt-shift-j"]
+
+[[actions]]
+command = "editor.unselect-occurrence"
+title = "Unselect Occurrence"
+step = 4
+requirement = "ED-2"
+source = "code.unselectOccurrence"
+macos = ["ctrl-shift-g"]
+windows-linux = ["alt-shift-j"]
+
+[[actions]]
+command = "editor.clone-caret-above"
+title = "Clone Caret Above"
+step = 4
+requirement = "ED-2"
+source = "editor.cloneCaretAbove"
+macos = []
+windows-linux = []
+note = "The reference has a double tap of Alt held down with an arrow; the keymap of WebCyclone cannot write that."
+
+[[actions]]
+command = "editor.clone-caret-below"
+title = "Clone Caret Below"
+step = 4
+requirement = "ED-2"
+source = "editor.cloneCaretBelow"
+macos = []
+windows-linux = []
+note = "The same as above."
+
+[[actions]]
+command = "editor.fold"
+title = "Collapse"
+step = 4
+requirement = "ED-4"
+source = "code.fold"
+macos = ["cmd--"]
+windows-linux = ["ctrl--"]
+
+[[actions]]
+command = "editor.unfold"
+title = "Expand"
+step = 4
+requirement = "ED-4"
+source = "code.unfold"
+macos = ["cmd-="]
+windows-linux = ["ctrl-="]
+
+[[actions]]
+command = "editor.fold-all"
+title = "Collapse All"
+step = 4
+requirement = "ED-4"
+source = "code.foldAll"
+macos = ["cmd-_"]
+windows-linux = ["ctrl-shift--"]
+note = "macOS: Shift with - and = is written as the character it types."
+
+[[actions]]
+command = "editor.unfold-all"
+title = "Expand All"
+step = 4
+requirement = "ED-4"
+source = "code.unfoldAll"
+macos = ["cmd-+"]
+windows-linux = ["ctrl-shift-="]
+
+[[actions]]
+command = "editor.fold-recursively"
+title = "Collapse Recursively"
+step = 4
+requirement = "ED-4"
+source = "code.collapseRecursively"
+macos = ["alt-cmd--"]
+windows-linux = ["ctrl-alt--"]
+
+[[actions]]
+command = "editor.unfold-recursively"
+title = "Expand Recursively"
+step = 4
+requirement = "ED-4"
+source = "code.expandRecursively"
+macos = ["alt-cmd-="]
+windows-linux = ["ctrl-alt-="]
+
+[[actions]]
+command = "editor.comment-line"
+title = "Comment with Line Comment"
+step = 4
+requirement = "ED-2"
+source = "code.commentLine"
+macos = ["cmd-/"]
+windows-linux = ["ctrl-/"]
+
+[[actions]]
+command = "editor.comment-block"
+title = "Comment with Block Comment"
+step = 4
+requirement = "ED-2"
+source = "code.commentBlock"
+macos = ["alt-cmd-/", "ctrl-?"]
+windows-linux = ["ctrl-shift-/"]
+
+[[actions]]
+command = "editor.duplicate-line"
+title = "Duplicate Line or Selection"
+step = 4
+requirement = "ED-2"
+source = "code.duplicateLine"
+macos = ["cmd-d"]
+windows-linux = ["ctrl-d"]
+
+[[actions]]
+command = "editor.delete-line"
+title = "Delete Line"
+step = 4
+requirement = "ED-2"
+source = "code.deleteLine"
+macos = ["cmd-backspace"]
+windows-linux = ["ctrl-y"]
+
+[[actions]]
+command = "editor.move-line-up"
+title = "Move Line Up"
+step = 4
+requirement = "ED-2"
+source = "code.moveLineUp"
+macos = ["alt-shift-up"]
+windows-linux = ["alt-shift-up"]
+
+[[actions]]
+command = "editor.move-line-down"
+title = "Move Line Down"
+step = 4
+requirement = "ED-2"
+source = "code.moveLineDown"
+macos = ["alt-shift-down"]
+windows-linux = ["alt-shift-down"]
+
+[[actions]]
+command = "editor.move-statement-up"
+title = "Move Statement Up"
+step = 4
+requirement = "ED-2"
+source = "code.moveStatementUp"
+macos = ["cmd-shift-up"]
+windows-linux = ["ctrl-shift-up"]
+
+[[actions]]
+command = "editor.move-statement-down"
+title = "Move Statement Down"
+step = 4
+requirement = "ED-2"
+source = "code.moveStatementDown"
+macos = ["cmd-shift-down"]
+windows-linux = ["ctrl-shift-down"]
+
+[[actions]]
+command = "editor.join-lines"
+title = "Join Lines"
+step = 4
+requirement = "ED-2"
+source = "code.joinLines"
+macos = ["ctrl-shift-j"]
+windows-linux = ["ctrl-shift-j"]
+
+[[actions]]
+command = "editor.toggle-case"
+title = "Toggle Case"
+step = 4
+requirement = "ED-2"
+source = "code.toggleCase"
+macos = ["cmd-shift-u"]
+windows-linux = ["ctrl-shift-u"]
+
+[[actions]]
+command = "editor.start-new-line"
+title = "Start New Line"
+step = 4
+requirement = "ED-2"
+source = "code.startNewLine"
+macos = ["shift-enter"]
+windows-linux = ["shift-enter"]
+note = "Shift+Enter types a line end in a text field: the binding needs the context `editor`."
+
+[[actions]]
+command = "editor.start-new-line-before"
+title = "Start New Line Before Current"
+step = 4
+requirement = "ED-2"
+source = "code.startNewLineBefore"
+macos = ["alt-cmd-enter"]
+windows-linux = ["ctrl-alt-enter"]
+
+[[actions]]
+command = "editor.split-line"
+title = "Split Line"
+step = 4
+requirement = "ED-2"
+source = "code.splitLine"
+macos = ["cmd-enter"]
+windows-linux = ["ctrl-enter"]
+
+[[actions]]
+command = "editor.go-to-line"
+title = "Go to Line"
+step = 4
+requirement = "NAV-7"
+source = "navigate.gotoLine"
+macos = ["cmd-l"]
+windows-linux = ["ctrl-g"]
+
+[[actions]]
+command = "editor.match-brace"
+title = "Move Caret to Matching Brace"
+step = 4
+requirement = "ED-2"
+source = "editor.matchBrace"
+macos = ["ctrl-m"]
+windows-linux = ["ctrl-shift-m"]
+
+[[actions]]
+command = "lsp.complete"
+title = "Basic Completion"
+step = 6
+requirement = "NAV-2"
+source = "code.completion"
+macos = ["ctrl-space"]
+windows-linux = ["ctrl-space"]
+note = "macOS: Ctrl+Space switches the input source by default."
+
+[[actions]]
+command = "lsp.parameter-info"
+title = "Parameter Info"
+step = 6
+requirement = "NAV-2"
+source = "code.parameterInfo"
+macos = ["cmd-p"]
+windows-linux = ["ctrl-p"]
+
+[[actions]]
+command = "lsp.quick-documentation"
+title = "Quick Documentation"
+step = 6
+requirement = "NAV-2"
+source = "code.quickDocumentation"
+macos = ["f1", "ctrl-j"]
+windows-linux = ["ctrl-q"]
+
+[[actions]]
+command = "lsp.go-to-declaration"
+title = "Go to Declaration"
+step = 7
+requirement = "NAV-3"
+source = "navigate.declaration"
+macos = ["cmd-b"]
+windows-linux = ["ctrl-b"]
+note = "The reference also binds a click with Cmd or Ctrl; the keymap has no mouse."
+
+[[actions]]
+command = "lsp.go-to-implementation"
+title = "Go to Implementation"
+step = 7
+requirement = "NAV-3"
+source = "navigate.implementation"
+macos = ["alt-cmd-b"]
+windows-linux = ["ctrl-alt-b"]
+note = "The click of the reference is left out."
+
+[[actions]]
+command = "lsp.go-to-type-declaration"
+title = "Go to Type Declaration"
+step = 7
+requirement = "NAV-3"
+source = "navigate.typeDeclaration"
+macos = ["cmd-shift-b", "ctrl-shift-b"]
+windows-linux = ["ctrl-shift-b"]
+
+[[actions]]
+command = "lsp.find-usages"
+title = "Find Usages"
+step = 7
+requirement = "NAV-3"
+source = "find.usages"
+macos = ["alt-f7"]
+windows-linux = ["alt-f7"]
+
+[[actions]]
+command = "lsp.show-usages"
+title = "Show Usages"
+step = 7
+requirement = "NAV-3"
+source = "find.showUsages"
+macos = ["alt-cmd-f7"]
+windows-linux = ["ctrl-alt-f7"]
+
+[[actions]]
+command = "lsp.rename"
+title = "Rename"
+step = 7
+requirement = "NAV-4"
+source = "refactor.rename"
+macos = ["shift-f6"]
+windows-linux = ["shift-f6"]
+
+[[actions]]
+command = "lsp.show-intentions"
+title = "Show Context Actions"
+step = 7
+requirement = "NAV-4"
+source = "code.showIntentions"
+macos = ["alt-enter"]
+windows-linux = ["alt-enter"]
+
+[[actions]]
+command = "lsp.optimize-imports"
+title = "Optimize Imports"
+step = 7
+requirement = "NAV-4"
+source = "code.optimizeImports"
+macos = ["ctrl-alt-o"]
+windows-linux = ["ctrl-alt-o"]
+
+[[actions]]
+command = "editor.reformat"
+title = "Reformat Code"
+step = 7
+requirement = "ED-6"
+source = "code.reformat"
+macos = ["alt-cmd-l"]
+windows-linux = ["ctrl-alt-l"]
+note = "Linux: Ctrl+Alt+L locks the screen in several desktops."
+
+[[actions]]
+command = "lsp.next-error"
+title = "Next Highlighted Error"
+step = 7
+requirement = "NAV-5"
+source = "navigate.nextError"
+macos = ["f2"]
+windows-linux = ["f2"]
+
+[[actions]]
+command = "lsp.previous-error"
+title = "Previous Highlighted Error"
+step = 7
+requirement = "NAV-5"
+source = "navigate.prevError"
+macos = ["shift-f2"]
+windows-linux = ["shift-f2"]
+
+[[actions]]
+command = "lsp.show-error-description"
+title = "Show Error Description"
+step = 7
+requirement = "NAV-5"
+source = "code.showErrorDescription"
+macos = ["cmd-f1"]
+windows-linux = ["ctrl-f1"]
+
+[[actions]]
+command = "lsp.toggle-problems"
+title = "Problems"
+step = 7
+requirement = "NAV-5"
+source = "toolwindow.problems"
+macos = ["cmd-6"]
+windows-linux = ["alt-6"]
+note = "Shows and hides the tool window."
+
+[[actions]]
+command = "search.everywhere"
+title = "Search Everywhere"
+step = 8
+requirement = "NAV-6"
+source = "navigate.searchEverywhere"
+macos = ["shift shift"]
+windows-linux = ["shift shift"]
+note = "A double tap of Shift; the written form is a proposal (docs/decisions/0026)."
+
+[[actions]]
+command = "search.go-to-file"
+title = "Go to File"
+step = 8
+requirement = "NAV-6"
+source = "navigate.gotoFile"
+macos = ["cmd-shift-o"]
+windows-linux = ["ctrl-shift-n"]
+
+[[actions]]
+command = "search.go-to-symbol"
+title = "Go to Symbol"
+step = 8
+requirement = "NAV-6"
+source = "navigate.gotoSymbol"
+macos = ["alt-cmd-o"]
+windows-linux = ["ctrl-alt-shift-n"]
+
+[[actions]]
+command = "search.go-to-class"
+title = "Go to Class"
+step = 8
+requirement = "NAV-6"
+source = "navigate.gotoClass"
+macos = ["cmd-o"]
+windows-linux = ["ctrl-n"]
+
+[[actions]]
+command = "search.find-in-files"
+title = "Find in Files"
+step = 8
+requirement = "NAV-7"
+source = "find.inPath"
+macos = ["cmd-shift-f"]
+windows-linux = ["ctrl-shift-f"]
+
+[[actions]]
+command = "search.replace-in-files"
+title = "Replace in Files"
+step = 8
+requirement = "NAV-7"
+source = "find.replaceInPath"
+macos = ["cmd-shift-r"]
+windows-linux = ["ctrl-shift-r"]
+
+[[actions]]
+command = "search.toggle-find"
+title = "Find"
+step = 8
+requirement = "NAV-7"
+source = "toolwindow.find"
+macos = ["cmd-3"]
+windows-linux = ["alt-3"]
+note = "Shows and hides the tool window."
+
+[[actions]]
+command = "navigation.recent-files"
+title = "Recent Files"
+step = 9
+requirement = "NAV-7"
+source = "navigate.recentFiles"
+macos = ["cmd-e"]
+windows-linux = ["ctrl-e"]
+
+[[actions]]
+command = "navigation.recent-locations"
+title = "Recent Locations"
+step = 9
+requirement = "NAV-7"
+source = "navigate.recentLocations"
+macos = ["cmd-shift-e"]
+windows-linux = ["ctrl-shift-e"]
+
+[[actions]]
+command = "navigation.back"
+title = "Back"
+step = 9
+requirement = "NAV-7"
+source = "navigate.back"
+macos = ["cmd-[", "alt-cmd-left"]
+windows-linux = ["ctrl-alt-left"]
+note = "The mouse buttons and gestures of the reference are left out. Linux: Ctrl+Alt+Left switches the workspace in several desktops."
+
+[[actions]]
+command = "navigation.forward"
+title = "Forward"
+step = 9
+requirement = "NAV-7"
+source = "navigate.forward"
+macos = ["cmd-]", "alt-cmd-right"]
+windows-linux = ["ctrl-alt-right"]
+note = "The same as Back."
+
+[[actions]]
+command = "navigation.last-edit-location"
+title = "Last Edit Location"
+step = 9
+requirement = "NAV-7"
+source = "navigate.lastEditLocation"
+macos = ["cmd-shift-backspace"]
+windows-linux = ["ctrl-shift-backspace"]
+
+[[actions]]
+command = "navigation.file-structure"
+title = "File Structure"
+step = 9
+requirement = "NAV-7"
+source = "navigate.fileStructure"
+macos = ["cmd-f12"]
+windows-linux = ["ctrl-f12"]
+
+[[actions]]
+command = "navigation.toggle-structure"
+title = "Structure"
+step = 9
+requirement = "NAV-7"
+source = "toolwindow.structure"
+macos = ["cmd-7"]
+windows-linux = ["alt-7"]
+note = "Shows and hides the tool window."
+
+[[actions]]
+command = "ui.hide-all-tool-windows"
+title = "Hide All Tool Windows"
+step = 10
+requirement = "UI-2"
+source = "toolwindow.hideAll"
+macos = ["cmd-shift-f12"]
+windows-linux = ["ctrl-shift-f12"]
+
+[[actions]]
+command = "ui.hide-active-tool-window"
+title = "Hide Active Tool Window"
+step = 10
+requirement = "UI-2"
+source = "toolwindow.hideActive"
+macos = ["shift-escape"]
+windows-linux = ["shift-escape"]
+
+[[actions]]
+command = "ui.jump-to-last-tool-window"
+title = "Jump to Last Tool Window"
+step = 10
+requirement = "UI-2"
+source = "toolwindow.jumpToLast"
+macos = ["f12"]
+windows-linux = ["f12"]
+
+[[actions]]
+command = "ui.focus-editor"
+title = "Focus Editor"
+step = 10
+requirement = "UI-2"
+source = "toolwindow.focusEditor"
+macos = ["escape"]
+windows-linux = ["escape"]
+note = "Escape is taken by palettes and fields: the binding needs a context of tool windows."
+
+[[actions]]
+command = "ui.switcher"
+title = "Switcher"
+step = 10
+requirement = "UI-3"
+source = "navigate.switcher"
+macos = ["ctrl-tab"]
+windows-linux = ["ctrl-tab"]
+
+[[actions]]
+command = "ui.next-tab"
+title = "Select Next Tab"
+step = 10
+requirement = "UI-3"
+source = "editor.nextTab"
+macos = ["ctrl-right", "cmd-}"]
+windows-linux = ["alt-right"]
+note = "macOS: Ctrl+Right switches the desktop by default."
+
+[[actions]]
+command = "ui.previous-tab"
+title = "Select Previous Tab"
+step = 10
+requirement = "UI-3"
+source = "editor.prevTab"
+macos = ["ctrl-left", "cmd-{"]
+windows-linux = ["alt-left"]
+note = "macOS: Ctrl+Left switches the desktop by default."
+
+[[actions]]
+command = "ui.split-right"
+title = "Split Right"
+step = 10
+requirement = "UI-3"
+source = "editor.splitRight"
+macos = ["cmd-\\"]
+windows-linux = []
+
+[[actions]]
+command = "ui.next-split"
+title = "Go to Next Splitter"
+step = 10
+requirement = "UI-3"
+source = "editor.nextSplitter"
+macos = ["alt-tab"]
+windows-linux = ["alt-tab"]
+note = "Windows and Linux: Alt+Tab switches the windows of the system."
+
+[[actions]]
+command = "ui.previous-split"
+title = "Go to Previous Splitter"
+step = 10
+requirement = "UI-3"
+source = "editor.prevSplitter"
+macos = ["alt-shift-tab"]
+windows-linux = ["alt-shift-tab"]
+note = "The same as Go to Next Splitter."
+
+[[actions]]
+command = "ui.reopen-closed-tab"
+title = "Reopen Closed Tab"
+step = 10
+requirement = "UI-3"
+source = "editor.reopenClosedTab"
+macos = []
+windows-linux = []

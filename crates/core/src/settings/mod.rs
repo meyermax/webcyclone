@@ -17,6 +17,7 @@ use futures_lite::future;
 
 use crate::{
     api::{
+        BoxFuture,
         errors::ApiError,
         settings::{Setting, Settings},
         values::Value,
@@ -41,15 +42,18 @@ mod subscription;
 mod testing;
 #[cfg(test)]
 mod tests;
+pub(crate) mod watch;
 
 pub use diagnostic::{SettingsDiagnostic, SettingsSeverity};
 pub use layer::SettingsLayer;
-pub use subscription::{SettingChange, SettingChanges};
+pub use subscription::{FileChanges, SettingChange, SettingChanges};
+pub use watch::WATCH_INTERVAL;
 
 use diagnostic::Problem;
 use document::{Contents, same};
 use layer::Layer;
-use subscription::Subscribers;
+use subscription::{FileSubscribers, Subscribers};
+use watch::{Stamp, Watched};
 
 /// How long a [`Call`] of the store waits for the disk.
 const DISK_LIMIT: Duration = Duration::from_secs(5);
@@ -89,6 +93,7 @@ struct Shared {
     reported: Mutex<Reported>,
     /// Closed when the last operation with the disk that was started ends.
     last_operation: Mutex<Option<Receiver<()>>>,
+    file_subscribers: Mutex<FileSubscribers>,
 }
 
 /// Only for a moment: what is under this lock answers `get`.
@@ -135,6 +140,7 @@ impl SettingsStore {
             }),
             reported: Mutex::default(),
             last_operation: Mutex::default(),
+            file_subscribers: Mutex::default(),
         }));
         let shared = Arc::downgrade(&store.0);
         runtime.spawn(Box::pin(async move {
@@ -172,6 +178,7 @@ impl SettingsStore {
                 shared.update(layer, |layer| layer.write_problem = None);
             }
             shared.report();
+            lock(&shared.file_subscribers).notify();
             Ok(())
         })
     }
@@ -209,15 +216,37 @@ impl SettingsStore {
             ));
         }
 
+        self.change(layer, key, Some(value))
+    }
+
+    /// Removes the value of a setting from a layer: the next layer or the default counts again (UI-6). It
+    /// has an effect at once; the call ends when the line is gone from the file. The rest of the file,
+    /// with comments and formatting, stays as it is.
+    ///
+    /// A setting that the layer does not set is not an error; the file is not touched then.
+    pub fn reset(&self, layer: SettingsLayer, key: &str) -> Result<Call<()>, ApiError> {
+        self.0.find(key)?;
+        self.change(layer, key, None)
+    }
+
+    /// Sets or removes a value; `value` has been checked.
+    fn change(
+        &self,
+        layer: SettingsLayer,
+        key: &str,
+        value: Option<Value>,
+    ) -> Result<Call<()>, ApiError> {
+        let place = format!("setting {key}");
         // Held until the operation is started: the last change is the last one to be written.
         let mut last_operation = lock(&self.0.last_operation);
-        let pending = lock(&self.0.layers).add_pending(layer, key, &value);
+        let pending = lock(&self.0.layers).add_pending(layer, key, value.clone());
         let (file, change) = pending.ok_or_else(|| {
+            let doing = if value.is_some() { "set" } else { "reset" };
             ErrorCode::SettingsNoFile.error(
                 place.clone(),
                 format!("there is no settings file of the {layer}"),
                 "a layer that has a file",
-                "set the value in another layer",
+                format!("{doing} the value in another layer"),
             )
         })?;
         let pending = Pending {
@@ -227,11 +256,45 @@ impl SettingsStore {
             change,
         };
         let call = self.start(&mut last_operation, &place, move |shared| {
-            shared.write(layer, &file, &pending.key, &value)
+            shared.write(layer, &file, &pending.key, value.as_ref())
         });
         drop(last_operation);
         self.0.report();
         Ok(call)
+    }
+
+    /// The strongest layer that gives the setting its current value; `None` when it has its default.
+    pub fn origin(&self, key: &str) -> Result<Option<SettingsLayer>, ApiError> {
+        let setting = self.0.find(key)?;
+        let layers = lock(&self.0.layers);
+        let mut layers = layers.layers.iter();
+        let origin = layers.find(|layer| layer.value(&setting.value).is_some());
+        Ok(origin.map(|layer| layer.layer))
+    }
+
+    /// The file of a layer, if it has one.
+    pub fn file(&self, layer: SettingsLayer) -> Option<PathBuf> {
+        let layers = lock(&self.0.layers);
+        let mut layers = layers.layers.iter();
+        layers
+            .find(|known| known.layer == layer)
+            .map(|layer| layer.file.clone())
+    }
+
+    /// Reads the files again whenever one of them changes on the disk, from now on and for as long as
+    /// the store exists: an edit of a file in an editor counts without a restart. A file with an error
+    /// keeps the values it had, as with [`SettingsStore::reload`]; [`SettingsStore::subscribe_files`]
+    /// says when to look at the diagnostics.
+    ///
+    /// Call it once: every call starts another watch.
+    pub fn watch(&self, interval: Duration) {
+        watch::watch(&self.0, &self.0.runtime, interval);
+    }
+
+    /// The readings of the files from now on, the ones of [`SettingsStore::reload`] and of the watch: the
+    /// diagnostics may be other ones after each. A change that cannot be written says so itself.
+    pub fn subscribe_files(&self) -> FileChanges {
+        lock(&self.0.file_subscribers).add()
     }
 
     /// What is wrong with the files, and the keys that no setting has. From the weakest layer to the
@@ -377,17 +440,23 @@ impl Shared {
 
     /// Runs the part of an operation that reads a file. The problem is also remembered in the layer.
     fn read(&self, layer: SettingsLayer, file: &Path) -> Result<String, Problem> {
+        // Before the text: a change while it is read is seen by the next look of the watch.
+        let stamp = Stamp::of(file);
         let text = file::read(file).map(Option::unwrap_or_default);
         match text.and_then(|text| Ok((Contents::parse(&text)?, text))) {
             Ok((contents, text)) => {
                 self.update(layer, |layer| {
                     layer.contents = contents;
                     layer.read_problem = None;
+                    layer.stamp = Some(stamp);
                 });
                 Ok(text)
             }
             Err(problem) => {
-                self.update(layer, |layer| layer.read_problem = Some(problem.clone()));
+                self.update(layer, |layer| {
+                    layer.read_problem = Some(problem.clone());
+                    layer.stamp = Some(stamp);
+                });
                 Err(problem)
             }
         }
@@ -400,21 +469,31 @@ impl Shared {
         layer: SettingsLayer,
         file: &Path,
         key: &str,
-        value: &Value,
+        value: Option<&Value>,
     ) -> Result<(), ApiError> {
         let error = |problem: Problem| problem.in_file(SettingsSeverity::Error, layer, file).error;
         let text = self.read(layer, file).map_err(error)?;
-        let written = edit::set(&text, key, value).and_then(|edited| {
-            if edited != text {
+        let edited = match value {
+            Some(value) => edit::set(&text, key, value),
+            None => edit::remove(&text, key),
+        };
+        let written = edited.and_then(|edited| {
+            let is_changed = edited != text;
+            if is_changed {
                 file::replace(file, &edited)?;
             }
-            Contents::parse(&edited)
+            Ok((
+                Contents::parse(&edited)?,
+                is_changed.then(|| Stamp::of(file)),
+            ))
         });
         match written {
-            Ok(contents) => {
+            Ok((contents, stamp)) => {
                 self.update(layer, |layer| {
                     layer.contents = contents;
                     layer.write_problem = None;
+                    // What the application wrote itself is not a change to read again.
+                    layer.stamp = stamp.or(layer.stamp);
                 });
                 Ok(())
             }
@@ -432,6 +511,25 @@ impl Shared {
         if let Some(layer) = layers.of(layer) {
             update(layer);
         }
+    }
+}
+
+impl Watched for Shared {
+    fn has_changed(&self) -> bool {
+        let files: Vec<_> = {
+            let layers = lock(&self.layers);
+            let layers = layers.layers.iter();
+            let read = layers.filter_map(|layer| Some((layer.file.clone(), layer.stamp?)));
+            read.collect()
+        };
+        // Not under the lock: the system may take its time.
+        files.iter().any(|(file, stamp)| Stamp::of(file) != *stamp)
+    }
+
+    fn reload(self: Arc<Self>) -> BoxFuture<'static, ()> {
+        let reading = SettingsStore(self).reload();
+        // What is wrong with the files is in the diagnostics.
+        Box::pin(async move { drop(reading.await) })
     }
 }
 
@@ -474,13 +572,11 @@ impl Layers {
         &mut self,
         layer: SettingsLayer,
         key: &str,
-        value: &Value,
+        value: Option<Value>,
     ) -> Option<(PathBuf, u64)> {
         let change = self.last_change + 1;
         let layer = self.of(layer)?;
-        layer
-            .pending
-            .insert(key.to_owned(), (change, value.clone()));
+        layer.pending.insert(key.to_owned(), (change, value));
         let file = layer.file.clone();
         self.last_change = change;
         Some((file, change))

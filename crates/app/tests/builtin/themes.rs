@@ -103,8 +103,8 @@ fn ui5_there_is_a_light_and_a_dark_theme(cx: &mut TestAppContext) {
 
     let points = registry.contributions("themes").into_iter();
     let points: Vec<_> = points.map(|(_, point)| point).collect();
-    use ExtensionPoint::{Commands, Themes};
-    assert_eq!(points, [Themes, Themes, Commands]);
+    use ExtensionPoint::{Commands, KeyBindings, Themes};
+    assert_eq!(points, [Themes, Themes, Commands, KeyBindings]);
 }
 
 #[gpui_kit::test]

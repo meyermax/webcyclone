@@ -32,7 +32,9 @@ use webcyclone_core::{
 };
 use webcyclone_editor::EditorTab;
 use webcyclone_ui::{
-    ACTION_SHORTCUT_ID, FIND_ACTION, FIND_ACTION_ID, MESSAGE_ID, commands::context_keys,
+    ACTION_SHORTCUT_ID, FIND_ACTION, FIND_ACTION_ID, MESSAGE_ID,
+    commands::context_keys,
+    settings_window::{self, SETTINGS_WINDOW_ID},
     tool_window_element_id,
 };
 
@@ -87,6 +89,8 @@ impl Place {
 pub struct Profile {
     config: TempDir,
     project: TempDir,
+    /// The names of the files of the user that the application opened for editing.
+    opened: Rc<RefCell<Vec<String>>>,
 }
 
 impl Profile {
@@ -95,6 +99,7 @@ impl Profile {
         let this = Self {
             config: tempfile::tempdir().unwrap(),
             project: tempfile::tempdir().unwrap(),
+            opened: Rc::default(),
         };
         let file = this.project().join(FILE);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -115,10 +120,23 @@ impl Profile {
     }
 
     pub fn startup(&self) -> Startup {
+        let opened = self.opened.clone();
         Startup {
             paths: Ok(Paths::new(self.config.path())),
+            // The test platform cannot open a file with the system.
+            open_file: Rc::new(move |path, _, _| {
+                let name = path.file_name().unwrap_or_default();
+                opened
+                    .borrow_mut()
+                    .push(name.to_string_lossy().into_owned());
+            }),
             ..Startup::new(self.project().to_owned())
         }
+    }
+
+    /// The names of the files of the user that were opened for editing, one after another.
+    pub fn opened(&self) -> Vec<String> {
+        self.opened.borrow().clone()
     }
 
     /// Starts an application of its own and lets it do all it has to do.
@@ -142,7 +160,7 @@ impl Profile {
             app: app.expect("the application starts"),
             quits,
             cx: RefCell::new(cx),
-            _profile: self.clone(),
+            profile: self.clone(),
         }
     }
 }
@@ -153,7 +171,7 @@ pub struct Running {
     pub quits: Rc<Cell<usize>>,
     pub cx: RefCell<TestAppContext>,
     /// The files are there as long as the application works with them.
-    _profile: Rc<Profile>,
+    profile: Rc<Profile>,
 }
 
 impl Running {
@@ -294,6 +312,20 @@ impl Running {
 
     // The palette.
 
+    /// The page that the settings window shows, if it is open.
+    pub fn settings_page(&self) -> Option<String> {
+        self.update(|window, cx| {
+            let view = settings_window::settings_view(window, cx)?;
+            window.try_find(SETTINGS_WINDOW_ID)?;
+            Some(format!("{:?}", view.read(cx).page()))
+        })
+    }
+
+    /// The names of the files of the user that were opened for editing.
+    pub fn opened(&self) -> Vec<String> {
+        self.profile.opened()
+    }
+
     pub fn is_palette_open(&self) -> bool {
         self.update(|window, _| window.try_find(FIND_ACTION_ID).is_some())
     }
@@ -384,6 +416,8 @@ impl Running {
                 .collect(),
             messages: self.messages(),
             quits: self.quits.get(),
+            settings_window: self.settings_page(),
+            opened: self.opened(),
         }
     }
 }
@@ -406,6 +440,10 @@ pub struct State {
     settings: BTreeMap<String, Value>,
     messages: Vec<String>,
     quits: usize,
+    /// The page of the settings window.
+    settings_window: Option<String>,
+    /// The files of the user opened for editing.
+    opened: Vec<String>,
 }
 
 // A plugin of the test.

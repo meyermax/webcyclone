@@ -4,7 +4,7 @@ use gpui_kit::{
     Focusable as _, Keystroke, TestAppContext, component::kbd::Kbd, test::TestWindowExt as _,
 };
 use webcyclone_core::{Keys, api::commands::Command};
-use webcyclone_ui::{FIND_ACTION, FIND_ACTION_ID, commands::keystrokes};
+use webcyclone_ui::{FIND_ACTION, FIND_ACTION_ID, OPEN_KEYMAP_FILE, commands::keystrokes};
 
 use crate::support::{
     FILE, HAS_THEMES, HAS_TREE, Profile, Running, TOGGLE_THEME, TOGGLE_TREE, TREE, binding,
@@ -193,10 +193,11 @@ fn ui4_the_strongest_shortcut_is_shown(cx: &mut TestAppContext) {
         let title = title(&running, command);
         assert_eq!(running.shown_shortcut(&title), keys, "{command}");
     }
+    // An action without a shortcut by default.
     let running = Profile::new().start(cx);
     running.open_palette();
-    let theme = title(&running, TOGGLE_THEME);
-    assert_eq!(running.shown_shortcut(&theme), None);
+    let keymap_file = title(&running, OPEN_KEYMAP_FILE);
+    assert_eq!(running.shown_shortcut(&keymap_file), None);
 }
 
 #[gpui_kit::test]
