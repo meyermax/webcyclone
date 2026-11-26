@@ -1,3 +1,4 @@
+// Changed by The WebCyclone Authors, see third_party/README.md.
 /// FoldMap: Folding projection layer (Wrap rows → Display rows).
 ///
 /// This module manages code folding by:
@@ -169,8 +170,8 @@ impl FoldMap {
         // Remove any folded ranges that are no longer in candidates
         self.folded.retain(|fold| {
             self.candidates
-                .iter()
-                .any(|c| c.start_line == fold.start_line)
+                .binary_search_by_key(&fold.start_line, |c| c.start_line)
+                .is_ok()
         });
     }
 
@@ -227,7 +228,9 @@ impl FoldMap {
 
     /// Check if a line is a fold candidate
     pub(super) fn is_fold_candidate(&self, start_line: usize) -> bool {
-        self.candidates.iter().any(|c| c.start_line == start_line)
+        self.candidates
+            .binary_search_by_key(&start_line, |c| c.start_line)
+            .is_ok()
     }
 
     /// Get all fold candidates

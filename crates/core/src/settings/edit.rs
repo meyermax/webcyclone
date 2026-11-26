@@ -81,6 +81,85 @@ fn edit(
     }
 }
 
+/// The text without the setting: its line goes, together with the comment at the end of it; a value in an
+/// `{ inline table }` goes out of the table. Everything else stays byte for byte. A text without the
+/// setting is returned as it is.
+pub(super) fn remove(text: &str, key: &str) -> Result<String, Problem> {
+    let document = parse(text)?;
+    let mut contents = Contents::of(text, &document);
+    let path: Vec<&str> = key.split('.').collect();
+    let Some(edited) = remove_from(text, &document, &path) else {
+        return Ok(text.to_owned());
+    };
+    let edited = edited.map_err(|()| conflict(key, contents.entries.get(key), key))?;
+    contents.entries.remove(key);
+    match Contents::parse(&edited) {
+        Ok(found) if found.same(&contents) => Ok(edited),
+        _ => Err(conflict(key, None, key)),
+    }
+}
+
+/// `None` when the text does not set the key; an error when what it has there is not a value.
+fn remove_from(text: &str, document: &Document<&str>, path: &[&str]) -> Option<Result<String, ()>> {
+    let mut item = document.as_item();
+    // The outermost `{ inline table }`: how many parts of the key lead to it, and where it is.
+    let mut inline: Option<(usize, Range<usize>)> = None;
+    for (depth, name) in path.iter().enumerate() {
+        let table = item.as_table_like()?;
+        if let Item::Value(_) = item
+            && inline.is_none()
+        {
+            inline = item.span().map(|span| (depth, span));
+        }
+        item = table.get(name)?;
+    }
+    let Item::Value(value) = item else {
+        return Some(Err(()));
+    };
+    if value.is_inline_table() {
+        return Some(Err(()));
+    }
+    if let Some((outermost, span)) = inline {
+        let table = remove_from_inline_table(text, path, outermost);
+        return Some(table.map(|table| splice(text, span, &table)).ok_or(()));
+    }
+    let span = item.span()?;
+    // The value begins on the line of its key; a list may end lines later.
+    let mut start = text[..span.start].rfind('\n').map_or(0, |end| end + 1);
+    if start == 0 && text.starts_with('\u{feff}') {
+        start = '\u{feff}'.len_utf8();
+    }
+    let end = text[span.end..]
+        .find('\n')
+        .map_or(text.len(), |end| span.end + end + 1);
+    Some(Ok(splice(text, start..end, "")))
+}
+
+/// The inline table without the value. Other parts of the file are not touched, so `toml_edit` may write
+/// it.
+fn remove_from_inline_table(text: &str, path: &[&str], outermost: usize) -> Option<String> {
+    let mut document: DocumentMut = text.parse().ok()?;
+    let mut item = document.as_item_mut();
+    for name in &path[..outermost] {
+        item = item.get_mut(*name)?;
+    }
+    let outermost_table = item.as_inline_table_mut()?;
+    let (last, parents) = path[outermost..].split_last()?;
+    let mut table = &mut *outermost_table;
+    for name in parents {
+        table = table.get_mut(name)?.as_inline_table_mut()?;
+    }
+    let was_last = table.iter().last().is_some_and(|(name, _)| name == *last);
+    let removed = table.remove(last)?;
+    if was_last && let Some((_, value)) = table.iter_mut().last() {
+        // The space before `}` was the one of the removed value: `{ a = 1, b = 2 }` is not `{ a = 1}`.
+        let suffix = removed.decor().suffix().cloned().unwrap_or_default();
+        value.decor_mut().set_suffix(suffix);
+    }
+    outermost_table.decor_mut().clear();
+    Some(outermost_table.to_string())
+}
+
 /// `table` is the last one on the path that exists.
 fn insert(
     text: &str,
@@ -459,6 +538,93 @@ mod tests {
         ] {
             assert!(!is_only_change(edited), "{edited}");
         }
+    }
+
+    fn remove(text: &str, key: &str) -> String {
+        super::remove(text, key).unwrap_or_else(|problem| panic!("{text}: {}", problem.message))
+    }
+
+    /// UI-6: a reset removes the line of the value; comments, order and line ends stay.
+    #[test]
+    fn ui6_a_value_is_removed_with_its_line() {
+        for (before, after) in [
+            (
+                "# my settings\n\n[themes]\n# the theme\n  current   =   'light' # day\nother = 1\n\n# the end",
+                "# my settings\n\n[themes]\n# the theme\nother = 1\n\n# the end",
+            ),
+            (
+                "\u{feff}[themes]\r\ncurrent = \"light\" # day\r\nother = 1\r\n",
+                "\u{feff}[themes]\r\nother = 1\r\n",
+            ),
+            ("\u{feff}themes.current = 1\r\nb = 2", "\u{feff}b = 2"),
+            (
+                "[themes]\nother = 1\ncurrent = \"\"",
+                "[themes]\nother = 1\n",
+            ),
+            ("themes.current=1\n", ""),
+            (
+                "a.x = 1\nthemes.current = 2\na.y = 3\n[b]\nc.x = 1\n",
+                "a.x = 1\na.y = 3\n[b]\nc.x = 1\n",
+            ),
+            (
+                "[themes]\ncurrent = [\n  \"a\", # one\n  \"b\",\n] # list\nother = 1\n",
+                "[themes]\nother = 1\n",
+            ),
+            (
+                "themes = {a = 1,current = 'x' , b = 2}\n",
+                "themes = {a = 1, b = 2}\n",
+            ),
+            (
+                "themes = { a = 1, current = 'x' } # t\nb = 2\n",
+                "themes = { a = 1 } # t\nb = 2\n",
+            ),
+            ("themes = { current = 'x' }\n", "themes = {}\n"),
+            (
+                "[themes.more]\nb = 2\n[themes]\ncurrent = 1\n[c]\nd = 3\n",
+                "[themes.more]\nb = 2\n[themes]\n[c]\nd = 3\n",
+            ),
+        ] {
+            assert_eq!(remove(before, "themes.current"), after, "{before}");
+        }
+        assert_eq!(
+            remove(
+                "acme = { hello = { greet = 1, a = 2 } }\n",
+                "acme.hello.greet"
+            ),
+            "acme = { hello = { a = 2 } }\n"
+        );
+        assert_eq!(
+            remove("[acme]\nhello.greet = 1\nhello.a = 2\n", "acme.hello.greet"),
+            "[acme]\nhello.a = 2\n"
+        );
+    }
+
+    #[test]
+    fn ui6_a_value_that_is_not_there_is_not_removed() {
+        for text in [
+            "",
+            "# nothing\n",
+            "[themes]\nother = 1\n",
+            "themes = 1\n",
+            "[[themes]]\ncurrent = 1\n",
+            "\"themes.current\" = 1\n",
+        ] {
+            assert_eq!(remove(text, "themes.current"), text);
+        }
+    }
+
+    #[test]
+    fn ag6_a_table_in_the_place_of_the_value_is_not_removed() {
+        for (text, line) in [
+            ("[themes.current]\na = 1\n", 1),
+            ("\nthemes.current = { a = 1 }\n", 2),
+        ] {
+            let problem = super::remove(text, "themes.current").unwrap_err();
+            assert_eq!(problem.code.as_str(), "settings.conflict", "{text}");
+            assert_eq!(problem.line, Some(line), "{text}");
+        }
+        let problem = super::remove("[themes]\nx", "themes.current").unwrap_err();
+        assert_eq!(problem.code.as_str(), "settings.invalid-file");
     }
 
     #[test]

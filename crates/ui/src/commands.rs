@@ -15,6 +15,8 @@ use gpui_kit::{
 };
 use webcyclone_core::{Binding, ContextKeys, Keymap, KeymapStore, Keys};
 
+use crate::double_tap;
+
 mod context;
 mod main_thread;
 mod runner;
@@ -88,7 +90,7 @@ pub fn bind_keymap(keymap: &Keymap, cx: &mut App) {
 fn key_binding(binding: &Binding, cx: &App) -> Option<KeyBinding> {
     let action = RunCommand::new(binding.command.clone());
     let predicate = binding.when.as_ref().map(context::predicate);
-    let keys = binding.keys.to_string();
+    let keys = gpui_keys(&binding.keys);
     let binding = KeyBinding::load(
         &keys,
         Box::new(action),
@@ -101,7 +103,17 @@ fn key_binding(binding: &Binding, cx: &App) -> Option<KeyBinding> {
     binding.ok()
 }
 
-/// The keys of a binding for the components that show them.
+/// What GPUI binds for keys of the core: the same text, except for a double tap (NAV-6), which is one
+/// keystroke of a key that [`double_tap`](crate::double_tap) dispatches.
+pub fn gpui_keys(keys: &Keys) -> String {
+    match double_tap::Modifier::of(keys) {
+        Some(modifier) => double_tap::key(modifier).to_owned(),
+        None => keys.to_string(),
+    }
+}
+
+/// The keys of a binding for the components that show them. A double tap is two keystrokes of the
+/// modifier alone: `Kbd` shows `⇧ ⇧`.
 pub fn keystrokes(keys: &Keys) -> Vec<Keystroke> {
     let keystrokes = keys.keystrokes().iter();
     keystrokes

@@ -1,0 +1,89 @@
+Fold candidates of a large document: found, not looked for
+
+Why: after an edit the fold candidates of the edited lines are read from the syntax tree, and the reading
+    iterated all the children of the root to find them: 8 to 11 ms for every keystroke in a file of 104
+    thousand top-level statements (docs/plans/stage-2/report-step-1-fork.md). The cursor of the tree goes to the
+    first child that meets the lines. Every visible line of every frame and every fold at every reading looked
+    through all the candidates, which are sorted: a binary search.
+Requirement: ED-4
+Decision: docs/decisions/0023-editor-speed-patches.md
+Upstream: docs/plans/stage-2/upstream/05-fold-candidates.md
+Test: crates/editor/tests/fork/folds.rs ed4_a_keystroke_does_not_walk_a_large_document
+Test: crates/editor/tests/fork/folds.rs ed4_the_folds_of_a_large_document_are_kept_without_a_stall
+
+diff --git a/gpui-base/src/input/editor/display_map/fold_map.rs b/gpui-base/src/input/editor/display_map/fold_map.rs
+index 4637c32..85c7f89 100644
+--- a/gpui-base/src/input/editor/display_map/fold_map.rs
++++ b/gpui-base/src/input/editor/display_map/fold_map.rs
+@@ -170,8 +170,8 @@ impl FoldMap {
+         // Remove any folded ranges that are no longer in candidates
+         self.folded.retain(|fold| {
+             self.candidates
+-                .iter()
+-                .any(|c| c.start_line == fold.start_line)
++                .binary_search_by_key(&fold.start_line, |c| c.start_line)
++                .is_ok()
+         });
+     }
+ 
+@@ -228,7 +228,9 @@ impl FoldMap {
+ 
+     /// Check if a line is a fold candidate
+     pub(super) fn is_fold_candidate(&self, start_line: usize) -> bool {
+-        self.candidates.iter().any(|c| c.start_line == start_line)
++        self.candidates
++            .binary_search_by_key(&start_line, |c| c.start_line)
++            .is_ok()
+     }
+ 
+     /// Get all fold candidates
+diff --git a/gpui-component/src/highlighter/input_adapter.rs b/gpui-component/src/highlighter/input_adapter.rs
+index 81320e5..1ac901e 100644
+--- a/gpui-component/src/highlighter/input_adapter.rs
++++ b/gpui-component/src/highlighter/input_adapter.rs
+@@ -195,28 +195,27 @@ fn extract_fold_ranges_in_range(
+     tree: &tree_sitter::Tree,
+     byte_range: Range<usize>,
+ ) -> Vec<FoldRange> {
+-    fn collect(node: tree_sitter::Node, bytes: &Range<usize>, ranges: &mut Vec<FoldRange>) {
+-        if node.end_byte() <= bytes.start || node.start_byte() >= bytes.end {
+-            return;
+-        }
+-        let start = node.start_position().row;
+-        let end = node.end_position().row;
+-        if end.saturating_sub(start) < 2 {
+-            return;
+-        }
+-        ranges.push(FoldRange::new(start, end));
+-        let mut cursor = node.walk();
+-        for child in node.named_children(&mut cursor) {
+-            collect(child, bytes, ranges);
++    // Only the children that meet `bytes`: a node may have tens of thousands of them.
++    fn collect(parent: tree_sitter::Node, bytes: &Range<usize>, ranges: &mut Vec<FoldRange>) {
++        let mut cursor = parent.walk();
++        let mut is_child = cursor.goto_first_child_for_byte(bytes.start).is_some();
++        while is_child {
++            let node = cursor.node();
++            if node.start_byte() >= bytes.end {
++                return;
++            }
++            let start = node.start_position().row;
++            let end = node.end_position().row;
++            if node.is_named() && end.saturating_sub(start) >= 2 {
++                ranges.push(FoldRange::new(start, end));
++                collect(node, bytes, ranges);
++            }
++            is_child = cursor.goto_next_sibling();
+         }
+     }
+ 
+-    let root = tree.root_node();
+     let mut ranges = Vec::new();
+-    let mut cursor = root.walk();
+-    for child in root.named_children(&mut cursor) {
+-        collect(child, &byte_range, &mut ranges);
+-    }
++    collect(tree.root_node(), &byte_range, &mut ranges);
+     ranges.sort_by_key(|range| range.start_line);
+     ranges.dedup_by_key(|range| range.start_line);
+     ranges

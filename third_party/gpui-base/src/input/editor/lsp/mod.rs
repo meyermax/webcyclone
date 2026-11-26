@@ -1,3 +1,4 @@
+// Changed by The WebCyclone Authors, see third_party/README.md.
 use anyhow::Result;
 use gpui::{App, Context, Hsla, SharedString, Task, Window};
 use ropey::Rope;
@@ -11,6 +12,7 @@ mod definitions;
 mod document_colors;
 mod hover;
 mod overlay;
+mod refine;
 mod semantic_tokens;
 
 pub use code_actions::*;

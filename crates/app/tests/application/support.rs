@@ -30,9 +30,11 @@ use webcyclone_core::{
         values::Value,
     },
 };
-use webcyclone_editor::EditorTab;
+use webcyclone_editor::{EditorTab, KEEP_OPEN_ID};
 use webcyclone_ui::{
-    ACTION_SHORTCUT_ID, FIND_ACTION, FIND_ACTION_ID, MESSAGE_ID, commands::context_keys,
+    ACTION_SHORTCUT_ID, FIND_ACTION, FIND_ACTION_ID, MESSAGE_ID,
+    commands::context_keys,
+    settings_window::{self, SETTINGS_WINDOW_ID},
     tool_window_element_id,
 };
 
@@ -40,6 +42,8 @@ pub const TOGGLE_TREE: &str = "project-tree.toggle";
 pub const TREE: &str = "project-tree.project";
 pub const TOGGLE_THEME: &str = "themes.toggle";
 pub const FILE: &str = "src/main.ts";
+/// The other file of the project.
+pub const OTHER_FILE: &str = "src/other.ts";
 
 /// The built-in plugins of this build. A test that cannot do without one of them is ignored in a build
 /// without it, the others leave out a part (AR-1).
@@ -47,9 +51,9 @@ pub const HAS_TREE: bool = cfg!(feature = "builtin-project-tree");
 pub const HAS_THEMES: bool = cfg!(feature = "builtin-themes");
 pub const HAS_LSP: bool = cfg!(feature = "builtin-lsp");
 
-/// How many plugins have an action: `ui`, `app` and the built-in ones.
+/// How many plugins have an action: `ui`, `app`, `editor` and the built-in ones.
 pub fn plugins_with_actions() -> usize {
-    2 + usize::from(HAS_TREE) + usize::from(HAS_THEMES) + usize::from(HAS_LSP)
+    3 + usize::from(HAS_TREE) + usize::from(HAS_THEMES) + usize::from(HAS_LSP)
 }
 
 /// The tests of the application do not use the network.
@@ -83,9 +87,20 @@ impl Place {
             .filter(|place| HAS_TREE || !matches!(place, Self::ToolWindow))
     }
 
-    /// Starts an application and goes there.
+    /// Starts an application and goes there. Where there are tabs, two documents have changes that are not
+    /// saved, and the file of the one in front changed on the disk meanwhile: every action of the editor
+    /// changes something then. The documents do not save themselves, else leaving a tab would save it. The
+    /// window itself has the focus only without tabs: the editor in front takes it.
     pub fn start(self, profile: &Rc<Profile>, cx: &TestAppContext) -> Running {
+        std::fs::write(profile.settings(), "[editor]\nautosave = false\n").unwrap();
         let running = profile.start(cx);
+        if self != Self::Window {
+            running.open_file(OTHER_FILE);
+            running.type_text("// other\n");
+            running.open_file(FILE);
+            running.type_text("// mine\n");
+            running.write(FILE, "let b;\n");
+        }
         self.go(&running);
         running
     }
@@ -103,6 +118,8 @@ impl Place {
 pub struct Profile {
     config: TempDir,
     project: TempDir,
+    /// The names of the files of the user that the application opened for editing.
+    opened: Rc<RefCell<Vec<String>>>,
 }
 
 impl Profile {
@@ -111,10 +128,12 @@ impl Profile {
         let this = Self {
             config: tempfile::tempdir().unwrap(),
             project: tempfile::tempdir().unwrap(),
+            opened: Rc::default(),
         };
         let file = this.project().join(FILE);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, "let a;\n").unwrap();
+        std::fs::write(this.project().join(OTHER_FILE), "let o;\n").unwrap();
         Rc::new(this)
     }
 
@@ -131,11 +150,26 @@ impl Profile {
     }
 
     pub fn startup(&self) -> Startup {
+        let opened = self.opened.clone();
         Startup {
             paths: Ok(Paths::new(self.config.path())),
             fetch: Arc::new(NoNetwork),
+            // What changes on the disk the tests say themselves.
+            watch_the_disk: false,
+            // The test platform cannot open a file with the system.
+            open_file: Rc::new(move |path, _, _| {
+                let name = path.file_name().unwrap_or_default();
+                opened
+                    .borrow_mut()
+                    .push(name.to_string_lossy().into_owned());
+            }),
             ..Startup::new(self.project().to_owned())
         }
+    }
+
+    /// The names of the files of the user that were opened for editing, one after another.
+    pub fn opened(&self) -> Vec<String> {
+        self.opened.borrow().clone()
     }
 
     /// Starts an application of its own and lets it do all it has to do.
@@ -154,12 +188,19 @@ impl Profile {
         let cx = cx.new_app();
         let quits = Rc::new(Cell::new(0));
         let counted = quits.clone();
-        let app = cx.update(|cx| start(startup, move |_| counted.set(counted.get() + 1), cx));
+        let file_at_quit = Rc::new(RefCell::new(None));
+        let (seen, file) = (file_at_quit.clone(), self.project().join(FILE));
+        let quit = move |_: &App| {
+            counted.set(counted.get() + 1);
+            *seen.borrow_mut() = std::fs::read_to_string(&file).ok();
+        };
+        let app = cx.update(|cx| start(startup, quit, cx));
         Running {
             app: app.expect("the application starts"),
             quits,
+            file_at_quit,
             cx: RefCell::new(cx),
-            _profile: self.clone(),
+            profile: self.clone(),
         }
     }
 }
@@ -168,9 +209,11 @@ pub struct Running {
     pub app: Application,
     /// How many times the application was asked to quit.
     pub quits: Rc<Cell<usize>>,
+    /// What [`FILE`] had on the disk when the application was asked to quit the last time.
+    pub file_at_quit: Rc<RefCell<Option<String>>>,
     pub cx: RefCell<TestAppContext>,
     /// The files are there as long as the application works with them.
-    _profile: Rc<Profile>,
+    profile: Rc<Profile>,
 }
 
 impl Running {
@@ -230,6 +273,14 @@ impl Running {
     /// Where the focus is.
     pub fn context(&self) -> ContextKeys {
         self.update(|window, _| context_keys(window))
+    }
+
+    /// Writes a file of the project, as another program does, and lets the watcher see it.
+    pub fn write(&self, path: &str, text: &str) {
+        let file = self.profile.project().join(path);
+        std::fs::write(&file, text).unwrap();
+        self.app.watcher.saw(&file, false);
+        self.settle();
     }
 
     pub fn focus_tool_window(&self, id: &str) {
@@ -311,6 +362,20 @@ impl Running {
 
     // The palette.
 
+    /// The page that the settings window shows, if it is open.
+    pub fn settings_page(&self) -> Option<String> {
+        self.update(|window, cx| {
+            let view = settings_window::settings_view(window, cx)?;
+            window.try_find(SETTINGS_WINDOW_ID)?;
+            Some(format!("{:?}", view.read(cx).page()))
+        })
+    }
+
+    /// The names of the files of the user that were opened for editing.
+    pub fn opened(&self) -> Vec<String> {
+        self.profile.opened()
+    }
+
     pub fn is_palette_open(&self) -> bool {
         self.update(|window, _| window.try_find(FIND_ACTION_ID).is_some())
     }
@@ -387,6 +452,8 @@ impl Running {
         let settings = self.app.registry.all::<Setting>();
         let settings = settings.iter().map(|setting| setting.value.key.clone());
         let theme = self.theme();
+        // Not inside the record: its temporaries live until its end, and others borrow the context too.
+        let asks = self.cx.borrow().has_pending_prompt();
         State {
             context: self.context(),
             palette: self.is_palette_open().then(|| self.found()),
@@ -401,7 +468,7 @@ impl Running {
                 .collect(),
             messages: self.messages(),
             quits: self.quits.get(),
-            asks: self.cx.borrow().has_pending_prompt(),
+            asks,
             trusted: self.app.trust.is_trusted(),
             status_bar: {
                 let items = self.app.services.status_items.items("en").into_iter();
@@ -411,7 +478,29 @@ impl Running {
                 let shown = self.app.services.notifications.shown("en").into_iter();
                 shown.map(|shown| shown.id).collect()
             },
+            documents: self.documents(),
+            files: [FILE, OTHER_FILE]
+                .map(|path| std::fs::read_to_string(self.profile.project().join(path)).ok())
+                .to_vec(),
+            dialog: self.update(|window, _| window.try_find(KEEP_OPEN_ID).is_some()),
+            settings_window: self.settings_page(),
+            opened: self.opened(),
         }
+    }
+
+    /// The open documents: name, text, whether they have changes and a conflict with the disk.
+    pub fn documents(&self) -> Vec<(String, String, bool, bool)> {
+        let cx = self.cx.borrow();
+        cx.read(|cx| {
+            let tabs = self.app.tabs.read(cx);
+            let documents = tabs.documents().into_iter().map(|(name, document)| {
+                let document = document.read(cx);
+                let text = document.editor().read(cx).text().to_string();
+                let state = (document.is_modified(), document.has_conflict());
+                (name.to_owned(), text, state.0, state.1)
+            });
+            documents.collect()
+        })
     }
 }
 
@@ -438,6 +527,13 @@ pub struct State {
     trusted: bool,
     status_bar: Vec<String>,
     notifications: Vec<String>,
+    documents: Vec<(String, String, bool, bool)>,
+    files: Vec<Option<String>>,
+    dialog: bool,
+    /// The page of the settings window.
+    settings_window: Option<String>,
+    /// The files of the user opened for editing.
+    opened: Vec<String>,
 }
 
 // A plugin of the test.

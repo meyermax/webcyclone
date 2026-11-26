@@ -1,6 +1,7 @@
+// Changed by The WebCyclone Authors, see third_party/README.md.
 use std::{cell::RefCell, rc::Rc};
 
-use super::{LanguageConfig, Rope, SyntaxContext, SyntaxContextProvider};
+use super::{InputHighlighter, LanguageConfig, Rope, SyntaxContext, SyntaxContextProvider};
 use gpui::{App, Global, SharedString};
 
 /// Supplies language identities, editing defaults, and syntax providers to Base.
@@ -133,7 +134,12 @@ impl EditorLanguage {
         configured.unwrap_or_else(|| source.config(&name))
     }
 
-    pub(crate) fn context_at(&self, text: &Rope, offset: usize) -> SyntaxContext {
+    pub(crate) fn context_at(
+        &self,
+        text: &Rope,
+        offset: usize,
+        highlighter: Option<&dyn InputHighlighter>,
+    ) -> SyntaxContext {
         let source = self.languages.0.borrow().provider.clone();
         let mut syntax = self.syntax.borrow_mut();
         if syntax
@@ -148,8 +154,9 @@ impl EditorLanguage {
         }
         let provider = syntax.as_ref().and_then(|syntax| syntax.provider.clone());
         drop(syntax);
-        provider.map_or(SyntaxContext::Code, |provider| {
-            provider.context_at(text, offset)
+        provider.map_or(SyntaxContext::Code, |provider| match highlighter {
+            Some(highlighter) => provider.context_with_highlighter(text, offset, highlighter),
+            None => provider.context_at(text, offset),
         })
     }
 }

@@ -79,6 +79,13 @@ impl Places {
     }
 }
 
+/// Actions that may leave all as it was, and why.
+const MAY_CHANGE_NOTHING: [(&str, &str); 1] = [(
+    "lsp.restart",
+    "the project of the test has no language server: with a TypeScript file open it was looked for \
+     already, and the restart finds none again (crates/app/tests/lsp)",
+)];
+
 /// What is seen after the core ran an action.
 fn result_of(action: &str, place: Place, profile: &Rc<Profile>, cx: &TestAppContext) -> State {
     let running = place.start(profile, cx);
@@ -86,6 +93,10 @@ fn result_of(action: &str, place: Place, profile: &Rc<Profile>, cx: &TestAppCont
     running.app.runner.run(action, &running.context());
     running.settle();
     let after = running.state();
+    let may = MAY_CHANGE_NOTHING.iter().any(|(id, _)| *id == action);
+    if may && before == after {
+        return after;
+    }
     assert_ne!(
         before, after,
         "{action} in {place:?} changes nothing the test sees: add what it changes to `State`"
@@ -249,8 +260,9 @@ fn ui1_every_action_runs_by_a_shortcut_of_the_user(cx: &mut TestAppContext) {
 fn ar1_without_a_plugin_its_actions_are_not_in_the_palette(cx: &mut TestAppContext) {
     let all = actions(&Profile::new().start(cx));
     let plugins: BTreeSet<_> = all.iter().map(|action| &action.plugin).collect();
-    // The palette itself belongs to `ui`.
-    for plugin in plugins.into_iter().filter(|plugin| *plugin != "ui") {
+    // The palette itself belongs to `ui`, the tabs to `editor`: neither is a plugin that may be missing.
+    let is_core = |plugin: &&&String| ["ui", "editor"].contains(&plugin.as_str());
+    for plugin in plugins.into_iter().filter(|plugin| !is_core(&plugin)) {
         let running = Profile::new().start(cx);
         let is_found = |action: &Action| running.found().contains(&action.title);
         let (gone, left): (Vec<_>, Vec<_>) =

@@ -102,6 +102,17 @@ pub enum SyntaxContext {
 /// Base never imports a parser; implementations live in UI crates or apps.
 pub trait SyntaxContextProvider {
     fn context_at(&self, text: &Rope, offset: usize) -> SyntaxContext;
+
+    /// The same for an editor with a `highlighter`. An implementation that can read the syntax tree
+    /// the highlighter has need not parse the text again on every bracket that is typed.
+    fn context_with_highlighter(
+        &self,
+        text: &Rope,
+        offset: usize,
+        _highlighter: &dyn InputHighlighter,
+    ) -> SyntaxContext {
+        self.context_at(text, offset)
+    }
 }
 
 #[derive(Clone, Copy, Default)]

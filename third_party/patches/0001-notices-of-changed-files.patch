@@ -7,6 +7,24 @@ Requirement: QA-3
 Decision: docs/decisions/0020-thin-fork-of-the-editor.md
 Test: crates/app/tests/policy/third_party.rs qa3_every_file_that_a_patch_changes_says_so
 
+diff --git a/gpui-base/src/input/base/kind.rs b/gpui-base/src/input/base/kind.rs
+index 159f077..6000887 100644
+--- a/gpui-base/src/input/base/kind.rs
++++ b/gpui-base/src/input/base/kind.rs
+@@ -1,3 +1,4 @@
++// Changed by The WebCyclone Authors, see third_party/README.md.
+ //! Compile-time input modes.
+ //!
+ //! The three input states are one engine seen through a mode marker, one per
+diff --git a/gpui-base/src/input/base/mode.rs b/gpui-base/src/input/base/mode.rs
+index e132194..3d13dce 100644
+--- a/gpui-base/src/input/base/mode.rs
++++ b/gpui-base/src/input/base/mode.rs
+@@ -1,3 +1,4 @@
++// Changed by The WebCyclone Authors, see third_party/README.md.
+ use crate::input::InputModeKind;
+ use std::rc::Rc;
+ use std::{cell::RefCell, ops::Range};
 diff --git a/gpui-base/src/input/base/state.rs b/gpui-base/src/input/base/state.rs
 index e0bbda8..1549043 100644
 --- a/gpui-base/src/input/base/state.rs
@@ -16,6 +34,15 @@ index e0bbda8..1549043 100644
  //! A text input field that allows the user to enter text.
  //!
  //! Based on the `Input` example from the `gpui` crate.
+diff --git a/gpui-base/src/input/editor/display_map/fold_map.rs b/gpui-base/src/input/editor/display_map/fold_map.rs
+index 32c6b0a..4637c32 100644
+--- a/gpui-base/src/input/editor/display_map/fold_map.rs
++++ b/gpui-base/src/input/editor/display_map/fold_map.rs
+@@ -1,3 +1,4 @@
++// Changed by The WebCyclone Authors, see third_party/README.md.
+ /// FoldMap: Folding projection layer (Wrap rows → Display rows).
+ ///
+ /// This module manages code folding by:
 diff --git a/gpui-base/src/input/editor/highlighting.rs b/gpui-base/src/input/editor/highlighting.rs
 index b4f52ae..59b596e 100644
 --- a/gpui-base/src/input/editor/highlighting.rs
@@ -25,6 +52,42 @@ index b4f52ae..59b596e 100644
  use std::{ops::Range, rc::Rc, sync::Arc};
  
  use gpui::{AnyElement, Context, HighlightStyle, Hsla, SharedString, Window};
+diff --git a/gpui-base/src/input/editor/language.rs b/gpui-base/src/input/editor/language.rs
+index d4168cb..dcc3f2f 100644
+--- a/gpui-base/src/input/editor/language.rs
++++ b/gpui-base/src/input/editor/language.rs
+@@ -1,3 +1,4 @@
++// Changed by The WebCyclone Authors, see third_party/README.md.
+ use std::{cell::RefCell, rc::Rc};
+ 
+ use super::{LanguageConfig, Rope, SyntaxContext, SyntaxContextProvider};
+diff --git a/gpui-base/src/input/editor/lsp/completions.rs b/gpui-base/src/input/editor/lsp/completions.rs
+index a0b13d0..5e15ebd 100644
+--- a/gpui-base/src/input/editor/lsp/completions.rs
++++ b/gpui-base/src/input/editor/lsp/completions.rs
+@@ -1,3 +1,4 @@
++// Changed by The WebCyclone Authors, see third_party/README.md.
+ use crate::input::EditorMode;
+ use anyhow::Result;
+ use gpui::{App, Context, EntityInputHandler, Pixels, Task, Window, px};
+diff --git a/gpui-base/src/input/editor/lsp/mod.rs b/gpui-base/src/input/editor/lsp/mod.rs
+index c5daa6a..ed68047 100644
+--- a/gpui-base/src/input/editor/lsp/mod.rs
++++ b/gpui-base/src/input/editor/lsp/mod.rs
+@@ -1,3 +1,4 @@
++// Changed by The WebCyclone Authors, see third_party/README.md.
+ use anyhow::Result;
+ use gpui::{App, Context, Hsla, SharedString, Task, Window};
+ use ropey::Rope;
+diff --git a/gpui-base/src/input/editor/lsp/overlay.rs b/gpui-base/src/input/editor/lsp/overlay.rs
+index bae1c9a..09c922e 100644
+--- a/gpui-base/src/input/editor/lsp/overlay.rs
++++ b/gpui-base/src/input/editor/lsp/overlay.rs
+@@ -1,3 +1,4 @@
++// Changed by The WebCyclone Authors, see third_party/README.md.
+ use super::*;
+ use crate::input::EditorMode;
+ use std::ops::Range;
 diff --git a/gpui-base/src/input/editor/mod.rs b/gpui-base/src/input/editor/mod.rs
 index 7dcd32e..1b97472 100644
 --- a/gpui-base/src/input/editor/mod.rs
@@ -70,3 +133,12 @@ index f8ec7f7..170ed6c 100644
  mod language_name;
  pub use gpui_base::input::{
      Diagnostic, DiagnosticEntry, DiagnosticRelatedInformation, DiagnosticSet, DiagnosticSeverity,
+diff --git a/gpui-component/src/input/syntax_context.rs b/gpui-component/src/input/syntax_context.rs
+index 61f7dbc..9f5470b 100644
+--- a/gpui-component/src/input/syntax_context.rs
++++ b/gpui-component/src/input/syntax_context.rs
+@@ -1,3 +1,4 @@
++// Changed by The WebCyclone Authors, see third_party/README.md.
+ use std::rc::Rc;
+ 
+ #[cfg(feature = "tree-sitter")]

@@ -1015,23 +1015,34 @@ impl SyntaxHighlighter {
         })
     }
 
-    /// Apply a tree that was parsed on a background thread.
-    ///
-    /// `injection_layers` must also be pre-computed in the background via
-    /// [`compute_injection_layers`] to avoid blocking the main thread.
-    pub(crate) fn apply_background_tree(
-        &mut self,
-        tree: Tree,
-        text: &Rope,
-        injection_layers: Vec<InjectionLayer>,
-    ) {
-        // Only apply if the text still matches what was parsed.
-        if !self.text.eq(text) {
-            return;
-        }
+    /// Take a tree that was parsed on a background thread. Edits made meanwhile must have been applied
+    /// to it. Returns the tree it replaces.
+    pub(crate) fn replace_tree(&mut self, tree: Tree) -> Option<Tree> {
+        self.tree.replace(tree)
+    }
 
-        self.tree = Some(tree);
-        self.injection_layers = injection_layers;
+    /// Take injection layers computed on a background thread by [`Self::compute_injection_layers`] and
+    /// apply the `edits` made meanwhile. Returns the layers they replace.
+    pub(crate) fn replace_injection_layers(
+        &mut self,
+        layers: Vec<InjectionLayer>,
+        edits: &[InputEdit],
+    ) -> Vec<InjectionLayer> {
+        let replaced = std::mem::replace(&mut self.injection_layers, layers);
+        for edit in edits {
+            self.edit_injection_layers(Some(edit));
+        }
+        replaced
+    }
+
+    pub(crate) fn injection_layers(&self) -> &[InjectionLayer] {
+        &self.injection_layers
+    }
+
+    /// Forget what was parsed, the next text has nothing in common with it. Returns the trees.
+    pub(crate) fn forget_trees(&mut self) -> impl Send + use<> {
+        let layers = std::mem::take(&mut self.injection_layers);
+        (self.tree.take(), layers)
     }
 
     /// Parse injection layers after the main tree is updated.

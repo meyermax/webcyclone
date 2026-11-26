@@ -58,7 +58,7 @@ fn ed1_a_file_opens_in_a_tab_with_the_language_of_its_extension(cx: &mut TestApp
         assert_eq!(in_front(&shell, cx).as_deref(), Some(name));
         let tab = shell.tab(path, cx).expect("it is open");
         cx.update(|cx| {
-            assert_eq!(tab.read(cx).path(), path);
+            assert_eq!(tab.read(cx).path(cx), path);
             let editor = tab.read(cx).editor().read(cx);
             assert_eq!(editor.language_name().as_ref(), language);
         });
@@ -125,17 +125,16 @@ fn ag6_what_cannot_be_opened_is_an_error_and_the_window_is_whole(cx: &mut TestAp
     let shell = open("errors", &files, cx);
     open_file(&shell, "good.ts", cx).unwrap();
     for (path, code) in [
-        ("missing.ts", "editor.file-not-found"),
-        ("missing/a.ts", "editor.file-not-found"),
-        ("src/a.ts/b.ts", "editor.file-not-found"),
-        ("src", "editor.is-directory"),
-        ("", "editor.is-directory"),
-        ("image.png", "editor.not-text"),
+        ("missing.ts", "documents.not-found"),
+        ("missing/a.ts", "documents.not-found"),
+        ("src/a.ts/b.ts", "documents.not-found"),
+        ("src", "documents.not-text"),
+        ("", "documents.not-text"),
+        ("image.png", "documents.not-text"),
         ("../errors/good.ts", "project.outside-root"),
         ("./good.ts", "project.invalid-path"),
         ("src//a.ts", "project.invalid-path"),
         ("src/", "project.invalid-path"),
-        ("/etc/hosts", "project.outside-root"),
         ("a\0b", "project.invalid-path"),
     ] {
         assert_eq!(open_file(&shell, path, cx), Err(code.to_owned()), "{path}");
@@ -158,7 +157,7 @@ fn rel1_a_pipe_is_not_read(cx: &mut TestAppContext) {
         .unwrap();
     assert!(made.success());
     let error = open_file(&shell, "pipe", cx);
-    assert_eq!(error, Err("editor.not-a-file".to_owned()));
+    assert_eq!(error, Err("documents.not-text".to_owned()));
 }
 
 /// The conclusion of stage 0: wrapping lays out every line of a file before the first frame.

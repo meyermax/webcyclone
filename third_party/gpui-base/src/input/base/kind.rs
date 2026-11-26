@@ -1,3 +1,4 @@
+// Changed by The WebCyclone Authors, see third_party/README.md.
 //! Compile-time input modes.
 //!
 //! The three input states are one engine seen through a mode marker, one per
@@ -305,6 +306,14 @@ pub trait InputModeKind: sealed::Sealed + Sized + 'static {
         _state: &mut InputBaseState<Self>,
         _cx: &mut gpui::Context<InputBaseState<Self>>,
     ) {
+    }
+
+    /// The same because of an edit. [`Self::on_text_typed`] comes after it when the edit is typed text.
+    fn hide_context_menu_for_edit(
+        state: &mut InputBaseState<Self>,
+        cx: &mut gpui::Context<InputBaseState<Self>>,
+    ) {
+        Self::hide_context_menu(state, cx);
     }
 
     /// Whether a completion or code-action menu is currently open.
