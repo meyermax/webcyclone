@@ -99,6 +99,21 @@ fn project(
     open: &str,
     cx: &TestAppContext,
 ) -> Option<Running> {
+    let running = started(files, prettier, cx)?;
+    running.open_file(open);
+    let ready = format!("TypeScript {}", lsp::PINNED);
+    running.wait_until("the server says hello", |running| {
+        running.status().contains(&ready)
+    });
+    Some(running)
+}
+
+/// The project with nothing open.
+fn started(
+    files: &[(&str, &str)],
+    prettier: Option<&Path>,
+    cx: &TestAppContext,
+) -> Option<Running> {
     let package = typescript()?;
     let version = format!(
         "{{\"name\": \"typescript\", \"version\": \"{}\"}}",
@@ -127,11 +142,6 @@ fn project(
     running.cx.borrow().executor().allow_parking();
     running.wait_until("the trust is read", |running| {
         running.app.trust.is_trusted()
-    });
-    running.open_file(open);
-    let ready = format!("TypeScript {}", lsp::PINNED);
-    running.wait_until("the server says hello", |running| {
-        running.status().contains(&ready)
     });
     Some(running)
 }
@@ -428,5 +438,53 @@ fn nav6_nav3_nav4_the_acceptance_scenario_of_the_stage(cx: &mut TestAppContext) 
         String::from_utf8_lossy(&built.stdout),
         String::from_utf8_lossy(&built.stderr)
     );
+    wait(running.app.processes.quit());
+}
+
+/// The symbols and the usages before a file is open, in a monorepo of ten packages: the plugin starts the
+/// server and gives it a file of every `tsconfig.json` (docs/plans/stage-2/api-guide.md). The time it
+/// takes is written down for the report.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn nav6_nav3_the_symbols_of_a_monorepo_before_a_file_is_open(cx: &mut TestAppContext) {
+    let packages: Vec<(String, String, String)> = (0..10)
+        .map(|number| {
+            let config = format!("packages/пакет{number}/tsconfig.json");
+            let source = format!("packages/пакет{number}/src/index.ts");
+            let text = format!(
+                "// 😀\nexport function функция{number}(): number {{ return {number}; }}\n"
+            );
+            (config, source, text)
+        })
+        .collect();
+    let package_config = r#"{"compilerOptions": {"strict": true, "module": "esnext", "moduleResolution": "bundler", "noEmit": true}, "include": ["src"]}"#;
+    let mut files: Vec<(&str, &str)> = Vec::new();
+    for (config, source, text) in &packages {
+        files.push((config.as_str(), package_config));
+        files.push((source.as_str(), text.as_str()));
+    }
+    let Some(running) = started(&files, None, cx) else {
+        return;
+    };
+    let since = std::time::Instant::now();
+    running.tap_twice("shift");
+    running.type_text("функция7");
+    running.wait_until("the symbol of the eighth package", |running| {
+        let found = running.update(|window, _| {
+            let rows = window.find_all_by_role(gpui_kit::Role::ListBoxOption);
+            rows.iter()
+                .filter_map(|row| row.label().map(str::to_owned))
+                .collect::<Vec<_>>()
+        });
+        found.iter().any(|row| row.starts_with("функция7"))
+    });
+    eprintln!(
+        "ten packages, nothing open: the server started and the symbol found in {} ms",
+        since.elapsed().as_millis()
+    );
+    running.press("enter");
+    running.wait_until("its place", |running| {
+        line(running, "packages/пакет7/src/index.ts").is_some_and(|line| line.contains("функция7"))
+    });
     wait(running.app.processes.quit());
 }

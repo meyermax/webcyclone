@@ -98,29 +98,36 @@ impl Lsp {
         .await
     }
 
-    /// Gives the server a file of every `tsconfig.json` and `jsconfig.json` of the project, opened and
-    /// closed at once: the server keeps the project, so that its symbols and usages are known before a file
-    /// of it is open (docs/plans/stage-2/api-guide.md). Once for a server; `node_modules` and hidden
-    /// directories are left out.
+    /// Gives the server a file of every `tsconfig.json` and `jsconfig.json` whose project has no open
+    /// document, for a question about the whole project: usages, a rename, the symbols. TypeScript 7.0.2
+    /// loads the project of a file that is open when a question comes and forgets a project without an
+    /// open file when it loads another one (probes of step 7), so the files stay open until the answer
+    /// comes: the guard closes them. The configurations are looked for once for a server and again when
+    /// one changes; `node_modules` and hidden directories are left out.
     ///
-    /// `false`, and no server is started, when the project has no configuration and no document of the
+    /// `None`, and no server is started, when the project has no configuration and no document of the
     /// languages is open: it is not a project of TypeScript or JavaScript.
-    pub(crate) async fn load_projects(&self) -> Result<bool, ApiError> {
-        if self.state().loaded {
-            self.server().await?;
-            return Ok(true);
-        }
-        let (configs, sources) = self.walk().await;
+    pub(crate) async fn load_projects(&self) -> Result<Option<Held<'_>>, ApiError> {
+        let cached = self.state().projects.clone();
+        let projects = match cached {
+            Some(projects) => projects,
+            None => {
+                let projects = self.walk().await;
+                self.state().projects = Some(projects.clone());
+                projects
+            }
+        };
         let is_open = !self
             .host
             .documents
             .open_documents()
             .iter()
             .all(|document| !crate::LANGUAGES.contains(&document.language.as_str()));
-        if configs.is_empty() && !is_open {
-            return Ok(false);
+        if projects.configs.is_empty() && !is_open {
+            return Ok(None);
         }
         self.server().await?;
+        let Projects { configs, sources } = &projects;
         // The configuration a file belongs to: the deepest one above it.
         let owner = |path: &str| {
             let above = configs.iter().filter(|config| is_inside(path, config));
@@ -128,7 +135,7 @@ impl Lsp {
         };
         let open: Vec<String> = self.state().sent.keys().cloned().collect();
         let mut chosen: Vec<&String> = Vec::new();
-        for config in &configs {
+        for config in configs {
             // A file of it is open in the editor: the server has its project.
             if open.iter().any(|path| owner(path).as_ref() == Some(config)) {
                 continue;
@@ -140,15 +147,17 @@ impl Lsp {
                 chosen.push(source);
             }
         }
+        let mut held = Held {
+            lsp: self,
+            paths: Vec::new(),
+        };
         for path in chosen {
-            if self.state().sent.contains_key(path.as_str()) {
-                continue; // open in the editor: its project is there
-            }
             let Ok(text) = self.host.documents.read(path.clone()).await else {
                 continue;
             };
             let mut state = self.state();
-            if state.ready.is_none() || state.sent.contains_key(path.as_str()) {
+            let is_open = state.sent.contains_key(path.as_str()) || state.held.contains(path);
+            if state.ready.is_none() || is_open {
                 continue;
             }
             let Some(uri) = state.uri(path) else {
@@ -158,17 +167,25 @@ impl Lsp {
                 "uri": uri, "languageId": language_of(path), "version": 0, "text": text,
             }});
             state.notify("textDocument/didOpen", opened);
-            state.notify(
-                "textDocument/didClose",
-                json!({"textDocument": {"uri": uri}}),
-            );
+            state.held.insert(path.clone());
+            held.paths.push(path.clone());
         }
-        self.state().loaded = true;
-        Ok(true)
+        Ok(Some(held))
+    }
+
+    /// A configuration came or went: the projects are looked for again.
+    pub(crate) fn forget_projects(&self, changes: &[webcyclone_plugin_api::project::FileChange]) {
+        let is_config = |path: &str| {
+            let name = path.rsplit(['/', '\\']).next().unwrap_or_default();
+            ["tsconfig.json", "jsconfig.json"].contains(&name)
+        };
+        if changes.iter().any(|change| is_config(&change.path)) {
+            self.state().projects = None;
+        }
     }
 
     /// The directories of the configurations and the source files, nearer to the root first.
-    async fn walk(&self) -> (Vec<String>, Vec<String>) {
+    async fn walk(&self) -> Projects {
         let (mut configs, mut sources) = (Vec::new(), Vec::new());
         let mut directories = std::collections::VecDeque::from([String::new()]);
         let mut seen = 0;
@@ -206,7 +223,7 @@ impl Lsp {
                 }
             }
         }
-        (configs, sources)
+        Projects { configs, sources }
     }
 
     pub(crate) async fn locate_at(
@@ -214,9 +231,10 @@ impl Lsp {
         place: Place,
         target: Target,
     ) -> Result<Vec<Location>, ApiError> {
-        if target == Target::Usages {
-            self.load_projects().await?;
-        }
+        let _held = match target {
+            Target::Usages => self.load_projects().await?,
+            _ => None,
+        };
         let Place { document, position } = &place;
         let path = document.path.clone();
         let method = match target {
@@ -313,7 +331,7 @@ impl Lsp {
             return Ok(RenameAnswer::Refused(refused));
         }
         // The usages in a package where nothing is open are renamed too.
-        self.load_projects().await?;
+        let _held = self.load_projects().await?;
         let Place { document, position } = &place;
         let path = document.path.clone();
         let mut versions = BTreeMap::new();
@@ -497,9 +515,9 @@ impl Lsp {
     /// The symbols of the project for Search Everywhere: in portions, as long as more are needed.
     async fn search_symbols(&self, query: SearchQuery) -> Result<(), ApiError> {
         // Not a project of the server, or no server to start: nothing to find, nothing to tell.
-        if !matches!(self.load_projects().await, Ok(true)) {
+        let Ok(Some(_held)) = self.load_projects().await else {
             return Ok(());
-        }
+        };
         let text = query.text.trim().to_owned();
         let answer = self
             .ask(None, "workspace/symbol", |_| json!({"query": text}))
@@ -543,6 +561,37 @@ impl Lsp {
             }
         }
         Ok(())
+    }
+}
+
+/// The configurations of the project and the source files, nearer to the root first.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Projects {
+    configs: Vec<String>,
+    sources: Vec<String>,
+}
+
+/// The files given to the server for a question: closed when it is answered or dropped.
+pub(crate) struct Held<'a> {
+    lsp: &'a Lsp,
+    paths: Vec<String>,
+}
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        let mut state = self.lsp.state();
+        for path in &self.paths {
+            // Not if the editor opened it meanwhile: its copy is the server's now.
+            if state.held.remove(path)
+                && state.ready.is_some()
+                && let Some(uri) = state.uri(path)
+            {
+                state.notify(
+                    "textDocument/didClose",
+                    json!({"textDocument": {"uri": uri}}),
+                );
+            }
+        }
     }
 }
 

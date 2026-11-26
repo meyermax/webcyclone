@@ -637,7 +637,8 @@ fn forget(state: &mut State) -> Vec<Waker> {
     state.completion = None;
     state.signature = None;
     state.restart = false;
-    state.loaded = false;
+    state.projects = None;
+    state.held.clear();
     state.actions = crate::Actions::default();
     let waiting = state.waiting.drain().map(|(_, waiting)| waiting.waker);
     let mut wakers: Vec<Waker> = waiting.flatten().collect();
@@ -770,6 +771,9 @@ fn initialize(root: &Root) -> Value {
                 "workspaceFolders": true,
                 "didChangeConfiguration": {"dynamicRegistration": true},
                 "didChangeWatchedFiles": {"dynamicRegistration": true, "relativePatternSupport": true},
+                // Step 7: Search Everywhere, the commands of code actions.
+                "symbol": {"symbolKind": {"valueSet": (1..=26).collect::<Vec<_>>()}},
+                "executeCommand": {},
             },
             "textDocument": {
                 "synchronization": {
@@ -801,6 +805,35 @@ fn initialize(root: &Root) -> Value {
                         "parameterInformation": {"labelOffsetSupport": true},
                         "activeParameterSupport": true,
                     },
+                },
+                // Step 7 (NAV-3, NAV-4, NAV-5, ED-6).
+                "definition": {"linkSupport": true},
+                "implementation": {"linkSupport": true},
+                "typeDefinition": {"linkSupport": true},
+                "references": {},
+                "rename": {"prepareSupport": true},
+                "codeAction": {
+                    "codeActionLiteralSupport": {"codeActionKind": {
+                        "valueSet": ["quickfix", "refactor", "source", "source.organizeImports"],
+                    }},
+                    "isPreferredSupport": true,
+                    "disabledSupport": true,
+                    "dataSupport": true,
+                    "resolveSupport": {"properties": ["edit"]},
+                },
+                "formatting": {},
+                "documentSymbol": {
+                    "hierarchicalDocumentSymbolSupport": true,
+                    "symbolKind": {"valueSet": (1..=26).collect::<Vec<_>>()},
+                },
+                // Asked for: the server does not push them (probes of step 7).
+                "diagnostic": {
+                    "dynamicRegistration": false,
+                    "relatedDocumentSupport": false,
+                    "relatedInformation": true,
+                    "tagSupport": {"valueSet": [1, 2]},
+                    "codeDescriptionSupport": false,
+                    "dataSupport": false,
                 },
             },
         },

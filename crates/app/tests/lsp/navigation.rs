@@ -118,9 +118,10 @@ fn nav3_a_declaration_is_the_place_of_its_name_also_outside_of_the_project(
 }
 
 /// The usages and the renaming see a package where nothing is open: the plugin gives the server a file of
-/// every `tsconfig.json` first, once, opened and closed (docs/plans/stage-2/api-guide.md).
+/// every `tsconfig.json` whose project has no open document for the question, and closes it when the
+/// answer comes: TypeScript 7.0.2 keeps the project of an open file only (docs/decisions/0033).
 #[gpui_kit::test]
-fn nav3_usages_are_asked_after_every_project_is_known_once(cx: &mut TestAppContext) {
+fn nav3_usages_are_asked_while_every_project_has_an_open_file(cx: &mut TestAppContext) {
     let (client, server) = started(cx);
     let documents = &client.host.documents;
     documents.add_file("tsconfig.json", "{}");
@@ -146,7 +147,6 @@ fn nav3_usages_are_asked_after_every_project_is_known_once(cx: &mut TestAppConte
         described,
         [
             "textDocument/didOpen",
-            "textDocument/didClose",
             "workspace/didChangeConfiguration",
             "textDocument/references"
         ],
@@ -161,11 +161,11 @@ fn nav3_usages_are_asked_after_every_project_is_known_once(cx: &mut TestAppConte
         "export const глубокий = 1;\n"
     );
     assert_eq!(
-        heard[3]["params"]["context"],
+        heard[2]["params"]["context"],
         json!({"includeDeclaration": true})
     );
     server.answer(
-        &heard[3]["id"],
+        &heard[2]["id"],
         json!([
             {"uri": uri(MAIN), "range": lsp_range((1, 4), (1, 8))},
             {"uri": uri("packages/второй/src/глубокий.ts"), "range": lsp_range((0, 13), (0, 21))},
@@ -174,16 +174,51 @@ fn nav3_usages_are_asked_after_every_project_is_known_once(cx: &mut TestAppConte
     let answer = client.result(asked, cx).unwrap().unwrap();
     let paths: Vec<&str> = answer.value.iter().map(|at| at.path.as_str()).collect();
     assert_eq!(paths, [MAIN, "packages/второй/src/глубокий.ts"]);
+    let closed = server.take_request("textDocument/didClose");
+    assert_eq!(
+        closed["params"]["textDocument"]["uri"],
+        uri("packages/второй/src/глубокий.ts")
+    );
 
-    // Once for a server.
+    // Again for the next question; a question that is dropped closes it too.
     let asked = client
         .host
         .calls
         .locate(&document, caret, Target::Usages)
         .unwrap();
     cx.run_until_parked();
-    assert_eq!(server.methods(), ["textDocument/references"]);
+    assert_eq!(
+        server.methods(),
+        ["textDocument/didOpen", "textDocument/references"]
+    );
     drop(asked);
+    cx.run_until_parked();
+    assert_eq!(
+        server.methods(),
+        ["$/cancelRequest", "textDocument/didClose"]
+    );
+
+    // The editor opens the file meanwhile: its copy takes the place of the one of the plugin.
+    let asked = client
+        .host
+        .calls
+        .locate(&document, caret, Target::Usages)
+        .unwrap();
+    cx.run_until_parked();
+    server.heard();
+    documents.open("packages/второй/src/глубокий.ts");
+    cx.run_until_parked();
+    assert_eq!(
+        server.methods(),
+        ["textDocument/didClose", "textDocument/didOpen"]
+    );
+    drop(asked);
+    cx.run_until_parked();
+    assert_eq!(
+        server.methods(),
+        ["$/cancelRequest"],
+        "not closed: the editor has it"
+    );
 }
 
 #[gpui_kit::test]
@@ -690,19 +725,14 @@ fn nav6_the_symbols_of_the_project_are_found_before_a_file_is_open(cx: &mut Test
     let described: Vec<String> = heard.iter().map(describe).collect();
     assert_eq!(
         described,
-        [
-            "initialized",
-            "textDocument/didOpen",
-            "textDocument/didClose",
-            "workspace/symbol"
-        ]
+        ["initialized", "textDocument/didOpen", "workspace/symbol"]
     );
     assert_eq!(
         heard[1]["params"]["textDocument"]["uri"],
         uri(OTHER),
         "the first source file"
     );
-    assert_eq!(heard[3]["params"], json!({"query": "прв"}));
+    assert_eq!(heard[2]["params"], json!({"query": "прв"}));
     let symbol = |name: &str, container: Option<&str>| {
         json!({
             "name": name, "kind": 12, "containerName": container,
@@ -710,7 +740,7 @@ fn nav6_the_symbols_of_the_project_are_found_before_a_file_is_open(cx: &mut Test
         })
     };
     server.answer(
-        &heard[3]["id"],
+        &heard[2]["id"],
         json!([
             symbol("приветствовать", None),
             symbol("привет", Some("😀")),
@@ -718,6 +748,11 @@ fn nav6_the_symbols_of_the_project_are_found_before_a_file_is_open(cx: &mut Test
         ]),
     );
     cx.run_until_parked();
+    assert_eq!(
+        server.methods(),
+        ["textDocument/didClose"],
+        "after the answer"
+    );
     let mut results = Vec::new();
     while let Some(update) = run.try_next() {
         if let SearchUpdate::Results { results: found, .. } = update {

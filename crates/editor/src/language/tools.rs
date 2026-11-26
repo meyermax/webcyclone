@@ -824,7 +824,8 @@ impl Assist {
                         });
                     })
             });
-        div()
+        // In a row: as wide as its content, not as the window.
+        let list = div()
             .id(PICK_ID)
             .test_support()
             .occlude()
@@ -845,8 +846,8 @@ impl Assist {
                     .text_color(theme.muted_foreground)
                     .child(pick.title.clone()),
             )
-            .children(rows)
-            .into_any_element()
+            .children(rows);
+        div().flex().items_start().child(list).into_any_element()
     }
 
     pub(crate) fn rename_view(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -883,7 +884,7 @@ impl Assist {
             return div().into_any_element();
         };
         let theme = cx.theme();
-        div()
+        let note = div()
             .id(NOTE_ID)
             .test_support()
             .occlude()
@@ -897,8 +898,8 @@ impl Assist {
             .px_2()
             .py_1()
             .max_w(px(560.))
-            .child(note.0.clone())
-            .into_any_element()
+            .child(note.0.clone());
+        div().flex().items_start().child(note).into_any_element()
     }
 }
 

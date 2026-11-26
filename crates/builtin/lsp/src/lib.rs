@@ -391,9 +391,10 @@ pub(crate) struct State {
     shown: status::Shown,
     /// Who waits for the server to answer `initialize`.
     ready_wakers: Vec<Waker>,
-    /// The server was given a file of every `tsconfig.json` of the project: its symbols and usages are
-    /// known before a file is open (docs/plans/stage-2/api-guide.md).
-    loaded: bool,
+    /// The configurations of the project and a source file of each, once looked for (step 7).
+    projects: Option<navigation::Projects>,
+    /// The files the plugin gave the server for a question, until it is answered.
+    held: std::collections::BTreeSet<String>,
     /// What the server said is wrong with each open document, as it said it, with the version.
     diagnostics: BTreeMap<String, (u32, Vec<Value>)>,
     /// The code actions of the last answer, with the versions the server had then.
@@ -539,6 +540,7 @@ impl ProjectHandler for Lsp {
             match event {
                 ProjectEvent::TrustChanged(is_trusted) => self.trust_changed(is_trusted),
                 ProjectEvent::FilesChanged(changes) => {
+                    self.forget_projects(&changes);
                     self.files_changed(changes);
                     Ok(())
                 }
