@@ -46,7 +46,8 @@ impl Run {
             let is_trusted = self.trust.is_trusted();
             let has_list =
                 cx.read_entity(&assist, |assist, _| !assist.completion_labels().is_empty());
-            if is_trusted && has_list {
+            // Asked only once trusted, see below.
+            if has_list {
                 break;
             }
             let now = clock.now();

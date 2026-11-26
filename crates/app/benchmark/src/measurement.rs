@@ -527,8 +527,8 @@ impl<'a> Launcher<'a> {
             total: of(|memory| memory.total)?,
             without_graphics: of(|memory| memory.without_graphics)?,
             peak: of(|memory| memory.peak)?,
-            server: servers.filter(|_| server).map(summary).transpose()?,
-            server_answer: answers.filter(|_| server).map(summary).transpose()?,
+            server: servers.map(summary).transpose()?,
+            server_answer: answers.map(summary).transpose()?,
         })
     }
 

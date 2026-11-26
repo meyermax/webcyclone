@@ -280,6 +280,14 @@ mod tests {
             failed[0],
             "typing, 100k lines, p99: not measured, the target is 8 ms"
         );
+        // A scenario in the place of another one is not its number.
+        let mut numbers = at_the_targets();
+        numbers.typing.swap(1, 4);
+        let failed = judge(&numbers)
+            .into_iter()
+            .filter(|it| !it.is_met())
+            .count();
+        assert_eq!(failed, 2);
         // The names of the targets of typing are the names of the scenarios.
         for (target, scenario) in TARGETS[3..9].iter().zip(TYPING) {
             assert_eq!(target.what, format!("typing, {}, p99", scenario.name));

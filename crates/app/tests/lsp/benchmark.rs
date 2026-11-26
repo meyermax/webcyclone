@@ -3,7 +3,13 @@
 //! plays. And the language server the benchmark puts next to the application is the one the plugin `lsp`
 //! downloads, in the place where the service `downloads` finds it.
 
-use std::{cell::RefCell, path::Path, rc::Rc, sync::Arc, time::Duration};
+use std::{
+    cell::RefCell,
+    path::Path,
+    rc::Rc,
+    sync::{Arc, atomic::Ordering},
+    time::Duration,
+};
 
 use gpui_kit::{TestAppContext, test::TestWindowExt as _};
 use webcyclone_app::{Measurement, Scenario, benchmark};
@@ -45,11 +51,24 @@ fn item(label: &str) -> CompletionItem {
 struct Measuring {
     running: Running,
     said: Rc<RefCell<Vec<Measurement>>>,
+    fake: Arc<Fake>,
 }
 
 /// The project trusted or not, the provider answers with `items`.
 fn start(scenario: &str, is_trusted: bool, items: &[&str], cx: &TestAppContext) -> Measuring {
+    start_with(scenario, is_trusted, items, false, cx)
+}
+
+/// The same with a provider that does not answer while `hangs`.
+fn start_with(
+    scenario: &str,
+    is_trusted: bool,
+    items: &[&str],
+    hangs: bool,
+    cx: &TestAppContext,
+) -> Measuring {
     let fake = Arc::new(Fake::default());
+    fake.hangs.store(hangs, Ordering::SeqCst);
     if !items.is_empty() {
         *fake.completion.lock().unwrap() = Some(CompletionList {
             items: items.iter().map(|label| item(label)).collect(),
@@ -62,7 +81,7 @@ fn start(scenario: &str, is_trusted: bool, items: &[&str], cx: &TestAppContext) 
             std::fs::write(config.join("trusted-projects.toml"), text).unwrap();
         }
     };
-    let running = Running::start(&[(FILE, TEXT)], trust, with_fake(fake), cx);
+    let running = Running::start(&[(FILE, TEXT)], trust, with_fake(fake.clone()), cx);
     running.update(|window, _| window.activate_window());
     running.settle();
     let said = Rc::new(RefCell::new(Vec::new()));
@@ -77,7 +96,11 @@ fn start(scenario: &str, is_trusted: bool, items: &[&str], cx: &TestAppContext) 
             cx,
         );
     });
-    Measuring { running, said }
+    Measuring {
+        running,
+        said,
+        fake,
+    }
 }
 
 impl Measuring {
@@ -161,6 +184,28 @@ fn qa1_opening_with_the_server_ends_when_it_answers(cx: &mut TestAppContext) {
         .running
         .read(|cx| assist.read(cx).is_completion_shown());
     assert!(!is_shown, "the list it asked for is closed");
+}
+
+/// The first question of a server that is still loading its project may get no answer: the core gives up
+/// on it after 5 s, and the scenario asks again.
+#[gpui_kit::test]
+fn qa1_a_question_the_server_did_not_answer_is_asked_again(cx: &mut TestAppContext) {
+    let measuring = start_with(&format!("server:open:{FILE}"), true, &["first"], true, cx);
+    let step = Duration::from_millis(100);
+    for _ in 0..30 {
+        measuring.frame(step);
+    }
+    assert_eq!(*measuring.said.borrow(), [], "no answer yet");
+    measuring.fake.hangs.store(false, Ordering::SeqCst);
+    assert_eq!(measuring.end(step), Measurement::Done);
+    let said = measuring.said.borrow();
+    assert!(matches!(said[0], Measurement::Server(_)), "{said:?}");
+    let log = measuring.fake.take_log();
+    let asked = log
+        .iter()
+        .filter(|line| line.starts_with("complete "))
+        .count();
+    assert!(asked >= 2, "{log:?}");
 }
 
 /// A server that does not answer, or a project that is not trusted, fail the launch with the reason.
