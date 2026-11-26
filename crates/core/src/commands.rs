@@ -2,8 +2,10 @@
 
 use crate::{
     api::{
-        commands::{Argument, Command},
+        commands::{Argument, Command, Parameter},
         errors::ApiError,
+        menus::{Menu, MenuItem},
+        values::ValueKind,
     },
     call::{Call, Calls, unknown_command},
     condition::{Condition, ContextKeys},
@@ -31,6 +33,22 @@ pub struct CommandInfo {
     /// Whether it can be run in the context the list was made for.
     pub is_available: bool,
 }
+
+/// An item of a menu to show.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MenuEntry {
+    pub command: String,
+    pub title: String,
+    /// Between the items of two groups there is a line.
+    pub group: i32,
+    /// Whether the command can be run in the context the menu was made for; otherwise the item is inactive.
+    pub is_available: bool,
+    /// Whether the command gets the id of the element of the tool window as the argument [`ELEMENT`].
+    pub takes_element: bool,
+}
+
+/// The argument with the node or the list item that the menu of a tool window was opened for.
+pub const ELEMENT: &str = "element";
 
 /// The commands of a [`Registry`]. A clone is the same catalog.
 ///
@@ -75,6 +93,36 @@ impl CommandCatalog {
         commands
     }
 
+    /// The items that plugins add to a menu, in the order they are shown.
+    pub fn menu(&self, menu: &Menu, context: &ContextKeys, locale: &str) -> Vec<MenuEntry> {
+        let items = self.registry().all::<MenuItem>().into_iter();
+        let mut items: Vec<_> = items.filter(|item| item.value.menu == *menu).collect();
+        items.sort_by_key(|item| (item.value.group, item.value.order));
+        let entries = items.into_iter().filter_map(|item| {
+            // The plugin that has the command may be absent.
+            let entry = self.registry().find::<Command>(&item.value.command)?;
+            let takes_element = |parameter: &Parameter| {
+                matches!(menu, Menu::ToolWindow(_))
+                    && parameter.name == ELEMENT
+                    && parameter.kind == ValueKind::Text
+            };
+            let parameters = &entry.value.parameters;
+            let mut required = parameters.iter().filter(|parameter| parameter.required);
+            if !required.all(takes_element) {
+                return None; // the menu has nothing to pass
+            }
+            let title = &entry.value.title_key;
+            Some(MenuEntry {
+                command: entry.value.id.clone(),
+                title: self.registry().text(entry.plugin.as_str(), title, locale),
+                group: item.value.group,
+                is_available: check(&entry, context).is_ok(),
+                takes_element: parameters.iter().any(takes_element),
+            })
+        });
+        entries.collect()
+    }
+
     /// Why a command cannot be run in this context.
     pub fn check(&self, command: &str, context: &ContextKeys) -> Result<(), ApiError> {
         match self.registry().find::<Command>(command) {
@@ -94,6 +142,21 @@ impl CommandCatalog {
         let command = self.calls.command(command)?;
         check(&command.entry, context)?;
         self.calls.run(command, args)
+    }
+
+    /// Runs a command that is available in this context here and now, with code of the core instead of the
+    /// handler of its plugin. The error means that it was not started; how it ended is in the result. For
+    /// the commands that the core does itself in the main thread (docs/decisions/0022).
+    pub fn run_here(
+        &self,
+        command: &str,
+        args: Vec<Argument>,
+        context: &ContextKeys,
+        code: impl FnOnce(Vec<Argument>) -> Result<(), ApiError>,
+    ) -> Result<Result<(), ApiError>, ApiError> {
+        let command = self.calls.command(command)?;
+        check(&command.entry, context)?;
+        self.calls.run_here(command, args, code)
     }
 
     /// What is wrong with the commands themselves: their conditions. Such a command is never

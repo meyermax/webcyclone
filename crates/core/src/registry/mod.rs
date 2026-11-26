@@ -100,13 +100,14 @@ impl Registry {
         let handlers = OwnedHandlers::new(handlers, self.runtime.clone());
         let Manifest {
             id,
+            name_key,
             version,
             api_version,
             contributions,
             strings,
         } = manifest;
         let record = Arc::new(PluginRecord::new(
-            PluginInfo::new(&id, &version, &api_version, trust)?,
+            PluginInfo::new(&id, &name_key, &version, &api_version, trust)?,
             Strings::parse(&strings, &id)?,
             handlers,
         ));
@@ -122,9 +123,10 @@ impl Registry {
             ));
         }
         check::namespace(state.plugins.keys(), &plugin)?;
+        check::plugin(&record)?;
         let mut keys = BTreeSet::new();
         for contribution in &contributions {
-            self.check(&state, &record, contribution)?;
+            self.check(&state, &record, contribution, &contributions)?;
             check::unique_in_manifest(&mut keys, &plugin, contribution)?;
         }
 
@@ -181,7 +183,7 @@ impl Registry {
         let contribution = contribution.into();
         let mut state = lock(&self.state);
         let record = state.record(plugin)?;
-        self.check(&state, &record, &contribution)?;
+        self.check(&state, &record, &contribution, &[])?;
         Ok(state.add(&record.info.id, contribution))
     }
 
@@ -259,6 +261,12 @@ impl Registry {
         text.unwrap_or(key).to_owned()
     }
 
+    /// The name of a plugin in a language.
+    pub fn plugin_name(&self, plugin: &str, locale: &str) -> Option<String> {
+        let info = self.plugin(plugin)?;
+        Some(self.text(plugin, &info.name_key, locale))
+    }
+
     /// The text of a message of a plugin in a language, with its arguments.
     pub fn message(&self, plugin: &str, message: &Message, locale: &str) -> String {
         strings::substitute(&self.text(plugin, &message.key, locale), &message.arguments)
@@ -309,14 +317,17 @@ impl Registry {
     }
 
     /// Whether the contribution may be added. Duplicates are looked for among what is in the registry.
+    /// `listed` is what is added together with it.
     fn check(
         &self,
         state: &State,
         record: &PluginRecord,
         contribution: &Contribution,
+        listed: &[Contribution],
     ) -> Result<(), ApiError> {
         check::trust(record, contribution, self.required_trust)?;
         check::content(record, contribution)?;
+        check::toggle_command(&state.tables, record, contribution, listed)?;
         check::unique(&state.tables, record, contribution)
     }
 }

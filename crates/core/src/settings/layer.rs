@@ -57,23 +57,27 @@ impl Layer {
         }
     }
 
-    /// The value of the setting, unless it is not set here or has another kind.
+    /// The value of the setting, unless it is not set here, has another kind or is not a choice.
     pub(super) fn value(&self, setting: &Setting) -> Option<Value> {
-        match self.pending.get(&setting.key) {
+        let value = match self.pending.get(&setting.key) {
             Some((_, value)) if value.kind() == setting.kind => Some(value.clone()),
             _ => self.contents.value(&setting.key, setting.kind),
-        }
+        };
+        value.filter(|value| is_choice(setting, value))
     }
 
-    /// `kinds`: the settings there are.
-    pub(super) fn diagnostics(&self, kinds: &BTreeMap<&str, ValueKind>) -> Vec<SettingsDiagnostic> {
+    /// `settings`: the ones there are, by their keys.
+    pub(super) fn diagnostics(
+        &self,
+        settings: &BTreeMap<&str, &Setting>,
+    ) -> Vec<SettingsDiagnostic> {
         let mut found = Vec::new();
         match &self.read_problem {
             // The lines of the earlier text say nothing about the file as it is now.
             Some(problem) => found.push((SettingsSeverity::Error, problem.clone())),
             None => {
                 let entries = self.contents.entries.iter();
-                found.extend(entries.filter_map(|(key, entry)| self.examine(key, entry, kinds)));
+                found.extend(entries.filter_map(|(key, entry)| self.examine(key, entry, settings)));
                 found.sort_by_key(|(_, problem)| problem.line);
             }
         }
@@ -90,19 +94,25 @@ impl Layer {
         &self,
         key: &str,
         entry: &Entry,
-        kinds: &BTreeMap<&str, ValueKind>,
+        settings: &BTreeMap<&str, &Setting>,
     ) -> Option<(SettingsSeverity, Problem)> {
         let is_table = matches!(entry.found, Found::Table);
-        let Some(&kind) = kinds.get(key) else {
+        let Some(&setting) = settings.get(key) else {
             // What is in a table is examined on its own.
             return (!is_table).then(|| (SettingsSeverity::Note, unknown(key, entry)));
         };
-        if entry.found.value(kind).is_some() {
-            return None;
+        let kind = setting.kind;
+        if let Some(value) = entry.found.value(kind) {
+            return (!is_choice(setting, &value)).then(|| {
+                (
+                    SettingsSeverity::Error,
+                    not_a_choice(setting, &value, entry),
+                )
+            });
         }
         // The table of a plugin whose id is the key of a setting of another one.
         let inside = format!("{key}.");
-        let has_settings_inside = || kinds.keys().any(|other| other.starts_with(&inside));
+        let has_settings_inside = || settings.keys().any(|other| other.starts_with(&inside));
         (!is_table || !has_settings_inside())
             .then(|| (SettingsSeverity::Error, wrong_kind(key, kind, entry)))
     }
@@ -115,7 +125,7 @@ fn unknown(key: &str, entry: &Entry) -> Problem {
         column: None,
         key: Some(key.to_owned()),
         message: "no registered plugin has this setting".to_owned(),
-        expected: "the key of a registered setting",
+        expected: "the key of a registered setting".into(),
         fix: "correct the key or enable the plugin that has the setting; otherwise nothing: the line \
               stays in the file",
     }
@@ -128,9 +138,44 @@ fn wrong_kind(key: &str, kind: ValueKind, entry: &Entry) -> Problem {
         column: None,
         key: Some(key.to_owned()),
         message: format!("the value is {}", entry.found.describe()),
-        expected: expected(kind),
+        expected: expected(kind).into(),
         fix: "write a value of this kind or remove the line; until then the value of the next layer is \
               used",
+    }
+}
+
+fn not_a_choice(setting: &Setting, value: &Value, entry: &Entry) -> Problem {
+    Problem {
+        code: ErrorCode::SettingsNotAChoice,
+        line: Some(entry.line),
+        column: None,
+        key: Some(setting.key.clone()),
+        message: format!("the value is {}", shown(value)),
+        expected: choices(setting).into(),
+        fix: "write one of them or remove the line; until then the value of the next layer is used",
+    }
+}
+
+/// Whether the setting may have the value, which is of its kind.
+pub(super) fn is_choice(setting: &Setting, value: &Value) -> bool {
+    let choices = &setting.choices;
+    choices.is_empty() || choices.iter().any(|choice| choice.value == *value)
+}
+
+/// `one of "server", "prettier"`
+pub(super) fn choices(setting: &Setting) -> String {
+    let values = setting.choices.iter().map(|choice| shown(&choice.value));
+    format!("one of {}", values.collect::<Vec<_>>().join(", "))
+}
+
+/// The way it is written in a file.
+pub(super) fn shown(value: &Value) -> String {
+    match value {
+        Value::Boolean(value) => value.to_string(),
+        Value::Integer(value) => value.to_string(),
+        Value::Number(value) => value.to_string(),
+        Value::Text(value) => format!("{value:?}"),
+        Value::Texts(values) => format!("{values:?}"),
     }
 }
 

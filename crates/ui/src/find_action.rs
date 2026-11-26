@@ -159,7 +159,11 @@ impl FindAction {
     /// The focus goes back first: the action works where the user was.
     fn run(&mut self, action: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.close(window, cx);
-        self.runner.run(action, &self.context);
+        let (action, context) = (action.to_owned(), self.context.clone());
+        // Still in this keystroke, but when no entity is being updated.
+        window.defer(cx, move |window, cx| {
+            commands::run(&action, &context, window, cx);
+        });
     }
 
     fn close(&self, window: &mut Window, cx: &mut Context<Self>) {

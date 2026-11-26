@@ -1,6 +1,7 @@
 /// Extension point "search sources": where the results of Search Everywhere and of Find in Files come
 /// from.
 interface search {
+  use commands.{argument};
   use errors.{api-error};
   use icons.{icon};
   use languages.{location};
@@ -22,15 +23,18 @@ interface search {
   record search-query {
     /// For `search.add`.
     run: u32,
-    /// What the user typed. Not blank.
+    /// What the user typed. Not empty; only for the kind `text` it may be nothing but spaces.
     text: string,
-    /// How many results are needed.
+    /// How many results are needed. Of more than that the ones that were added first are kept: a source
+    /// whose results differ in rank adds the best ones first.
     limit: u32,
     options: search-options,
   }
 
   /// For the kind `text`; the other ones match the way they think best.
   record search-options {
+    /// Only inside of this directory, see `documents`. Absent means the whole project.
+    directory: option<string>,
     match-case: bool,
     whole-word: bool,
     regular-expression: bool,
@@ -40,7 +44,8 @@ interface search {
   }
 
   record search-result {
-    /// The name of the file or of the symbol, the title of the action, the line of the text.
+    /// The name of the file or of the symbol, the title of the action, the line of the text. Of more than
+    /// 500 UTF-16 code units a part is shown, with the first match in it.
     label: string,
     /// The parts of the label that match, in order.
     matches: list<span>,
@@ -59,8 +64,14 @@ interface search {
     file(string),
     /// Opens the file at a place. The preview shows it too.
     location(location),
-    /// Runs the command, without arguments. The payload is the id.
-    command(string),
+    /// Runs the command.
+    command(command-target),
+  }
+
+  record command-target {
+    /// The id of the command.
+    command: string,
+    arguments: list<argument>,
   }
 
   /// Adds results to a search that runs, at most 1000 at once. The answer says whether more are needed:

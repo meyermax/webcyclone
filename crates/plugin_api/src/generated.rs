@@ -32,6 +32,9 @@
 //!   changes of files. When more than 1000 events wait, when a handler does not return, and when it
 //!   does not end within its limit or panics, the plugin gets one event that says that some are lost
 //!   (`document-event.lost`, `project-event.rescan`) and takes what it needs from the services.
+//! - Requests to a language provider, and commands of a plugin that listens to documents, keep their place
+//!   among the events: they start when the events before them are handled, and the next event waits until
+//!   the handler has reached its first `await`.
 //! - A request to a language provider or a search source that is not needed any more is cancelled: its
 //!   future is dropped at its next `await`, and it is not started if it has not begun. That is not an
 //!   error of the plugin.
@@ -123,7 +126,9 @@ pub mod commands {
     }
 
     pub trait Commands: Send + Sync + 'static {
-        /// Starts a command of any plugin or of the core and returns without waiting for it to end. The
+        /// Starts a command of any plugin or of the core and returns without waiting for it to end. A command of
+        /// a plugin with a `document-listener` is run when the plugin has handled the events that came before
+        /// it, and the next event comes after the handler has reached its first `await`. The
         /// error says why the command was not started: it is unknown or the arguments do not fit. What
         /// the handler returns goes to the accounting of the plugin that owns the command; an error is
         /// shown to the user too.
@@ -149,6 +154,13 @@ pub mod commands {
 
 /// What is wrong with the code. The editor and the window Problems show it.
 pub mod diagnostics {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct RelatedPlace {
+        pub location: super::languages::Location,
+        /// In the language of the provider.
+        pub message: String,
+    }
+
     #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub enum Severity {
         Error,
@@ -177,6 +189,8 @@ pub mod diagnostics {
         /// Who found it, for showing: `ts`.
         pub source: Option<String>,
         pub tags: Vec<DiagnosticTag>,
+        /// Other places that explain it.
+        pub related: Vec<RelatedPlace>,
     }
 
     pub trait Diagnostics: Send + Sync + 'static {
@@ -220,6 +234,13 @@ pub mod document_handler {
 ///
 /// PL-14: the permission to read and to change files is checked here (stage 4).
 pub mod documents {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub struct Indentation {
+        /// Columns.
+        pub size: u32,
+        pub tabs: bool,
+    }
+
     /// An open file.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct Document {
@@ -228,6 +249,8 @@ pub mod documents {
         /// Grows with every change of the text. A path never gets the same version twice while the
         /// application runs, also when the file is closed and opened again.
         pub version: u32,
+        /// How the file is indented: what `.editorconfig` and the settings say.
+        pub indentation: Indentation,
     }
 
     #[derive(Clone, Debug, PartialEq, Eq)]
@@ -253,11 +276,16 @@ pub mod documents {
     }
 
     /// Something that happened to an open document, see `document-handler.event`.
+    ///
+    /// When its file gets another name on the disk, the document is closed and opened with that name; when
+    /// the file is deleted, the document stays open, with changes that are not saved.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub enum DocumentEvent {
         /// It is open now. `text` gives its text.
         Opened(Document),
         Changed(DocumentChange),
+        /// It is indented in another way now. The text is the same.
+        IndentationChanged(Document),
         /// Its text is on the disk now.
         Saved(Document),
         /// The payload is the path.
@@ -274,8 +302,8 @@ pub mod documents {
     pub struct DocumentEdits {
         pub path: String,
         /// The version of the open document the ranges belong to: if it is another one by now or the file is
-        /// not open any more, the edits are refused (`documents.stale`). Absent when the plugin took the text
-        /// of a file that was not open: nothing is compared.
+        /// not open any more, the edits are refused (`documents.stale`). Absent when they belong to the text
+        /// on the disk: if the file is open and has changes that are not saved, the edits are refused too.
         pub version: Option<u32>,
         pub edits: Vec<super::text::TextEdit>,
     }
@@ -306,9 +334,16 @@ pub mod documents {
             &self,
             path: String,
         ) -> crate::BoxFuture<'_, Result<String, super::errors::ApiError>>;
-        /// Changes several files at once, each of them listed once: all of them or, after an error, none. The change is one step of
-        /// undo, in every file. An open document is changed like by typing and stays unsaved; a file that is
-        /// not open is changed on the disk. Returns when it is done: `text` and `read` give the new texts.
+        /// Changes several files at once, each of them listed once: all of them or, after an error, none. An
+        /// open document is changed like by typing and stays unsaved; a file that is not open is changed on the
+        /// disk. Returns when it is done: `text` and `read` give the new texts. It goes on when the call is
+        /// dropped.
+        ///
+        /// The change is one step of undo. Taking it back in one file takes it back in the other ones whose text
+        /// is still the one that the change left; the rest stays as it is, and the user is told.
+        ///
+        /// While the user composes a character with an input method, the editor cannot be changed
+        /// (`documents.busy`).
         fn apply(
             &self,
             edits: Vec<DocumentEdits>,
@@ -375,6 +410,24 @@ pub mod errors {
 }
 
 pub mod icons {
+    /// What a tool window or a button is for.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub enum ActionIcon {
+        Project,
+        Structure,
+        Problems,
+        /// What was found, such as the usages of a name.
+        Find,
+        Search,
+        Settings,
+        Refresh,
+        ExpandAll,
+        CollapseAll,
+        Previous,
+        Next,
+        Close,
+    }
+
     /// What an icon stands for. Which picture it is, the core decides (UI-5).
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub enum Icon {
@@ -383,6 +436,7 @@ pub mod icons {
         Directory,
         Symbol(super::languages::SymbolKind),
         Severity(super::diagnostics::Severity),
+        Action(ActionIcon),
     }
 }
 
@@ -406,6 +460,9 @@ pub mod keymap {
         /// character, `f1` to `f35` or one of `backspace`, `back`, `delete`, `down`, `end`, `enter`,
         /// `escape`, `forward`, `home`, `insert`, `left`, `menu`, `pagedown`, `pageup`, `right`, `space`,
         /// `tab`, `up`.
+        ///
+        /// A modifier pressed and released twice in a row is written twice: `shift shift`. It is not a part of
+        /// a chord.
         pub keys: String,
         /// Where the binding works; empty means everywhere.
         pub platforms: Vec<Platform>,
@@ -417,6 +474,8 @@ pub mod keymap {
         ///
         /// - `main-window`: the main window, whatever is focused in it, but not a palette over it;
         /// - `editor`: an editor tab;
+        /// - `editor-language`: the language of the document in the editor tab, see `documents`:
+        ///   `editor-language == typescript`;
         /// - `tool-window`: a tool window, the value is its id: `tool-window == project-tree.project`;
         /// - `tool-window-content`: what is in the tool window: `tree`, `list` or `text`.
         ///
@@ -460,12 +519,11 @@ pub mod language_handler {
             '_,
             Result<Option<super::languages::HoverText>, super::errors::ApiError>,
         >;
-        /// `trigger` as in `complete`. Asked again when the caret moves while the answer is shown.
         fn signatures(
             &self,
             provider: String,
             place: super::languages::Place,
-            trigger: Option<String>,
+            reason: super::languages::SignatureReason,
         ) -> crate::BoxFuture<
             '_,
             Result<Option<super::languages::SignatureHelp>, super::errors::ApiError>,
@@ -477,26 +535,21 @@ pub mod language_handler {
             place: super::languages::Place,
             target: super::languages::Target,
         ) -> crate::BoxFuture<'_, Result<Vec<super::languages::Location>, super::errors::ApiError>>;
-        /// Absent if what is there cannot be renamed.
+        /// Absent if there is nothing with a name.
         fn prepare_rename(
             &self,
             provider: String,
             place: super::languages::Place,
         ) -> crate::BoxFuture<
             '_,
-            Result<Option<super::languages::RenameTarget>, super::errors::ApiError>,
+            Result<Option<super::languages::RenameCheck>, super::errors::ApiError>,
         >;
-        /// The edits that give it the new name. The core applies them. The error says what is wrong with the
-        /// name: it is shown to the user.
         fn rename(
             &self,
             provider: String,
             place: super::languages::Place,
             new_name: String,
-        ) -> crate::BoxFuture<
-            '_,
-            Result<Vec<super::documents::DocumentEdits>, super::errors::ApiError>,
-        >;
+        ) -> crate::BoxFuture<'_, Result<super::languages::RenameAnswer, super::errors::ApiError>>;
         /// What can be done about the range; `kind` limits it to one kind.
         fn code_actions(
             &self,
@@ -516,13 +569,14 @@ pub mod language_handler {
             '_,
             Result<Vec<super::documents::DocumentEdits>, super::errors::ApiError>,
         >;
-        /// The edits that format the document, possibly none. Absent if the provider does not format it: the
-        /// next one is asked.
+        /// The edits that format the document or a range of it, possibly none. Absent if the provider does not
+        /// format it, or no range: the next one is asked. An error is the answer, unlike with the other
+        /// functions: the document is not formatted in another style because of it, and the user is told.
         fn format(
             &self,
             provider: String,
             document: super::documents::Document,
-            indentation: super::languages::Indentation,
+            range: Option<super::text::Range>,
         ) -> crate::BoxFuture<'_, Result<Option<Vec<super::text::TextEdit>>, super::errors::ApiError>>;
         fn document_symbols(
             &self,
@@ -542,10 +596,13 @@ pub mod language_handler {
 /// were registered, until one has something to say: an empty list or an absent value means that it has
 /// not.
 ///
-/// A request about a document reaches the plugin when the plugin has handled the events of documents
-/// that came before it. When the answer is not needed any more, the request is cancelled: the future of
-/// the handler is dropped at its next `await`, and the answer goes nowhere. The positions of an answer
-/// belong to the version in the request.
+/// A request about a document reaches the plugin when the plugin has handled the events that came before
+/// it, and the next event comes after the handler has reached its first `await`. So a plugin whose copy
+/// of the document has another version than the request, or whose copies change while it waits, says so
+/// with an error (`documents.stale`): the positions of an answer belong to the version in the request,
+/// and edits are made for the versions the plugin had when it asked its server. When the answer is not
+/// needed any more, the request is cancelled: the future of the handler is dropped at its next `await`,
+/// and the answer goes nowhere.
 pub mod languages {
     /// What a provider can be asked, a function of `language-handler` each.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -598,6 +655,17 @@ pub mod languages {
         pub range: super::text::Range,
     }
 
+    /// The user decides with the key how much of what is there already is replaced. Both ranges start at
+    /// the same position and contain the caret.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct CompletionEdit {
+        pub new_text: String,
+        /// What is replaced when the item is inserted: usually up to the caret.
+        pub insert: super::text::Range,
+        /// What is replaced when the item takes the place of what is there: usually up to the end of the word.
+        pub replace: super::text::Range,
+    }
+
     /// What is needed only for one item of the list.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct CompletionDetails {
@@ -643,6 +711,17 @@ pub mod languages {
         pub active_parameter: Option<u32>,
     }
 
+    /// Why the signature is asked for.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub enum SignatureReason {
+        /// The user asked.
+        Asked,
+        /// The user typed this character, one of `signature-triggers`.
+        Typed(String),
+        /// The caret moved or the text changed while a signature is shown.
+        Moved,
+    }
+
     /// What `locate` looks for.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub enum Target {
@@ -658,6 +737,22 @@ pub mod languages {
         pub range: super::text::Range,
         /// What the field for the new name shows first.
         pub placeholder: String,
+    }
+
+    /// What `prepare-rename` says. What the user reads is a text of the plugin's string resources.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub enum RenameCheck {
+        Possible(RenameTarget),
+        Refused(super::texts::Message),
+    }
+
+    /// What `rename` says.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub enum RenameAnswer {
+        /// The edits that give it the new name. The core applies them.
+        Edits(Vec<super::documents::DocumentEdits>),
+        /// The name is not possible, and why.
+        Refused(super::texts::Message),
     }
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -678,14 +773,6 @@ pub mod languages {
         pub preferred: bool,
         /// Of the provider, for `resolve-code-action`.
         pub data: String,
-    }
-
-    /// How the file is indented.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-    pub struct Indentation {
-        /// Columns.
-        pub size: u32,
-        pub tabs: bool,
     }
 
     /// What a name stands for. It decides the icon.
@@ -723,8 +810,8 @@ pub mod languages {
         pub filter_text: Option<String>,
         /// The items are ordered by it; absent means the label.
         pub sort_text: Option<String>,
-        /// What is inserted; absent means the label in the place of the word before the caret.
-        pub edit: Option<super::text::TextEdit>,
+        /// What is inserted; absent means the label in the place of the word at the caret.
+        pub edit: Option<CompletionEdit>,
         /// The one the provider recommends.
         pub preselected: bool,
         pub deprecated: bool,
@@ -784,6 +871,7 @@ pub mod manifest {
         Setting(super::settings::Setting),
         ToolWindow(super::tool_windows::ToolWindow),
         Theme(super::themes::Theme),
+        MenuItem(super::menus::MenuItem),
         DocumentListener(super::listeners::DocumentListener),
         ProjectListener(super::listeners::ProjectListener),
         LanguageProvider(super::languages::LanguageProvider),
@@ -807,6 +895,8 @@ pub mod manifest {
     #[derive(Clone, Debug, PartialEq)]
     pub struct Manifest {
         pub id: String,
+        /// Key of the name of the plugin in the string resources: the settings and the list of plugins show it.
+        pub name_key: String,
         /// Version of the plugin, semver.
         pub version: String,
         /// Version of this API the plugin is written for, semver. The core accepts the plugin when its
@@ -814,9 +904,34 @@ pub mod manifest {
         /// later 1.x.
         pub api_version: String,
         pub contributions: Vec<Contribution>,
-        /// English is required when a contribution has texts. What a contribution shows is not blank in
-        /// any language.
+        /// English is required. What the plugin shows is not blank in any language.
         pub strings: Vec<StringResource>,
+    }
+}
+
+/// Extension point "menu items": commands in the menus that the right button opens (PL-5).
+pub mod menus {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub enum Menu {
+        Editor,
+        /// The payload is the id of the window.
+        ToolWindow(String),
+    }
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct MenuItem {
+        /// Of any plugin or of the core. A command that does not exist is not an error: the plugin that owns it
+        /// may be absent, and the item is not shown. Where the command is not available, the item is inactive.
+        ///
+        /// In the menu of a tool window a command that has the parameter `element` of the kind `text` gets the
+        /// id of the node or the list item that the menu was opened for. No other parameter may be required.
+        pub command: String,
+        pub menu: Menu,
+        /// Items of one group are together; the groups with smaller numbers come first. The ones of the core
+        /// are tens: 10, 20 and so on.
+        pub group: i32,
+        /// The items of a group with smaller numbers come first, then the ones that were added earlier.
+        pub order: i32,
     }
 }
 
@@ -877,7 +992,7 @@ pub mod processes {
         /// the directories of `PATH`.
         pub program: String,
         pub arguments: Vec<String>,
-        /// Absent means the root of the project.
+        /// Absent means `project.root`.
         pub directory: Option<String>,
         /// Added to the environment of the application.
         pub environment: Vec<EnvironmentVariable>,
@@ -898,7 +1013,8 @@ pub mod processes {
         /// Starts a program and returns the number of the process. `process` is the id of the contribution.
         ///
         /// While the project is not trusted, a program inside of it is not started (`processes.untrusted`).
-        /// That another program does not run the code of the project is up to the plugin.
+        /// That another program does not run the code of the project is up to the plugin. A call that is
+        /// dropped leaves no process behind.
         fn start(
             &self,
             process: String,
@@ -916,8 +1032,9 @@ pub mod processes {
             &self,
             process: u32,
         ) -> crate::BoxFuture<'_, Result<ProcessOutput, super::errors::ApiError>>;
-        /// Ends the process by force. Returns at once; `read` gives `exited` when it is gone. Does nothing to a
-        /// process that has ended.
+        /// Ends the process by force. Returns at once; `read` gives `exited` when it is gone. The rest of the
+        /// output need not be read: the core forgets the process when it is gone. Does nothing to a process
+        /// that has ended.
         fn kill(&self, process: u32) -> Result<(), super::errors::ApiError>;
     }
 }
@@ -963,14 +1080,17 @@ pub mod project {
         /// Files and directories changed on the disk, whoever changed them. What is inside `.git` is left
         /// out. The plugin may have seen some of it already.
         FilesChanged(Vec<FileChange>),
-        /// Too much changed to list it, or some events did not reach the plugin: read what you need again,
+        /// Too much changed to list it, or some events did not reach the plugin: look again at these files
+        /// and directories, at the directories with everything in them. Empty means the whole project, and
         /// `is-trusted` too.
-        Rescan,
+        Rescan(Vec<String>),
     }
 
     pub trait Project: Send + Sync + 'static {
-        /// The absolute path of the root, as the system writes it.
-        fn root(&self) -> String;
+        /// The absolute path of the root without symbolic links, as the system writes it: the one to tell other
+        /// programs. The core recognizes a file of the project by this path and by the one that the project
+        /// was opened with.
+        fn root(&self) -> crate::BoxFuture<'_, String>;
         /// The entries of a directory of the project, without its subdirectories' content, in no particular
         /// order. The root is the empty path. Entries whose names are not Unicode are left out.
         ///
@@ -1018,6 +1138,8 @@ pub mod search {
     /// For the kind `text`; the other ones match the way they think best.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct SearchOptions {
+        /// Only inside of this directory, see `documents`. Absent means the whole project.
+        pub directory: Option<String>,
         pub match_case: bool,
         pub whole_word: bool,
         pub regular_expression: bool,
@@ -1030,27 +1152,36 @@ pub mod search {
     pub struct SearchQuery {
         /// For `search.add`.
         pub run: u32,
-        /// What the user typed. Not blank.
+        /// What the user typed. Not empty; only for the kind `text` it may be nothing but spaces.
         pub text: String,
-        /// How many results are needed.
+        /// How many results are needed. Of more than that the ones that were added first are kept: a source
+        /// whose results differ in rank adds the best ones first.
         pub limit: u32,
         pub options: SearchOptions,
     }
 
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct CommandTarget {
+        /// The id of the command.
+        pub command: String,
+        pub arguments: Vec<super::commands::Argument>,
+    }
+
     /// What choosing a result does.
-    #[derive(Clone, Debug, PartialEq, Eq)]
+    #[derive(Clone, Debug, PartialEq)]
     pub enum SearchTarget {
         /// Opens the file. The payload is the path.
         File(String),
         /// Opens the file at a place. The preview shows it too.
         Location(super::languages::Location),
-        /// Runs the command, without arguments. The payload is the id.
-        Command(String),
+        /// Runs the command.
+        Command(CommandTarget),
     }
 
-    #[derive(Clone, Debug, PartialEq, Eq)]
+    #[derive(Clone, Debug, PartialEq)]
     pub struct SearchResult {
-        /// The name of the file or of the symbol, the title of the action, the line of the text.
+        /// The name of the file or of the symbol, the title of the action, the line of the text. Of more than
+        /// 500 UTF-16 code units a part is shown, with the first match in it.
         pub label: String,
         /// The parts of the label that match, in order.
         pub matches: Vec<super::text::Span>,
@@ -1092,6 +1223,14 @@ pub mod search_handler {
 /// Extension point "settings": the schema of what a plugin lets its user configure.
 pub mod settings {
     #[derive(Clone, Debug, PartialEq)]
+    pub struct SettingChoice {
+        /// Has the kind of the setting.
+        pub value: super::values::Value,
+        /// Key of its name in the string resources.
+        pub title_key: String,
+    }
+
+    #[derive(Clone, Debug, PartialEq)]
     pub struct Setting {
         /// Also the place in the settings file: `themes.current` is `current` in the table `[themes]`.
         pub key: String,
@@ -1100,6 +1239,9 @@ pub mod settings {
         pub default: super::values::Value,
         /// Key of the description in the string resources.
         pub description_key: String,
+        /// The values it may have, `default` among them; empty means any. A value in a settings file that is
+        /// not one of them is not used.
+        pub choices: Vec<SettingChoice>,
     }
 
     pub trait Settings: Send + Sync + 'static {
@@ -1195,7 +1337,8 @@ pub mod text {
         pub end: Position,
     }
 
-    /// A replacement of a range; an empty range is an insertion, an empty text a deletion.
+    /// A replacement of a range; an empty range is an insertion, an empty text a deletion. Where the core
+    /// makes an edit, the line breaks of the new text, whatever they are, become the ones of the file.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct TextEdit {
         pub range: Range,
@@ -1365,6 +1508,12 @@ pub mod tool_windows {
         pub title_key: String,
         /// Where the window is placed until the user moves it.
         pub location: Location,
+        /// For the button of the window; absent means the title.
+        pub icon: Option<super::icons::Icon>,
+        /// The command that shows and hides the window: the plugin contributes it too, without required
+        /// parameters. The button of the window runs it, so the button, a shortcut and Find Action are the
+        /// same; usually it calls `toggle`.
+        pub toggle_command: String,
         pub content: ContentKind,
         /// Whether it is shown before the user or the plugin shows it for the first time.
         pub open_at_start: bool,
@@ -1375,6 +1524,7 @@ pub mod tool_windows {
         /// Unique in the window and stable: after `refresh` the core finds the expanded and the
         /// selected nodes by their ids.
         pub id: String,
+        /// Of more than 500 UTF-16 code units a part is shown, with the first match in it.
         pub label: String,
         /// The parts of the label that stand out, in order.
         pub matches: Vec<super::text::Span>,
@@ -1451,8 +1601,8 @@ pub mod plugin {
     /// The services of the host that a plugin calls.
     #[derive(Clone)]
     pub struct Imports {
-        pub diagnostics: Arc<dyn super::diagnostics::Diagnostics>,
         pub documents: Arc<dyn super::documents::Documents>,
+        pub diagnostics: Arc<dyn super::diagnostics::Diagnostics>,
         pub commands: Arc<dyn super::commands::Commands>,
         pub settings: Arc<dyn super::settings::Settings>,
         pub tool_windows: Arc<dyn super::tool_windows::ToolWindows>,

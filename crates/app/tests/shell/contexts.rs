@@ -132,6 +132,7 @@ fn ui1_a_window_of_a_plugin_with_a_long_id_has_its_own_context(cx: &mut TestAppC
     let id = "acme.some-tool.output.main";
     let window = ToolWindow {
         id: id.into(),
+        toggle_command: "acme.some-tool.toggle".into(),
         ..tool_window(TEXT, Location::Bottom, ContentKind::Text)
     };
     let plugin = sample::plugin(shell.sample.clone(), vec![window.into()]);

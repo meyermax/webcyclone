@@ -22,7 +22,8 @@ interface text {
     end: position,
   }
 
-  /// A replacement of a range; an empty range is an insertion, an empty text a deletion.
+  /// A replacement of a range; an empty range is an insertion, an empty text a deletion. Where the core
+  /// makes an edit, the line breaks of the new text, whatever they are, become the ones of the file.
   record text-edit {
     range: range,
     new-text: string,

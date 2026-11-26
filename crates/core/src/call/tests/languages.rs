@@ -3,8 +3,11 @@
 use super::*;
 use crate::{
     api::{
-        documents::Document,
-        languages::{Feature, Indentation, LanguageProvider, Target},
+        documents::{Document, Indentation},
+        languages::{
+            Feature, LanguageProvider, RenameAnswer, RenameCheck, SignatureReason, Target,
+        },
+        manifest::StringResource,
         text::{Position, Range},
     },
     testing::language_provider,
@@ -17,6 +20,10 @@ fn document() -> Document {
         path: "a.ts".into(),
         language: DOCUMENT_LANGUAGE.into(),
         version: 7,
+        indentation: Indentation {
+            size: 2,
+            tabs: false,
+        },
     }
 }
 
@@ -72,8 +79,14 @@ fn nav2_every_feature_asks_its_function() {
     assert_eq!(wait(details).unwrap().detail.as_deref(), Some("a.ts"));
     let hover = calls.hover(&document, AT).unwrap();
     assert_eq!(wait(hover).unwrap().unwrap().value.contents, "a.ts");
-    let signatures = calls.signatures(&document, AT, None).unwrap();
-    assert_eq!(wait(signatures).unwrap(), None);
+    for reason in [
+        SignatureReason::Asked,
+        SignatureReason::Typed("(".into()),
+        SignatureReason::Moved,
+    ] {
+        let signatures = calls.signatures(&document, AT, reason).unwrap();
+        assert_eq!(wait(signatures).unwrap(), None);
+    }
     for target in [
         Target::Declaration,
         Target::Implementation,
@@ -85,9 +98,12 @@ fn nav2_every_feature_asks_its_function() {
     }
     let target = calls.prepare_rename(&document, AT).unwrap();
     let target = wait(target).unwrap().unwrap();
-    assert_eq!(target.value.placeholder, "a.ts");
+    let RenameCheck::Possible(name) = &target.value else {
+        panic!("{target:?}");
+    };
+    assert_eq!(name.placeholder, "a.ts");
     let edits = calls.rename(&target.provider, &document, AT, "b").unwrap();
-    assert_eq!(wait(edits).unwrap(), []);
+    assert_eq!(wait(edits).unwrap(), RenameAnswer::Edits(Vec::new()));
     let range = Range::at(AT);
     let actions = calls.code_actions(&document, range, None).unwrap();
     assert_eq!(wait(actions).unwrap().unwrap().value.len(), 1);
@@ -95,12 +111,10 @@ fn nav2_every_feature_asks_its_function() {
         .resolve_code_action("a.ts", &document, "action")
         .unwrap();
     assert_eq!(wait(edits).unwrap(), []);
-    let indentation = Indentation {
-        size: 4,
-        tabs: false,
-    };
-    let formatted = calls.format(&document, indentation).unwrap();
-    assert_eq!(wait(formatted).unwrap().unwrap().value, []);
+    for range in [None, Some(range)] {
+        let formatted = calls.format(&document, range).unwrap();
+        assert_eq!(wait(formatted).unwrap().unwrap().value, []);
+    }
     let symbols = calls.document_symbols(&document).unwrap();
     assert_eq!(wait(symbols).unwrap().unwrap().value.len(), 1);
 
@@ -110,7 +124,9 @@ fn nav2_every_feature_asks_its_function() {
             "complete a.ts a.ts 7 1:2 .",
             "resolve-completion a.ts item",
             "hover a.ts a.ts 7 1:2",
-            "signatures a.ts a.ts 7 1:2",
+            "signatures a.ts a.ts 7 1:2 Asked",
+            "signatures a.ts a.ts 7 1:2 Typed(\"(\")",
+            "signatures a.ts a.ts 7 1:2 Moved",
             "locate a.ts a.ts 7 1:2 Declaration",
             "locate a.ts a.ts 7 1:2 Implementation",
             "locate a.ts a.ts 7 1:2 TypeDefinition",
@@ -119,7 +135,8 @@ fn nav2_every_feature_asks_its_function() {
             "rename a.ts a.ts 7 1:2 b",
             "code-actions a.ts a.ts 1:2-1:2 None",
             "resolve-code-action a.ts action",
-            "format a.ts a.ts 4",
+            "format a.ts a.ts by 2",
+            "format a.ts a.ts by 2 1:2-1:2",
             "document-symbols a.ts a.ts",
         ]
     );
@@ -188,11 +205,16 @@ fn ed6_the_next_provider_is_asked_when_one_has_nothing_to_say() {
         })
     });
     // Nobody has a signature.
-    let signatures = calls.signatures(&document(), AT, None).unwrap();
+    let signatures = calls
+        .signatures(&document(), AT, SignatureReason::Asked)
+        .unwrap();
     assert_eq!(wait(signatures).unwrap(), None);
     assert_eq!(
         take(&log),
-        ["signatures a.ts a.ts 7 1:2", "signatures b.ts a.ts 7 1:2"]
+        [
+            "signatures a.ts a.ts 7 1:2 Asked",
+            "signatures b.ts a.ts 7 1:2 Asked"
+        ]
     );
     // An empty list is nothing either.
     let silent = providers(
@@ -215,14 +237,73 @@ fn ed6_the_next_provider_is_asked_when_one_has_nothing_to_say() {
 fn ed6_the_first_answer_ends_the_questions() {
     let both = vec![language_provider("a.ts"), language_provider("b.ts")];
     let (calls, log) = providers(both, |_| ready(Ok(())));
-    let indentation = Indentation {
-        size: 2,
-        tabs: true,
-    };
     // No edits are an answer too: the document is formatted already.
-    let formatted = calls.format(&document(), indentation).unwrap();
+    let formatted = calls.format(&document(), None).unwrap();
     assert_eq!(wait(formatted).unwrap().unwrap().provider, "a.ts");
-    assert_eq!(take(&log), ["format a.ts a.ts 2"]);
+    assert_eq!(take(&log), ["format a.ts a.ts by 2"]);
+}
+
+/// A syntax error in a file that Prettier formats: the server would format it in another style.
+#[test]
+fn ed6_an_error_of_a_formatter_is_the_answer() {
+    let both = vec![language_provider("a.prettier"), language_provider("b.ts")];
+    let (calls, log) = providers(both, |call| {
+        ready(match call.starts_with("format a.prettier") {
+            true => Err(failure()),
+            false => Ok(()),
+        })
+    });
+    let formatted = calls.format(&document(), None).unwrap();
+    assert_eq!(wait(formatted), Err(failure()));
+    assert_eq!(take(&log), ["format a.prettier a.ts by 2"]);
+}
+
+/// QA-4: what the user reads is a text of the plugin, not a diagnostic.
+#[test]
+fn nav4_a_name_is_refused_in_the_language_of_the_user() {
+    let mut a = plugin("a", vec![language_provider("a.refuses").into()]);
+    a.manifest.strings = [
+        ("en", "refused = \"`%{name}` is a keyword\""),
+        ("ru", "refused = \"«%{name}» — ключевое слово\""),
+    ]
+    .map(|(locale, toml)| StringResource {
+        locale: locale.into(),
+        toml: format!("title = \"Title\"\n{toml}"),
+    })
+    .into();
+    a.handlers = handlers(|_| ready(Ok(())));
+    let registry = Registry::new();
+    registry.register(a, TrustLevel::BuiltIn).unwrap();
+    let calls = Calls::with_limits(registry, Arc::new(ThreadRuntime), LONG);
+
+    let check = calls.prepare_rename(&document(), AT).unwrap();
+    let answer = wait(check).unwrap().unwrap();
+    let RenameCheck::Refused(message) = &answer.value else {
+        panic!("{answer:?}");
+    };
+    assert_eq!(
+        calls.refusal(&answer.provider, message, "ru"),
+        "«import» — ключевое слово"
+    );
+    let rename = |name: &str| {
+        let answer = calls.rename(&answer.provider, &document(), AT, name);
+        wait(answer.unwrap())
+    };
+    let refused = rename("refused").unwrap();
+    let RenameAnswer::Refused(message) = &refused else {
+        panic!("{refused:?}");
+    };
+    assert_eq!(
+        calls.refusal(&answer.provider, message, "en"),
+        "`refused` is a keyword"
+    );
+    // A text that the plugin does not have is nothing to show.
+    let error = rename("absent").unwrap_err();
+    assert_eq!(error.code, "strings.missing-text");
+    assert_eq!(error.place, "plugin a, language provider a.refuses");
+    let (calls, _) = providers(vec![language_provider("a.refuses")], |_| ready(Ok(())));
+    let check = calls.prepare_rename(&document(), AT).unwrap();
+    assert_eq!(wait(check).unwrap_err().code, "strings.missing-text");
 }
 
 #[test]
@@ -247,10 +328,12 @@ fn ag6_an_error_is_the_answer_when_nobody_has_another_one() {
 fn rel1_the_provider_of_a_removed_plugin_is_not_asked() {
     let both = vec![language_provider("a.ts"), language_provider("b.ts")];
     let (calls, log) = providers(both, |_| ready(Ok(())));
-    let signatures = calls.signatures(&document(), AT, None).unwrap();
+    let signatures = calls
+        .signatures(&document(), AT, SignatureReason::Asked)
+        .unwrap();
     eventually(|| log.lock().unwrap().len() == 1);
     calls.registry().unregister("b").unwrap();
     let error = wait(signatures).unwrap_err();
     assert_eq!(error.code, "call.cancelled");
-    assert_eq!(take(&log), ["signatures a.ts a.ts 7 1:2"]);
+    assert_eq!(take(&log), ["signatures a.ts a.ts 7 1:2 Asked"]);
 }

@@ -46,8 +46,8 @@ impl CoreServices {
     pub fn new(calls: &Calls, runtime: &Arc<dyn Runtime>, paths: Arc<ProjectPaths>) -> Self {
         let registry = calls.registry();
         Self {
-            diagnostics: DiagnosticsStore::new(registry.clone(), paths, &**runtime),
-            search: SearchResults::new(calls.clone(), runtime.clone()),
+            diagnostics: DiagnosticsStore::new(registry.clone(), paths.clone(), &**runtime),
+            search: SearchResults::new(calls.clone(), runtime.clone(), paths),
             status_items: StatusItems::new(registry.clone()),
             notifications: NotificationStore::new(registry.clone()),
             background: BackgroundTasks::new(calls.clone(), runtime.clone()),

@@ -49,10 +49,14 @@ mod tests {
         Plugin {
             manifest: Manifest {
                 id: id.into(),
+                name_key: "title".into(),
                 version: "0.1.0".into(),
                 api_version: VERSION.into(),
                 contributions: Vec::new(),
-                strings: Vec::<StringResource>::new(),
+                strings: vec![StringResource {
+                    locale: "en".into(),
+                    toml: "title = \"Title\"".into(),
+                }],
             },
             handlers: Handlers::default(),
         }

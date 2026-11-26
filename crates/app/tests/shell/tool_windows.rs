@@ -74,6 +74,7 @@ fn ui2_a_panel_appears_and_disappears_with_its_contribution(cx: &mut TestAppCont
     assert!(alone.left() < around.left() && alone.right() > around.right());
     assert!(alone.bottom() > around.bottom(), "the place is given back");
 
+    sample::contribute_toggle(&shell.registry);
     let contribution = shell.registry.contribute("sample", list()).unwrap();
     shell.settle(cx);
     assert!(shell.panel(LIST, cx).is_some());
@@ -112,6 +113,7 @@ fn ui2_a_panel_that_is_replaced_is_a_new_one(cx: &mut TestAppContext) {
     assert_eq!(shell.rows(TREE, cx), ["a"]);
 
     shell.registry.withdraw_all("sample").unwrap();
+    sample::contribute_toggle(&shell.registry);
     let there = tool_window(TREE, Location::Right, ContentKind::List);
     shell.registry.contribute("sample", there).unwrap();
     shell.settle(cx);

@@ -227,7 +227,7 @@ fn conflict(key: &str, in_the_way: Option<&Entry>, parent: &str) -> Problem {
         column: None,
         key: Some(key.to_owned()),
         message,
-        expected,
+        expected: expected.into(),
         fix: "remove or rename what is in the way in the file, then change the setting again",
     }
 }

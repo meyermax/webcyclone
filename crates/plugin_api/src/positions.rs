@@ -133,11 +133,36 @@ pub fn apply(text: &str, edits: &[TextEdit]) -> Result<String, Overlap> {
 }
 
 /// The same edits in an order in which they can be made one after another, so that each range is in the
-/// text the edits before it left (`documents.document-change`).
+/// text the edits before it left (`documents.document-change`). [`apply_in_sequence`] makes of them what
+/// [`apply`] makes of the original ones.
 pub fn in_sequence(text: &str, edits: &[TextEdit]) -> Result<Vec<TextEdit>, Overlap> {
-    // From the end: an edit does not move what is before it.
-    let edits = sorted(text, edits)?.into_iter().rev();
-    Ok(edits.map(|(_, edit)| edit.clone()).collect())
+    let lines = Lines::new(text);
+    let sorted = sorted(text, edits)?;
+    // From the end: an edit does not move what is before it. A position past the end of a line or inside of
+    // a character is another place in another text, so every range is the one it stands for.
+    let one_by_one = sorted.iter().rev().map(|(offsets, edit)| TextEdit {
+        range: lines.range(text, offsets.clone()),
+        new_text: edit.new_text.clone(),
+    });
+    let one_by_one: Vec<_> = one_by_one.collect();
+    // An edit may join the `\r` before it with the `\n` after it, and there is no position between them.
+    let may_join = |text: &str| text.contains('\r');
+    let may_join = may_join(text) || edits.iter().any(|edit| may_join(&edit.new_text));
+    if one_by_one.len() < 2 || !may_join {
+        return Ok(one_by_one);
+    }
+    let result = apply(text, edits)?;
+    if apply_in_sequence(text, &one_by_one) == result {
+        return Ok(one_by_one);
+    }
+    // Then they are one edit from the first place to the last one.
+    let start = sorted[0].0.start;
+    let end = sorted[sorted.len() - 1].0.end;
+    let after = text.len() - end;
+    Ok(vec![TextEdit {
+        range: lines.range(text, start..end),
+        new_text: result[start..result.len() - after].to_owned(),
+    }])
 }
 
 /// The text after edits that are made one after another.
@@ -148,6 +173,28 @@ pub fn apply_in_sequence(text: &str, edits: &[TextEdit]) -> String {
         text.replace_range(offsets, &edit.new_text);
     }
     text
+}
+
+/// The line break of a text: the first one. A text of one line has none of its own, `\n` is as good as any.
+pub fn line_break(text: &str) -> &'static str {
+    match text.find(['\r', '\n']) {
+        Some(at) if text[at..].starts_with("\r\n") => "\r\n",
+        Some(at) if text[at..].starts_with('\r') => "\r",
+        _ => "\n",
+    }
+}
+
+/// A text whose line breaks, whatever they are, are replaced (`text.text-edit`).
+pub fn with_line_breaks(text: &str, line_break: &str) -> String {
+    let lines = Lines::new(text);
+    let mut result = String::with_capacity(text.len());
+    for line in 0..lines.count() {
+        if line > 0 {
+            result.push_str(line_break);
+        }
+        result.push_str(&text[lines.line(text, line).unwrap_or_default()]);
+    }
+    result
 }
 
 /// The edits in the order of their places, with their byte offsets. At one position insertions keep the
@@ -404,6 +451,136 @@ mod tests {
         for (text, expected) in [("", 0), ("abc", 3), ("мир", 3), ("👋", 2), ("👩‍👩‍👧", 8)]
         {
             assert_eq!(utf16_len(text), expected, "{text}");
+        }
+    }
+
+    /// Positions past the end and inside of a character, in texts with all line breaks: whoever gets the
+    /// edits one after another has the same text in the end.
+    #[test]
+    fn pl7_edits_in_sequence_make_what_they_make_together() {
+        for (text, edits, expected) in [
+            (
+                "let a = 1;\n",
+                vec![edit((0, 4), (0, 999), "x"), edit((0, 10), (0, 10), " // й")],
+                "let x // й\n",
+            ),
+            (
+                "👋 имя\r\nb",
+                vec![
+                    edit((0, 3), (0, u32::MAX), "name"),
+                    edit((0, 6), (0, 6), "🎉"),
+                ],
+                "👋 name🎉\r\nb",
+            ),
+            (
+                "abc\ndef",
+                vec![edit((0, 100), (0, 100), ";"), edit((0, 3), (1, 0), "")],
+                "abc;def",
+            ),
+            (
+                "😀abc",
+                vec![edit((0, 1), (0, 1), "X"), edit((0, 0), (0, 2), "")],
+                "Xabc",
+            ),
+            // The two line breaks become one.
+            (
+                "a\rX\nb",
+                vec![edit((1, 0), (1, 1), ""), edit((0, 0), (1, 0), "c\r")],
+                "c\r\nb",
+            ),
+        ] {
+            assert_eq!(apply(text, &edits).unwrap(), expected, "{text:?}");
+            let sequence = in_sequence(text, &edits).unwrap();
+            let one_by_one = apply_in_sequence(text, &sequence);
+            assert_eq!(one_by_one, expected, "{text:?}: {sequence:?}");
+        }
+    }
+
+    #[test]
+    fn pl7_random_edits_in_sequence_make_what_they_make_together() {
+        let mut random = Random(0x2025_1125);
+        let mut made = 0;
+        for round in 0..20_000 {
+            let text = random.text(12);
+            let lines = Lines::new(&text).count() as u32;
+            let edits: Vec<_> = (0..1 + random.below(4))
+                .map(|_| {
+                    let mut place = || {
+                        // Past the end of the line and of the text too.
+                        Position::new(random.below(lines + 1), random.below(9))
+                    };
+                    let (start, end) = (place(), place());
+                    let range = Range::new(start.min(end), start.max(end));
+                    TextEdit::new(range, random.text(3))
+                })
+                .collect();
+            let Ok(together) = apply(&text, &edits) else {
+                continue;
+            };
+            made += 1;
+            let sequence = in_sequence(&text, &edits).unwrap();
+            let one_by_one = apply_in_sequence(&text, &sequence);
+            assert_eq!(
+                one_by_one, together,
+                "round {round}, {text:?}, {edits:?} as {sequence:?}"
+            );
+        }
+        assert!(made > 5_000, "{made} rounds without an overlap");
+    }
+
+    /// Always the same numbers.
+    struct Random(u64);
+
+    impl Random {
+        fn below(&mut self, limit: u32) -> u32 {
+            // xorshift64
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            (self.0 >> 33) as u32 % limit
+        }
+
+        fn text(&mut self, longest: u32) -> String {
+            const PARTS: [&str; 10] = [
+                "a",
+                "й",
+                "👋",
+                "👩‍👧",
+                "\r\n",
+                "\r",
+                "\n",
+                " ",
+                "е\u{301}",
+                "𝛼",
+            ];
+            let length = self.below(longest + 1);
+            let parts = (0..length).map(|_| PARTS[self.below(PARTS.len() as u32) as usize]);
+            parts.collect()
+        }
+    }
+
+    #[test]
+    fn pl7_the_line_breaks_of_a_text_become_the_ones_of_the_file() {
+        for (text, expected) in [
+            ("", "\n"),
+            ("a", "\n"),
+            ("a\nb\r\n", "\n"),
+            ("a\r\nb\n", "\r\n"),
+            ("a\rb\n", "\r"),
+            ("\r", "\r"),
+        ] {
+            assert_eq!(line_break(text), expected, "{text:?}");
+        }
+        for (text, crlf) in [
+            ("", ""),
+            ("a", "a"),
+            ("a\nb\r\nc\rd", "a\r\nb\r\nc\r\nd"),
+            ("\n\r", "\r\n\r\n"),
+            ("й\n", "й\r\n"),
+        ] {
+            assert_eq!(with_line_breaks(text, "\r\n"), crlf, "{text:?}");
+            let lf = crlf.replace("\r\n", "\n");
+            assert_eq!(with_line_breaks(text, "\n"), lf, "{text:?}");
         }
     }
 }

@@ -3,14 +3,21 @@
 use std::collections::BTreeSet;
 
 use super::{
-    PluginRecord,
-    tables::{Contributed as _, Tables},
+    PluginInfo, PluginRecord,
+    tables::{Contributed as _, Stored as _, Tables},
 };
 use crate::{
     api::{
-        Handlers, commands::Parameter, downloads::Download, errors::ApiError,
-        languages::LanguageProvider, manifest::Contribution,
+        Handlers,
+        commands::{Command, Parameter},
+        downloads::Download,
+        errors::ApiError,
+        languages::LanguageProvider,
+        manifest::Contribution,
+        menus::{Menu, MenuItem},
+        settings::Setting,
     },
+    commands::is_action,
     error::ErrorCode,
     id::{self, PluginId},
     languages::LANGUAGES,
@@ -25,6 +32,7 @@ fn key(contribution: &Contribution) -> Option<&str> {
         Contribution::Setting(setting) => setting.key(),
         Contribution::ToolWindow(window) => window.key(),
         Contribution::Theme(theme) => theme.key(),
+        Contribution::MenuItem(item) => item.key(),
         Contribution::DocumentListener(listener) => listener.key(),
         Contribution::ProjectListener(listener) => listener.key(),
         Contribution::LanguageProvider(provider) => provider.key(),
@@ -41,7 +49,11 @@ fn key(contribution: &Contribution) -> Option<&str> {
 fn text_keys(contribution: &Contribution) -> Vec<&str> {
     match contribution {
         Contribution::Command(command) => vec![&command.title_key],
-        Contribution::Setting(setting) => vec![&setting.description_key],
+        Contribution::Setting(setting) => {
+            let titles = setting.choices.iter().map(|choice| &choice.title_key);
+            let keys = std::iter::once(&setting.description_key).chain(titles);
+            keys.map(String::as_str).collect()
+        }
         Contribution::ToolWindow(window) => vec![&window.title_key],
         Contribution::Theme(theme) => vec![&theme.name_key],
         Contribution::Notification(notification) => {
@@ -50,6 +62,7 @@ fn text_keys(contribution: &Contribution) -> Vec<&str> {
             keys.map(String::as_str).collect()
         }
         Contribution::KeyBinding(_)
+        | Contribution::MenuItem(_)
         | Contribution::DocumentListener(_)
         | Contribution::ProjectListener(_)
         | Contribution::LanguageProvider(_)
@@ -71,6 +84,7 @@ fn place(plugin: &PluginId, contribution: &Contribution) -> String {
         Contribution::Setting(setting) => format!("setting {}", setting.key),
         Contribution::ToolWindow(window) => format!("tool window {}", window.id),
         Contribution::Theme(theme) => format!("theme {}", theme.id),
+        Contribution::MenuItem(item) => format!("menu item of {}", item.command),
         Contribution::DocumentListener(_) => "document listener".to_owned(),
         Contribution::ProjectListener(_) => "project listener".to_owned(),
         Contribution::LanguageProvider(provider) => format!("language provider {}", provider.id),
@@ -155,14 +169,14 @@ pub(super) fn content(record: &PluginRecord, contribution: &Contribution) -> Res
         Contribution::KeyBinding(binding) if !id::is_valid(&binding.command) => {
             Err(invalid_id(plugin, contribution, &binding.command))
         }
-        Contribution::Setting(setting) if setting.default.kind() != setting.kind => {
-            Err(ErrorCode::SettingsDefaultKind.error(
-                place(plugin, contribution),
-                format!("the default value has the kind {}", setting.default.kind()),
-                format!("a value of the kind {}", setting.kind),
-                "make `kind` and `default` agree",
-            ))
+        Contribution::Setting(setting) => values(&place(plugin, contribution), setting),
+        Contribution::MenuItem(item) if !id::is_valid(&item.command) => {
+            Err(invalid_id(plugin, contribution, &item.command))
         }
+        Contribution::MenuItem(MenuItem {
+            menu: Menu::ToolWindow(window),
+            ..
+        }) if !id::is_valid(window) => Err(invalid_id(plugin, contribution, window)),
         Contribution::LanguageProvider(provider) => {
             language_provider(&place(plugin, contribution), provider)
         }
@@ -178,7 +192,7 @@ pub(super) fn content(record: &PluginRecord, contribution: &Contribution) -> Res
             languages(&place(plugin, contribution), &listener.languages)
         }
         Contribution::KeyBinding(_)
-        | Contribution::Setting(_)
+        | Contribution::MenuItem(_)
         | Contribution::ToolWindow(_)
         | Contribution::Theme(_)
         | Contribution::ProjectListener(_)
@@ -212,6 +226,7 @@ fn handler(handlers: &Handlers, contribution: &Contribution) -> Option<(bool, &'
         Contribution::KeyBinding(_)
         | Contribution::Setting(_)
         | Contribution::Theme(_)
+        | Contribution::MenuItem(_)
         | Contribution::LanguageProvider(_)
         | Contribution::StatusItem(_)
         | Contribution::Notification(_)
@@ -245,6 +260,101 @@ fn parameters(
         }
     }
     Ok(())
+}
+
+/// The default is a value of the setting, and so are the choices.
+fn values(place: &str, setting: &Setting) -> Result<(), ApiError> {
+    let Setting {
+        kind,
+        default,
+        choices,
+        ..
+    } = setting;
+    if default.kind() != *kind {
+        return Err(ErrorCode::SettingsDefaultKind.error(
+            place,
+            format!("the default value has the kind {}", default.kind()),
+            format!("a value of the kind {kind}"),
+            "make `kind` and `default` agree",
+        ));
+    }
+    let invalid = |message: String, expected: &str, fix: &str| {
+        Err(ErrorCode::SettingsInvalidChoices.error(place, message, expected, fix))
+    };
+    for (index, choice) in choices.iter().enumerate() {
+        if choice.value.kind() != *kind {
+            return invalid(
+                format!("a choice has the kind {}", choice.value.kind()),
+                "choices of the kind of the setting",
+                "make `kind` and the choices agree",
+            );
+        }
+        if choices[..index]
+            .iter()
+            .any(|earlier| earlier.value == choice.value)
+        {
+            return invalid(
+                format!("the choice `{:?}` is listed twice", choice.value),
+                "choices with different values",
+                "remove one of them",
+            );
+        }
+    }
+    if !choices.is_empty() && choices.iter().all(|choice| choice.value != *default) {
+        return invalid(
+            format!("the default value `{default:?}` is not one of the choices"),
+            "one of the choices as the default value",
+            "add it to the choices or choose another default",
+        );
+    }
+    Ok(())
+}
+
+/// A tool window names the command that shows and hides it: an action of the same plugin, which is listed
+/// in the manifest or was contributed before.
+pub(super) fn toggle_command(
+    tables: &Tables,
+    record: &PluginRecord,
+    contribution: &Contribution,
+    listed: &[Contribution],
+) -> Result<(), ApiError> {
+    let Contribution::ToolWindow(window) = contribution else {
+        return Ok(());
+    };
+    let plugin = &record.info.id;
+    let command = listed.iter().find_map(|contribution| match contribution {
+        Contribution::Command(command) if command.id == window.toggle_command => Some(command),
+        _ => None,
+    });
+    let contributed = Command::table(tables).find(&window.toggle_command);
+    let contributed = contributed.filter(|entry| entry.plugin == *plugin);
+    let command = command.or(contributed.as_ref().map(|entry| &entry.value));
+    let invalid = |message: String, fix: String| {
+        Err(ErrorCode::ToolWindowsToggleCommand.error(
+            place(plugin, contribution),
+            message,
+            "a command of the plugin without required parameters that shows and hides the window",
+            fix,
+        ))
+    };
+    let id = &window.toggle_command;
+    match command {
+        Some(command) if is_action(command) => Ok(()),
+        Some(_) => invalid(
+            format!("the command `{id}` has required parameters"),
+            "make the parameters optional or name another command".to_owned(),
+        ),
+        None => invalid(
+            format!("the plugin contributes no command `{id}`"),
+            format!("add a command, for example `{plugin}.toggle`"),
+        ),
+    }
+}
+
+/// What the plugin itself shows.
+pub(super) fn plugin(record: &PluginRecord) -> Result<(), ApiError> {
+    let PluginInfo { id, name_key, .. } = &record.info;
+    text(record, &format!("plugin {id}, name-key"), name_key)
 }
 
 /// The languages are the ones of `documents.wit`: with another name nothing would ever happen.

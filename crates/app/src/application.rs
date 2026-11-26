@@ -9,7 +9,9 @@ use std::{
 };
 
 use async_channel::Receiver;
-use gpui_kit::{AnyWindowHandle, App, Entity, QuitMode, Result, application, assets::Assets};
+use gpui_kit::{
+    AnyWindowHandle, App, Entity, QuitMode, Result, Window, application, assets::Assets,
+};
 use rust_i18n::t;
 use webcyclone_core::{
     Calls, CoreServices, ErrorCode, KeymapStore, LocalProject, NotConnected, Paths, ProjectTrust,
@@ -129,7 +131,7 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
     let runner = CommandRunner::new(calls.clone(), runtime.clone(), messages.clone());
     let (tool_windows, tool_window_requests) = webcyclone_ui::tool_windows(registry.clone());
 
-    let (ui, find_action) = webcyclone_ui::plugin(registry.clone(), settings.clone());
+    let (ui, main_thread) = webcyclone_ui::plugin(registry.clone(), settings.clone());
     let (editor, tabs) = webcyclone_editor::plugin(project.clone());
     let (app, quit_requests) = plugin::plugin();
     for plugin in [ui, editor, app] {
@@ -163,7 +165,7 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
     commands::init(runner.clone(), keymap.clone(), cx);
     let set_appearance = |appearance, cx: &App| cx.set_window_appearance(Some(appearance));
     follow_theme(registry.clone(), settings.clone(), set_appearance, cx);
-    quit_when_asked(quit_requests, quit, cx);
+    quit_when_asked(quit, cx);
 
     let window_services = MainWindowServices {
         registry: registry.clone(),
@@ -171,13 +173,14 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         tool_windows: tool_window_requests,
         runner: runner.clone(),
         keymap: keymap.clone(),
-        find_action,
+        main_thread,
         messages: message_requests,
     };
     let opened = open_main_window(root.clone(), window_services, cx);
     let (window, main_window) =
         opened.map_err(|error| error.context(t!("application.no_window").into_owned()))?;
     let tabs = window.update(cx, |_, window, cx| {
+        commands::serve(quit_requests, window, cx);
         EditorTabs::serve(tabs, &main_window, window, cx)
     })?;
 
@@ -199,17 +202,16 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
     })
 }
 
-fn quit_when_asked(requests: Receiver<()>, quit: impl Fn(&App) + 'static, cx: &mut App) {
+fn quit_when_asked(quit: impl Fn(&App) + 'static, cx: &mut App) {
     let quit = Rc::new(quit);
-    cx.spawn({
+    let command = {
         let quit = quit.clone();
-        async move |cx| {
-            while requests.recv().await.is_ok() {
-                cx.update(|cx| quit(cx));
-            }
+        move |_, _: &mut Window, cx: &mut App| {
+            quit(cx);
+            Ok(())
         }
-    })
-    .detach();
+    };
+    commands::add_main_thread_command(plugin::QUIT, command, cx);
     cx.on_window_closed(move |cx, _| {
         if cx.windows().is_empty() {
             quit(cx);

@@ -26,12 +26,12 @@ use webcyclone_core::{
 };
 
 use crate::{
-    commands::{CommandRunner, context_keys},
+    commands::{self, CommandRunner, MainThreadRequests, context_keys},
     dock,
     find_action::FindAction,
     key_contexts,
     messages::{MessageCards, MessageRequests},
-    plugin::FindActionRequests,
+    plugin::FIND_ACTION,
     tool_windows::{Move, Pending, ToolWindowPanel, ToolWindowRequests},
 };
 
@@ -53,7 +53,8 @@ pub struct MainWindowServices {
     pub runner: CommandRunner,
     pub keymap: KeymapStore,
     /// From [`plugin`](crate::plugin).
-    pub find_action: FindActionRequests,
+    /// The commands that other threads ask the window to do.
+    pub main_thread: MainThreadRequests,
     /// From [`messages`](crate::messages).
     pub messages: MessageRequests,
 }
@@ -103,7 +104,7 @@ impl MainWindow {
             tool_windows,
             runner,
             keymap,
-            find_action,
+            main_thread,
             messages,
         } = services;
         let dock = dock::dock_area(cx.weak_entity(), window, cx);
@@ -118,7 +119,8 @@ impl MainWindow {
         let changes = registry.subscribe();
         Self::follow_registry(changes, window, cx);
         Self::follow_requests(tool_windows, window, cx);
-        Self::follow_find_action(find_action, window, cx);
+        Self::add_commands(cx);
+        commands::serve(main_thread, window, cx);
         Self::follow_messages(messages, window, cx);
 
         let focus = cx.focus_handle();
@@ -248,16 +250,15 @@ impl MainWindow {
         .detach();
     }
 
-    fn follow_find_action(requests: FindActionRequests, window: &Window, cx: &mut Context<Self>) {
-        cx.spawn_in(window, async move |this, cx| {
-            while requests.0.recv().await.is_ok() {
-                let done = this.update_in(cx, Self::open_find_action);
-                if done.is_err() {
-                    return; // the window is closed
-                }
-            }
-        })
-        .detach();
+    /// What the window does itself when their keys are pressed.
+    fn add_commands(cx: &mut Context<Self>) {
+        let this = cx.weak_entity();
+        let find_action = move |_, window: &mut Window, cx: &mut App| {
+            // Without the window there is nobody to ask.
+            let _ = this.update(cx, |this, cx| this.open_find_action(window, cx));
+            Ok(())
+        };
+        commands::add_main_thread_command(FIND_ACTION, find_action, cx);
     }
 
     fn follow_messages(mut messages: MessageRequests, window: &Window, cx: &mut Context<Self>) {
@@ -532,6 +533,7 @@ impl Render for MainWindow {
             .test_support()
             .key_context(key_contexts::MAIN_WINDOW)
             .track_focus(&self.focus)
+            .on_action(commands::run_in_window)
             .size_full()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)

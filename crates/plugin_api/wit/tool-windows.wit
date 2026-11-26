@@ -15,6 +15,12 @@ interface tool-windows {
     title-key: string,
     /// Where the window is placed until the user moves it.
     location: location,
+    /// For the button of the window; absent means the title.
+    icon: option<icon>,
+    /// The command that shows and hides the window: the plugin contributes it too, without required
+    /// parameters. The button of the window runs it, so the button, a shortcut and Find Action are the
+    /// same; usually it calls `toggle`.
+    toggle-command: string,
     content: content-kind,
     /// Whether it is shown before the user or the plugin shows it for the first time.
     open-at-start: bool,
@@ -40,6 +46,7 @@ interface tool-windows {
     /// Unique in the window and stable: after `refresh` the core finds the expanded and the
     /// selected nodes by their ids.
     id: string,
+    /// Of more than 500 UTF-16 code units a part is shown, with the first match in it.
     label: string,
     /// The parts of the label that stand out, in order.
     matches: list<span>,

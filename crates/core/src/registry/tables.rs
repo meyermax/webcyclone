@@ -14,6 +14,7 @@ use crate::{
         languages::LanguageProvider,
         listeners::{DocumentListener, ProjectListener},
         manifest::Contribution,
+        menus::MenuItem,
         notifications::Notification,
         processes::Process,
         search::SearchSource,
@@ -154,6 +155,7 @@ points! {
     Setting: Settings in settings, |setting| Some(&setting.key);
     ToolWindow: ToolWindows in tool_windows, |window| Some(&window.id);
     Theme: Themes in themes, |theme| Some(&theme.id);
+    MenuItem: MenuItems in menu_items, |_| None;
     DocumentListener: DocumentListeners in document_listeners, |_| None;
     ProjectListener: ProjectListeners in project_listeners, |_| None;
     LanguageProvider: LanguageProviders in language_providers, |provider| Some(&provider.id);

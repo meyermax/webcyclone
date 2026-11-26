@@ -31,6 +31,7 @@ pub fn plugin(project: Arc<LocalProject>) -> (Plugin, TabRequests) {
     let (tabs, requests) = tabs::requests();
     let manifest = Manifest {
         id: "editor".into(),
+        name_key: "plugin.name".into(),
         version: env!("CARGO_PKG_VERSION").into(),
         api_version: VERSION.into(),
         contributions: vec![

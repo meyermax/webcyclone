@@ -6,6 +6,7 @@
 //! The protocol of the server is lines: `complete 7 3:14`, `cancel 7`, `7 first second`.
 
 use std::{
+    cmp::Reverse,
     collections::{BTreeMap, HashMap},
     future::poll_fn,
     pin::pin,
@@ -21,18 +22,23 @@ use webcyclone_plugin_api::{
     commands::{Argument, Command},
     diagnostics::{Diagnostic, Severity},
     document_handler::DocumentHandler,
-    documents::{Document, DocumentChange, DocumentEdits, DocumentEvent},
+    documents::{
+        ActiveEditor, Document, DocumentChange, DocumentEdits, DocumentEvent, DocumentText,
+        Indentation,
+    },
     downloads::{Download, DownloadContent},
     errors::ApiError,
-    icons::Icon,
+    icons::{ActionIcon, Icon},
     language_handler::LanguageHandler,
     languages::{
-        CodeAction, CodeActionKind, CompletionDetails, CompletionItem, CompletionList,
-        DocumentSymbol, Feature, HoverText, Indentation, LanguageProvider, Location, Place,
-        RenameTarget, SignatureHelp, SymbolKind, Target,
+        CodeAction, CodeActionKind, CompletionDetails, CompletionEdit, CompletionItem,
+        CompletionList, DocumentSymbol, Feature, HoverText, LanguageProvider, Location, Place,
+        RenameAnswer, RenameCheck, RenameTarget, SignatureHelp, SignatureReason, SymbolKind,
+        Target,
     },
     listeners::{DocumentListener, ProjectListener},
     manifest::{Contribution, Manifest, StringResource},
+    menus::{Menu, MenuItem},
     notifications::{Notification, NotificationAction},
     positions::{self, Lines},
     processes::{Process, ProcessCommand, ProcessOutput},
@@ -56,6 +62,7 @@ const INSTALLATION: &str = "mini.installation";
 const SERVER: &str = "mini.server";
 const PACKAGE: &str = "mini.package";
 const USAGES: &str = "mini.usages";
+const TOGGLE_USAGES: &str = "mini.toggle-usages";
 const FIND_USAGES: &str = "mini.find-usages";
 const INSTALL: &str = "mini.install";
 
@@ -73,6 +80,7 @@ pub fn plugin(host: Host) -> Plugin {
     Plugin {
         manifest: Manifest {
             id: "mini".into(),
+            name_key: "plugin.name".into(),
             version: env!("CARGO_PKG_VERSION").into(),
             api_version: "0.2.0".into(),
             contributions: contributions(),
@@ -158,10 +166,20 @@ fn contributions() -> Vec<Contribution> {
             id: USAGES.into(),
             title_key: "usages".into(),
             location: tool_windows::Location::Bottom,
+            icon: Some(Icon::Action(ActionIcon::Find)),
+            toggle_command: TOGGLE_USAGES.into(),
             content: ContentKind::Tree,
             open_at_start: false,
         }
         .into(),
+        MenuItem {
+            command: FIND_USAGES.into(),
+            menu: Menu::Editor,
+            group: 10,
+            order: 5,
+        }
+        .into(),
+        command(TOGGLE_USAGES, "usages"),
         command(FIND_USAGES, "commands.find-usages"),
         command(INSTALL, "commands.install"),
     ]
@@ -249,6 +267,7 @@ impl DocumentHandler for Mini {
                     self.talk()
                 }
                 DocumentEvent::Changed(change) => self.changed(change),
+                DocumentEvent::IndentationChanged(document) => self.indented(&document),
                 DocumentEvent::Saved(_) => Ok(()),
                 DocumentEvent::Closed(path) => self.closed(&path),
                 DocumentEvent::Lost => self.send_everything(),
@@ -268,13 +287,33 @@ impl Mini {
         let Some(server) = state.server else {
             return Ok(()); // it gets everything when it has said hello
         };
-        state.sent.insert(document.path.clone(), text.version);
-        let line = format!(
-            "open {} {}",
-            document.path,
-            positions::utf16_len(&text.text)
-        );
-        self.send(server, &line)
+        self.send_open(&mut state, server, document, &text)
+    }
+
+    fn send_open(
+        &self,
+        state: &mut State,
+        server: u32,
+        document: &Document,
+        text: &DocumentText,
+    ) -> Result<(), ApiError> {
+        let Document {
+            path, indentation, ..
+        } = document;
+        state.sent.insert(path.clone(), text.version);
+        let length = positions::utf16_len(&text.text);
+        let indent = indented_by(*indentation);
+        self.send(server, &format!("open {path} {length} {indent}"))
+    }
+
+    /// The server formats by it, also what its code actions insert.
+    fn indented(&self, document: &Document) -> Result<(), ApiError> {
+        let state = self.state();
+        let Some(server) = state.server else {
+            return Ok(());
+        };
+        let indent = indented_by(document.indentation);
+        self.send(server, &format!("indent {} {indent}", document.path))
     }
 
     fn changed(&self, change: DocumentChange) -> Result<(), ApiError> {
@@ -305,7 +344,13 @@ impl Mini {
                 }
                 Ok(())
             }
-            _ => self.send_text(&mut state, server, &path),
+            _ => {
+                let open = self.host.documents.open_documents().into_iter();
+                match open.into_iter().find(|document| document.path == path) {
+                    Some(document) => self.send_text(&mut state, server, &document),
+                    None => Ok(()),
+                }
+            }
         }
     }
 
@@ -327,7 +372,7 @@ impl Mini {
         let mut sent = std::mem::take(&mut state.sent);
         for document in self.host.documents.open_documents() {
             if document.language == "typescript" {
-                self.send_text(&mut state, server, &document.path)?;
+                self.send_text(&mut state, server, &document)?;
                 sent.remove(&document.path);
             }
         }
@@ -338,13 +383,16 @@ impl Mini {
         Ok(())
     }
 
-    fn send_text(&self, state: &mut State, server: u32, path: &str) -> Result<(), ApiError> {
-        let Some(text) = self.host.documents.text(path.to_owned()) else {
-            return Ok(());
-        };
-        state.sent.insert(path.to_owned(), text.version);
-        let line = format!("open {path} {}", positions::utf16_len(&text.text));
-        self.send(server, &line)
+    fn send_text(
+        &self,
+        state: &mut State,
+        server: u32,
+        document: &Document,
+    ) -> Result<(), ApiError> {
+        match self.host.documents.text(document.path.clone()) {
+            Some(text) => self.send_open(state, server, document, &text),
+            None => Ok(()),
+        }
     }
 
     /// Every `TODO` is a problem.
@@ -357,6 +405,7 @@ impl Mini {
             code: Some("todo".into()),
             source: Some("mini".into()),
             tags: Vec::new(),
+            related: Vec::new(),
         });
         self.host.diagnostics.publish(
             PROVIDER.into(),
@@ -511,22 +560,31 @@ impl Mini {
         Ok(())
     }
 
-    /// Asks the server. Dropping the future cancels the request.
-    async fn ask(&self, question: &str) -> Result<String, ApiError> {
+    /// Asks the server about a place. Dropping the future cancels the request.
+    ///
+    /// The version is compared and the question is sent under the lock that the changes are sent under: the
+    /// server has the text that the position belongs to.
+    async fn ask(&self, question: &str, place: &Place) -> Result<String, ApiError> {
+        let Document { path, version, .. } = &place.document;
         let request = {
             let mut state = self.state();
             let server = state.server.ok_or_else(no_server)?;
+            if state.sent.get(path) != Some(version) {
+                return Err(stale(path));
+            }
             state.last_request += 1;
             let id = state.last_request;
             state.waiting.insert(id, Waiting::default());
-            let request = Request {
+            let line = format!("{question} {path} {} {id}", place.position);
+            if let Err(error) = self.send(server, &line) {
+                state.waiting.remove(&id);
+                return Err(error);
+            }
+            Request {
                 mini: self,
                 server,
                 id,
-            };
-            drop(state);
-            self.send(server, &format!("{question} {id}"))?;
-            request
+            }
         };
         let answer = poll_fn(|cx| {
             let mut state = self.state();
@@ -589,7 +647,7 @@ impl ProjectHandler for Mini {
                     let paths = paths.collect::<Vec<_>>().join(" ");
                     self.send(server, &format!("files {paths}"))
                 }
-                ProjectEvent::TrustChanged(false) | ProjectEvent::Rescan => Ok(()),
+                ProjectEvent::TrustChanged(false) | ProjectEvent::Rescan(_) => Ok(()),
             }
         })
     }
@@ -605,8 +663,12 @@ impl LanguageHandler for Mini {
         _trigger: Option<String>,
     ) -> BoxFuture<'_, Result<CompletionList, ApiError>> {
         Box::pin(async move {
-            let question = format!("complete {} {}", place.document.path, place.position);
-            let answer = self.ask(&question).await?;
+            let Place { document, position } = &place;
+            let open = self.host.documents.text(document.path.clone());
+            // What is replaced is in the text that the question is about.
+            let open = open.filter(|open| open.version == document.version);
+            let (_, word) = word_at(&open.ok_or_else(|| stale(&document.path))?.text, *position);
+            let answer = self.ask("complete", &place).await?;
             let items = answer.split_whitespace().map(|name| CompletionItem {
                 label: name.into(),
                 kind: SymbolKind::Property,
@@ -614,7 +676,11 @@ impl LanguageHandler for Mini {
                 origin: None,
                 filter_text: None,
                 sort_text: None,
-                edit: None,
+                edit: Some(CompletionEdit {
+                    new_text: name.into(),
+                    insert: Range::new(word.start, *position),
+                    replace: word,
+                }),
                 preselected: false,
                 deprecated: false,
                 data: format!("import {name}"),
@@ -658,13 +724,19 @@ impl LanguageHandler for Mini {
         &self,
         _provider: String,
         place: Place,
-    ) -> BoxFuture<'_, Result<Option<RenameTarget>, ApiError>> {
+    ) -> BoxFuture<'_, Result<Option<RenameCheck>, ApiError>> {
         Box::pin(async move {
             let (word, range) = self.word(&place.document.path, place.position).await?;
-            Ok((!word.is_empty()).then_some(RenameTarget {
-                range,
-                placeholder: word,
-            }))
+            if KEYWORDS.contains(&word.as_str()) {
+                let refused = Message::new("rename.keyword").with("name", word);
+                return Ok(Some(RenameCheck::Refused(refused)));
+            }
+            Ok(
+                (!word.is_empty()).then_some(RenameCheck::Possible(RenameTarget {
+                    range,
+                    placeholder: word,
+                })),
+            )
         })
     }
 
@@ -673,12 +745,19 @@ impl LanguageHandler for Mini {
         _provider: String,
         place: Place,
         new_name: String,
-    ) -> BoxFuture<'_, Result<Vec<DocumentEdits>, ApiError>> {
+    ) -> BoxFuture<'_, Result<RenameAnswer, ApiError>> {
         Box::pin(async move {
+            if !new_name.chars().all(is_part_of_a_name) {
+                let refused = Message::new("rename.invalid").with("name", new_name);
+                return Ok(RenameAnswer::Refused(refused));
+            }
             let (word, _) = self.word(&place.document.path, place.position).await?;
             let mut edits = Vec::new();
             for path in self.files_in(String::new()).await? {
                 let (version, text) = self.text_of(&path).await?;
+                if path == place.document.path && version != Some(place.document.version) {
+                    return Err(stale(&path));
+                }
                 let lines = Lines::new(&text);
                 let in_file = text.match_indices(&word).map(|(start, word)| {
                     let range = lines.range(&text, start..start + word.len());
@@ -693,7 +772,7 @@ impl LanguageHandler for Mini {
                     });
                 }
             }
-            Ok(edits)
+            Ok(RenameAnswer::Edits(edits))
         })
     }
 
@@ -709,7 +788,7 @@ impl LanguageHandler for Mini {
         &self,
         provider: String,
         _place: Place,
-        _trigger: Option<String>,
+        _reason: SignatureReason,
     ) -> BoxFuture<'_, Result<Option<SignatureHelp>, ApiError>> {
         Box::pin(async move { Err(unexpected(&provider)) })
     }
@@ -737,7 +816,7 @@ impl LanguageHandler for Mini {
         &self,
         provider: String,
         _document: Document,
-        _indentation: Indentation,
+        _range: Option<Range>,
     ) -> BoxFuture<'_, Result<Option<Vec<TextEdit>>, ApiError>> {
         Box::pin(async move { Err(unexpected(&provider)) })
     }
@@ -755,13 +834,7 @@ impl Mini {
     /// The word at a position and where it is.
     async fn word(&self, path: &str, position: Position) -> Result<(String, Range), ApiError> {
         let text = self.host.documents.read(path.to_owned()).await?;
-        let lines = Lines::new(&text);
-        let at = lines.offset(&text, position);
-        let is_part = |character: char| character.is_alphanumeric() || character == '_';
-        let start = text[..at].trim_end_matches(is_part).len();
-        let end = text.len() - text[at..].trim_start_matches(is_part).len();
-        let range = lines.range(&text, start..end);
-        Ok((text[start..end].to_owned(), range))
+        Ok(word_at(&text, position))
     }
 
     /// The text of a file and, if it is open, the version it belongs to: taken together, so that edits made
@@ -810,12 +883,28 @@ impl Mini {
     }
 }
 
+fn word_at(text: &str, position: Position) -> (String, Range) {
+    let lines = Lines::new(text);
+    let at = lines.offset(text, position);
+    let start = text[..at].trim_end_matches(is_part_of_a_name).len();
+    let end = text.len() - text[at..].trim_start_matches(is_part_of_a_name).len();
+    let range = lines.range(text, start..end);
+    (text[start..end].to_owned(), range)
+}
+
+fn is_part_of_a_name(character: char) -> bool {
+    character.is_alphanumeric() || character == '_'
+}
+
+const KEYWORDS: [&str; 2] = ["const", "let"];
+
 // Find Usages.
 
 impl CommandHandler for Mini {
     fn run(&self, command: String, _args: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
             match command.as_str() {
+                TOGGLE_USAGES => self.host.tool_windows.toggle(USAGES.into()),
                 FIND_USAGES => self.find_usages().await,
                 // A download takes longer than a command may.
                 INSTALL => self.host.background.start(INSTALLATION.into()),
@@ -830,11 +919,30 @@ impl Mini {
         let Some(active) = self.host.documents.active() else {
             return Ok(());
         };
+        self.look(&active)?;
         let (word, _) = self.word(&active.path, active.caret).await?;
         let usages = self.usages_of(&word).await?;
         self.state().usages = usages;
         self.host.tool_windows.refresh(USAGES.into(), None)?;
         self.host.tool_windows.show(USAGES.into(), true)
+    }
+
+    /// Tells the server what the user is interested in, if it has the text that the user sees: the events
+    /// that came before the command are handled.
+    fn look(&self, active: &ActiveEditor) -> Result<(), ApiError> {
+        let ActiveEditor {
+            path,
+            version,
+            caret,
+            ..
+        } = active;
+        let state = self.state();
+        match state.server {
+            Some(server) if state.sent.get(path) == Some(version) => {
+                self.send(server, &format!("look {path} {caret}"))
+            }
+            _ => Ok(()),
+        }
     }
 }
 
@@ -926,11 +1034,15 @@ fn places(usages: &[Location], file: &str, text: &str) -> Vec<TreeNode> {
 impl SearchHandler for Mini {
     fn search(&self, _source: String, query: SearchQuery) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
-            let wanted = query.text.to_lowercase();
             let files = self.files_in(String::new()).await?;
-            for part in files.chunks(2) {
-                let found = part.iter().filter_map(|path| found(path, &wanted));
-                if !self.host.search.add(query.run, found.collect())? {
+            let mut found: Vec<_> = files
+                .iter()
+                .filter_map(|path| found(path, &query.text))
+                .collect();
+            // Of too many the ones that are added first are kept.
+            found.sort_by_key(|result| Reverse(result.rank));
+            for part in found.chunks(2) {
+                if !self.host.search.add(query.run, part.to_vec())? {
                     return Ok(()); // cancelled, or there is enough
                 }
                 // Gives the thread back: a search that is cancelled ends here.
@@ -943,13 +1055,14 @@ impl SearchHandler for Mini {
 
 fn found(path: &str, wanted: &str) -> Option<SearchResult> {
     let (directory, name) = path.rsplit_once('/').unwrap_or(("", path));
-    let start = name.to_lowercase().find(wanted)?;
-    let before = positions::utf16_len(&name[..start]);
+    let matched = find_in_any_case(name, wanted)?;
+    let before = positions::utf16_len(&name[..matched.start]);
+    let length = positions::utf16_len(&name[matched]);
     Some(SearchResult {
         label: name.into(),
         matches: vec![Span {
             start: before,
-            end: before + positions::utf16_len(wanted),
+            end: before + length,
         }],
         detail: (!directory.is_empty()).then(|| directory.into()),
         icon: Some(Icon::File(name.into())),
@@ -957,6 +1070,44 @@ fn found(path: &str, wanted: &str) -> Option<SearchResult> {
         rank: -i32::try_from(before).unwrap_or(i32::MAX),
         target: SearchTarget::File(path.into()),
     })
+}
+
+/// Where `wanted` is in the name itself: a name in lower case may have another length.
+fn find_in_any_case(name: &str, wanted: &str) -> Option<std::ops::Range<usize>> {
+    let wanted: Vec<char> = wanted.chars().flat_map(char::to_lowercase).collect();
+    name.char_indices().find_map(|(start, _)| {
+        let mut left = wanted.as_slice();
+        for (offset, character) in name[start..].char_indices() {
+            if left.is_empty() {
+                return Some(start..start + offset);
+            }
+            for lower in character.to_lowercase() {
+                left = left.strip_prefix(&[lower])?;
+            }
+        }
+        left.is_empty().then_some(start..name.len())
+    })
+}
+
+/// `4`, `tab 4`
+fn indented_by(indentation: Indentation) -> String {
+    let Indentation { size, tabs } = indentation;
+    if tabs {
+        format!("tab {size}")
+    } else {
+        size.to_string()
+    }
+}
+
+/// The positions belong to a text that is gone.
+fn stale(path: &str) -> ApiError {
+    ApiError {
+        code: "documents.stale".into(),
+        place: format!("plugin mini, document {path}"),
+        message: "the text is another one by now".into(),
+        expected: "the version the question is about".into(),
+        fix: "ask again".into(),
+    }
 }
 
 fn no_server() -> ApiError {

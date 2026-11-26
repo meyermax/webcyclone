@@ -112,6 +112,23 @@ fn ar4_the_limits_are_the_ones_of_the_specification() {
     assert!((1..=2).contains(&limits.threads));
 }
 
+/// A line of a file may have megabytes: what is drawn has an end.
+#[test]
+fn ar4_the_labels_of_a_tree_are_bounded() {
+    let (calls, _) = logging_calls();
+    let children = calls.tree_children("a.tree", Some("long")).unwrap();
+    let node = wait(children).unwrap().remove(0);
+    assert!(node.label.chars().count() < 600, "{}", node.label);
+    let [matched] = node.matches.as_slice() else {
+        panic!("{:?}", node.matches);
+    };
+    let matched = matched.start as usize..matched.end as usize;
+    let units: Vec<_> = node.label.encode_utf16().collect();
+    assert_eq!(String::from_utf16(&units[matched]).unwrap(), "Node");
+    let detail = node.detail.unwrap();
+    assert!(detail.starts_with("---") && detail.chars().count() < 600);
+}
+
 #[test]
 fn ar3_every_handler_is_called_and_its_result_comes_back() {
     let (calls, log) = logging_calls();

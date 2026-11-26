@@ -1,5 +1,6 @@
 use std::{
     future::{pending, ready},
+    path::Path,
     time::Duration,
 };
 
@@ -8,8 +9,12 @@ use futures_lite::future::{block_on, poll_once};
 use super::*;
 use crate::{
     api::{
-        BoxFuture, Handlers, Plugin, manifest::Contribution, search::SearchTarget,
+        BoxFuture, Handlers, Plugin,
+        commands::Argument,
+        manifest::Contribution,
+        search::{CommandTarget, SearchTarget},
         search_handler::SearchHandler,
+        text::Span,
     },
     point::TrustLevel,
     registry::Registry,
@@ -37,8 +42,9 @@ impl Found {
         let runtime = ManualRuntime::new();
         let registry = Registry::new();
         let calls = Calls::new(registry.clone(), runtime.clone());
+        let paths = ProjectPaths::new(Path::new("/project")).unwrap();
         Self {
-            results: SearchResults::new(calls, runtime.clone()),
+            results: SearchResults::new(calls, runtime.clone(), Arc::new(paths)),
             runtime,
             registry,
         }
@@ -71,7 +77,7 @@ impl Found {
     }
 
     fn start(&self, kind: SearchKind, text: &str, limit: u32) -> SearchRun {
-        self.results.start(kind, text, limit, &options())
+        self.results.start(kind, text, limit, &options()).unwrap()
     }
 
     /// Everything there is already.
@@ -96,6 +102,7 @@ impl Found {
 
 fn options() -> SearchOptions {
     SearchOptions {
+        directory: None,
         match_case: true,
         whole_word: false,
         regular_expression: false,
@@ -293,4 +300,178 @@ fn nav6_nothing_is_looked_for_without_a_text_or_a_source() {
         assert_eq!(wait(run.next()), None);
     }
     assert!(!found.results.add(77, results(&["x"])).unwrap());
+}
+
+/// Find in Files in a directory: the source is told, and the path has the only name it may have.
+#[test]
+fn nav7_a_search_may_be_limited_to_a_directory() {
+    let found = Found::new();
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    found.register("a", &[SearchKind::Text], {
+        let asked = asked.clone();
+        move |_, query| {
+            asked.lock().unwrap().push(query.options.directory);
+            Box::pin(ready(Ok(())))
+        }
+    });
+    let start = |directory: Option<&str>| {
+        let options = SearchOptions {
+            directory: directory.map(str::to_owned),
+            ..options()
+        };
+        found.results.start(SearchKind::Text, "x", 10, &options)
+    };
+    for directory in [
+        None,
+        Some("src/api"),
+        Some("/project/src/api"),
+        Some("/project"),
+        Some(""),
+        Some("/usr/lib"),
+    ] {
+        let run = start(directory).unwrap();
+        found.runtime.run();
+        drop(run);
+    }
+    let inside = || Some("src/api".to_owned());
+    assert_eq!(
+        *asked.lock().unwrap(),
+        [
+            None,
+            inside(),
+            inside(),
+            None,
+            None,
+            Some("/usr/lib".into())
+        ]
+    );
+    for directory in ["../other", "src//api"] {
+        let error = start(Some(directory)).err().expect(directory);
+        assert!(error.code.starts_with("project."), "{error}");
+    }
+}
+
+/// Two spaces are something to find in a text.
+#[test]
+fn nav7_spaces_are_looked_for_in_texts_only() {
+    let found = Found::new();
+    let all = [
+        SearchKind::Files,
+        SearchKind::Symbols,
+        SearchKind::Actions,
+        SearchKind::Text,
+    ];
+    found.register("a", &all, |_, _| Box::pin(ready(Ok(()))));
+    let ended = |kind, text| {
+        let mut run = found.start(kind, text, 10);
+        found.updates(&mut run).len()
+    };
+    for kind in all {
+        assert_eq!(ended(kind, ""), 0);
+        let expected = usize::from(kind == SearchKind::Text);
+        for text in ["  ", "\t", " \u{a0}"] {
+            assert_eq!(ended(kind, text), expected, "{kind:?} {text:?}");
+        }
+        assert_eq!(ended(kind, "x"), 1);
+    }
+}
+
+/// A line of a minified file.
+#[test]
+fn ar4_a_long_line_is_cut_around_what_was_found() {
+    let found = Found::new();
+    let service = found.results.clone();
+    found.register("a", &[SearchKind::Text], move |_, query| {
+        let service = service.clone();
+        Box::pin(async move {
+            let at = 5_000_000;
+            let label = format!("{}needle{}", "й".repeat(at as usize), "x".repeat(5_000_000));
+            let long = SearchResult {
+                label,
+                matches: vec![Span {
+                    start: at,
+                    end: at + 6,
+                }],
+                detail: Some("d".repeat(5_000)),
+                ..result("")
+            };
+            service.add(query.run, vec![long]).map(drop)
+        })
+    });
+    let mut run = found.start(SearchKind::Text, "needle", 10);
+    found.runtime.run();
+    let Some(SearchUpdate::Results { results, .. }) = run.try_next() else {
+        panic!("there is a result");
+    };
+    let SearchResult {
+        label,
+        matches,
+        detail,
+        ..
+    } = &results[0];
+    assert!(label.chars().count() <= 502, "{}", label.chars().count());
+    let span = matches[0].start as usize..matches[0].end as usize;
+    let matched: String = label.chars().skip(span.start).take(span.len()).collect();
+    assert_eq!(matched, "needle");
+    assert!(detail.as_ref().unwrap().chars().count() <= 502);
+}
+
+/// Which results of too many are kept, nobody else decides: the source adds the best first.
+#[test]
+fn nav6_of_too_many_results_the_first_ones_are_kept() {
+    let found = Found::new();
+    let service = found.results.clone();
+    found.register("a", &[SearchKind::Files], move |_, query| {
+        let service = service.clone();
+        Box::pin(async move {
+            let ranked = |label: &str, rank| SearchResult {
+                rank,
+                ..result(label)
+            };
+            let first = vec![ranked("App.tsx", 9), ranked("apple.ts", 5)];
+            assert!(service.add(query.run, first)?);
+            let rest = vec![ranked("a-p-p.ts", 1), ranked("late.ts", 99)];
+            assert!(!service.add(query.run, rest)?);
+            Ok(())
+        })
+    });
+    let mut run = found.start(SearchKind::Files, "app", 3);
+    assert_eq!(
+        found.updates(&mut run),
+        [
+            "a.files: App.tsx apple.ts",
+            "a.files: a-p-p.ts",
+            "a.files ended"
+        ]
+    );
+}
+
+/// What is chosen says what to run it with.
+#[test]
+fn pl10_a_result_runs_a_command_with_arguments() {
+    let found = Found::new();
+    let service = found.results.clone();
+    found.register("a", &[SearchKind::Actions], move |_, query| {
+        let service = service.clone();
+        Box::pin(async move {
+            let run = SearchResult {
+                target: SearchTarget::Command(CommandTarget {
+                    command: "npm.run".into(),
+                    arguments: vec![Argument::new("script", "build")],
+                }),
+                ..result("build")
+            };
+            service.add(query.run, vec![run]).map(drop)
+        })
+    });
+    let mut run = found.start(SearchKind::Actions, "build", 3);
+    found.runtime.run();
+    let Some(SearchUpdate::Results { results, .. }) = run.try_next() else {
+        panic!("there is a result");
+    };
+    let SearchTarget::Command(target) = &results[0].target else {
+        panic!("{:?}", results[0].target);
+    };
+    assert_eq!(target.command, "npm.run");
+    assert_eq!(target.arguments, [Argument::new("script", "build")]);
 }

@@ -13,6 +13,7 @@ use webcyclone_plugin_api::{
     command_handler::CommandHandler,
     commands::{Argument, Command},
     errors::ApiError,
+    icons::{ActionIcon, Icon},
     keymap::{KeyBinding, Platform},
     manifest::{Contribution, Manifest, StringResource},
     project::{DirectoryEntry, EntryKind},
@@ -44,6 +45,7 @@ pub fn plugin(host: Host) -> Plugin {
 fn manifest() -> Manifest {
     Manifest {
         id: "project-tree".into(),
+        name_key: "plugin.name".into(),
         version: env!("CARGO_PKG_VERSION").into(),
         api_version: "0.2.0".into(),
         contributions: contributions(),
@@ -60,6 +62,8 @@ fn contributions() -> Vec<Contribution> {
             id: WINDOW.into(),
             title_key: "tool_windows.project".into(),
             location: Location::Left,
+            icon: Some(Icon::Action(ActionIcon::Project)),
+            toggle_command: TOGGLE.into(),
             content: ContentKind::Tree,
             open_at_start: true,
         }

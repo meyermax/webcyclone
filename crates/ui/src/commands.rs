@@ -10,14 +10,23 @@
 
 use std::{cell::Cell, rc::Rc};
 
-use gpui_kit::{Action, AnyWindowHandle, App, KeyBinding, Keystroke, Modifiers, SharedString};
-use webcyclone_core::{Binding, Keymap, KeymapStore, Keys};
+use gpui_kit::{
+    Action, AnyWindowHandle, App, KeyBinding, Keystroke, Modifiers, SharedString, Window,
+};
+use webcyclone_core::{Binding, ContextKeys, Keymap, KeymapStore, Keys};
 
 mod context;
+mod main_thread;
 mod runner;
 
 pub use context::context_keys;
+pub use main_thread::{
+    MainThreadCommands, MainThreadRequests, add_main_thread_command, main_thread_commands, run,
+    serve,
+};
 pub use runner::CommandRunner;
+
+pub(crate) use main_thread::is_main_thread_command;
 
 /// Runs a command of the registry without arguments. To run one from an element:
 /// `window.dispatch_action(RunCommand::new(id).boxed_clone(), cx)`.
@@ -123,18 +132,33 @@ fn run_commands(runner: CommandRunner, cx: &mut App) {
     })
     .detach();
 
-    // A global handler works when nothing is focused too.
+    main_thread::set_runner(runner.clone(), cx);
+    // A global handler works when nothing is focused too. What the core does itself in the main thread, the
+    // window does before this, see `run_in_window`.
     cx.on_action(move |action: &RunCommand, cx| {
         let runner = runner.clone();
         let window = key_window.get().or_else(|| cx.active_window());
         let id = action.id.clone();
         // The window that handles the action cannot be looked at until it is done.
         cx.defer(move |cx| {
-            let context = window.and_then(|window| {
-                let context = window.update(cx, |_, window, _| context_keys(window));
-                context.ok()
+            let done = window.and_then(|window| {
+                let done = window.update(cx, |_, window, cx| {
+                    run(&id, &context_keys(window), window, cx);
+                });
+                done.ok()
             });
-            runner.run(&id, &context.unwrap_or_default());
+            if done.is_none() {
+                runner.run(&id, &ContextKeys::default());
+            }
         });
     });
+}
+
+/// For the root element of a window: does a command that the core does itself here and now, before the next
+/// key and before what the rest of this one does. Everything else goes on.
+pub(crate) fn run_in_window(action: &RunCommand, window: &mut Window, cx: &mut App) {
+    match is_main_thread_command(&action.id, cx) {
+        true => run(&action.id, &context_keys(window), window, cx),
+        false => cx.propagate(),
+    }
 }

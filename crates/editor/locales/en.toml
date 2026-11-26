@@ -1,2 +1,5 @@
+[plugin]
+name = "Editor"
+
 [commands]
 open_file = "Open File"

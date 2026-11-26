@@ -1,3 +1,6 @@
+[plugin]
+name = "Sample"
+
 [tool_windows]
 files = "Files"
 tasks = "Tasks"

@@ -9,6 +9,8 @@ use webcyclone_core::{
     ErrorCode, TrustLevel,
     api::{
         BoxFuture, Handlers, Plugin,
+        command_handler::CommandHandler,
+        commands::{Argument, Command},
         errors::ApiError,
         manifest::{Manifest, StringResource},
         tool_window_handler::ToolWindowHandler,
@@ -96,28 +98,48 @@ fn plugin(answers: async_channel::Receiver<Answer>) -> Plugin {
         }
     }
 
+    struct Nothing;
+
+    impl CommandHandler for Nothing {
+        fn run(&self, _: String, _: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
+            unreachable!("the user does nothing")
+        }
+    }
+
+    const TOGGLE: &str = "test.toggle";
     let contributions = WINDOWS.map(|id| {
         ToolWindow {
             id: id.into(),
             title_key: "title".into(),
             location: Location::Left,
+            icon: None,
+            toggle_command: TOGGLE.into(),
             content: ContentKind::Text,
             open_at_start: true,
         }
         .into()
     });
+    let toggle = Command {
+        id: TOGGLE.into(),
+        title_key: "title".into(),
+        condition: None,
+        parameters: Vec::new(),
+    };
+    let contributions = contributions.into_iter().chain([toggle.into()]);
     Plugin {
         manifest: Manifest {
             id: "test".into(),
+            name_key: "title".into(),
             version: "0.1.0".into(),
             api_version: "0.2.0".into(),
             strings: vec![StringResource {
                 locale: "en".into(),
                 toml: "title = \"Window\"\n".into(),
             }],
-            contributions: contributions.into(),
+            contributions: contributions.collect(),
         },
         handlers: Handlers {
+            command_handler: Some(Arc::new(Nothing)),
             tool_window_handler: Some(Arc::new(Handler(answers))),
             ..Handlers::default()
         },

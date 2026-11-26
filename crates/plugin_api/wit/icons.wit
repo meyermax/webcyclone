@@ -9,5 +9,23 @@ interface icons {
     directory,
     symbol(symbol-kind),
     severity(severity),
+    action(action-icon),
+  }
+
+  /// What a tool window or a button is for.
+  enum action-icon {
+    project,
+    structure,
+    problems,
+    /// What was found, such as the usages of a name.
+    find,
+    search,
+    settings,
+    refresh,
+    expand-all,
+    collapse-all,
+    previous,
+    next,
+    close,
   }
 }

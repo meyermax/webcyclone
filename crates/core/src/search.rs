@@ -15,7 +15,8 @@ use crate::{
     },
     call::{Calls, Cancel},
     error::ErrorCode,
-    lock,
+    labels, lock,
+    project_paths::ProjectPaths,
     registry::Found,
     runtime::Runtime,
 };
@@ -30,6 +31,7 @@ const MAX_AT_ONCE: usize = 1000;
 pub struct SearchResults {
     calls: Calls,
     runtime: Arc<dyn Runtime>,
+    paths: Arc<ProjectPaths>,
     runs: Arc<Mutex<Runs>>,
 }
 
@@ -55,7 +57,7 @@ pub struct SearchRun {
     _cancel: Vec<Cancel>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum SearchUpdate {
     /// In the order the source added them.
     Results {
@@ -70,26 +72,38 @@ pub enum SearchUpdate {
 }
 
 impl SearchResults {
-    pub fn new(calls: Calls, runtime: Arc<dyn Runtime>) -> Self {
+    pub fn new(calls: Calls, runtime: Arc<dyn Runtime>, paths: Arc<ProjectPaths>) -> Self {
         Self {
             calls,
             runtime,
+            paths,
             runs: Arc::default(),
         }
     }
 
-    /// Asks all sources of this kind at the same time. `limit` is for each of them.
+    /// Asks all sources of this kind at the same time. `limit` is for each of them. The error says that the
+    /// directory in the options is not a path.
     pub fn start(
         &self,
         kind: SearchKind,
         text: &str,
         limit: u32,
         options: &SearchOptions,
-    ) -> SearchRun {
-        // What nobody types is nothing to look for.
-        let sources = match text.trim() {
-            "" => Vec::new(),
-            _ => self.calls.registry().look_up_all::<SearchSource>(),
+    ) -> Result<SearchRun, ApiError> {
+        let mut options = options.clone();
+        if let Some(directory) = &mut options.directory {
+            *directory = self.paths.name(directory)?;
+        }
+        // The root of the project is all of it.
+        options.directory.take_if(|directory| directory.is_empty());
+        // What nobody types is nothing to look for. Two spaces in a text are something.
+        let is_nothing = match kind {
+            SearchKind::Text => text.is_empty(),
+            SearchKind::Files | SearchKind::Symbols | SearchKind::Actions => text.trim().is_empty(),
+        };
+        let sources = match is_nothing {
+            true => Vec::new(),
+            false => self.calls.registry().look_up_all::<SearchSource>(),
         };
         let (sender, updates) = async_channel::unbounded();
         let mut run = SearchRun {
@@ -109,7 +123,7 @@ impl SearchResults {
                 self.start_one(source, query, &sender, &mut run);
             }
         }
-        run
+        Ok(run)
     }
 
     fn start_one(
@@ -176,6 +190,13 @@ impl Search for SearchResults {
                 format!("at most {MAX_AT_ONCE} results at once"),
                 "add the results in parts",
             ));
+        }
+        // On the thread of the plugin and without the lock: a label may have megabytes.
+        for result in &mut results {
+            labels::bound(&mut result.label, &mut result.matches);
+            if let Some(detail) = &mut result.detail {
+                labels::bound(detail, &mut Vec::new());
+            }
         }
         let mut runs = lock(&self.runs);
         let Some(running) = runs.running.get_mut(&run) else {

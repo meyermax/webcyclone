@@ -29,6 +29,9 @@
 ///   changes of files. When more than 1000 events wait, when a handler does not return, and when it
 ///   does not end within its limit or panics, the plugin gets one event that says that some are lost
 ///   (`document-event.lost`, `project-event.rescan`) and takes what it needs from the services.
+/// - Requests to a language provider, and commands of a plugin that listens to documents, keep their place
+///   among the events: they start when the events before them are handled, and the next event waits until
+///   the handler has reached its first `await`.
 /// - A request to a language provider or a search source that is not needed any more is cancelled: its
 ///   future is dropped at its next `await`, and it is not started if it has not begun. That is not an
 ///   error of the plugin.

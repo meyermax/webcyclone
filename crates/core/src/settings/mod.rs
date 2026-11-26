@@ -190,13 +190,22 @@ impl SettingsStore {
     ) -> Result<Call<()>, ApiError> {
         let value = value.into();
         let place = format!("setting {key}");
-        let kind = self.0.find(key)?.value.kind;
+        let setting = self.0.find(key)?;
+        let kind = setting.value.kind;
         if value.kind() != kind {
             return Err(ErrorCode::SettingsWrongKind.error(
                 place,
                 format!("the value is of the kind {}", value.kind()),
                 layer::expected(kind),
                 "pass a value of the right kind",
+            ));
+        }
+        if !layer::is_choice(&setting.value, &value) {
+            return Err(ErrorCode::SettingsNotAChoice.error(
+                place,
+                format!("the value is {}", layer::shown(&value)),
+                layer::choices(&setting.value),
+                "pass one of the choices",
             ));
         }
 
@@ -229,12 +238,14 @@ impl SettingsStore {
     /// strongest one, in the order of lines.
     pub fn diagnostics(&self) -> Vec<SettingsDiagnostic> {
         let settings = self.0.registry().all::<Setting>();
-        let kinds = settings.iter().map(|entry| &entry.value);
-        let kinds = kinds.map(|setting| (setting.key.as_str(), setting.kind));
-        let kinds = kinds.collect();
+        let settings = settings.iter().map(|entry| &entry.value);
+        let settings = settings.map(|setting| (setting.key.as_str(), setting));
+        let settings = settings.collect();
         let layers = lock(&self.0.layers);
         let layers = layers.layers.iter().rev();
-        layers.flat_map(|layer| layer.diagnostics(&kinds)).collect()
+        layers
+            .flat_map(|layer| layer.diagnostics(&settings))
+            .collect()
     }
 
     /// The changes of current values from now on.

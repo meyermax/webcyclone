@@ -2,7 +2,6 @@
 
 use std::sync::Arc;
 
-use async_channel::{Receiver, Sender};
 use webcyclone_core::{
     Registry, SettingsLayer, SettingsStore,
     api::{
@@ -17,7 +16,10 @@ use webcyclone_core::{
     },
 };
 
-use crate::themes::THEME_SETTING;
+use crate::{
+    commands::{MainThreadCommands, MainThreadRequests, main_thread_commands},
+    themes::THEME_SETTING,
+};
 
 /// Command that switches to the theme whose id is the argument `theme`; an empty id is the standard
 /// look.
@@ -28,21 +30,18 @@ pub const FIND_ACTION: &str = "ui.find-action";
 
 const THEME: &str = "theme";
 
-/// Says that the palette with all actions has to be opened, for
+/// The plugin, and the requests of its commands to the main window, for
 /// [`open_main_window`](crate::open_main_window).
-pub struct FindActionRequests(pub(crate) Receiver<()>);
-
-/// The plugin, and the requests of its commands to the main window.
-pub fn plugin(registry: Registry, settings: SettingsStore) -> (Plugin, FindActionRequests) {
-    // One signal is enough: the palette is open or it is not.
-    let (find_action, requests) = async_channel::bounded(1);
+pub fn plugin(registry: Registry, settings: SettingsStore) -> (Plugin, MainThreadRequests) {
+    let (main_thread, requests) = main_thread_commands();
     let handler = Arc::new(Ui {
         registry,
         settings,
-        find_action,
+        main_thread,
     });
     let manifest = Manifest {
         id: "ui".into(),
+        name_key: "plugin.name".into(),
         version: env!("CARGO_PKG_VERSION").into(),
         api_version: VERSION.into(),
         contributions: vec![
@@ -51,6 +50,7 @@ pub fn plugin(registry: Registry, settings: SettingsStore) -> (Plugin, FindActio
                 kind: ValueKind::Text,
                 default: "".into(),
                 description_key: "settings.theme".into(),
+                choices: Vec::new(),
             }
             .into(),
             Command {
@@ -82,13 +82,13 @@ pub fn plugin(registry: Registry, settings: SettingsStore) -> (Plugin, FindActio
         ..Handlers::default()
     };
     let plugin = Plugin { manifest, handlers };
-    (plugin, FindActionRequests(requests))
+    (plugin, requests)
 }
 
 struct Ui {
     registry: Registry,
     settings: SettingsStore,
-    find_action: Sender<()>,
+    main_thread: MainThreadCommands,
 }
 
 impl Ui {
@@ -117,20 +117,6 @@ impl Ui {
             .set(SettingsLayer::User, THEME_SETTING, theme)?
             .await
     }
-
-    fn find_action(&self) -> Result<(), ApiError> {
-        // The channel is full when a signal is there already.
-        if self.find_action.try_send(()).is_err() && self.find_action.is_closed() {
-            return Err(error(
-                "ui.no-window",
-                format!("command {FIND_ACTION}"),
-                "there is no window to open the palette in".to_owned(),
-                "an open window of the project",
-                "open the project first",
-            ));
-        }
-        Ok(())
-    }
 }
 
 impl CommandHandler for Ui {
@@ -138,7 +124,7 @@ impl CommandHandler for Ui {
         Box::pin(async move {
             match command.as_str() {
                 SELECT_THEME => self.select_theme(args).await,
-                FIND_ACTION => self.find_action(),
+                FIND_ACTION => self.main_thread.run(command, args).await,
                 _ => Err(error(
                     "ui.unknown-command",
                     format!("command {command}"),

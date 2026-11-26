@@ -43,7 +43,9 @@ use crate::{
         values::Value,
     },
     error::ErrorCode,
-    id::ContributionId,
+    guard::guarded,
+    id::{ContributionId, PluginId},
+    labels,
     registry::{Found, PluginRecord, Registry},
     runtime::Runtime,
 };
@@ -215,11 +217,43 @@ impl Calls {
         check_arguments(&entry.value, &args)?;
         let id = entry.value.id.clone();
         let place = format!("plugin {}, command {id}", entry.plugin);
-        Ok(self.start(
-            record,
-            place,
-            Box::new(move |handlers| Some(handlers.command_handler.as_ref()?.run(id, args))),
-        ))
+        let handle: Handle<()> =
+            Box::new(move |handlers| Some(handlers.command_handler.as_ref()?.run(id, args)));
+        Ok(match self.listens_to_documents(&entry.plugin) {
+            // It may look at the document where it was called, and the plugin has heard of that then.
+            true => self.start_after_events(record, place, self.limits.command, handle),
+            false => self.start(record, place, handle),
+        })
+    }
+
+    fn listens_to_documents(&self, plugin: &PluginId) -> bool {
+        let listeners = self.registry.all::<DocumentListener>();
+        listeners.iter().any(|entry| entry.plugin == *plugin)
+    }
+
+    /// Runs a command here and now, with code of the core instead of its handler: the commands that the
+    /// core does itself in the main thread keep their place among the keys (docs/decisions/0022). The
+    /// command is counted like a call of its handler, and a panic does not go further.
+    pub(crate) fn run_here(
+        &self,
+        command: Found<Command>,
+        args: Vec<Argument>,
+        code: impl FnOnce(Vec<Argument>) -> Result<(), ApiError>,
+    ) -> Result<Result<(), ApiError>, ApiError> {
+        let Found { entry, record } = command;
+        check_arguments(&entry.value, &args)?;
+        let began = self.runtime.now();
+        let outcome = guarded(|| code(args)).unwrap_or_else(|panic| {
+            Err(ErrorCode::CallPanic.error(
+                format!("plugin {}, command {}", entry.plugin, entry.value.id),
+                format!("the command panicked: {panic}"),
+                "a command that returns a result or an error",
+                "correct the command; a panic is always a defect",
+            ))
+        });
+        let time = self.runtime.now().saturating_duration_since(began);
+        record.count_call(time, outcome.as_ref().err());
+        Ok(outcome)
     }
 
     /// Asks for the children of a tree node, without `parent` for the top level.
@@ -235,8 +269,19 @@ impl Calls {
             record,
             place,
             Box::new(move |handlers| {
-                let handler = handlers.tool_window_handler.as_ref()?;
-                Some(handler.tree_children(window, parent))
+                let children = handlers.tool_window_handler.as_ref()?;
+                let children = children.tree_children(window, parent);
+                // Here, on a thread of the plugin: there may be many.
+                Some(Box::pin(async move {
+                    let mut nodes = children.await?;
+                    for node in &mut nodes {
+                        labels::bound(&mut node.label, &mut node.matches);
+                        if let Some(detail) = &mut node.detail {
+                            labels::bound(detail, &mut Vec::new());
+                        }
+                    }
+                    Ok(nodes)
+                }))
             }),
         ))
     }
@@ -332,11 +377,13 @@ impl Calls {
     /// of it (`documents.text`).
     pub fn document_event(&self, language: &str, event: DocumentEvent) {
         let mut told = BTreeSet::new();
+        // What is too long is cut once, before it is copied for every plugin.
+        let notice = Notice::document(event);
         for Found { entry, record } in self.registry.look_up_all::<DocumentListener>() {
             let languages = &entry.value.languages;
             let listens = languages.is_empty() || languages.iter().any(|own| own == language);
             if listens && told.insert(entry.plugin.clone()) {
-                self.notify(record, Notice::document(event.clone()));
+                self.notify(record, notice.clone());
             }
         }
     }
@@ -344,14 +391,15 @@ impl Calls {
     /// Tells the plugins that listen to the project what happened to it. Returns at once.
     pub fn project_event(&self, event: ProjectEvent) {
         let is_about_files = match event {
-            ProjectEvent::FilesChanged(_) | ProjectEvent::Rescan => true,
+            ProjectEvent::FilesChanged(_) | ProjectEvent::Rescan(_) => true,
             ProjectEvent::TrustChanged(_) => false,
         };
         let mut told = BTreeSet::new();
+        let notice = Notice::project(event);
         for Found { entry, record } in self.registry.look_up_all::<ProjectListener>() {
             let listens = entry.value.file_changes || !is_about_files;
             if listens && told.insert(entry.plugin.clone()) {
-                self.notify(record, Notice::project(event.clone()));
+                self.notify(record, notice.clone());
             }
         }
     }
@@ -456,6 +504,28 @@ impl Calls {
         limit: Duration,
         handle: Handle<T>,
     ) -> Started<T> {
+        let (call, result) = self.call_after_events(record, place, limit, handle);
+        Started { call, result }
+    }
+
+    /// The same for a command: nobody cancels it.
+    fn start_after_events<T: Send + 'static>(
+        &self,
+        record: Arc<PluginRecord>,
+        place: String,
+        limit: Duration,
+        handle: Handle<T>,
+    ) -> Call<T> {
+        self.call_after_events(record, place, limit, handle).1
+    }
+
+    fn call_after_events<T: Send + 'static>(
+        &self,
+        record: Arc<PluginRecord>,
+        place: String,
+        limit: Duration,
+        handle: Handle<T>,
+    ) -> (Arc<Running<T>>, Call<T>) {
         let (call, result) = self.call(record.clone(), place, Some(limit));
         call.do_not_wait_long();
         let request = WaitingRequest {
@@ -463,7 +533,7 @@ impl Calls {
             handle,
         };
         Events::add(&record, Box::new(request), self.limits.waiting_events);
-        Started { call, result }
+        (call, result)
     }
 
     /// An event waits for the ones before it.

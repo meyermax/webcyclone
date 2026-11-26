@@ -2,7 +2,11 @@ use std::sync::{Arc, Mutex};
 
 use super::*;
 use crate::{
-    api::{commands::Parameter, manifest::StringResource, values::ValueKind},
+    api::{
+        commands::Parameter,
+        manifest::{Contribution, StringResource},
+        values::ValueKind,
+    },
     point::TrustLevel,
     testing::{self, ManualRuntime},
 };
@@ -202,4 +206,139 @@ fn rel1_a_command_with_a_wrong_condition_is_never_available() {
     let call = fixture.catalog.run("a.quit", Vec::new(), &context(&[]));
     call.expect("the other command works").detach();
     assert_eq!(fixture.calls(), ["run a.quit"]);
+}
+
+/// PL-5: what plugins add to a menu, whoever has the commands.
+#[test]
+fn pl5_a_menu_lists_its_items_by_groups_with_titles_and_availability() {
+    let mut open = command("a.open", None);
+    open.parameters = vec![parameter("path", true)];
+    let mut element = command("a.element", None);
+    element.parameters = vec![parameter("element", true), parameter("more", false)];
+    let fixture = Fixture::new(vec![
+        command("a.copy", None),
+        command("a.find", Some("editor")),
+        open,
+        element,
+    ]);
+    let window = || Menu::ToolWindow("b.window".into());
+    let item = |command: &str, menu, group, order| -> Contribution {
+        MenuItem {
+            command: command.into(),
+            menu,
+            group,
+            order,
+        }
+        .into()
+    };
+    let items = vec![
+        item("a.find", Menu::Editor, 20, 1),
+        item("a.copy", Menu::Editor, 10, 2),
+        item("a.find", Menu::Editor, 10, 1),
+        item("a.copy", Menu::Editor, 10, 1),
+        // Nothing to pass, and nobody who has it.
+        item("a.open", Menu::Editor, 1, 1),
+        item("a.element", Menu::Editor, 1, 1),
+        item("absent.command", Menu::Editor, 1, 1),
+        item("a.element", window(), 5, 1),
+        item("a.open", window(), 1, 1),
+        item("a.copy", window(), 1, 1),
+        item("a.copy", Menu::ToolWindow("b.other".into()), 1, 1),
+    ];
+    let registry = fixture.catalog.registry();
+    registry
+        .register(testing::plugin("b", items), TrustLevel::ThirdParty)
+        .unwrap();
+
+    let menu = |menu: Menu, keys: &[&str], locale: &str| {
+        let entries = fixture.catalog.menu(&menu, &context(keys), locale);
+        let entries = entries.into_iter().map(|entry| {
+            let MenuEntry {
+                command,
+                title,
+                group,
+                is_available,
+                takes_element,
+            } = entry;
+            assert_eq!(
+                title,
+                if locale == "ru" {
+                    "Заголовок"
+                } else {
+                    "Title"
+                }
+            );
+            let inactive = if is_available { "" } else { " inactive" };
+            let element = if takes_element { " element" } else { "" };
+            format!("{group} {command}{inactive}{element}")
+        });
+        entries.collect::<Vec<_>>()
+    };
+    assert_eq!(
+        menu(Menu::Editor, &["editor"], "en"),
+        ["10 a.find", "10 a.copy", "10 a.copy", "20 a.find"]
+    );
+    assert_eq!(
+        menu(Menu::Editor, &[], "ru"),
+        [
+            "10 a.find inactive",
+            "10 a.copy",
+            "10 a.copy",
+            "20 a.find inactive"
+        ]
+    );
+    assert_eq!(
+        menu(window(), &[], "en"),
+        ["1 a.copy", "5 a.element element"]
+    );
+}
+
+/// A command that the core does itself is checked and counted like any other.
+#[test]
+fn ar4_a_command_that_is_run_here_is_checked_and_counted() {
+    let mut find = command("a.find", Some("editor"));
+    find.parameters = vec![parameter("text", false)];
+    let fixture = Fixture::new(vec![find]);
+    let done = std::cell::RefCell::new(Vec::new());
+    let run = |id: &str, args, keys: &[&str]| {
+        fixture
+            .catalog
+            .run_here(id, args, &context(keys), |args: Vec<Argument>| {
+                done.borrow_mut().push(args.len());
+                Ok(())
+            })
+    };
+    let text = || vec![Argument::new("text", "x")];
+    assert_eq!(run("a.find", text(), &["editor"]), Ok(Ok(())));
+    assert_eq!(*done.borrow(), [1], "at once");
+    assert!(fixture.calls().is_empty(), "not with the handler");
+    for (error, code) in [
+        (run("a.find", text(), &[]), "commands.unavailable"),
+        (run("a.absent", text(), &[]), "commands.unknown"),
+        (
+            run("a.find", vec![Argument::new("word", "x")], &["editor"]),
+            "commands.invalid-arguments",
+        ),
+    ] {
+        assert_eq!(error.unwrap_err().code, code);
+    }
+    assert_eq!(*done.borrow(), [1]);
+    let stats = || fixture.catalog.registry().stats("a").unwrap();
+    assert_eq!((stats().calls, stats().errors), (1, 0));
+
+    let broken = |code: fn(Vec<Argument>) -> Result<(), ApiError>| {
+        let context = context(&["editor"]);
+        let result = fixture
+            .catalog
+            .run_here("a.find", Vec::new(), &context, code);
+        result.unwrap().unwrap_err()
+    };
+    let error = broken(|_| panic!("broken on purpose"));
+    assert_eq!(error.code, "call.panic");
+    assert_eq!(error.place, "plugin a, command a.find");
+    assert!(error.message.contains("broken on purpose"), "{error}");
+    let failed = broken(|_| Err(unknown_command("a.other")));
+    assert_eq!(failed.code, "commands.unknown");
+    assert_eq!((stats().calls, stats().errors), (3, 2));
+    assert_eq!(stats().last_error, Some(failed));
 }

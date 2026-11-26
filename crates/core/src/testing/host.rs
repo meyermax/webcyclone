@@ -71,7 +71,7 @@ impl TestHost {
         let trust = ProjectTrust::new(calls.clone());
         let host = Self {
             services: CoreServices::new(&calls, &runtime, paths.clone()),
-            documents: MemoryDocuments::new(calls.clone(), paths.clone()),
+            documents: MemoryDocuments::new(calls.clone(), paths.clone(), runtime.clone()),
             processes: MemoryProcesses::new(
                 registry.clone(),
                 paths.clone(),
@@ -158,6 +158,7 @@ impl TestHost {
             let plugin = Plugin {
                 manifest: Manifest {
                     id: id.into(),
+                    name_key: "title".into(),
                     version: "0.1.0".into(),
                     api_version: crate::api::VERSION.into(),
                     contributions: vec![contribution],
@@ -302,8 +303,9 @@ pub struct MemoryProject {
 }
 
 impl Project for MemoryProject {
-    fn root(&self) -> String {
-        self.paths.root().to_string_lossy().into_owned()
+    fn root(&self) -> BoxFuture<'_, String> {
+        let root = self.paths.real_root().unwrap_or(self.paths.root());
+        Box::pin(std::future::ready(root.to_string_lossy().into_owned()))
     }
 
     fn read_directory(&self, path: String) -> BoxFuture<'_, Result<Vec<DirectoryEntry>, ApiError>> {

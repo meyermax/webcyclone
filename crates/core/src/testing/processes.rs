@@ -2,7 +2,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    path::Path,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex, Weak},
 };
 
@@ -50,6 +50,8 @@ struct State {
 pub struct MemoryProcess {
     pub number: u32,
     pub command: ProcessCommand,
+    /// Where it runs.
+    pub directory: PathBuf,
     contribution: ContributionId,
     inside: Arc<Mutex<Inside>>,
     output: Sender<ProcessOutput>,
@@ -156,11 +158,17 @@ impl MemoryProcesses {
                 "install the program or correct the path",
             ));
         }
+        let root = self.paths.real_root().unwrap_or(self.paths.root());
+        let directory = match &command.directory {
+            Some(directory) => self.paths.absolute(directory)?,
+            None => root.to_owned(),
+        };
         let number = state.started.len() as u32 + 1;
         let (output, outputs) = async_channel::unbounded();
         let started = MemoryProcess {
             number,
             command,
+            directory,
             contribution: entry.id,
             inside: Arc::default(),
             output,

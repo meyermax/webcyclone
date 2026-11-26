@@ -1,3 +1,6 @@
+[plugin]
+name = "Sample"
+
 [commands]
 toggle = "Sample Files"
 

@@ -58,7 +58,7 @@ fn services(cx: &App) -> MainWindowServices {
     let calls = Calls::new(registry.clone(), runtime.clone());
     let settings = SettingsStore::new(calls.clone(), runtime.clone(), SettingsFiles::default());
     let (_, tool_windows) = webcyclone_ui::tool_windows(registry.clone());
-    let (_, find_action) = webcyclone_ui::plugin(registry.clone(), settings);
+    let (_, main_thread) = webcyclone_ui::plugin(registry.clone(), settings);
     let (sender, messages) = webcyclone_ui::messages();
     MainWindowServices {
         runner: CommandRunner::new(calls.clone(), runtime.clone(), sender),
@@ -66,7 +66,7 @@ fn services(cx: &App) -> MainWindowServices {
         calls,
         registry,
         tool_windows,
-        find_action,
+        main_thread,
         messages,
     }
 }

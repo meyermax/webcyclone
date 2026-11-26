@@ -1,3 +1,6 @@
+[plugin]
+name = "Themes"
+
 [commands]
 toggle = "Toggle Light and Dark Theme"
 

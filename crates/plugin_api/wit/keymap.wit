@@ -16,6 +16,9 @@ interface keymap {
     /// character, `f1` to `f35` or one of `backspace`, `back`, `delete`, `down`, `end`, `enter`,
     /// `escape`, `forward`, `home`, `insert`, `left`, `menu`, `pagedown`, `pageup`, `right`, `space`,
     /// `tab`, `up`.
+    ///
+    /// A modifier pressed and released twice in a row is written twice: `shift shift`. It is not a part of
+    /// a chord.
     keys: string,
     /// Where the binding works; empty means everywhere.
     platforms: list<platform>,
@@ -27,6 +30,8 @@ interface keymap {
     ///
     /// - `main-window`: the main window, whatever is focused in it, but not a palette over it;
     /// - `editor`: an editor tab;
+    /// - `editor-language`: the language of the document in the editor tab, see `documents`:
+    ///   `editor-language == typescript`;
     /// - `tool-window`: a tool window, the value is its id: `tool-window == project-tree.project`;
     /// - `tool-window-content`: what is in the tool window: `tree`, `list` or `text`.
     ///

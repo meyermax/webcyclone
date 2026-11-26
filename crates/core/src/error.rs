@@ -79,10 +79,14 @@ pub enum ErrorCode {
     DownloadsFailed,
     DownloadsChecksum,
     HostNotConnected,
+    SettingsInvalidChoices,
+    SettingsNotAChoice,
+    ToolWindowsToggleCommand,
+    DocumentsBusy,
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 74] = [
+    pub const ALL: [Self; 78] = [
         Self::PluginInvalidId,
         Self::PluginInvalidVersion,
         Self::PluginIncompatibleApi,
@@ -157,6 +161,10 @@ impl ErrorCode {
         Self::DownloadsFailed,
         Self::DownloadsChecksum,
         Self::HostNotConnected,
+        Self::SettingsInvalidChoices,
+        Self::SettingsNotAChoice,
+        Self::ToolWindowsToggleCommand,
+        Self::DocumentsBusy,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -235,6 +243,10 @@ impl ErrorCode {
             Self::DownloadsFailed => "downloads.failed",
             Self::DownloadsChecksum => "downloads.checksum",
             Self::HostNotConnected => "host.not-connected",
+            Self::SettingsInvalidChoices => "settings.invalid-choices",
+            Self::SettingsNotAChoice => "settings.not-a-choice",
+            Self::ToolWindowsToggleCommand => "tool-windows.toggle-command",
+            Self::DocumentsBusy => "documents.busy",
         }
     }
 

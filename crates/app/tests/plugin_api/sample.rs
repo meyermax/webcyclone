@@ -45,6 +45,7 @@ struct Sample {
 fn manifest() -> Manifest {
     Manifest {
         id: "sample".into(),
+        name_key: "plugin.name".into(),
         version: env!("CARGO_PKG_VERSION").into(),
         api_version: "0.2.0".into(),
         contributions: contributions(),
@@ -83,12 +84,15 @@ fn contributions() -> Vec<Contribution> {
             kind: ValueKind::Boolean,
             default: false.into(),
             description_key: "settings.show-hidden".into(),
+            choices: Vec::new(),
         }
         .into(),
         ToolWindow {
             id: FILES.into(),
             title_key: "tool_windows.files".into(),
             location: Location::Left,
+            icon: None,
+            toggle_command: TOGGLE.into(),
             content: ContentKind::Tree,
             open_at_start: true,
         }

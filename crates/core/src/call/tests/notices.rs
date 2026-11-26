@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     api::{
-        documents::{Document, DocumentChange},
+        documents::{Document, DocumentChange, Indentation},
         languages::CompletionList,
         listeners::{DocumentListener, ProjectListener},
         project::{ChangeKind, FileChange},
@@ -100,6 +100,10 @@ fn document(version: u32) -> Document {
         path: "a.ts".into(),
         language: "typescript".into(),
         version,
+        indentation: Indentation {
+            size: 4,
+            tabs: false,
+        },
     }
 }
 
@@ -212,7 +216,8 @@ fn pl6_the_events_of_the_project_reach_the_plugins_that_listen() {
         .unwrap();
 
     plugged.files(&["a.ts", "b.ts"]);
-    plugged.calls.project_event(ProjectEvent::Rescan);
+    let rescan = ProjectEvent::Rescan(vec!["src".into()]);
+    plugged.calls.project_event(rescan);
     plugged
         .calls
         .project_event(ProjectEvent::TrustChanged(true));
@@ -221,7 +226,7 @@ fn pl6_the_events_of_the_project_reach_the_plugins_that_listen() {
         [
             "files a.ts b.ts",
             "b: trusted true",
-            "rescan",
+            "rescan src",
             "trusted true"
         ]
     );
@@ -480,6 +485,167 @@ fn nav2_a_request_starts_when_the_events_before_it_are_handled() {
     let answer = answer.unwrap().unwrap();
     assert_eq!(answer.provider, "a.language");
     assert_eq!(answer.value.items[0].label, "a.language");
+}
+
+/// What a handler does before it waits, such as a question to a server, is done before the next event.
+#[test]
+fn nav4_an_event_does_not_overtake_the_beginning_of_a_request() {
+    // Every handler runs until the test lets it go on, one thread each.
+    let gates = [Gate::new(), Gate::new()];
+    let log = Log::default();
+    let registry = Registry::new();
+    let plugin = Plugin {
+        handlers: handlers({
+            let (gates, log) = (gates.clone(), log.clone());
+            move |call| {
+                log.lock().unwrap().push(format!("{call} began"));
+                let gates = gates.clone();
+                let log = log.clone();
+                async move {
+                    if call.starts_with("complete") {
+                        gates[0].block(); // on its thread: not waiting yet
+                        log.lock().unwrap().push("asked".into());
+                        future::yield_now().await;
+                        gates[1].block();
+                    }
+                    Ok(())
+                }
+            }
+        }),
+        ..plugin(
+            "a",
+            vec![
+                DocumentListener {
+                    languages: Vec::new(),
+                }
+                .into(),
+                language_provider("a.language").into(),
+            ],
+        )
+    };
+    registry.register(plugin, TrustLevel::BuiltIn).unwrap();
+    let calls = Calls::with_limits(registry, Pool::new(4), LONG);
+    let began = |count| eventually(|| log.lock().unwrap().len() == count);
+
+    let request = calls.complete(&document(1), Position::new(0, 4), None);
+    let request = request.unwrap();
+    began(1);
+    calls.document_event("typescript", change("a.ts", 2, "x"));
+    thread::sleep(Duration::from_millis(30));
+    assert_eq!(
+        *log.lock().unwrap(),
+        ["complete a.language a.ts 1 0:4 began"],
+        "the event waits for the first `await` of the request"
+    );
+    gates[0].open();
+    // The request waits now, and takes its thread again; the event has another one.
+    began(3);
+    assert_eq!(
+        *log.lock().unwrap(),
+        [
+            "complete a.language a.ts 1 0:4 began",
+            "asked",
+            "changed a.ts 1-2 x began"
+        ]
+    );
+    gates[1].open();
+    wait(request).unwrap();
+}
+
+/// A request that blocks its thread at once has a long limit; the events do not wait for it that long.
+#[test]
+fn rel1_a_request_that_does_not_return_does_not_hold_the_events() {
+    let gate = Gate::new();
+    let log = Log::default();
+    let registry = Registry::new();
+    let plugin = Plugin {
+        handlers: handlers({
+            let (gate, log) = (gate.clone(), log.clone());
+            move |call| {
+                log.lock().unwrap().push(call.clone());
+                if call.starts_with("complete") {
+                    gate.block();
+                }
+                ready(Ok(()))
+            }
+        }),
+        ..plugin(
+            "a",
+            vec![
+                DocumentListener {
+                    languages: Vec::new(),
+                }
+                .into(),
+                language_provider("a.language").into(),
+            ],
+        )
+    };
+    registry.register(plugin, TrustLevel::BuiltIn).unwrap();
+    let limits = Limits {
+        start: Duration::from_millis(60),
+        ..LONG
+    };
+    let calls = Calls::with_limits(registry.clone(), Pool::new(4), limits);
+    let request = calls.complete(&document(1), Position::new(0, 4), None);
+    eventually(|| log.lock().unwrap().len() == 1);
+    calls.document_event("typescript", change("a.ts", 2, "x"));
+    eventually(|| registry.stats("a").unwrap().errors == 1);
+    let error = registry.stats("a").unwrap().last_error.unwrap();
+    assert_eq!(error.code, "call.busy");
+    gate.open();
+    wait(request.unwrap()).unwrap();
+    // When it returns, the plugin hears that it missed something.
+    eventually(|| log.lock().unwrap().len() == 2);
+    assert_eq!(log.lock().unwrap()[1], "lost");
+}
+
+/// The user typed and pressed the keys of a command: it looks at what was typed.
+#[test]
+fn nav3_a_command_of_a_plugin_that_listens_to_documents_comes_after_the_events() {
+    let gate = Wait::new();
+    let plugged = Plugged::new({
+        let gate = gate.clone();
+        move |call| {
+            let waits = call.starts_with("changed");
+            let gate = gate.clone();
+            async move {
+                match waits {
+                    true => gate.wait().await,
+                    false => Ok(()),
+                }
+            }
+        }
+    });
+    let registry = plugged.calls.registry();
+    registry.contribute("a", command("a.command")).unwrap();
+    let no_documents = Plugin {
+        handlers: handlers({
+            let log = plugged.log.clone();
+            move |call| {
+                log.lock().unwrap().push(format!("b: {call}"));
+                ready(Ok(()))
+            }
+        }),
+        ..plugin("b", vec![command("b.command").into()])
+    };
+    registry
+        .register(no_documents, TrustLevel::BuiltIn)
+        .unwrap();
+
+    plugged.changed("a.ts", 2, "x");
+    let run = |id| plugged.calls.run_command(id, Vec::new()).unwrap();
+    let mut call = run("a.command");
+    run("b.command").detach();
+    plugged.changed("a.ts", 3, "y");
+    assert_eq!(plugged.take(), ["changed a.ts 1-2 x", "b: run b.command"]);
+    gate.let_one_go();
+    assert_eq!(plugged.take(), ["run a.command", "changed a.ts 2-3 y"]);
+    assert_eq!(plugged.runtime.result(&mut call), Some(Ok(())));
+
+    // Nobody waits for a command, and it runs.
+    run("a.command").detach();
+    gate.let_one_go();
+    assert_eq!(plugged.take(), ["run a.command"]);
 }
 
 /// The answer is not needed any more: the provider learns it, and nothing comes back.

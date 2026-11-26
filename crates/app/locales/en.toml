@@ -1,3 +1,6 @@
+[plugin]
+name = "Application"
+
 [application]
 name = "WebCyclone"
 start_failed = "cannot start: %{reason}"

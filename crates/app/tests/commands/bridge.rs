@@ -7,7 +7,7 @@ use webcyclone_core::{
 };
 use webcyclone_ui::{
     MessageKind,
-    commands::{RunCommand, context_keys},
+    commands::{RunCommand, add_main_thread_command, context_keys, main_thread_commands, serve},
 };
 
 use crate::application::{Application, application, binding, command, user_binding};
@@ -263,6 +263,63 @@ fn ui1_the_action_runs_a_command_without_keys(cx: &mut TestAppContext) {
             "commands.unknown"
         ]
     );
+}
+
+/// A menu of the application, and keys while nothing is focused (docs/decisions/0022).
+#[gpui_kit::test]
+fn ui1_the_action_runs_a_command_of_the_core(cx: &mut TestAppContext) {
+    let contributions = vec![
+        command("test.core", None),
+        command("test.elsewhere", Some("!editor")),
+        binding("f5", "test.core", None),
+    ];
+    let app = application(contributions, cx);
+    cx.update(|cx| {
+        for id in ["test.core", "test.elsewhere"] {
+            let (log, here) = (app.log.clone(), app.window);
+            let core = move |_, window: &mut gpui_kit::Window, _: &mut _| {
+                assert_eq!(window.window_handle(), here);
+                log.lock().unwrap().push(format!("{id} in the main thread"));
+                Ok(())
+            };
+            add_main_thread_command(id, core, cx);
+        }
+    });
+    let core = ["test.core in the main thread"];
+    assert_eq!(app.press("f5", cx), core);
+    cx.update_window(app.window, |_, window, _| window.activate_window())
+        .unwrap();
+    cx.update(|cx| cx.dispatch_action(&RunCommand::new("test.core")));
+    assert_eq!(app.done(cx), core);
+    app.focus_tree(cx);
+    let elsewhere = ["test.elsewhere in the main thread"];
+    assert_eq!(dispatch(&app, "test.elsewhere", cx), elsewhere);
+    app.focus_editor(cx);
+    assert_eq!(dispatch(&app, "test.elsewhere", cx), NOTHING);
+    assert_eq!(app.refused(), ["commands.unavailable"]);
+    assert_eq!(app.registry.stats("test").unwrap().calls, 3);
+}
+
+/// The manifest names a command, and nobody said what it does.
+#[gpui_kit::test]
+async fn ag6_a_command_of_the_core_that_is_not_there_is_refused(cx: &mut TestAppContext) {
+    let app = application(Vec::new(), cx);
+    let (commands, requests) = main_thread_commands();
+    cx.update_window(app.window, |_, window, cx| serve(requests, window, cx))
+        .unwrap();
+    let error = commands.run("test.none".into(), Vec::new()).await;
+    let error = error.unwrap_err();
+    assert_eq!(error.code, "ui.unknown-command");
+    assert!(error.place.contains("test.none"), "{error}");
+
+    // One that is broken does not take the application with it, and the next one is done.
+    cx.update(|cx| {
+        add_main_thread_command("test.broken", |_, _, _| panic!("broken on purpose"), cx);
+        add_main_thread_command("test.whole", |_, _, _| Ok(()), cx);
+    });
+    let error = commands.run("test.broken".into(), Vec::new()).await;
+    assert_eq!(error.unwrap_err().code, "call.panic");
+    commands.run("test.whole".into(), Vec::new()).await.unwrap();
 }
 
 /// AR-4: the thread that handles the key waits neither for the handler nor for its start.
