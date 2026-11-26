@@ -782,8 +782,9 @@ fn nav3_usages_are_found_and_opened(cx: &mut TestAppContext) {
     assert_eq!(opened, [format!("open {OTHER} 2:2-2:6")]);
     let active = documents.active().unwrap();
     assert_eq!(active.path, OTHER);
+    // The caret at the start of the place, as `commands.wit` says.
     let at = positions::offset(OTHER_TEXT, active.caret);
-    assert_eq!(&OTHER_TEXT[at..], "\n");
+    assert_eq!(&OTHER_TEXT[at..], "user\n");
     assert_eq!(activate(MAIN, cx), [format!("open {MAIN}")]);
 
     // The core asks the provider too, for example for a popup at the caret.

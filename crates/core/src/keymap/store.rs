@@ -4,7 +4,10 @@ use std::{
     io,
     path::{Path, PathBuf},
     pin::Pin,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     task::{Context, Poll},
     time::Duration,
 };
@@ -47,6 +50,8 @@ struct Inner {
     resolving: Mutex<()>,
     keymap: Mutex<Arc<Keymap>>,
     subscribers: Mutex<Vec<Sender<()>>>,
+    /// The watch of the file ends: the application is gone.
+    stopped: AtomicBool,
 }
 
 /// What is known about the file of the user.
@@ -85,6 +90,7 @@ impl KeymapStore {
             resolving: Mutex::default(),
             keymap: Mutex::default(),
             subscribers: Mutex::default(),
+            stopped: AtomicBool::new(false),
         }));
         store.0.update();
 
@@ -172,6 +178,12 @@ impl KeymapStore {
         watch::watch(&self.0, &self.0.runtime, interval);
     }
 
+    /// Ends the watch of [`KeymapStore::watch`]: the application quits, and nobody is there to tell. The
+    /// task ends at its next look; the store works as before otherwise.
+    pub fn stop_watching(&self) {
+        self.0.stopped.store(true, Ordering::Relaxed);
+    }
+
     /// The changes of the keymap from now on.
     pub fn subscribe(&self) -> KeymapChanges {
         let (sender, receiver) = async_channel::bounded(1);
@@ -240,6 +252,10 @@ impl Inner {
 }
 
 impl Watched for Inner {
+    fn is_stopped(&self) -> bool {
+        self.stopped.load(Ordering::Relaxed)
+    }
+
     fn has_changed(&self) -> bool {
         let (Some(path), Some(stamp)) = (&self.user_path, lock(&self.user).stamp) else {
             return false;

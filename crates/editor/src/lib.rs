@@ -25,7 +25,10 @@ pub use requests::EditorRequests;
 pub use tab::{
     CONFLICT_BAR_ID, DELETED_BAR_ID, EDITOR_TAB_ID, EditorTab, KEEP_CHANGES_ID, RELOAD_FROM_DISK_ID,
 };
-pub use tabs::{CLOSE_QUESTION_ID, DISCARD_CHANGES_ID, EditorTabs, KEEP_OPEN_ID, SAVE_CHANGES_ID};
+pub use tabs::{
+    CLOSE_QUESTION_ID, DISCARD_CHANGES_ID, EditorTabs, KEEP_OPEN_ID, KEEP_WORKING_ID,
+    QUIT_QUESTION_ID, QUIT_WITHOUT_SAVING_ID, Quit, SAVE_AND_QUIT_ID, SAVE_CHANGES_ID,
+};
 
 // String resources of this crate (QA-4, docs/decisions/0005).
 rust_i18n::i18n!("locales", fallback = "en");
