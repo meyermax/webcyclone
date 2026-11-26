@@ -46,6 +46,12 @@ pub trait Fetch: Send + Sync + 'static {
     /// Writes what is at `url` into `file`. Blocks: it runs on a thread of its own. When `cancelled`
     /// says so, it stops soon, with an error.
     fn fetch(&self, url: &str, file: &Path, cancelled: &dyn Fn() -> bool) -> Result<(), String>;
+
+    /// Why nothing can be fetched at all, said at once, without a thread: such as in the tests of the
+    /// application, which do not use the network.
+    fn refuses(&self, _url: &str) -> Option<String> {
+        None
+    }
 }
 
 /// What the application downloads with. A clone is the same service.
@@ -116,6 +122,12 @@ impl Downloads for NetworkDownloads {
         Box::pin(async move {
             let contribution = self.inner.contribution(&download)?;
             let (directory, name) = self.inner.place(&download, &contribution)?;
+            if directory.join(&name).is_dir() {
+                return Ok(directory.join(name).to_string_lossy().into_owned());
+            }
+            if let Some(reason) = self.inner.fetcher.refuses(&contribution.url) {
+                return Err(failed(&download, &contribution, reason));
+            }
             // Another call that downloads the same file is waited for.
             let _running = loop {
                 let other = {
@@ -156,9 +168,9 @@ impl Downloads for NetworkDownloads {
         Box::pin(async move {
             let contribution = self.inner.contribution(&download)?;
             let (directory, name) = self.inner.place(&download, &contribution)?;
+            // One look at the directory of the application, like the start of every download.
             let complete = directory.join(name);
-            let found =
-                on_thread("download", move || complete.is_dir().then_some(complete)).await?;
+            let found = complete.is_dir().then_some(complete);
             Ok(found.map(|path| path.to_string_lossy().into_owned()))
         })
     }

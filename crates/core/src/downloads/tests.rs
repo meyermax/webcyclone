@@ -371,6 +371,22 @@ fn ag6_a_download_says_why_it_failed() {
     let error = wait(f.service(Arc::new(Offer::default())).find("a.other".into())).unwrap_err();
     assert_eq!(error.code, "downloads.unknown");
 
+    // A fetcher that cannot fetch says so at once.
+    struct Offline;
+    impl Fetch for Offline {
+        fn fetch(&self, _: &str, _: &Path, _: &dyn Fn() -> bool) -> Result<(), String> {
+            unreachable!("no thread is started")
+        }
+        fn refuses(&self, _url: &str) -> Option<String> {
+            Some("offline".into())
+        }
+    }
+    let error = wait(f.service(Arc::new(Offline)).fetch("a.package".into())).unwrap_err();
+    assert_eq!(
+        (error.code.as_str(), error.message.as_str()),
+        ("downloads.failed", "offline")
+    );
+
     let homeless = NetworkDownloads::new(f.registry.clone(), None, Arc::new(Offer::default()));
     for error in [
         wait(homeless.fetch("a.package".into())).unwrap_err(),

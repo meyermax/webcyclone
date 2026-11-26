@@ -20,7 +20,8 @@ path = "src/main.rs"
 # One feature per built-in plugin, named `builtin-<directory>` (AR-1): scripts/ci.sh derives the
 # list from crates/builtin and crates/app/tests/policy/architecture.rs checks it.
 [features]
-default = ["builtin-project-tree", "builtin-themes"]
+default = ["builtin-lsp", "builtin-project-tree", "builtin-themes"]
+builtin-lsp = ["dep:webcyclone-builtin-lsp"]
 builtin-project-tree = ["dep:webcyclone-builtin-project-tree"]
 builtin-themes = ["dep:webcyclone-builtin-themes"]
 
@@ -28,6 +29,7 @@ builtin-themes = ["dep:webcyclone-builtin-themes"]
 async-channel.workspace = true
 gpui-kit.workspace = true
 rust-i18n.workspace = true
+webcyclone-builtin-lsp = { workspace = true, optional = true }
 webcyclone-builtin-project-tree = { workspace = true, optional = true }
 webcyclone-builtin-themes = { workspace = true, optional = true }
 webcyclone-control-api.workspace = true

@@ -9,8 +9,8 @@ use webcyclone_core::{
 use webcyclone_ui::{FIND_ACTION, THEME_SETTING, tool_window_element_id};
 
 use crate::support::{
-    FILE, HAS_THEMES, HAS_TREE, Log, Profile, TOGGLE_THEME, TOGGLE_TREE, TREE, binding, command,
-    test_plugin, user_binding,
+    FILE, HAS_LSP, HAS_THEMES, HAS_TREE, Log, Profile, TOGGLE_THEME, TOGGLE_TREE, TREE, binding,
+    command, test_plugin, user_binding,
 };
 
 const NOTHING: [&str; 0] = [];
@@ -60,6 +60,7 @@ fn ar1_the_plugins_of_the_core_and_of_the_build_are_registered(cx: &mut TestAppC
         })
         .collect();
     let mut expected = vec!["app", "editor", "ui"];
+    expected.extend(HAS_LSP.then_some("lsp"));
     expected.extend(HAS_TREE.then_some("project-tree"));
     expected.extend(HAS_THEMES.then_some("themes"));
     expected.sort_unstable();

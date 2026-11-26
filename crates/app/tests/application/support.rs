@@ -45,10 +45,26 @@ pub const FILE: &str = "src/main.ts";
 /// without it, the others leave out a part (AR-1).
 pub const HAS_TREE: bool = cfg!(feature = "builtin-project-tree");
 pub const HAS_THEMES: bool = cfg!(feature = "builtin-themes");
+pub const HAS_LSP: bool = cfg!(feature = "builtin-lsp");
 
 /// How many plugins have an action: `ui`, `app` and the built-in ones.
 pub fn plugins_with_actions() -> usize {
-    2 + usize::from(HAS_TREE) + usize::from(HAS_THEMES)
+    2 + usize::from(HAS_TREE) + usize::from(HAS_THEMES) + usize::from(HAS_LSP)
+}
+
+/// The tests of the application do not use the network.
+pub struct NoNetwork;
+
+impl webcyclone_core::Fetch for NoNetwork {
+    fn fetch(&self, url: &str, _file: &Path, _cancelled: &dyn Fn() -> bool) -> Result<(), String> {
+        Err(self.refuses(url).unwrap_or_default())
+    }
+
+    fn refuses(&self, url: &str) -> Option<String> {
+        Some(format!(
+            "the tests of the application do not download {url}"
+        ))
+    }
 }
 
 /// Where the user may be when they run an action.
@@ -117,6 +133,7 @@ impl Profile {
     pub fn startup(&self) -> Startup {
         Startup {
             paths: Ok(Paths::new(self.config.path())),
+            fetch: Arc::new(NoNetwork),
             ..Startup::new(self.project().to_owned())
         }
     }
@@ -386,6 +403,14 @@ impl Running {
             quits: self.quits.get(),
             asks: self.cx.borrow().has_pending_prompt(),
             trusted: self.app.trust.is_trusted(),
+            status_bar: {
+                let items = self.app.services.status_items.items("en").into_iter();
+                items.map(|item| item.text).collect()
+            },
+            notifications: {
+                let shown = self.app.services.notifications.shown("en").into_iter();
+                shown.map(|shown| shown.id).collect()
+            },
         }
     }
 }
@@ -411,6 +436,8 @@ pub struct State {
     /// The application asks the user a question.
     asks: bool,
     trusted: bool,
+    status_bar: Vec<String>,
+    notifications: Vec<String>,
 }
 
 // A plugin of the test.

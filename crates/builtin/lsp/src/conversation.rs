@@ -1,0 +1,794 @@
+//! The conversation with the server, a background task of its own (REL-1, AR-4).
+//!
+//! One loop writes what the handlers put into the queue, reads what the server writes and counts the
+//! seconds. Nobody waits for it: a handler only puts a message into the queue, a request waits for its
+//! answer on its own, and the core drops it when it takes too long. When the server ends without being
+//! asked, it is started again after a pause that grows; after [`MAX_FAILURES`] failures one after another
+//! it stays stopped until the user starts it.
+
+use std::{
+    future::poll_fn,
+    task::{Poll, Waker},
+    time::{Duration, Instant},
+};
+
+use serde_json::{Value, json};
+use webcyclone_plugin_api::{
+    documents::{DocumentEdits, Indentation},
+    errors::ApiError,
+    processes::{ProcessCommand, ProcessOutput},
+    text::{Position, Range, TextEdit},
+};
+
+use crate::{
+    LANGUAGES, Lsp, Outgoing, PACKAGE, Ready, Root, SERVER, State, Watcher,
+    framing::{self, Decoder},
+    glob::Glob,
+    locate::Program,
+    status::Shown,
+    uri,
+};
+
+/// The clock of the conversation.
+const TICK: u32 = 1000;
+/// How many ticks the server has to answer `initialize`.
+const HELLO_TICKS: u32 = 60;
+/// A request that waits for so many ticks without a word from the server: it is not responding. Less than
+/// the 5 s after which the core gives up a request while the user types.
+const QUIET_TICKS: u32 = 3;
+/// Failures one after another before the server stays stopped.
+pub(crate) const MAX_FAILURES: u32 = 5;
+/// The first pause before a new start; it doubles with every failure.
+pub(crate) const FIRST_PAUSE: u32 = 500;
+/// A server that ran this long before it failed starts the count again.
+const LONG_RUN: Duration = Duration::from_secs(60);
+/// How many lines of what the server wrote to its error output and its log are kept.
+const LOG_LINES: usize = 30;
+const LONGEST_LINE: usize = 500;
+
+enum Ended {
+    /// It was stopped on purpose: started again at once.
+    Wanted,
+    Failed {
+        ran_long: bool,
+    },
+}
+
+enum Next {
+    Write(Outgoing),
+    Read(Result<ProcessOutput, ApiError>),
+    Tick,
+}
+
+#[derive(Default)]
+struct Ticks {
+    since_start: u32,
+    /// While something waits for an answer and the server says nothing.
+    quiet: u32,
+}
+
+impl Lsp {
+    pub(crate) async fn conversation(&self) -> Result<(), ApiError> {
+        let result = self.serve().await;
+        let waiting = {
+            let mut state = self.state();
+            state.is_talking = false;
+            forget(&mut state)
+        };
+        wake(waiting);
+        result
+    }
+
+    async fn serve(&self) -> Result<(), ApiError> {
+        loop {
+            self.show(Shown::Starting)?;
+            let Some(program) = self.program().await? else {
+                return Ok(());
+            };
+            let ended = self.run(program).await;
+            let waiting = forget(&mut self.state());
+            wake(waiting);
+            let Ended::Failed { ran_long } = ended else {
+                continue;
+            };
+            let failures = {
+                let mut state = self.state();
+                state.failures = if ran_long { 1 } else { state.failures + 1 };
+                state.failures
+            };
+            if failures > MAX_FAILURES {
+                return self.tell_stopped(failures);
+            }
+            self.show(Shown::Restarting)?;
+            self.host
+                .background
+                .sleep(FIRST_PAUSE << (failures - 1))
+                .await;
+        }
+    }
+
+    /// One process of the server, from its start to its end.
+    async fn run(&self, program: Program) -> Ended {
+        let root = self.host.project.root().await;
+        let root = Root {
+            uri: uri::from_path(&root),
+            name: root
+                .rsplit(['/', '\\'])
+                .next()
+                .unwrap_or_default()
+                .to_owned(),
+            path: root,
+        };
+        let command = ProcessCommand {
+            program: program.path.clone(),
+            arguments: vec!["--lsp".into(), "--stdio".into()],
+            directory: None,
+            environment: Vec::new(),
+        };
+        let process = match self.host.processes.start(SERVER.into(), command).await {
+            Ok(process) => process,
+            Err(error) => {
+                self.note(format!("{}: {}", error.code, error.message));
+                return Ended::Failed { ran_long: false };
+            }
+        };
+        {
+            let mut state = self.state();
+            state.process = Some(process);
+            state.last_id += 1;
+            let id = state.last_id;
+            state.hello = Some(id);
+            let body = request(id, "initialize", &initialize(&root));
+            state.root = Some(root);
+            state.pending = Some(program);
+            state.push(Outgoing::Body(body));
+        }
+        let mut decoder = Decoder::default();
+        let mut is_broken = false;
+        let mut reading = self.host.processes.read(process);
+        let mut tick = self.host.background.sleep(TICK);
+        let mut ticks = Ticks::default();
+        loop {
+            let next = poll_fn(|cx| {
+                {
+                    let mut state = self.state();
+                    if let Some(message) = state.outgoing.pop_front() {
+                        return Poll::Ready(Next::Write(message));
+                    }
+                    state.writer = Some(cx.waker().clone());
+                }
+                if let Poll::Ready(output) = reading.as_mut().poll(cx) {
+                    return Poll::Ready(Next::Read(output));
+                }
+                tick.as_mut().poll(cx).map(|()| Next::Tick)
+            })
+            .await;
+            match next {
+                Next::Write(message) => self.write(process, message),
+                Next::Tick => {
+                    tick = self.host.background.sleep(TICK);
+                    self.tick(process, &mut ticks);
+                }
+                Next::Read(output) => {
+                    reading = self.host.processes.read(process);
+                    match output {
+                        Ok(ProcessOutput::Standard(bytes)) if !is_broken => {
+                            self.heard(&mut ticks);
+                            decoder.push(&bytes);
+                            is_broken = !self.take_messages(process, &mut decoder).await;
+                        }
+                        Ok(ProcessOutput::Standard(_)) => {}
+                        Ok(ProcessOutput::Error(bytes)) => self.note_error_output(&bytes),
+                        Ok(ProcessOutput::Exited(code)) => return self.ended(code),
+                        // It is gone without a word.
+                        Err(error) => {
+                            self.note(format!("{}: {}", error.code, error.message));
+                            return self.ended(None);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn write(&self, process: u32, message: Outgoing) {
+        let body = match message {
+            Outgoing::Body(body) => body,
+            Outgoing::Later(make) => make(),
+        };
+        let sent = self.host.processes.write(process, framing::frame(&body));
+        if let Err(error) = sent
+            && error.code == "processes.queue-full"
+        {
+            // It does not read: the conversation ends, and with it what waits.
+            self.note("the server does not read its input".into());
+            let _ = self.host.processes.kill(process);
+        }
+        // Another error means that it has ended: `read` says so.
+    }
+
+    /// The messages that are whole; `false` when the output is not the protocol.
+    async fn take_messages(&self, process: u32, decoder: &mut Decoder) -> bool {
+        loop {
+            match decoder.next() {
+                Ok(Some(body)) => self.message(process, &body).await,
+                Ok(None) => return true,
+                Err(error) => {
+                    self.note(format!(
+                        "the server wrote what is not the protocol: {error}"
+                    ));
+                    let _ = self.host.processes.kill(process);
+                    return false;
+                }
+            }
+        }
+    }
+
+    async fn message(&self, process: u32, body: &[u8]) {
+        let Ok(message) = serde_json::from_slice::<Value>(body) else {
+            let text = String::from_utf8_lossy(body);
+            self.note(format!("a message that is not JSON: {text}"));
+            return;
+        };
+        let method = message.get("method").and_then(Value::as_str);
+        let id = message.get("id").filter(|id| !id.is_null());
+        match (method, id) {
+            (Some(method), Some(id)) => {
+                let params = message.get("params").unwrap_or(&Value::Null);
+                let body = match self.answer(method, params).await {
+                    Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
+                    Err((code, text)) => json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "error": {"code": code, "message": text},
+                    }),
+                };
+                self.state()
+                    .push(Outgoing::Body(body.to_string().into_bytes()));
+            }
+            (Some(method), None) => {
+                let params = message.get("params").unwrap_or(&Value::Null);
+                self.notification(method, params);
+            }
+            (None, Some(id)) => self.response(process, id, &message),
+            (None, None) => self.note("a message that is neither a request nor an answer".into()),
+        }
+    }
+
+    fn response(&self, process: u32, id: &Value, message: &Value) {
+        let Some(id) = id.as_i64() else {
+            return; // not one of ours
+        };
+        let answer = match message.get("error") {
+            Some(error) => Err(server_error(error)),
+            None => Ok(message.get("result").cloned().unwrap_or(Value::Null)),
+        };
+        let mut state = self.state();
+        if state.hello == Some(id) {
+            drop(state);
+            return self.hello(process, answer);
+        }
+        // An answer to a request that was cancelled is for nobody.
+        if let Some(waiting) = state.waiting.get_mut(&id) {
+            waiting.answer = Some(answer);
+            if let Some(waker) = waiting.waker.take() {
+                waker.wake();
+            }
+        }
+    }
+
+    /// The answer to `initialize`: from now on the server gets the documents and the requests.
+    fn hello(&self, process: u32, answer: Result<Value, ApiError>) {
+        let result = match answer {
+            Ok(result) => result,
+            Err(error) => {
+                self.note(format!("initialize: {}", error.message));
+                let _ = self.host.processes.kill(process);
+                return;
+            }
+        };
+        let capabilities = &result["capabilities"];
+        let sync = &capabilities["textDocumentSync"];
+        let save = sync
+            .get("save")
+            .is_some_and(|save| save.as_bool() != Some(false));
+        {
+            let mut state = self.state();
+            let Some(program) = state.pending.take() else {
+                return;
+            };
+            let info = &result["serverInfo"]["version"];
+            state.ready = Some(Ready {
+                version: info.as_str().unwrap_or(&program.version).to_owned(),
+                origin: program.origin,
+                save,
+                since: Instant::now(),
+            });
+            state.hello = None;
+            state.notify("initialized", json!({}));
+            self.send_everything(&mut state);
+        }
+        let _ = self.hide_missing();
+        let _ = self.show(Shown::Ready);
+    }
+
+    /// What the server asks the client.
+    async fn answer(&self, method: &str, params: &Value) -> Result<Value, (i64, String)> {
+        match method {
+            "workspace/configuration" => Ok(self.configuration(params)),
+            "client/registerCapability" => {
+                self.register(params);
+                Ok(Value::Null)
+            }
+            "client/unregisterCapability" => {
+                self.unregister(params);
+                Ok(Value::Null)
+            }
+            "window/workDoneProgress/create" => Ok(Value::Null),
+            "window/showMessageRequest" => {
+                // The buttons of a notification are known in advance: the server gets no choice.
+                let kind = params["type"].as_u64().unwrap_or(3);
+                let _ = self.tell_message(kind, params["message"].as_str().unwrap_or_default());
+                Ok(Value::Null)
+            }
+            "workspace/workspaceFolders" => {
+                let state = self.state();
+                let folder = state
+                    .root
+                    .as_ref()
+                    .map(|root| json!({"uri": root.uri, "name": root.name}));
+                Ok(json!(folder.into_iter().collect::<Vec<_>>()))
+            }
+            "workspace/applyEdit" => Ok(self.apply_edit(params).await),
+            method if method.starts_with("workspace/") && method.ends_with("/refresh") => {
+                Ok(Value::Null)
+            }
+            method => Err((-32601, format!("the client does not support {method}"))),
+        }
+    }
+
+    fn notification(&self, method: &str, params: &Value) {
+        match method {
+            "window/showMessage" => {
+                let kind = params["type"].as_u64().unwrap_or(3);
+                let _ = self.tell_message(kind, params["message"].as_str().unwrap_or_default());
+            }
+            "window/logMessage" if params["type"].as_u64().is_some_and(|kind| kind <= 2) => {
+                self.note(params["message"].as_str().unwrap_or_default().to_owned());
+            }
+            "$/progress" => self.progress(params),
+            // Diagnostics are step 7; the rest is not for the user.
+            _ => {}
+        }
+    }
+
+    fn progress(&self, params: &Value) {
+        let token = params["token"].to_string();
+        let value = &params["value"];
+        let shown = {
+            let mut state = self.state();
+            match value["kind"].as_str() {
+                Some("begin") => {
+                    let title = value["title"].as_str().unwrap_or_default().to_owned();
+                    state.progress.insert(token, title);
+                }
+                Some("end") => {
+                    state.progress.remove(&token);
+                }
+                _ => {}
+            }
+            match state.progress.values().next_back() {
+                Some(title) => Shown::Busy(title.clone()),
+                None if state.ready.is_some() => Shown::Ready,
+                None => return,
+            }
+        };
+        let _ = self.show(shown);
+    }
+
+    /// The settings of the server; the indentation is the one of the document it was asked about last.
+    fn configuration(&self, params: &Value) -> Value {
+        let indentation = self.current_indentation();
+        self.state().told = Some(indentation);
+        let settings = settings(indentation);
+        let items = params["items"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let sections = items.iter().map(|item| {
+            let section = item["section"].as_str().unwrap_or_default();
+            settings.get(section).cloned().unwrap_or(Value::Null)
+        });
+        Value::Array(sections.collect())
+    }
+
+    /// What the server was told, or the one of the editor the user is in.
+    fn current_indentation(&self) -> Indentation {
+        if let Some(told) = self.state().told {
+            return told;
+        }
+        let open = self.host.documents.open_documents();
+        let active = self.host.documents.active().map(|active| active.path);
+        let ours = open
+            .iter()
+            .filter(|document| LANGUAGES.contains(&document.language.as_str()));
+        let mut ours: Vec<_> = ours.collect();
+        ours.sort_by_key(|document| Some(&document.path) != active.as_ref());
+        let first = ours.first().map(|document| document.indentation);
+        first.unwrap_or(Indentation {
+            size: 4,
+            tabs: false,
+        })
+    }
+
+    fn register(&self, params: &Value) {
+        let registrations = params["registrations"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let mut state = self.state();
+        for registration in registrations {
+            if registration["method"] != "workspace/didChangeWatchedFiles" {
+                continue;
+            }
+            let id = registration["id"].as_str().unwrap_or_default().to_owned();
+            let watchers = registration["registerOptions"]["watchers"].as_array();
+            let watchers = watchers.map(Vec::as_slice).unwrap_or_default();
+            let watchers = watchers.iter().filter_map(watcher).collect();
+            state.watchers.push((id, watchers));
+        }
+    }
+
+    fn unregister(&self, params: &Value) {
+        // The protocol spells it so.
+        let gone = params["unregisterations"]
+            .as_array()
+            .or(params["unregistrations"].as_array());
+        let gone: Vec<&str> = gone
+            .into_iter()
+            .flatten()
+            .filter_map(|item| item["id"].as_str())
+            .collect();
+        self.state()
+            .watchers
+            .retain(|(id, _)| !gone.contains(&id.as_str()));
+    }
+
+    /// `workspace/applyEdit`: the core applies the edits, all of them or none.
+    async fn apply_edit(&self, params: &Value) -> Value {
+        let edits = match self.document_edits(&params["edit"]) {
+            Ok(edits) => edits,
+            Err(reason) => return json!({"applied": false, "failureReason": reason}),
+        };
+        match self.host.documents.apply(edits).await {
+            Ok(()) => json!({"applied": true}),
+            Err(error) => json!({"applied": false, "failureReason": error.message}),
+        }
+    }
+
+    fn document_edits(&self, edit: &Value) -> Result<Vec<DocumentEdits>, String> {
+        let state = self.state();
+        let mut documents = Vec::new();
+        let mut add = |uri: &str, version: Option<u32>, edits: &Value| -> Result<(), String> {
+            let path = state
+                .api_path(uri)
+                .ok_or_else(|| format!("{uri} is not a file"))?;
+            // The positions are in the text the server has.
+            let version = version.or_else(|| state.sent.get(&path).copied());
+            let edits = edits.as_array().map(Vec::as_slice).unwrap_or_default();
+            let edits = edits
+                .iter()
+                .map(|edit| text_edit(edit).ok_or("an edit without a range"));
+            documents.push(DocumentEdits {
+                path,
+                version,
+                edits: edits.collect::<Result<_, _>>()?,
+            });
+            Ok(())
+        };
+        if let Some(changes) = edit["documentChanges"].as_array() {
+            for change in changes {
+                if change.get("kind").is_some() {
+                    return Err("files are not created, renamed or deleted".into());
+                }
+                let document = &change["textDocument"];
+                let version = document["version"]
+                    .as_u64()
+                    .and_then(|version| u32::try_from(version).ok());
+                add(
+                    document["uri"].as_str().unwrap_or_default(),
+                    version,
+                    &change["edits"],
+                )?;
+            }
+        } else if let Some(changes) = edit["changes"].as_object() {
+            for (uri, edits) in changes {
+                add(uri, None, edits)?;
+            }
+        }
+        Ok(documents)
+    }
+
+    fn tick(&self, process: u32, ticks: &mut Ticks) {
+        ticks.since_start += 1;
+        let (starting, waits) = {
+            let state = self.state();
+            (state.hello.is_some(), !state.waiting.is_empty())
+        };
+        ticks.quiet = match waits {
+            true => ticks.quiet + 1,
+            false => 0,
+        };
+        if starting && ticks.since_start >= HELLO_TICKS {
+            self.note(format!("no answer to initialize in {HELLO_TICKS} s"));
+            let _ = self.host.processes.kill(process);
+        } else if !starting && ticks.quiet >= QUIET_TICKS {
+            let _ = self.show(Shown::NotResponding);
+        }
+    }
+
+    fn heard(&self, ticks: &mut Ticks) {
+        ticks.quiet = 0;
+        let shown = self.state().shown.clone();
+        if shown == Shown::NotResponding {
+            let _ = self.show(Shown::Ready);
+        }
+    }
+
+    fn ended(&self, code: Option<i32>) -> Ended {
+        let mut state = self.state();
+        if std::mem::take(&mut state.restart) {
+            return Ended::Wanted;
+        }
+        let ran_long = state
+            .ready
+            .as_ref()
+            .is_some_and(|ready| ready.since.elapsed() >= LONG_RUN);
+        let line = match code {
+            Some(code) => format!("the server ended with the code {code}"),
+            None => "the server was killed".to_owned(),
+        };
+        push_log(&mut state, line);
+        Ended::Failed { ran_long }
+    }
+
+    /// Stops the server on purpose; the conversation starts it again. Without a conversation one is
+    /// started if a document needs it.
+    pub(crate) fn restart(&self) -> Result<(), ApiError> {
+        let (process, is_talking) = {
+            let mut state = self.state();
+            if state.process.is_some() {
+                state.restart = true;
+            }
+            (state.process, state.is_talking)
+        };
+        match process {
+            Some(process) => self.host.processes.kill(process),
+            // Between two starts the next one comes anyway.
+            None if is_talking => Ok(()),
+            None if self.wants_server() => self.talk(),
+            None => Ok(()),
+        }
+    }
+
+    /// The command «download»: the pinned version, then a conversation with it.
+    pub(crate) async fn install(&self) -> Result<(), ApiError> {
+        self.hide_missing()?;
+        self.show(Shown::Downloading)?;
+        match self.host.downloads.fetch(PACKAGE.into()).await {
+            Ok(_) => {
+                self.state().failures = 0;
+                self.restart()
+            }
+            Err(error) => {
+                self.show(Shown::Missing)?;
+                self.tell_download_failed(&error)
+            }
+        }
+    }
+
+    pub(crate) fn note(&self, line: String) {
+        push_log(&mut self.state(), line);
+    }
+
+    fn note_error_output(&self, bytes: &[u8]) {
+        let text = String::from_utf8_lossy(bytes);
+        let mut state = self.state();
+        for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
+            push_log(&mut state, line.to_owned());
+        }
+    }
+}
+
+impl State {
+    /// The path of the API of a URI: relative to the root when it is inside.
+    fn api_path(&self, uri: &str) -> Option<String> {
+        let path = uri::to_path(uri)?;
+        let root = self.root.as_ref()?;
+        let relative = path
+            .strip_prefix(&root.path)
+            .and_then(|rest| rest.strip_prefix('/'));
+        Some(relative.map_or(path.clone(), str::to_owned))
+    }
+}
+
+/// What a process of the server leaves behind: requests that wait get an error.
+fn forget(state: &mut State) -> Vec<Waker> {
+    state.process = None;
+    state.ready = None;
+    state.hello = None;
+    state.pending = None;
+    state.outgoing.clear();
+    state.writer = None;
+    state.sent.clear();
+    state.told = None;
+    state.watchers.clear();
+    state.progress.clear();
+    state.completion = None;
+    state.signature = None;
+    state.restart = false;
+    let waiting = state.waiting.drain().map(|(_, waiting)| waiting.waker);
+    waiting.flatten().collect()
+}
+
+fn wake(wakers: Vec<Waker>) {
+    for waker in wakers {
+        waker.wake();
+    }
+}
+
+fn push_log(state: &mut State, line: String) {
+    let line = match line.char_indices().nth(LONGEST_LINE) {
+        Some((end, _)) => line[..end].to_owned(),
+        None => line,
+    };
+    state.log.push_back(line);
+    while state.log.len() > LOG_LINES {
+        state.log.pop_front();
+    }
+}
+
+pub(crate) fn request(id: i64, method: &str, params: &Value) -> Vec<u8> {
+    let body = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+    body.to_string().into_bytes()
+}
+
+fn server_error(error: &Value) -> ApiError {
+    let message = error["message"]
+        .as_str()
+        .unwrap_or("the server answered with an error");
+    ApiError {
+        code: "lsp.server-error".into(),
+        place: "plugin lsp".into(),
+        message: format!("{message} ({})", error["code"]),
+        expected: "an answer of the TypeScript language server".into(),
+        fix: "ask again; if it repeats, restart the server with `lsp.restart`".into(),
+    }
+}
+
+fn watcher(watcher: &Value) -> Option<Watcher> {
+    let pattern = &watcher["globPattern"];
+    let pattern = match pattern.as_str() {
+        Some(pattern) => pattern.to_owned(),
+        None => {
+            // A relative pattern: the base is a URI or a workspace folder.
+            let base = &pattern["baseUri"];
+            let base = base.as_str().or(base["uri"].as_str())?;
+            let base = uri::to_path(base)?;
+            format!(
+                "{}/{}",
+                base.trim_end_matches('/'),
+                pattern["pattern"].as_str()?
+            )
+        }
+    };
+    let kinds = watcher["kind"].as_u64().unwrap_or(7);
+    Some(Watcher {
+        glob: Glob::new(&pattern),
+        kinds: u8::try_from(kinds).unwrap_or(7),
+    })
+}
+
+pub(crate) fn position(value: &Value) -> Option<Position> {
+    let line = u32::try_from(value["line"].as_u64()?).ok()?;
+    let character = u32::try_from(value["character"].as_u64()?).ok()?;
+    Some(Position::new(line, character))
+}
+
+pub(crate) fn range(value: &Value) -> Option<Range> {
+    Some(Range::new(
+        position(&value["start"])?,
+        position(&value["end"])?,
+    ))
+}
+
+pub(crate) fn text_edit(value: &Value) -> Option<TextEdit> {
+    let new_text = value["newText"].as_str()?.to_owned();
+    Some(TextEdit::new(range(&value["range"])?, new_text))
+}
+
+/// The settings of the sections the server asks for (probes of step 6: `js/ts`, `typescript`,
+/// `javascript`, `editor`). The server reads them from `didChangeConfiguration` as well.
+pub(crate) fn settings(indentation: Indentation) -> Value {
+    let Indentation { size, tabs } = indentation;
+    let format = json!({
+        "tabSize": size,
+        "indentSize": size,
+        "convertTabsToSpaces": !tabs,
+    });
+    let preferences = json!({
+        "includeCompletionsForModuleExports": true,
+        "includeCompletionsWithInsertText": true,
+        "includeAutomaticOptionalChainCompletions": true,
+        "quotePreference": "auto",
+        // Step 7: with aliases a rename from a usage gives `greet as salute`.
+        "useAliasesForRenames": false,
+    });
+    let language = json!({"format": format, "preferences": preferences});
+    json!({
+        "js/ts": language,
+        "typescript": language,
+        "javascript": language,
+        "editor": {"tabSize": size, "insertSpaces": !tabs, "indentSize": size, "detectIndentation": false},
+    })
+}
+
+/// What the client tells about itself: only what it does (NAV-1).
+fn initialize(root: &Root) -> Value {
+    let markup = json!(["markdown", "plaintext"]);
+    json!({
+        "processId": std::process::id(),
+        "clientInfo": {"name": "WebCyclone", "version": env!("CARGO_PKG_VERSION")},
+        "locale": "en",
+        "rootPath": root.path,
+        "rootUri": root.uri,
+        "workspaceFolders": [{"uri": root.uri, "name": root.name}],
+        "capabilities": {
+            "general": {"positionEncodings": ["utf-16"]},
+            "window": {
+                "workDoneProgress": true,
+                "showMessage": {"messageActionItem": {"additionalPropertiesSupport": false}},
+            },
+            "workspace": {
+                "applyEdit": true,
+                "workspaceEdit": {"documentChanges": true, "failureHandling": "abort"},
+                "configuration": true,
+                "workspaceFolders": true,
+                "didChangeConfiguration": {"dynamicRegistration": true},
+                "didChangeWatchedFiles": {"dynamicRegistration": true, "relativePatternSupport": true},
+            },
+            "textDocument": {
+                "synchronization": {
+                    "dynamicRegistration": false,
+                    "willSave": false,
+                    "willSaveWaitUntil": false,
+                    "didSave": true,
+                },
+                "completion": {
+                    "contextSupport": true,
+                    "completionItem": {
+                        "snippetSupport": false,
+                        "commitCharactersSupport": false,
+                        "documentationFormat": markup,
+                        "deprecatedSupport": true,
+                        "preselectSupport": true,
+                        "tagSupport": {"valueSet": [1]},
+                        "insertReplaceSupport": true,
+                        "labelDetailsSupport": true,
+                        "resolveSupport": {"properties": ["documentation", "detail", "additionalTextEdits"]},
+                    },
+                    "completionItemKind": {"valueSet": (1..=25).collect::<Vec<_>>()},
+                },
+                "hover": {"contentFormat": markup},
+                "signatureHelp": {
+                    "contextSupport": true,
+                    "signatureInformation": {
+                        "documentationFormat": markup,
+                        "parameterInformation": {"labelOffsetSupport": true},
+                        "activeParameterSupport": true,
+                    },
+                },
+            },
+        },
+    })
+}

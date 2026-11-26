@@ -1,0 +1,366 @@
+//! The plugin against the real `tsc --lsp` of TypeScript 7 (NAV-1, NAV-2): the real services of processes
+//! and downloads, a project on the disk with Cyrillic and emoji in its code, the documents in memory.
+//!
+//! The package of the pinned version is downloaded from registry.npmjs.org by the service `downloads`, with
+//! its checksum, into the temporary directory of the target, and used again in the next runs. Without the
+//! network the tests are skipped and say so.
+
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+use webcyclone_builtin_lsp as lsp;
+use webcyclone_core::{
+    Curl, LocalProject, NetworkDownloads, Runtime, SystemProcesses, TrustLevel,
+    api::{
+        Host,
+        documents::{Document, DocumentEdits, Documents as _},
+        downloads::Downloads as _,
+        languages::{CompletionItem, SignatureReason},
+        status_bar::StatusLevel,
+        text::TextEdit,
+    },
+    testing::{MemoryDocuments, Pool, TestHost, eventually, wait},
+};
+
+const A: &str = "src/a.ts";
+const B: &str = "src/b.ts";
+
+const A_TEXT: &str = "// Модуль с кириллицей и эмодзи 😀\n\
+export function приветствовать(имя: string, раз: number): string {\n\
+\u{20}\u{20}return `😀 привет, ${имя}!`.repeat(раз);\n\
+}\n";
+const B_TEXT: &str = "const s = \"👩‍👩‍👧 семья\"; const длина = s.length;\n";
+
+struct Real {
+    test: TestHost,
+    documents: MemoryDocuments,
+    processes: SystemProcesses,
+    downloads: NetworkDownloads,
+    _dir: tempfile::TempDir,
+    root: PathBuf,
+}
+
+/// TypeScript 7 in the project, and whether the project is trusted.
+#[derive(Clone, Copy, PartialEq)]
+enum Project {
+    WithTypescript { trusted: bool },
+    WithoutTypescript,
+}
+
+impl Real {
+    /// `None` without the network: the reason is printed.
+    fn new(project: Project) -> Option<Self> {
+        let runtime: Arc<dyn Runtime> = Pool::new(4);
+        let test = TestHost::new(runtime.clone());
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("проект 😀").canonicalize_or_create();
+        let project_service = LocalProject::new(&root, runtime.clone())
+            .unwrap()
+            .with_trust(test.trust.clone());
+        let paths = project_service.paths().clone();
+        paths.find_real_root();
+        let documents = MemoryDocuments::new(test.calls.clone(), paths.clone(), runtime.clone());
+        let processes =
+            SystemProcesses::new(test.registry.clone(), paths, test.trust.clone(), &*runtime);
+        let cache = Path::new(env!("CARGO_TARGET_TMPDIR")).join("lsp-downloads");
+        let downloads = NetworkDownloads::new(test.registry.clone(), Some(cache), Arc::new(Curl));
+        let host = Host {
+            documents: Arc::new(documents.clone()),
+            project: Arc::new(project_service),
+            processes: Arc::new(processes.clone()),
+            downloads: Arc::new(downloads.clone()),
+            ..test.host()
+        };
+        test.registry
+            .register(lsp::plugin(host), TrustLevel::BuiltIn)
+            .unwrap();
+        let real = Self {
+            test,
+            documents,
+            processes,
+            downloads,
+            _dir: dir,
+            root,
+        };
+        let package = real.package()?;
+        real.write("tsconfig.json", r#"{"compilerOptions": {"strict": true, "target": "es2022", "module": "esnext", "moduleResolution": "bundler"}, "include": ["src"]}"#);
+        real.write(A, A_TEXT);
+        real.write(B, B_TEXT);
+        if let Project::WithTypescript { trusted } = project {
+            real.install_typescript(&package);
+            real.test.trust.set(trusted);
+        }
+        Some(real)
+    }
+
+    /// The package of the pinned version, downloaded with its checksum; `None` without the network.
+    fn package(&self) -> Option<PathBuf> {
+        match wait(self.downloads.fetch("lsp.package".into())) {
+            Ok(directory) => Some(PathBuf::from(directory).join("package")),
+            Err(error) if error.code == "downloads.failed" => {
+                eprintln!(
+                    "SKIPPED: TypeScript {} cannot be downloaded: {error}",
+                    lsp::PINNED
+                );
+                None
+            }
+            Err(error) => panic!("{error}"),
+        }
+    }
+
+    /// The way npm installs it: the package of the platform next to `typescript`. A link to the downloaded
+    /// one, so that the test does not copy 27 MB.
+    fn install_typescript(&self, package: &Path) {
+        let version = format!(
+            "{{\"name\": \"typescript\", \"version\": \"{}\"}}",
+            lsp::PINNED
+        );
+        self.write("node_modules/typescript/package.json", &version);
+        let native = format!(
+            "node_modules/@typescript/typescript-{}",
+            lsp::platform().unwrap()
+        );
+        fs::create_dir_all(self.root.join("node_modules/@typescript")).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(package, self.root.join(&native)).unwrap();
+        let of_package = fs::read_to_string(package.join("package.json")).unwrap();
+        self.documents
+            .add_file(&format!("{native}/package.json"), &of_package);
+    }
+
+    fn write(&self, path: &str, text: &str) {
+        let file = self.root.join(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+        self.documents.add_file(path, text);
+    }
+
+    fn status(&self) -> Option<(String, StatusLevel)> {
+        let items = self.test.services.status_items.items("en").into_iter();
+        let mut items = items.filter(|item| item.id == "lsp.status");
+        items.next().map(|item| (item.text, item.level))
+    }
+
+    fn tooltip(&self) -> String {
+        let items = self.test.services.status_items.items("en").into_iter();
+        let mut items = items.filter(|item| item.id == "lsp.status");
+        items
+            .next()
+            .and_then(|item| item.tooltip)
+            .unwrap_or_default()
+    }
+
+    fn notifications(&self) -> Vec<String> {
+        let shown = self.test.services.notifications.shown("en").into_iter();
+        shown.map(|shown| shown.id).collect()
+    }
+
+    fn is_ready(&self) -> bool {
+        self.status() == Some((format!("TypeScript {}", lsp::PINNED), StatusLevel::Normal))
+    }
+
+    fn run(&self, command: &str) {
+        wait(self.test.calls.run_command(command, Vec::new()).unwrap()).unwrap();
+    }
+
+    fn document(&self, path: &str) -> Document {
+        let open = self.documents.open_documents().into_iter();
+        let document = open.into_iter().find(|document| document.path == path);
+        document.expect("open")
+    }
+
+    fn text(&self, path: &str) -> String {
+        self.documents.text(path.into()).unwrap().text
+    }
+}
+
+impl Drop for Real {
+    fn drop(&mut self) {
+        wait(self.processes.quit());
+    }
+}
+
+trait CreateDirectory {
+    fn canonicalize_or_create(self) -> PathBuf;
+}
+
+impl CreateDirectory for PathBuf {
+    fn canonicalize_or_create(self) -> PathBuf {
+        fs::create_dir_all(&self).unwrap();
+        self.canonicalize().unwrap()
+    }
+}
+
+/// Open a file, type, complete with an import, hover, signature: what NAV-2 asks for.
+fn scenario(real: &Real) {
+    real.documents.open(B);
+    eventually(|| real.is_ready());
+
+    // After the family emoji (8 units of UTF-16, 25 bytes): the server has the same text.
+    let at = real.documents.after(B, "const дл");
+    let hover = wait(real.test.calls.hover(&real.document(B), at).unwrap())
+        .unwrap()
+        .unwrap();
+    assert!(
+        hover.value.contents.contains("const длина: number"),
+        "{:?}",
+        hover.value
+    );
+
+    // A name of another module: the item imports it.
+    let document = real.documents.type_after(B, "s.length;\n", "приве");
+    let caret = real.documents.after(B, "s.length;\nприве");
+    let list = wait(real.test.calls.complete(&document, caret, None).unwrap())
+        .unwrap()
+        .unwrap();
+    let items = &list.value.items;
+    let item: &CompletionItem = items
+        .iter()
+        .find(|item| item.label == "приветствовать")
+        .unwrap_or_else(|| {
+            panic!(
+                "{:?}",
+                items
+                    .iter()
+                    .map(|item| &item.label)
+                    .take(20)
+                    .collect::<Vec<_>>()
+            )
+        });
+    assert_eq!(item.origin.as_deref(), Some("./a"));
+    let edit = item.edit.clone().unwrap();
+    assert_eq!(edit.insert.start, caret.with_character(0));
+    assert_eq!(edit.insert.end, caret);
+    let details = real
+        .test
+        .calls
+        .resolve_completion(&list.provider, &document, &item.data);
+    let details = wait(details.unwrap()).unwrap();
+    assert_eq!(details.detail.as_deref(), Some("Add import from \"./a\""));
+    let mut edits = details.additional_edits;
+    assert!(
+        edits[0]
+            .new_text
+            .contains("import { приветствовать } from \"./a\""),
+        "{edits:?}"
+    );
+    edits.push(TextEdit::new(edit.insert, edit.new_text));
+    let edits = DocumentEdits {
+        path: B.into(),
+        version: Some(document.version),
+        edits,
+    };
+    wait(real.documents.apply(vec![edits])).unwrap();
+    let text = real.text(B);
+    assert!(
+        text.starts_with("import { приветствовать } from \"./a\";\n"),
+        "{text}"
+    );
+    assert!(text.ends_with("s.length;\nприветствовать"), "{text}");
+
+    // The signature, first parameter, then the second.
+    let document = real.documents.type_after(B, "\nприветствовать", "(");
+    let caret = real.documents.after(B, "\nприветствовать(");
+    let reason = SignatureReason::Typed("(".into());
+    let help = wait(
+        real.test
+            .calls
+            .signatures(&document, caret, reason)
+            .unwrap(),
+    )
+    .unwrap()
+    .unwrap();
+    let signature = &help.value.signatures[help.value.active_signature as usize];
+    assert_eq!(
+        signature.label,
+        "приветствовать(имя: string, раз: number): string"
+    );
+    assert_eq!(help.value.active_parameter, Some(0));
+    let first = &signature.parameters[0].label;
+    assert_eq!((first.start, first.end), (15, 26), "UTF-16 in the label");
+    let document = real
+        .documents
+        .type_after(B, "\nприветствовать(", "\"мир 😀\", ");
+    let caret = real.documents.after(B, "\"мир 😀\", ");
+    let help = wait(
+        real.test
+            .calls
+            .signatures(&document, caret, SignatureReason::Moved)
+            .unwrap(),
+    );
+    let help = help.unwrap().unwrap();
+    assert_eq!(help.value.active_parameter, Some(1));
+
+    // The hover of what was imported.
+    let at = real.documents.after(B, "\nприв");
+    let hover = wait(real.test.calls.hover(&real.document(B), at).unwrap())
+        .unwrap()
+        .unwrap();
+    assert!(
+        hover
+            .value
+            .contents
+            .contains("function приветствовать(имя: string, раз: number): string"),
+        "{:?}",
+        hover.value
+    );
+}
+
+trait WithCharacter {
+    fn with_character(self, character: u32) -> Self;
+}
+
+impl WithCharacter for webcyclone_core::api::text::Position {
+    fn with_character(self, character: u32) -> Self {
+        Self { character, ..self }
+    }
+}
+
+#[test]
+fn nav2_the_real_server_of_a_trusted_project_completes_imports_hovers_and_signs() {
+    let Some(real) = Real::new(Project::WithTypescript { trusted: true }) else {
+        return;
+    };
+    scenario(&real);
+    assert_eq!(real.notifications(), Vec::<String>::new());
+    assert_eq!(real.processes.running_count(), 1);
+    let tooltip = real.tooltip();
+    assert!(
+        tooltip.starts_with("The language server of the project: node_modules/"),
+        "{tooltip}"
+    );
+}
+
+#[test]
+fn nav1_in_a_project_that_is_not_trusted_the_downloaded_server_runs() {
+    let Some(real) = Real::new(Project::WithTypescript { trusted: false }) else {
+        return;
+    };
+    // The downloaded one is there already: it runs without asking, the project's own does not.
+    scenario(&real);
+    assert_eq!(real.processes.running_count(), 1);
+    let tooltip = real.tooltip();
+    assert!(
+        tooltip.starts_with("The downloaded language server: /"),
+        "{tooltip}"
+    );
+}
+
+#[test]
+fn nav1_a_project_without_typescript_gets_the_downloaded_server() {
+    let Some(real) = Real::new(Project::WithoutTypescript) else {
+        return;
+    };
+    scenario(&real);
+    let tooltip = real.tooltip();
+    assert!(
+        tooltip.starts_with("The downloaded language server: /"),
+        "{tooltip}"
+    );
+    // And the user may ask for it again: it is there, nothing is downloaded twice.
+    real.run("lsp.download");
+    eventually(|| real.is_ready());
+}

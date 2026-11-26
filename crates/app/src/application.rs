@@ -14,7 +14,7 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 use webcyclone_core::{
-    Calls, CoreServices, Curl, ErrorCode, KeymapStore, LocalProject, NetworkDownloads,
+    Calls, CoreServices, Curl, ErrorCode, Fetch, KeymapStore, LocalProject, NetworkDownloads,
     NotConnected, Paths, ProjectTrust, Registry, Runtime, SettingsFiles, SettingsSeverity,
     SettingsStore, SystemProcesses, TrustLevel, TrustedProjects,
     api::{Host, errors::ApiError},
@@ -43,6 +43,8 @@ pub struct Startup {
     /// Registers the plugins that are not a part of the core; returns the errors of the ones that could
     /// not be registered.
     pub register_plugins: fn(&Registry, &Host) -> Vec<ApiError>,
+    /// How the service `downloads` gets files: `curl` of the system, something else in tests.
+    pub fetch: Arc<dyn Fetch>,
 }
 
 impl Startup {
@@ -52,6 +54,7 @@ impl Startup {
             project,
             paths: Paths::of_user(),
             register_plugins: register_builtin_plugins,
+            fetch: Arc::new(Curl),
         }
     }
 }
@@ -108,6 +111,7 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         project,
         paths,
         register_plugins,
+        fetch,
     } = startup;
     gpui_kit::init(cx);
     webcyclone_ui::init(cx);
@@ -144,7 +148,7 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         &*runtime,
     );
     let downloads = paths.as_ref().map(Paths::downloads);
-    let downloads = NetworkDownloads::new(registry.clone(), downloads, Arc::new(Curl));
+    let downloads = NetworkDownloads::new(registry.clone(), downloads, fetch);
     let trust_of_project = Trust {
         trust: trust.clone(),
         paths: paths_of_project,
