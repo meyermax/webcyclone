@@ -1,3 +1,4 @@
+// Changed by The WebCyclone Authors, see third_party/README.md.
 use crate::input::EditorMode;
 use anyhow::Result;
 use gpui::{App, Context, EntityInputHandler, Pixels, Task, Window, px};
@@ -104,7 +105,7 @@ pub fn highlight_characters(query: &str, item: &CompletionItem) -> Vec<Range<usi
     ranges
 }
 
-fn chars_eq_ignore_case(left: char, right: char) -> bool {
+pub(super) fn chars_eq_ignore_case(left: char, right: char) -> bool {
     left == right
         || left.eq_ignore_ascii_case(&right)
         || left.to_lowercase().eq(right.to_lowercase())
@@ -289,6 +290,7 @@ impl InputBaseState<EditorMode> {
             )
             .map(|s| s.trim().to_string())
             .unwrap_or_default();
+        self.refine_completions(start_offset, new_text, &query, cx);
         self.request_completions(
             provider,
             start_offset,
@@ -411,6 +413,7 @@ impl InputBaseState<EditorMode> {
 
                     editor.extras.context_menu_content.completion.open = !completions.is_empty();
                     editor.extras.context_menu_content.completion.items = completions;
+                    editor.completions_arrived();
                     editor.extras.context_menu_content.completion.bump();
                     cx.notify();
                 })

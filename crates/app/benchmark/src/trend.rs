@@ -1,13 +1,20 @@
 //! The file of the trend: a table with a row for every run, fields are separated by tabs.
+//!
+//! Columns are only added at the end, so a row of an older tool is a shorter one and stays as it is.
 
 use std::{fs, io::Write as _, path::Path};
 
-use crate::{conditions::Conditions, measurement::Numbers};
+use crate::{
+    conditions::Conditions,
+    measurement::{Numbers, TYPING, Typing},
+    numbers::Summary,
+};
 
 /// The trend of a repository.
 pub const FILE: &str = "docs/benchmarks/trend.tsv";
 
-const COLUMNS: [&str; 22] = [
+/// The columns of stage 1: every row has them.
+const FIRST_COLUMNS: [&str; 22] = [
     "date",
     "commit",
     "machine",
@@ -32,8 +39,37 @@ const COLUMNS: [&str; 22] = [
     "peak max",
 ];
 
+const OPEN_COLUMNS: [&str; 6] = [
+    "open 100k lines: text, ms",
+    "open text min",
+    "open text max",
+    "open 100k lines: highlighting, ms",
+    "open highlighting min",
+    "open highlighting max",
+];
+
+/// Of every scenario of typing. Without the wait for the display, except in the last two.
+const TYPING_COLUMNS: [&str; 6] = [
+    "p50, ms",
+    "p95",
+    "p99",
+    "max",
+    "to the screen p50",
+    "to the screen p99",
+];
+
+fn columns() -> Vec<String> {
+    let first = FIRST_COLUMNS.iter().chain(&OPEN_COLUMNS);
+    let first = first.map(|column| (*column).to_owned());
+    let typing = TYPING.iter().flat_map(|scenario| {
+        let columns = TYPING_COLUMNS.iter();
+        columns.map(|column| format!("typing {}: {column}", scenario.name))
+    });
+    first.chain(typing).collect()
+}
+
 /// The fields of a row, in the order of the columns.
-fn fields(conditions: &Conditions, numbers: &Numbers) -> [String; COLUMNS.len()] {
+fn fields(conditions: &Conditions, numbers: &Numbers) -> Vec<String> {
     let number = |number: f64| format!("{number:.1}");
     let Conditions {
         date,
@@ -50,9 +86,11 @@ fn fields(conditions: &Conditions, numbers: &Numbers) -> [String; COLUMNS.len()]
         memory,
         without_graphics,
         peak,
+        open_text,
+        open_highlighting,
         ..
     } = numbers;
-    [
+    let mut fields = vec![
         date,
         commit,
         machine,
@@ -75,21 +113,29 @@ fn fields(conditions: &Conditions, numbers: &Numbers) -> [String; COLUMNS.len()]
         number(peak.median),
         number(peak.min),
         number(peak.max),
-    ]
+    ];
+    for Summary { median, min, max } in [open_text, open_highlighting] {
+        fields.extend([median, min, max].map(|value| number(*value)));
+    }
+    for Typing { latency, shown, .. } in &numbers.typing {
+        let times = [latency.p50, latency.p95, latency.p99, latency.max];
+        fields.extend(times.map(|time| format!("{time:.2}")));
+        fields.extend([shown.p50, shown.p99].map(number));
+    }
+    fields
 }
 
 /// What a run found, for a person.
 pub fn describe(conditions: &Conditions, numbers: &Numbers) -> String {
-    let fields = fields(conditions, numbers);
-    let lines = COLUMNS.iter().zip(&fields);
+    let lines = columns().into_iter().zip(fields(conditions, numbers));
     lines
-        .map(|(name, value)| format!("{name:<24}{value}\n"))
+        .map(|(name, value)| format!("{name:<40}{value}\n"))
         .collect()
 }
 
 /// An error if a row cannot be added. Looked at before the measurement, which takes a while.
 pub fn check(file: &Path) -> Result<(), String> {
-    let header = COLUMNS.join("\t");
+    let header = columns().join("\t");
     match fs::read_to_string(file) {
         Ok(text) if text.lines().next() != Some(&header) => Err(format!(
             "{} has other columns: the numbers are not comparable with its rows; move it away or correct \
@@ -107,9 +153,11 @@ pub fn check(file: &Path) -> Result<(), String> {
 /// Adds a row to the end of the file.
 pub fn add(file: &Path, conditions: &Conditions, numbers: &Numbers) -> Result<(), String> {
     check(file)?;
-    let mut row = fields(conditions, numbers)
+    let fields = fields(conditions, numbers).into_iter();
+    let fields: Vec<String> = fields
         .map(|field| field.replace(['\t', '\n'], " "))
-        .join("\t");
+        .collect();
+    let mut row = fields.join("\t");
     row.push('\n');
     let opened = fs::OpenOptions::new().append(true).open(file);
     opened
@@ -120,7 +168,7 @@ pub fn add(file: &Path, conditions: &Conditions, numbers: &Numbers) -> Result<()
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::numbers::Summary;
+    use crate::numbers::Percentiles;
 
     fn summary(median: f64) -> Summary {
         Summary {
@@ -128,6 +176,28 @@ mod tests {
             min: median - 1.,
             max: median + 1.,
         }
+    }
+
+    fn percentiles(p50: f64) -> Percentiles {
+        Percentiles {
+            p50,
+            p95: p50 + 1.,
+            p99: p50 + 2.,
+            max: p50 + 3.,
+        }
+    }
+
+    fn typing() -> Vec<Typing> {
+        let scenarios = TYPING.into_iter().zip([1.25, 10., 20.]);
+        let typing = scenarios.map(|(scenario, latency)| Typing {
+            scenario,
+            latency: percentiles(latency),
+            shown: percentiles(latency * 2.),
+            queued: percentiles(0.),
+            handled: percentiles(0.),
+            drawn: percentiles(0.),
+        });
+        typing.collect()
     }
 
     fn conditions() -> Conditions {
@@ -150,6 +220,9 @@ mod tests {
             memory: summary(77.5),
             without_graphics: summary(30.),
             peak: summary(183.7),
+            open_text: summary(50.),
+            open_highlighting: summary(300.),
+            typing: typing(),
             window: "1440x900@2".into(),
             repeated: 2,
         }
@@ -157,13 +230,18 @@ mod tests {
 
     const ROW: &str = "2026-11-24T17:00:00+0500\t5835d0f+\tMac16,8, Apple M4 Pro\tmacOS 26.2\t\
                        AC Power, high power mode\t2.5\t79\t1440x900@2\t2\t270.0\t269.0\t271.0\t10.0\t\
-                       77.5\t76.5\t78.5\t30.0\t29.0\t31.0\t183.7\t182.7\t184.7\n";
+                       77.5\t76.5\t78.5\t30.0\t29.0\t31.0\t183.7\t182.7\t184.7\t\
+                       50.0\t49.0\t51.0\t300.0\t299.0\t301.0\t\
+                       1.25\t2.25\t3.25\t4.25\t2.5\t4.5\t\
+                       10.00\t11.00\t12.00\t13.00\t20.0\t22.0\t\
+                       20.00\t21.00\t22.00\t23.00\t40.0\t42.0\n";
 
     #[test]
     fn qa1_every_run_adds_a_row_and_keeps_the_rows_before() {
         let directory = tempfile::tempdir().unwrap();
         let file = directory.path().join("trend.tsv");
-        let header = COLUMNS.join("\t") + "\n";
+        // A row of stage 1 is shorter and stays as it is.
+        let header = columns().join("\t") + "\n" + &FIRST_COLUMNS.map(|_| "1").join("\t") + "\n";
         fs::write(&file, &header).unwrap();
         add(&file, &conditions(), &numbers()).unwrap();
         let odd = Conditions {
@@ -181,9 +259,10 @@ mod tests {
     fn qa1_a_file_that_is_not_this_trend_is_left_alone() {
         let directory = tempfile::tempdir().unwrap();
         let file = directory.path().join("trend.tsv");
-        let header = COLUMNS.join("\t");
+        let header = columns().join("\t");
         for (text, problem) in [
             (format!("{header}\tmore\n"), "other columns"),
+            (FIRST_COLUMNS.join("\t") + "\n", "other columns"),
             (String::new(), "other columns"),
             (format!("{header}\nhalf a row"), "has no end"),
         ] {
@@ -204,15 +283,37 @@ mod tests {
             .join(FILE);
         assert_eq!(check(&file), Ok(()));
         let text = fs::read_to_string(&file).unwrap();
+        // What a tool of any time wrote: without the columns that came later, but not with others.
+        let columns = columns();
+        assert_eq!(columns[..FIRST_COLUMNS.len()], FIRST_COLUMNS);
         for row in text.lines() {
-            assert_eq!(row.split('\t').count(), COLUMNS.len(), "{row}");
+            let fields = row.split('\t').count();
+            let later = fields.checked_sub(FIRST_COLUMNS.len() + OPEN_COLUMNS.len());
+            let is_whole = match later {
+                Some(typing) => typing % TYPING_COLUMNS.len() == 0 && fields <= columns.len(),
+                None => fields == FIRST_COLUMNS.len(),
+            };
+            assert!(is_whole, "{row}");
         }
+    }
+
+    #[test]
+    fn qa1_a_row_has_a_field_for_every_column() {
+        let fields = fields(&conditions(), &numbers());
+        assert_eq!(fields.len(), columns().len());
     }
 
     #[test]
     fn qa1_a_person_reads_every_number_with_its_name() {
         let text = describe(&conditions(), &numbers());
-        assert_eq!(text.lines().count(), COLUMNS.len());
-        assert!(text.contains("startup, ms             270.0\n"), "{text}");
+        assert_eq!(text.lines().count(), columns().len());
+        let line = |name: &str, value: &str| format!("{name:<40}{value}\n");
+        for line in [
+            line("startup, ms", "270.0"),
+            line("open text min", "49.0"),
+            line("typing 5k lines: p99", "12.00"),
+        ] {
+            assert!(text.contains(&line), "{text}");
+        }
     }
 }

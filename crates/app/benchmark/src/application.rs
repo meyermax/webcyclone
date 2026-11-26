@@ -50,6 +50,71 @@ pub enum Outcome {
 pub const OUT_OF_SIGHT: &str =
     "its window is out of sight: behind another window, or the display sleeps";
 
+pub const OUT_OF_FOCUS: &str = "its window is out of sight or not active: frames come less often";
+
+/// What the application found when it was asked to measure itself (`--benchmark`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Measured {
+    pub keystrokes: Vec<Keystroke>,
+    /// From the command that opens a file to the frame with its text.
+    pub text: Option<Duration>,
+    /// The same to the frame with the colours of the syntax.
+    pub highlighting: Option<Duration>,
+}
+
+/// Where the time of a keystroke went.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Keystroke {
+    /// The main thread was busy.
+    pub queued: Duration,
+    pub handled: Duration,
+    pub drawn: Duration,
+    /// From the keystroke to the end of showing its frame. The display was waited for, too.
+    pub shown: Duration,
+}
+
+impl Keystroke {
+    /// To the frame that is ready, without the wait for the display.
+    pub fn latency(&self) -> Duration {
+        self.queued + self.handled + self.drawn
+    }
+}
+
+/// A line of `--benchmark`, besides the ones of `--report-startup`.
+#[derive(Debug, PartialEq)]
+enum Finding<'a> {
+    Keystroke(Keystroke),
+    Text(Duration),
+    Highlighting(Duration),
+    Done,
+    Disturbed,
+    Failed(&'a str),
+}
+
+impl<'a> Finding<'a> {
+    /// `None` for what the application prints about something else.
+    fn parse(line: &'a str) -> Option<Self> {
+        if let Some(reason) = line.strip_prefix("benchmark failed ") {
+            return Some(Self::Failed(reason));
+        }
+        let time = |micros: &str| micros.parse().ok().map(Duration::from_micros);
+        let words: Vec<&str> = line.strip_prefix("benchmark ")?.split(' ').collect();
+        Some(match words.as_slice() {
+            ["keystroke", queued, handled, drawn, shown] => Self::Keystroke(Keystroke {
+                queued: time(queued)?,
+                handled: time(handled)?,
+                drawn: time(drawn)?,
+                shown: time(shown)?,
+            }),
+            ["text", text] => Self::Text(time(text)?),
+            ["highlighting", highlighting] => Self::Highlighting(time(highlighting)?),
+            ["done"] => Self::Done,
+            ["disturbed"] => Self::Disturbed,
+            _ => return None,
+        })
+    }
+}
+
 /// A line of `--report-startup`.
 #[derive(Debug, PartialEq)]
 enum Milestone<'a> {
@@ -86,10 +151,14 @@ impl<'a> Milestone<'a> {
 }
 
 impl Application<'_> {
-    pub fn start(&self) -> Result<Running, String> {
+    /// `scenario` is what it measures itself: `typing:KEYSTROKES:PATH` or `open:PATH`.
+    pub fn start(&self, scenario: Option<&str>) -> Result<Running, String> {
         let mut command = Command::new(self.binary);
+        match scenario {
+            Some(scenario) => command.args(["--benchmark", scenario]),
+            None => command.arg("--report-startup"),
+        };
         command
-            .arg("--report-startup")
             .arg(self.project)
             .env("WEBCYCLONE_CONFIG_DIR", self.config)
             .stdin(Stdio::null())
@@ -188,6 +257,41 @@ impl Running {
         }
     }
 
+    /// Waits until the application has measured itself. `None` if it was disturbed.
+    pub fn wait_for_findings(&mut self, limit: Duration) -> Result<Option<Measured>, String> {
+        let deadline = Instant::now() + limit;
+        let mut measured = Measured::default();
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let line = match self.lines.recv_timeout(left) {
+                Ok((_, line)) => line,
+                Err(RecvTimeoutError::Timeout) => {
+                    return Err(
+                        self.failure(&format!("did not measure within {} s", limit.as_secs_f64()))
+                    );
+                }
+                Err(RecvTimeoutError::Disconnected) => {
+                    let ended = self.ended();
+                    return Err(self.failure(&format!("{ended} while it measured")));
+                }
+            };
+            if Milestone::parse(&line) == Some(Milestone::Hidden) {
+                return Ok(None);
+            }
+            match Finding::parse(&line) {
+                None => {}
+                Some(Finding::Keystroke(keystroke)) => measured.keystrokes.push(keystroke),
+                Some(Finding::Text(text)) => measured.text = Some(text),
+                Some(Finding::Highlighting(time)) => measured.highlighting = Some(time),
+                Some(Finding::Done) => return Ok(Some(measured)),
+                Some(Finding::Disturbed) => return Ok(None),
+                Some(Finding::Failed(reason)) => {
+                    return Err(self.failure(&format!("cannot measure: {reason}")));
+                }
+            }
+        }
+    }
+
     /// Whether the window was in sight since the project was shown: a window that nobody sees is not
     /// what is measured. An error if the application is gone.
     pub fn was_in_sight(&mut self) -> Result<bool, String> {
@@ -266,5 +370,52 @@ mod tests {
         ] {
             assert_eq!(Milestone::parse(line), milestone, "{line}");
         }
+    }
+
+    /// The lines are the ones `webcyclone_app::Measurement` prints; its tests have them too.
+    #[test]
+    fn qa1_the_lines_of_the_findings_are_understood_and_other_lines_are_not() {
+        let micros = Duration::from_micros;
+        for (line, finding) in [
+            (
+                "benchmark keystroke 15 140 1275 5578",
+                Some(Finding::Keystroke(Keystroke {
+                    queued: micros(15),
+                    handled: micros(140),
+                    drawn: micros(1275),
+                    shown: micros(5578),
+                })),
+            ),
+            ("benchmark text 48123", Some(Finding::Text(micros(48_123)))),
+            (
+                "benchmark highlighting 552000",
+                Some(Finding::Highlighting(micros(552_000))),
+            ),
+            ("benchmark done", Some(Finding::Done)),
+            ("benchmark disturbed", Some(Finding::Disturbed)),
+            (
+                "benchmark failed the tab is gone",
+                Some(Finding::Failed("the tab is gone")),
+            ),
+            ("benchmark keystroke 15 140 1275", None),
+            ("benchmark keystroke 15 140 1275 x", None),
+            ("benchmark text", None),
+            ("benchmark text -1", None),
+            ("a benchmark done", None),
+            ("startup main", None),
+        ] {
+            assert_eq!(Finding::parse(line), finding, "{line}");
+        }
+    }
+
+    #[test]
+    fn qa1_the_wait_for_the_display_is_not_a_part_of_the_latency() {
+        let keystroke = Keystroke {
+            queued: Duration::from_millis(1),
+            handled: Duration::from_millis(20),
+            drawn: Duration::from_millis(300),
+            shown: Duration::from_millis(4000),
+        };
+        assert_eq!(keystroke.latency(), Duration::from_millis(321));
     }
 }
