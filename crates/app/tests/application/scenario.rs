@@ -4,6 +4,24 @@
 //! an action does is compared with what it does when the core runs it directly, in all that a user can
 //! see; different actions must be seen to do different things, else the test could not tell them apart.
 //! All of it in every place where the action is available: what works in one place may not in another.
+//!
+//! What it costs (docs/plans/stage-2/report-step-4-scenario-speed.md): every run of an action needs a
+//! place of its own as [`Place::start`] makes it, ~10 ms for the window and ~120 ms for a place with
+//! tabs; the action itself takes ~10 ms, a [`State`] ~1 ms. So the time is a sum over the places of (the
+//! actions available there) × (the runs of each) × (the start of the place). It grows linearly with the
+//! actions, and not as their product with what the places prepare, as long as:
+//! - a new action needs no test of its own: it is run once a way in every place where its condition
+//!   holds, directly (twice: for [`ui4_different_actions_are_seen_to_do_different_things`] and beside the
+//!   ways), from the palette, by the shortcut of the user and by each of its default shortcuts;
+//! - its condition is as narrow as what it does, so it does not run where it cannot work;
+//! - what it needs to change something is prepared in [`Place::start`] once for all the actions, without
+//!   frames of its own ([`Running::without_frames`]): a step there is paid by every run, ~500 of them,
+//!   so it costs a millisecond and not a frame for every key;
+//! - the ways are checked in groups of at most [`PER_GROUP`] pairs of a place and an action, a test each,
+//!   that nextest runs side by side: when the groups are full the tests say so, and a name more in
+//!   `ways!` adds a group;
+//! - what compares all the results of the places, or keeps one application for many checks, is one
+//!   test and runs in [`THREADS`] threads.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -11,7 +29,7 @@ use std::{
 };
 
 use gpui_kit::TestAppContext;
-use webcyclone_core::{Condition, ContextKeys, Source, api::commands::Command};
+use webcyclone_core::{Binding, Condition, ContextKeys, Source, api::commands::Command};
 
 use crate::support::{
     FILE, HAS_THEMES, HAS_TREE, Place, Profile, Running, State, plugins_with_actions, user_binding,
@@ -74,8 +92,9 @@ impl Places {
         places
     }
 
-    fn of_action(&self, action: &Action) -> Vec<Place> {
-        self.of(&action.id, action.condition.as_ref())
+    fn holds(&self, place: Place, condition: Option<&Condition>) -> bool {
+        let (_, context) = self.0.iter().find(|(there, _)| *there == place).unwrap();
+        condition.is_none_or(|condition| condition.holds(context))
     }
 }
 
@@ -94,46 +113,262 @@ const MAY_CHANGE_NOTHING: [(&str, &str); 4] = [
     ),
 ];
 
-/// What is seen after the core ran an action.
-fn result_of(action: &str, place: Place, profile: &Rc<Profile>, cx: &TestAppContext) -> State {
+fn may_change_nothing(action: &str) -> bool {
+    MAY_CHANGE_NOTHING.iter().any(|(id, _)| *id == action)
+}
+
+/// What is seen after the core ran an action, and what was seen before.
+fn run_directly(
+    action: &str,
+    place: Place,
+    profile: &Rc<Profile>,
+    cx: &TestAppContext,
+) -> [State; 2] {
     let running = place.start(profile, cx);
     let before = running.state();
     running.app.runner.run(action, &running.context());
     running.settle();
-    let after = running.state();
-    let may = MAY_CHANGE_NOTHING.iter().any(|(id, _)| *id == action);
-    if may && before == after {
-        return after;
-    }
-    assert_ne!(
-        before, after,
-        "{action} in {place:?} changes nothing the test sees: add what it changes to `State`"
-    );
-    after
+    [before, running.state()]
 }
 
-#[gpui_kit::test]
-fn ui4_every_action_is_found_by_its_title_and_runs_from_the_palette(cx: &mut TestAppContext) {
-    let places = Places::new(cx);
-    for action in actions(&Profile::new().start(cx)) {
-        for place in places.of_action(&action) {
-            let what = format!("{} in {place:?}", action.id);
-            // Profiles of their own: the actions change the files of the user.
-            let expected = result_of(&action.id, place, &Profile::new(), cx);
+/// The threads of a test that cannot be split into tests: it compares all its results, or keeps an
+/// application for many checks.
+const THREADS: usize = 4;
 
-            let running = place.start(&Profile::new(), cx);
-            running.open_palette();
-            running.type_text(&action.title);
-            let found = running.found();
-            assert!(found.contains(&action.title), "{what}: {found:?}");
-            assert_eq!(
-                running.highlighted().as_deref(),
-                Some(&*action.title),
-                "{what}: the title itself is the best match"
-            );
-            running.press("enter");
-            assert_eq!(running.state(), expected, "{what} from the palette");
-            assert_eq!(running.messages(), [""; 0], "{what}");
+/// Does `work` for every item in [`THREADS`] threads, each with an application context of its own as a
+/// test of GPUI has it, with a seed from the one of the test; the results are in the order of the items.
+fn in_threads<T: Sync, R: Send>(
+    cx: &TestAppContext,
+    items: &[T],
+    work: impl Fn(&T, &TestAppContext) -> R + Sync,
+) -> Vec<R> {
+    let seeds: Vec<u64> = (0..THREADS)
+        .map(|_| cx.executor().rng().random_range(0..u64::MAX))
+        .collect();
+    let mut results: Vec<(usize, R)> = std::thread::scope(|scope| {
+        let threads = seeds.into_iter().enumerate().map(|(thread, seed)| {
+            let work = &work;
+            scope.spawn(move || {
+                let dispatcher = gpui_kit::TestDispatcher::new(seed);
+                let cx = TestAppContext::build(dispatcher.clone(), None);
+                // Every `THREADS`-th item: the costly places are spread among the threads.
+                let mine = items.iter().enumerate().skip(thread).step_by(THREADS);
+                let results: Vec<_> = mine.map(|(index, item)| (index, work(item, &cx))).collect();
+                cx.run_until_parked();
+                cx.update(|cx| {
+                    cx.background_executor().forbid_parking();
+                    cx.quit();
+                });
+                cx.run_until_parked();
+                drop(cx);
+                dispatcher.drain_tasks();
+                results
+            })
+        });
+        let threads: Vec<_> = threads.collect();
+        let joined = threads.into_iter().map(|thread| thread.join());
+        let joined =
+            joined.map(|results| results.unwrap_or_else(|panic| std::panic::resume_unwind(panic)));
+        joined.flatten().collect()
+    });
+    results.sort_by_key(|(index, _)| *index);
+    results.into_iter().map(|(_, result)| result).collect()
+}
+
+/// Every action changes something the test sees, in every place where it is available, and different
+/// actions change different things there: else the test would not notice that one action runs instead
+/// of another. All the results of a place are compared, so it is one test.
+#[gpui_kit::test]
+fn ui4_different_actions_are_seen_to_do_different_things(cx: &mut TestAppContext) {
+    let places = Places::new(cx);
+    let actions = actions(&Profile::new().start(cx));
+    // What may change nothing looks like the others that change nothing.
+    let pairs: Vec<(Place, &Action)> = Place::all()
+        .flat_map(|place| actions.iter().map(move |action| (place, action)))
+        .filter(|(_, action)| !may_change_nothing(&action.id))
+        .filter(|(place, action)| places.holds(*place, action.condition.as_ref()))
+        .collect();
+    // Profiles of their own: the actions change the files of the user.
+    let results = in_threads(cx, &pairs, |(place, action), cx| {
+        run_directly(&action.id, *place, &Profile::new(), cx)
+    });
+    let mut seen: Vec<(Place, &str, &State)> = Vec::new();
+    for ((place, action), [before, result]) in pairs.iter().zip(&results) {
+        assert_ne!(
+            before, result,
+            "{} in {place:?} changes nothing the test sees: add what it changes to `State`",
+            action.id
+        );
+        let same = |(there, _, other): &&(Place, &str, &State)| there == place && *other == result;
+        if let Some((_, other, _)) = seen.iter().find(same) {
+            panic!("{} and {other} look the same in {place:?}", action.id);
+        }
+        seen.push((*place, &action.id, result));
+    }
+}
+
+/// `ctrl-alt-f1`, …, `ctrl-alt-f35`, `ctrl-alt-shift-f1`, …: keys of the user for the actions, one each.
+fn keys_of_the_user() -> Vec<String> {
+    let modifiers = ["ctrl-alt", "ctrl-alt-shift", "ctrl-shift"].into_iter();
+    let keys = modifiers.flat_map(|modifiers| (1..=35).map(move |n| format!("{modifiers}-f{n}")));
+    keys.collect()
+}
+
+/// The keymap of the user that gives every action a shortcut of its own.
+fn keymap_of_the_user(actions: &[Action]) -> String {
+    let keys = keys_of_the_user();
+    assert!(actions.len() <= keys.len(), "more keys are needed");
+    let bindings = actions.iter().zip(&keys);
+    bindings
+        .map(|(action, keys)| user_binding(keys, &action.id))
+        .collect()
+}
+
+/// What all the actions share: a title of their own, a place where they work, a keymap without
+/// conflicts, and room for the shortcuts of the user (docs/decisions/0004).
+#[gpui_kit::test]
+fn ui1_ui4_every_action_has_a_title_of_its_own_and_may_have_a_shortcut(cx: &mut TestAppContext) {
+    let running = Profile::new().start(cx);
+    let actions = actions(&running);
+    let mut titles = BTreeMap::new();
+    for action in &actions {
+        assert_ne!(action.title.trim(), "", "{} has no title", action.id);
+        let other = titles.insert(&action.title, &action.id);
+        assert_eq!(other, None, "{} has the same title", action.id);
+    }
+
+    let keymap = running.app.keymap.keymap();
+    let places = Places::new(cx);
+    for action in &actions {
+        places.of(&action.id, action.condition.as_ref());
+    }
+    // `when` holds where the binding works and its action is available.
+    for binding in keymap.bindings() {
+        let what = format!("{} of {}", binding.keys, binding.command);
+        places.of(&what, binding.when.as_ref());
+    }
+    // Else a binding would not run its action where a stronger one works.
+    assert_eq!(keymap.conflicts(), []);
+    let sources: Vec<_> = keymap
+        .bindings()
+        .iter()
+        .map(|binding| &binding.source)
+        .collect();
+    assert!(sources.contains(&&Source::Default), "{sources:?}");
+    let of_plugins = |source: &&Source| matches!(source, Source::Plugin(_));
+    assert_eq!(sources.iter().any(of_plugins), HAS_TREE, "{sources:?}");
+    let has_shortcut = |action: &&Action| !keymap.shortcuts(&action.id).is_empty();
+    let with_shortcuts = actions.iter().filter(has_shortcut).count();
+    assert!(
+        with_shortcuts < actions.len() || !HAS_THEMES,
+        "some action has no shortcut by default"
+    );
+
+    let profile = Profile::new();
+    std::fs::write(profile.keymap(), keymap_of_the_user(&actions)).unwrap();
+    let running = profile.start(cx);
+    let keymap = running.app.keymap.keymap();
+    assert_eq!(keymap.problems(), []);
+    assert_eq!(keymap.conflicts(), []);
+}
+
+/// The pairs of a place and an action that one test checks at most: ~0.5 s a pair, four starts of the place
+/// and more with more default shortcuts.
+const PER_GROUP: usize = 7;
+
+/// The tests of the ways to run an action: each checks every `GROUPS`-th pair.
+macro_rules! ways {
+    ($($test:ident),* $(,)?) => {
+        const GROUPS: usize = [$(stringify!($test)),*].len();
+        ways!(@each 0, $($test),*);
+    };
+    (@each $group:expr, $test:ident $(, $rest:ident)*) => {
+        #[gpui_kit::test]
+        fn $test(cx: &mut TestAppContext) {
+            every_way($group, cx);
+        }
+        ways!(@each $group + 1 $(, $rest)*);
+    };
+    (@each $group:expr) => {};
+}
+
+ways!(
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_1,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_2,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_3,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_4,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_5,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_6,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_7,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_8,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_9,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_10,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_11,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_12,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_13,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_14,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_15,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_16,
+);
+
+/// In every place where an action is available, it is found by its title and runs from the palette, by
+/// the shortcut the user gave it and by each of its default shortcuts, as when the core runs it. With the
+/// keymap of the user everywhere: the palette shows its shortcuts.
+fn every_way(group: usize, cx: &TestAppContext) {
+    let (actions, bindings) = {
+        let running = Profile::new().start(cx);
+        let bindings: Vec<Binding> = running.app.keymap.keymap().bindings().to_vec();
+        (actions(&running), bindings)
+    };
+    let keys = keys_of_the_user();
+    let file = keymap_of_the_user(&actions);
+    let with_file = || {
+        let profile = Profile::new();
+        std::fs::write(profile.keymap(), &file).unwrap();
+        profile
+    };
+    let places = Places::new(cx);
+    let pairs: Vec<(Place, usize)> = Place::all()
+        .flat_map(|place| (0..actions.len()).map(move |index| (place, index)))
+        .filter(|&(place, index)| places.holds(place, actions[index].condition.as_ref()))
+        .collect();
+    assert!(
+        pairs.len() <= GROUPS * PER_GROUP,
+        "{} pairs of a place and an action: one more test in `ways!`",
+        pairs.len()
+    );
+
+    for &(place, index) in pairs.iter().skip(group).step_by(GROUPS) {
+        let action = &actions[index];
+        let what = format!("{} in {place:?}", action.id);
+        let [_, expected] = run_directly(&action.id, place, &with_file(), cx);
+
+        let running = place.start(&with_file(), cx);
+        running.open_palette();
+        // Key after key in find_action.rs.
+        running.input_at_once(&action.title);
+        let found = running.found();
+        assert!(found.contains(&action.title), "{what}: {found:?}");
+        assert_eq!(
+            running.highlighted().as_deref(),
+            Some(&*action.title),
+            "{what}: the title itself is the best match"
+        );
+        running.press("enter");
+        assert_eq!(running.state(), expected, "{what} from the palette");
+        assert_eq!(running.messages(), [""; 0], "{what}");
+
+        let running = place.start(&with_file(), cx);
+        running.press(&keys[index]);
+        assert_eq!(running.state(), expected, "{} of {what}", keys[index]);
+
+        let defaults = bindings
+            .iter()
+            .filter(|binding| binding.command == action.id);
+        for binding in defaults.filter(|binding| places.holds(place, binding.when.as_ref())) {
+            let running = place.start(&with_file(), cx);
+            running.press_keys(&binding.keys);
+            assert_eq!(running.state(), expected, "{} of {what}", binding.keys);
         }
     }
 }
@@ -142,7 +377,8 @@ fn ui4_every_action_is_found_by_its_title_and_runs_from_the_palette(cx: &mut Tes
 /// cannot be run there too.
 #[gpui_kit::test]
 fn ui4_the_palette_shows_the_actions_of_the_registry(cx: &mut TestAppContext) {
-    for place in Place::all() {
+    let places: Vec<_> = Place::all().collect();
+    in_threads(cx, &places, |&place, cx| {
         let running = place.start(&Profile::new(), cx);
         let actions = actions(&running).into_iter();
         let titles: BTreeSet<_> = actions.map(|action| action.title).collect();
@@ -153,117 +389,19 @@ fn ui4_the_palette_shows_the_actions_of_the_registry(cx: &mut TestAppContext) {
         for title in &shown {
             assert!(titles.contains(title), "{title} in {place:?}");
         }
-        running.press("escape");
         for title in &titles {
-            running.open_palette();
-            running.type_text(title);
+            running.without_frames(|| running.replace_the_query(title));
             let found = running.found_from_the_top();
             assert!(found.contains(title), "{title} in {place:?}: {found:?}");
-            running.press("escape");
         }
-    }
+    });
 }
 
-/// The test would not notice that one action runs instead of another if they did the same.
-#[gpui_kit::test]
-fn ui4_different_actions_are_seen_to_do_different_things(cx: &mut TestAppContext) {
-    let places = Places::new(cx);
-    let actions = actions(&Profile::new().start(cx));
-    let mut results: Vec<(Place, &str, State)> = Vec::new();
-    for action in &actions {
-        // What may change nothing looks like the others that change nothing.
-        if MAY_CHANGE_NOTHING.iter().any(|(id, _)| *id == action.id) {
-            continue;
-        }
-        for place in places.of_action(action) {
-            let result = result_of(&action.id, place, &Profile::new(), cx);
-            let same =
-                |(there, _, other): &&(Place, &str, State)| *there == place && *other == result;
-            if let Some((_, other, _)) = results.iter().find(same) {
-                panic!("{} and {other} look the same in {place:?}", action.id);
-            }
-            results.push((place, &action.id, result));
-        }
-    }
-
-    let mut titles = BTreeMap::new();
-    for action in &actions {
-        assert_ne!(action.title.trim(), "", "{} has no title", action.id);
-        let other = titles.insert(&action.title, &action.id);
-        assert_eq!(other, None, "{} has the same title", action.id);
-    }
-}
-
-#[gpui_kit::test]
-fn ui1_every_action_with_a_default_shortcut_runs_by_it(cx: &mut TestAppContext) {
-    let bindings = {
-        let running = Profile::new().start(cx);
-        let keymap = running.app.keymap.keymap();
-        // Else a binding would not run its action where a stronger one works.
-        assert_eq!(keymap.conflicts(), []);
-        keymap.bindings().to_vec()
-    };
-    let sources: Vec<_> = bindings.iter().map(|binding| &binding.source).collect();
-    assert!(sources.contains(&&Source::Default), "{sources:?}");
-    let of_plugins = |source: &&Source| matches!(source, Source::Plugin(_));
-    assert_eq!(sources.iter().any(of_plugins), HAS_TREE, "{sources:?}");
-
-    let places = Places::new(cx);
-    for binding in bindings {
-        let (action, keys) = (&binding.command, &binding.keys);
-        let what = format!("{keys} of {action}");
-        for place in places.of(&what, binding.when.as_ref()) {
-            let expected = result_of(action, place, &Profile::new(), cx);
-            let running = place.start(&Profile::new(), cx);
-            running.press_keys(keys);
-            assert_eq!(running.state(), expected, "{what} in {place:?}");
-        }
-    }
-}
-
-/// Every action can be given a shortcut, also one that has none by default (docs/decisions/0004).
-#[gpui_kit::test]
-fn ui1_every_action_runs_by_a_shortcut_of_the_user(cx: &mut TestAppContext) {
-    let (actions, with_shortcuts) = {
-        let running = Profile::new().start(cx);
-        let actions = actions(&running);
-        let keymap = running.app.keymap.keymap();
-        let has_shortcut = |action: &&Action| !keymap.shortcuts(&action.id).is_empty();
-        let with_shortcuts = actions.iter().filter(has_shortcut).count();
-        (actions, with_shortcuts)
-    };
-    assert!(
-        with_shortcuts < actions.len() || !HAS_THEMES,
-        "some action has no shortcut by default"
-    );
-
-    // `ctrl-alt-f1`, …, `ctrl-alt-f35`, `ctrl-alt-shift-f1`, …
-    let keys: Vec<String> = ["ctrl-alt", "ctrl-alt-shift", "ctrl-shift"]
-        .iter()
-        .flat_map(|modifiers| (1..=35).map(move |number| format!("{modifiers}-f{number}")))
-        .collect();
-    assert!(actions.len() <= keys.len(), "more keys are needed");
-    let file: String = actions
-        .iter()
-        .zip(&keys)
-        .map(|(action, keys)| user_binding(keys, &action.id))
-        .collect();
-    let with_file = || {
-        let profile = Profile::new();
-        std::fs::write(profile.keymap(), &file).unwrap();
-        profile
-    };
-    let places = Places::new(cx);
-    for (action, keys) in actions.iter().zip(&keys) {
-        for place in places.of_action(action) {
-            // With the same file: the palette shows its shortcuts.
-            let expected = result_of(&action.id, place, &with_file(), cx);
-            let running = place.start(&with_file(), cx);
-            assert_eq!(running.app.keymap.keymap().problems(), []);
-            running.press(keys);
-            let what = format!("{keys} of {} in {place:?}", action.id);
-            assert_eq!(running.state(), expected, "{what}");
-        }
+impl Running {
+    /// What a user does to look for something else in the palette that is open.
+    fn replace_the_query(&self, query: &str) {
+        self.press("cmd-a");
+        self.input_at_once(query);
     }
 }
 
@@ -274,14 +412,18 @@ fn ar1_without_a_plugin_its_actions_are_not_in_the_palette(cx: &mut TestAppConte
     let plugins: BTreeSet<_> = all.iter().map(|action| &action.plugin).collect();
     // The palette itself belongs to `ui`, the tabs to `editor`: neither is a plugin that may be missing.
     let is_core = |plugin: &&&String| ["ui", "editor"].contains(&plugin.as_str());
-    for plugin in plugins.into_iter().filter(|plugin| !is_core(&plugin)) {
+    let plugins: Vec<_> = plugins
+        .into_iter()
+        .filter(|plugin| !is_core(&plugin))
+        .collect();
+    in_threads(cx, &plugins, |plugin, cx| {
         let running = Profile::new().start(cx);
         let is_found = |action: &Action| running.found_from_the_top().contains(&action.title);
         let (gone, left): (Vec<_>, Vec<_>) =
-            all.iter().partition(|action| action.plugin == *plugin);
+            all.iter().partition(|action| action.plugin == **plugin);
         // While the palette shows one of them.
         running.open_palette();
-        running.type_text(&gone[0].title);
+        running.input_at_once(&gone[0].title);
         assert!(is_found(gone[0]), "{}", gone[0].id);
         running.app.registry.unregister(plugin).unwrap();
         running.settle();
@@ -289,17 +431,17 @@ fn ar1_without_a_plugin_its_actions_are_not_in_the_palette(cx: &mut TestAppConte
         running.press("escape");
         assert!(!running.is_palette_open());
 
+        running.open_palette();
         for (actions, is_there) in [(gone, false), (left, true)] {
             for action in actions {
-                running.open_palette();
-                running.type_text(&action.title);
+                running.without_frames(|| running.replace_the_query(&action.title));
                 assert_eq!(is_found(action), is_there, "{} without {plugin}", action.id);
-                running.press("escape");
             }
         }
+        running.press("escape");
         running.open_file(FILE);
         assert!(running.tab(FILE).is_some(), "without {plugin}");
         assert!(running.context().contains("editor"));
         assert_eq!(running.messages(), [""; 0], "without {plugin}");
-    }
+    });
 }
