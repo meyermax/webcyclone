@@ -10,9 +10,11 @@ mod diagnostic_styles;
 pub(crate) use diagnostic_styles::*;
 
 #[cfg(feature = "tree-sitter")]
+mod background_parse;
+#[cfg(feature = "tree-sitter")]
 mod input_adapter;
 #[cfg(feature = "tree-sitter")]
-pub(crate) use input_adapter::input_highlighter_factory;
+pub(crate) use input_adapter::{input_highlighter_factory, read_input_highlighter};
 #[cfg(feature = "tree-sitter")]
 pub use input_adapter::read_syntax_highlighter;
 

@@ -1,3 +1,4 @@
+// Changed by The WebCyclone Authors, see third_party/README.md.
 use std::rc::Rc;
 
 #[cfg(feature = "tree-sitter")]
@@ -112,6 +113,34 @@ impl SyntaxContextProvider for TreeSitterSyntaxContext {
         let Some((_, Some(tree))) = cached.as_ref() else {
             return gpui_base::input::SyntaxContext::Code;
         };
+        Self::context_in(tree, text, offset)
+    }
+
+    /// Read the tree of the highlighter instead of parsing the text. It is behind the text for a
+    /// moment after an edit: then it has only been moved by the edit.
+    fn context_with_highlighter(
+        &self,
+        text: &Rope,
+        offset: usize,
+        highlighter: &dyn gpui_base::input::InputHighlighter,
+    ) -> gpui_base::input::SyntaxContext {
+        let offset = offset.min(text.len());
+        crate::highlighter::read_input_highlighter(highlighter, |highlighter| {
+            let tree = highlighter.tree()?;
+            Some(Self::context_in(tree, text, offset))
+        })
+        .flatten()
+        .unwrap_or_else(|| self.context_at(text, offset))
+    }
+}
+
+#[cfg(feature = "tree-sitter")]
+impl TreeSitterSyntaxContext {
+    fn context_in(
+        tree: &tree_sitter::Tree,
+        text: &Rope,
+        offset: usize,
+    ) -> gpui_base::input::SyntaxContext {
         let mut node = tree.root_node().descendant_for_byte_range(offset, offset);
         // At the very end the range may match nothing; try the last byte.
         if node.is_none() && offset > 0 {

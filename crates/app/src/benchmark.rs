@@ -478,3 +478,59 @@ impl Random {
         Duration::from_micros(state % (micros + 1))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::{
+        AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
+        TestAppContext, Window, WindowOptions,
+        component::input::{Editor, EditorState},
+        div,
+        test::TestWindowExt as _,
+    };
+
+    use super::is_highlighted;
+
+    struct Root(Entity<EditorState>);
+
+    impl Render for Root {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(Editor::new(&self.0).size_full())
+        }
+    }
+
+    /// The application in the test parses as fast as it draws, so the frames do not tell this apart.
+    #[gpui_kit::test]
+    fn qa1_a_file_is_highlighted_when_its_tree_is_the_one_of_its_text(cx: &mut TestAppContext) {
+        let large = "const value = 1;\n".repeat(300 * 1024 / 17);
+        for (text, is_parsed_at_once) in [("", true), ("const a = 1;\n", true), (&large, false)] {
+            let (text, length) = (text.to_owned(), text.len());
+            let (window, root) = cx.update(|cx| {
+                gpui_kit::init(cx);
+                gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                    let editor = cx.new(|cx| {
+                        EditorState::new(window, cx)
+                            .language("typescript")
+                            .default_value(text)
+                    });
+                    cx.new(|_| Root(editor))
+                })
+                .expect("the window opens")
+            });
+            let editor = cx.read(|cx| root.read(cx).0.clone());
+            let highlighted = |cx: &TestAppContext| cx.read(|cx| is_highlighted(editor.read(cx)));
+            let draw = |cx: &mut TestAppContext| {
+                let drawn = cx.update_window(window, |_, window, cx| window.render_frame(cx));
+                drawn.expect("the window is open");
+            };
+            draw(cx);
+            assert_eq!(highlighted(cx), is_parsed_at_once, "{length}");
+            cx.run_until_parked();
+            cx.executor()
+                .advance_clock(std::time::Duration::from_secs(1));
+            cx.run_until_parked();
+            draw(cx);
+            assert!(highlighted(cx));
+        }
+    }
+}

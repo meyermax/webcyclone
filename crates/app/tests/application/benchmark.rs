@@ -131,12 +131,13 @@ fn qa1_an_empty_file_is_typed_in_too(cx: &mut TestAppContext) {
     assert_eq!(benchmark.text(), TYPED);
 }
 
-/// The frame with the text is the first one that has it; the colours may come later.
+/// The frame with the text is the first one that has it; the colours come with it or later. Here a parse
+/// ends between two frames, in the application it takes a while: when a file counts as highlighted is
+/// tested in `webcyclone_app::benchmark`.
 #[gpui_kit::test]
 fn qa1_opening_is_measured_to_the_text_and_to_its_colours(cx: &mut TestAppContext) {
-    // Too large to be parsed at once.
     let large = SOURCE.repeat(300 * 1024 / SOURCE.len());
-    for (text, is_later) in [(SOURCE, None), (large.as_str(), Some(true))] {
+    for text in [SOURCE, large.as_str()] {
         let benchmark = start(text, "open:src/typed.ts", cx);
         benchmark.frame();
         assert_eq!(*benchmark.said.borrow(), []);
@@ -150,10 +151,7 @@ fn qa1_opening_is_measured_to_the_text_and_to_its_colours(cx: &mut TestAppContex
         else {
             panic!("{said:?}");
         };
-        assert!(text <= highlighting);
-        if let Some(is_later) = is_later {
-            assert_eq!(text < highlighting, is_later, "{said:?}");
-        }
+        assert!(text <= highlighting, "{said:?}");
         assert!(benchmark.running.messages().is_empty());
     }
 }

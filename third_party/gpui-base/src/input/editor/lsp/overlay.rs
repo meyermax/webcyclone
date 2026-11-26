@@ -1,3 +1,4 @@
+// Changed by The WebCyclone Authors, see third_party/README.md.
 use super::*;
 use crate::input::EditorMode;
 use std::ops::Range;
@@ -11,6 +12,8 @@ pub struct CompletionMenuState {
     pub query: String,
     pub items: Vec<CompletionItem>,
     revision: u64,
+    pub(super) origin: Option<std::rc::Rc<super::refine::Origin>>,
+    pub(super) closed_by_this_edit: bool,
 }
 
 impl CompletionMenuState {
@@ -79,6 +82,7 @@ impl InputBaseState<EditorMode> {
         self.extras.context_menu_content.completion.items = items;
         self.extras.context_menu_content.completion.open =
             !self.extras.context_menu_content.completion.items.is_empty();
+        self.completions_arrived();
         self.extras.context_menu_content.completion.bump();
         cx.notify();
     }
@@ -171,22 +175,21 @@ impl InputBaseState<EditorMode> {
         cx: &mut Context<Self>,
     ) {
         let mut range = fallback_range;
+        range.end = self.completion_word_end(range.end);
         let mut new_text = item.label.clone();
         if let Some(edit) = item.text_edit.as_ref() {
             match edit {
                 lsp_types::CompletionTextEdit::Edit(edit) => {
                     new_text.clone_from(&edit.new_text);
-                    range = self.text.position_to_offset(&edit.range.start)
-                        ..self.text.position_to_offset(&edit.range.end);
+                    range = self.completion_edit_range(&edit.range);
                 }
                 lsp_types::CompletionTextEdit::InsertAndReplace(edit) => {
                     new_text.clone_from(&edit.new_text);
-                    range = self.text.position_to_offset(&edit.replace.start)
-                        ..self.text.position_to_offset(&edit.replace.end);
+                    range = self.completion_edit_range(&edit.replace);
                 }
             }
         } else if let Some(insert_text) = item.insert_text.as_ref() {
-            new_text.clone_from(insert_text);
+            new_text = self.completion_insert_text(insert_text).to_owned();
             range = range.end..range.end;
         }
         self.completion_inserting = true;
