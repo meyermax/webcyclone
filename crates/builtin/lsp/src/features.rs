@@ -1,6 +1,5 @@
 //! The language provider (NAV-2): completion with the details of an item and the imports it adds, hover,
-//! signatures. The rest of the features is step 7; the manifest does not name them, so the core does not
-//! ask.
+//! signatures; the questions of step 7 go to [`crate::navigation`] and [`crate::prettier`].
 
 use std::future::poll_fn;
 use std::task::Poll;
@@ -21,7 +20,7 @@ use webcyclone_plugin_api::{
 };
 
 use crate::{
-    LastCompletion, Lsp, Outgoing, Waiting,
+    LastCompletion, Lsp, Outgoing, PROVIDER, Waiting,
     conversation::{range, request, text_edit},
     not_running, stale, sync, unexpected,
 };
@@ -233,7 +232,7 @@ impl Drop for Asked<'_> {
 }
 
 /// The word at a position: what a completion replaces. The server names it only for some items.
-fn word_at(text: &str, position: Position) -> Range {
+pub(crate) fn word_at(text: &str, position: Position) -> Range {
     let lines = Lines::new(text);
     let at = lines.offset(text, position);
     let start = text[..at].trim_end_matches(is_part_of_a_name).len();
@@ -439,63 +438,97 @@ impl LanguageHandler for Lsp {
     fn locate(
         &self,
         provider: String,
-        _place: Place,
-        _target: Target,
+        place: Place,
+        target: Target,
     ) -> BoxFuture<'_, Result<Vec<Location>, ApiError>> {
-        Box::pin(async move { Err(unexpected(&provider)) })
+        Box::pin(async move {
+            self.the_server(&provider)?;
+            self.locate_at(place, target).await
+        })
     }
 
     fn prepare_rename(
         &self,
         provider: String,
-        _place: Place,
+        place: Place,
     ) -> BoxFuture<'_, Result<Option<RenameCheck>, ApiError>> {
-        Box::pin(async move { Err(unexpected(&provider)) })
+        Box::pin(async move {
+            self.the_server(&provider)?;
+            self.prepare_rename_at(place).await
+        })
     }
 
     fn rename(
         &self,
         provider: String,
-        _place: Place,
-        _new_name: String,
+        place: Place,
+        new_name: String,
     ) -> BoxFuture<'_, Result<RenameAnswer, ApiError>> {
-        Box::pin(async move { Err(unexpected(&provider)) })
+        Box::pin(async move {
+            self.the_server(&provider)?;
+            self.rename_at(place, new_name).await
+        })
     }
 
     fn code_actions(
         &self,
         provider: String,
-        _document: Document,
-        _range: Range,
-        _kind: Option<CodeActionKind>,
+        document: Document,
+        range: Range,
+        kind: Option<CodeActionKind>,
     ) -> BoxFuture<'_, Result<Vec<CodeAction>, ApiError>> {
-        Box::pin(async move { Err(unexpected(&provider)) })
+        Box::pin(async move {
+            self.the_server(&provider)?;
+            self.actions_at(document, range, kind).await
+        })
     }
 
     fn resolve_code_action(
         &self,
         provider: String,
-        _document: Document,
-        _data: String,
+        document: Document,
+        data: String,
     ) -> BoxFuture<'_, Result<Vec<DocumentEdits>, ApiError>> {
-        Box::pin(async move { Err(unexpected(&provider)) })
+        Box::pin(async move {
+            self.the_server(&provider)?;
+            self.resolve_action(document, data).await
+        })
     }
 
     fn format(
         &self,
         provider: String,
-        _document: Document,
-        _range: Option<Range>,
+        document: Document,
+        range: Option<Range>,
     ) -> BoxFuture<'_, Result<Option<Vec<TextEdit>>, ApiError>> {
-        Box::pin(async move { Err(unexpected(&provider)) })
+        Box::pin(async move {
+            match provider.as_str() {
+                crate::PRETTIER => self.prettier(document, range).await,
+                PROVIDER => self.format_of(document, range).await,
+                _ => Err(unexpected(&provider)),
+            }
+        })
     }
 
     fn document_symbols(
         &self,
         provider: String,
-        _document: Document,
+        document: Document,
     ) -> BoxFuture<'_, Result<Vec<DocumentSymbol>, ApiError>> {
-        Box::pin(async move { Err(unexpected(&provider)) })
+        Box::pin(async move {
+            self.the_server(&provider)?;
+            self.symbols_of(document).await
+        })
+    }
+}
+
+impl Lsp {
+    /// The provider of the server: the one of Prettier only formats.
+    fn the_server(&self, provider: &str) -> Result<(), ApiError> {
+        match provider {
+            PROVIDER => Ok(()),
+            _ => Err(unexpected(provider)),
+        }
     }
 }
 

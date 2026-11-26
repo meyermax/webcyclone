@@ -35,14 +35,20 @@ use webcyclone_plugin_api::{
     processes::Process,
     project::ProjectEvent,
     project_handler::ProjectHandler,
+    search::{SearchKind, SearchSource},
+    settings::Setting,
     status_bar::{Side, StatusItem},
+    values::{Value as SettingValue, ValueKind},
 };
 
 mod conversation;
+mod diagnostics;
 mod features;
 mod framing;
 mod glob;
 mod locate;
+mod navigation;
+mod prettier;
 mod status;
 mod sync;
 mod uri;
@@ -50,6 +56,10 @@ mod uri;
 use glob::Glob;
 
 const PROVIDER: &str = "lsp.typescript";
+/// The formatting of Prettier of the project, asked before the server (ED-6).
+const PRETTIER: &str = "lsp.prettier";
+/// The symbols of the project for Search Everywhere (NAV-6).
+const SYMBOLS: &str = "lsp.symbols";
 const STATUS: &str = "lsp.status";
 const CONVERSATION: &str = "lsp.conversation";
 const INSTALLATION: &str = "lsp.installation";
@@ -160,6 +170,7 @@ pub fn plugin(host: Host) -> Plugin {
             document_handler: Some(lsp.clone()),
             project_handler: Some(lsp.clone()),
             language_handler: Some(lsp.clone()),
+            search_handler: Some(lsp.clone()),
             background_handler: Some(lsp),
             ..Handlers::default()
         },
@@ -174,10 +185,53 @@ fn contributions() -> Vec<Contribution> {
         }
         .into(),
         ProjectListener { file_changes: true }.into(),
+        // Asked first: Prettier of a trusted project formats, otherwise the server (docs/decisions/0033).
+        LanguageProvider {
+            id: PRETTIER.into(),
+            languages: languages(),
+            features: vec![Feature::Formatting],
+            completion_triggers: Vec::new(),
+            signature_triggers: Vec::new(),
+        }
+        .into(),
+        SearchSource {
+            id: SYMBOLS.into(),
+            kind: SearchKind::Symbols,
+        }
+        .into(),
+        BackgroundTask {
+            id: diagnostics::DIAGNOSTICS.into(),
+            at_start: false,
+        }
+        .into(),
+        Process {
+            id: prettier::PRETTIER_PROCESS.into(),
+        }
+        .into(),
+        Setting {
+            key: prettier::NODE.into(),
+            kind: ValueKind::Text,
+            default: SettingValue::Text(String::new()),
+            description_key: "settings.node".into(),
+            choices: Vec::new(),
+        }
+        .into(),
         LanguageProvider {
             id: PROVIDER.into(),
             languages: languages(),
-            features: vec![Feature::Completion, Feature::Hover, Feature::Signatures],
+            features: vec![
+                Feature::Completion,
+                Feature::Hover,
+                Feature::Signatures,
+                Feature::Declaration,
+                Feature::Implementation,
+                Feature::TypeDefinition,
+                Feature::Usages,
+                Feature::Rename,
+                Feature::CodeActions,
+                Feature::Formatting,
+                Feature::DocumentSymbols,
+            ],
             // The ones of the server without the space and `*`: those would ask after every space and in
             // every product (docs/decisions/0025).
             completion_triggers: [".", "\"", "'", "`", "/", "@", "<", "#"]
@@ -335,6 +389,26 @@ pub(crate) struct State {
     failures: u32,
     /// What the user is told about the server.
     shown: status::Shown,
+    /// Who waits for the server to answer `initialize`.
+    ready_wakers: Vec<Waker>,
+    /// The server was given a file of every `tsconfig.json` of the project: its symbols and usages are
+    /// known before a file is open (docs/plans/stage-2/api-guide.md).
+    loaded: bool,
+    /// What the server said is wrong with each open document, as it said it, with the version.
+    diagnostics: BTreeMap<String, (u32, Vec<Value>)>,
+    /// The code actions of the last answer, with the versions the server had then.
+    actions: Actions,
+    /// The pull of the diagnostics (NAV-5).
+    pull: diagnostics::Pull,
+}
+
+/// The code actions of the last answer to `code-actions`: `data` is the number of the answer and the
+/// index of the action.
+#[derive(Default)]
+pub(crate) struct Actions {
+    answer: u64,
+    actions: Vec<Value>,
+    versions: BTreeMap<String, u32>,
 }
 
 #[derive(Clone)]
@@ -431,11 +505,13 @@ impl DocumentHandler for Lsp {
             match event {
                 DocumentEvent::Opened(document) => {
                     self.opened(&document);
+                    self.pull_diagnostics();
                     // The first document starts the server.
                     self.talk()
                 }
                 DocumentEvent::Changed(change) => {
                     self.changed(change);
+                    self.pull_diagnostics();
                     Ok(())
                 }
                 DocumentEvent::IndentationChanged(_) => Ok(()),
@@ -445,6 +521,7 @@ impl DocumentHandler for Lsp {
                 }
                 DocumentEvent::Closed(path) => {
                     self.closed(&path);
+                    self.forget_diagnostics(&path);
                     Ok(())
                 }
                 DocumentEvent::Lost => {
@@ -478,6 +555,7 @@ impl BackgroundHandler for Lsp {
             match task.as_str() {
                 CONVERSATION => self.conversation().await,
                 INSTALLATION => self.install().await,
+                diagnostics::DIAGNOSTICS => self.pull().await,
                 _ => Err(unexpected(&task)),
             }
         })

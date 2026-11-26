@@ -5,12 +5,20 @@ use std::path::Path;
 mod assist;
 mod completion;
 mod popup;
+mod tools;
+mod windows;
 
 pub use assist::{
     Assist, COMPLETE, COMPLETE_WHILE_TYPING, COMPLETION_DOCUMENTATION_ID, COMPLETION_LIST_ID,
-    PARAMETER_INFO, QUICK_DOCUMENTATION, SIGNATURE_ID, assist, keys, of as assist_of,
+    FIND_USAGES, FORMAT_ON_SAVE, GO_TO_DECLARATION, GO_TO_IMPLEMENTATION, GO_TO_TYPE_DECLARATION,
+    NEXT_ERROR, OPTIMIZE_IMPORTS, PARAMETER_INFO, PREVIOUS_ERROR, QUICK_DOCUMENTATION, REFORMAT,
+    RENAME, SHOW_ERROR_DESCRIPTION, SHOW_INTENTIONS, SHOW_USAGES, SIGNATURE_ID, assist, keys,
+    of as assist_of,
 };
 pub(crate) use assist::{add_commands, contributions, is_command};
+pub(crate) use tools::save;
+pub use tools::{NOTE_ID, PICK_ID, RENAME_ID};
+pub use windows::{FIND_WINDOW, PROBLEMS_WINDOW, TOGGLE_FIND, TOGGLE_PROBLEMS, connect_language};
 
 /// No highlighting.
 const PLAIN_TEXT: &str = "text";

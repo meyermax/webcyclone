@@ -194,12 +194,21 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
     cx.on_app_quit(move |_| quitting.quit()).detach();
 
     let (ui, main_thread) = webcyclone_ui::plugin(registry.clone(), settings.clone());
-    let editor = webcyclone_editor::plugin(
+    let mut editor = webcyclone_editor::plugin(
         project.clone(),
         calls.clone(),
         runtime.clone(),
         settings.clone(),
         messages.clone(),
+    );
+    // NAV-3, NAV-5: Find Usages and Problems of the editor (docs/decisions/0033).
+    let diagnostics = services.diagnostics.clone();
+    webcyclone_editor::connect_language(
+        &mut editor,
+        diagnostics,
+        tool_windows.clone(),
+        runtime.clone(),
+        cx,
     );
     let documents = editor.documents.clone();
     let (app, quit_requests) = plugin::plugin();

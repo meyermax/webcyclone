@@ -353,7 +353,11 @@ fn nav6_the_symbols_come_from_a_source_of_a_plugin(cx: &mut TestAppContext) {
     running.type_text("user");
     assert_eq!(rows(&running, SEARCH_EVERYWHERE_ID), [""; 0]);
     let note = label_of(&running, SEARCH_NOTE_ID).unwrap_or_default();
-    assert!(note.contains("language server"), "{note}");
+    // The language server is the source (step 7); this project is not one of TypeScript.
+    match crate::support::HAS_LSP {
+        true => assert_eq!(note, "Nothing found"),
+        false => assert!(note.contains("language server"), "{note}"),
+    }
     running.press("escape");
 
     register_symbols(&running);

@@ -154,9 +154,30 @@ fn ui1_every_binding_of_the_default_keymaps_runs_an_action_of_the_registry(
         let keymap = keymap_on(platform, &registry, cx);
         assert_eq!(keymap.problems(), [], "{platform:?}");
         assert_eq!(keymap.conflicts(), [], "{platform:?}");
-        assert_eq!(keymap.clashes(), [], "{platform:?}");
+        let clashes = keymap.clashes().iter();
+        let clashes: Vec<(String, &str)> = clashes
+            .map(|clash| {
+                (
+                    clash.binding.keys.to_string(),
+                    clash.binding.command.as_str(),
+                )
+            })
+            .collect();
+        let known = KNOWN_CLASHES.iter().filter(|(on, _, _)| *on == platform);
+        let known: Vec<(String, &str)> = known
+            .map(|(_, keys, command)| ((*keys).to_owned(), *command))
+            .collect();
+        assert_eq!(clashes, known, "{platform:?}");
     }
 }
+
+/// Shortcuts of the reference that the system takes: they stay, the keymap window shows the clash
+/// (docs/decisions/0031).
+const KNOWN_CLASHES: [(Platform, &str, &str); 3] = [
+    (Platform::Macos, "alt-enter", "editor.show-intentions"),
+    (Platform::Linux, "ctrl-alt-f7", "editor.show-usages"),
+    (Platform::Linux, "ctrl-alt-l", "editor.reformat"),
+];
 
 /// Every action of the registry has a shortcut on every platform, except the listed ones.
 #[gpui_kit::test]
@@ -231,8 +252,8 @@ fn ui1_every_action_of_the_registry_has_a_shortcut_on_every_platform(cx: &mut Te
 fn ui1_the_shortcuts_that_wait_for_their_actions_are_known(cx: &mut TestAppContext) {
     let registry = registry(cx);
     let pending = pending();
-    // Step 8 took the four actions of search, step 6 the three of the editor.
-    assert!(pending.len() >= 70, "{}", pending.len());
+    // Step 8 took the four actions of search, step 6 the three of the editor, step 7 fourteen.
+    assert!(pending.len() >= 55, "{}", pending.len());
     let mut commands = BTreeSet::new();
     for entry in &pending {
         let command = &entry.command;

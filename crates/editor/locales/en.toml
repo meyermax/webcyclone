@@ -11,8 +11,21 @@ reload_from_disk = "Reload from Disk"
 complete = "Basic Completion"
 parameter_info = "Parameter Info"
 quick_documentation = "Quick Documentation"
+go_to_declaration = "Go to Declaration"
+go_to_implementation = "Go to Implementation"
+go_to_type_declaration = "Go to Type Declaration"
+find_usages = "Find Usages"
+show_usages = "Show Usages"
+rename = "Rename…"
+show_intentions = "Show Context Actions"
+optimize_imports = "Optimize Imports"
+reformat = "Reformat Code"
+next_error = "Next Highlighted Error"
+previous_error = "Previous Highlighted Error"
+show_error_description = "Show Error Description"
 
 [settings]
+format_on_save = "Format the document with Save and Save All"
 complete_while_typing = "Show the completion list while a name or a trigger character is typed"
 autosave = "Save the documents when the window loses the focus and when their tab is left or closed"
 
@@ -31,3 +44,26 @@ cancel = "Cancel"
 
 [assist]
 overload = "%{number} of %{count}"
+
+[tools]
+declaration = "Declaration"
+implementation = "Implementations"
+type_declaration = "Type Declaration"
+usages = "Usages"
+nothing = "%{what}: nothing found"
+no_usages = "No usages of %{name} found"
+nothing_to_rename = "There is nothing to rename here"
+rename_title = "New name"
+rename_stale = "The files changed meanwhile: nothing was renamed. Rename again."
+actions = "Context Actions"
+no_actions = "No actions here"
+imports_in_order = "The imports are in order"
+action_stale = "The file changed meanwhile: the action was not made. Try again."
+no_problems = "No errors or warnings"
+no_problem_here = "No problem at the caret"
+
+[windows]
+find = "Find"
+problems = "Problems"
+usages_summary = "%{count} usages of %{name} in %{files} files"
+problems_summary = "%{errors} errors, %{warnings} warnings, %{infos} infos"

@@ -1,0 +1,494 @@
+//! The tool windows Find (the usages of Find Usages, NAV-3) and Problems (NAV-5), contributed by the plugin
+//! `editor` of the core: the core asks the providers (`Calls::locate`) and keeps the diagnostics
+//! (`DiagnosticsStore`), so the windows are its own, for every language (docs/decisions/0021, 0033). The
+//! plugin `lsp` only answers.
+
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex, PoisonError},
+};
+
+use gpui_kit::{App, Global};
+use rust_i18n::t;
+use webcyclone_core::{
+    Calls, DiagnosticsStore, Runtime,
+    api::{
+        BoxFuture,
+        commands::{Argument, Command},
+        diagnostics::{Diagnostic, Severity},
+        documents::Documents as _,
+        errors::ApiError,
+        icons::{ActionIcon, Icon},
+        languages::Location,
+        manifest::Contribution,
+        positions::{self, Lines},
+        text::{Position, Span},
+        tool_window_handler::ToolWindowHandler,
+        tool_windows::{
+            ContentKind, ListItem, Location as Place, ToolWindow, ToolWindowEvent, ToolWindows,
+            TreeNode,
+        },
+        values::Value,
+    },
+    documents::DocumentService,
+};
+use webcyclone_ui::commands;
+
+use crate::plugin::{EditorPlugin, OPEN_FILE};
+
+/// The window of what Find Usages found.
+pub const FIND_WINDOW: &str = "editor.find";
+/// The window of the problems of the open documents.
+pub const PROBLEMS_WINDOW: &str = "editor.problems";
+/// Shows and hides the windows.
+pub const TOGGLE_FIND: &str = "editor.toggle-find";
+pub const TOGGLE_PROBLEMS: &str = "editor.toggle-problems";
+
+/// The ids of the nodes: what is shown and what an Enter opens.
+const SUMMARY: &str = "summary";
+const FILE: &str = "file:";
+const USAGE: &str = "usage:";
+const PROBLEM: &str = "problem:";
+
+/// What Find Usages found last.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Usages {
+    /// The name that was looked for.
+    pub name: String,
+    pub locations: Vec<Location>,
+}
+
+/// What the windows and the assistants share.
+pub(crate) struct Shared {
+    pub calls: Calls,
+    pub documents: DocumentService,
+    pub diagnostics: DiagnosticsStore,
+    pub tool_windows: Arc<dyn ToolWindows>,
+    pub runtime: Arc<dyn Runtime>,
+    usages: Mutex<Usages>,
+}
+
+impl Shared {
+    pub(crate) fn set_usages(&self, usages: Usages) {
+        *self.usages.lock().unwrap_or_else(PoisonError::into_inner) = usages;
+        let _ = self.tool_windows.refresh(FIND_WINDOW.into(), None);
+        let _ = self.tool_windows.show(FIND_WINDOW.into(), true);
+    }
+
+    pub(crate) fn usages(&self) -> Usages {
+        self.usages
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Opens a place in the editor: the command of the core, on the thread that draws.
+    pub(crate) fn open(&self, location: &Location) {
+        let call = self.calls.run_command(OPEN_FILE, open_arguments(location));
+        if let Ok(call) = call {
+            self.runtime.spawn(Box::pin(async move {
+                let _ = call.await;
+            }));
+        }
+    }
+}
+
+/// The services of the language of the window, once the application connected them.
+pub(crate) struct Connected(pub Arc<Shared>);
+
+impl Global for Connected {}
+
+pub(crate) fn connected(cx: &App) -> Option<Arc<Shared>> {
+    cx.try_global::<Connected>()
+        .map(|connected| connected.0.clone())
+}
+
+/// What the application gives the editor for the language: the diagnostics of the core and the tool
+/// windows. Before the plugins are registered, so that the windows have their handler.
+pub fn connect_language(
+    editor: &mut EditorPlugin,
+    diagnostics: DiagnosticsStore,
+    tool_windows: Arc<dyn ToolWindows>,
+    runtime: Arc<dyn Runtime>,
+    cx: &mut App,
+) {
+    let shared = Arc::new(Shared {
+        calls: editor.window.calls.clone(),
+        documents: editor.documents.clone(),
+        diagnostics: diagnostics.clone(),
+        tool_windows: tool_windows.clone(),
+        runtime: runtime.clone(),
+        usages: Mutex::default(),
+    });
+    // The windows come with their handler, so a plugin `editor` without them stays whole.
+    editor.plugin.manifest.contributions.extend(contributions());
+    editor.plugin.handlers.tool_window_handler = Some(Arc::new(Windows(shared.clone())));
+    cx.set_global(Connected(shared));
+    // Problems follows the store; the core joins the refreshes and asks while the window is shown.
+    let mut updates = diagnostics.subscribe();
+    runtime.spawn(Box::pin(async move {
+        while updates.next().await.is_some() {
+            let _ = tool_windows.refresh(PROBLEMS_WINDOW.into(), None);
+        }
+    }));
+    for (id, window) in [
+        (TOGGLE_FIND, FIND_WINDOW),
+        (TOGGLE_PROBLEMS, PROBLEMS_WINDOW),
+    ] {
+        let command = move |_, _: &mut gpui_kit::Window, cx: &mut App| match connected(cx) {
+            Some(shared) => shared.tool_windows.toggle(window.into()),
+            None => Ok(()),
+        };
+        commands::add_main_thread_command(id, command, cx);
+    }
+}
+
+/// The windows and their commands, in the manifest of the editor once the language is connected.
+fn contributions() -> Vec<Contribution> {
+    let window = |id: &str, title_key: &str, icon, toggle: &str| {
+        ToolWindow {
+            id: id.into(),
+            title_key: title_key.into(),
+            location: Place::Bottom,
+            icon: Some(Icon::Action(icon)),
+            toggle_command: toggle.into(),
+            content: ContentKind::Tree,
+            open_at_start: false,
+        }
+        .into()
+    };
+    let command = |id: &str, title_key: &str| {
+        Command {
+            id: id.into(),
+            title_key: title_key.into(),
+            condition: None,
+            parameters: Vec::new(),
+        }
+        .into()
+    };
+    vec![
+        window(FIND_WINDOW, "windows.find", ActionIcon::Find, TOGGLE_FIND),
+        window(
+            PROBLEMS_WINDOW,
+            "windows.problems",
+            ActionIcon::Problems,
+            TOGGLE_PROBLEMS,
+        ),
+        command(TOGGLE_FIND, "windows.find"),
+        command(TOGGLE_PROBLEMS, "windows.problems"),
+    ]
+}
+
+pub(crate) fn is_command(id: &str) -> bool {
+    [TOGGLE_FIND, TOGGLE_PROBLEMS].contains(&id)
+}
+
+/// The arguments of `editor.open-file` that select a place.
+pub(crate) fn open_arguments(location: &Location) -> Vec<Argument> {
+    let number = |value: u32| Value::Integer(i64::from(value));
+    vec![
+        Argument::new("path", location.path.as_str()),
+        Argument::new("line", number(location.range.start.line)),
+        Argument::new("character", number(location.range.start.character)),
+        Argument::new("end-line", number(location.range.end.line)),
+        Argument::new("end-character", number(location.range.end.character)),
+    ]
+}
+
+struct Windows(Arc<Shared>);
+
+impl ToolWindowHandler for Windows {
+    fn tree_children(
+        &self,
+        window: String,
+        parent: Option<String>,
+    ) -> BoxFuture<'_, Result<Vec<TreeNode>, ApiError>> {
+        Box::pin(async move {
+            match (window.as_str(), parent) {
+                (FIND_WINDOW, None) => Ok(found_files(&self.0.usages())),
+                (FIND_WINDOW, Some(parent)) => {
+                    let Some(path) = parent.strip_prefix(FILE) else {
+                        return Ok(Vec::new());
+                    };
+                    let text = self
+                        .0
+                        .documents
+                        .read(path.to_owned())
+                        .await
+                        .unwrap_or_default();
+                    Ok(usages_in(&self.0.usages(), path, &text))
+                }
+                (PROBLEMS_WINDOW, None) => Ok(problem_files(&problems(&self.0.diagnostics))),
+                (PROBLEMS_WINDOW, Some(parent)) => {
+                    let all = problems(&self.0.diagnostics);
+                    let path = parent.strip_prefix(FILE).unwrap_or_default();
+                    Ok(problems_in(&all, path))
+                }
+                _ => Err(unexpected(&window)),
+            }
+        })
+    }
+
+    fn list_items(&self, window: String) -> BoxFuture<'_, Result<Vec<ListItem>, ApiError>> {
+        Box::pin(async move { Err(unexpected(&window)) })
+    }
+
+    fn text(&self, window: String) -> BoxFuture<'_, Result<String, ApiError>> {
+        Box::pin(async move { Err(unexpected(&window)) })
+    }
+
+    fn event(&self, window: String, event: ToolWindowEvent) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async move {
+            let ToolWindowEvent::Activated(node) = event else {
+                return Ok(());
+            };
+            let location = match window.as_str() {
+                FIND_WINDOW => node
+                    .strip_prefix(USAGE)
+                    .and_then(|number| number.parse::<usize>().ok())
+                    .and_then(|number| self.0.usages().locations.get(number).cloned()),
+                PROBLEMS_WINDOW => node.strip_prefix(PROBLEM).and_then(problem_place),
+                _ => None,
+            };
+            let location = location.or_else(|| {
+                let path = node.strip_prefix(FILE)?;
+                let start = Position::new(0, 0);
+                Some(Location {
+                    path: path.to_owned(),
+                    range: webcyclone_core::api::text::Range::new(start, start),
+                })
+            });
+            if let Some(location) = location {
+                self.0.open(&location);
+            }
+            Ok(())
+        })
+    }
+}
+
+fn unexpected(window: &str) -> ApiError {
+    ApiError {
+        code: "editor.unexpected-call".into(),
+        place: format!("plugin editor, window {window}"),
+        message: "the window has no such content".into(),
+        expected: "a tree of the window Find or Problems".into(),
+        fix: "make the manifest and the handler agree".into(),
+    }
+}
+
+// Find.
+
+fn found_files(usages: &Usages) -> Vec<TreeNode> {
+    if usages.locations.is_empty() {
+        return Vec::new();
+    }
+    let mut counts = BTreeMap::<&str, usize>::new();
+    for usage in &usages.locations {
+        *counts.entry(&usage.path).or_default() += 1;
+    }
+    let summary = t!(
+        "windows.usages_summary",
+        name = usages.name,
+        count = usages.locations.len(),
+        files = counts.len()
+    );
+    let mut nodes = vec![TreeNode::new(SUMMARY, summary.as_ref())];
+    nodes.extend(counts.into_iter().map(|(path, count)| TreeNode {
+        detail: Some(count.to_string()),
+        icon: Some(Icon::File(path.into())),
+        expandable: true,
+        expanded: true,
+        ..TreeNode::new(format!("{FILE}{path}"), path)
+    }));
+    nodes
+}
+
+/// The lines of a file with what was found, the match marked.
+fn usages_in(usages: &Usages, path: &str, text: &str) -> Vec<TreeNode> {
+    let lines = Lines::new(text);
+    let numbered = usages.locations.iter().enumerate();
+    let in_file = numbered.filter(|(_, usage)| usage.path == path);
+    let nodes = in_file.map(|(number, usage)| {
+        let start = usage.range.start;
+        let line = lines.line(text, start.line as usize).unwrap_or_default();
+        let (label, shift) = trimmed(&text[line]);
+        let end = match usage.range.end.line == start.line {
+            true => usage.range.end.character,
+            false => positions::utf16_len(
+                &text[lines.line(text, start.line as usize).unwrap_or_default()],
+            ),
+        };
+        TreeNode {
+            matches: vec![Span {
+                start: start.character.saturating_sub(shift),
+                end: end.saturating_sub(shift),
+            }],
+            detail: Some(format!("{}:{}", start.line + 1, start.character + 1)),
+            ..TreeNode::new(format!("{USAGE}{number}"), label)
+        }
+    });
+    nodes.collect()
+}
+
+/// A line without the indentation before it and the line break after it, and how many UTF-16 units went.
+fn trimmed(line: &str) -> (&str, u32) {
+    let line = line.trim_end_matches(['\n', '\r']);
+    let label = line.trim_start();
+    (
+        label,
+        positions::utf16_len(&line[..line.len() - label.len()]),
+    )
+}
+
+// Problems.
+
+/// What the window shows: no hints, by file, in the order of the text.
+fn problems(store: &DiagnosticsStore) -> BTreeMap<String, Vec<Diagnostic>> {
+    let mut problems = BTreeMap::new();
+    for (path, published) in store.files() {
+        let mut found: Vec<Diagnostic> = published
+            .iter()
+            .flat_map(|published| published.diagnostics.iter().cloned())
+            .filter(|diagnostic| diagnostic.severity != Severity::Hint)
+            .collect();
+        if found.is_empty() {
+            continue;
+        }
+        found.sort_by_key(|diagnostic| {
+            (diagnostic.range.start, severity_order(diagnostic.severity))
+        });
+        problems.insert(path, found);
+    }
+    problems
+}
+
+fn severity_order(severity: Severity) -> u8 {
+    match severity {
+        Severity::Error => 0,
+        Severity::Warning => 1,
+        Severity::Information => 2,
+        Severity::Hint => 3,
+    }
+}
+
+fn problem_files(problems: &BTreeMap<String, Vec<Diagnostic>>) -> Vec<TreeNode> {
+    if problems.is_empty() {
+        return Vec::new();
+    }
+    let count = |severity| {
+        let all = problems.values().flatten();
+        all.filter(|diagnostic| diagnostic.severity == severity)
+            .count()
+    };
+    let summary = t!(
+        "windows.problems_summary",
+        errors = count(Severity::Error),
+        warnings = count(Severity::Warning),
+        infos = count(Severity::Information)
+    );
+    let mut nodes = vec![TreeNode::new(SUMMARY, summary.as_ref())];
+    nodes.extend(problems.iter().map(|(path, found)| TreeNode {
+        detail: Some(found.len().to_string()),
+        icon: Some(Icon::File(path.clone())),
+        expandable: true,
+        expanded: true,
+        ..TreeNode::new(format!("{FILE}{path}"), path.as_str())
+    }));
+    nodes
+}
+
+fn problems_in(problems: &BTreeMap<String, Vec<Diagnostic>>, path: &str) -> Vec<TreeNode> {
+    let found = problems.get(path).map(Vec::as_slice).unwrap_or_default();
+    let nodes = found.iter().map(|diagnostic| {
+        let start = diagnostic.range.start;
+        let message = diagnostic.message.lines().next().unwrap_or_default();
+        let source = match (&diagnostic.source, &diagnostic.code) {
+            (Some(source), Some(code)) => format!(" {source}({code})"),
+            _ => String::new(),
+        };
+        // Stable while the window is refreshed: the place and the text, not an index.
+        let id = format!(
+            "{PROBLEM}{path}|{}|{}|{}",
+            start.line,
+            start.character,
+            stable_hash(&diagnostic.message)
+        );
+        TreeNode {
+            detail: Some(format!(
+                "{}:{}{source}",
+                start.line + 1,
+                start.character + 1
+            )),
+            icon: Some(Icon::Severity(diagnostic.severity)),
+            ..TreeNode::new(id, message)
+        }
+    });
+    nodes.collect()
+}
+
+/// The place of a problem from the id of its node.
+fn problem_place(id: &str) -> Option<Location> {
+    let mut parts = id.rsplitn(4, '|');
+    let _hash = parts.next()?;
+    let character = parts.next()?.parse().ok()?;
+    let line = parts.next()?.parse().ok()?;
+    let path = parts.next()?;
+    let at = Position::new(line, character);
+    Some(Location {
+        path: path.to_owned(),
+        range: webcyclone_core::api::text::Range::new(at, at),
+    })
+}
+
+/// FNV-1a: the same in every run, unlike the hasher of the standard library.
+fn stable_hash(text: &str) -> u64 {
+    text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use webcyclone_core::api::text::Range;
+
+    fn at(line: u32, start: u32, end: u32, path: &str) -> Location {
+        Location {
+            path: path.into(),
+            range: Range::new(Position::new(line, start), Position::new(line, end)),
+        }
+    }
+
+    #[test]
+    fn nav3_a_usage_is_its_line_with_the_match_marked_in_utf16() {
+        let text = "const 😀 = 1;\n    приветствовать(😀);\n";
+        let usages = Usages {
+            name: "приветствовать".into(),
+            locations: vec![at(1, 4, 18, "a.ts"), at(0, 0, 5, "b.ts")],
+        };
+        let nodes = usages_in(&usages, "a.ts", text);
+        let [node] = &nodes[..] else {
+            panic!("{nodes:?}");
+        };
+        assert_eq!(node.label, "приветствовать(😀);");
+        assert_eq!(
+            node.matches,
+            [Span { start: 0, end: 14 }],
+            "after the indentation"
+        );
+        assert_eq!(node.detail.as_deref(), Some("2:5"));
+        assert_eq!(node.id, "usage:0");
+        let files = found_files(&usages);
+        let ids: Vec<&str> = files.iter().map(|node| node.id.as_str()).collect();
+        assert_eq!(ids, ["summary", "file:a.ts", "file:b.ts"]);
+        assert!(found_files(&Usages::default()).is_empty());
+    }
+
+    #[test]
+    fn nav5_the_place_of_a_problem_is_in_its_id() {
+        let id = format!("{PROBLEM}src/a|b.ts|3|7|{}", stable_hash("x"));
+        let place = problem_place(id.strip_prefix(PROBLEM).unwrap()).unwrap();
+        assert_eq!(place.path, "src/a|b.ts");
+        assert_eq!(place.range.start, Position::new(3, 7));
+    }
+}

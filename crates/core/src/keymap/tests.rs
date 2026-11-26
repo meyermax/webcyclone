@@ -771,6 +771,21 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
         "editor.complete",
         "editor.parameter-info",
         "editor.quick-documentation",
+        // The navigation and the edits (step 7 of stage 2).
+        "editor.go-to-declaration",
+        "editor.go-to-implementation",
+        "editor.go-to-type-declaration",
+        "editor.find-usages",
+        "editor.show-usages",
+        "editor.rename",
+        "editor.show-intentions",
+        "editor.optimize-imports",
+        "editor.reformat",
+        "editor.next-error",
+        "editor.previous-error",
+        "editor.show-error-description",
+        "editor.toggle-problems",
+        "editor.toggle-find",
     ];
     register(
         &registry,
@@ -790,6 +805,20 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
         "ctrl-space editor.complete",
         "ctrl-p editor.parameter-info",
         "ctrl-q editor.quick-documentation",
+        "ctrl-b editor.go-to-declaration",
+        "ctrl-alt-b editor.go-to-implementation",
+        "ctrl-shift-b editor.go-to-type-declaration",
+        "alt-f7 editor.find-usages",
+        "ctrl-alt-f7 editor.show-usages",
+        "shift-f6 editor.rename",
+        "alt-enter editor.show-intentions",
+        "ctrl-alt-o editor.optimize-imports",
+        "ctrl-alt-l editor.reformat",
+        "f2 editor.next-error",
+        "shift-f2 editor.previous-error",
+        "ctrl-f1 editor.show-error-description",
+        "alt-6 editor.toggle-problems",
+        "alt-3 editor.toggle-find",
     ];
     for (platform, expected) in [
         (
@@ -809,6 +838,21 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
                 "cmd-p editor.parameter-info",
                 "f1 editor.quick-documentation",
                 "ctrl-j editor.quick-documentation",
+                "cmd-b editor.go-to-declaration",
+                "alt-cmd-b editor.go-to-implementation",
+                "cmd-shift-b editor.go-to-type-declaration",
+                "ctrl-shift-b editor.go-to-type-declaration",
+                "alt-f7 editor.find-usages",
+                "alt-cmd-f7 editor.show-usages",
+                "shift-f6 editor.rename",
+                "alt-enter editor.show-intentions",
+                "ctrl-alt-o editor.optimize-imports",
+                "alt-cmd-l editor.reformat",
+                "f2 editor.next-error",
+                "shift-f2 editor.previous-error",
+                "cmd-f1 editor.show-error-description",
+                "cmd-6 editor.toggle-problems",
+                "cmd-3 editor.toggle-find",
             ][..],
         ),
         (Platform::Windows, windows_linux),
@@ -1007,9 +1051,18 @@ fn ui1_the_shortcuts_of_the_systems_are_known() {
     }
 }
 
-/// The default keymaps take no keys from the system or from typing.
+/// The default keymaps take no keys from the system or from typing, except the ones of the reference that
+/// the owner kept: the keymap window shows the clash (docs/decisions/0031, 0033).
 #[test]
 fn ui1_the_default_keymaps_do_not_clash() {
+    let known = |platform| match platform {
+        Platform::Macos => vec!["alt-enter Typing"],
+        Platform::Linux => vec![
+            "ctrl-alt-f7 System(VirtualConsole)",
+            "ctrl-alt-l System(LockScreen)",
+        ],
+        Platform::Windows => Vec::new(),
+    };
     for platform in PLATFORMS {
         let default = default_keymap(platform).file.expect("the keymap is TOML");
         // Every command of the keymap, each in the plugin its id names.
@@ -1037,6 +1090,6 @@ fn ui1_the_default_keymaps_do_not_clash() {
             default.bindings.len(),
             "{platform:?}"
         );
-        assert_eq!(clashes(&keymap), [""; 0], "{platform:?}");
+        assert_eq!(clashes(&keymap), known(platform), "{platform:?}");
     }
 }

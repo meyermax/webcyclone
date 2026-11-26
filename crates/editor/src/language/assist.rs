@@ -33,8 +33,9 @@ use webcyclone_core::{
         commands::Command,
         documents::Document as DocumentRecord,
         documents::DocumentEvent,
-        languages::{Feature, SignatureHelp, SignatureReason},
+        languages::{Feature, SignatureHelp, SignatureReason, Target},
         manifest::Contribution,
+        menus::{Menu, MenuItem},
         positions,
         settings::{Setting, Settings as _},
         text::Position,
@@ -46,6 +47,7 @@ use webcyclone_ui::{commands, key_contexts};
 use super::{
     completion::{self, Shown, is_part_of_a_name},
     popup::{CaretPopup, Side},
+    tools,
 };
 use crate::{
     document::{Document, DocumentUpdate},
@@ -61,6 +63,53 @@ pub const QUICK_DOCUMENTATION: &str = "editor.quick-documentation";
 
 /// The setting: whether the list comes by itself while a name or a trigger character is typed.
 pub const COMPLETE_WHILE_TYPING: &str = "editor.complete-while-typing";
+
+/// The tools of step 7 (NAV-3, NAV-4, NAV-5, ED-6).
+pub const GO_TO_DECLARATION: &str = "editor.go-to-declaration";
+pub const GO_TO_IMPLEMENTATION: &str = "editor.go-to-implementation";
+pub const GO_TO_TYPE_DECLARATION: &str = "editor.go-to-type-declaration";
+pub const FIND_USAGES: &str = "editor.find-usages";
+pub const SHOW_USAGES: &str = "editor.show-usages";
+pub const RENAME: &str = "editor.rename";
+pub const SHOW_INTENTIONS: &str = "editor.show-intentions";
+pub const OPTIMIZE_IMPORTS: &str = "editor.optimize-imports";
+pub const REFORMAT: &str = "editor.reformat";
+pub const NEXT_ERROR: &str = "editor.next-error";
+pub const PREVIOUS_ERROR: &str = "editor.previous-error";
+pub const SHOW_ERROR_DESCRIPTION: &str = "editor.show-error-description";
+/// The setting: whether Save and Save All format the document first (ED-6).
+pub const FORMAT_ON_SAVE: &str = "editor.format-on-save";
+
+/// The commands of the assistant with the keys of their titles.
+const COMMANDS: [(&str, &str); 15] = [
+    (COMPLETE, "commands.complete"),
+    (PARAMETER_INFO, "commands.parameter_info"),
+    (QUICK_DOCUMENTATION, "commands.quick_documentation"),
+    (GO_TO_DECLARATION, "commands.go_to_declaration"),
+    (GO_TO_IMPLEMENTATION, "commands.go_to_implementation"),
+    (GO_TO_TYPE_DECLARATION, "commands.go_to_type_declaration"),
+    (FIND_USAGES, "commands.find_usages"),
+    (SHOW_USAGES, "commands.show_usages"),
+    (RENAME, "commands.rename"),
+    (SHOW_INTENTIONS, "commands.show_intentions"),
+    (OPTIMIZE_IMPORTS, "commands.optimize_imports"),
+    (REFORMAT, "commands.reformat"),
+    (NEXT_ERROR, "commands.next_error"),
+    (PREVIOUS_ERROR, "commands.previous_error"),
+    (SHOW_ERROR_DESCRIPTION, "commands.show_error_description"),
+];
+
+/// The items of the menu of the editor: navigation, refactoring, code. The core's groups are tens.
+const MENU: [(&str, i32, i32); 8] = [
+    (GO_TO_DECLARATION, 20, 1),
+    (GO_TO_IMPLEMENTATION, 20, 2),
+    (GO_TO_TYPE_DECLARATION, 20, 3),
+    (FIND_USAGES, 20, 4),
+    (RENAME, 30, 1),
+    (SHOW_INTENTIONS, 30, 2),
+    (REFORMAT, 40, 1),
+    (OPTIMIZE_IMPORTS, 40, 2),
+];
 
 /// Element ids of the views, for the tests and the readers of the screen.
 pub const COMPLETION_LIST_ID: &str = "completion-list";
@@ -78,30 +127,48 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         }
         .into()
     };
-    vec![
-        command(COMPLETE, "commands.complete"),
-        command(PARAMETER_INFO, "commands.parameter_info"),
-        command(QUICK_DOCUMENTATION, "commands.quick_documentation"),
+    let mut contributions: Vec<Contribution> = COMMANDS
+        .iter()
+        .map(|(id, title_key)| command(id, title_key))
+        .collect();
+    let setting = |key: &str, default: bool, description_key: &str| {
         Setting {
-            key: COMPLETE_WHILE_TYPING.into(),
+            key: key.into(),
             kind: ValueKind::Boolean,
-            default: Value::Boolean(true),
-            description_key: "settings.complete_while_typing".into(),
+            default: Value::Boolean(default),
+            description_key: description_key.into(),
             choices: Vec::new(),
         }
-        .into(),
-    ]
+        .into()
+    };
+    contributions.push(setting(
+        COMPLETE_WHILE_TYPING,
+        true,
+        "settings.complete_while_typing",
+    ));
+    contributions.push(setting(FORMAT_ON_SAVE, false, "settings.format_on_save"));
+    let menu = MENU.iter().map(|(command, group, order)| {
+        MenuItem {
+            command: (*command).into(),
+            menu: Menu::Editor,
+            group: *group,
+            order: *order,
+        }
+        .into()
+    });
+    contributions.extend(menu);
+    contributions
 }
 
 pub(crate) fn is_command(id: &str) -> bool {
-    [COMPLETE, PARAMETER_INFO, QUICK_DOCUMENTATION].contains(&id)
+    COMMANDS.iter().any(|(command, _)| *command == id) || super::windows::is_command(id)
 }
 
 /// The commands are the core's own: they run in the keystroke (`docs/decisions/0022`) and only send a
 /// question.
 pub(crate) fn add_commands(services: Rc<Services>, cx: &mut App) {
     type Action = fn(&mut Assist, &mut Window, &mut Context<Assist>);
-    let commands: [(&str, Action); 3] = [
+    let commands: [(&str, Action); 15] = [
         (COMPLETE, |assist, window, cx| {
             assist.ask_completion(None, window, cx)
         }),
@@ -110,6 +177,38 @@ pub(crate) fn add_commands(services: Rc<Services>, cx: &mut App) {
         }),
         (QUICK_DOCUMENTATION, |assist, window, cx| {
             assist.ask_hover(window, cx)
+        }),
+        (GO_TO_DECLARATION, |assist, window, cx| {
+            assist.go_to(Target::Declaration, window, cx)
+        }),
+        (GO_TO_IMPLEMENTATION, |assist, window, cx| {
+            assist.go_to(Target::Implementation, window, cx)
+        }),
+        (GO_TO_TYPE_DECLARATION, |assist, window, cx| {
+            assist.go_to(Target::TypeDefinition, window, cx)
+        }),
+        (FIND_USAGES, |assist, window, cx| {
+            assist.find_usages(window, cx)
+        }),
+        (SHOW_USAGES, |assist, window, cx| {
+            assist.go_to(Target::Usages, window, cx)
+        }),
+        (RENAME, |assist, window, cx| assist.start_rename(window, cx)),
+        (SHOW_INTENTIONS, |assist, window, cx| {
+            assist.show_actions(window, cx)
+        }),
+        (OPTIMIZE_IMPORTS, |assist, window, cx| {
+            assist.optimize_imports(window, cx)
+        }),
+        (REFORMAT, |assist, window, cx| assist.reformat(window, cx)),
+        (NEXT_ERROR, |assist, window, cx| {
+            assist.next_problem(true, window, cx)
+        }),
+        (PREVIOUS_ERROR, |assist, window, cx| {
+            assist.next_problem(false, window, cx)
+        }),
+        (SHOW_ERROR_DESCRIPTION, |assist, _, cx| {
+            assist.describe_problem(cx)
         }),
     ];
     for (id, action) in commands {
@@ -143,6 +242,7 @@ pub fn assist(document: &Entity<Document>, window: &mut Window, cx: &mut App) ->
         return assist;
     }
     let assist = cx.new(|cx| Assist::new(document, window, cx));
+    assist.update(cx, |assist, cx| assist.mark_problems(cx));
     let id = document.entity_id();
     cx.default_global::<Assists>()
         .0
@@ -173,7 +273,7 @@ pub fn keys(view: Stateful<Div>, assist: &Entity<Assist>) -> Stateful<Div> {
         .capture_action(move |_: &MoveDown, _, cx| taken(&down, cx, Key::Down))
         .capture_action(move |action: &Enter, window, cx| {
             if !action.secondary && !action.shift {
-                let taken = enter.update(cx, |assist, cx| assist.accept(false, window, cx));
+                let taken = enter.update(cx, |assist, cx| assist.enter(window, cx));
                 if taken {
                     cx.stop_propagation();
                 }
@@ -185,20 +285,24 @@ pub fn keys(view: Stateful<Div>, assist: &Entity<Assist>) -> Stateful<Div> {
                 cx.stop_propagation();
             }
         })
-        .capture_action(move |_: &Escape, _, cx| taken(&escape, cx, Key::Escape))
+        .capture_action(move |_: &Escape, window, cx| {
+            let taken = escape.update(cx, |assist, cx| assist.escape(window, cx));
+            if taken {
+                cx.stop_propagation();
+            }
+        })
 }
 
 #[derive(Clone, Copy)]
 enum Key {
     Up,
     Down,
-    Escape,
 }
 
 pub struct Assist {
-    document: WeakEntity<Document>,
-    editor: Entity<EditorState>,
-    calls: Calls,
+    pub(super) document: WeakEntity<Document>,
+    pub(super) editor: Entity<EditorState>,
+    pub(super) calls: Calls,
     language: &'static str,
     list: Option<Shown>,
     /// The question in flight and the version it is about; dropping it cancels it.
@@ -212,7 +316,17 @@ pub struct Assist {
     /// What the last edit of the user typed at the caret, until the document has told it.
     typed: Option<String>,
     /// Where the caret was: a move of it moves the signature.
-    caret: usize,
+    pub(super) caret: usize,
+    /// The tools of step 7: a list at the caret, the field of a new name, what a tool said, the question
+    /// on its way.
+    pub(super) pick: Option<tools::Pick>,
+    pub(super) renaming: Option<tools::Renaming>,
+    pub(super) note: Option<tools::Note>,
+    pub(super) asking_tool: Option<Task<()>>,
+    /// The problems of the document that are marked, and the faded and struck out names.
+    pub(super) problems: Vec<webcyclone_core::api::diagnostics::Diagnostic>,
+    pub(super) marks: Option<gpui_kit::component::input::TextDecorationCollection>,
+    _following: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -230,8 +344,39 @@ impl Assist {
             document: document.downgrade(),
             calls: calls.clone(),
         };
+        let found = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let clicking = Rc::new(tools::Clicking {
+            document: document.downgrade(),
+            assist: cx.entity().downgrade(),
+            calls: calls.clone(),
+            root: document
+                .read(cx)
+                .services()
+                .paths
+                .root()
+                .display()
+                .to_string(),
+            found,
+        });
+        let shown = clicking.clone();
         editor.update(cx, |editor, _| {
-            editor.lsp_mut().hover_provider = Some(Rc::new(hovering));
+            let lsp = editor.lsp_mut();
+            lsp.hover_provider = Some(Rc::new(hovering));
+            lsp.definition_provider = Some(clicking);
+            lsp.show_document = Some(Rc::new(move |_, window, cx| shown.show(window, cx)));
+        });
+        // The problems follow the store of the core.
+        let following = super::windows::connected(cx).map(|shared| {
+            let mut updates = shared.diagnostics.subscribe();
+            let path = document.read(cx).name().to_owned();
+            cx.spawn(async move |this, cx| {
+                while let Some(paths) = updates.next().await {
+                    let ours = paths.iter().any(|changed| *changed == path);
+                    if ours && this.update(cx, |this, cx| this.mark_problems(cx)).is_err() {
+                        return;
+                    }
+                }
+            })
         });
         let subscriptions = vec![
             cx.subscribe(&editor, Self::on_edits),
@@ -252,6 +397,13 @@ impl Assist {
             asking_hover: None,
             typed: None,
             caret,
+            pick: None,
+            renaming: None,
+            note: None,
+            asking_tool: None,
+            problems: Vec::new(),
+            marks: None,
+            _following: following,
             _subscriptions: subscriptions,
         }
     }
@@ -301,7 +453,7 @@ impl Assist {
         Some((signature.label.clone(), span))
     }
 
-    fn record(&self, cx: &App) -> Option<(Entity<Document>, DocumentRecord)> {
+    pub(super) fn record(&self, cx: &App) -> Option<(Entity<Document>, DocumentRecord)> {
         let document = self.document.upgrade()?;
         let record = document.read(cx).record();
         Some((document, record))
@@ -340,6 +492,11 @@ impl Assist {
     ) {
         let DocumentUpdate::Changed { .. } = update;
         let typed = self.typed.take();
+        // About the text before: a list of places or actions, what a tool said, the marked problems (the
+        // editor clears its marks itself).
+        self.pick = None;
+        self.note = None;
+        self.problems.clear();
         self.editor
             .update(cx, |editor, cx| editor.clear_hover_state(cx));
         let caret = self.editor.read(cx).cursor();
@@ -417,6 +574,10 @@ impl Assist {
     fn key(&mut self, key: Key, cx: &mut Context<Self>) -> bool {
         match key {
             Key::Up | Key::Down => {
+                let step = if matches!(key, Key::Up) { -1 } else { 1 };
+                if self.move_pick(step, cx) {
+                    return true;
+                }
                 let Some(list) = self.list.as_mut() else {
                     return false;
                 };
@@ -425,17 +586,32 @@ impl Assist {
                 cx.notify();
                 true
             }
-            Key::Escape => {
-                let had = self.list.is_some() || self.signature.is_some();
-                self.close_list(cx);
-                self.signature = None;
-                self.asking_signature = None;
-                self.editor
-                    .update(cx, |editor, cx| editor.clear_hover_state(cx));
-                cx.notify();
-                had
-            }
         }
+    }
+
+    /// Escape: what is shown at the caret goes. `false` when nothing was.
+    fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let had = self.list.is_some() || self.signature.is_some();
+        self.close_list(cx);
+        self.signature = None;
+        self.asking_signature = None;
+        self.editor
+            .update(cx, |editor, cx| editor.clear_hover_state(cx));
+        let tools = self.close_tools(window, cx);
+        cx.notify();
+        had || tools
+    }
+
+    /// Enter: the new name, the choice of a list, the item of the completion list.
+    fn enter(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.renaming.is_some() {
+            self.finish_rename(window, cx);
+            return true;
+        }
+        if self.choose(window, cx) {
+            return true;
+        }
+        self.accept(false, window, cx)
     }
 
     // The completion list.
@@ -841,6 +1017,29 @@ impl Render for Assist {
             popups.push(
                 deferred(CaretPopup::new(self.editor.downgrade(), Side::Above, build))
                     .with_priority(1)
+                    .into_any_element(),
+            );
+        }
+        // The tools of step 7.
+        type View = fn(&mut Assist, &mut Context<Assist>) -> gpui_kit::AnyElement;
+        let tools: [(bool, Side, View); 3] = [
+            (self.pick.is_some(), Side::Below, Assist::pick_view),
+            (self.renaming.is_some(), Side::Below, Assist::rename_view),
+            (self.note.is_some(), Side::Above, Assist::note_view),
+        ];
+        for (shown, side, view) in tools {
+            if !shown {
+                continue;
+            }
+            let this = cx.entity().downgrade();
+            let build = move |_: &mut Window, cx: &mut App| {
+                this.upgrade()
+                    .map(|this| this.update(cx, view))
+                    .unwrap_or_else(|| div().into_any_element())
+            };
+            popups.push(
+                deferred(CaretPopup::new(self.editor.downgrade(), side, build))
+                    .with_priority(2)
                     .into_any_element(),
             );
         }

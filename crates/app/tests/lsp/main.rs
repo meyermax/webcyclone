@@ -8,6 +8,7 @@ mod failures;
 #[path = "../plugin_api/gpui_runtime.rs"]
 mod gpui_runtime;
 mod locate;
+mod navigation;
 mod on_disk;
 mod protocol;
 mod real;

@@ -204,6 +204,7 @@ fn ui4_the_strongest_shortcut_is_shown(cx: &mut TestAppContext) {
     let running = Profile::new().start(cx);
     running.open_palette();
     let keymap_file = title(&running, OPEN_KEYMAP_FILE);
+    running.type_text(&keymap_file);
     assert_eq!(running.shown_shortcut(&keymap_file), None);
 }
 
@@ -504,6 +505,8 @@ fn ar1_the_window_works_without_the_plugin_of_the_interface(cx: &mut TestAppCont
     running.open_palette();
     running.app.registry.unregister("ui").unwrap();
     running.settle();
+    // More actions than rows in sight.
+    running.type_text("Qu");
     let found = running.found();
     assert!(!found.contains(&"Find Action".to_owned()), "{found:?}");
     assert!(found.contains(&"Quit".to_owned()), "{found:?}");
