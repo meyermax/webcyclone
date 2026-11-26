@@ -241,11 +241,18 @@ fn nav6_the_actions_are_the_ones_of_find_action(cx: &mut TestAppContext) {
         running.press("shift-tab");
         running.press("shift-tab");
         assert_eq!(tab(&running), Some(Tab::Actions));
-        // The palettes are of different heights: the rows in sight of both.
+        // The palettes are of different heights, and Find Action scrolls to the first action that can run
+        // there: the rows in sight of both are the same, in the same order.
         let shown = rows(&running, SEARCH_EVERYWHERE_ID);
-        let both = shown.len().min(of_find_action.len());
-        assert!(both > 0, "`{query}`");
-        assert_eq!(shown[..both], of_find_action[..both], "`{query}`");
+        let in_both = |one: &[String], other: &[String]| -> Vec<String> {
+            one.iter()
+                .filter(|row| other.contains(row))
+                .cloned()
+                .collect()
+        };
+        let both = in_both(&shown, &of_find_action);
+        assert!(!both.is_empty(), "`{query}`: {shown:?} {of_find_action:?}");
+        assert_eq!(both, in_both(&of_find_action, &shown), "`{query}`");
         running.press("escape");
     }
     running.execute(SEARCH_EVERYWHERE, Vec::new());

@@ -5,6 +5,8 @@ mod after_quit;
 mod benchmark;
 mod documents;
 mod double_tap;
+mod editor_actions;
+mod editor_splits;
 mod find_action;
 mod interface;
 mod keymap;
