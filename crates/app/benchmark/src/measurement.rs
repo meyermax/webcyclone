@@ -246,6 +246,48 @@ pub fn measure(
     })
 }
 
+/// Search Everywhere on the project of 100 thousand files (`large_project`; NAV-6, decision 2 of the plan of
+/// stage 2). Step 12 puts it into the trend: `application.project` is a project that
+/// `large_project::write` made, `query` one of `large_project::QUERIES`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Searching {
+    /// Milliseconds from the frame with the project to the complete list of files; no target.
+    pub list: Summary,
+    /// Milliseconds from the last key of the query to the first frame with its files; the target is 100.
+    pub first_results: Percentiles,
+}
+
+/// Each launch builds the list once and searches `search::SEARCHES` times (in the application).
+pub fn measure_search(
+    application: &Application,
+    method: &Method,
+    query: &str,
+    launches: usize,
+    say: impl FnMut(&str),
+) -> Result<Searching, String> {
+    let mut launches_of = Launches {
+        application,
+        method,
+        say,
+        repeated: 0,
+        windows: Vec::new(),
+    };
+    (launches_of.say)(&format!("{launches} launches that search for `{query}`"));
+    let scenario = format!("search:{query}");
+    // The list of a large project is built while the window opens; a cold disk takes longer.
+    let limit = method.measuring_limit * 2;
+    let measured = launches_of.measure_itself(launches, &scenario, limit)?;
+    let lists = measured.iter().map(|measured| measured.list.map(millis));
+    let lists: Option<Vec<f64>> = lists.collect();
+    let list = Summary::of(lists.ok_or("the application did not say when the list was built")?);
+    let searches = measured.iter().flat_map(|measured| &measured.searches);
+    let first_results = Percentiles::of(searches.map(|time| millis(*time)));
+    Ok(Searching {
+        list: list.ok_or("nothing was measured")?,
+        first_results: first_results.ok_or("the application did not search")?,
+    })
+}
+
 /// `None` if the window went out of sight.
 fn memory_of(running: &mut Running, method: &Method) -> Result<Option<Memory>, String> {
     thread::sleep(method.settle);

@@ -829,7 +829,7 @@ impl Panel for EditorTab {
 }
 
 impl Render for EditorTab {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let name = self.file_name(cx);
         let document = self.document.read(cx);
         let mut context = KeyContext::default();
@@ -848,8 +848,10 @@ impl Render for EditorTab {
             .with_priority(1)
         });
         let column_mode = self.column_mode;
-        let text = div()
-            .id(EDITOR_TEXT_ID)
+        // NAV-2: the completion list, the signature and the hover of the language providers. Their keys
+        // are the ones of the text, not of the fields of the panels above it.
+        let assist = crate::language::assist(&self.document, window, cx);
+        let text = crate::language::keys(div().id(EDITOR_TEXT_ID), &assist)
             .test_support()
             .flex_1()
             .min_h_0()
@@ -888,7 +890,8 @@ impl Render for EditorTab {
                     .aria_label(name.clone())
                     .size_full(),
             )
-            .children(menu);
+            .children(menu)
+            .child(assist);
         div()
             .id(EDITOR_TAB_ID)
             .test_support()

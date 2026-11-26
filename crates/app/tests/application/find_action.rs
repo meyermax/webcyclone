@@ -288,7 +288,13 @@ fn ui4_the_palette_opens_with_an_empty_query_and_only_once(cx: &mut TestAppConte
     running.type_text("quit");
     running.press_shortcut(FIND_ACTION);
     assert!(running.is_palette_open());
-    assert_eq!(running.found(), ["Quit"], "it is open already");
+    // `Quick Documentation` has the letters of `quit` too.
+    let found = running.found();
+    assert_eq!(
+        found.first().map(String::as_str),
+        Some("Quit"),
+        "it is open already"
+    );
     assert_eq!(
         running.update(|window, _| window.find_all(FIND_ACTION_ID).len()),
         1
@@ -495,8 +501,13 @@ fn ar1_the_window_works_without_the_plugin_of_the_interface(cx: &mut TestAppCont
     running.open_palette();
     running.app.registry.unregister("ui").unwrap();
     running.settle();
+    // More actions than rows in sight: each is looked for.
+    running.type_text("Find Action");
     let found = running.found();
     assert!(!found.contains(&"Find Action".to_owned()), "{found:?}");
+    running.press("cmd-a");
+    running.type_text("Quit");
+    let found = running.found();
     assert!(found.contains(&"Quit".to_owned()), "{found:?}");
     running.press("escape");
     running.press_keys(&keys);

@@ -8,8 +8,12 @@ save_all = "Save All"
 close_tab = "Close Tab"
 keep_changes = "Keep Unsaved Changes"
 reload_from_disk = "Reload from Disk"
+complete = "Basic Completion"
+parameter_info = "Parameter Info"
+quick_documentation = "Quick Documentation"
 
 [settings]
+complete_while_typing = "Show the completion list while a name or a trigger character is typed"
 autosave = "Save the documents when the window loses the focus and when their tab is left or closed"
 
 [tab]
@@ -97,3 +101,6 @@ bad_regex = "Bad regular expression"
 [go_to_line]
 title = "Line:Column"
 placeholder = "line:column"
+
+[assist]
+overload = "%{number} of %{count}"

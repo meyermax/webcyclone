@@ -14,18 +14,18 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 use webcyclone_core::{
-    Calls, CoreServices, ErrorCode, KeymapStore, LocalProject, NotConnected, Paths, ProjectTrust,
-    ProjectWatcher, Registry, Runtime, SettingsFiles, SettingsSeverity, SettingsStore, TrustLevel,
-    WATCH_INTERVAL,
+    Calls, CoreServices, Curl, ErrorCode, Fetch, KeymapStore, LocalProject, NetworkDownloads,
+    Paths, ProjectTrust, ProjectWatcher, Registry, Runtime, SettingsFiles, SettingsSeverity,
+    SettingsStore, SystemProcesses, TrustLevel, TrustedProjects, WATCH_INTERVAL,
     api::{Host, errors::ApiError},
     current_platform,
     documents::DocumentService,
 };
 use webcyclone_editor::EditorTabs;
 use webcyclone_ui::{
-    GpuiRuntime, MainWindow, MainWindowServices, Messages,
+    GpuiRuntime, MainWindow, MainWindowServices, Messages, SearchServices,
     commands::{self, CommandRunner},
-    follow_theme, open_main_window,
+    connect_search, follow_theme, open_main_window,
     settings_window::{self, OpenFile, SettingsWindowServices},
 };
 
@@ -34,6 +34,7 @@ use crate::{
     builtin::register_builtin_plugins,
     plugin,
     startup_report::{Milestone, report_startup},
+    trust::Trust,
 };
 
 /// What the application is started with.
@@ -45,6 +46,8 @@ pub struct Startup {
     /// Registers the plugins that are not a part of the core; returns the errors of the ones that could
     /// not be registered.
     pub register_plugins: fn(&Registry, &Host) -> Vec<ApiError>,
+    /// How the service `downloads` gets files: `curl` of the system, something else in tests.
+    pub fetch: Arc<dyn Fetch>,
     /// Whether the system tells the application about the changes of the files of the project. Without
     /// it only [`ProjectWatcher::saw`] does: for tests on the executor of GPUI, whose order of tasks a
     /// thread of the system would break.
@@ -60,6 +63,7 @@ impl Startup {
             project,
             paths: Paths::of_user(),
             register_plugins: register_builtin_plugins,
+            fetch: Arc::new(Curl),
             watch_the_disk: true,
             // The editor opens only the files of the project so far (docs/decisions/0026).
             open_file: Rc::new(|path, _, cx| cx.open_with_system(path)),
@@ -78,6 +82,8 @@ pub struct Application {
     pub runner: CommandRunner,
     pub services: CoreServices,
     pub trust: ProjectTrust,
+    /// The programs that plugins run; ended when the application quits.
+    pub processes: SystemProcesses,
     /// The service `documents` (PL-7).
     pub documents: DocumentService,
     /// The one watcher of the directory of the project (ED-5, PL-6).
@@ -134,6 +140,7 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         project,
         paths,
         register_plugins,
+        fetch,
         watch_the_disk,
         open_file,
     } = startup;
@@ -164,6 +171,28 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
     let runner = CommandRunner::new(calls.clone(), runtime.clone(), messages.clone());
     let (tool_windows, tool_window_requests) = webcyclone_ui::tool_windows(registry.clone());
 
+    // Programs, downloads and the trust of the project (step 6 of stage 2, docs/decisions/0025).
+    let paths_of_project = project.paths().clone();
+    let processes = SystemProcesses::new(
+        registry.clone(),
+        paths_of_project.clone(),
+        trust.clone(),
+        &*runtime,
+    );
+    let downloads = paths.as_ref().map(Paths::downloads);
+    let downloads = NetworkDownloads::new(registry.clone(), downloads, fetch);
+    let trust_of_project = Trust {
+        trust: trust.clone(),
+        paths: paths_of_project,
+        trusted: TrustedProjects::new(paths.as_ref().map(Paths::trusted_projects)),
+        messages: messages.clone(),
+        runtime: runtime.clone(),
+    };
+    trust_of_project.remember();
+    trust_of_project.add_command(cx);
+    let quitting = processes.clone();
+    cx.on_app_quit(move |_| quitting.quit()).detach();
+
     let (ui, main_thread) = webcyclone_ui::plugin(registry.clone(), settings.clone());
     let editor = webcyclone_editor::plugin(
         project.clone(),
@@ -188,10 +217,15 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         notifications: Arc::new(services.notifications.clone()),
         background: Arc::new(services.background.clone()),
         documents: Arc::new(documents.clone()),
-        // Step 6 of stage 2 connects these (docs/plans/stage-2/api-guide.md).
-        processes: Arc::new(NotConnected),
-        downloads: Arc::new(NotConnected),
+        processes: Arc::new(processes.clone()),
+        downloads: Arc::new(downloads),
     };
+    // Search Everywhere and Find in Files ask the sources and show the texts (docs/decisions/0028).
+    let search = SearchServices {
+        search: services.search.clone(),
+        documents: host.documents.clone(),
+    };
+    connect_search(search, cx);
     problems.extend(register_plugins(&registry, &host));
     problems.extend(runner.catalog().problems());
 
@@ -265,6 +299,7 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         runner,
         services,
         trust,
+        processes,
         documents,
         watcher,
         configuration_read,

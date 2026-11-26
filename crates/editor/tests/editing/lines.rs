@@ -34,6 +34,16 @@ fn ed2_lines_are_duplicated_deleted_moved_and_joined_by_keys(cx: &mut TestAppCon
         after("cmd-d", q, cx),
         SOURCE.replace("  let q = 1;\n", "  let q = 1;\n  let q = 1;\n")
     );
+    // The caret is in the copy.
+    let desk = desk::open(&[("main.ts", SOURCE.as_bytes())], cx);
+    desk.open_file("main.ts", cx);
+    select(&desk, "main.ts", q..q, cx);
+    desk.press("cmd-d", cx);
+    desk.type_text("ж", cx);
+    assert_eq!(
+        desk.text("main.ts", cx),
+        SOURCE.replace("  let q = 1;\n", "  let q = 1;\n  жlet q = 1;\n")
+    );
     assert_eq!(
         after("cmd-backspace", q, cx),
         SOURCE.replace("  let q = 1;\n", "")

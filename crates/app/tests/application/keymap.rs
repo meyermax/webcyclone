@@ -16,7 +16,7 @@ use crate::support::{HAS_THEMES, HAS_TREE, Profile, TOGGLE_THEME, TOGGLE_TREE};
 const PLATFORMS: [Platform; 3] = [Platform::Macos, Platform::Windows, Platform::Linux];
 
 /// Actions without a shortcut by default, and why.
-const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 12] = [
+const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 15] = [
     (
         "ui.open-keymap-file",
         &PLATFORMS,
@@ -41,6 +41,21 @@ const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 12] = [
         "editor.keep-changes",
         &PLATFORMS,
         "the source has no such action; the bar of a conflict in the tab has a button",
+    ),
+    (
+        "app.trust-project",
+        &PLATFORMS,
+        "the source has no such action; the notification of the language server has a button",
+    ),
+    (
+        "lsp.restart",
+        &PLATFORMS,
+        "the source has no such action; the item of the status bar runs it",
+    ),
+    (
+        "lsp.download",
+        &PLATFORMS,
+        "the source has no such action; the notification and the status bar run it",
     ),
     // The actions of the editor (step 4, docs/decisions/0029).
     (
@@ -250,8 +265,9 @@ fn ui1_every_action_of_the_registry_has_a_shortcut_on_every_platform(cx: &mut Te
 fn ui1_the_shortcuts_that_wait_for_their_actions_are_known(cx: &mut TestAppContext) {
     let registry = registry(cx);
     let pending = pending();
-    // The steps that make the actions take their entries out: what is left is checked.
-    assert!(!pending.is_empty());
+    // The steps that make the actions take their entries out: step 8 the four of search, step 6 the
+    // three of the editor, step 4 the 39 of the editor.
+    assert!(pending.len() >= 30, "{}", pending.len());
     let mut commands = BTreeSet::new();
     for entry in &pending {
         let command = &entry.command;
@@ -276,13 +292,16 @@ fn ui1_the_shortcuts_that_wait_for_their_actions_are_known(cx: &mut TestAppConte
             }
         }
     }
-    let search = pending
-        .iter()
-        .find(|entry| entry.command == "search.everywhere")
-        .unwrap();
+    // Search Everywhere is a double tap of Shift on every platform (step 8).
     for platform in PLATFORMS {
-        let keys = Keys::parse(&search.keys(platform)[0]).unwrap();
-        assert_eq!(keys.doubled_modifier(), Some("shift"), "NAV-6");
+        let keymap = keymap_on(platform, &registry, cx);
+        let keys = keymap.shortcuts("ui.search-everywhere");
+        let doubled = keys.iter().map(Keys::doubled_modifier);
+        assert_eq!(
+            doubled.collect::<Vec<_>>(),
+            [Some("shift")],
+            "NAV-6, {platform:?}"
+        );
     }
 }
 

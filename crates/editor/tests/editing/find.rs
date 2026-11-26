@@ -4,7 +4,7 @@
 
 use std::time::Instant;
 
-use gpui_kit::{SharedString, TestAppContext, test::TestWindowExt as _};
+use gpui_kit::{Focusable as _, SharedString, TestAppContext, test::TestWindowExt as _};
 use webcyclone_editor::{
     FIND_COUNTER_ID, FIND_NEXT_ID, FIND_PREVIOUS_ID, IN_SELECTION_ID, MATCH_CASE_ID, REGEX_ID,
     REPLACE_ALL_ID, REPLACE_FIELD_ID, REPLACE_MATCH_ID, WHOLE_WORDS_ID,
@@ -87,6 +87,9 @@ fn ed3_next_and_previous_go_round_by_keys_buttons_and_enter(cx: &mut TestAppCont
     // Escape: the panel closes, the text has the focus, the query stays for Find Next.
     desk.press("escape", cx);
     assert!(!find_state(&desk, "main.ts", cx).is_open);
+    let editor = desk.editor("main.ts", cx);
+    let focused = desk.update(cx, |window, cx| editor.focus_handle(cx).is_focused(window));
+    assert!(focused, "the text has the focus");
     desk.press("cmd-g", cx);
     assert_eq!(ranges(&desk, "main.ts", cx), [rockets[0].clone()]);
     desk.press("cmd-shift-g", cx);

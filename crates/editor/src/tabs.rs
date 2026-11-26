@@ -230,6 +230,7 @@ impl EditorTabs {
             };
             commands::add_main_thread_command(id, command, cx);
         }
+        crate::language::add_commands(tabs.read(cx).services.clone(), cx);
     }
 
     // Opening, selecting, closing.

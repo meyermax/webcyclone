@@ -122,6 +122,11 @@ fn ed2_the_column_selection_mode_makes_a_block_by_keys(cx: &mut TestAppContext) 
     assert_eq!(desk.text("main.ts", cx), "aЖdef\ne\u{301}Жyz\nцЖа 🇺🇦\nok\n");
     desk.press("cmd-z", cx);
     assert_eq!(desk.text("main.ts", cx), text, "one step of undo");
+    // From a line where a column is several characters: after the letter with its mark and the family.
+    let at = nth(text, "xyz", 0).start;
+    select(&desk, "main.ts", at..at, cx);
+    desk.press("shift-down shift-right", cx);
+    assert_eq!(selected(&desk, "main.ts", cx), ["н", "x"]);
 
     // Off again: Shift and an arrow select lines.
     desk.press("cmd-*", cx);

@@ -16,7 +16,7 @@ use webcyclone_core::{
     api::{
         documents::{Document as DocumentRecord, DocumentChange, DocumentEvent, Indentation},
         errors::ApiError,
-        text::TextEdit,
+        text::{Position, TextEdit},
     },
     documents::{
         OpenDocument, ReadFile, Stamp, disk,
@@ -229,6 +229,20 @@ impl Document {
 
     pub(crate) fn text(&self) -> &Rope {
         &self.text
+    }
+
+    /// The position of the contract of a byte of the text (`text.wit`): for the requests of the editor.
+    pub(crate) fn position(&self, offset: usize) -> Position {
+        rope::position(&self.text, offset, self.carriage_returns > 0)
+    }
+
+    /// The byte of the text at a position of the contract.
+    pub(crate) fn offset(&self, position: Position) -> usize {
+        rope::offset(&self.text, position, self.carriage_returns > 0)
+    }
+
+    pub(crate) fn services(&self) -> &Rc<Services> {
+        &self.services
     }
 
     pub(crate) fn on_disk(&self) -> OnDisk {

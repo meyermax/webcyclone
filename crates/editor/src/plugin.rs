@@ -184,6 +184,7 @@ fn manifest() -> Manifest {
         .into_iter()
         // The actions of the editor and the items of its menu (docs/decisions/0029).
         .chain(actions::contributions())
+        .chain(crate::language::contributions())
         .collect(),
         strings: vec![StringResource {
             locale: "en".into(),
@@ -267,6 +268,7 @@ impl CommandHandler for EditorCommands {
                 action if actions::is_editor_action(action) => {
                     self.main_thread.run(command, args).await
                 }
+                id if crate::language::is_command(id) => self.main_thread.run(command, args).await,
                 _ => Err(unexpected(&command)),
             }
         })

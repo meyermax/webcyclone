@@ -34,6 +34,51 @@ keys = "cmd-w"
 command = "editor.reload-from-disk"
 keys = "alt-cmd-y"
 
+# OpenIDEA, navigate.searchEverywhere (see NOTICE): a double tap of Shift (docs/decisions/0026).
+[[bindings]]
+command = "ui.search-everywhere"
+keys = "shift shift"
+
+# OpenIDEA, navigate.gotoFile (see NOTICE).
+[[bindings]]
+command = "ui.go-to-file"
+keys = "cmd-shift-o"
+
+# OpenIDEA, navigate.gotoSymbol (see NOTICE).
+[[bindings]]
+command = "ui.go-to-symbol"
+keys = "alt-cmd-o"
+
+# OpenIDEA, find.inPath (see NOTICE).
+[[bindings]]
+command = "ui.find-in-files"
+keys = "cmd-shift-f"
+
+# OpenIDEA, code.completion (see NOTICE), has Ctrl+Space, which macOS takes to switch the input source
+# (crates/core/src/keymap/reserved.rs). Ctrl+Shift+Space is free here: the other completions of the source
+# that it means are not in WebCyclone (docs/decisions/0025). Who does not switch layouts binds Ctrl+Space.
+[[bindings]]
+command = "editor.complete"
+keys = "ctrl-shift-space"
+context = "editor"
+
+# OpenIDEA, code.parameterInfo (see NOTICE).
+[[bindings]]
+command = "editor.parameter-info"
+keys = "cmd-p"
+context = "editor"
+
+# OpenIDEA, code.quickDocumentation (see NOTICE).
+[[bindings]]
+command = "editor.quick-documentation"
+keys = "f1"
+context = "editor"
+
+[[bindings]]
+command = "editor.quick-documentation"
+keys = "ctrl-j"
+context = "editor"
+
 # The actions of the editor (step 4 of stage 2, docs/decisions/0029).
 
 # The convention of the systems.

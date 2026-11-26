@@ -10,7 +10,7 @@ Other third-party materials are described in `NOTICE`.
 
 | License | Crates |
 | --- | --- |
-| Apache License 2.0 (`Apache-2.0`) | 441 |
+| Apache License 2.0 (`Apache-2.0`) | 443 |
 | MIT License (`MIT`) | 151 |
 | Unicode License v3 (`Unicode-3.0`) | 24 |
 | BSD 3-Clause "New" or "Revised" License (`BSD-3-Clause`) | 9 |
@@ -5406,6 +5406,7 @@ limitations under the License.
 - [event-listener-strategy 0.5.4](https://github.com/smol-rs/event-listener-strategy) by John Nunley <dev@notgull.net>
 - [event-listener 5.4.2](https://github.com/smol-rs/event-listener) by Stjepan Glavina <stjepang@gmail.com>, John Nunley <dev@notgull.net>
 - [fastrand 2.5.0](https://github.com/smol-rs/fastrand) by Stjepan Glavina <stjepang@gmail.com>
+- [filetime 0.2.30](https://github.com/alexcrichton/filetime) by Alex Crichton <alex@alexcrichton.com>
 - [flate2 1.1.11](https://github.com/rust-lang/flate2-rs) by Alex Crichton <alex@alexcrichton.com>, Josh Triplett <josh@joshtriplett.org>
 - [form_urlencoded 1.2.3](https://github.com/servo/rust-url) by The rust-url developers
 - [futf 0.1.5](https://github.com/servo/futf) by Keegan McAllister <kmcallister@mozilla.com>
@@ -5481,6 +5482,7 @@ limitations under the License.
 - [svgtypes 0.15.3](https://github.com/linebender/svgtypes)
 - [svgtypes 0.16.2](https://github.com/linebender/svgtypes)
 - [swash 0.2.10](https://github.com/dfrg/swash) by Chad Brokaw <cbrokaw@gmail.com>
+- [tar 0.4.46](https://github.com/composefs/tar-rs) by Alex Crichton <alex@alexcrichton.com>
 - [tempfile 3.27.0](https://github.com/Stebalien/tempfile) by Steven Allen <steven@stebalien.com>, The Rust Project Developers, Ashley Mannix <ashleymannix@live.com.au>, Jason White <me@jasonwhite.io>
 - [tendril 0.4.3](https://github.com/servo/tendril) by Keegan McAllister <mcallister.keegan@gmail.com>, Simon Sapin <simon.sapin@exyr.org>, Chris Morgan <me@chrismorgan.info>
 - [ttf-parser 0.25.1](https://github.com/harfbuzz/ttf-parser) by Caleb Maclennan <caleb@alerque.com>, Laurenz Stampfl <laurenz.stampfl@gmail.com>, Yevhenii Reizner <razrfalcon@gmail.com>, خالد حسني (Khaled Hosny) <khaled@aliftype.com>

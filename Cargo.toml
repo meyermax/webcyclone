@@ -26,7 +26,9 @@ rust-version = "1.100"
 [workspace.dependencies]
 # Our crates. The allowed directions are checked by crates/app/tests/policy/architecture.rs (AR-1, AR-3).
 # The versions keep `cargo deny` happy: a path without a version is a wildcard.
+webcyclone-builtin-lsp = { version = "0.1.0", path = "crates/builtin/lsp" }
 webcyclone-builtin-project-tree = { version = "0.1.0", path = "crates/builtin/project_tree" }
+webcyclone-builtin-search = { version = "0.1.0", path = "crates/builtin/search" }
 webcyclone-builtin-themes = { version = "0.1.0", path = "crates/builtin/themes" }
 webcyclone-control-api = { version = "0.1.0", path = "crates/control_api" }
 webcyclone-core = { version = "0.1.0", path = "crates/core" }
@@ -51,10 +53,19 @@ similar = "2.7"
 toml = "1"
 # Settings files: the place of every key in the text. The version the GPUI tree already has.
 toml_edit = "0.25.20"
+# The service `downloads` (SEC-3, docs/decisions/0025): the checksum and the archives of npm. The versions
+# the GPUI tree already has; tar without the extended attributes it does not need.
+flate2 = "1.1"
+sha2 = "0.11"
+tar = { version = "0.4.46", default-features = false }
 
-# The editor (docs/decisions/0029): search in a file with regular expressions, the version the GPUI tree
-# already has; the grammar of SCSS that reads Sass maps (ED-1), an exact pin: it is young and has one author.
+# The built-in plugin `search` (docs/decisions/0028): Find in Files with regular expressions, and the rules of
+# `.gitignore` read from texts. The versions the GPUI tree already has.
+ignore = "0.4.35"
 regex = "1.13.2"
+
+# The editor (docs/decisions/0029): `regex` above searches in a file too; the grammar of SCSS that reads Sass
+# maps (ED-1), an exact pin: it is young and has one author.
 tree-sitter-scss-modern = "=0.2.0"
 # Columns of a column selection are grapheme clusters (ED-7). The version the GPUI tree already has.
 unicode-segmentation = "1.13"

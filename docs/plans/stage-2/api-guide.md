@@ -9,16 +9,16 @@
 | Служба (`Host`) | Настоящая реализация | Кто делает | До тех пор |
 | --- | --- | --- | --- |
 | `documents` | `core::documents::DocumentService`, редакторы — `crates/editor` (`docs/decisions/0024`) | Готово (шаг 3) | — |
-| `processes` | `crates/app` или `core`, на выбор шага | Шаг 6 | `NotConnected` |
-| `downloads` | Там же | Шаг 6 | `NotConnected` |
+| `processes` | `core::SystemProcesses` | Готово, шаг 6 (`docs/decisions/0025`) | — |
+| `downloads` | `core::NetworkDownloads` с `core::Curl` | Готово, шаг 6 | — |
 | `diagnostics` | `core::DiagnosticsStore` | Готово; читают шаги 7 (редактор, Problems) | — |
 | `search` | `core::SearchResults` | Готово; спрашивает шаг 8 | — |
 | `status-bar` | `core::StatusItems` | Готово; рисует шаг 10 | — |
 | `notifications` | `core::NotificationStore` | Готово; рисует шаг 10 | — |
 | `background` | `core::BackgroundTasks` | Готово | — |
-| `project.is-trusted` | `core::ProjectTrust` | Отметка и события готовы; диалог, команда `app.trust-project` и хранение — шаг 6 | Не доверенный |
+| `project.is-trusted` | `core::ProjectTrust`, хранение — `core::TrustedProjects` | Готово: команда `app.trust-project` с вопросом, отметка вне проекта (шаг 6) | Не доверенный |
 | `tool-windows.show` | `crates/ui` | Готово | — |
-| Точка `menu-item` | `CommandCatalog::menu` | Готово; рисует шаг 4 | — |
+| Точка `menu-item` | `CommandCatalog::menu` | Готово; меню редактора рисует вкладка (шаг 4, `docs/decisions/0029`), меню окон инструментов — нет | — |
 
 Собирает их `crates/app/src/application.rs`: `CoreServices::new` и строки `Host`. Станция, которая приносит настоящую службу, меняет там одну строку `NotConnected`. Что читает интерфейс, лежит в `Application::services` и `Application::trust`. Когда `NotConnected` не останется в приложении, он останется для тестов плагинов, написанных для 0.1.
 
@@ -485,9 +485,11 @@ Find Usages — обычное окно с деревом, скрытое до �
 | Каталог | `options.directory` — от корня, приведён ядром; ошибка пути — из `start` |
 | Команда | `search-target.command` — идентификатор и аргументы |
 
-Нечёткое сравнение поиск пишет своё: в `plugin_api` его нет, ядро своего (Find Action) не выносит. Иначе правила сортировки файлов и символов стали бы частью контракта.
+Нечёткое сравнение у каждого источника своё: в `plugin_api` его нет, ядро своего (Find Action) не выносит, иначе правила сортировки файлов и символов стали бы частью контракта. Шаг 8 так и решил: у `builtin/search` своё сравнение с местами совпадения (`crates/builtin/search/src/fuzzy.rs`, правила — `docs/decisions/0028`), у Find Action и вкладки «действия» — сравнение ядра (`core::fuzzy_score`). Источник символов (шаг 7) отдаёт результаты в своём порядке: `rank` — его оценка, палитра сортирует по ней части, пришедшие в разное время.
 
-Спрашивает шаг 8: `SearchResults::start(вид, текст, limit, options)` → `Result<SearchRun>`; `next()` отдаёт `Results` и `Ended` по источникам, `None` — закончили все. На новое нажатие — новый `start`, старый отбросить. Действия — реестр команд ядра; символы вносит плагин LSP источником вида `symbols`.
+Спрашивает палитра ядра (`crates/ui/src/search`): `SearchResults::start(вид, текст, limit, options)` → `Result<SearchRun>`; `next()` отдаёт `Results` и `Ended` по источникам, `None` — закончили все. На новое нажатие — новый `start`, старый отбрасывается. Действия — реестр команд ядра, тот же список, что у Find Action; источники вида `actions` плагинов идут после него. Символы вносит плагин LSP источником вида `symbols`: вкладка «символы» Search Everywhere и восемь лучших на вкладке «всё»; Enter открывает `search-target.location` через `editor.open-file`. Пределы палитры: на вкладке одного вида — 100 результатов от источника, на «всё» — 8, у Find in Files — 1000.
+
+Что видно источнику текста: `options.files` — маски из поля окна через запятую, `options.directory` — каталог от корня или `none`. Метка результата — строка файла (не длиннее 498 единиц вокруг совпадения), `detail` — `имя:строка`, цель — `location` первого совпадения: окно группирует строки по `location.path` и показывает предпросмотр по `location.range`.
 
 ## Фоновая работа: `background`, `background-handler`
 

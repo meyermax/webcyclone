@@ -32,6 +32,44 @@ keys = "ctrl-f4"
 command = "editor.reload-from-disk"
 keys = "ctrl-alt-y"
 
+# OpenIDEA, navigate.searchEverywhere (see NOTICE): a double tap of Shift (docs/decisions/0026).
+[[bindings]]
+command = "ui.search-everywhere"
+keys = "shift shift"
+
+# OpenIDEA, navigate.gotoFile (see NOTICE).
+[[bindings]]
+command = "ui.go-to-file"
+keys = "ctrl-shift-n"
+
+# OpenIDEA, navigate.gotoSymbol (see NOTICE).
+[[bindings]]
+command = "ui.go-to-symbol"
+keys = "ctrl-alt-shift-n"
+
+# OpenIDEA, find.inPath (see NOTICE).
+[[bindings]]
+command = "ui.find-in-files"
+keys = "ctrl-shift-f"
+
+# OpenIDEA, code.completion (see NOTICE).
+[[bindings]]
+command = "editor.complete"
+keys = "ctrl-space"
+context = "editor"
+
+# OpenIDEA, code.parameterInfo (see NOTICE).
+[[bindings]]
+command = "editor.parameter-info"
+keys = "ctrl-p"
+context = "editor"
+
+# OpenIDEA, code.quickDocumentation (see NOTICE).
+[[bindings]]
+command = "editor.quick-documentation"
+keys = "ctrl-q"
+context = "editor"
+
 # The actions of the editor (step 4 of stage 2, docs/decisions/0029).
 
 # The convention of the systems.

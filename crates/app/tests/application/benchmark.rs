@@ -5,6 +5,8 @@ use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use gpui_kit::{TestAppContext, VisualTestContext, WindowVisibility, test::TestWindowExt as _};
 use webcyclone_app::{KeystrokeTimes, Measurement, Milestone, Scenario, benchmark};
+use webcyclone_core::api::search::SearchKind;
+use webcyclone_ui::search::{Tab, inspect};
 
 use crate::support::{Profile, Running};
 
@@ -156,6 +158,49 @@ fn qa1_opening_is_measured_to_the_text_and_to_its_colours(cx: &mut TestAppContex
     }
 }
 
+/// NAV-6: the list of files once, then each search from the last key of the query to the first frame with
+/// its files. The query is typed into Search Everywhere on the tab of files.
+#[cfg_attr(not(feature = "builtin-search"), ignore = "needs the plugin search")]
+#[gpui_kit::test]
+fn nav6_a_search_is_measured_from_the_last_key_to_the_files_found(cx: &mut TestAppContext) {
+    let benchmark = start(SOURCE, "search:typed", cx);
+    assert_eq!(benchmark.end(), Measurement::Done);
+    let said = benchmark.said.borrow();
+    let lists = said
+        .iter()
+        .filter(|said| matches!(said, Measurement::List(_)));
+    assert_eq!(lists.count(), 1, "{said:?}");
+    let searches = said
+        .iter()
+        .filter(|said| matches!(said, Measurement::Search(_)));
+    assert_eq!(searches.count(), 10, "{said:?}");
+    assert!(
+        matches!(said[0], Measurement::List(_)),
+        "the list comes first"
+    );
+    let running = &benchmark.running;
+    let cx = running.cx.borrow();
+    let (tab, shown) = cx.read(|cx| {
+        let main_window = &running.app.main_window;
+        let tab = inspect::search_everywhere_tab(main_window, cx);
+        let shown = inspect::search_everywhere_answered(main_window, SearchKind::Files, cx);
+        (tab, shown)
+    });
+    assert_eq!(tab, Some(Tab::Files));
+    assert_eq!(shown, Some(1), "src/typed.ts");
+}
+
+/// A query that no file has is not measured: it never shows files.
+#[cfg_attr(not(feature = "builtin-search"), ignore = "needs the plugin search")]
+#[gpui_kit::test]
+fn nav6_a_search_without_files_fails_and_says_why(cx: &mut TestAppContext) {
+    let benchmark = start(SOURCE, "search:zzz", cx);
+    let Measurement::Failed(reason) = benchmark.end() else {
+        panic!("{:?}", benchmark.said.borrow());
+    };
+    assert_eq!(reason, "Search Everywhere shows no files");
+}
+
 /// Frames of such a window come less often, so the numbers would be those of something else.
 #[gpui_kit::test]
 fn qa1_a_window_the_user_left_is_not_measured(cx: &mut TestAppContext) {
@@ -195,6 +240,14 @@ fn qa1_a_measurement_is_one_line_of_words() {
             "benchmark keystroke 15 140 1275 5578",
         ),
         (Measurement::Text(micros(48_123)), "benchmark text 48123"),
+        (
+            Measurement::List(micros(1_200_300)),
+            "benchmark list 1200300",
+        ),
+        (
+            Measurement::Search(micros(31_337)),
+            "benchmark search 31337",
+        ),
         (
             Measurement::Highlighting(micros(552_000)),
             "benchmark highlighting 552000",
