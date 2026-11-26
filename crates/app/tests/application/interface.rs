@@ -135,7 +135,8 @@ fn ui4_a_text_field_has_no_menu_of_its_own(cx: &mut TestAppContext) {
     running.type_text("uit");
     running.click_anywhere(start, MouseButton::Left);
     running.type_text("q");
-    assert_eq!(running.found(), ["Quit"]);
+    // `Quick Documentation` has the letters of `quit` too.
+    assert_eq!(running.found().first().map(String::as_str), Some("Quit"));
     running.press("escape");
     assert!(!running.is_palette_open());
 }

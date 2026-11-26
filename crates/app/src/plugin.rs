@@ -11,6 +11,8 @@ use webcyclone_core::api::{
 };
 use webcyclone_ui::commands::{MainThreadCommands, MainThreadRequests, main_thread_commands};
 
+use crate::trust::TRUST_PROJECT;
+
 /// Command that ends the application.
 pub const QUIT: &str = "app.quit";
 
@@ -26,6 +28,13 @@ pub(crate) fn plugin() -> (Plugin, MainThreadRequests) {
             Command {
                 id: QUIT.into(),
                 title_key: "commands.quit".into(),
+                condition: None,
+                parameters: Vec::new(),
+            }
+            .into(),
+            Command {
+                id: TRUST_PROJECT.into(),
+                title_key: "commands.trust_project".into(),
                 condition: None,
                 parameters: Vec::new(),
             }

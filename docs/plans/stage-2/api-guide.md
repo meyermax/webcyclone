@@ -9,14 +9,14 @@
 | Служба (`Host`) | Настоящая реализация | Кто делает | До тех пор |
 | --- | --- | --- | --- |
 | `documents` | `core::documents::DocumentService`, редакторы — `crates/editor` (`docs/decisions/0024`) | Готово (шаг 3) | — |
-| `processes` | `crates/app` или `core`, на выбор шага | Шаг 6 | `NotConnected` |
-| `downloads` | Там же | Шаг 6 | `NotConnected` |
+| `processes` | `core::SystemProcesses` | Готово, шаг 6 (`docs/decisions/0025`) | — |
+| `downloads` | `core::NetworkDownloads` с `core::Curl` | Готово, шаг 6 | — |
 | `diagnostics` | `core::DiagnosticsStore` | Готово; читают шаги 7 (редактор, Problems) | — |
 | `search` | `core::SearchResults` | Готово; спрашивает шаг 8 | — |
 | `status-bar` | `core::StatusItems` | Готово; рисует шаг 10 | — |
 | `notifications` | `core::NotificationStore` | Готово; рисует шаг 10 | — |
 | `background` | `core::BackgroundTasks` | Готово | — |
-| `project.is-trusted` | `core::ProjectTrust` | Отметка и события готовы; диалог, команда `app.trust-project` и хранение — шаг 6 | Не доверенный |
+| `project.is-trusted` | `core::ProjectTrust`, хранение — `core::TrustedProjects` | Готово: команда `app.trust-project` с вопросом, отметка вне проекта (шаг 6) | Не доверенный |
 | `tool-windows.show` | `crates/ui` | Готово | — |
 | Точка `menu-item` | `CommandCatalog::menu` | Готово; рисует шаг 4 | — |
 

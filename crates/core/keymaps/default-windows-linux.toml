@@ -52,6 +52,24 @@ keys = "ctrl-alt-shift-n"
 command = "ui.find-in-files"
 keys = "ctrl-shift-f"
 
+# OpenIDEA, code.completion (see NOTICE).
+[[bindings]]
+command = "editor.complete"
+keys = "ctrl-space"
+context = "editor"
+
+# OpenIDEA, code.parameterInfo (see NOTICE).
+[[bindings]]
+command = "editor.parameter-info"
+keys = "ctrl-p"
+context = "editor"
+
+# OpenIDEA, code.quickDocumentation (see NOTICE).
+[[bindings]]
+command = "editor.quick-documentation"
+keys = "ctrl-q"
+context = "editor"
+
 # OpenIDEA, toolwindow.focusEditor (see NOTICE). Only in a tool window: palettes and fields take Escape.
 [[bindings]]
 command = "ui.focus-editor"

@@ -250,7 +250,13 @@ fn nav6_the_actions_are_the_ones_of_find_action(cx: &mut TestAppContext) {
     }
     running.execute(SEARCH_EVERYWHERE, Vec::new());
     running.type_text("quit");
-    assert_eq!(rows(&running, SEARCH_EVERYWHERE_ID), ["Quit"]);
+    // "Quick Documentation" has the letters too, after it.
+    let found = rows(&running, SEARCH_EVERYWHERE_ID);
+    assert_eq!(
+        found.first().map(|row| row.as_str()),
+        Some("Quit"),
+        "{found:?}"
+    );
     running.press("enter");
     assert_eq!(running.quits.get(), 1);
 }

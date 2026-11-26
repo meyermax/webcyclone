@@ -776,6 +776,10 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
         "editor.save-all",
         "editor.close-tab",
         "editor.reload-from-disk",
+        // What the language providers say (step 6 of stage 2).
+        "editor.complete",
+        "editor.parameter-info",
+        "editor.quick-documentation",
     ];
     register(
         &registry,
@@ -792,6 +796,9 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
         "ctrl-shift-n ui.go-to-file",
         "ctrl-alt-shift-n ui.go-to-symbol",
         "ctrl-shift-f ui.find-in-files",
+        "ctrl-space editor.complete",
+        "ctrl-p editor.parameter-info",
+        "ctrl-q editor.quick-documentation",
         "escape ui.focus-editor",
         "ctrl-alt-shift-right ui.stretch-tool-window",
         "ctrl-alt-shift-up ui.stretch-tool-window",
@@ -812,6 +819,10 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
                 "cmd-shift-o ui.go-to-file",
                 "alt-cmd-o ui.go-to-symbol",
                 "cmd-shift-f ui.find-in-files",
+                "ctrl-shift-space editor.complete",
+                "cmd-p editor.parameter-info",
+                "f1 editor.quick-documentation",
+                "ctrl-j editor.quick-documentation",
                 "escape ui.focus-editor",
                 "ctrl-alt-right ui.stretch-tool-window",
                 "ctrl-alt-up ui.stretch-tool-window",

@@ -20,7 +20,7 @@ use gpui_kit::{
 use tempfile::TempDir;
 use webcyclone_core::{
     Calls, CoreServices, KeymapStore, LocalProject, NotificationStore, ProjectTrust,
-    ProjectWatcher, Registry, SettingsFiles, SettingsStore, StatusItems, TrustLevel,
+    ProjectWatcher, Registry, SettingsFiles, SettingsLayer, SettingsStore, StatusItems, TrustLevel,
     api::{
         BoxFuture, Handlers, Host, Plugin,
         command_handler::CommandHandler,
@@ -35,7 +35,7 @@ use webcyclone_core::{
     documents::DocumentService,
     testing::{self, MemoryDownloads, MemoryProcess, MemoryProcesses},
 };
-use webcyclone_editor::{EditorTabs, OPEN_FILE};
+use webcyclone_editor::{COMPLETE_WHILE_TYPING, EditorTabs, OPEN_FILE};
 use webcyclone_ui::{
     GpuiRuntime, MainWindowServices,
     commands::{self, CommandRunner},
@@ -143,7 +143,7 @@ impl OnDisk {
         }
         let host = Host {
             commands: Arc::new(calls.clone()),
-            settings: Arc::new(settings),
+            settings: Arc::new(settings.clone()),
             tool_windows,
             project,
             documents: Arc::new(editor.documents.clone()),
@@ -158,6 +158,9 @@ impl OnDisk {
         registry
             .register(language::plugin(host), TrustLevel::BuiltIn)
             .unwrap();
+        // The tests ask themselves, as an editor does: the list of the editor would ask too.
+        let while_typing = settings.set(SettingsLayer::User, COMPLETE_WHILE_TYPING, false);
+        while_typing.expect("a setting of the editor").detach();
         let watcher = ProjectWatcher::without_system(paths, calls.clone(), runtime.clone());
         let keymap = KeymapStore::new(registry.clone(), runtime, current_platform(), None);
         let window_services = MainWindowServices {

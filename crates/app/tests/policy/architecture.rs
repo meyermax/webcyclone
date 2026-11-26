@@ -32,6 +32,8 @@ const TOOLS: [&str; 2] = [PLUGIN_API_BINDGEN, APP_BENCHMARK];
 /// current language, and a plugin changes the core through it (AR-3). A line here needs a decision
 /// (docs/decisions/0016).
 const ALLOWED_TO_PLUGINS: &[(&str, &str)] = &[
+    // JSON-RPC of the language server: no state of the process (docs/decisions/0025).
+    ("webcyclone-builtin-lsp", "serde_json"),
     // Find in Files and the rules of `.gitignore`, matched in texts that the core gives (docs/decisions/0028).
     ("webcyclone-builtin-search", "ignore"),
     ("webcyclone-builtin-search", "regex"),
