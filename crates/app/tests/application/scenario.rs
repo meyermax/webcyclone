@@ -79,6 +79,21 @@ impl Places {
     }
 }
 
+/// Actions that may leave all as it was, and why.
+const MAY_CHANGE_NOTHING: [(&str, &str); 4] = [
+    (
+        "editor.complete",
+        "the project of the test has no language server: the question has no answer (crates/app/tests/lsp)",
+    ),
+    ("editor.parameter-info", "the same"),
+    ("editor.quick-documentation", "the same"),
+    (
+        "lsp.restart",
+        "the project of the test has no language server: with a TypeScript file open it was looked for \
+     already, and the restart finds none again (crates/app/tests/lsp)",
+    ),
+];
+
 /// What is seen after the core ran an action.
 fn result_of(action: &str, place: Place, profile: &Rc<Profile>, cx: &TestAppContext) -> State {
     let running = place.start(profile, cx);
@@ -86,6 +101,10 @@ fn result_of(action: &str, place: Place, profile: &Rc<Profile>, cx: &TestAppCont
     running.app.runner.run(action, &running.context());
     running.settle();
     let after = running.state();
+    let may = MAY_CHANGE_NOTHING.iter().any(|(id, _)| *id == action);
+    if may && before == after {
+        return after;
+    }
     assert_ne!(
         before, after,
         "{action} in {place:?} changes nothing the test sees: add what it changes to `State`"
@@ -152,6 +171,10 @@ fn ui4_different_actions_are_seen_to_do_different_things(cx: &mut TestAppContext
     let actions = actions(&Profile::new().start(cx));
     let mut results: Vec<(Place, &str, State)> = Vec::new();
     for action in &actions {
+        // What may change nothing looks like the others that change nothing.
+        if MAY_CHANGE_NOTHING.iter().any(|(id, _)| *id == action.id) {
+            continue;
+        }
         for place in places.of_action(action) {
             let result = result_of(&action.id, place, &Profile::new(), cx);
             let same =

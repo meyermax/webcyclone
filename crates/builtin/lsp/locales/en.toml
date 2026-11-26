@@ -1,0 +1,34 @@
+[plugin]
+name = "TypeScript Language Server"
+
+[commands]
+restart = "Restart TypeScript Language Server"
+download = "Download TypeScript Language Server"
+
+[status]
+starting = "TypeScript: starting"
+ready = "TypeScript %{version}"
+from-project = "The language server of the project: %{path}"
+downloaded = "The downloaded language server: %{path}"
+busy = "TypeScript: %{title}"
+not-responding = "TypeScript: not responding"
+not-responding-tooltip = "The language server does not answer. Typing goes on; press to restart it"
+restarting = "TypeScript: restarting"
+restarting-tooltip = "The language server stopped: %{reason}"
+stopped = "TypeScript: stopped"
+stopped-tooltip = "The language server stopped: %{reason}. Press to start it again"
+missing = "TypeScript: no language server"
+downloading = "TypeScript: downloading %{version}"
+
+[notifications]
+missing = "The TypeScript language server is not found. Download TypeScript %{version} from npm for completion, hover and signatures?"
+untrusted = "The project has TypeScript %{version}, but the programs of a project run only when it is trusted. Trust the project, or download TypeScript %{pinned} from npm."
+crashed = "The TypeScript language server stopped %{count} times and is not started again: %{reason}"
+download-failed = "TypeScript %{version} cannot be downloaded: %{reason}"
+message = "TypeScript: %{message}"
+
+[actions]
+download = "Download"
+trust = "Trust Project"
+start = "Start Again"
+retry = "Try Again"

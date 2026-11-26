@@ -168,7 +168,7 @@ impl Panel for EditorTab {
 }
 
 impl Render for EditorTab {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let name = self.file_name(cx);
         let document = self.document.read(cx);
         let mut context = KeyContext::default();
@@ -176,8 +176,9 @@ impl Render for EditorTab {
         context.set(key_contexts::EDITOR_LANGUAGE, document.language());
         let editor = document.editor().clone();
         let undone = self.document.downgrade();
-        div()
-            .id(EDITOR_TAB_ID)
+        // NAV-2: the completion list, the signature and the hover of the language providers.
+        let assist = crate::language::assist(&self.document, window, cx);
+        crate::language::keys(div().id(EDITOR_TAB_ID), &assist)
             .test_support()
             .aria_label(name.clone())
             .key_context(context)
@@ -195,5 +196,6 @@ impl Render for EditorTab {
                     .aria_label(name)
                     .size_full(),
             )
+            .child(assist)
     }
 }

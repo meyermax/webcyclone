@@ -106,11 +106,7 @@ fn ui4_the_query_finds_the_best_match_and_enter_runs_it(cx: &mut TestAppContext)
         ("oth", &["Test.other", "Toggle Light and Dark Theme"][..]),
         (
             "TRE ",
-            &[
-                "Test.tree",
-                "Toggle Project Tree",
-                "Toggle Light and Dark Theme",
-            ],
+            &["Test.tree", "Toggle Project Tree", "Trust Project"],
         ),
         ("tree project", &["Toggle Project Tree"]),
         ("tpt", &["Toggle Project Tree"]),
@@ -295,7 +291,13 @@ fn ui4_the_palette_opens_with_an_empty_query_and_only_once(cx: &mut TestAppConte
     running.type_text("quit");
     running.press_shortcut(FIND_ACTION);
     assert!(running.is_palette_open());
-    assert_eq!(running.found(), ["Quit"], "it is open already");
+    // `Quick Documentation` has the letters of `quit` too.
+    let found = running.found();
+    assert_eq!(
+        found.first().map(String::as_str),
+        Some("Quit"),
+        "it is open already"
+    );
     assert_eq!(
         running.update(|window, _| window.find_all(FIND_ACTION_ID).len()),
         1

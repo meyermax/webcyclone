@@ -6,12 +6,14 @@ mod builtin;
 pub mod cli;
 mod plugin;
 mod startup_report;
+mod trust;
 
 pub use application::{Application, Reports, Startup, run, start};
 pub use benchmark::{KeystrokeTimes, Measurement, Scenario, benchmark};
 pub use builtin::register_builtin_plugins;
 pub use plugin::QUIT;
 pub use startup_report::{Milestone, WindowState, report_startup};
+pub use trust::TRUST_PROJECT;
 
 // The dependencies are part of the architecture before there is code that uses them.
 use webcyclone_control_api as _;

@@ -21,18 +21,23 @@ const DIRECTORY: &str = "webcyclone";
 const PROJECT_DIRECTORY: &str = ".webcyclone";
 const SETTINGS: &str = "settings.toml";
 const KEYMAP: &str = "keymap.toml";
+const DOWNLOADS: &str = "downloads";
+const TRUSTED_PROJECTS: &str = "trusted-projects.toml";
 
 /// The files of the user. Only names: nothing is read or created here.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Paths {
     config_dir: PathBuf,
+    data_dir: PathBuf,
 }
 
 impl Paths {
-    /// The files in this directory.
+    /// The files in this directory, both what the user configures and what the application keeps.
     pub fn new(config_dir: impl Into<PathBuf>) -> Self {
+        let config_dir = config_dir.into();
         Self {
-            config_dir: config_dir.into(),
+            data_dir: config_dir.clone(),
+            config_dir,
         }
     }
 
@@ -47,9 +52,18 @@ impl Paths {
             Platform::Linux
         };
         let home = env::home_dir();
-        match config_dir(platform, &|name| env::var_os(name), home) {
-            // A relative name must not change its meaning with the current directory.
-            Some(dir) => Ok(Self::new(std::path::absolute(&dir).unwrap_or(dir))),
+        let variable = |name: &str| env::var_os(name);
+        // A relative name must not change its meaning with the current directory.
+        let absolute = |dir: PathBuf| std::path::absolute(&dir).unwrap_or(dir);
+        match config_dir(platform, &variable, home.clone()) {
+            Some(dir) => {
+                let config_dir = absolute(dir);
+                let data_dir = data_dir(platform, &variable, home).map(absolute);
+                Ok(Self {
+                    data_dir: data_dir.unwrap_or_else(|| config_dir.clone()),
+                    config_dir,
+                })
+            }
             None => Err(ErrorCode::PathsNoConfigDirectory.error(
                 "configuration directory",
                 "the home directory of the user is not known",
@@ -78,6 +92,21 @@ impl Paths {
     pub fn project_settings(project: &Path) -> PathBuf {
         project.join(PROJECT_DIRECTORY).join(SETTINGS)
     }
+
+    /// The directory with what the application keeps for itself: downloads, the trusted projects.
+    pub fn data_dir(&self) -> &Path {
+        &self.data_dir
+    }
+
+    /// What the service `downloads` downloaded (SEC-3).
+    pub fn downloads(&self) -> PathBuf {
+        self.data_dir.join(DOWNLOADS)
+    }
+
+    /// The projects the user trusts (SEC-2): outside of every project, so that none trusts itself.
+    pub fn trusted_projects(&self) -> PathBuf {
+        self.data_dir.join(TRUSTED_PROJECTS)
+    }
 }
 
 fn config_dir(
@@ -103,6 +132,36 @@ fn config_dir(
         Platform::Linux => match variable("XDG_CONFIG_HOME").filter(|dir| dir.is_absolute()) {
             Some(dir) => dir,
             None => home?.join(".config"),
+        },
+    };
+    Some(applications.join(DIRECTORY))
+}
+
+/// Where the application keeps its data: on macOS the same directory as the settings, elsewhere the one
+/// the system has for data. With [`CONFIG_DIR_VARIABLE`] everything is in that directory.
+fn data_dir(
+    platform: Platform,
+    variable: &dyn Fn(&str) -> Option<OsString>,
+    home: Option<PathBuf>,
+) -> Option<PathBuf> {
+    let variable = |name| {
+        let value = variable(name).filter(|value| !value.is_empty());
+        value.map(PathBuf::from)
+    };
+    if let Some(dir) = variable(CONFIG_DIR_VARIABLE) {
+        return Some(dir);
+    }
+    let home = home.filter(|home| !home.as_os_str().is_empty());
+    let applications = match platform {
+        Platform::Macos => home?.join("Library/Application Support"),
+        // Downloads are big: they do not roam with the profile.
+        Platform::Windows => match variable("LOCALAPPDATA") {
+            Some(dir) => dir,
+            None => home?.join("AppData/Local"),
+        },
+        Platform::Linux => match variable("XDG_DATA_HOME").filter(|dir| dir.is_absolute()) {
+            Some(dir) => dir,
+            None => home?.join(".local/share"),
         },
     };
     Some(applications.join(DIRECTORY))
@@ -168,6 +227,68 @@ mod tests {
             assert_eq!(dir(platform, &[], None), None, "{platform:?}");
             assert_eq!(dir(platform, &[], Some("")), None, "{platform:?}");
         }
+    }
+
+    #[test]
+    fn sec3_every_platform_has_its_data_directory() {
+        let data = |platform, variables: &[(&str, &str)], home: Option<&str>| {
+            let variable = |name: &str| {
+                let found = variables.iter().find(|(known, _)| *known == name);
+                found.map(|(_, value)| OsString::from(value))
+            };
+            data_dir(platform, &variable, home.map(PathBuf::from))
+        };
+        let home = Some("/home/me");
+        for (platform, variables, expected) in [
+            (
+                Platform::Macos,
+                &[("XDG_DATA_HOME", "/xdg"), ("LOCALAPPDATA", "/local")][..],
+                "/home/me/Library/Application Support/webcyclone",
+            ),
+            (Platform::Linux, &[], "/home/me/.local/share/webcyclone"),
+            (
+                Platform::Linux,
+                &[("XDG_DATA_HOME", "/xdg")],
+                "/xdg/webcyclone",
+            ),
+            (
+                Platform::Linux,
+                &[("XDG_DATA_HOME", "relative")],
+                "/home/me/.local/share/webcyclone",
+            ),
+            (
+                Platform::Windows,
+                &[("LOCALAPPDATA", "/local"), ("APPDATA", "/roaming")],
+                "/local/webcyclone",
+            ),
+            (Platform::Windows, &[], "/home/me/AppData/Local/webcyclone"),
+            (
+                Platform::Linux,
+                &[
+                    ("WEBCYCLONE_CONFIG_DIR", "/clean"),
+                    ("XDG_DATA_HOME", "/xdg"),
+                ],
+                "/clean",
+            ),
+        ] {
+            assert_eq!(
+                data(platform, variables, home),
+                Some(PathBuf::from(expected)),
+                "{platform:?} {variables:?}"
+            );
+        }
+        assert_eq!(data(Platform::Linux, &[], None), None);
+    }
+
+    #[test]
+    fn sec2_what_the_application_keeps_is_outside_of_the_project() {
+        let paths = Paths::new("/config");
+        assert_eq!(paths.data_dir(), Path::new("/config"));
+        assert_eq!(paths.downloads(), Path::new("/config/downloads"));
+        assert_eq!(
+            paths.trusted_projects(),
+            Path::new("/config/trusted-projects.toml")
+        );
     }
 
     #[test]

@@ -1,0 +1,754 @@
+//! The conversation with a server that the test plays: what the client says and in what order (NAV-1,
+//! NAV-2, AR-4).
+
+use gpui_kit::TestAppContext;
+use serde_json::{Value, json};
+use webcyclone_core::{
+    Limits,
+    api::{
+        documents::{DocumentChange, DocumentEvent, Documents as _, Indentation},
+        languages::SignatureReason,
+        project::{ChangeKind, FileChange, ProjectEvent},
+        status_bar::StatusLevel,
+        text::{Position, Range, TextEdit},
+    },
+};
+
+use crate::support::{Client, MAIN, MAIN_TEXT, OTHER, describe, program_of_project, uri};
+
+#[gpui_kit::test]
+fn nav1_the_first_document_starts_the_server_which_gets_what_is_open(cx: &mut TestAppContext) {
+    let client = Client::trusted(cx);
+    cx.run_until_parked();
+    assert_eq!(client.processes(), 0, "nothing is open");
+
+    client.host.documents.open(MAIN);
+    cx.run_until_parked();
+    assert_eq!(
+        client.status(),
+        ("TypeScript: starting".into(), StatusLevel::Busy)
+    );
+    let started = &client.host.processes.started()[0];
+    assert_eq!(started.command.program, program_of_project());
+    assert_eq!(started.command.arguments, ["--lsp", "--stdio"]);
+    assert_eq!(started.command.directory, None, "the real root");
+
+    // What happens before the hello waits for it.
+    client.host.documents.open(OTHER);
+    client.host.documents.type_after(MAIN, "user.", "и");
+    let server = client.server();
+    let initialize = server.take_request("initialize");
+    let params = &initialize["params"];
+    assert_eq!(params["rootUri"], "file:///project");
+    assert_eq!(
+        params["processId"],
+        std::process::id(),
+        "the server ends with the application"
+    );
+    let capabilities = &params["capabilities"];
+    assert_eq!(
+        capabilities["general"]["positionEncodings"],
+        json!(["utf-16"])
+    );
+    let completion = &capabilities["textDocument"]["completion"]["completionItem"];
+    assert_eq!(completion["insertReplaceSupport"], true);
+    assert_eq!(completion["snippetSupport"], false);
+    // Only what the client does: the rest of the features is step 7.
+    let mut features: Vec<&String> = capabilities["textDocument"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .collect();
+    features.sort();
+    assert_eq!(
+        features,
+        ["completion", "hover", "signatureHelp", "synchronization"]
+    );
+    assert_eq!(server.heard(), Vec::<Value>::new(), "nothing but the hello");
+
+    server.answer(
+        &initialize["id"],
+        json!({
+            "capabilities": {"textDocumentSync": {"change": 2, "save": true}},
+            "serverInfo": {"name": "typescript-go", "version": "7.0.2"},
+        }),
+    );
+    cx.run_until_parked();
+    let heard = server.heard();
+    let methods: Vec<String> = heard.iter().map(describe).collect();
+    assert_eq!(
+        methods,
+        [
+            "initialized",
+            "textDocument/didOpen",
+            "textDocument/didOpen"
+        ]
+    );
+    let opened = |path: &str| {
+        let opened = heard
+            .iter()
+            .find(|message| message["params"]["textDocument"]["uri"] == uri(path));
+        opened.expect("opened")["params"]["textDocument"].clone()
+    };
+    let main = opened(MAIN);
+    assert_eq!(main["languageId"], "typescript");
+    assert_eq!(main["version"], client.document(MAIN).version);
+    assert_eq!(main["text"], MAIN_TEXT.replace("user.\n", "user.и\n"));
+    assert_eq!(opened(OTHER)["languageId"], "typescriptreact");
+    assert_eq!(
+        client.status(),
+        ("TypeScript 7.0.2".into(), StatusLevel::Normal)
+    );
+    assert_eq!(client.notifications(), Vec::<(String, String)>::new());
+}
+
+#[gpui_kit::test]
+fn nav1_edits_saves_and_closes_reach_the_server_in_order(cx: &mut TestAppContext) {
+    let (client, server) = Client::started(cx);
+    server.heard();
+    let documents = &client.host.documents;
+    let first = documents.type_after(MAIN, "user.", "и");
+    let second = documents.edit(
+        MAIN,
+        &[TextEdit::new(
+            Range::new(Position::new(0, 6), Position::new(0, 8)),
+            "привет".to_owned(),
+        )],
+    );
+    documents.save(MAIN);
+    documents.close(MAIN);
+    cx.run_until_parked();
+    let heard = server.heard();
+    let methods: Vec<String> = heard.iter().map(describe).collect();
+    assert_eq!(
+        methods,
+        [
+            "textDocument/didChange",
+            "textDocument/didChange",
+            "textDocument/didSave",
+            "textDocument/didClose"
+        ]
+    );
+    // The positions are UTF-16: the emoji takes two units.
+    let change = &heard[0]["params"];
+    assert_eq!(change["textDocument"]["version"], first.version);
+    assert_eq!(
+        change["contentChanges"],
+        json!([{"range": {"start": {"line": 2, "character": 5}, "end": {"line": 2, "character": 5}}, "text": "и"}])
+    );
+    assert_eq!(
+        heard[1]["params"]["textDocument"]["version"],
+        second.version
+    );
+    assert_eq!(heard[1]["params"]["contentChanges"][0]["text"], "привет");
+    for message in &heard[2..] {
+        assert_eq!(message["params"]["textDocument"]["uri"], uri(MAIN));
+    }
+
+    // Opened again, it is opened again.
+    documents.open(MAIN);
+    cx.run_until_parked();
+    assert_eq!(server.methods(), ["textDocument/didOpen"]);
+}
+
+/// AR-4: the handler of an event has 50 ms; with one event in its queue, the plugin loses the rest.
+#[gpui_kit::test]
+fn nav1_after_lost_events_the_server_gets_everything_again(cx: &mut TestAppContext) {
+    let limits = Limits {
+        waiting_events: 1,
+        ..Limits::default()
+    };
+    let client = Client::with_limits(limits, cx).with_typescript("7.0.2");
+    client.host.trust.set(true);
+    client.host.documents.open(MAIN);
+    let server = client.hello(cx);
+    server.heard();
+    let documents = &client.host.documents;
+    documents.open(OTHER);
+    documents.type_after(MAIN, "user.", "имя");
+    documents.type_after(OTHER, "export ", "default ");
+    documents.close(MAIN);
+    let last = documents.type_after(OTHER, "<div", " a");
+    cx.run_until_parked();
+
+    let heard = server.heard();
+    // Whatever was lost, the last thing the server hears about a file is its text.
+    let other = heard
+        .iter()
+        .rev()
+        .find(|message| message["params"]["textDocument"]["uri"] == uri(OTHER));
+    let other = other.expect("the server hears about the other file");
+    let text = other["params"]["textDocument"]["text"]
+        .as_str()
+        .or(other["params"]["contentChanges"][0]["text"].as_str());
+    assert_eq!(
+        text,
+        Some(
+            client
+                .host
+                .documents
+                .text(OTHER.into())
+                .unwrap()
+                .text
+                .as_str()
+        ),
+        "{heard:?}"
+    );
+    assert_eq!(other["params"]["textDocument"]["version"], last.version);
+    let main = heard
+        .iter()
+        .rev()
+        .find(|message| message["params"]["textDocument"]["uri"] == uri(MAIN));
+    assert_eq!(
+        main.map(describe).as_deref(),
+        Some("textDocument/didClose"),
+        "{heard:?}"
+    );
+
+    // And it goes on from there with edits.
+    documents.type_after(OTHER, "<div a", "b");
+    cx.run_until_parked();
+    let heard = server.heard();
+    assert_eq!(heard.len(), 1, "{heard:?}");
+    assert_eq!(heard[0]["params"]["contentChanges"][0]["text"], "b");
+}
+
+#[gpui_kit::test]
+fn nav2_a_completion_has_both_ranges_details_and_the_imports_it_adds(cx: &mut TestAppContext) {
+    let (client, server) = Client::started(cx);
+    server.heard();
+    let documents = &client.host.documents;
+    // The caret in the middle of a word: `gre|et`.
+    let document = documents.type_after(MAIN, "user.", "greet");
+    let caret = documents.after(MAIN, "user.gre");
+    let request = client.host.calls.complete(&document, caret, None).unwrap();
+    cx.run_until_parked();
+    let heard = server.heard();
+    assert_eq!(
+        heard.iter().map(describe).collect::<Vec<_>>(),
+        [
+            "textDocument/didChange",
+            "workspace/didChangeConfiguration",
+            "textDocument/completion"
+        ],
+        "the edit, how the file is indented, the question"
+    );
+    let asked = &heard[2];
+    assert_eq!(
+        asked["params"]["position"],
+        json!({"line": 2, "character": 8})
+    );
+    assert_eq!(asked["params"]["context"], json!({"triggerKind": 1}));
+    let item = json!({
+        "label": "greeting",
+        "labelDetails": {"description": "./привет"},
+        "kind": 3,
+        "sortText": "16",
+        "data": {"autoImport": {"moduleSpecifier": "./привет"}},
+    });
+    let replaced = json!({
+        "label": "greedy",
+        "kind": 6,
+        "tags": [1],
+        "textEdit": {
+            "newText": "greedy",
+            "insert": {"start": {"line": 2, "character": 5}, "end": {"line": 2, "character": 8}},
+            "replace": {"start": {"line": 2, "character": 5}, "end": {"line": 2, "character": 10}},
+        },
+    });
+    server.answer(
+        &asked["id"],
+        json!({"isIncomplete": true, "items": [item, replaced]}),
+    );
+    let answer = client.result(request, cx).unwrap().unwrap();
+    assert_eq!(answer.provider, "lsp.typescript");
+    let list = answer.value;
+    assert!(list.incomplete);
+    let [first, second] = &list.items[..] else {
+        panic!("{list:?}");
+    };
+    let word = Range::new(Position::new(2, 5), Position::new(2, 10));
+    let edit = first.edit.clone().unwrap();
+    assert_eq!(
+        (edit.insert, edit.replace),
+        (Range::new(word.start, caret), word)
+    );
+    assert_eq!(first.origin.as_deref(), Some("./привет"));
+    assert_eq!(first.sort_text.as_deref(), Some("16"));
+    assert!(second.deprecated);
+    let edit = second.edit.clone().unwrap();
+    assert_eq!(
+        (edit.insert, edit.replace),
+        (Range::new(word.start, caret), word)
+    );
+
+    // The user goes on typing the same word: the list goes on.
+    let document = documents.type_after(MAIN, "user.gre", "e");
+    let caret = documents.after(MAIN, "user.gree");
+    let request = client.host.calls.complete(&document, caret, None).unwrap();
+    cx.run_until_parked();
+    let asked = server.take_request("textDocument/completion");
+    assert_eq!(asked["params"]["context"], json!({"triggerKind": 3}));
+    server.answer(&asked["id"], json!([]));
+    assert!(
+        client.result(request, cx).unwrap().is_none(),
+        "nothing to say"
+    );
+
+    // The details of an item: the server gets the item back as it gave it.
+    let details = client
+        .host
+        .calls
+        .resolve_completion(&answer.provider, &document, &first.data);
+    let details = details.unwrap();
+    cx.run_until_parked();
+    let resolve = server.take_request("completionItem/resolve");
+    let mut expected = item_back(&first.data);
+    expected["data"]["autoImport"]["moduleSpecifier"] = json!("./привет");
+    assert_eq!(resolve["params"], expected);
+    server.answer(
+        &resolve["id"],
+        json!({
+            "label": "greeting",
+            "detail": "Add import from \"./привет\"",
+            "documentation": {"kind": "markdown", "value": "**привет** 😀"},
+            "additionalTextEdits": [{
+                "range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 0}},
+                "newText": "import { greeting } from \"./привет\";\n\n",
+            }],
+        }),
+    );
+    let details = client.result(details, cx).unwrap();
+    assert_eq!(
+        details.detail.as_deref(),
+        Some("Add import from \"./привет\"")
+    );
+    assert_eq!(details.documentation.as_deref(), Some("**привет** 😀"));
+    assert_eq!(
+        details.additional_edits[0].new_text,
+        "import { greeting } from \"./привет\";\n\n"
+    );
+
+    // A typed character.
+    let document = documents.type_after(MAIN, "user.gree", ".");
+    let caret = documents.after(MAIN, "user.gree.");
+    let request = client
+        .host
+        .calls
+        .complete(&document, caret, Some(".".into()))
+        .unwrap();
+    cx.run_until_parked();
+    let asked = server.take_request("textDocument/completion");
+    assert_eq!(
+        asked["params"]["context"],
+        json!({"triggerKind": 2, "triggerCharacter": "."})
+    );
+    drop(request);
+    assert_eq!(client.stats(), (0, None));
+}
+
+fn item_back(data: &str) -> Value {
+    serde_json::from_str(data).unwrap()
+}
+
+#[gpui_kit::test]
+fn nav2_hover_and_signatures_with_the_reason_of_the_question(cx: &mut TestAppContext) {
+    let (client, server) = Client::started(cx);
+    server.heard();
+    let document = client.document(MAIN);
+    let at = client.host.documents.after(MAIN, "let us");
+    let request = client.host.calls.hover(&document, at).unwrap();
+    cx.run_until_parked();
+    let asked = server.take_request("textDocument/hover");
+    assert_eq!(
+        asked["params"]["position"],
+        json!({"line": 1, "character": 6})
+    );
+    server.answer(&asked["id"], json!({
+        "contents": {"kind": "markdown", "value": "```typescript\nlet user: { имя: number }\n```"},
+        "range": {"start": {"line": 1, "character": 4}, "end": {"line": 1, "character": 8}},
+    }));
+    let hover = client.result(request, cx).unwrap().unwrap().value;
+    assert!(hover.contents.contains("имя: number"), "{hover:?}");
+    assert_eq!(
+        hover.range,
+        Some(Range::new(Position::new(1, 4), Position::new(1, 8)))
+    );
+
+    let help = json!({
+        "signatures": [{"label": "f(a: string, b: number): void", "parameters": [{"label": "a: string"}, {"label": "b: number"}]}],
+        "activeSignature": 0,
+        "activeParameter": 0,
+    });
+    let request = client
+        .host
+        .calls
+        .signatures(&document, at, SignatureReason::Typed("(".into()));
+    cx.run_until_parked();
+    let asked = server.take_request("textDocument/signatureHelp");
+    let context = &asked["params"]["context"];
+    assert_eq!(
+        *context,
+        json!({"triggerKind": 2, "triggerCharacter": "(", "isRetrigger": false})
+    );
+    server.answer(&asked["id"], help.clone());
+    let shown = client.result(request.unwrap(), cx).unwrap().unwrap().value;
+    assert_eq!(shown.signatures[0].parameters[1].label.start, 13);
+    assert_eq!(shown.active_parameter, Some(0));
+
+    // The caret moves while it is shown: the server keeps the overload.
+    let request = client
+        .host
+        .calls
+        .signatures(&document, at, SignatureReason::Moved);
+    cx.run_until_parked();
+    let asked = server.take_request("textDocument/signatureHelp");
+    let context = &asked["params"]["context"];
+    assert_eq!(context["triggerKind"], 3);
+    assert_eq!(context["isRetrigger"], true);
+    assert_eq!(context["activeSignatureHelp"], help);
+    server.answer(&asked["id"], Value::Null);
+    assert!(client.result(request.unwrap(), cx).unwrap().is_none());
+}
+
+/// The core asks about a version the server does not have: it is not asked.
+#[gpui_kit::test]
+fn nav2_a_question_about_another_version_is_not_asked(cx: &mut TestAppContext) {
+    let (client, server) = Client::started(cx);
+    server.heard();
+    let mut document = client.document(MAIN);
+    document.version -= 1;
+    let request = client
+        .host
+        .calls
+        .hover(&document, Position::new(0, 0))
+        .unwrap();
+    let error = client.result(request, cx).unwrap_err();
+    assert_eq!(error.code, "documents.stale", "{error}");
+    assert_eq!(server.heard(), Vec::<Value>::new());
+}
+
+#[gpui_kit::test]
+fn nav2_a_request_that_is_not_needed_any_more_is_cancelled(cx: &mut TestAppContext) {
+    let (client, server) = Client::started(cx);
+    server.heard();
+    let document = client.document(MAIN);
+    let request = client
+        .host
+        .calls
+        .hover(&document, Position::new(1, 5))
+        .unwrap();
+    cx.run_until_parked();
+    let asked = server.take_request("textDocument/hover");
+    drop(request);
+    cx.run_until_parked();
+    let cancel = server.take_request("$/cancelRequest");
+    assert_eq!(cancel["params"]["id"], asked["id"]);
+    // The answer that comes anyway reaches nobody.
+    server.answer(&asked["id"], json!({"contents": "late"}));
+    cx.run_until_parked();
+    let request = client
+        .host
+        .calls
+        .hover(&document, Position::new(1, 5))
+        .unwrap();
+    cx.run_until_parked();
+    let asked = server.take_request("textDocument/hover");
+    server.answer(&asked["id"], json!({"contents": "now"}));
+    assert_eq!(
+        client.result(request, cx).unwrap().unwrap().value.contents,
+        "now"
+    );
+    assert_eq!(client.stats(), (0, None), "a cancelled request is no error");
+}
+
+#[gpui_kit::test]
+fn nav1_the_server_is_told_how_the_document_is_indented(cx: &mut TestAppContext) {
+    let (client, server) = Client::started(cx);
+    server.heard();
+    let two = Indentation {
+        size: 2,
+        tabs: false,
+    };
+    client.host.documents.set_indentation(MAIN, two);
+    cx.run_until_parked();
+    // The server asks: the indentation of the document the user is in.
+    server.ask(
+        "ts1",
+        "workspace/configuration",
+        json!({"items": [
+            {"section": "js/ts"}, {"section": "typescript"}, {"section": "javascript"}, {"section": "editor"}, {"section": "files"},
+        ]}),
+    );
+    cx.run_until_parked();
+    let answer = server.heard().pop().unwrap();
+    assert_eq!(answer["id"], "ts1");
+    let sections = answer["result"].as_array().unwrap();
+    assert_eq!(sections[3]["tabSize"], 2);
+    assert_eq!(sections[3]["insertSpaces"], true);
+    assert_eq!(sections[1]["format"]["indentSize"], 2);
+    assert_eq!(sections[1]["format"]["convertTabsToSpaces"], true);
+    assert_eq!(
+        sections[1]["preferences"]["includeCompletionsForModuleExports"],
+        true
+    );
+    assert_eq!(sections[4], Value::Null);
+
+    // The question about it comes without a word about the indentation: the server knows it.
+    let document = client.document(MAIN);
+    let _request = client
+        .host
+        .calls
+        .hover(&document, Position::new(1, 5))
+        .unwrap();
+    cx.run_until_parked();
+    assert_eq!(server.methods(), ["textDocument/hover"]);
+
+    // A document with tabs: before the question about it, the server learns.
+    let tabs = Indentation {
+        size: 2,
+        tabs: true,
+    };
+    client.host.documents.set_indentation(MAIN, tabs);
+    cx.run_until_parked();
+    let document = client.document(MAIN);
+    let _request = client
+        .host
+        .calls
+        .hover(&document, Position::new(1, 5))
+        .unwrap();
+    cx.run_until_parked();
+    let heard = server.heard();
+    assert_eq!(
+        heard.iter().map(describe).collect::<Vec<_>>(),
+        ["workspace/didChangeConfiguration", "textDocument/hover"]
+    );
+    let settings = &heard[0]["params"]["settings"];
+    assert_eq!(
+        settings["editor"],
+        json!({"tabSize": 2, "insertSpaces": false, "indentSize": 2, "detectIndentation": false})
+    );
+    assert_eq!(
+        settings["typescript"]["format"]["convertTabsToSpaces"],
+        false
+    );
+}
+
+#[gpui_kit::test]
+fn nav1_what_the_server_asks_is_answered(cx: &mut TestAppContext) {
+    let (client, server) = Client::started(cx);
+    server.heard();
+    server.ask("ts2", "client/registerCapability", json!({"registrations": [
+        {"id": "w1", "method": "workspace/didChangeWatchedFiles", "registerOptions": {"watchers": [
+            {"globPattern": "/project/**/*.{ts,tsx}", "kind": 7},
+        ]}},
+        {"id": "w2", "method": "workspace/didChangeWatchedFiles", "registerOptions": {"watchers": [
+            {"globPattern": {"baseUri": "file:///project/node_modules", "pattern": "**/package.json"}, "kind": 2},
+        ]}},
+    ]}));
+    server.ask(
+        "ts3",
+        "window/workDoneProgress/create",
+        json!({"token": "p"}),
+    );
+    server.ask("ts4", "textDocument/inlayHint", json!({}));
+    server.ask("ts5", "workspace/diagnostic/refresh", Value::Null);
+    cx.run_until_parked();
+    let answers = server.heard();
+    let ids: Vec<&Value> = answers.iter().map(|answer| &answer["id"]).collect();
+    assert_eq!(ids, ["ts2", "ts3", "ts4", "ts5"]);
+    assert_eq!(answers[0]["result"], Value::Null);
+    assert_eq!(answers[1]["result"], Value::Null);
+    assert_eq!(
+        answers[2]["error"]["code"], -32601,
+        "not what the client said it does"
+    );
+    assert_eq!(answers[3]["result"], Value::Null);
+
+    // The changes on the disk that a watcher is about.
+    let change = |path: &str, kind| FileChange {
+        path: path.into(),
+        kind,
+    };
+    client
+        .host
+        .calls
+        .project_event(ProjectEvent::FilesChanged(vec![
+            change("src/новый.ts", ChangeKind::Created),
+            change("README.md", ChangeKind::Changed),
+            change("node_modules/a/package.json", ChangeKind::Changed),
+            change("node_modules/b/package.json", ChangeKind::Deleted),
+        ]));
+    cx.run_until_parked();
+    let watched = server.take_request("workspace/didChangeWatchedFiles");
+    assert_eq!(
+        watched["params"]["changes"],
+        json!([
+            {"uri": uri("src/новый.ts"), "type": 1},
+            {"uri": "file:///project/node_modules/a/package.json", "type": 2},
+        ])
+    );
+    server.ask(
+        "ts6",
+        "client/unregisterCapability",
+        json!({"unregisterations": [{"id": "w1", "method": "workspace/didChangeWatchedFiles"}]}),
+    );
+    cx.run_until_parked();
+    server.heard();
+    client
+        .host
+        .calls
+        .project_event(ProjectEvent::FilesChanged(vec![change(
+            "src/b.ts",
+            ChangeKind::Changed,
+        )]));
+    cx.run_until_parked();
+    assert_eq!(server.heard(), Vec::<Value>::new());
+
+    // The work it does and what it says.
+    server.notify(
+        "$/progress",
+        json!({"token": "p", "value": {"kind": "begin", "title": "Загрузка проекта"}}),
+    );
+    cx.run_until_parked();
+    assert_eq!(
+        client.status(),
+        ("TypeScript: Загрузка проекта".into(), StatusLevel::Busy)
+    );
+    server.notify(
+        "$/progress",
+        json!({"token": "p", "value": {"kind": "end"}}),
+    );
+    server.notify(
+        "window/showMessage",
+        json!({"type": 2, "message": "tsconfig.json is broken"}),
+    );
+    cx.run_until_parked();
+    assert_eq!(
+        client.status(),
+        ("TypeScript 7.0.2".into(), StatusLevel::Normal)
+    );
+    assert_eq!(
+        client.notifications(),
+        [(
+            "lsp.message-warning".into(),
+            "TypeScript: tsconfig.json is broken".into()
+        )]
+    );
+}
+
+#[gpui_kit::test]
+fn nav1_edits_the_server_asks_for_are_made_by_the_core(cx: &mut TestAppContext) {
+    let (client, server) = Client::started(cx);
+    server.heard();
+    let version = client.document(MAIN).version;
+    let edit = |line: u32, text: &str| {
+        json!({
+            "range": {"start": {"line": line, "character": 0}, "end": {"line": line, "character": 0}},
+            "newText": text,
+        })
+    };
+    server.ask(
+        "ts7",
+        "workspace/applyEdit",
+        json!({"edit": {"changes": {
+            uri(MAIN): [edit(0, "// один\n")],
+            "file:///project/README.md": [edit(0, "# два\n")],
+        }}}),
+    );
+    cx.run_until_parked();
+    let answer = server
+        .heard()
+        .into_iter()
+        .find(|message| message["id"] == "ts7")
+        .unwrap();
+    assert_eq!(answer["result"], json!({"applied": true}));
+    let text = client.host.documents.text(MAIN.into()).unwrap();
+    assert_eq!(text.text, format!("// один\n{MAIN_TEXT}"));
+    assert!(text.version > version);
+    assert_eq!(
+        client.host.documents.file("README.md").as_deref(),
+        Some("# два\nuser\n")
+    );
+
+    // Edits of a version that is gone are refused, and nothing changes.
+    server.ask("ts8", "workspace/applyEdit", json!({"edit": {"documentChanges": [
+        {"textDocument": {"uri": uri(MAIN), "version": version}, "edits": [edit(0, "// три\n")]},
+    ]}}));
+    cx.run_until_parked();
+    let answer = server
+        .heard()
+        .into_iter()
+        .find(|message| message["id"] == "ts8")
+        .unwrap();
+    assert_eq!(answer["result"]["applied"], false);
+    assert!(
+        !client
+            .host
+            .documents
+            .text(MAIN.into())
+            .unwrap()
+            .text
+            .contains("три")
+    );
+}
+
+/// The protocol has no «look again at the disk»: a new server does.
+#[gpui_kit::test]
+fn nav1_a_rescan_of_the_project_starts_a_new_server(cx: &mut TestAppContext) {
+    let (client, server) = Client::started(cx);
+    client
+        .host
+        .calls
+        .project_event(ProjectEvent::Rescan(Vec::new()));
+    cx.run_until_parked();
+    assert!(server.process.has_exited());
+    assert_eq!(client.processes(), 2, "at once, without a pause");
+    let server = client.hello(cx);
+    assert_eq!(server.methods(), ["initialized", "textDocument/didOpen"]);
+}
+
+/// The versions decide: an event the server's copy has already, or one that does not go on from it, is not
+/// sent as it is.
+#[gpui_kit::test]
+fn nav1_an_event_that_does_not_go_on_from_the_copy_of_the_server_is_not_sent_as_edits(
+    cx: &mut TestAppContext,
+) {
+    let (client, server) = Client::started(cx);
+    server.heard();
+    let document = client.document(MAIN);
+    let edit = TextEdit::new(Range::at(Position::new(0, 0)), "// x\n".to_owned());
+    let change = |previous_version, version| {
+        DocumentEvent::Changed(DocumentChange {
+            path: MAIN.into(),
+            previous_version,
+            version,
+            edits: Some(vec![edit.clone()]),
+        })
+    };
+    // Old news: the server has this version.
+    let calls = &client.host.calls;
+    calls.document_event("typescript", change(document.version - 1, document.version));
+    // Opened again after the server got everything.
+    calls.document_event("typescript", DocumentEvent::Opened(document.clone()));
+    cx.run_until_parked();
+    assert_eq!(server.heard(), Vec::<Value>::new());
+
+    // Something between was missed: the text, not the edits; here the text is the one it has.
+    calls.document_event(
+        "typescript",
+        change(document.version + 5, document.version + 6),
+    );
+    cx.run_until_parked();
+    assert_eq!(
+        server.heard(),
+        Vec::<Value>::new(),
+        "the edit is not in the text"
+    );
+    // A real one goes on from the copy.
+    let typed = client.host.documents.type_after(MAIN, "user.", "и");
+    cx.run_until_parked();
+    let heard = server.heard();
+    assert_eq!(heard.len(), 1, "{heard:?}");
+    assert_eq!(heard[0]["params"]["textDocument"]["version"], typed.version);
+}

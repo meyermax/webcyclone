@@ -14,3 +14,4 @@ mod settings_window;
 mod startup;
 mod startup_report;
 mod support;
+mod trust;

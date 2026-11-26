@@ -9,8 +9,8 @@ use webcyclone_core::{
 use webcyclone_ui::{FIND_ACTION, THEME_SETTING, tool_window_element_id};
 
 use crate::support::{
-    FILE, HAS_SEARCH, HAS_THEMES, HAS_TREE, Log, Profile, TOGGLE_THEME, TOGGLE_TREE, TREE, binding,
-    command, test_plugin, user_binding,
+    FILE, HAS_LSP, HAS_SEARCH, HAS_THEMES, HAS_TREE, Log, Profile, TOGGLE_THEME, TOGGLE_TREE, TREE,
+    binding, command, test_plugin, user_binding,
 };
 
 const NOTHING: [&str; 0] = [];
@@ -60,6 +60,7 @@ fn ar1_the_plugins_of_the_core_and_of_the_build_are_registered(cx: &mut TestAppC
         })
         .collect();
     let mut expected = vec!["app", "editor", "ui"];
+    expected.extend(HAS_LSP.then_some("lsp"));
     expected.extend(HAS_TREE.then_some("project-tree"));
     expected.extend(HAS_SEARCH.then_some("search"));
     expected.extend(HAS_THEMES.then_some("themes"));
@@ -84,6 +85,7 @@ fn ar1_the_application_starts_without_built_in_plugins(cx: &mut TestAppContext) 
     };
     let running = profile.start_with(startup, cx);
     let core = [
+        "Basic Completion",
         "Close Tab",
         "Find Action",
         "Find in Files",
@@ -92,12 +94,15 @@ fn ar1_the_application_starts_without_built_in_plugins(cx: &mut TestAppContext) 
         "Keep Unsaved Changes",
         "Open Keymap File",
         "Open Settings File",
+        "Parameter Info",
+        "Quick Documentation",
         "Quit",
         "Reload from Disk",
         "Save",
         "Save All",
         "Search Everywhere",
         "Settings",
+        "Trust Project",
     ];
     let catalog = running.app.runner.catalog();
     let titles = catalog.actions(&running.context(), "en").into_iter();
@@ -147,7 +152,8 @@ fn rel1_the_application_starts_without_a_configuration_directory(cx: &mut TestAp
         assert!(messages.iter().any(is_about_file), "{messages:?}");
     }
     running.open_palette();
-    assert!(running.found().contains(&"Quit".to_owned()));
+    running.type_text("quit");
+    assert_eq!(running.found().first().map(String::as_str), Some("Quit"));
 }
 
 /// The settings of the project work without the ones of the user.

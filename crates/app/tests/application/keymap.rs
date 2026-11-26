@@ -16,7 +16,7 @@ use crate::support::{HAS_THEMES, HAS_TREE, Profile, TOGGLE_THEME, TOGGLE_TREE};
 const PLATFORMS: [Platform; 3] = [Platform::Macos, Platform::Windows, Platform::Linux];
 
 /// Actions without a shortcut by default, and why.
-const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 5] = [
+const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 8] = [
     (
         "ui.open-keymap-file",
         &PLATFORMS,
@@ -41,6 +41,21 @@ const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 5] = [
         "editor.keep-changes",
         &PLATFORMS,
         "the source has no such action; the bar of a conflict in the tab has a button",
+    ),
+    (
+        "app.trust-project",
+        &PLATFORMS,
+        "the source has no such action; the notification of the language server has a button",
+    ),
+    (
+        "lsp.restart",
+        &PLATFORMS,
+        "the source has no such action; the item of the status bar runs it",
+    ),
+    (
+        "lsp.download",
+        &PLATFORMS,
+        "the source has no such action; the notification and the status bar run it",
     ),
 ];
 
@@ -216,8 +231,8 @@ fn ui1_every_action_of_the_registry_has_a_shortcut_on_every_platform(cx: &mut Te
 fn ui1_the_shortcuts_that_wait_for_their_actions_are_known(cx: &mut TestAppContext) {
     let registry = registry(cx);
     let pending = pending();
-    // Step 8 took the four actions of search.
-    assert!(pending.len() >= 76, "{}", pending.len());
+    // Step 8 took the four actions of search, step 6 the three of the editor.
+    assert!(pending.len() >= 70, "{}", pending.len());
     let mut commands = BTreeSet::new();
     for entry in &pending {
         let command = &entry.command;

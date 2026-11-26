@@ -83,10 +83,12 @@ pub enum ErrorCode {
     SettingsNotAChoice,
     ToolWindowsToggleCommand,
     DocumentsBusy,
+    TrustUnreadableFile,
+    TrustUnwritableFile,
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 78] = [
+    pub const ALL: [Self; 80] = [
         Self::PluginInvalidId,
         Self::PluginInvalidVersion,
         Self::PluginIncompatibleApi,
@@ -165,6 +167,8 @@ impl ErrorCode {
         Self::SettingsNotAChoice,
         Self::ToolWindowsToggleCommand,
         Self::DocumentsBusy,
+        Self::TrustUnreadableFile,
+        Self::TrustUnwritableFile,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -247,6 +251,8 @@ impl ErrorCode {
             Self::SettingsNotAChoice => "settings.not-a-choice",
             Self::ToolWindowsToggleCommand => "tool-windows.toggle-command",
             Self::DocumentsBusy => "documents.busy",
+            Self::TrustUnreadableFile => "trust.unreadable-file",
+            Self::TrustUnwritableFile => "trust.unwritable-file",
         }
     }
 

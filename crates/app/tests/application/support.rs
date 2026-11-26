@@ -50,11 +50,27 @@ pub const OTHER_FILE: &str = "src/other.ts";
 /// without it, the others leave out a part (AR-1).
 pub const HAS_TREE: bool = cfg!(feature = "builtin-project-tree");
 pub const HAS_THEMES: bool = cfg!(feature = "builtin-themes");
+pub const HAS_LSP: bool = cfg!(feature = "builtin-lsp");
 pub const HAS_SEARCH: bool = cfg!(feature = "builtin-search");
 
 /// How many plugins have an action: `ui`, `app`, `editor` and the built-in ones.
 pub fn plugins_with_actions() -> usize {
-    3 + usize::from(HAS_TREE) + usize::from(HAS_THEMES)
+    3 + usize::from(HAS_TREE) + usize::from(HAS_THEMES) + usize::from(HAS_LSP)
+}
+
+/// The tests of the application do not use the network.
+pub struct NoNetwork;
+
+impl webcyclone_core::Fetch for NoNetwork {
+    fn fetch(&self, url: &str, _file: &Path, _cancelled: &dyn Fn() -> bool) -> Result<(), String> {
+        Err(self.refuses(url).unwrap_or_default())
+    }
+
+    fn refuses(&self, url: &str) -> Option<String> {
+        Some(format!(
+            "the tests of the application do not download {url}"
+        ))
+    }
 }
 
 /// Where the user may be when they run an action.
@@ -139,6 +155,7 @@ impl Profile {
         let opened = self.opened.clone();
         Startup {
             paths: Ok(Paths::new(self.config.path())),
+            fetch: Arc::new(NoNetwork),
             // What changes on the disk the tests say themselves.
             watch_the_disk: false,
             // The test platform cannot open a file with the system.
@@ -473,6 +490,8 @@ impl Running {
         let settings = self.app.registry.all::<Setting>();
         let settings = settings.iter().map(|setting| setting.value.key.clone());
         let theme = self.theme();
+        // Not inside the record: its temporaries live until its end, and others borrow the context too.
+        let asks = self.cx.borrow().has_pending_prompt();
         State {
             context: self.context(),
             palette: self.is_palette_open().then(|| self.found()),
@@ -488,6 +507,16 @@ impl Running {
                 .collect(),
             messages: self.messages(),
             quits: self.quits.get(),
+            asks,
+            trusted: self.app.trust.is_trusted(),
+            status_bar: {
+                let items = self.app.services.status_items.items("en").into_iter();
+                items.map(|item| item.text).collect()
+            },
+            notifications: {
+                let shown = self.app.services.notifications.shown("en").into_iter();
+                shown.map(|shown| shown.id).collect()
+            },
             documents: self.documents(),
             files: [FILE, OTHER_FILE]
                 .map(|path| std::fs::read_to_string(self.profile.project().join(path)).ok())
@@ -534,6 +563,11 @@ pub struct State {
     settings: BTreeMap<String, Value>,
     messages: Vec<String>,
     quits: usize,
+    /// The application asks the user a question.
+    asks: bool,
+    trusted: bool,
+    status_bar: Vec<String>,
+    notifications: Vec<String>,
     documents: Vec<(String, String, bool, bool)>,
     files: Vec<Option<String>>,
     dialog: bool,

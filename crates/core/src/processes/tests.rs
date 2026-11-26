@@ -1,0 +1,459 @@
+//! The service on real processes: `/bin/sh` and the tools of every Unix system.
+
+#![cfg(unix)]
+
+use std::{
+    fs,
+    future::Future,
+    path::{Path, PathBuf},
+    pin::pin,
+    sync::Arc,
+    task::{Context, Poll, Waker},
+    time::{Duration, Instant},
+};
+
+use super::*;
+use crate::{
+    api::processes::{EnvironmentVariable, ProcessCommand},
+    call::Calls,
+    point::TrustLevel,
+    testing::{ThreadRuntime, eventually, plugin, process, wait},
+};
+
+const SERVER: &str = "a.server";
+
+struct Fixture {
+    registry: Registry,
+    trust: ProjectTrust,
+    processes: SystemProcesses,
+    paths: Arc<ProjectPaths>,
+    dir: PathBuf,
+}
+
+impl Fixture {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!(
+            "webcyclone-processes-{name}-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("project/bin")).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        let runtime: Arc<dyn Runtime> = Arc::new(ThreadRuntime);
+        let registry = Registry::new();
+        let trust = ProjectTrust::new(Calls::new(registry.clone(), runtime.clone()));
+        let paths = Arc::new(ProjectPaths::new(&dir.join("project")).unwrap());
+        paths.find_real_root();
+        let processes =
+            SystemProcesses::new(registry.clone(), paths.clone(), trust.clone(), &*runtime);
+        let server = plugin("a", vec![process(SERVER).into()]);
+        registry.register(server, TrustLevel::BuiltIn).unwrap();
+        Self {
+            registry,
+            trust,
+            processes,
+            paths,
+            dir,
+        }
+    }
+
+    fn start(&self, program: &str, arguments: &[&str]) -> Result<u32, ApiError> {
+        wait(
+            self.processes
+                .start(SERVER.into(), command(program, arguments)),
+        )
+    }
+
+    fn shell(&self, script: &str) -> u32 {
+        self.start("/bin/sh", &["-c", script]).unwrap()
+    }
+
+    fn read(&self, number: u32) -> Result<ProcessOutput, ApiError> {
+        wait(self.processes.read(number))
+    }
+
+    /// Everything until `exited`: the standard output, the error output and the code.
+    fn read_all(&self, number: u32) -> (Vec<u8>, Vec<u8>, Option<i32>) {
+        let (mut standard, mut error) = (Vec::new(), Vec::new());
+        loop {
+            match self.read(number).unwrap() {
+                ProcessOutput::Standard(part) => {
+                    assert!(part.len() <= PART, "{}", part.len());
+                    standard.extend(part);
+                }
+                ProcessOutput::Error(part) => {
+                    assert!(part.len() <= PART, "{}", part.len());
+                    error.extend(part);
+                }
+                ProcessOutput::Exited(code) => return (standard, error, code),
+            }
+        }
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn command(program: &str, arguments: &[&str]) -> ProcessCommand {
+    ProcessCommand {
+        program: program.into(),
+        arguments: arguments.iter().map(|&argument| argument.into()).collect(),
+        directory: None,
+        environment: Vec::new(),
+    }
+}
+
+fn is_alive(pid: &str) -> bool {
+    let probe = std::process::Command::new("/bin/kill")
+        .args(["-0", pid])
+        .output();
+    probe.is_ok_and(|output| output.status.success())
+}
+
+/// Polls a future once with a waker that does nothing.
+fn poll_once<F: Future>(future: &mut std::pin::Pin<&mut F>) -> Poll<F::Output> {
+    future
+        .as_mut()
+        .poll(&mut Context::from_waker(Waker::noop()))
+}
+
+#[test]
+fn nav1_a_program_runs_with_its_arguments_environment_and_directory() {
+    let f = Fixture::new("arguments");
+    fs::create_dir_all(f.dir.join("project/каталог с пробелом")).unwrap();
+    let mut command = command(
+        "/bin/sh",
+        &[
+            "-c",
+            "printf '%s|%s|%s' \"$1\" \"$WEBCYCLONE_TEST\" \"$(pwd)\"",
+            "sh",
+            "аргумент 😀",
+        ],
+    );
+    command.environment = vec![EnvironmentVariable {
+        name: "WEBCYCLONE_TEST".into(),
+        value: "значение".into(),
+    }];
+    command.directory = Some("каталог с пробелом".into());
+    let number = wait(f.processes.start(SERVER.into(), command)).unwrap();
+    let (standard, error, code) = f.read_all(number);
+    let expected = format!(
+        "аргумент 😀|значение|{}",
+        f.dir.join("project/каталог с пробелом").display()
+    );
+    assert_eq!(String::from_utf8(standard).unwrap(), expected);
+    assert_eq!(error, b"");
+    assert_eq!(code, Some(0));
+
+    // Without a directory it runs in the real root.
+    let number = f.shell("pwd; exit 3");
+    let (standard, _, code) = f.read_all(number);
+    let root = f.paths.real_root().unwrap().display().to_string();
+    assert_eq!(String::from_utf8(standard).unwrap().trim(), root);
+    assert_eq!(code, Some(3));
+}
+
+#[test]
+fn nav1_what_is_written_reaches_the_process_in_order() {
+    let f = Fixture::new("input");
+    let number = f.start("/bin/cat", &[]).unwrap();
+    let mut sent = Vec::new();
+    for index in 0..2000 {
+        let line = format!("строка {index} 😀\n");
+        sent.extend(line.as_bytes());
+        f.processes.write(number, line.into_bytes()).unwrap();
+    }
+    f.processes.close_input(number).unwrap();
+    let (standard, _, code) = f.read_all(number);
+    assert_eq!(standard, sent);
+    assert_eq!(code, Some(0));
+
+    let error = f.processes.write(number, b"late".to_vec()).unwrap_err();
+    assert_eq!(error.code, "processes.not-running");
+    assert_eq!(f.read(number).unwrap_err().code, "processes.ended");
+}
+
+#[test]
+fn rel1_a_silent_error_output_does_not_stop_the_standard_one() {
+    let f = Fixture::new("outputs");
+    // A megabyte to each output, the error one first: the core keeps 256 KiB of each.
+    let number = f.shell("head -c 1048576 /dev/zero >&2; head -c 1048576 /dev/zero; echo done >&2");
+    let (standard, error, code) = f.read_all(number);
+    assert_eq!(standard.len(), 1_048_576);
+    assert_eq!(error.len(), 1_048_576 + 5);
+    assert!(error.ends_with(b"done\n"));
+    assert_eq!(code, Some(0));
+}
+
+#[test]
+fn ar4_while_nobody_reads_the_process_waits_and_the_core_keeps_a_little() {
+    let f = Fixture::new("kept");
+    let number = f.shell("head -c 4194304 /dev/zero; echo done >&2");
+    std::thread::sleep(Duration::from_millis(300));
+    let child = f.inner().child(number).ok().unwrap();
+    let kept = child.kept(0);
+    assert!(kept <= KEPT, "{kept}");
+    assert!(
+        !child.has_ended(),
+        "the process must wait while nobody reads"
+    );
+    let (standard, error, code) = f.read_all(number);
+    assert_eq!(
+        (standard.len(), error.as_slice(), code),
+        (4_194_304, &b"done\n"[..], Some(0))
+    );
+}
+
+#[test]
+fn ar4_a_process_that_does_not_read_fills_the_queue_and_writing_does_not_wait() {
+    let f = Fixture::new("queue");
+    let number = f.shell("sleep 30");
+    let megabyte = vec![b'x'; 1024 * 1024];
+    let began = Instant::now();
+    let mut accepted = 0;
+    let error = loop {
+        match f.processes.write(number, megabyte.clone()) {
+            Ok(()) => accepted += megabyte.len(),
+            Err(error) => break error,
+        }
+        assert!(accepted < 64 * 1024 * 1024, "the queue has no limit");
+    };
+    assert!(
+        began.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        began.elapsed()
+    );
+    assert_eq!(error.code, "processes.queue-full");
+    assert!(accepted > MAX_WAITING, "{accepted}");
+    assert!(
+        accepted <= MAX_WAITING + 2 * megabyte.len() + 1024 * 1024,
+        "{accepted}"
+    );
+
+    let began = Instant::now();
+    f.processes.kill(number).unwrap();
+    assert!(began.elapsed() < Duration::from_millis(50));
+    assert_eq!(f.read_all(number).2, None, "a killed process has no code");
+    f.processes.kill(number).unwrap();
+}
+
+#[test]
+fn rel1_a_process_killed_in_its_first_milliseconds_is_gone_without_a_hang() {
+    let f = Fixture::new("early-kill");
+    let began = Instant::now();
+    for _ in 0..30 {
+        let number = f.shell("echo $$; exec sleep 30");
+        f.processes.kill(number).unwrap();
+        let (standard, _, code) = f.read_all(number);
+        assert_eq!(code, None);
+        let pid = String::from_utf8(standard).unwrap();
+        if !pid.trim().is_empty() {
+            assert!(!is_alive(pid.trim()), "{pid}");
+        }
+    }
+    assert!(
+        began.elapsed() < Duration::from_secs(10),
+        "{:?}",
+        began.elapsed()
+    );
+}
+
+#[test]
+fn rel1_the_rest_of_the_output_of_a_killed_process_need_not_be_read() {
+    let f = Fixture::new("killed-output");
+    let number = f.shell("head -c 4194304 /dev/zero; sleep 30");
+    eventually(|| {
+        let child = f.inner().child(number).ok().unwrap();
+        child.kept(0) >= KEPT
+    });
+    f.processes.kill(number).unwrap();
+    let child = f.inner().child(number).ok().unwrap();
+    eventually(|| child.has_ended());
+    assert_eq!(child.kept(0), 0, "the core forgets it");
+    assert_eq!(f.read(number).unwrap(), ProcessOutput::Exited(None));
+}
+
+#[test]
+fn rel1_exited_comes_after_everything_also_when_a_grandchild_holds_the_pipe() {
+    let f = Fixture::new("grandchild");
+    let number = f.shell("(sleep 3) & echo last");
+    let began = Instant::now();
+    let (standard, _, code) = f.read_all(number);
+    assert_eq!(standard, b"last\n");
+    assert_eq!(code, Some(0));
+    let waited = began.elapsed();
+    assert!(
+        waited >= PIPE_GRACE - Duration::from_millis(100),
+        "{waited:?}"
+    );
+    assert!(waited < Duration::from_millis(2500), "{waited:?}");
+}
+
+#[test]
+fn rel1_a_read_that_is_dropped_loses_nothing() {
+    let f = Fixture::new("dropped-read");
+    let number = f.shell("sleep 0.3; printf 'привет 😀'");
+    for _ in 0..3 {
+        let mut reading = pin!(f.processes.read(number));
+        assert!(poll_once(&mut reading).is_pending());
+    }
+    let (standard, _, _) = f.read_all(number);
+    assert_eq!(String::from_utf8(standard).unwrap(), "привет 😀");
+}
+
+#[test]
+fn rel1_a_start_that_is_dropped_leaves_no_process() {
+    let f = Fixture::new("dropped-start");
+    let pid_file = f.dir.join("pid");
+    let script = format!("echo $$ > '{}'; exec sleep 30", pid_file.display());
+    {
+        let mut starting = pin!(
+            f.processes
+                .start(SERVER.into(), command("/bin/sh", &["-c", &script]))
+        );
+        assert!(poll_once(&mut starting).is_pending());
+    }
+    // The signal may come before the shell writes the file: then there is nothing to look at.
+    let began = Instant::now();
+    while began.elapsed() < Duration::from_secs(3) {
+        if let Ok(pid) = fs::read_to_string(&pid_file)
+            && pid.ends_with('\n')
+        {
+            eventually(|| !is_alive(pid.trim()));
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(f.processes.running_count(), 0);
+}
+
+#[test]
+fn sec2_a_program_of_a_project_that_is_not_trusted_does_not_run() {
+    let f = Fixture::new("untrusted");
+    let tool = f.dir.join("project/bin/tool");
+    fs::write(&tool, "#!/bin/sh\necho tool\n").unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+    let link = f.dir.join("link");
+    std::os::unix::fs::symlink(f.dir.join("project"), &link).unwrap();
+    let through_link = link.join("bin/tool");
+    let mut by_path = command("tool", &[]);
+    by_path.environment = vec![EnvironmentVariable {
+        name: "PATH".into(),
+        value: f.dir.join("project/bin").display().to_string(),
+    }];
+    let names = [
+        command("bin/tool", &[]),
+        command(&tool.display().to_string(), &[]),
+        command(&through_link.display().to_string(), &[]),
+        by_path,
+    ];
+    for name in &names {
+        let started = wait(f.processes.start(SERVER.into(), name.clone()));
+        let error = started.unwrap_err();
+        assert_eq!(error.code, "processes.untrusted", "{}", name.program);
+    }
+    assert_eq!(f.processes.running_count(), 0);
+
+    f.trust.set(true);
+    for name in names {
+        let number = wait(f.processes.start(SERVER.into(), name)).unwrap();
+        assert_eq!(f.read_all(number).0, b"tool\n");
+    }
+}
+
+#[test]
+fn ag6_what_cannot_start_says_why() {
+    let f = Fixture::new("cannot-start");
+    for (process, program, code) in [
+        ("a.other", "/bin/sh", "processes.unknown"),
+        (SERVER, "/no/such/program", "processes.cannot-start"),
+        (
+            SERVER,
+            "no-such-program-of-webcyclone",
+            "processes.cannot-start",
+        ),
+        (SERVER, "", "processes.cannot-start"),
+    ] {
+        let started = wait(f.processes.start(process.into(), command(program, &[])));
+        let error = started.unwrap_err();
+        assert_eq!(error.code, code, "{program}: {error}");
+        assert!(error.place.contains(process), "{error}");
+    }
+    let mut command = command("/bin/sh", &[]);
+    command.directory = Some("no-such-directory".into());
+    let error = wait(f.processes.start(SERVER.into(), command)).unwrap_err();
+    assert_eq!(error.code, "processes.cannot-start");
+    assert!(error.message.contains("no-such-directory"), "{error}");
+
+    for error in [
+        f.processes.write(99, Vec::new()).unwrap_err(),
+        f.processes.kill(99).unwrap_err(),
+        f.processes.close_input(99).unwrap_err(),
+        f.read(99).unwrap_err(),
+    ] {
+        assert_eq!(error.code, "processes.not-running", "{error}");
+    }
+}
+
+#[test]
+fn rel1_the_process_of_a_contribution_that_is_removed_gets_its_input_closed_then_a_signal() {
+    let f = Fixture::new("removed");
+    // One ends when its input is closed, the other does not.
+    let polite = f.start("/bin/cat", &[]).unwrap();
+    let stubborn = f.shell("trap '' TERM; cat; exec sleep 30");
+    std::thread::sleep(Duration::from_millis(60));
+    let began = Instant::now();
+    f.registry.withdraw_all("a").unwrap();
+    assert_eq!(f.read_all(polite).2, Some(0));
+    assert_eq!(f.read_all(stubborn).2, None);
+    assert!(
+        began.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        began.elapsed()
+    );
+}
+
+#[test]
+fn rel1_quitting_ends_every_process_and_starts_none() {
+    let f = Fixture::new("quit");
+    let polite = f.start("/bin/cat", &[]).unwrap();
+    let stubborn = f.shell("cat; exec sleep 30");
+    std::thread::sleep(Duration::from_millis(60));
+    let began = Instant::now();
+    wait(f.processes.quit());
+    assert!(
+        began.elapsed() < Duration::from_millis(1000),
+        "{:?}",
+        began.elapsed()
+    );
+    assert_eq!(f.processes.running_count(), 0);
+    assert_eq!(f.read_all(polite).2, Some(0));
+    assert_eq!(f.read_all(stubborn).2, None);
+    let error = f.start("/bin/sh", &[]).unwrap_err();
+    assert_eq!(error.code, "processes.cannot-start");
+}
+
+impl Fixture {
+    fn inner(&self) -> &Inner {
+        &self.processes.inner
+    }
+}
+
+#[test]
+fn ar4_the_name_of_a_program_is_found_in_the_absolute_directories_of_path() {
+    let dir = std::env::temp_dir().join(format!("webcyclone-path-{}", std::process::id()));
+    fs::create_dir_all(dir.join("bin")).unwrap();
+    fs::write(dir.join("bin/tool"), "").unwrap();
+    let path = std::env::join_paths([Path::new("relative"), &dir.join("none"), &dir.join("bin")]);
+    let found = find_in_path("tool", &path.unwrap());
+    assert_eq!(found, Some(dir.join("bin/tool")));
+    // `src/lib.rs` is there from the directory of the crate, where the tests run.
+    assert!(Path::new("src/lib.rs").is_file());
+    let relative = std::env::join_paths([Path::new("src")]).unwrap();
+    assert_eq!(find_in_path("lib.rs", &relative), None);
+    fs::remove_dir_all(dir).unwrap();
+}
