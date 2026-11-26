@@ -66,11 +66,12 @@ pub mod inspect {
     use super::{Following, file_structure::FileStructure, recent_files::RecentFiles};
     use crate::main_window::MainWindow;
 
-    /// A row of a palette: its label and how deep the symbol is.
+    /// A row of a palette: its label, how deep the symbol is, whether the file is marked as deleted.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct Row {
         pub label: String,
         pub depth: usize,
+        pub is_deleted: bool,
     }
 
     /// The palette of navigation that is open: its name, rows and note.

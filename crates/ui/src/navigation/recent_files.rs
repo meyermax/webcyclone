@@ -190,6 +190,7 @@ impl RecentFiles {
         let rows = self.shown.iter().map(|&file| InspectedRow {
             label: self.files[file].path.clone(),
             depth: 0,
+            is_deleted: self.files[file].is_deleted,
         });
         OpenPalette {
             name: "Recent Files",

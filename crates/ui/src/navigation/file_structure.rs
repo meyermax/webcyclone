@@ -253,6 +253,7 @@ impl FileStructure {
             let rows = self.rows.iter().map(|row| InspectedRow {
                 label: tree.symbol(row.symbol).name.clone(),
                 depth: tree.depth(row.symbol),
+                is_deleted: false,
             });
             rows.collect()
         });

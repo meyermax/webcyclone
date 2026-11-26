@@ -685,3 +685,21 @@ fn ui2_structure_without_a_provider_says_why(cx: &mut TestAppContext) {
     );
     assert_eq!(running.messages(), [""; 0]);
 }
+
+/// What the window has for this version of the document, File Structure shows at once.
+#[gpui_kit::test]
+fn nav7_file_structure_takes_the_symbols_the_window_has(cx: &mut TestAppContext) {
+    let running = project().start(cx);
+    let (answer, held) = async_channel::unbounded();
+    let asked = running.provide_symbols(Some(held));
+    running.open_file(FILE);
+    running.press_shortcut(TOGGLE_STRUCTURE);
+    answer.try_send(()).unwrap();
+    running.settle();
+    assert_eq!(asked.requests().len(), 1);
+    // Back in the editor.
+    running.open_file(FILE);
+    running.press_shortcut(FILE_STRUCTURE);
+    assert_eq!(running.file_structure().unwrap().len(), 5);
+    assert_eq!(asked.requests().len(), 1, "not asked again");
+}

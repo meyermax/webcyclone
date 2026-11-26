@@ -143,6 +143,21 @@ impl Navigation {
         Some(place)
     }
 
+    /// A closed file did not open: the history is as it was before, without its places. Returns whether it
+    /// was the one that was opening.
+    fn failed(&self, target: &Place, (places, here): (Places, Option<(Place, u32)>)) -> bool {
+        let mut state = self.state.borrow_mut();
+        if state.opening.as_ref() != Some(target) {
+            return false; // the user went on
+        }
+        state.places = places;
+        state.places.forget(&target.path);
+        state.recent.forget(&target.path);
+        state.here = here;
+        state.opening = None;
+        true
+    }
+
     /// The files of Recent Files: the one the user is in is not one of them.
     fn recent_files(&self, store: &DocumentStore) -> Vec<recent::RecentFile> {
         let active = store.active().map(|active| active.path);
@@ -281,7 +296,7 @@ impl NavigationCommands {
     fn open_again(
         &self,
         target: Place,
-        (places, here): (Places, Option<(Place, u32)>),
+        before: (Places, Option<(Place, u32)>),
         cx: &mut App,
     ) -> Result<(), ApiError> {
         let navigation = &self.services.navigation;
@@ -294,7 +309,13 @@ impl NavigationCommands {
                 Value::Integer(target.position.character.into()),
             ),
         ];
-        let call = self.services.calls.run_command(OPEN_FILE, arguments)?;
+        let call = match self.services.calls.run_command(OPEN_FILE, arguments) {
+            Ok(call) => call,
+            Err(error) => {
+                navigation.failed(&target, before);
+                return Err(error);
+            }
+        };
         let services = Rc::downgrade(&self.services);
         cx.spawn(async move |cx| {
             let Err(error) = call.await else {
@@ -304,17 +325,9 @@ impl NavigationCommands {
                 let Some(services) = services.upgrade() else {
                     return;
                 };
-                let mut state = services.navigation.state.borrow_mut();
-                if state.opening.as_ref() != Some(&target) {
-                    return; // the user went on
+                if services.navigation.failed(&target, before) {
+                    services.messages.command_failed(error);
                 }
-                state.places = places;
-                state.places.forget(&target.path);
-                state.recent.forget(&target.path);
-                state.here = here;
-                state.opening = None;
-                drop(state);
-                services.messages.command_failed(error);
             });
         })
         .detach();

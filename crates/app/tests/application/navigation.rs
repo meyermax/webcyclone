@@ -191,13 +191,6 @@ fn nav7_a_closed_file_gone_from_the_disk_leaves_recent_files(cx: &mut TestAppCon
     let (rows, highlighted) = running.palette_of(RECENT_FILES_ID).unwrap();
     assert_eq!(rows, [THIRD], "the closed one is gone");
     assert_eq!(highlighted.as_deref(), Some(THIRD));
-    let palette = running.navigation_palette().unwrap();
-    assert_eq!(palette.rows.len(), 1);
-    let deleted = running.cx.borrow().read(|cx| {
-        let tabs = running.app.tabs.read(cx);
-        tabs.document(THIRD).unwrap().read(cx).is_deleted()
-    });
-    assert!(deleted, "the open one is marked as deleted, as its tab is");
     running.press("escape");
     running.press_shortcut(RECENT_FILES);
     let (rows, _) = running.palette_of(RECENT_FILES_ID).unwrap();
@@ -476,4 +469,110 @@ fn nav7_a_place_past_the_end_is_the_end(cx: &mut TestAppContext) {
     std::fs::write(running_project(&running).join(OTHER_FILE), "short\nfile").unwrap();
     running.press_shortcut(BACK);
     assert_eq!(running.caret(), at(OTHER_FILE, 1, 4));
+}
+
+#[gpui_kit::test]
+fn nav7_an_open_document_whose_file_is_gone_is_marked_in_recent_files(cx: &mut TestAppContext) {
+    let running = project().start(cx);
+    for path in [THIRD, OTHER_FILE, FILE] {
+        running.open_file(path);
+    }
+    let file = running_project(&running).join(THIRD);
+    std::fs::remove_file(&file).unwrap();
+    running.app.watcher.saw(&file, false);
+    running.settle();
+    running.press_shortcut(RECENT_FILES);
+    let rows = running.navigation_palette().unwrap().rows;
+    let marks: Vec<_> = rows
+        .iter()
+        .map(|row| (row.label.as_str(), row.is_deleted))
+        .collect();
+    assert_eq!(
+        marks,
+        [(OTHER_FILE, false), (THIRD, true)],
+        "it stays, marked as its tab is: the text is still there"
+    );
+}
+
+/// What the user does while a closed file is read for Back is not a jump: the way forward stays.
+#[gpui_kit::test]
+fn nav7_typing_while_a_closed_file_opens_is_not_a_jump(cx: &mut TestAppContext) {
+    let running = project().start(cx);
+    running.open_file(OTHER_FILE);
+    running.click_at(12, 5);
+    running.open_file(FILE);
+    let document = running.update(|_, cx| running.app.tabs.read(cx).document(OTHER_FILE).cloned());
+    running.update(|window, cx| {
+        let tabs = running.app.tabs.clone();
+        tabs.update(cx, |tabs, cx| tabs.close(document.unwrap(), window, cx));
+    });
+    running.settle();
+    let back = running.shortcut(BACK).to_string();
+    running.update(|window, cx| {
+        window.press(&back, cx);
+        // Before the file is read: the editor in front is still the one of main.ts.
+        window.input("x", cx);
+    });
+    running.settle();
+    assert_eq!(running.caret(), at(OTHER_FILE, 12, 5));
+    running.press_shortcut(FORWARD);
+    assert_eq!(running.caret().unwrap().0, FILE, "the way forward is there");
+}
+
+/// Back to a closed file that is not on the disk any more: the user is told, the history stays as it was
+/// and forgets the file.
+#[gpui_kit::test]
+fn nav7_back_to_a_file_that_is_gone_forgets_it_and_says_so(cx: &mut TestAppContext) {
+    let running = project().start(cx);
+    running.open_file(THIRD);
+    running.open_file(OTHER_FILE);
+    running.open_file(FILE);
+    let document = running.update(|_, cx| running.app.tabs.read(cx).document(OTHER_FILE).cloned());
+    running.update(|window, cx| {
+        let tabs = running.app.tabs.clone();
+        tabs.update(cx, |tabs, cx| tabs.close(document.unwrap(), window, cx));
+    });
+    running.settle();
+    std::fs::remove_file(running_project(&running).join(OTHER_FILE)).unwrap();
+    running.press_shortcut(BACK);
+    assert_eq!(
+        running.caret().unwrap().0,
+        FILE,
+        "the user stays where they were"
+    );
+    let messages = running.messages();
+    assert_eq!(messages.len(), 1, "{messages:?}");
+    assert!(messages[0].contains(OTHER_FILE), "{messages:?}");
+    running.press_shortcut(BACK);
+    assert_eq!(running.caret().unwrap().0, THIRD, "the place before it");
+    assert_eq!(
+        running.messages().len(),
+        1,
+        "no second try of the gone file"
+    );
+    running.press_shortcut(FORWARD);
+    assert_eq!(running.caret().unwrap().0, FILE);
+}
+
+/// Undo takes the caret back to what it undoes, however far: an edit, not a jump.
+#[gpui_kit::test]
+fn nav7_undo_that_moves_the_caret_far_is_not_a_jump(cx: &mut TestAppContext) {
+    let running = project().start(cx);
+    running.open_file(FILE);
+    running.click_at(2, 0);
+    running.type_text("abc");
+    running.press("cmd-down");
+    running.click_at(40, 0);
+    running.press("cmd-z");
+    assert_eq!(
+        running.caret().unwrap().1.line,
+        2,
+        "undo moved the caret far"
+    );
+    running.press_shortcut(BACK);
+    assert_eq!(
+        running.caret(),
+        at(FILE, 60, 0),
+        "where the caret jumped from to line 40, not line 40 itself"
+    );
 }
