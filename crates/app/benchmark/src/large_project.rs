@@ -26,15 +26,16 @@ pub enum Contents {
     Lines,
 }
 
-/// Queries of the measurement and the file that is the best for each.
+/// Queries of the measurement and the file that is the best for each. A name that every package has is
+/// best in the package with the shortest path, and of those in the first one by the alphabet: `api`.
 pub const QUERIES: [(&str, &str); 3] = [
     (
         "UserProfileCard",
-        "packages/web/src/features/profile/components/UserProfileCard.tsx",
+        "packages/api/src/features/profile/components/UserProfileCard.tsx",
     ),
     (
         "useorders",
-        "packages/app/src/features/orders/hooks/useOrders.ts",
+        "packages/api/src/features/orders/hooks/useOrders.ts",
     ),
     ("billing/format", "packages/billing/src/utils/format.ts"),
 ];

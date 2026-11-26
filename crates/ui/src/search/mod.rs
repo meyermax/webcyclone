@@ -178,6 +178,16 @@ pub mod inspect {
         Some(palette.read(cx).shown(kind))
     }
 
+    /// How many results of a kind Search Everywhere shows, once they are the ones of the last query.
+    pub fn search_everywhere_answered(
+        main_window: &Entity<MainWindow>,
+        kind: SearchKind,
+        cx: &App,
+    ) -> Option<usize> {
+        let palette = main_window.read(cx).palette::<SearchEverywhere>()?;
+        palette.read(cx).answered(kind)
+    }
+
     /// The options of Find in Files, if it is open.
     pub fn find_in_files_options(
         main_window: &Entity<MainWindow>,

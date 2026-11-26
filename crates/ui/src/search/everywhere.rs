@@ -262,6 +262,11 @@ impl SearchEverywhere {
         self.live.shown().results(kind).len()
     }
 
+    /// The same, once the results of the last query are on the screen.
+    pub fn answered(&self, kind: SearchKind) -> Option<usize> {
+        self.live.shows_last().then(|| self.shown(kind))
+    }
+
     /// Switches to another tab; the query stays.
     pub(crate) fn select_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
         if self.tab == tab {

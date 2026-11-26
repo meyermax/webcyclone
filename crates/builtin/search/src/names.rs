@@ -249,7 +249,10 @@ pub(crate) async fn search(files: &Files, host: &Host, query: SearchQuery) -> Re
         if snapshot.complete {
             return Ok(());
         }
-        files.changed(snapshot.generation).await;
+        // Not held while it waits: the list grows meanwhile, and a list that is held is copied.
+        let generation = snapshot.generation;
+        drop(snapshot);
+        files.changed(generation).await;
     }
 }
 

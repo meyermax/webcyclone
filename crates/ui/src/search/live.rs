@@ -106,6 +106,11 @@ impl Live {
         &self.shown
     }
 
+    /// Whether the results on the screen are the ones of the last query.
+    pub(crate) fn shows_last(&self) -> bool {
+        self.coming.is_none()
+    }
+
     /// Whether every search of the last query has ended.
     pub(crate) fn has_ended(&self) -> bool {
         self.coming.is_none() && self.shown.all_ended()

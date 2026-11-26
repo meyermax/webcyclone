@@ -40,6 +40,9 @@ mod large_project;
 /// The target of the plan: from the key to the first results.
 const TARGET: Duration = Duration::from_millis(100);
 
+/// What the plugin may add to the memory of the process with the list of 100 thousand files, in MiB.
+const MEMORY: f64 = 48.;
+
 /// Searches of each query.
 const RUNS: usize = 20;
 
@@ -113,6 +116,13 @@ struct Measured {
 
 impl Measured {
     fn new(root: &std::path::Path) -> Self {
+        let (measured, host) = Self::without_the_plugin(root);
+        measured.register(host);
+        measured
+    }
+
+    /// The core and its threads; the plugin comes with [`Measured::register`].
+    fn without_the_plugin(root: &std::path::Path) -> (Self, Host) {
         let dispatcher = Arc::new(ThreadedDispatcher::new());
         let runtime = Arc::new(GpuiRuntime(BackgroundExecutor::new(dispatcher)));
         let registry = Registry::new();
@@ -131,13 +141,18 @@ impl Measured {
                 Arc::new(project),
             )
         };
-        let plugin = webcyclone_builtin_search::plugin(host);
-        registry.register(plugin, TrustLevel::BuiltIn).unwrap();
-        Self {
+        let measured = Self {
             runtime,
             search: services.search,
             registry,
-        }
+        };
+        (measured, host)
+    }
+
+    /// The list is built from now on.
+    fn register(&self, host: Host) {
+        let plugin = webcyclone_builtin_search::plugin(host);
+        self.registry.register(plugin, TrustLevel::BuiltIn).unwrap();
     }
 
     /// The time to the first part of results, to the end, and how many results.
@@ -223,17 +238,25 @@ fn nav6_search_scale_of_100_thousand_files() {
         written.directories,
         milliseconds(started.elapsed())
     );
+    // The core and its threads are there and have worked: what is added is the plugin and its list.
+    let (measured, host) = Measured::without_the_plugin(&root);
+    let (_, _, none) = measured.search(SearchKind::Files, "main", 10);
+    assert!(none.is_empty(), "no source yet");
     let before = footprint();
-    let measured = Measured::new(&root);
+    let started = Instant::now();
+    measured.register(host);
     // A search for what no file has ends when the list is complete.
-    let (_, built, nothing) = measured.search(SearchKind::Files, "\u{1}", 10);
+    let (_, _, nothing) = measured.search(SearchKind::Files, "\u{1}", 10);
     assert!(nothing.is_empty());
-    println!("list built: {} (no limit)", milliseconds(built));
+    println!("list built: {} (no limit)", milliseconds(started.elapsed()));
     let after = footprint();
     println!(
-        "memory of the process: {before:.0} MiB before, {after:.0} MiB after, the plugin {:.0} MiB",
+        "memory of the process: {before:.1} MiB before the plugin, {after:.1} MiB with the list, \
+         {:.1} MiB more",
         after - before
     );
+    // The list itself is about 14 MiB; a list that is copied whenever it grows takes 80 (step 8).
+    assert!(after - before < MEMORY, "{:.1} MiB", after - before);
 
     // All the files are there, and what git leaves out is not.
     let (_, _, everything) = measured.search(SearchKind::Files, ".", 200_000);
@@ -263,6 +286,7 @@ fn nav6_search_scale_of_100_thousand_files() {
     }
     let stats = measured.registry.stats("search").unwrap();
     assert_eq!(stats.errors, 0, "{:?}", stats.last_error);
+    println!("memory after the searches: {:.1} MiB", footprint());
     for (query, median) in medians {
         assert!(
             median <= TARGET,
