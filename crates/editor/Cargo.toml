@@ -24,12 +24,18 @@ gpui-kit = { workspace = true, features = [
 ] }
 # What the hooks of the editor take: the hover of a language provider (NAV-2). The version gpui-base has.
 lsp-types = "0.97"
+regex.workspace = true
 rust-i18n.workspace = true
 similar.workspace = true
+tree-sitter-scss-modern.workspace = true
+unicode-segmentation.workspace = true
 webcyclone-core.workspace = true
 webcyclone-ui.workspace = true
 
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
+toml.workspace = true
+# Counts the parses of a test (ED-2): a parser factory returns a parser. The version gpui-component has.
+tree-sitter = "=0.26.13"
 webcyclone-core = { workspace = true, features = ["testing"] }

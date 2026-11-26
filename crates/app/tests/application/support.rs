@@ -31,7 +31,7 @@ use webcyclone_core::{
         values::Value,
     },
 };
-use webcyclone_editor::{CLOSE_QUESTION_ID, EditorTab, QUIT_QUESTION_ID};
+use webcyclone_editor::{CLOSE_QUESTION_ID, EditorTab, QUIT_QUESTION_ID, TabState};
 use webcyclone_ui::{
     ACTION_SHORTCUT_ID, FIND_ACTION, FIND_ACTION_ID, MESSAGE_ID,
     commands::context_keys,
@@ -99,8 +99,13 @@ impl Place {
     /// that the actions of the splits do too. The user jumped to the other document and went back, so Back
     /// and Forward have somewhere to go. The documents do not save themselves, else leaving a tab would
     /// save it. The window itself has the focus only without tabs: the editor in front takes it.
+    ///
+    /// The document in front has [`PROGRAM`] and a state where every action of the editor changes
+    /// something else (docs/decisions/0029): an edit to redo, a text on the clipboard, a search that was
+    /// made and closed, folded regions and a selection that was extended once.
     pub fn start(self, profile: &Rc<Profile>, cx: &TestAppContext) -> Running {
         std::fs::write(profile.settings(), "[editor]\nautosave = false\n").unwrap();
+        std::fs::write(profile.project().join(FILE), PROGRAM).unwrap();
         let running = profile.start(cx);
         if self != Self::Window {
             running.open_file(OTHER_FILE);
@@ -121,6 +126,7 @@ impl Place {
                 running.layout(),
                 "[src/other.ts src/main.ts*!] | [src/third.ts*]"
             );
+            running.prepare_the_editor();
         }
         self.go(&running);
         running
@@ -134,6 +140,40 @@ impl Place {
         }
     }
 }
+
+/// The text of [`FILE`] in the places with tabs: functions in a function, a statement before them, classes,
+/// and a name three times.
+pub const PROGRAM: &str = "\
+function a() {
+  let q = 1;
+  function bee() {
+    if (bee) {
+      bee();
+    }
+  }
+  if (q) {
+    q++;
+  }
+}
+class C {
+  m() {
+    return 1;
+  }
+}
+class D {
+  n() {
+    return 2;
+  }
+}
+let a;
+";
+
+/// The first lines of the regions [`Place::start`] folds, with `// mine` above [`PROGRAM`]: the function
+/// `bee`, the `if` in it, and the class `D`.
+const FOLDED: [usize; 3] = [3, 4, 17];
+
+/// What the clipboard has in the places with tabs.
+pub const CLIPBOARD: &str = "zz-clip";
 
 /// The files of a user and of a project.
 pub struct Profile {
@@ -400,6 +440,62 @@ impl Running {
         self.settle();
     }
 
+    /// The state of the editor in front that [`Place::start`] makes, by what a user does.
+    fn prepare_the_editor(&self) {
+        // An edit that redo makes again.
+        self.execute("editor.duplicate-line", Vec::new());
+        self.execute("editor.undo", Vec::new());
+        self.update(|_, cx| {
+            cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(CLIPBOARD.into()));
+        });
+        // A search for `bee` with the replacement `zz`, closed.
+        let bee = PROGRAM.find("bee").unwrap() + "// mine\n".len();
+        self.select(bee..bee + 3);
+        self.press_shortcut("editor.replace");
+        self.update(|window, cx| window.click(webcyclone_editor::REPLACE_FIELD_ID, cx));
+        self.settle();
+        self.type_text("zz");
+        self.press("escape");
+        // The caret in `bee`, and the selection extended to the name.
+        self.select(bee + 1..bee + 1);
+        self.execute("editor.extend-selection", Vec::new());
+        let editor = self.tab(FILE).unwrap();
+        let editor = self.update(|_, cx| editor.read(cx).editor().clone());
+        self.update(|_, cx| {
+            editor.update(cx, |editor, cx| {
+                for line in FOLDED {
+                    assert!(editor.set_folded(line, true, cx), "line {line} folds");
+                }
+            })
+        });
+        self.settle();
+    }
+
+    /// Selects a range of the editor of [`FILE`].
+    pub fn select(&self, range: std::ops::Range<usize>) {
+        let tab = self.tab(FILE).unwrap();
+        self.update(|_, cx| {
+            let editor = tab.read(cx).editor().clone();
+            editor.update(cx, |editor, cx| editor.set_selected_range(range, cx));
+        });
+        self.settle();
+    }
+
+    /// What the editor of the tab in front looks like.
+    pub fn editor_state(&self) -> Option<TabState> {
+        let cx = self.cx.borrow();
+        cx.read(|cx| {
+            let document = self.app.tabs.read(cx).active_document()?;
+            let name = document.read(cx).name().to_owned();
+            let tab = self.app.tabs.read(cx).tab(&name)?;
+            Some(tab.read(cx).state(cx))
+        })
+    }
+
+    pub fn clipboard(&self) -> Option<String> {
+        self.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()))
+    }
+
     pub fn project(&self) -> &Path {
         self.profile.project()
     }
@@ -520,6 +616,28 @@ impl Running {
         titles.collect()
     }
 
+    /// The titles in the palette from its first row, as a user sees them after scrolling the list up. The
+    /// list keeps where it was scrolled to when the query changes: when it opened, it scrolled to the first
+    /// action that can run, and a best match that cannot run may be above the rows in sight then.
+    pub fn found_from_the_top(&self) -> Vec<String> {
+        let at = self.update(|window, _| window.find(FIND_ACTION_ID).bounds().center());
+        self.update(|window, cx| {
+            let up = gpui_kit::ScrollEvent {
+                position: at,
+                delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(
+                    gpui_kit::px(0.),
+                    gpui_kit::px(100_000.),
+                )),
+                modifiers: gpui_kit::Modifiers::default(),
+                touch_phase: gpui_kit::TouchPhase::Moved,
+                source: gpui_kit::ScrollSource::Pointer,
+            };
+            window.dispatch_event(gpui_kit::InputEvent::to_platform_input(up), cx);
+        });
+        self.settle();
+        self.found()
+    }
+
     pub fn highlighted(&self) -> Option<String> {
         let rows = self.palette_rows();
         let row = rows.iter().find(|row| row.selected() == Some(true))?;
@@ -617,6 +735,8 @@ impl Running {
             places: self.places(),
             settings_window: self.settings_page(),
             opened: self.opened(),
+            editor: self.editor_state(),
+            clipboard: self.clipboard(),
             place: self.place(),
             navigation: self.navigation_palette(),
         }
@@ -677,6 +797,9 @@ pub struct State {
     settings_window: Option<String>,
     /// The files of the user opened for editing.
     opened: Vec<String>,
+    /// The selections, folds, the find panel and the modes of the editor in front.
+    editor: Option<TabState>,
+    clipboard: Option<String>,
     /// The document where the user is and the caret in it.
     place: Option<(String, usize)>,
     /// Recent Files or File Structure.

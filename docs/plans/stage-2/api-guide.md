@@ -18,7 +18,7 @@
 | `background` | `core::BackgroundTasks` | Готово | — |
 | `project.is-trusted` | `core::ProjectTrust`, хранение — `core::TrustedProjects` | Готово: команда `app.trust-project` с вопросом, отметка вне проекта (шаг 6) | Не доверенный |
 | `tool-windows.show` | `crates/ui` | Готово | — |
-| Точка `menu-item` | `CommandCatalog::menu` | Готово; рисует шаг 4 | — |
+| Точка `menu-item` | `CommandCatalog::menu` | Готово; меню редактора рисует вкладка (шаг 4, `docs/decisions/0029`), меню окон инструментов — нет | — |
 
 Собирает их `crates/app/src/application.rs`: `CoreServices::new` и строки `Host`. Станция, которая приносит настоящую службу, меняет там одну строку `NotConnected`. Что читает интерфейс, лежит в `Application::services` и `Application::trust`. Когда `NotConnected` не останется в приложении, он останется для тестов плагинов, написанных для 0.1.
 

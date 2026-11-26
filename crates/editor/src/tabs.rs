@@ -155,6 +155,7 @@ impl EditorTabs {
             Self::follow_disk(&tabs, watcher, window, cx);
         }
         Self::add_commands(&tabs, cx);
+        crate::actions::add_commands(&tabs, cx);
         crate::history::serve(&services, &tabs, main_window, window, cx);
         commands::serve(main_thread, window, cx);
         // The close button of a tab runs the command of closing with its name (UI-3), the status bar
@@ -228,6 +229,17 @@ impl EditorTabs {
     /// for the status bar (UI-7).
     pub fn active_document(&self) -> Option<Entity<Document>> {
         self.active()
+    }
+
+    /// The tab an action of the editor works in: the one that has the focus, else the one of the active
+    /// document (docs/decisions/0029).
+    pub(crate) fn tab_for_action(&self, window: &Window, cx: &App) -> Option<Entity<EditorTab>> {
+        let mut tabs = self.tabs.values();
+        let focused = tabs.find(|tab| tab.read(cx).has_focus(window, cx));
+        focused.cloned().or_else(|| {
+            let active = self.active()?;
+            self.tabs.get(&active.entity_id()).cloned()
+        })
     }
 
     /// The open documents, by their names.

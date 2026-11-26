@@ -44,10 +44,9 @@ fn ui4_the_palette_lists_the_actions_by_their_titles(cx: &mut TestAppContext) {
     running.open_palette();
     let found = running.found();
     let expected = plugins_with_actions();
-    assert!(
-        found.len() >= expected && titles.starts_with(&found),
-        "{found:?}"
-    );
+    // The rows in sight are the ones around the highlighted action, in the order of their titles.
+    let in_order = titles.windows(found.len()).any(|rows| rows == found);
+    assert!(found.len() >= expected && in_order, "{found:?}");
     // The editor has no document here: its actions are not available, and the first one that is is
     // highlighted.
     let catalog = running.app.runner.catalog();
@@ -504,9 +503,11 @@ fn ar1_the_window_works_without_the_plugin_of_the_interface(cx: &mut TestAppCont
     running.open_palette();
     running.app.registry.unregister("ui").unwrap();
     running.settle();
+    // More actions than rows in sight: each is looked for.
+    running.type_text("Find Action");
     let found = running.found();
     assert!(!found.contains(&"Find Action".to_owned()), "{found:?}");
-    // More actions than rows in sight.
+    running.press("cmd-a");
     running.type_text("Quit");
     let found = running.found();
     assert!(found.contains(&"Quit".to_owned()), "{found:?}");

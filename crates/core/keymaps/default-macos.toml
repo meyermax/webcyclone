@@ -115,6 +115,193 @@ command = "ui.split-and-move-right"
 keys = "cmd-\\"
 context = "editor"
 
+# The actions of the editor (step 4 of stage 2, docs/decisions/0029).
+
+# The convention of the systems.
+[[bindings]]
+command = "editor.undo"
+keys = "cmd-z"
+
+# The convention of the systems.
+[[bindings]]
+command = "editor.redo"
+keys = "cmd-shift-z"
+
+# The convention of the systems.
+[[bindings]]
+command = "editor.cut"
+keys = "cmd-x"
+
+# The convention of the systems.
+[[bindings]]
+command = "editor.copy"
+keys = "cmd-c"
+
+# The convention of the systems.
+[[bindings]]
+command = "editor.paste"
+keys = "cmd-v"
+
+# The convention of the systems.
+[[bindings]]
+command = "editor.select-all"
+keys = "cmd-a"
+
+# OpenIDEA, find.inFile (see NOTICE).
+[[bindings]]
+command = "editor.find"
+keys = "cmd-f"
+
+# OpenIDEA, find.replaceInFile (see NOTICE).
+[[bindings]]
+command = "editor.replace"
+keys = "cmd-r"
+
+# OpenIDEA, find.next (see NOTICE).
+[[bindings]]
+command = "editor.find-next"
+keys = "cmd-g"
+
+# OpenIDEA, find.previous (see NOTICE).
+[[bindings]]
+command = "editor.find-previous"
+keys = "cmd-shift-g"
+
+# OpenIDEA, code.extendSelection (see NOTICE).
+[[bindings]]
+command = "editor.extend-selection"
+keys = "alt-up"
+
+# OpenIDEA, code.shrinkSelection (see NOTICE).
+[[bindings]]
+command = "editor.shrink-selection"
+keys = "alt-down"
+
+# OpenIDEA, editor.toggleColumnSelection (see NOTICE).
+[[bindings]]
+command = "editor.toggle-column-selection"
+keys = "cmd-*"
+
+# OpenIDEA, code.addCaretNextOccurrence (see NOTICE).
+[[bindings]]
+command = "editor.select-next-occurrence"
+keys = "ctrl-g"
+
+# OpenIDEA, code.selectAllOccurrences (see NOTICE).
+[[bindings]]
+command = "editor.select-all-occurrences"
+keys = "ctrl-cmd-g"
+
+# OpenIDEA, code.unselectOccurrence (see NOTICE).
+[[bindings]]
+command = "editor.unselect-occurrence"
+keys = "ctrl-shift-g"
+
+# OpenIDEA, code.fold (see NOTICE).
+[[bindings]]
+command = "editor.fold"
+keys = "cmd--"
+
+# OpenIDEA, code.unfold (see NOTICE).
+[[bindings]]
+command = "editor.unfold"
+keys = "cmd-="
+
+# OpenIDEA, code.foldAll (see NOTICE).
+[[bindings]]
+command = "editor.fold-all"
+keys = "cmd-_"
+
+# OpenIDEA, code.unfoldAll (see NOTICE).
+[[bindings]]
+command = "editor.unfold-all"
+keys = "cmd-+"
+
+# OpenIDEA, code.collapseRecursively (see NOTICE).
+[[bindings]]
+command = "editor.fold-recursively"
+keys = "alt-cmd--"
+
+# OpenIDEA, code.expandRecursively (see NOTICE).
+[[bindings]]
+command = "editor.unfold-recursively"
+keys = "alt-cmd-="
+
+# OpenIDEA, code.commentLine (see NOTICE).
+[[bindings]]
+command = "editor.comment-line"
+keys = "cmd-/"
+
+# OpenIDEA, code.commentBlock (see NOTICE).
+[[bindings]]
+command = "editor.comment-block"
+keys = "alt-cmd-/"
+
+# OpenIDEA, code.commentBlock (see NOTICE).
+[[bindings]]
+command = "editor.comment-block"
+keys = "ctrl-?"
+
+# OpenIDEA, code.duplicateLine (see NOTICE).
+[[bindings]]
+command = "editor.duplicate-line"
+keys = "cmd-d"
+
+# OpenIDEA, code.deleteLine (see NOTICE).
+[[bindings]]
+command = "editor.delete-line"
+keys = "cmd-backspace"
+
+# OpenIDEA, code.moveLineUp (see NOTICE).
+[[bindings]]
+command = "editor.move-line-up"
+keys = "alt-shift-up"
+
+# OpenIDEA, code.moveLineDown (see NOTICE).
+[[bindings]]
+command = "editor.move-line-down"
+keys = "alt-shift-down"
+
+# OpenIDEA, code.moveStatementUp (see NOTICE).
+[[bindings]]
+command = "editor.move-statement-up"
+keys = "cmd-shift-up"
+
+# OpenIDEA, code.moveStatementDown (see NOTICE).
+[[bindings]]
+command = "editor.move-statement-down"
+keys = "cmd-shift-down"
+
+# OpenIDEA, code.joinLines (see NOTICE).
+[[bindings]]
+command = "editor.join-lines"
+keys = "ctrl-shift-j"
+
+# OpenIDEA, code.toggleCase (see NOTICE).
+[[bindings]]
+command = "editor.toggle-case"
+keys = "cmd-shift-u"
+
+# OpenIDEA, code.startNewLineBefore (see NOTICE).
+[[bindings]]
+command = "editor.start-new-line-before"
+keys = "alt-cmd-enter"
+
+# OpenIDEA, code.splitLine (see NOTICE).
+[[bindings]]
+command = "editor.split-line"
+keys = "cmd-enter"
+
+# OpenIDEA, navigate.gotoLine (see NOTICE).
+[[bindings]]
+command = "editor.go-to-line"
+keys = "cmd-l"
+
+# OpenIDEA, editor.matchBrace (see NOTICE).
+[[bindings]]
+command = "editor.match-brace"
+keys = "ctrl-m"
+
 # OpenIDEA, navigate.recentFiles (see NOTICE).
 [[bindings]]
 command = "navigation.recent-files"

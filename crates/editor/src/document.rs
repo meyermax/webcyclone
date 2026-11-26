@@ -27,7 +27,7 @@ use webcyclone_core::{
 };
 
 use crate::{
-    language,
+    grammars,
     rope::{self, RopeText},
     services::Services,
 };
@@ -126,11 +126,12 @@ impl Document {
             line_break: read.file.line_break_to_write(end_of_line),
             mixed_line_breaks: read.file.mixed_line_breaks,
         };
-        let highlighted = language::language_of(&file);
+        let language = language_of(&name);
+        grammars::register();
         let text: SharedString = read.file.text.into();
         let editor = cx.new(|cx| {
             EditorState::new(window, cx)
-                .language(highlighted)
+                .language(grammars::grammar_of(language))
                 .line_number(true)
                 .folding(true)
                 // Wrapping lays out every line of the file before the first frame
@@ -148,7 +149,7 @@ impl Document {
         ];
         let version = services.store.next_version();
         let this = Self {
-            language: language_of(&name),
+            language,
             services,
             name,
             file,
@@ -193,6 +194,11 @@ impl Document {
 
     pub fn editor(&self) -> &Entity<EditorState> {
         &self.editor
+    }
+
+    /// The calls of plugins: the menu of the editor asks the registry with them.
+    pub(crate) fn calls(&self) -> &webcyclone_core::Calls {
+        &self.services.calls
     }
 
     pub fn version(&self) -> u32 {
@@ -531,6 +537,11 @@ impl Document {
         self.name = name;
         self.file = file;
         self.language = language_of(&self.name);
+        if self.language != language {
+            let grammar = grammars::grammar_of(self.language);
+            self.editor
+                .update(cx, |editor, cx| editor.set_highlighter(grammar, cx));
+        }
         self.version = self.services.store.next_version();
         if !self.is_modified {
             self.saved_version = self.version;

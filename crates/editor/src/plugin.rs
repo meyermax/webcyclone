@@ -26,6 +26,7 @@ use webcyclone_ui::{
 };
 
 use crate::{
+    actions,
     document::Opened,
     requests::{self, Asker, EditorRequest, EditorRequests, WindowEditors},
 };
@@ -152,7 +153,7 @@ fn manifest() -> Manifest {
         name_key: "plugin.name".into(),
         version: env!("CARGO_PKG_VERSION").into(),
         api_version: VERSION.into(),
-        contributions: vec![
+        contributions: [
             command(
                 OPEN_FILE,
                 "commands.open_file",
@@ -196,6 +197,8 @@ fn manifest() -> Manifest {
             .into(),
         ]
         .into_iter()
+        // The actions of the editor and the items of its menu (docs/decisions/0029).
+        .chain(actions::contributions())
         .chain(crate::language::contributions())
         .collect(),
         strings: vec![StringResource {
@@ -276,6 +279,9 @@ impl CommandHandler for EditorCommands {
                 OPEN_FILE => self.open_file(args).await,
                 SAVE | SAVE_ALL | CLOSE_TAB | CLOSE_OTHER_TABS | KEEP_CHANGES
                 | RELOAD_FROM_DISK => self.main_thread.run(command, args).await,
+                action if actions::is_editor_action(action) => {
+                    self.main_thread.run(command, args).await
+                }
                 id if crate::language::is_command(id) => self.main_thread.run(command, args).await,
                 _ => Err(unexpected(&command)),
             }

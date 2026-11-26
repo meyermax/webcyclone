@@ -1,19 +1,36 @@
-//! The layer of documents and the editor tabs (ED-4, ED-5, ED-7, PL-6, PL-7). The editor itself is the one
-//! of gpui-kit, with the patches of `third_party`; the parts without a window are in
-//! `webcyclone_core::documents` (`docs/decisions/0024`).
+//! The layer of documents and the editor tabs (ED-4, ED-5, ED-7, PL-6, PL-7), and the functions of the
+//! editor (ED-1…ED-4, ED-7): grammars, actions, search and replace, folding, the menu of the right button.
+//! The editor itself is the one of gpui-kit, with the patches of `third_party`; the parts without a window
+//! are in `webcyclone_core::documents` (`docs/decisions/0024`, `0029`).
 
+mod actions;
 mod disk_news;
 mod document;
+mod find;
+mod find_panel;
+mod folding;
+mod go_to_line;
+mod grammars;
 pub mod history;
 mod language;
+mod lines;
 mod plugin;
 mod requests;
 mod rope;
+mod selection;
 mod services;
 mod tab;
 mod tabs;
 
+pub use actions::*;
 pub use document::{Document, FileFormat};
+pub use find::Query;
+pub use find_panel::{
+    CLOSE_FIND_ID, FIND_COUNTER_ID, FIND_FIELD_ID, FIND_NEXT_ID, FIND_PANEL_ID, FIND_PREVIOUS_ID,
+    FindPanel, FindState, IN_SELECTION_ID, MATCH_CASE_ID, REGEX_ID, REPLACE_ALL_ID,
+    REPLACE_FIELD_ID, REPLACE_MATCH_ID, WHOLE_WORDS_ID,
+};
+pub use go_to_line::{GO_TO_LINE_FIELD_ID, GO_TO_LINE_ID};
 pub use history::mark_jump;
 pub use language::{
     Assist, COMPLETE, COMPLETE_WHILE_TYPING, COMPLETION_DOCUMENTATION_ID, COMPLETION_LIST_ID,
@@ -25,7 +42,8 @@ pub use plugin::{
 };
 pub use requests::EditorRequests;
 pub use tab::{
-    CONFLICT_BAR_ID, DELETED_BAR_ID, EDITOR_TAB_ID, EditorTab, KEEP_CHANGES_ID, RELOAD_FROM_DISK_ID,
+    CONFLICT_BAR_ID, DELETED_BAR_ID, EDITOR_TAB_ID, EDITOR_TEXT_ID, EditorTab, KEEP_CHANGES_ID,
+    RELOAD_FROM_DISK_ID, TabState,
 };
 pub use tabs::{
     CLOSE_QUESTION_ID, DISCARD_CHANGES_ID, EditorTabs, KEEP_OPEN_ID, KEEP_WORKING_ID,

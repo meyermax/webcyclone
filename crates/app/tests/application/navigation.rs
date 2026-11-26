@@ -576,3 +576,29 @@ fn nav7_undo_that_moves_the_caret_far_is_not_a_jump(cx: &mut TestAppContext) {
         "where the caret jumped from to line 40, not line 40 itself"
     );
 }
+
+/// The jumps of step 4: Go to Line is a place the user asked for, however close; a match of Find far away
+/// is a jump by the distance.
+#[gpui_kit::test]
+fn nav7_go_to_line_is_a_jump_and_a_far_match_of_find_is_one(cx: &mut TestAppContext) {
+    let running = project().start(cx);
+    running.open_file(FILE);
+    running.click_at(2, 0);
+    running.press_shortcut(webcyclone_editor::GO_TO_LINE);
+    running.press("backspace");
+    running.type_text("5:3");
+    running.press("enter");
+    assert_eq!(running.caret(), at(FILE, 4, 2));
+    running.press_shortcut(BACK);
+    assert_eq!(running.caret(), at(FILE, 2, 0), "three lines away");
+    running.press_shortcut(FORWARD);
+    assert_eq!(running.caret(), at(FILE, 4, 2));
+
+    running.press_shortcut(webcyclone_editor::FIND);
+    running.type_text("line 45 of");
+    running.press("enter");
+    running.press("escape");
+    assert_eq!(running.caret().unwrap().1.line, 45, "the match");
+    running.press_shortcut(BACK);
+    assert_eq!(running.caret(), at(FILE, 4, 2));
+}
