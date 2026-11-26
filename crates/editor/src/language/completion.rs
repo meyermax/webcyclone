@@ -1,0 +1,391 @@
+//! The completion list (NAV-2): which items are shown and in what order, which one is chosen, what it
+//! puts into the text. Without a window: the view is in `assist.rs`.
+//!
+//! The rules of the list that stays while the word is typed are the ones of patch 0007 of the fork
+//! (`docs/decisions/0023`): an item stays while the characters typed since the start of the word are in its
+//! text in their order, whatever their case.
+
+use std::ops::Range as Offsets;
+
+use webcyclone_core::api::languages::{CompletionDetails, CompletionItem, CompletionList};
+
+/// The most rows a list shows at once.
+pub(crate) const ROWS: usize = 12;
+
+/// What is shown.
+pub(crate) struct Shown {
+    pub provider: String,
+    /// Where the word starts that the list is for, in bytes of the text of the editor.
+    pub start: usize,
+    /// The version of the document the items are for: their ranges belong to it.
+    pub version: u32,
+    pub items: Vec<Item>,
+    pub incomplete: bool,
+    /// The indexes of `items` that are shown, in order.
+    pub visible: Vec<usize>,
+    /// Of `visible`.
+    pub selected: usize,
+    /// The first row in sight, of `visible`: it moves only as far as the chosen one needs.
+    first: usize,
+    /// What was typed since `start`.
+    pub query: String,
+}
+
+pub(crate) struct Item {
+    pub item: CompletionItem,
+    /// In bytes of the text of the version the item is for: what Enter and Tab replace.
+    pub insert: Option<Offsets<usize>>,
+    pub replace: Option<Offsets<usize>>,
+    /// What the provider said when asked about this item, for the version in it.
+    pub details: Option<(u32, CompletionDetails)>,
+}
+
+impl Shown {
+    /// The answer for `version`; the ranges of the items come in bytes, from `offsets`.
+    pub(crate) fn new(
+        provider: String,
+        version: u32,
+        word_start: usize,
+        list: CompletionList,
+        offsets: impl Fn(webcyclone_core::api::text::Range) -> Offsets<usize>,
+    ) -> Self {
+        let items: Vec<Item> = list
+            .items
+            .into_iter()
+            .map(|item| {
+                let insert = item.edit.as_ref().map(|edit| offsets(edit.insert));
+                let replace = item.edit.as_ref().map(|edit| offsets(edit.replace));
+                Item {
+                    item,
+                    insert,
+                    replace,
+                    details: None,
+                }
+            })
+            .collect();
+        // The word starts where the provider's ranges start.
+        let start = items
+            .iter()
+            .find_map(|item| item.insert.as_ref().map(|insert| insert.start))
+            .unwrap_or(word_start);
+        Self {
+            provider,
+            start,
+            version,
+            items,
+            incomplete: list.incomplete,
+            visible: Vec::new(),
+            selected: 0,
+            first: 0,
+            query: String::new(),
+        }
+    }
+
+    /// Filters and orders the items for what was typed since the start of the word. `false` when none
+    /// stays. The item that was chosen stays chosen if it is still there.
+    pub(crate) fn refine(&mut self, query: &str) -> bool {
+        let chosen = self.chosen_index();
+        self.query = query.to_owned();
+        let mut visible: Vec<(Rank, usize)> = self
+            .items
+            .iter()
+            .enumerate()
+            .filter_map(|(index, item)| rank(query, &item.item).map(|rank| (rank, index)))
+            .collect();
+        visible.sort_by(|(a, a_index), (b, b_index)| a.cmp(b).then(a_index.cmp(b_index)));
+        self.visible = visible.into_iter().map(|(_, index)| index).collect();
+        let preselected = self
+            .visible
+            .iter()
+            .position(|index| self.items[*index].item.preselected);
+        self.selected = chosen
+            .and_then(|chosen| self.visible.iter().position(|index| *index == chosen))
+            .or(preselected.filter(|_| query.is_empty()))
+            .unwrap_or(0);
+        self.keep_in_sight();
+        !self.visible.is_empty()
+    }
+
+    pub(crate) fn chosen_index(&self) -> Option<usize> {
+        self.visible.get(self.selected).copied()
+    }
+
+    pub(crate) fn chosen(&self) -> Option<&Item> {
+        self.chosen_index().map(|index| &self.items[index])
+    }
+
+    pub(crate) fn move_by(&mut self, step: isize) {
+        let count = self.visible.len();
+        if count == 0 {
+            return;
+        }
+        let selected = self.selected as isize + step;
+        self.selected = selected.rem_euclid(count as isize) as usize;
+        self.keep_in_sight();
+    }
+
+    fn keep_in_sight(&mut self) {
+        let count = self.visible.len();
+        if self.selected < self.first {
+            self.first = self.selected;
+        } else if self.selected >= self.first + ROWS {
+            self.first = self.selected + 1 - ROWS;
+        }
+        self.first = self.first.min(count.saturating_sub(ROWS));
+    }
+
+    /// The rows in sight: a window of [`ROWS`] around the chosen one.
+    pub(crate) fn rows(&self) -> Offsets<usize> {
+        let count = self.visible.len();
+        self.first..(self.first + ROWS).min(count)
+    }
+
+    /// What the chosen item puts in the text now. `caret` and `word_end` are of the text now: when the
+    /// user typed since the answer, the item's own ranges are of an older text, and the word between its
+    /// start and the caret is what is replaced.
+    pub(crate) fn edit(
+        &self,
+        version: u32,
+        caret: usize,
+        word_end: usize,
+        replace: bool,
+    ) -> Option<(Offsets<usize>, String)> {
+        let item = self.chosen()?;
+        let new_text = match &item.item.edit {
+            Some(edit) => edit.new_text.clone(),
+            None => item.item.label.clone(),
+        };
+        let own = match replace {
+            true => item.replace.clone(),
+            false => item.insert.clone(),
+        };
+        let range = match own {
+            Some(range) if version == self.version => range,
+            Some(range) => range.start..if replace { word_end } else { caret },
+            None => self.start..if replace { word_end } else { caret },
+        };
+        Some((range, new_text))
+    }
+}
+
+/// How well an item fits what was typed; less is better.
+#[derive(PartialEq, Eq, PartialOrd, Ord, Debug)]
+struct Rank {
+    /// 0: starts with it in its case, 1: in another case, 2: its characters in their order.
+    fit: u8,
+    sort_text: String,
+    label: String,
+}
+
+fn rank(query: &str, item: &CompletionItem) -> Option<Rank> {
+    let text = item.filter_text.as_deref().unwrap_or(&item.label);
+    let fit = if text.starts_with(query) {
+        0
+    } else if starts_with_in_any_case(text, query) {
+        1
+    } else if has_in_order(text, query) {
+        2
+    } else {
+        return None;
+    };
+    Some(Rank {
+        fit,
+        sort_text: item.sort_text.clone().unwrap_or_else(|| item.label.clone()),
+        label: item.label.clone(),
+    })
+}
+
+fn same_in_any_case(left: char, right: char) -> bool {
+    left == right || left.to_lowercase().eq(right.to_lowercase())
+}
+
+fn starts_with_in_any_case(text: &str, query: &str) -> bool {
+    let mut text = text.chars();
+    query.chars().all(|wanted| {
+        text.next()
+            .is_some_and(|found| same_in_any_case(wanted, found))
+    })
+}
+
+pub(crate) fn has_in_order(text: &str, query: &str) -> bool {
+    let mut text = text.chars();
+    query
+        .chars()
+        .all(|wanted| text.any(|found| same_in_any_case(wanted, found)))
+}
+
+/// The bytes of the label that match what was typed, for the view.
+pub(crate) fn matched(label: &str, query: &str) -> Vec<Offsets<usize>> {
+    let mut ranges: Vec<Offsets<usize>> = Vec::new();
+    let mut wanted = query.chars().peekable();
+    for (at, character) in label.char_indices() {
+        let Some(next) = wanted.peek() else {
+            break;
+        };
+        if same_in_any_case(*next, character) {
+            wanted.next();
+            let end = at + character.len_utf8();
+            match ranges.last_mut() {
+                Some(last) if last.end == at => last.end = end,
+                _ => ranges.push(at..end),
+            }
+        }
+    }
+    if wanted.peek().is_some() {
+        return Vec::new();
+    }
+    ranges
+}
+
+/// Whether a character is a part of a name: what a completion goes on with.
+pub(crate) fn is_part_of_a_name(character: char) -> bool {
+    character.is_alphanumeric() || character == '_' || character == '$'
+}
+
+#[cfg(test)]
+mod tests {
+    use webcyclone_core::api::{
+        languages::{CompletionEdit, SymbolKind},
+        text::{Position, Range},
+    };
+
+    use super::*;
+
+    fn item(label: &str, sort_text: Option<&str>) -> CompletionItem {
+        CompletionItem {
+            label: label.into(),
+            kind: SymbolKind::Function,
+            detail: None,
+            origin: None,
+            filter_text: None,
+            sort_text: sort_text.map(str::to_owned),
+            edit: None,
+            preselected: false,
+            deprecated: false,
+            data: String::new(),
+        }
+    }
+
+    fn shown(items: Vec<CompletionItem>) -> Shown {
+        let list = CompletionList {
+            items,
+            incomplete: false,
+        };
+        Shown::new("p".into(), 1, 10, list, |_| 0..0)
+    }
+
+    fn labels(shown: &Shown) -> Vec<&str> {
+        shown
+            .visible
+            .iter()
+            .map(|index| shown.items[*index].item.label.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn nav2_the_items_that_fit_what_was_typed_are_shown_the_best_first() {
+        let mut shown = shown(vec![
+            item("Приветствие", Some("2")),
+            item("приветствовать", Some("1")),
+            item("получить_привет", Some("0")),
+            item("пока", None),
+            item("ПРИВЕТ", Some("0")),
+        ]);
+        assert!(shown.refine("прив"));
+        assert_eq!(
+            labels(&shown),
+            ["приветствовать", "ПРИВЕТ", "Приветствие", "получить_привет"]
+        );
+        assert!(shown.refine(""));
+        assert_eq!(labels(&shown).len(), 5);
+        assert!(!shown.refine("нет"));
+    }
+
+    #[test]
+    fn nav2_the_chosen_item_stays_chosen_while_it_fits() {
+        let mut shown = shown(vec![
+            item("alpha", None),
+            item("alphabet", None),
+            item("also", None),
+        ]);
+        shown.refine("al");
+        shown.move_by(1);
+        assert_eq!(shown.chosen().unwrap().item.label, "alphabet");
+        shown.refine("alp");
+        assert_eq!(shown.chosen().unwrap().item.label, "alphabet");
+        shown.move_by(-2);
+        assert_eq!(shown.chosen().unwrap().item.label, "alphabet", "around");
+    }
+
+    #[test]
+    fn nav2_enter_inserts_and_tab_replaces_the_word() {
+        let edit = CompletionEdit {
+            new_text: "greeting".into(),
+            insert: Range::new(Position::new(0, 0), Position::new(0, 3)),
+            replace: Range::new(Position::new(0, 0), Position::new(0, 5)),
+        };
+        let with_edit = CompletionItem {
+            edit: Some(edit),
+            ..item("greeting", None)
+        };
+        let list = CompletionList {
+            items: vec![with_edit],
+            incomplete: false,
+        };
+        // `gre|et`, bytes as positions here.
+        let mut shown = Shown::new("p".into(), 7, 0, list, |range| {
+            range.start.character as usize..range.end.character as usize
+        });
+        shown.refine("gre");
+        assert_eq!(shown.edit(7, 3, 5, false), Some((0..3, "greeting".into())));
+        assert_eq!(shown.edit(7, 3, 5, true), Some((0..5, "greeting".into())));
+        // Typed on: the item's start, the caret and the word of the text now.
+        assert_eq!(shown.edit(8, 4, 6, false), Some((0..4, "greeting".into())));
+        assert_eq!(shown.edit(8, 4, 6, true), Some((0..6, "greeting".into())));
+    }
+
+    #[test]
+    fn nav2_the_item_the_provider_preselects_is_chosen_until_something_is_typed() {
+        let preselected = CompletionItem {
+            preselected: true,
+            ..item("beta", Some("9"))
+        };
+        let mut shown = shown(vec![item("alpha", Some("0")), preselected]);
+        assert!(shown.refine(""));
+        assert_eq!(shown.chosen().unwrap().item.label, "beta");
+        let mut shown = self::shown(vec![
+            item("alpha", Some("0")),
+            CompletionItem {
+                preselected: true,
+                ..item("ab", Some("9"))
+            },
+        ]);
+        assert!(shown.refine("a"));
+        assert_eq!(shown.chosen().unwrap().item.label, "alpha", "the best fit");
+    }
+
+    #[test]
+    fn nav2_the_rows_shown_have_the_chosen_one() {
+        let labels: Vec<String> = (0..30).map(|number| format!("item{number:02}")).collect();
+        let mut shown = shown(labels.iter().map(|label| item(label, None)).collect());
+        shown.refine("");
+        assert_eq!(shown.rows(), 0..ROWS);
+        shown.move_by(20);
+        assert_eq!(shown.rows(), 9..21);
+        shown.move_by(-1);
+        assert_eq!(
+            shown.rows(),
+            9..21,
+            "the rows stay while the chosen one is seen"
+        );
+        shown.move_by(-19);
+        assert_eq!(shown.rows(), 0..ROWS, "up to the first one");
+    }
+
+    #[test]
+    fn nav2_the_matched_characters_of_a_label_are_marked() {
+        assert_eq!(matched("приветствовать", "прв"), [0..4, 6..8]);
+        assert_eq!(matched("Greeting", "gt"), [0..1, 4..5]);
+        assert_eq!(matched("Greeting", "x"), Vec::<Offsets<usize>>::new());
+    }
+}

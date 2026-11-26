@@ -103,11 +103,9 @@ fn ui4_the_query_finds_the_best_match_and_enter_runs_it(cx: &mut TestAppContext)
         command("test.other", None),
     ]);
     for (query, found) in [
-        ("oth", &["Test.other", "Toggle Light and Dark Theme"][..]),
-        (
-            "TRE ",
-            &["Test.tree", "Toggle Project Tree", "File Structure"],
-        ),
+        // "oth" alone finds "Close Other Tabs" of the editor first (step 10): the word starts there.
+        ("test oth", &["Test.other"][..]),
+        ("TRE ", &["Test.tree", "Toggle Project Tree"]),
         ("tree project", &["Toggle Project Tree"]),
         ("tpt", &["Toggle Project Tree"]),
     ] {
@@ -118,7 +116,7 @@ fn ui4_the_query_finds_the_best_match_and_enter_runs_it(cx: &mut TestAppContext)
         assert_eq!(running.highlighted().as_deref(), Some(found[0]), "{query}");
         running.press("escape");
     }
-    running.run_from_palette("other");
+    running.run_from_palette("test other");
     assert_eq!(take(&log), ["test.other"]);
     assert!(!running.is_palette_open());
 
@@ -202,8 +200,9 @@ fn ui4_the_strongest_shortcut_is_shown(cx: &mut TestAppContext) {
     }
     // An action without a shortcut by default.
     let running = Profile::new().start(cx);
-    let keymap_file = title(&running, OPEN_KEYMAP_FILE);
     running.open_palette();
+    let keymap_file = title(&running, OPEN_KEYMAP_FILE);
+    // More actions than rows in sight.
     running.type_text(&keymap_file);
     assert_eq!(running.shown_shortcut(&keymap_file), None);
 }
@@ -292,7 +291,13 @@ fn ui4_the_palette_opens_with_an_empty_query_and_only_once(cx: &mut TestAppConte
     running.type_text("quit");
     running.press_shortcut(FIND_ACTION);
     assert!(running.is_palette_open());
-    assert_eq!(running.found(), ["Quit"], "it is open already");
+    // `Quick Documentation` has the letters of `quit` too.
+    let found = running.found();
+    assert_eq!(
+        found.first().map(String::as_str),
+        Some("Quit"),
+        "it is open already"
+    );
     assert_eq!(
         running.update(|window, _| window.find_all(FIND_ACTION_ID).len()),
         1
@@ -501,6 +506,9 @@ fn ar1_the_window_works_without_the_plugin_of_the_interface(cx: &mut TestAppCont
     running.settle();
     let found = running.found();
     assert!(!found.contains(&"Find Action".to_owned()), "{found:?}");
+    // More actions than rows in sight.
+    running.type_text("Quit");
+    let found = running.found();
     assert!(found.contains(&"Quit".to_owned()), "{found:?}");
     running.press("escape");
     running.press_keys(&keys);

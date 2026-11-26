@@ -22,12 +22,19 @@ const FORBIDDEN: [&str; 12] = [
     "gitconfig_excludes_path",
 ];
 
+/// What is not the disk nor another program: the number of this process, which the plugin `lsp` gives its
+/// server as `processId` so that the server ends with the application (docs/decisions/0025).
+const ALLOWED: [&str; 1] = ["std::process::id()"];
+
 /// Where a forbidden call is, as `file:line: text`.
 fn violations(source: &str, file: &str) -> Vec<String> {
     let lines = source.lines().enumerate();
     let code = lines.filter(|(_, line)| !line.trim_start().starts_with("//"));
     let found = code.filter_map(|(number, line)| {
-        let call = FORBIDDEN.iter().find(|call| line.contains(*call))?;
+        let rest = ALLOWED
+            .iter()
+            .fold(line.to_owned(), |rest, allowed| rest.replace(allowed, ""));
+        let call = FORBIDDEN.iter().find(|call| rest.contains(*call))?;
         Some(format!(
             "{file}:{}: {call} in `{}`",
             number + 1,
@@ -72,13 +79,14 @@ fn ar3_the_plugin_search_reads_the_disk_only_through_the_core() {
 
 #[test]
 fn ar3_a_call_of_the_disk_is_seen_and_a_comment_is_not() {
-    let source =
-        "use std::fs;\n// std::fs in a comment\nlet walk = ignore::WalkBuilder::new(root);\n";
+    let source = "use std::fs;\n// std::fs in a comment\nlet walk = ignore::WalkBuilder::new(root);\n\
+        let id = std::process::id();\nlet child = std::process::Command::new(\"tsc\");\n";
     assert_eq!(
         violations(source, "a.rs"),
         [
             "a.rs:1: std::fs in `use std::fs;`",
-            "a.rs:3: WalkBuilder in `let walk = ignore::WalkBuilder::new(root);`"
+            "a.rs:3: WalkBuilder in `let walk = ignore::WalkBuilder::new(root);`",
+            "a.rs:5: std::process in `let child = std::process::Command::new(\"tsc\");`"
         ]
     );
 }

@@ -1,0 +1,15 @@
+[package]
+name = "webcyclone-builtin-lsp"
+description = "Built-in plugin: the client of the TypeScript language server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde_json.workspace = true
+webcyclone-plugin-api.workspace = true

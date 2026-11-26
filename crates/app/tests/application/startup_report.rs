@@ -111,8 +111,8 @@ fn plugin(answers: async_channel::Receiver<Answer>) -> Plugin {
         ToolWindow {
             id: id.into(),
             title_key: "title".into(),
-            // On the left the window Structure of the core is in front until windows open when they say so
-            // (`open-at-start`, step 10 of stage 2).
+            // On the left the window Structure of the core is the first one: its place keeps being hidden,
+            // because that window is not open at the start.
             location: Location::Right,
             icon: None,
             toggle_command: TOGGLE.into(),

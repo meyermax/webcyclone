@@ -760,13 +760,26 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
         "ui.find-in-files",
     ]
     .map(|id| command(id, None));
-    register(&registry, "ui", ui.into());
+    let mut ui: Vec<_> = ui.into();
+    // The tool windows and the splits (step 10 of stage 2).
+    let in_tool_windows = [
+        "ui.focus-editor",
+        "ui.stretch-tool-window",
+        "ui.shrink-tool-window",
+    ];
+    ui.extend(in_tool_windows.map(|id| command(id, Some("tool-window"))));
+    ui.push(command("ui.split-and-move-right", Some("editor")));
+    register(&registry, "ui", ui);
     register(&registry, "app", vec![command("app.quit", None)]);
     // The documents (step 3 of stage 2): the editor is a part of the core.
     let editor = [
         "editor.save-all",
         "editor.close-tab",
         "editor.reload-from-disk",
+        // What the language providers say (step 6 of stage 2).
+        "editor.complete",
+        "editor.parameter-info",
+        "editor.quick-documentation",
     ];
     register(
         &registry,
@@ -796,6 +809,14 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
         "ctrl-shift-n ui.go-to-file",
         "ctrl-alt-shift-n ui.go-to-symbol",
         "ctrl-shift-f ui.find-in-files",
+        "ctrl-space editor.complete",
+        "ctrl-p editor.parameter-info",
+        "ctrl-q editor.quick-documentation",
+        "escape ui.focus-editor",
+        "ctrl-alt-shift-right ui.stretch-tool-window",
+        "ctrl-alt-shift-up ui.stretch-tool-window",
+        "ctrl-alt-shift-left ui.shrink-tool-window",
+        "ctrl-alt-shift-down ui.shrink-tool-window",
         "ctrl-e navigation.recent-files",
         "ctrl-alt-left navigation.back",
         "ctrl-alt-right navigation.forward",
@@ -816,6 +837,16 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
                 "cmd-shift-o ui.go-to-file",
                 "alt-cmd-o ui.go-to-symbol",
                 "cmd-shift-f ui.find-in-files",
+                "ctrl-shift-space editor.complete",
+                "cmd-p editor.parameter-info",
+                "f1 editor.quick-documentation",
+                "ctrl-j editor.quick-documentation",
+                "escape ui.focus-editor",
+                "ctrl-alt-right ui.stretch-tool-window",
+                "ctrl-alt-up ui.stretch-tool-window",
+                "ctrl-alt-left ui.shrink-tool-window",
+                "ctrl-alt-down ui.shrink-tool-window",
+                "cmd-\\ ui.split-and-move-right",
                 "cmd-e navigation.recent-files",
                 "cmd-[ navigation.back",
                 "alt-cmd-left navigation.back",

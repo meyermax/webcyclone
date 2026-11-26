@@ -14,8 +14,8 @@ use gpui_kit::{
 };
 use tempfile::TempDir;
 use webcyclone_core::{
-    Call, Calls, KeymapStore, LocalProject, Paths, Registry, SettingsFiles, SettingsStore,
-    TrustLevel,
+    Call, Calls, KeymapStore, LocalProject, NotificationStore, Paths, Registry, SettingsFiles,
+    SettingsStore, StatusItems, TrustLevel,
     api::{
         commands::Argument, errors::ApiError, manifest::Contribution, tool_windows::ToolWindows,
     },
@@ -42,6 +42,9 @@ pub struct Shell {
     pub appearances: Rc<RefCell<Vec<WindowAppearance>>>,
     pub sample: Arc<Sample>,
     pub project: PathBuf,
+    /// The services `status-bar` and `notifications`.
+    pub status_items: StatusItems,
+    pub notifications: NotificationStore,
     /// With the files of the user.
     _config: TempDir,
 }
@@ -89,6 +92,7 @@ fn open_window(
     let (messages, message_requests) = webcyclone_ui::messages();
     let runner = CommandRunner::new(calls.clone(), runtime.clone(), messages.clone());
     let (service, requests) = webcyclone_ui::tool_windows(registry.clone());
+    sample.set_service(service.clone());
     let (ui, main_thread) = webcyclone_ui::plugin(registry.clone(), settings.clone());
     let files = Arc::new(LocalProject::new(&project, runtime.clone()).unwrap());
     let editor = webcyclone_editor::plugin(
@@ -108,6 +112,8 @@ fn open_window(
     }
     let keymap_file = Some(paths.keymap());
     let keymap = KeymapStore::new(registry.clone(), runtime, current_platform(), keymap_file);
+    let status_items = StatusItems::new(registry.clone());
+    let notifications = NotificationStore::new(registry.clone());
     let services = MainWindowServices {
         registry: registry.clone(),
         calls: calls.clone(),
@@ -116,6 +122,8 @@ fn open_window(
         keymap: keymap.clone(),
         main_thread,
         messages: message_requests,
+        status_items: status_items.clone(),
+        notifications: notifications.clone(),
     };
     let appearances = Rc::<RefCell<Vec<WindowAppearance>>>::default();
     let (window, main_window) = cx.update(|cx| {
@@ -143,6 +151,8 @@ fn open_window(
         appearances,
         sample,
         project,
+        status_items,
+        notifications,
         _config: config,
     };
     shell.settle(cx);
@@ -265,6 +275,13 @@ impl Shell {
         let result = result(call, cx);
         self.settle(cx);
         result
+    }
+
+    /// Runs a command without arguments, as a plugin does, until it ends.
+    pub fn command(&self, command: &str, cx: &mut TestAppContext) {
+        let call = self.calls.run_command(command, Vec::new()).unwrap();
+        result(call, cx).unwrap();
+        self.settle(cx);
     }
 
     pub fn tab(&self, path: &str, cx: &mut TestAppContext) -> Option<Entity<EditorTab>> {

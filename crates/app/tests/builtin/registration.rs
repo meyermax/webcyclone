@@ -17,6 +17,9 @@ use crate::support::{Application, core};
 /// The plugins of this build, by id.
 fn built_in() -> Vec<&'static str> {
     let mut plugins = Vec::new();
+    if cfg!(feature = "builtin-lsp") {
+        plugins.push("lsp");
+    }
     if cfg!(feature = "builtin-project-tree") {
         plugins.push("project-tree");
     }

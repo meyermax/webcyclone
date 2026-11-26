@@ -522,7 +522,11 @@ fn ui2_structure_follows_the_active_tab(cx: &mut TestAppContext) {
     let asked = running.provide_symbols(None);
     running.open_file(FILE);
     running.press_shortcut(TOGGLE_STRUCTURE);
-    assert_eq!(running.rows(STRUCTURE).unwrap(), ["Меню", "main"]);
+    // A symbol with others inside it starts expanded.
+    assert_eq!(
+        running.rows(STRUCTURE).unwrap(),
+        ["Меню", "открыть", "items", "close", "main"]
+    );
     let structure = running.structure();
     assert_eq!(structure.path.as_deref(), Some(FILE));
     assert_eq!(
@@ -587,7 +591,7 @@ fn ui2_structure_asks_again_after_a_pause_and_drops_the_request_before(cx: &mut 
     running.settle();
     assert_eq!(asked.requests().len(), 1);
     assert_eq!(running.structure().symbols.len(), 5);
-    assert_eq!(running.rows(STRUCTURE).unwrap(), ["Меню", "main"]);
+    assert_eq!(running.rows(STRUCTURE).unwrap().len(), 5);
 
     running.type_at(9, 0, "function a() {\n}\n");
     running.advance(Duration::from_millis(200));
@@ -639,12 +643,18 @@ fn ui2_enter_and_a_double_click_in_structure_go_to_the_symbol(cx: &mut TestAppCo
     running.click_at(8, 1);
     running.press_shortcut(TOGGLE_STRUCTURE);
     running.click_row(STRUCTURE, "Меню", 1);
+    running.press("left");
+    assert_eq!(
+        running.rows(STRUCTURE).unwrap(),
+        ["Меню", "main"],
+        "collapsed"
+    );
     running.press("right");
     assert_eq!(
         running.rows(STRUCTURE).unwrap(),
-        ["Меню", "открыть", "close", "main"]
+        ["Меню", "открыть", "items", "close", "main"]
     );
-    running.press("down down enter");
+    running.press("down down down enter");
     assert_eq!(
         running.caret(),
         Some((FILE.to_owned(), Position::new(4, 2)))

@@ -269,7 +269,11 @@ fn ui6_the_window_has_a_page_of_each_plugin_with_its_settings(cx: &mut TestAppCo
 
     // ED-5: the documents save themselves unless the user says otherwise.
     running.click_page("Editor");
-    assert_eq!(running.shown_settings(), ["editor.autosave"]);
+    // NAV-2: the list of completions while typing, unless the user says otherwise.
+    assert_eq!(
+        running.shown_settings(),
+        ["editor.autosave", "editor.complete-while-typing"]
+    );
 
     running.click_page("Acme Tools");
     assert_eq!(

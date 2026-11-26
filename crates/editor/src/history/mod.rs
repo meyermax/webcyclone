@@ -279,7 +279,7 @@ impl NavigationCommands {
         });
         match open {
             Some((tab, document)) => {
-                let panel = tab.entity_id().into();
+                let panel = tab.entity_id();
                 let _ = self.main_window.update(cx, |main_window, cx| {
                     main_window.select_tab(panel, window, cx);
                 });

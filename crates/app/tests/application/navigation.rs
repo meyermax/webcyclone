@@ -277,7 +277,7 @@ fn nav7_another_tab_is_a_jump(cx: &mut TestAppContext) {
     // The tab is chosen the way a click on it does: the dock brings it to the front.
     let tab = running.tab(FILE).unwrap();
     running.update(|window, cx| {
-        let panel = tab.entity_id().into();
+        let panel = tab.entity_id();
         running.app.main_window.update(cx, |main_window, cx| {
             main_window.select_tab(panel, window, cx);
         });

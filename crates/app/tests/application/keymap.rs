@@ -16,7 +16,7 @@ use crate::support::{HAS_THEMES, HAS_TREE, Profile, TOGGLE_THEME, TOGGLE_TREE};
 const PLATFORMS: [Platform; 3] = [Platform::Macos, Platform::Windows, Platform::Linux];
 
 /// Actions without a shortcut by default, and why.
-const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 5] = [
+const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 15] = [
     (
         "ui.open-keymap-file",
         &PLATFORMS,
@@ -41,6 +41,58 @@ const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 5] = [
         "editor.keep-changes",
         &PLATFORMS,
         "the source has no such action; the bar of a conflict in the tab has a button",
+    ),
+    // The splits (step 10).
+    (
+        "ui.split-and-move-right",
+        &[Platform::Windows, Platform::Linux],
+        "the source has Split Right without a shortcut there; the mouse drags a tab there too",
+    ),
+    (
+        "ui.split-and-move-left",
+        &PLATFORMS,
+        "the source has the action without a shortcut; the mouse drags a tab there too",
+    ),
+    (
+        "ui.split-and-move-up",
+        &PLATFORMS,
+        "the same as Split and Move Right",
+    ),
+    (
+        "ui.split-and-move-down",
+        &PLATFORMS,
+        "the same as Split and Move Right",
+    ),
+    (
+        "ui.move-to-next-split",
+        &PLATFORMS,
+        "the source has the action without a shortcut; the mouse drags a tab there too",
+    ),
+    (
+        "ui.next-split",
+        &PLATFORMS,
+        "the keys of the source, Alt+Tab, switch the windows of Windows and Linux, and Option with \
+         Tab types on macOS (docs/plans/stage-2/report-step-10.md)",
+    ),
+    (
+        "editor.close-other-tabs",
+        &PLATFORMS,
+        "the source has the action without a shortcut",
+    ),
+    (
+        "app.trust-project",
+        &PLATFORMS,
+        "the source has no such action; the notification of the language server has a button",
+    ),
+    (
+        "lsp.restart",
+        &PLATFORMS,
+        "the source has no such action; the item of the status bar runs it",
+    ),
+    (
+        "lsp.download",
+        &PLATFORMS,
+        "the source has no such action; the notification and the status bar run it",
     ),
 ];
 
@@ -237,8 +289,8 @@ fn ui1_every_action_of_the_registry_has_a_shortcut_on_every_platform(cx: &mut Te
 fn ui1_the_shortcuts_that_wait_for_their_actions_are_known(cx: &mut TestAppContext) {
     let registry = registry(cx);
     let pending = pending();
-    // Step 8 took the four actions of search, step 9 five of navigation.
-    assert!(pending.len() >= 71, "{}", pending.len());
+    // The list shrinks as the actions come (steps 6, 8, 9 and 10 took theirs).
+    assert!(pending.len() >= 55, "{}", pending.len());
     let mut commands = BTreeSet::new();
     for entry in &pending {
         let command = &entry.command;
