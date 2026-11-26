@@ -307,7 +307,7 @@ impl EditorArea {
     }
 
     /// Moves the current tab into a new split beside its own one, on the side of `placement`. `false` when
-    /// it is the only tab of its split.
+    /// it is the only tab of its split, which stays where it is.
     pub fn split_and_move(
         &mut self,
         placement: Placement,
@@ -318,6 +318,8 @@ impl EditorArea {
         let (Some(id), Some(node)) = (self.current, self.current_split(cx)) else {
             return false;
         };
+        // The dock would take the only tab of a split out and put it back beside the place it left: the
+        // same splits, but their sizes made anew.
         if self.tabs_of(node, cx).len() < 2 {
             return false;
         }
@@ -333,7 +335,7 @@ impl EditorArea {
     }
 
     /// Moves the current tab into the next split, in the order of the tree. Without another split it
-    /// makes one on the right, as long as the tab is not alone in its own.
+    /// makes one on the right; the only tab there is stays where it is.
     pub fn move_to_next_split(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         self.follow_focus(window, cx);
         let Some(id) = self.current else {
@@ -428,7 +430,8 @@ impl EditorArea {
         let focus = tab.read(cx).focus_handle(cx);
         let subscriptions = [
             cx.on_focus_in(&focus, window, move |this, _, _| this.current = Some(id)),
-            // Also when the mouse has dropped it into another split.
+            // Also when the mouse has dropped it into another split. The dock gives it the focus only when
+            // the split was another one.
             cx.subscribe_in(tab, window, move |this, _, _: &Joined, window, cx| {
                 this.current = Some(id);
                 this.focus_panel(id, window, cx);

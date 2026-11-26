@@ -10,13 +10,14 @@ use gpui_kit::{
 };
 use webcyclone_editor::{CLOSE_OTHER_TABS, CLOSE_TAB, CONFLICT_BAR_ID, DISCARD_CHANGES_ID};
 use webcyclone_ui::{
-    MOVE_TO_NEXT_SPLIT, NEXT_SPLIT, SPLIT_AND_MOVE_DOWN, SPLIT_AND_MOVE_LEFT, SPLIT_AND_MOVE_RIGHT,
-    SPLIT_AND_MOVE_UP,
+    MAIN_WINDOW_ID, MOVE_TO_NEXT_SPLIT, NEXT_SPLIT, SPLIT_AND_MOVE_DOWN, SPLIT_AND_MOVE_LEFT,
+    SPLIT_AND_MOVE_RIGHT, SPLIT_AND_MOVE_UP,
     editor_area::{EDITOR_AREA_ID, close_tab_id, editor_tab_id, editor_view_id},
+    status_bar::STATUS_BAR_ID,
     tool_window_element_id,
 };
 
-use crate::support::{FILE, Place, Profile, Running, TREE};
+use crate::support::{FILE, HAS_TREE, Place, Profile, Running, TREE};
 
 /// The documents save themselves only where a test says so: leaving a tab would save it.
 fn start(files: &[&str], cx: &TestAppContext) -> Running {
@@ -157,6 +158,29 @@ fn ui3_the_only_tab_of_a_split_is_not_split_off(cx: &mut TestAppContext) {
     );
 }
 
+/// The only tab of a split keeps its split as it is, with the size the user gave it.
+#[gpui_kit::test]
+fn ui3_the_only_tab_of_a_split_keeps_its_size(cx: &mut TestAppContext) {
+    let running = start(&["a.ts", "b.ts", "c.ts"], cx);
+    running.run(SPLIT_AND_MOVE_LEFT);
+    assert_eq!(running.layout(), "[c.ts*!] | [a.ts b.ts*]");
+    let (left, right) = (running.content("c.ts"), running.content("b.ts"));
+    let edge = point((left.right() + right.left()) / 2., left.center().y);
+    running.update(|window, cx| window.drag(edge, edge + point(px(120.), px(0.)), cx));
+    running.settle();
+    let wider = running.content("c.ts");
+    assert!(
+        wider.size.width > left.size.width + px(100.),
+        "{wider:?} {left:?}"
+    );
+    for command in [SPLIT_AND_MOVE_RIGHT, SPLIT_AND_MOVE_DOWN] {
+        running.open_file("c.ts");
+        running.run(command);
+        assert_eq!(running.layout(), "[c.ts*!] | [a.ts b.ts*]", "{command}");
+        assert_eq!(running.content("c.ts"), wider, "{command}");
+    }
+}
+
 #[gpui_kit::test]
 fn ui3_a_split_without_tabs_goes_away_and_the_focus_goes_on(cx: &mut TestAppContext) {
     let running = start(&["a.ts", "b.ts"], cx);
@@ -220,10 +244,10 @@ fn ui3_a_tab_is_dropped_into_the_middle_of_another_split(cx: &mut TestAppContext
 #[gpui_kit::test]
 fn ui3_a_tab_is_dropped_at_an_edge_and_makes_a_split_there(cx: &mut TestAppContext) {
     for (edge, expected) in [
-        ("left", "[c.ts*!] | [a.ts b.ts*]"),
-        ("right", "[a.ts b.ts*] | [c.ts*!]"),
-        ("top", "[c.ts*!] / [a.ts b.ts*]"),
-        ("bottom", "[a.ts b.ts*] / [c.ts*!]"),
+        ("left", "[a.ts*!] | [b.ts c.ts*]"),
+        ("right", "[b.ts c.ts*] | [a.ts*!]"),
+        ("top", "[a.ts*!] / [b.ts c.ts*]"),
+        ("bottom", "[b.ts c.ts*] / [a.ts*!]"),
     ] {
         let running = start(&["a.ts", "b.ts", "c.ts"], cx);
         let content = running.content("c.ts");
@@ -234,11 +258,12 @@ fn ui3_a_tab_is_dropped_at_an_edge_and_makes_a_split_there(cx: &mut TestAppConte
             "top" => point(center.x, content.top() + px(20.)),
             _ => point(center.x, content.bottom() - px(20.)),
         };
-        running.drag("c.ts", target);
+        // A tab behind the current one: it becomes the current one where it lands.
+        running.drag("a.ts", target);
         assert_eq!(running.layout(), expected, "{edge}");
         assert_eq!(
             running.focused_document().as_deref(),
-            Some("c.ts"),
+            Some("a.ts"),
             "{edge}"
         );
     }
@@ -337,38 +362,52 @@ fn ui3_the_close_button_and_the_middle_button_close_their_tab(cx: &mut TestAppCo
 }
 
 /// The other tabs of the split of the current one close; the ones with changes are asked about one after
-/// another, and "Cancel" keeps the rest.
+/// another, and "Cancel" keeps the rest: the next question of another close does not go on with them.
 #[gpui_kit::test]
 fn ui3_close_other_tabs_closes_the_rest_of_the_split(cx: &mut TestAppContext) {
-    let running = start(&["a.ts", "b.ts", "c.ts", "d.ts", "e.ts"], cx);
+    let running = start(&["a.ts", "b.ts", "c.ts", "d.ts", "e.ts", "f.ts"], cx);
     running.run(SPLIT_AND_MOVE_RIGHT);
-    assert_eq!(running.layout(), "[a.ts b.ts c.ts d.ts*] | [e.ts*!]");
-    running.open_file("a.ts");
-    running.type_text("// a\n");
-    running.open_file("c.ts");
-    running.type_text("// c\n");
+    assert_eq!(running.layout(), "[a.ts b.ts c.ts d.ts e.ts*] | [f.ts*!]");
+    for file in ["a.ts", "c.ts", "d.ts"] {
+        running.open_file(file);
+        running.type_text("// mine\n");
+    }
     running.open_file("b.ts");
     running.run(CLOSE_OTHER_TABS);
-    // The ones without changes are gone, the first one with them asks.
-    let question = running.dialog().expect("a question");
-    assert_eq!(
-        running.layout(),
-        "[a.ts b.ts*! c.ts] | [e.ts*]",
-        "{question}"
+    // The one without changes is gone at once, the ones with them ask one by one.
+    let question = |running: &Running| running.dialog().unwrap_or_default();
+    assert!(
+        question(&running).contains("d.ts"),
+        "{}",
+        question(&running)
     );
+    assert_eq!(running.layout(), "[a.ts b.ts*! c.ts d.ts] | [f.ts*]");
     running.update(|window, cx| window.click(DISCARD_CHANGES_ID, cx));
     running.settle();
-    let next = running.dialog().expect("the next question");
-    assert_ne!(next, question);
+    assert!(
+        question(&running).contains("c.ts"),
+        "{}",
+        question(&running)
+    );
+    assert_eq!(running.layout(), "[a.ts b.ts*! c.ts] | [f.ts*]");
     running.update(|window, cx| window.click(webcyclone_editor::KEEP_OPEN_ID, cx));
     running.settle();
-    assert!(running.dialog().is_none());
-    let left = running.layout();
-    assert!(
-        left == "[a.ts b.ts*!] | [e.ts*]" || left == "[b.ts*! c.ts] | [e.ts*]",
-        "{left}"
+    assert_eq!(running.dialog(), None);
+    assert_eq!(
+        running.layout(),
+        "[a.ts b.ts*! c.ts] | [f.ts*]",
+        "the rest stays"
     );
     assert_eq!(running.focused_document().as_deref(), Some("b.ts"));
+
+    // Another close asks about its own document only.
+    running.type_text("// mine\n");
+    running.run(CLOSE_TAB);
+    assert!(question(&running).contains("b.ts"));
+    running.update(|window, cx| window.click(DISCARD_CHANGES_ID, cx));
+    running.settle();
+    assert_eq!(running.dialog(), None, "nothing goes on after Cancel");
+    assert_eq!(running.layout(), "[a.ts c.ts*!] | [f.ts*]");
 }
 
 /// A tab keeps its document: the mark of changes, the bar of a conflict with the disk, the text.
@@ -402,11 +441,26 @@ fn ui3_the_mark_of_changes_and_the_bar_of_a_conflict_go_with_the_tab(cx: &mut Te
     assert_eq!(title(&running).as_deref(), Some(FILE));
 }
 
-/// Where the area is: in the center, between the places of the tool windows.
+/// Where the area is: in the center, between the places of the tool windows, above the status bar.
 #[gpui_kit::test]
 fn ui3_the_editor_area_fills_the_center(cx: &mut TestAppContext) {
     let running = start(&["a.ts", "b.ts"], cx);
     let area = running.bounds(EDITOR_AREA_ID);
+    let window = running.bounds(MAIN_WINDOW_ID);
+    let status_bar = running.bounds(STATUS_BAR_ID);
+    let near = |a: Pixels, b: Pixels| (a - b).abs() <= px(2.);
+    assert!(
+        near(area.right(), window.right()),
+        "no tool window on the right: {area:?}"
+    );
+    assert!(
+        near(area.bottom(), status_bar.top()),
+        "{area:?} {status_bar:?}"
+    );
+    if HAS_TREE {
+        let tree = running.bounds(tool_window_element_id(TREE));
+        assert!(near(area.left(), tree.right()), "{area:?} {tree:?}");
+    }
     running.run(SPLIT_AND_MOVE_RIGHT);
     let (left, right) = (running.content("a.ts"), running.content("b.ts"));
     assert!(area.contains(&left.center()) && area.contains(&right.center()));
