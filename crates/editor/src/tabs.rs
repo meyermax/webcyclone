@@ -289,8 +289,8 @@ impl EditorTabs {
     fn add_commands(tabs: &Entity<Self>, cx: &mut App) {
         type Action = fn(&mut EditorTabs, Vec<Argument>, &mut Window, &mut Context<EditorTabs>);
         let commands: [(&str, Action); 6] = [
-            (SAVE, |tabs, _, _, cx| tabs.save_active(cx)),
-            (SAVE_ALL, |tabs, _, _, cx| tabs.save_all(cx)),
+            (SAVE, |tabs, _, window, cx| tabs.save_active(window, cx)),
+            (SAVE_ALL, |tabs, _, window, cx| tabs.save_all(window, cx)),
             (CLOSE_TAB, |tabs, args, window, cx| {
                 tabs.close_tab(args, window, cx)
             }),
@@ -596,19 +596,16 @@ impl EditorTabs {
 
     // Saving.
 
-    fn save_active(&mut self, cx: &mut Context<Self>) {
+    fn save_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(document) = self.active() {
-            document
-                .update(cx, |document, cx| document.save(cx))
-                .detach();
+            // ED-6: formatted first if the user wants it.
+            crate::language::save(&document, window, cx).detach();
         }
     }
 
-    pub fn save_all(&mut self, cx: &mut Context<Self>) {
+    pub fn save_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         for document in self.by_name.values() {
-            document
-                .update(cx, |document, cx| document.save(cx))
-                .detach();
+            crate::language::save(document, window, cx).detach();
         }
     }
 

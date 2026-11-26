@@ -780,6 +780,21 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
         "editor.complete",
         "editor.parameter-info",
         "editor.quick-documentation",
+        // The navigation and the edits (step 7 of stage 2).
+        "editor.go-to-declaration",
+        "editor.go-to-implementation",
+        "editor.go-to-type-declaration",
+        "editor.find-usages",
+        "editor.show-usages",
+        "editor.rename",
+        "editor.show-intentions",
+        "editor.optimize-imports",
+        "editor.reformat",
+        "editor.next-error",
+        "editor.previous-error",
+        "editor.show-error-description",
+        "editor.toggle-problems",
+        "editor.toggle-find",
     ];
     // The actions of the editor (step 4 of stage 2).
     let actions = [
@@ -900,6 +915,20 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
         "ctrl-alt-right navigation.forward",
         "ctrl-f12 navigation.file-structure",
         "alt-7 navigation.toggle-structure",
+        "ctrl-b editor.go-to-declaration",
+        "ctrl-alt-b editor.go-to-implementation",
+        "ctrl-shift-b editor.go-to-type-declaration",
+        "alt-f7 editor.find-usages",
+        "ctrl-alt-f7 editor.show-usages",
+        "shift-f6 editor.rename",
+        "alt-enter editor.show-intentions",
+        "ctrl-alt-o editor.optimize-imports",
+        "ctrl-alt-l editor.reformat",
+        "f2 editor.next-error",
+        "shift-f2 editor.previous-error",
+        "ctrl-f1 editor.show-error-description",
+        "alt-6 editor.toggle-problems",
+        "alt-3 editor.toggle-find",
     ];
     for (platform, expected) in [
         (
@@ -969,6 +998,21 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
                 "alt-cmd-right navigation.forward",
                 "cmd-f12 navigation.file-structure",
                 "cmd-7 navigation.toggle-structure",
+                "cmd-b editor.go-to-declaration",
+                "alt-cmd-b editor.go-to-implementation",
+                "cmd-shift-b editor.go-to-type-declaration",
+                "ctrl-shift-b editor.go-to-type-declaration",
+                "alt-f7 editor.find-usages",
+                "alt-cmd-f7 editor.show-usages",
+                "shift-f6 editor.rename",
+                "alt-enter editor.show-intentions",
+                "ctrl-alt-o editor.optimize-imports",
+                "alt-cmd-l editor.reformat",
+                "f2 editor.next-error",
+                "shift-f2 editor.previous-error",
+                "cmd-f1 editor.show-error-description",
+                "cmd-6 editor.toggle-problems",
+                "cmd-3 editor.toggle-find",
             ][..],
         ),
         (Platform::Windows, windows_linux),
@@ -1167,11 +1211,15 @@ fn ui1_the_shortcuts_of_the_systems_are_known() {
     }
 }
 
-/// The keys of the system that the default keymaps take as the source does: the owner keeps them, and the
-/// Keymap page of the settings window says so (docs/decisions/0031, the shortcuts taken on Linux).
-const ACCEPTED_CLASHES: [(Platform, &str); 2] = [
+/// The keys of the system or of typing that the default keymaps take as the source does: the owner keeps
+/// them, and the Keymap page of the settings window says so (docs/decisions/0031, the shortcuts taken on
+/// Linux; 0033).
+const ACCEPTED_CLASHES: [(Platform, &str); 5] = [
+    (Platform::Macos, "alt-enter Typing"),
     (Platform::Linux, "ctrl-alt-left System(SwitchDesktop)"),
     (Platform::Linux, "ctrl-alt-right System(SwitchDesktop)"),
+    (Platform::Linux, "ctrl-alt-f7 System(VirtualConsole)"),
+    (Platform::Linux, "ctrl-alt-l System(LockScreen)"),
 ];
 
 /// The default keymaps take no keys from the system or from typing, except the accepted ones.

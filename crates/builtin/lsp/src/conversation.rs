@@ -307,7 +307,9 @@ impl Lsp {
             state.hello = None;
             state.notify("initialized", json!({}));
             self.send_everything(&mut state);
+            wake(std::mem::take(&mut state.ready_wakers));
         }
+        self.pull_diagnostics();
         let _ = self.hide_missing();
         let _ = self.show(Shown::Ready);
     }
@@ -456,7 +458,7 @@ impl Lsp {
 
     /// `workspace/applyEdit`: the core applies the edits, all of them or none.
     async fn apply_edit(&self, params: &Value) -> Value {
-        let edits = match self.document_edits(&params["edit"]) {
+        let edits = match self.document_edits(&params["edit"], None) {
             Ok(edits) => edits,
             Err(reason) => return json!({"applied": false, "failureReason": reason}),
         };
@@ -466,15 +468,23 @@ impl Lsp {
         }
     }
 
-    fn document_edits(&self, edit: &Value) -> Result<Vec<DocumentEdits>, String> {
+    /// The edits of a `WorkspaceEdit`. A document without a version in it gets the one the server had when it
+    /// was asked (`versions`), or has now: the positions are in that text, and the core refuses them for
+    /// another one. A file the server did not have open gets none: the text on the disk.
+    pub(crate) fn document_edits(
+        &self,
+        edit: &Value,
+        versions: Option<&std::collections::BTreeMap<String, u32>>,
+    ) -> Result<Vec<DocumentEdits>, String> {
         let state = self.state();
+        let versions = versions.unwrap_or(&state.sent);
         let mut documents = Vec::new();
         let mut add = |uri: &str, version: Option<u32>, edits: &Value| -> Result<(), String> {
             let path = state
                 .api_path(uri)
                 .ok_or_else(|| format!("{uri} is not a file"))?;
             // The positions are in the text the server has.
-            let version = version.or_else(|| state.sent.get(&path).copied());
+            let version = version.or_else(|| versions.get(&path).copied());
             let edits = edits.as_array().map(Vec::as_slice).unwrap_or_default();
             let edits = edits
                 .iter()
@@ -602,7 +612,7 @@ impl Lsp {
 
 impl State {
     /// The path of the API of a URI: relative to the root when it is inside.
-    fn api_path(&self, uri: &str) -> Option<String> {
+    pub(crate) fn api_path(&self, uri: &str) -> Option<String> {
         let path = uri::to_path(uri)?;
         let root = self.root.as_ref()?;
         let relative = path
@@ -627,8 +637,13 @@ fn forget(state: &mut State) -> Vec<Waker> {
     state.completion = None;
     state.signature = None;
     state.restart = false;
+    state.projects = None;
+    state.held.clear();
+    state.actions = crate::Actions::default();
     let waiting = state.waiting.drain().map(|(_, waiting)| waiting.waker);
-    waiting.flatten().collect()
+    let mut wakers: Vec<Waker> = waiting.flatten().collect();
+    wakers.append(&mut state.ready_wakers);
+    wakers
 }
 
 fn wake(wakers: Vec<Waker>) {
@@ -653,7 +668,7 @@ pub(crate) fn request(id: i64, method: &str, params: &Value) -> Vec<u8> {
     body.to_string().into_bytes()
 }
 
-fn server_error(error: &Value) -> ApiError {
+pub(crate) fn server_error(error: &Value) -> ApiError {
     let message = error["message"]
         .as_str()
         .unwrap_or("the server answered with an error");
@@ -756,6 +771,9 @@ fn initialize(root: &Root) -> Value {
                 "workspaceFolders": true,
                 "didChangeConfiguration": {"dynamicRegistration": true},
                 "didChangeWatchedFiles": {"dynamicRegistration": true, "relativePatternSupport": true},
+                // Step 7: Search Everywhere, the commands of code actions.
+                "symbol": {"symbolKind": {"valueSet": (1..=26).collect::<Vec<_>>()}},
+                "executeCommand": {},
             },
             "textDocument": {
                 "synchronization": {
@@ -787,6 +805,35 @@ fn initialize(root: &Root) -> Value {
                         "parameterInformation": {"labelOffsetSupport": true},
                         "activeParameterSupport": true,
                     },
+                },
+                // Step 7 (NAV-3, NAV-4, NAV-5, ED-6).
+                "definition": {"linkSupport": true},
+                "implementation": {"linkSupport": true},
+                "typeDefinition": {"linkSupport": true},
+                "references": {},
+                "rename": {"prepareSupport": true},
+                "codeAction": {
+                    "codeActionLiteralSupport": {"codeActionKind": {
+                        "valueSet": ["quickfix", "refactor", "source", "source.organizeImports"],
+                    }},
+                    "isPreferredSupport": true,
+                    "disabledSupport": true,
+                    "dataSupport": true,
+                    "resolveSupport": {"properties": ["edit"]},
+                },
+                "formatting": {},
+                "documentSymbol": {
+                    "hierarchicalDocumentSymbolSupport": true,
+                    "symbolKind": {"valueSet": (1..=26).collect::<Vec<_>>()},
+                },
+                // Asked for: the server does not push them (probes of step 7).
+                "diagnostic": {
+                    "dynamicRegistration": false,
+                    "relatedDocumentSupport": false,
+                    "relatedInformation": true,
+                    "tagSupport": {"valueSet": [1, 2]},
+                    "codeDescriptionSupport": false,
+                    "dataSupport": false,
                 },
             },
         },

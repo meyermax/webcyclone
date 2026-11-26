@@ -120,28 +120,38 @@ fn pl5_the_menu_of_the_editor_has_the_items_of_the_registry_gray_where_not_avail
             .map(|(title, _)| title.as_str())
             .collect::<Vec<_>>(),
         [
+            // The tools of the language (step 7) are items of the editor too.
+            "Show Context Actions",
             "Cut",
             "Copy",
             "Paste",
             "Title",
+            "Find Usages",
+            "Rename…",
             "Select All",
             "Column Selection Mode",
             "Comment with Line Comment",
             "Comment with Block Comment",
             "Indent Line or Selection",
             "Unindent Line or Selection",
+            "Reformat Code",
+            "Optimize Imports",
             "Collapse",
             "Expand",
             "Collapse All",
             "Expand All",
             "Find",
             "Replace",
+            "Go to Declaration",
+            "Go to Implementation",
+            "Go to Type Declaration",
         ]
     );
-    // A line between the groups: the clipboard, the plugin, the selection, the code, folding, search.
+    // A line between the groups: the context actions, the clipboard, the plugin, the usages, the
+    // selection, the code, folding, search, the places.
     let lines = desk.update(cx, |window, _| window.find_all_by_role(Role::MenuItem));
     let lines = lines.iter().filter(|item| item.label().is_none()).count();
-    assert_eq!(lines, 5);
+    assert_eq!(lines, 8);
     let items = items(&desk, cx);
     let labels: Vec<_> = items.iter().map(|item| item.label().unwrap()).collect();
     let titles: Vec<_> = shown.iter().map(|(title, _)| title.as_str()).collect();
