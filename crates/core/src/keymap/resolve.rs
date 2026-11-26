@@ -3,9 +3,10 @@
 use std::collections::{BTreeMap, HashMap};
 
 use super::{
-    Binding, Conflict, Keymap, Reason, Source,
+    Binding, Clash, Conflict, Keymap, Reason, Source,
     file::{self, KeymapFile},
     keys::Keys,
+    reserved::reserved,
 };
 use crate::{
     api::{
@@ -93,10 +94,27 @@ pub(super) fn resolve(layers: &Layers<'_>, registry: &Registry) -> Keymap {
 
     Keymap {
         conflicts: conflicts(&bindings),
+        clashes: clashes(&bindings, layers.platform),
         shortcuts: shortcuts(&bindings),
         bindings,
         problems,
     }
+}
+
+/// The bindings that run their command somewhere and whose keys something else takes too.
+fn clashes(bindings: &[Binding], platform: Platform) -> Vec<Clash> {
+    let mut clashes = Vec::new();
+    for (index, binding) in bindings.iter().enumerate() {
+        if !wins(bindings, index, None) {
+            continue;
+        }
+        let reserved = reserved(binding, platform).into_iter();
+        clashes.extend(reserved.map(|reserved| Clash {
+            binding: binding.clone(),
+            reserved,
+        }));
+    }
+    clashes
 }
 
 fn file_bindings(

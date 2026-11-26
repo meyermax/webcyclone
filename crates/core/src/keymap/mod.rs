@@ -4,8 +4,10 @@
 //! plugins contribute, the keymap file of the user. Inside a layer the binding that comes later has
 //! priority. [`KeymapStore`] resolves them into a [`Keymap`] whenever something changes.
 
+mod double_tap;
 mod file;
 mod keys;
+mod reserved;
 mod resolve;
 mod store;
 #[cfg(test)]
@@ -19,7 +21,12 @@ use crate::{
     id::PluginId,
 };
 
+pub use double_tap::{
+    DOUBLE_TAP_INTERVAL_DEFAULT, DOUBLE_TAP_INTERVAL_SETTING, DOUBLE_TAP_INTERVALS,
+    DOUBLE_TAP_MODIFIERS, double_tap_interval,
+};
 pub use keys::{Keys, Keystroke, Modifiers};
+pub use reserved::{Reserved, SystemShortcut, system_shortcuts, typing_context_keys};
 pub use store::{KeymapChanges, KeymapStore, Reload};
 
 /// The bindings in force, on one platform.
@@ -27,6 +34,7 @@ pub use store::{KeymapChanges, KeymapStore, Reload};
 pub struct Keymap {
     bindings: Vec<Binding>,
     conflicts: Vec<Conflict>,
+    clashes: Vec<Clash>,
     problems: Vec<ApiError>,
     shortcuts: BTreeMap<String, Vec<Keys>>,
 }
@@ -47,6 +55,12 @@ impl Keymap {
     /// The same keys run different commands.
     pub fn conflicts(&self) -> &[Conflict] {
         &self.conflicts
+    }
+
+    /// Bindings whose keys the system or typing takes, in the order of [`Keymap::bindings`]. Only the
+    /// bindings that run their command somewhere are here.
+    pub fn clashes(&self) -> &[Clash] {
+        &self.clashes
     }
 
     /// What could not be used: errors of the keymap file and of the contributions of plugins.
@@ -106,6 +120,36 @@ pub struct Conflict {
     pub winner: Binding,
     pub loser: Binding,
     pub reason: Reason,
+}
+
+/// A binding whose keys something else takes too.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Clash {
+    pub binding: Binding,
+    pub reserved: Reserved,
+}
+
+/// A diagnostic, in English.
+impl fmt::Display for Clash {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Binding {
+            keys,
+            command,
+            source,
+            ..
+        } = &self.binding;
+        match self.reserved {
+            Reserved::System(shortcut) => {
+                write!(
+                    f,
+                    "{keys}: {command} ({source}) takes a shortcut of the system: {shortcut:?}"
+                )
+            }
+            Reserved::Typing => {
+                write!(f, "{keys}: {command} ({source}) takes the keys from typing")
+            }
+        }
+    }
 }
 
 /// Why a binding wins.

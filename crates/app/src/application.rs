@@ -15,7 +15,7 @@ use gpui_kit::{
 use rust_i18n::t;
 use webcyclone_core::{
     Calls, CoreServices, ErrorCode, KeymapStore, LocalProject, NotConnected, Paths, ProjectTrust,
-    Registry, Runtime, SettingsFiles, SettingsSeverity, SettingsStore, TrustLevel,
+    Registry, Runtime, SettingsFiles, SettingsSeverity, SettingsStore, TrustLevel, WATCH_INTERVAL,
     api::{Host, errors::ApiError},
     current_platform,
 };
@@ -24,6 +24,7 @@ use webcyclone_ui::{
     GpuiRuntime, MainWindow, MainWindowServices, Messages,
     commands::{self, CommandRunner},
     follow_theme, open_main_window,
+    settings_window::{self, OpenFile, SettingsWindowServices},
 };
 
 use crate::{
@@ -41,6 +42,8 @@ pub struct Startup {
     /// Registers the plugins that are not a part of the core; returns the errors of the ones that could
     /// not be registered.
     pub register_plugins: fn(&Registry, &Host) -> Vec<ApiError>,
+    /// Opens a file of the user, such as the keymap file, for editing.
+    pub open_file: OpenFile,
 }
 
 impl Startup {
@@ -50,6 +53,8 @@ impl Startup {
             project,
             paths: Paths::of_user(),
             register_plugins: register_builtin_plugins,
+            // The editor opens only the files of the project so far (docs/decisions/0026).
+            open_file: Rc::new(|path, _, cx| cx.open_with_system(path)),
         }
     }
 }
@@ -104,6 +109,7 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         project,
         paths,
         register_plugins,
+        open_file,
     } = startup;
     gpui_kit::init(cx);
     webcyclone_ui::init(cx);
@@ -163,6 +169,16 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         keymap_file,
     );
     commands::init(runner.clone(), keymap.clone(), cx);
+    // The keymap and the settings: step 11 of stage 2 (docs/decisions/0026).
+    let settings_window = SettingsWindowServices {
+        registry: registry.clone(),
+        settings: settings.clone(),
+        keymap: keymap.clone(),
+        runner: runner.clone(),
+        messages: messages.clone(),
+        open_file,
+    };
+    keymap_and_settings(settings_window, cx);
     let set_appearance = |appearance, cx: &App| cx.set_window_appearance(Some(appearance));
     follow_theme(registry.clone(), settings.clone(), set_appearance, cx);
     quit_when_asked(quit, cx);
@@ -187,6 +203,10 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
     messages.not_used(problems);
     let project_checked = check_project(root, &messages, runtime.as_ref());
     let configuration_read = read_configuration(&settings, &keymap, &messages, runtime.as_ref());
+    let read = &configuration_read;
+    follow_files_of_user(&settings, &keymap, &messages, read, runtime.as_ref());
+    settings.watch(WATCH_INTERVAL);
+    keymap.watch(WATCH_INTERVAL);
     Ok(Application {
         window,
         main_window,
@@ -218,6 +238,57 @@ fn quit_when_asked(quit: impl Fn(&App) + 'static, cx: &mut App) {
         }
     })
     .detach();
+}
+
+/// The double taps of modifiers and the settings window. Before the window: the recognizer watches every
+/// window that is opened after it.
+fn keymap_and_settings(services: SettingsWindowServices, cx: &mut App) {
+    webcyclone_ui::double_tap::init(services.settings.clone(), cx);
+    settings_window::init(services, cx);
+}
+
+/// Says what is wrong with a file of the user whenever that changes after the first reading, which has a
+/// message of its own (`read_configuration`). The same errors are not said twice.
+fn follow_files_of_user(
+    settings: &SettingsStore,
+    keymap: &KeymapStore,
+    messages: &Messages,
+    first_read: &Receiver<()>,
+    runtime: &dyn Runtime,
+) {
+    let errors_of = |settings: &SettingsStore| -> Vec<ApiError> {
+        let diagnostics = settings.diagnostics().into_iter();
+        let wrong = diagnostics.filter(|found| found.severity == SettingsSeverity::Error);
+        wrong.map(|found| found.error).collect()
+    };
+    // Before the first reading ends, so that nothing after it is missed.
+    let mut files = settings.subscribe_files();
+    let (settings, about_settings, read) = (settings.clone(), messages.clone(), first_read.clone());
+    runtime.spawn(Box::pin(async move {
+        // Nothing is ever sent: the channel is closed.
+        let _ = read.recv().await;
+        let mut said = errors_of(&settings);
+        while files.next().await.is_some() {
+            let errors = errors_of(&settings);
+            if errors != said {
+                about_settings.not_used(errors.clone());
+                said = errors;
+            }
+        }
+    }));
+    let mut changes = keymap.subscribe();
+    let (keymap, messages, read) = (keymap.clone(), messages.clone(), first_read.clone());
+    runtime.spawn(Box::pin(async move {
+        let _ = read.recv().await;
+        let mut said = keymap.keymap().problems().to_vec();
+        while changes.next().await.is_some() {
+            let problems = keymap.keymap().problems().to_vec();
+            if problems != said {
+                messages.not_used(problems.clone());
+                said = problems;
+            }
+        }
+    }));
 }
 
 /// Reads the files of the user for the first time and says what is wrong with them. Each one on its

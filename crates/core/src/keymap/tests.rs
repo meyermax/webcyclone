@@ -750,15 +750,21 @@ fn ui1_the_default_keymaps_have_no_errors() {
 #[test]
 fn ui1_the_default_keymaps_have_the_agreed_commands() {
     let registry = Registry::new();
-    register(&registry, "ui", vec![command("ui.find-action", None)]);
+    let ui = ["ui.find-action", "ui.open-settings"].map(|id| command(id, None));
+    register(&registry, "ui", ui.into());
     register(&registry, "app", vec![command("app.quit", None)]);
+    let windows_linux = &["ctrl-shift-a ui.find-action", "ctrl-alt-s ui.open-settings"];
     for (platform, expected) in [
         (
             Platform::Macos,
-            &["cmd-shift-a ui.find-action", "cmd-q app.quit"][..],
+            &[
+                "cmd-shift-a ui.find-action",
+                "cmd-, ui.open-settings",
+                "cmd-q app.quit",
+            ][..],
         ),
-        (Platform::Windows, &["ctrl-shift-a ui.find-action"]),
-        (Platform::Linux, &["ctrl-shift-a ui.find-action"]),
+        (Platform::Windows, windows_linux),
+        (Platform::Linux, windows_linux),
     ] {
         let default = default_keymap(platform).file.expect("the keymap is TOML");
         let layers = Layers {
@@ -786,5 +792,203 @@ fn ui1_the_default_keymaps_have_no_foreign_names() {
         for name in ["intellij", "jetbrains", "webstorm"] {
             assert!(!text.contains(name), "{name}");
         }
+    }
+}
+
+// What else takes the keys.
+
+fn clashes(keymap: &Keymap) -> Vec<String> {
+    let clashes = keymap.clashes().iter();
+    clashes
+        .map(|clash| format!("{} {:?}", clash.binding.keys, clash.reserved))
+        .collect()
+}
+
+/// UI-1: a binding of a shortcut of the system is shown as a clash, on its platform only.
+#[test]
+fn ui1_a_shortcut_of_the_system_is_a_clash() {
+    use SystemShortcut::*;
+
+    let registry = registry();
+    let user = [
+        bind("cmd-h", "a.one"),
+        bind("ctrl-k cmd-tab", "a.two"),
+        bind("alt-f4", "a.three"),
+        bind("cmd-shift-a", "a.four"),
+    ]
+    .concat();
+    let macos = resolved_on(Platform::Macos, "", &registry, &user);
+    assert_eq!(
+        clashes(&macos),
+        [
+            "cmd-h System(HideApplication)",
+            "ctrl-k cmd-tab System(SwitchApplication)"
+        ]
+    );
+    assert_eq!(macos.clashes()[0].binding.command, "a.one");
+    assert_eq!(
+        macos.clashes()[0].to_string(),
+        "cmd-h: a.one (keymap file, line 1) takes a shortcut of the system: HideApplication"
+    );
+    for platform in [Platform::Windows, Platform::Linux] {
+        let keymap = resolved_on(platform, "", &registry, &user);
+        assert_eq!(
+            clashes(&keymap),
+            [
+                "cmd-h System(SystemKey)",
+                "ctrl-k cmd-tab System(SystemKey)",
+                "alt-f4 System(CloseWindow)",
+                "cmd-shift-a System(SystemKey)",
+            ],
+            "{platform:?}"
+        );
+    }
+    let linux = resolved_on(Platform::Linux, "", &registry, &bind("ctrl-alt-l", "a.one"));
+    assert_eq!(clashes(&linux), ["ctrl-alt-l System(LockScreen)"]);
+    let windows = resolved_on(
+        Platform::Windows,
+        "",
+        &registry,
+        &bind("ctrl-alt-l", "a.one"),
+    );
+    assert_eq!(clashes(&windows), [""; 0]);
+    // macOS sends the character for Shift with a digit; either way it is the screenshot.
+    for keys in ["cmd-#", "cmd-shift-3"] {
+        let keymap = resolved(&bind(keys, "a.one"), &registry, "");
+        assert_eq!(
+            clashes(&keymap),
+            [format!("{keys} {:?}", Reserved::System(Screenshot))]
+        );
+    }
+}
+
+/// UI-1: keys that type text take them from typing where the binding works in a text field.
+#[test]
+fn ui1_keys_that_type_text_are_a_clash_where_text_is_typed() {
+    let registry = registry();
+    for (platform, keys, clashes_with_typing) in [
+        (Platform::Macos, "a", true),
+        (Platform::Macos, "shift-a", true),
+        (Platform::Macos, "ж", true),
+        (Platform::Macos, "space", true),
+        (Platform::Macos, "shift-enter", true),
+        (Platform::Macos, "backspace", true),
+        (Platform::Macos, "tab", true),
+        (Platform::Macos, "alt-a", true),
+        (Platform::Linux, "alt-a", false),
+        (Platform::Windows, "alt-a", false),
+        (Platform::Windows, "shift-1", true),
+        (Platform::Macos, "cmd-a", false),
+        (Platform::Linux, "ctrl-a", false),
+        (Platform::Macos, "fn-a", false),
+        (Platform::Macos, "f5", false),
+        (Platform::Macos, "up", false),
+        (Platform::Macos, "escape", false),
+        (Platform::Macos, "shift shift", false),
+        (Platform::Macos, "ctrl-k a", false),
+        (Platform::Macos, "a ctrl-k", true),
+    ] {
+        let keymap = resolved_on(platform, "", &registry, &bind(keys, "a.one"));
+        let expected: &[&str] = match clashes_with_typing {
+            true => &["Typing"],
+            false => &[],
+        };
+        let found: Vec<_> = keymap
+            .clashes()
+            .iter()
+            .map(|clash| format!("{:?}", clash.reserved))
+            .collect();
+        assert_eq!(found, expected, "{platform:?} {keys}");
+    }
+}
+
+/// A binding that works only where nothing is typed does not take keys from typing.
+#[test]
+fn ui1_typing_counts_only_in_an_editor_and_in_the_field_of_a_palette() {
+    let registry = registry();
+    for (context, clashes_with_typing) in [
+        ("editor", true),
+        ("editor && editor-language == typescript", true),
+        ("!tool-window", true),
+        ("!editor", true),
+        ("main-window", true),
+        ("main-window && !editor", false),
+        ("tool-window-content == tree", false),
+        ("tool-window == project-tree.project", false),
+        ("main-window && tool-window", false),
+    ] {
+        let user = format!("{}context = \"{context}\"\n", bind("delete", "a.one"));
+        let keymap = resolved("", &registry, &user);
+        assert_eq!(keymap.problems(), []);
+        assert_eq!(
+            keymap.clashes().len(),
+            usize::from(clashes_with_typing),
+            "{context}"
+        );
+    }
+    // The condition of the command counts too.
+    let registry = Registry::new();
+    register(&registry, "a", vec![command("a.one", Some("tool-window"))]);
+    let keymap = resolved("", &registry, &bind("delete", "a.one"));
+    assert_eq!(keymap.clashes(), []);
+}
+
+/// Only bindings that run their command somewhere clash.
+#[test]
+fn ui1_a_binding_that_never_works_does_not_clash() {
+    let registry = registry();
+    let user = [bind("cmd-h", "a.one"), bind("cmd-h", "a.two")].concat();
+    let keymap = resolved("", &registry, &user);
+    assert_eq!(clashes(&keymap), ["cmd-h System(HideApplication)"]);
+    assert_eq!(keymap.clashes()[0].binding.command, "a.two");
+}
+
+/// The list of the platforms parses, and the check of typing knows the context keys of `keymap.wit`.
+#[test]
+fn ui1_the_shortcuts_of_the_systems_are_known() {
+    for platform in PLATFORMS {
+        let shortcuts = system_shortcuts(platform);
+        assert!(shortcuts.len() > 5, "{platform:?}");
+        for (keys, _) in shortcuts {
+            assert_eq!(keys.keystrokes().len(), 1, "{keys}");
+        }
+    }
+    let wit = include_str!("../../../plugin_api/wit/keymap.wit");
+    for key in typing_context_keys() {
+        assert!(wit.contains(&format!("`{key}`")), "{key}");
+    }
+}
+
+/// The default keymaps take no keys from the system or from typing.
+#[test]
+fn ui1_the_default_keymaps_do_not_clash() {
+    for platform in PLATFORMS {
+        let default = default_keymap(platform).file.expect("the keymap is TOML");
+        // Every command of the keymap, each in the plugin its id names.
+        let registry = Registry::new();
+        for binding in &default.bindings {
+            let plugin = binding.command.split('.').next().unwrap();
+            if registry.plugin(plugin).is_none() {
+                register(&registry, plugin, Vec::new());
+            }
+            if registry.find::<Command>(&binding.command).is_none() {
+                registry
+                    .contribute(plugin, command(&binding.command, None))
+                    .unwrap();
+            }
+        }
+        let layers = Layers {
+            platform,
+            default: &default,
+            user: &KeymapFile::default(),
+            user_file: "",
+        };
+        let keymap = resolve(&layers, &registry);
+        assert_eq!(
+            keymap.bindings().len(),
+            default.bindings.len(),
+            "{platform:?}"
+        );
+        assert_eq!(clashes(&keymap), [""; 0], "{platform:?}");
     }
 }

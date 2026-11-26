@@ -1,0 +1,220 @@
+//! The settings window (UI-6) with the keymap in it (UI-1).
+//!
+//! The settings come from the registry: a page per plugin that has settings, named by its `name-key`, a
+//! field per setting by its kind and choices. A change is written into the settings file as text, with its
+//! comments and order (`SettingsStore::set` and `reset`). The page of the keymap lists the bindings in
+//! force with their conflicts and clashes; the keymap is edited as a text file, the window opens it.
+//!
+//! The window is a dialog of the main window, like Find Action: it opens and closes with the keyboard and
+//! gives the focus back. It does not wait for the disk (AR-4): the stores answer from memory, the files
+//! are read and written by their tasks.
+
+mod fields;
+mod keymap_page;
+mod view;
+
+use std::{collections::HashMap, path::Path, rc::Rc};
+
+use gpui_kit::{
+    App, AppContext as _, Focusable as _, Global, ParentElement as _, Styled as _, WeakEntity,
+    Window, WindowId,
+    component::{WindowExt as _, dialog::DialogEntrance},
+    px,
+};
+use rust_i18n::t;
+use webcyclone_core::{
+    ErrorCode, KeymapStore, Registry, SettingsLayer, SettingsStore, api::errors::ApiError,
+};
+
+use crate::{
+    Messages,
+    commands::{CommandRunner, add_main_thread_command},
+    plugin::{FIND_ACTION, OPEN_KEYMAP_FILE, OPEN_SETTINGS, OPEN_SETTINGS_FILE},
+};
+
+pub use view::SettingsView;
+
+/// Element id of the settings window.
+pub const SETTINGS_WINDOW_ID: &str = "settings-window";
+/// Element id of the field that searches the settings.
+pub const SETTINGS_SEARCH_ID: &str = "settings-search";
+/// Element id of the field that searches the keymap.
+pub const KEYMAP_SEARCH_ID: &str = "keymap-search";
+/// Element id of an entry of the list of pages; the label is the name of the page.
+pub const SETTINGS_PAGE_ID: &str = "settings-page";
+/// Element id of the row of a setting; the label is its key.
+pub const SETTING_ID: &str = "setting";
+/// Element id of the button that resets a setting, inside its row.
+pub const SETTING_RESET_ID: &str = "setting-reset";
+/// Element id of the field of a setting, inside its row.
+pub const SETTING_FIELD_ID: &str = "setting-field";
+/// Element id of the row of a binding of the keymap; the label is the action, the value the keys.
+pub const KEYMAP_ROW_ID: &str = "keymap-row";
+/// Element id of what is wrong with a file of the user.
+pub const SETTINGS_PROBLEM_ID: &str = "settings-problem";
+
+/// The width of the window, as the dialog is.
+const WIDTH: f32 = 960.;
+
+/// Opens a file of the user for editing.
+pub type OpenFile = Rc<dyn Fn(&Path, &mut Window, &mut App)>;
+
+/// What the window works with.
+#[derive(Clone)]
+pub struct SettingsWindowServices {
+    pub registry: Registry,
+    pub settings: SettingsStore,
+    pub keymap: KeymapStore,
+    pub runner: CommandRunner,
+    pub messages: Messages,
+    /// Opens a file of the user: the editor of the system now; the one of the application once it opens
+    /// files outside of the project (docs/decisions/0026).
+    pub open_file: OpenFile,
+}
+
+/// The services and the windows that show it.
+struct SettingsWindows {
+    services: SettingsWindowServices,
+    open: HashMap<WindowId, WeakEntity<SettingsView>>,
+}
+
+impl Global for SettingsWindows {}
+
+/// Adds what the commands of the window do. Call once, after [`commands::init`](crate::commands::init).
+pub fn init(services: SettingsWindowServices, cx: &mut App) {
+    cx.set_global(SettingsWindows {
+        services,
+        open: HashMap::new(),
+    });
+    add_main_thread_command(
+        OPEN_SETTINGS,
+        |_, window, cx| {
+            open(window, cx);
+            Ok(())
+        },
+        cx,
+    );
+    add_main_thread_command(
+        OPEN_KEYMAP_FILE,
+        |_, window, cx| open_file_of_user(UserFile::Keymap, window, cx),
+        cx,
+    );
+    add_main_thread_command(
+        OPEN_SETTINGS_FILE,
+        |_, window, cx| open_file_of_user(UserFile::Settings, window, cx),
+        cx,
+    );
+}
+
+/// Opens the settings window over a window, or brings the focus back to it.
+pub fn open(window: &mut Window, cx: &mut App) {
+    let Some(windows) = cx.try_global::<SettingsWindows>() else {
+        return; // before `init`
+    };
+    let id = window.window_handle().window_id();
+    if let Some(view) = windows.open.get(&id).and_then(WeakEntity::upgrade) {
+        let focus = view.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+        return;
+    }
+    let services = windows.services.clone();
+    let view = cx.new(|cx| SettingsView::new(services, window, cx));
+    cx.global_mut::<SettingsWindows>()
+        .open
+        .insert(id, view.downgrade());
+    let content = view.clone();
+    window.open_dialog(cx, move |dialog, _, _| {
+        dialog
+            .w(px(WIDTH))
+            .p_0()
+            .title(t!("settings_window.title").to_string())
+            // It comes and goes at once, as the palette does.
+            .entrance(DialogEntrance::None)
+            .on_close(move |_, _, cx| {
+                cx.global_mut::<SettingsWindows>().open.remove(&id);
+            })
+            .child(content.clone())
+    });
+    let focus = view.read(cx).focus_handle(cx);
+    window.focus(&focus, cx);
+}
+
+/// The view of the settings window that is open over a window.
+pub fn settings_view(window: &Window, cx: &App) -> Option<gpui_kit::Entity<SettingsView>> {
+    let windows = cx.try_global::<SettingsWindows>()?;
+    let id = window.window_handle().window_id();
+    windows.open.get(&id).and_then(WeakEntity::upgrade)
+}
+
+#[derive(Clone, Copy)]
+enum UserFile {
+    Keymap,
+    Settings,
+}
+
+/// Opens the keymap file or the settings file of the user. A file that is not there yet is made first, with
+/// comments that say what can be written in it; that waits for the disk, so it is done by a task.
+fn open_file_of_user(file: UserFile, window: &mut Window, cx: &mut App) -> Result<(), ApiError> {
+    let windows = cx.global::<SettingsWindows>();
+    let services = windows.services.clone();
+    let path = match file {
+        UserFile::Keymap => services.keymap.user_file().map(Path::to_owned),
+        UserFile::Settings => services.settings.file(SettingsLayer::User),
+    };
+    let Some(path) = path else {
+        return Err(ErrorCode::SettingsNoFile.error(
+            "the files of the user",
+            "there is no place for the files of the user",
+            "a home directory, or the variable WEBCYCLONE_CONFIG_DIR",
+            "start the application with WEBCYCLONE_CONFIG_DIR set to a directory",
+        ));
+    };
+    let template = match file {
+        UserFile::Keymap => keymap_template(&services.keymap),
+        UserFile::Settings => t!("settings_window.settings_template").into_owned(),
+    };
+    let made = {
+        let path = path.clone();
+        cx.background_spawn(async move { make_file(&path, &template) })
+    };
+    window
+        .spawn(cx, async move |cx| {
+            let made = made.await;
+            let _ = cx.update(|window, cx| match made {
+                Ok(()) => (services.open_file)(&path, window, cx),
+                Err(error) => services.messages.command_failed(error),
+            });
+        })
+        .detach();
+    Ok(())
+}
+
+/// The text of a new keymap file: the example has the keys of Find Action on this platform.
+fn keymap_template(keymap: &KeymapStore) -> String {
+    let keymap = keymap.keymap();
+    let keys = keymap.shortcuts(FIND_ACTION).first();
+    let keys = keys.map_or_else(|| "ctrl-shift-a".to_owned(), ToString::to_string);
+    t!("settings_window.keymap_template", keys = keys).into_owned()
+}
+
+/// Makes a file with its directories unless there is one. Waits for the disk.
+fn make_file(path: &Path, text: &str) -> Result<(), ApiError> {
+    let unwritable = |error: std::io::Error| {
+        ErrorCode::SettingsUnwritableFile.error(
+            format!("file {}", path.display()),
+            format!("cannot make the file: {error}"),
+            "a directory where the file can be made",
+            "allow to write the directory, or make the file yourself",
+        )
+    };
+    if let Some(directory) = path.parent() {
+        std::fs::create_dir_all(directory).map_err(unwritable)?;
+    }
+    match std::fs::File::create_new(path) {
+        Ok(mut created) => {
+            std::io::Write::write_all(&mut created, text.as_bytes()).map_err(unwritable)
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        Err(error) => Err(unwritable(error)),
+    }
+}

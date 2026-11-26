@@ -83,7 +83,16 @@ fn ar1_the_application_starts_without_built_in_plugins(cx: &mut TestAppContext) 
     };
     let running = profile.start_with(startup, cx);
     running.open_palette();
-    assert_eq!(running.found(), ["Find Action", "Quit"]);
+    assert_eq!(
+        running.found(),
+        [
+            "Find Action",
+            "Open Keymap File",
+            "Open Settings File",
+            "Quit",
+            "Settings"
+        ]
+    );
     running.press("escape");
     running.open_file(FILE);
     assert!(running.tab(FILE).is_some());
