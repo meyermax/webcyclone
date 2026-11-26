@@ -47,7 +47,8 @@ struct State {
     indentation: BTreeMap<String, Indentation>,
     /// Never the same twice, whatever the path.
     last_version: u32,
-    active: Option<(String, Range)>,
+    /// The selection and the caret of the active editor.
+    active: Option<(String, Range, Position)>,
     is_composing: bool,
     /// Closed when [`Documents::apply`] may change the editors.
     held: Option<Receiver<()>>,
@@ -131,7 +132,8 @@ impl MemoryDocuments {
             let opened = DocumentEvent::Opened(state.document(path));
             self.notify(path, opened);
         }
-        state.active = Some((path.to_owned(), Range::at(Position::new(0, 0))));
+        let start = Position::new(0, 0);
+        state.active = Some((path.to_owned(), Range::at(start), start));
         state.document(path)
     }
 
@@ -182,15 +184,26 @@ impl MemoryDocuments {
     pub fn close(&self, path: &str) {
         let mut state = lock(&self.state);
         state.open.remove(path).expect("the document is open");
-        state.active.take_if(|(active, _)| active == path);
+        state.active.take_if(|(active, ..)| active == path);
         self.notify(path, DocumentEvent::Closed(path.to_owned()));
     }
 
-    /// Selects a range in the active editor; the caret is at the end of it.
+    /// Selects a range in the active editor; the caret is at the end of it, as when the user selects.
     pub fn select(&self, selection: Range) {
+        self.select_with_caret(selection, selection.end);
+    }
+
+    /// Selects a range in the active editor with the caret at its start, as `editor.open-file` does
+    /// (`commands.wit`).
+    pub fn select_place(&self, selection: Range) {
+        self.select_with_caret(selection, selection.start);
+    }
+
+    fn select_with_caret(&self, selection: Range, at: Position) {
         let mut state = lock(&self.state);
-        let (_, selected) = state.active.as_mut().expect("an editor is active");
+        let (_, selected, caret) = state.active.as_mut().expect("an editor is active");
         *selected = selection;
+        *caret = at;
     }
 
     /// From now on [`Documents::apply`] waits before it changes the editors, with the files on the disk
@@ -418,12 +431,12 @@ impl Documents for MemoryDocuments {
 
     fn active(&self) -> Option<ActiveEditor> {
         let state = lock(&self.state);
-        let (path, selection) = state.active.clone()?;
+        let (path, selection, caret) = state.active.clone()?;
         Some(ActiveEditor {
             version: state.open[&path].version,
             path,
             selection,
-            caret: selection.end,
+            caret,
         })
     }
 

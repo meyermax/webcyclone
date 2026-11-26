@@ -367,6 +367,16 @@ fn nav6_the_symbols_come_from_a_source_of_a_plugin(cx: &mut TestAppContext) {
     running.press("down");
     running.press("enter");
     assert!(running.tab("src/main.ts").is_some(), "the place is opened");
+    let active = running
+        .app
+        .documents
+        .active()
+        .expect("an editor has the focus");
+    assert_eq!(active.selection.start, Position::new(1, 0));
+    assert_eq!(
+        active.caret, active.selection.start,
+        "at the start of the place"
+    );
     // On the tab with everything they are among the rest.
     running.execute(SEARCH_EVERYWHERE, Vec::new());
     running.type_text("username");
@@ -605,10 +615,10 @@ fn nav7_enter_opens_the_place_of_the_match(cx: &mut TestAppContext) {
         .active()
         .expect("an editor has the focus");
     assert_eq!(active.path, "src/components/MainMenu.tsx");
-    // Where the caret is in the selection is the editor's (step 3 puts it at the end, `commands.wit` says
-    // the start: docs/plans/stage-2/report-step-8.md, the merge with main).
+    // The caret at the start of the match, as `commands.wit` says of `editor.open-file`.
     let (start, end) = (Position::new(1, 33), Position::new(1, 39));
     assert_eq!(active.selection, Range::new(start, end));
+    assert_eq!(active.caret, start);
 }
 
 /// The tab of text in Search Everywhere: lines of files, Enter opens the place.
@@ -631,6 +641,7 @@ fn nav6_the_tab_of_text_finds_lines(cx: &mut TestAppContext) {
     assert_eq!(active.path, "docs/guide.md");
     let (start, end) = (Position::new(3, 0), Position::new(3, 12));
     assert_eq!(active.selection, Range::new(start, end));
+    assert_eq!(active.caret, start, "at the start of the match");
 }
 
 /// The list follows the watcher of the project: a new file, a new `.gitignore`, a file that is gone.

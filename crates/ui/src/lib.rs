@@ -1,5 +1,6 @@
 //! Windows, dock, tool windows and palettes on GPUI.
 
+pub mod alive;
 pub mod commands;
 mod dock;
 pub mod double_tap;

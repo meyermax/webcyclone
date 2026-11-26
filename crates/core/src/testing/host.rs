@@ -216,7 +216,7 @@ impl CoreCommands {
         let mut line = format!("open {path}");
         if let Some(start) = start {
             let range = Range::new(start, end.unwrap_or(start));
-            self.documents.select(range);
+            self.documents.select_place(range);
             line.push_str(&format!(" {range}"));
         }
         self.log.lock().unwrap().push(line);

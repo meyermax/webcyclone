@@ -8,7 +8,10 @@ use std::{
     collections::BTreeMap,
     mem,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -94,6 +97,8 @@ struct Shared {
     /// Closed when the last operation with the disk that was started ends.
     last_operation: Mutex<Option<Receiver<()>>>,
     file_subscribers: Mutex<FileSubscribers>,
+    /// The watch of the files ends: the application is gone.
+    stopped: AtomicBool,
 }
 
 /// Only for a moment: what is under this lock answers `get`.
@@ -141,6 +146,7 @@ impl SettingsStore {
             reported: Mutex::default(),
             last_operation: Mutex::default(),
             file_subscribers: Mutex::default(),
+            stopped: AtomicBool::new(false),
         }));
         let shared = Arc::downgrade(&store.0);
         runtime.spawn(Box::pin(async move {
@@ -289,6 +295,12 @@ impl SettingsStore {
     /// Call it once: every call starts another watch.
     pub fn watch(&self, interval: Duration) {
         watch::watch(&self.0, &self.0.runtime, interval);
+    }
+
+    /// Ends the watch of [`SettingsStore::watch`]: the application quits, and nobody is there to tell. The
+    /// task ends at its next look; the store works as before otherwise.
+    pub fn stop_watching(&self) {
+        self.0.stopped.store(true, Ordering::Relaxed);
     }
 
     /// The readings of the files from now on, the ones of [`SettingsStore::reload`] and of the watch: the
@@ -515,6 +527,10 @@ impl Shared {
 }
 
 impl Watched for Shared {
+    fn is_stopped(&self) -> bool {
+        self.stopped.load(Ordering::Relaxed)
+    }
+
     fn has_changed(&self) -> bool {
         let files: Vec<_> = {
             let layers = lock(&self.layers);

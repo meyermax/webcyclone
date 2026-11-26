@@ -57,6 +57,11 @@ pub const DISCARD_CHANGES_ID: &str = "discard-changes";
 pub const KEEP_OPEN_ID: &str = "keep-open";
 /// Element id of the question whether to save a document that is closed; its label names the document.
 pub const CLOSE_QUESTION_ID: &str = "close-question";
+/// Element ids of the question before quitting, whose label names the documents, and of its buttons.
+pub const QUIT_QUESTION_ID: &str = "quit-question";
+pub const SAVE_AND_QUIT_ID: &str = "save-and-quit";
+pub const QUIT_WITHOUT_SAVING_ID: &str = "quit-without-saving";
+pub const KEEP_WORKING_ID: &str = "keep-working";
 
 /// How many changes of several files at once can be taken back as one.
 const UNDO_GROUPS: usize = 16;
@@ -75,8 +80,13 @@ pub struct EditorTabs {
     subscriptions: HashMap<EntityId, [Subscription; 2]>,
     /// The documents that "Close Other Tabs" still has to close, one question at a time.
     closing: Vec<WeakEntity<Document>>,
+    /// The question before quitting is open: another quit waits for its answer.
+    asks_to_quit: bool,
     _window: Subscription,
 }
+
+/// What the application does when the documents let it quit.
+pub type Quit = Rc<dyn Fn(&mut App)>;
 
 struct UndoGroup {
     members: Vec<Member>,
@@ -124,6 +134,7 @@ impl EditorTabs {
                 groups: Vec::new(),
                 subscriptions: HashMap::new(),
                 closing: Vec::new(),
+                asks_to_quit: false,
                 _window: activation,
             }
         });
@@ -366,7 +377,7 @@ impl EditorTabs {
         }
     }
 
-    /// Selects a range of the document, the caret at its end.
+    /// Selects a range of the document, the caret at its start (`commands.wit`, `editor.open-file`).
     fn select_place(document: &Entity<Document>, place: Range, cx: &mut App) {
         crate::history::mark_jump(document, cx);
         let (editor, offsets) = {
@@ -377,7 +388,9 @@ impl EditorTabs {
             let end = rope::offset(text, place.end, has_carriage_return);
             (document.editor().clone(), start..end.max(start))
         };
-        editor.update(cx, |editor, cx| editor.set_selected_range(offsets, cx));
+        editor.update(cx, |editor, cx| {
+            editor.set_selected_range_with_direction(offsets, true, cx);
+        });
     }
 
     fn active(&self) -> Option<Entity<Document>> {
@@ -607,28 +620,133 @@ impl EditorTabs {
         }
     }
 
-    /// Saves every document with changes, if the documents save themselves; the task ends when they are
-    /// written. For quitting: `None` when there is nothing to wait for.
-    pub fn save_before_quitting(&mut self, cx: &mut Context<Self>) -> Option<gpui_kit::Task<()>> {
-        if !self.services.autosaves(cx) {
-            return None;
+    /// The application wants to quit, by the command or by the close button of the window (ED-5,
+    /// decision 0031). What the documents save themselves is saved first; the ones they do not — the
+    /// documents save nothing by themselves, the file changed on the disk meanwhile, the file is gone —
+    /// are asked about in one question: save them all, do not save them, or keep working. `quit` runs when
+    /// everything that has to be written is written; a write that fails keeps the application, and the
+    /// user is told why.
+    pub fn quit(&mut self, quit: Quit, window: &mut Window, cx: &mut Context<Self>) {
+        if self.asks_to_quit {
+            return; // the open question answers this one too
         }
-        let documents: Vec<_> = self.by_name.values().cloned().collect();
-        let mut saving = Vec::new();
-        for document in documents {
-            let state = document.read(cx);
-            if state.is_modified() && !state.is_deleted() && !state.has_conflict() {
-                saving.push(document.update(cx, |document, cx| document.save(cx)));
-            }
+        let (by_themselves, asked) = self.before_quitting(cx);
+        if asked.is_empty() {
+            return self.save_then_quit(by_themselves, quit, cx);
         }
-        if saving.is_empty() {
-            return None;
+        self.asks_to_quit = true;
+        let names: Vec<String> = asked
+            .iter()
+            .map(|document| {
+                let document = document.read(cx);
+                let name = document.name();
+                match (document.is_deleted(), document.has_conflict()) {
+                    (true, _) => t!("quit.deleted", name = name).into_owned(),
+                    (false, true) => t!("quit.conflict", name = name).into_owned(),
+                    (false, false) => name.to_owned(),
+                }
+            })
+            .collect();
+        let listed = names.join("\n");
+        let this = cx.weak_entity();
+        let everything: Vec<_> = by_themselves.iter().chain(&asked).cloned().collect();
+        window.open_dialog(cx, move |dialog, _, _| {
+            let button =
+                |id: &'static str, label: String| Button::new(id).label(label).tab_stop(false);
+            let answer = |documents: Vec<Entity<Document>>| {
+                let (this, quit) = (this.clone(), quit.clone());
+                move |_: &gpui_kit::ClickEvent, window: &mut Window, cx: &mut App| {
+                    window.close_dialog(cx);
+                    let documents = documents.clone();
+                    let _ = this.update(cx, |this, cx| {
+                        this.asks_to_quit = false;
+                        this.save_then_quit(documents, quit.clone(), cx);
+                    });
+                }
+            };
+            let stay = this.clone();
+            let closed = this.clone();
+            let footer = DialogFooter::new()
+                .child(
+                    button(KEEP_WORKING_ID, t!("quit.cancel").into_owned())
+                        .ghost()
+                        .on_click(move |_, window, cx| {
+                            window.close_dialog(cx);
+                            let _ = stay.update(cx, |this, _| this.asks_to_quit = false);
+                        }),
+                )
+                .child(
+                    button(QUIT_WITHOUT_SAVING_ID, t!("quit.discard").into_owned())
+                        .outline()
+                        .on_click(answer(by_themselves.clone())),
+                )
+                .child(
+                    button(SAVE_AND_QUIT_ID, t!("quit.save").into_owned())
+                        .primary()
+                        .on_click(answer(everything.clone())),
+                );
+            let question = SharedString::from(t!("quit.question").into_owned());
+            let listed = SharedString::from(listed.clone());
+            dialog
+                .title(div().child(SharedString::from(t!("quit.title").into_owned())))
+                .child(
+                    div()
+                        .id(QUIT_QUESTION_ID)
+                        .aria_label(listed.clone())
+                        .test_support()
+                        .text_sm()
+                        .child(question)
+                        .child(div().pt_2().whitespace_normal().child(listed)),
+                )
+                .footer(footer)
+                // Escape or a click outside: the user keeps working.
+                .on_close(move |_, _, cx| {
+                    let _ = closed.update(cx, |this, _| this.asks_to_quit = false);
+                })
+        });
+    }
+
+    /// The documents with changes that are saved before quitting: the ones the documents save themselves,
+    /// and the ones the user is asked about.
+    fn before_quitting(&self, cx: &App) -> (Vec<Entity<Document>>, Vec<Entity<Document>>) {
+        let autosaves = self.services.autosaves(cx);
+        let mut documents: Vec<_> = self.by_name.values().cloned().collect();
+        documents.sort_by(|a, b| a.read(cx).name().cmp(b.read(cx).name()));
+        let modified = documents
+            .into_iter()
+            .filter(|document| document.read(cx).is_modified());
+        modified.partition(|document| {
+            let document = document.read(cx);
+            autosaves && !document.is_deleted() && !document.has_conflict()
+        })
+    }
+
+    /// Writes the documents and quits when all of them are written. Whatever cannot be written is told
+    /// by the document, and the application stays.
+    fn save_then_quit(
+        &mut self,
+        documents: Vec<Entity<Document>>,
+        quit: Quit,
+        cx: &mut Context<Self>,
+    ) {
+        if documents.is_empty() {
+            return quit(cx);
         }
-        Some(cx.background_spawn(async move {
+        let saving: Vec<_> = documents
+            .iter()
+            .map(|document| document.update(cx, |document, cx| document.save(cx)))
+            .collect();
+        cx.spawn(async move |this, cx| {
+            let mut written = true;
             for saving in saving {
-                saving.await;
+                written &= saving.await;
             }
-        }))
+            // Not when the application is gone meanwhile.
+            if written && this.upgrade().is_some() {
+                let _ = this.update(cx, |_, cx| quit(cx));
+            }
+        })
+        .detach();
     }
 
     fn on_activation(&mut self, window: &mut Window, cx: &mut Context<Self>) {

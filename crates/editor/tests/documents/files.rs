@@ -153,7 +153,10 @@ fn ed7_open_file_selects_a_place_and_takes_absolute_paths(cx: &mut TestAppContex
         selection,
         Range::new(Position::new(0, 3), Position::new(1, 4))
     );
-    assert_eq!(caret, Position::new(1, 4));
+    // The contract: the caret at the start of the place (`commands.wit`).
+    assert_eq!(caret, Position::new(0, 3));
+    let cursor = cx.read(|cx| editor.read(cx).cursor());
+    assert_eq!(cursor, selected.start);
 
     // Open already: the place is selected.
     let args = vec![Argument::new("path", "src/a.ts"), number("line", 1)];

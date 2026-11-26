@@ -1,8 +1,11 @@
 //! The layer of documents in the whole application (ED-5): quitting, the one watcher of the project.
 
-use gpui_kit::TestAppContext;
+use gpui_kit::{TestAppContext, VisualTestContext, test::TestWindowExt as _};
+use webcyclone_editor::{
+    KEEP_WORKING_ID, QUIT_QUESTION_ID, QUIT_WITHOUT_SAVING_ID, SAVE_AND_QUIT_ID,
+};
 
-use crate::support::{FILE, HAS_TREE, Profile, TREE};
+use crate::support::{FILE, HAS_TREE, OTHER_FILE, Profile, Running, TREE};
 
 #[gpui_kit::test]
 fn ed5_save_writes_the_text_of_the_document(cx: &mut TestAppContext) {
@@ -58,4 +61,245 @@ fn ed5_the_one_watcher_tells_the_tree_and_the_documents(cx: &mut TestAppContext)
         let rows = running.rows(TREE).expect("the tree is shown");
         assert!(rows.iter().any(|row| row == "new.ts"), "{rows:?}");
     }
+}
+
+// Quitting with documents that the autosave does not write (decision 0031).
+
+impl Running {
+    fn quit(&self) {
+        self.app.runner.run("app.quit", &self.context());
+        self.settle();
+    }
+
+    fn click(&self, id: &'static str) {
+        self.update(|window, cx| window.click(id, cx));
+        self.settle();
+    }
+
+    fn on_disk(&self, path: &str) -> Option<String> {
+        std::fs::read_to_string(self.project().join(path)).ok()
+    }
+
+    /// Whether the window is still there.
+    fn has_window(&self) -> bool {
+        let mut cx = self.cx.borrow_mut();
+        gpui_kit::AppContext::update_window(&mut *cx, self.app.window, |_, _, _| ()).is_ok()
+    }
+}
+
+/// Why a document is asked about: the documents save nothing themselves, the file changed on the disk
+/// meanwhile, the file is gone.
+#[derive(Clone, Copy, Debug)]
+enum Reason {
+    NoAutosave,
+    Conflict,
+    Deleted,
+}
+
+/// `src/main.ts` has a change the autosave does not write, `src/other.ts` one it writes when it is on.
+fn with_changes(reason: Reason, cx: &TestAppContext) -> Running {
+    let profile = Profile::new();
+    if let Reason::NoAutosave = reason {
+        std::fs::write(profile.settings(), "[editor]\nautosave = false\n").unwrap();
+    }
+    let running = profile.start(cx);
+    running.open_file(OTHER_FILE);
+    running.type_text("// other\n");
+    running.open_file(FILE);
+    running.type_text("// mine\n");
+    match reason {
+        Reason::NoAutosave => {}
+        Reason::Conflict => running.write(FILE, "let b;\n"),
+        Reason::Deleted => {
+            let file = running.project().join(FILE);
+            std::fs::remove_file(&file).unwrap();
+            running.app.watcher.saw(&file, false);
+            running.settle();
+        }
+    }
+    running
+}
+
+#[gpui_kit::test]
+fn ed5_quitting_asks_about_the_documents_the_autosave_does_not_write(cx: &mut TestAppContext) {
+    for (reason, listed) in [
+        (Reason::NoAutosave, "src/main.ts\nsrc/other.ts"),
+        (
+            Reason::Conflict,
+            "src/main.ts (the file changed on the disk)",
+        ),
+        (
+            Reason::Deleted,
+            "src/main.ts (the file is not on the disk any more)",
+        ),
+    ] {
+        let running = with_changes(reason, cx);
+        running.quit();
+        assert_eq!(
+            running.quit_question().as_deref(),
+            Some(listed),
+            "{reason:?}"
+        );
+        assert_eq!(
+            running.quits.get(),
+            0,
+            "{reason:?}: it waits for the answer"
+        );
+        // A second quit while the question is open: the same question.
+        running.quit();
+        let questions = running.update(|window, _| window.find_all(QUIT_QUESTION_ID).len());
+        assert_eq!(questions, 1, "{reason:?}");
+    }
+}
+
+#[gpui_kit::test]
+fn ed5_cancel_keeps_the_application_and_the_changes(cx: &mut TestAppContext) {
+    for reason in [Reason::NoAutosave, Reason::Conflict, Reason::Deleted] {
+        let running = with_changes(reason, cx);
+        let before = running.documents();
+        running.quit();
+        running.click(KEEP_WORKING_ID);
+        assert_eq!(running.quit_question(), None, "{reason:?}");
+        assert_eq!(running.quits.get(), 0, "{reason:?}");
+        assert!(running.has_window(), "{reason:?}");
+        assert_eq!(
+            running.documents(),
+            before,
+            "{reason:?}: nothing is written"
+        );
+        // Asked again, the question is there again.
+        running.quit();
+        assert!(running.quit_question().is_some(), "{reason:?}");
+    }
+}
+
+/// "Do Not Save": what the documents save themselves is written, the rest is not, and the application
+/// quits.
+#[gpui_kit::test]
+fn ed5_do_not_save_quits_without_the_documents_asked_about(cx: &mut TestAppContext) {
+    for (reason, main_on_disk, other_on_disk) in [
+        (Reason::NoAutosave, Some("let a;\n"), "let o;\n"),
+        (Reason::Conflict, Some("let b;\n"), "// other\nlet o;\n"),
+        (Reason::Deleted, None, "// other\nlet o;\n"),
+    ] {
+        let running = with_changes(reason, cx);
+        running.quit();
+        running.click(QUIT_WITHOUT_SAVING_ID);
+        assert_eq!(running.quits.get(), 1, "{reason:?}");
+        assert_eq!(running.on_disk(FILE).as_deref(), main_on_disk, "{reason:?}");
+        assert_eq!(
+            running.on_disk(OTHER_FILE).as_deref(),
+            Some(other_on_disk),
+            "{reason:?}"
+        );
+    }
+}
+
+/// "Save All": every document is written, over the disk and where the file was, before the application
+/// quits.
+#[gpui_kit::test]
+fn ed5_save_all_writes_everything_and_quits(cx: &mut TestAppContext) {
+    for reason in [Reason::NoAutosave, Reason::Conflict, Reason::Deleted] {
+        let running = with_changes(reason, cx);
+        let typed = match reason {
+            Reason::Conflict => "// mine\nlet a;\n",
+            Reason::NoAutosave | Reason::Deleted => "// mine\nlet a;\n",
+        };
+        running.quit();
+        running.click(SAVE_AND_QUIT_ID);
+        assert_eq!(running.quits.get(), 1, "{reason:?}");
+        let at_quit = running.file_at_quit.borrow().clone();
+        assert_eq!(
+            at_quit.as_deref(),
+            Some(typed),
+            "{reason:?}: written before quitting"
+        );
+        assert_eq!(
+            running.on_disk(OTHER_FILE).as_deref(),
+            Some("// other\nlet o;\n")
+        );
+        assert!(
+            running.documents().iter().all(|document| !document.2),
+            "{reason:?}"
+        );
+    }
+}
+
+/// A write that fails keeps the application: the user is told, nothing is lost, a later quit works.
+#[gpui_kit::test]
+fn ed5_quitting_stays_when_a_document_cannot_be_written(cx: &mut TestAppContext) {
+    use std::os::unix::fs::PermissionsExt as _;
+    for answer in [None, Some(SAVE_AND_QUIT_ID)] {
+        let running = match answer {
+            // The autosave writes the document in front when the application quits, without a question.
+            None => {
+                let running = Profile::new().start(cx);
+                running.open_file(FILE);
+                running.type_text("// mine\n");
+                running
+            }
+            Some(_) => with_changes(Reason::NoAutosave, cx),
+        };
+        let directory = running.project().join("src");
+        let permissions = |mode| std::fs::Permissions::from_mode(mode);
+        std::fs::set_permissions(&directory, permissions(0o555)).unwrap();
+        running.quit();
+        if let Some(answer) = answer {
+            running.click(answer);
+        }
+        std::fs::set_permissions(&directory, permissions(0o755)).unwrap();
+        assert_eq!(running.quits.get(), 0, "{answer:?}: the application stays");
+        let messages = running.messages();
+        assert!(
+            messages.iter().any(|message| message.contains("src/")),
+            "{answer:?}: {messages:?}"
+        );
+        assert!(running.has_window());
+        assert!(
+            running.documents().iter().any(|document| document.2),
+            "nothing is lost"
+        );
+        // The disk lets it now.
+        running.quit();
+        if let Some(answer) = answer {
+            running.click(answer);
+        }
+        assert_eq!(running.quits.get(), 1, "{answer:?}");
+        let at_quit = running.file_at_quit.borrow().clone();
+        assert_eq!(at_quit.as_deref(), Some("// mine\nlet a;\n"), "{answer:?}");
+    }
+}
+
+/// The close button of the window goes the way of the command (docs/decisions/0016).
+#[gpui_kit::test]
+fn ed5_the_close_button_of_the_window_asks_the_same(cx: &mut TestAppContext) {
+    let running = with_changes(Reason::NoAutosave, cx);
+    let close = |running: &Running| {
+        let cx = running.cx.borrow();
+        let mut window = VisualTestContext::from_window(running.app.window, &cx);
+        let closed = window.simulate_close();
+        drop(window);
+        cx.run_until_parked();
+        closed
+    };
+    assert!(!close(&running), "the window waits for the answer");
+    running.settle();
+    assert_eq!(
+        running.quit_question().as_deref(),
+        Some("src/main.ts\nsrc/other.ts")
+    );
+    running.click(KEEP_WORKING_ID);
+    assert!(running.has_window());
+    assert_eq!(running.quits.get(), 0);
+    assert!(!close(&running));
+    running.settle();
+    running.click(SAVE_AND_QUIT_ID);
+    assert_eq!(running.quits.get(), 1);
+    assert_eq!(running.on_disk(FILE).as_deref(), Some("// mine\nlet a;\n"));
+
+    // Without changes the button quits at once, as the command does.
+    let running = Profile::new().start(cx);
+    assert!(!close(&running));
+    running.settle();
+    assert_eq!(running.quits.get(), 1);
 }

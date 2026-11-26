@@ -32,3 +32,12 @@ cancel = "Cancel"
 
 [assist]
 overload = "%{number} of %{count}"
+
+[quit]
+title = "Save the changes before quitting?"
+question = "These documents have changes that are not saved:"
+conflict = "%{name} (the file changed on the disk)"
+deleted = "%{name} (the file is not on the disk any more)"
+save = "Save All"
+discard = "Do Not Save"
+cancel = "Cancel"

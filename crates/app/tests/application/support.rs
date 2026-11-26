@@ -31,7 +31,7 @@ use webcyclone_core::{
         values::Value,
     },
 };
-use webcyclone_editor::{CLOSE_QUESTION_ID, EditorTab};
+use webcyclone_editor::{CLOSE_QUESTION_ID, EditorTab, QUIT_QUESTION_ID};
 use webcyclone_ui::{
     ACTION_SHORTCUT_ID, FIND_ACTION, FIND_ACTION_ID, MESSAGE_ID,
     commands::context_keys,
@@ -412,6 +412,14 @@ impl Running {
         })
     }
 
+    /// The question before quitting, if it is open: the documents it names, one on a line.
+    pub fn quit_question(&self) -> Option<String> {
+        self.update(|window, _| {
+            let question = window.try_find(QUIT_QUESTION_ID)?;
+            Some(question.label().unwrap_or_default().to_owned())
+        })
+    }
+
     /// The splits and the tabs, see `EditorLayout::shape`.
     pub fn layout(&self) -> String {
         let cx = self.cx.borrow();
@@ -604,6 +612,7 @@ impl Running {
                 .map(|path| std::fs::read_to_string(self.profile.project().join(path)).ok())
                 .to_vec(),
             dialog: self.dialog(),
+            quit_question: self.quit_question(),
             layout: self.layout(),
             places: self.places(),
             settings_window: self.settings_page(),
@@ -658,6 +667,8 @@ pub struct State {
     files: Vec<Option<String>>,
     /// The question whether to save a document that is closed.
     dialog: Option<String>,
+    /// The question whether to save the documents before quitting.
+    quit_question: Option<String>,
     /// The splits of the editors and their tabs.
     layout: String,
     /// The places of the tool windows.
