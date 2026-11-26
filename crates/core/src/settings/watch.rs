@@ -61,6 +61,9 @@ fn file_number(_: &fs::Metadata) -> u64 {
 
 /// What a store does for the watch.
 pub(crate) trait Watched: Send + Sync + 'static {
+    /// The application that watched is gone: the watch ends.
+    fn is_stopped(&self) -> bool;
+
     /// Whether a file changed since it was read last. Asks the system; `false` while the file has never
     /// been read.
     fn has_changed(&self) -> bool;
@@ -70,7 +73,7 @@ pub(crate) trait Watched: Send + Sync + 'static {
 }
 
 /// Starts a task that reads the files of `watched` again whenever one of them changes, for as long as
-/// `watched` exists.
+/// `watched` exists and is not told to stop.
 pub(crate) fn watch<W: Watched>(watched: &Arc<W>, runtime: &Arc<dyn Runtime>, interval: Duration) {
     let watched: Weak<W> = Arc::downgrade(watched);
     let timers = runtime.clone();
@@ -80,6 +83,9 @@ pub(crate) fn watch<W: Watched>(watched: &Arc<W>, runtime: &Arc<dyn Runtime>, in
             let Some(store) = watched.upgrade() else {
                 return;
             };
+            if store.is_stopped() {
+                return;
+            }
             if store.has_changed() {
                 // The store must not be kept alive by the watch while it reads.
                 store.reload().await;

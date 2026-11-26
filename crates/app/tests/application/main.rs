@@ -1,6 +1,7 @@
 //! The application put together: startup, the seams between its parts, Find Action, the acceptance
 //! scenario of stage 1.
 
+mod after_quit;
 mod benchmark;
 mod documents;
 mod double_tap;

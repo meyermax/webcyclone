@@ -19,7 +19,7 @@ use webcyclone_core::{
     current_platform,
     documents::DocumentService,
 };
-use webcyclone_editor::EditorTabs;
+use webcyclone_editor::{EditorTabs, Quit};
 use webcyclone_ui::{
     GpuiRuntime, MainWindow, MainWindowServices, Messages, SearchServices,
     commands::{self, CommandRunner},
@@ -277,7 +277,10 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         commands::serve(quit_requests, window, cx);
         EditorTabs::serve(editor.window, Some(&watcher), &main_window, window, cx)
     })?;
-    quit_when_asked(quit, tabs.downgrade(), cx);
+    let weak_tabs = tabs.downgrade();
+    window.update(cx, |_, window, cx| {
+        quit_when_asked(quit, window, weak_tabs, cx)
+    })?;
 
     messages.not_used(problems);
     let about_watching = messages.clone();
@@ -292,6 +295,14 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
     follow_files_of_user(&settings, &keymap, &messages, read, runtime.as_ref());
     settings.watch(WATCH_INTERVAL);
     keymap.watch(WATCH_INTERVAL);
+    // The watches end with the application: nobody is there to tell what they see.
+    let watched = (settings.clone(), keymap.clone());
+    cx.on_app_quit(move |_| {
+        watched.0.stop_watching();
+        watched.1.stop_watching();
+        async {}
+    })
+    .detach();
     Ok(Application {
         window,
         main_window,
@@ -310,28 +321,47 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
     })
 }
 
-/// The documents with changes are saved first, if they save themselves (ED-5).
-fn quit_when_asked(quit: impl Fn(&App) + 'static, tabs: WeakEntity<EditorTabs>, cx: &mut App) {
+/// Quitting by the command and by the close button of the window go one way: the documents decide
+/// whether to save first and whether to ask (ED-5, decision 0031; `EditorTabs::quit`).
+///
+/// The system can end the application without asking it (the Dock, the end of a session): GPUI 0.3.14
+/// on macOS does not let it refuse, so there is no question then. The documents that save themselves were
+/// saved when the window lost the focus.
+fn quit_when_asked(
+    quit: impl Fn(&App) + 'static,
+    window: &mut Window,
+    tabs: WeakEntity<EditorTabs>,
+    cx: &mut App,
+) {
     let quit = Rc::new(quit);
-    let command = {
+    let documents_let_it: Quit = {
         let quit = quit.clone();
-        move |_, _: &mut Window, cx: &mut App| {
-            let saving = tabs.update(cx, |tabs, cx| tabs.save_before_quitting(cx));
-            match saving.ok().flatten() {
-                Some(saving) => {
-                    let quit = quit.clone();
-                    cx.spawn(async move |cx| {
-                        saving.await;
-                        cx.update(|cx| quit(cx));
-                    })
-                    .detach();
-                }
-                None => quit(cx),
+        Rc::new(move |cx: &mut App| quit(cx))
+    };
+    let leave = {
+        let tabs = tabs.clone();
+        move |window: &mut Window, cx: &mut App| {
+            let quit = documents_let_it.clone();
+            let asked = tabs.update(cx, |tabs, cx| tabs.quit(quit.clone(), window, cx));
+            // Without the documents there is nothing to save.
+            if asked.is_err() {
+                quit(cx);
             }
+        }
+    };
+    let command = {
+        let leave = leave.clone();
+        move |_, window: &mut Window, cx: &mut App| {
+            leave(window, cx);
             Ok(())
         }
     };
     commands::add_main_thread_command(plugin::QUIT, command, cx);
+    // The close button: the window stays until the documents let the application quit.
+    window.on_window_should_close(cx, move |window, cx| {
+        leave(window, cx);
+        false
+    });
     cx.on_window_closed(move |cx, _| {
         if cx.windows().is_empty() {
             quit(cx);
