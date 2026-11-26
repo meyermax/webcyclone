@@ -25,7 +25,9 @@ use webcyclone_editor::EditorTabs;
 use webcyclone_ui::{
     GpuiRuntime, MainWindow, MainWindowServices, Messages, SearchServices,
     commands::{self, CommandRunner},
-    connect_search, follow_theme, open_main_window,
+    connect_search, follow_theme,
+    navigation::{self, NavigationParts},
+    open_main_window,
     settings_window::{self, OpenFile, SettingsWindowServices},
 };
 
@@ -173,6 +175,13 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         messages.clone(),
     );
     let documents = editor.documents.clone();
+    // Recent Files, Back and Forward, File Structure and the window Structure (docs/decisions/0032).
+    let parts = NavigationParts {
+        calls: calls.clone(),
+        commands: Arc::new(runner.clone()),
+        tool_windows: tool_windows.clone(),
+    };
+    let (navigation, navigation_requests) = navigation::plugin(parts, cx);
     let (app, quit_requests) = plugin::plugin();
     for plugin in [ui, editor.plugin, app] {
         problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
@@ -199,6 +208,9 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
     };
     connect_search(search, cx);
     problems.extend(register_plugins(&registry, &host));
+    // After the built-in plugins: until a window opens when it says so (`open-at-start`, step 10 of stage 2),
+    // the first window of a side is the one in front.
+    problems.extend(registry.register(navigation, TrustLevel::BuiltIn).err());
     problems.extend(runner.catalog().problems());
 
     let keymap_file = paths.as_ref().map(Paths::keymap);
@@ -244,6 +256,7 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         opened.map_err(|error| error.context(t!("application.no_window").into_owned()))?;
     let tabs = window.update(cx, |_, window, cx| {
         commands::serve(quit_requests, window, cx);
+        commands::serve(navigation_requests, window, cx);
         EditorTabs::serve(editor.window, Some(&watcher), &main_window, window, cx)
     })?;
     quit_when_asked(quit, tabs.downgrade(), cx);

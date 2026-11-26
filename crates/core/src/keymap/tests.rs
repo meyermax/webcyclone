@@ -773,6 +773,19 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
         "editor",
         editor.map(|id| command(id, None)).into(),
     );
+    // Navigation (step 9 of stage 2): a plugin of the core.
+    let navigation = [
+        "navigation.recent-files",
+        "navigation.back",
+        "navigation.forward",
+        "navigation.file-structure",
+        "navigation.toggle-structure",
+    ];
+    register(
+        &registry,
+        "navigation",
+        navigation.map(|id| command(id, None)).into(),
+    );
     let windows_linux = &[
         "ctrl-shift-a ui.find-action",
         "ctrl-alt-s ui.open-settings",
@@ -783,6 +796,11 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
         "ctrl-shift-n ui.go-to-file",
         "ctrl-alt-shift-n ui.go-to-symbol",
         "ctrl-shift-f ui.find-in-files",
+        "ctrl-e navigation.recent-files",
+        "ctrl-alt-left navigation.back",
+        "ctrl-alt-right navigation.forward",
+        "ctrl-f12 navigation.file-structure",
+        "alt-7 navigation.toggle-structure",
     ];
     for (platform, expected) in [
         (
@@ -798,6 +816,13 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
                 "cmd-shift-o ui.go-to-file",
                 "alt-cmd-o ui.go-to-symbol",
                 "cmd-shift-f ui.find-in-files",
+                "cmd-e navigation.recent-files",
+                "cmd-[ navigation.back",
+                "alt-cmd-left navigation.back",
+                "cmd-] navigation.forward",
+                "alt-cmd-right navigation.forward",
+                "cmd-f12 navigation.file-structure",
+                "cmd-7 navigation.toggle-structure",
             ][..],
         ),
         (Platform::Windows, windows_linux),
@@ -996,7 +1021,14 @@ fn ui1_the_shortcuts_of_the_systems_are_known() {
     }
 }
 
-/// The default keymaps take no keys from the system or from typing.
+/// The keys of the system that the default keymaps take as the source does: the owner keeps them, and the
+/// Keymap page of the settings window says so (docs/decisions/0031, the shortcuts taken on Linux).
+const ACCEPTED_CLASHES: [(Platform, &str); 2] = [
+    (Platform::Linux, "ctrl-alt-left System(SwitchDesktop)"),
+    (Platform::Linux, "ctrl-alt-right System(SwitchDesktop)"),
+];
+
+/// The default keymaps take no keys from the system or from typing, except the accepted ones.
 #[test]
 fn ui1_the_default_keymaps_do_not_clash() {
     for platform in PLATFORMS {
@@ -1026,6 +1058,9 @@ fn ui1_the_default_keymaps_do_not_clash() {
             default.bindings.len(),
             "{platform:?}"
         );
-        assert_eq!(clashes(&keymap), [""; 0], "{platform:?}");
+        let accepted = ACCEPTED_CLASHES.iter();
+        let accepted = accepted.filter(|(on, _)| *on == platform);
+        let accepted: Vec<_> = accepted.map(|(_, clash)| clash.to_string()).collect();
+        assert_eq!(clashes(&keymap), accepted, "{platform:?}");
     }
 }

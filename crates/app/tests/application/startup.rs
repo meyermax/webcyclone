@@ -59,7 +59,7 @@ fn ar1_the_plugins_of_the_core_and_of_the_build_are_registered(cx: &mut TestAppC
             plugin.id.to_string()
         })
         .collect();
-    let mut expected = vec!["app", "editor", "ui"];
+    let mut expected = vec!["app", "editor", "navigation", "ui"];
     expected.extend(HAS_TREE.then_some("project-tree"));
     expected.extend(HAS_SEARCH.then_some("search"));
     expected.extend(HAS_THEMES.then_some("themes"));
@@ -84,20 +84,25 @@ fn ar1_the_application_starts_without_built_in_plugins(cx: &mut TestAppContext) 
     };
     let running = profile.start_with(startup, cx);
     let core = [
+        "Back",
         "Close Tab",
+        "File Structure",
         "Find Action",
         "Find in Files",
+        "Forward",
         "Go to File",
         "Go to Symbol",
         "Keep Unsaved Changes",
         "Open Keymap File",
         "Open Settings File",
         "Quit",
+        "Recent Files",
         "Reload from Disk",
         "Save",
         "Save All",
         "Search Everywhere",
         "Settings",
+        "Structure",
     ];
     let catalog = running.app.runner.catalog();
     let titles = catalog.actions(&running.context(), "en").into_iter();
@@ -147,6 +152,7 @@ fn rel1_the_application_starts_without_a_configuration_directory(cx: &mut TestAp
         assert!(messages.iter().any(is_about_file), "{messages:?}");
     }
     running.open_palette();
+    running.type_text("Quit");
     assert!(running.found().contains(&"Quit".to_owned()));
 }
 

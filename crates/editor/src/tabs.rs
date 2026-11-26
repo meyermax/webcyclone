@@ -104,11 +104,12 @@ impl EditorTabs {
             editorconfigs,
         } = parts;
         let services = Services::new(store, calls, paths, settings, messages, editorconfigs);
+        let services = Rc::new(services);
         let tabs = cx.new(|cx| {
             let activation = cx.observe_window_activation(window, Self::on_activation);
             Self {
                 main_window: main_window.downgrade(),
-                services: Rc::new(services),
+                services: services.clone(),
                 by_name: HashMap::new(),
                 tabs: HashMap::new(),
                 groups: Vec::new(),
@@ -133,6 +134,7 @@ impl EditorTabs {
             Self::follow_disk(&tabs, watcher, window, cx);
         }
         Self::add_commands(&tabs, cx);
+        crate::history::serve(&services, &tabs, main_window, window, cx);
         commands::serve(main_thread, window, cx);
         tabs
     }
@@ -297,6 +299,7 @@ impl EditorTabs {
 
     /// Selects a range of the document, the caret at its end.
     fn select_place(document: &Entity<Document>, place: Range, cx: &mut App) {
+        crate::history::mark_jump(document, cx);
         let (editor, offsets) = {
             let document = document.read(cx);
             let text = document.editor().read(cx).text();

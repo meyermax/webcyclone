@@ -4,6 +4,7 @@
 
 mod disk_news;
 mod document;
+pub mod history;
 mod language;
 mod plugin;
 mod requests;
@@ -13,6 +14,7 @@ mod tab;
 mod tabs;
 
 pub use document::{Document, FileFormat};
+pub use history::mark_jump;
 pub use plugin::{
     AUTOSAVE, CLOSE_TAB, EditorPlugin, ForWindow, KEEP_CHANGES, OPEN_FILE, RELOAD_FROM_DISK, SAVE,
     SAVE_ALL, plugin,

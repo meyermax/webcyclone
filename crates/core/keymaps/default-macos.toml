@@ -53,3 +53,36 @@ keys = "alt-cmd-o"
 [[bindings]]
 command = "ui.find-in-files"
 keys = "cmd-shift-f"
+
+# OpenIDEA, navigate.recentFiles (see NOTICE).
+[[bindings]]
+command = "navigation.recent-files"
+keys = "cmd-e"
+
+# OpenIDEA, navigate.back (see NOTICE); the mouse buttons and gestures of the source are left out.
+[[bindings]]
+command = "navigation.back"
+keys = "cmd-["
+
+[[bindings]]
+command = "navigation.back"
+keys = "alt-cmd-left"
+
+# OpenIDEA, navigate.forward (see NOTICE).
+[[bindings]]
+command = "navigation.forward"
+keys = "cmd-]"
+
+[[bindings]]
+command = "navigation.forward"
+keys = "alt-cmd-right"
+
+# OpenIDEA, navigate.fileStructure (see NOTICE).
+[[bindings]]
+command = "navigation.file-structure"
+keys = "cmd-f12"
+
+# OpenIDEA, toolwindow.structure (see NOTICE): shows and hides the window Structure.
+[[bindings]]
+command = "navigation.toggle-structure"
+keys = "cmd-7"

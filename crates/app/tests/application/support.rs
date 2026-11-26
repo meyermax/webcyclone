@@ -34,6 +34,7 @@ use webcyclone_editor::{EditorTab, KEEP_OPEN_ID};
 use webcyclone_ui::{
     ACTION_SHORTCUT_ID, FIND_ACTION, FIND_ACTION_ID, MESSAGE_ID,
     commands::context_keys,
+    navigation::{self, inspect::OpenPalette},
     search::inspect,
     settings_window::{self, SETTINGS_WINDOW_ID},
     tool_window_element_id,
@@ -75,8 +76,9 @@ impl Place {
 
     /// Starts an application and goes there. Where there are tabs, two documents have changes that are not
     /// saved, and the file of the one in front changed on the disk meanwhile: every action of the editor
-    /// changes something then. The documents do not save themselves, else leaving a tab would save it. The
-    /// window itself has the focus only without tabs: the editor in front takes it.
+    /// changes something then. The user jumped to the start of the other document and went back, so Back
+    /// and Forward have somewhere to go. The documents do not save themselves, else leaving a tab would
+    /// save it. The window itself has the focus only without tabs: the editor in front takes it.
     pub fn start(self, profile: &Rc<Profile>, cx: &TestAppContext) -> Running {
         std::fs::write(profile.settings(), "[editor]\nautosave = false\n").unwrap();
         let running = profile.start(cx);
@@ -86,6 +88,8 @@ impl Place {
             running.open_file(FILE);
             running.type_text("// mine\n");
             running.write(FILE, "let b;\n");
+            running.open_place(OTHER_FILE, 0, 0);
+            running.execute(navigation::BACK, Vec::new());
         }
         self.go(&running);
         running
@@ -277,6 +281,33 @@ impl Running {
 
     pub fn open_file(&self, path: &str) {
         self.execute("editor.open-file", vec![Argument::new("path", path)]);
+    }
+
+    /// Opens a file with the caret at a place, as a search does.
+    pub fn open_place(&self, path: &str, line: i64, character: i64) {
+        let arguments = vec![
+            Argument::new("path", path),
+            Argument::new("line", line),
+            Argument::new("character", character),
+        ];
+        self.execute("editor.open-file", arguments);
+    }
+
+    /// The document where the user is, and the offset of its caret.
+    pub fn place(&self) -> Option<(String, usize)> {
+        let cx = self.cx.borrow();
+        cx.read(|cx| {
+            let document = self.app.tabs.read(cx).active_document()?;
+            let document = document.read(cx);
+            let caret = document.editor().read(cx).cursor();
+            Some((document.name().to_owned(), caret))
+        })
+    }
+
+    /// The palette of navigation that is open: Recent Files or File Structure.
+    pub fn navigation_palette(&self) -> Option<OpenPalette> {
+        let cx = self.cx.borrow();
+        cx.read(|cx| navigation::inspect::palette(&self.app.main_window, cx))
     }
 
     /// Where the focus is.
@@ -495,6 +526,8 @@ impl Running {
             dialog: self.update(|window, _| window.try_find(KEEP_OPEN_ID).is_some()),
             settings_window: self.settings_page(),
             opened: self.opened(),
+            place: self.place(),
+            navigation: self.navigation_palette(),
         }
     }
 
@@ -541,6 +574,10 @@ pub struct State {
     settings_window: Option<String>,
     /// The files of the user opened for editing.
     opened: Vec<String>,
+    /// The document where the user is and the caret in it.
+    place: Option<(String, usize)>,
+    /// Recent Files or File Structure.
+    navigation: Option<OpenPalette>,
 }
 
 // A plugin of the test.

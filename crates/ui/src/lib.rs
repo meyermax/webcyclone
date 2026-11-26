@@ -7,6 +7,7 @@ mod find_action;
 pub mod key_contexts;
 mod main_window;
 mod messages;
+pub mod navigation;
 mod plugin;
 mod runtime;
 pub mod search;

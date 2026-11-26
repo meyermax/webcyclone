@@ -106,11 +106,7 @@ fn ui4_the_query_finds_the_best_match_and_enter_runs_it(cx: &mut TestAppContext)
         ("oth", &["Test.other", "Toggle Light and Dark Theme"][..]),
         (
             "TRE ",
-            &[
-                "Test.tree",
-                "Toggle Project Tree",
-                "Toggle Light and Dark Theme",
-            ],
+            &["Test.tree", "Toggle Project Tree", "File Structure"],
         ),
         ("tree project", &["Toggle Project Tree"]),
         ("tpt", &["Toggle Project Tree"]),
@@ -206,8 +202,9 @@ fn ui4_the_strongest_shortcut_is_shown(cx: &mut TestAppContext) {
     }
     // An action without a shortcut by default.
     let running = Profile::new().start(cx);
-    running.open_palette();
     let keymap_file = title(&running, OPEN_KEYMAP_FILE);
+    running.open_palette();
+    running.type_text(&keymap_file);
     assert_eq!(running.shown_shortcut(&keymap_file), None);
 }
 
