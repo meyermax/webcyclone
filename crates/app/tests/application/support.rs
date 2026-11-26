@@ -384,6 +384,8 @@ impl Running {
                 .collect(),
             messages: self.messages(),
             quits: self.quits.get(),
+            asks: self.cx.borrow().has_pending_prompt(),
+            trusted: self.app.trust.is_trusted(),
         }
     }
 }
@@ -406,6 +408,9 @@ pub struct State {
     settings: BTreeMap<String, Value>,
     messages: Vec<String>,
     quits: usize,
+    /// The application asks the user a question.
+    asks: bool,
+    trusted: bool,
 }
 
 // A plugin of the test.

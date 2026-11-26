@@ -14,8 +14,9 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 use webcyclone_core::{
-    Calls, CoreServices, ErrorCode, KeymapStore, LocalProject, NotConnected, Paths, ProjectTrust,
-    Registry, Runtime, SettingsFiles, SettingsSeverity, SettingsStore, TrustLevel,
+    Calls, CoreServices, Curl, ErrorCode, KeymapStore, LocalProject, NetworkDownloads,
+    NotConnected, Paths, ProjectTrust, Registry, Runtime, SettingsFiles, SettingsSeverity,
+    SettingsStore, SystemProcesses, TrustLevel, TrustedProjects,
     api::{Host, errors::ApiError},
     current_platform,
 };
@@ -30,6 +31,7 @@ use crate::{
     builtin::register_builtin_plugins,
     plugin,
     startup_report::{Milestone, report_startup},
+    trust::Trust,
 };
 
 /// What the application is started with.
@@ -65,6 +67,8 @@ pub struct Application {
     pub runner: CommandRunner,
     pub services: CoreServices,
     pub trust: ProjectTrust,
+    /// The programs that plugins run; ended when the application quits.
+    pub processes: SystemProcesses,
     /// Closed when the files of the user are read for the first time, also if there was something wrong
     /// with them. Nothing is sent.
     pub configuration_read: Receiver<()>,
@@ -131,6 +135,28 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
     let runner = CommandRunner::new(calls.clone(), runtime.clone(), messages.clone());
     let (tool_windows, tool_window_requests) = webcyclone_ui::tool_windows(registry.clone());
 
+    // Programs, downloads and the trust of the project (step 6 of stage 2, docs/decisions/0025).
+    let paths_of_project = project.paths().clone();
+    let processes = SystemProcesses::new(
+        registry.clone(),
+        paths_of_project.clone(),
+        trust.clone(),
+        &*runtime,
+    );
+    let downloads = paths.as_ref().map(Paths::downloads);
+    let downloads = NetworkDownloads::new(registry.clone(), downloads, Arc::new(Curl));
+    let trust_of_project = Trust {
+        trust: trust.clone(),
+        paths: paths_of_project,
+        trusted: TrustedProjects::new(paths.as_ref().map(Paths::trusted_projects)),
+        messages: messages.clone(),
+        runtime: runtime.clone(),
+    };
+    trust_of_project.remember();
+    trust_of_project.add_command(cx);
+    let quitting = processes.clone();
+    cx.on_app_quit(move |_| quitting.quit()).detach();
+
     let (ui, main_thread) = webcyclone_ui::plugin(registry.clone(), settings.clone());
     let (editor, tabs) = webcyclone_editor::plugin(project.clone());
     let (app, quit_requests) = plugin::plugin();
@@ -147,10 +173,10 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         status_bar: Arc::new(services.status_items.clone()),
         notifications: Arc::new(services.notifications.clone()),
         background: Arc::new(services.background.clone()),
-        // Steps 3 and 6 of stage 2 connect these (docs/plans/stage-2/api-guide.md).
+        // Step 3 of stage 2 connects it (docs/plans/stage-2/api-guide.md).
         documents: Arc::new(NotConnected),
-        processes: Arc::new(NotConnected),
-        downloads: Arc::new(NotConnected),
+        processes: Arc::new(processes.clone()),
+        downloads: Arc::new(downloads),
     };
     problems.extend(register_plugins(&registry, &host));
     problems.extend(runner.catalog().problems());
@@ -197,6 +223,7 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         runner,
         services,
         trust,
+        processes,
         configuration_read,
         project_checked,
     })

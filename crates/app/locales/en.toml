@@ -8,6 +8,13 @@ no_window = "the main window does not open"
 
 [commands]
 quit = "Quit"
+trust_project = "Trust Project"
+
+[trust]
+question = "Trust the project %{project}?"
+detail = "WebCyclone will run the programs of the project, such as its TypeScript language server. Trust only a project whose source you know.\n\n%{path}"
+trust = "Trust Project"
+cancel = "Cancel"
 
 [cli]
 help = """

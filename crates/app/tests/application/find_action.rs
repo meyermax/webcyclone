@@ -98,11 +98,7 @@ fn ui4_the_query_finds_the_best_match_and_enter_runs_it(cx: &mut TestAppContext)
         ("oth", &["Test.other", "Toggle Light and Dark Theme"][..]),
         (
             "TRE ",
-            &[
-                "Test.tree",
-                "Toggle Project Tree",
-                "Toggle Light and Dark Theme",
-            ],
+            &["Test.tree", "Toggle Project Tree", "Trust Project"],
         ),
         ("tree project", &["Toggle Project Tree"]),
         ("tpt", &["Toggle Project Tree"]),

@@ -1,10 +1,15 @@
 //! Whether the project is trusted (SEC-2).
 
-use std::sync::{Arc, Mutex};
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+};
 
 use crate::{
-    api::project::ProjectEvent,
+    api::{errors::ApiError, project::ProjectEvent},
     call::Calls,
+    error::ErrorCode,
     lock,
     updates::{Subscribers, Updates},
 };
@@ -54,6 +59,104 @@ impl ProjectTrust {
     /// Whenever the mark changes from now on.
     pub fn subscribe(&self) -> Updates<()> {
         lock(&self.state).subscribers.add()
+    }
+}
+
+/// The projects the user trusts: the real paths of their roots in a file of the user, which is in no
+/// project, so that no project trusts itself (`Paths::trusted_projects`). Reads and writes the disk: not
+/// for the thread that draws (AR-4).
+#[derive(Clone, Debug)]
+pub struct TrustedProjects {
+    /// Absent when the user has no directory for the application: then nothing is trusted for long.
+    file: Option<PathBuf>,
+}
+
+const KEY: &str = "projects";
+const HEADER: &str =
+    "# The projects whose programs WebCyclone may run (SEC-2): the real paths of their roots.\n";
+
+impl TrustedProjects {
+    pub fn new(file: Option<PathBuf>) -> Self {
+        Self { file }
+    }
+
+    /// Whether the project with this real root is trusted. A file that is not there trusts none.
+    pub fn contains(&self, root: &Path) -> Result<bool, ApiError> {
+        let roots = self.read()?;
+        Ok(roots.iter().any(|known| Path::new(known) == root))
+    }
+
+    /// From now on the project with this real root is trusted, also in the next runs.
+    pub fn add(&self, root: &Path) -> Result<(), ApiError> {
+        let Some(file) = &self.file else {
+            return Err(self.unwritable(
+                Path::new("trusted-projects.toml"),
+                "the application has no directory for its data",
+            ));
+        };
+        let mut roots = self.read()?;
+        let root = root.to_string_lossy().into_owned();
+        if roots.contains(&root) {
+            return Ok(());
+        }
+        roots.push(root);
+        let mut table = toml::Table::new();
+        let list = roots.into_iter().map(toml::Value::String).collect();
+        table.insert(KEY.into(), toml::Value::Array(list));
+        let text =
+            toml::to_string(&table).map_err(|error| self.unwritable(file, &error.to_string()))?;
+        let write = || -> io::Result<()> {
+            if let Some(parent) = file.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            // Another program reads either the old file or the new one.
+            let partial = file.with_extension(format!("toml.{}", std::process::id()));
+            fs::write(&partial, format!("{HEADER}{text}"))?;
+            fs::rename(&partial, file)
+        };
+        write().map_err(|error| self.unwritable(file, &error.to_string()))
+    }
+
+    fn read(&self) -> Result<Vec<String>, ApiError> {
+        let Some(file) = &self.file else {
+            return Ok(Vec::new());
+        };
+        let text = match fs::read_to_string(file) {
+            Ok(text) => text,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(self.unreadable(file, &error.to_string())),
+        };
+        let table: toml::Table = text
+            .parse()
+            .map_err(|error: toml::de::Error| self.unreadable(file, error.message()))?;
+        let list = match table.get(KEY) {
+            None => return Ok(Vec::new()),
+            Some(toml::Value::Array(list)) => list,
+            Some(_) => return Err(self.unreadable(file, "`projects` is not a list")),
+        };
+        let roots = list.iter().map(|root| match root {
+            toml::Value::String(root) => Ok(root.clone()),
+            _ => Err(self.unreadable(file, "a project is not a path")),
+        });
+        roots.collect()
+    }
+
+    fn unreadable(&self, file: &Path, reason: &str) -> ApiError {
+        ErrorCode::TrustUnreadableFile.error(
+            format!("file {}", file.display()),
+            format!("the list of trusted projects cannot be read: {reason}"),
+            "a list of the paths of projects: projects = [\"/path\"]",
+            "correct or delete the file; then trust the project again",
+        )
+    }
+
+    fn unwritable(&self, file: &Path, reason: &str) -> ApiError {
+        ErrorCode::TrustUnwritableFile.error(
+            format!("file {}", file.display()),
+            format!("the project cannot be remembered as trusted: {reason}"),
+            "a directory of the application that can be written",
+            "free the disk or give the user the permission to write there; the project is trusted until the application quits",
+        )
     }
 }
 
@@ -113,5 +216,41 @@ mod tests {
         assert!(!project.is_trusted());
         assert_eq!(updates.try_next().len(), 1);
         assert_eq!(*log.lock().unwrap(), ["trusted true", "trusted false"]);
+    }
+
+    #[test]
+    fn sec2_the_trusted_projects_are_remembered_outside_of_them() {
+        let dir = std::env::temp_dir().join(format!("webcyclone-trusted-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let file = dir.join("data/trusted-projects.toml");
+        let trusted = TrustedProjects::new(Some(file.clone()));
+        let (app, other) = (Path::new("/work/приложение 😀"), Path::new("/work/other"));
+        assert!(!trusted.contains(app).unwrap(), "no file trusts none");
+        trusted.add(app).unwrap();
+        trusted.add(app).unwrap();
+        // The next run of the application.
+        let again = TrustedProjects::new(Some(file.clone()));
+        assert!(again.contains(app).unwrap());
+        assert!(!again.contains(other).unwrap());
+        assert!(
+            !again.contains(Path::new("/work")).unwrap(),
+            "a parent is another project"
+        );
+        again.add(other).unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.starts_with("# The projects"), "{text}");
+        assert_eq!(text.matches("приложение").count(), 1, "{text}");
+        assert!(trusted.contains(other).unwrap());
+
+        std::fs::write(&file, "projects = 3").unwrap();
+        let error = trusted.contains(app).unwrap_err();
+        assert_eq!(error.code, "trust.unreadable-file");
+        let error = trusted.add(app).unwrap_err();
+        assert_eq!(error.code, "trust.unreadable-file");
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        let homeless = TrustedProjects::new(None);
+        assert!(!homeless.contains(app).unwrap());
+        assert_eq!(homeless.add(app).unwrap_err().code, "trust.unwritable-file");
     }
 }
