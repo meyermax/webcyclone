@@ -1,0 +1,292 @@
+//! UI-1: the default keymaps of the platforms and the list of the shortcuts of stage 2 that wait for their
+//! actions (`docs/plans/stage-2/keymap-pending.toml`). The registry is the one of the application.
+
+use std::{collections::BTreeSet, path::Path, sync::Arc};
+
+use gpui_kit::TestAppContext;
+use webcyclone_core::{
+    KeymapStore, Keys, Registry,
+    api::{commands::Command, keymap::Platform},
+    is_action, system_shortcuts,
+};
+use webcyclone_ui::GpuiRuntime;
+
+use crate::support::{HAS_THEMES, HAS_TREE, Profile, TOGGLE_THEME, TOGGLE_TREE};
+
+const PLATFORMS: [Platform; 3] = [Platform::Macos, Platform::Windows, Platform::Linux];
+
+/// Actions without a shortcut by default, and why.
+const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 5] = [
+    (
+        "ui.open-keymap-file",
+        &PLATFORMS,
+        "the source has no such action; the settings window has a button",
+    ),
+    (
+        "ui.open-settings-file",
+        &PLATFORMS,
+        "the same as the keymap file",
+    ),
+    (
+        "app.quit",
+        &[Platform::Windows, Platform::Linux],
+        "the system closes the last window with its own (docs/decisions/0018, question 21)",
+    ),
+    (
+        "editor.save",
+        &PLATFORMS,
+        "the keys of saving in the source save all documents: they are the ones of editor.save-all",
+    ),
+    (
+        "editor.keep-changes",
+        &PLATFORMS,
+        "the source has no such action; the bar of a conflict in the tab has a button",
+    ),
+];
+
+fn default_keymap(platform: Platform) -> toml::Table {
+    let name = match platform {
+        Platform::Macos => "default-macos.toml",
+        Platform::Windows | Platform::Linux => "default-windows-linux.toml",
+    };
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../core/keymaps")
+        .join(name);
+    let text = std::fs::read_to_string(path).unwrap();
+    text.parse().unwrap()
+}
+
+/// An entry of the list of shortcuts that wait for their actions.
+struct Pending {
+    command: String,
+    macos: Vec<String>,
+    windows_linux: Vec<String>,
+}
+
+impl Pending {
+    fn keys(&self, platform: Platform) -> &[String] {
+        match platform {
+            Platform::Macos => &self.macos,
+            Platform::Windows | Platform::Linux => &self.windows_linux,
+        }
+    }
+}
+
+fn pending() -> Vec<Pending> {
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/plans/stage-2/keymap-pending.toml");
+    let text = std::fs::read_to_string(path).unwrap();
+    let table: toml::Table = text.parse().unwrap();
+    let entries = table["actions"].as_array().unwrap().iter();
+    let texts = |entry: &toml::Value, name: &str| -> Vec<String> {
+        let list = entry[name]
+            .as_array()
+            .unwrap_or_else(|| panic!("{entry}: {name}"));
+        list.iter()
+            .map(|keys| keys.as_str().unwrap().to_owned())
+            .collect()
+    };
+    entries
+        .map(|entry| {
+            for name in ["title", "requirement", "source"] {
+                assert!(entry[name].is_str(), "{entry}: {name}");
+            }
+            assert!(entry["step"].is_integer(), "{entry}: step");
+            Pending {
+                command: entry["command"].as_str().unwrap().to_owned(),
+                macos: texts(entry, "macos"),
+                windows_linux: texts(entry, "windows-linux"),
+            }
+        })
+        .collect()
+}
+
+fn registry(cx: &TestAppContext) -> Registry {
+    Profile::new().start(cx).app.registry.clone()
+}
+
+/// The keymap of the application on another platform, without the file of the user.
+fn keymap_on(
+    platform: Platform,
+    registry: &Registry,
+    cx: &TestAppContext,
+) -> Arc<webcyclone_core::Keymap> {
+    let runtime = Arc::new(GpuiRuntime::new(cx.executor()));
+    KeymapStore::new(registry.clone(), runtime, platform, None).keymap()
+}
+
+/// Every binding of the default keymaps of all platforms runs an action of the registry: a command
+/// without required parameters. A binding of a command that is not there would wait silently.
+#[gpui_kit::test]
+fn ui1_every_binding_of_the_default_keymaps_runs_an_action_of_the_registry(
+    cx: &mut TestAppContext,
+) {
+    let registry = registry(cx);
+    for platform in PLATFORMS {
+        let default = default_keymap(platform);
+        let bindings = default["bindings"].as_array().unwrap();
+        assert!(bindings.len() >= 2, "{platform:?}");
+        for binding in bindings {
+            let command = binding["command"].as_str().unwrap();
+            let found = registry.find::<Command>(command);
+            let found =
+                found.unwrap_or_else(|| panic!("{platform:?}: {command} is not in the registry"));
+            assert!(
+                is_action(&found.value),
+                "{platform:?}: {command} has parameters"
+            );
+        }
+        let keymap = keymap_on(platform, &registry, cx);
+        assert_eq!(keymap.problems(), [], "{platform:?}");
+        assert_eq!(keymap.conflicts(), [], "{platform:?}");
+        assert_eq!(keymap.clashes(), [], "{platform:?}");
+    }
+}
+
+/// Every action of the registry has a shortcut on every platform, except the listed ones.
+#[gpui_kit::test]
+fn ui1_every_action_of_the_registry_has_a_shortcut_on_every_platform(cx: &mut TestAppContext) {
+    let registry = registry(cx);
+    let actions = registry.all::<Command>().into_iter();
+    let actions: Vec<_> = actions.filter(|entry| is_action(&entry.value)).collect();
+    let ids: BTreeSet<_> = actions
+        .iter()
+        .map(|entry| entry.value.id.as_str())
+        .collect();
+    for platform in PLATFORMS {
+        let keymap = keymap_on(platform, &registry, cx);
+        for id in &ids {
+            let without = WITHOUT_SHORTCUT.iter();
+            let mut without = without
+                .filter(|(command, platforms, _)| command == id && platforms.contains(&platform));
+            let shortcuts = keymap.shortcuts(id);
+            match without.next() {
+                Some((_, _, why)) => {
+                    assert_eq!(shortcuts, [], "{platform:?}: {id} has none: {why}")
+                }
+                None => assert!(!shortcuts.is_empty(), "{platform:?}: {id} has no shortcut"),
+            }
+        }
+    }
+    // The ones of the built-in plugins come with them.
+    let macos = keymap_on(Platform::Macos, &registry, cx);
+    let shown = |command: &str| {
+        macos
+            .shortcuts(command)
+            .iter()
+            .map(Keys::to_string)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(shown("ui.open-settings"), ["cmd-,"]);
+    // The editor is a part of the core: its keys are in the keymaps of the core (step 3).
+    assert_eq!(shown("editor.save-all"), ["cmd-s"]);
+    assert_eq!(shown("editor.close-tab"), ["cmd-w"]);
+    let windows = keymap_on(Platform::Windows, &registry, cx);
+    let keys: Vec<_> = [
+        "editor.save-all",
+        "editor.close-tab",
+        "editor.reload-from-disk",
+    ]
+    .into_iter()
+    .map(|command| windows.shortcuts(command)[0].to_string())
+    .collect();
+    assert_eq!(keys, ["ctrl-s", "ctrl-f4", "ctrl-alt-y"]);
+    if HAS_TREE {
+        assert_eq!(shown(TOGGLE_TREE), ["cmd-1"]);
+    }
+    if HAS_THEMES {
+        assert_eq!(shown(TOGGLE_THEME), ["ctrl-`"]);
+        let linux = keymap_on(Platform::Linux, &registry, cx);
+        let keys: Vec<_> = linux
+            .shortcuts(TOGGLE_THEME)
+            .iter()
+            .map(Keys::to_string)
+            .collect();
+        assert_eq!(keys, ["ctrl-`"]);
+    }
+    for (command, _, _) in WITHOUT_SHORTCUT {
+        assert!(ids.contains(command), "{command} is not an action any more");
+    }
+}
+
+/// The shortcuts of the actions of stage 2 that are not there yet: they parse on their platforms, and the
+/// test knows that their actions are not in the registry. When one comes, its shortcuts move into the
+/// keymap.
+#[gpui_kit::test]
+fn ui1_the_shortcuts_that_wait_for_their_actions_are_known(cx: &mut TestAppContext) {
+    let registry = registry(cx);
+    let pending = pending();
+    // Step 8 took the four actions of search.
+    assert!(pending.len() >= 76, "{}", pending.len());
+    let mut commands = BTreeSet::new();
+    for entry in &pending {
+        let command = &entry.command;
+        assert!(
+            commands.insert(command.clone()),
+            "{command} is twice in the list"
+        );
+        assert!(
+            registry.find::<Command>(command).is_none(),
+            "{command} is in the registry now: move its shortcuts from \
+             docs/plans/stage-2/keymap-pending.toml into the keymap (part B of step 11)"
+        );
+        for platform in [Platform::Macos, Platform::Windows] {
+            for text in entry.keys(platform) {
+                let keys = Keys::parse(text)
+                    .unwrap_or_else(|error| panic!("{command}: {text}: {error:?}"));
+                assert_eq!(
+                    keys.to_string(),
+                    *text,
+                    "{command}: written as the keymap prints it"
+                );
+            }
+        }
+    }
+    // Search Everywhere is a double tap of Shift on every platform (step 8).
+    for platform in PLATFORMS {
+        let keymap = keymap_on(platform, &registry, cx);
+        let keys = keymap.shortcuts("ui.search-everywhere");
+        let doubled = keys.iter().map(Keys::doubled_modifier);
+        assert_eq!(
+            doubled.collect::<Vec<_>>(),
+            [Some("shift")],
+            "NAV-6, {platform:?}"
+        );
+    }
+}
+
+/// Keys print as they parse: the default keymaps, the list that waits and the shortcuts of the systems.
+#[test]
+fn ui1_keys_are_printed_as_they_are_parsed() {
+    let mut texts: Vec<String> = Vec::new();
+    for platform in PLATFORMS {
+        let default = default_keymap(platform);
+        let bindings = default["bindings"].as_array().unwrap().iter();
+        texts.extend(bindings.map(|binding| binding["keys"].as_str().unwrap().to_owned()));
+        texts.extend(
+            system_shortcuts(platform)
+                .iter()
+                .map(|(keys, _)| keys.to_string()),
+        );
+    }
+    for entry in pending() {
+        texts.extend(entry.macos.into_iter().chain(entry.windows_linux));
+    }
+    assert!(texts.len() > 150, "{}", texts.len());
+    for text in texts {
+        let keys = Keys::parse(&text).unwrap_or_else(|error| panic!("{text}: {error:?}"));
+        let printed = keys.to_string();
+        assert_eq!(Keys::parse(&printed).unwrap(), keys, "{text}");
+    }
+}
+
+/// Decision 0004: the data name neither the products they resemble nor their vendor.
+#[test]
+fn ui1_the_list_that_waits_has_no_foreign_names() {
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/plans/stage-2/keymap-pending.toml");
+    let text = std::fs::read_to_string(path).unwrap().to_lowercase();
+    for name in ["intellij", "jetbrains", "webstorm"] {
+        assert!(!text.contains(name), "{name}");
+    }
+}

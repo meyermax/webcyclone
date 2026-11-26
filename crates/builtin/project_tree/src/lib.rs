@@ -1,7 +1,8 @@
 //! Built-in plugin: the project tree.
 //!
 //! Of our crates it depends only on `webcyclone-plugin-api` (AR-3): the tool window is the same
-//! declarative tree a third-party plugin gets, the files come from the service `project`.
+//! declarative tree a third-party plugin gets, the files come from the service `project`, and what changes
+//! on the disk comes as events of the project (ED-5).
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -15,8 +16,10 @@ use webcyclone_plugin_api::{
     errors::ApiError,
     icons::{ActionIcon, Icon},
     keymap::{KeyBinding, Platform},
+    listeners::ProjectListener,
     manifest::{Contribution, Manifest, StringResource},
-    project::{DirectoryEntry, EntryKind},
+    project::{ChangeKind, DirectoryEntry, EntryKind, ProjectEvent},
+    project_handler::ProjectHandler,
     tool_window_handler::ToolWindowHandler,
     tool_windows::{ContentKind, ListItem, Location, ToolWindow, ToolWindowEvent, TreeNode},
 };
@@ -36,7 +39,8 @@ pub fn plugin(host: Host) -> Plugin {
         manifest: manifest(),
         handlers: Handlers {
             command_handler: Some(tree.clone()),
-            tool_window_handler: Some(tree),
+            tool_window_handler: Some(tree.clone()),
+            project_handler: Some(tree),
             ..Handlers::default()
         },
     }
@@ -89,6 +93,7 @@ fn contributions() -> Vec<Contribution> {
             context: None,
         }
         .into(),
+        ProjectListener { file_changes: true }.into(),
     ]
 }
 
@@ -133,6 +138,12 @@ impl ProjectTree {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+/// The directory a file is in: the parent node, `None` for the root.
+fn parent(path: &str) -> Option<String> {
+    path.rsplit_once('/')
+        .map(|(directory, _)| directory.to_owned())
 }
 
 /// The id of a node is its path in the project.
@@ -189,6 +200,36 @@ impl ToolWindowHandler for ProjectTree {
 
     fn text(&self, window: String) -> BoxFuture<'_, Result<String, ApiError>> {
         Box::pin(async move { Err(unexpected("tool window", &window)) })
+    }
+}
+
+impl ProjectHandler for ProjectTree {
+    /// The directories whose entries came or went are read again; the others are not shown or did not
+    /// change.
+    fn event(&self, event: ProjectEvent) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async move {
+            let directories: BTreeSet<Option<String>> = match event {
+                ProjectEvent::FilesChanged(files) => files
+                    .into_iter()
+                    .filter(|file| file.kind != ChangeKind::Changed)
+                    .map(|file| parent(&file.path))
+                    .collect(),
+                ProjectEvent::Rescan(places) if places.is_empty() => BTreeSet::from([None]),
+                // A place may itself have come or gone.
+                ProjectEvent::Rescan(places) => places
+                    .iter()
+                    .flat_map(|place| [Some(place.clone()), parent(place)])
+                    .collect(),
+                ProjectEvent::TrustChanged(_) => BTreeSet::new(),
+            };
+            if directories.contains(&None) {
+                return self.host.tool_windows.refresh(WINDOW.into(), None);
+            }
+            for directory in directories {
+                self.host.tool_windows.refresh(WINDOW.into(), directory)?;
+            }
+            Ok(())
+        })
     }
 }
 

@@ -13,6 +13,7 @@ use crate::{
     api::keymap::KeyBinding,
     id::ContributionId,
     keymap::tests::{bind, binding, codes, command, list, register, registry, unbind},
+    settings::WATCH_INTERVAL,
     testing::{self, ManualRuntime},
 };
 
@@ -292,8 +293,8 @@ fn ui1_an_earlier_reading_does_not_replace_a_later_one() {
     let fixture = Fixture::new(registry());
     let inner = &fixture.store.0;
     let parsed = |keys| file::parse(&bind(keys, "a.one"), "x");
-    assert!(inner.use_file(2, parsed("cmd-2")));
-    assert!(!inner.use_file(1, parsed("cmd-1")));
+    assert!(inner.use_file(2, parsed("cmd-2"), None));
+    assert!(!inner.use_file(1, parsed("cmd-1"), None));
     inner.update();
     assert_eq!(fixture.list(), ["cmd-2 a.one"]);
 }
@@ -315,5 +316,56 @@ fn ar4_a_dropped_store_is_freed() {
     fixture.runtime.run();
     let store = Arc::downgrade(&fixture.store.0);
     drop(fixture);
+    assert!(store.upgrade().is_none());
+}
+
+/// UI-1: an edit of the keymap file counts without a restart; an edit with an error keeps the bindings and
+/// says what is wrong.
+#[test]
+fn ui1_a_change_of_the_file_on_the_disk_is_read_again() {
+    let mut fixture = Fixture::new(registry());
+    fixture.write(&bind("cmd-1", "a.one"));
+    fixture.reload().unwrap();
+    fixture.store.watch(WATCH_INTERVAL);
+    fixture.changed();
+    fixture.runtime.advance(WATCH_INTERVAL * 3);
+    assert_eq!(fixture.changed(), 0, "nothing changed");
+
+    fixture.write(&bind("cmd-2", "a.one"));
+    fixture.runtime.advance(WATCH_INTERVAL);
+    assert_eq!(fixture.list(), ["cmd-2 a.one"]);
+    assert_eq!(fixture.changed(), 1);
+
+    fixture.write("[[bindings]]\nkeys = \"cmd-\"\ncommand = \"a.one\"\n");
+    fixture.runtime.advance(WATCH_INTERVAL);
+    assert_eq!(
+        fixture.list(),
+        ["cmd-2 a.one"],
+        "the bindings in force stay"
+    );
+    assert_eq!(
+        codes(fixture.store.keymap().problems()),
+        ["keymap.invalid-keys"]
+    );
+    assert_eq!(fixture.changed(), 1, "the problems are a change");
+
+    std::fs::remove_file(fixture.directory.join("keymap.toml")).unwrap();
+    fixture.runtime.advance(WATCH_INTERVAL);
+    assert_eq!(fixture.list(), [""; 0]);
+    assert_eq!(fixture.store.keymap().problems(), []);
+}
+
+#[test]
+fn ui1_the_watch_waits_for_the_first_reading_and_ends_with_the_store() {
+    let fixture = Fixture::new(registry());
+    fixture.write(&bind("cmd-1", "a.one"));
+    fixture.store.watch(WATCH_INTERVAL);
+    fixture.runtime.advance(WATCH_INTERVAL * 2);
+    assert_eq!(fixture.list(), [""; 0], "nobody asked to read it");
+
+    let store = Arc::downgrade(&fixture.store.0);
+    let runtime = fixture.runtime.clone();
+    drop(fixture);
+    runtime.advance(WATCH_INTERVAL * 2);
     assert!(store.upgrade().is_none());
 }

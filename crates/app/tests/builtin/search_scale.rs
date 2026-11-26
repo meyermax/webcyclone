@@ -5,11 +5,11 @@
 //! `cargo test --release -p webcyclone-app --test builtin -- --ignored --nocapture search_scale`
 //!
 //! The project is made by the generator of the benchmark (`crates/app/benchmark/src/large_project.rs`) in
-//! a temporary directory and removed after the test.
+//! a temporary directory and removed after the test. The texts come from the service `documents` of the
+//! application and the changes of files from its watcher on the events of the system (step 3).
 
 use std::{
-    io::ErrorKind,
-    path::PathBuf,
+    path::Path,
     process::Command,
     sync::{Arc, mpsc},
     time::{Duration, Instant},
@@ -17,17 +17,20 @@ use std::{
 
 use gpui_kit::{BackgroundExecutor, ThreadedDispatcher};
 use webcyclone_core::{
-    Calls, CoreServices, LocalProject, NotConnected, Registry, Runtime as _, SearchResults,
-    SearchUpdate, TrustLevel,
+    Calls, CoreServices, LocalProject, NotConnected, ProjectWatcher, Registry, Runtime as _,
+    SearchResults, SearchUpdate, TrustLevel,
     api::{
         BoxFuture, Host,
-        documents::{ActiveEditor, Document, DocumentEdits, DocumentText, Documents},
         errors::ApiError,
         search::{SearchKind, SearchOptions, SearchTarget},
         settings::Settings,
         tool_windows::ToolWindows,
         values::Value,
     },
+};
+
+use webcyclone_core::documents::{
+    DiskChange, DocumentService, DocumentStore, EditorEdits, Editors,
 };
 
 use self::large_project::{Contents, FILES, QUERIES};
@@ -46,40 +49,16 @@ const MEMORY: f64 = 48.;
 /// Searches of each query.
 const RUNS: usize = 20;
 
-/// The texts of the files from the disk, in place of the service of step 3.
-struct DiskDocuments(PathBuf);
+/// Nothing is open: the service of documents reads the disk, as for a file that is not open.
+struct NoEditors;
 
-impl Documents for DiskDocuments {
-    fn open_documents(&self) -> Vec<Document> {
-        Vec::new()
-    }
-
-    fn active(&self) -> Option<ActiveEditor> {
-        None
-    }
-
-    fn text(&self, _: String) -> Option<DocumentText> {
-        None
-    }
-
-    fn read(&self, path: String) -> BoxFuture<'_, Result<String, ApiError>> {
-        let file = self.0.join(&path);
-        Box::pin(async move {
-            std::fs::read_to_string(file).map_err(|error| ApiError {
-                code: match error.kind() {
-                    ErrorKind::NotFound => "documents.not-found".into(),
-                    _ => "documents.unreadable".into(),
-                },
-                place: path,
-                message: error.to_string(),
-                expected: String::new(),
-                fix: String::new(),
-            })
-        })
-    }
-
-    fn apply(&self, _: Vec<DocumentEdits>) -> BoxFuture<'_, Result<(), ApiError>> {
-        unreachable!()
+impl Editors for NoEditors {
+    fn edit(
+        &self,
+        _: Vec<EditorEdits>,
+        _: Vec<DiskChange>,
+    ) -> BoxFuture<'static, Result<(), ApiError>> {
+        unreachable!("the search edits nothing")
     }
 }
 
@@ -112,28 +91,42 @@ struct Measured {
     runtime: Arc<GpuiRuntime>,
     search: SearchResults,
     registry: Registry,
+    /// The watcher of the project on the events of the system (step 3).
+    _watcher: ProjectWatcher,
 }
 
 impl Measured {
-    fn new(root: &std::path::Path) -> Self {
+    fn new(root: &Path) -> Self {
         let (measured, host) = Self::without_the_plugin(root);
         measured.register(host);
         measured
     }
 
     /// The core and its threads; the plugin comes with [`Measured::register`].
-    fn without_the_plugin(root: &std::path::Path) -> (Self, Host) {
+    fn without_the_plugin(root: &Path) -> (Self, Host) {
         let dispatcher = Arc::new(ThreadedDispatcher::new());
         let runtime = Arc::new(GpuiRuntime(BackgroundExecutor::new(dispatcher)));
         let registry = Registry::new();
         let calls = Calls::new(registry.clone(), runtime.clone());
         let project = LocalProject::new(root, runtime.clone()).unwrap();
         let shared: Arc<dyn webcyclone_core::Runtime> = runtime.clone();
-        let services = CoreServices::new(&calls, &shared, project.paths().clone());
+        let paths = project.paths().clone();
+        let services = CoreServices::new(&calls, &shared, paths.clone());
+        // The service of the application, as step 3 made it.
+        let documents = DocumentService::new(
+            DocumentStore::new(),
+            paths.clone(),
+            calls.clone(),
+            shared.clone(),
+            Arc::new(NoEditors),
+        );
+        let (watcher, watching) = ProjectWatcher::start(paths, calls.clone(), shared.clone());
+        let started = watching.recv_blocking().expect("the watcher answers");
+        started.expect("the system watches the project");
         let host = Host {
             search: Arc::new(services.search.clone()),
             background: Arc::new(services.background.clone()),
-            documents: Arc::new(DiskDocuments(root.to_owned())),
+            documents: Arc::new(documents),
             ..NotConnected::host(
                 Arc::new(calls.clone()),
                 Arc::new(Nothing),
@@ -145,6 +138,7 @@ impl Measured {
             runtime,
             search: services.search,
             registry,
+            _watcher: watcher,
         };
         (measured, host)
     }
@@ -194,6 +188,72 @@ impl Measured {
     }
 }
 
+impl Measured {
+    /// How long it took until a search by name finds the file, or `None` after `limit`.
+    fn until_found(&self, query: &str, path: &str, limit: Duration) -> Option<Duration> {
+        let started = Instant::now();
+        while started.elapsed() < limit {
+            let (_, _, found) = self.search(SearchKind::Files, query, 10);
+            if found.iter().any(|found| found == path) {
+                return Some(started.elapsed());
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        None
+    }
+
+    fn until_gone(&self, query: &str, path: &str, limit: Duration) -> Option<Duration> {
+        let started = Instant::now();
+        while started.elapsed() < limit {
+            let (_, _, found) = self.search(SearchKind::Files, query, 10);
+            if !found.iter().any(|found| found == path) {
+                return Some(started.elapsed());
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        None
+    }
+}
+
+/// How long the system and the watcher may take to tell about a change.
+const WATCHER: Duration = Duration::from_secs(5);
+
+/// NAV-6: the list follows the real watcher of the disk: a new file, a new `.gitignore`, a file that is
+/// removed. A small project, with the core of the measurement.
+#[test]
+fn nav6_the_list_follows_the_real_watcher_of_the_disk() {
+    let temporary = tempfile::tempdir().unwrap();
+    // The real path: the system names the files by it.
+    let root = temporary.path().canonicalize().unwrap();
+    for path in ["src/main.ts", "src/components/MainMenu.tsx", "README.md"] {
+        let file = root.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, "").unwrap();
+    }
+    let measured = Measured::new(&root);
+    let menu = "src/components/MainMenu.tsx";
+    assert!(
+        measured.until_found("MainMenu", menu, WATCHER).is_some(),
+        "the list"
+    );
+
+    std::fs::write(root.join("src/fresh-file.ts"), "").unwrap();
+    let came = measured.until_found("freshfile", "src/fresh-file.ts", WATCHER);
+    assert!(came.is_some(), "a new file is found");
+
+    std::fs::write(root.join(".gitignore"), "src/components/\n").unwrap();
+    assert!(
+        measured.until_gone("MainMenu", menu, WATCHER).is_some(),
+        "left out"
+    );
+
+    std::fs::remove_file(root.join("src/fresh-file.ts")).unwrap();
+    let gone = measured.until_gone("freshfile", "src/fresh-file.ts", WATCHER);
+    assert!(gone.is_some(), "a removed file is not found");
+    let stats = measured.registry.stats("search").unwrap();
+    assert_eq!(stats.errors, 0, "{:?}", stats.last_error);
+}
+
 /// The memory of this process: what the system says it takes, in MiB.
 fn footprint() -> f64 {
     let output = Command::new("/bin/ps")
@@ -232,6 +292,8 @@ fn nav6_search_scale_of_100_thousand_files() {
     let root = temporary.path().join("project");
     let started = Instant::now();
     let written = large_project::write(&root, Contents::Empty).unwrap();
+    // The real path: the system names the files by it.
+    let root = root.canonicalize().unwrap();
     println!(
         "project: {} files in {} directories, written in {}",
         written.files,
@@ -284,6 +346,15 @@ fn nav6_search_scale_of_100_thousand_files() {
         report(&format!("`{query}`: all of them"), end_times);
         medians.push((query, median));
     }
+    // A file that comes while the application works, through the watcher on the events of the system.
+    let fresh = "packages/app/src/fresh-file.ts";
+    std::fs::write(root.join(fresh), "").unwrap();
+    let came = measured.until_found("freshfile", fresh, WATCHER);
+    let came = came.expect("the new file is found");
+    println!(
+        "a new file is found {} after it is written",
+        milliseconds(came)
+    );
     let stats = measured.registry.stats("search").unwrap();
     assert_eq!(stats.errors, 0, "{:?}", stats.last_error);
     println!("memory after the searches: {:.1} MiB", footprint());
@@ -303,6 +374,7 @@ fn nav7_search_scale_of_text_in_100_thousand_files() {
     let temporary = tempfile::tempdir().unwrap();
     let root = temporary.path().join("project");
     large_project::write(&root, Contents::Lines).unwrap();
+    let root = root.canonicalize().unwrap();
     let measured = Measured::new(&root);
     let (_, built, _) = measured.search(SearchKind::Files, "\u{1}", 10);
     println!("list built: {}", milliseconds(built));

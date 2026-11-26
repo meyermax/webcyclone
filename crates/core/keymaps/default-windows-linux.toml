@@ -1,7 +1,8 @@
-# Default shortcuts of the commands of the core on Windows and Linux.
+# Default shortcuts of the commands of the core on Windows and Linux (UI-1).
 #
 # How to add one: docs/plans/stage-1/report-step-3.md. A plugin, a built-in one too, contributes the
-# shortcuts of its commands itself.
+# shortcuts of its commands itself. The shortcuts of the actions of stage 2 that are not in the registry
+# yet are in docs/plans/stage-2/keymap-pending.toml.
 #
 # `app.quit` has no shortcut here: the source has none, and the system closes the last window with
 # its own (Alt+F4).
@@ -10,3 +11,43 @@
 [[bindings]]
 command = "ui.find-action"
 keys = "ctrl-shift-a"
+
+# OpenIDEA, file.settings (see NOTICE).
+[[bindings]]
+command = "ui.open-settings"
+keys = "ctrl-alt-s"
+
+# OpenIDEA, file.save (see NOTICE): there these keys save all documents; a separate Save has none.
+[[bindings]]
+command = "editor.save-all"
+keys = "ctrl-s"
+
+# OpenIDEA, editor.closeTab (see NOTICE).
+[[bindings]]
+command = "editor.close-tab"
+keys = "ctrl-f4"
+
+# OpenIDEA, file.reloadFromDisk (see NOTICE).
+[[bindings]]
+command = "editor.reload-from-disk"
+keys = "ctrl-alt-y"
+
+# OpenIDEA, navigate.searchEverywhere (see NOTICE): a double tap of Shift (docs/decisions/0026).
+[[bindings]]
+command = "ui.search-everywhere"
+keys = "shift shift"
+
+# OpenIDEA, navigate.gotoFile (see NOTICE).
+[[bindings]]
+command = "ui.go-to-file"
+keys = "ctrl-shift-n"
+
+# OpenIDEA, navigate.gotoSymbol (see NOTICE).
+[[bindings]]
+command = "ui.go-to-symbol"
+keys = "ctrl-alt-shift-n"
+
+# OpenIDEA, find.inPath (see NOTICE).
+[[bindings]]
+command = "ui.find-in-files"
+keys = "ctrl-shift-f"

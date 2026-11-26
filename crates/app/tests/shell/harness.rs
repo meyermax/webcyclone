@@ -91,8 +91,19 @@ fn open_window(
     let (service, requests) = webcyclone_ui::tool_windows(registry.clone());
     let (ui, main_thread) = webcyclone_ui::plugin(registry.clone(), settings.clone());
     let files = Arc::new(LocalProject::new(&project, runtime.clone()).unwrap());
-    let (editor, tab_requests) = webcyclone_editor::plugin(files);
-    for plugin in [ui, editor, sample::plugin(sample.clone(), contributions)] {
+    let editor = webcyclone_editor::plugin(
+        files,
+        calls.clone(),
+        runtime.clone(),
+        settings.clone(),
+        messages.clone(),
+    );
+    let for_window = editor.window;
+    for plugin in [
+        ui,
+        editor.plugin,
+        sample::plugin(sample.clone(), contributions),
+    ] {
         registry.register(plugin, TrustLevel::BuiltIn).unwrap();
     }
     let keymap_file = Some(paths.keymap());
@@ -118,7 +129,7 @@ fn open_window(
     });
     let tabs = cx
         .update_window(window, |_, window, cx| {
-            EditorTabs::serve(tab_requests, &main_window, window, cx)
+            EditorTabs::serve(for_window, None, &main_window, window, cx)
         })
         .unwrap();
     let shell = Shell {

@@ -3,13 +3,14 @@
 use std::sync::Arc;
 
 use webcyclone_core::{
-    Registry, SettingsLayer, SettingsStore,
+    DOUBLE_TAP_INTERVAL_DEFAULT, DOUBLE_TAP_INTERVAL_SETTING, Registry, SettingsLayer,
+    SettingsStore,
     api::{
         BoxFuture, Handlers, Plugin, VERSION,
         command_handler::CommandHandler,
         commands::{Argument, Command, Parameter},
         errors::ApiError,
-        manifest::{Manifest, StringResource},
+        manifest::{Contribution, Manifest, StringResource},
         settings::Setting,
         themes::Theme,
         values::{Value, ValueKind},
@@ -28,6 +29,23 @@ pub const SELECT_THEME: &str = "ui.select-theme";
 
 /// Command that opens the palette with all actions.
 pub const FIND_ACTION: &str = "ui.find-action";
+
+/// Command that opens the settings window (UI-6).
+pub const OPEN_SETTINGS: &str = "ui.open-settings";
+
+/// Command that opens the keymap file of the user, and creates it if there is none (UI-1).
+pub const OPEN_KEYMAP_FILE: &str = "ui.open-keymap-file";
+
+/// Command that opens the settings file of the user, and creates it if there is none (UI-6).
+pub const OPEN_SETTINGS_FILE: &str = "ui.open-settings-file";
+
+/// The commands that the main thread does.
+const MAIN_THREAD: [&str; 4] = [
+    FIND_ACTION,
+    OPEN_SETTINGS,
+    OPEN_KEYMAP_FILE,
+    OPEN_SETTINGS_FILE,
+];
 
 const THEME: &str = "theme";
 
@@ -54,6 +72,14 @@ pub fn plugin(registry: Registry, settings: SettingsStore) -> (Plugin, MainThrea
                 choices: Vec::new(),
             }
             .into(),
+            Setting {
+                key: DOUBLE_TAP_INTERVAL_SETTING.into(),
+                kind: ValueKind::Integer,
+                default: DOUBLE_TAP_INTERVAL_DEFAULT.into(),
+                description_key: "settings.double_tap_interval".into(),
+                choices: Vec::new(),
+            }
+            .into(),
             Command {
                 id: SELECT_THEME.into(),
                 title_key: "commands.select_theme".into(),
@@ -72,6 +98,9 @@ pub fn plugin(registry: Registry, settings: SettingsStore) -> (Plugin, MainThrea
                 parameters: Vec::new(),
             }
             .into(),
+            action(OPEN_SETTINGS, "commands.open_settings"),
+            action(OPEN_KEYMAP_FILE, "commands.open_keymap_file"),
+            action(OPEN_SETTINGS_FILE, "commands.open_settings_file"),
         ]
         .into_iter()
         .chain(search::contributions())
@@ -128,8 +157,9 @@ impl CommandHandler for Ui {
         Box::pin(async move {
             match command.as_str() {
                 SELECT_THEME => self.select_theme(args).await,
-                FIND_ACTION => self.main_thread.run(command, args).await,
-                _ if search::is_command(&command) => self.main_thread.run(command, args).await,
+                command if MAIN_THREAD.contains(&command) || search::is_command(command) => {
+                    self.main_thread.run(command.to_owned(), args).await
+                }
                 _ => Err(error(
                     "ui.unknown-command",
                     format!("command {command}"),
@@ -140,6 +170,17 @@ impl CommandHandler for Ui {
             }
         })
     }
+}
+
+/// A command without parameters.
+fn action(id: &str, title_key: &str) -> Contribution {
+    Command {
+        id: id.into(),
+        title_key: title_key.into(),
+        condition: None,
+        parameters: Vec::new(),
+    }
+    .into()
 }
 
 fn error(code: &str, place: String, message: String, expected: &str, fix: &str) -> ApiError {

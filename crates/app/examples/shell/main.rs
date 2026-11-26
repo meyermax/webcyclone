@@ -55,13 +55,19 @@ fn start(is_bench: bool, cx: &mut App) -> Result<()> {
     };
     let settings = SettingsStore::new(calls.clone(), runtime.clone(), files);
     let (messages, message_requests) = webcyclone_ui::messages();
-    let runner = CommandRunner::new(calls.clone(), runtime.clone(), messages);
+    let runner = CommandRunner::new(calls.clone(), runtime.clone(), messages.clone());
     let (service, requests) = webcyclone_ui::tool_windows(registry.clone());
     let (ui, main_thread) = webcyclone_ui::plugin(registry.clone(), settings.clone());
     registry.register(ui, TrustLevel::BuiltIn)?;
     let files = Arc::new(LocalProject::new(&project, runtime.clone())?);
-    let (editor, tabs) = webcyclone_editor::plugin(files);
-    registry.register(editor, TrustLevel::BuiltIn)?;
+    let editor = webcyclone_editor::plugin(
+        files,
+        calls.clone(),
+        runtime.clone(),
+        settings.clone(),
+        messages,
+    );
+    registry.register(editor.plugin, TrustLevel::BuiltIn)?;
     let sample = Arc::new(sample::Sample::new(Arc::new(runner.clone())));
     registry.register(sample::plugin(sample.clone()), TrustLevel::ThirdParty)?;
 
@@ -83,7 +89,7 @@ fn start(is_bench: bool, cx: &mut App) -> Result<()> {
     }
     let (window, main_window) = open_main_window(project, services, cx)?;
     window.update(cx, |_, window, cx| {
-        EditorTabs::serve(tabs, &main_window, window, cx);
+        EditorTabs::serve(editor.window, None, &main_window, window, cx);
     })?;
 
     cx.spawn(async move |cx| {

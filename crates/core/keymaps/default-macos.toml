@@ -1,14 +1,55 @@
-# Default shortcuts of the commands of the core on macOS.
+# Default shortcuts of the commands of the core on macOS (UI-1).
 #
 # How to add one: docs/plans/stage-1/report-step-3.md. A plugin, a built-in one too, contributes the
-# shortcuts of its commands itself.
+# shortcuts of its commands itself. The shortcuts of the actions of stage 2 that are not in the registry
+# yet are in docs/plans/stage-2/keymap-pending.toml.
 
 # OpenIDEA, navigate.findAction (see NOTICE).
 [[bindings]]
 command = "ui.find-action"
 keys = "cmd-shift-a"
 
+# OpenIDEA, file.settings (see NOTICE).
+[[bindings]]
+command = "ui.open-settings"
+keys = "cmd-,"
+
 # The convention of the system.
 [[bindings]]
 command = "app.quit"
 keys = "cmd-q"
+
+# OpenIDEA, file.save (see NOTICE): there these keys save all documents; a separate Save has none.
+[[bindings]]
+command = "editor.save-all"
+keys = "cmd-s"
+
+# OpenIDEA, editor.closeTab (see NOTICE).
+[[bindings]]
+command = "editor.close-tab"
+keys = "cmd-w"
+
+# OpenIDEA, file.reloadFromDisk (see NOTICE).
+[[bindings]]
+command = "editor.reload-from-disk"
+keys = "alt-cmd-y"
+
+# OpenIDEA, navigate.searchEverywhere (see NOTICE): a double tap of Shift (docs/decisions/0026).
+[[bindings]]
+command = "ui.search-everywhere"
+keys = "shift shift"
+
+# OpenIDEA, navigate.gotoFile (see NOTICE).
+[[bindings]]
+command = "ui.go-to-file"
+keys = "cmd-shift-o"
+
+# OpenIDEA, navigate.gotoSymbol (see NOTICE).
+[[bindings]]
+command = "ui.go-to-symbol"
+keys = "alt-cmd-o"
+
+# OpenIDEA, find.inPath (see NOTICE).
+[[bindings]]
+command = "ui.find-in-files"
+keys = "cmd-shift-f"

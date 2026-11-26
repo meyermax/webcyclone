@@ -5,6 +5,7 @@ use std::{collections::BTreeMap, fmt, path::PathBuf};
 use super::{
     diagnostic::{Problem, SettingsDiagnostic, SettingsSeverity},
     document::{Contents, Entry, Found},
+    watch::Stamp,
 };
 use crate::{
     api::{
@@ -41,8 +42,11 @@ pub(super) struct Layer {
     pub(super) read_problem: Option<Problem>,
     /// Why the last change could not be written.
     pub(super) write_problem: Option<Problem>,
-    /// The values that are being written, each with the number of its change.
-    pub(super) pending: BTreeMap<String, (u64, Value)>,
+    /// The values that are being written, each with the number of its change. `None` is a value that is
+    /// being removed.
+    pub(super) pending: BTreeMap<String, (u64, Option<Value>)>,
+    /// What the file was when it was read or written last. `None` before that.
+    pub(super) stamp: Option<Stamp>,
 }
 
 impl Layer {
@@ -54,13 +58,15 @@ impl Layer {
             read_problem: None,
             write_problem: None,
             pending: BTreeMap::new(),
+            stamp: None,
         }
     }
 
     /// The value of the setting, unless it is not set here, has another kind or is not a choice.
     pub(super) fn value(&self, setting: &Setting) -> Option<Value> {
         let value = match self.pending.get(&setting.key) {
-            Some((_, value)) if value.kind() == setting.kind => Some(value.clone()),
+            Some((_, Some(value))) if value.kind() == setting.kind => Some(value.clone()),
+            Some((_, None)) => None,
             _ => self.contents.value(&setting.key, setting.kind),
         };
         value.filter(|value| is_choice(setting, value))

@@ -1,0 +1,627 @@
+//! A document: a file and its text, apart from the views that show it (`docs/decisions/0024`). A view
+//! knows its document; the document knows no view.
+//!
+//! The text and its history of undo are those of an [`EditorState`] of gpui-kit, which a view draws. The
+//! document keeps the version, the snapshot that plugins read, what the file on the disk is like and
+//! whether the text is the one on the disk.
+
+use std::{cmp::Reverse, ops::Range as Offsets, path::PathBuf, rc::Rc, sync::Arc};
+
+use gpui_kit::{
+    AppContext as _, Context, Entity, EntityInputHandler as _, EventEmitter, SharedString,
+    Subscription, Task, Window,
+    component::input::{EditorState, InputEditsEvent, InputEvent, Rope, TabSize},
+};
+use webcyclone_core::{
+    api::{
+        documents::{Document as DocumentRecord, DocumentChange, DocumentEvent, Indentation},
+        errors::ApiError,
+        text::TextEdit,
+    },
+    documents::{
+        OpenDocument, ReadFile, Stamp, disk,
+        editorconfig::Indent,
+        text_file::{self, Encoding, LineBreak},
+    },
+    language_of,
+};
+
+use crate::{
+    language,
+    rope::{self, RopeText},
+    services::Services,
+};
+
+/// What the background read of a file to open found.
+pub(crate) struct Opened {
+    pub name: String,
+    pub file: PathBuf,
+    pub read: ReadFile,
+    pub indent: Indent,
+    /// What `.editorconfig` says about the line breaks.
+    pub end_of_line: Option<LineBreak>,
+}
+
+/// The editor did not take edits from code: an input method composes text, or the ranges are not of its
+/// text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct NotTaken;
+
+/// What a document tells the window about itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DocumentUpdate {
+    /// The text changed; `by_undo` when the user took something back.
+    Changed { by_undo: bool },
+}
+
+/// How the text is written to the disk (UI-7 shows it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FileFormat {
+    pub encoding: Encoding,
+    /// The one every line break becomes when the file is written.
+    pub line_break: LineBreak,
+    /// Whether the file had other line breaks too when it was read.
+    pub mixed_line_breaks: bool,
+}
+
+/// The file as the document last saw it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum OnDisk {
+    File {
+        stamp: Stamp,
+        hash: u64,
+    },
+    /// It was deleted: the document stays, with changes that are not saved.
+    Deleted,
+}
+
+pub struct Document {
+    services: Rc<Services>,
+    name: String,
+    file: PathBuf,
+    language: &'static str,
+    editor: Entity<EditorState>,
+    version: u32,
+    /// The text of `version`: what plugins read.
+    text: Rope,
+    carriage_returns: usize,
+    format: FileFormat,
+    indent: Indent,
+    on_disk: OnDisk,
+    /// The text that is on the disk, as the editor has it.
+    saved: Rope,
+    saved_version: u32,
+    is_modified: bool,
+    /// What the disk has now, while the text has changes the user has to decide about.
+    conflict: Option<ReadFile>,
+    /// Edits made from code whose events of the editor are told already.
+    told: usize,
+    /// The user pressed undo: the next change takes something back.
+    undo_pressed: bool,
+    is_saving: bool,
+    save_again: bool,
+    /// Who waits for the next save.
+    waiting: Vec<async_channel::Sender<bool>>,
+    _subscriptions: [Subscription; 3],
+}
+
+impl EventEmitter<DocumentUpdate> for Document {}
+
+impl Document {
+    pub(crate) fn new(
+        services: Rc<Services>,
+        opened: Opened,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let Opened {
+            name,
+            file,
+            read,
+            indent,
+            end_of_line,
+        } = opened;
+        let format = FileFormat {
+            encoding: read.file.encoding,
+            line_break: read.file.line_break_to_write(end_of_line),
+            mixed_line_breaks: read.file.mixed_line_breaks,
+        };
+        let highlighted = language::language_of(&file);
+        let text: SharedString = read.file.text.into();
+        let editor = cx.new(|cx| {
+            EditorState::new(window, cx)
+                .language(highlighted)
+                .line_number(true)
+                .folding(true)
+                // Wrapping lays out every line of the file before the first frame
+                // (docs/plans/stage-0/report-bench.md).
+                .soft_wrap(false)
+                .tab_size(tab_size(indent))
+                .default_value(text)
+        });
+        let rope = editor.read(cx).text().clone();
+        let carriage_returns = rope::carriage_returns(&rope, 0..rope.len());
+        let subscriptions = [
+            cx.subscribe(&editor, Self::on_edits),
+            cx.subscribe_in(&editor, window, Self::on_input),
+            cx.observe(&editor, Self::on_editor),
+        ];
+        let version = services.store.next_version();
+        let this = Self {
+            language: language_of(&name),
+            services,
+            name,
+            file,
+            editor,
+            version,
+            saved: rope.clone(),
+            text: rope,
+            carriage_returns,
+            format,
+            indent,
+            on_disk: OnDisk::File {
+                stamp: read.stamp,
+                hash: read.hash,
+            },
+            saved_version: version,
+            is_modified: false,
+            conflict: None,
+            told: 0,
+            undo_pressed: false,
+            is_saving: false,
+            save_again: false,
+            waiting: Vec::new(),
+            _subscriptions: subscriptions,
+        };
+        this.publish();
+        this
+    }
+
+    /// How the documents name the file: relative to the root of the project, or absolute outside of it.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn file(&self) -> &PathBuf {
+        &self.file
+    }
+
+    /// The language of the contract (`documents.wit`), the value of the key `editor-language`.
+    pub fn language(&self) -> &'static str {
+        self.language
+    }
+
+    pub fn editor(&self) -> &Entity<EditorState> {
+        &self.editor
+    }
+
+    pub fn version(&self) -> u32 {
+        self.version
+    }
+
+    pub fn format(&self) -> FileFormat {
+        self.format
+    }
+
+    pub fn indentation(&self) -> Indentation {
+        self.indent.indentation
+    }
+
+    /// Whether the text is not the one on the disk, or the file is gone.
+    pub fn is_modified(&self) -> bool {
+        self.is_modified
+    }
+
+    /// Whether the file changed on the disk while the text had changes of the user.
+    pub fn has_conflict(&self) -> bool {
+        self.conflict.is_some()
+    }
+
+    pub fn is_deleted(&self) -> bool {
+        self.on_disk == OnDisk::Deleted
+    }
+
+    pub(crate) fn text(&self) -> &Rope {
+        &self.text
+    }
+
+    pub(crate) fn on_disk(&self) -> OnDisk {
+        self.on_disk
+    }
+
+    pub(crate) fn is_saving(&self) -> bool {
+        self.is_saving
+    }
+
+    /// The record of the contract.
+    pub(crate) fn record(&self) -> DocumentRecord {
+        DocumentRecord {
+            path: self.name.clone(),
+            language: self.language.into(),
+            version: self.version,
+            indentation: self.indent.indentation,
+        }
+    }
+
+    /// Whether an input method composes text in the editor: then it is not edited from code.
+    pub(crate) fn is_composing(&self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let editor = self.editor.clone();
+        editor.update(cx, |editor, cx| {
+            editor.marked_text_range(window, cx).is_some()
+        })
+    }
+
+    pub(crate) fn press_undo(&mut self) {
+        self.undo_pressed = true;
+    }
+
+    /// The user is here now: plugins learn it from `documents.active`.
+    pub(crate) fn activate(&self, cx: &mut Context<Self>) {
+        self.services.set_active(cx.weak_entity());
+        self.publish_selection(cx);
+    }
+
+    /// Puts the snapshot where plugins read it.
+    fn publish(&self) {
+        let has_carriage_return = self.carriage_returns > 0;
+        let text = RopeText::new(self.text.clone(), has_carriage_return);
+        self.services.store.put(OpenDocument {
+            document: self.record(),
+            text: Arc::new(text),
+            is_modified: self.is_modified,
+        });
+    }
+
+    fn publish_selection(&self, cx: &Context<Self>) {
+        if !self.services.is_active(cx.entity_id()) {
+            return;
+        }
+        let editor = self.editor.read(cx);
+        let Some((selection, reversed)) = editor.selected_ranges().into_iter().next() else {
+            return;
+        };
+        // Ahead of the snapshot for a moment while the editor tells its edits.
+        let text = editor.text().clone();
+        let text = Arc::new(RopeText::new(text, self.carriage_returns > 0));
+        let store = &self.services.store;
+        store.set_active(&self.name, selection, reversed, text);
+    }
+
+    fn on_editor(&mut self, _: Entity<EditorState>, cx: &mut Context<Self>) {
+        self.publish_selection(cx);
+    }
+
+    fn on_input(
+        &mut self,
+        _: &Entity<EditorState>,
+        event: &InputEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // GPUI tells it only in an active window: the tabs tell it too (`activate`).
+        if matches!(event, InputEvent::Focus) {
+            self.activate(cx);
+        }
+    }
+
+    /// Typing, pasting, undo: the edits of the editor become a change of the contract, with positions in
+    /// UTF-16 counted on the rope.
+    fn on_edits(
+        &mut self,
+        _: Entity<EditorState>,
+        event: &InputEditsEvent,
+        cx: &mut Context<Self>,
+    ) {
+        if self.told > 0 {
+            self.told -= 1;
+            return;
+        }
+        let Some((_, last)) = event.edits().last() else {
+            return;
+        };
+        let last = last.clone();
+        let mut before = self.text.clone();
+        let mut carriage_returns = self.carriage_returns;
+        let mut edits = Vec::new();
+        for (edit, after) in event.edits() {
+            if edit.old_end_byte > before.len() {
+                // Not the text this one knew: the whole of it is told anew.
+                let whole = rope::range(&self.text, 0..self.text.len(), self.carriage_returns > 0);
+                edits = vec![TextEdit::new(whole, last.to_string())];
+                carriage_returns = rope::carriage_returns(&last, 0..last.len());
+                break;
+            }
+            let (old, new) = rope::changed_part(&before, after, edit);
+            if !old.is_empty() || !new.is_empty() {
+                let range = rope::range(&before, old.clone(), carriage_returns > 0);
+                let new_text = after.slice(new.clone()).to_string();
+                carriage_returns -= rope::carriage_returns(&before, old);
+                carriage_returns += rope::carriage_returns(after, new);
+                edits.push(TextEdit::new(range, new_text));
+            }
+            before = after.clone();
+        }
+        self.carriage_returns = carriage_returns;
+        let by_undo = std::mem::take(&mut self.undo_pressed);
+        // Whoever types is here.
+        if !self.services.is_active(cx.entity_id()) {
+            self.services.set_active(cx.weak_entity());
+        }
+        if edits.is_empty() {
+            self.text = last;
+            return;
+        }
+        let change = self.commit(last, edits, cx);
+        self.services
+            .tell(self.language, DocumentEvent::Changed(change));
+        cx.emit(DocumentUpdate::Changed { by_undo });
+    }
+
+    /// A new version of the text, in the snapshot before anybody hears of it.
+    fn commit(
+        &mut self,
+        text: Rope,
+        edits: Vec<TextEdit>,
+        cx: &mut Context<Self>,
+    ) -> DocumentChange {
+        let previous_version = self.version;
+        self.version = self.services.store.next_version();
+        self.text = text;
+        self.update_modified();
+        self.publish();
+        cx.notify();
+        DocumentChange {
+            path: self.name.clone(),
+            previous_version,
+            version: self.version,
+            edits: Some(edits),
+        }
+    }
+
+    fn update_modified(&mut self) {
+        let is_saved = self.version == self.saved_version
+            || (self.text.len() == self.saved.len() && self.text == self.saved);
+        if is_saved {
+            self.saved_version = self.version;
+        }
+        let is_modified = self.on_disk == OnDisk::Deleted || !is_saved;
+        if is_modified != self.is_modified {
+            self.is_modified = is_modified;
+            self.publish();
+        }
+    }
+
+    /// Edits made by code: one step of undo; the cursors and the view stay on their text. `in_sequence`
+    /// tells them as the event `changed` does; without it they are counted here. The change is returned
+    /// for the caller to tell, `None` when the text is the same; the error is that the editor did not take
+    /// the edits.
+    pub(crate) fn edit(
+        &mut self,
+        edits: Vec<(Offsets<usize>, String)>,
+        in_sequence: Option<Vec<TextEdit>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<Option<DocumentChange>, NotTaken> {
+        if edits.is_empty() {
+            return Ok(None);
+        }
+        let in_sequence = in_sequence.unwrap_or_else(|| self.in_sequence(&edits));
+        let editor = self.editor.clone();
+        let applied = editor.update(cx, |editor, cx| editor.apply_edits(edits, window, cx));
+        if !applied {
+            return Err(NotTaken);
+        }
+        let text = self.editor.read(cx).text().clone();
+        if text.len() == self.text.len() && text == self.text {
+            // Its event, if any, has nothing to tell.
+            return Ok(None);
+        }
+        self.told += 1;
+        self.carriage_returns = rope::carriage_returns(&text, 0..text.len());
+        Ok(Some(self.commit(text, in_sequence, cx)))
+    }
+
+    /// Edits whose ranges do not start at the same place, one after another: from the end, so that an
+    /// edit does not move the ones before it.
+    fn in_sequence(&self, edits: &[(Offsets<usize>, String)]) -> Vec<TextEdit> {
+        let mut sorted: Vec<_> = edits.iter().collect();
+        sorted.sort_by_key(|(offsets, _)| Reverse(offsets.start));
+        let has_carriage_return = self.carriage_returns > 0;
+        let edits = sorted.into_iter().map(|(offsets, new_text)| {
+            let range = rope::range(&self.text, offsets.clone(), has_carriage_return);
+            TextEdit::new(range, new_text.clone())
+        });
+        edits.collect()
+    }
+
+    /// The text of the disk replaces the text, by the edits that make one of the other; one step of undo.
+    /// `None` if the editor did not take them.
+    pub(crate) fn reload(
+        &mut self,
+        read: ReadFile,
+        edits: Vec<(Offsets<usize>, String)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<Option<DocumentChange>, NotTaken> {
+        let change = self.edit(edits, None, window, cx)?;
+        self.format.encoding = read.file.encoding;
+        if let (Some(line_break), false) = (read.file.line_break, read.file.mixed_line_breaks) {
+            self.format.line_break = line_break;
+        }
+        self.format.mixed_line_breaks = read.file.mixed_line_breaks;
+        self.on_disk = OnDisk::File {
+            stamp: read.stamp,
+            hash: read.hash,
+        };
+        self.conflict = None;
+        self.saved = self.text.clone();
+        self.saved_version = self.version;
+        self.update_modified();
+        self.publish();
+        cx.notify();
+        Ok(change)
+    }
+
+    /// The disk has another text while this one has changes of the user.
+    pub(crate) fn set_conflict(&mut self, read: ReadFile, cx: &mut Context<Self>) {
+        self.conflict = Some(read);
+        cx.notify();
+    }
+
+    pub(crate) fn take_conflict(&mut self, cx: &mut Context<Self>) -> Option<ReadFile> {
+        let conflict = self.conflict.take();
+        cx.notify();
+        conflict
+    }
+
+    /// The user keeps the text: saving writes it over what the disk has.
+    pub(crate) fn keep_changes(&mut self, cx: &mut Context<Self>) {
+        if let Some(read) = self.conflict.take() {
+            self.on_disk = OnDisk::File {
+                stamp: read.stamp,
+                hash: read.hash,
+            };
+            cx.notify();
+        }
+    }
+
+    /// The file is gone from the disk.
+    pub(crate) fn set_deleted(&mut self, cx: &mut Context<Self>) {
+        self.on_disk = OnDisk::Deleted;
+        self.conflict = None;
+        self.update_modified();
+        self.publish();
+        cx.notify();
+    }
+
+    /// The disk has the same content with another stamp: written again by somebody, or by us.
+    pub(crate) fn set_stamp(&mut self, stamp: Stamp, cx: &mut Context<Self>) {
+        if let OnDisk::File { hash, .. } = self.on_disk {
+            self.on_disk = OnDisk::File { stamp, hash };
+        }
+        cx.notify();
+    }
+
+    /// The file has another name now: the document is closed and opened again under it. Returns the
+    /// language it had.
+    pub(crate) fn rename(
+        &mut self,
+        name: String,
+        file: PathBuf,
+        cx: &mut Context<Self>,
+    ) -> &'static str {
+        let language = self.language;
+        self.services.store.remove(&self.name);
+        self.name = name;
+        self.file = file;
+        self.language = language_of(&self.name);
+        self.version = self.services.store.next_version();
+        if !self.is_modified {
+            self.saved_version = self.version;
+        }
+        self.publish();
+        cx.notify();
+        language
+    }
+
+    /// `.editorconfig` says another thing now. Returns whether the indentation changed.
+    pub(crate) fn set_indent(&mut self, indent: Indent, cx: &mut Context<Self>) -> bool {
+        if indent == self.indent {
+            return false;
+        }
+        let changed = indent.indentation != self.indent.indentation;
+        self.indent = indent;
+        self.editor
+            .update(cx, |editor, cx| editor.set_tab_size(tab_size(indent), cx));
+        self.publish();
+        cx.notify();
+        changed
+    }
+
+    /// Writes the text to the disk in the background. The task ends when it is written, with whether it
+    /// was; the error is shown to the user. Nothing is written when the text is the one on the disk.
+    pub(crate) fn save(&mut self, cx: &mut Context<Self>) -> Task<bool> {
+        let (answer, answers) = async_channel::bounded(1);
+        self.waiting.push(answer);
+        match self.is_saving {
+            // After the one that writes now, which may have an older text.
+            true => self.save_again = true,
+            false => self.start_saving(cx),
+        }
+        cx.spawn(async move |_, _| answers.recv().await.unwrap_or(false))
+    }
+
+    fn start_saving(&mut self, cx: &mut Context<Self>) {
+        let waiting = std::mem::take(&mut self.waiting);
+        if !self.is_modified {
+            for answer in waiting {
+                let _ = answer.try_send(true);
+            }
+            return;
+        }
+        self.is_saving = true;
+        let text = self.text.clone();
+        let version = self.version;
+        let format = self.format;
+        let (file, name) = (self.file.clone(), self.name.clone());
+        let writing = cx.background_spawn(async move {
+            let bytes = text_file::encode(&text.to_string(), format.encoding, format.line_break);
+            let hash = disk::hash(&bytes);
+            disk::write(&file, &bytes, &name).map(|stamp| (stamp, hash, text))
+        });
+        cx.spawn(async move |this, cx| {
+            let written = writing.await;
+            let saved = this.update(cx, |this, cx| this.saved(written, version, cx));
+            let saved = saved.unwrap_or(false);
+            for answer in waiting {
+                // Nobody may be waiting.
+                let _ = answer.try_send(saved);
+            }
+        })
+        .detach();
+    }
+
+    fn saved(
+        &mut self,
+        written: Result<(Stamp, u64, Rope), ApiError>,
+        version: u32,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.is_saving = false;
+        let saved = match written {
+            Ok((stamp, hash, text)) => {
+                self.on_disk = OnDisk::File { stamp, hash };
+                self.conflict = None;
+                self.saved = text;
+                self.saved_version = version;
+                self.update_modified();
+                self.publish();
+                let mut record = self.record();
+                record.version = version;
+                self.services
+                    .tell(self.language, DocumentEvent::Saved(record));
+                true
+            }
+            Err(error) => {
+                self.services.messages.command_failed(error);
+                false
+            }
+        };
+        if std::mem::take(&mut self.save_again) {
+            self.start_saving(cx);
+        }
+        cx.notify();
+        saved
+    }
+}
+
+fn tab_size(indent: Indent) -> TabSize {
+    let size = match indent.indentation.tabs {
+        true => indent.tab_width,
+        false => indent.indentation.size,
+    };
+    TabSize {
+        tab_size: usize::try_from(size.max(1)).unwrap_or(4),
+        hard_tabs: indent.indentation.tabs,
+    }
+}

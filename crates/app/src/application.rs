@@ -10,20 +10,23 @@ use std::{
 
 use async_channel::Receiver;
 use gpui_kit::{
-    AnyWindowHandle, App, Entity, QuitMode, Result, Window, application, assets::Assets,
+    AnyWindowHandle, App, Entity, QuitMode, Result, WeakEntity, Window, application, assets::Assets,
 };
 use rust_i18n::t;
 use webcyclone_core::{
     Calls, CoreServices, ErrorCode, KeymapStore, LocalProject, NotConnected, Paths, ProjectTrust,
-    Registry, Runtime, SettingsFiles, SettingsSeverity, SettingsStore, TrustLevel,
+    ProjectWatcher, Registry, Runtime, SettingsFiles, SettingsSeverity, SettingsStore, TrustLevel,
+    WATCH_INTERVAL,
     api::{Host, errors::ApiError},
     current_platform,
+    documents::DocumentService,
 };
 use webcyclone_editor::EditorTabs;
 use webcyclone_ui::{
     GpuiRuntime, MainWindow, MainWindowServices, Messages, SearchServices,
     commands::{self, CommandRunner},
     connect_search, follow_theme, open_main_window,
+    settings_window::{self, OpenFile, SettingsWindowServices},
 };
 
 use crate::{
@@ -42,6 +45,12 @@ pub struct Startup {
     /// Registers the plugins that are not a part of the core; returns the errors of the ones that could
     /// not be registered.
     pub register_plugins: fn(&Registry, &Host) -> Vec<ApiError>,
+    /// Whether the system tells the application about the changes of the files of the project. Without
+    /// it only [`ProjectWatcher::saw`] does: for tests on the executor of GPUI, whose order of tasks a
+    /// thread of the system would break.
+    pub watch_the_disk: bool,
+    /// Opens a file of the user, such as the keymap file, for editing.
+    pub open_file: OpenFile,
 }
 
 impl Startup {
@@ -51,6 +60,9 @@ impl Startup {
             project,
             paths: Paths::of_user(),
             register_plugins: register_builtin_plugins,
+            watch_the_disk: true,
+            // The editor opens only the files of the project so far (docs/decisions/0026).
+            open_file: Rc::new(|path, _, cx| cx.open_with_system(path)),
         }
     }
 }
@@ -66,6 +78,10 @@ pub struct Application {
     pub runner: CommandRunner,
     pub services: CoreServices,
     pub trust: ProjectTrust,
+    /// The service `documents` (PL-7).
+    pub documents: DocumentService,
+    /// The one watcher of the directory of the project (ED-5, PL-6).
+    pub watcher: ProjectWatcher,
     /// Closed when the files of the user are read for the first time, also if there was something wrong
     /// with them. Nothing is sent.
     pub configuration_read: Receiver<()>,
@@ -118,6 +134,8 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         project,
         paths,
         register_plugins,
+        watch_the_disk,
+        open_file,
     } = startup;
     gpui_kit::init(cx);
     webcyclone_ui::init(cx);
@@ -131,6 +149,7 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
     let project = Arc::new(project);
     let root = project.resolve("")?;
     let services = CoreServices::new(&calls, &runtime, project.paths().clone());
+    let project_paths = project.paths().clone();
     let paths_of_project = project.paths().clone();
     runtime.spawn(Box::pin(async move { paths_of_project.find_real_root() }));
 
@@ -146,9 +165,16 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
     let (tool_windows, tool_window_requests) = webcyclone_ui::tool_windows(registry.clone());
 
     let (ui, main_thread) = webcyclone_ui::plugin(registry.clone(), settings.clone());
-    let (editor, tabs) = webcyclone_editor::plugin(project.clone());
+    let editor = webcyclone_editor::plugin(
+        project.clone(),
+        calls.clone(),
+        runtime.clone(),
+        settings.clone(),
+        messages.clone(),
+    );
+    let documents = editor.documents.clone();
     let (app, quit_requests) = plugin::plugin();
-    for plugin in [ui, editor, app] {
+    for plugin in [ui, editor.plugin, app] {
         problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     }
     let host = Host {
@@ -161,8 +187,8 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         status_bar: Arc::new(services.status_items.clone()),
         notifications: Arc::new(services.notifications.clone()),
         background: Arc::new(services.background.clone()),
-        // Steps 3 and 6 of stage 2 connect these (docs/plans/stage-2/api-guide.md).
-        documents: Arc::new(NotConnected),
+        documents: Arc::new(documents.clone()),
+        // Step 6 of stage 2 connects these (docs/plans/stage-2/api-guide.md).
         processes: Arc::new(NotConnected),
         downloads: Arc::new(NotConnected),
     };
@@ -183,9 +209,26 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         keymap_file,
     );
     commands::init(runner.clone(), keymap.clone(), cx);
+    // The keymap and the settings: step 11 of stage 2 (docs/decisions/0026).
+    let settings_window = SettingsWindowServices {
+        registry: registry.clone(),
+        settings: settings.clone(),
+        keymap: keymap.clone(),
+        runner: runner.clone(),
+        messages: messages.clone(),
+        open_file,
+    };
+    keymap_and_settings(settings_window, cx);
     let set_appearance = |appearance, cx: &App| cx.set_window_appearance(Some(appearance));
     follow_theme(registry.clone(), settings.clone(), set_appearance, cx);
-    quit_when_asked(quit, cx);
+    let (watcher, watching) = match watch_the_disk {
+        true => ProjectWatcher::start(project_paths, calls.clone(), runtime.clone()),
+        false => {
+            let watcher =
+                ProjectWatcher::without_system(project_paths, calls.clone(), runtime.clone());
+            (watcher, async_channel::bounded(1).1)
+        }
+    };
 
     let window_services = MainWindowServices {
         registry: registry.clone(),
@@ -201,12 +244,23 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         opened.map_err(|error| error.context(t!("application.no_window").into_owned()))?;
     let tabs = window.update(cx, |_, window, cx| {
         commands::serve(quit_requests, window, cx);
-        EditorTabs::serve(tabs, &main_window, window, cx)
+        EditorTabs::serve(editor.window, Some(&watcher), &main_window, window, cx)
     })?;
+    quit_when_asked(quit, tabs.downgrade(), cx);
 
     messages.not_used(problems);
+    let about_watching = messages.clone();
+    runtime.spawn(Box::pin(async move {
+        if let Ok(Err(error)) = watching.recv().await {
+            about_watching.not_used(vec![error]);
+        }
+    }));
     let project_checked = check_project(root, &messages, runtime.as_ref());
     let configuration_read = read_configuration(&settings, &keymap, &messages, runtime.as_ref());
+    let read = &configuration_read;
+    follow_files_of_user(&settings, &keymap, &messages, read, runtime.as_ref());
+    settings.watch(WATCH_INTERVAL);
+    keymap.watch(WATCH_INTERVAL);
     Ok(Application {
         window,
         main_window,
@@ -217,17 +271,31 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         runner,
         services,
         trust,
+        documents,
+        watcher,
         configuration_read,
         project_checked,
     })
 }
 
-fn quit_when_asked(quit: impl Fn(&App) + 'static, cx: &mut App) {
+/// The documents with changes are saved first, if they save themselves (ED-5).
+fn quit_when_asked(quit: impl Fn(&App) + 'static, tabs: WeakEntity<EditorTabs>, cx: &mut App) {
     let quit = Rc::new(quit);
     let command = {
         let quit = quit.clone();
         move |_, _: &mut Window, cx: &mut App| {
-            quit(cx);
+            let saving = tabs.update(cx, |tabs, cx| tabs.save_before_quitting(cx));
+            match saving.ok().flatten() {
+                Some(saving) => {
+                    let quit = quit.clone();
+                    cx.spawn(async move |cx| {
+                        saving.await;
+                        cx.update(|cx| quit(cx));
+                    })
+                    .detach();
+                }
+                None => quit(cx),
+            }
             Ok(())
         }
     };
@@ -238,6 +306,57 @@ fn quit_when_asked(quit: impl Fn(&App) + 'static, cx: &mut App) {
         }
     })
     .detach();
+}
+
+/// The double taps of modifiers and the settings window. Before the window: the recognizer watches every
+/// window that is opened after it.
+fn keymap_and_settings(services: SettingsWindowServices, cx: &mut App) {
+    webcyclone_ui::double_tap::init(services.settings.clone(), cx);
+    settings_window::init(services, cx);
+}
+
+/// Says what is wrong with a file of the user whenever that changes after the first reading, which has a
+/// message of its own (`read_configuration`). The same errors are not said twice.
+fn follow_files_of_user(
+    settings: &SettingsStore,
+    keymap: &KeymapStore,
+    messages: &Messages,
+    first_read: &Receiver<()>,
+    runtime: &dyn Runtime,
+) {
+    let errors_of = |settings: &SettingsStore| -> Vec<ApiError> {
+        let diagnostics = settings.diagnostics().into_iter();
+        let wrong = diagnostics.filter(|found| found.severity == SettingsSeverity::Error);
+        wrong.map(|found| found.error).collect()
+    };
+    // Before the first reading ends, so that nothing after it is missed.
+    let mut files = settings.subscribe_files();
+    let (settings, about_settings, read) = (settings.clone(), messages.clone(), first_read.clone());
+    runtime.spawn(Box::pin(async move {
+        // Nothing is ever sent: the channel is closed.
+        let _ = read.recv().await;
+        let mut said = errors_of(&settings);
+        while files.next().await.is_some() {
+            let errors = errors_of(&settings);
+            if errors != said {
+                about_settings.not_used(errors.clone());
+                said = errors;
+            }
+        }
+    }));
+    let mut changes = keymap.subscribe();
+    let (keymap, messages, read) = (keymap.clone(), messages.clone(), first_read.clone());
+    runtime.spawn(Box::pin(async move {
+        let _ = read.recv().await;
+        let mut said = keymap.keymap().problems().to_vec();
+        while changes.next().await.is_some() {
+            let problems = keymap.keymap().problems().to_vec();
+            if problems != said {
+                messages.not_used(problems.clone());
+                said = problems;
+            }
+        }
+    }));
 }
 
 /// Reads the files of the user for the first time and says what is wrong with them. Each one on its

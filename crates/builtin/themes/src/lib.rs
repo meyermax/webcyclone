@@ -10,6 +10,7 @@ use webcyclone_plugin_api::{
     command_handler::CommandHandler,
     commands::{Argument, Command},
     errors::ApiError,
+    keymap::KeyBinding,
     manifest::{Contribution, Manifest, StringResource},
     themes::{Appearance, Theme},
     values::Value,
@@ -71,6 +72,14 @@ fn contributions() -> Vec<Contribution> {
             title_key: "commands.toggle".into(),
             condition: None,
             parameters: Vec::new(),
+        }
+        .into(),
+        // OpenIDEA, view.quickSwitchScheme: the same keys on every platform (UI-1).
+        KeyBinding {
+            command: TOGGLE.into(),
+            keys: "ctrl-`".into(),
+            platforms: Vec::new(),
+            context: None,
         }
         .into(),
     ]

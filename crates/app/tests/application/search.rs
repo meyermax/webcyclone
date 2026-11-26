@@ -1,26 +1,24 @@
 //! Search Everywhere (NAV-6) and Find in Files (NAV-7) in the application in a headless window: the
 //! commands of the core open the palettes, the plugin `search` answers, Enter opens what was found.
 //!
-//! The service `documents` comes with step 3 of stage 2; until then the tests give the plugin and the
-//! preview the files of the project through [`DiskDocuments`].
+//! The plugin, the palettes and the preview work with the service `documents` of the application (step 3):
+//! what is not saved is searched and shown, the watcher of the project keeps the list of files.
 
-use std::{io::ErrorKind, path::PathBuf, sync::Arc};
+use std::sync::Arc;
 
 use gpui_kit::{
     Role, TestAppContext,
     test::{ElementSnapshot, TestWindowExt as _},
 };
-use webcyclone_app::{Startup, register_builtin_plugins};
 use webcyclone_core::{
-    Registry, SearchResults, TrustLevel,
+    SearchResults, TrustLevel,
     api::{
-        BoxFuture, Handlers, Host, Plugin,
+        BoxFuture, Handlers, Plugin,
         commands::Argument,
-        documents::{ActiveEditor, Document, DocumentEdits, DocumentText, Documents},
+        documents::Documents as _,
         errors::ApiError,
         languages::Location,
         manifest::{Manifest, StringResource},
-        project::Project,
         search::{
             CommandTarget, Search as _, SearchKind, SearchQuery, SearchResult, SearchSource,
             SearchTarget,
@@ -30,70 +28,14 @@ use webcyclone_core::{
     },
 };
 use webcyclone_ui::{
-    FIND_ACTION_ID, SearchServices, connect_search,
+    FIND_ACTION_ID,
     search::{
-        FIND_IN_FILES, FIND_IN_FILES_ID, GO_TO_SYMBOL, PREVIEW_ID, SEARCH_EVERYWHERE,
+        FIND_IN_FILES, FIND_IN_FILES_ID, GO_TO_FILE, GO_TO_SYMBOL, PREVIEW_ID, SEARCH_EVERYWHERE,
         SEARCH_EVERYWHERE_ID, SEARCH_NOTE_ID, STATUS_ID, Tab, inspect,
     },
 };
 
 use crate::support::{Profile, Running, user_binding};
-
-/// The files of the project, as the plugin reads them from the disk.
-enum DiskDocuments {
-    Project(Arc<dyn Project>),
-    Root(PathBuf),
-}
-
-impl Documents for DiskDocuments {
-    fn open_documents(&self) -> Vec<Document> {
-        Vec::new()
-    }
-
-    fn active(&self) -> Option<ActiveEditor> {
-        None
-    }
-
-    fn text(&self, _: String) -> Option<DocumentText> {
-        None
-    }
-
-    fn read(&self, path: String) -> BoxFuture<'_, Result<String, ApiError>> {
-        Box::pin(async move {
-            let root = match self {
-                Self::Project(project) => PathBuf::from(project.root().await),
-                Self::Root(root) => root.clone(),
-            };
-            std::fs::read_to_string(root.join(&path)).map_err(|error| {
-                let code = match error.kind() {
-                    ErrorKind::NotFound => "documents.not-found",
-                    ErrorKind::InvalidData => "documents.not-text",
-                    _ => "documents.unreadable",
-                };
-                ApiError {
-                    code: code.into(),
-                    place: path,
-                    message: error.to_string(),
-                    expected: String::new(),
-                    fix: String::new(),
-                }
-            })
-        })
-    }
-
-    fn apply(&self, _: Vec<DocumentEdits>) -> BoxFuture<'_, Result<(), ApiError>> {
-        unreachable!("nothing is edited")
-    }
-}
-
-/// The plugins of the build, which read the files of the project from the disk.
-fn with_disk(registry: &Registry, host: &Host) -> Vec<ApiError> {
-    let host = Host {
-        documents: Arc::new(DiskDocuments::Project(host.project.clone())),
-        ..host.clone()
-    };
-    register_builtin_plugins(registry, &host)
-}
 
 const FILES: &[(&str, &str)] = &[
     (
@@ -115,7 +57,8 @@ const FILES: &[(&str, &str)] = &[
 /// A line far down a file.
 const FAR: u32 = 250;
 
-/// The application with the files, and with the documents from the disk for the search and the preview.
+/// The application with the files. The plugin and the preview read them through the service `documents` of
+/// the application (step 3).
 fn start(profile: &std::rc::Rc<Profile>, cx: &TestAppContext) -> Running {
     let long: String = (0..300)
         .map(|line| match line == FAR {
@@ -129,18 +72,7 @@ fn start(profile: &std::rc::Rc<Profile>, cx: &TestAppContext) -> Running {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     }
-    let startup = Startup {
-        register_plugins: with_disk,
-        ..profile.startup()
-    };
-    let running = profile.start_with(startup, cx);
-    let search = running.app.services.search.clone();
-    let root = profile.project().to_owned();
-    running.update(|_, cx| {
-        let documents = Arc::new(DiskDocuments::Root(root));
-        connect_search(SearchServices { search, documents }, cx);
-    });
-    running
+    profile.start(cx)
 }
 
 /// The rows of a palette that are seen.
@@ -233,6 +165,25 @@ fn nav6_a_file_is_found_by_its_name_and_enter_opens_it(cx: &mut TestAppContext) 
     assert!(!rows(&running, SEARCH_EVERYWHERE_ID).contains(&"main.js".to_owned()));
 }
 
+/// The default keymaps of both platforms open Search Everywhere with a double tap of Shift (NAV-6), in the
+/// editor too; a double tap while it is open goes back to the tab with everything.
+#[gpui_kit::test]
+fn nav6_a_double_shift_opens_search_everywhere(cx: &mut TestAppContext) {
+    let running = Profile::new().start(cx);
+    running.tap_twice("shift");
+    assert_eq!(tab(&running), Some(Tab::All));
+    running.press("tab");
+    assert_eq!(tab(&running), Some(Tab::Files));
+    running.tap_twice("shift");
+    assert_eq!(tab(&running), Some(Tab::All));
+    running.press("escape");
+    assert_eq!(tab(&running), None);
+    running.open_file("src/main.ts");
+    running.tap_twice("shift");
+    assert_eq!(tab(&running), Some(Tab::All));
+    assert_eq!(running.messages(), [""; 0]);
+}
+
 /// Tab and Shift+Tab go through the tabs, the query stays. The command of a tab opens the palette there;
 /// when it is open, it goes there.
 #[gpui_kit::test]
@@ -290,11 +241,11 @@ fn nav6_the_actions_are_the_ones_of_find_action(cx: &mut TestAppContext) {
         running.press("shift-tab");
         running.press("shift-tab");
         assert_eq!(tab(&running), Some(Tab::Actions));
-        assert_eq!(
-            rows(&running, SEARCH_EVERYWHERE_ID),
-            of_find_action,
-            "`{query}`"
-        );
+        // The palettes are of different heights: the rows in sight of both.
+        let shown = rows(&running, SEARCH_EVERYWHERE_ID);
+        let both = shown.len().min(of_find_action.len());
+        assert!(both > 0, "`{query}`");
+        assert_eq!(shown[..both], of_find_action[..both], "`{query}`");
         running.press("escape");
     }
     running.execute(SEARCH_EVERYWHERE, Vec::new());
@@ -584,4 +535,118 @@ fn nav7_a_wrong_regular_expression_is_told(cx: &mut TestAppContext) {
         Some("Nothing found")
     );
     assert!(!running.update(|window, _| window.try_find(FIND_ACTION_ID).is_some()));
+}
+
+/// The watcher of the project tells the plugin; the system is the test here (`ProjectWatcher::saw`).
+fn the_watcher_saw(running: &Running, path: &std::path::Path, may_be_new: bool) {
+    running.app.watcher.saw(path, may_be_new);
+    running.settle();
+    let executor = running.cx.borrow().executor();
+    executor.advance_clock(std::time::Duration::from_millis(200));
+    running.settle();
+}
+
+/// The files of Search Everywhere on the tab of files.
+fn files_found(running: &Running, query: &str) -> Vec<String> {
+    running.execute(GO_TO_FILE, Vec::new());
+    running.type_text(query);
+    let found = rows(running, SEARCH_EVERYWHERE_ID);
+    running.press("escape");
+    found
+}
+
+/// What is typed and not saved is found, and the preview shows it: the texts come from the documents.
+#[cfg_attr(not(feature = "builtin-search"), ignore = "needs the plugin search")]
+#[gpui_kit::test]
+fn nav7_what_is_not_saved_is_found_and_shown(cx: &mut TestAppContext) {
+    let profile = Profile::new();
+    let running = start(&profile, cx);
+    running.open_file("src/main.ts");
+    running.type_text("unsavedneedle ");
+    running.execute(FIND_IN_FILES, Vec::new());
+    running.type_text("unsavedneedle");
+    assert_eq!(
+        rows(&running, FIND_IN_FILES_ID),
+        ["unsavedneedle import { menu } from './components/MainMenu';"]
+    );
+    let text = {
+        let cx = running.cx.borrow();
+        cx.read(|cx| inspect::previewed_text(&running.app.main_window, cx))
+    };
+    assert!(text.unwrap().starts_with("unsavedneedle import"));
+    let on_disk = std::fs::read_to_string(profile.project().join("src/main.ts")).unwrap();
+    assert!(!on_disk.contains("unsavedneedle"), "nothing is saved");
+}
+
+/// Enter opens the place of the match: its line and its column are selected.
+#[cfg_attr(not(feature = "builtin-search"), ignore = "needs the plugin search")]
+#[gpui_kit::test]
+fn nav7_enter_opens_the_place_of_the_match(cx: &mut TestAppContext) {
+    let profile = Profile::new();
+    let running = start(&profile, cx);
+    running.execute(FIND_IN_FILES, Vec::new());
+    running.type_text("needle");
+    running.press("down");
+    running.press("down");
+    assert_eq!(
+        highlighted(&running, FIND_IN_FILES_ID).as_deref(),
+        Some("export function menu() { return 'needle'; }")
+    );
+    running.press("enter");
+    let active = running
+        .app
+        .documents
+        .active()
+        .expect("an editor has the focus");
+    assert_eq!(active.path, "src/components/MainMenu.tsx");
+    // Where the caret is in the selection is the editor's (step 3 puts it at the end, `commands.wit` says
+    // the start: docs/plans/stage-2/report-step-8.md, the merge with main).
+    let (start, end) = (Position::new(1, 33), Position::new(1, 39));
+    assert_eq!(active.selection, Range::new(start, end));
+}
+
+/// The tab of text in Search Everywhere: lines of files, Enter opens the place.
+#[cfg_attr(not(feature = "builtin-search"), ignore = "needs the plugin search")]
+#[gpui_kit::test]
+fn nav6_the_tab_of_text_finds_lines(cx: &mut TestAppContext) {
+    let profile = Profile::new();
+    let running = start(&profile, cx);
+    running.execute(SEARCH_EVERYWHERE, Vec::new());
+    running.type_text("needle again");
+    running.press("shift-tab");
+    assert_eq!(tab(&running), Some(Tab::Text));
+    assert_eq!(rows(&running, SEARCH_EVERYWHERE_ID), ["needle again"]);
+    running.press("enter");
+    let active = running
+        .app
+        .documents
+        .active()
+        .expect("an editor has the focus");
+    assert_eq!(active.path, "docs/guide.md");
+    let (start, end) = (Position::new(3, 0), Position::new(3, 12));
+    assert_eq!(active.selection, Range::new(start, end));
+}
+
+/// The list follows the watcher of the project: a new file, a new `.gitignore`, a file that is gone.
+#[cfg_attr(not(feature = "builtin-search"), ignore = "needs the plugin search")]
+#[gpui_kit::test]
+fn nav6_the_list_follows_the_watcher_of_the_project(cx: &mut TestAppContext) {
+    let profile = Profile::new();
+    let running = start(&profile, cx);
+    let fresh = profile.project().join("src/fresh-start.ts");
+    assert_eq!(files_found(&running, "freshstart"), [""; 0]);
+    std::fs::write(&fresh, "").unwrap();
+    the_watcher_saw(&running, &fresh, true);
+    assert_eq!(files_found(&running, "freshstart"), ["fresh-start.ts"]);
+
+    assert_eq!(files_found(&running, "MainMenu"), ["MainMenu.tsx"]);
+    let gitignore = profile.project().join(".gitignore");
+    std::fs::write(&gitignore, "build/\nsrc/components/\n").unwrap();
+    the_watcher_saw(&running, &gitignore, false);
+    assert_eq!(files_found(&running, "MainMenu"), [""; 0], "left out now");
+
+    std::fs::remove_file(&fresh).unwrap();
+    the_watcher_saw(&running, &fresh, false);
+    assert_eq!(files_found(&running, "freshstart"), [""; 0]);
+    assert_eq!(running.messages(), [""; 0]);
 }

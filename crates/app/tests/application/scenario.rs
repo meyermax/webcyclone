@@ -249,8 +249,9 @@ fn ui1_every_action_runs_by_a_shortcut_of_the_user(cx: &mut TestAppContext) {
 fn ar1_without_a_plugin_its_actions_are_not_in_the_palette(cx: &mut TestAppContext) {
     let all = actions(&Profile::new().start(cx));
     let plugins: BTreeSet<_> = all.iter().map(|action| &action.plugin).collect();
-    // The palette itself belongs to `ui`.
-    for plugin in plugins.into_iter().filter(|plugin| *plugin != "ui") {
+    // The palette itself belongs to `ui`, the tabs to `editor`: neither is a plugin that may be missing.
+    let is_core = |plugin: &&&String| ["ui", "editor"].contains(&plugin.as_str());
+    for plugin in plugins.into_iter().filter(|plugin| !is_core(&plugin)) {
         let running = Profile::new().start(cx);
         let is_found = |action: &Action| running.found().contains(&action.title);
         let (gone, left): (Vec<_>, Vec<_>) =
