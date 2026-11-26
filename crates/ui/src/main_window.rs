@@ -7,9 +7,9 @@ use std::{
 };
 
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, EntityId, FocusHandle,
-    Focusable as _, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
-    MouseDownEvent, ParentElement as _, Pixels, Render, Result, Size, Styled as _, Subscription,
+    AnyView, AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, EntityId, FocusHandle,
+    Focusable, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
+    ParentElement as _, Pixels, Render, Result, Size, Styled as _, Subscription,
     TestSupportExt as _, TitlebarOptions, Window, WindowBounds, WindowOptions, canvas,
     component::{
         ActiveTheme as _, Placement, WindowExt as _,
@@ -42,6 +42,7 @@ use crate::{
         SPLIT_AND_MOVE_DOWN, SPLIT_AND_MOVE_LEFT, SPLIT_AND_MOVE_RIGHT, SPLIT_AND_MOVE_UP,
         STRETCH_TOOL_WINDOW,
     },
+    search,
     status_bar::{self, DocumentStatusSource},
     stripes::{self, LEFT_STRIPE_ID, RIGHT_STRIPE_ID, StripeButton},
     tool_windows::{Move, Pending, ToolWindowPanel, ToolWindowRequests},
@@ -90,8 +91,8 @@ pub struct MainWindow {
     tool_windows: Vec<ShownToolWindow>,
     runner: CommandRunner,
     keymap: KeymapStore,
-    /// The palette while it is open.
-    find_action: Option<Entity<FindAction>>,
+    /// The palette while it is open: Find Action, Search Everywhere or Find in Files.
+    palette: Option<AnyView>,
     status_items: StatusItems,
     /// What plugins show, as it was when they changed it last.
     shown_status: Vec<ShownStatusItem>,
@@ -182,7 +183,7 @@ impl MainWindow {
             tool_windows: Vec::new(),
             runner,
             keymap,
-            find_action: None,
+            palette: None,
             status_items,
             shown_status: Vec::new(),
             document_status: None,
@@ -203,6 +204,14 @@ impl MainWindow {
 
     pub fn calls(&self) -> &Calls {
         &self.calls
+    }
+
+    pub(crate) fn runner(&self) -> &CommandRunner {
+        &self.runner
+    }
+
+    pub(crate) fn keymap(&self) -> &KeymapStore {
+        &self.keymap
     }
 
     /// The panel of a tool window.
@@ -240,7 +249,7 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.close_find_action(window, cx);
+        self.close_palette(window, cx);
         self.editors
             .update(cx, |editors, cx| editors.open(tab, window, cx));
     }
@@ -255,7 +264,7 @@ impl MainWindow {
         if !self.editors.read(cx).has_tab(view) {
             return false;
         }
-        self.close_find_action(window, cx);
+        self.close_palette(window, cx);
         self.editors
             .update(cx, |editors, cx| editors.select(view, window, cx))
     }
@@ -395,12 +404,12 @@ impl MainWindow {
                 this.split_and_move(Placement::Bottom, window, cx);
             }),
             (MOVE_TO_NEXT_SPLIT, |this, window, cx| {
-                this.close_find_action(window, cx);
+                this.close_palette(window, cx);
                 this.editors
                     .update(cx, |editors, cx| editors.move_to_next_split(window, cx));
             }),
             (NEXT_SPLIT, |this, window, cx| {
-                this.close_find_action(window, cx);
+                this.close_palette(window, cx);
                 this.editors
                     .update(cx, |editors, cx| editors.focus_next_split(window, cx));
             }),
@@ -414,6 +423,7 @@ impl MainWindow {
             };
             commands::add_main_thread_command(id, command, cx);
         }
+        search::add_commands(cx);
     }
 
     fn split_and_move(
@@ -422,7 +432,7 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.close_find_action(window, cx);
+        self.close_palette(window, cx);
         self.editors.update(cx, |editors, cx| {
             editors.split_and_move(placement, window, cx);
         });
@@ -485,39 +495,61 @@ impl MainWindow {
 
     /// Opens the palette with all actions, unless it is open already.
     fn open_find_action(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.find_action.is_some() {
+        if self.palette::<FindAction>().is_some() {
             return;
         }
+        self.close_palette(window, cx);
         // Before the palette takes the focus.
         let context = context_keys(window);
         let this = cx.weak_entity();
         let palette = cx.new(|cx| {
             let (runner, keymap) = (self.runner.clone(), self.keymap.clone());
-            FindAction::new(this.clone(), runner, keymap, context, window, cx)
+            FindAction::new(this, runner, keymap, context, window, cx)
         });
-        self.find_action = Some(palette.clone());
+        self.open_palette(palette, PALETTE_WIDTH, window, cx);
+    }
+
+    /// The palette of this kind, if it is the open one.
+    pub(crate) fn palette<V: 'static>(&self) -> Option<Entity<V>> {
+        self.palette.clone()?.downcast::<V>().ok()
+    }
+
+    /// Opens a palette over the window and gives it the focus. Close the one that is open first, and look
+    /// at where the focus was before.
+    pub(crate) fn open_palette<V: Render + Focusable>(
+        &mut self,
+        palette: Entity<V>,
+        width: Pixels,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let this = cx.weak_entity();
+        let id = palette.entity_id();
+        self.palette = Some(palette.clone().into());
         let content = palette.clone();
         window.open_dialog(cx, move |dialog, _, _| {
             let this = this.clone();
             dialog
-                .w(PALETTE_WIDTH)
+                .w(width)
                 .p_0()
                 .close_button(false)
                 // It comes and goes at once.
                 .entrance(DialogEntrance::None)
                 // A click outside of it: the dialog is closed already.
                 .on_close(move |_, _, cx| {
-                    let _ = this.update(cx, |this, _| this.find_action = None);
+                    let _ = this.update(cx, |this, _| {
+                        this.palette.take_if(|palette| palette.entity_id() == id);
+                    });
                 })
                 .child(content.clone())
         });
         window.focus(&palette.focus_handle(cx), cx);
     }
 
-    /// Closes the palette, if it is open, and gives the focus back. Whatever moves the focus calls it:
+    /// Closes the palette, if one is open, and gives the focus back. Whatever moves the focus calls it:
     /// the rest of the window cannot be used under the palette.
-    pub(crate) fn close_find_action(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.find_action.take().is_some() {
+    pub(crate) fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.palette.take().is_some() {
             window.close_dialog(cx);
         }
     }
@@ -631,7 +663,7 @@ impl MainWindow {
         cx: &mut Context<Self>,
     ) {
         if focus {
-            self.close_find_action(window, cx);
+            self.close_palette(window, cx);
         }
         let Some(shown) = self.find_tool_window(id, cx) else {
             return;
@@ -653,7 +685,7 @@ impl MainWindow {
 
     /// Shows a tool window and moves the focus to it; hides it if it has the focus already.
     fn toggle_tool_window(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.close_find_action(window, cx);
+        self.close_palette(window, cx);
         let Some(shown) = self.find_tool_window(id, cx) else {
             return;
         };

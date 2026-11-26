@@ -45,13 +45,13 @@ const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 12] = [
     // The splits (step 10).
     (
         "ui.split-and-move-right",
-        &PLATFORMS,
-        "the source has the action without a shortcut; the mouse drags a tab there too",
+        &[Platform::Windows, Platform::Linux],
+        "the source has Split Right without a shortcut there; the mouse drags a tab there too",
     ),
     (
         "ui.split-and-move-left",
         &PLATFORMS,
-        "the same as Split and Move Right",
+        "the source has the action without a shortcut; the mouse drags a tab there too",
     ),
     (
         "ui.split-and-move-up",
@@ -253,7 +253,7 @@ fn ui1_every_action_of_the_registry_has_a_shortcut_on_every_platform(cx: &mut Te
 fn ui1_the_shortcuts_that_wait_for_their_actions_are_known(cx: &mut TestAppContext) {
     let registry = registry(cx);
     let pending = pending();
-    // The list shrinks as the actions come.
+    // The list shrinks as the actions come (steps 8 and 10 took theirs).
     assert!(pending.len() >= 60, "{}", pending.len());
     let mut commands = BTreeSet::new();
     for entry in &pending {
@@ -279,13 +279,16 @@ fn ui1_the_shortcuts_that_wait_for_their_actions_are_known(cx: &mut TestAppConte
             }
         }
     }
-    let search = pending
-        .iter()
-        .find(|entry| entry.command == "search.everywhere")
-        .unwrap();
+    // Search Everywhere is a double tap of Shift on every platform (step 8).
     for platform in PLATFORMS {
-        let keys = Keys::parse(&search.keys(platform)[0]).unwrap();
-        assert_eq!(keys.doubled_modifier(), Some("shift"), "NAV-6");
+        let keymap = keymap_on(platform, &registry, cx);
+        let keys = keymap.shortcuts("ui.search-everywhere");
+        let doubled = keys.iter().map(Keys::doubled_modifier);
+        assert_eq!(
+            doubled.collect::<Vec<_>>(),
+            [Some("shift")],
+            "NAV-6, {platform:?}"
+        );
     }
 }
 

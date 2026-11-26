@@ -31,7 +31,11 @@ const TOOLS: [&str; 2] = [PLUGIN_API_BINDGEN, APP_BENCHMARK];
 /// crate. A third-party crate may have the state of the whole process, such as the grammars or the
 /// current language, and a plugin changes the core through it (AR-3). A line here needs a decision
 /// (docs/decisions/0016).
-const ALLOWED_TO_PLUGINS: &[(&str, &str)] = &[];
+const ALLOWED_TO_PLUGINS: &[(&str, &str)] = &[
+    // Find in Files and the rules of `.gitignore`, matched in texts that the core gives (docs/decisions/0028).
+    ("webcyclone-builtin-search", "ignore"),
+    ("webcyclone-builtin-search", "regex"),
+];
 
 /// The thin fork of the editor (docs/decisions/0020): the only packages on this disk that are not ours, with
 /// their directories. Another one needs a decision of its own.

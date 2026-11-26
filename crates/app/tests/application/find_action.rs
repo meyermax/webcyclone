@@ -202,6 +202,8 @@ fn ui4_the_strongest_shortcut_is_shown(cx: &mut TestAppContext) {
     let running = Profile::new().start(cx);
     running.open_palette();
     let keymap_file = title(&running, OPEN_KEYMAP_FILE);
+    // More actions than rows in sight.
+    running.type_text(&keymap_file);
     assert_eq!(running.shown_shortcut(&keymap_file), None);
 }
 

@@ -19,7 +19,7 @@ use webcyclone_core::{
 
 use crate::{
     commands::{MainThreadCommands, MainThreadRequests, main_thread_commands},
-    key_contexts,
+    key_contexts, search,
     themes::THEME_SETTING,
 };
 
@@ -91,7 +91,7 @@ pub fn plugin(registry: Registry, settings: SettingsStore) -> (Plugin, MainThrea
         name_key: "plugin.name".into(),
         version: env!("CARGO_PKG_VERSION").into(),
         api_version: VERSION.into(),
-        contributions: vec![
+        contributions: [
             Setting {
                 key: THEME_SETTING.into(),
                 kind: ValueKind::Text,
@@ -152,7 +152,10 @@ pub fn plugin(registry: Registry, settings: SettingsStore) -> (Plugin, MainThrea
             action_in(SPLIT_AND_MOVE_DOWN, "commands.split_and_move_down", EDITOR),
             action_in(MOVE_TO_NEXT_SPLIT, "commands.move_to_next_split", EDITOR),
             action_in(NEXT_SPLIT, "commands.next_split", EDITOR),
-        ],
+        ]
+        .into_iter()
+        .chain(search::contributions())
+        .collect(),
         strings: vec![StringResource {
             locale: "en".into(),
             toml: include_str!("../locales/en.toml").into(),
@@ -205,7 +208,7 @@ impl CommandHandler for Ui {
         Box::pin(async move {
             match command.as_str() {
                 SELECT_THEME => self.select_theme(args).await,
-                command if MAIN_THREAD.contains(&command) => {
+                command if MAIN_THREAD.contains(&command) || search::is_command(command) => {
                     self.main_thread.run(command.to_owned(), args).await
                 }
                 _ => Err(error(

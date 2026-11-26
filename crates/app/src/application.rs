@@ -21,9 +21,9 @@ use webcyclone_core::{
 };
 use webcyclone_editor::EditorTabs;
 use webcyclone_ui::{
-    GpuiRuntime, MainWindow, MainWindowServices, Messages,
+    GpuiRuntime, MainWindow, MainWindowServices, Messages, SearchServices,
     commands::{self, CommandRunner},
-    follow_theme,
+    connect_search, follow_theme,
     icons::UiAssets,
     open_main_window,
     settings_window::{self, OpenFile, SettingsWindowServices},
@@ -193,6 +193,12 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         processes: Arc::new(NotConnected),
         downloads: Arc::new(NotConnected),
     };
+    // Search Everywhere and Find in Files ask the sources and show the texts (docs/decisions/0028).
+    let search = SearchServices {
+        search: services.search.clone(),
+        documents: host.documents.clone(),
+    };
+    connect_search(search, cx);
     problems.extend(register_plugins(&registry, &host));
     problems.extend(runner.catalog().problems());
 

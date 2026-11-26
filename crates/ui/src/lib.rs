@@ -12,6 +12,7 @@ mod messages;
 pub mod notification_cards;
 mod plugin;
 mod runtime;
+pub mod search;
 pub mod settings_window;
 pub mod status_bar;
 pub mod stripes;
@@ -29,6 +30,7 @@ pub use plugin::{
     SPLIT_AND_MOVE_RIGHT, SPLIT_AND_MOVE_UP, STRETCH_TOOL_WINDOW, plugin,
 };
 pub use runtime::GpuiRuntime;
+pub use search::{SearchServices, connect_search};
 pub use themes::{THEME_SETTING, follow_theme};
 pub use tool_windows::{
     DETAIL_ID, ToolWindowPanel, ToolWindowRequests, tool_window_element_id, tool_windows,
@@ -40,4 +42,5 @@ rust_i18n::i18n!("locales", fallback = "en");
 /// Call once, after `gpui_kit::init`.
 pub fn init(cx: &mut gpui_kit::App) {
     tool_windows::init(cx);
+    search::init(cx);
 }
