@@ -69,3 +69,32 @@ context = "editor"
 command = "editor.quick-documentation"
 keys = "ctrl-q"
 context = "editor"
+
+# OpenIDEA, toolwindow.focusEditor (see NOTICE). Only in a tool window: palettes and fields take Escape.
+[[bindings]]
+command = "ui.focus-editor"
+keys = "escape"
+context = "tool-window"
+
+# OpenIDEA, toolwindow.resizeRight and toolwindow.resizeUp (see NOTICE): the place of the tool window with
+# the focus grows. One command for both: a condition cannot tell on which side the window is.
+[[bindings]]
+command = "ui.stretch-tool-window"
+keys = "ctrl-alt-shift-right"
+context = "tool-window"
+
+[[bindings]]
+command = "ui.stretch-tool-window"
+keys = "ctrl-alt-shift-up"
+context = "tool-window"
+
+# OpenIDEA, toolwindow.resizeLeft and toolwindow.resizeDown (see NOTICE): the place shrinks.
+[[bindings]]
+command = "ui.shrink-tool-window"
+keys = "ctrl-alt-shift-left"
+context = "tool-window"
+
+[[bindings]]
+command = "ui.shrink-tool-window"
+keys = "ctrl-alt-shift-down"
+context = "tool-window"

@@ -760,7 +760,16 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
         "ui.find-in-files",
     ]
     .map(|id| command(id, None));
-    register(&registry, "ui", ui.into());
+    let mut ui: Vec<_> = ui.into();
+    // The tool windows and the splits (step 10 of stage 2).
+    let in_tool_windows = [
+        "ui.focus-editor",
+        "ui.stretch-tool-window",
+        "ui.shrink-tool-window",
+    ];
+    ui.extend(in_tool_windows.map(|id| command(id, Some("tool-window"))));
+    ui.push(command("ui.split-and-move-right", Some("editor")));
+    register(&registry, "ui", ui);
     register(&registry, "app", vec![command("app.quit", None)]);
     // The documents (step 3 of stage 2): the editor is a part of the core.
     let editor = [
@@ -790,6 +799,11 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
         "ctrl-space editor.complete",
         "ctrl-p editor.parameter-info",
         "ctrl-q editor.quick-documentation",
+        "escape ui.focus-editor",
+        "ctrl-alt-shift-right ui.stretch-tool-window",
+        "ctrl-alt-shift-up ui.stretch-tool-window",
+        "ctrl-alt-shift-left ui.shrink-tool-window",
+        "ctrl-alt-shift-down ui.shrink-tool-window",
     ];
     for (platform, expected) in [
         (
@@ -809,6 +823,12 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
                 "cmd-p editor.parameter-info",
                 "f1 editor.quick-documentation",
                 "ctrl-j editor.quick-documentation",
+                "escape ui.focus-editor",
+                "ctrl-alt-right ui.stretch-tool-window",
+                "ctrl-alt-up ui.stretch-tool-window",
+                "ctrl-alt-left ui.shrink-tool-window",
+                "ctrl-alt-down ui.shrink-tool-window",
+                "cmd-\\ ui.split-and-move-right",
             ][..],
         ),
         (Platform::Windows, windows_linux),

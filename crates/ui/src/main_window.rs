@@ -1,4 +1,5 @@
-//! The main window: editor tabs in the center, tool windows around them.
+//! The main window: the editor tabs in splits in the center, tool windows on three sides with their
+//! buttons at the edges, the status bar and the notifications of plugins (UI-2, UI-3, UI-7).
 
 use std::{
     path::{Path, PathBuf},
@@ -6,34 +7,44 @@ use std::{
 };
 
 use gpui_kit::{
-    AnyView, AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, FocusHandle,
-    Focusable, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent,
+    AnyView, AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, EntityId, FocusHandle,
+    Focusable, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
     ParentElement as _, Pixels, Render, Result, Size, Styled as _, Subscription,
     TestSupportExt as _, TitlebarOptions, Window, WindowBounds, WindowOptions, canvas,
     component::{
-        ActiveTheme as _, WindowExt as _,
+        ActiveTheme as _, Placement, WindowExt as _,
         dialog::DialogEntrance,
         dock::{
             BasePanel, BasePanelView, DockArea, DockPlacement, DockToggleEvent, PaneRef, PanelId,
             panel_handle,
         },
+        h_flex,
     },
     div, px, size,
 };
 use rust_i18n::t;
 use webcyclone_core::{
-    Calls, Change, Changes, ContributionId, ExtensionPoint, KeymapStore, Registry,
+    Calls, Change, Changes, ContributionId, ExtensionPoint, KeymapStore, NotificationStore,
+    Registry, ShownNotification, ShownStatusItem, StatusItems, Updates,
     api::tool_windows::{Location, ToolWindow},
 };
 
 use crate::{
     commands::{self, CommandRunner, MainThreadRequests, context_keys},
     dock,
+    editor_area::{EditorArea, EditorLayout},
     find_action::FindAction,
     key_contexts,
     messages::{MessageCards, MessageRequests},
-    plugin::FIND_ACTION,
+    notification_cards,
+    plugin::{
+        FIND_ACTION, FOCUS_EDITOR, MOVE_TO_NEXT_SPLIT, NEXT_SPLIT, SHRINK_TOOL_WINDOW,
+        SPLIT_AND_MOVE_DOWN, SPLIT_AND_MOVE_LEFT, SPLIT_AND_MOVE_RIGHT, SPLIT_AND_MOVE_UP,
+        STRETCH_TOOL_WINDOW,
+    },
     search,
+    status_bar::{self, DocumentStatusSource},
+    stripes::{self, LEFT_STRIPE_ID, RIGHT_STRIPE_ID, StripeButton},
     tool_windows::{Move, Pending, ToolWindowPanel, ToolWindowRequests},
 };
 
@@ -44,6 +55,10 @@ const INITIAL_SIZE: Size<Pixels> = size(px(1440.), px(900.));
 const SIDE_DOCK_SIZE: Pixels = px(280.);
 const BOTTOM_DOCK_SIZE: Pixels = px(200.);
 const PALETTE_WIDTH: Pixels = px(640.);
+/// How much a place grows or shrinks by one keystroke.
+pub const RESIZE_STEP: Pixels = px(24.);
+/// What a place leaves to the editors at least when it is stretched by the keys.
+const EDITORS_AT_LEAST: Pixels = px(240.);
 
 /// What a main window works with.
 pub struct MainWindowServices {
@@ -59,6 +74,10 @@ pub struct MainWindowServices {
     pub main_thread: MainThreadRequests,
     /// From [`messages`](crate::messages).
     pub messages: MessageRequests,
+    /// What plugins show in the status bar.
+    pub status_items: StatusItems,
+    /// The notifications of plugins.
+    pub notifications: NotificationStore,
 }
 
 /// The root view of a project window.
@@ -68,11 +87,19 @@ pub struct MainWindow {
     calls: Calls,
     focus: FocusHandle,
     dock: Entity<DockArea>,
+    editors: Entity<EditorArea>,
     tool_windows: Vec<ShownToolWindow>,
     runner: CommandRunner,
     keymap: KeymapStore,
     /// The palette while it is open: Find Action, Search Everywhere or Find in Files.
     palette: Option<AnyView>,
+    status_items: StatusItems,
+    /// What plugins show, as it was when they changed it last.
+    shown_status: Vec<ShownStatusItem>,
+    /// What the document of the editor says about itself; the layer of documents gives it.
+    document_status: Option<DocumentStatusSource>,
+    notifications: NotificationStore,
+    shown_notifications: Vec<ShownNotification>,
     _subscriptions: [Subscription; 2],
 }
 
@@ -108,19 +135,38 @@ impl MainWindow {
             keymap,
             main_thread,
             messages,
+            status_items,
+            notifications,
         } = services;
-        let dock = dock::dock_area(cx.weak_entity(), window, cx);
-        dock.update(cx, |dock, cx| dock.set_locked(true, window, cx));
+        let dock = dock::dock_area(window, cx);
+        let editors = cx.new(|cx| EditorArea::new(runner.clone(), window, cx));
+        dock.update(cx, |dock, cx| {
+            dock.set_locked(true, window, cx);
+            let center = panel_handle(editors.clone());
+            dock.add_panel_view(center, DockPlacement::Center, None, window, cx);
+        });
         let subscriptions = [
             cx.subscribe_in(&dock, window, Self::on_dock_dragged),
             // Something is always focused, else the key bindings with conditions do not work.
             cx.on_focus_lost(window, |this, window, cx| this.focus_center(window, cx)),
         ];
 
-        // Before the first look at the registry, so that nothing is missed.
+        // Before the first look at the registry and the stores, so that nothing is missed.
         let changes = registry.subscribe();
         Self::follow_registry(changes, window, cx);
         Self::follow_requests(tool_windows, window, cx);
+        Self::follow_updates(
+            status_items.subscribe(),
+            Self::read_status_items,
+            window,
+            cx,
+        );
+        Self::follow_updates(
+            notifications.subscribe(),
+            Self::read_notifications,
+            window,
+            cx,
+        );
         Self::add_commands(cx);
         commands::serve(main_thread, window, cx);
         Self::follow_messages(messages, window, cx);
@@ -133,13 +179,21 @@ impl MainWindow {
             calls,
             focus,
             dock,
+            editors,
             tool_windows: Vec::new(),
             runner,
             keymap,
             palette: None,
+            status_items,
+            shown_status: Vec::new(),
+            document_status: None,
+            notifications,
+            shown_notifications: Vec::new(),
             _subscriptions: subscriptions,
         };
         this.sync_tool_windows(window, cx);
+        this.read_status_items(cx);
+        this.read_notifications(cx);
         this
     }
 
@@ -166,7 +220,29 @@ impl MainWindow {
         Some(&shown.panel)
     }
 
-    /// Opens an editor tab in front of the others and moves the focus to it.
+    /// The tabs of the editors and their splits.
+    pub fn editor_area(&self) -> &Entity<EditorArea> {
+        &self.editors
+    }
+
+    /// The splits and the tabs, `None` without tabs.
+    pub fn editor_layout(&self, cx: &App) -> Option<EditorLayout> {
+        self.editors.read(cx).layout(cx)
+    }
+
+    /// Says which command closes a tab and the name of its argument that names it: the close button and
+    /// the middle button of a tab run it.
+    pub fn set_close_tab_command(&self, command: &str, argument: &str, cx: &App) {
+        self.editors.read(cx).set_close_command(command, argument);
+    }
+
+    /// Says where the status bar learns what the current document is (UI-7).
+    pub fn set_document_status(&mut self, source: DocumentStatusSource, cx: &mut Context<Self>) {
+        self.document_status = Some(source);
+        cx.notify();
+    }
+
+    /// Opens an editor tab in front of the others in the current split and moves the focus to it.
     pub fn open_tab(
         &mut self,
         tab: Arc<dyn BasePanelView>,
@@ -174,54 +250,44 @@ impl MainWindow {
         cx: &mut Context<Self>,
     ) {
         self.close_palette(window, cx);
-        let focus = tab.focus_handle(cx);
-        self.dock.update(cx, |dock, cx| {
-            dock.add_panel_view(tab, DockPlacement::Center, None, window, cx);
-        });
-        window.focus(&focus, cx);
+        self.editors
+            .update(cx, |editors, cx| editors.open(tab, window, cx));
     }
 
     /// Brings an editor tab to the front and moves the focus to it. `false` when it was closed.
     pub fn select_tab(
         &mut self,
-        tab: PanelId,
+        view: EntityId,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(view) = self.dock.read(cx).panel(tab).cloned() else {
+        if !self.editors.read(cx).has_tab(view) {
             return false;
-        };
+        }
         self.close_palette(window, cx);
-        self.dock.update(cx, |dock, cx| {
-            dock.select_panel(tab, window, cx);
-        });
-        window.focus(&view.focus_handle(cx), cx);
-        true
+        self.editors
+            .update(cx, |editors, cx| editors.select(view, window, cx))
     }
 
-    /// Closes an editor tab; the focus goes to the one in front.
+    /// Closes an editor tab; the focus goes to the one in front of its split, if it was in the editors.
     pub fn close_tab<P: BasePanel>(
         &mut self,
         tab: Entity<P>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.dock
-            .update(cx, |dock, cx| dock.remove_panel(tab, window, cx));
-        self.focus_center(window, cx);
+        let had_focus = self.editors.read(cx).contains_focused(window, cx);
+        let view = tab.entity_id();
+        self.editors
+            .update(cx, |editors, cx| editors.close(view, window, cx));
+        if had_focus || self.focus.is_focused(window) {
+            self.focus_center(window, cx);
+        }
     }
 
     /// How many editor tabs are open.
     pub fn tab_count(&self, cx: &App) -> usize {
-        let mut count = 0;
-        if let Some(tree) = self.dock.read(cx).layout(DockPlacement::Center) {
-            tree.root().walk(&mut |node| {
-                if let PaneRef::Tabs { panels, .. } = node.kind() {
-                    count += panels.len();
-                }
-            });
-        }
-        count
+        self.editors.read(cx).tab_count()
     }
 
     /// Every tool window in sight has its content. A window that cannot get it never has it.
@@ -231,6 +297,16 @@ impl MainWindow {
             .iter()
             .filter(|shown| self.is_displayed(shown.placement, shown.panel_id(), cx));
         in_sight.all(|shown| shown.panel.read(cx).has_content())
+    }
+
+    /// The size of a place around the editors, if it has tool windows.
+    pub fn place_size(&self, location: Location, cx: &App) -> Option<Pixels> {
+        self.dock.read(cx).dock_size(placement(location))
+    }
+
+    /// Whether a place around the editors is open.
+    pub fn is_place_open(&self, location: Location, cx: &App) -> bool {
+        self.dock.read(cx).is_dock_open(placement(location))
     }
 
     /// Whether a panel is the tab in front of an open place.
@@ -244,11 +320,11 @@ impl MainWindow {
                 let (Change::Added { point, .. } | Change::Removed { point, .. }) = change else {
                     continue;
                 };
-                if point != ExtensionPoint::ToolWindows {
-                    continue;
-                }
-                let synced = this.update_in(cx, |this, window, cx| {
-                    this.sync_tool_windows(window, cx);
+                let synced = this.update_in(cx, |this, window, cx| match point {
+                    ExtensionPoint::ToolWindows => this.sync_tool_windows(window, cx),
+                    ExtensionPoint::StatusItems => this.read_status_items(cx),
+                    ExtensionPoint::Notifications => this.read_notifications(cx),
+                    _ => {}
                 });
                 if synced.is_err() {
                     return; // the window is closed
@@ -256,6 +332,33 @@ impl MainWindow {
             }
         })
         .detach();
+    }
+
+    /// Reads a store again whenever it says that something changed.
+    fn follow_updates(
+        mut updates: Updates<String>,
+        read: fn(&mut Self, &mut Context<Self>),
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn_in(window, async move |this, cx| {
+            while updates.next().await.is_some() {
+                if this.update(cx, read).is_err() {
+                    return; // the window is closed
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn read_status_items(&mut self, cx: &mut Context<Self>) {
+        self.shown_status = self.status_items.items(&rust_i18n::locale());
+        cx.notify();
+    }
+
+    fn read_notifications(&mut self, cx: &mut Context<Self>) {
+        self.shown_notifications = self.notifications.shown(&rust_i18n::locale());
+        cx.notify();
     }
 
     fn follow_requests(mut requests: ToolWindowRequests, window: &Window, cx: &mut Context<Self>) {
@@ -274,14 +377,107 @@ impl MainWindow {
 
     /// What the window does itself when their keys are pressed.
     fn add_commands(cx: &mut Context<Self>) {
-        let this = cx.weak_entity();
-        let find_action = move |_, window: &mut Window, cx: &mut App| {
-            // Without the window there is nobody to ask.
-            let _ = this.update(cx, |this, cx| this.open_find_action(window, cx));
-            Ok(())
-        };
-        commands::add_main_thread_command(FIND_ACTION, find_action, cx);
+        type Do = fn(&mut MainWindow, &mut Window, &mut Context<MainWindow>);
+        let commands: [(&str, Do); 10] = [
+            (FIND_ACTION, |this, window, cx| {
+                this.open_find_action(window, cx)
+            }),
+            (FOCUS_EDITOR, |this, window, cx| {
+                this.focus_center(window, cx)
+            }),
+            (STRETCH_TOOL_WINDOW, |this, window, cx| {
+                this.resize_tool_window(RESIZE_STEP, window, cx);
+            }),
+            (SHRINK_TOOL_WINDOW, |this, window, cx| {
+                this.resize_tool_window(-RESIZE_STEP, window, cx);
+            }),
+            (SPLIT_AND_MOVE_RIGHT, |this, window, cx| {
+                this.split_and_move(Placement::Right, window, cx);
+            }),
+            (SPLIT_AND_MOVE_LEFT, |this, window, cx| {
+                this.split_and_move(Placement::Left, window, cx);
+            }),
+            (SPLIT_AND_MOVE_UP, |this, window, cx| {
+                this.split_and_move(Placement::Top, window, cx);
+            }),
+            (SPLIT_AND_MOVE_DOWN, |this, window, cx| {
+                this.split_and_move(Placement::Bottom, window, cx);
+            }),
+            (MOVE_TO_NEXT_SPLIT, |this, window, cx| {
+                this.close_palette(window, cx);
+                this.editors
+                    .update(cx, |editors, cx| editors.move_to_next_split(window, cx));
+            }),
+            (NEXT_SPLIT, |this, window, cx| {
+                this.close_palette(window, cx);
+                this.editors
+                    .update(cx, |editors, cx| editors.focus_next_split(window, cx));
+            }),
+        ];
+        for (id, code) in commands {
+            let this = cx.weak_entity();
+            let command = move |_, window: &mut Window, cx: &mut App| {
+                // Without the window there is nothing to do it to.
+                let _ = this.update(cx, |this, cx| code(this, window, cx));
+                Ok(())
+            };
+            commands::add_main_thread_command(id, command, cx);
+        }
         search::add_commands(cx);
+    }
+
+    fn split_and_move(
+        &mut self,
+        placement: Placement,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.close_palette(window, cx);
+        self.editors.update(cx, |editors, cx| {
+            editors.split_and_move(placement, window, cx);
+        });
+    }
+
+    /// Makes the place of the tool window with the focus bigger or smaller (UI-2).
+    fn resize_tool_window(&mut self, by: Pixels, window: &mut Window, cx: &mut Context<Self>) {
+        let focused = self
+            .tool_windows
+            .iter()
+            .find(|shown| shown.focus(cx).contains_focused(window, cx));
+        let Some(placement) = focused.map(|shown| shown.placement) else {
+            return;
+        };
+        let Some(now) = self.dock.read(cx).dock_size(placement) else {
+            return;
+        };
+        // The dock is the window without the columns of buttons and the status bar.
+        let area = self.dock.read(cx).bounds().size;
+        let room = match placement {
+            DockPlacement::Bottom => area.height,
+            DockPlacement::Left | DockPlacement::Right | DockPlacement::Center => area.width,
+        };
+        let others = match placement {
+            DockPlacement::Left => self.open_size(DockPlacement::Right, cx),
+            DockPlacement::Right => self.open_size(DockPlacement::Left, cx),
+            DockPlacement::Bottom | DockPlacement::Center => px(0.),
+        };
+        let most = room - others - EDITORS_AT_LEAST;
+        // Not bigger than leaves the editors their room; a place that is bigger already stays.
+        let wanted = match by > px(0.) {
+            true => (now + by).min(most).max(now),
+            false => now + by,
+        };
+        self.dock.update(cx, |dock, cx| {
+            dock.set_dock_size(placement, wanted, window, cx);
+        });
+    }
+
+    fn open_size(&self, placement: DockPlacement, cx: &App) -> Pixels {
+        let dock = self.dock.read(cx);
+        match dock.is_dock_open(placement) {
+            true => dock.dock_size(placement).unwrap_or_default(),
+            false => px(0.),
+        }
     }
 
     fn follow_messages(mut messages: MessageRequests, window: &Window, cx: &mut Context<Self>) {
@@ -376,22 +572,25 @@ impl MainWindow {
             }
             let contribution = entry.id;
             let placement = placement(entry.value.location);
+            let open_at_start = entry.value.open_at_start;
             let panel = cx.new(|cx| ToolWindowPanel::new(entry, self.calls.clone(), cx));
             let shown = ShownToolWindow {
                 contribution,
                 placement,
                 panel,
             };
-            self.add_tool_window(&shown, window, cx);
+            self.add_tool_window(&shown, open_at_start, window, cx);
             self.tool_windows.push(shown);
         }
         cx.notify();
     }
 
-    /// The panel that is in front stays there.
+    /// The panel that is in front stays there. A window that is not open at the start does not open a
+    /// place that has no other one.
     fn add_tool_window(
         &mut self,
         shown: &ShownToolWindow,
+        open_at_start: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -402,10 +601,20 @@ impl MainWindow {
             DockPlacement::Left | DockPlacement::Right | DockPlacement::Center => SIDE_DOCK_SIZE,
         };
         self.dock.update(cx, |dock, cx| {
+            let had_place = dock.has_dock(placement);
+            let was_open = had_place && dock.is_dock_open(placement);
             let view = panel_handle(shown.panel.clone());
             dock.add_panel_view(view, placement, Some(size), window, cx);
             if let Some(in_front) = in_front {
                 dock.select_panel(in_front, window, cx);
+            }
+            // A place keeps being shown or hidden; a new one is shown if its window is.
+            let wanted = match in_front {
+                Some(_) => was_open,
+                None => open_at_start,
+            };
+            if dock.is_dock_open(placement) != wanted {
+                dock.toggle_dock(placement, window, cx);
             }
         });
     }
@@ -471,6 +680,7 @@ impl MainWindow {
         if focus {
             window.focus(&handle, cx);
         }
+        cx.notify();
     }
 
     /// Shows a tool window and moves the focus to it; hides it if it has the focus already.
@@ -496,18 +706,7 @@ impl MainWindow {
         } else {
             window.focus(&focus, cx);
         }
-    }
-
-    /// The user hides or shows a place with the mouse.
-    pub(crate) fn toggle_dock(
-        &mut self,
-        placement: DockPlacement,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.dock
-            .update(cx, |dock, cx| dock.toggle_dock(placement, window, cx));
-        self.leave_hidden_dock(placement, window, cx);
+        cx.notify();
     }
 
     /// The user dragged the edge of a place until it closed or opened.
@@ -519,11 +718,12 @@ impl MainWindow {
         cx: &mut Context<Self>,
     ) {
         self.leave_hidden_dock(event.placement(), window, cx);
+        cx.notify();
     }
 
     /// The focus does not stay in what is out of sight.
     fn leave_hidden_dock(
-        &self,
+        &mut self,
         placement: DockPlacement,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -537,12 +737,14 @@ impl MainWindow {
         }
     }
 
-    /// The editor in front, without one the window itself, so that its key bindings work.
-    fn focus_center(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let panel = self.front_panel(DockPlacement::Center, cx);
-        let panel = panel.and_then(|panel| self.dock.read(cx).panel(panel).cloned());
-        let focus = panel.map_or_else(|| self.focus.clone(), |panel| panel.focus_handle(cx));
-        window.focus(&focus, cx);
+    /// The current editor, without one the window itself, so that its key bindings work.
+    fn focus_center(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let focused = self
+            .editors
+            .update(cx, |editors, cx| editors.focus_current(window, cx));
+        if !focused {
+            window.focus(&self.focus, cx);
+        }
     }
 
     /// The tab that is in front in a part of the window.
@@ -561,6 +763,27 @@ impl MainWindow {
         let mut shown = self.tool_windows.iter();
         shown.find(|shown| shown.panel.read(cx).tool_window().id == id)
     }
+
+    /// The buttons of the tool windows of some places, in the order the windows were contributed.
+    fn buttons(&self, places: &[DockPlacement], cx: &App) -> Vec<StripeButton> {
+        let keymap = self.keymap.keymap();
+        let windows = self.tool_windows.iter();
+        let windows = windows.filter(|shown| places.contains(&shown.placement));
+        let buttons = windows.map(|shown| {
+            let panel = shown.panel.read(cx);
+            let tool_window = panel.tool_window();
+            let command = tool_window.toggle_command.clone();
+            StripeButton {
+                id: tool_window.id.clone(),
+                title: panel.title(),
+                icon: tool_window.icon.clone(),
+                shortcut: keymap.shortcuts(&command).first().cloned(),
+                command: command.into(),
+                is_shown: self.is_displayed(shown.placement, shown.panel_id(), cx),
+            }
+        });
+        buttons.collect()
+    }
 }
 
 fn placement(location: Location) -> DockPlacement {
@@ -572,18 +795,50 @@ fn placement(location: Location) -> DockPlacement {
 }
 
 impl Render for MainWindow {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let left = self.buttons(&[DockPlacement::Left], cx);
+        let bottom = self.buttons(&[DockPlacement::Bottom], cx);
+        let right = self.buttons(&[DockPlacement::Right], cx);
+        let left = stripes::stripe(LEFT_STRIPE_ID, left, bottom, cx);
+        let right =
+            (!right.is_empty()).then(|| stripes::stripe(RIGHT_STRIPE_ID, right, Vec::new(), cx));
+        let document = self.document_status.as_ref().and_then(|source| source(cx));
+        let status_bar = status_bar::render(&self.shown_status, document, window, cx);
+        let notifications =
+            notification_cards::render(&self.shown_notifications, &self.notifications, cx);
         div()
             .id(MAIN_WINDOW_ID)
             .test_support()
             .key_context(key_contexts::MAIN_WINDOW)
             .track_focus(&self.focus)
             .on_action(commands::run_in_window)
+            .capture_key_down(give_up_a_drag)
+            .relative()
             .size_full()
+            .flex()
+            .flex_col()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .child(ignore_right_clicks())
-            .child(self.dock.clone())
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .child(left)
+                    .child(div().flex_1().min_w_0().h_full().child(self.dock.clone()))
+                    .children(right),
+            )
+            .child(status_bar)
+            .children(notifications)
+    }
+}
+
+/// Escape lets go of a tab that the mouse drags (UI-3): GPUI itself does it only with the button.
+fn give_up_a_drag(event: &KeyDownEvent, window: &mut Window, cx: &mut App) {
+    if event.keystroke.key == "escape" && cx.has_active_drag() {
+        cx.stop_active_drag(window);
+        cx.stop_propagation();
     }
 }
 

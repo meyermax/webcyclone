@@ -10,7 +10,8 @@ use std::{
 };
 
 use gpui_kit::{
-    App, AppContext as _, Entity, Focusable as _, Hsla, Modifiers, Role, TestAppContext, Window,
+    App, AppContext as _, Entity, Focusable as _, Hsla, Modifiers, Pixels, Role, TestAppContext,
+    Window,
     component::Theme as KitTheme,
     test::{ElementSnapshot, TestEventExt as _, TestWindowExt as _},
 };
@@ -26,11 +27,11 @@ use webcyclone_core::{
         keymap::KeyBinding,
         manifest::{Contribution, Manifest, StringResource},
         settings::{Setting, Settings as _},
-        tool_windows::ToolWindow,
+        tool_windows::{Location, ToolWindow},
         values::Value,
     },
 };
-use webcyclone_editor::{EditorTab, KEEP_OPEN_ID};
+use webcyclone_editor::{CLOSE_QUESTION_ID, EditorTab};
 use webcyclone_ui::{
     ACTION_SHORTCUT_ID, FIND_ACTION, FIND_ACTION_ID, MESSAGE_ID,
     commands::context_keys,
@@ -45,6 +46,8 @@ pub const TOGGLE_THEME: &str = "themes.toggle";
 pub const FILE: &str = "src/main.ts";
 /// The other file of the project.
 pub const OTHER_FILE: &str = "src/other.ts";
+/// The file in the split on the right.
+pub const THIRD_FILE: &str = "src/third.ts";
 
 /// The built-in plugins of this build. A test that cannot do without one of them is ignored in a build
 /// without it, the others leave out a part (AR-1).
@@ -91,8 +94,9 @@ impl Place {
 
     /// Starts an application and goes there. Where there are tabs, two documents have changes that are not
     /// saved, and the file of the one in front changed on the disk meanwhile: every action of the editor
-    /// changes something then. The documents do not save themselves, else leaving a tab would save it. The
-    /// window itself has the focus only without tabs: the editor in front takes it.
+    /// changes something then. A third one is in a split on the right: `[other main*] | [third*]`, so
+    /// that the actions of the splits do too. The documents do not save themselves, else leaving a tab
+    /// would save it. The window itself has the focus only without tabs: the editor in front takes it.
     pub fn start(self, profile: &Rc<Profile>, cx: &TestAppContext) -> Running {
         std::fs::write(profile.settings(), "[editor]\nautosave = false\n").unwrap();
         let running = profile.start(cx);
@@ -102,6 +106,13 @@ impl Place {
             running.open_file(FILE);
             running.type_text("// mine\n");
             running.write(FILE, "let b;\n");
+            running.open_file(THIRD_FILE);
+            running.execute(webcyclone_ui::SPLIT_AND_MOVE_RIGHT, Vec::new());
+            running.open_file(FILE);
+            assert_eq!(
+                running.layout(),
+                "[src/other.ts src/main.ts*!] | [src/third.ts*]"
+            );
         }
         self.go(&running);
         running
@@ -136,6 +147,7 @@ impl Profile {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, "let a;\n").unwrap();
         std::fs::write(this.project().join(OTHER_FILE), "let o;\n").unwrap();
+        std::fs::write(this.project().join(THIRD_FILE), "let t;\n").unwrap();
         Rc::new(this)
     }
 
@@ -353,6 +365,41 @@ impl Running {
         self.settle();
     }
 
+    pub fn project(&self) -> &Path {
+        self.profile.project()
+    }
+
+    /// The question whether to save a document that is closed, if it is open.
+    pub fn dialog(&self) -> Option<String> {
+        self.update(|window, _| {
+            let question = window.try_find(CLOSE_QUESTION_ID)?;
+            Some(question.label().unwrap_or_default().to_owned())
+        })
+    }
+
+    /// The splits and the tabs, see `EditorLayout::shape`.
+    pub fn layout(&self) -> String {
+        let cx = self.cx.borrow();
+        cx.read(|cx| {
+            let area = self.app.main_window.read(cx).editor_area().read(cx);
+            area.shape(cx)
+        })
+    }
+
+    /// The places around the editors: whether each one is open and how big it is.
+    pub fn places(&self) -> Vec<(bool, Option<Pixels>)> {
+        let cx = self.cx.borrow();
+        cx.read(|cx| {
+            let main_window = self.app.main_window.read(cx);
+            let places = [Location::Left, Location::Right, Location::Bottom].into_iter();
+            let places = places.map(|location| {
+                let size = main_window.place_size(location, cx);
+                (main_window.is_place_open(location, cx), size)
+            });
+            places.collect()
+        })
+    }
+
     pub fn tab(&self, path: &str) -> Option<Entity<EditorTab>> {
         let cx = self.cx.borrow();
         cx.read(|cx| self.app.tabs.read(cx).tab(path).cloned())
@@ -521,7 +568,9 @@ impl Running {
             files: [FILE, OTHER_FILE]
                 .map(|path| std::fs::read_to_string(self.profile.project().join(path)).ok())
                 .to_vec(),
-            dialog: self.update(|window, _| window.try_find(KEEP_OPEN_ID).is_some()),
+            dialog: self.dialog(),
+            layout: self.layout(),
+            places: self.places(),
             settings_window: self.settings_page(),
             opened: self.opened(),
         }
@@ -570,7 +619,12 @@ pub struct State {
     notifications: Vec<String>,
     documents: Vec<(String, String, bool, bool)>,
     files: Vec<Option<String>>,
-    dialog: bool,
+    /// The question whether to save a document that is closed.
+    dialog: Option<String>,
+    /// The splits of the editors and their tabs.
+    layout: String,
+    /// The places of the tool windows.
+    places: Vec<(bool, Option<Pixels>)>,
     /// The page of the settings window.
     settings_window: Option<String>,
     /// The files of the user opened for editing.

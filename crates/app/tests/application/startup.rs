@@ -86,12 +86,16 @@ fn ar1_the_application_starts_without_built_in_plugins(cx: &mut TestAppContext) 
     let running = profile.start_with(startup, cx);
     let core = [
         "Basic Completion",
+        "Close Other Tabs",
         "Close Tab",
         "Find Action",
         "Find in Files",
+        "Focus Editor",
         "Go to File",
+        "Go to Next Split",
         "Go to Symbol",
         "Keep Unsaved Changes",
+        "Move Tab to Next Split",
         "Open Keymap File",
         "Open Settings File",
         "Parameter Info",
@@ -102,6 +106,12 @@ fn ar1_the_application_starts_without_built_in_plugins(cx: &mut TestAppContext) 
         "Save All",
         "Search Everywhere",
         "Settings",
+        "Shrink Tool Window",
+        "Split and Move Down",
+        "Split and Move Left",
+        "Split and Move Right",
+        "Split and Move Up",
+        "Stretch Tool Window",
         "Trust Project",
     ];
     let catalog = running.app.runner.catalog();

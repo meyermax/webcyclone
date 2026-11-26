@@ -9,3 +9,15 @@ text = "Sample Text"
 [themes]
 dark = "Sample Dark"
 light = "Sample Light"
+
+[status]
+server = "Server: %{state}"
+tooltip = "The language server"
+left = "On the left"
+far = "Far"
+
+[notices]
+missing = "The server for %{language} is missing"
+install = "Install"
+trust = "Trust the Project"
+other = "Something else"
