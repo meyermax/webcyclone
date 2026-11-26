@@ -451,7 +451,9 @@ fn ar4_the_name_of_a_program_is_found_in_the_absolute_directories_of_path() {
     let path = std::env::join_paths([Path::new("relative"), &dir.join("none"), &dir.join("bin")]);
     let found = find_in_path("tool", &path.unwrap());
     assert_eq!(found, Some(dir.join("bin/tool")));
-    let relative = std::env::join_paths([Path::new("bin")]).unwrap();
-    assert_eq!(find_in_path("tool", &relative), None);
+    // `src/lib.rs` is there from the directory of the crate, where the tests run.
+    assert!(Path::new("src/lib.rs").is_file());
+    let relative = std::env::join_paths([Path::new("src")]).unwrap();
+    assert_eq!(find_in_path("lib.rs", &relative), None);
     fs::remove_dir_all(dir).unwrap();
 }

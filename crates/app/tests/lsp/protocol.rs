@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use webcyclone_core::{
     Limits,
     api::{
-        documents::{Documents as _, Indentation},
+        documents::{DocumentChange, DocumentEvent, Documents as _, Indentation},
         languages::SignatureReason,
         project::{ChangeKind, FileChange, ProjectEvent},
         status_bar::StatusLevel,
@@ -706,4 +706,49 @@ fn nav1_a_rescan_of_the_project_starts_a_new_server(cx: &mut TestAppContext) {
     assert_eq!(client.processes(), 2, "at once, without a pause");
     let server = client.hello(cx);
     assert_eq!(server.methods(), ["initialized", "textDocument/didOpen"]);
+}
+
+/// The versions decide: an event the server's copy has already, or one that does not go on from it, is not
+/// sent as it is.
+#[gpui_kit::test]
+fn nav1_an_event_that_does_not_go_on_from_the_copy_of_the_server_is_not_sent_as_edits(
+    cx: &mut TestAppContext,
+) {
+    let (client, server) = Client::started(cx);
+    server.heard();
+    let document = client.document(MAIN);
+    let edit = TextEdit::new(Range::at(Position::new(0, 0)), "// x\n".to_owned());
+    let change = |previous_version, version| {
+        DocumentEvent::Changed(DocumentChange {
+            path: MAIN.into(),
+            previous_version,
+            version,
+            edits: Some(vec![edit.clone()]),
+        })
+    };
+    // Old news: the server has this version.
+    let calls = &client.host.calls;
+    calls.document_event("typescript", change(document.version - 1, document.version));
+    // Opened again after the server got everything.
+    calls.document_event("typescript", DocumentEvent::Opened(document.clone()));
+    cx.run_until_parked();
+    assert_eq!(server.heard(), Vec::<Value>::new());
+
+    // Something between was missed: the text, not the edits; here the text is the one it has.
+    calls.document_event(
+        "typescript",
+        change(document.version + 5, document.version + 6),
+    );
+    cx.run_until_parked();
+    assert_eq!(
+        server.heard(),
+        Vec::<Value>::new(),
+        "the edit is not in the text"
+    );
+    // A real one goes on from the copy.
+    let typed = client.host.documents.type_after(MAIN, "user.", "и");
+    cx.run_until_parked();
+    let heard = server.heard();
+    assert_eq!(heard.len(), 1, "{heard:?}");
+    assert_eq!(heard[0]["params"]["textDocument"]["version"], typed.version);
 }

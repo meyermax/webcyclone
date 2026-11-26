@@ -535,5 +535,18 @@ mod tests {
         assert_eq!(parameters[1].label, Span { start: 19, end: 30 });
         assert_eq!(help.active_parameter, Some(1));
         assert_eq!(signature_help(&json!({"signatures": []})), None);
+
+        // The same text twice: each parameter after the one before it.
+        let twice = json!({"signatures": [{"label": "f(x, x)", "parameters": [{"label": "x"}, {"label": "x"}]}]});
+        let help = signature_help(&twice).unwrap();
+        let spans: Vec<Span> = help.signatures[0]
+            .parameters
+            .iter()
+            .map(|parameter| parameter.label)
+            .collect();
+        assert_eq!(
+            spans,
+            [Span { start: 2, end: 3 }, Span { start: 5, end: 6 }]
+        );
     }
 }
