@@ -252,6 +252,14 @@ fn qa1_a_measurement_is_one_line_of_words() {
             Measurement::Highlighting(micros(552_000)),
             "benchmark highlighting 552000",
         ),
+        (
+            Measurement::Server(micros(2_500_000)),
+            "benchmark server 2500000",
+        ),
+        (
+            Measurement::CompletionList(692),
+            "benchmark completion-list 692",
+        ),
         (Measurement::Done, "benchmark done"),
         (Measurement::Disturbed, "benchmark disturbed"),
         (

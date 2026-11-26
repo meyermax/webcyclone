@@ -1,13 +1,14 @@
 //! The file of the trend: a table with a row for every run, fields are separated by tabs.
 //!
-//! Columns are only added at the end, so a row of an older tool is a shorter one and stays as it is.
+//! Columns are only added at the end, so a row of an older tool is a shorter one and stays as it is. The
+//! lengths such rows have are [`GENERATIONS`].
 
 use std::{fs, io::Write as _, path::Path};
 
 use crate::{
     conditions::Conditions,
-    measurement::{Numbers, TYPING, Typing},
-    numbers::Summary,
+    measurement::{Numbers, Searching, TYPING, Typing},
+    numbers::{Percentiles, Summary},
 };
 
 /// The trend of a repository.
@@ -58,6 +59,53 @@ const TYPING_COLUMNS: [&str; 6] = [
     "to the screen p99",
 ];
 
+/// Of every scenario of typing with the language server, after the groups of [`TYPING_COLUMNS`].
+const SERVER_TYPING_COLUMNS: [&str; 2] = ["keystrokes with the list", "server CPU, s"];
+
+/// Decision 2 of the plan of stage 2 (docs/decisions/0034), after the scenarios of typing.
+const DECISION_2_COLUMNS: [&str; 28] = [
+    "reference project: startup, ms",
+    "reference project: startup min",
+    "reference project: startup max",
+    "first launch, ms",
+    "reference project, 5k lines: memory, MiB",
+    "reference project, 5k lines: memory min",
+    "reference project, 5k lines: memory max",
+    "reference project, 5k lines: without graphics, MiB",
+    "reference project, 5k lines: without graphics min",
+    "reference project, 5k lines: without graphics max",
+    "100k lines: memory, MiB",
+    "100k lines: memory min",
+    "100k lines: memory max",
+    "100k lines: without graphics, MiB",
+    "100k lines: without graphics min",
+    "100k lines: without graphics max",
+    "language server: memory, MiB",
+    "language server: memory min",
+    "language server: memory max",
+    "language server: first answer, ms",
+    "search 100k files: first results p50, ms",
+    "search 100k files: first results p95",
+    "search 100k files: first results p99",
+    "search 100k files: first results max",
+    "search 100k files: list, ms",
+    "search 100k files: list min",
+    "search 100k files: list max",
+    "busy machine",
+];
+
+/// How many fields the rows of each tool so far have: stage 1, step 5 of stage 2 (with three scenarios of
+/// typing), step 12 of stage 2 (all the columns). A row of another length is not of this trend.
+pub const GENERATIONS: [usize; 3] = [
+    FIRST_COLUMNS.len(),
+    FIRST_COLUMNS.len() + OPEN_COLUMNS.len() + 3 * TYPING_COLUMNS.len(),
+    FIRST_COLUMNS.len()
+        + OPEN_COLUMNS.len()
+        + TYPING.len() * TYPING_COLUMNS.len()
+        + 3 * SERVER_TYPING_COLUMNS.len()
+        + DECISION_2_COLUMNS.len(),
+];
+
 fn columns() -> Vec<String> {
     let first = FIRST_COLUMNS.iter().chain(&OPEN_COLUMNS);
     let first = first.map(|column| (*column).to_owned());
@@ -65,7 +113,17 @@ fn columns() -> Vec<String> {
         let columns = TYPING_COLUMNS.iter();
         columns.map(|column| format!("typing {}: {column}", scenario.name))
     });
-    first.chain(typing).collect()
+    let with_server = TYPING.iter().filter(|scenario| scenario.with_server);
+    let server = with_server.flat_map(|scenario| {
+        let columns = SERVER_TYPING_COLUMNS.iter();
+        columns.map(|column| format!("typing {}: {column}", scenario.name))
+    });
+    let decision_2 = DECISION_2_COLUMNS.iter().map(|column| (*column).to_owned());
+    first
+        .chain(typing)
+        .chain(server)
+        .chain(decision_2)
+        .collect()
 }
 
 /// The fields of a row, in the order of the columns.
@@ -79,6 +137,7 @@ fn fields(conditions: &Conditions, numbers: &Numbers) -> Vec<String> {
         power,
         load,
         idle,
+        ..
     } = conditions.clone();
     let Numbers {
         startup,
@@ -122,6 +181,45 @@ fn fields(conditions: &Conditions, numbers: &Numbers) -> Vec<String> {
         fields.extend(times.map(|time| format!("{time:.2}")));
         fields.extend([shown.p50, shown.p99].map(number));
     }
+    let with_server = numbers
+        .typing
+        .iter()
+        .filter(|typing| typing.scenario.with_server);
+    for typing in with_server {
+        let with_list = typing
+            .with_list
+            .map_or_else(String::new, |count| count.to_string());
+        let work = typing.server_work.map_or_else(String::new, number);
+        fields.extend([with_list, work]);
+    }
+    let summary = |Summary { median, min, max }: &Summary| [*median, *min, *max].map(number);
+    fields.extend(summary(&numbers.reference_startup));
+    let first = numbers.first.as_ref();
+    fields.push(first.map_or_else(String::new, |first| {
+        number(first.content.as_secs_f64() * 1e3)
+    }));
+    for memory in [
+        &numbers.project_memory,
+        &numbers.project_without_graphics,
+        &numbers.large_file_memory,
+        &numbers.large_file_without_graphics,
+        &numbers.server_memory,
+    ] {
+        fields.extend(summary(memory));
+    }
+    fields.push(number(numbers.server_answer.median));
+    let Searching {
+        list,
+        first_results: Percentiles { p50, p95, p99, max },
+    } = &numbers.search;
+    fields.extend([p50, p95, p99, max].map(|time| format!("{time:.2}")));
+    fields.extend(summary(list));
+    let busy = &conditions.busy;
+    fields.push(if busy.is_empty() {
+        "no".to_owned()
+    } else {
+        busy.join("; ")
+    });
     fields
 }
 
@@ -129,7 +227,7 @@ fn fields(conditions: &Conditions, numbers: &Numbers) -> Vec<String> {
 pub fn describe(conditions: &Conditions, numbers: &Numbers) -> String {
     let lines = columns().into_iter().zip(fields(conditions, numbers));
     lines
-        .map(|(name, value)| format!("{name:<40}{value}\n"))
+        .map(|(name, value)| format!("{name:<52}{value}\n"))
         .collect()
 }
 
@@ -167,8 +265,10 @@ pub fn add(file: &Path, conditions: &Conditions, numbers: &Numbers) -> Result<()
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
-    use crate::numbers::Percentiles;
+    use crate::application::Shown;
 
     fn summary(median: f64) -> Summary {
         Summary {
@@ -188,7 +288,7 @@ mod tests {
     }
 
     fn typing() -> Vec<Typing> {
-        let scenarios = TYPING.into_iter().zip([1.25, 10., 20.]);
+        let scenarios = TYPING.into_iter().zip([1.25, 10., 20., 2., 3., 4.]);
         let typing = scenarios.map(|(scenario, latency)| Typing {
             scenario,
             latency: percentiles(latency),
@@ -196,6 +296,8 @@ mod tests {
             queued: percentiles(0.),
             handled: percentiles(0.),
             drawn: percentiles(0.),
+            with_list: scenario.with_server.then_some(700),
+            server_work: scenario.with_server.then_some(12.34),
         });
         typing.collect()
     }
@@ -209,12 +311,17 @@ mod tests {
             power: "AC Power, high power mode".into(),
             load: "2.5".into(),
             idle: "79".into(),
+            busy: Vec::new(),
         }
     }
 
     fn numbers() -> Numbers {
         Numbers {
-            first: None,
+            first: Some(Shown {
+                main: Duration::from_millis(100),
+                content: Duration::from_millis(1234),
+                window: "1440x900@2".into(),
+            }),
             startup: summary(270.04),
             main: summary(10.),
             memory: summary(77.5),
@@ -225,6 +332,17 @@ mod tests {
             typing: typing(),
             window: "1440x900@2".into(),
             repeated: 2,
+            reference_startup: summary(310.),
+            project_memory: summary(240.),
+            project_without_graphics: summary(60.),
+            large_file_memory: summary(400.),
+            large_file_without_graphics: summary(200.),
+            server_memory: summary(170.),
+            server_answer: summary(2500.),
+            search: Searching {
+                list: summary(120.),
+                first_results: percentiles(11.5),
+            },
         }
     }
 
@@ -234,23 +352,39 @@ mod tests {
                        50.0\t49.0\t51.0\t300.0\t299.0\t301.0\t\
                        1.25\t2.25\t3.25\t4.25\t2.5\t4.5\t\
                        10.00\t11.00\t12.00\t13.00\t20.0\t22.0\t\
-                       20.00\t21.00\t22.00\t23.00\t40.0\t42.0\n";
+                       20.00\t21.00\t22.00\t23.00\t40.0\t42.0\t\
+                       2.00\t3.00\t4.00\t5.00\t4.0\t6.0\t\
+                       3.00\t4.00\t5.00\t6.00\t6.0\t8.0\t\
+                       4.00\t5.00\t6.00\t7.00\t8.0\t10.0\t\
+                       700\t12.3\t700\t12.3\t700\t12.3\t\
+                       310.0\t309.0\t311.0\t1234.0\t\
+                       240.0\t239.0\t241.0\t60.0\t59.0\t61.0\t\
+                       400.0\t399.0\t401.0\t200.0\t199.0\t201.0\t\
+                       170.0\t169.0\t171.0\t2500.0\t\
+                       11.50\t12.50\t13.50\t14.50\t120.0\t119.0\t121.0\t\
+                       no\n";
 
     #[test]
     fn qa1_every_run_adds_a_row_and_keeps_the_rows_before() {
         let directory = tempfile::tempdir().unwrap();
         let file = directory.path().join("trend.tsv");
-        // A row of stage 1 is shorter and stays as it is.
-        let header = columns().join("\t") + "\n" + &FIRST_COLUMNS.map(|_| "1").join("\t") + "\n";
+        // The rows of stage 1 and of step 5 are shorter and stay as they are.
+        let older = GENERATIONS[..2]
+            .iter()
+            .map(|fields| vec!["1"; *fields].join("\t") + "\n");
+        let header = columns().join("\t") + "\n" + &older.collect::<String>();
         fs::write(&file, &header).unwrap();
         add(&file, &conditions(), &numbers()).unwrap();
         let odd = Conditions {
             machine: "a\tb\nc".into(),
+            busy: vec!["on battery".into(), "idle 40 %".into()],
             ..conditions()
         };
         add(&file, &odd, &numbers()).unwrap();
         let text = fs::read_to_string(&file).unwrap();
-        let second = ROW.replace("Mac16,8, Apple M4 Pro", "a b c");
+        let second = ROW
+            .replace("Mac16,8, Apple M4 Pro", "a b c")
+            .replace("\tno\n", "\ton battery; idle 40 %\n");
         assert_eq!(text, format!("{header}{ROW}{second}"));
     }
 
@@ -275,7 +409,7 @@ mod tests {
         assert!(error.contains("cannot read"), "{error}");
     }
 
-    /// The file of this repository.
+    /// The file of this repository: its rows are of the tools so far.
     #[test]
     fn qa1_the_trend_in_the_repository_has_the_columns_of_this_tool() {
         let file = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -283,18 +417,24 @@ mod tests {
             .join(FILE);
         assert_eq!(check(&file), Ok(()));
         let text = fs::read_to_string(&file).unwrap();
-        // What a tool of any time wrote: without the columns that came later, but not with others.
         let columns = columns();
         assert_eq!(columns[..FIRST_COLUMNS.len()], FIRST_COLUMNS);
+        assert_eq!(GENERATIONS.last(), Some(&columns.len()));
         for row in text.lines() {
             let fields = row.split('\t').count();
-            let later = fields.checked_sub(FIRST_COLUMNS.len() + OPEN_COLUMNS.len());
-            let is_whole = match later {
-                Some(typing) => typing % TYPING_COLUMNS.len() == 0 && fields <= columns.len(),
-                None => fields == FIRST_COLUMNS.len(),
-            };
-            assert!(is_whole, "{row}");
+            assert!(GENERATIONS.contains(&fields), "{fields} fields: {row}");
         }
+    }
+
+    /// Columns are only added at the end: what an older tool wrote keeps its meaning.
+    #[test]
+    fn qa1_the_columns_of_older_rows_keep_their_places() {
+        let columns = columns();
+        assert_eq!(columns[21], "peak max");
+        assert_eq!(columns[45], "typing 100k lines: to the screen p99");
+        assert_eq!(columns[46], "typing empty file with the server: p50, ms");
+        let names: std::collections::BTreeSet<&String> = columns.iter().collect();
+        assert_eq!(names.len(), columns.len(), "every name once");
     }
 
     #[test]
@@ -307,11 +447,15 @@ mod tests {
     fn qa1_a_person_reads_every_number_with_its_name() {
         let text = describe(&conditions(), &numbers());
         assert_eq!(text.lines().count(), columns().len());
-        let line = |name: &str, value: &str| format!("{name:<40}{value}\n");
+        let line = |name: &str, value: &str| format!("{name:<52}{value}\n");
         for line in [
             line("startup, ms", "270.0"),
             line("open text min", "49.0"),
             line("typing 5k lines: p99", "12.00"),
+            line("typing 5k lines with the server: p99", "5.00"),
+            line("language server: memory, MiB", "170.0"),
+            line("search 100k files: first results p99", "13.50"),
+            line("busy machine", "no"),
         ] {
             assert!(text.contains(&line), "{text}");
         }

@@ -1,18 +1,26 @@
 #!/bin/sh
-# Measures the startup, the memory and the editor (opening a large file, the latency of typing) of the release
-# build and adds a row to docs/benchmarks/trend.tsv (QA-1). There are no limits: it fails when the
-# application does not start or cannot be measured, not because of the numbers. How it is measured:
-# docs/decisions/0014, the editor: docs/decisions/0023.
+# Measures the release build (QA-1): the startup, the memory, the editor (opening a large file, the latency
+# of typing), the same with the language server on the reference project, and Search Everywhere on a
+# project of 100 thousand files. Adds a row to docs/benchmarks/trend.tsv and fails when a number is beyond
+# the target of decision 2 of the plan of stage 2, or when the application does not start or cannot be
+# measured. How it is measured: docs/decisions/0014, 0023 and 0034.
 #
-#   scripts/benchmark.sh          about eight minutes besides the build
-#   scripts/benchmark.sh --quick  a few launches that check that it works, no row
+#   scripts/benchmark.sh          about 20 minutes besides the build and the first download
+#   scripts/benchmark.sh --quick  a few launches that check that it works: no row, no targets
+#
+# The reference project (microsoft/TypeScript of a release tag, 34 MB to download, 630 MB unpacked) and
+# the language server (TypeScript 7 of the plugin lsp, 10 MB) are downloaded once, with their sums, into
+# target/benchmark; later runs take them from there. The project of 100 thousand files is written into the
+# temporary directory and removed after the run.
 #
 # It opens windows, so it needs a graphical session with the screen unlocked. Leave the screen and the
-# keyboard alone while it runs; mains power and a quiet machine make the numbers comparable.
+# keyboard alone while it runs; mains power and a quiet machine make the numbers comparable. A busy
+# machine is said and marked in the row: whether such a run counts is for a person to decide.
 set -eu
 cd "$(dirname "$0")/.."
 
+target=${CARGO_TARGET_DIR:-target}
 # Without the dev-dependencies, so it is what users get.
 cargo build --release --locked -p webcyclone-app --bin webcyclone
 cargo run --quiet --locked -p webcyclone-app-benchmark -- "$@" \
-    "${CARGO_TARGET_DIR:-target}/release/webcyclone" .
+    "$target/release/webcyclone" . "$target/benchmark"

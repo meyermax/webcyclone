@@ -2,12 +2,12 @@
 
 use std::{
     env, fs, io,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process,
     sync::atomic::{AtomicU32, Ordering},
 };
 
-use crate::source;
+use crate::{large_project, source};
 
 const DIRECTORIES: usize = 40;
 const FILES_IN_DIRECTORY: usize = 25;
@@ -58,6 +58,57 @@ impl Fixture {
     pub fn config(&self) -> PathBuf {
         self.root.join("config")
     }
+
+    /// The files of the user for `project`, which they trust: the mark is the one the application writes
+    /// when the user says so (docs/decisions/0025), so nothing asks on the screen. With `downloads`, the
+    /// language server is downloaded already. Each call makes a directory of its own.
+    pub fn trusting_config(&self, project: &Path, downloads: Option<&Path>) -> io::Result<PathBuf> {
+        let name = match downloads {
+            Some(_) => "config-with-server",
+            None => "config-without-server",
+        };
+        let config = self.root.join(name);
+        fs::create_dir_all(&config)?;
+        fs::write(config.join("settings.toml"), SETTINGS)?;
+        fs::write(config.join("keymap.toml"), KEYMAP)?;
+        let project = fs::canonicalize(project)?;
+        let project = project.to_str().ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "the path of the project is not UTF-8",
+            )
+        })?;
+        let trusted = format!("projects = [{}]\n", toml_string(project));
+        fs::write(config.join("trusted-projects.toml"), trusted)?;
+        if let Some(downloads) = downloads {
+            std::os::unix::fs::symlink(downloads, config.join("downloads"))?;
+        }
+        Ok(config)
+    }
+
+    /// The project of 100 thousand files (`large_project`), or of its first `files` for a quick run.
+    pub fn large_project(&self, files: usize) -> io::Result<PathBuf> {
+        let root = self.root.join("large-project");
+        large_project::write_first(&root, files, large_project::Contents::Empty)?;
+        Ok(root)
+    }
+}
+
+/// A basic string of TOML.
+fn toml_string(text: &str) -> String {
+    let mut quoted = String::from('"');
+    for character in text.chars() {
+        match character {
+            '"' => quoted.push_str("\\\""),
+            '\\' => quoted.push_str("\\\\"),
+            character if character.is_control() => {
+                quoted.push_str(&format!("\\u{:04X}", u32::from(character)));
+            }
+            character => quoted.push(character),
+        }
+    }
+    quoted.push('"');
+    quoted
 }
 
 impl Drop for Fixture {
@@ -94,5 +145,25 @@ mod tests {
         drop(one);
         assert!(!root.exists());
         assert!(two.config().join("settings.toml").exists());
+    }
+
+    /// The application reads the mark of trust by the real path of the project (docs/decisions/0025).
+    #[test]
+    fn qa1_the_project_of_the_benchmark_is_trusted_and_has_the_server_when_asked() {
+        let fixture = Fixture::new().unwrap();
+        let project = fixture.root.join("проект \"1\"");
+        fs::create_dir_all(&project).unwrap();
+        let downloads = fixture.root.join("downloads");
+        let with = fixture.trusting_config(&project, Some(&downloads)).unwrap();
+        let without = fixture.trusting_config(&project, None).unwrap();
+        assert_ne!(with, without);
+        let real = fs::canonicalize(&project).unwrap();
+        let text = fs::read_to_string(with.join("trusted-projects.toml")).unwrap();
+        let expected = real.display().to_string().replace('"', "\\\"");
+        assert_eq!(text, format!("projects = [\"{expected}\"]\n"));
+        assert_eq!(fs::read_link(with.join("downloads")).unwrap(), downloads);
+        assert!(!without.join("downloads").exists());
+        assert!(without.join("settings.toml").is_file());
+        assert_eq!(toml_string("a\\b\u{1}"), "\"a\\\\b\\u0001\"");
     }
 }

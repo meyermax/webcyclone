@@ -3,10 +3,12 @@
 # names it and returns a non-zero code.
 #
 #   scripts/ci.sh              all the checks except the benchmark
-#   scripts/ci.sh --benchmark  the benchmark too: the full CI of QA-1
+#   scripts/ci.sh --benchmark  the benchmark too: the full CI of QA-1. It fails when a number is beyond
+#                              its target (docs/decisions/0034), with a line that names the number, what
+#                              the run got and the target
 #
 # The benchmark is not a part of every run (docs/decisions/0014): it needs a release build, the screen
-# and a quiet machine, and it opens windows for a minute or two.
+# and a quiet machine, the network once, and it opens windows for about 20 minutes.
 #
 # Needs cargo-deny, cargo-about (the version is in scripts/update-licenses.sh), cargo-nextest (0.9.152 or
 # later: cargo install cargo-nextest --locked), git and, to download the archives of third_party once,

@@ -3,6 +3,7 @@
 
 #![cfg(feature = "builtin-lsp")]
 
+mod benchmark;
 mod editor;
 mod failures;
 #[path = "../plugin_api/gpui_runtime.rs"]

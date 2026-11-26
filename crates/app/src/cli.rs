@@ -173,10 +173,14 @@ mod tests {
         let search = Scenario::Search {
             query: "главная:12".into(),
         };
+        let with_server = |scenario: &Scenario| Scenario::WithServer(Box::new(scenario.clone()));
+        let (typing_with_server, open_with_server) = (with_server(&typing), with_server(&open));
         for (argument, scenario) in [
             ("typing:2000:src/a:b.ts", typing),
             ("open:файл 1.ts", open),
             ("search:главная:12", search),
+            ("server:typing:2000:src/a:b.ts", typing_with_server),
+            ("server:open:файл 1.ts", open_with_server),
         ] {
             for args in [
                 ["--benchmark", argument, "/work/app"],
@@ -201,6 +205,10 @@ mod tests {
             "open:",
             "search:",
             "close:a.ts",
+            "server:",
+            "server:search:a",
+            "server:server:open:a.ts",
+            "server:open:",
         ] {
             let error = ParseError::UnknownScenario(wrong.into());
             assert_eq!(parse_strs(&["--benchmark", wrong]), Err(error), "{wrong}");
@@ -258,7 +266,8 @@ mod tests {
         let error = ParseError::UnknownScenario("close:a.ts".into()).to_string();
         assert_eq!(
             error,
-            "`close:a.ts` is not typing:KEYSTROKES:PATH, open:PATH or search:QUERY"
+            "`close:a.ts` is not typing:KEYSTROKES:PATH, open:PATH, search:QUERY or one of the first \
+             two after server:"
         );
     }
 }
