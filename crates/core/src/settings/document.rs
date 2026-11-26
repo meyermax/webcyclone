@@ -169,7 +169,7 @@ fn syntax_problem(text: &str, error: &TomlError) -> Problem {
         column: position.map(|(_, column)| column),
         key: None,
         message: error.message().to_owned(),
-        expected: "a TOML document",
+        expected: "a TOML document".into(),
         fix: "correct the syntax and read the settings again; until then the values from before the \
               error are used",
     }

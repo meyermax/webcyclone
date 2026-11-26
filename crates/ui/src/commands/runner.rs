@@ -46,6 +46,21 @@ impl CommandRunner {
         }
     }
 
+    /// The same for a command that the core does itself in the main thread: `code` is called before this
+    /// returns.
+    pub(super) fn run_here(
+        &self,
+        command: &str,
+        context: &ContextKeys,
+        code: impl FnOnce(Vec<Argument>) -> Result<(), ApiError>,
+    ) {
+        match self.catalog.run_here(command, Vec::new(), context, code) {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => self.messages.command_failed(error),
+            Err(error) => self.messages.command_refused(error),
+        }
+    }
+
     fn watch(&self, call: Call<()>) {
         let messages = self.messages.clone();
         self.runtime.spawn(Box::pin(async move {

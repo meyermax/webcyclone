@@ -35,7 +35,7 @@ pub(super) struct Problem {
     pub(super) column: Option<usize>,
     pub(super) key: Option<String>,
     pub(super) message: String,
-    pub(super) expected: &'static str,
+    pub(super) expected: Box<str>,
     pub(super) fix: &'static str,
 }
 
@@ -53,7 +53,7 @@ impl Problem {
             column: None,
             key: None,
             message,
-            expected,
+            expected: expected.into(),
             fix,
         }
     }

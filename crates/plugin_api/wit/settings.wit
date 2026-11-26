@@ -11,6 +11,16 @@ interface settings {
     default: value,
     /// Key of the description in the string resources.
     description-key: string,
+    /// The values it may have, `default` among them; empty means any. A value in a settings file that is
+    /// not one of them is not used.
+    choices: list<setting-choice>,
+  }
+
+  record setting-choice {
+    /// Has the kind of the setting.
+    value: value,
+    /// Key of its name in the string resources.
+    title-key: string,
   }
 
   /// The current value of a setting of any plugin or of the core.

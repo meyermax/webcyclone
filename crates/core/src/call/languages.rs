@@ -11,10 +11,11 @@ use crate::{
         language_handler::LanguageHandler,
         languages::{
             CodeAction, CodeActionKind, CompletionDetails, CompletionList, DocumentSymbol, Feature,
-            HoverText, Indentation, LanguageProvider, Location, Place, RenameTarget, SignatureHelp,
-            Target,
+            HoverText, LanguageProvider, Location, Place, RenameAnswer, RenameCheck, SignatureHelp,
+            SignatureReason, Target,
         },
         text::{Position, Range, TextEdit},
+        texts::Message,
     },
     error::ErrorCode,
     registry::Found,
@@ -74,6 +75,14 @@ where
         + 'static,
 {
     Arc::new(ask)
+}
+
+/// What an error of a provider is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AfterError {
+    AskTheNext,
+    /// The answer.
+    Stop,
 }
 
 /// The requests start when the plugins have handled the events of documents before them, and they are
@@ -160,7 +169,7 @@ impl Calls {
         &self,
         document: &Document,
         position: Position,
-        trigger: Option<String>,
+        reason: SignatureReason,
     ) -> Result<Request<Option<Answer<SignatureHelp>>>, ApiError> {
         let place = place(document, position);
         self.ask_in_turn(
@@ -168,7 +177,7 @@ impl Calls {
             Feature::Signatures,
             self.limits.suggestion,
             ask(move |handler, provider| {
-                handler.signatures(provider, place.clone(), trigger.clone())
+                handler.signatures(provider, place.clone(), reason.clone())
             }),
         )
     }
@@ -188,35 +197,63 @@ impl Calls {
         )
     }
 
-    /// What would be renamed. The provider that says so is the one to ask for the edits.
+    /// What would be renamed, or why it cannot be: [`Calls::refusal`] is the text of that. The provider that
+    /// says so is the one to ask for the edits.
     pub fn prepare_rename(
         &self,
         document: &Document,
         position: Position,
-    ) -> Result<Request<Option<Answer<RenameTarget>>>, ApiError> {
+    ) -> Result<Request<Option<Answer<RenameCheck>>>, ApiError> {
         let place = place(document, position);
-        self.ask_in_turn(
+        let request = self.ask_in_turn(
             document,
             Feature::Rename,
             self.limits.answer,
             ask(move |handler, provider| handler.prepare_rename(provider, place.clone())),
-        )
+        )?;
+        let calls = self.clone();
+        Ok(Request(Box::pin(async move {
+            let answer = request.await?;
+            if let Some(Answer { provider, value }) = &answer
+                && let RenameCheck::Refused(message) = value
+            {
+                calls.check_refusal(provider, message)?;
+            }
+            Ok(answer)
+        })))
     }
 
-    /// The edits that rename, for `documents.apply`.
+    /// The edits that rename, for `documents.apply`, or why the name is not possible.
     pub fn rename(
         &self,
         provider: &str,
         document: &Document,
         position: Position,
         new_name: &str,
-    ) -> Result<Request<Vec<DocumentEdits>>, ApiError> {
+    ) -> Result<Request<RenameAnswer>, ApiError> {
         let (place, new_name) = (place(document, position), new_name.to_owned());
-        self.ask_one(
+        let request = self.ask_one(
             provider,
             self.limits.answer,
             ask(move |handler, provider| handler.rename(provider, place.clone(), new_name.clone())),
-        )
+        )?;
+        let (calls, provider) = (self.clone(), provider.to_owned());
+        Ok(Request(Box::pin(async move {
+            let answer = request.await?;
+            if let RenameAnswer::Refused(message) = &answer {
+                calls.check_refusal(&provider, message)?;
+            }
+            Ok(answer)
+        })))
+    }
+
+    /// QA-4: the user reads a text of the plugin.
+    fn check_refusal(&self, provider: &str, message: &Message) -> Result<(), ApiError> {
+        let found = self.registry.find::<LanguageProvider>(provider);
+        let plugin = found.ok_or_else(|| unknown_provider(provider))?;
+        let plugin = plugin.plugin.as_str();
+        let place = format!("plugin {plugin}, language provider {provider}");
+        self.registry.check_message(plugin, message, &place)
     }
 
     pub fn code_actions(
@@ -253,19 +290,30 @@ impl Calls {
         )
     }
 
-    /// The edits that format the document, for `documents.apply`. No edits are an answer too: there is
-    /// nothing to change.
+    /// What the user reads when a provider refuses to rename something, in a language.
+    pub fn refusal(&self, provider: &str, message: &Message, locale: &str) -> String {
+        match self.registry.find::<LanguageProvider>(provider) {
+            Some(entry) => self
+                .registry
+                .message(entry.plugin.as_str(), message, locale),
+            None => message.key.clone(),
+        }
+    }
+
+    /// The edits that format the document or a range of it, for `documents.apply`. No edits are an answer
+    /// too: there is nothing to change. So is an error: the next provider would format it in another style.
     pub fn format(
         &self,
         document: &Document,
-        indentation: Indentation,
+        range: Option<Range>,
     ) -> Result<Request<Option<Answer<Vec<TextEdit>>>>, ApiError> {
         let asked = document.clone();
-        self.ask_in_turn(
+        self.ask_until(
             document,
             Feature::Formatting,
             self.limits.answer,
-            ask(move |handler, provider| handler.format(provider, asked.clone(), indentation)),
+            ask(move |handler, provider| handler.format(provider, asked.clone(), range)),
+            AfterError::Stop,
         )
     }
 
@@ -301,6 +349,17 @@ impl Calls {
         limit: Duration,
         ask: Ask<T>,
     ) -> Result<Request<Option<Answer<T::Said>>>, ApiError> {
+        self.ask_until(document, feature, limit, ask, AfterError::AskTheNext)
+    }
+
+    fn ask_until<T: Reply>(
+        &self,
+        document: &Document,
+        feature: Feature,
+        limit: Duration,
+        ask: Ask<T>,
+        after_error: AfterError,
+    ) -> Result<Request<Option<Answer<T::Said>>>, ApiError> {
         let mut providers = self.providers(&document.language, feature).into_iter();
         let Some(first) = providers.next() else {
             return Err(ErrorCode::LanguagesNoProvider.error(
@@ -326,6 +385,7 @@ impl Calls {
                             return Ok(Some(Answer { provider, value }));
                         }
                     }
+                    Err(error) if after_error == AfterError::Stop => return Err(error),
                     Err(error) => failure = failure.or(Some(error)),
                 }
                 let Some(next) = providers.next() else {

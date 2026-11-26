@@ -39,6 +39,7 @@ pub fn plugin(host: Host) -> Plugin {
 fn manifest() -> Manifest {
     Manifest {
         id: "themes".into(),
+        name_key: "plugin.name".into(),
         version: env!("CARGO_PKG_VERSION").into(),
         api_version: "0.2.0".into(),
         contributions: contributions(),

@@ -5,13 +5,17 @@
 /// were registered, until one has something to say: an empty list or an absent value means that it has
 /// not.
 ///
-/// A request about a document reaches the plugin when the plugin has handled the events of documents
-/// that came before it. When the answer is not needed any more, the request is cancelled: the future of
-/// the handler is dropped at its next `await`, and the answer goes nowhere. The positions of an answer
-/// belong to the version in the request.
+/// A request about a document reaches the plugin when the plugin has handled the events that came before
+/// it, and the next event comes after the handler has reached its first `await`. So a plugin whose copy
+/// of the document has another version than the request, or whose copies change while it waits, says so
+/// with an error (`documents.stale`): the positions of an answer belong to the version in the request,
+/// and edits are made for the versions the plugin had when it asked its server. When the answer is not
+/// needed any more, the request is cancelled: the future of the handler is dropped at its next `await`,
+/// and the answer goes nowhere.
 interface languages {
   use documents.{document, document-edits};
   use text.{position, range, span, text-edit};
+  use texts.{message};
 
   record language-provider {
     id: string,
@@ -77,13 +81,23 @@ interface languages {
     filter-text: option<string>,
     /// The items are ordered by it; absent means the label.
     sort-text: option<string>,
-    /// What is inserted; absent means the label in the place of the word before the caret.
-    edit: option<text-edit>,
+    /// What is inserted; absent means the label in the place of the word at the caret.
+    edit: option<completion-edit>,
     /// The one the provider recommends.
     preselected: bool,
     deprecated: bool,
     /// Of the provider, for `resolve-completion`.
     data: string,
+  }
+
+  /// The user decides with the key how much of what is there already is replaced. Both ranges start at
+  /// the same position and contain the caret.
+  record completion-edit {
+    new-text: string,
+    /// What is replaced when the item is inserted: usually up to the caret.
+    insert: range,
+    /// What is replaced when the item takes the place of what is there: usually up to the end of the word.
+    replace: range,
   }
 
   /// What is needed only for one item of the list.
@@ -126,6 +140,16 @@ interface languages {
     documentation: option<string>,
   }
 
+  /// Why the signature is asked for.
+  variant signature-reason {
+    /// The user asked.
+    asked,
+    /// The user typed this character, one of `signature-triggers`.
+    typed(string),
+    /// The caret moved or the text changed while a signature is shown.
+    moved,
+  }
+
   /// What `locate` looks for.
   enum target {
     declaration,
@@ -139,6 +163,20 @@ interface languages {
     range: range,
     /// What the field for the new name shows first.
     placeholder: string,
+  }
+
+  /// What `prepare-rename` says. What the user reads is a text of the plugin's string resources.
+  variant rename-check {
+    possible(rename-target),
+    refused(message),
+  }
+
+  /// What `rename` says.
+  variant rename-answer {
+    /// The edits that give it the new name. The core applies them.
+    edits(list<document-edits>),
+    /// The name is not possible, and why.
+    refused(message),
   }
 
   record code-action {
@@ -157,13 +195,6 @@ interface languages {
     organize-imports,
     /// Anything else about the whole file, such as "fix all".
     source,
-  }
-
-  /// How the file is indented.
-  record indentation {
-    /// Columns.
-    size: u32,
-    tabs: bool,
   }
 
   /// The symbols are listed before the ones inside them.
@@ -213,7 +244,7 @@ interface language-handler {
   use errors.{api-error};
   use languages.{
     code-action, code-action-kind, completion-details, completion-list, document-symbol, hover-text,
-    indentation, location, place, rename-target, signature-help, target,
+    location, place, rename-answer, rename-check, signature-help, signature-reason, target,
   };
   use text.{range, text-edit};
 
@@ -226,18 +257,15 @@ interface language-handler {
 
   hover: async func(provider: string, place: place) -> result<option<hover-text>, api-error>;
 
-  /// `trigger` as in `complete`. Asked again when the caret moves while the answer is shown.
-  signatures: async func(provider: string, place: place, trigger: option<string>) -> result<option<signature-help>, api-error>;
+  signatures: async func(provider: string, place: place, reason: signature-reason) -> result<option<signature-help>, api-error>;
 
   /// The usages include the declaration.
   locate: async func(provider: string, place: place, target: target) -> result<list<location>, api-error>;
 
-  /// Absent if what is there cannot be renamed.
-  prepare-rename: async func(provider: string, place: place) -> result<option<rename-target>, api-error>;
+  /// Absent if there is nothing with a name.
+  prepare-rename: async func(provider: string, place: place) -> result<option<rename-check>, api-error>;
 
-  /// The edits that give it the new name. The core applies them. The error says what is wrong with the
-  /// name: it is shown to the user.
-  rename: async func(provider: string, place: place, new-name: string) -> result<list<document-edits>, api-error>;
+  rename: async func(provider: string, place: place, new-name: string) -> result<rename-answer, api-error>;
 
   /// What can be done about the range; `kind` limits it to one kind.
   code-actions: async func(provider: string, document: document, range: range, kind: option<code-action-kind>) -> result<list<code-action>, api-error>;
@@ -246,9 +274,10 @@ interface language-handler {
   /// provider did it all with `documents.apply`.
   resolve-code-action: async func(provider: string, document: document, data: string) -> result<list<document-edits>, api-error>;
 
-  /// The edits that format the document, possibly none. Absent if the provider does not format it: the
-  /// next one is asked.
-  format: async func(provider: string, document: document, indentation: indentation) -> result<option<list<text-edit>>, api-error>;
+  /// The edits that format the document or a range of it, possibly none. Absent if the provider does not
+  /// format it, or no range: the next one is asked. An error is the answer, unlike with the other
+  /// functions: the document is not formatted in another style because of it, and the user is told.
+  format: async func(provider: string, document: document, range: option<range>) -> result<option<list<text-edit>>, api-error>;
 
   document-symbols: async func(provider: string, document: document) -> result<list<document-symbol>, api-error>;
 }

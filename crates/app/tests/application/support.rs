@@ -459,18 +459,21 @@ pub fn test_plugin(contributions: Vec<Contribution>, log: &Log) -> Plugin {
         Some(command.id.as_str())
     });
     let ids: BTreeSet<&str> = of_commands.chain(["test.later"]).collect();
+    let name = String::from("name = \"Test\"\n");
     let titles = ids.into_iter().map(|id| {
         let title = id.replacen("test", "Test", 1);
         format!("{} = \"{title}\"\n", id.replace('.', "_"))
     });
+    let texts: String = [name].into_iter().chain(titles).collect();
     Plugin {
         manifest: Manifest {
             id: "test".into(),
+            name_key: "name".into(),
             version: "0.1.0".into(),
             api_version: "0.2.0".into(),
             strings: vec![StringResource {
                 locale: "en".into(),
-                toml: titles.collect(),
+                toml: texts,
             }],
             contributions,
         },

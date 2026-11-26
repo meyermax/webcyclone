@@ -1,3 +1,6 @@
+[plugin]
+name = "Project Tree"
+
 [commands]
 toggle = "Toggle Project Tree"
 

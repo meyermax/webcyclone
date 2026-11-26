@@ -14,7 +14,7 @@ mod tool_windows;
 pub use find_action::{ACTION_SHORTCUT_ID, FIND_ACTION_ID};
 pub use main_window::{MAIN_WINDOW_ID, MainWindow, MainWindowServices, open_main_window};
 pub use messages::{MESSAGE_ID, Message, MessageKind, MessageRequests, Messages, messages};
-pub use plugin::{FIND_ACTION, FindActionRequests, SELECT_THEME, plugin};
+pub use plugin::{FIND_ACTION, SELECT_THEME, plugin};
 pub use runtime::GpuiRuntime;
 pub use themes::{THEME_SETTING, follow_theme};
 pub use tool_windows::{ToolWindowPanel, ToolWindowRequests, tool_window_element_id, tool_windows};

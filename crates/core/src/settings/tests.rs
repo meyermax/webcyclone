@@ -10,7 +10,7 @@ use std::{
 
 use super::{testing::TempDir, *};
 use crate::{
-    api::{BoxFuture, manifest::Contribution, values::ValueKind},
+    api::{BoxFuture, manifest::Contribution, settings::SettingChoice, values::ValueKind},
     point::TrustLevel,
     testing::{
         Gate, ManualRuntime, Pool, ThreadRuntime, eventually, handlers, plugin, setting, wait,
@@ -1021,4 +1021,58 @@ fn ui6_a_store_without_users_is_freed() {
         runtime.result(&mut Box::pin(subscription.next())),
         Some(None)
     );
+}
+
+/// A setting with the choices `server` and `prettier`.
+fn with_choices() -> Fixture {
+    let fixture = Fixture::new();
+    let choice = |value: &str| SettingChoice {
+        value: value.into(),
+        title_key: "title".into(),
+    };
+    let formatter = Setting {
+        choices: vec![choice("server"), choice("prettier")],
+        ..setting("a.formatter", "server")
+    };
+    fixture.register("a", vec![formatter.into()]);
+    fixture.runtime.run();
+    fixture
+}
+
+#[test]
+fn ui6_a_value_that_is_not_one_of_the_choices_is_not_used() {
+    let f = with_choices();
+    f.load(User, "[a]\nformatter = \"prettier\"");
+    assert_eq!(f.store.get("a.formatter".into()), Ok("prettier".into()));
+    assert!(f.diagnostics().is_empty());
+
+    // The next layer is used, and the user learns why.
+    f.load(Project, "[a]\n\nformatter = \"pretier\"");
+    assert_eq!(f.store.get("a.formatter".into()), Ok("prettier".into()));
+    assert_eq!(
+        f.diagnostics(),
+        ["Error project:3 a.formatter settings.not-a-choice"]
+    );
+    let error = f.store.diagnostics().remove(0).error;
+    assert_eq!(error.message, "the value is \"pretier\"");
+    assert_eq!(error.expected, "one of \"server\", \"prettier\"");
+
+    // Another kind is another mistake.
+    f.load(Project, "[a]\nformatter = 1");
+    assert_eq!(
+        f.diagnostics(),
+        ["Error project:2 a.formatter settings.wrong-kind"]
+    );
+}
+
+#[test]
+fn ui6_a_setting_is_set_to_one_of_its_choices() {
+    let f = with_choices();
+    let error = f.store.set(User, "a.formatter", "eslint").err().unwrap();
+    assert_eq!(error.code, "settings.not-a-choice");
+    assert_eq!(error.place, "setting a.formatter");
+    assert_eq!(error.expected, "one of \"server\", \"prettier\"");
+    let mut call = f.store.set(User, "a.formatter", "prettier").unwrap();
+    assert_eq!(f.runtime.result(&mut call), Some(Ok(())));
+    assert_eq!(f.store.get("a.formatter".into()), Ok("prettier".into()));
 }

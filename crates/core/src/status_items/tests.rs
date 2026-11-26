@@ -27,7 +27,7 @@ fn registry() -> Registry {
     a.manifest.strings = vec![
         StringResource {
             locale: "en".into(),
-            toml: "ready = \"TypeScript %{version}\"\nbusy = \"Loading\"".into(),
+            toml: "title = \"A\"\nready = \"TypeScript %{version}\"\nbusy = \"Loading\"".into(),
         },
         StringResource {
             locale: "ru".into(),

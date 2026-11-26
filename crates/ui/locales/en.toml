@@ -1,3 +1,6 @@
+[plugin]
+name = "Interface"
+
 [main_window]
 title = "WebCyclone"
 

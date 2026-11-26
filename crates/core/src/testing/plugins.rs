@@ -15,10 +15,11 @@ use crate::api::{
     language_handler::LanguageHandler,
     languages::{
         CodeAction, CodeActionKind, CompletionDetails, CompletionItem, CompletionList,
-        DocumentSymbol, Feature, HoverText, Indentation, LanguageProvider, Location, Place,
-        RenameTarget, SignatureHelp, SymbolKind, Target,
+        DocumentSymbol, Feature, HoverText, LanguageProvider, Location, Place, RenameAnswer,
+        RenameCheck, RenameTarget, SignatureHelp, SignatureReason, SymbolKind, Target,
     },
     manifest::{Contribution, Manifest, StringResource},
+    menus::{Menu, MenuItem},
     notifications::{Notification, NotificationAction},
     processes::Process,
     project::ProjectEvent,
@@ -28,7 +29,8 @@ use crate::api::{
     settings::Setting,
     settings_handler::SettingsHandler,
     status_bar::{Side, StatusItem},
-    text::{Position, Range, TextEdit},
+    text::{Position, Range, Span, TextEdit},
+    texts::Message,
     themes::{Appearance, Theme},
     tool_window_handler::ToolWindowHandler,
     tool_windows::{self, ContentKind, ListItem, ToolWindow, ToolWindowEvent, TreeNode},
@@ -40,6 +42,7 @@ pub fn plugin(id: &str, contributions: Vec<Contribution>) -> Plugin {
     Plugin {
         manifest: Manifest {
             id: id.into(),
+            name_key: "title".into(),
             version: "1.0.0".into(),
             api_version: crate::api::VERSION.into(),
             contributions,
@@ -68,14 +71,28 @@ pub fn setting(key: &str, default: impl Into<Value>) -> Setting {
         kind: default.kind(),
         default,
         description_key: "title".into(),
+        choices: Vec::new(),
     }
 }
 
+/// The contribution `tool_window` and the command it names, for a plugin with nothing but windows.
+pub fn with_toggle(window: ToolWindow) -> [Contribution; 2] {
+    [command(&window.toggle_command).into(), window.into()]
+}
+
+/// The plugin whose id the id of a contribution continues with one segment.
+fn plugin_of(id: &str) -> &str {
+    id.rsplit_once('.').map_or(id, |(plugin, _)| plugin)
+}
+
+/// Its plugin has the command `<plugin>.command`.
 pub fn tool_window(id: &str, content: ContentKind) -> ToolWindow {
     ToolWindow {
         id: id.into(),
         title_key: "title".into(),
         location: tool_windows::Location::Left,
+        icon: None,
+        toggle_command: format!("{}.command", plugin_of(id)),
         content,
         open_at_start: true,
     }
@@ -136,6 +153,15 @@ pub fn notification(id: &str, command: &str) -> Notification {
             title_key: "title".into(),
             command: command.into(),
         }],
+    }
+}
+
+pub fn menu_item(command: &str, menu: Menu) -> MenuItem {
+    MenuItem {
+        command: command.into(),
+        menu,
+        group: 1,
+        order: 1,
     }
 }
 
@@ -212,11 +238,22 @@ where
         parent: Option<String>,
     ) -> BoxFuture<'_, Result<Vec<TreeNode>, ApiError>> {
         let handled = (self.0)(format!("children {window} {parent:?}"));
+        // The children of `long` have names that nobody can read.
+        let label = match parent.as_deref() {
+            Some("long") => format!("{}Node{}", "-".repeat(2_000), "-".repeat(2_000)),
+            _ => "Node".to_owned(),
+        };
         Box::pin(async move {
             handled.await?;
+            let start = label.find("Node").unwrap_or_default() as u32;
             Ok(vec![TreeNode {
                 expandable: true,
-                ..TreeNode::new("node", "Node")
+                matches: vec![Span {
+                    start,
+                    end: start + 4,
+                }],
+                detail: Some(label.clone()),
+                ..TreeNode::new("node", label)
             }])
         })
     }
@@ -276,6 +313,9 @@ where
                 });
                 format!("changed {path} {previous_version}-{version} {texts}")
             }
+            DocumentEvent::IndentationChanged(Document {
+                path, indentation, ..
+            }) => format!("indentation of {path} {}", indentation.size),
             DocumentEvent::Saved(Document { path, version, .. }) => {
                 format!("saved {path} {version}")
             }
@@ -290,7 +330,7 @@ where
     F: Fn(String) -> R + Send + Sync + 'static,
     R: Future<Output = Result<(), ApiError>> + Send + 'static,
 {
-    /// `trusted true`, `files a.ts b.ts`, `rescan`.
+    /// `trusted true`, `files a.ts b.ts`, `rescan a b`.
     fn event(&self, event: ProjectEvent) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin((self.0)(match event {
             ProjectEvent::TrustChanged(is_trusted) => format!("trusted {is_trusted}"),
@@ -298,7 +338,10 @@ where
                 let paths = files.into_iter().map(|file| format!(" {}", file.path));
                 format!("files{}", paths.collect::<String>())
             }
-            ProjectEvent::Rescan => "rescan".to_owned(),
+            ProjectEvent::Rescan(places) => {
+                let places = places.into_iter().map(|place| format!(" {place}"));
+                format!("rescan{}", places.collect::<String>())
+            }
         }))
     }
 }
@@ -388,12 +431,10 @@ where
         &self,
         provider: String,
         place: Place,
-        _trigger: Option<String>,
+        reason: SignatureReason,
     ) -> BoxFuture<'_, Result<Option<SignatureHelp>, ApiError>> {
-        self.answer(
-            format!("signatures {provider} {}", described(&place)),
-            || None,
-        )
+        let call = format!("signatures {provider} {} {reason:?}", described(&place));
+        self.answer(call, || None)
     }
 
     fn locate(
@@ -415,12 +456,15 @@ where
         &self,
         provider: String,
         place: Place,
-    ) -> BoxFuture<'_, Result<Option<RenameTarget>, ApiError>> {
+    ) -> BoxFuture<'_, Result<Option<RenameCheck>, ApiError>> {
         let call = format!("prepare-rename {provider} {}", described(&place));
         self.answer(call, || {
-            Some(RenameTarget {
-                range: location(String::new()).range,
-                placeholder: provider,
+            Some(match refuses(&provider) {
+                true => RenameCheck::Refused(Message::new("refused").with("name", "import")),
+                false => RenameCheck::Possible(RenameTarget {
+                    range: location(String::new()).range,
+                    placeholder: provider,
+                }),
             })
         })
     }
@@ -430,9 +474,12 @@ where
         provider: String,
         place: Place,
         new_name: String,
-    ) -> BoxFuture<'_, Result<Vec<DocumentEdits>, ApiError>> {
+    ) -> BoxFuture<'_, Result<RenameAnswer, ApiError>> {
         let call = format!("rename {provider} {} {new_name}", described(&place));
-        self.answer(call, Vec::new)
+        self.answer(call, || match refuses(&provider) {
+            true => RenameAnswer::Refused(Message::new(&new_name).with("name", &new_name)),
+            false => RenameAnswer::Edits(Vec::new()),
+        })
     }
 
     fn code_actions(
@@ -466,9 +513,13 @@ where
         &self,
         provider: String,
         document: Document,
-        indentation: Indentation,
+        range: Option<Range>,
     ) -> BoxFuture<'_, Result<Option<Vec<TextEdit>>, ApiError>> {
-        let call = format!("format {provider} {} {}", document.path, indentation.size);
+        let range = range.map_or(String::new(), |range| format!(" {range}"));
+        let call = format!(
+            "format {provider} {} by {}{range}",
+            document.path, document.indentation.size
+        );
         self.answer(call, || Some(Vec::new()))
     }
 
@@ -509,6 +560,11 @@ where
             Ok(answer)
         })
     }
+}
+
+/// A provider that renames nothing, with the new name as the key of the reason.
+fn refuses(provider: &str) -> bool {
+    provider.ends_with("refuses")
 }
 
 /// `a.ts 3 0:4`: the path, the version and the position.

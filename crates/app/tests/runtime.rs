@@ -148,6 +148,7 @@ fn register(registry: &Registry, id: &str, handlers: Handlers) {
             kind: ValueKind::Integer,
             default: 1.into(),
             description_key: title_key(),
+            choices: Vec::new(),
         }
         .into(),
     ];
@@ -156,6 +157,8 @@ fn register(registry: &Registry, id: &str, handlers: Handlers) {
             id: format!("{id}.tree"),
             title_key: title_key(),
             location: Location::Left,
+            icon: None,
+            toggle_command: format!("{id}.command"),
             content: ContentKind::Tree,
             open_at_start: true,
         };
@@ -163,6 +166,7 @@ fn register(registry: &Registry, id: &str, handlers: Handlers) {
     }
     let manifest = Manifest {
         id: id.into(),
+        name_key: "title".into(),
         version: "1.0.0".into(),
         api_version: VERSION.into(),
         contributions,

@@ -5,23 +5,27 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+use async_channel::{Receiver, Sender};
+use futures_lite::future;
+
 use crate::{
     api::{
         BoxFuture,
         documents::{
             ActiveEditor, Document, DocumentChange, DocumentEdits, DocumentEvent, DocumentText,
-            Documents,
+            Documents, Indentation,
         },
         errors::ApiError,
         positions,
         project::{ChangeKind, FileChange, ProjectEvent},
         text::{Position, Range, TextEdit},
     },
-    call::Calls,
+    call::{Calls, closed},
     error::ErrorCode,
     languages::language_of,
     lock,
     project_paths::ProjectPaths,
+    runtime::Runtime,
 };
 
 /// The files of a project and the ones that are open. A clone is the same documents.
@@ -31,6 +35,7 @@ use crate::{
 pub struct MemoryDocuments {
     calls: Calls,
     paths: Arc<ProjectPaths>,
+    runtime: Arc<dyn Runtime>,
     state: Arc<Mutex<State>>,
 }
 
@@ -39,18 +44,36 @@ struct State {
     /// What is on the disk.
     files: BTreeMap<String, String>,
     open: BTreeMap<String, DocumentText>,
+    indentation: BTreeMap<String, Indentation>,
     /// Never the same twice, whatever the path.
     last_version: u32,
     active: Option<(String, Range)>,
-    /// The texts before each [`Documents::apply`].
-    undo: Vec<Vec<(String, String)>>,
+    is_composing: bool,
+    /// Closed when [`Documents::apply`] may change the editors.
+    held: Option<Receiver<()>>,
+    undo: Vec<Vec<Applied>>,
+}
+
+/// What [`Documents::apply`] did to a file.
+struct Applied {
+    path: String,
+    before: String,
+    after: String,
+}
+
+/// What it is about to do.
+struct Planned {
+    applied: Applied,
+    /// The version of the open document and its edits; absent for a file on the disk.
+    open: Option<(u32, Vec<TextEdit>)>,
 }
 
 impl MemoryDocuments {
-    pub fn new(calls: Calls, paths: Arc<ProjectPaths>) -> Self {
+    pub fn new(calls: Calls, paths: Arc<ProjectPaths>, runtime: Arc<dyn Runtime>) -> Self {
         Self {
             calls,
             paths,
+            runtime,
             state: Arc::default(),
         }
     }
@@ -68,6 +91,29 @@ impl MemoryDocuments {
 
     pub(super) fn files(&self) -> Vec<String> {
         lock(&self.state).files.keys().cloned().collect()
+    }
+
+    /// Gives a file another name on the disk. If it is open, it is closed and opened with that name.
+    pub fn rename_file(&self, from: &str, to: &str) {
+        let mut state = lock(&self.state);
+        let text = state.files.remove(from).expect("there is the file");
+        state.files.insert(to.to_owned(), text);
+        self.file_changed(from, ChangeKind::Deleted);
+        self.file_changed(to, ChangeKind::Created);
+        if let Some(mut open) = state.open.remove(from) {
+            self.notify(from, DocumentEvent::Closed(from.to_owned()));
+            state.last_version += 1;
+            open.version = state.last_version;
+            state.open.insert(to.to_owned(), open);
+            self.notify(to, DocumentEvent::Opened(state.document(to)));
+        }
+    }
+
+    /// Removes a file from the disk. If it is open, it stays, with changes that are not saved.
+    pub fn delete_file(&self, path: &str) {
+        let mut state = lock(&self.state);
+        state.files.remove(path).expect("there is the file");
+        self.file_changed(path, ChangeKind::Deleted);
     }
 
     /// Opens a file in an editor, which gets the focus, with the caret at the start.
@@ -110,6 +156,21 @@ impl MemoryDocuments {
         position_after(&lock(&self.state).open[path].text, marker)
     }
 
+    /// Says how a file is indented, as `.editorconfig` and the settings do. Without it: four spaces.
+    pub fn set_indentation(&self, path: &str, indentation: Indentation) {
+        let mut state = lock(&self.state);
+        state.indentation.insert(path.to_owned(), indentation);
+        if state.open.contains_key(path) {
+            let changed = DocumentEvent::IndentationChanged(state.document(path));
+            self.notify(path, changed);
+        }
+    }
+
+    /// Whether the user is composing a character with an input method.
+    pub fn set_composing(&self, is_composing: bool) {
+        lock(&self.state).is_composing = is_composing;
+    }
+
     /// Writes an open document to the disk.
     pub fn save(&self, path: &str) {
         let mut state = lock(&self.state);
@@ -132,23 +193,48 @@ impl MemoryDocuments {
         *selected = selection;
     }
 
-    /// Takes back the last [`Documents::apply`] in all its files.
-    pub fn undo(&self) {
+    /// From now on [`Documents::apply`] waits before it changes the editors, with the files on the disk
+    /// changed already, until the sender is dropped.
+    #[must_use = "nothing is held when it is dropped"]
+    pub fn hold_apply(&self) -> Sender<()> {
+        let (hold, held) = async_channel::bounded(1);
+        lock(&self.state).held = Some(held);
+        hold
+    }
+
+    /// The user takes back, in one file, what [`Documents::apply`] did last. The other files go with it if
+    /// their text is still the one it left. Returns the ones that stay as they are.
+    pub fn undo(&self, path: &str) -> Vec<String> {
         let mut state = lock(&self.state);
         let step = state.undo.pop().expect("there is something to take back");
-        for (path, text) in step {
-            match state.open.get(&path) {
+        let is_untouched = |state: &State, applied: &Applied| {
+            let open = state.open.get(&applied.path).map(|open| &open.text);
+            let text = open.or_else(|| state.files.get(&applied.path));
+            text == Some(&applied.after)
+        };
+        let own = step.iter().find(|applied| applied.path == path);
+        let own = own.expect("the change was in this file too");
+        assert!(is_untouched(&state, own), "the last change of {path}");
+        let mut left = Vec::new();
+        for applied in step {
+            if !is_untouched(&state, &applied) {
+                left.push(applied.path);
+                continue;
+            }
+            match state.open.get(&applied.path) {
                 Some(open) => {
                     let end = positions::position(&open.text, open.text.len());
                     let whole = Range::new(Position::new(0, 0), end);
-                    self.change(&mut state, &path, &[TextEdit::new(whole, text)]);
+                    let back = TextEdit::new(whole, applied.before);
+                    self.change(&mut state, &applied.path, &[back]);
                 }
                 None => {
-                    state.files.insert(path.clone(), text);
-                    self.file_changed(path);
+                    state.files.insert(applied.path.clone(), applied.before);
+                    self.file_changed(&applied.path, ChangeKind::Changed);
                 }
             }
         }
+        left
     }
 
     fn change(&self, state: &mut State, path: &str, edits: &[TextEdit]) {
@@ -175,65 +261,150 @@ impl MemoryDocuments {
         self.calls.document_event(language_of(path), event);
     }
 
-    fn file_changed(&self, path: String) {
-        let kind = ChangeKind::Changed;
+    fn file_changed(&self, path: &str, kind: ChangeKind) {
+        let path = path.to_owned();
         let changes = vec![FileChange { path, kind }];
         self.calls
             .project_event(ProjectEvent::FilesChanged(changes));
     }
 
-    fn apply_all(&self, edits: Vec<DocumentEdits>) -> Result<(), ApiError> {
+    /// The order is the one that can be taken back: the disk, then the editors, all at once.
+    async fn apply_all(&self, edits: Vec<DocumentEdits>) -> Result<(), ApiError> {
+        let planned = self.plan(edits)?;
+        let mut written = Vec::new();
+        for Planned { applied, open } in &planned {
+            if open.is_some() {
+                continue;
+            }
+            let is_changed = lock(&self.state).replace(applied, &applied.before, &applied.after);
+            if !is_changed {
+                self.take_back(&written);
+                return Err(stale(&applied.path, "it was changed on the disk"));
+            }
+            written.push(applied);
+            // The disk takes time, and the user goes on.
+            future::yield_now().await;
+        }
+        let held = lock(&self.state).held.take();
+        if let Some(held) = held {
+            closed(held).await;
+        }
+
         let mut state = lock(&self.state);
-        let mut before = Vec::new();
+        if let Err(error) = state.check_editors(&planned) {
+            drop(state);
+            self.take_back(&written);
+            return Err(error);
+        }
+        for Planned { applied, open } in &planned {
+            match open {
+                Some((_, edits)) => self.change(&mut state, &applied.path, edits),
+                None => self.file_changed(&applied.path, ChangeKind::Changed),
+            }
+        }
+        let step = planned.into_iter().map(|planned| planned.applied);
+        state.undo.push(step.collect());
+        Ok(())
+    }
+
+    fn plan(&self, edits: Vec<DocumentEdits>) -> Result<Vec<Planned>, ApiError> {
+        let state = lock(&self.state);
+        let mut planned = Vec::<Planned>::new();
         for DocumentEdits {
             path,
             version,
-            edits,
-        } in &edits
+            mut edits,
+        } in edits
         {
-            let path = self.paths.name(path)?;
-            if before.iter().any(|(earlier, _)| *earlier == path) {
+            let path = self.paths.name(&path)?;
+            if planned.iter().any(|earlier| earlier.applied.path == path) {
                 return Err(overlapping(&path, "the file is listed twice"));
             }
             let open = state.open.get(&path);
-            if version.is_some() && *version != open.map(|open| open.version) {
-                return Err(ErrorCode::DocumentsStale.error(
-                    format!("document {path}"),
-                    format!("the edits belong to the version {version:?}"),
-                    format!("the version {:?}", open.map(|open| open.version)),
-                    "ask for the edits of the current text",
-                ));
+            let on_disk = state.files.get(&path);
+            match (version, open) {
+                (Some(version), Some(open)) if version == open.version => {}
+                (Some(_), Some(_)) => return Err(stale(&path, "its text is another one")),
+                (Some(_), None) => return Err(stale(&path, "it is not open any more")),
+                (None, Some(open)) if Some(&open.text) != on_disk => {
+                    return Err(stale(
+                        &path,
+                        "it is open and has changes that are not saved",
+                    ));
+                }
+                (None, _) => {}
             }
-            let text = match open {
-                Some(open) => &open.text,
-                None => state.files.get(&path).ok_or_else(|| not_found(&path))?,
-            };
-            positions::apply(text, edits)
+            let before = open.map(|open| &open.text).or(on_disk);
+            let before = before.ok_or_else(|| not_found(&path))?.clone();
+            let line_break = positions::line_break(&before);
+            for edit in &mut edits {
+                edit.new_text = positions::with_line_breaks(&edit.new_text, line_break);
+            }
+            let after = positions::apply(&before, &edits)
                 .map_err(|overlap| overlapping(&path, &overlap.to_string()))?;
-            before.push((path, text.clone()));
+            planned.push(Planned {
+                open: open.map(|open| (open.version, edits)),
+                applied: Applied {
+                    path,
+                    before,
+                    after,
+                },
+            });
         }
-        // Nothing can go wrong from here on.
-        for ((path, text), edits) in before.iter().zip(&edits) {
-            if state.open.contains_key(path) {
-                self.change(&mut state, path, &edits.edits);
-            } else {
-                let text = positions::apply(text, &edits.edits).expect("they were applied before");
-                state.files.insert(path.clone(), text);
-                self.file_changed(path.clone());
-            }
+        Ok(planned)
+    }
+
+    fn take_back(&self, written: &[&Applied]) {
+        let mut state = lock(&self.state);
+        for applied in written {
+            state.replace(applied, &applied.after, &applied.before);
         }
-        state.undo.push(before);
-        Ok(())
     }
 }
 
 impl State {
     fn document(&self, path: &str) -> Document {
+        let indentation = self.indentation.get(path).copied();
         Document {
             path: path.to_owned(),
             language: language_of(path).to_owned(),
             version: self.open[path].version,
+            indentation: indentation.unwrap_or(Indentation {
+                size: 4,
+                tabs: false,
+            }),
         }
+    }
+
+    /// Changes a file on the disk if it is what it should be.
+    fn replace(&mut self, applied: &Applied, from: &str, to: &str) -> bool {
+        match self.files.get_mut(&applied.path) {
+            Some(text) if text == from => {
+                *text = to.to_owned();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn check_editors(&self, planned: &[Planned]) -> Result<(), ApiError> {
+        let open = planned
+            .iter()
+            .filter_map(|planned| Some((&planned.applied.path, planned.open.as_ref()?)));
+        for (path, (version, _)) in open {
+            if self.open.get(path).map(|open| open.version) != Some(*version) {
+                return Err(stale(path, "its text is another one"));
+            }
+            if self.is_composing {
+                return Err(ErrorCode::DocumentsBusy.error(
+                    format!("document {path}"),
+                    "the user is composing a character with an input method",
+                    "an editor that can be changed",
+                    "repeat the call when the user is ready",
+                ));
+            }
+        }
+        Ok(())
     }
 }
 
@@ -271,9 +442,26 @@ impl Documents for MemoryDocuments {
         })
     }
 
+    /// A task of its own, so that it goes on when the call is dropped.
     fn apply(&self, edits: Vec<DocumentEdits>) -> BoxFuture<'_, Result<(), ApiError>> {
-        Box::pin(async move { self.apply_all(edits) })
+        let (result, receiver) = async_channel::bounded(1);
+        let documents = self.clone();
+        self.runtime.spawn(Box::pin(async move {
+            let applied = documents.apply_all(edits).await;
+            // Nobody may be waiting.
+            let _ = result.try_send(applied);
+        }));
+        Box::pin(async move { receiver.recv().await.expect("the task ends") })
     }
+}
+
+fn stale(path: &str, message: &str) -> ApiError {
+    ErrorCode::DocumentsStale.error(
+        format!("document {path}"),
+        message,
+        "the text the edits were made for",
+        "ask for the edits of the current text",
+    )
 }
 
 fn overlapping(path: &str, message: &str) -> ApiError {

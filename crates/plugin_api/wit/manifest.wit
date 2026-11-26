@@ -8,6 +8,7 @@ interface manifest {
   use keymap.{key-binding};
   use languages.{language-provider};
   use listeners.{document-listener, project-listener};
+  use menus.{menu-item};
   use notifications.{notification};
   use processes.{process};
   use search.{search-source};
@@ -18,6 +19,8 @@ interface manifest {
 
   record manifest {
     id: string,
+    /// Key of the name of the plugin in the string resources: the settings and the list of plugins show it.
+    name-key: string,
     /// Version of the plugin, semver.
     version: string,
     /// Version of this API the plugin is written for, semver. The core accepts the plugin when its
@@ -25,8 +28,7 @@ interface manifest {
     /// later 1.x.
     api-version: string,
     contributions: list<contribution>,
-    /// English is required when a contribution has texts. What a contribution shows is not blank in
-    /// any language.
+    /// English is required. What the plugin shows is not blank in any language.
     strings: list<string-resource>,
   }
 
@@ -39,6 +41,7 @@ interface manifest {
     setting(setting),
     tool-window(tool-window),
     theme(theme),
+    menu-item(menu-item),
     document-listener(document-listener),
     project-listener(project-listener),
     language-provider(language-provider),

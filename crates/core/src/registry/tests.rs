@@ -17,10 +17,11 @@ use crate::{
         languages::LanguageProvider,
         listeners::{DocumentListener, ProjectListener},
         manifest::StringResource,
+        menus::{Menu, MenuItem},
         notifications::Notification,
         processes::Process,
         search::{SearchKind, SearchSource},
-        settings::Setting,
+        settings::{Setting, SettingChoice},
         status_bar::StatusItem,
         texts::Message,
         themes::Theme,
@@ -30,8 +31,8 @@ use crate::{
     call::Calls,
     testing::{
         Gate, ManualRuntime, background_task, command, download, eventually, handlers,
-        language_provider, notification, plugin, process, search_source, setting, status_item,
-        theme, tool_window,
+        language_provider, menu_item, notification, plugin, process, search_source, setting,
+        status_item, theme, tool_window,
     },
 };
 
@@ -60,6 +61,7 @@ fn everything(id: &str) -> Vec<Contribution> {
         setting(&format!("{id}.setting"), 1).into(),
         tool_window(&format!("{id}.window"), ContentKind::Tree).into(),
         theme(&format!("{id}.theme")).into(),
+        menu_item(&format!("{id}.command"), Menu::Editor).into(),
         DocumentListener {
             languages: vec!["typescript".into()],
         }
@@ -88,6 +90,14 @@ fn register(registry: &Registry, plugin: Plugin) -> Result<PluginId, ApiError> {
     registry.register(plugin, TrustLevel::BuiltIn)
 }
 
+/// With the command that the tool window names.
+fn with_command(contribution: Contribution) -> Vec<Contribution> {
+    match contribution {
+        Contribution::ToolWindow(_) => vec![command("a.command").into(), contribution],
+        contribution => vec![contribution],
+    }
+}
+
 /// How many contributions [`everything`] is.
 const POINTS: usize = ExtensionPoint::ALL.len();
 
@@ -98,6 +108,7 @@ fn contribution_count(registry: &Registry) -> usize {
         + registry.all::<Setting>().len()
         + registry.all::<ToolWindow>().len()
         + registry.all::<Theme>().len()
+        + registry.all::<MenuItem>().len()
         + registry.all::<DocumentListener>().len()
         + registry.all::<ProjectListener>().len()
         + registry.all::<LanguageProvider>().len()
@@ -116,6 +127,7 @@ fn has_id(contribution: &Contribution) -> bool {
     !matches!(
         contribution,
         Contribution::KeyBinding(_)
+            | Contribution::MenuItem(_)
             | Contribution::DocumentListener(_)
             | Contribution::ProjectListener(_)
     )
@@ -160,6 +172,8 @@ fn ar3_contributions_of_a_registered_plugin_are_found_in_every_point() {
     );
     assert!(registry.find::<ToolWindow>("a.window").is_some());
     assert!(registry.find::<Theme>("a.theme").is_some());
+    let item = registry.all::<MenuItem>().remove(0);
+    assert_eq!(item.value, menu_item("a.command", Menu::Editor));
     let listener = registry.all::<DocumentListener>().remove(0);
     assert_eq!(listener.value.languages, ["typescript"]);
     assert!(
@@ -472,7 +486,7 @@ fn sec3_a_download_has_a_secure_address_and_a_checksum() {
 fn qa4_a_message_of_a_plugin_is_put_together_in_its_language() {
     let registry = Registry::new();
     let mut translated = plugin("a", Vec::new());
-    translated.manifest.strings[0].toml = "found = \"%{count} in %{file}\"".into();
+    translated.manifest.strings[0].toml = "title = \"A\"\nfound = \"%{count} in %{file}\"".into();
     translated.manifest.strings.push(StringResource {
         locale: "ru".into(),
         toml: "found = \"в %{file}: %{count}\"".into(),
@@ -484,6 +498,130 @@ fn qa4_a_message_of_a_plugin_is_put_together_in_its_language() {
     assert_eq!(registry.message("a", &message, "en"), "3 in a.ts");
     assert_eq!(registry.message("a", &message, "ru"), "в a.ts: 3");
     assert_eq!(registry.message("b", &message, "en"), "found");
+}
+
+/// UI-4: what the button of a window does is an action.
+#[test]
+fn ui4_a_tool_window_names_the_command_that_shows_it() {
+    let window = |toggle: &str| -> Contribution {
+        ToolWindow {
+            toggle_command: toggle.into(),
+            ..tool_window("a.window", ContentKind::Tree)
+        }
+        .into()
+    };
+    let with_parameter: Contribution = Command {
+        parameters: vec![Parameter {
+            name: "window".into(),
+            kind: ValueKind::Text,
+            required: true,
+        }],
+        ..command("a.needs")
+    }
+    .into();
+    let registry = Registry::new();
+    register(
+        &registry,
+        full_plugin("b", vec![command("b.command").into()]),
+    )
+    .unwrap();
+    for (toggle, message) in [
+        ("a.absent", "the plugin contributes no command `a.absent`"),
+        ("b.command", "the plugin contributes no command `b.command`"),
+        ("a.needs", "the command `a.needs` has required parameters"),
+    ] {
+        let listed = vec![window(toggle), with_parameter.clone()];
+        let error = register(&registry, full_plugin("a", listed)).expect_err(toggle);
+        assert_eq!(error.code, "tool-windows.toggle-command");
+        assert_eq!(error.place, "plugin a, tool window a.window");
+        assert_eq!(error.message, message);
+        assert_complete(&error);
+    }
+    // In any order, and later too.
+    let listed = vec![window("a.command"), command("a.command").into()];
+    register(&registry, full_plugin("a", listed)).unwrap();
+    let second = ToolWindow {
+        toggle_command: "a.command".into(),
+        ..tool_window("a.second", ContentKind::Tree)
+    };
+    registry.contribute("a", second.clone()).unwrap();
+    let third = ToolWindow {
+        id: "a.third".into(),
+        toggle_command: "b.command".into(),
+        ..second
+    };
+    let error = registry.contribute("a", third).unwrap_err();
+    assert_eq!(error.code, "tool-windows.toggle-command");
+}
+
+#[test]
+fn ui6_the_choices_of_a_setting_are_values_of_it() {
+    let choice = |value: Value| SettingChoice {
+        value,
+        title_key: "title".into(),
+    };
+    let register = |default: Value, choices: Vec<Value>| {
+        let setting = Setting {
+            choices: choices.into_iter().map(choice).collect(),
+            ..setting("a.setting", default)
+        };
+        register(&Registry::new(), full_plugin("a", vec![setting.into()]))
+    };
+    register("b".into(), vec!["a".into(), "b".into()]).unwrap();
+    register(2.into(), vec![1.into(), 2.into()]).unwrap();
+    for (default, choices, message) in [
+        (
+            Value::from("c"),
+            vec!["a".into(), "b".into()],
+            "is not one of the choices",
+        ),
+        (
+            "a".into(),
+            vec!["a".into(), 1.into()],
+            "a choice has the kind integer",
+        ),
+        ("a".into(), vec!["a".into(), "a".into()], "is listed twice"),
+    ] {
+        let error = register(default, choices).expect_err(message);
+        assert_eq!(error.code, "settings.invalid-choices");
+        assert_eq!(error.place, "plugin a, setting a.setting");
+        assert!(error.message.contains(message), "{error}");
+        assert_complete(&error);
+    }
+    // A choice is shown.
+    let nameless = Setting {
+        choices: vec![SettingChoice {
+            value: "a".into(),
+            title_key: "absent".into(),
+        }],
+        ..setting("a.setting", "a")
+    };
+    let plugin = full_plugin("a", vec![nameless.into()]);
+    let error = super::tests::register(&Registry::new(), plugin).unwrap_err();
+    assert_eq!(error.code, "strings.missing-text");
+}
+
+/// PL-5: open to third-party plugins.
+#[test]
+fn pl5_a_menu_item_names_a_command_and_a_menu() {
+    let registry = Registry::new();
+    let window = || Menu::ToolWindow("b.window".into());
+    let items = vec![
+        menu_item("absent.command", Menu::Editor).into(),
+        menu_item("b.command", window()).into(),
+        // The same command may be in several menus.
+        menu_item("b.command", Menu::Editor).into(),
+    ];
+    let plugin = plugin("a", items);
+    registry.register(plugin, TrustLevel::ThirdParty).unwrap();
+    for item in [
+        menu_item("Open", Menu::Editor),
+        menu_item("b.command", Menu::ToolWindow("Window".into())),
+    ] {
+        let error = registry.contribute("a", item).unwrap_err();
+        assert_eq!(error.code, "contribution.invalid-id");
+        assert_complete(&error);
+    }
 }
 
 #[test]
@@ -560,7 +698,10 @@ fn ar5_a_point_can_require_a_trust_level() {
         ExtensionPoint::ToolWindows => TrustLevel::BuiltIn,
         _ => TrustLevel::ThirdParty,
     });
-    let window = || vec![tool_window("a.window", ContentKind::Tree).into()];
+    let window = || {
+        let window = tool_window("a.window", ContentKind::Tree);
+        vec![command("a.command").into(), window.into()]
+    };
 
     let error = registry
         .register(full_plugin("a", window()), TrustLevel::ThirdParty)
@@ -604,7 +745,7 @@ fn ar5_the_points_that_are_not_in_the_specification_are_for_built_in_plugins_onl
     let registry = Registry::new();
     for contribution in everything("a") {
         let point = ExtensionPoint::of(&contribution);
-        let plugin = full_plugin("a", vec![contribution]);
+        let plugin = full_plugin("a", with_command(contribution));
         let registered = registry.register(plugin, TrustLevel::ThirdParty);
         if !closed.contains(&point) {
             registered.unwrap_or_else(|error| panic!("{point}: {error}"));
@@ -752,9 +893,19 @@ fn ag6_a_broken_manifest_is_reported_with_the_place() {
 #[test]
 fn qa4_every_text_of_a_contribution_must_be_in_english() {
     for contribution in everything("a") {
-        let mut plugin = full_plugin("a", vec![contribution]);
-        plugin.manifest.strings[0].locale = "ru".into();
-        let has_text = has_text(&plugin.manifest.contributions[0]);
+        let has_text = has_text(&contribution);
+        let mut plugin = full_plugin("a", with_named_command(contribution));
+        plugin.manifest.name_key = "name".into();
+        plugin.manifest.strings = vec![
+            StringResource {
+                locale: "en".into(),
+                toml: "name = \"A\"".into(),
+            },
+            StringResource {
+                locale: "ru".into(),
+                toml: "name = \"A\"\ntitle = \"Заголовок\"".into(),
+            },
+        ];
         match register(&Registry::new(), plugin) {
             Ok(_) => assert!(!has_text),
             Err(error) => {
@@ -766,13 +917,52 @@ fn qa4_every_text_of_a_contribution_must_be_in_english() {
     }
 }
 
+/// The command that a tool window names has another text.
+fn with_named_command(contribution: Contribution) -> Vec<Contribution> {
+    let mut contributions = with_command(contribution);
+    if let [Contribution::Command(command), _] = contributions.as_mut_slice() {
+        command.title_key = "name".into();
+    }
+    contributions
+}
+
+/// The name of the plugin is a text too.
+#[test]
+fn ui6_a_plugin_has_a_name() {
+    let registry = Registry::new();
+    let mut named = plugin("a", Vec::new());
+    named.manifest.strings.push(StringResource {
+        locale: "ru".into(),
+        toml: "title = \"Имя\"".into(),
+    });
+    register(&registry, named).unwrap();
+    assert_eq!(registry.plugin_name("a", "ru").as_deref(), Some("Имя"));
+    assert_eq!(registry.plugin_name("a", "de").as_deref(), Some("Title"));
+    assert_eq!(registry.plugin_name("b", "en"), None);
+
+    for (key, toml) in [
+        ("absent", "title = \"A\""),
+        ("title", "title = \" \""),
+        ("title", ""),
+    ] {
+        let mut nameless = plugin("b", Vec::new());
+        nameless.manifest.name_key = key.into();
+        nameless.manifest.strings[0].toml = toml.into();
+        let error = register(&registry, nameless).expect_err(toml);
+        assert_eq!(error.code, "strings.missing-text");
+        assert!(error.place.starts_with("plugin b, name-key"), "{error}");
+        assert_complete(&error);
+    }
+}
+
 /// An action without a title is an empty row of the palette.
 #[test]
 fn qa4_every_text_of_a_contribution_has_something_to_see() {
     for contribution in everything("a") {
         for blank in ["", " ", "\\t \\n\u{a0}"] {
-            let mut plugin = full_plugin("a", vec![contribution.clone()]);
-            plugin.manifest.strings[0].toml = format!("title = \"{blank}\"");
+            let mut plugin = full_plugin("a", with_named_command(contribution.clone()));
+            plugin.manifest.name_key = "name".into();
+            plugin.manifest.strings[0].toml = format!("name = \"A\"\ntitle = \"{blank}\"");
             let registered = register(&Registry::new(), plugin);
             if !has_text(&contribution) {
                 registered.unwrap();
@@ -798,6 +988,8 @@ fn qa4_every_text_of_a_contribution_has_something_to_see() {
 
     // Another language.
     let mut plugin = full_plugin("a", vec![command("a.command").into()]);
+    plugin.manifest.name_key = "name".into();
+    plugin.manifest.strings[0].toml = "name = \"A\"\ntitle = \"Title\"".into();
     plugin.manifest.strings.push(StringResource {
         locale: "ru".into(),
         toml: "title = \" \"".into(),

@@ -1,0 +1,23 @@
+/// Extension point "menu items": commands in the menus that the right button opens (PL-5).
+interface menus {
+  record menu-item {
+    /// Of any plugin or of the core. A command that does not exist is not an error: the plugin that owns it
+    /// may be absent, and the item is not shown. Where the command is not available, the item is inactive.
+    ///
+    /// In the menu of a tool window a command that has the parameter `element` of the kind `text` gets the
+    /// id of the node or the list item that the menu was opened for. No other parameter may be required.
+    command: string,
+    menu: menu,
+    /// Items of one group are together; the groups with smaller numbers come first. The ones of the core
+    /// are tens: 10, 20 and so on.
+    group: s32,
+    /// The items of a group with smaller numbers come first, then the ones that were added earlier.
+    order: s32,
+  }
+
+  variant menu {
+    editor,
+    /// The payload is the id of the window.
+    tool-window(string),
+  }
+}

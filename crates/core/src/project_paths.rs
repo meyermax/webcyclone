@@ -33,13 +33,18 @@ impl ProjectPaths {
         })
     }
 
+    /// The one the project was opened with.
     pub fn root(&self) -> &Path {
         &self.root
     }
 
+    /// The root without symbolic links, once [`ProjectPaths::find_real_root`] found it.
+    pub fn real_root(&self) -> Option<&Path> {
+        self.real_root.get().map(PathBuf::as_path)
+    }
+
     /// Finds out where the root really is, so that paths without its symbolic links are recognized too:
-    /// a program that the project is passed to may answer with those. Reads the disk: not for the thread
-    /// that draws (AR-4).
+    /// other programs know the files by those. Reads the disk: not for the thread that draws (AR-4).
     pub fn find_real_root(&self) {
         if let Ok(real) = self.root.canonicalize() {
             let _ = self.real_root.set(real);
@@ -57,7 +62,7 @@ impl ProjectPaths {
         if path.contains('\0') || absolute.components().any(climbs) {
             return Err(self.invalid(path, "the path has `..` or a zero byte"));
         }
-        let roots = [Some(&self.root), self.real_root.get()];
+        let roots = [Some(self.root()), self.real_root()];
         let relative = roots
             .into_iter()
             .flatten()

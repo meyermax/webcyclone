@@ -43,6 +43,7 @@ fn ag8_the_guide_shows_a_contribution_to_every_point() {
         "Setting {",
         "ToolWindow {",
         "Theme {",
+        "MenuItem {",
         "DocumentListener {",
         "ProjectListener {",
         "LanguageProvider {",

@@ -7,7 +7,8 @@ use std::{
 
 use webcyclone_plugin_api::{
     BoxFuture, Handlers, Plugin,
-    commands::{Argument, Commands},
+    command_handler::CommandHandler,
+    commands::{Argument, Command, Commands},
     errors::ApiError,
     manifest::{Manifest, StringResource},
     themes::{Appearance, Color, ColorRole, Theme, ThemeColor},
@@ -20,6 +21,9 @@ pub const THEME: &str = "sample.dusk";
 /// The node with the big level, deep enough for the levels above it to matter.
 const BIG: &str = "generated/deep/big";
 pub const BIG_LEVEL: usize = 100_000;
+
+/// The windows are always shown here.
+const TOGGLE: &str = "sample.toggle";
 
 const TASKS: &str = "sample.tasks";
 const LOG: &str = "sample.log";
@@ -44,6 +48,8 @@ pub fn plugin(sample: Arc<Sample>) -> Plugin {
         id: id.into(),
         title_key: title.into(),
         location,
+        icon: None,
+        toggle_command: TOGGLE.into(),
         content,
         open_at_start: true,
     };
@@ -73,6 +79,7 @@ pub fn plugin(sample: Arc<Sample>) -> Plugin {
     Plugin {
         manifest: Manifest {
             id: "sample".into(),
+            name_key: "plugin.name".into(),
             version: "0.1.0".into(),
             api_version: "0.2.0".into(),
             contributions: vec![
@@ -92,6 +99,13 @@ pub fn plugin(sample: Arc<Sample>) -> Plugin {
                 .into(),
                 window(LOG, "tool_windows.log", Location::Bottom, ContentKind::Text).into(),
                 dusk.into(),
+                Command {
+                    id: TOGGLE.into(),
+                    title_key: "plugin.name".into(),
+                    condition: None,
+                    parameters: Vec::new(),
+                }
+                .into(),
             ],
             strings: vec![StringResource {
                 locale: "en".into(),
@@ -99,9 +113,18 @@ pub fn plugin(sample: Arc<Sample>) -> Plugin {
             }],
         },
         handlers: Handlers {
+            command_handler: Some(Arc::new(Nothing)),
             tool_window_handler: Some(sample),
             ..Handlers::default()
         },
+    }
+}
+
+struct Nothing;
+
+impl CommandHandler for Nothing {
+    fn run(&self, _: String, _: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(std::future::ready(Ok(())))
     }
 }
 

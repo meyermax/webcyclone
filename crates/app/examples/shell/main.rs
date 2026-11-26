@@ -57,7 +57,7 @@ fn start(is_bench: bool, cx: &mut App) -> Result<()> {
     let (messages, message_requests) = webcyclone_ui::messages();
     let runner = CommandRunner::new(calls.clone(), runtime.clone(), messages);
     let (service, requests) = webcyclone_ui::tool_windows(registry.clone());
-    let (ui, find_action) = webcyclone_ui::plugin(registry.clone(), settings.clone());
+    let (ui, main_thread) = webcyclone_ui::plugin(registry.clone(), settings.clone());
     registry.register(ui, TrustLevel::BuiltIn)?;
     let files = Arc::new(LocalProject::new(&project, runtime.clone())?);
     let (editor, tabs) = webcyclone_editor::plugin(files);
@@ -75,7 +75,7 @@ fn start(is_bench: bool, cx: &mut App) -> Result<()> {
         tool_windows: requests,
         runner,
         keymap,
-        find_action,
+        main_thread,
         messages: message_requests,
     };
     if is_bench {

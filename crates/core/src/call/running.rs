@@ -47,6 +47,22 @@ pub(super) struct Running<T> {
     ended: Receiver<()>,
 }
 
+/// Until when a call has its turn among the events.
+enum Held {
+    Nothing,
+    ToTheEnd(Turn),
+    ToTheFirstAwait(Turn),
+}
+
+impl Held {
+    fn number(&self) -> Option<u64> {
+        match self {
+            Self::Nothing => None,
+            Self::ToTheEnd(turn) | Self::ToTheFirstAwait(turn) => Some(turn.number()),
+        }
+    }
+}
+
 /// How a call that ends gets into the statistics of the plugin.
 enum Counted {
     AsItIs,
@@ -88,24 +104,35 @@ impl<T: Send + 'static> Running<T> {
 
     /// Calls the handler in a task of its own, as soon as there is a thread for it.
     pub(super) fn start(self: Arc<Self>, handle: Handle<T>) {
-        self.start_in_turn(handle, None, None);
+        self.start_with(handle, Held::Nothing, None);
     }
 
-    /// The same for an event. `loss` is the event for a plugin whose handler does not end by itself.
-    pub(super) fn start_in_turn(
+    /// The same for an event, which has its turn to the end. `loss` is the event for a plugin whose handler
+    /// does not end by itself.
+    pub(super) fn start_event(
         self: Arc<Self>,
         handle: Handle<T>,
-        turn: Option<Turn>,
+        turn: Turn,
         loss: Option<Box<dyn Event>>,
     ) {
-        let number = turn.as_ref().map(Turn::number);
+        self.start_with(handle, Held::ToTheEnd(turn), loss);
+    }
+
+    /// The same for a request or a command that has its turn until the handler reaches its first `await`:
+    /// what the handler does before that is done before the next event.
+    pub(super) fn start_request(self: Arc<Self>, handle: Handle<T>, turn: Turn) {
+        self.start_with(handle, Held::ToTheFirstAwait(turn), None);
+    }
+
+    fn start_with(self: Arc<Self>, handle: Handle<T>, held: Held, loss: Option<Box<dyn Event>>) {
+        let number = held.number();
         self.alarm(self.start_limit, move |call| {
             if call.end_if_waiting(|| call.not_started_error()) {
                 call.give_up(number);
             }
         });
         let runtime = self.runtime.clone();
-        runtime.spawn(Box::pin(self.run(handle, turn, loss)));
+        runtime.spawn(Box::pin(self.run(handle, held, loss)));
     }
 
     /// For a request that waits for events: it does not wait longer than a call may.
@@ -115,26 +142,37 @@ impl<T: Send + 'static> Running<T> {
         });
     }
 
-    /// `turn` is dropped last, when nothing is left of the handler.
-    async fn run(
-        self: Arc<Self>,
-        handle: Handle<T>,
-        turn: Option<Turn>,
-        loss: Option<Box<dyn Event>>,
-    ) {
-        let number = turn.as_ref().map(Turn::number);
+    /// The turn of an event is dropped last, when nothing is left of the handler.
+    async fn run(self: Arc<Self>, handle: Handle<T>, held: Held, loss: Option<Box<dyn Event>>) {
+        let number = held.number();
+        let (turn, first_turn) = match held {
+            Held::Nothing => (None, None),
+            Held::ToTheEnd(turn) => (Some(turn), None),
+            Held::ToTheFirstAwait(turn) => (None, Some(turn)),
+        };
         let threads = self
             .record
             .threads
             .get_or_init(|| Threads::new(self.threads));
         let call = self.clone();
         let handler = Guarded::new(Box::pin(async move {
-            if !call.begin(number) {
+            if !call.begin(number, first_turn.is_some()) {
                 return None;
             }
-            Some(match handle(&call.record.handlers) {
-                Some(handler) => handler.await,
-                None => Err(call.missing_handler_error()),
+            let Some(mut handler) = handle(&call.record.handlers) else {
+                return Some(Err(call.missing_handler_error()));
+            };
+            let at_once = match first_turn {
+                Some(turn) => {
+                    let at_once = future::poll_once(&mut handler).await;
+                    drop(turn);
+                    at_once
+                }
+                None => None,
+            };
+            Some(match at_once {
+                Some(outcome) => outcome,
+                None => handler.await,
             })
         }));
         let mut handler = OnThread::new(handler, threads);
@@ -173,7 +211,8 @@ impl<T: Send + 'static> Running<T> {
     }
 
     /// Whether the handler may be called now.
-    fn begin(self: &Arc<Self>, number: Option<u64>) -> bool {
+    /// `is_request`: whether the turn ends with the first `await`.
+    fn begin(self: &Arc<Self>, number: Option<u64>, is_request: bool) -> bool {
         if self.record.events.is_closed() {
             self.refuse(Refusal::Removed);
             return false;
@@ -184,6 +223,11 @@ impl<T: Send + 'static> Running<T> {
                 return false;
             }
             *phase = Phase::Running(self.runtime.now());
+        }
+        if is_request {
+            // The limit of a request is long, and the events after it do not wait for a handler that blocks
+            // its thread before it waits for anything.
+            self.alarm(self.start_limit, move |call| call.give_up(number));
         }
         let Some(limit) = self.limit else {
             return true;
@@ -365,7 +409,7 @@ pub(super) struct WaitingEvent {
 
 impl Event for WaitingEvent {
     fn start(self: Box<Self>, turn: Turn) {
-        self.call.start_in_turn(self.handle, Some(turn), None);
+        self.call.start_event(self.handle, turn, None);
     }
 
     fn refuse(self: Box<Self>, why: Refusal) {
@@ -412,7 +456,7 @@ impl Event for WaitingNotice {
                 Box::new(move |handlers| Some(handlers.project_handler.as_ref()?.event(event)))
             }
         };
-        self.call.start_in_turn(handle, Some(turn), loss);
+        self.call.start_event(handle, turn, loss);
     }
 
     fn refuse(self: Box<Self>, why: Refusal) {
@@ -430,8 +474,8 @@ impl Event for WaitingNotice {
     }
 }
 
-/// A request that starts when the plugin has handled the events before it. The events after it do not
-/// wait for it.
+/// A request or a command that starts when the plugin has handled the events before it. The events after it
+/// wait until its handler reaches its first `await`.
 pub(super) struct WaitingRequest<T> {
     pub(super) call: Arc<Running<T>>,
     pub(super) handle: Handle<T>,
@@ -439,8 +483,7 @@ pub(super) struct WaitingRequest<T> {
 
 impl<T: Send + 'static> Event for WaitingRequest<T> {
     fn start(self: Box<Self>, turn: Turn) {
-        self.call.start(self.handle);
-        drop(turn);
+        self.call.start_request(self.handle, turn);
     }
 
     fn refuse(self: Box<Self>, why: Refusal) {

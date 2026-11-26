@@ -91,8 +91,21 @@ impl LocalProject {
 }
 
 impl Project for LocalProject {
-    fn root(&self) -> String {
-        self.paths.root().to_string_lossy().into_owned()
+    fn root(&self) -> BoxFuture<'_, String> {
+        Box::pin(async move {
+            if self.paths.real_root().is_none() {
+                let (found, receiver) = async_channel::bounded::<()>(1);
+                let paths = self.paths.clone();
+                self.runtime.spawn(Box::pin(async move {
+                    paths.find_real_root();
+                    drop(found);
+                }));
+                let _ = receiver.recv().await;
+            }
+            // A root that is not there has no other path.
+            let root = self.paths.real_root().unwrap_or(self.paths.root());
+            root.to_string_lossy().into_owned()
+        })
     }
 
     fn is_trusted(&self) -> bool {
@@ -169,5 +182,42 @@ mod tests {
         let one = list(directory, || asked.replace(asked.get() + 1) == 0);
         assert_eq!(one.unwrap().len(), 1);
         assert_eq!(asked.get(), 2, "once per entry");
+    }
+
+    /// A language server finds a file by its real path and takes another one for another file.
+    #[cfg(unix)]
+    #[test]
+    fn nav4_the_root_of_the_project_has_no_symbolic_links() {
+        use std::os::unix::fs::symlink;
+
+        use crate::testing::{ManualRuntime, wait};
+
+        let dir = std::env::temp_dir().join(format!("webcyclone-root-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("real")).unwrap();
+        symlink(dir.join("real"), dir.join("link")).unwrap();
+        let real = dir.join("real").canonicalize().unwrap();
+        let real = real.to_str().unwrap();
+
+        let runtime = ManualRuntime::new();
+        let project = LocalProject::new(&dir.join("link"), runtime.clone()).unwrap();
+        let mut root = project.root();
+        assert_eq!(runtime.result(&mut root), None);
+        let found = project.paths().real_root();
+        assert_eq!(found, None, "the disk is not read on this thread");
+        assert_eq!(runtime.result(&mut root).as_deref(), Some(real));
+        // Found once.
+        assert_eq!(wait(project.root()), real);
+        let file = format!("{real}/src/a.ts");
+        assert_eq!(project.paths().name(&file).unwrap(), "src/a.ts");
+        assert_eq!(project.paths().real_root(), Some(Path::new(real)));
+
+        // One that is not there is named the way it was opened.
+        let absent = dir.join("absent");
+        let project = LocalProject::new(&absent, runtime.clone()).unwrap();
+        let mut root = project.root();
+        assert_eq!(runtime.result(&mut root), None);
+        assert_eq!(runtime.result(&mut root).as_deref(), absent.to_str());
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

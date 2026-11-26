@@ -89,7 +89,7 @@ fn open_window(
     let (messages, message_requests) = webcyclone_ui::messages();
     let runner = CommandRunner::new(calls.clone(), runtime.clone(), messages.clone());
     let (service, requests) = webcyclone_ui::tool_windows(registry.clone());
-    let (ui, find_action) = webcyclone_ui::plugin(registry.clone(), settings.clone());
+    let (ui, main_thread) = webcyclone_ui::plugin(registry.clone(), settings.clone());
     let files = Arc::new(LocalProject::new(&project, runtime.clone()).unwrap());
     let (editor, tab_requests) = webcyclone_editor::plugin(files);
     for plugin in [ui, editor, sample::plugin(sample.clone(), contributions)] {
@@ -103,7 +103,7 @@ fn open_window(
         tool_windows: requests,
         runner: runner.clone(),
         keymap: keymap.clone(),
-        find_action,
+        main_thread,
         messages: message_requests,
     };
     let appearances = Rc::<RefCell<Vec<WindowAppearance>>>::default();

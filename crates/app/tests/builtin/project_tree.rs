@@ -117,8 +117,8 @@ fn ar3_names_that_differ_in_case_have_an_order(cx: &mut TestAppContext) {
     struct Names(Vec<&'static str>);
 
     impl Project for Names {
-        fn root(&self) -> String {
-            "/work".into()
+        fn root(&self) -> BoxFuture<'_, String> {
+            Box::pin(std::future::ready("/work".into()))
         }
 
         fn is_trusted(&self) -> bool {

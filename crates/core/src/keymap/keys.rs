@@ -36,7 +36,8 @@ pub struct Keystroke {
     pub key: String,
 }
 
-/// What a binding is bound to: one keystroke or a chord of several.
+/// What a binding is bound to: one keystroke, a chord of several or a modifier that is pressed twice. The
+/// last one is two keystrokes without modifiers whose key is the name of the modifier.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Keys(Vec<Keystroke>);
 
@@ -64,19 +65,37 @@ const NAMED: [&str; 18] = [
 
 impl Keys {
     pub fn parse(text: &str) -> Result<Self, SyntaxError> {
-        let mut keystrokes = Vec::new();
+        let mut sources = Vec::new();
         let mut at = 0;
         while let Some(start) = text[at..].find(|c: char| !c.is_whitespace()) {
             let start = at + start;
             let rest = &text[start..];
             let length = rest.find(char::is_whitespace).unwrap_or(rest.len());
-            keystrokes.push(keystroke(text, start, &rest[..length])?);
+            sources.push((start, &rest[..length]));
             at = start + length;
         }
+        if let Some(modifier) = doubled_modifier(text, &sources)? {
+            let tap = Keystroke {
+                modifiers: Modifiers::default(),
+                key: modifier.to_owned(),
+            };
+            return Ok(Self(vec![tap.clone(), tap]));
+        }
+        let keystrokes = sources.into_iter();
+        let keystrokes = keystrokes.map(|(start, source)| keystroke(text, start, source));
+        let keystrokes = keystrokes.collect::<Result<Vec<_>, _>>()?;
         if keystrokes.is_empty() {
             return Err(error(text, 0, "there are no keys", "correct the keys"));
         }
         Ok(Self(keystrokes))
+    }
+
+    /// The modifier that is pressed and released twice in a row: `shift` of `shift shift`.
+    pub fn doubled_modifier(&self) -> Option<&str> {
+        match self.0.as_slice() {
+            [first, second] if first == second && is_modifier(&first.key) => Some(&first.key),
+            _ => None,
+        }
     }
 
     /// At least one.
@@ -88,6 +107,43 @@ impl Keys {
     pub(crate) fn starts_with(&self, other: &Self) -> bool {
         self.0.starts_with(&other.0)
     }
+}
+
+/// The modifier of keys that are nothing but a modifier, twice. In other keys one without a key has no
+/// meaning: a chord cannot contain it.
+fn doubled_modifier<'a>(
+    text: &str,
+    sources: &[(usize, &'a str)],
+) -> Result<Option<&'a str>, SyntaxError> {
+    let is_alone = |&&(_, source): &&(usize, &str)| is_modifier(source);
+    match sources {
+        // The systems use the key Fn alone themselves.
+        [(_, first), (_, second)] if first == second && *first != "fn" && is_modifier(first) => {
+            Ok(Some(first))
+        }
+        // What is wrong with a single one is said where the key is read.
+        [_] | [] => Ok(None),
+        _ => match sources.iter().find(is_alone) {
+            Some((start, modifier)) => Err(error(
+                text,
+                *start,
+                "a modifier alone can only be doubled",
+                match *modifier {
+                    "fn" => "add a key: `fn` cannot be doubled".to_owned(),
+                    modifier => {
+                        format!("write `{modifier} {modifier}` and nothing else, or add a key")
+                    }
+                },
+            )),
+            None => Ok(None),
+        },
+    }
+}
+
+fn is_modifier(name: &str) -> bool {
+    let mut modifiers = Modifiers::default();
+    let mut names = modifiers.named().into_iter();
+    names.any(|(modifier, _)| modifier == name)
 }
 
 /// `text[start..]` starts with `source`, which has no spaces.
@@ -142,11 +198,7 @@ fn wrong_key(text: &str, offset: usize, key: &str) -> SyntaxError {
         return error(text, offset, message, format!("write `{lower}`"));
     }
     let without_dash = key.strip_suffix('-').unwrap_or(key);
-    if Modifiers::default()
-        .named()
-        .iter()
-        .any(|(name, _)| *name == without_dash)
-    {
+    if is_modifier(without_dash) {
         let message = format!("there is no key after `{without_dash}`");
         return error(text, offset, message, "add a key");
     }
@@ -178,7 +230,7 @@ fn error(
         offset,
         message,
         "modifiers (`ctrl`, `alt`, `shift`, `fn`, `cmd`) and a key joined with dashes, all \
-         lowercase; several keystrokes are separated with spaces",
+         lowercase; several keystrokes are separated with spaces; a modifier alone is given twice",
         fix,
     )
 }
@@ -244,6 +296,10 @@ mod tests {
             ("cmd-[", "cmd-["),
             ("cmd-* 1", "cmd-* 1"),
             ("ctrl-ж", "ctrl-ж"),
+            ("shift shift", "shift shift"),
+            (" alt\talt ", "alt alt"),
+            ("ctrl ctrl", "ctrl ctrl"),
+            ("cmd cmd", "cmd cmd"),
         ] {
             assert_eq!(printed(text), same, "{text}");
             assert_eq!(printed(same), same);
@@ -271,6 +327,51 @@ mod tests {
             shift: true,
         };
         assert_eq!(second.modifiers, rest);
+    }
+
+    /// NAV-6: a pair is a gesture of its own, not a chord.
+    #[test]
+    fn nav6_a_modifier_is_doubled_only_as_the_whole_of_the_keys() {
+        for modifier in ["shift", "ctrl", "alt", "cmd"] {
+            let keys = Keys::parse(&format!("{modifier} {modifier}")).unwrap();
+            assert_eq!(keys.doubled_modifier(), Some(modifier));
+            let [first, second] = keys.keystrokes() else {
+                panic!("{keys:?}");
+            };
+            assert_eq!(first, second);
+            assert_eq!(first.modifiers, Modifiers::default());
+            assert_eq!(first.key, modifier);
+        }
+        for text in [
+            "shift-a",
+            "a a",
+            "ctrl-k ctrl-k",
+            "up up",
+            "shift-up shift-up",
+        ] {
+            assert_eq!(
+                Keys::parse(text).unwrap().doubled_modifier(),
+                None,
+                "{text}"
+            );
+        }
+        for (text, column) in [
+            ("shift shift shift", 1),
+            ("shift ctrl", 1),
+            ("shift a", 1),
+            ("ctrl-k shift", 8),
+            ("a shift shift", 3),
+            ("shift shift-a", 1),
+            ("fn fn", 1),
+        ] {
+            let error = Keys::parse(text).expect_err(text);
+            assert_eq!(error.column, column, "`{text}`: {error:?}");
+            assert_eq!(error.message, "a modifier alone can only be doubled");
+            assert!(error.fix.contains("add a key"), "`{text}`: {error:?}");
+        }
+        // A pair is not the start of anything.
+        let keys = |text| Keys::parse(text).unwrap();
+        assert!(!keys("ctrl-k ctrl-s").starts_with(&keys("ctrl ctrl")));
     }
 
     #[test]

@@ -31,6 +31,7 @@ pub enum ExtensionPoint {
     Settings,
     ToolWindows,
     Themes,
+    MenuItems,
     DocumentListeners,
     ProjectListeners,
     LanguageProviders,
@@ -43,12 +44,13 @@ pub enum ExtensionPoint {
 }
 
 impl ExtensionPoint {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Commands,
         Self::KeyBindings,
         Self::Settings,
         Self::ToolWindows,
         Self::Themes,
+        Self::MenuItems,
         Self::DocumentListeners,
         Self::ProjectListeners,
         Self::LanguageProviders,
@@ -68,6 +70,7 @@ impl ExtensionPoint {
             Contribution::Setting(_) => Self::Settings,
             Contribution::ToolWindow(_) => Self::ToolWindows,
             Contribution::Theme(_) => Self::Themes,
+            Contribution::MenuItem(_) => Self::MenuItems,
             Contribution::DocumentListener(_) => Self::DocumentListeners,
             Contribution::ProjectListener(_) => Self::ProjectListeners,
             Contribution::LanguageProvider(_) => Self::LanguageProviders,
@@ -90,6 +93,7 @@ impl ExtensionPoint {
             | Self::Settings
             | Self::ToolWindows
             | Self::Themes
+            | Self::MenuItems
             | Self::DocumentListeners
             | Self::ProjectListeners
             | Self::SearchSources
@@ -110,6 +114,7 @@ impl fmt::Display for ExtensionPoint {
             Self::Settings => "settings",
             Self::ToolWindows => "tool windows",
             Self::Themes => "themes",
+            Self::MenuItems => "menu items",
             Self::DocumentListeners => "document listeners",
             Self::ProjectListeners => "project listeners",
             Self::LanguageProviders => "language providers",

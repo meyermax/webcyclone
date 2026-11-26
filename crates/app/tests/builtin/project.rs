@@ -46,7 +46,8 @@ async fn read(project: &LocalProject, path: &str) -> Result<Vec<String>, ApiErro
 /// The error, which must tell what a person or an agent needs to act (AG-6).
 async fn read_error(project: &LocalProject, path: &str) -> ApiError {
     let error = read(project, path).await.unwrap_err();
-    assert!(error.place.contains(&project.root()), "{error}");
+    let root = project.paths().root().display().to_string();
+    assert!(error.place.contains(&root), "{error}");
     assert!(error.place.contains(path), "{error}");
     for text in [&error.message, &error.expected, &error.fix] {
         assert!(!text.is_empty(), "{error}");
@@ -253,16 +254,24 @@ async fn ag6_a_directory_the_user_may_not_read_is_an_error_of_its_own(cx: &mut T
 }
 
 #[gpui_kit::test]
-fn pl9_the_root_is_an_absolute_path(cx: &mut TestAppContext) {
+async fn pl9_the_root_is_an_absolute_path(cx: &mut TestAppContext) {
     let root = directory(&[]);
     let text = root.path().to_str().unwrap();
+    // Without symbolic links, such as the one to the temporary directory on macOS.
+    let real = root.path().canonicalize().unwrap();
     for given in [text.to_owned(), format!("{text}/"), format!("{text}/.")] {
-        assert_eq!(project(Path::new(&given), cx).root(), text, "{given}");
+        let found = project(Path::new(&given), cx).root().await;
+        assert_eq!(Path::new(&found), real, "{given}");
     }
     let here = std::env::current_dir().unwrap();
-    let relative = project(Path::new("some/app"), cx).root();
-    assert_eq!(PathBuf::from(relative), here.join("some/app"));
-    assert_eq!(PathBuf::from(project(Path::new("."), cx).root()), here);
+    let relative = project(Path::new("some/app"), cx).root().await;
+    assert_eq!(
+        PathBuf::from(relative),
+        here.join("some/app"),
+        "there is none"
+    );
+    let this = project(Path::new("."), cx).root().await;
+    assert_eq!(PathBuf::from(this), here.canonicalize().unwrap());
 
     let runtime = Arc::new(GpuiRuntime(cx.executor()));
     let error = LocalProject::new(Path::new(""), runtime).err().unwrap();

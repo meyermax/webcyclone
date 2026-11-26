@@ -1,21 +1,29 @@
 //! A plugin whose answers a test writes down beforehand.
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
     sync::{Arc, Mutex},
 };
 
-use webcyclone_core::api::{
-    BoxFuture, Handlers, Plugin,
-    errors::ApiError,
-    manifest::{Contribution, Manifest, StringResource},
-    tool_window_handler::ToolWindowHandler,
-    tool_windows::{ContentKind, ListItem, Location, ToolWindow, ToolWindowEvent, TreeNode},
+use webcyclone_core::{
+    Registry,
+    api::{
+        BoxFuture, Handlers, Plugin,
+        command_handler::CommandHandler,
+        commands::{Argument, Command},
+        errors::ApiError,
+        manifest::{Contribution, Manifest, StringResource},
+        tool_window_handler::ToolWindowHandler,
+        tool_windows::{ContentKind, ListItem, Location, ToolWindow, ToolWindowEvent, TreeNode},
+    },
 };
 
 pub const TREE: &str = "sample.tree";
 pub const LIST: &str = "sample.list";
 pub const TEXT: &str = "sample.text";
+
+/// The command the windows name.
+pub const TOGGLE: &str = "sample.toggle";
 
 /// The top level of a tree, where a parent is expected.
 pub const TOP: &str = "";
@@ -25,6 +33,8 @@ pub fn tool_window(id: &str, location: Location, content: ContentKind) -> ToolWi
         id: id.into(),
         title_key: id.replace("sample.", "tool_windows."),
         location,
+        icon: None,
+        toggle_command: TOGGLE.into(),
         content,
         open_at_start: true,
     }
@@ -105,10 +115,39 @@ impl Sample {
     }
 }
 
-pub fn plugin(sample: Arc<Sample>, contributions: Vec<Contribution>) -> Plugin {
+/// A command that does nothing.
+pub fn command(id: String) -> Contribution {
+    Command {
+        id,
+        title_key: "plugin.name".into(),
+        condition: None,
+        parameters: Vec::new(),
+    }
+    .into()
+}
+
+/// For the tool windows that are contributed after everything was withdrawn.
+pub fn contribute_toggle(registry: &Registry) {
+    let toggle = command(TOGGLE.into());
+    registry.contribute("sample", toggle).unwrap();
+}
+
+pub fn plugin(sample: Arc<Sample>, mut contributions: Vec<Contribution>) -> Plugin {
+    let windows = contributions
+        .iter()
+        .filter_map(|contribution| match contribution {
+            Contribution::ToolWindow(window) => Some(window.toggle_command.clone()),
+            _ => None,
+        });
+    let mut commands: BTreeSet<_> = windows.collect();
+    if commands.is_empty() {
+        commands.insert(TOGGLE.into());
+    }
+    contributions.extend(commands.into_iter().map(command));
     Plugin {
         manifest: Manifest {
             id: "sample".into(),
+            name_key: "plugin.name".into(),
             version: "0.1.0".into(),
             api_version: "0.2.0".into(),
             contributions,
@@ -118,9 +157,19 @@ pub fn plugin(sample: Arc<Sample>, contributions: Vec<Contribution>) -> Plugin {
             }],
         },
         handlers: Handlers {
+            command_handler: Some(Arc::new(Nothing)),
             tool_window_handler: Some(sample),
             ..Handlers::default()
         },
+    }
+}
+
+/// The tests show and hide the windows themselves.
+struct Nothing;
+
+impl CommandHandler for Nothing {
+    fn run(&self, _: String, _: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(std::future::ready(Ok(())))
     }
 }
 

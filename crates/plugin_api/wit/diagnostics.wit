@@ -1,6 +1,7 @@
 /// What is wrong with the code. The editor and the window Problems show it.
 interface diagnostics {
   use errors.{api-error};
+  use languages.{location};
   use text.{range};
 
   record diagnostic {
@@ -13,6 +14,14 @@ interface diagnostics {
     /// Who found it, for showing: `ts`.
     source: option<string>,
     tags: list<diagnostic-tag>,
+    /// Other places that explain it.
+    related: list<related-place>,
+  }
+
+  record related-place {
+    location: location,
+    /// In the language of the provider.
+    message: string,
   }
 
   enum severity {

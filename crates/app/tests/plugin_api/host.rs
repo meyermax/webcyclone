@@ -87,8 +87,8 @@ pub struct MemoryProject {
 }
 
 impl Project for MemoryProject {
-    fn root(&self) -> String {
-        "/project".into()
+    fn root(&self) -> BoxFuture<'_, String> {
+        Box::pin(std::future::ready("/project".into()))
     }
 
     fn is_trusted(&self) -> bool {
@@ -149,6 +149,7 @@ pub fn register_editor(registry: &Registry, log: &Log) {
     let plugin = Plugin {
         manifest: Manifest {
             id: "editor".into(),
+            name_key: "commands.open_file".into(),
             version: "0.1.0".into(),
             api_version: "0.2.0".into(),
             contributions: vec![open_file.into()],

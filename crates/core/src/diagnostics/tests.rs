@@ -67,6 +67,7 @@ fn diagnostic(message: &str) -> Diagnostic {
         code: None,
         source: None,
         tags: Vec::new(),
+        related: Vec::new(),
     }
 }
 

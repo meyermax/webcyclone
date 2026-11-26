@@ -23,9 +23,10 @@ interface project {
     /// Files and directories changed on the disk, whoever changed them. What is inside `.git` is left
     /// out. The plugin may have seen some of it already.
     files-changed(list<file-change>),
-    /// Too much changed to list it, or some events did not reach the plugin: read what you need again,
+    /// Too much changed to list it, or some events did not reach the plugin: look again at these files
+    /// and directories, at the directories with everything in them. Empty means the whole project, and
     /// `is-trusted` too.
-    rescan,
+    rescan(list<string>),
   }
 
   record file-change {
@@ -41,8 +42,10 @@ interface project {
     deleted,
   }
 
-  /// The absolute path of the root, as the system writes it.
-  root: func() -> string;
+  /// The absolute path of the root without symbolic links, as the system writes it: the one to tell other
+  /// programs. The core recognizes a file of the project by this path and by the one that the project
+  /// was opened with.
+  root: async func() -> string;
 
   /// The entries of a directory of the project, without its subdirectories' content, in no particular
   /// order. The root is the empty path. Entries whose names are not Unicode are left out.

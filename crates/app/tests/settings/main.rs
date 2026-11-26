@@ -152,8 +152,8 @@ impl ToolWindows for LoggedToolWindows {
 struct FixedProject;
 
 impl Project for FixedProject {
-    fn root(&self) -> String {
-        "/project".into()
+    fn root(&self) -> BoxFuture<'_, String> {
+        Box::pin(std::future::ready("/project".into()))
     }
 
     fn is_trusted(&self) -> bool {

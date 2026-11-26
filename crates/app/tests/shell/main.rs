@@ -3,6 +3,7 @@
 
 mod contexts;
 mod harness;
+mod main_thread;
 mod messages;
 mod responsiveness;
 mod sample;

@@ -24,6 +24,7 @@ mod fuzzy;
 mod guard;
 mod id;
 mod keymap;
+mod labels;
 mod languages;
 mod notifications;
 mod paths;
@@ -46,7 +47,7 @@ mod watchdog;
 
 pub use background::BackgroundTasks;
 pub use call::{Answer, Call, Calls, Limits, Request};
-pub use commands::{CommandCatalog, CommandInfo, is_action};
+pub use commands::{CommandCatalog, CommandInfo, ELEMENT, MenuEntry, is_action};
 pub use condition::{Condition, ContextKeys};
 pub use diagnostics::{DiagnosticsStore, Published};
 pub use error::ErrorCode;

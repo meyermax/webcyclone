@@ -26,6 +26,8 @@ use crate::{
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PluginInfo {
     pub id: PluginId,
+    /// Key of its name, see [`Registry::plugin_name`](super::Registry::plugin_name).
+    pub name_key: String,
     pub version: Version,
     /// The version of the API the plugin is written for.
     pub api_version: Version,
@@ -35,6 +37,7 @@ pub struct PluginInfo {
 impl PluginInfo {
     pub(super) fn new(
         id: &str,
+        name_key: &str,
         version: &str,
         api_version: &str,
         trust: TrustLevel,
@@ -72,6 +75,7 @@ impl PluginInfo {
         }
         Ok(Self {
             id: PluginId::new(id),
+            name_key: name_key.to_owned(),
             version,
             api_version,
             trust,

@@ -29,7 +29,9 @@ interface commands {
     value: value,
   }
 
-  /// Starts a command of any plugin or of the core and returns without waiting for it to end. The
+  /// Starts a command of any plugin or of the core and returns without waiting for it to end. A command of
+  /// a plugin with a `document-listener` is run when the plugin has handled the events that came before
+  /// it, and the next event comes after the handler has reached its first `await`. The
   /// error says why the command was not started: it is unknown or the arguments do not fit. What
   /// the handler returns goes to the accounting of the plugin that owns the command; an error is
   /// shown to the user too.

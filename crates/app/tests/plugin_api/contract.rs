@@ -4,30 +4,34 @@
 //! On the executor of GPUI: its order of tasks is random, so every scenario runs with several seeds.
 
 use std::{
+    path::Path,
     sync::{Arc, Mutex},
     time::Duration,
 };
 
 // Explicit imports: a glob of `gpui_kit` would shadow Rust's `#[test]`.
-use gpui_kit::TestAppContext;
+use gpui_kit::{Task, TestAppContext};
 use webcyclone_core::{
-    Calls, ExtensionPoint, Limits, Registry, SearchRun, SearchUpdate, TrustLevel,
+    Calls, CommandCatalog, ContextKeys, ExtensionPoint, Limits, LocalProject, Registry, SearchRun,
+    SearchUpdate, TrustLevel,
     api::{
         Plugin,
         commands::Command,
         diagnostics::Severity,
-        documents::{Document, DocumentEdits, Documents as _},
+        documents::{Document, DocumentEdits, Documents as _, Indentation},
         errors::ApiError,
-        languages::{Location, Target},
-        manifest::Manifest,
+        languages::{Location, RenameAnswer, RenameCheck, Target},
+        manifest::{Contribution, Manifest},
+        menus::Menu,
         positions,
         processes::{ProcessCommand, Processes as _},
+        project::Project as _,
         search::{Search as _, SearchKind, SearchOptions, SearchTarget},
         status_bar::StatusLevel,
         text::{Position, Range, Span, TextEdit},
         tool_windows::{ToolWindowEvent, TreeNode},
     },
-    testing::{MemoryProcess, TestHost},
+    testing::{MemoryDocuments, MemoryProcess, MemoryProcesses, TestHost},
 };
 
 use crate::{gpui_runtime::GpuiRuntime, language};
@@ -129,6 +133,17 @@ impl Contract {
         self.result(async move { documents.apply(edits).await }, cx)
     }
 
+    /// Edits that are being made.
+    fn applying(
+        &self,
+        edits: Vec<DocumentEdits>,
+        cx: &mut TestAppContext,
+    ) -> Task<Result<(), ApiError>> {
+        let documents = self.host.documents.clone();
+        cx.executor()
+            .spawn(async move { documents.apply(edits).await })
+    }
+
     fn status(&self) -> Vec<(String, StatusLevel)> {
         let items = self.host.services.status_items.items("en").into_iter();
         items.map(|item| (item.text, item.level)).collect()
@@ -157,6 +172,7 @@ impl Server {
 
 fn options() -> SearchOptions {
     SearchOptions {
+        directory: None,
         match_case: false,
         whole_word: false,
         regular_expression: false,
@@ -179,7 +195,10 @@ fn nav2_a_completion_whose_question_is_outdated_is_cancelled(cx: &mut TestAppCon
         documents, calls, ..
     } = &contract.host;
     let length = positions::utf16_len(MAIN_TEXT);
-    assert_eq!(contract.server().heard(), [format!("open {MAIN} {length}")]);
+    assert_eq!(
+        contract.server().heard(),
+        [format!("open {MAIN} {length} 4")]
+    );
 
     let document = documents.type_after(MAIN, "user.", "n");
     let caret = documents.after(MAIN, "user.n");
@@ -223,9 +242,11 @@ fn nav2_a_completion_whose_question_is_outdated_is_cancelled(cx: &mut TestAppCon
     let details = calls.resolve_completion(&answer.provider, &document, &item.data);
     let details = contract.result(details.unwrap(), cx).unwrap();
     assert_eq!(details.documentation.as_deref(), Some("`import nation`"));
+    let edit = item.edit.clone().expect("the provider knows the word");
     let word = Range::new(documents.after(MAIN, "user."), caret);
+    assert_eq!((edit.insert, edit.replace), (word, word), "at its end");
     let mut edits = details.additional_edits;
-    edits.push(TextEdit::new(word, item.label.clone()));
+    edits.push(TextEdit::new(edit.insert, edit.new_text));
     let edits = DocumentEdits {
         path: MAIN.into(),
         version: Some(document.version),
@@ -250,7 +271,7 @@ fn nav2_a_completion_whose_question_is_outdated_is_cancelled(cx: &mut TestAppCon
 
 /// Typing while the plugin is slow: the events are joined, the question still comes after them.
 #[gpui_kit::test(iterations = 20)]
-fn ar4_fast_typing_costs_the_server_one_message_and_loses_nothing(cx: &mut TestAppContext) {
+fn ar4_fast_typing_costs_the_plugin_two_calls_and_loses_nothing(cx: &mut TestAppContext) {
     let contract = Contract::started(cx);
     let documents = &contract.host.documents;
     contract.server().heard();
@@ -265,7 +286,10 @@ fn ar4_fast_typing_costs_the_server_one_message_and_loses_nothing(cx: &mut TestA
         .host
         .calls
         .complete(&document, documents.after(MAIN, &typed), None);
+    let before = contract.host.registry.stats("mini").unwrap().calls;
     cx.run_until_parked();
+    let calls = contract.host.registry.stats("mini").unwrap().calls - before;
+    assert_eq!(calls, 2, "one for the first key and one for the others");
     let heard = contract.server().heard();
     let question = index(&heard, "complete");
     assert_eq!(question, heard.len() - 1);
@@ -296,15 +320,21 @@ fn nav4_a_name_is_changed_in_two_files_at_once(cx: &mut TestAppContext) {
 
     let target = calls.prepare_rename(&document, caret).unwrap();
     let target = contract.result(target, cx).unwrap().unwrap();
-    assert_eq!(target.value.placeholder, "user");
+    let RenameCheck::Possible(name) = &target.value else {
+        panic!("{target:?}");
+    };
+    assert_eq!(name.placeholder, "user");
     let start = documents.after(MAIN, "let ");
     assert_eq!(
-        target.value.range,
+        name.range,
         Range::new(start, documents.after(MAIN, "let user"))
     );
 
     let edits = calls.rename(&target.provider, &document, caret, "пользователь");
-    let edits = contract.result(edits.unwrap(), cx).unwrap();
+    let answer = contract.result(edits.unwrap(), cx).unwrap();
+    let RenameAnswer::Edits(edits) = answer else {
+        panic!("{answer:?}");
+    };
     let versions: Vec<_> = edits
         .iter()
         .map(|edits| (edits.path.as_str(), edits.version))
@@ -334,7 +364,7 @@ fn nav4_a_name_is_changed_in_two_files_at_once(cx: &mut TestAppContext) {
     assert_eq!(changed, ["README.md", OTHER], "in one event or in two");
 
     // One step of undo in all files.
-    documents.undo();
+    assert_eq!(documents.undo(MAIN), Vec::<String>::new());
     cx.run_until_parked();
     assert_eq!(contract.text(MAIN), before.0);
     assert_eq!(documents.file(OTHER).unwrap(), OTHER_TEXT);
@@ -344,6 +374,93 @@ fn nav4_a_name_is_changed_in_two_files_at_once(cx: &mut TestAppContext) {
     assert_eq!(error.code, "documents.stale");
     assert_eq!(contract.text(MAIN), before.0);
     assert_eq!(documents.file(OTHER).unwrap(), OTHER_TEXT);
+}
+
+/// QA-4: why something cannot be renamed is a text of the plugin.
+#[gpui_kit::test]
+fn nav4_a_name_that_is_not_possible_is_refused(cx: &mut TestAppContext) {
+    let contract = Contract::started(cx);
+    let TestHost {
+        documents, calls, ..
+    } = &contract.host;
+    let document = contract.document(MAIN);
+    let keyword = documents.after(MAIN, "'; le");
+    let check = calls.prepare_rename(&document, keyword).unwrap();
+    let answer = contract.result(check, cx).unwrap().unwrap();
+    let RenameCheck::Refused(message) = &answer.value else {
+        panic!("{answer:?}");
+    };
+    let text = calls.refusal(&answer.provider, message, "en");
+    assert_eq!(text, "`let` is a keyword");
+
+    let caret = documents.after(MAIN, "let us");
+    let answer = calls.rename(&answer.provider, &document, caret, "1 x");
+    let answer = contract.result(answer.unwrap(), cx).unwrap();
+    let RenameAnswer::Refused(message) = &answer else {
+        panic!("{answer:?}");
+    };
+    let text = calls.refusal("mini.typescript", message, "en");
+    assert_eq!(text, "`1 x` is not a name");
+}
+
+/// The file was read again from the disk while the question waited: its position is in another text.
+#[gpui_kit::test(iterations = 20)]
+fn nav4_a_question_about_a_text_that_is_gone_is_not_asked(cx: &mut TestAppContext) {
+    let contract = Contract::started(cx);
+    let TestHost {
+        documents, calls, ..
+    } = &contract.host;
+    let document = contract.document(MAIN);
+    let caret = documents.after(MAIN, "user.");
+    contract.server().heard();
+    // The answer must not be about the new text: the question is asked before it, or not at all.
+    let completions = calls.complete(&document, caret, None).unwrap();
+    let rename = calls.rename("mini.typescript", &document, caret, "name");
+    let above = TextEdit::new(Range::at(Position::new(0, 0)), "// above\n");
+    documents.edit(MAIN, &[above]);
+    let answer = contract.result(rename.unwrap(), cx);
+    match answer {
+        Ok(RenameAnswer::Edits(edits)) => {
+            let error = contract.apply(edits, cx).unwrap_err();
+            assert_eq!(error.code, "documents.stale");
+        }
+        Ok(refused) => panic!("{refused:?}"),
+        Err(error) => assert_eq!(error.code, "documents.stale"),
+    }
+    let heard = contract.server().heard();
+    let change = index(&heard, &format!("change {MAIN}"));
+    let question = heard.iter().position(|line| line.starts_with("complete"));
+    assert!(
+        question.is_none_or(|question| question < change),
+        "{heard:?}"
+    );
+    drop(completions);
+}
+
+/// `.editorconfig` or a setting was changed: the server hears it without being asked.
+#[gpui_kit::test]
+fn ed6_the_server_knows_how_a_file_is_indented(cx: &mut TestAppContext) {
+    let contract = Contract::started(cx);
+    let documents = &contract.host.documents;
+    contract.server().heard();
+    let indentation = |size, tabs| Indentation { size, tabs };
+    documents.set_indentation(MAIN, indentation(2, false));
+    cx.run_until_parked();
+    documents.set_indentation(MAIN, indentation(8, true));
+    documents.set_indentation(OTHER, indentation(3, false));
+    cx.run_until_parked();
+    assert_eq!(
+        contract.server().heard(),
+        [format!("indent {MAIN} 2"), format!("indent {MAIN} tab 8")]
+    );
+    assert_eq!(contract.document(MAIN).indentation, indentation(8, true));
+    documents.open(OTHER);
+    cx.run_until_parked();
+    let length = positions::utf16_len(OTHER_TEXT);
+    assert_eq!(
+        contract.server().heard(),
+        [format!("open {OTHER} {length} 3")]
+    );
 }
 
 /// What can go wrong with edits leaves everything as it was.
@@ -390,6 +507,201 @@ fn pl7_edits_of_several_files_are_all_made_or_none(cx: &mut TestAppContext) {
     let other = contract.host.documents.file(OTHER).unwrap();
     assert!(other.starts_with("x 🎉"), "{other:?}");
     assert!(contract.text(MAIN).starts_with("xonst"));
+}
+
+fn replace(path: &str, version: Option<u32>, range: Range, text: &str) -> DocumentEdits {
+    DocumentEdits {
+        path: path.into(),
+        version,
+        edits: vec![TextEdit::new(range, text)],
+    }
+}
+
+/// The server answered about the file on the disk, and the user has opened it meanwhile.
+#[gpui_kit::test]
+fn pl7_edits_of_the_file_on_the_disk_do_not_touch_another_text(cx: &mut TestAppContext) {
+    let contract = Contract::started(cx);
+    let documents = &contract.host.documents;
+    let use_ = Range::new(Position::new(1, 0), Position::new(1, 3));
+    let edits = || vec![replace(OTHER, None, use_, "call")];
+    documents.open(OTHER);
+    let start = Range::at(Position::new(0, 0));
+    documents.edit(OTHER, &[TextEdit::new(start, "\n")]);
+    let typed = contract.text(OTHER);
+    let error = contract.apply(edits(), cx).unwrap_err();
+    assert_eq!(error.code, "documents.stale");
+    assert_eq!(contract.text(OTHER), typed);
+    // With the text of the disk it is the same text.
+    documents.edit(
+        OTHER,
+        &[TextEdit::new(
+            Range::new(Position::new(0, 0), Position::new(1, 0)),
+            "",
+        )],
+    );
+    contract.apply(edits(), cx).unwrap();
+    assert_eq!(contract.text(OTHER), OTHER_TEXT.replace("use(", "call("));
+    assert_eq!(documents.file(OTHER).unwrap(), OTHER_TEXT, "unsaved");
+}
+
+/// A command has 5 s, and an editor drops what it does not need: the files are changed all the same.
+#[gpui_kit::test]
+fn pl7_edits_are_made_when_nobody_waits_for_them(cx: &mut TestAppContext) {
+    let contract = Contract::started(cx);
+    let documents = &contract.host.documents;
+    let first = Range::new(Position::new(0, 0), Position::new(0, 1));
+    let edits = || {
+        let version = Some(contract.document(MAIN).version);
+        vec![
+            replace("README.md", None, first, "U"),
+            replace(OTHER, None, first, "#"),
+            replace(MAIN, version, first, "C"),
+        ]
+    };
+    // Dropped at once, and dropped between the files.
+    drop(documents.apply(edits()));
+    cx.run_until_parked();
+    let changed = |documents: &MemoryDocuments| {
+        [
+            documents.file("README.md").unwrap().starts_with('U'),
+            documents.file(OTHER).unwrap().starts_with('#'),
+            contract.text(MAIN).starts_with('C'),
+        ]
+    };
+    assert_eq!(changed(documents), [true; 3]);
+    documents.undo(MAIN);
+    assert_eq!(changed(documents), [false; 3]);
+    let hold = documents.hold_apply();
+    let applying = documents.apply(edits());
+    cx.run_until_parked();
+    assert_eq!(changed(documents), [true, true, false], "the disk is first");
+    drop(applying);
+    drop(hold);
+    cx.run_until_parked();
+    assert_eq!(changed(documents), [true; 3]);
+}
+
+/// The editors are the last ones: what is on the disk can be taken back, what the user typed cannot.
+#[gpui_kit::test]
+fn pl7_the_disk_is_taken_back_when_an_editor_refuses(cx: &mut TestAppContext) {
+    let contract = Contract::started(cx);
+    let documents = &contract.host.documents;
+    let first = Range::new(Position::new(0, 0), Position::new(0, 1));
+    let edits = || {
+        let version = Some(contract.document(MAIN).version);
+        vec![
+            replace(OTHER, None, first, "#"),
+            replace(MAIN, version, first, "C"),
+        ]
+    };
+    // The user types while the files are written.
+    let hold = documents.hold_apply();
+    let applying = contract.applying(edits(), cx);
+    cx.run_until_parked();
+    assert!(documents.file(OTHER).unwrap().starts_with('#'));
+    documents.type_after(MAIN, "user.", "n");
+    let typed = contract.text(MAIN);
+    drop(hold);
+    let error = contract.result(applying, cx).unwrap_err();
+    assert_eq!(error.code, "documents.stale");
+    assert_eq!(documents.file(OTHER).unwrap(), OTHER_TEXT);
+    assert_eq!(contract.text(MAIN), typed);
+
+    // The user composes a character.
+    documents.set_composing(true);
+    let error = contract.apply(edits(), cx).unwrap_err();
+    assert_eq!(error.code, "documents.busy");
+    assert_eq!(documents.file(OTHER).unwrap(), OTHER_TEXT);
+    assert_eq!(contract.text(MAIN), typed);
+    documents.set_composing(false);
+    contract.apply(edits(), cx).unwrap();
+
+    // Somebody else changed the file that is taken back: it is left alone.
+    documents.undo(MAIN);
+    let hold = documents.hold_apply();
+    let applying = contract.applying(edits(), cx);
+    cx.run_until_parked();
+    documents.add_file(OTHER, "from another program");
+    documents.type_after(MAIN, "user.", "m");
+    drop(hold);
+    contract.result(applying, cx).unwrap_err();
+    assert_eq!(documents.file(OTHER).unwrap(), "from another program");
+}
+
+/// Undo in one file must not cost what was done to another one since.
+#[gpui_kit::test]
+fn pl7_undo_leaves_the_files_that_were_changed_since(cx: &mut TestAppContext) {
+    let contract = Contract::started(cx);
+    let documents = &contract.host.documents;
+    documents.open("README.md");
+    let first = Range::new(Position::new(0, 0), Position::new(0, 1));
+    let apply = |cx: &mut TestAppContext| {
+        let version = |path| Some(contract.document(path).version);
+        let edits = vec![
+            replace(MAIN, version(MAIN), first, "C"),
+            replace(OTHER, None, first, "#"),
+            replace("README.md", version("README.md"), first, "U"),
+        ];
+        contract.apply(edits, cx).unwrap();
+    };
+    apply(cx);
+    // Another program and the user.
+    documents.add_file(OTHER, "formatted");
+    documents.type_after("README.md", "Us", "!");
+    assert_eq!(documents.undo(MAIN), [OTHER, "README.md"]);
+    assert!(contract.text(MAIN).starts_with("const"));
+    assert_eq!(documents.file(OTHER).unwrap(), "formatted");
+    assert_eq!(contract.text("README.md"), "Us!er\n");
+
+    documents.add_file(OTHER, OTHER_TEXT);
+    apply(cx);
+    assert_eq!(documents.undo(MAIN), Vec::<String>::new());
+    assert_eq!(documents.file(OTHER).unwrap(), OTHER_TEXT);
+    assert_eq!(contract.text("README.md"), "Us!er\n");
+}
+
+/// A server answers with its line breaks.
+#[gpui_kit::test]
+fn pl7_new_text_has_the_line_breaks_of_the_file(cx: &mut TestAppContext) {
+    let contract = Contract::started(cx);
+    let documents = &contract.host.documents;
+    let top = Range::at(Position::new(0, 0));
+    let version = Some(contract.document(MAIN).version);
+    let edits = vec![
+        replace(OTHER, None, top, "import a;\nimport b;\r"),
+        replace(MAIN, version, top, "import a;\r\n"),
+    ];
+    contract.apply(edits, cx).unwrap();
+    let other = documents.file(OTHER).unwrap();
+    assert_eq!(other, format!("import a;\r\nimport b;\r\n{OTHER_TEXT}"));
+    assert_eq!(contract.text(MAIN), format!("import a;\n{MAIN_TEXT}"));
+}
+
+/// What a plugin hears when the file of an open document gets another name or is gone.
+#[gpui_kit::test]
+fn pl6_a_document_follows_its_file(cx: &mut TestAppContext) {
+    let contract = Contract::started(cx);
+    let documents = &contract.host.documents;
+    contract.server().heard();
+    documents.rename_file(MAIN, "src/new.ts");
+    cx.run_until_parked();
+    let heard = contract.server().heard();
+    let closed = index(&heard, &format!("close {MAIN}"));
+    let opened = index(&heard, "open src/new.ts");
+    assert!(closed < opened, "{heard:?}");
+    documents.delete_file("src/new.ts");
+    documents.type_after("src/new.ts", "user.", "n");
+    cx.run_until_parked();
+    let heard = contract.server().heard();
+    index(&heard, "change src/new.ts");
+    assert!(
+        heard.iter().all(|line| !line.starts_with("close")),
+        "{heard:?}"
+    );
+    let version = contract.document("src/new.ts").version;
+    let first = Range::new(Position::new(0, 0), Position::new(0, 1));
+    let edits = vec![replace("src/new.ts", Some(version), first, "C")];
+    contract.apply(edits, cx).unwrap();
 }
 
 /// Sequence 3.
@@ -489,6 +801,43 @@ fn nav3_usages_are_found_and_opened(cx: &mut TestAppContext) {
     assert_eq!(documents.active().unwrap().path, "/usr/lib/lib.d.ts");
 }
 
+/// The user typed and pressed the keys of the command: the plugin has heard of what was typed.
+#[gpui_kit::test(iterations = 20)]
+fn nav3_usages_are_looked_for_in_what_was_typed(cx: &mut TestAppContext) {
+    let contract = Contract::started(cx);
+    let TestHost {
+        documents, calls, ..
+    } = &contract.host;
+    contract.server().heard();
+    documents.type_after(MAIN, "let user", "s");
+    documents.select(Range::at(documents.after(MAIN, "let us")));
+    let call = calls.run_command("mini.find-usages", Vec::new()).unwrap();
+    let began = |contract: &Contract| contract.host.registry.stats("mini").unwrap().calls;
+    let before = began(&contract);
+    contract.result(call, cx).unwrap();
+    assert_eq!(began(&contract), before + 2, "the event and the command");
+    let heard = contract.server().heard();
+    let change = index(&heard, &format!("change {MAIN}"));
+    let look = index(&heard, &format!("look {MAIN}"));
+    assert!(change < look, "{heard:?}");
+    let call = calls.tree_children("mini.usages", None).unwrap();
+    let files = contract.result(call, cx).unwrap();
+    let labels: Vec<_> = files.iter().map(|node| node.label.as_str()).collect();
+    assert_eq!(labels, [MAIN], "`users` is only there");
+}
+
+/// PL-5: the command is in the menu of the editor, and the core knows nothing of the plugin.
+#[gpui_kit::test]
+fn pl5_the_menu_of_the_editor_has_the_command_of_the_plugin(cx: &mut TestAppContext) {
+    let contract = Contract::started(cx);
+    let catalog = CommandCatalog::new(contract.host.calls.clone());
+    let menu = || catalog.menu(&Menu::Editor, &ContextKeys::new(), "en");
+    let titles: Vec<_> = menu().into_iter().map(|entry| entry.title).collect();
+    assert_eq!(titles, ["Find Usages"]);
+    contract.host.registry.unregister("mini").unwrap();
+    assert!(menu().is_empty());
+}
+
 /// Sequence 5, and what the user is asked when there is no server to run.
 #[gpui_kit::test(iterations = 5)]
 fn ui7_the_status_bar_shows_the_state_of_the_server(cx: &mut TestAppContext) {
@@ -584,7 +933,11 @@ fn nav6_files_are_found_in_parts_until_the_next_key(cx: &mut TestAppContext) {
         }
         found
     };
-    let mut run = search.start(SearchKind::Files, "USER", 10, &options());
+    let start = |text: &str, limit| {
+        let run = search.start(SearchKind::Files, text, limit, &options());
+        run.unwrap()
+    };
+    let mut run = start("USER", 10);
     cx.run_until_parked();
     let first = updates(&mut run);
     assert_eq!(first.len(), 1, "the first part, before the search ends");
@@ -592,22 +945,35 @@ fn nav6_files_are_found_in_parts_until_the_next_key(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(updates(&mut run).len(), 1);
     // The next key.
-    let mut next = search.start(SearchKind::Files, "user.", 10, &options());
+    let mut next = start("user.", 10);
     drop(run);
     assert!(!search.add(1, Vec::new()).unwrap(), "the first run is over");
     cx.executor().advance_clock(Duration::from_secs(1));
     cx.run_until_parked();
-    let mut results: Vec<_> = updates(&mut next).into_iter().flatten().collect();
-    results.sort_by_key(|result| std::cmp::Reverse(result.rank));
+    let results: Vec<_> = updates(&mut next).into_iter().flatten().collect();
     let labels: Vec<_> = results.iter().map(|result| result.label.as_str()).collect();
-    assert_eq!(
-        labels,
-        ["user.ts", "nouser.ts", "z-user.ts", "УЗЕР-user.ts"]
-    );
+    let best_first = ["user.ts", "nouser.ts", "z-user.ts", "УЗЕР-user.ts"];
+    assert_eq!(labels, best_first);
     let last = &results[3];
     assert_eq!(last.matches, [Span { start: 5, end: 10 }]);
     assert_eq!(last.target, SearchTarget::File("lib/УЗЕР-user.ts".into()));
     assert_eq!(last.detail.as_deref(), Some("lib"));
+
+    // Of too many the best ones are there.
+    let mut few = start("user.", 1);
+    cx.run_until_parked();
+    let results: Vec<_> = updates(&mut few).into_iter().flatten().collect();
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].label, "user.ts");
+
+    // A name whose lower case has another length.
+    contract.host.documents.add_file("İя.ts", "");
+    let mut odd = start("Я", 10);
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    let results: Vec<_> = updates(&mut odd).into_iter().flatten().collect();
+    assert_eq!(results[0].label, "İя.ts");
+    assert_eq!(results[0].matches, [Span { start: 1, end: 2 }]);
     assert_eq!(contract.stats(), (0, None));
 }
 
@@ -754,6 +1120,51 @@ fn sec2_the_core_does_not_start_a_program_of_a_project_that_is_not_trusted(
     }
 }
 
+/// Also when the project was opened through a symbolic link and the program is named by its real path.
+#[cfg(unix)]
+#[gpui_kit::test]
+async fn sec2_the_project_is_recognized_by_its_real_path(cx: &mut TestAppContext) {
+    use std::os::unix::fs::symlink;
+
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("real/bin")).unwrap();
+    let link = dir.path().join("link");
+    symlink(dir.path().join("real"), &link).unwrap();
+    let contract = Contract::without_server(cx);
+    let TestHost {
+        registry, trust, ..
+    } = &contract.host;
+    let runtime = Arc::new(GpuiRuntime(cx.executor()));
+    let project = LocalProject::new(&link, runtime.clone()).unwrap();
+    let processes = MemoryProcesses::new(
+        registry.clone(),
+        project.paths().clone(),
+        trust.clone(),
+        &*runtime,
+    );
+    processes.add_program("bin/server");
+    let root = project.root().await;
+    assert_ne!(Path::new(&root), link);
+    let start = || {
+        let command = ProcessCommand {
+            program: format!("{root}/bin/server"),
+            arguments: Vec::new(),
+            directory: None,
+            environment: Vec::new(),
+        };
+        futures_result(processes.start("mini.server".into(), command))
+    };
+    assert_eq!(start().unwrap_err().code, "processes.untrusted");
+    trust.set(true);
+    start().unwrap();
+    let directory = processes.started().remove(0).directory;
+    assert_eq!(
+        directory,
+        Path::new(&root),
+        "the one that other programs know"
+    );
+}
+
 /// The result of a future that does not wait for anything.
 fn futures_result<T>(future: impl Future<Output = T>) -> T {
     let mut future = std::pin::pin!(future);
@@ -796,7 +1207,7 @@ fn rel1_a_plugin_that_lost_events_catches_up(cx: &mut TestAppContext) {
         .rposition(|line| line.starts_with(&format!("open {OTHER}")));
     assert_eq!(
         heard[open.unwrap()],
-        format!("open {OTHER} {length}"),
+        format!("open {OTHER} {length} 4"),
         "{heard:?}"
     );
     assert_eq!(contract.document(OTHER).version, version);
@@ -809,6 +1220,20 @@ fn rel1_a_plugin_that_lost_events_catches_up(cx: &mut TestAppContext) {
         contract.server().heard(),
         [format!("change {OTHER} 2:3-2:3 ?")]
     );
+}
+
+/// With the command that a tool window names.
+fn with_command(contribution: Contribution, manifest: &Manifest) -> Vec<Contribution> {
+    let commands = manifest.contributions.iter().filter(|command| {
+        matches!(
+            (&contribution, command),
+            (Contribution::ToolWindow(window), Contribution::Command(command))
+                if command.id == window.toggle_command
+        )
+    });
+    let mut contributions: Vec<_> = commands.cloned().collect();
+    contributions.push(contribution);
+    contributions
 }
 
 /// Sequence 8: what is for built-in plugins only.
@@ -829,7 +1254,7 @@ fn ar5_a_third_party_plugin_cannot_contribute_to_the_closed_points(cx: &mut Test
         let point = ExtensionPoint::of(&contribution);
         let plugin = Plugin {
             manifest: Manifest {
-                contributions: vec![contribution],
+                contributions: with_command(contribution, &manifest),
                 ..manifest.clone()
             },
             handlers: handlers.clone(),

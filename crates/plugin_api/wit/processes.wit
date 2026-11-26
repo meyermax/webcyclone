@@ -16,7 +16,7 @@ interface processes {
     /// the directories of `PATH`.
     program: string,
     arguments: list<string>,
-    /// Absent means the root of the project.
+    /// Absent means `project.root`.
     directory: option<string>,
     /// Added to the environment of the application.
     environment: list<environment-variable>,
@@ -40,7 +40,8 @@ interface processes {
   /// Starts a program and returns the number of the process. `process` is the id of the contribution.
   ///
   /// While the project is not trusted, a program inside of it is not started (`processes.untrusted`).
-  /// That another program does not run the code of the project is up to the plugin.
+  /// That another program does not run the code of the project is up to the plugin. A call that is
+  /// dropped leaves no process behind.
   start: async func(process: string, command: process-command) -> result<u32, api-error>;
 
   /// Puts bytes into the queue of the input of the process and returns at once. When more than 16 MiB
@@ -55,7 +56,8 @@ interface processes {
   /// that is dropped loses nothing. After `exited` there is nothing to read (`processes.ended`).
   read: async func(process: u32) -> result<process-output, api-error>;
 
-  /// Ends the process by force. Returns at once; `read` gives `exited` when it is gone. Does nothing to a
-  /// process that has ended.
+  /// Ends the process by force. Returns at once; `read` gives `exited` when it is gone. The rest of the
+  /// output need not be read: the core forgets the process when it is gone. Does nothing to a process
+  /// that has ended.
   kill: func(process: u32) -> result<_, api-error>;
 }

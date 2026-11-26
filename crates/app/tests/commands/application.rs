@@ -224,6 +224,7 @@ fn test_plugin(contributions: Vec<Contribution>, log: &Log) -> Plugin {
     Plugin {
         manifest: Manifest {
             id: "test".into(),
+            name_key: "title".into(),
             version: "0.1.0".into(),
             api_version: "0.2.0".into(),
             contributions,
