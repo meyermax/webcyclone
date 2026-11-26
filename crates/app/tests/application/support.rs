@@ -10,9 +10,9 @@ use std::{
 };
 
 use gpui_kit::{
-    App, AppContext as _, Entity, Focusable as _, Hsla, Role, TestAppContext, Window,
+    App, AppContext as _, Entity, Focusable as _, Hsla, Modifiers, Role, TestAppContext, Window,
     component::Theme as KitTheme,
-    test::{ElementSnapshot, TestWindowExt as _},
+    test::{ElementSnapshot, TestEventExt as _, TestWindowExt as _},
 };
 use tempfile::TempDir;
 use webcyclone_app::{Application, Startup, start};
@@ -34,6 +34,7 @@ use webcyclone_editor::{EditorTab, KEEP_OPEN_ID};
 use webcyclone_ui::{
     ACTION_SHORTCUT_ID, FIND_ACTION, FIND_ACTION_ID, MESSAGE_ID,
     commands::context_keys,
+    search::inspect,
     settings_window::{self, SETTINGS_WINDOW_ID},
     tool_window_element_id,
 };
@@ -50,6 +51,7 @@ pub const OTHER_FILE: &str = "src/other.ts";
 pub const HAS_TREE: bool = cfg!(feature = "builtin-project-tree");
 pub const HAS_THEMES: bool = cfg!(feature = "builtin-themes");
 pub const HAS_LSP: bool = cfg!(feature = "builtin-lsp");
+pub const HAS_SEARCH: bool = cfg!(feature = "builtin-search");
 
 /// How many plugins have an action: `ui`, `app`, `editor` and the built-in ones.
 pub fn plugins_with_actions() -> usize {
@@ -239,8 +241,32 @@ impl Running {
         self.settle();
     }
 
+    /// A modifier written twice (`shift shift`) is pressed and released twice, as the user does it.
     pub fn press_keys(&self, keys: &Keys) {
-        self.press(&keys.to_string());
+        match keys.doubled_modifier() {
+            Some(modifier) => self.tap_twice(modifier),
+            None => self.press(&keys.to_string()),
+        }
+    }
+
+    /// A double tap of a modifier (docs/decisions/0026).
+    pub fn tap_twice(&self, modifier: &str) {
+        let pressed = Modifiers {
+            shift: modifier == "shift",
+            control: modifier == "ctrl",
+            alt: modifier == "alt",
+            platform: modifier == "cmd",
+            function: false,
+        };
+        for _ in 0..2 {
+            for modifiers in [pressed, Modifiers::default()] {
+                self.update(|window, cx| window.change_modifiers(modifiers, cx));
+                self.settle();
+                let executor = self.cx.borrow().executor();
+                executor.advance_clock(std::time::Duration::from_millis(50));
+                self.settle();
+            }
+        }
     }
 
     /// Presses the strongest shortcut of a command.
@@ -445,6 +471,18 @@ impl Running {
         self.press("enter");
     }
 
+    /// The palette of search that is open.
+    pub fn search_palette(&self) -> Option<String> {
+        let cx = self.cx.borrow();
+        let main_window = &self.app.main_window;
+        cx.read(|cx| {
+            if let Some(tab) = inspect::search_everywhere_tab(main_window, cx) {
+                return Some(format!("Search Everywhere: {}", tab.title()));
+            }
+            inspect::find_in_files_options(main_window, cx).map(|_| "Find in Files".into())
+        })
+    }
+
     /// All that a user can see of the application.
     pub fn state(&self) -> State {
         let windows = self.app.registry.all::<ToolWindow>();
@@ -457,6 +495,7 @@ impl Running {
         State {
             context: self.context(),
             palette: self.is_palette_open().then(|| self.found()),
+            search: self.search_palette(),
             tool_windows: windows.filter(|id| self.rows(id).is_some()).collect(),
             tabs: {
                 let cx = self.cx.borrow();
@@ -516,6 +555,8 @@ impl Drop for Running {
 pub struct State {
     context: ContextKeys,
     palette: Option<Vec<String>>,
+    /// Search Everywhere and its tab, or Find in Files.
+    search: Option<String>,
     tool_windows: Vec<String>,
     tabs: usize,
     colors: [Hsla; 2],

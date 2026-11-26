@@ -500,34 +500,6 @@ windows-linux = ["alt-6"]
 note = "Shows and hides the tool window."
 
 [[actions]]
-command = "search.everywhere"
-title = "Search Everywhere"
-step = 8
-requirement = "NAV-6"
-source = "navigate.searchEverywhere"
-macos = ["shift shift"]
-windows-linux = ["shift shift"]
-note = "A double tap of Shift; the written form is a proposal (docs/decisions/0026)."
-
-[[actions]]
-command = "search.go-to-file"
-title = "Go to File"
-step = 8
-requirement = "NAV-6"
-source = "navigate.gotoFile"
-macos = ["cmd-shift-o"]
-windows-linux = ["ctrl-shift-n"]
-
-[[actions]]
-command = "search.go-to-symbol"
-title = "Go to Symbol"
-step = 8
-requirement = "NAV-6"
-source = "navigate.gotoSymbol"
-macos = ["alt-cmd-o"]
-windows-linux = ["ctrl-alt-shift-n"]
-
-[[actions]]
 command = "search.go-to-class"
 title = "Go to Class"
 step = 8
@@ -535,15 +507,6 @@ requirement = "NAV-6"
 source = "navigate.gotoClass"
 macos = ["cmd-o"]
 windows-linux = ["ctrl-n"]
-
-[[actions]]
-command = "search.find-in-files"
-title = "Find in Files"
-step = 8
-requirement = "NAV-7"
-source = "find.inPath"
-macos = ["cmd-shift-f"]
-windows-linux = ["ctrl-shift-f"]
 
 [[actions]]
 command = "search.replace-in-files"

@@ -231,6 +231,7 @@ fn ui1_every_action_of_the_registry_has_a_shortcut_on_every_platform(cx: &mut Te
 fn ui1_the_shortcuts_that_wait_for_their_actions_are_known(cx: &mut TestAppContext) {
     let registry = registry(cx);
     let pending = pending();
+    // Step 8 took the four actions of search, step 6 the three of the editor.
     assert!(pending.len() >= 70, "{}", pending.len());
     let mut commands = BTreeSet::new();
     for entry in &pending {
@@ -256,13 +257,16 @@ fn ui1_the_shortcuts_that_wait_for_their_actions_are_known(cx: &mut TestAppConte
             }
         }
     }
-    let search = pending
-        .iter()
-        .find(|entry| entry.command == "search.everywhere")
-        .unwrap();
+    // Search Everywhere is a double tap of Shift on every platform (step 8).
     for platform in PLATFORMS {
-        let keys = Keys::parse(&search.keys(platform)[0]).unwrap();
-        assert_eq!(keys.doubled_modifier(), Some("shift"), "NAV-6");
+        let keymap = keymap_on(platform, &registry, cx);
+        let keys = keymap.shortcuts("ui.search-everywhere");
+        let doubled = keys.iter().map(Keys::doubled_modifier);
+        assert_eq!(
+            doubled.collect::<Vec<_>>(),
+            [Some("shift")],
+            "NAV-6, {platform:?}"
+        );
     }
 }
 

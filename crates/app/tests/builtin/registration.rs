@@ -23,6 +23,9 @@ fn built_in() -> Vec<&'static str> {
     if cfg!(feature = "builtin-project-tree") {
         plugins.push("project-tree");
     }
+    if cfg!(feature = "builtin-search") {
+        plugins.push("search");
+    }
     if cfg!(feature = "builtin-themes") {
         plugins.push("themes");
     }

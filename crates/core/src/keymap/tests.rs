@@ -750,7 +750,16 @@ fn ui1_the_default_keymaps_have_no_errors() {
 #[test]
 fn ui1_the_default_keymaps_have_the_agreed_commands() {
     let registry = Registry::new();
-    let ui = ["ui.find-action", "ui.open-settings"].map(|id| command(id, None));
+    let ui = [
+        "ui.find-action",
+        "ui.open-settings",
+        // Search (step 8 of stage 2).
+        "ui.search-everywhere",
+        "ui.go-to-file",
+        "ui.go-to-symbol",
+        "ui.find-in-files",
+    ]
+    .map(|id| command(id, None));
     register(&registry, "ui", ui.into());
     register(&registry, "app", vec![command("app.quit", None)]);
     // The documents (step 3 of stage 2): the editor is a part of the core.
@@ -774,6 +783,10 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
         "ctrl-s editor.save-all",
         "ctrl-f4 editor.close-tab",
         "ctrl-alt-y editor.reload-from-disk",
+        "shift shift ui.search-everywhere",
+        "ctrl-shift-n ui.go-to-file",
+        "ctrl-alt-shift-n ui.go-to-symbol",
+        "ctrl-shift-f ui.find-in-files",
         "ctrl-space editor.complete",
         "ctrl-p editor.parameter-info",
         "ctrl-q editor.quick-documentation",
@@ -788,6 +801,10 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
                 "cmd-s editor.save-all",
                 "cmd-w editor.close-tab",
                 "alt-cmd-y editor.reload-from-disk",
+                "shift shift ui.search-everywhere",
+                "cmd-shift-o ui.go-to-file",
+                "alt-cmd-o ui.go-to-symbol",
+                "cmd-shift-f ui.find-in-files",
                 "ctrl-shift-space editor.complete",
                 "cmd-p editor.parameter-info",
                 "f1 editor.quick-documentation",

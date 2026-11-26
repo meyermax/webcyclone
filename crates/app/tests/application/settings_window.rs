@@ -17,6 +17,7 @@ use webcyclone_core::{
 };
 use webcyclone_ui::{
     FIND_ACTION, OPEN_SETTINGS,
+    search::{FIND_IN_FILES, GO_TO_FILE, GO_TO_SYMBOL, SEARCH_EVERYWHERE},
     settings_window::{
         KEYMAP_SEARCH_ID, SETTING_FIELD_ID, SETTING_RESET_ID, SETTINGS_PROBLEM_ID,
         SETTINGS_SEARCH_ID, SETTINGS_WINDOW_ID,
@@ -583,6 +584,26 @@ fn ui1_the_keymap_page_lists_the_actions_of_the_documents(cx: &mut TestAppContex
         running.search_keymap(query);
         let keys = command.map(|command| running.shortcut(command).to_string());
         let keys = keys.unwrap_or_default();
+        let (_, _, issue) = running.keymap_row(title, &keys);
+        assert_eq!(issue, "", "{title}");
+    }
+}
+
+/// UI-1, NAV-6, NAV-7: the commands of search (step 8) are on the keymap page with the keys of the keymaps of
+/// the core, and nothing is wrong with them.
+#[gpui_kit::test]
+fn ui1_the_keymap_page_lists_the_commands_of_search(cx: &mut TestAppContext) {
+    let running = Profile::new().start(cx);
+    running.open_settings();
+    running.click_page("Keymap");
+    for (query, title, command) in [
+        ("everywhere", "Search Everywhere", SEARCH_EVERYWHERE),
+        ("go to", "Go to File", GO_TO_FILE),
+        ("go to", "Go to Symbol", GO_TO_SYMBOL),
+        ("files", "Find in Files", FIND_IN_FILES),
+    ] {
+        running.search_keymap(query);
+        let keys = running.shortcut(command).to_string();
         let (_, _, issue) = running.keymap_row(title, &keys);
         assert_eq!(issue, "", "{title}");
     }

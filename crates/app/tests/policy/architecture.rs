@@ -34,6 +34,9 @@ const TOOLS: [&str; 2] = [PLUGIN_API_BINDGEN, APP_BENCHMARK];
 const ALLOWED_TO_PLUGINS: &[(&str, &str)] = &[
     // JSON-RPC of the language server: no state of the process (docs/decisions/0025).
     ("webcyclone-builtin-lsp", "serde_json"),
+    // Find in Files and the rules of `.gitignore`, matched in texts that the core gives (docs/decisions/0028).
+    ("webcyclone-builtin-search", "ignore"),
+    ("webcyclone-builtin-search", "regex"),
 ];
 
 /// The thin fork of the editor (docs/decisions/0020): the only packages on this disk that are not ours, with

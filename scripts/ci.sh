@@ -8,8 +8,9 @@
 # The benchmark is not a part of every run (docs/decisions/0014): it needs a release build, the screen
 # and a quiet machine, and it opens windows for a minute or two.
 #
-# Needs cargo-deny, cargo-about (the version is in scripts/update-licenses.sh), git and, to download the
-# archives of third_party once, curl.
+# Needs cargo-deny, cargo-about (the version is in scripts/update-licenses.sh), cargo-nextest (0.9.152 or
+# later: cargo install cargo-nextest --locked), git and, to download the archives of third_party once,
+# curl.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -78,7 +79,18 @@ step "third-party copies (QA-3)" sh scripts/update-third-party.sh --check
 step "format" cargo fmt --all --check
 step "clippy" cargo clippy --workspace --all-targets --locked -- -D warnings
 step "warnings of the third-party copies" no_warnings
-step "tests" cargo test --workspace --locked
+# cargo-nextest runs the test binaries at the same time, every test in a process of its own; cargo test
+# runs the binaries one after another (docs/decisions/0031). It does not run the tests of the
+# documentation, so they have a step.
+tests() {
+    if ! cargo nextest --version >/dev/null 2>&1; then
+        echo "cargo-nextest is not installed: cargo install cargo-nextest --locked" >&2
+        return 1
+    fi
+    cargo nextest run --workspace --locked
+}
+step "tests" tests
+step "tests of the documentation" cargo test --workspace --doc --locked
 step "dependency policy (QA-3)" cargo deny --locked check
 step "advisories of the third-party copies (QA-3)" no_advisories
 step "third-party licenses (QA-3)" sh scripts/update-licenses.sh --check

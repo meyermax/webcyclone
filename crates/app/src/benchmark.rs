@@ -18,14 +18,19 @@ use gpui_kit::{
         input::{EditorState, Position, RopeExt as _},
     },
 };
-use webcyclone_core::api::commands::{Argument, Commands as _};
+use webcyclone_core::{
+    SearchResults,
+    api::commands::{Argument, Commands as _},
+};
 use webcyclone_editor::{EditorTabs, OPEN_FILE};
-use webcyclone_ui::commands::CommandRunner;
+use webcyclone_ui::{MainWindow, commands::CommandRunner};
 
 use crate::{
     application::Application,
     startup_report::{Milestone, report_startup},
 };
+
+mod search;
 
 /// What the application does once the project is shown. The path of the file is relative to the project.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,12 +39,22 @@ pub enum Scenario {
     Typing { keystrokes: usize, path: String },
     /// `open:PATH`
     Open { path: String },
+    /// `search:QUERY`: Search Everywhere by the names of files.
+    Search { query: String },
 }
 
 impl FromStr for Scenario {
     type Err = ();
 
     fn from_str(text: &str) -> Result<Self, ()> {
+        if let Some(query) = text.strip_prefix("search:") {
+            return match query.is_empty() {
+                true => Err(()),
+                false => Ok(Self::Search {
+                    query: query.to_owned(),
+                }),
+            };
+        }
         if let Some(path) = text.strip_prefix("open:") {
             let path = path.to_owned();
             return if path.is_empty() {
@@ -70,6 +85,10 @@ pub enum Measurement {
     Text(Duration),
     /// The same to the first frame with the colours of its syntax.
     Highlighting(Duration),
+    /// From the frame with the project to the moment the list of files of the search is complete.
+    List(Duration),
+    /// From the last key of the query to the first frame with files found for it.
+    Search(Duration),
     /// Nothing comes after that.
     Done,
     /// The window is out of sight or not active: frames come less often or not at all. Nothing comes
@@ -104,6 +123,8 @@ impl fmt::Display for Measurement {
             }
             Self::Text(time) => write!(f, "benchmark text {}", time.as_micros()),
             Self::Highlighting(time) => write!(f, "benchmark highlighting {}", time.as_micros()),
+            Self::List(time) => write!(f, "benchmark list {}", time.as_micros()),
+            Self::Search(time) => write!(f, "benchmark search {}", time.as_micros()),
             Self::Done => f.write_str("benchmark done"),
             Self::Disturbed => f.write_str("benchmark disturbed"),
             Self::Failed(reason) => write!(f, "benchmark failed {}", reason.escape_debug()),
@@ -156,6 +177,8 @@ pub fn benchmark(
         window: app.window,
         tabs: app.tabs.clone(),
         runner: app.runner.clone(),
+        search: app.services.search.clone(),
+        main_window: app.main_window.clone(),
     };
     cx.spawn(async move |cx| {
         if shown.recv().await.is_err() {
@@ -176,6 +199,8 @@ struct Run {
     window: AnyWindowHandle,
     tabs: Entity<EditorTabs>,
     runner: CommandRunner,
+    search: SearchResults,
+    main_window: Entity<MainWindow>,
 }
 
 /// The measurement says why.
@@ -208,6 +233,7 @@ impl Run {
                 cx.background_executor().timer(QUIET).await;
                 self.type_in(&editor, keystrokes, cx).await
             }
+            Scenario::Search { query } => self.search(&query, cx).await,
         }
     }
 
