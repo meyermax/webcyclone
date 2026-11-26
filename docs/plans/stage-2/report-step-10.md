@@ -27,7 +27,7 @@
 | Локальный CI после слияния с `main` | `sh scripts/ci.sh` | Код 0, все шаги; шаг тестов (`cargo nextest`, решение `0031`): 1113 прошли, 0 упали, 3 пропущены. До слияния (на `cargo test`): 949 прошли, 0 упали, 1 пропущен. `cargo deny`: новых зависимостей нет |
 | Значки | `cargo test -p webcyclone-ui --lib icons` | 4 прошли |
 | Модель узлов | `cargo test -p webcyclone-ui --lib tool_windows` | 29 прошли, из них 3 новых |
-| Оболочка с подставным плагином | `cargo test -p webcyclone-app --test shell` | 86 прошли, из них 15 новых и 3 переписанных |
+| Оболочка с подставным плагином | `cargo test -p webcyclone-app --test shell` | 86 прошли, из них 12 новых (`stripes` 8, `status_bar` 4) и 3 переписанных |
 | Приложение | `cargo test -p webcyclone-app --test application` | 146 прошли (после второго слияния), из них 16 новых (`splits`); сценарий приёмки этапа 1 (`scenario.rs`) — все 5 тестов с новыми действиями |
 | Встроенные плагины | `cargo test -p webcyclone-app --test builtin` | 49 прошли, 3 пропущены (так было) |
 | Разный порядок задач | `SEED=11, 22, 33`: `--test application -- splits:: scenario:: interface::` и `--test shell` | 3 × (24 + 86), все прошли; после последних правок `splits::` — ещё раз с теми же `SEED` |
