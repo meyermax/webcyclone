@@ -530,7 +530,7 @@ impl EditorTabs {
     /// What the watcher saw, for the documents and `.editorconfig`.
     pub fn disk_changed(
         &mut self,
-        changes: &webcyclone_core::FileChanges,
+        changes: &webcyclone_core::ProjectChanges,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {

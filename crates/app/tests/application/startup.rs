@@ -82,19 +82,28 @@ fn ar1_the_application_starts_without_built_in_plugins(cx: &mut TestAppContext) 
         ..profile.startup()
     };
     let running = profile.start_with(startup, cx);
+    let core = [
+        "Close Tab",
+        "Find Action",
+        "Keep Unsaved Changes",
+        "Open Keymap File",
+        "Open Settings File",
+        "Quit",
+        "Reload from Disk",
+        "Save",
+        "Save All",
+        "Settings",
+    ];
+    let catalog = running.app.runner.catalog();
+    let titles = catalog.actions(&running.context(), "en").into_iter();
+    let mut titles: Vec<_> = titles.map(|action| action.title).collect();
+    titles.sort();
+    assert_eq!(titles, core, "the actions of the core only");
     running.open_palette();
-    assert_eq!(
-        running.found(),
-        [
-            "Close Tab",
-            "Find Action",
-            "Keep Unsaved Changes",
-            "Quit",
-            "Reload from Disk",
-            "Save",
-            "Save All"
-        ]
-    );
+    // As many as there are rows in sight.
+    let found = running.found();
+    let shown = core.iter().take(found.len());
+    assert!(found.len() >= 5 && found.iter().eq(shown), "{found:?}");
     running.press("escape");
     running.open_file(FILE);
     assert!(running.tab(FILE).is_some());

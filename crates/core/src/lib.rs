@@ -56,8 +56,10 @@ pub use error::ErrorCode;
 pub use fuzzy::fuzzy_score;
 pub use id::{ContributionId, PluginId};
 pub use keymap::{
-    Binding, Conflict, Keymap, KeymapChanges, KeymapStore, Keys, Keystroke, Modifiers, Reason,
-    Reload, Source, current_platform,
+    Binding, Clash, Conflict, DOUBLE_TAP_INTERVAL_DEFAULT, DOUBLE_TAP_INTERVAL_SETTING,
+    DOUBLE_TAP_INTERVALS, DOUBLE_TAP_MODIFIERS, Keymap, KeymapChanges, KeymapStore, Keys,
+    Keystroke, Modifiers, Reason, Reload, Reserved, Source, SystemShortcut, current_platform,
+    double_tap_interval, system_shortcuts, typing_context_keys,
 };
 pub use languages::{LANGUAGES, language_of};
 pub use notifications::{NotificationStore, ShownAction, ShownNotification};
@@ -70,14 +72,14 @@ pub use runtime::Runtime;
 pub use search::{SearchResults, SearchRun, SearchUpdate};
 pub use services::{CoreServices, NotConnected};
 pub use settings::{
-    SettingChange, SettingChanges, SettingsDiagnostic, SettingsFiles, SettingsLayer,
-    SettingsSeverity, SettingsStore,
+    FileChanges, SettingChange, SettingChanges, SettingsDiagnostic, SettingsFiles, SettingsLayer,
+    SettingsSeverity, SettingsStore, WATCH_INTERVAL,
 };
 pub use status_items::{ShownStatusItem, StatusItems};
 pub use syntax::SyntaxError;
 pub use trust::ProjectTrust;
 pub use updates::Updates;
-pub use watcher::{ChangedFile, FileChanges, ProjectWatcher, WatchedChanges};
+pub use watcher::{ChangedFile, ProjectChanges, ProjectWatcher, WatchedChanges};
 
 /// Identifier of the application in the operating system.
 pub const APP_ID: &str = "dev.webcyclone.app";

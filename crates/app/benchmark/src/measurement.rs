@@ -1,12 +1,38 @@
 //! The launches of one run.
 
-use std::{thread, time::Duration};
+use std::{fmt::Write as _, thread, time::Duration};
 
 use crate::{
-    application::{Application, OUT_OF_SIGHT, Outcome, Running, Shown},
+    application::{
+        Application, Keystroke, Measured, OUT_OF_FOCUS, OUT_OF_SIGHT, Outcome, Running, Shown,
+    },
     memory::Memory,
-    numbers::Summary,
+    numbers::{Percentiles, Summary},
+    source::{self, SourceFile},
 };
+
+/// Typing in a file. A scenario more, such as the one with a language server of step 12 of stage 2, is an
+/// element more at the end: the trend gets its columns at the end.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TypingScenario {
+    pub name: &'static str,
+    pub file: SourceFile,
+}
+
+pub const TYPING: [TypingScenario; 3] = [
+    TypingScenario {
+        name: "empty file",
+        file: source::EMPTY,
+    },
+    TypingScenario {
+        name: "5k lines",
+        file: source::MEDIUM,
+    },
+    TypingScenario {
+        name: "100k lines",
+        file: source::LARGE,
+    },
+];
 
 /// How many launches and how long the pauses are.
 #[derive(Clone, Debug, PartialEq)]
@@ -15,12 +41,18 @@ pub struct Method {
     pub warm_ups: usize,
     pub startups: usize,
     pub memory_launches: usize,
+    /// In each scenario of typing.
+    pub keystrokes: usize,
+    /// Launches that open the large file.
+    pub opens: usize,
     /// From the project on the screen to the first look at the memory.
     pub settle: Duration,
     /// Between the looks at the memory of one launch; their median counts.
     pub memory_pause: Duration,
     /// An application that did not show the project by then does not work.
     pub limit: Duration,
+    /// The same for one that measures itself. Besides that, a keystroke takes [`Self::LONG_KEYSTROKE`].
+    pub measuring_limit: Duration,
     /// How many times a launch is tried when its window is hidden or not active.
     pub attempts: usize,
     /// How long the application runs after the project is shown and before it is ended, and how long it
@@ -34,18 +66,26 @@ impl Method {
         warm_ups: 3,
         startups: 20,
         memory_launches: 5,
+        keystrokes: 2000,
+        opens: 10,
         settle: Duration::from_secs(5),
         memory_pause: Duration::from_secs(1),
         limit: Duration::from_secs(30),
+        measuring_limit: Duration::from_secs(30),
         attempts: 3,
         pause: Duration::from_millis(300),
     };
+
+    /// Four times as long as the pause before a keystroke is.
+    const LONG_KEYSTROKE: Duration = Duration::from_millis(200);
 
     /// A short run that checks that the measurement works.
     pub const QUICK: Self = Self {
         warm_ups: 1,
         startups: 3,
         memory_launches: 1,
+        keystrokes: 100,
+        opens: 1,
         ..Self::TREND
     };
 }
@@ -64,10 +104,68 @@ pub struct Numbers {
     pub memory: Summary,
     pub without_graphics: Summary,
     pub peak: Summary,
+    /// Milliseconds from the command that opens the large file to the frame with its text.
+    pub open_text: Summary,
+    /// The same to the frame with the colours of the syntax.
+    pub open_highlighting: Summary,
+    /// In the order of [`TYPING`].
+    pub typing: Vec<Typing>,
     /// Size and scale of the window; more than one if they differ.
     pub window: String,
     /// Launches that were repeated because they were disturbed.
     pub repeated: usize,
+}
+
+/// Milliseconds of keystrokes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Typing {
+    pub scenario: TypingScenario,
+    /// To the frame that is ready, without the wait for the display.
+    pub latency: Percentiles,
+    /// To the frame on the screen.
+    pub shown: Percentiles,
+    pub queued: Percentiles,
+    pub handled: Percentiles,
+    pub drawn: Percentiles,
+}
+
+impl Typing {
+    fn of(scenario: TypingScenario, keystrokes: &[Keystroke]) -> Option<Self> {
+        let of = |time: fn(&Keystroke) -> Duration| {
+            Percentiles::of(keystrokes.iter().map(|keystroke| millis(time(keystroke))))
+        };
+        Some(Self {
+            scenario,
+            latency: of(Keystroke::latency)?,
+            shown: of(|keystroke| keystroke.shown)?,
+            queued: of(|keystroke| keystroke.queued)?,
+            handled: of(|keystroke| keystroke.handled)?,
+            drawn: of(|keystroke| keystroke.drawn)?,
+        })
+    }
+
+    /// For a person: where the time goes.
+    pub fn describe(&self) -> String {
+        let rows = [
+            ("latency", self.latency),
+            ("  queued", self.queued),
+            ("  handled", self.handled),
+            ("  drawn", self.drawn),
+            ("to the screen", self.shown),
+        ];
+        let mut text = format!("typing, {}, ms\n", self.scenario.name);
+        for (name, Percentiles { p50, p95, p99, max }) in rows {
+            let _ = writeln!(
+                text,
+                "  {name:<14} p50 {p50:6.2}  p95 {p95:6.2}  p99 {p99:6.2}  max {max:6.2}"
+            );
+        }
+        text
+    }
+}
+
+fn millis(time: Duration) -> f64 {
+    time.as_secs_f64() * 1e3
 }
 
 /// Runs all the launches. `say` is told what is going on.
@@ -98,10 +196,36 @@ pub fn measure(
         memory_of(running, method)
     })?;
 
+    (launches.say)(&format!("{} launches that open a file", method.opens));
+    let open = format!("open:{}", source::LARGE.path);
+    let opens = launches.measure_itself(method.opens, &open, method.measuring_limit)?;
+
+    let mut typing = Vec::new();
+    for scenario in TYPING {
+        let TypingScenario { name, file } = scenario;
+        (launches.say)(&format!("{} keystrokes, {name}", method.keystrokes));
+        let typed = format!("typing:{}:{}", method.keystrokes, file.path);
+        let limit = method.measuring_limit
+            + Method::LONG_KEYSTROKE * u32::try_from(method.keystrokes).unwrap_or(u32::MAX);
+        let measured = launches.measure_itself(1, &typed, limit)?;
+        let typed = measured.first().and_then(|measured| {
+            let keystrokes = &measured.keystrokes;
+            Typing::of(scenario, keystrokes).filter(|_| keystrokes.len() == method.keystrokes)
+        });
+        let typed = typed.ok_or("the application did not measure every keystroke")?;
+        (launches.say)(&typed.describe());
+        typing.push(typed);
+    }
+
     let summary = |numbers: Vec<f64>| Summary::of(numbers).ok_or("nothing was measured");
     let of_startups = |time: fn(&Shown) -> Duration| {
-        let times = startups.iter().map(|shown| time(shown).as_secs_f64() * 1e3);
+        let times = startups.iter().map(|shown| millis(time(shown)));
         summary(times.collect())
+    };
+    let of_opens = |time: fn(&Measured) -> Option<Duration>| {
+        let times = opens.iter().map(|measured| time(measured).map(millis));
+        let times = times.collect::<Option<_>>();
+        summary(times.ok_or("the application did not measure how a file opens")?)
     };
     let of_memory = |bytes: fn(&Memory) -> u64| {
         let sizes = memory.iter().map(|memory| mebibytes(bytes(memory)));
@@ -114,6 +238,9 @@ pub fn measure(
         memory: of_memory(|memory| memory.total)?,
         without_graphics: of_memory(|memory| memory.without_graphics)?,
         peak: of_memory(|memory| memory.peak)?,
+        open_text: of_opens(|measured| measured.text)?,
+        open_highlighting: of_opens(|measured| measured.highlighting)?,
+        typing,
         window: launches.windows.join(" "),
         repeated: launches.repeated,
     })
@@ -162,19 +289,42 @@ impl<S: FnMut(&str)> Launches<'_, S> {
     fn run<T>(
         &mut self,
         count: usize,
+        look: impl FnMut(&mut Running, Shown) -> Result<Option<T>, String>,
+    ) -> Result<Vec<T>, String> {
+        self.run_scenario(count, None, OUT_OF_SIGHT, look)
+    }
+
+    /// The same with the application measuring itself.
+    fn measure_itself(
+        &mut self,
+        count: usize,
+        scenario: &str,
+        limit: Duration,
+    ) -> Result<Vec<Measured>, String> {
+        self.run_scenario(count, Some(scenario), OUT_OF_FOCUS, |running, _| {
+            running.wait_for_findings(limit)
+        })
+    }
+
+    /// `no_answer` is why `look` has no answer.
+    fn run_scenario<T>(
+        &mut self,
+        count: usize,
+        scenario: Option<&str>,
+        no_answer: &'static str,
         mut look: impl FnMut(&mut Running, Shown) -> Result<Option<T>, String>,
     ) -> Result<Vec<T>, String> {
         let mut answers = Vec::new();
         let mut attempt = 1;
         while answers.len() < count {
-            let mut running = self.application.start()?;
+            let mut running = self.application.start(scenario)?;
             let outcome = running.wait_for_content(self.method.limit)?;
             let disturbed = match outcome {
                 Outcome::Disturbed(why) => why,
                 Outcome::Shown(shown) => {
                     let window = shown.window.clone();
                     match look(&mut running, shown)? {
-                        None => OUT_OF_SIGHT,
+                        None => no_answer,
                         Some(answer) => {
                             if !self.windows.contains(&window) {
                                 self.windows.push(window);

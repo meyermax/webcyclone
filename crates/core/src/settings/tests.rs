@@ -8,7 +8,7 @@ use std::{
     thread,
 };
 
-use super::{testing::TempDir, *};
+use super::{testing::TempDir, watch::Stamp, *};
 use crate::{
     api::{BoxFuture, manifest::Contribution, settings::SettingChoice, values::ValueKind},
     point::TrustLevel,
@@ -1075,4 +1075,186 @@ fn ui6_a_setting_is_set_to_one_of_its_choices() {
     let mut call = f.store.set(User, "a.formatter", "prettier").unwrap();
     assert_eq!(f.runtime.result(&mut call), Some(Ok(())));
     assert_eq!(f.store.get("a.formatter".into()), Ok("prettier".into()));
+}
+
+impl Fixture {
+    fn reset(&self, layer: SettingsLayer, key: &str) -> Result<(), ApiError> {
+        let mut call = self.store.reset(layer, key)?;
+        let result = self.runtime.result(&mut call);
+        result.expect("the call ended")
+    }
+}
+
+/// UI-6: a reset removes the value from its file, and the next layer counts again.
+#[test]
+fn ui6_a_reset_removes_the_value_and_keeps_the_rest_of_the_file() {
+    let f = Fixture::with_plugin();
+    let user = "# mine\n[a]\n# a comment\ntext = \"user\" # why\ninteger = 5\n";
+    f.write(User, user);
+    f.load(Project, "a.text = \"project\"\n");
+    assert_eq!(f.get("a.text"), "project".into());
+    assert_eq!(f.store.origin("a.text").unwrap(), Some(Project));
+    assert_eq!(f.store.origin("a.integer").unwrap(), Some(User));
+    assert_eq!(f.store.origin("a.number").unwrap(), None);
+    f.events();
+
+    f.reset(Project, "a.text").unwrap();
+    assert_eq!(f.get("a.text"), "user".into());
+    assert_eq!(f.store.origin("a.text").unwrap(), Some(User));
+    assert_eq!(f.read(Project), "");
+
+    f.reset(User, "a.text").unwrap();
+    assert_eq!(f.get("a.text"), "default".into());
+    assert_eq!(f.store.origin("a.text").unwrap(), None);
+    assert_eq!(f.read(User), "# mine\n[a]\n# a comment\ninteger = 5\n");
+    assert_eq!(
+        f.events(),
+        [
+            "changed a.text Text(\"user\")",
+            "changed a.text Text(\"default\")"
+        ]
+    );
+
+    // Nothing to remove: the file stays as it is.
+    f.reset(User, "a.text").unwrap();
+    assert_eq!(f.read(User), "# mine\n[a]\n# a comment\ninteger = 5\n");
+    assert_eq!(f.diagnostics(), [""; 0]);
+}
+
+/// The value is gone at once, before the file is written (AR-4).
+#[test]
+fn ui6_a_reset_has_an_effect_before_the_file_is_written() {
+    let f = Fixture::with_plugin();
+    f.load(User, "[a]\ninteger = 5\n");
+    let mut subscription = f.store.subscribe();
+    let mut call = f.store.reset(User, "a.integer").unwrap();
+    assert_eq!(f.get("a.integer"), 1.into());
+    assert_eq!(f.store.origin("a.integer").unwrap(), None);
+    assert_eq!(changes(&mut subscription), [changed("a.integer", 1)]);
+    assert_eq!(f.runtime.result(&mut call), Some(Ok(())));
+    assert_eq!(f.read(User), "[a]\n");
+    // A value set after the reset is the last change.
+    f.set(User, "a.integer", 7).unwrap();
+    assert_eq!(f.read(User), "[a]\ninteger = 7\n");
+}
+
+#[test]
+fn ag6_a_reset_of_what_cannot_be_reset_says_why() {
+    let f = Fixture::with_plugin();
+    let error = f.store.reset(User, "a.unknown").err().unwrap();
+    assert_eq!(error.code, "settings.unknown");
+
+    let f = Fixture::with_files(|files| SettingsFiles {
+        project: None,
+        ..files
+    });
+    f.register("a", vec![setting("a.integer", 1).into()]);
+    let error = f.store.reset(Project, "a.integer").err().unwrap();
+    assert_eq!(error.code, "settings.no-file");
+    assert!(error.fix.contains("reset"), "{error:?}");
+    assert_eq!(f.store.file(Project), None);
+    assert_eq!(f.store.file(User), Some(f.file(User)));
+
+    // A table in the place of the value is not removed, and the value of the file comes back.
+    f.load(User, "[a.integer]\nx = 1\n");
+    let error = f.reset(User, "a.integer").unwrap_err();
+    assert_eq!(error.code, "settings.conflict");
+    assert_eq!(f.read(User), "[a.integer]\nx = 1\n");
+    assert_eq!(f.get("a.integer"), 1.into());
+}
+
+/// UI-6: an edit of a file elsewhere counts without a restart.
+#[test]
+fn ui6_a_change_of_a_file_on_the_disk_is_read_again() {
+    let f = Fixture::with_plugin();
+    f.load(User, "[a]\ninteger = 5\n");
+    f.store.watch(WATCH_INTERVAL);
+    let mut files = f.store.subscribe_files();
+    let mut subscription = f.store.subscribe();
+    f.runtime.advance(WATCH_INTERVAL * 3);
+    assert_eq!(files.try_next(), None, "nothing changed");
+
+    f.write(User, "[a]\ninteger = 6\n");
+    f.runtime.advance(WATCH_INTERVAL);
+    assert_eq!(files.try_next(), Some(()));
+    assert_eq!(f.get("a.integer"), 6.into());
+    assert_eq!(changes(&mut subscription), [changed("a.integer", 6)]);
+
+    // A file that appears, in a directory that appears.
+    f.write(Project, "a.text = \"new\"\n");
+    f.runtime.advance(WATCH_INTERVAL);
+    assert_eq!(f.get("a.text"), "new".into());
+    assert_eq!(files.try_next(), Some(()));
+
+    // A file that goes.
+    fs::remove_file(f.file(Project)).unwrap();
+    f.runtime.advance(WATCH_INTERVAL);
+    assert_eq!(f.get("a.text"), "default".into());
+    assert_eq!(files.try_next(), Some(()));
+    assert_eq!(files.try_next(), None);
+}
+
+/// A file with an error keeps the values; when it is correct again, it counts again.
+#[test]
+fn ag6_an_error_in_a_file_that_changed_keeps_the_values() {
+    let f = Fixture::with_plugin();
+    f.load(User, "[a]\ninteger = 5\n");
+    f.store.watch(WATCH_INTERVAL);
+    let mut files = f.store.subscribe_files();
+    f.write(User, "[a]\ninteger = = 6\n");
+    f.runtime.advance(WATCH_INTERVAL);
+    assert_eq!(files.try_next(), Some(()));
+    assert_eq!(f.get("a.integer"), 5.into());
+    assert_eq!(f.diagnostics(), ["Error user:2  settings.invalid-file"]);
+
+    f.write(User, "[a]\ninteger = 7\n");
+    f.runtime.advance(WATCH_INTERVAL);
+    assert_eq!(f.get("a.integer"), 7.into());
+    assert_eq!(f.diagnostics(), [""; 0]);
+}
+
+/// What the store writes itself is not read again.
+#[test]
+fn ui6_a_value_set_by_the_application_is_not_a_change_on_the_disk() {
+    let f = Fixture::with_plugin();
+    f.reload();
+    f.store.watch(WATCH_INTERVAL);
+    let mut files = f.store.subscribe_files();
+    f.set(User, "a.integer", 3).unwrap();
+    f.reset(User, "a.integer").unwrap();
+    assert_eq!(files.try_next(), None, "a change is not a reading");
+    let file = f.file(User);
+    let stamp = Stamp::of(&file);
+    f.runtime.advance(WATCH_INTERVAL * 4);
+    assert_eq!(files.try_next(), None, "nothing was read again");
+    assert_eq!(Stamp::of(&file), stamp);
+}
+
+/// The watch does not keep the store alive and ends with it.
+#[test]
+fn ui6_the_watch_ends_with_the_store() {
+    let f = Fixture::with_plugin();
+    f.reload();
+    f.store.watch(WATCH_INTERVAL);
+    let mut files = f.store.subscribe_files();
+    let weak = Arc::downgrade(&f.store.0);
+    let runtime = f.runtime.clone();
+    drop(f);
+    runtime.advance(WATCH_INTERVAL * 2);
+    assert!(weak.upgrade().is_none());
+    assert_eq!(runtime.result(&mut Box::pin(files.next())), Some(None));
+}
+
+/// Before the files are read for the first time, the watch does not read them.
+#[test]
+fn ar4_the_watch_waits_for_the_first_reading() {
+    let f = Fixture::with_plugin();
+    f.write(User, "[a]\ninteger = 5\n");
+    f.store.watch(WATCH_INTERVAL);
+    let mut files = f.store.subscribe_files();
+    f.runtime.advance(WATCH_INTERVAL * 2);
+    assert_eq!(files.try_next(), None);
+    assert_eq!(f.get("a.integer"), 1.into());
+    f.reload();
+    assert_eq!(f.get("a.integer"), 5.into());
 }

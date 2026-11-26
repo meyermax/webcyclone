@@ -2,6 +2,7 @@
 
 use std::{fmt, str::FromStr};
 
+use super::double_tap;
 use crate::{error::ErrorCode, syntax::SyntaxError};
 
 /// The modifiers of a keystroke.
@@ -93,7 +94,9 @@ impl Keys {
     /// The modifier that is pressed and released twice in a row: `shift` of `shift shift`.
     pub fn doubled_modifier(&self) -> Option<&str> {
         match self.0.as_slice() {
-            [first, second] if first == second && is_modifier(&first.key) => Some(&first.key),
+            [first, second] if first == second && first.modifiers == Modifiers::default() => {
+                double_tap::written_twice(&[&first.key, &second.key])
+            }
             _ => None,
         }
     }
@@ -116,11 +119,11 @@ fn doubled_modifier<'a>(
     sources: &[(usize, &'a str)],
 ) -> Result<Option<&'a str>, SyntaxError> {
     let is_alone = |&&(_, source): &&(usize, &str)| is_modifier(source);
+    let words: Vec<&str> = sources.iter().map(|(_, source)| *source).collect();
+    if let Some(modifier) = double_tap::written_twice(&words) {
+        return Ok(Some(modifier));
+    }
     match sources {
-        // The systems use the key Fn alone themselves.
-        [(_, first), (_, second)] if first == second && *first != "fn" && is_modifier(first) => {
-            Ok(Some(first))
-        }
         // What is wrong with a single one is said where the key is read.
         [_] | [] => Ok(None),
         _ => match sources.iter().find(is_alone) {

@@ -28,6 +28,89 @@ more = "And %{count} more"
 [commands]
 select_theme = "Select Theme"
 find_action = "Find Action"
+open_settings = "Settings"
+open_keymap_file = "Open Keymap File"
+open_settings_file = "Open Settings File"
 
 [settings]
 theme = "The color theme; empty means the standard look"
+double_tap_interval = "How fast a modifier has to be pressed twice for a shortcut such as Shift Shift: milliseconds from the first press to the second release, from 100 to 2000"
+
+[settings_window]
+title = "Settings"
+search_placeholder = "Search settings"
+nothing = "No setting matches"
+modified = "Modified"
+set_by_project = "Set by the project"
+reset = "Reset"
+default = "Default: %{value}"
+not_used = "Something in the file is not used"
+open_keymap_file = "Open Keymap File"
+open_settings_file = "Open Settings File"
+not_a_boolean = "Write true or false"
+not_an_integer = "Write a whole number"
+not_a_number = "Write a number"
+keymap_template = """
+# The keymap of the user. A binding here comes over the default keymap and the bindings of plugins.
+# The application reads the file again when it is saved; the Keymap page of the settings window shows
+# what is in force, the conflicts and what is wrong with the file.
+#
+# Add a binding:
+#
+# [[bindings]]
+# command = "ui.find-action"
+# keys = "%{keys}"
+# context = "main-window"  # optional: when it works
+# platforms = ["macos"]    # optional: where it works
+#
+# Remove a binding of the default keymap or of a plugin:
+#
+# [[unbind]]
+# command = "ui.find-action"
+# keys = "%{keys}"
+"""
+settings_template = """
+# The settings of the user. The settings window shows every setting with its key; a setting `a.b` is
+# `b = …` in the table `[a]`. The application reads the file again when it is saved.
+"""
+
+[settings_window.keymap]
+title = "Keymap"
+search_placeholder = "Search by action or shortcut"
+problems_only = "Only problems"
+action = "Action"
+shortcut = "Shortcut"
+context = "Where"
+source = "From"
+no_shortcut = "No shortcut"
+default = "Default keymap"
+plugin = "Plugin %{plugin}"
+user = "Keymap file, line %{line}"
+loses_to = "%{action} takes these keys where both work."
+wins_over = "These keys run it where %{action} is bound to them too."
+typing = "The keys type text where the binding works."
+system = "The system takes these keys: %{what}."
+
+[settings_window.system]
+hide_application = "Hide the application"
+hide_others = "Hide the other applications"
+minimize = "Minimize the window"
+switch_application = "Switch the application"
+switch_window = "Switch the window"
+spotlight = "Search the computer"
+input_source = "Switch the input source"
+character_viewer = "Emoji and symbols"
+screenshot = "Take a screenshot"
+force_quit = "Force quit"
+lock_screen = "Lock the screen"
+overview = "Show the windows"
+switch_desktop = "Switch the desktop"
+close_window = "Close the window"
+window_menu = "The menu of the window"
+secure_attention = "The security screen"
+task_manager = "Task Manager"
+start_menu = "The Start menu"
+run_command = "Run a command"
+terminal = "Open a terminal"
+virtual_console = "Switch to a console"
+system_key = "The Windows key"

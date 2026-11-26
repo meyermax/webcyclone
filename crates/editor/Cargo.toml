@@ -28,6 +28,8 @@ webcyclone-core.workspace = true
 webcyclone-ui.workspace = true
 
 [dev-dependencies]
+# What a completion provider of the editor answers with, the version gpui-base has.
+lsp-types = "0.97"
 gpui-kit = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
 webcyclone-core = { workspace = true, features = ["testing"] }

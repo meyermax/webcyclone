@@ -6,6 +6,7 @@ use std::{
     pin::Pin,
     sync::{Arc, Mutex},
     task::{Context, Poll},
+    time::Duration,
 };
 
 use async_channel::{Receiver, Sender};
@@ -22,6 +23,7 @@ use crate::{
     point::ExtensionPoint,
     registry::{Change, Registry},
     runtime::Runtime,
+    settings::watch::{self, Stamp, Watched},
 };
 
 /// Keeps the [`Keymap`] in step with the registry and with the keymap file of the user. A clone is
@@ -57,6 +59,8 @@ struct User {
     /// The number of the last reading that was started and of the last one that was used.
     started: u64,
     used: u64,
+    /// What the file was when the last reading that was used began. `None` before that.
+    stamp: Option<Stamp>,
 }
 
 impl KeymapStore {
@@ -122,15 +126,19 @@ impl KeymapStore {
         let (sender, receiver) = async_channel::bounded(1);
         let inner = self.0.clone();
         self.0.runtime.spawn(Box::pin(async move {
-            let parsed = match &inner.user_path {
-                Some(path) => read(path),
-                None => no_bindings(),
+            let (parsed, stamp) = match &inner.user_path {
+                // Before the text: a change while it is read is seen by the next look of the watch.
+                Some(path) => {
+                    let stamp = Stamp::of(path);
+                    (read(path), Some(stamp))
+                }
+                None => (no_bindings(), None),
             };
             let result = match parsed.errors.as_slice() {
                 [] => Ok(()),
                 errors => Err(errors.to_vec()),
             };
-            if inner.use_file(number, parsed) {
+            if inner.use_file(number, parsed, stamp) {
                 inner.update();
             }
             // The caller may have dropped the other side.
@@ -147,6 +155,21 @@ impl KeymapStore {
                 )])
             })
         }))
+    }
+
+    /// The keymap file of the user, if there is a place for it.
+    pub fn user_file(&self) -> Option<&Path> {
+        self.0.user_path.as_deref()
+    }
+
+    /// Reads the file of the user again whenever it changes on the disk, from now on and for as long as
+    /// the store exists: an edit in an editor counts without a restart (UI-1). A file with errors keeps
+    /// the bindings in force, as with [`KeymapStore::reload`]; its errors are in [`Keymap::problems`],
+    /// and [`KeymapStore::subscribe`] tells about them.
+    ///
+    /// Call it once: every call starts another watch.
+    pub fn watch(&self, interval: Duration) {
+        watch::watch(&self.0, &self.0.runtime, interval);
     }
 
     /// The changes of the keymap from now on.
@@ -167,12 +190,13 @@ impl Inner {
     }
 
     /// Whether something about the file changed.
-    fn use_file(&self, number: u64, parsed: ParsedFile) -> bool {
+    fn use_file(&self, number: u64, parsed: ParsedFile, stamp: Option<Stamp>) -> bool {
         let mut user = lock(&self.user);
         if number < user.used {
             return false; // a later reading was faster
         }
         user.used = number;
+        user.stamp = stamp;
         let ParsedFile { file, errors } = parsed;
         if let Some(file) = file
             && (errors.is_empty() || user.file.is_none())
@@ -212,6 +236,22 @@ impl Inner {
                 Err(async_channel::TrySendError::Closed(()))
             )
         });
+    }
+}
+
+impl Watched for Inner {
+    fn has_changed(&self) -> bool {
+        let (Some(path), Some(stamp)) = (&self.user_path, lock(&self.user).stamp) else {
+            return false;
+        };
+        // Not under the lock: the system may take its time.
+        Stamp::of(path) != stamp
+    }
+
+    fn reload(self: Arc<Self>) -> BoxFuture<'static, ()> {
+        let reading = KeymapStore(self).reload();
+        // The errors are among the problems of the keymap.
+        Box::pin(async move { drop(reading.await) })
     }
 }
 

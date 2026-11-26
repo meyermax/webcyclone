@@ -35,7 +35,7 @@ const PAUSE: Duration = Duration::from_millis(50);
 
 /// What changed on the disk in one go.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct FileChanges {
+pub struct ProjectChanges {
     pub files: Vec<ChangedFile>,
     /// Directories whose contents may have changed in a way nobody was told. Empty with `everything`.
     pub rescan: Vec<String>,
@@ -53,15 +53,15 @@ pub struct ChangedFile {
 }
 
 /// The changes since [`ProjectWatcher::subscribe`]. Dropping it ends the subscription.
-pub struct WatchedChanges(Receiver<Arc<FileChanges>>);
+pub struct WatchedChanges(Receiver<Arc<ProjectChanges>>);
 
 impl WatchedChanges {
     /// The next ones; `None` when the watcher is gone.
-    pub async fn next(&mut self) -> Option<Arc<FileChanges>> {
+    pub async fn next(&mut self) -> Option<Arc<ProjectChanges>> {
         self.0.recv().await.ok()
     }
 
-    pub fn try_next(&mut self) -> Option<Arc<FileChanges>> {
+    pub fn try_next(&mut self) -> Option<Arc<ProjectChanges>> {
         self.0.try_recv().ok()
     }
 }
@@ -76,7 +76,7 @@ struct Shared {
     pending: Mutex<Pending>,
     /// Holds one signal at most.
     signal: Sender<()>,
-    subscribers: Mutex<Vec<Sender<Arc<FileChanges>>>>,
+    subscribers: Mutex<Vec<Sender<Arc<ProjectChanges>>>>,
     /// The watcher of the system, while it watches.
     watcher: Mutex<Option<notify::RecommendedWatcher>>,
 }
@@ -97,7 +97,7 @@ impl ProjectWatcher {
         calls: Calls,
         runtime: Arc<dyn Runtime>,
     ) -> (Self, Receiver<Result<(), ApiError>>) {
-        let this = Self::without_system(paths, calls, runtime.clone());
+        let this = Self::new(paths, calls, runtime.clone(), Some(PAUSE));
         let (answer, answers) = async_channel::bounded(1);
         let shared = Arc::downgrade(&this.0);
         runtime.spawn(Box::pin(async move {
@@ -110,11 +110,21 @@ impl ProjectWatcher {
         (this, answers)
     }
 
-    /// One that hears only [`ProjectWatcher::saw`]: for tests.
+    /// One that hears only [`ProjectWatcher::saw`], at once: for tests, whose clock it does not need.
     pub fn without_system(
         paths: Arc<ProjectPaths>,
         calls: Calls,
         runtime: Arc<dyn Runtime>,
+    ) -> Self {
+        Self::new(paths, calls, runtime, None)
+    }
+
+    /// `pause`: how long it waits for more after the first change.
+    fn new(
+        paths: Arc<ProjectPaths>,
+        calls: Calls,
+        runtime: Arc<dyn Runtime>,
+        pause: Option<Duration>,
     ) -> Self {
         let (signal, signals) = async_channel::bounded(1);
         let shared = Arc::new(Shared {
@@ -129,7 +139,9 @@ impl ProjectWatcher {
         let timer = runtime.clone();
         runtime.spawn(Box::pin(async move {
             while signals.recv().await.is_ok() {
-                timer.timer(PAUSE).await;
+                if let Some(pause) = pause {
+                    timer.timer(pause).await;
+                }
                 let Some(shared) = weak.upgrade() else {
                     return;
                 };
@@ -240,7 +252,7 @@ impl Shared {
     fn tell(&self) {
         let pending = std::mem::take(&mut *lock(&self.pending));
         let changes = self.look_at(pending);
-        if changes == FileChanges::default() {
+        if changes == ProjectChanges::default() {
             return;
         }
         let files = changes.files.iter().map(|file| FileChange {
@@ -263,7 +275,7 @@ impl Shared {
     }
 
     /// Reads the disk.
-    fn look_at(&self, pending: Pending) -> FileChanges {
+    fn look_at(&self, pending: Pending) -> ProjectChanges {
         // The system names the files by their real paths.
         self.paths.find_real_root();
         let mut files = Vec::new();
@@ -292,7 +304,7 @@ impl Shared {
         let rescan: Vec<_> = rescan.filter_map(|path| self.name(path)).collect();
         // The root itself is the whole project.
         let everything = pending.lost || rescan.iter().any(String::is_empty);
-        FileChanges {
+        ProjectChanges {
             files,
             rescan: if everything { Vec::new() } else { rescan },
             everything,

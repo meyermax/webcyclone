@@ -1,0 +1,305 @@
+The completion list stays while the word it is for is typed
+
+Why: every edit closed the completion list and a typed character asked for new items, so the list vanished
+    with every character until the provider answered: 22 to 24 ms in the median with a language server
+    (docs/plans/stage-0/report-bench-lsp.md). When an edit only inserted what was typed at the caret and goes
+    on with the word, the items that still match stay until the answer comes; accepting one of them replaces
+    what was typed meanwhile too.
+Requirement: NAV-2
+Decision: docs/decisions/0023-editor-speed-patches.md
+Upstream: docs/plans/stage-2/upstream/06-completion-list.md
+Test: crates/editor/tests/fork/completions.rs nav2_the_list_stays_while_the_word_is_typed
+Test: crates/editor/tests/fork/completions.rs nav2_the_list_goes_when_there_is_nothing_to_show
+Test: crates/editor/tests/fork/completions.rs nav2_an_item_that_was_shown_before_the_last_characters_is_accepted
+Test: crates/editor/tests/fork/completions.rs nav2_an_item_is_accepted_before_the_next_frame
+Test: crates/editor/tests/fork/completions.rs nav2_the_text_around_the_word_is_replaced_as_the_provider_said
+Test: crates/editor/tests/fork/completions.rs nav2_only_the_answer_to_the_last_question_is_shown
+Test: crates/editor/tests/fork/completions.rs nav2_a_list_the_application_presents_stays_too
+
+diff --git a/gpui-base/src/input/base/kind.rs b/gpui-base/src/input/base/kind.rs
+index 6000887..10a686e 100644
+--- a/gpui-base/src/input/base/kind.rs
++++ b/gpui-base/src/input/base/kind.rs
+@@ -308,6 +308,14 @@ pub trait InputModeKind: sealed::Sealed + Sized + 'static {
+     ) {
+     }
+ 
++    /// The same because of an edit. [`Self::on_text_typed`] comes after it when the edit is typed text.
++    fn hide_context_menu_for_edit(
++        state: &mut InputBaseState<Self>,
++        cx: &mut gpui::Context<InputBaseState<Self>>,
++    ) {
++        Self::hide_context_menu(state, cx);
++    }
++
+     /// Whether a completion or code-action menu is currently open.
+     fn is_context_menu_open(_state: &InputBaseState<Self>, _cx: &gpui::App) -> bool {
+         false
+diff --git a/gpui-base/src/input/base/state.rs b/gpui-base/src/input/base/state.rs
+index e88ff0a..0ce8c87 100644
+--- a/gpui-base/src/input/base/state.rs
++++ b/gpui-base/src/input/base/state.rs
+@@ -4558,7 +4558,7 @@ impl<M: InputModeKind> InputBaseState<M> {
+ 
+         // Every edit invalidates provider responses for the previous document,
+         // including deletion and indentation which do not trigger completion.
+-        M::hide_context_menu(self, cx);
++        M::hide_context_menu_for_edit(self, cx);
+         M::clear_inline_completion(self, cx);
+ 
+         // Sort descending by start so applying front-of-vec first edits the
+diff --git a/gpui-base/src/input/editor/lsp/completions.rs b/gpui-base/src/input/editor/lsp/completions.rs
+index 5e15ebd..34e0fdf 100644
+--- a/gpui-base/src/input/editor/lsp/completions.rs
++++ b/gpui-base/src/input/editor/lsp/completions.rs
+@@ -105,7 +105,7 @@ pub fn highlight_characters(query: &str, item: &CompletionItem) -> Vec<Range<usi
+     ranges
+ }
+ 
+-fn chars_eq_ignore_case(left: char, right: char) -> bool {
++pub(super) fn chars_eq_ignore_case(left: char, right: char) -> bool {
+     left == right
+         || left.eq_ignore_ascii_case(&right)
+         || left.to_lowercase().eq(right.to_lowercase())
+@@ -290,6 +290,7 @@ impl InputBaseState<EditorMode> {
+             )
+             .map(|s| s.trim().to_string())
+             .unwrap_or_default();
++        self.refine_completions(start_offset, new_text, &query, cx);
+         self.request_completions(
+             provider,
+             start_offset,
+@@ -412,6 +413,7 @@ impl InputBaseState<EditorMode> {
+ 
+                     editor.extras.context_menu_content.completion.open = !completions.is_empty();
+                     editor.extras.context_menu_content.completion.items = completions;
++                    editor.completions_arrived();
+                     editor.extras.context_menu_content.completion.bump();
+                     cx.notify();
+                 })
+diff --git a/gpui-base/src/input/editor/lsp/mod.rs b/gpui-base/src/input/editor/lsp/mod.rs
+index ed68047..5104630 100644
+--- a/gpui-base/src/input/editor/lsp/mod.rs
++++ b/gpui-base/src/input/editor/lsp/mod.rs
+@@ -12,6 +12,7 @@ mod definitions;
+ mod document_colors;
+ mod hover;
+ mod overlay;
++mod refine;
+ mod semantic_tokens;
+ 
+ pub use code_actions::*;
+diff --git a/gpui-base/src/input/editor/lsp/overlay.rs b/gpui-base/src/input/editor/lsp/overlay.rs
+index 09c922e..53708fb 100644
+--- a/gpui-base/src/input/editor/lsp/overlay.rs
++++ b/gpui-base/src/input/editor/lsp/overlay.rs
+@@ -12,6 +12,8 @@ pub struct CompletionMenuState {
+     pub query: String,
+     pub items: Vec<CompletionItem>,
+     revision: u64,
++    pub(super) origin: Option<std::rc::Rc<super::refine::Origin>>,
++    pub(super) closed_by_this_edit: bool,
+ }
+ 
+ impl CompletionMenuState {
+@@ -80,6 +82,7 @@ impl InputBaseState<EditorMode> {
+         self.extras.context_menu_content.completion.items = items;
+         self.extras.context_menu_content.completion.open =
+             !self.extras.context_menu_content.completion.items.is_empty();
++        self.completions_arrived();
+         self.extras.context_menu_content.completion.bump();
+         cx.notify();
+     }
+@@ -172,22 +175,21 @@ impl InputBaseState<EditorMode> {
+         cx: &mut Context<Self>,
+     ) {
+         let mut range = fallback_range;
++        range.end = self.completion_word_end(range.end);
+         let mut new_text = item.label.clone();
+         if let Some(edit) = item.text_edit.as_ref() {
+             match edit {
+                 lsp_types::CompletionTextEdit::Edit(edit) => {
+                     new_text.clone_from(&edit.new_text);
+-                    range = self.text.position_to_offset(&edit.range.start)
+-                        ..self.text.position_to_offset(&edit.range.end);
++                    range = self.completion_edit_range(&edit.range);
+                 }
+                 lsp_types::CompletionTextEdit::InsertAndReplace(edit) => {
+                     new_text.clone_from(&edit.new_text);
+-                    range = self.text.position_to_offset(&edit.replace.start)
+-                        ..self.text.position_to_offset(&edit.replace.end);
++                    range = self.completion_edit_range(&edit.replace);
+                 }
+             }
+         } else if let Some(insert_text) = item.insert_text.as_ref() {
+-            new_text.clone_from(insert_text);
++            new_text = self.completion_insert_text(insert_text).to_owned();
+             range = range.end..range.end;
+         }
+         self.completion_inserting = true;
+diff --git b/gpui-base/src/input/editor/lsp/refine.rs b/gpui-base/src/input/editor/lsp/refine.rs
+new file mode 100644
+index 0000000..82edef3
+--- /dev/null
++++ b/gpui-base/src/input/editor/lsp/refine.rs
+@@ -0,0 +1,142 @@
++// Added by The WebCyclone Authors, see third_party/README.md.
++//! The completion menu while the next items are waited for.
++//!
++//! Every edit closes the menu and a typed word asks for new items, so the menu used to vanish with every
++//! character until the answer came. What was shown for the characters before is good enough until then:
++//! the items that still match stay, and accepting one takes what was typed meanwhile into account.
++
++use std::{ops::Range, rc::Rc};
++
++use gpui::Context;
++use lsp_types::CompletionItem;
++use ropey::Rope;
++
++use super::completions::chars_eq_ignore_case;
++use crate::input::{EditorMode, InputBaseState, RopeExt as _};
++
++/// What the items of the menu are about.
++#[derive(Clone, Debug, Default)]
++pub(super) struct Origin {
++    /// The text and the cursor the items were asked for.
++    text: Rope,
++    cursor: usize,
++    /// The document they are good for: the same one, or the one after only a part of the word was typed
++    /// at the cursor.
++    revision: u64,
++    len: usize,
++}
++
++impl InputBaseState<EditorMode> {
++    /// The items of the menu are about the document as it is.
++    pub(super) fn completions_arrived(&mut self) {
++        let origin = Origin {
++            text: self.text.clone(),
++            cursor: self.cursor(),
++            revision: self.document_revision,
++            len: self.text.len(),
++        };
++        self.extras.context_menu_content.completion.origin = Some(Rc::new(origin));
++    }
++
++    /// Closes the menus as [`Self::hide_context_menu`] does, for an edit.
++    pub(crate) fn hide_context_menu_for_edit(&mut self, cx: &mut Context<Self>) {
++        let was_open = self.extras.context_menu_content.completion.open;
++        self.hide_context_menu(cx);
++        self.extras
++            .context_menu_content
++            .completion
++            .closed_by_this_edit = was_open;
++    }
++
++    /// Opens the menu again after `typed` continued the word it is for, with the items that match `query`
++    /// and until the items for it come. Does nothing if this edit did something else.
++    pub(super) fn refine_completions(
++        &mut self,
++        start_offset: usize,
++        typed: &str,
++        query: &str,
++        cx: &mut Context<Self>,
++    ) {
++        let revision = self.document_revision;
++        let len = self.text.len();
++        let menu = &mut self.extras.context_menu_content.completion;
++        if !std::mem::take(&mut menu.closed_by_this_edit)
++            || menu.trigger_start_offset != Some(start_offset)
++            || typed.contains(char::is_whitespace)
++        {
++            return;
++        }
++        // One edit that only inserted what was typed: no brackets that close by themselves, no other
++        // cursors, no selection that was replaced.
++        let Some(origin) = menu.origin.as_deref().filter(|origin| {
++            origin.revision.wrapping_add(1) == revision && origin.len + typed.len() == len
++        }) else {
++            return;
++        };
++        let origin = Origin {
++            revision,
++            len,
++            ..origin.clone()
++        };
++        menu.items.retain(|item| matches(query, item));
++        if menu.items.is_empty() {
++            return;
++        }
++        menu.origin = Some(Rc::new(origin));
++        menu.query = query.to_owned();
++        menu.open = true;
++        menu.bump();
++        cx.notify();
++    }
++
++    /// The text of the items that were shown before the last characters were typed, if there are such
++    /// characters.
++    fn refined_origin(&self) -> Option<Rc<Origin>> {
++        let origin = self.extras.context_menu_content.completion.origin.clone()?;
++        let is_behind = origin.revision == self.document_revision && origin.cursor < self.cursor();
++        is_behind.then_some(origin)
++    }
++
++    /// The place of an edit of an item, in the text as it is.
++    pub(super) fn completion_edit_range(&self, range: &lsp_types::Range) -> Range<usize> {
++        let Some(origin) = self.refined_origin() else {
++            return self.text.position_to_offset(&range.start)
++                ..self.text.position_to_offset(&range.end);
++        };
++        let typed = self.cursor() - origin.cursor;
++        let start = origin.text.position_to_offset(&range.start);
++        let end = origin.text.position_to_offset(&range.end);
++        // Typed at the cursor of that time: a range that reached it has it all.
++        let moved = |offset, is_moved| if is_moved { offset + typed } else { offset };
++        moved(start, start > origin.cursor)..moved(end, end >= origin.cursor)
++    }
++
++    /// The end of the word an item without an edit replaces.
++    pub(super) fn completion_word_end(&self, shown: usize) -> usize {
++        self.refined_origin().map_or(shown, |_| self.cursor())
++    }
++
++    /// What an item inserts at the cursor, without what was typed of it meanwhile.
++    pub(super) fn completion_insert_text<'a>(&self, insert_text: &'a str) -> &'a str {
++        let typed = self
++            .refined_origin()
++            .map(|origin| self.text.slice(origin.cursor..self.cursor()).to_string());
++        typed
++            .and_then(|typed| insert_text.strip_prefix(typed.as_str()))
++            .unwrap_or(insert_text)
++    }
++}
++
++/// Whether the characters of `query` are in the item, in their order. The provider decides what fits; this
++/// only keeps out what cannot.
++fn matches(query: &str, item: &CompletionItem) -> bool {
++    let has_query = |text: &str| {
++        let mut characters = text.chars();
++        query.chars().all(|wanted| {
++            characters
++                .by_ref()
++                .any(|character| chars_eq_ignore_case(character, wanted))
++        })
++    };
++    has_query(&item.label) || item.filter_text.as_deref().is_some_and(has_query)
++}
+diff --git a/gpui-base/src/input/editor/mod.rs b/gpui-base/src/input/editor/mod.rs
+index ba90e9a..4985d85 100644
+--- a/gpui-base/src/input/editor/mod.rs
++++ b/gpui-base/src/input/editor/mod.rs
+@@ -224,6 +224,13 @@ impl InputModeKind for EditorMode {
+         state.hide_context_menu(cx);
+     }
+ 
++    fn hide_context_menu_for_edit(
++        state: &mut InputBaseState<Self>,
++        cx: &mut gpui::Context<InputBaseState<Self>>,
++    ) {
++        state.hide_context_menu_for_edit(cx);
++    }
++
+     fn is_context_menu_open(state: &InputBaseState<Self>, cx: &App) -> bool {
+         state.is_context_menu_open(cx)
+     }

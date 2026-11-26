@@ -1,3 +1,4 @@
+// Changed by The WebCyclone Authors, see third_party/README.md.
 use crate::input::InputModeKind;
 use std::rc::Rc;
 use std::{cell::RefCell, ops::Range};
@@ -127,7 +128,11 @@ impl LayoutMode {
         offset: usize,
     ) -> crate::input::SyntaxContext {
         match self {
-            Self::CodeEditor { language, .. } => language.context_at(text, offset),
+            Self::CodeEditor {
+                language,
+                highlighter,
+                ..
+            } => language.context_at(text, offset, highlighter.borrow().as_deref()),
             _ => crate::input::SyntaxContext::Code,
         }
     }

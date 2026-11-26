@@ -1,7 +1,5 @@
 //! The layer of documents in the whole application (ED-5): quitting, the one watcher of the project.
 
-use std::time::Duration;
-
 use gpui_kit::TestAppContext;
 
 use crate::support::{FILE, HAS_TREE, Profile, TREE};
@@ -60,9 +58,4 @@ fn ed5_the_one_watcher_tells_the_tree_and_the_documents(cx: &mut TestAppContext)
         let rows = running.rows(TREE).expect("the tree is shown");
         assert!(rows.iter().any(|row| row == "new.ts"), "{rows:?}");
     }
-    running
-        .cx
-        .borrow()
-        .executor()
-        .advance_clock(Duration::from_millis(100));
 }

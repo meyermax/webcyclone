@@ -27,6 +27,9 @@ checks it.
 | `0002-atomic-edits-of-several-ranges.patch` | `EditorState::apply_edits`: edits of several ranges as one change that keeps the cursors, the view, the highlighting and the decorations | ED-2, ED-3, ED-6 |
 | `0003-read-every-selection.patch` | `selected_ranges`: every selection, not only the active one | ED-2 |
 | `0004-read-the-syntax-tree.patch` | `highlighter::read_syntax_highlighter`: the syntax tree of an editor, so that the text is not parsed twice | ED-2 |
+| `0005-parse-in-the-background.patch` | Typing does not wait for tree-sitter: an edit moves the trees, the parse, the embedded languages and the fold candidates come from the background, the syntax context from the tree there is | ED-1, ED-2, ED-4 |
+| `0006-fold-candidates-of-a-large-document.patch` | The fold candidates around an edit are found by the cursor of the tree, not among all the nodes; the candidates are looked up by binary search | ED-4 |
+| `0007-completion-list-stays-while-typing.patch` | The completion list stays with the items that still match while the word it is for is typed | NAV-2 |
 
 The header of a patch says why it is there, names the requirement, the decision, the tests that fail without it, and
 the draft of the proposal to upstream. `crates/app/tests/policy/third_party.rs` checks the headers, this table and
