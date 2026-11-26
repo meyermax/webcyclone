@@ -173,6 +173,7 @@ TypeScript 6 и старше в проекте считается отсутст
 | `crates/editor/src/tabs.rs` (шаг 10) | Часть Б: одна строка в `add_commands` — команды помощника |
 | `crates/editor/src/plugin.rs`, `document.rs`, `language.rs`, `lib.rs`, `Cargo.toml`, `locales/en.toml` | Часть Б: вклады и ветка команд; `Document::position`, `offset`, `services`; модули и экспорт; `lsp-types` — обычная зависимость (тип подсказки gpui-kit); строки |
 | `crates/core/keymaps/*.toml`, `crates/core/src/keymap/tests.rs`, `docs/plans/stage-2/keymap-pending.toml` | Часть Б: клавиши трёх команд |
+| `crates/app/tests/policy/disk.rs` (шаг 8) | Часть Б, слияние: `std::process::id()` — не диск и не чужая программа; плагин даёт серверу номер процесса приложения как `processId`, чтобы сервер кончался вместе с ним |
 
 ## Отвергнуто
 

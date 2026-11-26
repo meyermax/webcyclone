@@ -651,3 +651,28 @@ fn nav2_a_signature_on_its_way_is_asked_again_after_the_next_key(cx: &mut TestAp
         "{log:?}"
     );
 }
+
+/// Overloads: the one the provider calls active is shown, with its own active parameter.
+#[gpui_kit::test]
+fn nav2_the_active_overload_is_the_signature_shown(cx: &mut TestAppContext) {
+    let (running, fake) = started(cx);
+    let mut overloads = help(0);
+    let second = Signature {
+        label: "f(раз: number)".into(),
+        documentation: None,
+        parameters: vec![SignatureParameter {
+            label: Span { start: 2, end: 13 },
+            documentation: None,
+        }],
+    };
+    overloads.signatures.push(second);
+    overloads.active_signature = 1;
+    *fake.signature.lock().unwrap() = Some(overloads);
+    running.type_text("f(");
+    let assist = running.assist(FILE);
+    let (label, active) = running
+        .read(|cx| assist.read(cx).signature())
+        .expect("shown");
+    assert_eq!(label, "f(раз: number)");
+    assert_eq!(&label[active.unwrap()], "раз: number");
+}
