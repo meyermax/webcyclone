@@ -35,6 +35,7 @@ use webcyclone_editor::{CLOSE_QUESTION_ID, EditorTab, QUIT_QUESTION_ID, TabState
 use webcyclone_ui::{
     ACTION_SHORTCUT_ID, FIND_ACTION, FIND_ACTION_ID, MESSAGE_ID,
     commands::context_keys,
+    navigation::{self, inspect::OpenPalette},
     search::inspect,
     settings_window::{self, SETTINGS_WINDOW_ID},
     tool_window_element_id,
@@ -95,8 +96,9 @@ impl Place {
     /// Starts an application and goes there. Where there are tabs, two documents have changes that are not
     /// saved, and the file of the one in front changed on the disk meanwhile: every action of the editor
     /// changes something then. A third one is in a split on the right: `[other main*] | [third*]`, so
-    /// that the actions of the splits do too. The documents do not save themselves, else leaving a tab
-    /// would save it. The window itself has the focus only without tabs: the editor in front takes it.
+    /// that the actions of the splits do too. The user jumped to the other document and went back, so Back
+    /// and Forward have somewhere to go. The documents do not save themselves, else leaving a tab would
+    /// save it. The window itself has the focus only without tabs: the editor in front takes it.
     ///
     /// The document in front has [`PROGRAM`] and a state where every action of the editor changes
     /// something else (docs/decisions/0029): an edit to redo, a text on the clipboard, a search that was
@@ -114,6 +116,12 @@ impl Place {
             running.open_file(THIRD_FILE);
             running.execute(webcyclone_ui::SPLIT_AND_MOVE_RIGHT, Vec::new());
             running.open_file(FILE);
+            // Back goes to the start of the other document, Forward to its second line: not where the
+            // split on the right is.
+            running.open_place(OTHER_FILE, 0, 0);
+            running.open_file(FILE);
+            running.open_place(OTHER_FILE, 1, 0);
+            running.execute(navigation::BACK, Vec::new());
             assert_eq!(
                 running.layout(),
                 "[src/other.ts src/main.ts*!] | [src/third.ts*]"
@@ -346,6 +354,33 @@ impl Running {
 
     pub fn open_file(&self, path: &str) {
         self.execute("editor.open-file", vec![Argument::new("path", path)]);
+    }
+
+    /// Opens a file with the caret at a place, as a search does.
+    pub fn open_place(&self, path: &str, line: i64, character: i64) {
+        let arguments = vec![
+            Argument::new("path", path),
+            Argument::new("line", line),
+            Argument::new("character", character),
+        ];
+        self.execute("editor.open-file", arguments);
+    }
+
+    /// The document where the user is, and the offset of its caret.
+    pub fn place(&self) -> Option<(String, usize)> {
+        let cx = self.cx.borrow();
+        cx.read(|cx| {
+            let document = self.app.tabs.read(cx).active_document()?;
+            let document = document.read(cx);
+            let caret = document.editor().read(cx).cursor();
+            Some((document.name().to_owned(), caret))
+        })
+    }
+
+    /// The palette of navigation that is open: Recent Files or File Structure.
+    pub fn navigation_palette(&self) -> Option<OpenPalette> {
+        let cx = self.cx.borrow();
+        cx.read(|cx| navigation::inspect::palette(&self.app.main_window, cx))
     }
 
     /// Where the focus is.
@@ -702,6 +737,8 @@ impl Running {
             opened: self.opened(),
             editor: self.editor_state(),
             clipboard: self.clipboard(),
+            place: self.place(),
+            navigation: self.navigation_palette(),
         }
     }
 
@@ -763,6 +800,10 @@ pub struct State {
     /// The selections, folds, the find panel and the modes of the editor in front.
     editor: Option<TabState>,
     clipboard: Option<String>,
+    /// The document where the user is and the caret in it.
+    place: Option<(String, usize)>,
+    /// Recent Files or File Structure.
+    navigation: Option<OpenPalette>,
 }
 
 // A plugin of the test.

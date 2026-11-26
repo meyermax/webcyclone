@@ -296,6 +296,7 @@ impl Document {
         if !self.services.is_active(cx.entity_id()) {
             return;
         }
+        self.services.navigation.look_later();
         let editor = self.editor.read(cx);
         let Some((selection, reversed)) = editor.selected_ranges().into_iter().next() else {
             return;
@@ -532,6 +533,7 @@ impl Document {
     ) -> &'static str {
         let language = self.language;
         self.services.store.remove(&self.name);
+        self.services.navigation.renamed(&self.name, &name);
         self.name = name;
         self.file = file;
         self.language = language_of(&self.name);

@@ -694,6 +694,8 @@ impl EditorTab {
         let editor = self.editor.clone();
         let bar = cx.new(|cx| GoToLine::new(editor, window, cx));
         let done = cx.subscribe_in(&bar, window, |this, _, _: &Done, window, cx| {
+            // The user asked for the place: Back returns to where the caret was (NAV-7).
+            crate::history::mark_jump(&this.document, cx);
             this.close_go_to_line(window, cx);
         });
         self.subscriptions.push(done);

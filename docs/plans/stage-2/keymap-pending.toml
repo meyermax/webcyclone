@@ -166,15 +166,6 @@ windows-linux = ["alt-3"]
 note = "Shows and hides the tool window."
 
 [[actions]]
-command = "navigation.recent-files"
-title = "Recent Files"
-step = 9
-requirement = "NAV-7"
-source = "navigate.recentFiles"
-macos = ["cmd-e"]
-windows-linux = ["ctrl-e"]
-
-[[actions]]
 command = "navigation.recent-locations"
 title = "Recent Locations"
 step = 9
@@ -184,26 +175,6 @@ macos = ["cmd-shift-e"]
 windows-linux = ["ctrl-shift-e"]
 
 [[actions]]
-command = "navigation.back"
-title = "Back"
-step = 9
-requirement = "NAV-7"
-source = "navigate.back"
-macos = ["cmd-[", "alt-cmd-left"]
-windows-linux = ["ctrl-alt-left"]
-note = "The mouse buttons and gestures of the reference are left out. Linux: Ctrl+Alt+Left switches the workspace in several desktops."
-
-[[actions]]
-command = "navigation.forward"
-title = "Forward"
-step = 9
-requirement = "NAV-7"
-source = "navigate.forward"
-macos = ["cmd-]", "alt-cmd-right"]
-windows-linux = ["ctrl-alt-right"]
-note = "The same as Back."
-
-[[actions]]
 command = "navigation.last-edit-location"
 title = "Last Edit Location"
 step = 9
@@ -211,25 +182,6 @@ requirement = "NAV-7"
 source = "navigate.lastEditLocation"
 macos = ["cmd-shift-backspace"]
 windows-linux = ["ctrl-shift-backspace"]
-
-[[actions]]
-command = "navigation.file-structure"
-title = "File Structure"
-step = 9
-requirement = "NAV-7"
-source = "navigate.fileStructure"
-macos = ["cmd-f12"]
-windows-linux = ["ctrl-f12"]
-
-[[actions]]
-command = "navigation.toggle-structure"
-title = "Structure"
-step = 9
-requirement = "NAV-7"
-source = "toolwindow.structure"
-macos = ["cmd-7"]
-windows-linux = ["alt-7"]
-note = "Shows and hides the tool window."
 
 [[actions]]
 command = "ui.hide-all-tool-windows"

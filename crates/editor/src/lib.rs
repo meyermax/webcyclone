@@ -11,6 +11,7 @@ mod find_panel;
 mod folding;
 mod go_to_line;
 mod grammars;
+pub mod history;
 mod language;
 mod lines;
 mod plugin;
@@ -30,6 +31,7 @@ pub use find_panel::{
     REPLACE_FIELD_ID, REPLACE_MATCH_ID, WHOLE_WORDS_ID,
 };
 pub use go_to_line::{GO_TO_LINE_FIELD_ID, GO_TO_LINE_ID};
+pub use history::mark_jump;
 pub use language::{
     Assist, COMPLETE, COMPLETE_WHILE_TYPING, COMPLETION_DOCUMENTATION_ID, COMPLETION_LIST_ID,
     PARAMETER_INFO, QUICK_DOCUMENTATION, SIGNATURE_ID, assist_of,

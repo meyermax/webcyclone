@@ -447,7 +447,11 @@ fn nav2_the_signature_comes_with_its_trigger_follows_the_caret_and_goes_with_esc
     assert!(shown);
 
     *fake.signature.lock().unwrap() = Some(help(1));
-    running.type_text("1,");
+    // One key at a time, as the user types: two in one update make the second edit come before the
+    // document tells the first, and whether the question that is dropped then reaches the provider
+    // depends on the order of the tasks.
+    running.type_text("1");
+    running.type_text(",");
     let log = fake.take_log();
     assert!(
         log.contains(&"signatures 2:4 typed ,".to_owned()),

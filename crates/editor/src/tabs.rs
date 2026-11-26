@@ -123,11 +123,12 @@ impl EditorTabs {
             editorconfigs,
         } = parts;
         let services = Services::new(store, calls, paths, settings, messages, editorconfigs);
+        let services = Rc::new(services);
         let tabs = cx.new(|cx| {
             let activation = cx.observe_window_activation(window, Self::on_activation);
             Self {
                 main_window: main_window.downgrade(),
-                services: Rc::new(services),
+                services: services.clone(),
                 by_name: HashMap::new(),
                 tabs: HashMap::new(),
                 groups: Vec::new(),
@@ -155,6 +156,7 @@ impl EditorTabs {
         }
         Self::add_commands(&tabs, cx);
         crate::actions::add_commands(&tabs, cx);
+        crate::history::serve(&services, &tabs, main_window, window, cx);
         commands::serve(main_thread, window, cx);
         // The close button of a tab runs the command of closing with its name (UI-3), the status bar
         // shows where the caret is (UI-7).
@@ -389,6 +391,7 @@ impl EditorTabs {
 
     /// Selects a range of the document, the caret at its start (`commands.wit`, `editor.open-file`).
     fn select_place(document: &Entity<Document>, place: Range, cx: &mut App) {
+        crate::history::mark_jump(document, cx);
         let (editor, offsets) = {
             let document = document.read(cx);
             let text = document.editor().read(cx).text();
