@@ -32,6 +32,7 @@ use crate::{
     error::ErrorCode,
     lock,
     registry::Registry,
+    system_programs::find_system_program,
 };
 
 mod archive;
@@ -404,11 +405,40 @@ fn from_base64(text: &str) -> Option<Vec<u8>> {
 
 /// Downloads with the program `curl` of the system: on macOS and Windows 10 and later it is always there,
 /// on Linux almost always. It knows the certificates and the proxies of the system.
-pub struct Curl;
+///
+/// SEC-2: the program is the one of the system, never one that a project brings, whatever the `PATH` and
+/// the current directory of the application say. It is the known path of the system first (`system_curl`),
+/// otherwise the first `curl` in the absolute directories of `PATH`; whatever really lies inside the
+/// project is skipped (`find_system_program`). It runs in the directory of the download, and `--disable` keeps `.curlrc` of the
+/// user from changing what it does. Why: `docs/decisions/0025`.
+pub struct Curl {
+    /// The root of the project, as the application was given it.
+    project: Option<PathBuf>,
+}
+
+/// Where the system keeps its `curl`.
+fn system_curl() -> Vec<PathBuf> {
+    if cfg!(windows) {
+        let root = std::env::var_os("SystemRoot").map(PathBuf::from);
+        let root = root.filter(|root| root.is_absolute());
+        root.map(|root| root.join("System32").join("curl.exe"))
+            .into_iter()
+            .collect()
+    } else {
+        vec!["/usr/bin/curl".into(), "/bin/curl".into()]
+    }
+}
 
 impl Curl {
+    /// Never runs a program that lies in `project`.
+    pub fn new(project: Option<PathBuf>) -> Self {
+        Self { project }
+    }
+
     fn arguments(url: &str, file: &Path) -> Vec<std::ffi::OsString> {
         let mut arguments: Vec<std::ffi::OsString> = [
+            // The first argument or none: no `.curlrc` (SEC-2).
+            "--disable",
             "--fail",
             "--silent",
             "--show-error",
@@ -440,42 +470,61 @@ impl Curl {
     }
 }
 
+const CURL: &str = if cfg!(windows) { "curl.exe" } else { "curl" };
+
 impl Fetch for Curl {
     fn fetch(&self, url: &str, file: &Path, cancelled: &dyn Fn() -> bool) -> Result<(), String> {
-        let started = Instant::now();
-        let mut child = Command::new("curl")
-            .args(Self::arguments(url, file))
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|error| match error.kind() {
-                io::ErrorKind::NotFound => "the program curl is not installed".to_owned(),
-                _ => format!("the program curl does not start: {error}"),
-            })?;
-        let status = loop {
-            if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {
-                break status;
-            }
-            // A process in its first milliseconds may take seconds to kill (docs/plans/stage-0).
-            if cancelled() && started.elapsed() >= Duration::from_millis(50) {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err("the download was cancelled".into());
-            }
-            thread::sleep(Duration::from_millis(20));
-        };
-        if status.success() {
-            return Ok(());
-        }
-        let mut told = String::new();
-        if let Some(mut stderr) = child.stderr.take() {
-            let _ = stderr.read_to_string(&mut told);
-        }
-        let told = told.trim();
-        Err(match told {
-            "" => format!("curl ended with {status}"),
-            told => told.to_owned(),
-        })
+        let path = std::env::var_os("PATH");
+        let project = self.project.as_deref();
+        let program = find_system_program(CURL, &system_curl(), path.as_deref(), project)?;
+        run_curl(&program, url, file, cancelled)
     }
+}
+
+/// Runs `program` as `curl` until it ends or `cancelled` says so.
+fn run_curl(
+    program: &Path,
+    url: &str,
+    file: &Path,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<(), String> {
+    // The directory of the download, not the current one of the application, which may be the
+    // project.
+    let directory = file.parent().unwrap_or(file);
+    let started = Instant::now();
+    let mut child = Command::new(program)
+        .args(Curl::arguments(url, file))
+        .current_dir(directory)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| match error.kind() {
+            io::ErrorKind::NotFound => "the program curl is not installed".to_owned(),
+            _ => format!("the program curl does not start: {error}"),
+        })?;
+    let status = loop {
+        if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {
+            break status;
+        }
+        // A process in its first milliseconds may take seconds to kill (docs/plans/stage-0).
+        if cancelled() && started.elapsed() >= Duration::from_millis(50) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("the download was cancelled".into());
+        }
+        thread::sleep(Duration::from_millis(20));
+    };
+    if status.success() {
+        return Ok(());
+    }
+    let mut told = String::new();
+    if let Some(mut stderr) = child.stderr.take() {
+        let _ = stderr.read_to_string(&mut told);
+    }
+    let told = told.trim();
+    Err(match told {
+        "" => format!("curl ended with {status}"),
+        told => told.to_owned(),
+    })
 }

@@ -19,8 +19,8 @@ use webcyclone_ui::{
     FIND_ACTION, OPEN_SETTINGS,
     search::{FIND_IN_FILES, GO_TO_FILE, GO_TO_SYMBOL, SEARCH_EVERYWHERE},
     settings_window::{
-        KEYMAP_SEARCH_ID, SETTING_FIELD_ID, SETTING_RESET_ID, SETTINGS_PROBLEM_ID,
-        SETTINGS_SEARCH_ID, SETTINGS_WINDOW_ID,
+        KEYMAP_CONFLICTS_ID, KEYMAP_SEARCH_ID, SETTING_FIELD_ID, SETTING_RESET_ID,
+        SETTINGS_PROBLEM_ID, SETTINGS_SEARCH_ID, SETTINGS_WINDOW_ID,
     },
 };
 
@@ -649,9 +649,11 @@ fn ui1_a_conflict_is_seen_in_the_keymap_page(cx: &mut TestAppContext) {
     // The keys of the reference that the system takes stay (docs/decisions/0031, 0033).
     let mut expected = vec![format!("Find Action {keys}"), format!("Settings {keys}")];
     expected.extend(match webcyclone_core::current_platform() {
-        webcyclone_core::api::keymap::Platform::Macos => {
-            vec!["Show Context Actions alt-enter".to_owned()]
-        }
+        webcyclone_core::api::keymap::Platform::Macos => vec![
+            "Show Context Actions alt-enter".to_owned(),
+            "Select Next Tab ctrl-right".to_owned(),
+            "Select Previous Tab ctrl-left".to_owned(),
+        ],
         webcyclone_core::api::keymap::Platform::Linux => vec![
             "Show Usages ctrl-alt-f7".to_owned(),
             "Reformat Code ctrl-alt-l".to_owned(),
@@ -765,4 +767,80 @@ fn pages_with(pages: &[&str]) -> Vec<String> {
         pages.insert(at, "TypeScript Language Server".to_owned());
     }
     pages
+}
+
+/// UI-6 (finding 6 of the review of stage 2): Tab goes from the search to the list of pages, the arrows go
+/// through the pages, Enter goes into the page shown: on the keymap page, its search.
+#[gpui_kit::test]
+fn ui6_the_pages_of_the_window_are_chosen_by_the_keyboard(cx: &mut TestAppContext) {
+    let running = Profile::new().start(cx).with_acme();
+    running.open_settings();
+    let first = running.settings_page();
+    assert_ne!(
+        first.as_deref(),
+        Some("Keymap"),
+        "the settings of a plugin first"
+    );
+    running.press("tab");
+    running.press("up");
+    assert_eq!(running.settings_page().as_deref(), Some("Keymap"));
+    running.press("up");
+    assert_eq!(
+        running.settings_page().as_deref(),
+        Some("Keymap"),
+        "the first one"
+    );
+    running.press("down");
+    assert_eq!(running.settings_page(), first);
+    running.press("down");
+    assert_ne!(running.settings_page(), first, "the next plugin");
+    running.press("up up");
+    running.press("enter");
+    running.type_text("find act");
+    let rows = running.keymap_rows();
+    let titles: Vec<_> = rows.into_iter().map(|(title, ..)| title).collect();
+    assert_eq!(titles, ["Find Action"], "typed in the search of the keymap");
+}
+
+/// UI-1, UI-6 (finding 6 of the review of stage 2): the entry of the keymap counts its conflicts, and the
+/// search of the window finds the keys by the action and by the keys, with what is wrong with them.
+#[gpui_kit::test]
+fn ui1_ui6_the_search_of_the_window_finds_keys_and_the_keymap_counts_conflicts(
+    cx: &mut TestAppContext,
+) {
+    let profile = Profile::new();
+    let running = profile.start(cx);
+    let keys = running.shortcut(FIND_ACTION).to_string();
+    drop(running);
+    std::fs::write(profile.keymap(), user_binding(&keys, OPEN_SETTINGS)).unwrap();
+    let running = profile.start(cx);
+    running.open_settings();
+    let conflicts = running.in_settings(|window| window.find(KEYMAP_CONFLICTS_ID));
+    assert_eq!(conflicts.label(), Some("1 conflict"));
+    running.search(&keys);
+    let rows = running.keymap_rows();
+    let found: Vec<_> = rows
+        .iter()
+        .map(|(title, keys, _)| (title.as_str(), keys.as_str()))
+        .collect();
+    assert_eq!(
+        found,
+        [("Find Action", keys.as_str()), ("Settings", keys.as_str())]
+    );
+    assert_eq!(rows[0].2, "Settings takes these keys where both work.");
+    assert!(running.pages().contains(&"Keymap".to_owned()));
+    let keymap = running.in_settings(|window| window.find_all_by_role(Role::Tab));
+    let keymap = keymap
+        .iter()
+        .find(|page| page.label() == Some("Keymap"))
+        .unwrap();
+    assert_eq!(keymap.description(), Some("Keymap (2)"));
+    running.search("find act");
+    let rows = running.keymap_rows();
+    assert_eq!(
+        rows.iter()
+            .map(|(title, ..)| title.as_str())
+            .collect::<Vec<_>>(),
+        ["Find Action"]
+    );
 }

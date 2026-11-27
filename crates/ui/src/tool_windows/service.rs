@@ -82,6 +82,22 @@ impl ToolWindows for Service {
         self.request(|pending| pending.moves.push(Move::Toggle(window)));
         Ok(())
     }
+
+    fn select(&self, window: String, node: String) -> Result<(), ApiError> {
+        let entry = self.window(&window)?;
+        if entry.value.content == ContentKind::Text {
+            return Err(ErrorCode::ToolWindowsWrongContent.error(
+                format!("plugin {}, tool window {window}", entry.plugin),
+                "the content of the window is Text",
+                "a window whose content is Tree or List",
+                "select nothing in a window of text",
+            ));
+        }
+        self.request(|pending| {
+            pending.selections.insert(window, node);
+        });
+        Ok(())
+    }
 }
 
 /// What plugins asked for and the window has not done yet.
@@ -104,6 +120,8 @@ pub(crate) struct Pending {
     pub(crate) moves: Vec<Move>,
     /// By the window.
     pub(crate) refreshes: BTreeMap<String, Refresh>,
+    /// The node to select, by the window: the last one asked for.
+    pub(crate) selections: BTreeMap<String, String>,
 }
 
 impl Pending {

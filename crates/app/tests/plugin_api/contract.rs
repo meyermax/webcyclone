@@ -752,10 +752,13 @@ fn nav3_usages_are_found_and_opened(cx: &mut TestAppContext) {
     } = &contract.host;
     documents.select(Range::at(documents.after(MAIN, "let us")));
     contract.run("mini.find-usages", cx).unwrap();
+    let log = contract.host.take_log();
     assert_eq!(
-        contract.host.take_log(),
+        log[..2],
         ["refresh mini.usages", "show mini.usages with focus"]
     );
+    let selected = log[2].strip_prefix("select mini.usages ");
+    let selected = selected.unwrap_or_else(|| panic!("{log:?}")).to_owned();
 
     let children = |parent: Option<&str>, cx: &mut TestAppContext| -> Vec<TreeNode> {
         let call = calls.tree_children("mini.usages", parent).unwrap();
@@ -766,6 +769,11 @@ fn nav3_usages_are_found_and_opened(cx: &mut TestAppContext) {
     assert_eq!(names, ["README.md", OTHER, MAIN]);
     assert!(files.iter().all(|node| node.expandable && node.expanded));
     assert_eq!(files[1].detail.as_deref(), Some("2"));
+    let first = children(Some(&files[0].id), cx);
+    assert_eq!(
+        first[0].id, selected,
+        "the first usage of the first file is selected"
+    );
     let places = children(Some(OTHER), cx);
     let labels: Vec<_> = places.iter().map(|node| node.label.as_str()).collect();
     assert_eq!(labels, ["use(user);", "й user"]);

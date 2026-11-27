@@ -922,9 +922,18 @@ impl Mini {
         self.look(&active)?;
         let (word, _) = self.word(&active.path, active.caret).await?;
         let usages = self.usages_of(&word).await?;
+        let first = first_usage(&usages);
         self.state().usages = usages;
         self.host.tool_windows.refresh(USAGES.into(), None)?;
-        self.host.tool_windows.show(USAGES.into(), true)
+        self.host.tool_windows.show(USAGES.into(), true)?;
+        // Selected at once: Enter opens it.
+        match first {
+            Some(number) => self
+                .host
+                .tool_windows
+                .select(USAGES.into(), number.to_string()),
+            None => Ok(()),
+        }
     }
 
     /// Tells the server what the user is interested in, if it has the text that the user sees: the events
@@ -993,6 +1002,12 @@ impl ToolWindowHandler for Mini {
     fn text(&self, window: String) -> BoxFuture<'_, Result<String, ApiError>> {
         Box::pin(async move { Err(unexpected(&window)) })
     }
+}
+
+/// The usage that the window shows first: the first one of the first file.
+fn first_usage(usages: &[Location]) -> Option<usize> {
+    let file = usages.iter().map(|usage| usage.path.as_str()).min()?;
+    usages.iter().position(|usage| usage.path == file)
 }
 
 fn files(usages: &[Location]) -> Vec<TreeNode> {

@@ -430,6 +430,193 @@ fn sec3_curl_takes_only_https_also_after_a_redirect() {
     assert_eq!(after("--output"), "/data/download");
     assert!(arguments.contains(&"--fail"));
     assert_eq!(arguments.last(), Some(&URL));
+    assert_eq!(
+        arguments.first(),
+        Some(&"--disable"),
+        "curl reads no .curlrc only when --disable is the first argument"
+    );
+}
+
+/// A directory of the test with a project that has programs named `curl` that write `marker` when they
+/// run, as a repository someone else made could.
+#[cfg(unix)]
+struct PlantedCurl {
+    dir: PathBuf,
+    project: PathBuf,
+    marker: PathBuf,
+}
+
+#[cfg(unix)]
+impl PlantedCurl {
+    fn new(name: &str) -> Self {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = std::env::temp_dir().join(format!("webcyclone-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let project = dir.join("project");
+        let marker = dir.join("marker");
+        for program in ["curl", "node_modules/.bin/curl", "bin/curl"] {
+            let program = project.join(program);
+            fs::create_dir_all(program.parent().unwrap()).unwrap();
+            let script = format!("#!/bin/sh\necho \"$0 $*\" >> '{}'\n", marker.display());
+            fs::write(&program, script).unwrap();
+            fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let project = project.canonicalize().unwrap();
+        Self {
+            dir,
+            project,
+            marker,
+        }
+    }
+
+    fn ran(&self) -> Option<String> {
+        fs::read_to_string(&self.marker).ok()
+    }
+}
+
+#[cfg(unix)]
+impl Drop for PlantedCurl {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn sec2_the_curl_of_a_project_is_never_taken() {
+    let planted = PlantedCurl::new("curl-lookup");
+    let project = Some(planted.project.as_path());
+    let system = [PathBuf::from("/usr/bin/curl")];
+    let inside = planted.project.join("bin");
+    for path in [
+        "node_modules/.bin:/usr/bin:/bin".to_owned(),
+        // An empty directory is the current one for the system.
+        ":/usr/bin".to_owned(),
+        "/no/such/directory::node_modules/.bin:/usr/bin".to_owned(),
+        format!("{}:/usr/bin", inside.display()),
+    ] {
+        let path = std::ffi::OsString::from(&path);
+        let found = find_system_program(CURL, &[], Some(&path), project);
+        let found = found.unwrap_or_else(|error| panic!("PATH={path:?}: {error}"));
+        assert!(found.is_absolute(), "PATH={path:?}: {}", found.display());
+        assert!(
+            !found.canonicalize().unwrap().starts_with(&planted.project),
+            "PATH={path:?}: {} is in the project",
+            found.display()
+        );
+        // The known place of the system comes first.
+        assert_eq!(
+            find_system_program(CURL, &system, Some(&path), project),
+            Ok(system[0].clone())
+        );
+    }
+    let relative_only = std::ffi::OsString::from("/no/such/directory::node_modules/.bin");
+    assert_eq!(
+        find_system_program(CURL, &[], Some(&relative_only), project),
+        Err("the program curl is not installed".into())
+    );
+    let only_the_project = std::ffi::OsString::from(format!("{}:", inside.display()));
+    let error = find_system_program(CURL, &[], Some(&only_the_project), project).unwrap_err();
+    assert!(error.contains("is not installed"), "{error}");
+    assert!(error.contains("of the project"), "{error}");
+    let in_the_project = [planted.project.join("curl")];
+    let error = find_system_program(CURL, &in_the_project, None, project).unwrap_err();
+    assert!(
+        error.contains("of the project"),
+        "not even a known place of the system inside the project: {error}"
+    );
+    assert_eq!(planted.ran(), None);
+}
+
+/// The program `curl` writes where it ran and with what; it is outside of the project, as the one of the
+/// system.
+#[cfg(unix)]
+#[test]
+fn sec2_curl_runs_in_the_directory_of_the_download_and_reads_no_curlrc() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let planted = PlantedCurl::new("curl-run");
+    let system = planted.dir.join("system/curl");
+    let told = planted.dir.join("told");
+    fs::create_dir_all(system.parent().unwrap()).unwrap();
+    let script = format!(
+        "#!/bin/sh\npwd -P > '{told}'\necho \"$1\" >> '{told}'\n",
+        told = told.display()
+    );
+    fs::write(&system, script).unwrap();
+    fs::set_permissions(&system, fs::Permissions::from_mode(0o755)).unwrap();
+    let downloads = planted.dir.join("downloads/.partial-1");
+    fs::create_dir_all(&downloads).unwrap();
+    let file = downloads.join("download");
+
+    run_curl(&system, URL, &file, &|| false).unwrap();
+    let told = fs::read_to_string(&told).unwrap();
+    let mut lines = told.lines();
+    let directory = downloads.canonicalize().unwrap();
+    assert_eq!(lines.next(), directory.to_str(), "the current directory");
+    assert_eq!(lines.next(), Some("--disable"), "the first argument");
+    assert_eq!(planted.ran(), None);
+}
+
+/// Finding 1 of the review of stage 2: a `PATH` with a relative or an empty directory and an application
+/// started in the directory of the project ran the `curl` of the project. The test starts itself in such
+/// a process and downloads from a place that refuses at once; `CURL_HOME` has a `.curlrc` that would
+/// write a trace.
+#[cfg(unix)]
+#[test]
+fn sec2_a_download_runs_no_program_of_the_project_whatever_path_and_the_current_directory_say() {
+    const NAME: &str = "downloads::tests::sec2_a_download_runs_no_program_of_the_project_whatever_path_and_the_current_directory_say";
+    const CHILD: &str = "WEBCYCLONE_TEST_PLANTED_CURL";
+
+    if let Some(project) = std::env::var_os(CHILD) {
+        let project = PathBuf::from(project);
+        let file = project.parent().unwrap().join("downloads/download");
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        // Also without the check of the project: relative and empty directories are not looked at.
+        let path = std::env::var_os("PATH");
+        let found = find_system_program(CURL, &[], path.as_deref(), None).unwrap();
+        assert!(found.is_absolute(), "{}", found.display());
+        let curl = Curl::new(Some(project));
+        let error = curl
+            .fetch("https://127.0.0.1:1/server.tgz", &file, &|| false)
+            .unwrap_err();
+        // What the curl of the system says when nobody listens.
+        assert!(error.starts_with("curl: (7)"), "{error}");
+        return;
+    }
+    let planted = PlantedCurl::new("curl-planted");
+    let trace = planted.dir.join("trace");
+    let curl_home = planted.dir.join("home");
+    fs::create_dir_all(&curl_home).unwrap();
+    let curlrc = format!("trace-ascii = \"{}\"\n", trace.display());
+    fs::write(curl_home.join(".curlrc"), curlrc).unwrap();
+    // An absolute directory of the project, as `$PWD/node_modules/.bin` in a profile makes one.
+    let inside = format!("{}/bin:/usr/bin", planted.project.display());
+    for path in [
+        "node_modules/.bin:/usr/bin:/bin",
+        "/no/such/directory::/usr/bin",
+        &inside,
+    ] {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([NAME, "--exact", "--nocapture"])
+            .current_dir(&planted.project)
+            .env("PATH", path)
+            .env("CURL_HOME", &curl_home)
+            .env(CHILD, &planted.project)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&output.stdout);
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(
+            planted.ran(),
+            None,
+            "PATH={path}: the curl of the project ran"
+        );
+        assert!(!trace.exists(), "PATH={path}: curl read the .curlrc");
+        assert!(output.status.success(), "PATH={path}: {text}{errors}");
+        assert!(text.contains("1 passed"), "PATH={path}: {text}");
+    }
 }
 
 #[test]

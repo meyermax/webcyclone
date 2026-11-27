@@ -1,0 +1,27 @@
+# sample(1) of the main thread, 8 s while `webcyclone --benchmark typing:100:oneline.ts` typed (one line of
+# 5 MB, caret in the middle), release build of s2-fixes-1 (step 13), 2026-11-27, machine busy with the
+# reviewers. A keystroke is handled in about 85 ms and its frame drawn in about 80 ms, before and after the
+# fix of the status bar alike: of 4496 samples of the main thread, 3220 are WindowTextSystem::shape_line of
+# GPUI under TextElement::prepaint of the editor of gpui-kit, which lays the whole line out again with
+# CoreText (CTLineCreateWithAttributedString) after every edit. EditorTabs::document_status is not among
+# the samples. Lines with fewer than 300 samples are left out.
+3949 _RNvMs1_NtCs2s0jJ66G0Ib_14webcyclone_app9benchmarkNtB5_3Run5press   + 308  [0x1007398c4]
+3390 _RNvMsw_NtCs3H8Wn1RiCl7_4gpui6windowNtB5_6Window4draw   + 1640  [0x1015df728]
+3368 _RNvMs8_NtCs3H8Wn1RiCl7_4gpui7elementINtB5_8DrawableINtNtNtCs2pJEGymO8Nb_9gpui_base5input7element11TextElementNtNtBS_4kind10EditorModeNtNtNtCsfUPz8qvYyb5_14gpui_component5input12gutter_style11Gut
+3220 _RNvXs6_NtNtCs2pJEGymO8Nb_9gpui_base5input7elementINtB5_11TextElementNtNtB7_4kind10EditorModeNtNtNtCsfUPz8qvYyb5_14gpui_component5input12gutter_style11GutterStyleENtNtCs3H8Wn1RiCl7_4gpui7element7
+3220 _RNvMs5_NtCs3H8Wn1RiCl7_4gpui11text_systemNtB5_16WindowTextSystem10shape_line   + 1280  [0x101576940]
+3190 _RINvMs0_NtNtCs3H8Wn1RiCl7_4gpui11text_system11line_layoutNtB6_15LineLayoutCache11layout_lineRNtCsc9yDlgzciK3_18gpui_shared_string12SharedStringEBa_   + 1140  [0x1015fc848]
+1765 _RNvXs0_NtCs7mwq2SfvN8g_10gpui_apple11text_systemNtB5_15AppleTextSystemNtNtCs3H8Wn1RiCl7_4gpui8platform18PlatformTextSystem11layout_line   + 600  [0x1011a7514]
+1765 _RNvMNtCsFtyDIApewC_9core_text4lineNtB2_6CTLine26new_with_attributed_string   + 12  [0x1011bec00]
+1765 CTLineCreateWithAttributedString   + 84  [0x1a1c5d654]
+1728 TTypesetterAttrString::TTypesetterAttrString(__CFAttributedString const*, __CFDictionary const*, bool)   + 160  [0x1a1cce4fc]
+1695 TTypesetterAttrString::Initialize(__CFAttributedString const*, bool)   + 1780  [0x1a1ccec0c]
+936 TGlyphEncoder::EncodeChars(CFRange, TAttributes const&, TGlyphEncoder::Fallbacks)   + 3356  [0x1a1c5e5b8]
+558 TGlyphEncoder::RunUnicodeEncoderRecursively(unsigned int, TCFRef<CTRun*>&&, __CTFont const*, CFRange, TInlineVector<long, 30ul>&, TGlyphEncoder::Fallbacks, std::unique_ptr<TFontCascade const>&, __
+501 __CFFromUTF8   + 260,296,...  [0x19edb69bc,0x19edb69e0,...]
+458 _RNvXs9_NtCs3H8Wn1RiCl7_4gpui7elementINtB5_8DrawableINtNtNtCs2pJEGymO8Nb_9gpui_base5input7element11TextElementNtNtBS_4kind10EditorModeNtNtNtCsfUPz8qvYyb5_14gpui_component5input12gutter_style11Gutt
+458 _RNvMs8_NtCs3H8Wn1RiCl7_4gpui7elementINtB5_8DrawableINtNtNtCs2pJEGymO8Nb_9gpui_base5input7element11TextElementNtNtBS_4kind10EditorModeNtNtNtCsfUPz8qvYyb5_14gpui_component5input12gutter_style11Gutt
+458 _RNvXs6_NtNtCs2pJEGymO8Nb_9gpui_base5input7elementINtB5_11TextElementNtNtB7_4kind10EditorModeNtNtNtCsfUPz8qvYyb5_14gpui_component5input12gutter_style11GutterStyleENtNtCs3H8Wn1RiCl7_4gpui7element7E
+458 _RNCNvXs6_NtNtCs2pJEGymO8Nb_9gpui_base5input7elementINtB7_11TextElementNtNtB9_4kind10EditorModeENtNtCs3H8Wn1RiCl7_4gpui7element7Element5paints2_0CsfUPz8qvYyb5_14gpui_component   + 1296  [0x100e923
+# Counted over all paths:
+3292 _RNvMs5_NtCs3H8Wn1RiCl7_4gpui11text_systemNtB5_16WindowTextSystem10shape_line

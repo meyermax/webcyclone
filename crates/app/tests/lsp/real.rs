@@ -66,7 +66,11 @@ impl Real {
         let processes =
             SystemProcesses::new(test.registry.clone(), paths, test.trust.clone(), &*runtime);
         let cache = Path::new(env!("CARGO_TARGET_TMPDIR")).join("lsp-downloads");
-        let downloads = NetworkDownloads::new(test.registry.clone(), Some(cache), Arc::new(Curl));
+        let downloads = NetworkDownloads::new(
+            test.registry.clone(),
+            Some(cache),
+            Arc::new(Curl::new(Some(root.clone()))),
+        );
         let host = Host {
             documents: Arc::new(documents.clone()),
             project: Arc::new(project_service),

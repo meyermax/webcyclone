@@ -83,6 +83,10 @@ impl ToolWindows for Nothing {
     fn toggle(&self, _: String) -> Result<(), ApiError> {
         unreachable!()
     }
+
+    fn select(&self, _: String, _: String) -> Result<(), ApiError> {
+        unreachable!()
+    }
 }
 
 /// The core with the plugin and a project on the disk; the dispatcher has threads and a real clock, as the

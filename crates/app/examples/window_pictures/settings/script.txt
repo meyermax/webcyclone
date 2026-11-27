@@ -1,0 +1,14 @@
+# Step 11 of stage 2 and step 13: the settings window with its search, and the keymap page chosen by the
+# keyboard (UI-1, UI-6).
+wait 1500
+open src/main.ts
+wait 800
+press cmd-,
+wait 1000
+picture step-11-settings
+press tab
+press up
+wait 800
+picture step-11-keymap
+press escape
+quit

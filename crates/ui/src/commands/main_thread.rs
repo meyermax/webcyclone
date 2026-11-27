@@ -25,6 +25,12 @@ type Command = dyn Fn(Vec<Argument>, &mut Window, &mut App) -> Result<(), ApiErr
 struct MainThread {
     runner: Option<CommandRunner>,
     commands: HashMap<SharedString, Rc<Command>>,
+    /// A command is being done for a keystroke that the window handles.
+    in_key: bool,
+    /// The command of that keystroke left it to the next binding ([`pass_key`]).
+    passed: bool,
+    /// The window let the keystroke go on: the global handler of `RunCommand` must not run it again.
+    key_passed: bool,
 }
 
 impl Global for MainThread {}
@@ -40,6 +46,50 @@ pub fn add_main_thread_command(
 ) {
     let commands = &mut cx.default_global::<MainThread>().commands;
     commands.insert(id.into(), Rc::new(command));
+}
+
+/// Whether the command that is being done came by a keystroke, which [`pass_key`] can leave to the next
+/// binding. A command from a palette, a menu or a plugin did not.
+pub fn handles_key(cx: &App) -> bool {
+    cx.try_global::<MainThread>()
+        .is_some_and(|main_thread| main_thread.in_key)
+}
+
+/// Called by a command of the core while it is done for a keystroke ([`handles_key`]): the command does not
+/// apply where the focus is, so the keystroke goes on to the next binding, such as the one of the text field
+/// that has the focus. Elsewhere it changes nothing.
+pub fn pass_key(cx: &mut App) {
+    let main_thread = cx.default_global::<MainThread>();
+    if main_thread.in_key {
+        main_thread.passed = true;
+    }
+}
+
+/// Does a command for a keystroke that the window handles; `true` when the command left the keystroke to
+/// the next binding. The global handler of `RunCommand` is told to let it go too ([`key_was_passed`]).
+pub(super) fn run_for_key(
+    id: &str,
+    context: &ContextKeys,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    let main_thread = cx.default_global::<MainThread>();
+    (
+        main_thread.in_key,
+        main_thread.passed,
+        main_thread.key_passed,
+    ) = (true, false, false);
+    run(id, context, window, cx);
+    let main_thread = cx.default_global::<MainThread>();
+    main_thread.in_key = false;
+    let passed = std::mem::take(&mut main_thread.passed);
+    main_thread.key_passed = passed;
+    passed
+}
+
+/// Whether the window let the keystroke of this action go on ([`run_for_key`]); asked once.
+pub(super) fn key_was_passed(cx: &mut App) -> bool {
+    std::mem::take(&mut cx.default_global::<MainThread>().key_passed)
 }
 
 pub(super) fn set_runner(runner: CommandRunner, cx: &mut App) {

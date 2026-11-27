@@ -121,6 +121,43 @@ fn may_change_nothing(action: &str) -> bool {
     MAY_CHANGE_NOTHING.iter().any(|(id, _)| *id == action)
 }
 
+/// Actions that do in a place what another one does there, by what they are, and why: the test does not
+/// tell them apart there. They differ in the other places.
+const ALIKE: [(Place, &str, &str, &str); 4] = [
+    (
+        Place::Window,
+        "ui.jump-to-last-tool-window",
+        "editor.toggle-problems",
+        "Problems had the focus last and is shown: both give it the focus",
+    ),
+    (
+        Place::Editor,
+        "ui.jump-to-last-tool-window",
+        "editor.toggle-problems",
+        "the same as in the window",
+    ),
+    (
+        Place::ToolWindow,
+        "ui.hide-active-tool-window",
+        "project-tree.toggle",
+        "the tree has the focus: both hide it",
+    ),
+    (
+        Place::Editor,
+        "ui.previous-split",
+        "ui.next-split",
+        "with two splits the one before is the one after",
+    ),
+];
+
+fn alike(place: Place, action: &str, other: &str) -> bool {
+    let mut alike = ALIKE.iter();
+    alike.any(|(there, one, another, _)| {
+        *there == place && [*one, *another] == [action, other]
+            || *there == place && [*one, *another] == [other, action]
+    })
+}
+
 /// What is seen after the core ran an action, and what was seen before.
 fn run_directly(
     action: &str,
@@ -203,7 +240,9 @@ fn ui4_different_actions_are_seen_to_do_different_things(cx: &mut TestAppContext
             "{} in {place:?} changes nothing the test sees: add what it changes to `State`",
             action.id
         );
-        let same = |(there, _, other): &&(Place, &str, &State)| there == place && *other == result;
+        let same = |(there, other_action, other): &&(Place, &str, &State)| {
+            there == place && *other == result && !alike(*place, &action.id, other_action)
+        };
         if let Some((_, other, _)) = seen.iter().find(same) {
             panic!("{} and {other} look the same in {place:?}", action.id);
         }
@@ -317,6 +356,8 @@ ways!(
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_18,
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_19,
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_20,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_21,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_22,
 );
 
 /// In every place where an action is available, it is found by its title and runs from the palette, by

@@ -39,6 +39,8 @@ const ROW_HEIGHT: Pixels = px(24.);
 const INDENT: Pixels = px(14.);
 const PADDING: Pixels = px(8.);
 const CHEVRON: Pixels = px(16.);
+/// The width of the stripe at the left of the selected row.
+const SELECTED_STRIPE: Pixels = px(2.);
 
 /// Element id of the panel of a tool window.
 pub fn tool_window_element_id(id: &str) -> ElementId {
@@ -66,6 +68,8 @@ pub struct ToolWindowPanel {
     is_displayed: bool,
     content: Content,
     scroll: UniformListScrollHandle,
+    /// The plugin selected an element that is to be scrolled into sight once it is shown.
+    reveal: bool,
 }
 
 enum Content {
@@ -109,6 +113,7 @@ impl ToolWindowPanel {
             is_displayed: false,
             content,
             scroll: UniformListScrollHandle::new(),
+            reveal: false,
         }
     }
 
@@ -147,10 +152,26 @@ impl ToolWindowPanel {
         self.changed(cx);
     }
 
+    /// The plugin selects an element (`tool-windows.select`): now or when it is shown.
+    pub(crate) fn select(&mut self, id: &str, cx: &mut Context<Self>) {
+        if let Content::Elements(elements) = &mut self.content {
+            elements.select_id(id);
+            self.reveal = true;
+        }
+        self.changed(cx);
+    }
+
     /// Asks for what has to be shown and is not there.
     fn changed(&mut self, cx: &mut Context<Self>) {
         match &mut self.content {
             Content::Elements(elements) => {
+                if self.reveal
+                    && let Some(row) = elements.selected_row()
+                {
+                    self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+                    // The row may move when the levels above come again.
+                    self.reveal = !elements.is_selection_fresh();
+                }
                 let garbage = elements.take_garbage();
                 if !garbage.is_empty() {
                     cx.background_spawn(async move { drop(garbage) }).detach();
@@ -235,6 +256,10 @@ impl ToolWindowPanel {
             return;
         };
         if let Some(event) = act(elements) {
+            if let ToolWindowEvent::Selected(_) = event {
+                // The user chose another one.
+                self.reveal = false;
+            }
             if let ToolWindowEvent::Selected(_) = event
                 && let Some(row) = elements.selected_row()
             {
@@ -377,7 +402,13 @@ impl ToolWindowPanel {
                         .aria_label(element.label.clone())
                         .aria_selected(selected)
                         .when(element.expandable, |row| row.aria_expanded(expanded))
-                        .when(selected, |row| row.bg(theme.list_active))
+                        // The background alone is faint on a light panel: a stripe of the accent too.
+                        .when(selected, |row| {
+                            row.bg(theme.list_active)
+                                .border_l(SELECTED_STRIPE)
+                                .border_color(theme.primary)
+                                .pl(PADDING + INDENT * depth as f32 - SELECTED_STRIPE)
+                        })
                         .when(!selected, |row| {
                             let hover = theme.list_hover;
                             row.hover(move |row| row.bg(hover))

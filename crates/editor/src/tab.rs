@@ -86,6 +86,22 @@ pub struct TabState {
     pub menu: Option<Vec<(String, bool)>>,
 }
 
+/// A field of a tab that has the focus, other than the text.
+pub(crate) enum Field {
+    /// Of the find panel or of Go to Line: the actions of the search work from there.
+    Bar(FocusHandle),
+    /// The new name of Rename, over the text.
+    Tool(FocusHandle),
+}
+
+impl Field {
+    pub(crate) fn focus_handle(&self) -> &FocusHandle {
+        match self {
+            Self::Bar(field) | Self::Tool(field) => field,
+        }
+    }
+}
+
 pub struct EditorTab {
     document: Entity<Document>,
     /// The one of the document, which never changes.
@@ -173,8 +189,9 @@ impl EditorTab {
         self.editor.read(cx).focus_handle(cx)
     }
 
-    /// A field of the tab other than the text that has the focus: of the find panel or of Go to Line.
-    pub(crate) fn focused_field(&self, window: &Window, cx: &App) -> Option<FocusHandle> {
+    /// A field of the tab other than the text that has the focus: of the find panel, of Go to Line, or the
+    /// new name of Rename over the text.
+    pub(crate) fn focused_field(&self, window: &Window, cx: &App) -> Option<Field> {
         let find = self
             .find
             .iter()
@@ -183,8 +200,13 @@ impl EditorTab {
             .go_to_line
             .iter()
             .map(|bar| bar.read(cx).focus_handle(cx));
-        let mut fields = find.chain(go_to_line);
-        fields.find(|field| field.is_focused(window))
+        let mut bars = find.chain(go_to_line);
+        if let Some(bar) = bars.find(|field| field.is_focused(window)) {
+            return Some(Field::Bar(bar));
+        }
+        let assist = crate::language::assist_of(&self.document, cx)?;
+        let tool = assist.read(cx).field(cx)?;
+        tool.is_focused(window).then_some(Field::Tool(tool))
     }
 
     /// Whether the focus is somewhere in the tab: in the text, in a field or in the menu.
@@ -849,6 +871,7 @@ impl Render for EditorTab {
         context.set(key_contexts::EDITOR_LANGUAGE, document.language());
         let editor = document.editor().clone();
         let undone = self.document.downgrade();
+        let text_focus = editor.read(cx).focus_handle(cx);
         let find = self.find.clone().filter(|find| find.read(cx).is_open());
         let menu = self.menu.as_ref().map(|open| {
             deferred(
@@ -868,9 +891,13 @@ impl Render for EditorTab {
             .flex_1()
             .min_h_0()
             .w_full()
-            // Before the editor takes it back: a change of several files may follow (PL-7).
-            .capture_action(move |_: &Undo, _, cx| {
-                let _ = undone.update(cx, |document, _| document.press_undo());
+            // Before the editor takes it back: a change of several files may follow (PL-7). Not the undo
+            // of the field of a new name, which is over the text: the next change of the document would be
+            // taken for an undo.
+            .capture_action(move |_: &Undo, window, cx| {
+                if text_focus.is_focused(window) {
+                    let _ = undone.update(cx, |document, _| document.press_undo());
+                }
             })
             .when(column_mode, |text| {
                 text.capture_action(cx.listener(|this, _: &SelectUp, _, cx| {

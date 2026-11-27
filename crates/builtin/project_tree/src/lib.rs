@@ -4,6 +4,10 @@
 //! declarative tree a third-party plugin gets, the files come from the service `project`, and what changes
 //! on the disk comes as events of the project (ED-5).
 
+// AR-3: no `unsafe`, so no `extern "C"`, and no path that crates/builtin/clippy.toml forbids; `forbid`
+// cannot be undone by an `allow` below it (crates/app/tests/policy/disk.rs).
+#![forbid(unsafe_code, clippy::disallowed_methods, clippy::disallowed_types)]
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{Arc, Mutex, MutexGuard, PoisonError},

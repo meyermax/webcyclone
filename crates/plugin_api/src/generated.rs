@@ -1569,6 +1569,12 @@ pub mod tool_windows {
         /// Shows the window and moves the focus to it; hides it if it already has the focus. Returns without
         /// waiting.
         fn toggle(&self, window: String) -> Result<(), super::errors::ApiError>;
+        /// Selects a tree node or a list item by its id and scrolls it into sight, the nodes above it
+        /// expanded, as when the user moves the selection there; the focus stays where it is and the plugin
+        /// is not told `selected`: it chose the node itself. A node that the core has not got yet, such as a
+        /// child it is still asking for, is selected when it comes, unless the user selects another one
+        /// first. The last call wins. Returns without waiting.
+        fn select(&self, window: String, node: String) -> Result<(), super::errors::ApiError>;
     }
 }
 

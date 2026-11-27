@@ -732,3 +732,42 @@ fn nav7_file_structure_takes_the_symbols_the_window_has(cx: &mut TestAppContext)
     assert_eq!(running.file_structure().unwrap().len(), 5);
     assert_eq!(asked.requests().len(), 1, "not asked again");
 }
+
+/// The row of the symbol with the caret is selected and in sight, also far down a long list and inside a
+/// class the user collapsed; Enter on it goes there (UI-2, NAV-7; finding 4 of the review of stage 2).
+#[gpui_kit::test]
+fn ui2_structure_selects_the_symbol_with_the_caret_in_sight(cx: &mut TestAppContext) {
+    let profile = project();
+    let mut text = MENU.to_owned();
+    for number in 0..120 {
+        text.push_str(&format!("function f{number}() {{\n}}\n"));
+    }
+    std::fs::write(profile.project().join(FILE), &text).unwrap();
+    let running = profile.start(cx);
+    running.provide_symbols(None);
+    running.open_file(FILE);
+    running.press_shortcut(TOGGLE_STRUCTURE);
+    let last_line = 9 + 2 * 119;
+    running.open_file(FILE);
+    running.click_at(last_line, 10);
+    assert_eq!(running.structure().with_caret.as_deref(), Some("f119"));
+    assert_eq!(running.selected_row(STRUCTURE).as_deref(), Some("f119"));
+
+    // Inside a class that the user collapsed: it is expanded again.
+    running.click_at(2, 6);
+    assert_eq!(running.selected_row(STRUCTURE).as_deref(), Some("items"));
+    running.focus_tool_window(STRUCTURE);
+    running.press("left left left left");
+    assert_eq!(running.rows(STRUCTURE).unwrap()[..2], ["Меню", "main"]);
+    running.open_file(FILE);
+    // The window is asked again meanwhile: the core has nothing of the class but its row.
+    running.click_at(8, 1);
+    running.click_at(2, 6);
+    assert_eq!(running.selected_row(STRUCTURE).as_deref(), Some("items"));
+    running.focus_tool_window(STRUCTURE);
+    running.press("enter");
+    assert_eq!(
+        running.caret(),
+        Some((FILE.to_owned(), Position::new(2, 10)))
+    );
+}

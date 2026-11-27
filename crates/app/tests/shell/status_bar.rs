@@ -115,6 +115,40 @@ fn ui7_the_status_bar_shows_the_caret_the_encoding_and_the_line_breaks(cx: &mut 
     );
 }
 
+/// UI-7, step 13 of stage 2: the place of the caret is counted when the text or the carets change, not in
+/// every frame. The count itself does not grow with the file (`tabs::tests` of the editor).
+#[gpui_kit::test]
+fn ui7_the_status_bar_counts_again_only_when_the_text_or_the_carets_change(
+    cx: &mut TestAppContext,
+) {
+    let shell = harness::open_project("status-counted", Vec::new(), |_| {}, cx);
+    shell.write_and_open("a.ts", "let a;\nlet b;\n".as_bytes(), cx);
+    let counted =
+        |cx: &mut TestAppContext| shell.update(cx, |_, cx| shell.tabs.read(cx).status_counted());
+    assert_eq!(shell.document_status(cx)[0].as_deref(), Some("1:1"));
+    let first = counted(cx);
+    assert!(first > 0, "counted for the first frame");
+    for _ in 0..5 {
+        shell.frame(cx);
+    }
+    assert_eq!(counted(cx), first, "frames without a change count nothing");
+
+    shell.press(&["x"], cx);
+    assert_eq!(shell.document_status(cx)[0].as_deref(), Some("1:2"));
+    let typed = counted(cx);
+    assert!(typed > first, "a letter changes the text");
+    shell.frame(cx);
+    shell.frame(cx);
+    assert_eq!(counted(cx), typed);
+
+    shell.press(&["shift-left"], cx);
+    assert_eq!(
+        shell.document_status(cx)[0].as_deref(),
+        Some("1:1 (1 char)")
+    );
+    assert!(counted(cx) > typed, "a selection changes the carets");
+}
+
 /// UI-7: the bar follows the current tab, also across splits.
 #[gpui_kit::test]
 fn ui7_the_status_bar_follows_the_current_tab(cx: &mut TestAppContext) {

@@ -7,8 +7,10 @@ mod acceptance;
 mod benchmark;
 mod editor;
 mod failures;
+mod fields;
 #[path = "../plugin_api/gpui_runtime.rs"]
 mod gpui_runtime;
+mod launched;
 mod locate;
 mod navigation;
 mod on_disk;

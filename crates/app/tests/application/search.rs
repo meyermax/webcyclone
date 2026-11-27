@@ -469,6 +469,15 @@ fn nav7_find_in_files_shows_the_lines_by_files_with_a_preview(cx: &mut TestAppCo
         label_of(&running, STATUS_ID).as_deref(),
         Some("5 lines in 4 files")
     );
+    // QA-4: one line in one file is said so.
+    running.type_text(" again");
+    assert_eq!(
+        label_of(&running, STATUS_ID).as_deref(),
+        Some("1 line in 1 file")
+    );
+    for _ in 0.." again".len() {
+        running.press("backspace");
+    }
     let marks = || {
         let cx = running.cx.borrow();
         cx.read(|cx| inspect::preview_marks(&running.app.main_window, cx))

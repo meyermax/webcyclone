@@ -183,6 +183,7 @@ impl Assist {
                             shared.set_usages(Usages {
                                 name,
                                 locations: answer.value,
+                                outdated: false,
                             });
                         }
                     }
@@ -336,6 +337,12 @@ impl Assist {
     pub fn rename_value(&self, cx: &App) -> Option<String> {
         let renaming = self.renaming.as_ref()?;
         Some(renaming.input.read(cx).value().to_string())
+    }
+
+    /// The field over the text, the one of the new name, if it is shown.
+    pub(crate) fn field(&self, cx: &App) -> Option<gpui_kit::FocusHandle> {
+        let renaming = self.renaming.as_ref()?;
+        Some(renaming.input.read(cx).focus_handle(cx))
     }
 
     // Code actions (NAV-4).
@@ -653,11 +660,14 @@ impl Assist {
         };
         let theme = cx.theme().clone();
         let mut decorations = Vec::new();
+        let severities: Vec<_> = diagnostics.iter().map(|found| found.severity).collect();
+        let pieces = by_severity(&offsets, &severities);
         self.editor.update(cx, |editor, cx| {
             let text: Rope = editor.text().clone();
             if let Some(set) = editor.diagnostics_mut() {
                 set.reset(&text);
-                for (found, range) in diagnostics.iter().zip(&offsets) {
+                for (index, range) in &pieces {
+                    let found = &diagnostics[*index];
                     let start = text.offset_to_position(range.start);
                     let end = text.offset_to_position(range.end.max(range.start));
                     let mut message = found.message.clone();
@@ -984,6 +994,51 @@ fn kind_order(kind: CodeActionKind) -> u8 {
     }
 }
 
+/// The parts of the ranges of diagnostics that the editor underlines, in the order of the text: where
+/// they overlap, the more severe one is on top, so an error is not hidden under the hint of unreachable
+/// code (NAV-5). The editor draws the one that comes later over the one before, and keeps them in the
+/// order of their starts, so the less severe one is cut around the more severe one instead. Each part is
+/// the index of its diagnostic and a range; an empty range stays as it is.
+pub(crate) fn by_severity(
+    ranges: &[Offsets<usize>],
+    severities: &[Severity],
+) -> Vec<(usize, Offsets<usize>)> {
+    let rank = |severity: Severity| match severity {
+        Severity::Error => 0,
+        Severity::Warning => 1,
+        Severity::Information => 2,
+        Severity::Hint => 3,
+    };
+    let mut order: Vec<usize> = (0..ranges.len()).collect();
+    order.sort_by_key(|&index| rank(severities[index]));
+    let mut taken: Vec<Offsets<usize>> = Vec::new();
+    let mut pieces = Vec::new();
+    for index in order {
+        let range = ranges[index].clone();
+        if range.is_empty() {
+            pieces.push((index, range));
+            continue;
+        }
+        let mut left = vec![range.clone()];
+        for above in &taken {
+            left = left
+                .into_iter()
+                .flat_map(|part| {
+                    let before = part.start..above.start.min(part.end);
+                    let after = above.end.max(part.start)..part.end;
+                    [before, after]
+                        .into_iter()
+                        .filter(|piece| !piece.is_empty())
+                })
+                .collect();
+        }
+        pieces.extend(left.into_iter().map(|piece| (index, piece)));
+        taken.push(range);
+    }
+    pieces.sort_by_key(|(index, range)| (range.start, range.end, *index));
+    pieces
+}
+
 fn severity_of(severity: Severity) -> DiagnosticSeverity {
     match severity {
         Severity::Error => DiagnosticSeverity::Error,
@@ -1072,4 +1127,30 @@ fn link(root: &str, place: &Location) -> Option<lsp_types::LocationLink> {
         target_range: range,
         target_selection_range: range,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// NAV-5: an error inside the hint of unreachable code, which covers the line, is drawn whole; the
+    /// hint is the parts around it. In the order of the text, whatever order the server said them in.
+    #[test]
+    fn nav5_an_error_is_over_a_hint_that_covers_it() {
+        let ranges = [0..30, 6..12, 40..44, 41..41];
+        let severities = [
+            Severity::Hint,
+            Severity::Error,
+            Severity::Warning,
+            Severity::Error,
+        ];
+        let pieces = by_severity(&ranges, &severities);
+        assert_eq!(
+            pieces,
+            [(0, 0..6), (1, 6..12), (0, 12..30), (2, 40..44), (3, 41..41)]
+        );
+        // A warning over an error does not cut it.
+        let pieces = by_severity(&[0..10, 2..4], &[Severity::Error, Severity::Warning]);
+        assert_eq!(pieces, [(0, 0..10)]);
+    }
 }

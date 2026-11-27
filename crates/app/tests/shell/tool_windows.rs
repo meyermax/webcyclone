@@ -559,3 +559,39 @@ fn rel1_the_service_works_without_a_window(cx: &mut TestAppContext) {
     let error = harness::result(error.unwrap(), cx).unwrap_err();
     assert_eq!(error.code, "editor.no-window");
 }
+
+/// `tool-windows.select` (PL-9, NAV-3, UI-2): the plugin selects a row far down a list, which is scrolled
+/// into sight; the focus stays where it is, and the plugin is not told what it did itself. A window of text
+/// and an unknown one are refused.
+#[gpui_kit::test]
+fn pl9_a_plugin_selects_a_row_and_it_is_in_sight(cx: &mut TestAppContext) {
+    let many: Vec<String> = (0..300).map(|number| format!("row{number}")).collect();
+    let prepare = move |sample: &sample::Sample| {
+        sample.set(LIST, TOP, Answer::Content(many.clone()));
+    };
+    let shell = harness::open(vec![list().into(), text().into()], prepare, cx);
+    shell.focus(LIST, cx);
+    shell.sample.take_log();
+    assert!(
+        !shell.rows(LIST, cx).contains(&"row250".to_owned()),
+        "out of sight"
+    );
+    shell.focus(TEXT, cx);
+    shell.service.select(LIST.into(), "row250".into()).unwrap();
+    shell.settle(cx);
+    assert!(shell.is_focused(TEXT, cx), "the focus stays");
+    shell.toggle(LIST, cx);
+    shell.settle(cx);
+    let row = shell.row(LIST, "row250", cx);
+    assert_eq!(row.selected(), Some(true));
+    assert!(row.visible(), "in sight");
+    assert_eq!(shell.sample.take_log(), [""; 0], "the plugin is not told");
+
+    let error = shell.service.select(TEXT.into(), "a".into()).unwrap_err();
+    assert_eq!(error.code, "tool-windows.wrong-content");
+    let error = shell
+        .service
+        .select("sample.unknown".into(), "a".into())
+        .unwrap_err();
+    assert_eq!(error.code, "tool-windows.unknown");
+}

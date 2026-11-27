@@ -22,6 +22,7 @@ pub use file_structure::{
 pub use plugin::{NavigationParts, plugin};
 pub use recent_files::{
     RECENT_FILES_ID, RECENT_FILES_NOTE_ID, RecentFile, RecentFiles, open_recent_files,
+    open_switcher,
 };
 
 /// Command that opens Recent Files.
@@ -31,6 +32,11 @@ pub const BACK: &str = "navigation.back";
 pub const FORWARD: &str = "navigation.forward";
 /// Command that opens File Structure for the document of the editor.
 pub const FILE_STRUCTURE: &str = "navigation.file-structure";
+/// Command that opens the Switcher: the open files, the one before the current one highlighted; again,
+/// the next one; letting Ctrl go opens it (UI-3).
+pub const SWITCHER: &str = "navigation.switcher";
+/// Command that opens the tab that was closed last, where its caret was (UI-3).
+pub const REOPEN_CLOSED_TAB: &str = "navigation.reopen-closed-tab";
 /// Command that shows and hides the window Structure.
 pub const TOGGLE_STRUCTURE: &str = "navigation.toggle-structure";
 /// The tool window Structure.
