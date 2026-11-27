@@ -2,6 +2,7 @@
 //! a file from another. Every function here waits for the disk: not for the thread that draws (AR-4).
 
 use std::{
+    convert::Infallible,
     fs, io,
     io::Write as _,
     path::{Path, PathBuf},
@@ -119,10 +120,29 @@ pub fn read_bytes(path: &Path, name: &str) -> Result<(Vec<u8>, Stamp), ApiError>
 ///
 /// The permissions of the old file stay. Returns the stamp of the new one.
 pub fn write(path: &Path, bytes: &[u8], name: &str) -> Result<Stamp, ApiError> {
-    write_file(path, bytes).map_err(|error| write_error(name, &error))
+    let written = write_if(path, bytes, name, |_| Ok::<(), Infallible>(()))?;
+    Ok(written.unwrap_or_else(|never| match never {}))
 }
 
-fn write_file(path: &Path, bytes: &[u8]) -> io::Result<Stamp> {
+/// Writes a file as [`write`] does, if `still` says that the file is the one the writer knows, right before
+/// the new content takes its place: after the temporary file is written. What is left between the look and
+/// the replacement is one call of the system. `still` gets the path that is written, the target of a link.
+///
+/// `Ok(Err(why))` when `still` says no: then nothing is written.
+pub fn write_if<T>(
+    path: &Path,
+    bytes: &[u8],
+    name: &str,
+    still: impl FnOnce(&Path) -> Result<(), T>,
+) -> Result<Result<Stamp, T>, ApiError> {
+    write_file(path, bytes, still).map_err(|error| write_error(name, &error))
+}
+
+fn write_file<T>(
+    path: &Path,
+    bytes: &[u8],
+    still: impl FnOnce(&Path) -> Result<(), T>,
+) -> io::Result<Result<Stamp, T>> {
     let is_link = fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_symlink());
     let target = match is_link {
         true => fs::canonicalize(path)?,
@@ -130,13 +150,16 @@ fn write_file(path: &Path, bytes: &[u8]) -> io::Result<Stamp> {
     };
     let existing = fs::metadata(&target).ok();
     if existing.as_ref().is_some_and(has_other_names) {
+        if let Err(why) = still(&target) {
+            return Ok(Err(why));
+        }
         let mut file = fs::OpenOptions::new()
             .write(true)
             .truncate(true)
             .open(&target)?;
         file.write_all(bytes)?;
         file.sync_all()?;
-        return stamp(&target);
+        return stamp(&target).map(Ok);
     }
     let temporary = temporary_path(&target);
     let written = (|| {
@@ -147,13 +170,113 @@ fn write_file(path: &Path, bytes: &[u8]) -> io::Result<Stamp> {
         }
         // Without it the new name may come before the content after a crash of the system.
         file.sync_all()?;
-        fs::rename(&temporary, &target)
+        if let Err(why) = still(&target) {
+            return Ok(Err(why));
+        }
+        fs::rename(&temporary, &target).map(Ok)
     })();
-    if let Err(error) = written {
-        let _ = fs::remove_file(&temporary);
-        return Err(error);
+    match written {
+        Ok(Ok(())) => stamp(&target).map(Ok),
+        Ok(Err(why)) => {
+            let _ = fs::remove_file(&temporary);
+            Ok(Err(why))
+        }
+        Err(error) => {
+            let _ = fs::remove_file(&temporary);
+            Err(error)
+        }
     }
-    stamp(&target)
+}
+
+/// What a file is now, next to what the one who asks knows of it.
+#[derive(Clone, Debug)]
+pub enum Now {
+    /// The stamp that is known: the content is taken for the same without reading it.
+    Same,
+    /// The bytes that are known, with another stamp: written again, or another file with the same bytes.
+    SameBytes(Stamp),
+    /// Another text.
+    Changed(ReadFile),
+    /// Something that cannot be read as a text: not a text any more, too big, not readable.
+    NotText(Unreadable),
+    /// There is no file.
+    Missing,
+}
+
+/// A file that is there but cannot be the text of a document.
+#[derive(Clone, Debug)]
+pub struct Unreadable {
+    /// Absent when the system did not tell it.
+    pub stamp: Option<Stamp>,
+    /// Of the bytes, when they could be read.
+    pub hash: Option<u64>,
+    pub error: ApiError,
+}
+
+/// Looks at a file. `known` is its stamp and the hash of its bytes as the one who asks knows them, `None`
+/// when that one knows that the file is gone. The bytes are read only when the stamp is another one.
+pub fn now(path: &Path, name: &str, known: Option<(Stamp, u64)>) -> Now {
+    let stamp = match stamp(path) {
+        Ok(stamp) => stamp,
+        Err(error) if is_missing(&error) => return Now::Missing,
+        Err(error) => {
+            let error = read_error(name, &error);
+            let unreadable = Unreadable {
+                stamp: None,
+                hash: None,
+                error,
+            };
+            return Now::NotText(unreadable);
+        }
+    };
+    if known.is_some_and(|(known, _)| known == stamp) {
+        return Now::Same;
+    }
+    let (bytes, stamp) = match read_bytes(path, name) {
+        Ok(read) => read,
+        Err(error) if error.code == ErrorCode::DocumentsNotFound.as_str() => return Now::Missing,
+        Err(error) => {
+            let stamp = Some(stamp);
+            let unreadable = Unreadable {
+                stamp,
+                hash: None,
+                error,
+            };
+            return Now::NotText(unreadable);
+        }
+    };
+    let hash = hash(&bytes);
+    if known.is_some_and(|(_, known)| known == hash) {
+        return Now::SameBytes(stamp);
+    }
+    match text_file::decode(&bytes) {
+        Ok(file) => Now::Changed(ReadFile { file, stamp, hash }),
+        Err(why) => Now::NotText(Unreadable {
+            stamp: Some(stamp),
+            hash: Some(hash),
+            error: not_text(name, why),
+        }),
+    }
+}
+
+/// For [`write_if`]: `Err` unless the file has these bytes.
+pub fn has_bytes(path: &Path, name: &str, bytes: &[u8]) -> Result<(), NotThose> {
+    let read = read_bytes(path, name);
+    match read.is_ok_and(|(read, _)| read == bytes) {
+        true => Ok(()),
+        false => Err(NotThose),
+    }
+}
+
+/// The file does not have the bytes it was expected to have.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NotThose;
+
+fn is_missing(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+    )
 }
 
 /// Whether a file name is one of the temporary files of [`write`]: the watcher leaves them out.
@@ -349,6 +472,75 @@ mod tests {
         assert_eq!(read.file.text, "a\nb");
         assert_eq!(read.hash, hash(b"a\r\nb"));
         assert_eq!(read.stamp, stamp(&text).unwrap());
+    }
+
+    #[test]
+    fn ed5_a_file_is_looked_at_next_to_what_is_known_of_it() {
+        let dir = directory();
+        let path = dir.path().join("a.ts");
+        fs::write(&path, "let a;").unwrap();
+        let read = read(&path, "a.ts").unwrap();
+        let known = Some((read.stamp, read.hash));
+        assert!(matches!(now(&path, "a.ts", known), Now::Same));
+        // The same bytes in another file.
+        fs::remove_file(&path).unwrap();
+        fs::write(&path, "let a;").unwrap();
+        assert!(
+            matches!(now(&path, "a.ts", known), Now::SameBytes(stamp) if stamp == self::stamp(&path).unwrap())
+        );
+        fs::write(&path, "let b;").unwrap();
+        let Now::Changed(changed) = now(&path, "a.ts", known) else {
+            panic!("another text");
+        };
+        assert_eq!(changed.file.text, "let b;");
+        assert_eq!(changed.stamp, stamp(&path).unwrap());
+        fs::write(&path, b"let caf\xe9;").unwrap();
+        let Now::NotText(unreadable) = now(&path, "a.ts", known) else {
+            panic!("not a text");
+        };
+        assert_eq!(unreadable.error.code, "documents.not-text");
+        assert_eq!(unreadable.stamp, Some(stamp(&path).unwrap()));
+        assert_eq!(unreadable.hash, Some(hash(b"let caf\xe9;")));
+        fs::remove_file(&path).unwrap();
+        assert!(matches!(now(&path, "a.ts", known), Now::Missing));
+        // Known to be gone, and there again.
+        fs::write(&path, "let a;").unwrap();
+        assert!(matches!(now(&path, "a.ts", None), Now::Changed(_)));
+    }
+
+    #[test]
+    fn ed5_a_write_that_finds_another_file_writes_nothing() {
+        let dir = directory();
+        let path = dir.path().join("main.ts");
+        fs::write(&path, "theirs").unwrap();
+        let refused = write_if(&path, b"mine", "main.ts", |target| {
+            assert_eq!(target, path, "the file that is written");
+            let temporary = fs::read_dir(dir.path()).unwrap().count();
+            assert_eq!(
+                temporary, 2,
+                "looked at after the temporary file is written"
+            );
+            Err("another file")
+        });
+        assert_eq!(refused.unwrap(), Err("another file"));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "theirs");
+        let names: Vec<_> = fs::read_dir(dir.path()).unwrap().flatten().collect();
+        assert_eq!(names.len(), 1, "no temporary file is left: {names:?}");
+        let written = write_if(&path, b"mine", "main.ts", |_| Ok::<(), ()>(()));
+        assert_eq!(written.unwrap(), Ok(stamp(&path).unwrap()));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "mine");
+
+        // In place, for a file with two names.
+        #[cfg(unix)]
+        {
+            let other = dir.path().join("other.ts");
+            fs::hard_link(&path, &other).unwrap();
+            let refused = write_if(&path, b"both", "main.ts", |_| Err(()));
+            assert_eq!(refused.unwrap(), Err(()));
+            assert_eq!(fs::read_to_string(&other).unwrap(), "mine");
+            assert!(has_bytes(&other, "other.ts", b"mine").is_ok());
+            assert_eq!(has_bytes(&other, "other.ts", b"both"), Err(NotThose));
+        }
     }
 
     #[test]

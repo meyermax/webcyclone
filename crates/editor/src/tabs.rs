@@ -40,7 +40,7 @@ use webcyclone_ui::{MainWindow, commands, editor_area::CurrentTab, status_bar::D
 
 use crate::{
     disk_news::{self, News, Question},
-    document::{Document, DocumentUpdate, OnDisk, Opened},
+    document::{Conflict, Document, DocumentUpdate, NotSaved, OnDisk, Opened},
     plugin::{
         CLOSE_OTHER_TABS, CLOSE_TAB, ForWindow, KEEP_CHANGES, PATH, RELOAD_FROM_DISK, SAVE,
         SAVE_ALL,
@@ -57,6 +57,9 @@ pub const DISCARD_CHANGES_ID: &str = "discard-changes";
 pub const KEEP_OPEN_ID: &str = "keep-open";
 /// Element id of the question whether to save a document that is closed; its label names the document.
 pub const CLOSE_QUESTION_ID: &str = "close-question";
+/// Element id of the line of that question that says why the document is asked about, when it is not only
+/// that the documents do not save themselves; its label is the line.
+pub const CLOSE_REASON_ID: &str = "close-reason";
 /// Element ids of the question before quitting, whose label names the documents, and of its buttons.
 pub const QUIT_QUESTION_ID: &str = "quit-question";
 pub const SAVE_AND_QUIT_ID: &str = "save-and-quit";
@@ -466,9 +469,11 @@ impl EditorTabs {
     }
 
     /// Closes the tab of a document. Its changes are saved if the documents save themselves, otherwise
-    /// the user is asked. The text of a file that is gone is never thrown away without a question.
+    /// the user is asked. The text of a file that is gone, or that changed on the disk, is never thrown
+    /// away or written over without a question; nor is one that cannot be written: then the user is asked
+    /// as without autosave, with the reason (ED-5).
     ///
-    /// `true` when the user is asked.
+    /// `true` when the user is asked now.
     pub fn close(
         &mut self,
         document: Entity<Document>,
@@ -486,39 +491,61 @@ impl EditorTabs {
             return false;
         }
         if self.services.autosaves(cx) && !is_deleted && !has_conflict {
-            self.save_and_close(document, window, cx);
+            self.save_and_close(document, false, window, cx);
             return false;
         }
-        self.ask_to_save(document, name, window, cx);
+        self.ask_to_save(document, name, None, window, cx);
         true
     }
 
+    /// `over`: the user said to save after a question, so the text is written over what the disk has.
+    /// What is not written is asked about, with why.
     fn save_and_close(
         &mut self,
         document: Entity<Document>,
+        over: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let saving = document.update(cx, |document, cx| document.save(cx));
+        let saving = document.update(cx, |document, cx| match over {
+            true => document.save_over(cx),
+            false => document.save(cx),
+        });
         cx.spawn_in(window, async move |this, cx| {
-            // What cannot be written stays open: the user is told why.
-            if saving.await {
-                let _ = this.update_in(cx, |this, window, cx| this.forget(&document, window, cx));
-            }
+            let saved = saving.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if !this.tabs.contains_key(&document.entity_id()) {
+                    return; // closed meanwhile
+                }
+                match saved {
+                    Ok(()) => this.forget(&document, window, cx),
+                    Err(why) => {
+                        let name = document.read(cx).name().to_owned();
+                        let refused = match why {
+                            NotSaved::Refused(why) => Some(why),
+                            NotSaved::Unseen => None,
+                        };
+                        this.ask_to_save(document, name, refused, window, cx);
+                    }
+                }
+            });
         })
         .detach();
     }
 
+    /// `refused`: why the last write failed, if it did.
     fn ask_to_save(
         &mut self,
         document: Entity<Document>,
         name: String,
+        refused: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let this = cx.weak_entity();
         let title = t!("close.title", name = name).into_owned();
         let question = t!("close.question").into_owned();
+        let reason = close_reason(document.read(cx), refused.as_deref());
         window.open_dialog(cx, move |dialog, _, _| {
             let button =
                 |id: &'static str, label: String| Button::new(id).label(label).tab_stop(false);
@@ -556,12 +583,23 @@ impl EditorTabs {
                             window.close_dialog(cx);
                             let (this, document) = &save;
                             let _ = this.update(cx, |this, cx| {
-                                this.save_and_close(document.clone(), window, cx);
+                                this.save_and_close(document.clone(), true, window, cx);
                                 this.close_next(window, cx);
                             });
                         }),
                 );
             let title = SharedString::from(title.clone());
+            let reason = reason.clone().map(|reason| {
+                let reason = SharedString::from(reason);
+                div()
+                    .id(CLOSE_REASON_ID)
+                    .aria_label(reason.clone())
+                    .test_support()
+                    .text_sm()
+                    .pb_2()
+                    .whitespace_normal()
+                    .child(reason)
+            });
             dialog
                 .title(
                     div()
@@ -570,6 +608,7 @@ impl EditorTabs {
                         .test_support()
                         .child(title),
                 )
+                .children(reason)
                 .child(div().text_sm().child(SharedString::from(question.clone())))
                 .footer(footer)
         });
@@ -596,8 +635,12 @@ impl EditorTabs {
 
     // Saving.
 
+    /// Save of the document in front. Its bar of the disk is in front too: saving it is the answer, and
+    /// the text is written over what the bar names, as with Keep Mine. What the disk got after that is
+    /// another conflict. Save All writes no document with a conflict: their bars may not be in view.
     fn save_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(document) = self.active() {
+            document.update(cx, |document, cx| document.keep_changes(cx));
             // ED-6: formatted first if the user wants it.
             crate::language::save(&document, window, cx).detach();
         }
@@ -633,43 +676,50 @@ impl EditorTabs {
     /// decision 0031). What the documents save themselves is saved first; the ones they do not — the
     /// documents save nothing by themselves, the file changed on the disk meanwhile, the file is gone —
     /// are asked about in one question: save them all, do not save them, or keep working. `quit` runs when
-    /// everything that has to be written is written; a write that fails keeps the application, and the
-    /// user is told why.
+    /// everything that has to be written is written. What is not written is asked about in the same
+    /// question, with why; "Do Not Save" quits without it.
     pub fn quit(&mut self, quit: Quit, window: &mut Window, cx: &mut Context<Self>) {
         if self.asks_to_quit {
             return; // the open question answers this one too
         }
         let (by_themselves, asked) = self.before_quitting(cx);
         if asked.is_empty() {
-            return self.save_then_quit(by_themselves, quit, cx);
+            return self.save_then_quit(by_themselves, false, quit, window, cx);
         }
+        let asked = asked.into_iter().map(|document| (document, None)).collect();
+        self.ask_to_quit(by_themselves, asked, quit, window, cx);
+    }
+
+    /// The question before quitting. `by_themselves` are written with any answer but "Cancel", `asked`
+    /// with "Save All", over what the disk has; with each of them why its last write failed, if it did.
+    fn ask_to_quit(
+        &mut self,
+        by_themselves: Vec<Entity<Document>>,
+        asked: Vec<(Entity<Document>, Option<String>)>,
+        quit: Quit,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.asks_to_quit = true;
         let names: Vec<String> = asked
             .iter()
-            .map(|document| {
-                let document = document.read(cx);
-                let name = document.name();
-                match (document.is_deleted(), document.has_conflict()) {
-                    (true, _) => t!("quit.deleted", name = name).into_owned(),
-                    (false, true) => t!("quit.conflict", name = name).into_owned(),
-                    (false, false) => name.to_owned(),
-                }
-            })
+            .map(|(document, refused)| quit_line(document.read(cx), refused.as_deref()))
             .collect();
         let listed = names.join("\n");
         let this = cx.weak_entity();
-        let everything: Vec<_> = by_themselves.iter().chain(&asked).cloned().collect();
+        let asked = asked.into_iter().map(|(document, _)| document);
+        let everything: Vec<_> = by_themselves.iter().cloned().chain(asked).collect();
         window.open_dialog(cx, move |dialog, _, _| {
             let button =
                 |id: &'static str, label: String| Button::new(id).label(label).tab_stop(false);
-            let answer = |documents: Vec<Entity<Document>>| {
+            let answer = |documents: Vec<Entity<Document>>, over: bool| {
                 let (this, quit) = (this.clone(), quit.clone());
                 move |_: &gpui_kit::ClickEvent, window: &mut Window, cx: &mut App| {
                     window.close_dialog(cx);
                     let documents = documents.clone();
                     let _ = this.update(cx, |this, cx| {
                         this.asks_to_quit = false;
-                        this.save_then_quit(documents, quit.clone(), cx);
+                        this.save_then_quit(documents, over, quit.clone(), window, cx);
                     });
                 }
             };
@@ -687,12 +737,12 @@ impl EditorTabs {
                 .child(
                     button(QUIT_WITHOUT_SAVING_ID, t!("quit.discard").into_owned())
                         .outline()
-                        .on_click(answer(by_themselves.clone())),
+                        .on_click(answer(by_themselves.clone(), false)),
                 )
                 .child(
                     button(SAVE_AND_QUIT_ID, t!("quit.save").into_owned())
                         .primary()
-                        .on_click(answer(everything.clone())),
+                        .on_click(answer(everything.clone(), true)),
                 );
             let question = SharedString::from(t!("quit.question").into_owned());
             let listed = SharedString::from(listed.clone());
@@ -730,12 +780,14 @@ impl EditorTabs {
         })
     }
 
-    /// Writes the documents and quits when all of them are written. Whatever cannot be written is told
-    /// by the document, and the application stays.
+    /// Writes the documents and quits when all of them are written; `over` as after "Save All", over what
+    /// the disk has. What is not written is asked about, with why: the failure is told by the document too.
     fn save_then_quit(
         &mut self,
         documents: Vec<Entity<Document>>,
+        over: bool,
         quit: Quit,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if documents.is_empty() {
@@ -743,17 +795,27 @@ impl EditorTabs {
         }
         let saving: Vec<_> = documents
             .iter()
-            .map(|document| document.update(cx, |document, cx| document.save(cx)))
+            .map(|document| {
+                document.update(cx, |document, cx| match over {
+                    true => document.save_over(cx),
+                    false => document.save(cx),
+                })
+            })
             .collect();
-        cx.spawn(async move |this, cx| {
-            let mut written = true;
-            for saving in saving {
-                written &= saving.await;
+        cx.spawn_in(window, async move |this, cx| {
+            let mut not_written = Vec::new();
+            for (document, saving) in documents.into_iter().zip(saving) {
+                match saving.await {
+                    Ok(()) => {}
+                    Err(NotSaved::Refused(why)) => not_written.push((document, Some(why))),
+                    Err(NotSaved::Unseen) => not_written.push((document, None)),
+                }
             }
             // Not when the application is gone meanwhile.
-            if written && this.upgrade().is_some() {
-                let _ = this.update(cx, |_, cx| quit(cx));
-            }
+            let _ = this.update_in(cx, |this, window, cx| match not_written.is_empty() {
+                true => quit(cx),
+                false => this.ask_to_quit(Vec::new(), not_written, quit, window, cx),
+            });
         })
         .detach();
     }
@@ -907,13 +969,23 @@ impl EditorTabs {
                     // Our own write, most likely: it is known when it ends.
                     self.check_later(document, window, cx);
                 } else if state.is_modified() {
-                    document.update(cx, |document, cx| document.set_conflict(read, cx));
+                    let conflict = Conflict::Changed(read);
+                    document.update(cx, |document, cx| document.set_conflict(conflict, cx));
                 } else if state.version() != asked {
                     self.check(document, Vec::new(), window, cx);
                 } else {
                     self.reload(&document, read, edits, window, cx);
                 }
             }
+            // Whether or not the text has changes: there is nothing to read again, and nothing may be
+            // written over it without the user.
+            News::NotText(unreadable) => match document.read(cx).is_saving() {
+                true => self.check_later(document, window, cx),
+                false => {
+                    let conflict = Conflict::NotText(unreadable);
+                    document.update(cx, |document, cx| document.set_conflict(conflict, cx));
+                }
+            },
         }
     }
 
@@ -982,7 +1054,8 @@ impl EditorTabs {
         let Some(document) = self.active() else {
             return;
         };
-        let known = document.update(cx, |document, cx| document.take_conflict(cx));
+        // The question stays until the text of the disk is there: it may not be a text.
+        let known = document.read(cx).conflict_read();
         let (file, name, text, version) = {
             let document = document.read(cx);
             let name = document.name().to_owned();
@@ -1012,7 +1085,8 @@ impl EditorTabs {
                     this.reload(&document, read, edits, window, cx);
                 } else {
                     // The user typed meanwhile: the question stays.
-                    document.update(cx, |document, cx| document.set_conflict(read, cx));
+                    let conflict = Conflict::Changed(read);
+                    document.update(cx, |document, cx| document.set_conflict(conflict, cx));
                 }
             });
         })
@@ -1181,11 +1255,12 @@ impl EditorTabs {
         cx.background_spawn(async move {
             let mut back = Vec::new();
             for change in on_disk {
-                let is_untouched = disk::read_bytes(&change.file, &change.path)
-                    .is_ok_and(|(bytes, _)| bytes == change.after);
+                // Looked at right before the file is replaced: a file changed since keeps the change.
+                let is_untouched =
+                    |file: &std::path::Path| disk::has_bytes(file, &change.path, &change.after);
                 let written =
-                    is_untouched && disk::write(&change.file, &change.before, &change.path).is_ok();
-                match written {
+                    disk::write_if(&change.file, &change.before, &change.path, is_untouched);
+                match matches!(written, Ok(Ok(_))) {
                     true => back.push(FileChange {
                         path: change.path,
                         kind: ChangeKind::Changed,
@@ -1218,6 +1293,40 @@ fn back(before: &Rope, edits: &[(Offsets<usize>, String)]) -> Vec<(Offsets<usize
         shift += new_text.len() as isize - offsets.len() as isize;
     }
     back
+}
+
+/// Why a document that is closed is asked about, besides that the documents do not save themselves.
+fn close_reason(document: &Document, refused: Option<&str>) -> Option<String> {
+    let reason = if let Some(why) = refused {
+        t!("close.refused", reason = why)
+    } else if document.is_deleted() {
+        t!("close.deleted")
+    } else if document.not_text().is_some() {
+        t!("close.not_text")
+    } else if document.has_conflict() {
+        t!("close.conflict")
+    } else {
+        return None;
+    };
+    Some(reason.into_owned())
+}
+
+/// A document in the question before quitting: its name, and why it is there besides that the documents
+/// do not save themselves.
+fn quit_line(document: &Document, refused: Option<&str>) -> String {
+    let name = document.name();
+    let line = if let Some(why) = refused {
+        t!("quit.refused", name = name, reason = why)
+    } else if document.is_deleted() {
+        t!("quit.deleted", name = name)
+    } else if document.not_text().is_some() {
+        t!("quit.not_text", name = name)
+    } else if document.has_conflict() {
+        t!("quit.conflict", name = name)
+    } else {
+        return name.to_owned();
+    };
+    line.into_owned()
 }
 
 fn left_as_they_are(left: &[String]) -> ApiError {

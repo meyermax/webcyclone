@@ -204,6 +204,11 @@ impl Desk {
         std::fs::read(self.path(name)).unwrap()
     }
 
+    /// What the disk has, as a text for the messages of the tests: other bytes are `\u{fffd}`.
+    pub fn disk_text(&self, name: &str) -> String {
+        String::from_utf8_lossy(&self.disk(name)).into_owned()
+    }
+
     /// Another program writes a file; the watcher sees it.
     pub fn write(&self, name: &str, bytes: &[u8], cx: &mut TestAppContext) {
         let path = self.path(name);
@@ -357,6 +362,14 @@ impl Desk {
     pub fn has_element(&self, id: &'static str, cx: &mut TestAppContext) -> bool {
         self.update(cx, |window, _| {
             window.try_find(SharedString::from(id)).is_some()
+        })
+    }
+
+    /// The label of an element, if it is there.
+    pub fn label(&self, id: &'static str, cx: &mut TestAppContext) -> Option<String> {
+        self.update(cx, |window, _| {
+            let element = window.try_find(SharedString::from(id))?;
+            Some(element.label().unwrap_or_default().to_owned())
         })
     }
 

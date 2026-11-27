@@ -34,6 +34,15 @@ index e0bbda8..1549043 100644
  //! A text input field that allows the user to enter text.
  //!
  //! Based on the `Input` example from the `gpui` crate.
+diff --git a/gpui-base/src/input/editor/display_map/display_map.rs b/gpui-base/src/input/editor/display_map/display_map.rs
+index 3bbe3db..766e0df 100644
+--- a/gpui-base/src/input/editor/display_map/display_map.rs
++++ b/gpui-base/src/input/editor/display_map/display_map.rs
+@@ -1,3 +1,4 @@
++// Changed by The WebCyclone Authors, see third_party/README.md.
+ /// DisplayMap: Public facade for Editor/Input display mapping.
+ ///
+ /// This combines WrapMap and FoldMap to provide a unified API:
 diff --git a/gpui-base/src/input/editor/display_map/fold_map.rs b/gpui-base/src/input/editor/display_map/fold_map.rs
 index 32c6b0a..4637c32 100644
 --- a/gpui-base/src/input/editor/display_map/fold_map.rs
@@ -43,6 +52,24 @@ index 32c6b0a..4637c32 100644
  /// FoldMap: Folding projection layer (Wrap rows → Display rows).
  ///
  /// This module manages code folding by:
+diff --git a/gpui-base/src/input/editor/display_map/text_wrapper.rs b/gpui-base/src/input/editor/display_map/text_wrapper.rs
+index 56c46c2..28a5dc8 100644
+--- a/gpui-base/src/input/editor/display_map/text_wrapper.rs
++++ b/gpui-base/src/input/editor/display_map/text_wrapper.rs
+@@ -1,3 +1,4 @@
++// Changed by The WebCyclone Authors, see third_party/README.md.
+ use super::inline_line::InputLine;
+ mod char_widths;
+ mod measurements;
+diff --git a/gpui-base/src/input/editor/display_map/wrap_map.rs b/gpui-base/src/input/editor/display_map/wrap_map.rs
+index d6e6907..afad7b2 100644
+--- a/gpui-base/src/input/editor/display_map/wrap_map.rs
++++ b/gpui-base/src/input/editor/display_map/wrap_map.rs
+@@ -1,3 +1,4 @@
++// Changed by The WebCyclone Authors, see third_party/README.md.
+ /// WrapMap: Soft-wrapping layer (Buffer → Wrap rows).
+ ///
+ /// This module wraps the existing TextWrapper and provides:
 diff --git a/gpui-base/src/input/editor/highlighting.rs b/gpui-base/src/input/editor/highlighting.rs
 index b4f52ae..59b596e 100644
 --- a/gpui-base/src/input/editor/highlighting.rs

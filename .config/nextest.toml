@@ -1,0 +1,17 @@
+# Limits of time of the tests (QA-1, docs/decisions/0027). A test that hangs is ended and fails the run, so
+# it does not keep scripts/ci.sh waiting, nor burn the processor after the run is gone. nextest starts every
+# test in a process group of its own and ends the whole group: SIGTERM, then SIGKILL after the grace
+# period. The processes a test starts (servers, programs) are in that group: the core does not move them out
+# of it.
+#
+# A test is called slow after one period and ended after `terminate-after` periods. The numbers leave room
+# for a busy machine: the longest tests of a run of ci.sh are named in docs/plans/stage-2/report-step-13-fixes-3.md.
+
+[profile.default]
+slow-timeout = { period = "60s", terminate-after = 3, grace-period = "10s" }
+
+# The acceptance scenario of stage 1 (crates/app/tests/application/scenario.rs) starts the application
+# hundreds of times in each of its tests; they take minutes when the run is busy.
+[[profile.default.overrides]]
+filter = 'binary(application) & test(/^scenario::/)'
+slow-timeout = { period = "120s", terminate-after = 5, grace-period = "10s" }

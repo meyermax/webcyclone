@@ -29,6 +29,24 @@ pub const OTHER_TEXT: &str = "// 🎉 праздник\r\nexport const x = <div/
 /// Where the downloaded package is in these tests.
 pub const DOWNLOADED: &str = "/downloads/typescript";
 
+/// `WEBCYCLONE_OFFLINE=1` runs the tests that download a package without the network on purpose: they say
+/// SKIPPED and pass. Without it a package that cannot be downloaded fails the test, with the reason, so that
+/// a green run of the real server and of the acceptance scenario of criterion 2 means that they ran (QA-1).
+pub const OFFLINE: &str = "WEBCYCLONE_OFFLINE";
+
+/// A package of a test that needs one cannot be downloaded: the test is skipped if that was said, else it
+/// fails here.
+pub fn cannot_download(what: &str, error: &ApiError) {
+    if std::env::var_os(OFFLINE).is_some_and(|value| value == "1") {
+        eprintln!("SKIPPED ({OFFLINE}=1): {what} cannot be downloaded: {error}");
+        return;
+    }
+    panic!(
+        "{what} cannot be downloaded: {error}. The test needs the network once (the package is kept in \
+         target/tmp/lsp-downloads); to run without it on purpose, set {OFFLINE}=1"
+    );
+}
+
 pub fn platform() -> &'static str {
     lsp::platform().expect("TypeScript has a package for this platform")
 }

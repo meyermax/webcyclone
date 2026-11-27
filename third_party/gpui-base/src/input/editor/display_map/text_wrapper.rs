@@ -1,3 +1,4 @@
+// Changed by The WebCyclone Authors, see third_party/README.md.
 use super::inline_line::InputLine;
 mod char_widths;
 mod measurements;
@@ -501,6 +502,10 @@ impl<'a> sum_tree::Dimension<'a, LineSummary> for WrapRows {
     }
 }
 
+/// Edits of one change at most this many rows apart are wrapped again as one span
+/// ([`TextWrapper::update_steps`]).
+const JOINED_ROWS: usize = 8;
+
 /// Used to prepare the text with soft wrap to be get lines to displayed in the Editor.
 ///
 /// After use lines to calculate the scroll size of the Editor.
@@ -768,6 +773,38 @@ impl TextWrapper {
         self.update_wrapped(changed_text, range, new_text, Reuse::Nothing, cx);
     }
 
+    /// [`Self::update`] for the edits of one change, made from the last one up, each with the text
+    /// after it. Edits a few rows apart are one span: its rows are wrapped again and put in place
+    /// once, which costs less than a splice of the rows for each edit.
+    pub(crate) fn update_steps(&mut self, steps: &[(Rope, Range<usize>, Rope)], cx: &mut App) {
+        // Ranges of the text before the change, each with the text after its edits and the length
+        // of what the range has become.
+        let mut spans: Vec<(&Rope, Range<usize>, usize)> = Vec::with_capacity(steps.len());
+        let mut span_row = usize::MAX;
+        for (text, range, new_text) in steps {
+            let end_row = self.text.offset_to_point(range.end).row;
+            let near = span_row.saturating_sub(end_row) <= JOINED_ROWS;
+            match spans.last_mut().filter(|_| near) {
+                Some((span_text, span, len)) => {
+                    *len += span.start - range.end + new_text.len();
+                    *span_text = text;
+                    span.start = range.start;
+                }
+                None => spans.push((text, range.clone(), new_text.len())),
+            }
+            span_row = self.text.offset_to_point(range.start).row;
+        }
+        let spans: Vec<_> = spans
+            .into_iter()
+            .map(|(text, span, len)| {
+                let new_text = Rope::from(text.slice(span.start..span.start + len));
+                (text, span, new_text)
+            })
+            .collect();
+        let steps = spans.iter().map(|(text, span, new_text)| (*text, span, new_text));
+        self.update_wrapped_steps(steps, Reuse::Nothing, cx);
+    }
+
     fn update_wrapped(
         &mut self,
         changed_text: &Rope,
@@ -792,6 +829,17 @@ impl TextWrapper {
         reuse: Reuse,
         cx: &mut App,
     ) {
+        let steps = edits.iter().map(|(range, new_text)| (changed_text, range, new_text));
+        self.update_wrapped_steps(steps, reuse, cx);
+    }
+
+    fn update_wrapped_steps<'a>(
+        &mut self,
+        steps: impl ExactSizeIterator<Item = (&'a Rope, &'a Range<usize>, &'a Rope)>,
+        reuse: Reuse,
+        cx: &mut App,
+    ) {
+        let edits = steps;
         debug_assert!(reuse != Reuse::Widths || edits.len() == 1);
         let mut line_wrapper = cx
             .text_system()
@@ -912,7 +960,7 @@ impl TextWrapper {
                     .collect(),
             )
         };
-        for (range, new_text) in edits {
+        for (changed_text, range, new_text) in edits {
             self.update_lines(
                 changed_text,
                 range,

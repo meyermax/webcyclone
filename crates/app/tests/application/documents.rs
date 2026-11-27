@@ -225,7 +225,8 @@ fn ed5_save_all_writes_everything_and_quits(cx: &mut TestAppContext) {
     }
 }
 
-/// A write that fails keeps the application: the user is told, nothing is lost, a later quit works.
+/// A write that fails keeps the application and asks, as without autosave, with why (ED-5): the user is told,
+/// nothing is lost, "Save All" writes when the disk lets it.
 #[gpui_kit::test]
 fn ed5_quitting_stays_when_a_document_cannot_be_written(cx: &mut TestAppContext) {
     use std::os::unix::fs::PermissionsExt as _;
@@ -247,7 +248,13 @@ fn ed5_quitting_stays_when_a_document_cannot_be_written(cx: &mut TestAppContext)
         if let Some(answer) = answer {
             running.click(answer);
         }
+        let listed = running.quit_question();
         std::fs::set_permissions(&directory, permissions(0o755)).unwrap();
+        let listed = listed.unwrap_or_else(|| panic!("{answer:?}: the question"));
+        assert!(
+            listed.starts_with("src/main.ts (the file cannot be written: "),
+            "{answer:?}: {listed}"
+        );
         assert_eq!(running.quits.get(), 0, "{answer:?}: the application stays");
         let messages = running.messages();
         assert!(
@@ -260,10 +267,7 @@ fn ed5_quitting_stays_when_a_document_cannot_be_written(cx: &mut TestAppContext)
             "nothing is lost"
         );
         // The disk lets it now.
-        running.quit();
-        if let Some(answer) = answer {
-            running.click(answer);
-        }
+        running.click(SAVE_AND_QUIT_ID);
         assert_eq!(running.quits.get(), 1, "{answer:?}");
         let at_quit = running.file_at_quit.borrow().clone();
         assert_eq!(at_quit.as_deref(), Some("// mine\nlet a;\n"), "{answer:?}");

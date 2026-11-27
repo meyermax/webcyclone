@@ -904,7 +904,11 @@ impl Assist {
 
 /// Save and Save All (ED-6): with the setting `editor.format-on-save` the document is formatted first, for
 /// at most [`FORMAT_ON_SAVE_LIMIT`]; then it is saved with what there is. Typing goes on meanwhile (AR-4).
-pub(crate) fn save(document: &Entity<Document>, window: &mut Window, cx: &mut App) -> Task<bool> {
+pub(crate) fn save(
+    document: &Entity<Document>,
+    window: &mut Window,
+    cx: &mut App,
+) -> crate::document::Saving {
     let formats = {
         let settings = &document.read(cx).services().settings;
         use webcyclone_core::api::settings::Settings as _;
@@ -925,7 +929,9 @@ pub(crate) fn save(document: &Entity<Document>, window: &mut Window, cx: &mut Ap
         first(formatting, limit).await;
         match document.update(cx, |document, cx| document.save(cx)) {
             Ok(saved) => saved.await,
-            Err(_) => false,
+            Err(_) => Err(crate::document::NotSaved::Refused(
+                "the document is closed".into(),
+            )),
         }
     })
 }

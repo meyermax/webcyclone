@@ -26,7 +26,8 @@ export function приветствовать(имя: string, раз: number): st
 }\n";
 const B_TEXT: &str = "const s = \"👩‍👩‍👧 семья\"; const длина = s.length;\n";
 
-/// The package of the pinned version in the cache of the tests; `None` without the network.
+/// The package of the pinned version in the cache of the tests; `None` without the network, if that is said
+/// (`support::OFFLINE`).
 fn package() -> Option<std::path::PathBuf> {
     let registry = Registry::new();
     let host_less = lsp::package_url().zip(lsp::package_sha512())?;
@@ -44,10 +45,8 @@ fn package() -> Option<std::path::PathBuf> {
     match wait(downloads.fetch("cache.package".into())) {
         Ok(directory) => Some(Path::new(&directory).join("package")),
         Err(error) if error.code == "downloads.failed" => {
-            eprintln!(
-                "SKIPPED: TypeScript {} cannot be downloaded: {error}",
-                lsp::PINNED
-            );
+            let what = format!("TypeScript {}", lsp::PINNED);
+            crate::support::cannot_download(&what, &error);
             None
         }
         Err(error) => panic!("{error}"),

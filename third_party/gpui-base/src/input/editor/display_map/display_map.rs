@@ -1,3 +1,4 @@
+// Changed by The WebCyclone Authors, see third_party/README.md.
 /// DisplayMap: Public facade for Editor/Input display mapping.
 ///
 /// This combines WrapMap and FoldMap to provide a unified API:
@@ -239,6 +240,13 @@ impl DisplayMap {
     ) {
         self.wrap_map
             .on_text_changed(changed_text, range, new_text, cx);
+        self.rebuild_fold_projection();
+    }
+
+    /// [`Self::on_text_changed`] for the edits of one change, in the order they were made, each
+    /// with the text after it: the rows are wrapped with one setup and the folds are projected once.
+    pub fn on_text_changed_steps(&mut self, steps: &[(Rope, Range<usize>, Rope)], cx: &mut App) {
+        self.wrap_map.on_text_changed_steps(steps, cx);
         self.rebuild_fold_projection();
     }
 

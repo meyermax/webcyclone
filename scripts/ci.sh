@@ -30,6 +30,12 @@ esac
 # comparing it, and pass.
 unset WEBCYCLONE_UPDATE_PLUGIN_API
 
+# The tests of the real language server and the acceptance scenario of criterion 2 of stage 2 download
+# TypeScript once (into target/tmp/lsp-downloads) and fail when it cannot be downloaded. A run without the
+# network on purpose: WEBCYCLONE_OFFLINE=1 sh scripts/ci.sh; they say SKIPPED and pass, and so does the run,
+# with a line about it at the end.
+offline=${WEBCYCLONE_OFFLINE:-}
+
 times=
 step() {
     step_name=$1
@@ -89,7 +95,11 @@ tests() {
         echo "cargo-nextest is not installed: cargo install cargo-nextest --locked" >&2
         return 1
     fi
-    cargo nextest run --workspace --locked
+    if ! cargo nextest run --workspace --locked; then
+        echo "ci.sh: tests failed, see the lines FAIL and TIMEOUT above. TIMEOUT is a test that ran past its" \
+            "limit (.config/nextest.toml) and was ended together with the processes it started" >&2
+        return 1
+    fi
 }
 step "tests" tests
 step "tests of the documentation" cargo test --workspace --doc --locked
@@ -134,5 +144,8 @@ fi
 printf '\n%s' "$times"
 if [ "$benchmark" = no ]; then
     printf 'not run  benchmark (QA-1): scripts/ci.sh --benchmark\n'
+fi
+if [ "$offline" = 1 ]; then
+    printf 'WEBCYCLONE_OFFLINE=1: a test whose package could not be downloaded is skipped, SKIPPED in its output\n'
 fi
 printf '\nci.sh: all steps passed\n'

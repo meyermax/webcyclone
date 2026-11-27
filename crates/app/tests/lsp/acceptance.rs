@@ -64,7 +64,8 @@ console.log(\"😀\", приветствовать(s), приветствие, �
 const C_TEXT: &str = "import { приветствовать } from \"./a\";\n\
 export const ещё = приветствовать(\"ещё 😀\");\n";
 
-/// A package of npm in the cache of the tests; `None` without the network.
+/// A package of npm in the cache of the tests; `None` without the network, if that is said
+/// (`support::OFFLINE`).
 fn download(id: &str, url: String, sha512: &str) -> Option<PathBuf> {
     let registry = Registry::new();
     let download = Download {
@@ -81,7 +82,7 @@ fn download(id: &str, url: String, sha512: &str) -> Option<PathBuf> {
     match wait(downloads.fetch(id.into())) {
         Ok(directory) => Some(Path::new(&directory).join("package")),
         Err(error) if error.code == "downloads.failed" => {
-            eprintln!("SKIPPED: {id} cannot be downloaded: {error}");
+            crate::support::cannot_download(id, &error);
             None
         }
         Err(error) => panic!("{error}"),

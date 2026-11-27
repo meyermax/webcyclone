@@ -51,7 +51,7 @@ enum Project {
 }
 
 impl Real {
-    /// `None` without the network: the reason is printed.
+    /// `None` without the network, if that is said: the reason is printed.
     fn new(project: Project) -> Option<Self> {
         let runtime: Arc<dyn Runtime> = Pool::new(4);
         let test = TestHost::new(runtime.clone());
@@ -96,15 +96,14 @@ impl Real {
         Some(real)
     }
 
-    /// The package of the pinned version, downloaded with its checksum; `None` without the network.
+    /// The package of the pinned version, downloaded with its checksum; `None` without the network, if
+    /// that is said (`support::OFFLINE`).
     fn package(&self) -> Option<PathBuf> {
         match wait(self.downloads.fetch("lsp.package".into())) {
             Ok(directory) => Some(PathBuf::from(directory).join("package")),
             Err(error) if error.code == "downloads.failed" => {
-                eprintln!(
-                    "SKIPPED: TypeScript {} cannot be downloaded: {error}",
-                    lsp::PINNED
-                );
+                let what = format!("TypeScript {}", lsp::PINNED);
+                crate::support::cannot_download(&what, &error);
                 None
             }
             Err(error) => panic!("{error}"),

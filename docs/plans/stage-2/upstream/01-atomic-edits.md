@@ -49,9 +49,16 @@ impl EditorState {
 - `replay_history` replays a transaction whose changes were one batch as one batch (`batch_edits`). Then undo and
   redo, of typing with several cursors too, are one parse and one event.
 - `replace_text_in_ranges` reads the fold candidates once for the span of the batch.
+- It wraps the rows of a batch once, too. Upstream wraps the rows of every edit and splices them into the tree of
+  rows, then projects the folds again, one edit after another. Edits of a batch at most 8 rows apart are one span now:
+  `DisplayMap::on_text_changed_steps` takes the edits with the text after each of them, `TextWrapper::update_steps`
+  joins them into spans and wraps each span once, with one setup of the measuring; the folds are projected once.
 
 With it 1000 edits of 5 thousand lines take 19 ms, their undo 22 ms; 10 000 edits of 104 thousand lines take 0.19 s
-and 0.18 s.
+and 0.18 s. Replace all of 99 000 matches in 100 thousand lines took 1.0 s, its undo and redo too, and takes 0.45 s with
+the wrapping once (optimized build, the editor of an application, 2026-11-27); what is left is the per-edit work of the
+syntax tree and the rope. A batch that adds a line to each of 2000 folded functions took 4.5 s in a debug build and
+takes 42 ms.
 
 `apply_lsp_edits` could be built on it. The patch does not change it: positions are still counted in characters there and not in UTF-16
 code units, which is a separate question.

@@ -5,7 +5,13 @@
 //! document keeps the version, the snapshot that plugins read, what the file on the disk is like and
 //! whether the text is the one on the disk.
 
-use std::{cmp::Reverse, ops::Range as Offsets, path::PathBuf, rc::Rc, sync::Arc};
+use std::{
+    cmp::Reverse,
+    ops::Range as Offsets,
+    path::{Path, PathBuf},
+    rc::Rc,
+    sync::Arc,
+};
 
 use gpui_kit::{
     AppContext as _, Context, Entity, EntityInputHandler as _, EventEmitter, SharedString,
@@ -19,7 +25,7 @@ use webcyclone_core::{
         text::{Position, TextEdit},
     },
     documents::{
-        OpenDocument, ReadFile, Stamp, disk,
+        Now, OpenDocument, ReadFile, Stamp, Unreadable, disk,
         editorconfig::Indent,
         text_file::{self, Encoding, LineBreak},
     },
@@ -75,6 +81,42 @@ pub(crate) enum OnDisk {
     Deleted,
 }
 
+impl OnDisk {
+    /// For [`disk::now`].
+    pub(crate) fn known(self) -> Option<(Stamp, u64)> {
+        match self {
+            Self::File { stamp, hash } => Some((stamp, hash)),
+            Self::Deleted => None,
+        }
+    }
+}
+
+/// What the disk has that the document did not know, while the user decides about it.
+#[derive(Clone, Debug)]
+pub(crate) enum Conflict {
+    /// Another text: Take from the Disk reads it.
+    Changed(ReadFile),
+    /// What cannot be read as a text any more.
+    NotText(Unreadable),
+}
+
+/// Why a document was not written (ED-5).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum NotSaved {
+    /// The disk has what the document did not know: the document has a conflict now, or knows that the
+    /// file is gone. Nothing is written over it.
+    Unseen,
+    /// The disk refused it: why. The user is told.
+    Refused(String),
+}
+
+/// How a save ends.
+pub(crate) type Saving = Task<Result<(), NotSaved>>;
+
+/// What the background write did: the stamp and the hash of the file and the text it has; or what the
+/// disk had instead of the file the document knew; or why the disk refused.
+type Written = Result<Result<(Stamp, u64, Rope), Box<Now>>, ApiError>;
+
 pub struct Document {
     services: Rc<Services>,
     name: String,
@@ -92,8 +134,8 @@ pub struct Document {
     saved: Rope,
     saved_version: u32,
     is_modified: bool,
-    /// What the disk has now, while the text has changes the user has to decide about.
-    conflict: Option<ReadFile>,
+    /// What the disk has now that the document did not know, while the user has to decide about it.
+    conflict: Option<Conflict>,
     /// Edits made from code whose events of the editor are told already.
     told: usize,
     /// The user pressed undo: the next change takes something back.
@@ -101,7 +143,7 @@ pub struct Document {
     is_saving: bool,
     save_again: bool,
     /// Who waits for the next save.
-    waiting: Vec<async_channel::Sender<bool>>,
+    waiting: Vec<async_channel::Sender<Result<(), NotSaved>>>,
     _subscriptions: [Subscription; 3],
 }
 
@@ -218,9 +260,26 @@ impl Document {
         self.is_modified
     }
 
-    /// Whether the file changed on the disk while the text had changes of the user.
+    /// Whether the disk has what the document did not know and the user has to decide about: the file
+    /// changed while the text had changes of the user, or it cannot be read as a text any more.
     pub fn has_conflict(&self) -> bool {
         self.conflict.is_some()
+    }
+
+    /// Why the file cannot be read as a text any more, when that is the conflict.
+    pub fn not_text(&self) -> Option<&str> {
+        match &self.conflict {
+            Some(Conflict::NotText(unreadable)) => Some(&unreadable.error.message),
+            Some(Conflict::Changed(_)) | None => None,
+        }
+    }
+
+    /// The text of the disk the conflict is about, if there is one.
+    pub(crate) fn conflict_read(&self) -> Option<ReadFile> {
+        match &self.conflict {
+            Some(Conflict::Changed(read)) => Some(read.clone()),
+            Some(Conflict::NotText(_)) | None => None,
+        }
     }
 
     pub fn is_deleted(&self) -> bool {
@@ -483,27 +542,28 @@ impl Document {
         Ok(change)
     }
 
-    /// The disk has another text while this one has changes of the user.
-    pub(crate) fn set_conflict(&mut self, read: ReadFile, cx: &mut Context<Self>) {
-        self.conflict = Some(read);
+    /// The disk has what the document did not know: another text while this one has changes of the user,
+    /// or something that is not a text.
+    pub(crate) fn set_conflict(&mut self, conflict: Conflict, cx: &mut Context<Self>) {
+        self.conflict = Some(conflict);
         cx.notify();
     }
 
-    pub(crate) fn take_conflict(&mut self, cx: &mut Context<Self>) -> Option<ReadFile> {
-        let conflict = self.conflict.take();
-        cx.notify();
-        conflict
-    }
-
-    /// The user keeps the text: saving writes it over what the disk has.
+    /// The user keeps the text: saving writes it over what the disk has, the one the conflict is about.
+    /// What the disk gets after that is a conflict again.
     pub(crate) fn keep_changes(&mut self, cx: &mut Context<Self>) {
-        if let Some(read) = self.conflict.take() {
-            self.on_disk = OnDisk::File {
-                stamp: read.stamp,
-                hash: read.hash,
-            };
-            cx.notify();
+        let known = match self.conflict.take() {
+            Some(Conflict::Changed(read)) => Some((read.stamp, read.hash)),
+            // Without the bytes only the stamp tells the file.
+            Some(Conflict::NotText(unreadable)) => unreadable
+                .stamp
+                .map(|stamp| (stamp, unreadable.hash.unwrap_or_default())),
+            None => None,
+        };
+        if let Some((stamp, hash)) = known {
+            self.on_disk = OnDisk::File { stamp, hash };
         }
+        cx.notify();
     }
 
     /// The file is gone from the disk.
@@ -515,11 +575,13 @@ impl Document {
         cx.notify();
     }
 
-    /// The disk has the same content with another stamp: written again by somebody, or by us.
+    /// The disk has the content the document knows, with another stamp: written again by somebody, or by
+    /// us. Whatever the disk had meanwhile is gone: there is nothing to decide about.
     pub(crate) fn set_stamp(&mut self, stamp: Stamp, cx: &mut Context<Self>) {
         if let OnDisk::File { hash, .. } = self.on_disk {
             self.on_disk = OnDisk::File { stamp, hash };
         }
+        self.conflict = None;
         cx.notify();
     }
 
@@ -565,9 +627,14 @@ impl Document {
         changed
     }
 
-    /// Writes the text to the disk in the background. The task ends when it is written, with whether it
-    /// was; the error is shown to the user. Nothing is written when the text is the one on the disk.
-    pub(crate) fn save(&mut self, cx: &mut Context<Self>) -> Task<bool> {
+    /// Writes the text to the disk in the background. The task ends when it is written, or why it was not;
+    /// a failure is shown to the user. Nothing is written when the text is the one on the disk.
+    ///
+    /// The file is looked at right before it is replaced (ED-5): when the disk has what the document did
+    /// not know — another text, something that is not a text, no file where the document knows one — it is
+    /// not written, and the document has a conflict, or is deleted, as when the watcher tells it. The user
+    /// writes over it with Keep Mine, or with [`Self::save_over`] after a question.
+    pub(crate) fn save(&mut self, cx: &mut Context<Self>) -> Saving {
         let (answer, answers) = async_channel::bounded(1);
         self.waiting.push(answer);
         match self.is_saving {
@@ -575,14 +642,23 @@ impl Document {
             true => self.save_again = true,
             false => self.start_saving(cx),
         }
-        cx.spawn(async move |_, _| answers.recv().await.unwrap_or(false))
+        cx.spawn(async move |_, _| {
+            let gone = NotSaved::Refused("the document is closed".into());
+            answers.recv().await.unwrap_or(Err(gone))
+        })
+    }
+
+    /// Saves over what the disk has now, as the user said after a question: Keep Mine, then save.
+    pub(crate) fn save_over(&mut self, cx: &mut Context<Self>) -> Saving {
+        self.keep_changes(cx);
+        self.save(cx)
     }
 
     fn start_saving(&mut self, cx: &mut Context<Self>) {
         let waiting = std::mem::take(&mut self.waiting);
         if !self.is_modified {
             for answer in waiting {
-                let _ = answer.try_send(true);
+                let _ = answer.try_send(Ok(()));
             }
             return;
         }
@@ -590,19 +666,28 @@ impl Document {
         let text = self.text.clone();
         let version = self.version;
         let format = self.format;
+        let known = self.on_disk.known();
         let (file, name) = (self.file.clone(), self.name.clone());
         let writing = cx.background_spawn(async move {
             let bytes = text_file::encode(&text.to_string(), format.encoding, format.line_break);
             let hash = disk::hash(&bytes);
-            disk::write(&file, &bytes, &name).map(|stamp| (stamp, hash, text))
+            let still = |target: &Path| match disk::now(target, &name, known) {
+                Now::Same | Now::SameBytes(_) => Ok(()),
+                // A file the document knows is gone is written again.
+                Now::Missing if known.is_none() => Ok(()),
+                now => Err(Box::new(now)),
+            };
+            let written = disk::write_if(&file, &bytes, &name, still)?;
+            Ok(written.map(|stamp| (stamp, hash, text)))
         });
         cx.spawn(async move |this, cx| {
             let written = writing.await;
             let saved = this.update(cx, |this, cx| this.saved(written, version, cx));
-            let saved = saved.unwrap_or(false);
+            let saved =
+                saved.unwrap_or_else(|_| Err(NotSaved::Refused("the document is closed".into())));
             for answer in waiting {
                 // Nobody may be waiting.
-                let _ = answer.try_send(saved);
+                let _ = answer.try_send(saved.clone());
             }
         })
         .detach();
@@ -610,13 +695,13 @@ impl Document {
 
     fn saved(
         &mut self,
-        written: Result<(Stamp, u64, Rope), ApiError>,
+        written: Written,
         version: u32,
         cx: &mut Context<Self>,
-    ) -> bool {
+    ) -> Result<(), NotSaved> {
         self.is_saving = false;
         let saved = match written {
-            Ok((stamp, hash, text)) => {
+            Ok(Ok((stamp, hash, text))) => {
                 self.on_disk = OnDisk::File { stamp, hash };
                 self.conflict = None;
                 self.saved = text;
@@ -627,11 +712,16 @@ impl Document {
                 record.version = version;
                 self.services
                     .tell(self.language, DocumentEvent::Saved(record));
-                true
+                Ok(())
+            }
+            Ok(Err(now)) => {
+                self.learn(*now, cx);
+                Err(NotSaved::Unseen)
             }
             Err(error) => {
+                let why = error.message.clone();
                 self.services.messages.command_failed(error);
-                false
+                Err(NotSaved::Refused(why))
             }
         };
         if std::mem::take(&mut self.save_again) {
@@ -639,6 +729,17 @@ impl Document {
         }
         cx.notify();
         saved
+    }
+
+    /// What a save found on the disk instead of the file the document knew.
+    fn learn(&mut self, now: Now, cx: &mut Context<Self>) {
+        match now {
+            Now::Changed(read) => self.set_conflict(Conflict::Changed(read), cx),
+            Now::NotText(unreadable) => self.set_conflict(Conflict::NotText(unreadable), cx),
+            Now::Missing => self.set_deleted(cx),
+            // Written over: never refused.
+            Now::Same | Now::SameBytes(_) => {}
+        }
     }
 }
 

@@ -4629,6 +4629,8 @@ impl<M: InputModeKind> InputBaseState<M> {
         if !accumulate_replay_edits {
             self.last_input_edits.clear();
         }
+        // The rows of a batch are wrapped again once, after its edits.
+        let mut wrap_steps = Vec::new();
         for (range, new_text) in &sorted {
             let old_text = self.text.clone();
             self.mode.adjust_auto_closed_pair(range, new_text.len());
@@ -4650,8 +4652,12 @@ impl<M: InputModeKind> InputBaseState<M> {
             if *range == (0..old_text.len()) {
                 self.adopt_gutter_wrap_width(&old_text, window);
             }
-            self.display_map
-                .on_text_changed(&self.text, range, &Rope::from(*new_text), cx);
+            if group {
+                wrap_steps.push((self.text.clone(), range.clone(), Rope::from(*new_text)));
+            } else {
+                self.display_map
+                    .on_text_changed(&self.text, range, &Rope::from(*new_text), cx);
+            }
 
             let edit = super::mode::replacement_input_edit(&old_text, &self.text, range, new_text);
             if self.emit_events || self.replaying_history {
@@ -4681,6 +4687,7 @@ impl<M: InputModeKind> InputBaseState<M> {
         }
 
         if group {
+            self.display_map.on_text_changed_steps(&wrap_steps, cx);
             self.mode
                 .update_highlighter_batch::<M>(&highlighter_edits, window, cx);
 
