@@ -231,9 +231,15 @@ impl Lsp {
         place: Place,
         target: Target,
     ) -> Result<Vec<Location>, ApiError> {
+        // The usages and the implementations are in the whole project, also in a package where nothing is
+        // open. Every question waits for a server that is starting: before it said hello, a jump right
+        // after the first file opened was told that the server does not run (NAV-3).
         let _held = match target {
-            Target::Usages => self.load_projects().await?,
-            _ => None,
+            Target::Usages | Target::Implementation => self.load_projects().await?,
+            Target::Declaration | Target::TypeDefinition => {
+                self.server().await?;
+                None
+            }
         };
         let Place { document, position } = &place;
         let path = document.path.clone();

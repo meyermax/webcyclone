@@ -886,7 +886,9 @@ impl Render for EditorTab {
         // NAV-2: the completion list, the signature and the hover of the language providers. Their keys
         // are the ones of the text, not of the fields of the panels above it.
         let assist = crate::language::assist(&self.document, window, cx);
-        let text = crate::language::keys(div().id(EDITOR_TEXT_ID), &assist)
+        let text = crate::language::keys(div().id(EDITOR_TEXT_ID), &assist);
+        // Cmd+click and Cmd+Alt+click are the commands of their keys (NAV-3, docs/decisions/0016).
+        let text = crate::language::clicks(text, &assist)
             .test_support()
             .flex_1()
             .min_h_0()

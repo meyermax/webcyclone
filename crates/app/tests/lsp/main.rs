@@ -14,6 +14,7 @@ mod launched;
 mod locate;
 mod navigation;
 mod on_disk;
+mod places;
 mod protocol;
 mod real;
 mod scenario;

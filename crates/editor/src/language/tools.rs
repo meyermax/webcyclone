@@ -4,7 +4,10 @@
 //! no key waits for a provider (AR-4): a question is a task, a new one or Escape drops it. Decisions:
 //! `docs/decisions/0033`.
 
-use std::{cell::RefCell, ops::Range as Offsets, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    ops::Range as Offsets,
+};
 
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, Focusable as _, HighlightStyle,
@@ -21,11 +24,15 @@ use gpui_kit::{
     px,
 };
 use rust_i18n::t;
-use webcyclone_core::api::{
-    diagnostics::{DiagnosticTag, Severity},
-    documents::{Document as DocumentRecord, DocumentEvent, Documents as _},
-    languages::{CodeAction, CodeActionKind, Location, RenameAnswer, RenameCheck, Target},
-    text::{Position, Range},
+use webcyclone_core::{
+    Answer,
+    api::{
+        diagnostics::{DiagnosticTag, Severity},
+        documents::{Document as DocumentRecord, DocumentEvent, Documents as _},
+        errors::ApiError,
+        languages::{CodeAction, CodeActionKind, Location, RenameAnswer, RenameCheck, Target},
+        text::{Position, Range},
+    },
 };
 
 use super::{
@@ -41,6 +48,12 @@ pub const NOTE_ID: &str = "language-note";
 
 /// How long a save waits for the formatting before it writes what there is (AR-4).
 pub(crate) const FORMAT_ON_SAVE_LIMIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// How long a question about places goes without a word: then the note says it waits (NAV-3).
+pub(crate) const WAITING_NOTE_AFTER: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// How long a list of places waits for the lines of the files that are not open (AR-4).
+pub(crate) const LINES_LIMIT: std::time::Duration = std::time::Duration::from_millis(300);
 
 /// A list at the caret to choose from with the keyboard: places to go to, actions to make.
 pub(crate) struct Pick {
@@ -73,40 +86,123 @@ pub(crate) struct Note(pub String);
 impl Assist {
     // The places of a name (NAV-3).
 
-    /// Go to Declaration, Implementation, Type Declaration, Show Usages: one place opens, more are a list.
+    /// Go to Declaration, Implementation, Type Declaration, Show Usages: one place opens, more are a list,
+    /// none is said with the name. On a declaration itself (the provider names the place of the caret) Go
+    /// to Declaration lists its usages instead, as Show Usages, without the declaration: one opens. The
+    /// place of the caret is not an implementation of itself (a class, an abstract class). An answer that
+    /// takes long says first that it is on its way: the server may be starting or loading the project.
     pub(crate) fn go_to(&mut self, target: Target, window: &mut Window, cx: &mut Context<Self>) {
         let Some((document, record)) = self.record(cx) else {
             return;
         };
-        let position = document.read(cx).position(self.editor.read(cx).cursor());
-        let request = match self.calls.locate(&record, position, target) {
-            Ok(request) => request,
-            Err(error) => return self.say(failed(title_of(target), &error.message), cx),
+        let caret = self.editor.read(cx).cursor();
+        let asked = Asked {
+            position: document.read(cx).position(caret),
+            name: self.editor.read(cx).text().word_at(caret),
+            record,
         };
-        let version = record.version;
+        let title = title_of(target);
+        let request = match self.calls.locate(&asked.record, asked.position, target) {
+            Ok(request) => request,
+            Err(error) => return self.say(failed(title, &error.message), cx),
+        };
+        let waiting = cx.background_executor().timer(WAITING_NOTE_AFTER);
         self.asking_tool = Some(cx.spawn_in(window, async move |this, cx| {
-            let answer = request.await;
+            let answer = said_while_waiting(request, waiting, &this, &title, cx).await;
+            let Some(mut places) = Assist::found(&this, &asked, &title, answer, cx) else {
+                return;
+            };
+            let (mut title, mut shown) = (title, target);
+            match target {
+                Target::Declaration if places.iter().any(|place| asked.is_here(place)) => {
+                    shown = Target::Usages;
+                    title = title_of(shown);
+                    let usages = this.update(cx, |this, _| {
+                        let calls = &this.calls;
+                        calls.locate(&asked.record, asked.position, Target::Usages)
+                    });
+                    let request = match usages {
+                        Ok(Ok(request)) => request,
+                        Ok(Err(error)) => {
+                            let said = failed(title, &error.message);
+                            let _ = this.update(cx, |this, cx| this.said(said, cx));
+                            return;
+                        }
+                        Err(_) => return,
+                    };
+                    let waiting = cx.background_executor().timer(WAITING_NOTE_AFTER);
+                    let answer = said_while_waiting(request, waiting, &this, &title, cx).await;
+                    let Some(usages) = Assist::found(&this, &asked, &title, answer, cx) else {
+                        return;
+                    };
+                    places = usages;
+                    places.retain(|place| !asked.is_here(place));
+                }
+                Target::Implementation => places.retain(|place| !asked.is_here(place)),
+                _ => {}
+            }
+            if places.is_empty() {
+                let said = nothing_found(shown, &title, &asked.name);
+                let _ = this.update(cx, |this, cx| this.said(said, cx));
+                return;
+            }
+            let shared = this
+                .update(cx, |_, cx| windows::connected(cx))
+                .ok()
+                .flatten();
+            let limit = cx.background_executor().timer(LINES_LIMIT);
+            let rows = match places.len() {
+                1 => Vec::new(),
+                _ => rows_of(&places, shared, limit).await,
+            };
             let _ = this.update_in(cx, |this, window, cx| {
                 this.asking_tool = None;
-                if !this.is_current(version, cx) {
-                    return; // the user typed: the answer is about another text
-                }
-                match answer {
-                    Ok(Some(answer)) if !answer.value.is_empty() => {
-                        this.places(title_of(target), answer.value, window, cx);
-                    }
-                    Ok(_) => this.say(t!("tools.nothing", what = title_of(target)).into(), cx),
-                    Err(error) => this.say(failed(title_of(target), &error.message), cx),
+                if this.is_current(asked.record.version, cx) {
+                    this.places(title, places, rows, window, cx);
                 }
             });
         }));
     }
 
-    /// One place: there. More: a list of them at the caret.
+    /// The places of an answer, or `None` when there is nothing to show: what went wrong is said; the user
+    /// typed meanwhile, and the answer is about another text.
+    fn found(
+        this: &gpui_kit::WeakEntity<Self>,
+        asked: &Asked,
+        title: &str,
+        answer: Result<Option<Answer<Vec<Location>>>, ApiError>,
+        cx: &mut gpui_kit::AsyncWindowContext,
+    ) -> Option<Vec<Location>> {
+        let found = this.update(cx, |this, cx| {
+            if !this.is_current(asked.record.version, cx) {
+                this.asking_tool = None;
+                this.note = None;
+                cx.notify();
+                return None;
+            }
+            match answer {
+                Ok(answer) => Some(answer.map(|answer| answer.value).unwrap_or_default()),
+                Err(error) => {
+                    this.said(failed(title.to_owned(), &error.message), cx);
+                    None
+                }
+            }
+        });
+        found.ok().flatten()
+    }
+
+    /// What a question that ended says; it ends the question.
+    fn said(&mut self, text: String, cx: &mut Context<Self>) {
+        self.asking_tool = None;
+        self.say(text, cx);
+    }
+
+    /// One place: there. More: a list of them at the caret, each with its rows of [`rows_of`].
     pub(crate) fn places(
         &mut self,
         title: String,
         places: Vec<Location>,
+        rows: Vec<(String, Option<String>)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -114,14 +210,7 @@ impl Assist {
             self.jump(place.clone(), window, cx);
             return;
         }
-        let rows = places
-            .iter()
-            .map(|place| {
-                let line = self.line_of(place, cx);
-                let label = format!("{}:{}", place.path, place.range.start.line + 1);
-                (label, line)
-            })
-            .collect();
+        self.note = None;
         self.pick = Some(Pick {
             title,
             rows,
@@ -131,17 +220,12 @@ impl Assist {
         cx.notify();
     }
 
-    /// The text of the line of a place, if its document is open.
-    fn line_of(&self, place: &Location, cx: &App) -> Option<String> {
-        let shared = windows::connected(cx)?;
-        let text = shared.documents.text(place.path.clone())?.text;
-        let line = text.lines().nth(place.range.start.line as usize)?;
-        Some(line.trim().to_owned())
-    }
-
     /// Opens a place. Every jump of the language goes through here, to `editor.open-file` with the place:
     /// that marks the jump, and Back returns to where the caret was (NAV-7, docs/decisions/0032).
     pub(crate) fn jump(&mut self, place: Location, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.note.take().is_some() {
+            cx.notify();
+        }
         let call = self
             .calls
             .run_command(crate::plugin::OPEN_FILE, windows::open_arguments(&place));
@@ -525,6 +609,20 @@ impl Assist {
             false => label.clone(),
         })
         .collect()
+    }
+
+    /// The title of the list that is shown: for the tests.
+    pub fn pick_title(&self) -> Option<String> {
+        self.pick.as_ref().map(|pick| pick.title.clone())
+    }
+
+    /// The texts after the rows of the list that is shown, empty where there is none: for the tests.
+    pub fn pick_details(&self) -> Vec<String> {
+        let Some(pick) = &self.pick else {
+            return Vec::new();
+        };
+        let details = pick.rows.iter().map(|(_, detail)| detail.clone());
+        details.map(Option::unwrap_or_default).collect()
     }
 
     /// What a tool said at the caret, while it is shown.
@@ -967,6 +1065,105 @@ fn failed(tool: String, reason: &str) -> String {
     format!("{tool}: {reason}")
 }
 
+/// What a question about the places of a name is about.
+struct Asked {
+    record: DocumentRecord,
+    position: Position,
+    /// The name at the caret; empty when the caret is not on one.
+    name: String,
+}
+
+impl Asked {
+    /// Whether a place is the name the caret is on.
+    fn is_here(&self, place: &Location) -> bool {
+        let range = place.range;
+        place.path == self.record.path && range.start <= self.position && self.position <= range.end
+    }
+}
+
+/// The answer of a question; one that is not there after [`WAITING_NOTE_AFTER`] says first that it is on
+/// its way, so that a jump that waits for a server that starts or loads the project is not silence.
+async fn said_while_waiting<T>(
+    request: impl std::future::Future<Output = T>,
+    waiting: impl std::future::Future<Output = ()>,
+    this: &gpui_kit::WeakEntity<Assist>,
+    title: &str,
+    cx: &mut gpui_kit::AsyncWindowContext,
+) -> T {
+    let mut request = std::pin::pin!(request);
+    let mut waiting = std::pin::pin!(waiting);
+    let early = std::future::poll_fn(|cx| {
+        if let std::task::Poll::Ready(answer) = request.as_mut().poll(cx) {
+            return std::task::Poll::Ready(Some(answer));
+        }
+        waiting.as_mut().poll(cx).map(|()| None)
+    })
+    .await;
+    if let Some(answer) = early {
+        return answer;
+    }
+    let note = t!("tools.waiting", what = title).to_string();
+    let _ = this.update(cx, |this, cx| this.say(note, cx));
+    request.await
+}
+
+/// What the user reads when there is no place: with the name the caret is on.
+fn nothing_found(target: Target, title: &str, name: &str) -> String {
+    if name.is_empty() {
+        return t!("tools.nothing", what = title).into();
+    }
+    match target {
+        Target::Declaration => t!("tools.no_declaration", name = name),
+        Target::Implementation => t!("tools.no_implementations", name = name),
+        Target::TypeDefinition => t!("tools.no_type_declaration", name = name),
+        // Go to Declaration on a declaration that nothing uses comes here too.
+        Target::Usages => t!("tools.no_usages", name = name),
+    }
+    .into()
+}
+
+/// The rows of a list of places: `path:line` (a file outside of the project by its name) and the text of
+/// the line, of the open document or of the file on the disk. A file that is not read within `limit` has
+/// no text: the list does not wait for the disk (AR-4).
+async fn rows_of(
+    places: &[Location],
+    shared: Option<std::sync::Arc<windows::Shared>>,
+    limit: impl std::future::Future<Output = ()>,
+) -> Vec<(String, Option<String>)> {
+    let mut texts: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    if let Some(shared) = &shared {
+        let texts = &mut texts;
+        let reading = async move {
+            for place in places {
+                if texts.contains_key(&place.path) {
+                    continue;
+                }
+                let text = match shared.documents.text(place.path.clone()) {
+                    Some(open) => Some(open.text),
+                    None => shared.documents.read(place.path.clone()).await.ok(),
+                };
+                if let Some(text) = text {
+                    texts.insert(place.path.clone(), text);
+                }
+            }
+        };
+        first(reading, limit).await;
+    }
+    let row = |place: &Location| {
+        let path = place.path.as_str();
+        let is_absolute = path.starts_with('/') || path.as_bytes().get(1) == Some(&b':');
+        let shown = match is_absolute {
+            true => path.rsplit(['/', '\\']).next().unwrap_or(path),
+            false => path,
+        };
+        let label = format!("{shown}:{}", place.range.start.line + 1);
+        let text = texts.get(&place.path);
+        let line = text.and_then(|text| text.lines().nth(place.range.start.line as usize));
+        (label, line.map(|line| line.trim().to_owned()))
+    };
+    places.iter().map(row).collect()
+}
+
 fn kind_title(kind: Option<CodeActionKind>) -> String {
     match kind {
         Some(_) => t!("commands.optimize_imports"),
@@ -1048,15 +1245,20 @@ fn severity_of(severity: Severity) -> DiagnosticSeverity {
     }
 }
 
-/// Cmd+click is Go to Declaration (docs/decisions/0016): the editor asks under the pointer while Cmd is
-/// held, and the click opens the place, or the list of them.
+/// Cmd+click is Go to Declaration and Cmd+Alt+click is Go to Implementation (docs/decisions/0016): the
+/// caret goes where the pointer is, then the command runs as from its keys (`assist::clicks`). While Cmd is
+/// held the editor of gpui-kit asks here under the pointer and underlines the name as a link; a click on
+/// the link comes to [`Clicking::show`], which only says where it was: the editor does not move by itself.
 pub(crate) struct Clicking {
     pub document: gpui_kit::WeakEntity<Document>,
-    pub assist: gpui_kit::WeakEntity<Assist>,
     pub calls: webcyclone_core::Calls,
     pub root: String,
-    /// What the last question found.
-    pub found: Rc<RefCell<Vec<Location>>>,
+    /// Where the pointer was when the editor asked last.
+    pub asked: Cell<Option<usize>>,
+    /// The click on the underlined name: where it was, until the press is handled.
+    pub clicked: Cell<Option<usize>>,
+    /// The selections when a press with Cmd+Alt began: the caret that the editor adds is the place of it.
+    pub before: RefCell<Vec<Offsets<usize>>>,
 }
 
 impl DefinitionProvider for Clicking {
@@ -1070,6 +1272,7 @@ impl DefinitionProvider for Clicking {
         let Some(document) = self.document.upgrade() else {
             return Task::ready(Ok(Vec::new()));
         };
+        self.asked.set(Some(offset));
         let (record, position) = {
             let document = document.read(cx);
             (document.record(), document.position(offset))
@@ -1077,7 +1280,7 @@ impl DefinitionProvider for Clicking {
         let Ok(request) = self.calls.locate(&record, position, Target::Declaration) else {
             return Task::ready(Ok(Vec::new()));
         };
-        let (found, root) = (self.found.clone(), self.root.clone());
+        let root = self.root.clone();
         cx.spawn(async move |_| {
             let places = request.await.ok().flatten().map(|answer| answer.value);
             let places = places.unwrap_or_default();
@@ -1085,22 +1288,16 @@ impl DefinitionProvider for Clicking {
                 .iter()
                 .filter_map(|place| link(&root, place))
                 .collect();
-            *found.borrow_mut() = places;
             Ok(links)
         })
     }
 }
 
 impl Clicking {
-    /// The click: the editor names the first place, the list is the one of the question.
-    pub(crate) fn show(&self, window: &mut Window, cx: &mut App) -> bool {
-        let places = self.found.borrow().clone();
-        let Some(assist) = self.assist.upgrade() else {
-            return false;
-        };
-        assist.update(cx, |assist, cx| {
-            assist.places(title_of(Target::Declaration), places, window, cx);
-        });
+    /// The click on the underlined name: the press goes on in `assist::clicks`, which runs the command
+    /// there.
+    pub(crate) fn show(&self) -> bool {
+        self.clicked.set(self.asked.get());
         true
     }
 }
