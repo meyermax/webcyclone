@@ -4,8 +4,9 @@ use std::collections::HashMap;
 
 use gpui_kit::{
     Anchor, App, AppContext as _, ClickEvent, Context, ElementId, Entity, FocusHandle, Focusable,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, TestSupportExt as _, Window,
+    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render, Role,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task,
+    TestSupportExt as _, Window,
     base::actions::Confirm,
     component::{
         ActiveTheme as _, Selectable as _, Sizable as _, Theme,
@@ -30,9 +31,9 @@ use webcyclone_core::{
 };
 
 use super::{
-    KEYMAP_ROW_ID, KEYMAP_SEARCH_ID, SETTING_FIELD_ID, SETTING_ID, SETTING_RESET_ID,
-    SETTINGS_PAGE_ID, SETTINGS_PROBLEM_ID, SETTINGS_SEARCH_ID, SETTINGS_WINDOW_ID,
-    SettingsWindowServices,
+    KEYMAP_CONFLICTS_ID, KEYMAP_ROW_ID, KEYMAP_SEARCH_ID, SETTING_FIELD_ID, SETTING_ID,
+    SETTING_RESET_ID, SETTINGS_PAGE_ID, SETTINGS_PAGES_ID, SETTINGS_PROBLEM_ID, SETTINGS_SEARCH_ID,
+    SETTINGS_WINDOW_ID, SettingsWindowServices,
     fields::{shown, text_of, value_of},
     keymap_page::{self, KeymapRow},
 };
@@ -63,6 +64,8 @@ pub struct SettingsView {
     page: Page,
     search: Entity<InputState>,
     keymap_search: Entity<InputState>,
+    /// The list of pages: Tab goes there, the arrows go through it, Enter goes into the page.
+    pages_focus: FocusHandle,
     /// The keymap page shows only the bindings with something wrong.
     problems_only: bool,
     /// The text fields of the settings, by key, made when they are drawn first.
@@ -153,6 +156,7 @@ impl SettingsView {
             page,
             search,
             keymap_search,
+            pages_focus: cx.focus_handle().tab_stop(true),
             problems_only: false,
             fields: HashMap::new(),
             errors: HashMap::new(),
@@ -258,6 +262,50 @@ impl SettingsView {
     pub fn show(&mut self, page: Page, cx: &mut Context<Self>) {
         self.page = page;
         cx.notify();
+    }
+
+    /// The page before or after the one that is shown (`step` -1 or 1), at the ends the same one.
+    fn show_beside(&mut self, step: isize, cx: &mut Context<Self>) {
+        let pages = self.pages();
+        let at = pages.iter().position(|(page, _)| *page == self.page);
+        let at = at.unwrap_or(0) as isize + step;
+        let at = at.clamp(0, pages.len() as isize - 1) as usize;
+        if let Some((page, _)) = pages.into_iter().nth(at) {
+            self.show(page, cx);
+        }
+    }
+
+    /// Enter in the list of pages: the focus goes into the page, to the search of the keymap or to the
+    /// field of the first setting.
+    fn enter_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let focus = match &self.page {
+            Page::Keymap => Some(self.keymap_search.read(cx).focus_handle(cx)),
+            Page::Plugin(plugin) => {
+                let rows = self.setting_rows().into_iter();
+                let mut keys = rows.filter(|row| row.plugin == *plugin).map(|row| row.key);
+                let field = keys.find_map(|key| self.fields.get(&key));
+                field.map(|field| field.input.read(cx).focus_handle(cx))
+            }
+        };
+        if let Some(focus) = focus {
+            window.focus(&focus, cx);
+        }
+    }
+
+    /// The rows of the keymap that the search of the window finds: by the action or by the keys.
+    fn keymap_rows_for(&self, query: &str) -> Vec<KeymapRow> {
+        let keymap = self.services.keymap.keymap();
+        let catalog = self.services.runner.catalog();
+        let registry = &self.services.registry;
+        let locale = rust_i18n::locale();
+        let name = |plugin: &str| {
+            registry
+                .plugin_name(plugin, &locale)
+                .unwrap_or(plugin.into())
+        };
+        let mut rows = keymap_page::rows(&keymap, catalog, name, &locale);
+        rows.retain(|row| row.keys.is_some() && row.matches(query));
+        rows
     }
 
     /// The pages: the keymap, then the plugins with settings in the order they came, with their names.
@@ -436,9 +484,12 @@ impl SettingsView {
         &self,
         query: &str,
         rows: &[SettingRow],
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let theme = cx.theme().clone();
+        let has_focus = self.pages_focus.is_focused(window);
+        let conflicts = self.services.keymap.keymap().conflicts().len();
         let pages = self.pages().into_iter().enumerate();
         let entries = pages.map(|(index, (page, name))| {
             let is_selected = page == self.page;
@@ -447,8 +498,24 @@ impl SettingsView {
                     let rows = rows.iter().filter(|row| row.plugin == *plugin);
                     Some(rows.filter(|row| row.matches(query)).count())
                 }
-                _ => None,
+                Page::Keymap if !query.is_empty() => Some(self.keymap_rows_for(query).len()),
+                Page::Plugin(_) | Page::Keymap => None,
             };
+            // UI-1: a conflict of the keymap is seen without going to its page.
+            let conflicts = (page == Page::Keymap && conflicts > 0).then(|| {
+                let text = match conflicts {
+                    1 => t!("settings_window.keymap.conflicts_one"),
+                    count => t!("settings_window.keymap.conflicts_other", count = count),
+                };
+                let text = SharedString::from(text);
+                div()
+                    .id(KEYMAP_CONFLICTS_ID)
+                    .test_support()
+                    .aria_label(text.clone())
+                    .text_xs()
+                    .when(!is_selected, |badge| badge.text_color(theme.warning))
+                    .child(text)
+            });
             let label = match matches {
                 Some(count) => format!("{name} ({count})"),
                 None => name.clone(),
@@ -462,6 +529,10 @@ impl SettingsView {
                 .test_support()
                 .role(Role::Tab)
                 .aria_label(name)
+                // What it says besides its name: how many match the search.
+                .when(matches.is_some(), |entry| {
+                    entry.aria_description(label.clone())
+                })
                 .aria_selected(is_selected)
                 .px_2()
                 .py_1()
@@ -471,6 +542,10 @@ impl SettingsView {
                 .when(is_selected, |entry| {
                     entry.bg(theme.accent).text_color(theme.accent_foreground)
                 })
+                // Where the keyboard is.
+                .when(is_selected && has_focus, |entry| {
+                    entry.border_1().border_color(theme.ring)
+                })
                 .when(matches == Some(0), |entry| {
                     entry.text_color(theme.muted_foreground)
                 })
@@ -478,10 +553,35 @@ impl SettingsView {
                     let page = page.clone();
                     let _ = this.update(cx, |this, cx| this.show(page, cx));
                 })
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_2()
                 .child(label)
+                .children(conflicts)
         });
         let entries: Vec<_> = entries.collect();
         div()
+            .id(SETTINGS_PAGES_ID)
+            .test_support()
+            .role(Role::TabList)
+            .track_focus(&self.pages_focus)
+            // UI-6: the arrows go through the pages, Enter goes into the one that is shown.
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                if event.keystroke.modifiers.modified() {
+                    return;
+                }
+                match event.keystroke.key.as_str() {
+                    "up" => this.show_beside(-1, cx),
+                    "down" => this.show_beside(1, cx),
+                    _ => return,
+                }
+                cx.stop_propagation();
+            }))
+            .on_action(cx.listener(|this, _: &Confirm, window, cx| {
+                this.enter_page(window, cx);
+                cx.stop_propagation();
+            }))
             .flex()
             .flex_col()
             .gap_1()
@@ -510,11 +610,16 @@ impl SettingsView {
                 .collect(),
             (Page::Keymap, true) => Vec::new(),
         };
+        // UI-1, UI-6: the search of the window finds the keys too, by the action and by the keys.
+        let keymap_rows = match query.is_empty() {
+            true => Vec::new(),
+            false => self.keymap_rows_for(query),
+        };
         let mut content = div().flex().flex_col().gap_2();
         if !problems.is_empty() {
             content = content.child(problem_list(problems, OPEN_SETTINGS_FILE, &theme));
         }
-        if shown.is_empty() {
+        if shown.is_empty() && keymap_rows.is_empty() {
             content = content.child(
                 div()
                     .text_sm()
@@ -536,6 +641,17 @@ impl SettingsView {
             }
             let element = self.render_setting(&row, window, cx);
             content = content.child(element);
+        }
+        if !keymap_rows.is_empty() {
+            content = content.child(
+                div()
+                    .pt_2()
+                    .text_sm()
+                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                    .child(SharedString::from(t!("settings_window.keymap.title"))),
+            );
+            let rows = keymap_rows.into_iter().enumerate();
+            content = content.children(rows.map(|(index, row)| keymap_row(index, row, &theme)));
         }
         content
     }
@@ -908,7 +1024,9 @@ impl Render for SettingsView {
         let theme = cx.theme().clone();
         let query = self.query(cx);
         let rows = self.setting_rows();
-        let sidebar = self.render_sidebar(&query, &rows, cx).into_any_element();
+        let sidebar = self
+            .render_sidebar(&query, &rows, window, cx)
+            .into_any_element();
         let content = match (&self.page, query.is_empty()) {
             (Page::Keymap, true) => self.render_keymap_page(cx).into_any_element(),
             _ => self

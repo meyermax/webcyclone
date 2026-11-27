@@ -268,6 +268,14 @@ impl Running {
         })
     }
 
+    /// The selected row of a tool window that is shown, if it is drawn and in sight.
+    pub fn selected_row(&self, id: &str) -> Option<String> {
+        let rows = self.row_elements(id)?;
+        let row = rows.iter().find(|row| row.selected() == Some(true))?;
+        row.visible()
+            .then(|| row.label().unwrap_or_default().to_owned())
+    }
+
     /// The children of a node of a tool window, as the core asks its plugin; `None` is the top level.
     pub fn tree(&self, window_id: &str, parent: Option<&str>) -> Vec<String> {
         let runtime =

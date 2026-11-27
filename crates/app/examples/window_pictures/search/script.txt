@@ -1,0 +1,16 @@
+# Step 8 of stage 2: Search Everywhere by a double Shift (NAV-6) and Find in Files with its preview (NAV-7).
+wait 2000
+pointer-away
+tap shift
+type user
+wait 1500
+picture step-8-search-everywhere
+press escape
+press cmd-shift-f
+type user
+wait 2000
+press down
+wait 800
+picture step-8-find-in-files
+press escape
+quit

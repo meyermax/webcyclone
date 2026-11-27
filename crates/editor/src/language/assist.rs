@@ -169,7 +169,11 @@ pub(crate) fn is_command(id: &str) -> bool {
 
 /// The commands are the core's own: they run in the keystroke (`docs/decisions/0022`) and only send a
 /// question.
-pub(crate) fn add_commands(services: Rc<Services>, cx: &mut App) {
+pub(crate) fn add_commands(
+    services: Rc<Services>,
+    tabs: WeakEntity<crate::tabs::EditorTabs>,
+    cx: &mut App,
+) {
     type Action = fn(&mut Assist, &mut Window, &mut Context<Assist>);
     let commands: [(&str, Action); 15] = [
         (COMPLETE, |assist, window, cx| {
@@ -216,7 +220,13 @@ pub(crate) fn add_commands(services: Rc<Services>, cx: &mut App) {
     ];
     for (id, action) in commands {
         let services = services.clone();
+        let tabs = tabs.clone();
         let command = move |_, window: &mut Window, cx: &mut App| {
+            // A key in a field of the tab is the field's, as the ones of the actions of the editor.
+            if crate::actions::key_is_for_a_field(&tabs, window, cx) {
+                commands::pass_key(cx);
+                return Ok(());
+            }
             let assist = services.active().and_then(|document| of(&document, cx));
             if let Some(assist) = assist {
                 assist.update(cx, |assist, cx| action(assist, window, cx));

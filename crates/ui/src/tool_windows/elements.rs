@@ -228,6 +228,11 @@ pub(super) struct Elements {
     /// The elements that the plugin wants expanded and the user collapsed: they stay so.
     collapsed: HashSet<SharedString>,
     selected: Option<SharedString>,
+    /// The plugin selected an element that is to be shown, the ones above it expanded, once it comes.
+    revealing: bool,
+    /// The parents of the elements of levels that were dropped while out of sight: what is above an
+    /// element that the plugin selects, which the core does not have now.
+    parents: HashMap<SharedString, SharedString>,
     rows: Vec<Row>,
     selected_row: Option<usize>,
     /// The levels to ask for, in the order they are shown.
@@ -245,6 +250,8 @@ impl Elements {
             expanded: HashSet::new(),
             collapsed: HashSet::new(),
             selected: None,
+            revealing: false,
+            parents: HashMap::new(),
             rows: Vec::new(),
             selected_row: None,
             wanted: Vec::new(),
@@ -318,6 +325,9 @@ impl Elements {
         };
         let before = state.load.answer(answer);
         if let Some(level) = state.load.ready() {
+            for element in &level.elements {
+                self.parents.remove(&element.id);
+            }
             let wanted = level.elements.iter().filter(|element| {
                 element.starts_expanded
                     && element.expandable
@@ -330,6 +340,7 @@ impl Elements {
         if let Some(before) = before {
             self.remove_levels_below(before);
         }
+        self.reveal();
         self.build_rows();
     }
 
@@ -369,12 +380,57 @@ impl Elements {
 
     pub(super) fn select(&mut self, row: usize) -> Option<ToolWindowEvent> {
         let id = self.element_at(row)?.id.clone();
+        self.revealing = false;
         self.selected_row = Some(row);
         if self.selected.as_ref() == Some(&id) {
             return None;
         }
         self.selected = Some(id.clone());
         Some(ToolWindowEvent::Selected(id.into()))
+    }
+
+    /// The plugin selects an element by its id: the elements above it are expanded, now or when it comes.
+    pub(super) fn select_id(&mut self, id: &str) {
+        self.selected = Some(SharedString::new(id));
+        self.revealing = true;
+        self.reveal();
+        self.build_rows();
+    }
+
+    /// Expands the elements above the one the plugin selected. The ones the core does not have are expanded
+    /// when they come, and their children asked for, until the element is there in what the plugin said
+    /// last.
+    fn reveal(&mut self) {
+        let Some(mut id) = self.selected.clone().filter(|_| self.revealing) else {
+            return;
+        };
+        if let Some(at) = self.locate(&id) {
+            self.revealing = !self.levels[&at.level].load.is_fresh();
+        }
+        // A plugin that repeats an id in its own subtree does not make this endless.
+        for _ in 0..=self.levels.len() + self.parents.len() {
+            let parent = match self.locate(&id) {
+                Some(at) => self.levels[&at.level].parent.clone(),
+                None => self.parents.get(&id).cloned(),
+            };
+            let Some(parent) = parent else {
+                return;
+            };
+            self.collapsed.remove(&parent);
+            self.expanded.insert(parent.clone());
+            if let Some(above) = self.locate(&parent)
+                && let Some(level) = self.levels.get_mut(&above.level)
+            {
+                level.expanded.insert(above.index);
+            }
+            id = parent;
+        }
+    }
+
+    /// The selected element is there and it is what the plugin said last.
+    pub(super) fn is_selection_fresh(&self) -> bool {
+        let at = self.selected.as_ref().and_then(|id| self.locate(id));
+        at.is_some_and(|at| self.levels[&at.level].load.is_fresh())
     }
 
     /// Moves the selection down; without one selects the first element.
@@ -638,6 +694,13 @@ impl Elements {
             };
             let keep = shown.contains(level) || !state.get().load.is_stale();
             if !keep {
+                if let (Some(parent), Some(content)) =
+                    (&state.get().parent, state.get().load.ready())
+                {
+                    let children = content.elements.iter();
+                    let remembered = children.map(|child| (child.id.clone(), parent.clone()));
+                    self.parents.extend(remembered);
+                }
                 self.garbage.extend(state.get_mut().load.take());
                 state.remove();
             }

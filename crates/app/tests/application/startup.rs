@@ -132,6 +132,14 @@ fn ar1_the_application_starts_without_built_in_plugins(cx: &mut TestAppContext) 
         "Stretch Tool Window",
         "Structure",
         "Trust Project",
+        "Go to Previous Split",
+        "Hide Active Tool Window",
+        "Hide All Tool Windows",
+        "Jump to Last Tool Window",
+        "Reopen Closed Tab",
+        "Select Next Tab",
+        "Select Previous Tab",
+        "Switcher",
     ];
     // The actions of the editor (docs/decisions/0029) are a part of the core too.
     let registry = &running.app.registry;

@@ -8,7 +8,9 @@ mod plugin;
 mod startup_report;
 mod trust;
 
-pub use application::{Application, Reports, Startup, run, start};
+pub use application::{
+    Application, Reports, Startup, gpui_application, launch, run, running, start,
+};
 pub use benchmark::{KeystrokeTimes, Measurement, Scenario, benchmark};
 pub use builtin::register_builtin_plugins;
 pub use plugin::QUIT;

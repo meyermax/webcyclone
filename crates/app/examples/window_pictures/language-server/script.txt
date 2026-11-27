@@ -1,0 +1,44 @@
+# Steps 6 and 7 of stage 2 with the real `tsc --lsp`: the completion, the hover and the signature (NAV-2),
+# the problems in the editor and in their window (NAV-5), the quick fixes (NAV-4), Find Usages (NAV-3) and
+# the field of a new name (NAV-4). The pointer of GPUI goes away first: the hover follows it.
+wait 1500
+pointer-away
+open src/b.ts 5:1
+wait-for-status TypeScript 7.0.2
+wait 4000
+picture step-7-problems-in-the-editor
+open src/a.ts 3:20
+press alt-f7
+wait 6000
+picture step-7-find-usages
+press cmd-6
+wait 1500
+picture step-7-problems
+press escape
+open src/b.ts 3:41
+press alt-enter
+wait 4000
+picture step-7-quick-fixes
+press escape
+open src/b.ts 3:22
+press ctrl-j
+wait 3000
+picture step-6-hover
+press escape
+open src/b.ts 3:34
+press cmd-p
+wait 3000
+picture step-6-signature
+press escape
+open src/b.ts 5:1
+type const к = прив
+wait 3000
+picture step-6-completion
+press escape
+open src/a.ts 3:20
+press shift-f6
+wait 3000
+type здороваться
+wait 500
+picture step-7-rename
+quit

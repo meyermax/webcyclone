@@ -293,6 +293,10 @@ impl ToolWindows for LoggedToolWindows {
     fn toggle(&self, window: String) -> Result<(), ApiError> {
         self.write(format!("toggle {window}"))
     }
+
+    fn select(&self, window: String, node: String) -> Result<(), ApiError> {
+        self.write(format!("select {window} {node}"))
+    }
 }
 
 /// The project whose files are the ones of [`MemoryDocuments`].

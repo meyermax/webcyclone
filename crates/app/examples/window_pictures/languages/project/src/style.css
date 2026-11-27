@@ -1,0 +1,13 @@
+/* Карточка товара */
+:root {
+  --accent: #107363;
+}
+
+.card > h2::after {
+  content: "→";
+  color: var(--accent);
+}
+
+@media (max-width: 600px) {
+  .card { padding: 0.5rem 1rem; }
+}

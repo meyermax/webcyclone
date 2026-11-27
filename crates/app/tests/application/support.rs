@@ -53,6 +53,12 @@ pub const OTHER_FILE: &str = "src/other.ts";
 pub const NOTES_FILE: &str = "src/notes.txt";
 /// The file in the split on the right.
 pub const THIRD_FILE: &str = "src/third.txt";
+/// The documents on both sides of [`FILE`] in its split, so that the next tab and the previous one are
+/// others than [`NOTES_FILE`], where Forward goes.
+pub const BEFORE_FILE: &str = "src/before.txt";
+pub const AFTER_FILE: &str = "src/after.txt";
+/// The document that was closed in every place: Reopen Closed Tab opens it.
+pub const CLOSED_FILE: &str = "src/closed.txt";
 
 /// The built-in plugins of this build. A test that cannot do without one of them is ignored in a build
 /// without it, the others leave out a part (AR-1).
@@ -108,21 +114,34 @@ impl Place {
     /// something else (docs/decisions/0029): an edit to redo, a text on the clipboard, a search that was
     /// made and closed, folded regions and a selection that was extended once.
     ///
+    /// In every place a document was closed, [`CLOSED_FILE`], and two tool windows are shown: the project
+    /// tree on the left and Problems at the bottom, which had the focus last before the place, so that the
+    /// actions of the tool windows that were not the last change something else than the ones of the
+    /// tree. Where there are tabs, [`FILE`] is between [`BEFORE_FILE`] and [`AFTER_FILE`] in its split.
+    ///
     /// The scenario starts a place for every check of every action: each step here costs as many times
     /// (`scenario.rs`), so the steps draw no frames of their own ([`Running::without_frames`]).
     pub fn start(self, profile: &Rc<Profile>, cx: &TestAppContext) -> Running {
         std::fs::write(profile.settings(), "[editor]\nautosave = false\n").unwrap();
         std::fs::write(profile.project().join(FILE), PROGRAM).unwrap();
+        for file in [BEFORE_FILE, AFTER_FILE, CLOSED_FILE] {
+            std::fs::write(profile.project().join(file), "let x;\n").unwrap();
+        }
         let running = profile.start(cx);
         running.without_frames(|| {
+            running.open_file(CLOSED_FILE);
+            let closed = vec![Argument::new("path", CLOSED_FILE)];
+            running.execute(webcyclone_editor::CLOSE_TAB, closed);
             if self != Self::Window {
                 running.open_file(NOTES_FILE);
                 running.input_at_once("// other\n");
+                running.open_file(BEFORE_FILE);
                 running.open_file(FILE);
                 // Two steps to undo, as when it is typed: the text and the new line.
                 running.input_at_once("// mine");
                 running.type_text("\n");
                 running.write(FILE, "let b;\n");
+                running.open_file(AFTER_FILE);
                 running.open_file(THIRD_FILE);
                 running.execute(webcyclone_ui::SPLIT_AND_MOVE_RIGHT, Vec::new());
                 running.open_file(FILE);
@@ -134,10 +153,13 @@ impl Place {
                 running.execute(navigation::BACK, Vec::new());
                 assert_eq!(
                     running.layout(),
-                    "[src/notes.txt src/main.ts*!] | [src/third.txt*]"
+                    "[src/notes.txt src/before.txt src/main.ts*! src/after.txt] | [src/third.txt*]"
                 );
                 running.prepare_the_editor();
             }
+            // Shown with the focus, which goes back: to the window itself, where there is no editor.
+            running.execute(webcyclone_editor::TOGGLE_PROBLEMS, Vec::new());
+            running.execute(webcyclone_ui::FOCUS_EDITOR, Vec::new());
             self.go(&running);
         });
         running
@@ -480,6 +502,13 @@ impl Running {
                 .filter(|panel| panel.visible())?;
             Some(window.within(id).find_all_by_role(Role::TreeItem))
         })
+    }
+
+    /// The selected row of a tool window that is shown, if it is drawn and in sight.
+    pub fn selected_row(&self, id: &str) -> Option<String> {
+        let rows = self.row_elements(id)?;
+        let row = rows.iter().find(|row| row.selected() == Some(true))?;
+        row.visible().then(|| row.label().unwrap().to_owned())
     }
 
     pub fn click_row(&self, window_id: &str, label: &str, clicks: usize) {

@@ -43,6 +43,9 @@ webcyclone-ui.workspace = true
 
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }
+# The frame of the renderer as a PNG file, for the pictures of the window (examples/window_pictures); the
+# version and the format GPUI has.
+image = { version = "0.25", default-features = false, features = ["png"] }
 # The places of Cmd+click as the editor of gpui-kit gives them (crates/app/tests/lsp/tools.rs); the version
 # gpui-base has.
 lsp-types = "0.97"

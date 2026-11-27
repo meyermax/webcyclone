@@ -30,10 +30,11 @@ use webcyclone_core::{
 };
 use webcyclone_editor::{
     FIND_USAGES, FIND_WINDOW, GO_TO_DECLARATION, GO_TO_IMPLEMENTATION, OPTIMIZE_IMPORTS, REFORMAT,
-    RENAME, SHOW_INTENTIONS,
+    RENAME, SHOW_INTENTIONS, TOGGLE_FIND,
 };
 
 use webcyclone_ui::navigation::{self, BACK, FILE_STRUCTURE, FILE_STRUCTURE_ID, TOGGLE_STRUCTURE};
+use webcyclone_ui::search as navigation_keys;
 
 use crate::window::Running;
 
@@ -44,7 +45,7 @@ const PRETTIER_URL: &str = "https://registry.npmjs.org/prettier/-/prettier-3.10.
 const PRETTIER_SHA512: &str =
     "70vp3ZUYoPlFbF9uiTdXHUUCGEIp7d4+6p+8DYbkm2jP7x/3i/paXVF6dopSI3zd/CEitrZN1rc4i85xWmmXlg==";
 
-const CONFIG: &str = r#"{"compilerOptions": {"strict": true, "target": "es2022", "module": "esnext", "moduleResolution": "bundler", "noEmit": true}, "include": ["src"]}"#;
+pub(crate) const CONFIG: &str = r#"{"compilerOptions": {"strict": true, "target": "es2022", "module": "esnext", "moduleResolution": "bundler", "noEmit": true}, "include": ["src"]}"#;
 const A: &str = "src/a.ts";
 const B: &str = "src/b.ts";
 /// Never opened: the core edits it on the disk.
@@ -88,7 +89,7 @@ fn download(id: &str, url: String, sha512: &str) -> Option<PathBuf> {
     }
 }
 
-fn typescript() -> Option<PathBuf> {
+pub(crate) fn typescript() -> Option<PathBuf> {
     let url = lsp::package_url()?;
     download("cache.typescript", url, lsp::package_sha512()?)
 }
@@ -121,28 +122,14 @@ fn started(
     cx: &TestAppContext,
 ) -> Option<Running> {
     let package = typescript()?;
-    let version = format!(
-        "{{\"name\": \"typescript\", \"version\": \"{}\"}}",
-        lsp::PINNED
-    );
-    let mut all = vec![
-        ("tsconfig.json", CONFIG),
-        ("node_modules/typescript/package.json", version.as_str()),
-    ];
+    let mut all = vec![("tsconfig.json", CONFIG)];
     all.extend_from_slice(files);
     let prettier = prettier.map(Path::to_owned);
     let before = move |root: &Path, config: &Path| {
-        let native = root.join(format!(
-            "node_modules/@typescript/typescript-{}",
-            lsp::platform().unwrap()
-        ));
-        std::fs::create_dir_all(native.parent().unwrap()).unwrap();
-        std::os::unix::fs::symlink(&package, native).unwrap();
+        put_typescript(root, config, &package);
         if let Some(prettier) = &prettier {
             std::os::unix::fs::symlink(prettier, root.join("node_modules/prettier")).unwrap();
         }
-        let text = format!("projects = [{:?}]\n", root.to_str().unwrap());
-        std::fs::write(config.join("trusted-projects.toml"), text).unwrap();
     };
     let running = Running::start(&all, before, webcyclone_app::register_builtin_plugins, cx);
     running.cx.borrow().executor().allow_parking();
@@ -150,6 +137,26 @@ fn started(
         running.app.trust.is_trusted()
     });
     Some(running)
+}
+
+/// The package of the server in `node_modules` of the project, which the configuration trusts. The
+/// project has `node_modules/typescript/package.json` of the pinned version.
+pub(crate) fn put_typescript(root: &Path, config: &Path, package: &Path) {
+    let native = root.join(format!(
+        "node_modules/@typescript/typescript-{}",
+        lsp::platform().unwrap()
+    ));
+    std::fs::create_dir_all(native.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(package, native).unwrap();
+    let version = format!(
+        "{{\"name\": \"typescript\", \"version\": \"{}\"}}",
+        lsp::PINNED
+    );
+    let manifest = root.join("node_modules/typescript/package.json");
+    std::fs::create_dir_all(manifest.parent().unwrap()).unwrap();
+    std::fs::write(manifest, version).unwrap();
+    let text = format!("projects = [{:?}]\n", root.to_str().unwrap());
+    std::fs::write(config.join("trusted-projects.toml"), text).unwrap();
 }
 
 /// The line of the caret of a document, once it is open.
@@ -350,9 +357,12 @@ fn ed6_prettier_of_the_project_formats(cx: &mut TestAppContext) {
     wait(running.app.processes.quit());
 }
 
-/// The acceptance scenario of the stage, by the keys of the default keymap only: `webcyclone <directory>`
-/// → double Shift → the name of a symbol → Enter → Find Usages → a usage → Rename → the new name → Save
-/// All. The files on the disk are checked and `tsc` builds the project.
+/// The acceptance scenario of the stage (criterion 2), by the keys of the default keymap only, from a project
+/// where nothing is open: `webcyclone <directory>` → double Shift → the name of a symbol of a file that is not
+/// open → Enter → Find Usages, where the first usage is selected → the arrows to a usage in another file →
+/// Enter → Rename, refused on a keyword and for a name that is not one → a Cyrillic name → Save All. The files
+/// on the disk are checked and `tsc` builds the project; then undo takes the rename back in every file, the
+/// unopened one too, and Save All writes that.
 #[cfg(unix)]
 #[gpui_kit::test]
 fn nav6_nav3_nav4_the_acceptance_scenario_of_the_stage(cx: &mut TestAppContext) {
@@ -360,59 +370,108 @@ fn nav6_nav3_nav4_the_acceptance_scenario_of_the_stage(cx: &mut TestAppContext) 
         "import { приветствовать, Круг }",
         "import { приветствовать, приветствие, Круг }",
     );
-    let Some(running) = project(
-        &[(A, A_TEXT), (B, fixed_b.as_str()), (C, C_TEXT)],
-        None,
-        B,
-        cx,
-    ) else {
+    let files = [(A, A_TEXT), (B, fixed_b.as_str()), (C, C_TEXT)];
+    let Some(running) = started(&files, None, cx) else {
         return;
     };
-    // Double Shift: Search Everywhere; the name of a symbol; Enter opens its place.
-    running.tap_twice("shift");
-    running.type_text("приветствовать");
-    running.wait_until("the symbol", |running| {
-        let found = running.update(|window, _| {
-            let rows = window.find_all_by_role(gpui_kit::Role::ListBoxOption);
+    let nothing_open = running.read(|cx| running.app.tabs.read(cx).documents().is_empty());
+    assert!(nothing_open, "the scenario starts with no document open");
+    let rows_of_palette = |running: &Running| {
+        running.update(|window, _| {
+            let rows = window.find_all_by_role(Role::ListBoxOption);
             rows.iter()
                 .filter_map(|row| row.label().map(str::to_owned))
                 .collect::<Vec<_>>()
-        });
-        found.iter().any(|row| row.starts_with("приветствовать"))
+        })
+    };
+
+    // Double Shift: Search Everywhere; the name of a symbol; Enter opens its place.
+    assert_eq!(
+        running.shortcut(navigation_keys::SEARCH_EVERYWHERE),
+        "shift shift"
+    );
+    running.tap_twice("shift");
+    running.type_text("приветствовать");
+    running.wait_until("the symbol", |running| {
+        rows_of_palette(running)
+            .iter()
+            .any(|row| row.starts_with("приветствовать"))
     });
     running.press("enter");
     running.wait_until("the place of the symbol", |running| {
         line(running, A).is_some_and(|line| line.starts_with("export function приветствовать"))
     });
 
-    // Find Usages; a usage in another file; there, Rename. The file `c.ts` stays closed.
-    running.press(&running.shortcut(FIND_USAGES));
+    // Find Usages selects the first usage; the arrows go to the one in another file, Enter opens it.
+    press(&running, FIND_USAGES);
     running.wait_until("the usages", |running| {
-        running
-            .rows(FIND_WINDOW)
-            .is_some_and(|rows| !rows.is_empty())
+        running.selected_row(FIND_WINDOW).is_some()
     });
     let rows = running.rows(FIND_WINDOW).unwrap();
-    let usage = rows
-        .iter()
-        .find(|row| row.starts_with("console.log("))
-        .cloned();
-    running.click_row(FIND_WINDOW, &usage.unwrap_or_else(|| panic!("{rows:?}")), 2);
+    let selected = running.selected_row(FIND_WINDOW).unwrap();
+    let first = rows.iter().position(|row| *row == selected).unwrap();
+    assert!(
+        first > 0 && !rows[first].starts_with("src/"),
+        "a usage is selected: {selected:?} in {rows:?}"
+    );
+    let usage = rows.iter().position(|row| row.starts_with("console.log("));
+    let usage = usage.unwrap_or_else(|| panic!("{rows:?}"));
+    for _ in first..usage {
+        running.press("down");
+    }
+    assert_eq!(running.selected_row(FIND_WINDOW), Some(rows[usage].clone()));
+    running.press("enter");
     running.wait_until("the usage", |running| {
         line(running, B).is_some_and(|line| line.starts_with("console.log("))
     });
+    let on_disk = |running: &Running| [A, B, C].map(|path| running.file(path));
+    let before = on_disk(&running);
+
+    // Rename on a keyword: the server refuses, and nothing changes.
+    running.press("cmd-up");
     press(&running, RENAME);
+    running.wait_until("the refusal", |running| note(running, B).is_some());
+    running.press("escape");
     let assist = running.assist(B);
     let value = || running.read(|cx| assist.read(cx).rename_value(cx));
+    assert_eq!(value(), None, "no field for a keyword");
+
+    // Back to the usage by the window Find, where it is still selected.
+    press(&running, TOGGLE_FIND);
+    running.press("enter");
+    running.wait_until("the usage again", |running| {
+        line(running, B).is_some_and(|line| line.starts_with("console.log("))
+    });
+    // A name that is not one: the field says so, nothing is renamed.
+    press(&running, RENAME);
+    running.wait_until("the field", |_| value().is_some());
+    press(&running, "editor.select-all");
+    running.type_text("1 x");
+    running.press("enter");
+    running.wait_until("the refusal of the name", |running| {
+        note(running, B).is_some_and(|said| said.contains("is not a name"))
+    });
+    running.press("escape");
+    assert_eq!(on_disk(&running), before);
+    assert_eq!(running.text(B), fixed_b, "the document is as it was");
+
+    // A Cyrillic name.
+    press(&running, RENAME);
     running.wait_until("the field", |_| value().is_some());
     running.type_text("здороваться");
     running.press("enter");
     running.wait_until("the new name", |running| {
         running.file(C).contains("здороваться")
     });
+    // The window Find does not show the old places as new ones.
+    running.wait_until("the usages are outdated", |running| {
+        let rows = running.rows(FIND_WINDOW).unwrap_or_default();
+        rows.first()
+            .is_some_and(|summary| summary.contains("outdated"))
+    });
 
     // Save All; the disk; the build.
-    running.press(&running.shortcut("editor.save-all"));
+    press(&running, "editor.save-all");
     running.wait_until("saved", |running| {
         running.file(A).contains("export function здороваться")
     });
@@ -433,16 +492,29 @@ fn nav6_nav3_nav4_the_acceptance_scenario_of_the_stage(cx: &mut TestAppContext) 
         "the file of the usage that was not chosen is not opened"
     );
     let package = typescript().unwrap();
-    let built = Command::new(tsc(&package))
-        .args(["-p", running.root.to_str().unwrap()])
-        .output()
-        .unwrap();
-    assert!(
-        built.status.success(),
-        "{}{}",
-        String::from_utf8_lossy(&built.stdout),
-        String::from_utf8_lossy(&built.stderr)
-    );
+    let build = || {
+        let built = Command::new(tsc(&package))
+            .args(["-p", running.root.to_str().unwrap()])
+            .output()
+            .unwrap();
+        assert!(
+            built.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&built.stdout),
+            String::from_utf8_lossy(&built.stderr)
+        );
+    };
+    build();
+
+    // Undo takes the rename back in every file, the one that is not open too; Save All writes it.
+    press(&running, "editor.undo");
+    running.wait_until("the old name everywhere", |running| {
+        running.text(A).contains("export function приветствовать") && running.file(C) == C_TEXT
+    });
+    assert_eq!(running.text(B), fixed_b);
+    press(&running, "editor.save-all");
+    running.wait_until("saved again", |running| on_disk(running) == before);
+    build();
     wait(running.app.processes.quit());
 }
 

@@ -58,8 +58,24 @@ pub const MOVE_TO_NEXT_SPLIT: &str = "ui.move-to-next-split";
 /// Command that moves the focus to the tab in front of the next split (UI-3).
 pub const NEXT_SPLIT: &str = "ui.next-split";
 
+/// Command that moves the focus to the tab in front of the split before (UI-3).
+pub const PREVIOUS_SPLIT: &str = "ui.previous-split";
+
+/// Commands that bring the next and the previous tab of the current split to the front (UI-3).
+pub const NEXT_TAB: &str = "ui.next-tab";
+pub const PREVIOUS_TAB: &str = "ui.previous-tab";
+
+/// Command that hides the tool window with the focus, else the one that had it last (UI-2).
+pub const HIDE_ACTIVE_TOOL_WINDOW: &str = "ui.hide-active-tool-window";
+
+/// Command that hides every tool window that is shown, and shows them again the next time (UI-2).
+pub const HIDE_ALL_TOOL_WINDOWS: &str = "ui.hide-all-tool-windows";
+
+/// Command that moves the focus to the tool window that had it last, shown again if it was hidden (UI-2).
+pub const JUMP_TO_LAST_TOOL_WINDOW: &str = "ui.jump-to-last-tool-window";
+
 /// The commands that the main thread does.
-const MAIN_THREAD: [&str; 13] = [
+const MAIN_THREAD: [&str; 19] = [
     FIND_ACTION,
     OPEN_SETTINGS,
     OPEN_KEYMAP_FILE,
@@ -73,6 +89,12 @@ const MAIN_THREAD: [&str; 13] = [
     SPLIT_AND_MOVE_DOWN,
     MOVE_TO_NEXT_SPLIT,
     NEXT_SPLIT,
+    PREVIOUS_SPLIT,
+    NEXT_TAB,
+    PREVIOUS_TAB,
+    HIDE_ACTIVE_TOOL_WINDOW,
+    HIDE_ALL_TOOL_WINDOWS,
+    JUMP_TO_LAST_TOOL_WINDOW,
 ];
 
 const THEME: &str = "theme";
@@ -152,6 +174,18 @@ pub fn plugin(registry: Registry, settings: SettingsStore) -> (Plugin, MainThrea
             action_in(SPLIT_AND_MOVE_DOWN, "commands.split_and_move_down", EDITOR),
             action_in(MOVE_TO_NEXT_SPLIT, "commands.move_to_next_split", EDITOR),
             action_in(NEXT_SPLIT, "commands.next_split", EDITOR),
+            action_in(PREVIOUS_SPLIT, "commands.previous_split", EDITOR),
+            action_in(NEXT_TAB, "commands.next_tab", EDITOR),
+            action_in(PREVIOUS_TAB, "commands.previous_tab", EDITOR),
+            // Anywhere: without the focus in a tool window it is the one that had it last.
+            action(HIDE_ACTIVE_TOOL_WINDOW, "commands.hide_active_tool_window"),
+            action(HIDE_ALL_TOOL_WINDOWS, "commands.hide_all_tool_windows"),
+            // In a tool window the focus is where it would go.
+            action_in(
+                JUMP_TO_LAST_TOOL_WINDOW,
+                "commands.jump_to_last_tool_window",
+                NOT_IN_TOOL_WINDOW,
+            ),
         ]
         .into_iter()
         .chain(search::contributions())
@@ -247,6 +281,7 @@ fn action_in(id: &str, title_key: &str, context: &str) -> Contribution {
 
 const TOOL_WINDOW: &str = key_contexts::TOOL_WINDOW;
 const EDITOR: &str = key_contexts::EDITOR;
+const NOT_IN_TOOL_WINDOW: &str = "!tool-window";
 
 fn error(code: &str, place: String, message: String, expected: &str, fix: &str) -> ApiError {
     ApiError {

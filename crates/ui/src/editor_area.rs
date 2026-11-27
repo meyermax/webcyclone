@@ -369,6 +369,51 @@ impl EditorArea {
         true
     }
 
+    /// Moves the focus to the tab in front of the split before, in the order of the tree. `false` when
+    /// there is no other split.
+    pub fn focus_previous_split(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.follow_focus(window, cx);
+        let Some(node) = self.split_beside(-1, cx) else {
+            return false;
+        };
+        let Some(id) = self.front_of(node, cx) else {
+            return false;
+        };
+        self.current = Some(id);
+        self.focus_panel(id, window, cx);
+        true
+    }
+
+    /// Brings the tab `step` tabs after the current one in its split to the front, around the end, and
+    /// moves the focus to it. `false` when the split has one tab.
+    pub fn select_neighbour(
+        &mut self,
+        step: isize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.follow_focus(window, cx);
+        let (Some(current), Some(split)) = (self.current, self.current_split(cx)) else {
+            return false;
+        };
+        let Some((panels, _)) = self.tree_node(split, cx) else {
+            return false;
+        };
+        let Some(at) = panels.iter().position(|panel| *panel == current) else {
+            return false;
+        };
+        if panels.len() < 2 {
+            return false;
+        }
+        let next = (at as isize + step).rem_euclid(panels.len() as isize) as usize;
+        let id = panels[next];
+        self.dock
+            .update(cx, |dock, cx| dock.select_panel(id, window, cx));
+        self.current = Some(id);
+        self.focus_panel(id, window, cx);
+        true
+    }
+
     /// The splits and the tabs, named by the tab names of their views.
     pub fn layout(&self, cx: &App) -> Option<EditorLayout> {
         let tree = self.dock.read(cx).layout(DockPlacement::Center)?;
@@ -483,10 +528,17 @@ impl EditorArea {
     }
 
     fn next_split(&self, cx: &App) -> Option<NodeId> {
+        self.split_beside(1, cx)
+    }
+
+    /// The split `step` splits after the current one in the order of the tree, around the end; `None`
+    /// when it is the current one.
+    fn split_beside(&self, step: isize, cx: &App) -> Option<NodeId> {
         let current = self.current_split(cx)?;
         let splits = self.splits(cx);
         let at = splits.iter().position(|split| *split == current)?;
-        let next = splits[(at + 1) % splits.len()];
+        let next = (at as isize + step).rem_euclid(splits.len() as isize) as usize;
+        let next = splits[next];
         (next != current).then_some(next)
     }
 

@@ -430,7 +430,7 @@ fn ui3_the_mark_of_changes_and_the_bar_of_a_conflict_go_with_the_tab(cx: &mut Te
     running.run(SPLIT_AND_MOVE_DOWN);
     assert_eq!(
         running.layout(),
-        "([src/notes.txt*] / [src/main.ts*!]) | [src/third.txt*]"
+        "([src/notes.txt src/before.txt src/after.txt*] / [src/main.ts*!]) | [src/third.txt*]"
     );
     assert!(has_bar(&running), "the bar is in the tab");
     assert_eq!(

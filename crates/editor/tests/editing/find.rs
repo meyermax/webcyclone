@@ -49,7 +49,7 @@ fn ed3_the_panel_finds_with_the_case_of_any_script_whole_words_and_regular_expre
     assert_eq!(counter(&desk, cx), "2 results");
     desk.press("cmd-a", cx);
     desk.type_text("👩‍👩‍👧", cx);
-    assert_eq!(counter(&desk, cx), "1 results");
+    assert_eq!(counter(&desk, cx), "1 result", "QA-4: one");
     // A regular expression; a wrong one says so.
     desk.press("cmd-a", cx);
     desk.type_text(r"\w+(\d)\s", cx);

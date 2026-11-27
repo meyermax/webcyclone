@@ -1,0 +1,13 @@
+// Темы с картами Sass
+$themes: (
+  light: (bg: #f8fcfd, fg: #1a262a),
+  dark: (bg: #10191b, fg: #d4dee2),
+);
+
+@each $name, $theme in $themes {
+  .theme-#{$name} {
+    background: map-get($theme, bg);
+    color: map-get($theme, fg);
+    &:hover { opacity: 0.9; }
+  }
+}

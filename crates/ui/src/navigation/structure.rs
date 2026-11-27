@@ -1,7 +1,7 @@
 //! The tool window Structure (UI-2): the symbols of the active document as a tree. The window asks for them
 //! when the user goes to another document, and after a pause when the text changes; the request before is
-//! dropped, which cancels it. The symbol with the caret stands out, Enter and a double click go to a
-//! symbol. Nothing waits for the provider (AR-4): the content is what was answered last.
+//! dropped, which cancels it. The symbol with the caret stands out and is selected in sight, Enter and a
+//! double click go to a symbol. Nothing waits for the provider (AR-4): the content is what was answered last.
 //!
 //! Until the window is shown for the first time nothing is asked: the first request for its content asks
 //! for the symbols, and from then on the window follows the user.
@@ -295,9 +295,21 @@ impl Follower {
         is_other
     }
 
+    /// Asks the window for its content again; the row of the symbol with the caret is selected and in sight.
     fn refresh(&self) {
         // Without the window, which may be gone with its plugin, nobody is to be told.
         let _ = self.tool_windows.refresh(STRUCTURE.into(), None);
+        let with_caret = {
+            let shown = lock(&self.shown);
+            let tree = shown.symbols.tree();
+            shown
+                .with_caret
+                .zip(tree)
+                .map(|(index, tree)| tree.id(index).to_owned())
+        };
+        if let Some(id) = with_caret {
+            let _ = self.tool_windows.select(STRUCTURE.into(), id);
+        }
     }
 }
 

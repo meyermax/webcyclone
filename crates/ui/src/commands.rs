@@ -23,8 +23,8 @@ mod runner;
 
 pub use context::context_keys;
 pub use main_thread::{
-    MainThreadCommands, MainThreadRequests, add_main_thread_command, main_thread_commands, run,
-    serve,
+    MainThreadCommands, MainThreadRequests, add_main_thread_command, handles_key,
+    main_thread_commands, pass_key, run, serve,
 };
 pub use runner::CommandRunner;
 
@@ -153,6 +153,11 @@ fn run_commands(runner: CommandRunner, cx: &mut App) {
     // A global handler works when nothing is focused too. What the core does itself in the main thread, the
     // window does before this, see `run_in_window`.
     cx.on_action(move |action: &RunCommand, cx| {
+        // The command of the core left its keystroke to the next binding.
+        if main_thread::key_was_passed(cx) {
+            cx.propagate();
+            return;
+        }
         let runner = runner.clone();
         let window = key_window.get().or_else(|| cx.active_window());
         let id = action.id.clone();
@@ -172,10 +177,15 @@ fn run_commands(runner: CommandRunner, cx: &mut App) {
 }
 
 /// For the root element of a window: does a command that the core does itself here and now, before the next
-/// key and before what the rest of this one does. Everything else goes on.
+/// key and before what the rest of this one does. Everything else goes on, and so does a keystroke that the
+/// command leaves to the next binding ([`pass_key`]).
 pub(crate) fn run_in_window(action: &RunCommand, window: &mut Window, cx: &mut App) {
     match is_main_thread_command(&action.id, cx) {
-        true => run(&action.id, &context_keys(window), window, cx),
+        true => {
+            if main_thread::run_for_key(&action.id, &context_keys(window), window, cx) {
+                cx.propagate();
+            }
+        }
         false => cx.propagate(),
     }
 }

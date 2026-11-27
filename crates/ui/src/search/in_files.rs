@@ -295,15 +295,18 @@ impl FindInFiles {
                 false => t!("search_everywhere.searching").into(),
             };
         }
-        let files = self.groups.len();
         let more = if lines >= LIMIT as usize { "+" } else { "" };
+        // QA-4: the English text of one is not the one of many.
+        let lines = match (lines, more) {
+            (1, "") => t!("find_in_files.lines_one"),
+            (lines, more) => t!("find_in_files.lines_other", count = lines, more = more),
+        };
+        let files = match self.groups.len() {
+            1 => t!("find_in_files.files_one"),
+            files => t!("find_in_files.files_other", count = files),
+        };
         let status = match self.live.has_ended() {
-            true => t!(
-                "find_in_files.found",
-                lines = lines,
-                more = more,
-                files = files
-            ),
+            true => t!("find_in_files.found", lines = lines, files = files),
             false => t!("find_in_files.finding", lines = lines, files = files),
         };
         status.into()

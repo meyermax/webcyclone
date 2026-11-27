@@ -42,6 +42,10 @@ pub const SETTINGS_SEARCH_ID: &str = "settings-search";
 pub const KEYMAP_SEARCH_ID: &str = "keymap-search";
 /// Element id of an entry of the list of pages; the label is the name of the page.
 pub const SETTINGS_PAGE_ID: &str = "settings-page";
+/// Element id of the list of pages, which the keyboard goes through.
+pub const SETTINGS_PAGES_ID: &str = "settings-pages";
+/// Element id of what the entry of the keymap says is wrong with it: the label is the text.
+pub const KEYMAP_CONFLICTS_ID: &str = "keymap-conflicts";
 /// Element id of the row of a setting; the label is its key.
 pub const SETTING_ID: &str = "setting";
 /// Element id of the button that resets a setting, inside its row.

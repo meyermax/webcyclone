@@ -769,6 +769,12 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
     ];
     ui.extend(in_tool_windows.map(|id| command(id, Some("tool-window"))));
     ui.push(command("ui.split-and-move-right", Some("editor")));
+    // The tabs and the tool windows by the keyboard (step 13 of stage 2).
+    ui.push(command("ui.next-tab", Some("editor")));
+    ui.push(command("ui.previous-tab", Some("editor")));
+    ui.push(command("ui.hide-active-tool-window", None));
+    ui.push(command("ui.hide-all-tool-windows", None));
+    ui.push(command("ui.jump-to-last-tool-window", Some("!tool-window")));
     register(&registry, "ui", ui);
     register(&registry, "app", vec![command("app.quit", None)]);
     // The documents (step 3 of stage 2): the editor is a part of the core.
@@ -848,6 +854,7 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
         "navigation.forward",
         "navigation.file-structure",
         "navigation.toggle-structure",
+        "navigation.switcher",
     ];
     register(
         &registry,
@@ -915,6 +922,12 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
         "ctrl-alt-right navigation.forward",
         "ctrl-f12 navigation.file-structure",
         "alt-7 navigation.toggle-structure",
+        "ctrl-tab navigation.switcher",
+        "alt-right ui.next-tab",
+        "alt-left ui.previous-tab",
+        "shift-escape ui.hide-active-tool-window",
+        "ctrl-shift-f12 ui.hide-all-tool-windows",
+        "f12 ui.jump-to-last-tool-window",
         "ctrl-b editor.go-to-declaration",
         "ctrl-alt-b editor.go-to-implementation",
         "ctrl-shift-b editor.go-to-type-declaration",
@@ -998,6 +1011,14 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
                 "alt-cmd-right navigation.forward",
                 "cmd-f12 navigation.file-structure",
                 "cmd-7 navigation.toggle-structure",
+                "ctrl-tab navigation.switcher",
+                "ctrl-right ui.next-tab",
+                "cmd-} ui.next-tab",
+                "ctrl-left ui.previous-tab",
+                "cmd-{ ui.previous-tab",
+                "shift-escape ui.hide-active-tool-window",
+                "cmd-shift-f12 ui.hide-all-tool-windows",
+                "f12 ui.jump-to-last-tool-window",
                 "cmd-b editor.go-to-declaration",
                 "alt-cmd-b editor.go-to-implementation",
                 "cmd-shift-b editor.go-to-type-declaration",
@@ -1214,7 +1235,9 @@ fn ui1_the_shortcuts_of_the_systems_are_known() {
 /// The keys of the system or of typing that the default keymaps take as the source does: the owner keeps
 /// them, and the Keymap page of the settings window says so (docs/decisions/0031, the shortcuts taken on
 /// Linux; 0033).
-const ACCEPTED_CLASHES: [(Platform, &str); 5] = [
+const ACCEPTED_CLASHES: [(Platform, &str); 7] = [
+    (Platform::Macos, "ctrl-right System(SwitchDesktop)"),
+    (Platform::Macos, "ctrl-left System(SwitchDesktop)"),
     (Platform::Macos, "alt-enter Typing"),
     (Platform::Linux, "ctrl-alt-left System(SwitchDesktop)"),
     (Platform::Linux, "ctrl-alt-right System(SwitchDesktop)"),
