@@ -117,6 +117,78 @@ fn nav3_a_declaration_is_the_place_of_its_name_also_outside_of_the_project(
     );
 }
 
+/// A jump right after the first file opened waits for the server to say hello instead of being told that
+/// it does not run; the implementations, like the usages, see a package where nothing is open (NAV-3).
+#[gpui_kit::test]
+fn nav3_a_jump_waits_for_a_server_that_starts_and_the_implementations_see_every_package(
+    cx: &mut TestAppContext,
+) {
+    let client = Client::trusted(cx);
+    client.host.documents.open(MAIN);
+    cx.run_until_parked();
+    let server = client.server();
+    let document = client.document(MAIN);
+    let caret = client.host.documents.after(MAIN, "let us");
+    let calls = &client.host.calls;
+    let asked = client.spawn(
+        calls.locate(&document, caret, Target::Declaration).unwrap(),
+        cx,
+    );
+    let initialize = server.take_request("initialize");
+    assert_eq!(server.methods(), Vec::<String>::new(), "it waits for hello");
+    server.answer(
+        &initialize["id"],
+        json!({
+            "capabilities": {"textDocumentSync": {"openClose": true, "change": 2, "save": true}},
+            "serverInfo": {"name": "typescript-go", "version": "7.0.2"},
+        }),
+    );
+    cx.run_until_parked();
+    let question = server.take_request("textDocument/definition");
+    server.answer(
+        &question["id"],
+        json!([{"uri": uri(OTHER), "range": lsp_range((1, 13), (1, 14))}]),
+    );
+    let answer = asked.take(cx).unwrap().unwrap();
+    assert_eq!(answer.value[0].path, OTHER);
+
+    let documents = &client.host.documents;
+    documents.add_file("tsconfig.json", "{}");
+    documents.add_file("packages/второй/tsconfig.json", "{}");
+    documents.add_file(
+        "packages/второй/src/глубокий.ts",
+        "export class Глубокий {}\n",
+    );
+    // The configurations are looked for again when one changes (files-changed): here the first question
+    // about the whole project looks for them.
+    let asked = calls
+        .locate(&document, caret, Target::Implementation)
+        .unwrap();
+    cx.run_until_parked();
+    let heard = server.heard();
+    let described: Vec<String> = heard.iter().map(describe).collect();
+    assert_eq!(
+        described,
+        ["textDocument/didOpen", "textDocument/implementation"],
+        "the package gets its file for the question"
+    );
+    assert_eq!(
+        heard[0]["params"]["textDocument"]["uri"],
+        uri("packages/второй/src/глубокий.ts")
+    );
+    server.answer(
+        &heard[1]["id"],
+        json!([{"uri": uri("packages/второй/src/глубокий.ts"), "range": lsp_range((0, 13), (0, 21))}]),
+    );
+    let answer = client.result(asked, cx).unwrap().unwrap();
+    assert_eq!(answer.value[0].path, "packages/второй/src/глубокий.ts");
+    let closed = server.take_request("textDocument/didClose");
+    assert_eq!(
+        closed["params"]["textDocument"]["uri"],
+        uri("packages/второй/src/глубокий.ts")
+    );
+}
+
 /// The usages and the renaming see a package where nothing is open: the plugin gives the server a file of
 /// every `tsconfig.json` whose project has no open document for the question, and closes it when the
 /// answer comes: TypeScript 7.0.2 keeps the project of an open file only (docs/decisions/0033).

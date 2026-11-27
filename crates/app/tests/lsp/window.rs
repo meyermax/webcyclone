@@ -13,8 +13,10 @@ use std::{
 };
 
 use gpui_kit::{
-    App, AppContext as _, Entity, Focusable as _, Role, TestAppContext, Window,
+    App, AppContext as _, Entity, Focusable as _, Modifiers, MouseButton, Pixels, Point, Role,
+    TestAppContext, Window,
     component::input::EditorState,
+    px,
     test::{ElementSnapshot, TestEventExt as _, TestWindowExt as _},
 };
 use tempfile::TempDir;
@@ -205,6 +207,46 @@ impl Running {
 
     pub fn file(&self, path: &str) -> String {
         std::fs::read_to_string(self.root.join(path)).unwrap()
+    }
+
+    /// Where the text after the first `marker` of a document is drawn in the window: the middle of its line,
+    /// a pixel into the next character. The caret goes there to be measured, then to the start of the text.
+    pub fn point_after(&self, path: &str, marker: &str) -> Point<Pixels> {
+        self.caret_after(path, marker);
+        let editor = self.editor(path);
+        let at = self.read(|cx| {
+            let geometry = editor.read(cx).prepaint_caret_geometry().expect("drawn");
+            let caret = geometry.cursor_bounds();
+            let top = caret.origin.y + geometry.scroll_offset().y;
+            Point::new(caret.origin.x + px(1.), top + geometry.line_height() / 2.)
+        });
+        self.update(|_, cx| {
+            editor.update(cx, |editor, cx| editor.set_selected_range(0..0, cx));
+        });
+        self.settle();
+        at
+    }
+
+    /// A click of the left button with the modifiers held, as the hand does it: the modifiers go down, the
+    /// pointer comes (the editor asks what is under it while Cmd is held: `hover` waits for that), the
+    /// button goes down and up, the modifiers go up.
+    pub fn click_with(&self, at: Point<Pixels>, modifiers: Modifiers, hover: impl Fn(&Self)) {
+        self.update(|window, cx| window.change_modifiers(modifiers, cx));
+        self.update(|window, cx| window.pointer_move(at, None, cx));
+        self.settle();
+        hover(self);
+        self.update(|window, cx| {
+            window.pointer_down(at, MouseButton::Left, cx);
+            window.pointer_up(at, MouseButton::Left, cx);
+        });
+        self.update(|window, cx| window.change_modifiers(Modifiers::default(), cx));
+        self.settle();
+    }
+
+    /// The carets of a document.
+    pub fn carets(&self, path: &str) -> usize {
+        let editor = self.editor(path);
+        self.read(|cx| editor.read(cx).selected_ranges().len())
     }
 
     /// Waits on the real clock: for the tests with real processes.
@@ -418,6 +460,9 @@ pub struct Fake {
     /// Step 7: the places of a name, the check and the edits of a new name, the code actions and their
     /// edits, the formatting or the error of it.
     pub locations: Mutex<Vec<Location>>,
+    /// The places of one target, `declaration`, `implementation`, `typedefinition`, `usages`, instead of
+    /// `locations`.
+    pub located: Mutex<std::collections::HashMap<String, Vec<Location>>>,
     pub rename_check: Mutex<Option<RenameCheck>>,
     pub renamed: Mutex<Option<RenameAnswer>>,
     pub actions: Mutex<Vec<CodeAction>>,
@@ -425,6 +470,8 @@ pub struct Fake {
     pub formatted: Mutex<Option<Result<Vec<TextEdit>, String>>>,
     /// The questions are not answered.
     pub hangs: AtomicBool,
+    /// The questions wait for [`Fake::release`]; `Some` while held, with the ones that wait.
+    held: Mutex<Option<Vec<std::task::Waker>>>,
 }
 
 impl Fake {
@@ -436,12 +483,35 @@ impl Fake {
         self.log.lock().unwrap().push(line);
     }
 
+    /// The next questions wait until [`Fake::release`]: a provider that is slow, such as a server that
+    /// starts or loads the project.
+    pub fn hold(&self) {
+        *self.held.lock().unwrap() = Some(Vec::new());
+    }
+
+    /// The questions that wait are answered.
+    pub fn release(&self) {
+        let waiting = self.held.lock().unwrap().take();
+        waiting
+            .into_iter()
+            .flatten()
+            .for_each(std::task::Waker::wake);
+    }
+
     /// Answers, or hangs until the call is dropped, which is written down.
     async fn answer<T>(&self, kind: &str, answer: impl FnOnce() -> T) -> T {
         if self.hangs.load(Ordering::SeqCst) {
             let _guard = Noted(self, format!("cancelled {kind}"));
             std::future::pending::<()>().await;
         }
+        std::future::poll_fn(|cx| match self.held.lock().unwrap().as_mut() {
+            Some(waiting) => {
+                waiting.push(cx.waker().clone());
+                std::task::Poll::Pending
+            }
+            None => std::task::Poll::Ready(()),
+        })
+        .await;
         answer()
     }
 }
@@ -585,7 +655,8 @@ impl LanguageHandler for FakeHandler {
             let version = place.document.version;
             self.0
                 .note(format!("locate {what} {} v{version}", at(place.position)));
-            let locations = self.0.locations.lock().unwrap().clone();
+            let of_target = self.0.located.lock().unwrap().get(&what).cloned();
+            let locations = of_target.unwrap_or_else(|| self.0.locations.lock().unwrap().clone());
             self.0.answer("locate", move || Ok(locations)).await
         })
     }

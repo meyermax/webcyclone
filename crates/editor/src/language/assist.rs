@@ -11,9 +11,9 @@ use std::{collections::HashMap, ops::Range as Offsets, rc::Rc};
 
 use gpui_kit::{
     App, AppContext as _, Context, Div, Entity, EntityId, FontWeight, Global, HighlightStyle,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, StyledText, Subscription, Task,
-    TestSupportExt as _, WeakEntity, Window,
+    InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _, Render,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, StyledText, Subscription,
+    Task, TestSupportExt as _, WeakEntity, Window,
     component::{
         ActiveTheme as _,
         input::{
@@ -312,6 +312,48 @@ enum Key {
     Down,
 }
 
+/// Cmd+click and Cmd+Alt+click on the text (docs/decisions/0016; Ctrl on Windows and Linux): the caret goes
+/// where the pointer is, and the command of the gesture runs as from its keys and from the menu, Go to
+/// Declaration and Go to Implementation. The editor of gpui-kit takes the press first: a plain click places
+/// the caret, a click on the name it underlined while Cmd was held comes to `Clicking::show` and leaves the
+/// caret, Alt adds a caret where the pointer is. Then this, the parent of the editor, in the bubble phase.
+pub fn clicks(view: Stateful<Div>, assist: &Entity<Assist>) -> Stateful<Div> {
+    let (before, after) = (assist.clone(), assist.clone());
+    view.capture_any_mouse_down(move |event, _, cx| {
+        if Gesture::of(event, cx).is_some() {
+            before.update(cx, |assist, cx| assist.press_begins(cx));
+        }
+    })
+    .on_mouse_down(MouseButton::Left, move |event, window, cx| {
+        let Some(gesture) = Gesture::of(event, cx) else {
+            return;
+        };
+        let command = after.update(cx, |assist, cx| assist.pressed(gesture, cx));
+        window.dispatch_action(Box::new(commands::RunCommand::new(command)), cx);
+    })
+}
+
+/// What a press of the left button with the secondary key asks for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Gesture {
+    Declaration,
+    Implementation,
+}
+
+impl Gesture {
+    fn of(event: &MouseDownEvent, cx: &App) -> Option<Self> {
+        let modifiers = event.modifiers;
+        let one = event.button == MouseButton::Left && event.click_count == 1;
+        if !one || !modifiers.secondary(cx) || modifiers.shift {
+            return None;
+        }
+        Some(match modifiers.alt {
+            true => Self::Implementation,
+            false => Self::Declaration,
+        })
+    }
+}
+
 pub struct Assist {
     pub(super) document: WeakEntity<Document>,
     pub(super) editor: Entity<EditorState>,
@@ -339,6 +381,8 @@ pub struct Assist {
     /// The problems of the document that are marked, and the faded and struck out names.
     pub(super) problems: Vec<webcyclone_core::api::diagnostics::Diagnostic>,
     pub(super) marks: Option<gpui_kit::component::input::TextDecorationCollection>,
+    /// Cmd+click and Cmd+Alt+click: what the editor said about the press (`clicks`).
+    clicking: Rc<tools::Clicking>,
     _following: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
@@ -357,10 +401,8 @@ impl Assist {
             document: document.downgrade(),
             calls: calls.clone(),
         };
-        let found = Rc::new(std::cell::RefCell::new(Vec::new()));
         let clicking = Rc::new(tools::Clicking {
             document: document.downgrade(),
-            assist: cx.entity().downgrade(),
             calls: calls.clone(),
             root: document
                 .read(cx)
@@ -369,14 +411,16 @@ impl Assist {
                 .root()
                 .display()
                 .to_string(),
-            found,
+            asked: Default::default(),
+            clicked: Default::default(),
+            before: Default::default(),
         });
-        let shown = clicking.clone();
+        let (provider, shown) = (clicking.clone(), clicking.clone());
         editor.update(cx, |editor, _| {
             let lsp = editor.lsp_mut();
             lsp.hover_provider = Some(Rc::new(hovering));
-            lsp.definition_provider = Some(clicking);
-            lsp.show_document = Some(Rc::new(move |_, window, cx| shown.show(window, cx)));
+            lsp.definition_provider = Some(provider);
+            lsp.show_document = Some(Rc::new(move |_, _, _| shown.show()));
         });
         // The problems follow the store of the core.
         let following = super::windows::connected(cx).map(|shared| {
@@ -416,6 +460,7 @@ impl Assist {
             asking_tool: None,
             problems: Vec::new(),
             marks: None,
+            clicking,
             _following: following,
             _subscriptions: subscriptions,
         }
@@ -464,6 +509,41 @@ impl Assist {
             offset(parameter.label.start)..offset(parameter.label.end)
         });
         Some((signature.label.clone(), span))
+    }
+
+    /// A press with the secondary key begins: what the editor shows before it takes the press.
+    fn press_begins(&mut self, cx: &App) {
+        self.clicking.clicked.set(None);
+        let selected = self.editor.read(cx).selected_ranges().into_iter();
+        *self.clicking.before.borrow_mut() = selected.map(|(range, _)| range).collect();
+    }
+
+    /// The editor took the press: the caret goes where the pointer was, the only one, and the document is
+    /// the one the user is in. The command of the gesture comes back.
+    fn pressed(&mut self, gesture: Gesture, cx: &mut Context<Self>) -> &'static str {
+        let before = std::mem::take(&mut *self.clicking.before.borrow_mut());
+        let at = match gesture {
+            // On the underlined name the editor did not move; otherwise it placed the caret.
+            Gesture::Declaration => self.clicking.clicked.take(),
+            // The caret that the editor added; none when the press was in a selection that was there.
+            Gesture::Implementation => {
+                let selected = self.editor.read(cx).selected_ranges().into_iter();
+                let mut added = selected.map(|(range, _)| range);
+                let added = added.find(|range| range.is_empty() && !before.contains(range));
+                Some(added.map_or_else(|| self.editor.read(cx).cursor(), |range| range.start))
+            }
+        };
+        if let Some(at) = at {
+            self.editor
+                .update(cx, |editor, cx| editor.set_selected_range(at..at, cx));
+        }
+        if let Some(document) = self.document.upgrade() {
+            document.update(cx, |document, cx| document.activate(cx));
+        }
+        match gesture {
+            Gesture::Declaration => GO_TO_DECLARATION,
+            Gesture::Implementation => GO_TO_IMPLEMENTATION,
+        }
     }
 
     pub(super) fn record(&self, cx: &App) -> Option<(Entity<Document>, DocumentRecord)> {

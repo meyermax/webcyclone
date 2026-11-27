@@ -4,7 +4,7 @@
 //! (ED-6); a provider that hangs holds nothing (AR-4). The keys are the ones of the default keymap.
 
 use std::{
-    sync::{Arc, Mutex, atomic::Ordering},
+    sync::{Arc, atomic::Ordering},
     time::Duration,
 };
 
@@ -99,17 +99,17 @@ fn nav3_nav7_one_place_opens_and_more_places_are_a_list_at_the_caret(cx: &mut Te
     *fake.locations.lock().unwrap() = vec![
         place(FILE, (2, 0), (2, 4)),
         place(OTHER, (1, 17), (1, 21)),
-        place(FILE, (1, 4), (1, 8)),
+        place(FILE, (0, 6), (0, 8)),
     ];
     press(&running, GO_TO_IMPLEMENTATION);
     assert_eq!(
         pick(&running),
-        ["> src/главная.ts:3", "src/другой.ts:2", "src/главная.ts:2"]
+        ["> src/главная.ts:3", "src/другой.ts:2", "src/главная.ts:1"]
     );
     running.press("up");
     assert_eq!(
         pick(&running),
-        ["src/главная.ts:3", "src/другой.ts:2", "> src/главная.ts:2"],
+        ["src/главная.ts:3", "src/другой.ts:2", "> src/главная.ts:1"],
         "around the start"
     );
     running.press("up");
@@ -117,7 +117,7 @@ fn nav3_nav7_one_place_opens_and_more_places_are_a_list_at_the_caret(cx: &mut Te
     running.press("up");
     assert_eq!(
         pick(&running),
-        ["src/главная.ts:3", "> src/другой.ts:2", "src/главная.ts:2"]
+        ["src/главная.ts:3", "> src/другой.ts:2", "src/главная.ts:1"]
     );
     running.press("enter");
     assert_eq!(
@@ -135,7 +135,7 @@ fn nav3_nav7_one_place_opens_and_more_places_are_a_list_at_the_caret(cx: &mut Te
     press(&running, GO_TO_TYPE_DECLARATION);
     assert_eq!(
         note(&running).as_deref(),
-        Some("Type Declaration: nothing found")
+        Some("No type declaration of user found")
     );
     running.press("escape");
     assert_eq!(note(&running), None);
@@ -193,47 +193,28 @@ fn pl5_nav3_nav4_ed6_the_tools_are_in_the_menu_of_the_editor(cx: &mut TestAppCon
     running.press("escape");
 }
 
-/// Cmd+click is Go to Declaration: the editor asks under the pointer while Cmd is held, the click opens.
+/// Cmd+click is Go to Declaration: the editor asks under the pointer while Cmd is held and underlines the
+/// name; the click puts the caret there and runs the command, which opens the place.
 #[gpui_kit::test]
 fn nav3_cmd_click_asks_under_the_pointer_and_opens_the_place(cx: &mut TestAppContext) {
     let (running, fake) = started(cx);
     *fake.locations.lock().unwrap() = vec![place(OTHER, (1, 13), (1, 14))];
-    let editor = running.editor(FILE);
-    let offset = TEXT.find("user = ").unwrap() + 2;
-    let found = Arc::new(Mutex::new(None));
-    let slot = found.clone();
-    running.update(|window, cx| {
-        let provider = editor.read(cx).lsp().definition_provider.clone().unwrap();
-        let text = editor.read(cx).text().clone();
-        let task = provider.definitions(&text, offset, window, cx);
-        cx.spawn(async move |_| {
-            *slot.lock().unwrap() = Some(task.await);
-        })
-        .detach();
+    let at = running.point_after(FILE, "let us");
+    fake.take_log();
+    let cmd = running.read(gpui_kit::Modifiers::secondary_key);
+    running.click_with(at, cmd, |running| {
+        assert_eq!(
+            fake.take_log(),
+            ["locate declaration 1:6 v1"],
+            "asked under the pointer, in UTF-16 after the emoji"
+        );
+        running.settle();
     });
-    running.settle();
     assert_eq!(
         fake.take_log(),
         ["locate declaration 1:6 v1"],
-        "UTF-16 after the emoji"
+        "the command asks at the caret"
     );
-    let links = found.lock().unwrap().take().unwrap().unwrap();
-    assert_eq!(links.len(), 1);
-    // The click.
-    running.update(|window, cx| {
-        let show = editor.read(cx).lsp().show_document.clone().unwrap();
-        let params = lsp_types::ShowDocumentParams {
-            uri: links[0].target_uri.clone(),
-            external: Some(false),
-            take_focus: Some(true),
-            selection: Some(links[0].target_selection_range),
-        };
-        assert!(
-            show(&params, window, cx),
-            "the editor does not move by itself"
-        );
-    });
-    running.settle();
     assert_eq!(
         running.caret_line(OTHER),
         ("export const x = user;".to_owned(), 13)

@@ -29,8 +29,8 @@ use webcyclone_core::{
     testing::{plugin, wait},
 };
 use webcyclone_editor::{
-    FIND_USAGES, FIND_WINDOW, GO_TO_DECLARATION, GO_TO_IMPLEMENTATION, OPTIMIZE_IMPORTS, REFORMAT,
-    RENAME, SHOW_INTENTIONS, TOGGLE_FIND,
+    FIND_USAGES, FIND_WINDOW, GO_TO_DECLARATION, GO_TO_IMPLEMENTATION, GO_TO_TYPE_DECLARATION,
+    OPTIMIZE_IMPORTS, REFORMAT, RENAME, SHOW_INTENTIONS, TOGGLE_FIND,
 };
 
 use webcyclone_ui::navigation::{self, BACK, FILE_STRUCTURE, FILE_STRUCTURE_ID, TOGGLE_STRUCTURE};
@@ -701,4 +701,188 @@ fn nav6_nav7_file_structure_and_structure_with_the_real_server(cx: &mut TestAppC
             16
         )
     );
+}
+
+const SHAPES: &str = "src/фигуры.ts";
+const SHAPES_TEXT: &str = "export interface Фигура {\n  площадь(): number;\n  имя: string;\n}\n\
+export class Круг implements Фигура {\n  площадь() { return 3; }\n  имя = \"круг\";\n}\n\
+export function описать(ф: Фигура): string {\n  return ф.имя + ф.площадь();\n}\n\
+export interface Одинокая { одна(): void }\n";
+/// Never opened: its implementation is found, and its line read from the disk.
+const SQUARE: &str = "src/квадрат.ts";
+const SQUARE_TEXT: &str = "import { Фигура } from \"./фигуры\";\n\
+export class Квадрат implements Фигура {\n  площадь() { return 4; }\n  имя = \"квадрат\";\n}\n";
+const USES: &str = "src/main.ts";
+const USES_TEXT: &str = "import { Фигура, Круг, Одинокая } from \"./фигуры\";\n\
+const фигура: Фигура = new Круг();\nфигура.площадь();\n\
+const слово = фигура.имя.toUpperCase();\nlet одинокая: Одинокая | undefined;\n";
+
+fn details(running: &Running, path: &str) -> Vec<String> {
+    let assist = running.assist(path);
+    running.read(|cx| assist.read(cx).pick_details())
+}
+
+/// While Cmd is held the editor asks the server under the pointer; the click comes after the answer.
+fn hover(running: &Running) {
+    let until = std::time::Instant::now() + std::time::Duration::from_millis(500);
+    while std::time::Instant::now() < until {
+        running.settle();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+/// NAV-3 with the real server, the way the owner went: from a usage to the declaration of the interface,
+/// from there to its usages and to its implementations, one in a file that is not open, the chosen one
+/// opens, Back and Back again; by Cmd+click and Cmd+Alt+click with the pointer, Cyrillic names. Also: a
+/// jump while the server starts, the implementations of a method call, a type the server does not know,
+/// an interface without implementations, a jump out of `lib.es5.d.ts`.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn nav3_from_a_usage_to_the_interface_its_implementations_and_back_with_the_real_server(
+    cx: &mut TestAppContext,
+) {
+    let files = [
+        (SHAPES, SHAPES_TEXT),
+        (SQUARE, SQUARE_TEXT),
+        (USES, USES_TEXT),
+    ];
+    let Some(running) = started(&files, None, cx) else {
+        return;
+    };
+    let cmd = running.read(gpui_kit::Modifiers::secondary_key);
+    let cmd_alt = gpui_kit::Modifiers { alt: true, ..cmd };
+    let at_interface = |running: &Running| {
+        line(running, SHAPES).is_some_and(|line| line == "export interface Фигура {")
+    };
+
+    // The server starts: the jump waits for it.
+    running.open_file(USES);
+    running.caret_after(USES, "фигура: Фиг");
+    let status = running.status();
+    assert!(
+        status.iter().any(|item| item == "TypeScript: starting"),
+        "{status:?}"
+    );
+    press(&running, GO_TO_DECLARATION);
+    running.wait_until("the declaration after the start", at_interface);
+    assert_eq!(running.caret_line(SHAPES).1, 17);
+    press(&running, BACK);
+    assert_eq!(running.active().as_deref(), Some(USES));
+
+    // Cmd+click on the usage: the declaration of the interface.
+    let usage = running.point_after(USES, "фигура: Фиг");
+    running.click_with(usage, cmd, hover);
+    running.wait_until("the declaration", at_interface);
+
+    // Cmd+click on the declaration: its usages, without it.
+    let name = running.point_after(SHAPES, "interface Фиг");
+    running.click_with(name, cmd, hover);
+    running.wait_until("the usages", |running| !pick(running, SHAPES).is_empty());
+    let usages = pick(&running, SHAPES);
+    assert!(
+        usages.contains(&"src/квадрат.ts:2".to_owned())
+            && usages.contains(&"src/main.ts:2".to_owned()),
+        "{usages:?}"
+    );
+    assert!(
+        !usages.iter().any(|row| row.ends_with("src/фигуры.ts:1")),
+        "{usages:?}"
+    );
+    running.press("escape");
+
+    // Cmd+Alt+click on it: the implementations, the one in the file that is not open with its line.
+    running.click_with(name, cmd_alt, |_| {});
+    running.wait_until("the implementations", |running| {
+        !pick(running, SHAPES).is_empty()
+    });
+    assert_eq!(running.carets(SHAPES), 1);
+    assert_eq!(
+        pick(&running, SHAPES),
+        ["> src/фигуры.ts:5", "src/квадрат.ts:2"]
+    );
+    assert_eq!(
+        details(&running, SHAPES),
+        [
+            "export class Круг implements Фигура {",
+            "export class Квадрат implements Фигура {"
+        ]
+    );
+    running.press("down");
+    running.press("enter");
+    running.wait_until("the chosen implementation", |running| {
+        line(running, SQUARE).is_some_and(|line| line.starts_with("export class Квадрат"))
+    });
+    assert_eq!(running.caret_line(SQUARE).1, 13);
+
+    // Back to the declaration, back to the usage.
+    press(&running, BACK);
+    assert_eq!(running.active().as_deref(), Some(SHAPES));
+    assert_eq!(
+        running.caret_line(SHAPES),
+        ("export interface Фигура {".to_owned(), 20)
+    );
+    press(&running, BACK);
+    assert_eq!(running.active().as_deref(), Some(USES));
+    assert_eq!(
+        running.caret_line(USES),
+        ("const фигура: Фигура = new Круг();".to_owned(), 17)
+    );
+
+    // Cmd+Alt+B on a call of the method through the interface: both methods.
+    running.caret_after(USES, "фигура.пло");
+    press(&running, GO_TO_IMPLEMENTATION);
+    running.wait_until("the methods", |running| !pick(running, USES).is_empty());
+    assert_eq!(
+        pick(&running, USES),
+        ["> src/фигуры.ts:6", "src/квадрат.ts:3"]
+    );
+    running.press("enter");
+    running.wait_until("the method of Круг", |running| {
+        line(running, SHAPES).is_some_and(|line| line.trim() == "площадь() { return 3; }")
+    });
+
+    // What the server has nothing for is said.
+    running.open_file(USES);
+    running.caret_after(USES, "фигура: Фиг");
+    press(&running, GO_TO_TYPE_DECLARATION);
+    running.wait_until("the type", |running| note(running, USES).is_some());
+    assert_eq!(
+        note(&running, USES).as_deref(),
+        Some("No type declaration of Фигура found")
+    );
+    running.press("escape");
+    running.caret_after(USES, "одинокая: Один");
+    press(&running, GO_TO_IMPLEMENTATION);
+    running.wait_until("no implementations", |running| {
+        note(running, USES).is_some()
+    });
+    assert_eq!(
+        note(&running, USES).as_deref(),
+        Some("No implementations of Одинокая found")
+    );
+    running.press("escape");
+
+    // Out of the library of the server: its declaration lists its one usage, which opens.
+    running.caret_after(USES, "toUpper");
+    press(&running, GO_TO_DECLARATION);
+    running.wait_until("lib.es5.d.ts", |running| {
+        running
+            .active()
+            .is_some_and(|path| path.ends_with("lib.es5.d.ts"))
+    });
+    let library = running.active().unwrap();
+    assert_eq!(
+        running.caret_line(&library).0.trim(),
+        "toUpperCase(): string;"
+    );
+    running.caret_after(&library, "toUpper");
+    press(&running, GO_TO_DECLARATION);
+    running.wait_until("the usage", |running| {
+        running.active().as_deref() == Some(USES)
+    });
+    assert_eq!(
+        running.caret_line(USES),
+        ("const слово = фигура.имя.toUpperCase();".to_owned(), 25)
+    );
+    wait(running.app.processes.quit());
 }
