@@ -1,0 +1,41 @@
+# Step 4 of stage 2: the highlighting of the languages (ED-1), the find panel (ED-3) and the menu of the
+# editor (UI-4), with the icons of the files.
+wait 1500
+open src/main.ts
+wait 1500
+picture step-4-ts
+open src/view.tsx
+wait 1200
+picture step-4-tsx
+open src/app.js
+wait 1200
+picture step-4-js
+open src/widget.jsx
+wait 1200
+picture step-4-jsx
+open src/data.json
+wait 1000
+picture step-4-json
+open src/style.css
+wait 1000
+picture step-4-css
+open src/main.scss
+wait 1200
+picture step-4-scss
+open src/index.html
+wait 1000
+picture step-4-html
+open README.md
+wait 1000
+picture step-4-md
+open src/main.ts 10:9
+wait 500
+press cmd-r
+type item
+wait 600
+picture step-4-find
+press escape
+right-click 500 260
+wait 600
+picture step-4-menu
+quit

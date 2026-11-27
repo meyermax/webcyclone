@@ -7948,6 +7948,7 @@ version = "0.1.0"
 dependencies = [
  "async-channel",
  "gpui-kit",
+ "image",
  "lsp-types",
  "rust-i18n",
  "serde_json",
