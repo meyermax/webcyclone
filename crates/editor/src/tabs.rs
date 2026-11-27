@@ -123,11 +123,12 @@ impl EditorTabs {
             editorconfigs,
         } = parts;
         let services = Services::new(store, calls, paths, settings, messages, editorconfigs);
+        let services = Rc::new(services);
         let tabs = cx.new(|cx| {
             let activation = cx.observe_window_activation(window, Self::on_activation);
             Self {
                 main_window: main_window.downgrade(),
-                services: Rc::new(services),
+                services: services.clone(),
                 by_name: HashMap::new(),
                 tabs: HashMap::new(),
                 groups: Vec::new(),
@@ -155,6 +156,7 @@ impl EditorTabs {
         }
         Self::add_commands(&tabs, cx);
         crate::actions::add_commands(&tabs, cx);
+        crate::history::serve(&services, &tabs, main_window, window, cx);
         commands::serve(main_thread, window, cx);
         // The close button of a tab runs the command of closing with its name (UI-3), the status bar
         // shows where the caret is (UI-7).
@@ -287,8 +289,8 @@ impl EditorTabs {
     fn add_commands(tabs: &Entity<Self>, cx: &mut App) {
         type Action = fn(&mut EditorTabs, Vec<Argument>, &mut Window, &mut Context<EditorTabs>);
         let commands: [(&str, Action); 6] = [
-            (SAVE, |tabs, _, _, cx| tabs.save_active(cx)),
-            (SAVE_ALL, |tabs, _, _, cx| tabs.save_all(cx)),
+            (SAVE, |tabs, _, window, cx| tabs.save_active(window, cx)),
+            (SAVE_ALL, |tabs, _, window, cx| tabs.save_all(window, cx)),
             (CLOSE_TAB, |tabs, args, window, cx| {
                 tabs.close_tab(args, window, cx)
             }),
@@ -389,6 +391,7 @@ impl EditorTabs {
 
     /// Selects a range of the document, the caret at its start (`commands.wit`, `editor.open-file`).
     fn select_place(document: &Entity<Document>, place: Range, cx: &mut App) {
+        crate::history::mark_jump(document, cx);
         let (editor, offsets) = {
             let document = document.read(cx);
             let text = document.editor().read(cx).text();
@@ -593,19 +596,16 @@ impl EditorTabs {
 
     // Saving.
 
-    fn save_active(&mut self, cx: &mut Context<Self>) {
+    fn save_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(document) = self.active() {
-            document
-                .update(cx, |document, cx| document.save(cx))
-                .detach();
+            // ED-6: formatted first if the user wants it.
+            crate::language::save(&document, window, cx).detach();
         }
     }
 
-    pub fn save_all(&mut self, cx: &mut Context<Self>) {
+    pub fn save_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         for document in self.by_name.values() {
-            document
-                .update(cx, |document, cx| document.save(cx))
-                .detach();
+            crate::language::save(document, window, cx).detach();
         }
     }
 

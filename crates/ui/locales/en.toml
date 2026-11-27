@@ -24,6 +24,7 @@ loading = "Loading…"
 empty = "Nothing to show"
 timeout = "The plugin did not answer in time"
 failed = "Cannot show the content: %{reason}"
+structure = "Structure"
 
 [find_action]
 placeholder = "Type the name of an action"
@@ -56,6 +57,12 @@ split_and_move_up = "Split and Move Up"
 split_and_move_down = "Split and Move Down"
 move_to_next_split = "Move Tab to Next Split"
 next_split = "Go to Next Split"
+
+recent_files = "Recent Files"
+back = "Back"
+forward = "Forward"
+file_structure = "File Structure"
+toggle_structure = "Structure"
 
 [settings]
 theme = "The color theme; empty means the standard look"
@@ -171,3 +178,25 @@ nothing_to_preview = "Choose a line to see it here"
 reading = "Reading the file…"
 unreadable = "Cannot show the file: %{reason}"
 no_preview = "This build cannot show the files"
+
+[navigation]
+name = "Navigation"
+
+[recent_files]
+placeholder = "Type a part of the path of a file"
+none = "No file was open yet"
+nothing = "No recent file matches"
+refused = "Cannot open it: %{reason}"
+
+[file_structure]
+placeholder = "Type a part of the name of a symbol"
+nothing = "No symbol matches"
+refused = "Cannot go there: %{reason}"
+
+[structure]
+no_document = "Open a file to see its structure"
+asking = "Getting the structure…"
+no_symbols = "The file has no symbols"
+no_provider = "No language plugin gives the structure of %{language} files"
+timeout = "The language server did not answer in time"
+failed = "Cannot get the structure: %{reason}"

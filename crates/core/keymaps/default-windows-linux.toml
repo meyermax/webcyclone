@@ -290,3 +290,115 @@ keys = "ctrl-g"
 [[bindings]]
 command = "editor.match-brace"
 keys = "ctrl-shift-m"
+
+# OpenIDEA, navigate.recentFiles (see NOTICE).
+[[bindings]]
+command = "navigation.recent-files"
+keys = "ctrl-e"
+
+# OpenIDEA, navigate.back (see NOTICE); the mouse buttons and gestures of the source are left out. On Linux
+# several desktops switch the workspace with these keys: the Keymap page of the settings window says so
+# (docs/decisions/0031).
+[[bindings]]
+command = "navigation.back"
+keys = "ctrl-alt-left"
+
+# OpenIDEA, navigate.forward (see NOTICE); the same as Back on Linux.
+[[bindings]]
+command = "navigation.forward"
+keys = "ctrl-alt-right"
+
+# OpenIDEA, navigate.fileStructure (see NOTICE).
+[[bindings]]
+command = "navigation.file-structure"
+keys = "ctrl-f12"
+
+# OpenIDEA, toolwindow.structure (see NOTICE): shows and hides the window Structure.
+[[bindings]]
+command = "navigation.toggle-structure"
+keys = "alt-7"
+
+# The navigation and the edits of the language providers (step 7 of stage 2, docs/decisions/0033).
+
+# OpenIDEA, navigate.declaration (see NOTICE).
+[[bindings]]
+command = "editor.go-to-declaration"
+keys = "ctrl-b"
+context = "editor"
+
+# OpenIDEA, navigate.implementation (see NOTICE).
+[[bindings]]
+command = "editor.go-to-implementation"
+keys = "ctrl-alt-b"
+context = "editor"
+
+# OpenIDEA, navigate.typeDeclaration (see NOTICE).
+[[bindings]]
+command = "editor.go-to-type-declaration"
+keys = "ctrl-shift-b"
+context = "editor"
+
+# OpenIDEA, find.usages (see NOTICE).
+[[bindings]]
+command = "editor.find-usages"
+keys = "alt-f7"
+context = "editor"
+
+# OpenIDEA, find.showUsages (see NOTICE).
+[[bindings]]
+command = "editor.show-usages"
+keys = "ctrl-alt-f7"
+context = "editor"
+
+# OpenIDEA, refactor.rename (see NOTICE).
+[[bindings]]
+command = "editor.rename"
+keys = "shift-f6"
+context = "editor"
+
+# OpenIDEA, code.showIntentions (see NOTICE).
+[[bindings]]
+command = "editor.show-intentions"
+keys = "alt-enter"
+context = "editor"
+
+# OpenIDEA, code.optimizeImports (see NOTICE).
+[[bindings]]
+command = "editor.optimize-imports"
+keys = "ctrl-alt-o"
+context = "editor"
+
+# OpenIDEA, code.reformat (see NOTICE). Linux desktops lock the screen with Ctrl+Alt+L and switch to a console with
+# Ctrl+Alt+F7: the keymap window shows the clash, as the owner decided (docs/decisions/0031).
+[[bindings]]
+command = "editor.reformat"
+keys = "ctrl-alt-l"
+context = "editor"
+
+# OpenIDEA, navigate.nextError (see NOTICE).
+[[bindings]]
+command = "editor.next-error"
+keys = "f2"
+context = "editor"
+
+# OpenIDEA, navigate.prevError (see NOTICE).
+[[bindings]]
+command = "editor.previous-error"
+keys = "shift-f2"
+context = "editor"
+
+# OpenIDEA, code.showErrorDescription (see NOTICE).
+[[bindings]]
+command = "editor.show-error-description"
+keys = "ctrl-f1"
+context = "editor"
+
+# OpenIDEA, toolwindow.problems (see NOTICE).
+[[bindings]]
+command = "editor.toggle-problems"
+keys = "alt-6"
+
+# OpenIDEA, toolwindow.find (see NOTICE).
+[[bindings]]
+command = "editor.toggle-find"
+keys = "alt-3"

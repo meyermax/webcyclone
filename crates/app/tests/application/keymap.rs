@@ -130,6 +130,16 @@ const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 22] = [
     ),
 ];
 
+/// Keys of the system or of typing that the default keymaps take as the source does, and why
+/// (docs/decisions/0031 and 0033: the owner keeps them, the Keymap page of the settings window says so).
+const ACCEPTED_CLASHES: [(Platform, &str, &str); 5] = [
+    (Platform::Macos, "editor.show-intentions", "alt-enter"),
+    (Platform::Linux, "navigation.back", "ctrl-alt-left"),
+    (Platform::Linux, "navigation.forward", "ctrl-alt-right"),
+    (Platform::Linux, "editor.show-usages", "ctrl-alt-f7"),
+    (Platform::Linux, "editor.reformat", "ctrl-alt-l"),
+];
+
 fn default_keymap(platform: Platform) -> toml::Table {
     let name = match platform {
         Platform::Macos => "default-macos.toml",
@@ -225,7 +235,21 @@ fn ui1_every_binding_of_the_default_keymaps_runs_an_action_of_the_registry(
         let keymap = keymap_on(platform, &registry, cx);
         assert_eq!(keymap.problems(), [], "{platform:?}");
         assert_eq!(keymap.conflicts(), [], "{platform:?}");
-        assert_eq!(keymap.clashes(), [], "{platform:?}");
+        let clashes = keymap.clashes().iter();
+        let clashes: Vec<_> = clashes
+            .map(|clash| {
+                (
+                    clash.binding.command.as_str(),
+                    clash.binding.keys.to_string(),
+                )
+            })
+            .collect();
+        let accepted = ACCEPTED_CLASHES.iter();
+        let accepted = accepted.filter(|(on, _, _)| *on == platform);
+        let accepted: Vec<_> = accepted
+            .map(|(_, command, keys)| (*command, (*keys).to_owned()))
+            .collect();
+        assert_eq!(clashes, accepted, "{platform:?}");
     }
 }
 
@@ -302,8 +326,8 @@ fn ui1_every_action_of_the_registry_has_a_shortcut_on_every_platform(cx: &mut Te
 fn ui1_the_shortcuts_that_wait_for_their_actions_are_known(cx: &mut TestAppContext) {
     let registry = registry(cx);
     let pending = pending();
-    // The list shrinks as the actions come (steps 4, 6, 8 and 10 took theirs).
-    assert!(pending.len() >= 25, "{}", pending.len());
+    // The list shrinks as the actions come (steps 4, 6, 7, 8, 9 and 10 took theirs).
+    assert!(pending.len() >= 12, "{}", pending.len());
     let mut commands = BTreeSet::new();
     for entry in &pending {
         let command = &entry.command;

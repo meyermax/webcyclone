@@ -25,6 +25,7 @@ use webcyclone_ui::{
     commands::{self, CommandRunner},
     connect_search, follow_theme,
     icons::UiAssets,
+    navigation::{self, NavigationParts},
     open_main_window,
     settings_window::{self, OpenFile, SettingsWindowServices},
 };
@@ -195,14 +196,30 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
     cx.on_app_quit(move |_| quitting.quit()).detach();
 
     let (ui, main_thread) = webcyclone_ui::plugin(registry.clone(), settings.clone());
-    let editor = webcyclone_editor::plugin(
+    let mut editor = webcyclone_editor::plugin(
         project.clone(),
         calls.clone(),
         runtime.clone(),
         settings.clone(),
         messages.clone(),
     );
+    // NAV-3, NAV-5: Find Usages and Problems of the editor (docs/decisions/0033).
+    let diagnostics = services.diagnostics.clone();
+    webcyclone_editor::connect_language(
+        &mut editor,
+        diagnostics,
+        tool_windows.clone(),
+        runtime.clone(),
+        cx,
+    );
     let documents = editor.documents.clone();
+    // Recent Files, Back and Forward, File Structure and the window Structure (docs/decisions/0032).
+    let parts = NavigationParts {
+        calls: calls.clone(),
+        commands: Arc::new(runner.clone()),
+        tool_windows: tool_windows.clone(),
+    };
+    let (navigation, navigation_requests) = navigation::plugin(parts, cx);
     let (app, quit_requests) = plugin::plugin();
     for plugin in [ui, editor.plugin, app] {
         problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
@@ -228,6 +245,9 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
     };
     connect_search(search, cx);
     problems.extend(register_plugins(&registry, &host));
+    // After the built-in plugins: the first window of a side decides whether the side is open at the start,
+    // and Structure is not; the project tree on the same side is.
+    problems.extend(registry.register(navigation, TrustLevel::BuiltIn).err());
     problems.extend(runner.catalog().problems());
 
     let keymap_file = paths.as_ref().map(Paths::keymap);
@@ -275,6 +295,7 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         opened.map_err(|error| error.context(t!("application.no_window").into_owned()))?;
     let tabs = window.update(cx, |_, window, cx| {
         commands::serve(quit_requests, window, cx);
+        commands::serve(navigation_requests, window, cx);
         EditorTabs::serve(editor.window, Some(&watcher), &main_window, window, cx)
     })?;
     let weak_tabs = tabs.downgrade();

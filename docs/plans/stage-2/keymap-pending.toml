@@ -17,127 +17,6 @@
 # - note: what part B has to decide.
 
 [[actions]]
-command = "lsp.go-to-declaration"
-title = "Go to Declaration"
-step = 7
-requirement = "NAV-3"
-source = "navigate.declaration"
-macos = ["cmd-b"]
-windows-linux = ["ctrl-b"]
-note = "The reference also binds a click with Cmd or Ctrl; the keymap has no mouse."
-
-[[actions]]
-command = "lsp.go-to-implementation"
-title = "Go to Implementation"
-step = 7
-requirement = "NAV-3"
-source = "navigate.implementation"
-macos = ["alt-cmd-b"]
-windows-linux = ["ctrl-alt-b"]
-note = "The click of the reference is left out."
-
-[[actions]]
-command = "lsp.go-to-type-declaration"
-title = "Go to Type Declaration"
-step = 7
-requirement = "NAV-3"
-source = "navigate.typeDeclaration"
-macos = ["cmd-shift-b", "ctrl-shift-b"]
-windows-linux = ["ctrl-shift-b"]
-
-[[actions]]
-command = "lsp.find-usages"
-title = "Find Usages"
-step = 7
-requirement = "NAV-3"
-source = "find.usages"
-macos = ["alt-f7"]
-windows-linux = ["alt-f7"]
-
-[[actions]]
-command = "lsp.show-usages"
-title = "Show Usages"
-step = 7
-requirement = "NAV-3"
-source = "find.showUsages"
-macos = ["alt-cmd-f7"]
-windows-linux = ["ctrl-alt-f7"]
-
-[[actions]]
-command = "lsp.rename"
-title = "Rename"
-step = 7
-requirement = "NAV-4"
-source = "refactor.rename"
-macos = ["shift-f6"]
-windows-linux = ["shift-f6"]
-
-[[actions]]
-command = "lsp.show-intentions"
-title = "Show Context Actions"
-step = 7
-requirement = "NAV-4"
-source = "code.showIntentions"
-macos = ["alt-enter"]
-windows-linux = ["alt-enter"]
-
-[[actions]]
-command = "lsp.optimize-imports"
-title = "Optimize Imports"
-step = 7
-requirement = "NAV-4"
-source = "code.optimizeImports"
-macos = ["ctrl-alt-o"]
-windows-linux = ["ctrl-alt-o"]
-
-[[actions]]
-command = "editor.reformat"
-title = "Reformat Code"
-step = 7
-requirement = "ED-6"
-source = "code.reformat"
-macos = ["alt-cmd-l"]
-windows-linux = ["ctrl-alt-l"]
-note = "Linux: Ctrl+Alt+L locks the screen in several desktops."
-
-[[actions]]
-command = "lsp.next-error"
-title = "Next Highlighted Error"
-step = 7
-requirement = "NAV-5"
-source = "navigate.nextError"
-macos = ["f2"]
-windows-linux = ["f2"]
-
-[[actions]]
-command = "lsp.previous-error"
-title = "Previous Highlighted Error"
-step = 7
-requirement = "NAV-5"
-source = "navigate.prevError"
-macos = ["shift-f2"]
-windows-linux = ["shift-f2"]
-
-[[actions]]
-command = "lsp.show-error-description"
-title = "Show Error Description"
-step = 7
-requirement = "NAV-5"
-source = "code.showErrorDescription"
-macos = ["cmd-f1"]
-windows-linux = ["ctrl-f1"]
-
-[[actions]]
-command = "lsp.toggle-problems"
-title = "Problems"
-step = 7
-requirement = "NAV-5"
-source = "toolwindow.problems"
-macos = ["cmd-6"]
-windows-linux = ["alt-6"]
-note = "Shows and hides the tool window."
-
-[[actions]]
 command = "search.go-to-class"
 title = "Go to Class"
 step = 8
@@ -156,25 +35,6 @@ macos = ["cmd-shift-r"]
 windows-linux = ["ctrl-shift-r"]
 
 [[actions]]
-command = "search.toggle-find"
-title = "Find"
-step = 8
-requirement = "NAV-7"
-source = "toolwindow.find"
-macos = ["cmd-3"]
-windows-linux = ["alt-3"]
-note = "Shows and hides the tool window."
-
-[[actions]]
-command = "navigation.recent-files"
-title = "Recent Files"
-step = 9
-requirement = "NAV-7"
-source = "navigate.recentFiles"
-macos = ["cmd-e"]
-windows-linux = ["ctrl-e"]
-
-[[actions]]
 command = "navigation.recent-locations"
 title = "Recent Locations"
 step = 9
@@ -184,26 +44,6 @@ macos = ["cmd-shift-e"]
 windows-linux = ["ctrl-shift-e"]
 
 [[actions]]
-command = "navigation.back"
-title = "Back"
-step = 9
-requirement = "NAV-7"
-source = "navigate.back"
-macos = ["cmd-[", "alt-cmd-left"]
-windows-linux = ["ctrl-alt-left"]
-note = "The mouse buttons and gestures of the reference are left out. Linux: Ctrl+Alt+Left switches the workspace in several desktops."
-
-[[actions]]
-command = "navigation.forward"
-title = "Forward"
-step = 9
-requirement = "NAV-7"
-source = "navigate.forward"
-macos = ["cmd-]", "alt-cmd-right"]
-windows-linux = ["ctrl-alt-right"]
-note = "The same as Back."
-
-[[actions]]
 command = "navigation.last-edit-location"
 title = "Last Edit Location"
 step = 9
@@ -211,25 +51,6 @@ requirement = "NAV-7"
 source = "navigate.lastEditLocation"
 macos = ["cmd-shift-backspace"]
 windows-linux = ["ctrl-shift-backspace"]
-
-[[actions]]
-command = "navigation.file-structure"
-title = "File Structure"
-step = 9
-requirement = "NAV-7"
-source = "navigate.fileStructure"
-macos = ["cmd-f12"]
-windows-linux = ["ctrl-f12"]
-
-[[actions]]
-command = "navigation.toggle-structure"
-title = "Structure"
-step = 9
-requirement = "NAV-7"
-source = "toolwindow.structure"
-macos = ["cmd-7"]
-windows-linux = ["alt-7"]
-note = "Shows and hides the tool window."
 
 [[actions]]
 command = "ui.hide-all-tool-windows"

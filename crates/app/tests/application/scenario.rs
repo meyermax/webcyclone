@@ -99,13 +99,17 @@ impl Places {
 }
 
 /// Actions that may leave all as it was, and why.
-const MAY_CHANGE_NOTHING: [(&str, &str); 4] = [
+const MAY_CHANGE_NOTHING: [(&str, &str); 5] = [
     (
         "editor.complete",
         "the project of the test has no language server: the question has no answer (crates/app/tests/lsp)",
     ),
     ("editor.parameter-info", "the same"),
     ("editor.quick-documentation", "the same"),
+    (
+        "editor.previous-error",
+        "without problems it says what Next Highlighted Error says: there are none (crates/app/tests/lsp)",
+    ),
     (
         "lsp.restart",
         "the project of the test has no language server: with a TypeScript file open it was looked for \
@@ -133,7 +137,7 @@ fn run_directly(
 
 /// The threads of a test that cannot be split into tests: it compares all its results, or keeps an
 /// application for many checks.
-const THREADS: usize = 4;
+const THREADS: usize = 6;
 
 /// Does `work` for every item in [`THREADS`] threads, each with an application context of its own as a
 /// test of GPUI has it, with a seed from the one of the test; the results are in the order of the items.
@@ -309,6 +313,10 @@ ways!(
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_14,
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_15,
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_16,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_17,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_18,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_19,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_20,
 );
 
 /// In every place where an action is available, it is found by its title and runs from the palette, by

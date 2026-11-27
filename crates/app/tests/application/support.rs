@@ -35,6 +35,7 @@ use webcyclone_editor::{CLOSE_QUESTION_ID, EditorTab, QUIT_QUESTION_ID, TabState
 use webcyclone_ui::{
     ACTION_SHORTCUT_ID, FIND_ACTION, FIND_ACTION_ID, MESSAGE_ID,
     commands::context_keys,
+    navigation::{self, inspect::OpenPalette},
     search::inspect,
     settings_window::{self, SETTINGS_WINDOW_ID},
     tool_window_element_id,
@@ -46,8 +47,11 @@ pub const TOGGLE_THEME: &str = "themes.toggle";
 pub const FILE: &str = "src/main.ts";
 /// The other file of the project.
 pub const OTHER_FILE: &str = "src/other.ts";
-/// The file in the split on the right. Plain text: a TypeScript document there costs a highlighter (~30 ms)
-/// at every start of a place with tabs, and the scenario starts hundreds of them.
+/// The document beside [`FILE`] in the places with tabs ([`Place::start`]). Plain text, as [`THIRD_FILE`]:
+/// a TypeScript document costs a highlighter (~30 ms) at every start of such a place, and the scenario
+/// starts hundreds of them.
+pub const NOTES_FILE: &str = "src/notes.txt";
+/// The file in the split on the right.
 pub const THIRD_FILE: &str = "src/third.txt";
 
 /// The built-in plugins of this build. A test that cannot do without one of them is ignored in a build
@@ -95,9 +99,10 @@ impl Place {
 
     /// Starts an application and goes there. Where there are tabs, two documents have changes that are not
     /// saved, and the file of the one in front changed on the disk meanwhile: every action of the editor
-    /// changes something then. A third one is in a split on the right: `[other main*] | [third*]`, so
-    /// that the actions of the splits do too. The documents do not save themselves, else leaving a tab
-    /// would save it. The window itself has the focus only without tabs: the editor in front takes it.
+    /// changes something then. A third one is in a split on the right: `[notes main*] | [third*]`, so
+    /// that the actions of the splits do too. The user jumped to the other document and went back, so Back
+    /// and Forward have somewhere to go. The documents do not save themselves, else leaving a tab would
+    /// save it. The window itself has the focus only without tabs: the editor in front takes it.
     ///
     /// The document in front has [`PROGRAM`] and a state where every action of the editor changes
     /// something else (docs/decisions/0029): an edit to redo, a text on the clipboard, a search that was
@@ -111,7 +116,7 @@ impl Place {
         let running = profile.start(cx);
         running.without_frames(|| {
             if self != Self::Window {
-                running.open_file(OTHER_FILE);
+                running.open_file(NOTES_FILE);
                 running.input_at_once("// other\n");
                 running.open_file(FILE);
                 // Two steps to undo, as when it is typed: the text and the new line.
@@ -121,9 +126,15 @@ impl Place {
                 running.open_file(THIRD_FILE);
                 running.execute(webcyclone_ui::SPLIT_AND_MOVE_RIGHT, Vec::new());
                 running.open_file(FILE);
+                // Back goes to the start of the other document, Forward to its second line: not where the
+                // split on the right is.
+                running.open_place(NOTES_FILE, 0, 0);
+                running.open_file(FILE);
+                running.open_place(NOTES_FILE, 1, 0);
+                running.execute(navigation::BACK, Vec::new());
                 assert_eq!(
                     running.layout(),
-                    "[src/other.ts src/main.ts*!] | [src/third.txt*]"
+                    "[src/notes.txt src/main.ts*!] | [src/third.txt*]"
                 );
                 running.prepare_the_editor();
             }
@@ -195,6 +206,7 @@ impl Profile {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, "let a;\n").unwrap();
         std::fs::write(this.project().join(OTHER_FILE), "let o;\n").unwrap();
+        std::fs::write(this.project().join(NOTES_FILE), "let o;\n").unwrap();
         std::fs::write(this.project().join(THIRD_FILE), "let t;\n").unwrap();
         Rc::new(this)
     }
@@ -402,6 +414,33 @@ impl Running {
 
     pub fn open_file(&self, path: &str) {
         self.execute("editor.open-file", vec![Argument::new("path", path)]);
+    }
+
+    /// Opens a file with the caret at a place, as a search does.
+    pub fn open_place(&self, path: &str, line: i64, character: i64) {
+        let arguments = vec![
+            Argument::new("path", path),
+            Argument::new("line", line),
+            Argument::new("character", character),
+        ];
+        self.execute("editor.open-file", arguments);
+    }
+
+    /// The document where the user is, and the offset of its caret.
+    pub fn place(&self) -> Option<(String, usize)> {
+        let cx = self.cx.borrow();
+        cx.read(|cx| {
+            let document = self.app.tabs.read(cx).active_document()?;
+            let document = document.read(cx);
+            let caret = document.editor().read(cx).cursor();
+            Some((document.name().to_owned(), caret))
+        })
+    }
+
+    /// The palette of navigation that is open: Recent Files or File Structure.
+    pub fn navigation_palette(&self) -> Option<OpenPalette> {
+        let cx = self.cx.borrow();
+        cx.read(|cx| navigation::inspect::palette(&self.app.main_window, cx))
     }
 
     /// Where the focus is.
@@ -721,6 +760,7 @@ impl Running {
         let theme = self.theme();
         // Not inside the record: its temporaries live until its end, and others borrow the context too.
         let asks = self.cx.borrow().has_pending_prompt();
+        let tools = self.tools();
         State {
             context: self.context(),
             palette: self.is_palette_open().then(|| self.found()),
@@ -747,7 +787,7 @@ impl Running {
                 shown.map(|shown| shown.id).collect()
             },
             documents: self.documents(),
-            files: [FILE, OTHER_FILE]
+            files: [FILE, OTHER_FILE, NOTES_FILE]
                 .map(|path| std::fs::read_to_string(self.profile.project().join(path)).ok())
                 .to_vec(),
             dialog: self.dialog(),
@@ -758,7 +798,31 @@ impl Running {
             opened: self.opened(),
             editor: self.editor_state(),
             clipboard: self.clipboard(),
+            place: self.place(),
+            navigation: self.navigation_palette(),
+            tools,
         }
+    }
+
+    /// What the tools of the language show at the caret of the open documents (step 7): what they said,
+    /// a list to choose from, the field of a new name.
+    pub fn tools(&self) -> Vec<String> {
+        let cx = self.cx.borrow();
+        cx.read(|cx| {
+            let tabs = self.app.tabs.read(cx);
+            let documents = [FILE, OTHER_FILE].into_iter();
+            let assists = documents
+                .filter_map(|path| tabs.document(path))
+                .filter_map(|document| webcyclone_editor::assist_of(document, cx));
+            let mut tools = Vec::new();
+            for assist in assists {
+                let assist = assist.read(cx);
+                tools.extend(assist.note());
+                tools.extend(assist.pick_rows());
+                tools.extend(assist.rename_value(cx));
+            }
+            tools
+        })
     }
 
     /// The open documents: name, text, whether they have changes and a conflict with the disk.
@@ -819,6 +883,12 @@ pub struct State {
     /// The selections, folds, the find panel and the modes of the editor in front.
     editor: Option<TabState>,
     clipboard: Option<String>,
+    /// The document where the user is and the caret in it.
+    place: Option<(String, usize)>,
+    /// Recent Files or File Structure.
+    navigation: Option<OpenPalette>,
+    /// The list, the note or the field of a tool of the language at the caret.
+    tools: Vec<String>,
 }
 
 // A plugin of the test.

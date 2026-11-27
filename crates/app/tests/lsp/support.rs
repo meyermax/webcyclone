@@ -149,6 +149,25 @@ impl Client {
         result.expect("the call ended")
     }
 
+    /// A call that is polled while the test plays the server, as the editor polls it: a provider after
+    /// the first one is asked only then.
+    pub fn spawn<T: Send + 'static>(
+        &self,
+        future: impl Future<Output = T> + Send + 'static,
+        cx: &mut TestAppContext,
+    ) -> Pending<T> {
+        let result = Arc::new(Mutex::new(None));
+        let sent = result.clone();
+        let task = cx.executor().spawn(async move {
+            *sent.lock().unwrap() = Some(future.await);
+        });
+        cx.run_until_parked();
+        Pending {
+            result,
+            _task: task,
+        }
+    }
+
     pub fn run(&self, command: &str, cx: &mut TestAppContext) -> Result<(), ApiError> {
         let call = self.host.calls.run_command(command, Vec::new()).unwrap();
         self.result(call, cx)
@@ -177,6 +196,21 @@ impl Client {
     pub fn stats(&self) -> (u64, Option<ApiError>) {
         let stats = self.host.registry.stats("lsp").unwrap();
         (stats.errors, stats.last_error)
+    }
+}
+
+/// A call that runs; dropping it cancels it.
+pub struct Pending<T> {
+    result: Arc<Mutex<Option<T>>>,
+    _task: gpui_kit::Task<()>,
+}
+
+impl<T> Pending<T> {
+    /// What it made of it, which must have ended.
+    pub fn take(self, cx: &mut TestAppContext) -> T {
+        cx.run_until_parked();
+        let result = self.result.lock().unwrap().take();
+        result.expect("the call ended")
     }
 }
 

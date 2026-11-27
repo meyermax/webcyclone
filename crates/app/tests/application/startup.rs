@@ -59,7 +59,7 @@ fn ar1_the_plugins_of_the_core_and_of_the_build_are_registered(cx: &mut TestAppC
             plugin.id.to_string()
         })
         .collect();
-    let mut expected = vec!["app", "editor", "ui"];
+    let mut expected = vec!["app", "editor", "navigation", "ui"];
     expected.extend(HAS_LSP.then_some("lsp"));
     expected.extend(HAS_TREE.then_some("project-tree"));
     expected.extend(HAS_SEARCH.then_some("search"));
@@ -85,33 +85,52 @@ fn ar1_the_application_starts_without_built_in_plugins(cx: &mut TestAppContext) 
     };
     let running = profile.start_with(startup, cx);
     let core = [
+        "Back",
         "Basic Completion",
         "Close Other Tabs",
         "Close Tab",
+        "File Structure",
+        "Find Tool Window",
         "Find Action",
+        "Find Usages",
         "Find in Files",
         "Focus Editor",
+        "Forward",
+        "Go to Declaration",
         "Go to File",
+        "Go to Implementation",
         "Go to Next Split",
         "Go to Symbol",
+        "Go to Type Declaration",
         "Keep Unsaved Changes",
         "Move Tab to Next Split",
+        "Next Highlighted Error",
         "Open Keymap File",
         "Open Settings File",
+        "Optimize Imports",
         "Parameter Info",
+        "Previous Highlighted Error",
+        "Problems",
         "Quick Documentation",
         "Quit",
+        "Recent Files",
+        "Reformat Code",
         "Reload from Disk",
+        "Rename…",
         "Save",
         "Save All",
         "Search Everywhere",
         "Settings",
+        "Show Context Actions",
+        "Show Error Description",
+        "Show Usages",
         "Shrink Tool Window",
         "Split and Move Down",
         "Split and Move Left",
         "Split and Move Right",
         "Split and Move Up",
         "Stretch Tool Window",
+        "Structure",
         "Trust Project",
     ];
     // The actions of the editor (docs/decisions/0029) are a part of the core too.

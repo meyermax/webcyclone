@@ -20,6 +20,15 @@ impl Lsp {
         if state.ready.is_none() {
             return; // it gets everything when it has said hello
         }
+        // The plugin gave it for a question: the copy of the editor takes its place.
+        if state.held.remove(&document.path)
+            && let Some(uri) = state.uri(&document.path)
+        {
+            state.notify(
+                "textDocument/didClose",
+                json!({"textDocument": {"uri": uri}}),
+            );
+        }
         if let Some(text) = self.host.documents.text(document.path.clone()) {
             send_text(&mut state, &document.path, &document.language, text);
         }

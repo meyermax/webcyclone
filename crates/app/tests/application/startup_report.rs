@@ -111,7 +111,9 @@ fn plugin(answers: async_channel::Receiver<Answer>) -> Plugin {
         ToolWindow {
             id: id.into(),
             title_key: "title".into(),
-            location: Location::Left,
+            // On the left the window Structure of the core is the first one: its place keeps being hidden,
+            // because that window is not open at the start.
+            location: Location::Right,
             icon: None,
             toggle_command: TOGGLE.into(),
             content: ContentKind::Text,
