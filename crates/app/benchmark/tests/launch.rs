@@ -629,8 +629,12 @@ fn qa1_a_server_where_none_may_run_or_none_where_one_must_fails_the_benchmark() 
 /// What the server does while the keys are typed is seen: its time of the processor in that while.
 #[test]
 fn qa1_typing_with_the_server_counts_the_list_and_the_work_of_the_server() {
+    // It works for 30 s at most: a benchmark that does not end it must not leave it working.
     let working = FINDINGS
-        .replace("  sleep 60 &\n", "  /usr/bin/perl -e '1 while 1' &\n")
+        .replace(
+            "  sleep 60 &\n",
+            "  /usr/bin/perl -e '$end = time + 30; 1 while time < $end' &\n",
+        )
         .replace(
             "echo benchmark server 2500000;\n",
             "echo benchmark server 2500000; sleep 1;\n",
