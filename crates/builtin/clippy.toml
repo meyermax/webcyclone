@@ -1,0 +1,66 @@
+# AR-3: a built-in plugin reaches the disk, other programs and the network only through the services of the
+# core. Clippy finds this file from the directory of every crate in crates/builtin, the other crates of the
+# workspace do not see it (it looks in the directory of the crate, then in the ones above). It sees what a
+# path resolves to, not its text: an alias such as `use std::{fs as f}` is the same function. The step
+# "clippy" of scripts/ci.sh runs with -D warnings, so any of these fails it. A plugin may not have a
+# clippy.toml of its own: Clippy would read that one instead (crates/app/tests/policy/disk.rs). Why:
+# docs/decisions/0028, step 13 of stage 2. `#![forbid(unsafe_code)]` in every lib.rs keeps `extern "C"`
+# out.
+
+disallowed-types = [
+    { path = "std::fs::File", reason = "AR-3: the disk only through the services of the core" },
+    { path = "std::fs::OpenOptions", reason = "AR-3: the disk only through the services of the core" },
+    { path = "std::fs::DirBuilder", reason = "AR-3: the disk only through the services of the core" },
+    { path = "std::fs::ReadDir", reason = "AR-3: the disk only through the services of the core" },
+    { path = "std::fs::DirEntry", reason = "AR-3: the disk only through the services of the core" },
+    { path = "std::process::Command", reason = "AR-3: other programs only through the service processes" },
+    { path = "std::process::Child", reason = "AR-3: other programs only through the service processes" },
+    { path = "std::net::TcpStream", reason = "AR-3: the network only through the core" },
+    { path = "std::net::TcpListener", reason = "AR-3: the network only through the core" },
+    { path = "std::net::UdpSocket", reason = "AR-3: the network only through the core" },
+    { path = "std::os::unix::net::UnixStream", reason = "AR-3: the network only through the core" },
+    { path = "std::os::unix::net::UnixListener", reason = "AR-3: the network only through the core" },
+    { path = "std::os::unix::net::UnixDatagram", reason = "AR-3: the network only through the core" },
+    { path = "ignore::Walk", reason = "AR-3: the plugin search lists files through the service project" },
+    { path = "ignore::WalkBuilder", reason = "AR-3: the plugin search lists files through the service project" },
+    { path = "ignore::WalkParallel", reason = "AR-3: the plugin search lists files through the service project" },
+]
+
+disallowed-methods = [
+    { path = "std::fs::read", reason = "AR-3: the disk only through the services of the core" },
+    { path = "std::fs::read_to_string", reason = "AR-3: the disk only through the services of the core" },
+    { path = "std::fs::write", reason = "AR-3: the disk only through the services of the core" },
+    { path = "std::fs::read_dir", reason = "AR-3: the disk only through the services of the core" },
+    { path = "std::fs::create_dir", reason = "AR-3: the disk only through the services of the core" },
+    { path = "std::fs::create_dir_all", reason = "AR-3: the disk only through the services of the core" },
+    { path = "std::fs::remove_file", reason = "AR-3: the disk only through the services of the core" },
+    { path = "std::fs::remove_dir", reason = "AR-3: the disk only through the services of the core" },
+    { path = "std::fs::remove_dir_all", reason = "AR-3: the disk only through the services of the core" },
+    { path = "std::fs::rename", reason = "AR-3: the disk only through the services of the core" },
+    { path = "std::fs::copy", reason = "AR-3: the disk only through the services of the core" },
+    { path = "std::fs::hard_link", reason = "AR-3: the disk only through the services of the core" },
+    { path = "std::fs::metadata", reason = "AR-3: the disk only through the services of the core" },
+    { path = "std::fs::symlink_metadata", reason = "AR-3: the disk only through the services of the core" },
+    { path = "std::fs::canonicalize", reason = "AR-3: the disk only through the services of the core" },
+    { path = "std::fs::read_link", reason = "AR-3: the disk only through the services of the core" },
+    { path = "std::fs::set_permissions", reason = "AR-3: the disk only through the services of the core" },
+    { path = "std::fs::exists", reason = "AR-3: the disk only through the services of the core" },
+    { path = "std::os::unix::fs::symlink", reason = "AR-3: the disk only through the services of the core" },
+    { path = "std::path::Path::exists", reason = "AR-3: the disk only through the services of the core" },
+    { path = "std::path::Path::try_exists", reason = "AR-3: the disk only through the services of the core" },
+    { path = "std::path::Path::is_file", reason = "AR-3: the disk only through the services of the core" },
+    { path = "std::path::Path::is_dir", reason = "AR-3: the disk only through the services of the core" },
+    { path = "std::path::Path::is_symlink", reason = "AR-3: the disk only through the services of the core" },
+    { path = "std::path::Path::metadata", reason = "AR-3: the disk only through the services of the core" },
+    { path = "std::path::Path::symlink_metadata", reason = "AR-3: the disk only through the services of the core" },
+    { path = "std::path::Path::canonicalize", reason = "AR-3: the disk only through the services of the core" },
+    { path = "std::path::Path::read_link", reason = "AR-3: the disk only through the services of the core" },
+    { path = "std::path::Path::read_dir", reason = "AR-3: the disk only through the services of the core" },
+    { path = "std::env::set_current_dir", reason = "AR-3: the current directory belongs to the application" },
+    { path = "std::net::ToSocketAddrs::to_socket_addrs", reason = "AR-3: the network only through the core" },
+    { path = "ignore::gitignore::Gitignore::new", reason = "AR-3: it reads a file; the texts come from the service documents" },
+    { path = "ignore::gitignore::Gitignore::global", reason = "AR-3: it reads a file; the texts come from the service documents" },
+    { path = "ignore::gitignore::GitignoreBuilder::add", reason = "AR-3: it reads a file; use add_line with a text from the service documents" },
+    { path = "ignore::gitignore::GitignoreBuilder::build_global", reason = "AR-3: it reads a file; the texts come from the service documents" },
+    { path = "ignore::gitignore::gitconfig_excludes_path", reason = "AR-3: it reads the configuration of git" },
+]

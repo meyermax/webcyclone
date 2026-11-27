@@ -455,5 +455,9 @@ fn ar4_the_name_of_a_program_is_found_in_the_absolute_directories_of_path() {
     assert!(Path::new("src/lib.rs").is_file());
     let relative = std::env::join_paths([Path::new("src")]).unwrap();
     assert_eq!(find_in_path("lib.rs", &relative), None);
+    // An empty directory is the current one for the system; `Cargo.toml` is there.
+    assert!(Path::new("Cargo.toml").is_file());
+    let empty = std::ffi::OsString::from(format!(":{}:", dir.join("none").display()));
+    assert_eq!(find_in_path("Cargo.toml", &empty), None);
     fs::remove_dir_all(dir).unwrap();
 }
