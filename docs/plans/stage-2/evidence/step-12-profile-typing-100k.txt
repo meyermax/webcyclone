@@ -1,0 +1,32 @@
+# sample(1) of the main thread, 8 s while `webcyclone --benchmark typing:600:webcyclone-benchmark/large.ts`
+# typed (file of 100 000 lines, caret in the middle), release build of 0eeac64, 2026-11-26.
+# Samples (1 ms each) of the frames that matter, outer frames first.
+# Of 5563 samples of the main thread, 3054 draw frames; 2582 of those are MainWindow::render, and all of
+# that is EditorTabs::document_status (crates/editor/src/tabs.rs, asked by MainWindow::render for the
+# status bar, crates/ui/src/main_window.rs), nearly all of it RopeExt::offset_to_char_index -> ropey
+# Chars::next: the length of the selection is counted as the characters from the start of the file to
+# its end minus those to its start, two passes over the file up to the caret in every frame.
+  3054 _RNvNtCsh3MplaDWt9k_10gpui_macos6window11metal_frame
+  1900 _RNSNvYNCNCNvMs1_NtCs2s0jJ66G0Ib_14webcyclone_app9benchmarkNtBe_3Run5press00INtNtNtCsjSAAZcmtVt9_4core3ops8function6FnOnceTQNtNtCs3H8Wn1RiCl7_4gpui6window6WindowQNtNtB21_3app3AppEE9call_once6vtableBg_
+  1638 _RNvMsw_NtCs3H8Wn1RiCl7_4gpui6windowNtB5_6Window4draw
+  1612 _RINvNtNtCs3H8Wn1RiCl7_4gpui4view8any_view6renderNtNtCslXMIPfI1FKd_13webcyclone_ui11main_window10MainWindowEBO_
+  1612 _RNCINvXsd_NtCs3H8Wn1RiCl7_4gpui3appNtB8_3AppNtBa_10AppContext13update_entityNtNtCslXMIPfI1FKd_13webcyclone_ui11main_window10MainWindowNtNtBa_7element10AnyElementNCINvNtNtBa_4view8any_view6renderB1c_E
+  1607 _RNvXs0_NtCslXMIPfI1FKd_13webcyclone_ui11main_windowNtB5_10MainWindowNtNtCs3H8Wn1RiCl7_4gpui7element6Render6render
+  1607 _RNCNCNvMNtCsa5AEJylvHK7_17webcyclone_editor4tabsNtB6_10EditorTabs5serves1_00B8_
+   805 _RNvMNtCsa5AEJylvHK7_17webcyclone_editor4tabsNtB2_10EditorTabs15document_status
+   569 _RNvXs3_NtNtCs2pJEGymO8Nb_9gpui_base5input8rope_extNtNtCshISNjifTaPl_5ropey4rope4RopeNtB5_7RopeExt20offset_to_char_index
+   569 _RNvMs3_NtCshISNjifTaPl_5ropey4iterNtB5_5Chars4next
+   802 _RNvMNtCsa5AEJylvHK7_17webcyclone_editor4tabsNtB2_10EditorTabs15document_status
+   535 _RNvXs3_NtNtCs2pJEGymO8Nb_9gpui_base5input8rope_extNtNtCshISNjifTaPl_5ropey4rope4RopeNtB5_7RopeExt20offset_to_char_index
+   533 _RNvMs3_NtCshISNjifTaPl_5ropey4iterNtB5_5Chars4next
+   995 _RNvMsw_NtCs3H8Wn1RiCl7_4gpui6windowNtB5_6Window4draw
+   977 _RINvNtNtCs3H8Wn1RiCl7_4gpui4view8any_view6renderNtNtCslXMIPfI1FKd_13webcyclone_ui11main_window10MainWindowEBO_
+   977 _RNCINvXsd_NtCs3H8Wn1RiCl7_4gpui3appNtB8_3AppNtBa_10AppContext13update_entityNtNtCslXMIPfI1FKd_13webcyclone_ui11main_window10MainWindowNtNtBa_7element10AnyElementNCINvNtNtBa_4view8any_view6renderB1c_E
+   975 _RNvXs0_NtCslXMIPfI1FKd_13webcyclone_ui11main_windowNtB5_10MainWindowNtNtCs3H8Wn1RiCl7_4gpui7element6Render6render
+   975 _RNCNCNvMNtCsa5AEJylvHK7_17webcyclone_editor4tabsNtB6_10EditorTabs5serves1_00B8_
+   490 _RNvMNtCsa5AEJylvHK7_17webcyclone_editor4tabsNtB2_10EditorTabs15document_status
+   332 _RNvXs3_NtNtCs2pJEGymO8Nb_9gpui_base5input8rope_extNtNtCshISNjifTaPl_5ropey4rope4RopeNtB5_7RopeExt20offset_to_char_index
+   330 _RNvMs3_NtCshISNjifTaPl_5ropey4iterNtB5_5Chars4next
+   485 _RNvMNtCsa5AEJylvHK7_17webcyclone_editor4tabsNtB2_10EditorTabs15document_status
+   327 _RNvXs3_NtNtCs2pJEGymO8Nb_9gpui_base5input8rope_extNtNtCshISNjifTaPl_5ropey4rope4RopeNtB5_7RopeExt20offset_to_char_index
+   326 _RNvMs3_NtCshISNjifTaPl_5ropey4iterNtB5_5Chars4next

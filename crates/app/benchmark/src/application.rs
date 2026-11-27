@@ -64,6 +64,12 @@ pub struct Measured {
     pub list: Option<Duration>,
     /// From the last key of a query in Search Everywhere to the first frame with its files.
     pub searches: Vec<Duration>,
+    /// From the frame with the text of the file to the first list of completions of the language server.
+    pub server: Option<Duration>,
+    /// The time of the processor that the language server took from that moment to the end.
+    pub server_work: Option<Duration>,
+    /// How many keystrokes had the list of completions in their frame.
+    pub with_list: Option<usize>,
 }
 
 /// Where the time of a keystroke went.
@@ -92,6 +98,8 @@ enum Finding<'a> {
     Highlighting(Duration),
     List(Duration),
     Search(Duration),
+    Server(Duration),
+    CompletionList(usize),
     Done,
     Disturbed,
     Failed(&'a str),
@@ -116,6 +124,8 @@ impl<'a> Finding<'a> {
             ["highlighting", highlighting] => Self::Highlighting(time(highlighting)?),
             ["list", list] => Self::List(time(list)?),
             ["search", search] => Self::Search(time(search)?),
+            ["server", server] => Self::Server(time(server)?),
+            ["completion-list", keystrokes] => Self::CompletionList(keystrokes.parse().ok()?),
             ["done"] => Self::Done,
             ["disturbed"] => Self::Disturbed,
             _ => return None,
@@ -159,7 +169,8 @@ impl<'a> Milestone<'a> {
 }
 
 impl Application<'_> {
-    /// `scenario` is what it measures itself: `typing:KEYSTROKES:PATH`, `open:PATH` or `search:QUERY`.
+    /// `scenario` is what it measures itself: `typing:KEYSTROKES:PATH`, `open:PATH` or `search:QUERY`, the
+    /// first two also after `server:`.
     pub fn start(&self, scenario: Option<&str>) -> Result<Running, String> {
         let mut command = Command::new(self.binary);
         match scenario {
@@ -208,6 +219,11 @@ impl Application<'_> {
 impl Running {
     pub fn id(&self) -> u32 {
         self.child.id()
+    }
+
+    /// The processes the application started that run now, such as its language server.
+    pub fn children(&self) -> Result<Vec<u32>, String> {
+        children_of(self.id())
     }
 
     /// Waits until the project is on the screen.
@@ -269,6 +285,8 @@ impl Running {
     pub fn wait_for_findings(&mut self, limit: Duration) -> Result<Option<Measured>, String> {
         let deadline = Instant::now() + limit;
         let mut measured = Measured::default();
+        // The time the language server had taken when it answered first.
+        let mut worked = None;
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
             let line = match self.lines.recv_timeout(left) {
@@ -293,7 +311,18 @@ impl Running {
                 Some(Finding::Highlighting(time)) => measured.highlighting = Some(time),
                 Some(Finding::List(time)) => measured.list = Some(time),
                 Some(Finding::Search(time)) => measured.searches.push(time),
-                Some(Finding::Done) => return Ok(Some(measured)),
+                Some(Finding::Server(time)) => {
+                    measured.server = Some(time);
+                    worked = Some(self.work_of_children()?);
+                }
+                Some(Finding::CompletionList(count)) => measured.with_list = Some(count),
+                Some(Finding::Done) => {
+                    if let Some(worked) = worked {
+                        let work = self.work_of_children()?.saturating_sub(worked);
+                        measured.server_work = Some(work);
+                    }
+                    return Ok(Some(measured));
+                }
                 Some(Finding::Disturbed) => return Ok(None),
                 Some(Finding::Failed(reason)) => {
                     return Err(self.failure(&format!("cannot measure: {reason}")));
@@ -315,6 +344,15 @@ impl Running {
                 Err(self.failure(&format!("{ended} after it showed the project")))
             }
         }
+    }
+
+    /// The time of the processor its children took: the language server.
+    fn work_of_children(&mut self) -> Result<Duration, String> {
+        let children = self.children()?;
+        if children.is_empty() {
+            return Err(self.failure("runs no language server next to it"));
+        }
+        children.into_iter().map(work_of).sum()
     }
 
     /// How it ended. It closes its output a moment earlier.
@@ -340,11 +378,60 @@ impl Running {
 }
 
 impl Drop for Running {
-    /// Its own process and no other one: stations that work in parallel start binaries with this name.
+    /// Its own process and its children, such as the language server, and no other one: stations that work
+    /// in parallel start binaries with this name. The children are found first: without their parent they
+    /// would be another's.
     fn drop(&mut self) {
+        let children = self.children().unwrap_or_default();
         let _ = self.child.kill();
         let _ = self.child.wait();
+        for child in children {
+            let _ = Command::new("/bin/kill")
+                .args(["-KILL", &child.to_string()])
+                .stderr(Stdio::null())
+                .status();
+        }
     }
+}
+
+/// The processes whose parent is `process`.
+pub fn children_of(process: u32) -> Result<Vec<u32>, String> {
+    let output = Command::new("/usr/bin/pgrep")
+        .args(["-P", &process.to_string()])
+        .output()
+        .map_err(|error| format!("cannot run pgrep: {error}"))?;
+    // 1: there are none.
+    if !output.status.success() && output.status.code() != Some(1) {
+        let errors = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("pgrep -P {process} failed: {}", errors.trim()));
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let numbers = text.split_whitespace().map(str::parse);
+    numbers
+        .collect::<Result<_, _>>()
+        .map_err(|_| format!("pgrep -P {process} printed something else: {text}"))
+}
+
+/// The time of the processor a process took so far, user and system, as `ps` says.
+pub fn work_of(process: u32) -> Result<Duration, String> {
+    let text = crate::conditions::output("/bin/ps", &["-o", "time=", "-p", &process.to_string()])?;
+    parse_time(text.trim())
+        .ok_or_else(|| format!("ps says the time of {process} is `{}`", text.trim()))
+}
+
+/// `1:02:03.45`, `2:03.45` or `3.45`.
+fn parse_time(text: &str) -> Option<Duration> {
+    let mut parts = text.rsplit(':');
+    let seconds: f64 = parts.next()?.parse().ok()?;
+    let mut total = seconds;
+    for multiplier in [60., 3600.] {
+        let Some(part) = parts.next() else { break };
+        total += multiplier * part.parse::<f64>().ok()?;
+    }
+    if parts.next().is_some() || !total.is_finite() || total < 0. {
+        return None;
+    }
+    Some(Duration::from_secs_f64(total))
 }
 
 #[cfg(test)]
@@ -410,6 +497,16 @@ mod tests {
                 Some(Finding::Search(micros(31_337))),
             ),
             ("benchmark search", None),
+            (
+                "benchmark server 2500000",
+                Some(Finding::Server(micros(2_500_000))),
+            ),
+            (
+                "benchmark completion-list 692",
+                Some(Finding::CompletionList(692)),
+            ),
+            ("benchmark completion-list -1", None),
+            ("benchmark server", None),
             ("benchmark done", Some(Finding::Done)),
             ("benchmark disturbed", Some(Finding::Disturbed)),
             (
@@ -425,6 +522,24 @@ mod tests {
         ] {
             assert_eq!(Finding::parse(line), finding, "{line}");
         }
+    }
+
+    #[test]
+    fn qa1_the_time_of_the_processor_is_read_as_ps_writes_it() {
+        let seconds = Duration::from_secs_f64;
+        assert_eq!(parse_time("0:00.04"), Some(seconds(0.04)));
+        assert_eq!(parse_time("2:03.50"), Some(seconds(123.5)));
+        assert_eq!(parse_time("1:02:03.50"), Some(seconds(3723.5)));
+        assert_eq!(parse_time("3.25"), Some(seconds(3.25)));
+        for wrong in ["", "1:2:3:4.0", "a:00.1", "-1.0"] {
+            assert_eq!(parse_time(wrong), None, "{wrong}");
+        }
+        assert!(work_of(std::process::id()).is_ok());
+        let mut child = Command::new("/bin/sleep").arg("5").spawn().unwrap();
+        let children = children_of(std::process::id()).unwrap();
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(children.contains(&child.id()), "{children:?}");
     }
 
     #[test]

@@ -19,7 +19,13 @@ pub struct Conditions {
     pub load: String,
     /// How much of the processor was idle right before the measurement, in percent.
     pub idle: String,
+    /// Why the numbers may be those of a busy machine, with when that was seen; empty for a quiet one.
+    pub busy: Vec<String>,
 }
+
+/// A processor idle less than this is busy: a quiet one with the usual programs of a user is idle 95 %
+/// of the time or more; one build of another workspace takes it below 50 % (docs/decisions/0034).
+pub const IDLE_AT_LEAST: f64 = 90.;
 
 impl Conditions {
     pub fn now(repository: &Path) -> Result<Self, String> {
@@ -30,6 +36,9 @@ impl Conditions {
         let settings = output("/usr/bin/pmset", &["-g"])?;
         let load = output("/usr/sbin/sysctl", &["-n", "vm.loadavg"])?;
         let usage = output("/usr/bin/top", &["-l", "2", "-n", "0", "-s", "1"])?;
+        let power = power(&battery, &settings)?;
+        let idle = idle(&usage)?;
+        let busy = busy(&power, &idle, "before the run");
         Ok(Self {
             date: output("/bin/date", &["+%Y-%m-%dT%H:%M:%S%z"])?
                 .trim()
@@ -37,11 +46,37 @@ impl Conditions {
             commit: commit(repository)?,
             machine: format!("{}, {}", model.trim(), processor.trim()),
             system: format!("macOS {}", system.trim()),
-            power: power(&battery, &settings)?,
+            power,
             load: load_average(&load)?,
-            idle: idle(&usage)?,
+            idle,
+            busy,
         })
     }
+
+    /// Looks at the machine again, before `what`: what makes it busy now is added.
+    pub fn look_again(&mut self, what: &str) -> Result<(), String> {
+        let battery = output("/usr/bin/pmset", &["-g", "batt"])?;
+        let settings = output("/usr/bin/pmset", &["-g"])?;
+        let usage = output("/usr/bin/top", &["-l", "2", "-n", "0", "-s", "1"])?;
+        let busy = busy(&power(&battery, &settings)?, &idle(&usage)?, what);
+        self.busy.extend(busy);
+        Ok(())
+    }
+}
+
+/// What makes the numbers those of a busy machine: the battery, the low power mode, a processor that is
+/// not idle. `when` ends each reason.
+fn busy(power: &str, idle: &str, when: &str) -> Vec<String> {
+    let mut reasons = Vec::new();
+    if !power.starts_with("AC Power") {
+        reasons.push(format!("{power} {when}"));
+    } else if power.contains("low power mode") {
+        reasons.push(format!("low power mode {when}"));
+    }
+    if idle.parse::<f64>().is_ok_and(|idle| idle < IDLE_AT_LEAST) {
+        reasons.push(format!("the processor was idle {idle} % {when}"));
+    }
+    reasons
 }
 
 fn commit(repository: &Path) -> Result<String, String> {
@@ -225,6 +260,28 @@ mod tests {
                      CPU usage: 10.57% user, 10.57% sys, 78.85% idle \nNetworks: x\n";
         assert_eq!(idle(usage).unwrap(), "79");
         assert!(idle("").is_err());
+    }
+
+    /// The person who reads the row decides whether the run counts; the row says why it may not.
+    #[test]
+    fn qa1_a_busy_machine_is_named_with_the_reason() {
+        let quiet = "AC Power, high power mode";
+        assert_eq!(busy(quiet, "97", "before the run"), Vec::<String>::new());
+        assert_eq!(
+            busy("AC Power, automatic mode", "90", "x"),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            busy("Battery Power, high power mode", "97", "before the search"),
+            ["Battery Power, high power mode before the search"]
+        );
+        assert_eq!(
+            busy("AC Power, low power mode", "89", "before the run"),
+            [
+                "low power mode before the run",
+                "the processor was idle 89 % before the run"
+            ]
+        );
     }
 
     #[test]

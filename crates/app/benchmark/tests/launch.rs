@@ -1,5 +1,5 @@
 //! The benchmark against applications that behave in every possible way. They are scripts, so no screen
-//! is needed.
+//! is needed. Each test runs the kind of number it is about; one runs them all.
 #![cfg(target_os = "macos")]
 
 use std::{
@@ -11,7 +11,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use webcyclone_app_benchmark::{Application, Method, Numbers, measure};
+use webcyclone_app_benchmark::{
+    Application, Launcher, Method, Numbers, Places, TYPING, measure, source,
+};
 
 const METHOD: Method = Method {
     warm_ups: 1,
@@ -23,12 +25,13 @@ const METHOD: Method = Method {
     memory_pause: Duration::from_millis(10),
     limit: Duration::from_secs(20),
     measuring_limit: Duration::from_secs(20),
+    server_limit: Duration::from_secs(5),
     attempts: 3,
     pause: Duration::from_millis(50),
+    queries: &["UserProfileCard"],
+    search_launches: 1,
+    large_project_files: 10,
 };
-
-/// Launches that measure themselves: they open a file and type in three ones.
-const MEASURE_THEMSELVES: usize = 1 + 3;
 
 /// Says what an application that works says, and goes on.
 const WORKS: &str = "\
@@ -39,13 +42,23 @@ echo startup content active 1440x900@2
 [ $1 != --benchmark ] || findings $2
 exec sleep 60";
 
-/// What it says when it measures itself.
+/// What it says when it measures itself. `server` starts its language server: a child that is written
+/// down, so the test sees that it ends with the application.
 const FINDINGS: &str = "\
+server() {
+  sleep 60 &
+  echo $! >> \"$servers\"
+}
 findings() {
   echo 'a message about something else'
   case $1 in
   open:*) echo benchmark text 48000; echo benchmark highlighting 300000;;
   typing:2:*) echo benchmark keystroke 100 200 3000 9000; echo benchmark keystroke 0 2000 4000 8000;;
+  server:open:*) server; echo benchmark server 2500000;;
+  server:typing:2:*) server; echo benchmark server 2500000;
+    echo benchmark keystroke 100 200 3000 9000; echo benchmark keystroke 0 2000 4000 8000;
+    echo benchmark completion-list 1;;
+  search:*) echo benchmark list 120000; for i in 1 2 3 4 5 6 7 8 9 10; do echo benchmark search 11000; done;;
   esac
   echo benchmark done
 }";
@@ -61,10 +74,12 @@ impl Fake {
         let directory = tempfile::tempdir().unwrap();
         let binary = directory.path().join("application");
         let launches = directory.path().join("launches");
+        let servers = directory.path().join("servers");
         let text = format!(
-            "#!/bin/sh\n[ -z \"$WARM_UP\" ] || exit 0\nlaunches='{}'\n\
+            "#!/bin/sh\n[ -z \"$WARM_UP\" ] || exit 0\nlaunches='{}'\nservers='{}'\n\
              echo \"$$ $* $WEBCYCLONE_CONFIG_DIR\" >> \"$launches\"\n{FINDINGS}\n{script}\n",
-            launches.display()
+            launches.display(),
+            servers.display()
         );
         fs::write(&binary, text).unwrap();
         fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
@@ -74,33 +89,79 @@ impl Fake {
         Self { directory, binary }
     }
 
-    fn measure(&self, method: &Method) -> (Result<Numbers, String>, Vec<String>) {
-        let application = Application {
+    fn application<'a>(&'a self, project: &'a str, config: &'a str) -> Application<'a> {
+        Application {
             binary: &self.binary,
-            project: Path::new("/the/project"),
-            config: Path::new("/the/config"),
+            project: Path::new(project),
+            config: Path::new(config),
+        }
+    }
+
+    fn app(&self) -> Application<'_> {
+        self.application("/the/project", "/the/config")
+    }
+
+    fn with_server(&self) -> Application<'_> {
+        self.application("/the/reference", "/the/config-with-server")
+    }
+
+    fn measure(&self, method: &Method) -> (Result<Numbers, String>, Vec<String>) {
+        let places = Places {
+            fixture: self.app(),
+            reference: self.application("/the/reference", "/the/config-without-server"),
+            with_server: self.with_server(),
+            large: self.application("/the/large", "/the/config"),
         };
         let mut said = Vec::new();
-        let numbers = measure(&application, method, |what| said.push(what.to_owned()));
+        let mut before = |what: &str| said.push(format!("before {what}"));
+        let mut told = Vec::new();
+        let numbers = measure(
+            &places,
+            method,
+            &mut |what| told.push(what.to_owned()),
+            &mut before,
+        );
+        said.extend(told);
         (numbers, said)
     }
 
-    fn error(&self, method: &Method) -> String {
-        let (numbers, _) = self.measure(method);
-        numbers.unwrap_err()
+    /// Runs one kind of number: `phase` gets the launcher.
+    fn phase<T>(
+        &self,
+        method: &Method,
+        phase: impl FnOnce(&mut Launcher, &Self) -> Result<T, String>,
+    ) -> (Result<T, String>, Vec<String>, usize) {
+        let mut said = Vec::new();
+        let mut say = |what: &str| said.push(what.to_owned());
+        let mut launcher = Launcher::new(method, &mut say);
+        let result = phase(&mut launcher, self);
+        let repeated = launcher.repeated;
+        drop(launcher);
+        (result, said, repeated)
+    }
+
+    fn startup_error(&self, method: &Method) -> String {
+        let (result, _, _) = self.phase(method, |launcher, fake| launcher.startup(&fake.app(), ""));
+        result.unwrap_err()
+    }
+
+    fn lines(&self, name: &str) -> Vec<String> {
+        // Without launches there is no file.
+        let text = fs::read_to_string(self.directory.path().join(name)).unwrap_or_default();
+        text.lines().map(str::to_owned).collect()
     }
 
     fn launches(&self) -> Vec<String> {
-        // Without launches there is no file.
-        let text = fs::read_to_string(self.directory.path().join("launches")).unwrap_or_default();
-        text.lines().map(str::to_owned).collect()
+        self.lines("launches")
     }
 }
 
 impl Drop for Fake {
-    /// Nothing outlives its launch, whatever it ended with.
+    /// Nothing outlives its launch, whatever it ended with: neither the application nor its server.
     fn drop(&mut self) {
-        for launch in self.launches() {
+        let servers = self.lines("servers");
+        let launches = self.launches().into_iter().chain(servers);
+        for launch in launches {
             let process = launch.split(' ').next().unwrap().to_owned();
             let mut look = Command::new("/bin/ps");
             let found = look.args(["-o", "pid=", "-p", &process]).output().unwrap();
@@ -120,37 +181,96 @@ fn qa1_an_application_that_works_is_measured() {
     assert!(numbers.first.is_some());
     assert!(numbers.main.min > 0.);
     assert!(numbers.startup.min >= numbers.main.min);
-    assert_eq!(
-        said,
-        [
-            "1 warm-up launches",
-            "3 launches for the startup",
-            "1 launches for the memory",
-            "1 launches that open a file",
-            "2 keystrokes, empty file",
-            &numbers.typing[0].describe(),
-            "2 keystrokes, 5k lines",
-            &numbers.typing[1].describe(),
-            "2 keystrokes, 100k lines",
-            &numbers.typing[2].describe(),
-        ]
-    );
-    let launches = fake.launches();
-    assert_eq!(launches.len(), 5 + MEASURE_THEMSELVES);
-    let (startups, themselves) = launches.split_at(5);
-    let measured = [
-        "open:package-00/large.ts",
-        "typing:2:package-00/empty.ts",
-        "typing:2:package-00/medium.ts",
-        "typing:2:package-00/large.ts",
+    assert!(numbers.reference_startup.min > 0.);
+    let typed = |index: usize| numbers.typing[index].describe();
+    let expected = [
+        "before the startup",
+        "before the memory",
+        "before the opening",
+        "before typing, empty file",
+        "before typing, 5k lines",
+        "before typing, 100k lines",
+        "before the startup on the reference project",
+        "before the memory with the reference project",
+        "before the memory with a file of 100k lines",
+        "before the memory of the language server",
+        "before typing, empty file with the server",
+        "before typing, 5k lines with the server",
+        "before typing, 100k lines with the server",
+        "before the search",
+        "1 warm-up launches",
+        "3 launches for the startup",
+        "1 launches for the memory",
+        "1 launches that open a file",
+        "2 keystrokes, empty file",
+        &typed(0),
+        "2 keystrokes, 5k lines",
+        &typed(1),
+        "2 keystrokes, 100k lines",
+        &typed(2),
+        "1 warm-up launches on the reference project",
+        "3 launches for the startup on the reference project",
+        "1 launches for the memory with the reference project",
+        "1 launches for the memory with a file of 100k lines",
+        "1 launches for the memory with the language server",
+        "2 keystrokes, empty file with the server",
+        &typed(3),
+        "2 keystrokes, 5k lines with the server",
+        &typed(4),
+        "2 keystrokes, 100k lines with the server",
+        &typed(5),
+        "1 launches that search for `UserProfileCard`",
     ];
-    let measured = measured.map(|scenario| format!("--benchmark {scenario}"));
-    let asked = ["--report-startup".to_owned()];
-    let expected = asked.iter().cycle().take(5).chain(&measured);
-    for (launch, asked) in startups.iter().chain(themselves).zip(expected) {
-        let launch = launch.split_once(' ').unwrap().1;
-        assert_eq!(launch, format!("{asked} /the/project /the/config"));
+    assert_eq!(said, expected);
+
+    let startup = "--report-startup".to_owned();
+    let benchmark = |scenario: &str| format!("--benchmark {scenario}");
+    let mut expected: Vec<String> = vec![startup.clone(); 5];
+    expected.extend(
+        [
+            "open:package-00/large.ts",
+            "typing:2:package-00/empty.ts",
+            "typing:2:package-00/medium.ts",
+            "typing:2:package-00/large.ts",
+        ]
+        .map(benchmark),
+    );
+    let expected = expected
+        .into_iter()
+        .map(|asked| format!("{asked} /the/project /the/config"));
+    let mut expected: Vec<String> = expected.collect();
+    let reference = "/the/reference /the/config-without-server";
+    expected.extend(vec![format!("{startup} {reference}"); 4]);
+    for scenario in [
+        "open:src/compiler/transformers/es2015.ts",
+        "open:webcyclone-benchmark/large.ts",
+    ] {
+        expected.push(format!("{} {reference}", benchmark(scenario)));
     }
+    let with_server = "/the/reference /the/config-with-server";
+    for scenario in [
+        "server:open:src/compiler/transformers/es2015.ts",
+        "server:typing:2:webcyclone-benchmark/empty.ts",
+        "server:typing:2:webcyclone-benchmark/medium.ts",
+        "server:typing:2:webcyclone-benchmark/large.ts",
+    ] {
+        expected.push(format!("{} {with_server}", benchmark(scenario)));
+    }
+    expected.push(format!(
+        "{} /the/large /the/config",
+        benchmark("search:UserProfileCard")
+    ));
+    let launches = fake.launches();
+    let launches: Vec<&str> = launches
+        .iter()
+        .map(|launch| launch.split_once(' ').unwrap().1)
+        .collect();
+    assert_eq!(launches, expected);
+    assert_eq!(
+        fake.lines("servers").len(),
+        4,
+        "a server in each launch with it"
+    );
 }
 
 #[test]
@@ -160,8 +280,8 @@ fn qa1_what_the_application_measures_itself_becomes_numbers() {
     let numbers = numbers.unwrap();
     let open = [numbers.open_text, numbers.open_highlighting];
     assert_eq!(open.map(|open| open.median), [48., 300.]);
-    let names: Vec<_> = numbers.typing.iter().map(|it| it.scenario.name).collect();
-    assert_eq!(names, ["empty file", "5k lines", "100k lines"]);
+    let names: Vec<_> = numbers.typing.iter().map(|it| it.scenario).collect();
+    assert_eq!(names, TYPING);
     for typing in &numbers.typing {
         let near = |one: f64, other: f64| (one - other).abs() < 1e-6;
         assert!(near(typing.latency.p50, 3.3), "{typing:?}");
@@ -169,7 +289,15 @@ fn qa1_what_the_application_measures_itself_becomes_numbers() {
         assert!(near(typing.shown.p50, 8.), "{typing:?}");
         assert!(near(typing.handled.max, 2.), "{typing:?}");
         assert!(typing.describe().contains("p99   6.00"), "{typing:?}");
+        let with_server = typing.scenario.with_server;
+        assert_eq!(typing.with_list, with_server.then_some(1), "{typing:?}");
+        assert_eq!(typing.server_work.is_some(), with_server, "{typing:?}");
     }
+    assert_eq!(numbers.server_answer.median, 2500.);
+    // A `sleep` takes little memory, but some.
+    assert!(numbers.server_memory.min > 0., "{numbers:?}");
+    assert_eq!(numbers.search.first_results.p99, 11.);
+    assert_eq!(numbers.search.list.median, 120.);
 }
 
 /// The numbers of a part of the keystrokes would look better than the application is.
@@ -178,10 +306,25 @@ fn qa1_an_application_that_does_not_measure_everything_fails_the_benchmark() {
     let keystroke = "echo benchmark keystroke 0 2000 4000 8000;;";
     let fewer = FINDINGS.replace(keystroke, ";;");
     let fake = Fake::new(&format!("{fewer}\n{WORKS}"));
+    let (typed, _, _) = fake.phase(&METHOD, |launcher, fake| {
+        launcher.typing(&fake.app(), TYPING[1])
+    });
     assert_eq!(
-        fake.error(&METHOD),
+        typed.unwrap_err(),
         "the application did not measure every keystroke"
     );
+    // With the server: also without the moment the server answered, so without its work.
+    let no_answer = FINDINGS.replace("server; echo benchmark server 2500000;\n", "server;\n");
+    assert_ne!(no_answer, FINDINGS);
+    let fake = Fake::new(&format!("{no_answer}\n{WORKS}"));
+    let (typed, _, _) = fake.phase(&METHOD, |launcher, fake| {
+        launcher.typing(&fake.with_server(), TYPING[4])
+    });
+    assert_eq!(
+        typed.unwrap_err(),
+        "the application did not measure every keystroke"
+    );
+
     for part in [
         "echo benchmark text 48000;",
         "echo benchmark highlighting 300000;;",
@@ -189,11 +332,22 @@ fn qa1_an_application_that_does_not_measure_everything_fails_the_benchmark() {
         let replacement = if part.ends_with(";;") { ";;" } else { "" };
         let part = FINDINGS.replace(part, replacement);
         let fake = Fake::new(&format!("{part}\n{WORKS}"));
+        let (opened, _, _) = fake.phase(&METHOD, |launcher, fake| {
+            launcher.opening(&fake.app(), source::LARGE.path)
+        });
         assert_eq!(
-            fake.error(&METHOD),
+            opened.unwrap_err(),
             "the application did not measure how a file opens"
         );
     }
+
+    let unlisted = FINDINGS.replace("echo benchmark list 120000; ", "");
+    let fake = Fake::new(&format!("{unlisted}\n{WORKS}"));
+    let (searched, _, _) = fake.phase(&METHOD, |launcher, fake| launcher.search(&fake.app()));
+    assert_eq!(
+        searched.unwrap_err(),
+        "the application did not say when the list was built"
+    );
 }
 
 #[test]
@@ -204,37 +358,45 @@ fn qa1_an_application_that_cannot_measure_itself_fails_the_benchmark() {
             "cannot measure: the tab is gone",
         ),
         ("exit 5", "ended (exit status: 5) while it measured"),
-        ("sleep 60", "did not measure within 2 s"),
+        ("sleep 60", "did not measure within 1 s"),
     ] {
         let fake = Fake::new(&format!("findings() {{ {findings}; }}\n{WORKS}"));
-        let error = fake.error(&Method {
-            startups: 1,
-            measuring_limit: Duration::from_secs(2),
+        let method = Method {
+            measuring_limit: Duration::from_secs(1),
             ..METHOD
+        };
+        let (opened, _, _) = fake.phase(&method, |launcher, fake| {
+            launcher.opening(&fake.app(), source::LARGE.path)
         });
-        assert_eq!(error, format!("the application {problem}"));
+        assert_eq!(opened.unwrap_err(), format!("the application {problem}"));
     }
 }
 
-/// The user looked at something else while it typed.
+/// The user looked at something else while it typed, with the server or without it.
 #[test]
 fn qa1_an_application_that_was_disturbed_while_it_measured_measures_again() {
-    for disturbed in ["benchmark disturbed", "startup hidden"] {
+    // Each way to be disturbed once, each kind of typing once.
+    for (disturbed, scenario) in [
+        ("benchmark disturbed", TYPING[3]),
+        ("startup hidden", TYPING[0]),
+    ] {
         let fake = Fake::new(&format!(
             "case $(wc -l < \"$launches\") in\n\
-             *3|*4) findings() {{ echo benchmark keystroke 0 9000000 0 0; echo {disturbed}; }};;\n\
+             *1|*2) findings() {{ echo benchmark keystroke 0 9000000 0 0; echo {disturbed}; }};;\n\
              esac\n{WORKS}"
         ));
-        let method = Method {
-            warm_ups: 0,
-            startups: 1,
-            ..METHOD
-        };
-        let (numbers, said) = fake.measure(&method);
-        let numbers = numbers.unwrap();
-        assert_eq!(numbers.repeated, 2);
-        assert!(numbers.typing[0].latency.max < 1000., "{numbers:?}");
-        assert_eq!(fake.launches().len(), 2 + 2 + MEASURE_THEMSELVES);
+        let (typed, said, repeated) = fake.phase(&METHOD, |launcher, fake| {
+            let app = if scenario.with_server {
+                fake.with_server()
+            } else {
+                fake.app()
+            };
+            launcher.typing(&app, scenario)
+        });
+        let typed = typed.unwrap();
+        assert_eq!(repeated, 2);
+        assert!(typed.latency.max < 1000., "{typed:?}");
+        assert_eq!(fake.launches().len(), 3);
         assert!(
             said.iter().any(|said| said.contains("not active")),
             "{said:?}"
@@ -243,7 +405,10 @@ fn qa1_an_application_that_was_disturbed_while_it_measured_measures_again() {
     let always = Fake::new(&format!(
         "findings() {{ echo benchmark disturbed; }}\n{WORKS}"
     ));
-    let error = always.error(&METHOD);
+    let (typed, _, _) = always.phase(&METHOD, |launcher, fake| {
+        launcher.typing(&fake.app(), TYPING[0])
+    });
+    let error = typed.unwrap_err();
     assert!(
         error.starts_with("3 launches one after another were disturbed"),
         "{error}"
@@ -254,14 +419,14 @@ fn qa1_an_application_that_was_disturbed_while_it_measured_measures_again() {
 #[test]
 fn qa1_the_warm_up_is_not_counted() {
     let fake = Fake::new(&format!(
-        "case $(wc -l < \"$launches\") in *1) sleep 3;; esac\n{WORKS}"
+        "case $(wc -l < \"$launches\") in *1) sleep 1.5;; esac\n{WORKS}"
     ));
-    let (numbers, _) = fake.measure(&METHOD);
-    let numbers = numbers.unwrap();
-    let first = numbers.first.clone().unwrap();
-    assert!(first.content >= Duration::from_secs(3), "{first:?}");
-    assert!(numbers.startup.max < 3000., "{numbers:?}");
-    assert!(numbers.main.max < 3000., "{numbers:?}");
+    let (startup, _, _) = fake.phase(&METHOD, |launcher, fake| launcher.startup(&fake.app(), ""));
+    let startup = startup.unwrap();
+    let first = startup.first.clone().unwrap();
+    assert!(first.content >= Duration::from_millis(1500), "{first:?}");
+    assert!(startup.content.max < 1500., "{startup:?}");
+    assert!(startup.main.max < 1500., "{startup:?}");
 }
 
 /// Every kind of time: the start of the process to the line.
@@ -271,20 +436,25 @@ fn qa1_the_startup_is_the_time_to_the_project() {
         "echo startup first-frame",
         "sleep 0.3; echo startup first-frame; sleep 0.3",
     ));
-    let (numbers, _) = fake.measure(&METHOD);
-    let numbers = numbers.unwrap();
+    let method = Method {
+        warm_ups: 0,
+        startups: 2,
+        ..METHOD
+    };
+    let (startup, _, _) = fake.phase(&method, |launcher, fake| launcher.startup(&fake.app(), ""));
+    let startup = startup.unwrap();
     // Upper limits would depend on the load of the machine.
-    assert!(numbers.startup.min >= 600., "{numbers:?}");
+    assert!(startup.content.min >= 600., "{startup:?}");
     assert!(
-        numbers.main.min <= numbers.startup.min - 600.,
-        "{numbers:?}"
+        startup.main.min <= startup.content.min - 600.,
+        "{startup:?}"
     );
 }
 
 #[test]
 fn qa1_an_application_that_crashes_fails_the_benchmark() {
     let fake = Fake::new("echo startup main; echo 'error: it is broken' >&2; exit 3");
-    let error = fake.error(&METHOD);
+    let error = fake.startup_error(&METHOD);
     assert!(
         error.contains("ended (exit status: 3) before it showed the project")
             && error.contains("the last milestone: main;")
@@ -297,13 +467,13 @@ fn qa1_an_application_that_crashes_fails_the_benchmark() {
 /// Without the window server it waits forever.
 #[test]
 fn qa1_an_application_that_hangs_fails_the_benchmark() {
-    let limit = Duration::from_secs(4);
+    let limit = Duration::from_secs(2);
     let hangs = |script: &str, last: &str| {
         let fake = Fake::new(script);
         let began = Instant::now();
-        let error = fake.error(&Method { limit, ..METHOD });
+        let error = fake.startup_error(&Method { limit, ..METHOD });
         let expected = format!(
-            "the application did not show the project within 4 s (the last milestone: {last})"
+            "the application did not show the project within 2 s (the last milestone: {last})"
         );
         assert_eq!(error, expected);
         assert!(began.elapsed() < limit * 4);
@@ -327,7 +497,7 @@ fn qa1_an_application_without_a_project_fails_the_benchmark() {
     );
     let began = Instant::now();
     assert_eq!(
-        fake.error(&METHOD),
+        fake.startup_error(&METHOD),
         "the application cannot show the project: project /no such: there is no such directory"
     );
     assert!(began.elapsed() < METHOD.limit, "it does not wait for it");
@@ -338,9 +508,8 @@ fn qa1_an_application_without_a_project_fails_the_benchmark() {
 #[test]
 fn qa1_a_report_without_its_beginning_fails_the_benchmark() {
     let fake = Fake::new(&WORKS.replace("echo startup main\n", ""));
-    let error = fake.error(&METHOD);
     assert_eq!(
-        error,
+        fake.startup_error(&METHOD),
         "the application showed the project without `startup main`"
     );
 }
@@ -349,14 +518,14 @@ fn qa1_a_report_without_its_beginning_fails_the_benchmark() {
 fn qa1_an_application_that_dies_while_its_memory_is_measured_fails_the_benchmark() {
     let fake = Fake::new(&WORKS.replace("exec sleep 60", "sleep 0.3; exit 7"));
     let method = Method {
-        warm_ups: 0,
-        startups: 0,
-        settle: Duration::from_secs(2),
+        settle: Duration::from_secs(1),
         ..METHOD
     };
-    let error = fake.error(&method);
+    let (memory, _, _) = fake.phase(&method, |launcher, fake| {
+        launcher.memory(&fake.app(), None, "")
+    });
     assert_eq!(
-        error,
+        memory.unwrap_err(),
         "the application ended (exit status: 7) after it showed the project"
     );
 }
@@ -374,11 +543,14 @@ fn qa1_a_disturbed_launch_is_repeated_and_not_counted() {
         warm_ups: 0,
         ..METHOD
     };
-    let (numbers, said) = fake.measure(&method);
-    let numbers = numbers.unwrap();
-    assert_eq!(numbers.repeated, 2);
-    assert_eq!(numbers.window, "1440x900@2");
-    assert_eq!(fake.launches().len(), 2 + 3 + 1 + MEASURE_THEMSELVES);
+    let (startup, said, repeated) = fake.phase(&method, |launcher, fake| {
+        let startup = launcher.startup(&fake.app(), "");
+        assert_eq!(launcher.windows, ["1440x900@2"]);
+        startup
+    });
+    startup.unwrap();
+    assert_eq!(repeated, 2);
+    assert_eq!(fake.launches().len(), 2 + 3);
     assert!(said.iter().any(|said| said.contains("out of sight")));
     assert!(said.iter().any(|said| said.contains("not active")));
 }
@@ -389,14 +561,123 @@ fn qa1_the_memory_is_the_one_of_the_application() {
     let big = "exec /usr/bin/perl -e '$x = \"a\" x (200 << 20); sleep 60'";
     let fake = Fake::new(&WORKS.replace("exec sleep 60", big));
     let method = Method {
-        settle: Duration::from_secs(2),
+        settle: Duration::from_secs(1),
         ..METHOD
     };
-    let (numbers, _) = fake.measure(&method);
-    let numbers = numbers.unwrap();
-    for size in [numbers.memory, numbers.without_graphics, numbers.peak] {
-        assert!((200. ..900.).contains(&size.min), "{numbers:?}");
+    let (memory, _, _) = fake.phase(&method, |launcher, fake| {
+        launcher.memory(&fake.app(), None, "")
+    });
+    let memory = memory.unwrap();
+    for size in [memory.total, memory.without_graphics, memory.peak] {
+        assert!((200. ..900.).contains(&size.min), "{memory:?}");
     }
+    assert_eq!(memory.server, None);
+}
+
+/// The memory of the server is its own, the one of the application without it; the server ends with it.
+#[test]
+fn qa1_the_memory_of_the_language_server_is_its_own() {
+    let big = FINDINGS.replace(
+        "  sleep 60 &\n",
+        "  /usr/bin/perl -e '$x = \"a\" x (150 << 20); sleep 60' &\n",
+    );
+    let fake = Fake::new(&format!("{big}\n{WORKS}"));
+    let method = Method {
+        settle: Duration::from_secs(1),
+        ..METHOD
+    };
+    let scenario = "server:open:src/compiler/transformers/es2015.ts";
+    let (memory, said, _) = fake.phase(&method, |launcher, fake| {
+        launcher.memory(
+            &fake.with_server(),
+            Some(scenario),
+            " with the language server",
+        )
+    });
+    let memory = memory.unwrap();
+    let server = memory.server.unwrap();
+    assert!((150. ..600.).contains(&server.min), "{memory:?}");
+    assert!(memory.total.max < 100., "{memory:?}");
+    assert_eq!(memory.server_answer.unwrap().median, 2500.);
+    assert_eq!(said, ["1 launches for the memory with the language server"]);
+    assert_eq!(fake.lines("servers").len(), 1);
+}
+
+/// The memory without a server is not the one with it, and the other way round.
+#[test]
+fn qa1_a_server_where_none_may_run_or_none_where_one_must_fails_the_benchmark() {
+    let fake = Fake::new(&WORKS.replace("exec sleep 60", "server; exec sleep 60"));
+    let (memory, _, _) = fake.phase(&METHOD, |launcher, fake| {
+        launcher.memory(&fake.app(), Some("open:a.ts"), "")
+    });
+    let error = memory.unwrap_err();
+    assert!(
+        error.starts_with("the application runs a program next to it (["),
+        "{error}"
+    );
+
+    let fake = Fake::new(&format!("{}\n{WORKS}", FINDINGS.replace("server; ", "")));
+    let (memory, _, _) = fake.phase(&METHOD, |launcher, fake| {
+        launcher.memory(&fake.with_server(), Some("server:open:a.ts"), "")
+    });
+    assert_eq!(
+        memory.unwrap_err(),
+        "the application runs no language server next to it"
+    );
+}
+
+/// What the server does while the keys are typed is seen: its time of the processor in that while.
+#[test]
+fn qa1_typing_with_the_server_counts_the_list_and_the_work_of_the_server() {
+    // It works for 30 s at most: a benchmark that does not end it must not leave it working.
+    let working = FINDINGS
+        .replace(
+            "  sleep 60 &\n",
+            "  /usr/bin/perl -e '$end = time + 30; 1 while time < $end' &\n",
+        )
+        .replace(
+            "echo benchmark server 2500000;\n",
+            "echo benchmark server 2500000; sleep 1;\n",
+        );
+    let fake = Fake::new(&format!("{working}\n{WORKS}"));
+    let (typed, said, _) = fake.phase(&METHOD, |launcher, fake| {
+        launcher.typing(&fake.with_server(), TYPING[5])
+    });
+    let typed = typed.unwrap();
+    assert_eq!(typed.with_list, Some(1));
+    let work = typed.server_work.unwrap();
+    assert!((0.3..30.).contains(&work), "{typed:?}");
+    assert!(
+        said[1].contains("the list of completions was in the frame of 1 keystrokes"),
+        "{said:?}"
+    );
+}
+
+#[test]
+fn qa1_every_query_is_searched_in_launches_of_its_own() {
+    let fake = Fake::new(WORKS);
+    let method = Method {
+        queries: &["a", "b/c"],
+        search_launches: 2,
+        ..METHOD
+    };
+    let (searched, said, _) = fake.phase(&method, |launcher, fake| launcher.search(&fake.app()));
+    let searched = searched.unwrap();
+    assert_eq!(searched.list.median, 120.);
+    assert_eq!(searched.first_results.max, 11.);
+    assert_eq!(
+        said,
+        [
+            "2 launches that search for `a`",
+            "2 launches that search for `b/c`"
+        ]
+    );
+    let launches = fake.launches();
+    let asked: Vec<&str> = launches
+        .iter()
+        .map(|launch| launch.split(' ').nth(2).unwrap())
+        .collect();
+    assert_eq!(asked, ["search:a", "search:a", "search:b/c", "search:b/c"]);
 }
 
 /// Three times in a row is too much, three times in all is not.
@@ -411,47 +692,39 @@ fn qa1_the_attempts_are_counted_for_each_launch() {
         warm_ups: 0,
         ..METHOD
     };
-    let (numbers, _) = fake.measure(&method);
-    assert_eq!(numbers.unwrap().repeated, 4);
-    assert_eq!(fake.launches().len(), 4 + 3 + 1 + MEASURE_THEMSELVES);
+    let (startup, _, repeated) =
+        fake.phase(&method, |launcher, fake| launcher.startup(&fake.app(), ""));
+    startup.unwrap();
+    assert_eq!(repeated, 4);
+    assert_eq!(fake.launches().len(), 4 + 3);
 }
 
 /// The user looked at something else while the memory was measured.
 #[test]
 fn qa1_a_window_that_goes_away_while_its_memory_is_measured_is_measured_again() {
+    let goes_away = "echo startup main; echo startup content active 9x9@1; sleep 0.2; echo startup hidden; \
+                     exec sleep 60";
     let fake = Fake::new(&format!(
-        "case $(wc -l < \"$launches\") in\n\
-         *1) echo startup main; echo startup content active 9x9@1; sleep 0.5; echo startup hidden; \
-         exec sleep 60;;\n\
-         esac\n{WORKS}"
+        "case $(wc -l < \"$launches\") in\n*1) {goes_away};;\nesac\n{WORKS}"
     ));
     let method = Method {
-        warm_ups: 0,
-        settle: Duration::from_secs(2),
+        settle: Duration::from_millis(600),
         ..METHOD
     };
-    let launch_for_memory_only = Method {
-        startups: 0,
-        ..method.clone()
-    };
-    assert_eq!(fake.error(&launch_for_memory_only), "nothing was measured");
-    let launches = fake.launches().len();
-    assert_eq!(
-        launches,
-        2 + MEASURE_THEMSELVES,
-        "the first one was repeated"
-    );
-
-    let always = Fake::new(
-        "echo startup main; echo startup content active 9x9@1; sleep 0.5; echo startup hidden; \
-         exec sleep 60",
-    );
-    let error = always.error(&Method {
-        startups: 1,
-        ..method
+    let (memory, _, repeated) = fake.phase(&method, |launcher, fake| {
+        launcher.memory(&fake.app(), None, "")
     });
+    memory.unwrap();
+    assert_eq!(repeated, 1);
+    assert_eq!(fake.launches().len(), 2, "the first one was repeated");
+
+    let always = Fake::new(goes_away);
+    let (memory, _, _) = always.phase(&method, |launcher, fake| {
+        launcher.memory(&fake.app(), None, "")
+    });
+    let error = memory.unwrap_err();
     assert!(error.contains("out of sight"), "{error}");
-    assert_eq!(always.launches().len(), 1 + 3);
+    assert_eq!(always.launches().len(), 3);
 }
 
 #[test]
@@ -461,7 +734,7 @@ fn qa1_an_application_nobody_can_see_fails_the_benchmark() {
         ("startup content inactive 9x9@1", "not active"),
     ] {
         let fake = Fake::new(&format!("echo startup main; echo {line}; exec sleep 60"));
-        let error = fake.error(&METHOD);
+        let error = fake.startup_error(&METHOD);
         assert!(
             error.starts_with("3 launches one after another were disturbed") && error.contains(why),
             "{error}"
@@ -474,18 +747,23 @@ fn qa1_an_application_nobody_can_see_fails_the_benchmark() {
 #[test]
 fn qa1_windows_that_differ_are_all_named() {
     let fake = Fake::new(&WORKS.replace("1440x900@2", "$(($(wc -l < \"$launches\") % 2 + 1))x9@2"));
-    let (numbers, _) = fake.measure(&METHOD);
-    assert_eq!(numbers.unwrap().window, "2x9@2 1x9@2");
+    let (_, _, _) = fake.phase(&METHOD, |launcher, fake| {
+        launcher.startup(&fake.app(), "")?;
+        assert_eq!(launcher.windows, ["2x9@2", "1x9@2"]);
+        Ok(())
+    });
 }
 
 #[test]
 fn qa1_a_binary_that_is_not_there_is_named() {
+    let mut said = |_: &str| {};
+    let mut launcher = Launcher::new(&METHOD, &mut said);
     let application = Application {
         binary: Path::new("/no/such/webcyclone"),
         project: Path::new("/"),
         config: Path::new("/"),
     };
-    let error = measure(&application, &METHOD, |_| {}).unwrap_err();
+    let error = launcher.startup(&application, "").unwrap_err();
     assert!(
         error.starts_with("cannot start /no/such/webcyclone"),
         "{error}"
@@ -499,10 +777,10 @@ fn qa1_without_launches_there_is_no_number() {
         startups: 0,
         ..METHOD
     };
-    assert_eq!(fake.error(&method), "nothing was measured");
+    assert_eq!(fake.startup_error(&method), "nothing was measured");
 }
 
-/// The program itself: the trend is looked at before anything is started.
+/// The program itself: the trend is looked at before anything is started or downloaded.
 #[test]
 fn qa1_the_program_checks_the_trend_first() {
     let repository = tempfile::tempdir().unwrap();
@@ -515,7 +793,9 @@ fn qa1_the_program_checks_the_trend_first() {
         (output.status.code(), errors)
     };
     let path = repository.path().display().to_string();
-    let arguments = ["/no/such/binary", &path];
+    let cache = repository.path().join("cache");
+    let cache = cache.display().to_string();
+    let arguments = ["/no/such/binary", &path, &cache];
     let (code, errors) = run(&arguments);
     assert_eq!(code, Some(1));
     assert!(errors.starts_with("benchmark: cannot read"), "{errors}");
@@ -523,7 +803,13 @@ fn qa1_the_program_checks_the_trend_first() {
     let (code, errors) = run(&arguments);
     assert_eq!(code, Some(1));
     assert!(errors.contains("other columns"), "{errors}");
-    for wrong in [&["--fast", "a", "b"][..], &[], &["a", "b", "c"]] {
+    assert!(!Path::new(&cache).exists(), "nothing is downloaded");
+    for wrong in [
+        &["--fast", "a", "b", "c"][..],
+        &[],
+        &["a", "b"],
+        &["a", "b", "c", "d"],
+    ] {
         let (code, errors) = run(wrong);
         assert_eq!(code, Some(2));
         assert!(errors.starts_with("Usage:"), "{errors}");

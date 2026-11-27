@@ -1,5 +1,6 @@
 //! What `webcyclone --benchmark` does: it types in a file of the project or opens one the way the user
-//! does and prints how long that took. What the numbers mean and why: `docs/decisions/0023`.
+//! does and prints how long that took, also once the language server answers for the file. What the
+//! numbers mean and why: `docs/decisions/0023`, with the language server: `docs/decisions/0034`.
 
 use std::{
     cell::{Cell, RefCell},
@@ -19,10 +20,10 @@ use gpui_kit::{
     },
 };
 use webcyclone_core::{
-    SearchResults,
+    ProjectTrust, SearchResults, StatusItems,
     api::commands::{Argument, Commands as _},
 };
-use webcyclone_editor::{EditorTabs, OPEN_FILE};
+use webcyclone_editor::{Assist, EditorTabs, OPEN_FILE};
 use webcyclone_ui::{MainWindow, commands::CommandRunner};
 
 use crate::{
@@ -31,6 +32,7 @@ use crate::{
 };
 
 mod search;
+mod server;
 
 /// What the application does once the project is shown. The path of the file is relative to the project.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -41,12 +43,23 @@ pub enum Scenario {
     Open { path: String },
     /// `search:QUERY`: Search Everywhere by the names of files.
     Search { query: String },
+    /// `server:` before `typing:…` or `open:PATH`: the same once the language server of the file answered
+    /// with a list of completions, as it does for the user who works in the project.
+    WithServer(Box<Scenario>),
 }
 
 impl FromStr for Scenario {
     type Err = ();
 
     fn from_str(text: &str) -> Result<Self, ()> {
+        if let Some(rest) = text.strip_prefix("server:") {
+            return match rest.parse()? {
+                inner @ (Self::Typing { .. } | Self::Open { .. }) => {
+                    Ok(Self::WithServer(Box::new(inner)))
+                }
+                _ => Err(()),
+            };
+        }
         if let Some(query) = text.strip_prefix("search:") {
             return match query.is_empty() {
                 true => Err(()),
@@ -89,6 +102,11 @@ pub enum Measurement {
     List(Duration),
     /// From the last key of the query to the first frame with files found for it.
     Search(Duration),
+    /// From the frame with the text of the file to the first list of completions of its language server.
+    /// It comes before the keystrokes are typed.
+    Server(Duration),
+    /// How many keystrokes had their frame with the list of completions in it.
+    CompletionList(usize),
     /// Nothing comes after that.
     Done,
     /// The window is out of sight or not active: frames come less often or not at all. Nothing comes
@@ -125,6 +143,8 @@ impl fmt::Display for Measurement {
             Self::Highlighting(time) => write!(f, "benchmark highlighting {}", time.as_micros()),
             Self::List(time) => write!(f, "benchmark list {}", time.as_micros()),
             Self::Search(time) => write!(f, "benchmark search {}", time.as_micros()),
+            Self::Server(time) => write!(f, "benchmark server {}", time.as_micros()),
+            Self::CompletionList(keystrokes) => write!(f, "benchmark completion-list {keystrokes}"),
             Self::Done => f.write_str("benchmark done"),
             Self::Disturbed => f.write_str("benchmark disturbed"),
             Self::Failed(reason) => write!(f, "benchmark failed {}", reason.escape_debug()),
@@ -173,12 +193,16 @@ pub fn benchmark(
         }
     };
     report_startup(app, report, cx);
+    let measurement: Rc<dyn Fn(Measurement)> = Rc::new(measurement);
     let run = Run {
         window: app.window,
         tabs: app.tabs.clone(),
         runner: app.runner.clone(),
         search: app.services.search.clone(),
         main_window: app.main_window.clone(),
+        trust: app.trust.clone(),
+        status_items: app.services.status_items.clone(),
+        say: measurement.clone(),
     };
     cx.spawn(async move |cx| {
         if shown.recv().await.is_err() {
@@ -186,7 +210,7 @@ pub fn benchmark(
         }
         match run.scenario(scenario, cx).await {
             Ok(measurements) => {
-                measurements.into_iter().for_each(&measurement);
+                measurements.into_iter().for_each(|it| measurement(it));
                 measurement(Measurement::Done);
             }
             Err(stopped) => measurement(stopped),
@@ -201,6 +225,10 @@ struct Run {
     runner: CommandRunner,
     search: SearchResults,
     main_window: Entity<MainWindow>,
+    trust: ProjectTrust,
+    status_items: StatusItems,
+    /// What must be said right away, before the measurement goes on.
+    say: Rc<dyn Fn(Measurement)>,
 }
 
 /// The measurement says why.
@@ -231,9 +259,40 @@ impl Run {
                     .ok_or_else(|| failed("the tab is gone"))?;
                 self.go_to_middle(&editor, cx)?;
                 cx.background_executor().timer(QUIET).await;
-                self.type_in(&editor, keystrokes, cx).await
+                let (keystrokes, _) = self.type_in(&editor, keystrokes, None, cx).await?;
+                Ok(keystrokes)
             }
             Scenario::Search { query } => self.search(&query, cx).await,
+            Scenario::WithServer(inner) => match *inner {
+                Scenario::Open { path } => {
+                    self.open(path.clone(), cx).await?;
+                    let editor = self
+                        .editor(&path, cx)
+                        .ok_or_else(|| failed("the tab is gone"))?;
+                    self.go_to_middle(&editor, cx)?;
+                    let answered = self.wait_for_server(&path, cx).await?;
+                    Ok(vec![Measurement::Server(answered)])
+                }
+                Scenario::Typing { keystrokes, path } => {
+                    self.open(path.clone(), cx).await?;
+                    let editor = self
+                        .editor(&path, cx)
+                        .ok_or_else(|| failed("the tab is gone"))?;
+                    self.go_to_middle(&editor, cx)?;
+                    let answered = self.wait_for_server(&path, cx).await?;
+                    // Now: the benchmark looks at the server from here on.
+                    (self.say)(Measurement::Server(answered));
+                    cx.background_executor().timer(QUIET).await;
+                    let assist = self.assist(&path, cx);
+                    let (mut measured, with_list) =
+                        self.type_in(&editor, keystrokes, assist, cx).await?;
+                    measured.push(Measurement::CompletionList(with_list));
+                    Ok(measured)
+                }
+                _ => Err(failed(
+                    "only typing and opening wait for the language server",
+                )),
+            },
         }
     }
 
@@ -324,12 +383,14 @@ impl Run {
         })
     }
 
+    /// The keystrokes and how many of them had the list of completions of `assist` in their frame.
     async fn type_in(
         &self,
         editor: &Entity<EditorState>,
         count: usize,
+        assist: Option<Entity<Assist>>,
         cx: &mut AsyncApp,
-    ) -> Result<Vec<Measurement>, Stopped> {
+    ) -> Result<(Vec<Measurement>, usize), Stopped> {
         let length = |cx: &AsyncApp| cx.read_entity(editor, |editor, _| editor.text().len());
         let before = length(cx);
         let characters: Vec<char> = LINES.concat().chars().cycle().take(count).collect();
@@ -344,7 +405,7 @@ impl Run {
             };
             self.check_in_sight(cx)?;
             let began = Instant::now();
-            self.press(character, &pressed, &draw, cx)?;
+            self.press(character, &pressed, &draw, assist.as_ref(), cx)?;
             // What the keystroke changed is told around before the update ends.
             let handled = began.elapsed();
             if let Some(last) = pressed.borrow_mut().last_mut() {
@@ -355,7 +416,7 @@ impl Run {
             }
         }
         drop(draw);
-        let keystrokes = shown.await;
+        let (keystrokes, with_list) = shown.await;
         if keystrokes.len() < count {
             return Err(failed("a keystroke has no frame"));
         }
@@ -363,7 +424,8 @@ impl Run {
         if length(cx) < before + count / 2 {
             return Err(failed("the keystrokes did not reach the editor"));
         }
-        Ok(keystrokes.into_iter().map(Measurement::Keystroke).collect())
+        let keystrokes = keystrokes.into_iter().map(Measurement::Keystroke);
+        Ok((keystrokes.collect(), with_list))
     }
 
     /// Dispatches a keystroke and asks for the next frame, which draws what it changed.
@@ -372,9 +434,10 @@ impl Run {
         character: char,
         pressed: &Rc<RefCell<Vec<Pressed>>>,
         draw: &Sender<Frame>,
+        assist: Option<&Entity<Assist>>,
         cx: &mut AsyncApp,
     ) -> Result<(), Stopped> {
-        let (pending, draw) = (pressed.clone(), draw.clone());
+        let (pending, draw, assist) = (pressed.clone(), draw.clone(), assist.cloned());
         self.update(cx, |window, cx| {
             window.dispatch_keystroke(keystroke(character), cx);
             pressed.borrow_mut().push(Pressed::new());
@@ -389,7 +452,14 @@ impl Run {
                 let began = Instant::now();
                 window.draw(cx).clear(cx);
                 let drawn = began.elapsed();
-                let _ = draw.try_send(Frame { pressed, drawn });
+                let with_list = assist
+                    .as_ref()
+                    .is_some_and(|assist| assist.read(cx).is_completion_shown());
+                let _ = draw.try_send(Frame {
+                    pressed,
+                    drawn,
+                    with_list,
+                });
             });
         })
     }
@@ -420,6 +490,8 @@ impl Pressed {
 struct Frame {
     pressed: Vec<Pressed>,
     drawn: Duration,
+    /// The list of completions is in it.
+    with_list: bool,
 }
 
 /// Whether the syntax tree is of the text as it is. A text without anything in it has none.
@@ -452,12 +524,17 @@ fn press_keys(count: usize, cx: &AsyncApp) -> Receiver<Instant> {
     presses
 }
 
-/// Waits for the frames of all the keystrokes. Fewer if the window is closed.
-async fn collect(count: usize, frames: Receiver<Frame>) -> Vec<KeystrokeTimes> {
+/// Waits for the frames of all the keystrokes. Fewer if the window is closed. And how many keystrokes had
+/// the list of completions in their frame.
+async fn collect(count: usize, frames: Receiver<Frame>) -> (Vec<KeystrokeTimes>, usize) {
     let mut keystrokes = Vec::with_capacity(count);
+    let mut with_list = 0;
     while keystrokes.len() < count
         && let Ok(frame) = frames.recv().await
     {
+        if frame.with_list {
+            with_list += frame.pressed.len();
+        }
         for pressed in frame.pressed {
             keystrokes.push(KeystrokeTimes {
                 queued: pressed.queued,
@@ -467,7 +544,7 @@ async fn collect(count: usize, frames: Receiver<Frame>) -> Vec<KeystrokeTimes> {
             });
         }
     }
-    keystrokes
+    (keystrokes, with_list)
 }
 
 fn keystroke(character: char) -> Keystroke {
