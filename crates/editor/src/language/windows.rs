@@ -4,7 +4,7 @@
 //! plugin `lsp` only answers.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     sync::{Arc, Mutex, PoisonError},
 };
 
@@ -16,12 +16,16 @@ use webcyclone_core::{
         BoxFuture,
         commands::{Argument, Command},
         diagnostics::{Diagnostic, Severity},
-        documents::Documents as _,
+        document_handler::DocumentHandler,
+        documents::{DocumentEvent, Documents as _},
         errors::ApiError,
         icons::{ActionIcon, Icon},
         languages::Location,
+        listeners::{DocumentListener, ProjectListener},
         manifest::Contribution,
         positions::{self, Lines},
+        project::ProjectEvent,
+        project_handler::ProjectHandler,
         text::{Position, Span},
         tool_window_handler::ToolWindowHandler,
         tool_windows::{
@@ -56,6 +60,8 @@ pub(crate) struct Usages {
     /// The name that was looked for.
     pub name: String,
     pub locations: Vec<Location>,
+    /// A file with usages changed since: the places and the lines are the ones of the search.
+    pub outdated: bool,
 }
 
 /// What the windows and the assistants share.
@@ -66,6 +72,9 @@ pub(crate) struct Shared {
     pub tool_windows: Arc<dyn ToolWindows>,
     pub runtime: Arc<dyn Runtime>,
     usages: Mutex<Usages>,
+    /// The lines of the usages of each file as the window showed them: once the usages are outdated, the
+    /// texts of the files are not the ones the places are in.
+    shown_lines: Mutex<HashMap<String, Vec<TreeNode>>>,
 }
 
 impl Shared {
@@ -73,6 +82,7 @@ impl Shared {
     pub(crate) fn set_usages(&self, usages: Usages) {
         let first = first_usage(&usages, None);
         *self.usages.lock().unwrap_or_else(PoisonError::into_inner) = usages;
+        lock(&self.shown_lines).clear();
         let _ = self.tool_windows.refresh(FIND_WINDOW.into(), None);
         let _ = self.tool_windows.show(FIND_WINDOW.into(), true);
         if let Some(first) = first {
@@ -87,6 +97,21 @@ impl Shared {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
+    }
+
+    /// A file changed, in the editor or on the disk: if it has usages, the window says that they are
+    /// outdated and keeps the lines it showed (NAV-3; finding 7 of the review of stage 2).
+    fn changed<'a>(&self, mut paths: impl Iterator<Item = &'a str>) {
+        let became_outdated = {
+            let mut usages = self.usages.lock().unwrap_or_else(PoisonError::into_inner);
+            let has_usages = |path: &str| usages.locations.iter().any(|usage| usage.path == path);
+            let outdated = !usages.outdated && paths.any(has_usages);
+            usages.outdated |= outdated;
+            outdated
+        };
+        if became_outdated {
+            let _ = self.tool_windows.refresh(FIND_WINDOW.into(), None);
+        }
     }
 
     /// Opens a place in the editor: the command of the core, on the thread that draws.
@@ -126,10 +151,16 @@ pub fn connect_language(
         tool_windows: tool_windows.clone(),
         runtime: runtime.clone(),
         usages: Mutex::default(),
+        shown_lines: Mutex::default(),
     });
-    // The windows come with their handler, so a plugin `editor` without them stays whole.
+    // The windows come with their handler, so a plugin `editor` without them stays whole. The window Find
+    // hears what changes in the files of the usages.
     editor.plugin.manifest.contributions.extend(contributions());
-    editor.plugin.handlers.tool_window_handler = Some(Arc::new(Windows(shared.clone())));
+    let windows = Arc::new(Windows(shared.clone()));
+    let handlers = &mut editor.plugin.handlers;
+    handlers.tool_window_handler = Some(windows.clone());
+    handlers.document_handler = Some(windows.clone());
+    handlers.project_handler = Some(windows);
     cx.set_global(Connected(shared));
     // Problems follows the store; the core joins the refreshes and asks while the window is shown.
     let mut updates = diagnostics.subscribe();
@@ -183,6 +214,11 @@ fn contributions() -> Vec<Contribution> {
         ),
         command(TOGGLE_FIND, "windows.toggle_find"),
         command(TOGGLE_PROBLEMS, "windows.problems"),
+        DocumentListener {
+            languages: Vec::new(),
+        }
+        .into(),
+        ProjectListener { file_changes: true }.into(),
     ]
 }
 
@@ -217,13 +253,22 @@ impl ToolWindowHandler for Windows {
                     let Some(path) = parent.strip_prefix(FILE) else {
                         return Ok(Vec::new());
                     };
+                    let usages = self.0.usages();
+                    let shown = lock(&self.0.shown_lines).get(path).cloned();
+                    if let Some(shown) = shown.filter(|_| usages.outdated) {
+                        return Ok(shown);
+                    }
                     let text = self
                         .0
                         .documents
                         .read(path.to_owned())
                         .await
                         .unwrap_or_default();
-                    Ok(usages_in(&self.0.usages(), path, &text))
+                    let nodes = usages_in(&usages, path, &text);
+                    if !usages.outdated {
+                        lock(&self.0.shown_lines).insert(path.to_owned(), nodes.clone());
+                    }
+                    Ok(nodes)
                 }
                 (PROBLEMS_WINDOW, None) => Ok(problem_files(&problems(&self.0.diagnostics))),
                 (PROBLEMS_WINDOW, Some(parent)) => {
@@ -274,6 +319,28 @@ impl ToolWindowHandler for Windows {
     }
 }
 
+impl DocumentHandler for Windows {
+    fn event(&self, event: DocumentEvent) -> BoxFuture<'_, Result<(), ApiError>> {
+        if let DocumentEvent::Changed(change) = &event {
+            self.0.changed(std::iter::once(change.path.as_str()));
+        }
+        Box::pin(std::future::ready(Ok(())))
+    }
+}
+
+impl ProjectHandler for Windows {
+    fn event(&self, event: ProjectEvent) -> BoxFuture<'_, Result<(), ApiError>> {
+        if let ProjectEvent::FilesChanged(files) = &event {
+            self.0.changed(files.iter().map(|file| file.path.as_str()));
+        }
+        Box::pin(std::future::ready(Ok(())))
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 fn unexpected(window: &str) -> ApiError {
     ApiError {
         code: "editor.unexpected-call".into(),
@@ -316,9 +383,13 @@ fn found_files(usages: &Usages) -> Vec<TreeNode> {
     let summary = t!(
         "windows.usages_summary",
         name = usages.name,
-        count = usages.locations.len(),
-        files = counts.len()
+        usages = counted(Counted::Usages, usages.locations.len()),
+        files = counted(Counted::Files, counts.len())
     );
+    let summary = match usages.outdated {
+        true => t!("windows.usages_outdated", summary = summary),
+        false => summary,
+    };
     let mut nodes = vec![TreeNode::new(SUMMARY, summary.as_ref())];
     nodes.extend(counts.into_iter().map(|(path, count)| TreeNode {
         detail: Some(count.to_string()),
@@ -367,6 +438,32 @@ fn trimmed(line: &str) -> (&str, u32) {
     )
 }
 
+/// What the summaries of the windows count (QA-4: the English text of one is not the one of many).
+#[derive(Clone, Copy)]
+enum Counted {
+    Usages,
+    Files,
+    Errors,
+    Warnings,
+    Notes,
+}
+
+fn counted(what: Counted, count: usize) -> String {
+    let text = match (what, count) {
+        (Counted::Usages, 1) => t!("windows.usages_one"),
+        (Counted::Usages, _) => t!("windows.usages_other", count = count),
+        (Counted::Files, 1) => t!("windows.files_one"),
+        (Counted::Files, _) => t!("windows.files_other", count = count),
+        (Counted::Errors, 1) => t!("windows.errors_one"),
+        (Counted::Errors, _) => t!("windows.errors_other", count = count),
+        (Counted::Warnings, 1) => t!("windows.warnings_one"),
+        (Counted::Warnings, _) => t!("windows.warnings_other", count = count),
+        (Counted::Notes, 1) => t!("windows.notes_one"),
+        (Counted::Notes, _) => t!("windows.notes_other", count = count),
+    };
+    text.into_owned()
+}
+
 // Problems.
 
 /// What the window shows: no hints, by file, in the order of the text.
@@ -407,13 +504,15 @@ fn problem_files(problems: &BTreeMap<String, Vec<Diagnostic>>) -> Vec<TreeNode> 
         all.filter(|diagnostic| diagnostic.severity == severity)
             .count()
     };
-    let summary = t!(
-        "windows.problems_summary",
-        errors = count(Severity::Error),
-        warnings = count(Severity::Warning),
-        infos = count(Severity::Information)
-    );
-    let mut nodes = vec![TreeNode::new(SUMMARY, summary.as_ref())];
+    let parts = [
+        (Counted::Errors, count(Severity::Error)),
+        (Counted::Warnings, count(Severity::Warning)),
+        (Counted::Notes, count(Severity::Information)),
+    ];
+    let parts = parts.into_iter().filter(|(_, count)| *count > 0);
+    let parts: Vec<_> = parts.map(|(what, count)| counted(what, count)).collect();
+    let summary = parts.join(&t!("windows.separator"));
+    let mut nodes = vec![TreeNode::new(SUMMARY, summary.as_str())];
     nodes.extend(problems.iter().map(|(path, found)| TreeNode {
         detail: Some(found.len().to_string()),
         icon: Some(Icon::File(path.clone())),
@@ -492,6 +591,7 @@ mod tests {
         let usages = Usages {
             name: "приветствовать".into(),
             locations: vec![at(1, 4, 18, "a.ts"), at(0, 0, 5, "b.ts")],
+            outdated: false,
         };
         let nodes = usages_in(&usages, "a.ts", text);
         let [node] = &nodes[..] else {
@@ -509,6 +609,44 @@ mod tests {
         let ids: Vec<&str> = files.iter().map(|node| node.id.as_str()).collect();
         assert_eq!(ids, ["summary", "file:a.ts", "file:b.ts"]);
         assert!(found_files(&Usages::default()).is_empty());
+    }
+
+    /// QA-4 (finding 8 of the review of stage 2): the English text of one is not the one of many, and the
+    /// summary of Problems names what there is, without zeros.
+    #[test]
+    fn qa4_the_summaries_say_one_and_many_in_english() {
+        let usages = |count: usize, files: usize| {
+            let locations =
+                (0..count).map(|line| at(line as u32, 0, 1, &format!("{}.ts", line % files)));
+            let usages = Usages {
+                name: "x".into(),
+                locations: locations.collect(),
+                outdated: false,
+            };
+            found_files(&usages)[0].label.clone()
+        };
+        assert_eq!(usages(1, 1), "1 usage of x in 1 file");
+        assert_eq!(usages(3, 2), "3 usages of x in 2 files");
+        let problem = |severity| Diagnostic {
+            range: Range::new(Position::new(0, 0), Position::new(0, 1)),
+            severity,
+            message: "x".into(),
+            code: None,
+            source: None,
+            tags: Vec::new(),
+            related: Vec::new(),
+        };
+        let problems = BTreeMap::from([(
+            "a.ts".to_owned(),
+            vec![
+                problem(Severity::Error),
+                problem(Severity::Warning),
+                problem(Severity::Warning),
+            ],
+        )]);
+        assert_eq!(problem_files(&problems)[0].label, "1 error, 2 warnings");
+        let notes = BTreeMap::from([("a.ts".to_owned(), vec![problem(Severity::Information)])]);
+        assert_eq!(problem_files(&notes)[0].label, "1 note");
     }
 
     #[test]

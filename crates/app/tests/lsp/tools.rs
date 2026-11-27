@@ -289,7 +289,7 @@ fn nav3_find_usages_fills_the_window_find_and_a_usage_opens(cx: &mut TestAppCont
     assert_eq!(
         rows,
         [
-            "1 usages of user in 1 files",
+            "1 usage of user in 1 file",
             "src/главная.ts",
             "let user = { имя: 1 };"
         ]
@@ -509,7 +509,7 @@ fn nav5_the_problems_are_marked_walked_and_listed_in_their_window(cx: &mut TestA
     assert_eq!(
         rows,
         [
-            "1 errors, 1 warnings, 0 infos",
+            "1 error, 1 warning",
             "src/главная.ts",
             "unused 👋",
             "Тип 😀"
@@ -696,5 +696,84 @@ fn nav3_the_first_usage_is_selected_and_enter_opens_it(cx: &mut TestAppContext) 
     assert_eq!(
         running.selected_row(FIND_WINDOW).as_deref(),
         Some("export const x = user;")
+    );
+}
+
+/// NAV-5 (finding 10 of the review of stage 2): an error in a line that a hint covers, as the hint of
+/// unreachable code does, is underlined as an error; the hint is the rest of the line.
+#[gpui_kit::test]
+fn nav5_an_error_is_underlined_over_a_hint_that_covers_its_line(cx: &mut TestAppContext) {
+    let (running, _fake) = started(cx);
+    let version = running.record(FILE).version;
+    running.publish(
+        FILE,
+        Some(version),
+        vec![
+            diagnostic(
+                range((1, 0), (1, 22)),
+                Severity::Hint,
+                "Unreachable code",
+                vec![DiagnosticTag::Unnecessary],
+            ),
+            diagnostic(range((1, 4), (1, 8)), Severity::Error, "Тип 😀", Vec::new()),
+        ],
+    );
+    let editor = running.editor(FILE);
+    let line = TEXT.find("let user").unwrap();
+    let underlined = running.read(|cx| {
+        let set = editor.read(cx).diagnostics().unwrap();
+        set.iter()
+            .map(|entry| {
+                (
+                    entry.range.start - line..entry.range.end - line,
+                    entry.message.to_string(),
+                )
+            })
+            .collect::<Vec<_>>()
+    });
+    let hint = "Unreachable code".to_owned();
+    let error = "Тип 😀".to_owned();
+    assert_eq!(
+        underlined,
+        [(0..4, hint.clone()), (4..8, error), (8..line_bytes(), hint)]
+    );
+}
+
+/// The length of the second line of [`TEXT`] in bytes, without its break.
+fn line_bytes() -> usize {
+    TEXT.lines().nth(1).unwrap().len()
+}
+
+/// NAV-3 (finding 7 of the review of stage 2): after an edit of a file with usages the window Find says
+/// that they are outdated and keeps the lines it showed; a file without usages does not; Find Usages again
+/// is fresh.
+#[gpui_kit::test]
+fn nav3_the_usages_are_outdated_after_an_edit_of_their_file(cx: &mut TestAppContext) {
+    let (running, fake) = started(cx);
+    *fake.locations.lock().unwrap() =
+        vec![place(FILE, (1, 4), (1, 8)), place(FILE, (2, 0), (2, 4))];
+    press(&running, FIND_USAGES);
+    let before = running.rows(FIND_WINDOW).expect("the window is shown");
+    assert_eq!(before[0], "2 usages of user in 1 file");
+    running.caret_after(FILE, "");
+    running.type_text("// edited\n");
+    let after = running.rows(FIND_WINDOW).unwrap();
+    assert_eq!(
+        after[0],
+        "2 usages of user in 1 file: outdated, the files changed since. Find Usages again for the new places"
+    );
+    assert_eq!(after[1..], before[1..], "the lines as they were found");
+
+    running.caret_after(FILE, "let us");
+    *fake.locations.lock().unwrap() = vec![place(FILE, (2, 4), (2, 8))];
+    press(&running, FIND_USAGES);
+    let again = running.rows(FIND_WINDOW).unwrap();
+    assert_eq!(
+        again,
+        [
+            "1 usage of user in 1 file",
+            "src/главная.ts",
+            "let user = { имя: 1 };"
+        ]
     );
 }

@@ -463,6 +463,12 @@ fn nav6_nav3_nav4_the_acceptance_scenario_of_the_stage(cx: &mut TestAppContext) 
     running.wait_until("the new name", |running| {
         running.file(C).contains("здороваться")
     });
+    // The window Find does not show the old places as new ones.
+    running.wait_until("the usages are outdated", |running| {
+        let rows = running.rows(FIND_WINDOW).unwrap_or_default();
+        rows.first()
+            .is_some_and(|summary| summary.contains("outdated"))
+    });
 
     // Save All; the disk; the build.
     press(&running, "editor.save-all");

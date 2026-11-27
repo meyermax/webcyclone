@@ -209,7 +209,10 @@ impl FindPanel {
                 let (number, count) = (index + 1, matches.len());
                 t!("find.match_of", number = number, count = count).into_owned()
             }
-            _ => t!("find.matches", count = matches.len()).into_owned(),
+            _ => match matches.len() {
+                1 => t!("find.matches_one").into_owned(),
+                count => t!("find.matches_other", count = count).into_owned(),
+            },
         }
     }
 
