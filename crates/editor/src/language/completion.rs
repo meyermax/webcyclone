@@ -49,6 +49,19 @@ impl Shown {
         list: CompletionList,
         offsets: impl Fn(webcyclone_core::api::text::Range) -> Offsets<usize>,
     ) -> Self {
+        // The items of one answer nearly always have the same two ranges (the word before the caret and
+        // the whole word), and there are hundreds of them: each range is counted once (step 13).
+        let mut known: Vec<(webcyclone_core::api::text::Range, Offsets<usize>)> = Vec::new();
+        let mut offsets = move |range: webcyclone_core::api::text::Range| {
+            if let Some((_, counted)) = known.iter().find(|(known, _)| *known == range) {
+                return counted.clone();
+            }
+            let counted = offsets(range);
+            if known.len() < 8 {
+                known.push((range, counted.clone()));
+            }
+            counted
+        };
         let items: Vec<Item> = list
             .items
             .into_iter()
@@ -86,13 +99,16 @@ impl Shown {
     pub(crate) fn refine(&mut self, query: &str) -> bool {
         let chosen = self.chosen_index();
         self.query = query.to_owned();
-        let mut visible: Vec<(Rank, usize)> = self
+        // On every letter, over every item the provider sent (hundreds, thousands with the names for
+        // automatic imports): the ranks borrow the texts of the items, nothing is copied (step 13).
+        let mut visible: Vec<(Rank<'_>, usize)> = self
             .items
             .iter()
             .enumerate()
             .filter_map(|(index, item)| rank(query, &item.item).map(|rank| (rank, index)))
             .collect();
-        visible.sort_by(|(a, a_index), (b, b_index)| a.cmp(b).then(a_index.cmp(b_index)));
+        // The index is the last key: no two are equal, the unstable sort gives the order of a stable one.
+        visible.sort_unstable();
         self.visible = visible.into_iter().map(|(_, index)| index).collect();
         let preselected = self
             .visible
@@ -170,14 +186,14 @@ impl Shown {
 
 /// How well an item fits what was typed; less is better.
 #[derive(PartialEq, Eq, PartialOrd, Ord, Debug)]
-struct Rank {
+struct Rank<'a> {
     /// 0: starts with it in its case, 1: in another case, 2: its characters in their order.
     fit: u8,
-    sort_text: String,
-    label: String,
+    sort_text: &'a str,
+    label: &'a str,
 }
 
-fn rank(query: &str, item: &CompletionItem) -> Option<Rank> {
+fn rank<'a>(query: &str, item: &'a CompletionItem) -> Option<Rank<'a>> {
     let text = item.filter_text.as_deref().unwrap_or(&item.label);
     let fit = if text.starts_with(query) {
         0
@@ -190,8 +206,8 @@ fn rank(query: &str, item: &CompletionItem) -> Option<Rank> {
     };
     Some(Rank {
         fit,
-        sort_text: item.sort_text.clone().unwrap_or_else(|| item.label.clone()),
-        label: item.label.clone(),
+        sort_text: item.sort_text.as_deref().unwrap_or(&item.label),
+        label: &item.label,
     })
 }
 
@@ -272,6 +288,45 @@ mod tests {
             incomplete: false,
         };
         Shown::new("p".into(), 1, 10, list, |_| 0..0)
+    }
+
+    /// Step 13 of stage 2: an answer has hundreds of items with the same two ranges; each is counted in
+    /// bytes once, not twice for every item.
+    #[test]
+    fn nav2_the_ranges_of_an_answer_are_counted_once_each() {
+        let range =
+            |start: u32, end: u32| Range::new(Position::new(3, start), Position::new(3, end));
+        let edit = |new_text: &str, replace_end: u32| CompletionEdit {
+            new_text: new_text.into(),
+            insert: range(4, 6),
+            replace: range(4, replace_end),
+        };
+        let items = (0..1000).map(|index| CompletionItem {
+            edit: Some(edit(
+                &format!("name{index}"),
+                if index == 7 { 9 } else { 8 },
+            )),
+            ..item(&format!("name{index}"), None)
+        });
+        let list = CompletionList {
+            items: items.collect(),
+            incomplete: false,
+        };
+        let counted = std::cell::Cell::new(0);
+        let shown = Shown::new("p".into(), 1, 10, list, |range: Range| {
+            counted.set(counted.get() + 1);
+            range.start.character as usize * 10..range.end.character as usize * 10
+        });
+        assert_eq!(
+            counted.get(),
+            3,
+            "insert, replace, and the one other replace"
+        );
+        assert_eq!(shown.items[0].insert, Some(40..60));
+        assert_eq!(shown.items[0].replace, Some(40..80));
+        assert_eq!(shown.items[7].replace, Some(40..90));
+        assert_eq!(shown.items[999].replace, Some(40..80));
+        assert_eq!(shown.start, 40);
     }
 
     fn labels(shown: &Shown) -> Vec<&str> {

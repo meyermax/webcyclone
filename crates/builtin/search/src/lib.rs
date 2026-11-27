@@ -11,6 +11,10 @@
 //! - The background task `search.list` builds the list of files when the plugin is registered; the events
 //!   of the project keep it up to date.
 
+// AR-3: no `unsafe`, so no `extern "C"`, and no path that crates/builtin/clippy.toml forbids; `forbid`
+// cannot be undone by an `allow` below it (crates/app/tests/policy/disk.rs).
+#![forbid(unsafe_code, clippy::disallowed_methods, clippy::disallowed_types)]
+
 use std::sync::Arc;
 
 use webcyclone_plugin_api::{
