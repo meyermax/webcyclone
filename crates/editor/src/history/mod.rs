@@ -24,7 +24,10 @@ use webcyclone_core::{
 use webcyclone_ui::{
     MainWindow,
     commands::add_main_thread_command,
-    navigation::{self, BACK, FILE_STRUCTURE, FORWARD, RECENT_FILES, RecentFile, UserPlace},
+    navigation::{
+        self, BACK, FILE_STRUCTURE, FORWARD, RECENT_FILES, REOPEN_CLOSED_TAB, RecentFile, SWITCHER,
+        UserPlace,
+    },
 };
 
 mod places;
@@ -66,7 +69,12 @@ struct State {
     is_jump: bool,
     /// Back or Forward opens this closed file: until it is there, what the looks see is not a jump.
     opening: Option<Place>,
+    /// The documents that were closed, the last one last, for Reopen Closed Tab.
+    closed: Vec<String>,
 }
+
+/// How many closed tabs Reopen Closed Tab remembers.
+const CLOSED_LIMIT: usize = 50;
 
 impl Navigation {
     /// The caret may have moved, or the document: a look comes after this update.
@@ -77,6 +85,21 @@ impl Navigation {
 
     /// What the documents tell the plugins. Edits move the places, as they move the text.
     pub(crate) fn heard(&self, event: &DocumentEvent) {
+        match event {
+            DocumentEvent::Closed(path) => {
+                let closed = &mut self.state.borrow_mut().closed;
+                closed.retain(|other| other != path);
+                closed.push(path.clone());
+                if closed.len() > CLOSED_LIMIT {
+                    closed.remove(0);
+                }
+            }
+            DocumentEvent::Opened(document) => {
+                let closed = &mut self.state.borrow_mut().closed;
+                closed.retain(|other| *other != document.path);
+            }
+            _ => {}
+        }
         if let DocumentEvent::Changed(change) = event
             && let Some(edits) = &change.edits
         {
@@ -211,6 +234,12 @@ pub(crate) fn serve(
     let recent = window.clone();
     let command = move |_, w: &mut Window, cx: &mut App| recent.recent_files(w, cx);
     add_main_thread_command(RECENT_FILES, command, cx);
+    let switcher = window.clone();
+    let command = move |_, w: &mut Window, cx: &mut App| switcher.switcher(w, cx);
+    add_main_thread_command(SWITCHER, command, cx);
+    let reopen = window.clone();
+    let command = move |_, _: &mut Window, cx: &mut App| reopen.reopen_closed_tab(cx);
+    add_main_thread_command(REOPEN_CLOSED_TAB, command, cx);
     let structure = window;
     let command = move |_, w: &mut Window, cx: &mut App| structure.file_structure(w, cx);
     add_main_thread_command(FILE_STRUCTURE, command, cx);
@@ -388,6 +417,85 @@ impl NavigationCommands {
                 }
                 palette.update(cx, |palette, cx| palette.forget(&gone, cx));
             });
+        })
+        .detach();
+        Ok(())
+    }
+
+    /// Opens the Switcher with the open documents, the last one the user was in first (UI-3).
+    fn switcher(&self, window: &mut Window, cx: &mut App) -> Result<(), ApiError> {
+        look(&self.services, cx);
+        // The current one first, the one before it highlighted.
+        let active = self.services.store.active().map(|active| active.path);
+        let files = self.services.navigation.recent_files(&self.services.store);
+        let paths = active
+            .into_iter()
+            .chain(files.into_iter().map(|file| file.path));
+        let Some(tabs) = self.tabs.upgrade() else {
+            return Ok(());
+        };
+        let open = paths.filter_map(|path| {
+            let document = tabs.read(cx).document(&path)?;
+            Some(RecentFile {
+                is_deleted: document.read(cx).is_deleted(),
+                path,
+                place: None,
+            })
+        });
+        let mut shown: Vec<RecentFile> = open.collect();
+        // Every open document has been visited; a document the history does not know comes last.
+        for (path, document) in tabs.read(cx).documents() {
+            if !shown.iter().any(|file| file.path == path) {
+                shown.push(RecentFile {
+                    path: path.to_owned(),
+                    place: None,
+                    is_deleted: document.read(cx).is_deleted(),
+                });
+            }
+        }
+        let _ = self.main_window.update(cx, |main_window, cx| {
+            navigation::open_switcher(main_window, shown, window, cx);
+        });
+        Ok(())
+    }
+
+    /// Opens the document that was closed last and is not open, where its caret was (UI-3).
+    fn reopen_closed_tab(&self, cx: &mut App) -> Result<(), ApiError> {
+        let tabs = self.tabs.upgrade();
+        let is_open = |path: &str| {
+            let tabs = tabs.as_ref();
+            tabs.is_some_and(|tabs| tabs.read(cx).document(path).is_some())
+        };
+        let navigation = &self.services.navigation;
+        let path = {
+            let mut state = navigation.state.borrow_mut();
+            loop {
+                match state.closed.pop() {
+                    Some(path) if is_open(&path) => continue,
+                    other => break other,
+                }
+            }
+        };
+        let Some(path) = path else {
+            return Ok(()); // nothing was closed
+        };
+        let files = navigation.recent_files(&self.services.store);
+        let caret = files.iter().find(|file| file.path == path);
+        let mut arguments = vec![Argument::new("path", path.clone())];
+        if let Some(file) = caret {
+            arguments.push(Argument::new(
+                "line",
+                Value::Integer(file.caret.line.into()),
+            ));
+            let character = Value::Integer(file.caret.character.into());
+            arguments.push(Argument::new("character", character));
+        }
+        let call = self.services.calls.run_command(OPEN_FILE, arguments)?;
+        let messages = self.services.messages.clone();
+        cx.spawn(async move |_| {
+            if let Err(error) = call.await {
+                messages.command_failed(error);
+            }
         })
         .detach();
         Ok(())

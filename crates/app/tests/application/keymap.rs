@@ -16,7 +16,7 @@ use crate::support::{HAS_THEMES, HAS_TREE, Profile, TOGGLE_THEME, TOGGLE_TREE};
 const PLATFORMS: [Platform; 3] = [Platform::Macos, Platform::Windows, Platform::Linux];
 
 /// Actions without a shortcut by default, and why.
-const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 22] = [
+const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 24] = [
     (
         "ui.open-keymap-file",
         &PLATFORMS,
@@ -75,7 +75,17 @@ const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 22] = [
          Tab types on macOS (docs/plans/stage-2/report-step-10.md)",
     ),
     (
+        "ui.previous-split",
+        &PLATFORMS,
+        "the same keys as Go to Next Split with Shift, and the same reason as there",
+    ),
+    (
         "editor.close-other-tabs",
+        &PLATFORMS,
+        "the source has the action without a shortcut",
+    ),
+    (
+        "navigation.reopen-closed-tab",
         &PLATFORMS,
         "the source has the action without a shortcut",
     ),
@@ -132,7 +142,10 @@ const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 22] = [
 
 /// Keys of the system or of typing that the default keymaps take as the source does, and why
 /// (docs/decisions/0031 and 0033: the owner keeps them, the Keymap page of the settings window says so).
-const ACCEPTED_CLASHES: [(Platform, &str, &str); 5] = [
+const ACCEPTED_CLASHES: [(Platform, &str, &str); 7] = [
+    // Step 13: as the reference has them; macOS switches the desktop with them by default.
+    (Platform::Macos, "ui.next-tab", "ctrl-right"),
+    (Platform::Macos, "ui.previous-tab", "ctrl-left"),
     (Platform::Macos, "editor.show-intentions", "alt-enter"),
     (Platform::Linux, "navigation.back", "ctrl-alt-left"),
     (Platform::Linux, "navigation.forward", "ctrl-alt-right"),
@@ -326,8 +339,9 @@ fn ui1_every_action_of_the_registry_has_a_shortcut_on_every_platform(cx: &mut Te
 fn ui1_the_shortcuts_that_wait_for_their_actions_are_known(cx: &mut TestAppContext) {
     let registry = registry(cx);
     let pending = pending();
-    // The list shrinks as the actions come (steps 4, 6, 7, 8, 9 and 10 took theirs).
-    assert!(pending.len() >= 12, "{}", pending.len());
+    // The list shrinks as the actions come (steps 4, 6, 7, 8, 9 and 10 took theirs, step 13 the ones of
+    // steps 9 and 10 that the keyboard cannot do without); the owner decides about the rest.
+    assert!(pending.len() >= 4, "{}", pending.len());
     let mut commands = BTreeSet::new();
     for entry in &pending {
         let command = &entry.command;

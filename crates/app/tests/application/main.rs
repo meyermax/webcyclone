@@ -9,6 +9,7 @@ mod editor_actions;
 mod editor_splits;
 mod find_action;
 mod interface;
+mod keyboard;
 mod keymap;
 mod navigation;
 mod scenario;

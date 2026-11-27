@@ -15,6 +15,9 @@
 #   (`cmd-_`, not `cmd-shift--`): that is what the system reports. Mouse buttons and gestures of the
 #   source are left out.
 # - note: what part B has to decide.
+#
+# Step 13 of stage 2 made the actions of steps 9 and 10 that the keyboard cannot do without
+# (docs/plans/stage-2/report-step-13-fixes-2.md). What is left has no command: the owner decides.
 
 [[actions]]
 command = "search.go-to-class"
@@ -51,78 +54,3 @@ requirement = "NAV-7"
 source = "navigate.lastEditLocation"
 macos = ["cmd-shift-backspace"]
 windows-linux = ["ctrl-shift-backspace"]
-
-[[actions]]
-command = "ui.hide-all-tool-windows"
-title = "Hide All Tool Windows"
-step = 10
-requirement = "UI-2"
-source = "toolwindow.hideAll"
-macos = ["cmd-shift-f12"]
-windows-linux = ["ctrl-shift-f12"]
-
-[[actions]]
-command = "ui.hide-active-tool-window"
-title = "Hide Active Tool Window"
-step = 10
-requirement = "UI-2"
-source = "toolwindow.hideActive"
-macos = ["shift-escape"]
-windows-linux = ["shift-escape"]
-
-[[actions]]
-command = "ui.jump-to-last-tool-window"
-title = "Jump to Last Tool Window"
-step = 10
-requirement = "UI-2"
-source = "toolwindow.jumpToLast"
-macos = ["f12"]
-windows-linux = ["f12"]
-
-[[actions]]
-command = "ui.switcher"
-title = "Switcher"
-step = 10
-requirement = "UI-3"
-source = "navigate.switcher"
-macos = ["ctrl-tab"]
-windows-linux = ["ctrl-tab"]
-
-[[actions]]
-command = "ui.next-tab"
-title = "Select Next Tab"
-step = 10
-requirement = "UI-3"
-source = "editor.nextTab"
-macos = ["ctrl-right", "cmd-}"]
-windows-linux = ["alt-right"]
-note = "macOS: Ctrl+Right switches the desktop by default."
-
-[[actions]]
-command = "ui.previous-tab"
-title = "Select Previous Tab"
-step = 10
-requirement = "UI-3"
-source = "editor.prevTab"
-macos = ["ctrl-left", "cmd-{"]
-windows-linux = ["alt-left"]
-note = "macOS: Ctrl+Left switches the desktop by default."
-
-[[actions]]
-command = "ui.previous-split"
-title = "Go to Previous Splitter"
-step = 10
-requirement = "UI-3"
-source = "editor.prevSplitter"
-macos = ["alt-shift-tab"]
-windows-linux = ["alt-shift-tab"]
-note = "The same keys as Go to Next Splitter, ui.next-split: they switch the windows of Windows and Linux, and on macOS Option with Tab counts as typing. ui.next-split has no shortcut for that reason."
-
-[[actions]]
-command = "ui.reopen-closed-tab"
-title = "Reopen Closed Tab"
-step = 10
-requirement = "UI-3"
-source = "editor.reopenClosedTab"
-macos = []
-windows-linux = []

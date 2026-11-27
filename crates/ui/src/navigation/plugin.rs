@@ -21,7 +21,8 @@ use webcyclone_core::{
 };
 
 use super::{
-    BACK, FILE_STRUCTURE, FORWARD, Following, RECENT_FILES, STRUCTURE, TOGGLE_STRUCTURE,
+    BACK, FILE_STRUCTURE, FORWARD, Following, RECENT_FILES, REOPEN_CLOSED_TAB, STRUCTURE, SWITCHER,
+    TOGGLE_STRUCTURE,
     structure::{Follower, Shown, lock, nodes, place_of},
 };
 use crate::{
@@ -34,11 +35,13 @@ pub(crate) const OPEN_FILE: &str = "editor.open-file";
 
 /// The commands that the main thread does, and the keys of their titles. The editor says what the first
 /// three do, File Structure too: it knows where the user is.
-const MAIN_THREAD: [(&str, &str); 4] = [
+const MAIN_THREAD: [(&str, &str); 6] = [
     (RECENT_FILES, "commands.recent_files"),
     (BACK, "commands.back"),
     (FORWARD, "commands.forward"),
     (FILE_STRUCTURE, "commands.file_structure"),
+    (SWITCHER, "commands.switcher"),
+    (REOPEN_CLOSED_TAB, "commands.reopen_closed_tab"),
 ];
 
 /// What the plugin works with; the application has it before the plugins are registered.
@@ -95,11 +98,15 @@ fn manifest() -> Manifest {
     };
     // Back and Forward are for where documents are: an editor, or a tool window next to them.
     let near_documents = format!("{} || {}", key_contexts::EDITOR, key_contexts::TOOL_WINDOW);
+    // The Switcher and a closed tab are for anywhere in the window: a tab can be closed from a tool
+    // window, and the last one leaves none.
     let conditions = [
         None,
         Some(near_documents.as_str()),
         Some(near_documents.as_str()),
         Some(key_contexts::EDITOR),
+        None,
+        None,
     ];
     let commands = MAIN_THREAD
         .iter()

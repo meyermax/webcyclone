@@ -649,9 +649,11 @@ fn ui1_a_conflict_is_seen_in_the_keymap_page(cx: &mut TestAppContext) {
     // The keys of the reference that the system takes stay (docs/decisions/0031, 0033).
     let mut expected = vec![format!("Find Action {keys}"), format!("Settings {keys}")];
     expected.extend(match webcyclone_core::current_platform() {
-        webcyclone_core::api::keymap::Platform::Macos => {
-            vec!["Show Context Actions alt-enter".to_owned()]
-        }
+        webcyclone_core::api::keymap::Platform::Macos => vec![
+            "Show Context Actions alt-enter".to_owned(),
+            "Select Next Tab ctrl-right".to_owned(),
+            "Select Previous Tab ctrl-left".to_owned(),
+        ],
         webcyclone_core::api::keymap::Platform::Linux => vec![
             "Show Usages ctrl-alt-f7".to_owned(),
             "Reformat Code ctrl-alt-l".to_owned(),

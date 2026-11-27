@@ -335,6 +335,46 @@ keys = "cmd-f12"
 command = "navigation.toggle-structure"
 keys = "cmd-7"
 
+# OpenIDEA, navigate.switcher (see NOTICE): the open files; again, the next one; letting Ctrl go opens it
+[[bindings]]
+command = "navigation.switcher"
+keys = "ctrl-tab"
+
+# OpenIDEA, editor.nextTab (see NOTICE): Ctrl+Right switches the desktop of macOS by default, the Keymap page says so
+[[bindings]]
+command = "ui.next-tab"
+keys = "ctrl-right"
+
+# OpenIDEA, editor.nextTab (see NOTICE): Ctrl+Right switches the desktop of macOS by default, the Keymap page says so
+[[bindings]]
+command = "ui.next-tab"
+keys = "cmd-}"
+
+# OpenIDEA, editor.prevTab (see NOTICE): the same as Select Next Tab
+[[bindings]]
+command = "ui.previous-tab"
+keys = "ctrl-left"
+
+# OpenIDEA, editor.prevTab (see NOTICE): the same as Select Next Tab
+[[bindings]]
+command = "ui.previous-tab"
+keys = "cmd-{"
+
+# OpenIDEA, toolwindow.hideActive (see NOTICE).
+[[bindings]]
+command = "ui.hide-active-tool-window"
+keys = "shift-escape"
+
+# OpenIDEA, toolwindow.hideAll (see NOTICE).
+[[bindings]]
+command = "ui.hide-all-tool-windows"
+keys = "cmd-shift-f12"
+
+# OpenIDEA, toolwindow.jumpToLast (see NOTICE).
+[[bindings]]
+command = "ui.jump-to-last-tool-window"
+keys = "f12"
+
 # The navigation and the edits of the language providers (step 7 of stage 2, docs/decisions/0033).
 
 # OpenIDEA, navigate.declaration (see NOTICE).

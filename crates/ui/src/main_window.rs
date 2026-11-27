@@ -38,9 +38,10 @@ use crate::{
     messages::{MessageCards, MessageRequests},
     notification_cards,
     plugin::{
-        FIND_ACTION, FOCUS_EDITOR, MOVE_TO_NEXT_SPLIT, NEXT_SPLIT, SHRINK_TOOL_WINDOW,
-        SPLIT_AND_MOVE_DOWN, SPLIT_AND_MOVE_LEFT, SPLIT_AND_MOVE_RIGHT, SPLIT_AND_MOVE_UP,
-        STRETCH_TOOL_WINDOW,
+        FIND_ACTION, FOCUS_EDITOR, HIDE_ACTIVE_TOOL_WINDOW, HIDE_ALL_TOOL_WINDOWS,
+        JUMP_TO_LAST_TOOL_WINDOW, MOVE_TO_NEXT_SPLIT, NEXT_SPLIT, NEXT_TAB, PREVIOUS_SPLIT,
+        PREVIOUS_TAB, SHRINK_TOOL_WINDOW, SPLIT_AND_MOVE_DOWN, SPLIT_AND_MOVE_LEFT,
+        SPLIT_AND_MOVE_RIGHT, SPLIT_AND_MOVE_UP, STRETCH_TOOL_WINDOW,
     },
     search,
     status_bar::{self, DocumentStatusSource},
@@ -100,6 +101,10 @@ pub struct MainWindow {
     document_status: Option<DocumentStatusSource>,
     notifications: NotificationStore,
     shown_notifications: Vec<ShownNotification>,
+    /// The id of the tool window that had the focus last.
+    last_tool_window: Option<String>,
+    /// The places that Hide All Tool Windows hid, to show them again.
+    hidden_by_all: Vec<DockPlacement>,
     _subscriptions: [Subscription; 2],
 }
 
@@ -189,6 +194,8 @@ impl MainWindow {
             document_status: None,
             notifications,
             shown_notifications: Vec::new(),
+            last_tool_window: None,
+            hidden_by_all: Vec::new(),
             _subscriptions: subscriptions,
         };
         this.sync_tool_windows(window, cx);
@@ -378,7 +385,7 @@ impl MainWindow {
     /// What the window does itself when their keys are pressed.
     fn add_commands(cx: &mut Context<Self>) {
         type Do = fn(&mut MainWindow, &mut Window, &mut Context<MainWindow>);
-        let commands: [(&str, Do); 10] = [
+        let commands: [(&str, Do); 16] = [
             (FIND_ACTION, |this, window, cx| {
                 this.open_find_action(window, cx)
             }),
@@ -412,6 +419,30 @@ impl MainWindow {
                 this.close_palette(window, cx);
                 this.editors
                     .update(cx, |editors, cx| editors.focus_next_split(window, cx));
+            }),
+            (PREVIOUS_SPLIT, |this, window, cx| {
+                this.close_palette(window, cx);
+                this.editors
+                    .update(cx, |editors, cx| editors.focus_previous_split(window, cx));
+            }),
+            (NEXT_TAB, |this, window, cx| {
+                this.close_palette(window, cx);
+                this.editors
+                    .update(cx, |editors, cx| editors.select_neighbour(1, window, cx));
+            }),
+            (PREVIOUS_TAB, |this, window, cx| {
+                this.close_palette(window, cx);
+                this.editors
+                    .update(cx, |editors, cx| editors.select_neighbour(-1, window, cx));
+            }),
+            (HIDE_ACTIVE_TOOL_WINDOW, |this, window, cx| {
+                this.hide_active_tool_window(window, cx);
+            }),
+            (HIDE_ALL_TOOL_WINDOWS, |this, window, cx| {
+                this.hide_all_tool_windows(window, cx);
+            }),
+            (JUMP_TO_LAST_TOOL_WINDOW, |this, window, cx| {
+                this.jump_to_last_tool_window(window, cx);
             }),
         ];
         for (id, code) in commands {
@@ -685,8 +716,91 @@ impl MainWindow {
         });
         if focus {
             window.focus(&handle, cx);
+            self.last_tool_window = Some(id.to_owned());
         }
         cx.notify();
+    }
+
+    /// The tool window with the focus, else the one that had it last, if it is shown: hidden, and the
+    /// focus goes to the editor if it was there.
+    fn hide_active_tool_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_palette(window, cx);
+        self.follow_tool_window_focus(window, cx);
+        let Some(id) = self.last_tool_window.clone() else {
+            return;
+        };
+        let Some(shown) = self.find_tool_window(&id, cx) else {
+            return;
+        };
+        let (placement, panel) = (shown.placement, shown.panel_id());
+        if !self.is_displayed(placement, panel, cx) {
+            return;
+        }
+        let had_focus = shown.focus(cx).contains_focused(window, cx);
+        self.dock
+            .update(cx, |dock, cx| dock.toggle_dock(placement, window, cx));
+        if had_focus {
+            self.focus_center(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// Hides the places of the tool windows that are open; when none is, opens the ones it hid.
+    fn hide_all_tool_windows(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_palette(window, cx);
+        let places = [
+            DockPlacement::Left,
+            DockPlacement::Right,
+            DockPlacement::Bottom,
+        ];
+        let dock = self.dock.read(cx);
+        let open: Vec<_> = places
+            .into_iter()
+            .filter(|place| dock.has_dock(*place) && dock.is_dock_open(*place))
+            .collect();
+        let (toggled, hidden) = match open.is_empty() {
+            true => (std::mem::take(&mut self.hidden_by_all), Vec::new()),
+            false => (open.clone(), open),
+        };
+        let had_focus = self
+            .tool_windows
+            .iter()
+            .any(|shown| shown.focus(cx).contains_focused(window, cx));
+        self.dock.update(cx, |dock, cx| {
+            for place in &toggled {
+                if dock.has_dock(*place) {
+                    dock.toggle_dock(*place, window, cx);
+                }
+            }
+        });
+        if !hidden.is_empty() {
+            self.hidden_by_all = hidden;
+            if had_focus {
+                self.focus_center(window, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// The tool window that had the focus last gets it again, shown if it was hidden.
+    fn jump_to_last_tool_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.follow_tool_window_focus(window, cx);
+        if let Some(id) = self.last_tool_window.clone() {
+            self.show_tool_window(&id, true, window, cx);
+        }
+    }
+
+    /// Remembers which tool window has the focus, if one has. GPUI tells about the focus only an active
+    /// window, so the window looks itself: when it is drawn and before the commands that ask.
+    fn follow_tool_window_focus(&mut self, window: &Window, cx: &App) {
+        let mut focused = self.tool_windows.iter();
+        let focused = focused.find(|shown| shown.focus(cx).contains_focused(window, cx));
+        if let Some(shown) = focused {
+            let id = &shown.panel.read(cx).tool_window().id;
+            if self.last_tool_window.as_deref() != Some(id.as_str()) {
+                self.last_tool_window = Some(id.clone());
+            }
+        }
     }
 
     /// Shows a tool window and moves the focus to it; hides it if it has the focus already.
@@ -711,6 +825,7 @@ impl MainWindow {
             self.focus_center(window, cx);
         } else {
             window.focus(&focus, cx);
+            self.last_tool_window = Some(id.to_owned());
         }
         cx.notify();
     }
@@ -802,6 +917,7 @@ fn placement(location: Location) -> DockPlacement {
 
 impl Render for MainWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.follow_tool_window_focus(window, cx);
         let left = self.buttons(&[DockPlacement::Left], cx);
         let bottom = self.buttons(&[DockPlacement::Bottom], cx);
         let right = self.buttons(&[DockPlacement::Right], cx);

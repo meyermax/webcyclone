@@ -367,11 +367,37 @@ fn nav1_the_application_as_run_leaves_it_starts_and_restarts_the_language_server
     };
     launched.wait_until("the server answers", declaration);
 
+    // A restart is quick: the status may say so between two looks. The process of the server is another.
+    let before = server_processes();
+    assert_eq!(before.len(), 1, "one server: {before:?}");
     let runner = launched.app().runner;
     runner.execute(lsp::RESTART.into(), Vec::new()).unwrap();
-    launched.wait_until("the server is restarted", |launched| !says_ready(launched));
-    launched.wait_until("the server says hello again", says_ready);
+    launched.wait_until("the server is restarted", |launched| {
+        let now = server_processes();
+        now.len() == 1 && now != before && says_ready(launched)
+    });
     launched.wait_until("the server answers again", declaration);
+}
+
+/// The processes that this test started, but `ps` that lists them: the server is the only one.
+fn server_processes() -> Vec<u32> {
+    let ps = std::process::Command::new("ps")
+        .args(["-A", "-o", "pid=,ppid="])
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let ps_id = ps.id();
+    let listed = ps.wait_with_output().unwrap();
+    let listed = String::from_utf8_lossy(&listed.stdout).into_owned();
+    let me = std::process::id();
+    let children = listed.lines().filter_map(|line| {
+        let mut numbers = line.split_whitespace().map(|number| number.parse::<u32>());
+        let (Some(Ok(pid)), Some(Ok(parent))) = (numbers.next(), numbers.next()) else {
+            return None;
+        };
+        (parent == me && pid != ps_id).then_some(pid)
+    });
+    children.collect()
 }
 
 /// Puts the caret on the use of `число` on the second line and asks for its declaration.

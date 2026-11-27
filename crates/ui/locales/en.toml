@@ -57,12 +57,20 @@ split_and_move_up = "Split and Move Up"
 split_and_move_down = "Split and Move Down"
 move_to_next_split = "Move Tab to Next Split"
 next_split = "Go to Next Split"
+previous_split = "Go to Previous Split"
+next_tab = "Select Next Tab"
+previous_tab = "Select Previous Tab"
+hide_active_tool_window = "Hide Active Tool Window"
+hide_all_tool_windows = "Hide All Tool Windows"
+jump_to_last_tool_window = "Jump to Last Tool Window"
 
 recent_files = "Recent Files"
 back = "Back"
 forward = "Forward"
 file_structure = "File Structure"
 toggle_structure = "Structure"
+switcher = "Switcher"
+reopen_closed_tab = "Reopen Closed Tab"
 
 [settings]
 theme = "The color theme; empty means the standard look"
@@ -185,6 +193,7 @@ name = "Navigation"
 [recent_files]
 placeholder = "Type a part of the path of a file"
 none = "No file was open yet"
+no_open_files = "No file is open"
 nothing = "No recent file matches"
 refused = "Cannot open it: %{reason}"
 

@@ -7,8 +7,8 @@ use std::rc::Rc;
 
 use gpui_kit::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, TestSupportExt as _, WeakEntity, Window,
+    IntoElement, ModifiersChangedEvent, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, WeakEntity, Window,
     base::actions::Cancel,
     component::{
         ActiveTheme as _, IndexPath,
@@ -60,15 +60,58 @@ pub fn open_recent_files(
     window: &mut Window,
     cx: &mut Context<MainWindow>,
 ) -> Entity<RecentFiles> {
-    if let Some(open) = main_window.palette::<RecentFiles>() {
+    if let Some(open) = main_window.palette::<RecentFiles>()
+        && open.read(cx).switcher.is_none()
+    {
         return open;
     }
+    open(main_window, files, None, window, cx)
+}
+
+/// Opens the Switcher (UI-3): the open files, the last one first and the one before it highlighted. When it
+/// is open already, the next file is highlighted. Opened by keys with Ctrl, it opens the highlighted file
+/// when Ctrl is let go.
+pub fn open_switcher(
+    main_window: &mut MainWindow,
+    files: Vec<RecentFile>,
+    window: &mut Window,
+    cx: &mut Context<MainWindow>,
+) {
+    if let Some(open) = main_window.palette::<RecentFiles>()
+        && open.read(cx).switcher.is_some()
+    {
+        open.update(cx, |switcher, cx| switcher.highlight_next(window, cx));
+        return;
+    }
+    let held = window.modifiers().control;
+    let palette = open(main_window, files, Some(Switcher { held }), window, cx);
+    palette.update(cx, |switcher, _| {
+        switcher.highlighted = (switcher.shown.len() > 1)
+            .then_some(1)
+            .or(switcher.highlighted);
+    });
+}
+
+fn open(
+    main_window: &mut MainWindow,
+    files: Vec<RecentFile>,
+    switcher: Option<Switcher>,
+    window: &mut Window,
+    cx: &mut Context<MainWindow>,
+) -> Entity<RecentFiles> {
     main_window.close_palette(window, cx);
     let this = cx.weak_entity();
     let runner = main_window.runner().clone();
-    let palette = cx.new(|cx| RecentFiles::new(this, runner, files, window, cx));
+    let palette = cx.new(|cx| RecentFiles::new(this, runner, files, switcher, window, cx));
     main_window.open_palette(palette.clone(), WIDTH, window, cx);
     palette
+}
+
+/// What the palette is when it is the Switcher.
+#[derive(Clone, Copy, Debug)]
+struct Switcher {
+    /// Ctrl is held down: letting it go opens the highlighted file.
+    held: bool,
 }
 
 pub struct RecentFiles {
@@ -82,6 +125,8 @@ pub struct RecentFiles {
     /// The row to highlight after the next frame.
     highlighted: Option<usize>,
     refusal: Option<SharedString>,
+    /// It is the Switcher.
+    switcher: Option<Switcher>,
 }
 
 impl RecentFiles {
@@ -89,6 +134,7 @@ impl RecentFiles {
         main_window: WeakEntity<MainWindow>,
         runner: CommandRunner,
         files: Vec<RecentFile>,
+        switcher: Option<Switcher>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -101,6 +147,7 @@ impl RecentFiles {
             shown: Rc::from([]),
             highlighted: None,
             refusal: None,
+            switcher,
         };
         this.find();
         this
@@ -166,6 +213,43 @@ impl RecentFiles {
         });
     }
 
+    /// The Switcher is asked again: the next row is highlighted, after the last one the first.
+    fn highlight_next(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.shown.is_empty() {
+            return;
+        }
+        let row = self
+            .palette
+            .read(cx)
+            .selected_index()
+            .map_or(0, |index| index.row);
+        self.highlight((row + 1) % self.shown.len(), window, cx);
+        cx.notify();
+    }
+
+    /// Ctrl is let go in the Switcher that it opened: the highlighted file opens.
+    fn on_modifiers(&mut self, control: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(switcher) = &mut self.switcher else {
+            return;
+        };
+        if control {
+            switcher.held = true;
+            return;
+        }
+        if !std::mem::take(&mut switcher.held) {
+            return;
+        }
+        let row = self
+            .palette
+            .read(cx)
+            .selected_index()
+            .map(|index| index.row);
+        match row.and_then(|row| self.shown.get(row).copied()) {
+            Some(file) => self.open(file, window, cx),
+            None => self.close(window, cx),
+        }
+    }
+
     /// The palette keeps the row it had, which may be another file now.
     fn highlight(&self, row: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.palette.update(cx, |palette, cx| {
@@ -180,9 +264,10 @@ impl RecentFiles {
         if !self.shown.is_empty() {
             return None;
         }
-        Some(match self.files.is_empty() {
-            true => t!("recent_files.none").into(),
-            false => t!("recent_files.nothing").into(),
+        Some(match (self.files.is_empty(), self.switcher.is_some()) {
+            (true, true) => t!("recent_files.no_open_files").into(),
+            (true, false) => t!("recent_files.none").into(),
+            (false, _) => t!("recent_files.nothing").into(),
         })
     }
 
@@ -193,7 +278,10 @@ impl RecentFiles {
             is_deleted: self.files[file].is_deleted,
         });
         OpenPalette {
-            name: "Recent Files",
+            name: match self.switcher {
+                Some(_) => "Switcher",
+                None => "Recent Files",
+            },
             rows: rows.collect(),
             note: self.note().map(|note| note.to_string()),
         }
@@ -273,10 +361,19 @@ impl Render for RecentFiles {
                     let _ = this.update(cx, |this, cx| this.open(file, window, cx));
                 }
             });
+        let title = match self.switcher {
+            Some(_) => t!("commands.switcher"),
+            None => t!("commands.recent_files"),
+        };
         div()
             .id(RECENT_FILES_ID)
             .test_support()
-            .aria_label(SharedString::from(t!("commands.recent_files")))
+            .aria_label(SharedString::from(title))
+            .on_modifiers_changed(
+                cx.listener(|this, event: &ModifiersChangedEvent, window, cx| {
+                    this.on_modifiers(event.modifiers.control, window, cx);
+                }),
+            )
             // The palette itself would first clear the query.
             .capture_action(cx.listener(|this, _: &Cancel, window, cx| {
                 cx.stop_propagation();
