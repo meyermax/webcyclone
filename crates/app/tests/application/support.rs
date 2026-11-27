@@ -10,8 +10,8 @@ use std::{
 };
 
 use gpui_kit::{
-    App, AppContext as _, Entity, Focusable as _, Hsla, Modifiers, Pixels, Role, TestAppContext,
-    Window,
+    App, AppContext as _, Entity, Focusable as _, Hsla, Keystroke, Modifiers, Pixels, Role,
+    TestAppContext, Window,
     component::Theme as KitTheme,
     test::{ElementSnapshot, TestEventExt as _, TestWindowExt as _},
 };
@@ -47,8 +47,12 @@ pub const TOGGLE_THEME: &str = "themes.toggle";
 pub const FILE: &str = "src/main.ts";
 /// The other file of the project.
 pub const OTHER_FILE: &str = "src/other.ts";
+/// The document beside [`FILE`] in the places with tabs ([`Place::start`]). Plain text, as [`THIRD_FILE`]:
+/// a TypeScript document costs a highlighter (~30 ms) at every start of such a place, and the scenario
+/// starts hundreds of them.
+pub const NOTES_FILE: &str = "src/notes.txt";
 /// The file in the split on the right.
-pub const THIRD_FILE: &str = "src/third.ts";
+pub const THIRD_FILE: &str = "src/third.txt";
 
 /// The built-in plugins of this build. A test that cannot do without one of them is ignored in a build
 /// without it, the others leave out a part (AR-1).
@@ -95,7 +99,7 @@ impl Place {
 
     /// Starts an application and goes there. Where there are tabs, two documents have changes that are not
     /// saved, and the file of the one in front changed on the disk meanwhile: every action of the editor
-    /// changes something then. A third one is in a split on the right: `[other main*] | [third*]`, so
+    /// changes something then. A third one is in a split on the right: `[notes main*] | [third*]`, so
     /// that the actions of the splits do too. The user jumped to the other document and went back, so Back
     /// and Forward have somewhere to go. The documents do not save themselves, else leaving a tab would
     /// save it. The window itself has the focus only without tabs: the editor in front takes it.
@@ -103,32 +107,39 @@ impl Place {
     /// The document in front has [`PROGRAM`] and a state where every action of the editor changes
     /// something else (docs/decisions/0029): an edit to redo, a text on the clipboard, a search that was
     /// made and closed, folded regions and a selection that was extended once.
+    ///
+    /// The scenario starts a place for every check of every action: each step here costs as many times
+    /// (`scenario.rs`), so the steps draw no frames of their own ([`Running::without_frames`]).
     pub fn start(self, profile: &Rc<Profile>, cx: &TestAppContext) -> Running {
         std::fs::write(profile.settings(), "[editor]\nautosave = false\n").unwrap();
         std::fs::write(profile.project().join(FILE), PROGRAM).unwrap();
         let running = profile.start(cx);
-        if self != Self::Window {
-            running.open_file(OTHER_FILE);
-            running.type_text("// other\n");
-            running.open_file(FILE);
-            running.type_text("// mine\n");
-            running.write(FILE, "let b;\n");
-            running.open_file(THIRD_FILE);
-            running.execute(webcyclone_ui::SPLIT_AND_MOVE_RIGHT, Vec::new());
-            running.open_file(FILE);
-            // Back goes to the start of the other document, Forward to its second line: not where the
-            // split on the right is.
-            running.open_place(OTHER_FILE, 0, 0);
-            running.open_file(FILE);
-            running.open_place(OTHER_FILE, 1, 0);
-            running.execute(navigation::BACK, Vec::new());
-            assert_eq!(
-                running.layout(),
-                "[src/other.ts src/main.ts*!] | [src/third.ts*]"
-            );
-            running.prepare_the_editor();
-        }
-        self.go(&running);
+        running.without_frames(|| {
+            if self != Self::Window {
+                running.open_file(NOTES_FILE);
+                running.input_at_once("// other\n");
+                running.open_file(FILE);
+                // Two steps to undo, as when it is typed: the text and the new line.
+                running.input_at_once("// mine");
+                running.type_text("\n");
+                running.write(FILE, "let b;\n");
+                running.open_file(THIRD_FILE);
+                running.execute(webcyclone_ui::SPLIT_AND_MOVE_RIGHT, Vec::new());
+                running.open_file(FILE);
+                // Back goes to the start of the other document, Forward to its second line: not where the
+                // split on the right is.
+                running.open_place(NOTES_FILE, 0, 0);
+                running.open_file(FILE);
+                running.open_place(NOTES_FILE, 1, 0);
+                running.execute(navigation::BACK, Vec::new());
+                assert_eq!(
+                    running.layout(),
+                    "[src/notes.txt src/main.ts*!] | [src/third.txt*]"
+                );
+                running.prepare_the_editor();
+            }
+            self.go(&running);
+        });
         running
     }
 
@@ -195,6 +206,7 @@ impl Profile {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, "let a;\n").unwrap();
         std::fs::write(this.project().join(OTHER_FILE), "let o;\n").unwrap();
+        std::fs::write(this.project().join(NOTES_FILE), "let o;\n").unwrap();
         std::fs::write(this.project().join(THIRD_FILE), "let t;\n").unwrap();
         Rc::new(this)
     }
@@ -263,6 +275,7 @@ impl Profile {
             file_at_quit,
             cx: RefCell::new(cx),
             profile: self.clone(),
+            without_frames: Cell::new(false),
         }
     }
 }
@@ -276,11 +289,17 @@ pub struct Running {
     pub cx: RefCell<TestAppContext>,
     /// The files are there as long as the application works with them.
     profile: Rc<Profile>,
+    /// Inside [`Running::without_frames`].
+    without_frames: Cell<bool>,
 }
 
 impl Running {
     /// Runs everything that can run and draws a frame.
     pub fn settle(&self) {
+        if self.without_frames.get() {
+            self.cx.borrow().run_until_parked();
+            return;
+        }
         for _ in 0..2 {
             self.cx.borrow().run_until_parked();
             self.update(|window, cx| window.render_frame(cx));
@@ -342,8 +361,49 @@ impl Running {
     }
 
     pub fn type_text(&self, text: &str) {
-        self.update(|window, cx| window.input(text, cx));
+        if !self.without_frames.get() {
+            self.update(|window, cx| window.input(text, cx));
+        } else {
+            // As `input` does it, without a frame after every key.
+            self.update(|window, cx| {
+                window.render_frame(cx);
+                for character in text.chars() {
+                    let text = character.to_string();
+                    let key = Keystroke::parse_with_os(&text, cx.platform_info().os);
+                    let mut key = key.expect("a character is a keystroke");
+                    key.key_char = Some(text);
+                    window.dispatch_keystroke(key, cx);
+                }
+            });
+        }
         self.settle();
+    }
+
+    /// Puts a text into the focus as one input, as an input method or a paste does: one change and one frame,
+    /// where [`Running::type_text`] makes a change and a frame for every key.
+    pub fn input_at_once(&self, text: &str) {
+        self.update(|window, cx| {
+            // The focus takes the input with the handler of the last frame.
+            window.render_frame(cx);
+            let first = text.chars().next().expect("a text").to_string();
+            let key = Keystroke::parse_with_os(&first, cx.platform_info().os);
+            let mut key = key.expect("a character is a keystroke");
+            key.key_char = Some(text.to_owned());
+            window.dispatch_keystroke(key, cx);
+        });
+        self.settle();
+    }
+
+    /// Does the steps without the frames that only a test draws: [`Running::settle`] runs the tasks and
+    /// draws nothing, [`Running::type_text`] draws nothing between the keys; one settles at the end. A window
+    /// that changed is drawn anyway when a task ends (the test platform of GPUI does that), so the state is
+    /// the same, the frames are a half fewer (docs/plans/stage-2/report-step-4-scenario-speed.md).
+    pub fn without_frames<R>(&self, steps: impl FnOnce() -> R) -> R {
+        let was = self.without_frames.replace(true);
+        let result = steps();
+        self.without_frames.set(was);
+        self.settle();
+        result
     }
 
     /// Runs a command as a plugin does.
@@ -451,10 +511,10 @@ impl Running {
         // A search for `bee` with the replacement `zz`, closed.
         let bee = PROGRAM.find("bee").unwrap() + "// mine\n".len();
         self.select(bee..bee + 3);
-        self.press_shortcut("editor.replace");
+        self.execute("editor.replace", Vec::new());
         self.update(|window, cx| window.click(webcyclone_editor::REPLACE_FIELD_ID, cx));
         self.settle();
-        self.type_text("zz");
+        self.input_at_once("zz");
         self.press("escape");
         // The caret in `bee`, and the selection extended to the name.
         self.select(bee + 1..bee + 1);
@@ -727,7 +787,7 @@ impl Running {
                 shown.map(|shown| shown.id).collect()
             },
             documents: self.documents(),
-            files: [FILE, OTHER_FILE]
+            files: [FILE, OTHER_FILE, NOTES_FILE]
                 .map(|path| std::fs::read_to_string(self.profile.project().join(path)).ok())
                 .to_vec(),
             dialog: self.dialog(),
