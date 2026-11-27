@@ -17,7 +17,7 @@
 | `notifications` | `core::NotificationStore` | Готово; рисует шаг 10 | — |
 | `background` | `core::BackgroundTasks` | Готово | — |
 | `project.is-trusted` | `core::ProjectTrust`, хранение — `core::TrustedProjects` | Готово: команда `app.trust-project` с вопросом, отметка вне проекта (шаг 6) | Не доверенный |
-| `tool-windows.show` | `crates/ui` | Готово | — |
+| `tool-windows.show`, `tool-windows.select` | `crates/ui` | Готово | — |
 | Точка `menu-item` | `CommandCatalog::menu` | Готово; меню редактора рисует вкладка (шаг 4, `docs/decisions/0029`), меню окон инструментов — нет | — |
 
 Собирает их `crates/app/src/application.rs`: `CoreServices::new` и строки `Host`. Станция, которая приносит настоящую службу, меняет там одну строку `NotConnected`. Что читает интерфейс, лежит в `Application::services` и `Application::trust`. Когда `NotConnected` не останется в приложении, он останется для тестов плагинов, написанных для 0.1.
@@ -370,8 +370,18 @@ Find Usages — обычное окно с деревом, скрытое до �
 
 ```rust
         self.host.tool_windows.refresh(USAGES.into(), None)?;
-        self.host.tool_windows.show(USAGES.into(), true)
+        self.host.tool_windows.show(USAGES.into(), true)?;
+        // Selected at once: Enter opens it.
+        match first {
+            Some(number) => self
+                .host
+                .tool_windows
+                .select(USAGES.into(), number.to_string()),
+            None => Ok(()),
+        }
 ```
+
+`select` выделяет узел по id и прокручивает к нему, раскрыв узлы над ним; фокус не двигается, события `selected` плагин не получает. Узел, которого у ядра ещё нет (его уровень ещё спрашивают), выделяется, когда придёт, если пользователь не выбрал другой; последний вызов главнее. Так окно Find ядра выделяет первое использование, а Structure — символ с кареткой (`docs/decisions/0021`, «0.2.0: выделить узел»).
 
 Узел-группа с `expanded` раскрыт сразу; `matches` выделяет часть подписи, `detail` — серый текст, `icon` — что значит значок. Подпись длиннее 500 единиц ядро режет вокруг первого совпадения, `matches` сдвигает. Открыть место — команда ядра с диапазоном:
 

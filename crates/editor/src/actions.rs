@@ -7,7 +7,7 @@
 //! action, dispatched to the field that has the focus or to the editor. The rest is
 //! [`EditorTab`]'s.
 
-use gpui_kit::{Action, App, Context, Entity, Window};
+use gpui_kit::{Action, App, Context, Entity, WeakEntity, Window};
 use webcyclone_core::api::{
     commands::Command,
     manifest::Contribution,
@@ -17,7 +17,10 @@ use webcyclone_ui::{commands, key_contexts};
 
 use gpui_kit::base::input as kit;
 
-use crate::{tab::EditorTab, tabs::EditorTabs};
+use crate::{
+    tab::{EditorTab, Field},
+    tabs::EditorTabs,
+};
 
 pub const UNDO: &str = "editor.undo";
 pub const REDO: &str = "editor.redo";
@@ -68,12 +71,14 @@ type TabAction = fn(&mut EditorTab, &mut Window, &mut Context<EditorTab>);
 /// What an action does.
 #[derive(Clone, Copy)]
 enum Run {
-    /// Actions of gpui-kit to the text field of the tab that has the focus, a field of the find panel too,
-    /// else to the editor: what the keys of a field do in it.
+    /// Actions of gpui-kit to the text field of the tab that has the focus (of the find panel, Go to Line,
+    /// the new name of Rename), else to the editor: what the keys of a field do in it.
     Field(fn() -> Box<dyn Action>),
     /// Actions of gpui-kit to the editor, one after another.
     Editor(&'static [fn() -> Box<dyn Action>]),
     Tab(TabAction),
+    /// Of the search and Go to Line: works from the fields of their bars too.
+    Bar(TabAction),
 }
 
 /// An action, its title in the strings of the crate and its place in the menu of the editor, if it has one:
@@ -166,36 +171,36 @@ const ACTIONS: &[EditorAction] = &[
     in_menu(
         FIND,
         "actions.find",
-        Run::Tab(|tab, window, cx| tab.open_find(false, window, cx)),
+        Run::Bar(|tab, window, cx| tab.open_find(false, window, cx)),
         SEARCH,
         10,
     ),
     in_menu(
         REPLACE,
         "actions.replace",
-        Run::Tab(|tab, window, cx| tab.open_find(true, window, cx)),
+        Run::Bar(|tab, window, cx| tab.open_find(true, window, cx)),
         SEARCH,
         20,
     ),
     action(
         FIND_NEXT,
         "actions.find_next",
-        Run::Tab(|tab, window, cx| tab.find(true, window, cx)),
+        Run::Bar(|tab, window, cx| tab.find(true, window, cx)),
     ),
     action(
         FIND_PREVIOUS,
         "actions.find_previous",
-        Run::Tab(|tab, window, cx| tab.find(false, window, cx)),
+        Run::Bar(|tab, window, cx| tab.find(false, window, cx)),
     ),
     action(
         REPLACE_MATCH,
         "actions.replace_match",
-        Run::Tab(EditorTab::replace_match),
+        Run::Bar(EditorTab::replace_match),
     ),
     action(
         REPLACE_ALL,
         "actions.replace_all",
-        Run::Tab(EditorTab::replace_all),
+        Run::Bar(EditorTab::replace_all),
     ),
     action(
         EXTEND_SELECTION,
@@ -343,7 +348,7 @@ const ACTIONS: &[EditorAction] = &[
     action(
         GO_TO_LINE,
         "actions.go_to_line",
-        Run::Tab(EditorTab::open_go_to_line),
+        Run::Bar(EditorTab::open_go_to_line),
     ),
     action(
         MATCH_BRACE,
@@ -422,13 +427,26 @@ pub(crate) fn add_commands(tabs: &Entity<EditorTabs>, cx: &mut App) {
     }
 }
 
+/// A key that the user presses in a field of a tab is for the field: the text actions work in it, the
+/// actions of the search and Go to Line in their own bars, and the rest leave the key to the field, whose
+/// own keys they may be (Cmd+Backspace deletes to the start of its line). The document does not change
+/// while the user types in a field. A command from a palette or the menu is not a key: it works in the
+/// document.
 fn run_in(tab: &Entity<EditorTab>, run: Run, window: &mut Window, cx: &mut App) {
+    let field = tab.read(cx).focused_field(window, cx);
+    let for_the_field = match (&run, &field) {
+        (Run::Field(_), _) | (_, None) => false,
+        (Run::Bar(_), Some(Field::Bar(_))) => false,
+        (Run::Editor(_) | Run::Tab(_) | Run::Bar(_), Some(_)) => commands::handles_key(cx),
+    };
+    if for_the_field {
+        return commands::pass_key(cx);
+    }
     match run {
         Run::Field(action) => {
-            let target = {
-                let tab = tab.read(cx);
-                tab.focused_field(window, cx)
-                    .unwrap_or_else(|| tab.editor_focus_handle(cx))
+            let target = match field {
+                Some(field) => field.focus_handle().clone(),
+                None => tab.read(cx).editor_focus_handle(cx),
             };
             target.dispatch_action(action().as_ref(), window, cx);
         }
@@ -438,8 +456,21 @@ fn run_in(tab: &Entity<EditorTab>, run: Run, window: &mut Window, cx: &mut App) 
                 target.dispatch_action(action().as_ref(), window, cx);
             }
         }
-        Run::Tab(action) => tab.update(cx, |tab, cx| action(tab, window, cx)),
+        Run::Tab(action) | Run::Bar(action) => tab.update(cx, |tab, cx| action(tab, window, cx)),
     }
+}
+
+/// Whether a key of a command that works on the document is pressed in a field of a tab: it is the field's
+/// then (see [`run_in`]).
+pub(crate) fn key_is_for_a_field(tabs: &WeakEntity<EditorTabs>, window: &Window, cx: &App) -> bool {
+    if !commands::handles_key(cx) {
+        return false;
+    }
+    let Some(tabs) = tabs.upgrade() else {
+        return false;
+    };
+    let tab = tabs.read(cx).tab_for_action(window, cx);
+    tab.is_some_and(|tab| tab.read(cx).focused_field(window, cx).is_some())
 }
 
 #[cfg(test)]

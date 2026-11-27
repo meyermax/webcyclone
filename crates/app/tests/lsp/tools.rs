@@ -28,7 +28,7 @@ use webcyclone_core::{
 use webcyclone_editor::{
     FIND_USAGES, FIND_WINDOW, FORMAT_ON_SAVE, GO_TO_DECLARATION, GO_TO_IMPLEMENTATION,
     GO_TO_TYPE_DECLARATION, NEXT_ERROR, OPTIMIZE_IMPORTS, PREVIOUS_ERROR, PROBLEMS_WINDOW,
-    REFORMAT, RENAME, SHOW_ERROR_DESCRIPTION, SHOW_INTENTIONS, TOGGLE_PROBLEMS,
+    REFORMAT, RENAME, SHOW_ERROR_DESCRIPTION, SHOW_INTENTIONS, TOGGLE_FIND, TOGGLE_PROBLEMS,
 };
 
 use crate::window::{Fake, Running, with_fake};
@@ -648,4 +648,53 @@ fn ar4_a_tool_that_waits_for_its_provider_holds_nothing(cx: &mut TestAppContext)
 fn located(fake: &Fake) -> Vec<String> {
     let log = fake.take_log().into_iter();
     log.filter(|line| line.contains("locate")).collect()
+}
+
+/// After Find Usages the first usage is selected and Enter opens it; Enter on a file opens its first usage,
+/// and the file stays expanded (NAV-3, finding 4 of the review of stage 2). Only the keys of the default
+/// keymap.
+#[gpui_kit::test]
+fn nav3_the_first_usage_is_selected_and_enter_opens_it(cx: &mut TestAppContext) {
+    let (running, fake) = started(cx);
+    *fake.locations.lock().unwrap() = vec![
+        place(FILE, (1, 4), (1, 8)),
+        place(FILE, (2, 0), (2, 4)),
+        place(OTHER, (1, 17), (1, 21)),
+    ];
+    running.caret_after(FILE, "user.и");
+    press(&running, FIND_USAGES);
+    assert_eq!(
+        running.selected_row(FIND_WINDOW).as_deref(),
+        Some("let user = { имя: 1 };"),
+        "the first usage"
+    );
+    running.press("enter");
+    assert_eq!(
+        running.caret_line(FILE),
+        ("let user = { имя: 1 };".to_owned(), 4)
+    );
+
+    // The selection stays where it was: on the first usage.
+    press(&running, TOGGLE_FIND);
+    running.press("down down");
+    assert_eq!(
+        running.selected_row(FIND_WINDOW).as_deref(),
+        Some("src/другой.ts")
+    );
+    running.press("enter");
+    assert_eq!(
+        running.caret_line(OTHER),
+        ("export const x = user;".to_owned(), 17),
+        "the first usage of the file"
+    );
+    let rows = running.rows(FIND_WINDOW).expect("the window is shown");
+    assert_eq!(
+        rows.last().map(String::as_str),
+        Some("export const x = user;"),
+        "expanded: {rows:?}"
+    );
+    assert_eq!(
+        running.selected_row(FIND_WINDOW).as_deref(),
+        Some("export const x = user;")
+    );
 }

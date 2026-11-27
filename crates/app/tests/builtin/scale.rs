@@ -119,6 +119,10 @@ impl ToolWindows for Nothing {
     fn toggle(&self, _: String) -> Result<(), ApiError> {
         unreachable!()
     }
+
+    fn select(&self, _: String, _: String) -> Result<(), ApiError> {
+        unreachable!()
+    }
 }
 
 struct Tree {

@@ -652,6 +652,12 @@ impl MainWindow {
                 Move::Toggle(id) => self.toggle_tool_window(id, window, cx),
             }
         }
+        // After the refreshes: a node that is asked for again is selected when it comes.
+        for (id, node) in &pending.selections {
+            if let Some(panel) = self.tool_window(id, cx).cloned() {
+                panel.update(cx, |panel, cx| panel.select(node, cx));
+            }
+        }
     }
 
     /// Shows a tool window; the focus moves to it only if the plugin wants that.

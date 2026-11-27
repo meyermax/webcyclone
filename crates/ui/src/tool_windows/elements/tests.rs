@@ -619,3 +619,53 @@ fn pl9_a_long_label_is_cut_around_its_first_match() {
     assert_eq!(ranges.len(), 1);
     assert_eq!(ranges[0].len(), 400, "{shown}");
 }
+
+/// `tool-windows.select` (PL-9): the element is selected and the ones above it are expanded, also when
+/// the core dropped the levels above it after the user collapsed them; one the core never had is selected
+/// when it comes. The plugin is not told, the user's own choice wins.
+#[test]
+fn pl9_the_plugin_selects_an_element_and_the_ones_above_it_are_expanded() {
+    let mut window = Window::new(&[
+        (TOP, &["a/", "b/"]),
+        ("a/", &["a/x", "a/y/"]),
+        ("a/y/", &["a/y/z"]),
+        ("b/", &["b/w"]),
+    ]);
+    window.toggle("a/");
+    window.toggle("a/y/");
+    window.toggle("a/");
+    assert_eq!(window.rows(), ["+a/", "+b/"]);
+    // Asked again meanwhile: the core keeps nothing below the collapsed element but whose they were.
+    window.elements.refresh();
+    window.answer();
+    window.take_asked();
+    window.act(|elements| {
+        elements.select_id("a/y/z");
+        None
+    });
+    assert_eq!(
+        window.rows(),
+        ["-a/", "  a/x", "  -a/y/", "    a/y/z*", "+b/"]
+    );
+    assert_eq!(window.take_asked(), ["a/", "a/y/"]);
+    assert!(window.elements.is_selection_fresh());
+
+    // One that the core never had is selected when it comes; the user's choice wins.
+    window.act(|elements| {
+        elements.select_id("b/w");
+        None
+    });
+    assert_eq!(
+        window.rows(),
+        ["-a/", "  a/x", "  -a/y/", "    a/y/z", "+b/"]
+    );
+    window.toggle("b/");
+    assert_eq!(
+        window.rows(),
+        ["-a/", "  a/x", "  -a/y/", "    a/y/z", "-b/", "  b/w*"]
+    );
+    window.elements.select_id("nowhere");
+    assert_eq!(window.select("a/x"), selected("a/x"));
+    window.answer();
+    assert!(window.rows().contains(&"  a/x*".to_owned()));
+}

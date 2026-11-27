@@ -338,6 +338,12 @@ impl Assist {
         Some(renaming.input.read(cx).value().to_string())
     }
 
+    /// The field over the text, the one of the new name, if it is shown.
+    pub(crate) fn field(&self, cx: &App) -> Option<gpui_kit::FocusHandle> {
+        let renaming = self.renaming.as_ref()?;
+        Some(renaming.input.read(cx).focus_handle(cx))
+    }
+
     // Code actions (NAV-4).
 
     /// Alt+Enter: what can be done at the caret, the fixes of what is wrong there first.

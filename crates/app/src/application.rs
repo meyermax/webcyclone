@@ -9,7 +9,9 @@ use std::{
 };
 
 use async_channel::Receiver;
-use gpui_kit::{AnyWindowHandle, App, Entity, QuitMode, Result, WeakEntity, Window, application};
+use gpui_kit::{
+    AnyWindowHandle, App, Entity, Global, QuitMode, Result, WeakEntity, Window, application,
+};
 use rust_i18n::t;
 use webcyclone_core::{
     Calls, CoreServices, Curl, ErrorCode, Fetch, KeymapStore, LocalProject, NetworkDownloads,
@@ -72,7 +74,11 @@ impl Startup {
     }
 }
 
-/// The running application. Dropping it changes nothing: the window and the tasks have all they need.
+/// The running application: handles of its parts. The application keeps the same for as long as it runs
+/// ([`running`]), so dropping this changes nothing; [`run`] drops it at once. A part that has to live while
+/// the application does must not be owned only by a value that [`start`] returns: the tests of
+/// `crates/app/tests/lsp/launched.rs` drop it as [`run`] does (docs/decisions/0024, "Кто держит").
+#[derive(Clone)]
 pub struct Application {
     pub window: AnyWindowHandle,
     pub main_window: Entity<MainWindow>,
@@ -105,28 +111,51 @@ pub struct Reports {
     pub benchmark: Option<Scenario>,
 }
 
+/// The applications started in this GPUI application, which keeps them as long as it runs.
+#[derive(Default)]
+struct Kept(Vec<Application>);
+
+impl Global for Kept {}
+
+/// The application that was started last in this GPUI application, if any: the same handles that
+/// [`start`] returned.
+pub fn running(cx: &App) -> Option<Application> {
+    let kept = cx.try_global::<Kept>()?;
+    kept.0.last().cloned()
+}
+
 /// Runs the application until it quits.
 pub fn run(startup: Startup, reports: Reports) {
+    gpui_application().run(move |cx| launch(startup, reports, App::quit, cx));
+}
+
+/// GPUI as the product runs it.
+pub fn gpui_application() -> gpui_kit::Application {
     application()
         // Our icons, the ones of Lucide we use, and the ones of gpui-kit (UI-5).
         .with_assets(UiAssets)
         // The rule "closing the last window quits" lives in `start`, the same on every platform.
         .with_quit_mode(QuitMode::Explicit)
-        .run(move |cx| {
-            let app = start(startup, App::quit, cx).unwrap_or_else(|error| {
-                let reason = t!("application.start_failed", reason = format!("{error:#}"));
-                eprintln!("{}", t!("cli.error", reason = reason));
-                std::process::exit(1);
-            });
-            match reports.benchmark {
-                Some(scenario) => {
-                    benchmark(&app, scenario, Milestone::print, Measurement::print, cx);
-                }
-                None if reports.startup => report_startup(&app, Milestone::print, cx),
-                None => {}
-            }
-            cx.activate(true);
-        });
+}
+
+/// What [`run`] does when GPUI has started: starts the application, reports what was asked and keeps
+/// nothing. Ends the process when the application cannot start.
+///
+/// `quit`: see [`start`].
+pub fn launch(startup: Startup, reports: Reports, quit: impl Fn(&App) + 'static, cx: &mut App) {
+    let app = start(startup, quit, cx).unwrap_or_else(|error| {
+        let reason = t!("application.start_failed", reason = format!("{error:#}"));
+        eprintln!("{}", t!("cli.error", reason = reason));
+        std::process::exit(1);
+    });
+    match reports.benchmark {
+        Some(scenario) => {
+            benchmark(&app, scenario, Milestone::print, Measurement::print, cx);
+        }
+        None if reports.startup => report_startup(&app, Milestone::print, cx),
+        None => {}
+    }
+    cx.activate(true);
 }
 
 /// Puts the application together and opens the main window. Does not touch the disk: the files of the
@@ -324,7 +353,7 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         async {}
     })
     .detach();
-    Ok(Application {
+    let app = Application {
         window,
         main_window,
         tabs,
@@ -339,7 +368,10 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         watcher,
         configuration_read,
         project_checked,
-    })
+    };
+    // The watcher has no other owner, and nothing here should depend on who else has one.
+    cx.default_global::<Kept>().0.push(app.clone());
+    Ok(app)
 }
 
 /// Quitting by the command and by the close button of the window go one way: the documents decide

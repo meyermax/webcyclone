@@ -482,6 +482,13 @@ impl Running {
         })
     }
 
+    /// The selected row of a tool window that is shown, if it is drawn and in sight.
+    pub fn selected_row(&self, id: &str) -> Option<String> {
+        let rows = self.row_elements(id)?;
+        let row = rows.iter().find(|row| row.selected() == Some(true))?;
+        row.visible().then(|| row.label().unwrap().to_owned())
+    }
+
     pub fn click_row(&self, window_id: &str, label: &str, clicks: usize) {
         let rows = self.row_elements(window_id);
         let rows = rows.expect("the window is shown");

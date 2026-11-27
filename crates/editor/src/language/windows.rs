@@ -69,10 +69,17 @@ pub(crate) struct Shared {
 }
 
 impl Shared {
+    /// Shows what Find Usages found with the first usage selected: Enter opens it (NAV-3).
     pub(crate) fn set_usages(&self, usages: Usages) {
+        let first = first_usage(&usages, None);
         *self.usages.lock().unwrap_or_else(PoisonError::into_inner) = usages;
         let _ = self.tool_windows.refresh(FIND_WINDOW.into(), None);
         let _ = self.tool_windows.show(FIND_WINDOW.into(), true);
+        if let Some(first) = first {
+            let _ = self
+                .tool_windows
+                .select(FIND_WINDOW.into(), usage_id(first));
+        }
     }
 
     pub(crate) fn usages(&self) -> Usages {
@@ -242,15 +249,23 @@ impl ToolWindowHandler for Windows {
             let ToolWindowEvent::Activated(node) = event else {
                 return Ok(());
             };
+            let usages = self.0.usages();
             let location = match window.as_str() {
-                FIND_WINDOW => node
-                    .strip_prefix(USAGE)
-                    .and_then(|number| number.parse::<usize>().ok())
-                    .and_then(|number| self.0.usages().locations.get(number).cloned()),
+                FIND_WINDOW => match node.strip_prefix(FILE) {
+                    // Enter on a file opens its first usage, which is selected: the file stays open
+                    // in the tree, though the tree collapsed it.
+                    Some(path) => first_usage(&usages, Some(path)).map(|number| {
+                        let _ = self.0.tool_windows.select(window.clone(), usage_id(number));
+                        usages.locations[number].clone()
+                    }),
+                    None => node
+                        .strip_prefix(USAGE)
+                        .and_then(|number| number.parse::<usize>().ok())
+                        .and_then(|number| usages.locations.get(number).cloned()),
+                },
                 PROBLEMS_WINDOW => node.strip_prefix(PROBLEM).and_then(problem_place),
                 _ => None,
             };
-            // A file is expanded and collapsed by the tree itself.
             if let Some(location) = location {
                 self.0.open(&location);
             }
@@ -270,6 +285,25 @@ fn unexpected(window: &str) -> ApiError {
 }
 
 // Find.
+
+fn usage_id(number: usize) -> String {
+    format!("{USAGE}{number}")
+}
+
+/// The number of the usage that the window shows first: of its first file, or of the file `path`.
+fn first_usage(usages: &Usages, path: Option<&str>) -> Option<usize> {
+    let first_path = usages
+        .locations
+        .iter()
+        .map(|usage| usage.path.as_str())
+        .min();
+    let path = path.or(first_path)?;
+    let numbered = usages.locations.iter().enumerate();
+    numbered
+        .filter(|(_, usage)| usage.path == path)
+        .map(|(number, _)| number)
+        .next()
+}
 
 fn found_files(usages: &Usages) -> Vec<TreeNode> {
     if usages.locations.is_empty() {
@@ -317,7 +351,7 @@ fn usages_in(usages: &Usages, path: &str, text: &str) -> Vec<TreeNode> {
                 end: end.saturating_sub(shift),
             }],
             detail: Some(format!("{}:{}", start.line + 1, start.character + 1)),
-            ..TreeNode::new(format!("{USAGE}{number}"), label)
+            ..TreeNode::new(usage_id(number), label)
         }
     });
     nodes.collect()

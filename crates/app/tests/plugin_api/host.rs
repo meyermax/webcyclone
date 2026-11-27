@@ -77,6 +77,14 @@ impl ToolWindows for LoggedToolWindows {
         self.0.lock().unwrap().push(format!("toggle {window}"));
         Ok(())
     }
+
+    fn select(&self, window: String, node: String) -> Result<(), ApiError> {
+        self.0
+            .lock()
+            .unwrap()
+            .push(format!("select {window} {node}"));
+        Ok(())
+    }
 }
 
 /// Files by their paths.
