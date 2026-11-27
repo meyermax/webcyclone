@@ -3,6 +3,10 @@
 //! Of our crates it depends only on `webcyclone-plugin-api` (AR-3). The themes are data; the plugin
 //! does not know how they are applied: it asks the core to select one of them.
 
+// AR-3: no `unsafe`, so no `extern "C"`, and no path that crates/builtin/clippy.toml forbids; `forbid`
+// cannot be undone by an `allow` below it (crates/app/tests/policy/disk.rs).
+#![forbid(unsafe_code, clippy::disallowed_methods, clippy::disallowed_types)]
+
 use std::sync::Arc;
 
 use webcyclone_plugin_api::{

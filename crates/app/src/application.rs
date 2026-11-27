@@ -10,7 +10,8 @@ use std::{
 
 use async_channel::Receiver;
 use gpui_kit::{
-    AnyWindowHandle, App, Entity, Global, QuitMode, Result, WeakEntity, Window, application,
+    AnyWindowHandle, App, AppContext as _, Entity, Global, QuitMode, Result, WeakEntity, Window,
+    application,
 };
 use rust_i18n::t;
 use webcyclone_core::{
@@ -63,21 +64,41 @@ impl Startup {
     /// With the files of the user who runs the application and with the plugins of this build.
     pub fn new(project: PathBuf) -> Self {
         Self {
+            // The programs of the project never download nor open files (SEC-2).
+            fetch: Arc::new(Curl::new(Some(project.clone()))),
+            // The editor opens only the files of the project so far (docs/decisions/0026).
+            open_file: open_file_with_the_system(project.clone()),
             project,
             paths: Paths::of_user(),
             register_plugins: register_builtin_plugins,
-            fetch: Arc::new(Curl),
             watch_the_disk: true,
-            // The editor opens only the files of the project so far (docs/decisions/0026).
-            open_file: Rc::new(|path, _, cx| cx.open_with_system(path)),
         }
     }
+}
+
+/// Opens a file of the user with the application the system has for it, on a thread that may wait. Not
+/// `App::open_with_system`: GPUI runs `open` by its name there, and the system looks for it in the `PATH`
+/// of the application, also in its relative and empty directories, which may be the project (SEC-2, step
+/// 13 of stage 2). The program is the one of the system (`find_system_program`). On Windows GPUI asks
+/// the shell, which runs no program by name.
+fn open_file_with_the_system(project: PathBuf) -> OpenFile {
+    Rc::new(move |path, _, cx| {
+        if cfg!(windows) {
+            return cx.open_with_system(path);
+        }
+        let (path, project) = (path.to_owned(), project.clone());
+        cx.background_spawn(async move {
+            // As GPUI does: what the system says goes nowhere, the user sees that nothing opened.
+            let _ = webcyclone_core::open_with_the_system(&path, Some(&project));
+        })
+        .detach();
+    })
 }
 
 /// The running application: handles of its parts. The application keeps the same for as long as it runs
 /// ([`running`]), so dropping this changes nothing; [`run`] drops it at once. A part that has to live while
 /// the application does must not be owned only by a value that [`start`] returns: the tests of
-/// `crates/app/tests/lsp/launched.rs` drop it as [`run`] does (docs/decisions/0024, "Кто держит").
+/// `crates/app/tests/lsp/launched.rs` drop it as [`run`] does (docs/decisions/0024, "Кто что держит").
 #[derive(Clone)]
 pub struct Application {
     pub window: AnyWindowHandle,

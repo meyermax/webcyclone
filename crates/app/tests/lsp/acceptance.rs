@@ -78,7 +78,7 @@ fn download(id: &str, url: String, sha512: &str) -> Option<PathBuf> {
         .register(plugin("cache", vec![download.into()]), TrustLevel::BuiltIn)
         .unwrap();
     let cache = Path::new(env!("CARGO_TARGET_TMPDIR")).join("lsp-downloads");
-    let downloads = NetworkDownloads::new(registry, Some(cache), Arc::new(Curl));
+    let downloads = NetworkDownloads::new(registry, Some(cache), Arc::new(Curl::new(None)));
     match wait(downloads.fetch(id.into())) {
         Ok(directory) => Some(Path::new(&directory).join("package")),
         Err(error) if error.code == "downloads.failed" => {

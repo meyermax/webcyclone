@@ -2,6 +2,7 @@
 //! the disk says (ED-5), `.editorconfig` (ED-4) and the edits of several files at once (PL-7).
 
 use std::{
+    cell::{Cell, RefCell},
     collections::{HashMap, HashSet},
     ops::Range as Offsets,
     rc::Rc,
@@ -17,7 +18,7 @@ use gpui_kit::{
         button::{Button, ButtonVariants as _},
         dialog::DialogFooter,
         dock::panel_handle,
-        input::{Rope, RopeExt as _},
+        input::Rope,
     },
     div,
 };
@@ -82,7 +83,55 @@ pub struct EditorTabs {
     closing: Vec<WeakEntity<Document>>,
     /// The question before quitting is open: another quit waits for its answer.
     asks_to_quit: bool,
+    /// What the status bar said last and of what: the frames in which neither the text nor the carets
+    /// change do not count again (UI-7, step 13).
+    status: RefCell<Option<(StatusKey, CaretStatus)>>,
+    /// How many times it was counted: for the tests.
+    status_counted: Cell<usize>,
     _window: Subscription,
+}
+
+/// What the place of the caret and the selected characters depend on. Every edit of a document gives it a
+/// new version; the length and the selections tell also what the editor holds before the document has
+/// heard of it.
+#[derive(Clone, PartialEq)]
+struct StatusKey {
+    document: EntityId,
+    version: u32,
+    length: usize,
+    cursor: usize,
+    selections: Vec<(Offsets<usize>, bool)>,
+}
+
+/// The part of the status bar that is counted on the text.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct CaretStatus {
+    line: u32,
+    column: u32,
+    selected: usize,
+    carets: usize,
+}
+
+impl CaretStatus {
+    /// On the rope, whatever the size of the file and of the selections: the place by its lines and
+    /// UTF-16 units, the characters of a selection as the difference of two character indexes, each
+    /// O(log n) (ropey counts characters per node). So a selection of the whole file of 5 MB costs as
+    /// much as one of a letter, and no limit is needed; many carets cost O(log n) each, and only when they
+    /// or the text change.
+    fn of(text: &Rope, cursor: usize, selections: &[(Offsets<usize>, bool)]) -> Self {
+        let caret = rope::position(text, cursor, false);
+        let characters = |offset: usize| text.byte_to_char_idx(offset.min(text.len()));
+        let selected = selections
+            .iter()
+            .filter(|(range, _)| !range.is_empty())
+            .map(|(range, _)| characters(range.end).saturating_sub(characters(range.start)));
+        Self {
+            line: caret.line + 1,
+            column: caret.character + 1,
+            selected: selected.sum(),
+            carets: selections.len(),
+        }
+    }
 }
 
 /// What the application does when the documents let it quit.
@@ -135,6 +184,8 @@ impl EditorTabs {
                 subscriptions: HashMap::new(),
                 closing: Vec::new(),
                 asks_to_quit: false,
+                status: RefCell::default(),
+                status_counted: Cell::default(),
                 _window: activation,
             }
         });
@@ -192,26 +243,48 @@ impl EditorTabs {
 
     /// Where the caret of the current document is and how its file is written (UI-7). The line breaks are
     /// the ones of the editor, as its gutter counts them; positions are counted on its rope.
+    ///
+    /// The main window asks in every frame; it is counted again only when the text or the carets change.
     pub fn document_status(&self, cx: &App) -> Option<DocumentStatus> {
         let document = self.active()?;
+        let id = document.entity_id();
         let document = document.read(cx);
         let editor = document.editor().read(cx);
         let text = editor.text();
-        let caret = rope::position(text, editor.cursor(), false);
-        let ranges = editor.selected_ranges();
-        let selected = ranges.iter().map(|(range, _)| {
-            let end = text.offset_to_char_index(range.end.min(text.len()));
-            end - text.offset_to_char_index(range.start.min(text.len()))
-        });
+        let key = StatusKey {
+            document: id,
+            version: document.version(),
+            length: text.len(),
+            cursor: editor.cursor(),
+            selections: editor.selected_ranges(),
+        };
+        let caret = {
+            let mut status = self.status.borrow_mut();
+            match &*status {
+                Some((known, caret)) if *known == key => *caret,
+                _ => {
+                    let caret = CaretStatus::of(text, key.cursor, &key.selections);
+                    *status = Some((key, caret));
+                    self.status_counted.set(self.status_counted.get() + 1);
+                    caret
+                }
+            }
+        };
         let format = document.format();
         Some(DocumentStatus {
-            line: caret.line + 1,
-            column: caret.character + 1,
-            selected: selected.sum(),
-            carets: ranges.len(),
+            line: caret.line,
+            column: caret.column,
+            selected: caret.selected,
+            carets: caret.carets,
             encoding: format.encoding.name().into(),
             line_breaks: format.line_break.name().into(),
         })
+    }
+
+    /// How many times [`Self::document_status`] counted the place of the caret: for the tests.
+    #[doc(hidden)]
+    pub fn status_counted(&self) -> usize {
+        self.status_counted.get()
     }
 
     /// The tab of a file, if it is open.
@@ -1263,5 +1336,71 @@ mod tests {
             taken_back.replace_range(offsets.clone(), text);
         }
         assert_eq!(taken_back, before);
+    }
+
+    /// The characters of `range` as the status bar counted them before step 13: one by one.
+    fn counted(text: &str, range: Offsets<usize>) -> usize {
+        text[range].chars().count()
+    }
+
+    #[test]
+    fn ui7_the_status_counts_lines_utf16_units_and_characters() {
+        let text = "a😀b\nсвет\r\nx";
+        let rope = Rope::from(text);
+        let emoji = text.find('😀').unwrap();
+        let light = text.find('с').unwrap();
+        // The caret after the emoji: line 1, column 4 in UTF-16 units.
+        let status = CaretStatus::of(&rope, emoji + 4, &[(emoji + 4..emoji + 4, false)]);
+        assert_eq!((status.line, status.column), (1, 4));
+        assert_eq!((status.selected, status.carets), (0, 1));
+        // A selection backwards from the end of `свет`, and one over the emoji.
+        let selections = [
+            (light..light + "свет".len(), true),
+            (emoji..emoji + 4, false),
+        ];
+        let status = CaretStatus::of(&rope, light, &selections);
+        assert_eq!((status.line, status.column), (2, 1));
+        assert_eq!(status.selected, 5, "4 letters and an emoji");
+        assert_eq!(status.carets, 2);
+        let everything = CaretStatus::of(&rope, text.len(), &[(0..text.len(), false)]);
+        assert_eq!(everything.selected, counted(text, 0..text.len()));
+        assert_eq!((everything.line, everything.column), (3, 2));
+    }
+
+    /// Step 13 of stage 2: the status bar counted the characters from the start of the file to the ends
+    /// of the selections in every frame, about 10 ms a frame in a file of 4.5 MB (criterion 3 of the
+    /// acceptance). Now the place and the selected characters come from the indexes of the rope, so a
+    /// file of 5 MB on one line and one of 100 000 lines, with everything selected, cost the same as a
+    /// small one. Counted one by one, 200 times would be seconds; the bound leaves a machine busy with
+    /// other builds a hundred times the room it needs.
+    #[test]
+    fn ui7_the_status_does_not_grow_with_the_file_nor_the_selection() {
+        let one_line = "const x = \"ж😀\"; ".repeat(5 * 1024 * 1024 / 20);
+        let lines = "let value = compute(42); // ok\n".repeat(100_000);
+        for text in [one_line, lines] {
+            let rope = Rope::from(text.as_str());
+            let end = text.len();
+            let middle = text.floor_char_boundary(end / 2);
+            let all = [(0..end, false)];
+            let expected = counted(&text, 0..end);
+            let started = std::time::Instant::now();
+            for _ in 0..100 {
+                assert_eq!(CaretStatus::of(&rope, end, &all).selected, expected);
+                let caret = CaretStatus::of(&rope, middle, &[(middle..middle, false)]);
+                assert_eq!(caret.selected, 0);
+            }
+            let spent = started.elapsed();
+            assert!(
+                spent < std::time::Duration::from_millis(200),
+                "200 counts in a file of {} bytes took {spent:?}",
+                text.len()
+            );
+            let caret = CaretStatus::of(&rope, middle, &[(middle..middle, false)]);
+            let before = &text[..middle];
+            let line = before.matches('\n').count() + 1;
+            let line_start = before.rfind('\n').map_or(0, |at| at + 1);
+            let column = before[line_start..].encode_utf16().count() + 1;
+            assert_eq!((caret.line as usize, caret.column as usize), (line, column));
+        }
     }
 }

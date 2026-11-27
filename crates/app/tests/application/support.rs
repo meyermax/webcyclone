@@ -597,6 +597,14 @@ impl Running {
         })
     }
 
+    /// The question whether the project is trusted, if it is open.
+    pub fn trust_question(&self) -> Option<String> {
+        self.update(|window, _| {
+            let question = window.try_find(webcyclone_app::TRUST_QUESTION_ID)?;
+            Some(question.label().unwrap_or_default().to_owned())
+        })
+    }
+
     /// The question before quitting, if it is open: the documents it names, one on a line.
     pub fn quit_question(&self) -> Option<String> {
         self.update(|window, _| {
@@ -788,7 +796,7 @@ impl Running {
         let settings = settings.iter().map(|setting| setting.value.key.clone());
         let theme = self.theme();
         // Not inside the record: its temporaries live until its end, and others borrow the context too.
-        let asks = self.cx.borrow().has_pending_prompt();
+        let asks = self.trust_question().is_some() || self.cx.borrow().has_pending_prompt();
         let tools = self.tools();
         State {
             context: self.context(),

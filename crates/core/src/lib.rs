@@ -42,6 +42,7 @@ mod settings;
 mod status_items;
 mod strings;
 mod syntax;
+mod system_programs;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 mod trust;
@@ -81,6 +82,7 @@ pub use settings::{
 };
 pub use status_items::{ShownStatusItem, StatusItems};
 pub use syntax::SyntaxError;
+pub use system_programs::{find_system_program, open_with_the_system};
 pub use trust::{ProjectTrust, TrustedProjects};
 pub use updates::Updates;
 pub use watcher::{ChangedFile, ProjectChanges, ProjectWatcher, WatchedChanges};
