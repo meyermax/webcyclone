@@ -672,3 +672,106 @@ async fn ed7_text_that_an_input_method_composes_is_not_edited(cx: &mut TestAppCo
     probe.press("cmd-z", cx);
     assert_eq!(probe.text(cx), "x👋日本");
 }
+
+/// A batch of edits that adds lines to a document with folded regions. The folds were projected again
+/// after every edit of the batch: the work grew with the number of folds times the number of edits.
+#[gpui_kit::test]
+async fn ed4_ed6_a_batch_of_edits_projects_the_folds_once(cx: &mut TestAppContext) {
+    let block = "function f() {\n  a();\n  b();\n}\n";
+    let source = block.repeat(2_000);
+    // A line more in every function.
+    let edits: Edits = source
+        .match_indices("a();")
+        .map(|(at, _)| (at..at + 4, "a();\n  c();".to_owned()))
+        .collect();
+    let time = |fold: bool, cx: &mut TestAppContext| {
+        let probe = open("typescript", &source, cx);
+        if fold {
+            probe.edit(cx, |editor, _, cx| editor.fold_all(cx));
+            let folded = probe.read(cx, |editor| editor.display_map().folded_ranges().len());
+            assert_eq!(folded, 2_000);
+        }
+        let began = std::time::Instant::now();
+        let applied = probe.edit(cx, |editor, window, cx| {
+            editor.apply_edits(edits.clone(), window, cx)
+        });
+        let time = began.elapsed();
+        assert!(applied);
+        time
+    };
+    let unfolded = time(false, cx);
+    let folded = time(true, cx);
+    assert!(
+        folded < unfolded * 3 + std::time::Duration::from_millis(50),
+        "{folded:?} with every region folded, {unfolded:?} without"
+    );
+}
+
+/// The rows of every line after a batch of edits are the ones of the same text opened anew, wrapped and
+/// not: edits on neighbouring lines, which are wrapped again together, and far apart, which are not; lines
+/// that come and go, that grow past the width and shrink.
+#[gpui_kit::test]
+async fn ed3_ed6_the_rows_after_a_batch_of_edits_are_those_of_its_text(cx: &mut TestAppContext) {
+    let long = "🚀 широкая строка ".repeat(12);
+    let source: String = (0..60)
+        .map(|n| match n % 7 {
+            3 => format!("let long{n} = \"{long}\";\n"),
+            _ => format!("let v{n} = {n};\n"),
+        })
+        .collect();
+    let line = |n: usize| {
+        let start: usize = source.split_inclusive('\n').take(n).map(str::len).sum();
+        let end = start + source[start..].find('\n').unwrap();
+        start..end
+    };
+    let mut edits: Edits = (1..6)
+        .map(|n| {
+            (
+                line(n).start + 4..line(n).start + 5,
+                "переименовано".to_owned(),
+            )
+        })
+        .collect();
+    let tenth = line(10);
+    edits.push((tenth.end..tenth.end, format!(" // {long}")));
+    edits.push((line(17), "let short = 17;".to_owned()));
+    let twentieth = line(20).end;
+    edits.push((
+        twentieth..twentieth,
+        "\nlet added = 1;\nlet another = 2;".to_owned(),
+    ));
+    let thirtieth = line(30).end;
+    edits.push((thirtieth..thirtieth + 1, " ".to_owned()));
+    edits.push((line(40).start..line(42).end + 1, String::new()));
+    edits.push((line(55).start + 4..line(55).start + 7, "далеко".to_owned()));
+    let rows = |probe: &Probe, cx: &TestAppContext| {
+        probe.read(cx, |editor| {
+            let map = editor.display_map();
+            let lines = map.buffer_line_count();
+            let rows: Vec<_> = (0..lines)
+                .map(|line| map.visible_wrap_row_count_for_buffer_line(line))
+                .collect();
+            (map.text().to_string(), map.display_row_count(), rows)
+        })
+    };
+    for wrap in [false, true] {
+        let wrapped = |probe: &Probe, cx: &mut TestAppContext| {
+            probe.edit(cx, |editor, window, cx| {
+                editor.set_soft_wrap(wrap, window, cx)
+            });
+            probe.draw(cx);
+        };
+        let probe = open("typescript", &source, cx);
+        wrapped(&probe, cx);
+        assert!(apply(&probe, edits.clone(), cx));
+        let text = probe.text(cx);
+        let anew = open("typescript", &text, cx);
+        wrapped(&anew, cx);
+        let (after, expected) = (rows(&probe, cx), rows(&anew, cx));
+        assert_eq!(after.0, text, "wrap {wrap}: the text of the rows");
+        if wrap {
+            assert!(expected.1 > expected.2.len(), "some lines are wrapped");
+        }
+        assert_eq!(after, expected, "wrap {wrap}");
+    }
+}

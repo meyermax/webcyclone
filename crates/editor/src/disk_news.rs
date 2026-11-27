@@ -5,7 +5,7 @@ use std::{ops::Range as Offsets, path::PathBuf, time::Duration};
 
 use gpui_kit::component::input::Rope;
 use similar::{DiffTag, TextDiff};
-use webcyclone_core::documents::{FileId, ReadFile, disk};
+use webcyclone_core::documents::{FileId, Now, ReadFile, Unreadable, disk};
 
 use crate::document::OnDisk;
 
@@ -34,39 +34,34 @@ pub(crate) enum News {
         read: ReadFile,
         edits: Vec<(Offsets<usize>, String)>,
     },
+    /// The file cannot be read as a text any more: it is its own state, not the same file.
+    NotText(Unreadable),
     Deleted,
     Renamed(String),
 }
 
 /// Reads the disk: not for the main thread.
 pub(crate) fn find_out(question: &Question) -> News {
-    let Ok(stamp) = disk::stamp(&question.file) else {
-        let id = question.id;
-        let renamed = question
-            .created
-            .iter()
-            .find(|(_, created)| id.is_some() && *created == id);
-        return match renamed {
-            Some((name, _)) => News::Renamed(name.clone()),
-            None => News::Deleted,
-        };
-    };
-    if let OnDisk::File { stamp: known, .. } = question.on_disk
-        && known == stamp
-    {
-        return News::Same;
+    match disk::now(&question.file, &question.name, question.on_disk.known()) {
+        Now::Same => News::Same,
+        Now::SameBytes(stamp) => News::Stamp(stamp),
+        Now::Changed(read) => {
+            let edits = edits(&question.text.to_string(), &read.file.text);
+            News::Changed { read, edits }
+        }
+        Now::NotText(unreadable) => News::NotText(unreadable),
+        Now::Missing => {
+            let id = question.id;
+            let renamed = question
+                .created
+                .iter()
+                .find(|(_, created)| id.is_some() && *created == id);
+            match renamed {
+                Some((name, _)) => News::Renamed(name.clone()),
+                None => News::Deleted,
+            }
+        }
     }
-    // A file that cannot be read now, or is not a text any more, keeps what the document has.
-    let Ok(read) = disk::read(&question.file, &question.name) else {
-        return News::Same;
-    };
-    if let OnDisk::File { hash, .. } = question.on_disk
-        && hash == read.hash
-    {
-        return News::Stamp(read.stamp);
-    }
-    let edits = edits(&question.text.to_string(), &read.file.text);
-    News::Changed { read, edits }
 }
 
 /// Edits of `old` that make `new`, by lines: a cursor on a line that stays stays there.

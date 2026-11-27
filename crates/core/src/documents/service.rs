@@ -1,7 +1,12 @@
 //! The service `documents` of the host (PL-7): what is open, the texts, the edits of several files at once.
 //! The editors are behind [`Editors`]: they live in the main thread, which this code never waits in.
 
-use std::{collections::BTreeSet, ops::Range as Offsets, path::PathBuf, sync::Arc};
+use std::{
+    collections::BTreeSet,
+    ops::Range as Offsets,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use super::{
     disk::{self, place},
@@ -188,13 +193,14 @@ impl Shared {
 
         let mut written = Vec::new();
         for change in &on_disk {
-            let is_unchanged = disk::read_bytes(&change.file, &change.path)
-                .is_ok_and(|(bytes, _)| bytes == change.before);
-            if !is_unchanged {
-                self.take_back(&written);
-                return Err(stale(&change.path, "it was changed on the disk"));
-            }
-            if let Err(error) = disk::write(&change.file, &change.after, &change.path) {
+            // Looked at again right before the file is replaced: it was read when the edits were checked.
+            let still = |file: &Path| disk::has_bytes(file, &change.path, &change.before);
+            let failed = match disk::write_if(&change.file, &change.after, &change.path, still) {
+                Ok(Ok(_)) => None,
+                Ok(Err(disk::NotThose)) => Some(stale(&change.path, "it was changed on the disk")),
+                Err(error) => Some(error),
+            };
+            if let Some(error) = failed {
                 self.take_back(&written);
                 return Err(error);
             }
@@ -243,12 +249,9 @@ impl Shared {
     /// Writes back what was there, unless somebody changed it since.
     fn take_back(&self, written: &[&DiskChange]) {
         for change in written {
-            let is_ours = disk::read_bytes(&change.file, &change.path)
-                .is_ok_and(|(bytes, _)| bytes == change.after);
-            if is_ours {
-                // Nothing else to do if it fails: the error of the call says what went wrong first.
-                let _ = disk::write(&change.file, &change.before, &change.path);
-            }
+            let is_ours = |file: &Path| disk::has_bytes(file, &change.path, &change.after);
+            // Nothing else to do if it fails: the error of the call says what went wrong first.
+            let _ = disk::write_if(&change.file, &change.before, &change.path, is_ours);
         }
     }
 }
@@ -334,6 +337,8 @@ mod tests {
     struct FakeEditors {
         store: DocumentStore,
         refusal: Mutex<Option<ApiError>>,
+        /// What another program does while the editors are asked.
+        meanwhile: Mutex<Option<Box<dyn FnOnce() + Send>>>,
         done: Mutex<Vec<(Vec<EditorEdits>, Vec<DiskChange>)>>,
     }
 
@@ -343,6 +348,9 @@ mod tests {
             edits: Vec<EditorEdits>,
             on_disk: Vec<DiskChange>,
         ) -> BoxFuture<'static, Result<(), ApiError>> {
+            if let Some(meanwhile) = lock(&self.meanwhile).take() {
+                meanwhile();
+            }
             if let Some(refusal) = lock(&self.refusal).take() {
                 return Box::pin(std::future::ready(Err(refusal)));
             }
@@ -533,6 +541,56 @@ mod tests {
         assert_eq!(error.code, "documents.busy");
         assert_eq!(fixture.on_disk("c.ts"), b"c");
         assert_eq!(fixture.on_disk("d.ts"), b"d");
+    }
+
+    /// Only what still has the bytes of the edits is taken back: a file another program changed since keeps
+    /// that change.
+    #[test]
+    fn pl7_taking_the_disk_back_leaves_a_file_that_changed_since() {
+        let fixture = Fixture::new(Arc::new(ThreadRuntime));
+        fixture.store.put(open("a.ts", 3, "a"));
+        fixture.file("c.ts", b"c");
+        fixture.file("d.ts", b"d");
+        *lock(&fixture.editors.refusal) = Some(busy("a.ts"));
+        let d = fixture.dir.path().join("d.ts");
+        let theirs = move || fs::write(&d, b"theirs").unwrap();
+        *lock(&fixture.editors.meanwhile) = Some(Box::new(theirs));
+        let error = fixture
+            .apply(vec![
+                replace("c.ts", None, at(0, 0, 1), "C"),
+                replace("a.ts", Some(3), at(0, 0, 1), "A"),
+                replace("d.ts", None, at(0, 0, 1), "D"),
+            ])
+            .unwrap_err();
+        assert_eq!(error.code, "documents.busy");
+        assert_eq!(fixture.on_disk("c.ts"), b"c", "taken back");
+        assert_eq!(
+            fixture.on_disk("d.ts"),
+            b"theirs",
+            "the other program wrote it since"
+        );
+    }
+
+    /// A file is looked at again right before it is replaced. Here a file under two names changes between
+    /// the check of the edits and its write by the edits of its other name: it is not written over, and
+    /// what was written is taken back.
+    #[cfg(unix)]
+    #[test]
+    fn pl7_a_file_that_changed_after_the_edits_were_checked_is_not_written() {
+        let fixture = Fixture::new(Arc::new(ThreadRuntime));
+        fixture.file("c.ts", b"c");
+        let other = fixture.dir.path().join("other.ts");
+        fs::hard_link(fixture.dir.path().join("c.ts"), other).unwrap();
+        let error = fixture
+            .apply(vec![
+                replace("c.ts", None, at(0, 0, 1), "C"),
+                replace("other.ts", None, at(0, 0, 1), "D"),
+            ])
+            .unwrap_err();
+        assert_eq!(error.code, "documents.stale");
+        assert_eq!(error.place, "document other.ts");
+        assert_eq!(fixture.on_disk("c.ts"), b"c", "taken back");
+        assert_eq!(fixture.on_disk("other.ts"), b"c");
     }
 
     #[test]

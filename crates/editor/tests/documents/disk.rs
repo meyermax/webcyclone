@@ -239,3 +239,41 @@ fn ed5_one_file_under_two_names_is_one_document(cx: &mut TestAppContext) {
     }
     assert_eq!(desk.documents.open_documents().len(), 2);
 }
+
+/// The edits of an answer of the disk are for the text the document had when it asked. When the text is
+/// another one by the answer, though saved again (the user took the change back meanwhile), the disk is
+/// asked again: the text becomes the one of the disk, not the old edits made to another text.
+#[gpui_kit::test]
+fn ed5_an_answer_of_the_disk_for_another_text_is_asked_again(cx: &mut TestAppContext) {
+    use gpui_kit::EntityInputHandler as _;
+    use webcyclone_core::{ChangedFile, ProjectChanges};
+
+    let desk = desk::open(&[("main.ts", b"a\nb\nc\n")], cx);
+    desk.set_autosave(false, cx);
+    desk.type_after("main.ts", "b", "X", cx);
+    let at = desk.offset_after("main.ts", "bX", cx);
+    // The other program writes; the documents ask, and the user takes the change back before the answer.
+    let disk = "z\na\nbX\nc\n";
+    std::fs::write(desk.path("main.ts"), disk).unwrap();
+    let changes = ProjectChanges {
+        files: vec![ChangedFile {
+            path: "main.ts".into(),
+            kind: ChangeKind::Changed,
+            id: None,
+        }],
+        rescan: Vec::new(),
+        everything: false,
+    };
+    let (tabs, editor) = (desk.tabs.clone(), desk.editor("main.ts", cx));
+    desk.update(cx, |window, cx| {
+        tabs.update(cx, |tabs, cx| tabs.disk_changed(&changes, window, cx));
+        editor.update(cx, |editor, cx| {
+            editor.set_selected_range(at - 1..at, cx);
+            editor.replace_text_in_range(None, "", window, cx);
+        });
+    });
+    desk.settle(cx);
+    assert_eq!(desk.text("main.ts", cx), disk);
+    assert_eq!(desk.snapshot("main.ts"), disk);
+    assert!(!desk.is_modified("main.ts", cx));
+}

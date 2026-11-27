@@ -1,3 +1,4 @@
+// Changed by The WebCyclone Authors, see third_party/README.md.
 /// WrapMap: Soft-wrapping layer (Buffer → Wrap rows).
 ///
 /// This module wraps the existing TextWrapper and provides:
@@ -114,6 +115,25 @@ impl WrapMap {
             return;
         }
         self.wrapper.update(changed_text, range, new_text, cx);
+    }
+
+    /// [`Self::on_text_changed`] for the edits of one change, in the order they were made, each
+    /// with the text after it.
+    pub(super) fn on_text_changed_steps(
+        &mut self,
+        steps: &[(Rope, Range<usize>, Rope)],
+        cx: &mut App,
+    ) {
+        for (_, range, new_text) in steps {
+            self.wrapper.adjust_inline_metrics(range, new_text.len());
+        }
+        if !self.wrapper.is_prepared() {
+            if let Some((text, _, _)) = steps.last() {
+                self.wrapper.set_default_text(text);
+            }
+            return;
+        }
+        self.wrapper.update_steps(steps, cx);
     }
 
     /// Update layout parameters (wrap width or font)

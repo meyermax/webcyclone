@@ -8,6 +8,11 @@ Why: "replace all", formatting, renaming and a file changed on the disk edit sev
     Two changes in state.rs make the batch one change to the end. Undo and redo replayed a batch edit by
     edit, with a parse and an event of each: 4 s for 1000 edits of a file of 5 thousand lines. And the folds
     were read from the syntax tree once for every edit: 10 s for 1000 edits of a file of 104 thousand lines.
+    The rows were wrapped again and put into the tree of the rows once for every edit, and the folds were
+    projected again after each one: "replace all" of 99 000 matches in a file of 100 thousand lines held the
+    main thread 1.0 s in an optimized build, its undo and redo too, and a batch that adds lines to a folded
+    document grew with the number of folds times the number of edits. Edits of a batch a few rows apart are
+    one span now, wrapped and put in place once (TextWrapper::update_steps); the folds are projected once.
 Requirement: ED-2, ED-3, ED-6
 Decision: docs/decisions/0020-thin-fork-of-the-editor.md
 Upstream: docs/plans/stage-2/upstream/01-atomic-edits.md
@@ -19,9 +24,11 @@ Test: crates/editor/tests/fork/edits.rs ed6_the_view_stays_on_its_text_whatever_
 Test: crates/editor/tests/fork/edits.rs ed1_ed6_the_highlighter_reparses_once_and_only_the_edited_ranges
 Test: crates/editor/tests/fork/edits.rs ed3_ed6_decorations_outside_of_the_edits_only_move
 Test: crates/editor/tests/fork/edits.rs ed4_ed6_folds_outside_of_the_edits_stay_folded
+Test: crates/editor/tests/fork/edits.rs ed3_ed6_the_rows_after_a_batch_of_edits_are_those_of_its_text
+Test: crates/editor/tests/fork/edits.rs ed4_ed6_a_batch_of_edits_projects_the_folds_once
 
 diff --git a/gpui-base/src/input/base/state.rs b/gpui-base/src/input/base/state.rs
-index 1549043..0430001 100644
+index 1549043..50f1368 100644
 --- a/gpui-base/src/input/base/state.rs
 +++ b/gpui-base/src/input/base/state.rs
 @@ -3600,7 +3600,16 @@ impl<M: InputModeKind> InputBaseState<M> {
@@ -42,7 +49,35 @@ index 1549043..0430001 100644
              let (range, text) = if undo {
                  (change.new_range.into(), &change.old_text)
              } else {
-@@ -4661,15 +4670,15 @@ impl<M: InputModeKind> InputBaseState<M> {
+@@ -4606,6 +4615,8 @@ impl<M: InputModeKind> InputBaseState<M> {
+         if !accumulate_replay_edits {
+             self.last_input_edits.clear();
+         }
++        // The rows of a batch are wrapped again once, after its edits.
++        let mut wrap_steps = Vec::new();
+         for (range, new_text) in &sorted {
+             let old_text = self.text.clone();
+             self.mode.adjust_auto_closed_pair(range, new_text.len());
+@@ -4627,8 +4638,12 @@ impl<M: InputModeKind> InputBaseState<M> {
+             if *range == (0..old_text.len()) {
+                 self.adopt_gutter_wrap_width(&old_text, window);
+             }
+-            self.display_map
+-                .on_text_changed(&self.text, range, &Rope::from(*new_text), cx);
++            if group {
++                wrap_steps.push((self.text.clone(), range.clone(), Rope::from(*new_text)));
++            } else {
++                self.display_map
++                    .on_text_changed(&self.text, range, &Rope::from(*new_text), cx);
++            }
+ 
+             let edit = super::mode::replacement_input_edit(&old_text, &self.text, range, new_text);
+             if self.emit_events || self.replaying_history {
+@@ -4658,18 +4673,19 @@ impl<M: InputModeKind> InputBaseState<M> {
+         }
+ 
+         if group {
++            self.display_map.on_text_changed_steps(&wrap_steps, cx);
              self.mode
                  .update_highlighter_batch::<M>(&highlighter_edits, window, cx);
  
@@ -66,7 +101,7 @@ index 1549043..0430001 100644
  
              self.undo_manager.commit_transaction();
          }
-@@ -4788,6 +4797,12 @@ impl<M: InputModeKind> InputBaseState<M> {
+@@ -4788,6 +4804,12 @@ impl<M: InputModeKind> InputBaseState<M> {
      /// Incrementally update fold candidates after a text edit.
      /// Only traverses the edited region of the syntax tree instead of the full tree.
      fn update_fold_candidates_incremental(&mut self, edit_range: &Range<usize>, new_text: &str) {
@@ -79,7 +114,7 @@ index 1549043..0430001 100644
          if !self.mode.is_folding() {
              return;
          }
-@@ -4801,11 +4816,9 @@ impl<M: InputModeKind> InputBaseState<M> {
+@@ -4801,11 +4823,9 @@ impl<M: InputModeKind> InputBaseState<M> {
              return;
          };
  
@@ -92,6 +127,135 @@ index 1549043..0430001 100644
              &self.text,
          );
      }
+diff --git a/gpui-base/src/input/editor/display_map/display_map.rs b/gpui-base/src/input/editor/display_map/display_map.rs
+index 766e0df..5c4d04c 100644
+--- a/gpui-base/src/input/editor/display_map/display_map.rs
++++ b/gpui-base/src/input/editor/display_map/display_map.rs
+@@ -243,6 +243,13 @@ impl DisplayMap {
+         self.rebuild_fold_projection();
+     }
+ 
++    /// [`Self::on_text_changed`] for the edits of one change, in the order they were made, each
++    /// with the text after it: the rows are wrapped with one setup and the folds are projected once.
++    pub fn on_text_changed_steps(&mut self, steps: &[(Rope, Range<usize>, Rope)], cx: &mut App) {
++        self.wrap_map.on_text_changed_steps(steps, cx);
++        self.rebuild_fold_projection();
++    }
++
+     /// Update layout parameters (wrap width or font)
+     pub(crate) fn set_inline_metrics(
+         &mut self,
+diff --git a/gpui-base/src/input/editor/display_map/text_wrapper.rs b/gpui-base/src/input/editor/display_map/text_wrapper.rs
+index 28a5dc8..249b2b0 100644
+--- a/gpui-base/src/input/editor/display_map/text_wrapper.rs
++++ b/gpui-base/src/input/editor/display_map/text_wrapper.rs
+@@ -502,6 +502,10 @@ impl<'a> sum_tree::Dimension<'a, LineSummary> for WrapRows {
+     }
+ }
+ 
++/// Edits of one change at most this many rows apart are wrapped again as one span
++/// ([`TextWrapper::update_steps`]).
++const JOINED_ROWS: usize = 8;
++
+ /// Used to prepare the text with soft wrap to be get lines to displayed in the Editor.
+ ///
+ /// After use lines to calculate the scroll size of the Editor.
+@@ -769,6 +773,38 @@ impl TextWrapper {
+         self.update_wrapped(changed_text, range, new_text, Reuse::Nothing, cx);
+     }
+ 
++    /// [`Self::update`] for the edits of one change, made from the last one up, each with the text
++    /// after it. Edits a few rows apart are one span: its rows are wrapped again and put in place
++    /// once, which costs less than a splice of the rows for each edit.
++    pub(crate) fn update_steps(&mut self, steps: &[(Rope, Range<usize>, Rope)], cx: &mut App) {
++        // Ranges of the text before the change, each with the text after its edits and the length
++        // of what the range has become.
++        let mut spans: Vec<(&Rope, Range<usize>, usize)> = Vec::with_capacity(steps.len());
++        let mut span_row = usize::MAX;
++        for (text, range, new_text) in steps {
++            let end_row = self.text.offset_to_point(range.end).row;
++            let near = span_row.saturating_sub(end_row) <= JOINED_ROWS;
++            match spans.last_mut().filter(|_| near) {
++                Some((span_text, span, len)) => {
++                    *len += span.start - range.end + new_text.len();
++                    *span_text = text;
++                    span.start = range.start;
++                }
++                None => spans.push((text, range.clone(), new_text.len())),
++            }
++            span_row = self.text.offset_to_point(range.start).row;
++        }
++        let spans: Vec<_> = spans
++            .into_iter()
++            .map(|(text, span, len)| {
++                let new_text = Rope::from(text.slice(span.start..span.start + len));
++                (text, span, new_text)
++            })
++            .collect();
++        let steps = spans.iter().map(|(text, span, new_text)| (*text, span, new_text));
++        self.update_wrapped_steps(steps, Reuse::Nothing, cx);
++    }
++
+     fn update_wrapped(
+         &mut self,
+         changed_text: &Rope,
+@@ -793,6 +829,17 @@ impl TextWrapper {
+         reuse: Reuse,
+         cx: &mut App,
+     ) {
++        let steps = edits.iter().map(|(range, new_text)| (changed_text, range, new_text));
++        self.update_wrapped_steps(steps, reuse, cx);
++    }
++
++    fn update_wrapped_steps<'a>(
++        &mut self,
++        steps: impl ExactSizeIterator<Item = (&'a Rope, &'a Range<usize>, &'a Rope)>,
++        reuse: Reuse,
++        cx: &mut App,
++    ) {
++        let edits = steps;
+         debug_assert!(reuse != Reuse::Widths || edits.len() == 1);
+         let mut line_wrapper = cx
+             .text_system()
+@@ -913,7 +960,7 @@ impl TextWrapper {
+                     .collect(),
+             )
+         };
+-        for (range, new_text) in edits {
++        for (changed_text, range, new_text) in edits {
+             self.update_lines(
+                 changed_text,
+                 range,
+diff --git a/gpui-base/src/input/editor/display_map/wrap_map.rs b/gpui-base/src/input/editor/display_map/wrap_map.rs
+index afad7b2..2874630 100644
+--- a/gpui-base/src/input/editor/display_map/wrap_map.rs
++++ b/gpui-base/src/input/editor/display_map/wrap_map.rs
+@@ -117,6 +117,25 @@ impl WrapMap {
+         self.wrapper.update(changed_text, range, new_text, cx);
+     }
+ 
++    /// [`Self::on_text_changed`] for the edits of one change, in the order they were made, each
++    /// with the text after it.
++    pub(super) fn on_text_changed_steps(
++        &mut self,
++        steps: &[(Rope, Range<usize>, Rope)],
++        cx: &mut App,
++    ) {
++        for (_, range, new_text) in steps {
++            self.wrapper.adjust_inline_metrics(range, new_text.len());
++        }
++        if !self.wrapper.is_prepared() {
++            if let Some((text, _, _)) = steps.last() {
++                self.wrapper.set_default_text(text);
++            }
++            return;
++        }
++        self.wrapper.update_steps(steps, cx);
++    }
++
+     /// Update layout parameters (wrap width or font)
+     pub(super) fn set_inline_metrics(
+         &mut self,
 diff --git b/gpui-base/src/input/editor/edits.rs b/gpui-base/src/input/editor/edits.rs
 new file mode 100644
 index 0000000..68fc0e4

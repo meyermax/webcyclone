@@ -239,7 +239,8 @@ impl EditorTab {
                 .border_color(cx.theme().border)
                 .bg(cx.theme().warning)
                 .text_color(cx.theme().warning_foreground)
-                .child(div().flex_grow_1().child(text))
+                // A long text wraps: the buttons stay in view.
+                .child(div().flex_grow_1().min_w_0().child(text))
         };
         let command_button = |id: &'static str, text: String, command: &'static str| {
             Button::new(id)
@@ -252,7 +253,11 @@ impl EditorTab {
                 })
         };
         if document.has_conflict() {
-            let bar = bar(CONFLICT_BAR_ID, t!("tab.conflict").into_owned())
+            let text = match document.not_text() {
+                Some(reason) => t!("tab.not_text", reason = reason),
+                None => t!("tab.conflict"),
+            };
+            let bar = bar(CONFLICT_BAR_ID, text.into_owned())
                 .child(command_button(
                     KEEP_CHANGES_ID,
                     t!("tab.keep_changes").into_owned(),
