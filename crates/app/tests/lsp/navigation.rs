@@ -857,3 +857,148 @@ fn nav6_the_symbols_of_the_project_are_found_before_a_file_is_open(cx: &mut Test
         (MAIN, range((1, 4), (1, 8)))
     );
 }
+
+/// NAV-8: the marks of the lines come from the symbols of the document, the implementations of its types
+/// and the definitions of the names after `implements`; the same question again goes from the memory of
+/// the plugin, a change of the document asks the server again, and a question that is dropped is
+/// cancelled at the server.
+#[gpui_kit::test]
+fn nav8_the_marks_ask_the_server_once_for_a_text_and_again_after_a_change(cx: &mut TestAppContext) {
+    const CIRCLE: &str = "src/круг.ts";
+    const SHAPE: &str = "src/фигура.ts";
+    let (client, server) = started(cx);
+    let documents = &client.host.documents;
+    documents.add_file(
+        CIRCLE,
+        "export class Круг implements Фигура {\n  площадь(): number { return 1; }\n}\n",
+    );
+    documents.add_file(
+        SHAPE,
+        "export interface Фигура {\n  площадь(): number;\n}\n",
+    );
+    documents.open(CIRCLE);
+    cx.run_until_parked();
+    server.heard();
+    let calls = &client.host.calls;
+    let lines = range((0, 0), (3, 0));
+    let symbol = |name: &str, kind: u64, at: (u32, u32), children: Value| {
+        let end = (at.0, at.1 + name.chars().count() as u32);
+        json!({
+            "name": name, "kind": kind,
+            "range": lsp_range((at.0, 0), (at.0 + 1, 0)), "selectionRange": lsp_range(at, end),
+            "children": children,
+        })
+    };
+    let marks_of_circle = json!([symbol(
+        "Круг",
+        5,
+        (0, 13),
+        json!([symbol("площадь", 6, (1, 2), json!([]))])
+    )]);
+    let document = client.document(CIRCLE);
+    let asked = client.spawn(calls.line_marks(&document, lines).unwrap(), cx);
+    let question = server.take_request("textDocument/documentSymbol");
+    assert_eq!(question["params"]["textDocument"]["uri"], uri(CIRCLE));
+    server.answer(&question["id"], marks_of_circle.clone());
+    cx.run_until_parked();
+    // Below: the class is one of its own implementations, nothing else.
+    let question = server.take_request("textDocument/implementation");
+    assert_eq!(
+        question["params"]["position"],
+        json!({"line": 0, "character": 13})
+    );
+    server.answer(
+        &question["id"],
+        json!([{"uri": uri(CIRCLE), "range": lsp_range((0, 13), (0, 17))}]),
+    );
+    cx.run_until_parked();
+    // Above: the name after `implements`, in UTF-16.
+    let question = server.take_request("textDocument/definition");
+    assert_eq!(
+        question["params"]["position"],
+        json!({"line": 0, "character": 29})
+    );
+    server.answer(
+        &question["id"],
+        json!([{
+            "targetUri": uri(SHAPE), "targetRange": lsp_range((0, 0), (2, 1)),
+            "targetSelectionRange": lsp_range((0, 17), (0, 23)),
+        }]),
+    );
+    cx.run_until_parked();
+    // The symbols of the file of the base, which is not open.
+    let question = server.take_request("textDocument/documentSymbol");
+    assert_eq!(question["params"]["textDocument"]["uri"], uri(SHAPE));
+    server.answer(
+        &question["id"],
+        json!([symbol(
+            "Фигура",
+            11,
+            (0, 17),
+            json!([symbol("площадь", 6, (1, 2), json!([]))])
+        )]),
+    );
+    let answer = asked.take(cx).unwrap().unwrap();
+    assert_eq!(
+        server.methods(),
+        Vec::<String>::new(),
+        "its head has no bases"
+    );
+    let marks: Vec<String> = answer
+        .value
+        .iter()
+        .map(|mark| {
+            let arguments: Vec<String> = mark
+                .tooltip
+                .arguments
+                .iter()
+                .map(|argument| argument.value.clone())
+                .collect();
+            let targets: Vec<String> = mark
+                .targets
+                .iter()
+                .map(|target| format!("{} {}", target.path, target.range))
+                .collect();
+            format!(
+                "{} {:?} {} {arguments:?} {targets:?}",
+                mark.name, mark.kind, mark.tooltip.key
+            )
+        })
+        .collect();
+    assert_eq!(
+        marks,
+        [
+            "1:2-1:9 Implements marks.implements [\"площадь\", \"Фигура\"] [\"src/фигура.ts 1:2-1:9\"]"
+        ]
+    );
+
+    // The same question: from the memory of the plugin.
+    let again = client.spawn(calls.line_marks(&document, lines).unwrap(), cx);
+    assert_eq!(
+        server.methods(),
+        Vec::<String>::new(),
+        "nothing goes to the server"
+    );
+    assert_eq!(again.take(cx).unwrap().unwrap().value, answer.value);
+
+    // A change: the server is asked again; a question that is dropped is cancelled there.
+    let document = documents.type_after(CIRCLE, "{ return 1;", " ");
+    cx.run_until_parked();
+    let asked = client.spawn(calls.line_marks(&document, lines).unwrap(), cx);
+    let heard = server.heard();
+    let described: Vec<String> = heard.iter().map(describe).collect();
+    assert_eq!(
+        described,
+        ["textDocument/didChange", "textDocument/documentSymbol"]
+    );
+    server.answer(&heard[1]["id"], marks_of_circle);
+    cx.run_until_parked();
+    assert_eq!(
+        server.methods(),
+        ["textDocument/implementation"],
+        "the types below are asked again"
+    );
+    drop(asked);
+    cx.run_until_parked();
+    assert_eq!(server.methods(), ["$/cancelRequest"]);
+}

@@ -138,6 +138,8 @@ fn ar1_the_application_starts_without_built_in_plugins(cx: &mut TestAppContext) 
         "Close Project",
         "Next Project",
         "Previous Project",
+        // NAV-8 (stage 2a).
+        "Go to Super Method",
         "Go to Previous Split",
         "Hide Active Tool Window",
         "Hide All Tool Windows",

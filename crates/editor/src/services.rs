@@ -1,6 +1,9 @@
 //! What the documents of a window work with.
 
-use std::{cell::RefCell, sync::Arc};
+use std::{
+    cell::{Cell, RefCell},
+    sync::Arc,
+};
 
 use gpui_kit::{App, Entity, EntityId, WeakEntity, WindowId};
 use webcyclone_core::{
@@ -27,6 +30,8 @@ pub(crate) struct Services {
     pub language: Option<Arc<crate::language::Shared>>,
     /// The document of the editor that has the focus or had it last.
     active: RefCell<Option<WeakEntity<Document>>>,
+    /// Counts the changes of the documents: what a provider said about one may be other now (NAV-8).
+    generation: Cell<u64>,
 }
 
 impl Services {
@@ -50,6 +55,7 @@ impl Services {
             navigation: crate::history::Navigation::default(),
             language: None,
             active: RefCell::default(),
+            generation: Cell::default(),
         }
     }
 
@@ -60,8 +66,19 @@ impl Services {
 
     /// Tells the plugins that listen to documents of the language, after the snapshot is there.
     pub(crate) fn tell(&self, language: &str, event: DocumentEvent) {
+        if !matches!(
+            event,
+            DocumentEvent::Saved(_) | DocumentEvent::IndentationChanged(_)
+        ) {
+            self.generation.set(self.generation.get() + 1);
+        }
         self.navigation.heard(&event);
         self.calls.document_event(language, event);
+    }
+
+    /// How many times the documents changed, were opened or closed.
+    pub(crate) fn generation(&self) -> u64 {
+        self.generation.get()
     }
 
     pub(crate) fn set_active(&self, document: WeakEntity<Document>) {

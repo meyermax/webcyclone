@@ -32,9 +32,9 @@ use webcyclone_plugin_api::{
     language_handler::LanguageHandler,
     languages::{
         CodeAction, CodeActionKind, CompletionDetails, CompletionEdit, CompletionItem,
-        CompletionList, DocumentSymbol, Feature, HoverText, LanguageProvider, Location, Place,
-        RenameAnswer, RenameCheck, RenameTarget, SignatureHelp, SignatureReason, SymbolKind,
-        Target,
+        CompletionList, DocumentSymbol, Feature, HoverText, LanguageProvider, LineMark,
+        LineMarkKind, Location, Place, RenameAnswer, RenameCheck, RenameTarget, SignatureHelp,
+        SignatureReason, SymbolKind, Target,
     },
     listeners::{DocumentListener, ProjectListener},
     manifest::{Contribution, Manifest, StringResource},
@@ -112,7 +112,13 @@ fn contributions() -> Vec<Contribution> {
         LanguageProvider {
             id: PROVIDER.into(),
             languages: vec!["typescript".into()],
-            features: vec![Feature::Completion, Feature::Usages, Feature::Rename],
+            features: vec![
+                Feature::Completion,
+                Feature::Implementation,
+                Feature::Usages,
+                Feature::Rename,
+                Feature::LineMarks,
+            ],
             completion_triggers: vec![".".into()],
             signature_triggers: Vec::new(),
         }
@@ -828,6 +834,48 @@ impl LanguageHandler for Mini {
     ) -> BoxFuture<'_, Result<Vec<DocumentSymbol>, ApiError>> {
         Box::pin(async move { Err(unexpected(&provider)) })
     }
+
+    /// A name after `override` overrides the one of the same name elsewhere in the project.
+    fn line_marks(
+        &self,
+        _provider: String,
+        document: Document,
+        lines: Range,
+    ) -> BoxFuture<'_, Result<Vec<LineMark>, ApiError>> {
+        Box::pin(async move {
+            let (_, text) = self.text_of(&document.path).await?;
+            let positions = Lines::new(&text);
+            let mut marks = Vec::new();
+            for (start, _) in text.match_indices("override ") {
+                let at = start + "override ".len();
+                let name = positions.range(&text, at..at + word_length(&text[at..]));
+                if name.start < lines.start || lines.end <= name.start {
+                    continue;
+                }
+                let word = text[at..at + word_length(&text[at..])].to_owned();
+                let usages = self.usages_of(&word).await?;
+                let elsewhere = usages.into_iter().filter(|usage| {
+                    usage.path != document.path || usage.range.start.line != name.start.line
+                });
+                let targets: Vec<Location> = elsewhere.collect();
+                if !targets.is_empty() {
+                    marks.push(LineMark {
+                        name,
+                        kind: LineMarkKind::Overrides,
+                        tooltip: Message::new("marks.overrides").with("name", word),
+                        targets,
+                    });
+                }
+            }
+            Ok(marks)
+        })
+    }
+}
+
+/// The bytes of the name at the start of a text.
+fn word_length(text: &str) -> usize {
+    text.find(|character: char| !is_part_of_a_name(character))
+        .unwrap_or(text.len())
 }
 
 impl Mini {

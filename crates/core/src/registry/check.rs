@@ -12,7 +12,7 @@ use crate::{
         commands::{Command, Parameter},
         downloads::Download,
         errors::ApiError,
-        languages::LanguageProvider,
+        languages::{Feature, LanguageProvider},
         manifest::Contribution,
         menus::{Menu, MenuItem},
         settings::Setting,
@@ -383,6 +383,15 @@ fn language_provider(place: &str, provider: &LanguageProvider) -> Result<(), Api
             "the provider has no languages".to_owned(),
             "at least one language",
             "name the languages of the provider in the manifest",
+        );
+    }
+    // A click on a mark of what is below asks for the implementations (NAV-8).
+    let features = &provider.features;
+    if features.contains(&Feature::LineMarks) && !features.contains(&Feature::Implementation) {
+        return invalid(
+            "the provider has the feature line-marks but not implementation".to_owned(),
+            "the feature implementation together with line-marks",
+            "add the feature implementation to the provider, or take line-marks away",
         );
     }
     let mut triggers = provider

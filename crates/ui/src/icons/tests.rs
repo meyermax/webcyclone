@@ -8,10 +8,10 @@ use gpui_kit::{
 use webcyclone_core::api::{
     diagnostics::Severity,
     icons::{ActionIcon, Icon},
-    languages::SymbolKind,
+    languages::{LineMarkKind, SymbolKind},
 };
 
-use super::{FILE, OWN, Tone, UiAssets, file_picture, picture};
+use super::{FILE, OWN, Picture, Tone, UiAssets, file_picture, line_mark, picture};
 
 /// Every variant of every icon of the contract. A new variant breaks the build of `picture` first, then
 /// the guard below: both have to name it.
@@ -252,4 +252,90 @@ fn ui5_the_assets_serve_our_pictures_and_the_icons_of_lucide() {
     // What the components of gpui-kit draw.
     let chevron = gpui_kit::assets::IconName::ChevronDown.path();
     assert!(UiAssets.load(&chevron).unwrap().is_some());
+}
+
+/// Every kind of the marks of the lines (`languages.line-mark-kind`). A new kind breaks the build of
+/// `line_mark` first, then the guard: both have to name it.
+const MARKS: [LineMarkKind; 4] = [
+    LineMarkKind::Implemented,
+    LineMarkKind::Overridden,
+    LineMarkKind::Implements,
+    LineMarkKind::Overrides,
+];
+
+#[allow(dead_code)]
+fn mark_guard(kind: LineMarkKind) -> usize {
+    match kind {
+        LineMarkKind::Implemented
+        | LineMarkKind::Overridden
+        | LineMarkKind::Implements
+        | LineMarkKind::Overrides => MARKS.len(),
+    }
+}
+
+/// The pixels of a picture as a renderer of GPUI draws it, and how many of them are drawn.
+fn drawn(renderer: &SvgRenderer, picture: &Picture) -> (Vec<bool>, usize) {
+    let bytes = UiAssets.load(&picture.path).unwrap();
+    let bytes = bytes.unwrap_or_else(|| panic!("nothing at {}", picture.path));
+    let image = renderer
+        .render_single_frame(&bytes, 1.0)
+        .unwrap_or_else(|error| panic!("{} is not a picture: {error}", picture.path));
+    let pixels = image.as_bytes(0).unwrap();
+    let (pixels, _) = pixels.as_chunks::<4>();
+    let drawn: Vec<bool> = pixels.iter().map(|pixel| pixel[3] > 0).collect();
+    let count = drawn.iter().filter(|is| **is).count();
+    (drawn, count)
+}
+
+/// NAV-8, UI-5: each mark before the line numbers has a picture of its own, seen in both themes on the
+/// backgrounds the editor has, and two marks differ in their drawing, not only in their color: the arrow
+/// tells the direction, the form tells an interface or what is abstract from a class.
+#[gpui_kit::test]
+fn ui5_nav8_every_mark_of_a_line_has_a_picture_in_both_themes(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let renderer = SvgRenderer::new(Arc::new(UiAssets));
+    let mut pictures = Vec::new();
+    for kind in MARKS {
+        let picture = line_mark(kind);
+        assert!(
+            OWN.iter().any(|(path, _)| *path == picture.path.as_ref()),
+            "{kind:?}: {} is not a picture of our own",
+            picture.path
+        );
+        let (pixels, count) = drawn(&renderer, &picture);
+        let all = pixels.len();
+        assert!(
+            count * 20 > all && count * 2 < all,
+            "{kind:?}: {count} of {all} pixels are drawn in {}",
+            picture.path
+        );
+        pictures.push((kind, picture, pixels));
+    }
+    for (index, (kind, _, pixels)) in pictures.iter().enumerate() {
+        for (other, _, other_pixels) in &pictures[index + 1..] {
+            let differ = pixels
+                .iter()
+                .zip(other_pixels)
+                .filter(|(one, two)| one != two)
+                .count();
+            assert!(
+                differ * 20 > pixels.len(),
+                "{kind:?} and {other:?} differ in {differ} pixels of {}",
+                pixels.len()
+            );
+        }
+    }
+    for (mode, is_dark) in [(ThemeMode::Light, false), (ThemeMode::Dark, true)] {
+        let backgrounds = backgrounds(mode, cx);
+        for (kind, picture, _) in &pictures {
+            let color = picture.tone.color(is_dark);
+            for background in &backgrounds {
+                let ratio = contrast(color, *background);
+                assert!(
+                    ratio >= 3.0,
+                    "{kind:?} in the {mode:?} theme: {ratio:.2} against {background:?}"
+                );
+            }
+        }
+    }
 }

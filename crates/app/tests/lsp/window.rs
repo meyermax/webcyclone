@@ -31,14 +31,14 @@ use webcyclone_core::{
         language_handler::LanguageHandler,
         languages::{
             CodeAction, CodeActionKind, CompletionDetails, CompletionList, DocumentSymbol, Feature,
-            HoverText, LanguageProvider, Location, Place, RenameAnswer, RenameCheck, SignatureHelp,
-            SignatureReason, Target,
+            HoverText, LanguageProvider, LineMark, Location, Place, RenameAnswer, RenameCheck,
+            SignatureHelp, SignatureReason, Target,
         },
         text::{Position, Range, TextEdit},
     },
     testing,
 };
-use webcyclone_editor::{Assist, Document, assist_of};
+use webcyclone_editor::{Assist, Document, LineMarks, assist_of};
 
 /// What `register_plugins` of the next start registers: a function pointer cannot take anything along.
 type Register = Box<dyn FnOnce(&Registry, &Host) -> Vec<ApiError>>;
@@ -172,6 +172,13 @@ impl Running {
     pub fn editor(&self, path: &str) -> Entity<EditorState> {
         let document = self.document(path);
         self.read(|cx| document.read(cx).editor().clone())
+    }
+
+    /// The marks of inheritance of the tab of a document (NAV-8).
+    pub fn line_marks(&self, path: &str) -> Entity<LineMarks> {
+        let tab = self.read(|cx| self.app.tabs.read(cx).tab(path).cloned());
+        let tab = tab.unwrap_or_else(|| panic!("{path} has a tab"));
+        self.read(|cx| tab.read(cx).line_marks().clone())
     }
 
     pub fn assist(&self, path: &str) -> Entity<Assist> {
@@ -468,6 +475,14 @@ pub struct Fake {
     pub actions: Mutex<Vec<CodeAction>>,
     pub action_edits: Mutex<Vec<DocumentEdits>>,
     pub formatted: Mutex<Option<Result<Vec<TextEdit>, String>>>,
+    /// The symbols of every document (Go to Super Method asks for them).
+    pub symbols: Mutex<Vec<DocumentSymbol>>,
+    /// NAV-8: the marks of the lines, `Some` when the provider has the feature (read when it is registered);
+    /// the questions about them are written in `marks_log` (`line-marks 0-49 v1`, `cancelled line-marks`)
+    /// and wait while `marks_hang` is set.
+    pub marks: Mutex<Option<Vec<LineMark>>>,
+    pub marks_log: Mutex<Vec<String>>,
+    pub marks_hang: AtomicBool,
     /// The questions are not answered.
     pub hangs: AtomicBool,
     /// The questions wait for [`Fake::release`]; `Some` while held, with the ones that wait.
@@ -477,6 +492,10 @@ pub struct Fake {
 impl Fake {
     pub fn take_log(&self) -> Vec<String> {
         std::mem::take(&mut self.log.lock().unwrap())
+    }
+
+    pub fn take_marks_log(&self) -> Vec<String> {
+        std::mem::take(&mut self.marks_log.lock().unwrap())
     }
 
     fn note(&self, line: String) {
@@ -526,7 +545,8 @@ impl Drop for Noted<'_> {
 
 /// The plugin of the provider: TypeScript, with `.` for completions and `(` and `,` for signatures.
 pub fn fake_plugin(fake: Arc<Fake>) -> Plugin {
-    let provider = LanguageProvider {
+    let marks = fake.marks.lock().unwrap().is_some();
+    let mut provider = LanguageProvider {
         id: PROVIDER.into(),
         languages: vec!["typescript".into()],
         features: vec![
@@ -545,13 +565,21 @@ pub fn fake_plugin(fake: Arc<Fake>) -> Plugin {
         completion_triggers: vec![".".into()],
         signature_triggers: vec!["(".into(), ",".into()],
     };
-    Plugin {
+    if marks {
+        provider.features.push(Feature::LineMarks);
+    }
+    let mut plugin = Plugin {
         handlers: Handlers {
             language_handler: Some(Arc::new(FakeHandler(fake))),
             ..Handlers::default()
         },
         ..testing::plugin("fake", vec![provider.into()])
-    }
+    };
+    // The tooltips of the marks: `Message::new("mark").with("text", …)`.
+    plugin.manifest.strings[0]
+        .toml
+        .push_str("\nmark = \"%{text}\"\n");
+    plugin
 }
 
 /// Registers the provider of the test, nothing else.
@@ -750,6 +778,41 @@ impl LanguageHandler for FakeHandler {
         _: String,
         _: DocumentRecord,
     ) -> BoxFuture<'_, Result<Vec<DocumentSymbol>, ApiError>> {
-        Box::pin(async { Ok(Vec::new()) })
+        let symbols = self.0.symbols.lock().unwrap().clone();
+        Box::pin(async move { Ok(symbols) })
+    }
+
+    /// The marks of `marks` whose names start in the lines.
+    fn line_marks(
+        &self,
+        _: String,
+        document: DocumentRecord,
+        lines: Range,
+    ) -> BoxFuture<'_, Result<Vec<LineMark>, ApiError>> {
+        Box::pin(async move {
+            let asked = format!(
+                "line-marks {}-{} v{}",
+                lines.start.line, lines.end.line, document.version
+            );
+            self.0.marks_log.lock().unwrap().push(asked);
+            if self.0.marks_hang.load(Ordering::SeqCst) {
+                let _guard = MarksCancelled(&self.0);
+                std::future::pending::<()>().await;
+            }
+            let marks = self.0.marks.lock().unwrap().clone().unwrap_or_default();
+            let marks = marks
+                .into_iter()
+                .filter(|mark| lines.start <= mark.name.start && mark.name.start < lines.end);
+            Ok(marks.collect())
+        })
+    }
+}
+
+struct MarksCancelled<'a>(&'a Fake);
+
+impl Drop for MarksCancelled<'_> {
+    fn drop(&mut self) {
+        let cancelled = "cancelled line-marks".to_owned();
+        self.0.marks_log.lock().unwrap().push(cancelled);
     }
 }

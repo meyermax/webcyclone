@@ -188,8 +188,10 @@ fn pl5_nav3_nav4_ed6_the_tools_are_in_the_menu_of_the_editor(cx: &mut TestAppCon
         "Go to Declaration",
         "Go to Implementation",
         "Go to Type Declaration",
+        // NAV-8 (stage 2a).
+        "Go to Super Method",
     ];
-    assert_eq!(menu[menu.len() - 3..], places, "{menu:?}");
+    assert_eq!(menu[menu.len() - 4..], places, "{menu:?}");
     running.press("escape");
 }
 
@@ -221,6 +223,8 @@ fn nav3_cmd_click_asks_under_the_pointer_and_opens_the_place(cx: &mut TestAppCon
     );
 }
 
+/// The declaration is not among the usages (the owner, docs/decisions/0037): its place, which the question
+/// of the declaration names, is left out of the window, its count and its summary.
 #[gpui_kit::test]
 fn nav3_find_usages_fills_the_window_find_and_a_usage_opens(cx: &mut TestAppContext) {
     let (running, fake) = started(cx);
@@ -229,6 +233,12 @@ fn nav3_find_usages_fills_the_window_find_and_a_usage_opens(cx: &mut TestAppCont
         place(FILE, (2, 0), (2, 4)),
         place(OTHER, (1, 17), (1, 21)),
     ];
+    let declaration = vec![place(FILE, (1, 4), (1, 8))];
+    let located = &fake.located;
+    located
+        .lock()
+        .unwrap()
+        .insert("declaration".into(), declaration);
     let before = running.rows(FIND_WINDOW).unwrap_or_default();
     assert_eq!(
         before,
@@ -236,24 +246,23 @@ fn nav3_find_usages_fills_the_window_find_and_a_usage_opens(cx: &mut TestAppCont
         "nothing before it has something"
     );
     press(&running, FIND_USAGES);
-    assert_eq!(fake.take_log(), ["locate usages 1:6 v1"]);
+    assert_eq!(
+        fake.take_log(),
+        ["locate usages 1:6 v1", "locate declaration 1:6 v1"]
+    );
     let rows = running.rows(FIND_WINDOW).expect("the window is shown");
     assert_eq!(
         rows,
         [
-            "3 usages of user in 2 files",
+            "2 usages of user in 2 files",
             "src/главная.ts",
-            "let user = { имя: 1 };",
             "user.имя;",
             "src/другой.ts",
             "export const x = user;",
         ]
     );
     // The files with the number of their usages, the usages with their line and column.
-    assert_eq!(
-        running.details(FIND_WINDOW),
-        ["2", "2:5", "3:1", "1", "2:18"]
-    );
+    assert_eq!(running.details(FIND_WINDOW), ["1", "3:1", "1", "2:18"]);
     // A usage in a file that is not open opens it there.
     running.click_row(FIND_WINDOW, "export const x = user;", 2);
     assert_eq!(
@@ -264,16 +273,13 @@ fn nav3_find_usages_fills_the_window_find_and_a_usage_opens(cx: &mut TestAppCont
     // A new search replaces the results.
     running.open_file(FILE);
     running.caret_after(FILE, "let us");
-    *fake.locations.lock().unwrap() = vec![place(FILE, (1, 4), (1, 8))];
+    *fake.locations.lock().unwrap() =
+        vec![place(FILE, (1, 4), (1, 8)), place(FILE, (2, 0), (2, 4))];
     press(&running, FIND_USAGES);
     let rows = running.rows(FIND_WINDOW).unwrap();
     assert_eq!(
         rows,
-        [
-            "1 usage of user in 1 file",
-            "src/главная.ts",
-            "let user = { имя: 1 };"
-        ]
+        ["1 usage of user in 1 file", "src/главная.ts", "user.имя;"]
     );
 }
 
@@ -621,7 +627,16 @@ fn ar4_a_tool_that_waits_for_its_provider_holds_nothing(cx: &mut TestAppContext)
     );
     press(&running, FIND_USAGES);
     running.advance(Duration::from_secs(30));
-    assert_eq!(located(&fake), ["locate usages 1:7 v2", "cancelled locate"]);
+    // With the usages, the declaration that is left out of them.
+    assert_eq!(
+        located(&fake),
+        [
+            "locate usages 1:7 v2",
+            "locate declaration 1:7 v2",
+            "cancelled locate",
+            "cancelled locate"
+        ]
+    );
     assert!(note(&running).is_some_and(|said| said.starts_with("Find Usages: ")));
 }
 
@@ -642,6 +657,12 @@ fn nav3_the_first_usage_is_selected_and_enter_opens_it(cx: &mut TestAppContext) 
         place(FILE, (2, 0), (2, 4)),
         place(OTHER, (1, 17), (1, 21)),
     ];
+    // The declaration is elsewhere: every place is a usage.
+    let located = &fake.located;
+    located
+        .lock()
+        .unwrap()
+        .insert("declaration".into(), Vec::new());
     running.caret_after(FILE, "user.и");
     press(&running, FIND_USAGES);
     assert_eq!(
@@ -733,6 +754,12 @@ fn nav3_the_usages_are_outdated_after_an_edit_of_their_file(cx: &mut TestAppCont
     let (running, fake) = started(cx);
     *fake.locations.lock().unwrap() =
         vec![place(FILE, (1, 4), (1, 8)), place(FILE, (2, 0), (2, 4))];
+    // The declaration is elsewhere: every place is a usage.
+    let located = &fake.located;
+    located
+        .lock()
+        .unwrap()
+        .insert("declaration".into(), Vec::new());
     press(&running, FIND_USAGES);
     let before = running.rows(FIND_WINDOW).expect("the window is shown");
     assert_eq!(before[0], "2 usages of user in 1 file");

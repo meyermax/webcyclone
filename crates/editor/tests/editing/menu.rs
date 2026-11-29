@@ -145,6 +145,7 @@ fn pl5_the_menu_of_the_editor_has_the_items_of_the_registry_gray_where_not_avail
             "Go to Declaration",
             "Go to Implementation",
             "Go to Type Declaration",
+            "Go to Super Method",
         ]
     );
     // A line between the groups: the context actions, the clipboard, the plugin, the usages, the
