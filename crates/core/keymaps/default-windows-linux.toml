@@ -362,6 +362,12 @@ command = "editor.go-to-implementation"
 keys = "ctrl-alt-b"
 context = "editor"
 
+# OpenIDEA, navigate.superMethod (see NOTICE).
+[[bindings]]
+command = "editor.go-to-super-method"
+keys = "ctrl-u"
+context = "editor"
+
 # OpenIDEA, navigate.typeDeclaration (see NOTICE).
 [[bindings]]
 command = "editor.go-to-type-declaration"

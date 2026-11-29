@@ -226,7 +226,16 @@ fn nav5_nav3_nav4_the_real_server_diagnoses_navigates_fixes_and_renames(cx: &mut
             .is_some_and(|rows| !rows.is_empty())
     });
     let rows = running.rows(FIND_WINDOW).unwrap();
-    assert_eq!(rows[0], "5 usages of приветствовать in 3 files", "{rows:?}");
+    // Without the declaration in `a.ts` (docs/decisions/0037); the lines of `import` are usages.
+    assert_eq!(rows[0], "4 usages of приветствовать in 2 files", "{rows:?}");
+    assert!(!rows.iter().any(|row| row == "src/a.ts"), "{rows:?}");
+    assert_eq!(
+        running.tree(FIND_WINDOW, Some("file:src/b.ts")),
+        [
+            "import { приветствовать, Круг } from \"./a\";",
+            "console.log(\"😀\", приветствовать(s), приветствие, фигура);",
+        ]
+    );
     // The lines of the file that is not open come from the disk (the drawing: `tools.rs`).
     assert_eq!(
         running.tree(FIND_WINDOW, Some("file:src/c.ts")),
@@ -885,4 +894,182 @@ fn nav3_from_a_usage_to_the_interface_its_implementations_and_back_with_the_real
         ("const слово = фигура.имя.toUpperCase();".to_owned(), 25)
     );
     wait(running.app.processes.quit());
+}
+
+/// NAV-8 with the real server: interfaces with two implementations, one of them in a file that is never
+/// opened; an abstract class; an interface that extends one; a class two levels down; Cyrillic names.
+const MARKED: &str = "src/marked.ts";
+const MARKED_TEXT: &str = "export interface Shape {
+  area(): number;
+  name: string;
+}
+
+export class Circle implements Shape {
+  area(): number { return 3; }
+  name = \"circle\";
+}
+
+export abstract class Base {
+  abstract run(): void;
+  stop(): void {}
+}
+
+export interface Фигура {
+  площадь(): number;
+}
+
+export interface Именованная extends Фигура {
+  имя(): string;
+}
+
+export class Animal {
+  speak(): void {}
+  move(): void {}
+}
+
+export class Dog extends Animal {
+  speak(): void {}
+}
+
+export class Puppy extends Dog {
+  speak(): void {}
+  move(): void {}
+}
+";
+/// Never opened until the end: its implementations are found on the disk.
+const UNOPENED: &str = "src/unopened.ts";
+const UNOPENED_TEXT: &str = "import { Shape, Base, Именованная } from \"./marked\";
+
+export class Square implements Shape {
+  area(): number { return 4; }
+  name = \"square\";
+}
+
+export class Derived extends Base {
+  run(): void {}
+  stop(): void {}
+}
+
+export class Квадрат implements Именованная {
+  площадь(): number { return 4; }
+  имя(): string { return \"квадрат\"; }
+}
+";
+
+fn marks_of(running: &Running, path: &str) -> Vec<(u32, String, String)> {
+    let marks = running.line_marks(path);
+    let shown = running.read(|cx| marks.read(cx).shown(cx)).into_iter();
+    shown
+        .map(|(line, kind, tooltip)| (line, format!("{kind:?}"), tooltip))
+        .collect()
+}
+
+fn click_mark(running: &Running, path: &str, row: usize, kind: &str) {
+    let marks = running.line_marks(path);
+    let drawn = running.read(|cx| marks.read(cx).drawn()).into_iter();
+    let mut drawn = drawn.filter(|drawn| drawn.row == row && format!("{:?}", drawn.kind) == kind);
+    let mark = drawn
+        .next()
+        .unwrap_or_else(|| panic!("{kind} on line {row} of {path}"));
+    running.click_with(mark.bounds.center(), gpui_kit::Modifiers::default(), |_| {});
+}
+
+/// NAV-8: which lines of the file get which marks from the real `tsc --lsp`; a click below lists the two
+/// implementations, one of them in a file that is not open; a click above goes to the member of the
+/// interface; Cyrillic names, two levels of classes and of interfaces.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn nav8_the_marks_of_the_real_server_and_their_clicks(cx: &mut TestAppContext) {
+    let files = [(MARKED, MARKED_TEXT), (UNOPENED, UNOPENED_TEXT)];
+    let Some(running) = project(&files, None, MARKED, cx) else {
+        return;
+    };
+    running.wait_with_the_clock("the marks", |running| marks_of(running, MARKED).len() >= 20);
+    let expected = [
+        (0, "Implemented", "Is implemented by Circle, Square"),
+        (1, "Implemented", "Is implemented in Circle, Square"),
+        (2, "Implemented", "Is implemented in Circle, Square"),
+        (6, "Implements", "Implements area in Shape"),
+        (7, "Implements", "Implements name in Shape"),
+        (10, "Implemented", "Is implemented by Derived"),
+        (11, "Implemented", "Is implemented in Derived"),
+        (12, "Overridden", "Is overridden in Derived"),
+        (15, "Implemented", "Is implemented by Именованная, Квадрат"),
+        (16, "Implemented", "Is implemented in Квадрат"),
+        (19, "Implemented", "Is implemented by Квадрат"),
+        (20, "Implemented", "Is implemented in Квадрат"),
+        (23, "Overridden", "Is subclassed by Dog, Puppy"),
+        (24, "Overridden", "Is overridden in Dog, Puppy"),
+        (25, "Overridden", "Is overridden in Puppy"),
+        (28, "Overridden", "Is subclassed by Puppy"),
+        (29, "Overridden", "Is overridden in Puppy"),
+        (29, "Overrides", "Overrides speak in Animal"),
+        (33, "Overrides", "Overrides speak in Dog"),
+        (34, "Overrides", "Overrides move in Animal"),
+    ];
+    let expected: Vec<(u32, String, String)> = expected
+        .iter()
+        .map(|(line, kind, text)| (*line, (*kind).to_owned(), (*text).to_owned()))
+        .collect();
+    assert_eq!(marks_of(&running, MARKED), expected);
+
+    // Below, on the member of the interface: its two implementations, one in the file that is not open.
+    click_mark(&running, MARKED, 1, "Implemented");
+    running.wait_until("the implementations", |running| {
+        !pick(running, MARKED).is_empty()
+    });
+    assert_eq!(
+        pick(&running, MARKED),
+        ["> src/marked.ts:7", "src/unopened.ts:4"]
+    );
+    let details = running.read(|cx| running.assist(MARKED).read(cx).pick_details());
+    assert_eq!(
+        details,
+        [
+            "area(): number { return 3; }",
+            "area(): number { return 4; }"
+        ],
+        "the line of the file that is not open comes from the disk"
+    );
+    let is_open = running.read(|cx| running.app.tabs.read(cx).document(UNOPENED).is_some());
+    assert!(!is_open, "{UNOPENED} is not opened");
+    running.press("escape");
+
+    // Above, on the member of the class: the member of the interface.
+    click_mark(&running, MARKED, 6, "Implements");
+    running.wait_until("the member of the interface", |running| {
+        running.caret_line(MARKED) == ("  area(): number;".to_owned(), 2)
+    });
+
+    // Cyrillic and two levels of interfaces, in the other file once it is open.
+    running.open_file(UNOPENED);
+    running.wait_with_the_clock("the marks of the other file", |running| {
+        marks_of(running, UNOPENED)
+            .iter()
+            .any(|(line, _, _)| *line == 13)
+    });
+    let other: Vec<(u32, String, String)> = marks_of(&running, UNOPENED);
+    let other: Vec<(u32, String)> = other
+        .into_iter()
+        .map(|(line, _, text)| (line, text))
+        .collect();
+    assert_eq!(
+        other,
+        [
+            (3, "Implements area in Shape".to_owned()),
+            (4, "Implements name in Shape".to_owned()),
+            (8, "Implements run in Base".to_owned()),
+            (9, "Overrides stop in Base".to_owned()),
+            (13, "Implements площадь in Фигура".to_owned()),
+            (14, "Implements имя in Именованная".to_owned()),
+        ]
+    );
+    click_mark(&running, UNOPENED, 13, "Implements");
+    running.wait_until(
+        "the member of the interface above the one above",
+        |running| {
+            line(running, MARKED).as_deref() == Some("  площадь(): number;")
+                && running.active().as_deref() == Some(MARKED)
+        },
+    );
 }

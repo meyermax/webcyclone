@@ -51,6 +51,7 @@ mod features;
 mod framing;
 mod glob;
 mod locate;
+mod marks;
 mod navigation;
 mod prettier;
 mod status;
@@ -235,6 +236,7 @@ fn contributions() -> Vec<Contribution> {
                 Feature::CodeActions,
                 Feature::Formatting,
                 Feature::DocumentSymbols,
+                Feature::LineMarks,
             ],
             // The ones of the server without the space and `*`: those would ask after every space and in
             // every product (docs/decisions/0025).
@@ -405,6 +407,8 @@ pub(crate) struct State {
     actions: Actions,
     /// The pull of the diagnostics (NAV-5).
     pull: diagnostics::Pull,
+    /// What was asked for the marks of the lines (NAV-8).
+    marks: marks::Memory,
 }
 
 /// The code actions of the last answer to `code-actions`: `data` is the number of the answer and the
@@ -507,6 +511,19 @@ impl State {
 impl DocumentHandler for Lsp {
     fn event(&self, event: DocumentEvent) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
+            // The types below and above may be other ones now (NAV-8).
+            let changed = match &event {
+                DocumentEvent::Opened(document) => Some(document.path.clone()),
+                DocumentEvent::Changed(change) => Some(change.path.clone()),
+                DocumentEvent::Closed(path) => Some(path.clone()),
+                DocumentEvent::IndentationChanged(_) | DocumentEvent::Saved(_) => None,
+                DocumentEvent::Lost => None,
+            };
+            match (&event, changed) {
+                (_, Some(path)) => self.state().marks.forget(Some(&[path])),
+                (DocumentEvent::Lost, None) => self.state().marks.forget(None),
+                _ => {}
+            }
             match event {
                 DocumentEvent::Opened(document) => {
                     self.opened(&document);
@@ -544,12 +561,18 @@ impl ProjectHandler for Lsp {
             match event {
                 ProjectEvent::TrustChanged(is_trusted) => self.trust_changed(is_trusted),
                 ProjectEvent::FilesChanged(changes) => {
+                    let paths: Vec<String> =
+                        changes.iter().map(|change| change.path.clone()).collect();
+                    self.state().marks.forget(Some(&paths));
                     self.forget_projects(&changes);
                     self.files_changed(changes);
                     Ok(())
                 }
                 // The protocol has no «look again»: a new server does.
-                ProjectEvent::Rescan(_) => self.restart(),
+                ProjectEvent::Rescan(_) => {
+                    self.state().marks.forget(None);
+                    self.restart()
+                }
             }
         })
     }
