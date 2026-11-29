@@ -50,6 +50,28 @@ struct MainThread {
 
 impl Global for MainThread {}
 
+type Observer = dyn Fn(&str, &mut App);
+
+/// Who is told of each command that runs for the user (UI-1): by keys, from a menu, a palette or a button, in a
+/// window or without one. A command that a plugin runs is not told.
+#[derive(Default)]
+struct Ran(Vec<Rc<Observer>>);
+
+impl Global for Ran {}
+
+/// Tells `observer` the id of each command that runs for the user, before it runs: by keys, from a menu, a
+/// palette or a button, in a window or without one ([`run`]). A command that a plugin runs is not told.
+pub fn on_run(observer: impl Fn(&str, &mut App) + 'static, cx: &mut App) {
+    cx.default_global::<Ran>().0.push(Rc::new(observer));
+}
+
+pub(super) fn tell_ran(id: &str, cx: &mut App) {
+    let observers = cx.try_global::<Ran>().map(|ran| ran.0.clone());
+    for observer in observers.into_iter().flatten() {
+        observer(id, cx);
+    }
+}
+
 /// The commands of the window of one project and its runner (UI-8): a window finds its own, whatever
 /// window was opened last.
 struct WindowCommands(Commands);
@@ -89,6 +111,7 @@ pub(super) fn run_without_window(id: &str, cx: &mut App) -> bool {
     let Some(command) = main_thread.without_window.get(id).cloned() else {
         return false;
     };
+    tell_ran(id, cx);
     runner.run_here(id, &ContextKeys::default(), |args| command(args, cx));
     true
 }
@@ -174,6 +197,7 @@ pub fn run(id: &str, context: &ContextKeys, window: &mut Window, cx: &mut App) {
     let Some(runner) = runner(here, cx) else {
         return; // before `init`
     };
+    tell_ran(id, cx);
     match find(id, here, cx) {
         Some(command) => runner.run_here(id, context, |args| command(args, window, cx)),
         None => runner.run(id, context),

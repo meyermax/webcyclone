@@ -86,6 +86,21 @@ impl Running {
     }
 }
 
+/// A query for one project in Recent Projects by a part of its path: its directory and the one it is in,
+/// as one word. The directories of the tests have random names: a word that is only the name, or the name
+/// and the parent as two words, has its letters in order in the path of another project about once in a
+/// hundred runs (docs/plans/stage-2a/report-step-4-acceptance.md); `T/.tmpAbC123` does not.
+fn path_query(project: &Path) -> String {
+    let root = project.canonicalize().unwrap();
+    let parent = root
+        .parent()
+        .unwrap()
+        .file_name()
+        .unwrap()
+        .to_string_lossy();
+    format!("{parent}/{}", root.file_name().unwrap().to_string_lossy())
+}
+
 /// A row with the real paths of the projects of the test replaced by names.
 fn named(row: String, names: &[(&Rc<Profile>, &str)]) -> String {
     let mut row = row;
@@ -187,7 +202,7 @@ fn ui8_the_same_directory_brings_its_project_to_the_front_by_every_way(cx: &mut 
 
     b_to_front();
     in_b.run_command(RECENT_PROJECTS);
-    in_b.input_at_once(&a.project().file_name().unwrap().to_string_lossy());
+    in_b.input_at_once(&path_query(a.project()));
     in_b.press("enter");
     a_in_front("Recent Projects");
     assert_eq!(in_b.recent_rows(&[]), None, "the palette closed");
@@ -245,23 +260,15 @@ fn ui8_recent_projects_marks_what_is_open_and_what_is_gone(cx: &mut TestAppConte
 
     // By a part of its path, and the open one comes to the front.
     in_b.run_command(RECENT_PROJECTS);
-    let a_root = a.project().canonicalize().unwrap();
-    let parent = a_root
-        .parent()
-        .unwrap()
-        .file_name()
-        .unwrap()
-        .to_string_lossy();
-    let query = format!("{parent} {}", a_root.file_name().unwrap().to_string_lossy());
-    in_b.input_at_once(&query);
+    in_b.input_at_once(&path_query(a.project()));
     assert_eq!(in_b.recent_rows(&names).unwrap(), ["A (open)"]);
     in_b.press("enter");
     assert_eq!(in_a.active(), Some(in_a.app.window));
     assert_eq!(in_a.open_projects().len(), 2);
 
-    // Nothing matches.
+    // Nothing matches: no letter of the query can be in the paths of the test.
     in_a.run_command(RECENT_PROJECTS);
-    in_a.input_at_once("zzzzzz");
+    in_a.input_at_once("нет такого");
     assert_eq!(in_a.recent_rows(&names).unwrap(), [""; 0]);
     assert_eq!(in_a.recent_note().as_deref(), Some("No project matches"));
     in_a.press("escape");

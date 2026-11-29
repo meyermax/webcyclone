@@ -1,0 +1,26 @@
+# The acceptance of stage 2a in the real window, the next start, without a directory as from Finder: both
+# projects in their order in one window, B in front with its file and caret, A waits without a server;
+# Previous Project puts A together as it was left, with its server.
+wait 2000
+pointer-away
+wait-for-status TypeScript 7.0.2
+wait 500
+windows
+tabs
+project-windows
+documents
+servers
+picture acceptance-2-after-start
+press alt-cmd-~
+wait 1500
+wait-for-status TypeScript 7.0.2
+wait 500
+pointer-away
+wait 300
+windows
+tabs
+documents
+servers
+picture acceptance-3-the-waiting-one-shown
+press cmd-q
+wait 2000

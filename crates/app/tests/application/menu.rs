@@ -340,3 +340,56 @@ fn ui8_the_items_show_the_keys_of_the_keymap(cx: &mut TestAppContext) {
     assert!(!running.picks_a_directory(), "asked once");
     let _ = (QUIT, RECENT_PROJECTS, Minimize);
 }
+
+/// UI-1: whoever wants to know (the test of the keys in a real window, `tests/system_keys`) is told of each
+/// command that runs for the user once, before it runs: by keys, from a palette, from an item of the menu with
+/// a window and without one, also one that only the runner of the process can run.
+#[gpui_kit::test]
+fn ui1_each_command_that_runs_for_the_user_is_told_once(cx: &mut TestAppContext) {
+    let running = Profile::new().start(cx);
+    let ran: std::rc::Rc<std::cell::RefCell<Vec<String>>> = std::rc::Rc::default();
+    let log = ran.clone();
+    running.cx.borrow().update(|cx| {
+        webcyclone_ui::commands::on_run(move |id, _| log.borrow_mut().push(id.to_owned()), cx);
+    });
+    let take = || std::mem::take(&mut *ran.borrow_mut());
+
+    running.press_shortcut(webcyclone_ui::FIND_ACTION);
+    assert_eq!(take(), ["ui.find-action"], "by keys");
+    running.type_text("Recent Projects");
+    running.press("enter");
+    assert_eq!(take(), [RECENT_PROJECTS], "from the palette");
+    running.press("escape");
+    take();
+
+    let action = running.item("Recent Projects");
+    running.update(|window, cx| window.dispatch_action(action, cx));
+    running.settle();
+    assert_eq!(take(), [RECENT_PROJECTS], "from the menu in the window");
+    running.press("escape");
+    take();
+
+    {
+        let cx = running.cx.borrow();
+        let mut visual = gpui_kit::VisualTestContext::from_window(running.app.window, &cx);
+        visual.deactivate_window();
+    }
+    running.update(webcyclone_app::close_project);
+    running.settle_menu();
+    let welcome = running.cx.borrow().update(welcome_window).unwrap();
+    running.close(welcome);
+    take();
+    running.choose_without_window("Recent Projects");
+    assert_eq!(take(), [RECENT_PROJECTS], "from the menu without a window");
+    let welcome = running.cx.borrow().update(welcome_window).unwrap();
+    running.close(welcome);
+    take();
+    // A command that only the runner of the process does without a window.
+    let settings = RunCommand::new("ui.open-settings");
+    running
+        .cx
+        .borrow()
+        .update(|cx| cx.dispatch_action(&settings));
+    running.settle_menu();
+    assert_eq!(take(), ["ui.open-settings"], "by the runner of the process");
+}

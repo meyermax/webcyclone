@@ -355,6 +355,11 @@ keys = "cmd-7"
 command = "navigation.switcher"
 keys = "ctrl-tab"
 
+# OpenIDEA, navigate.switcher (see NOTICE): with Shift, up the list; with the projects as tabs of macOS, Show Previous Tab of the system has it too, and the keys of the window come first (UI-8)
+[[bindings]]
+command = "navigation.switcher"
+keys = "ctrl-shift-tab"
+
 # OpenIDEA, editor.nextTab (see NOTICE): Ctrl+Right switches the desktop of macOS by default, the Keymap page says so
 [[bindings]]
 command = "ui.next-tab"

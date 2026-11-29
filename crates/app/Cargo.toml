@@ -26,6 +26,12 @@ name = "system_tabs"
 path = "tests/system_tabs.rs"
 harness = false
 
+# The keys of the keymap through AppKit (UI-1, UI-8): the same, a program of its own.
+[[test]]
+name = "system_keys"
+path = "tests/system_keys/main.rs"
+harness = false
+
 [features]
 default = ["builtin-lsp", "builtin-project-tree", "builtin-search", "builtin-themes"]
 builtin-lsp = ["dep:webcyclone-builtin-lsp"]
@@ -61,3 +67,8 @@ lsp-types = "0.97"
 serde_json.workspace = true
 tempfile.workspace = true
 webcyclone-core = { workspace = true, features = ["testing"] }
+
+# The events of the keyboard of AppKit for the test of the keys (tests/system_keys); the versions GPUI has.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+block2 = "0.6"
+objc2 = "0.6"
