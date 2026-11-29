@@ -13,8 +13,8 @@ use gpui_kit::{
 };
 use tempfile::TempDir;
 use webcyclone_app::{
-    Application, Opened, ProjectWindow, QUIT, Reports, Startup, WAITING_ID, close_project, launch,
-    open_project, project_windows,
+    Application, Launching, Opened, ProjectWindow, QUIT, Reports, Startup, WAITING_ID,
+    close_project, launch_any, open_project, project_windows, welcome_window,
 };
 use webcyclone_core::{
     Paths,
@@ -40,10 +40,9 @@ impl webcyclone_core::Fetch for NoNetwork {
 /// The name of the file of the set in the directory of the user.
 pub const SESSION: &str = "session.toml";
 
-/// The files of a user, and a directory that stands for the current one of the process.
+/// The files of a user.
 pub struct User {
     config: TempDir,
-    current: Project,
     /// The plugins every run registers.
     pub register_plugins: fn(
         &webcyclone_core::Registry,
@@ -93,7 +92,6 @@ impl User {
     pub fn new() -> Self {
         Self {
             config: tempfile::tempdir().unwrap(),
-            current: Project::new(&[("here.txt", "here\n")]),
             register_plugins: webcyclone_app::register_builtin_plugins,
         }
     }
@@ -104,11 +102,6 @@ impl User {
 
     pub fn session(&self) -> PathBuf {
         self.config().join(SESSION)
-    }
-
-    /// The directory that the application opens when it is not given one and has nothing to open again.
-    pub fn current(&self) -> &Path {
-        &self.current.root
     }
 
     pub fn write_settings(&self, text: &str) {
@@ -124,48 +117,78 @@ impl User {
         std::fs::write(file, format!("projects = [{}]\n", roots.join(", "))).unwrap();
     }
 
-    pub fn startup(&self, project: &Path, named: bool) -> Startup {
-        Startup {
-            paths: Ok(Paths::new(self.config())),
-            fetch: Arc::new(NoNetwork),
-            // What changes on the disk the tests say themselves.
-            watch_the_disk: false,
-            open_file: Rc::new(|_, _, _| {}),
-            register_plugins: self.register_plugins,
-            named,
-            another,
-            ..Startup::new(project.to_owned())
-        }
+    /// How a project of this user starts in the tests: without the network, the disk told about by the tests.
+    pub fn startup(&self, project: &Path) -> Startup {
+        startup(self.config(), self.register_plugins, project.to_owned())
     }
 
     /// Starts the application as `webcyclone` does, with the directory or without one, and lets it do what it
     /// has to.
     pub fn launch(&self, named: Option<&Path>, cx: &TestAppContext) -> Run {
+        self.launch_with(named, Vec::new(), cx)
+    }
+
+    /// The same with what the system sends at the start: URLs of files.
+    pub fn launch_with(
+        &self,
+        named: Option<&Path>,
+        from_the_system: Vec<String>,
+        cx: &TestAppContext,
+    ) -> Run {
         let cx = cx.new_app();
         let quits = Rc::new(Cell::new(0));
         let counted = quits.clone();
-        let startup = self.startup(named.unwrap_or(self.current()), named.is_some());
+        let (config, register) = (self.config().to_owned(), self.register_plugins);
+        let launching = Launching {
+            project: named.map(Path::to_owned),
+            from_the_system,
+            paths: Ok(Paths::new(self.config())),
+            opening: Rc::new(move |project| startup(&config, register, project)),
+        };
         let quit = move |_: &App| counted.set(counted.get() + 1);
-        cx.update(|cx| launch(startup, Reports::default(), quit, cx));
-        let run = Run { cx, quits };
+        let closed: Rc<std::cell::RefCell<Vec<gpui_kit::WindowId>>> = Rc::default();
+        let seen = closed.clone();
+        cx.update(|cx| {
+            cx.on_window_closed(move |_, window| seen.borrow_mut().push(window))
+                .detach();
+            launch_any(launching, Reports::default(), quit, cx);
+        });
+        let run = Run { cx, quits, closed };
         run.settle();
         run
     }
 }
 
-/// How the tests start the other projects of the user: without the network, as this one.
-fn another(this: &Startup, project: PathBuf) -> Startup {
+/// The plugins every run of the tests registers.
+type Register = fn(
+    &webcyclone_core::Registry,
+    &webcyclone_core::api::Host,
+) -> Vec<webcyclone_core::api::errors::ApiError>;
+
+fn startup(config: &Path, register_plugins: Register, project: PathBuf) -> Startup {
     Startup {
+        paths: Ok(Paths::new(config)),
         fetch: Arc::new(NoNetwork),
+        // What changes on the disk the tests say themselves.
+        watch_the_disk: false,
         open_file: Rc::new(|_, _, _| {}),
-        ..this.of_the_same_user(project)
+        register_plugins,
+        ..Startup::new(project)
     }
+}
+
+/// The URL `file://` the system sends for a path.
+pub fn file_url(path: &Path) -> String {
+    let text = path.to_str().unwrap().replace(' ', "%20");
+    format!("file://{text}")
 }
 
 /// One run of the application.
 pub struct Run {
     pub cx: TestAppContext,
     pub quits: Rc<Cell<usize>>,
+    /// The windows that closed since the start.
+    pub closed: Rc<std::cell::RefCell<Vec<gpui_kit::WindowId>>>,
 }
 
 impl Run {
@@ -183,7 +206,12 @@ impl Run {
 
     /// The windows of the projects in their order, also of the ones that wait.
     pub fn windows(&self) -> Vec<ProjectWindow> {
-        self.cx.read(project_windows)
+        self.cx.update(project_windows)
+    }
+
+    /// The window without a project, if it is open.
+    pub fn welcome(&self) -> Option<AnyWindowHandle> {
+        self.cx.update(welcome_window)
     }
 
     pub fn roots(&self) -> Vec<PathBuf> {
@@ -337,9 +365,7 @@ impl Run {
 
     /// Opens another project in this run, as Open Project does.
     pub fn open_project(&self, user: &User, root: &Path) -> Application {
-        let task = self
-            .cx
-            .update(|cx| open_project(user.startup(root, true), cx));
+        let task = self.cx.update(|cx| open_project(user.startup(root), cx));
         let opened = Rc::new(std::cell::RefCell::new(None));
         let put = opened.clone();
         self.cx.update(|cx| {
@@ -358,6 +384,62 @@ impl Run {
         let window = self.window_of(root);
         self.update(window, close_project);
         self.settle();
+    }
+
+    /// Runs a command of the registry in a window, as its keys do.
+    pub fn command_in(&self, window: AnyWindowHandle, command: &str) {
+        self.update(window, |window, cx| {
+            let action = webcyclone_ui::commands::RunCommand::new(command);
+            window.dispatch_action(Box::new(action), cx);
+        });
+        self.settle();
+    }
+
+    /// The title of a window.
+    pub fn title(&self, window: AnyWindowHandle) -> String {
+        let mut window = gpui_kit::VisualTestContext::from_window(window, &self.cx);
+        window.window_title().unwrap_or_default()
+    }
+
+    /// Presses the close button of a window.
+    pub fn close_button(&self, window: AnyWindowHandle) {
+        let mut window = gpui_kit::VisualTestContext::from_window(window, &self.cx);
+        window.simulate_close();
+        drop(window);
+        self.settle();
+    }
+
+    /// The rows of Recent Projects over the window of a project, if it is open there.
+    pub fn recent_rows(&self, app: &Application) -> Option<Vec<String>> {
+        self.cx.read(|cx| {
+            let palette = app
+                .main_window
+                .read(cx)
+                .palette::<webcyclone_app::RecentProjects>()?;
+            Some(palette.read(cx).rows())
+        })
+    }
+
+    /// Presses keys in a window.
+    pub fn press(&self, window: AnyWindowHandle, keys: &str) {
+        self.update(window, |window, cx| window.press(keys, cx));
+        self.settle();
+    }
+
+    /// The window of the project in front, also of one that waits.
+    pub fn front_window(&self) -> Option<AnyWindowHandle> {
+        self.cx.read(|cx| cx.active_window())
+    }
+
+    /// Quits by the command in the window without a project.
+    pub fn quit_without_project(&self) {
+        let welcome = self.welcome().expect("the window without a project");
+        self.update(welcome, |window, cx| {
+            let quit = webcyclone_ui::commands::RunCommand::new(QUIT);
+            window.dispatch_action(Box::new(quit), cx);
+        });
+        self.settle();
+        assert_eq!(self.quits.get(), 1, "the application quits");
     }
 
     /// Quits by the command, in the window of a project.

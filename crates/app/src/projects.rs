@@ -4,7 +4,14 @@
 //!
 //! What the steps after this one call: [`open_project`] opens another project, or answers with the one that
 //! has the directory open already; [`close_project`] closes one, the others stay; [`projects`] and
-//! [`project_of`] find them. Quitting asks about the documents of every project in one question.
+//! [`project_of`] find them, [`active_project`] is the one in front. Quitting asks about the documents of
+//! every project in one question. When the last project closes, the window without a project takes its
+//! place ([`open_without_project`](crate::open_without_project)): the application stays (UI-8,
+//! docs/decisions/0040).
+//!
+//! The projects of the last run that wait for the user to look at them (REL-3, docs/decisions/0041) are
+//! projects of the set too: they have a window, a place in the order, a title, and the commands work with
+//! them ([`project_windows`]); only their parts are not put together yet ([`build`]).
 
 use std::{
     path::{Path, PathBuf},
@@ -13,20 +20,24 @@ use std::{
 };
 
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Bounds, Global, Result, Task, TitlebarOptions, Window,
-    WindowBounds, WindowId, WindowOptions,
+    AnyWindowHandle, App, AppContext as _, Global, Result, Task, TitlebarOptions, Window, WindowId,
+    WindowOptions,
 };
 use rust_i18n::t;
-use webcyclone_core::ProjectPaths;
+use webcyclone_core::{Paths, ProjectPaths};
 use webcyclone_editor::{Leaving, Quit, ask_before_leaving};
-use webcyclone_ui::{INITIAL_SIZE, commands, double_tap};
+use webcyclone_ui::{alive::Alive, commands, double_tap};
 
 use crate::{
     application::{Application, Startup, open_now},
-    downloads, plugin,
+    downloads, open, plugin, recent, recent_palette,
     runtime::ProjectRuntime,
-    session,
+    session::{self, WindowPlace},
+    tabs, welcome,
 };
+
+/// How a project that the user opens later is started: [`Startup::new`] in the product.
+pub(crate) type Opening = Rc<dyn Fn(PathBuf) -> Startup>;
 
 /// What the projects of the process share.
 #[derive(Clone)]
@@ -37,12 +48,18 @@ pub(crate) struct Process {
     pub downloads: downloads::Running,
     /// Held while the list of trusted projects is written.
     pub trusted_projects: Arc<Mutex<()>>,
+    /// How the projects opened by a command, from Recent Projects and by the system start.
+    pub opening: Opening,
+    /// The files of the user: the window without a project and the list of recent projects.
+    pub user: Option<Paths>,
 }
 
-/// The open projects, in the order they were opened; the ones of the last run first, in their order (REL-3).
+/// The open projects, in the order they were opened.
 struct Projects {
     process: Process,
     open: Vec<Open>,
+    /// The application quits: the last project that closes leaves no window without a project.
+    quitting: bool,
 }
 
 impl Global for Projects {}
@@ -64,44 +81,46 @@ impl Open {
     fn app(&self) -> Option<&Application> {
         self.built.as_ref().map(|built| &built.app)
     }
+
+    /// The root as the project was opened with, else the real one.
+    fn root(&self) -> PathBuf {
+        let given = self.app().map(|app| app.paths.root().to_owned());
+        given.or_else(|| self.real_root.clone()).unwrap_or_default()
+    }
 }
 
 /// The window of an open project, also of one that waits for the user to look at it (REL-3).
 pub struct ProjectWindow {
     pub window: AnyWindowHandle,
-    /// The root, without symbolic links once that is known.
+    /// The real root once it is known, else the root as given.
     pub root: PathBuf,
-    /// `None` while the project waits: it is put together when its window is in front for the first time,
-    /// or when [`build`] asks for it.
+    /// `None` while the project waits: it is put together when its window is first active, or when
+    /// [`build`] asks for it.
     pub application: Option<Application>,
 }
 
 /// Where [`open_now`] puts the project.
 pub(crate) enum WindowFor {
-    /// A new window with these options.
-    New(Box<WindowOptions>),
-    /// The window where the project waited (REL-3).
+    /// A new window, where the window of the project was when it was closed, if that is known. `remember`:
+    /// the user opened it, so it is the first of the recent projects (not a project the start opened again).
+    New {
+        place: Option<WindowPlace>,
+        remember: bool,
+    },
+    /// The window where the project waited (REL-3): it is not opened just now.
     Waiting(AnyWindowHandle),
 }
 
-/// The options of the window of a project (UI-8): the title, the size of a new one, centered on the main
-/// display. Who opens it adds where it was (REL-3).
-pub(crate) fn window_options(title: &str, cx: &App) -> WindowOptions {
-    let bounds = Bounds::centered(None, INITIAL_SIZE, cx);
-    WindowOptions {
-        app_id: Some(webcyclone_core::APP_ID.into()),
-        titlebar: Some(TitlebarOptions {
-            title: Some(title.to_owned().into()),
-            ..Default::default()
-        }),
-        window_bounds: Some(WindowBounds::Windowed(bounds)),
-        ..Default::default()
-    }
-}
-
 /// What the process has once, whatever number of projects it opens: gpui-kit, the bindings of the
-/// components, the recognizer of double taps, quitting. The first `start` calls it.
-pub(crate) fn start_process(quit: Rc<dyn Fn(&App)>, cx: &mut App) {
+/// components, the recognizer of double taps, quitting, the commands of the process, the list of recent
+/// projects. The first `start` calls it; `opening` and `user` are for the projects the user opens later and
+/// for the window without a project.
+pub(crate) fn start_process(
+    quit: Rc<dyn Fn(&App)>,
+    opening: Opening,
+    user: Option<Paths>,
+    cx: &mut App,
+) {
     if cx.has_global::<Projects>() {
         return;
     }
@@ -112,33 +131,35 @@ pub(crate) fn start_process(quit: Rc<dyn Fn(&App)>, cx: &mut App) {
     // made after them.
     double_tap::install(cx);
     commands::install(cx);
+    recent::start(user.as_ref(), cx);
     cx.set_global(Projects {
         process: Process {
             quit,
             downloads: downloads::Running::default(),
             trusted_projects: Arc::default(),
+            opening,
+            user,
         },
         open: Vec::new(),
+        quitting: false,
     });
-    // Quitting is the process's: one question about the documents of every project.
-    let command = |_, window: &mut Window, cx: &mut App| {
-        quit_all(window, cx);
-        Ok(())
-    };
-    commands::add_main_thread_command(plugin::QUIT, command, cx);
+    add_commands(cx);
     cx.on_window_closed(|cx, window| {
         // A window of a project that closed some other way: the project goes with it.
         teardown(window, cx);
         if cx.windows().is_empty() {
-            quit_process(cx);
+            let quit = process(cx).quit;
+            quit(cx);
         }
     })
     .detach();
     // The programs of every project end with the application, and nobody is there to tell what the watches
-    // of the files see. The next run opens what is open now (REL-3).
+    // of the files see.
     cx.on_app_quit(|cx| {
+        cx.global_mut::<Projects>().quitting = true;
+        // The next run opens what is open now (REL-3); the file is written in the background.
         let remembered = session::quitting(cx);
-        let open = projects(cx);
+        let open = projects_in_open_order(cx);
         let ending: Vec<_> = open.iter().map(|app| app.processes.quit()).collect();
         for app in &open {
             app.settings.stop_watching();
@@ -156,35 +177,83 @@ pub(crate) fn start_process(quit: Rc<dyn Fn(&App)>, cx: &mut App) {
     .detach();
 }
 
-/// The application quits: the next run opens what is open now (REL-3).
-fn quit_process(cx: &mut App) {
-    // The file is written in the background, and the quitting of GPUI waits for it.
-    let _ = session::quitting(cx);
-    let quit = process(cx).quit;
-    quit(cx);
+/// The commands of the process (UI-8): they work in every window, the one without a project too, and do
+/// what they do there.
+fn add_commands(cx: &mut App) {
+    type Command = fn(&mut Window, &mut App);
+    let commands: [(&str, Command); 6] = [
+        // Quitting is the process's: one question about the documents of every project.
+        (plugin::QUIT, quit_all),
+        (plugin::OPEN_PROJECT, |window, cx| {
+            open::ask_for_directory(window.window_handle(), cx);
+        }),
+        (plugin::RECENT_PROJECTS, recent_palette::open),
+        (plugin::CLOSE_PROJECT, close_project),
+        (plugin::NEXT_PROJECT, |window, cx| go(window, 1, cx)),
+        (plugin::PREVIOUS_PROJECT, |window, cx| go(window, -1, cx)),
+    ];
+    for (id, command) in commands {
+        let command = move |_, window: &mut Window, cx: &mut App| {
+            command(window, cx);
+            Ok(())
+        };
+        commands::add_main_thread_command(id, command, cx);
+    }
+}
+
+/// Brings the project `by` places after the one of the window to the front, in the order of the tabs; one
+/// that waits is put together when its window is in front (REL-3).
+fn go(window: &mut Window, by: isize, cx: &mut App) {
+    let here = window.window_handle().window_id();
+    if let Some(next) = tabs::step(here, by, cx) {
+        tabs::activate_window(next, cx);
+    }
 }
 
 pub(crate) fn process(cx: &App) -> Process {
     cx.global::<Projects>().process.clone()
 }
 
-/// The project is one of the set from now on; one that waited in its window keeps its place among them.
-pub(crate) fn add(app: Application, runtime: ProjectRuntime, cx: &mut App) {
-    let open = &mut cx.global_mut::<Projects>().open;
-    let here = app.window.window_id();
-    if let Some(open) = open.iter_mut().find(|open| open.window.window_id() == here) {
-        open.built = Some(Built { app, runtime });
-        return;
-    }
-    open.push(Open {
-        window: app.window,
-        built: Some(Built { app, runtime }),
-        real_root: None,
-    });
+/// Whether the process is started.
+pub(crate) fn is_started(cx: &App) -> bool {
+    cx.has_global::<Projects>()
 }
 
-/// The window of a project of the last run that waits for the user to look at it is one of the set from
-/// now on (REL-3).
+/// The project is one of the set from now on: the window without a project goes, the titles of the windows
+/// tell the namesakes apart; one the user opened (`remember`) is the first of the recent projects. A project
+/// that waited in its window keeps its place among the others.
+pub(crate) fn add(app: Application, runtime: ProjectRuntime, remember: bool, cx: &mut App) {
+    let root = app.paths.root().to_owned();
+    let here = app.window.window_id();
+    let open = &mut cx.global_mut::<Projects>().open;
+    match open.iter_mut().find(|open| open.window.window_id() == here) {
+        Some(waited) => waited.built = Some(Built { app, runtime }),
+        None => open.push(Open {
+            window: app.window,
+            built: Some(Built { app, runtime }),
+            real_root: None,
+        }),
+    }
+    tabs::retitle(cx);
+    welcome::close(cx);
+    if !remember {
+        return;
+    }
+    // By its real path, found in the background (AR-4): the list has each project once.
+    let real = cx.background_spawn(async move { real_path(&root) });
+    let alive = Alive::of(cx);
+    cx.spawn(async move |cx| {
+        let real = real.await;
+        if alive.is_alive() {
+            cx.update(|cx| recent::remember(real, cx));
+        }
+    })
+    .detach();
+}
+
+/// The window of a project of the last run that waits for the user to look at it is one of the set from now
+/// on (REL-3): the window without a project goes, the titles tell it apart from its namesakes. The list of
+/// recent projects does not change: it was not opened just now.
 pub(crate) fn add_waiting(window: AnyWindowHandle, real_root: PathBuf, cx: &mut App) {
     let open = Open {
         window,
@@ -192,6 +261,8 @@ pub(crate) fn add_waiting(window: AnyWindowHandle, real_root: PathBuf, cx: &mut 
         real_root: Some(real_root),
     };
     cx.global_mut::<Projects>().open.push(open);
+    tabs::retitle(cx);
+    welcome::close(cx);
 }
 
 /// What [`open_project`] did.
@@ -216,7 +287,14 @@ impl Opened {
 /// task ends when the window is open. The error is the one of [`start`](crate::start): no project or no
 /// window. A process that is not started yet is started, with [`App::quit`] for quitting.
 pub fn open_project(startup: Startup, cx: &mut App) -> Task<Result<Opened>> {
-    start_process(Rc::new(App::quit), cx);
+    let first = startup.like(PathBuf::new());
+    let user = startup.paths.clone().ok();
+    start_process(
+        Rc::new(App::quit),
+        Rc::new(move |dir| first.like(dir)),
+        user,
+        cx,
+    );
     let known: Vec<Arc<ProjectPaths>> = projects(cx).iter().map(|app| app.paths.clone()).collect();
     let wanted = startup.project.clone();
     cx.spawn(async move |cx| {
@@ -236,9 +314,16 @@ pub fn open_project(startup: Startup, cx: &mut App) -> Task<Result<Opened>> {
                     std::io::Error::other("the project that waits cannot be opened").into()
                 });
             }
-            // Where it was when it was closed, as it was (REL-3).
-            let options = session::options_for(&real, cx);
-            let app = open_now(startup, WindowFor::New(Box::new(options)), cx)?;
+            // Where it was when it was closed, and as it was (REL-3).
+            let place = session::place_of(&real, cx);
+            let app = open_now(
+                startup,
+                WindowFor::New {
+                    place,
+                    remember: true,
+                },
+                cx,
+            )?;
             let here = app.window.window_id();
             let open = cx.global_mut::<Projects>().open.iter_mut();
             if let Some(open) = open.rev().find(|open| open.window.window_id() == here) {
@@ -261,6 +346,19 @@ pub(crate) fn real_path(path: &Path) -> PathBuf {
     }
 }
 
+/// What the window of a project opens with (UI-8): the size and the place of a main window, the title of the
+/// project. The windows are not a group of tabs of the system yet: GPUI 0.3.14 hides the tab bar of macOS,
+/// and a tab behind another one could not be seen (docs/decisions/0040).
+pub fn window_options(title: &str, cx: &App) -> WindowOptions {
+    let mut options = webcyclone_ui::main_window_options(cx);
+    options.titlebar = Some(TitlebarOptions {
+        title: Some(title.to_owned().into()),
+        ..Default::default()
+    });
+    options.tabbing_identifier = None;
+    options
+}
+
 /// The open project whose root is this directory: its window, and the project unless it waits.
 fn with_root(real: &Path, cx: &App) -> Option<(AnyWindowHandle, Option<Application>)> {
     let open = cx.global::<Projects>().open.iter();
@@ -276,9 +374,74 @@ fn with_root(real: &Path, cx: &App) -> Option<(AnyWindowHandle, Option<Applicati
     found.next().map(|open| (open.window, open.app().cloned()))
 }
 
-/// The open projects, in the order they were opened; the ones that wait for the user to look at them are
-/// not among them ([`project_windows`]).
-pub fn projects(cx: &App) -> Vec<Application> {
+/// The open projects that are put together, in the order of the tabs of the system where the windows are
+/// tabs of one window, else in the order they were opened (UI-8). The ones that wait for the user to look
+/// at them are in [`project_windows`].
+pub fn projects(cx: &mut App) -> Vec<Application> {
+    let windows = project_windows(cx).into_iter();
+    windows.filter_map(|shown| shown.application).collect()
+}
+
+/// The windows of every open project in the order of the tabs of the system where there are some, else in
+/// the order they were opened; the projects of the last run that wait for the user to look at them too
+/// (REL-3). The order of the set of the next run.
+pub fn project_windows(cx: &mut App) -> Vec<ProjectWindow> {
+    let open = project_windows_in_open_order(cx);
+    let windows: Vec<WindowId> = open.iter().map(|shown| shown.window.window_id()).collect();
+    let groups: Vec<_> = open
+        .iter()
+        .map(|shown| (shown.window.window_id(), tabs::group_of(shown.window, cx)))
+        .collect();
+    let group_of = |window| {
+        let found = groups.iter().find(|(id, _)| *id == window);
+        found.and_then(|(_, group)| group.clone())
+    };
+    let ordered = tabs::in_tab_order(&windows, group_of);
+    let mut open = open;
+    let mut sorted = Vec::with_capacity(open.len());
+    for window in ordered {
+        if let Some(at) = open
+            .iter()
+            .position(|shown| shown.window.window_id() == window)
+        {
+            sorted.push(open.remove(at));
+        }
+    }
+    sorted
+}
+
+/// The windows of every open project, in the order they were opened.
+pub(crate) fn project_windows_in_open_order(cx: &App) -> Vec<ProjectWindow> {
+    let Some(projects) = cx.try_global::<Projects>() else {
+        return Vec::new();
+    };
+    let windows = projects.open.iter().map(|open| {
+        let real = open.app().and_then(|app| app.paths.real_root());
+        let real = open.real_root.as_deref().or(real).map(Path::to_owned);
+        ProjectWindow {
+            window: open.window,
+            root: real.unwrap_or_else(|| open.root()),
+            application: open.app().cloned(),
+        }
+    });
+    windows.collect()
+}
+
+/// The roots of every open project as they were opened, the ones that wait too, in the order they were
+/// opened, with their windows: for the titles of the windows.
+pub(crate) fn roots_in_open_order(cx: &App) -> Vec<(AnyWindowHandle, PathBuf)> {
+    let Some(projects) = cx.try_global::<Projects>() else {
+        return Vec::new();
+    };
+    projects
+        .open
+        .iter()
+        .map(|open| (open.window, open.root()))
+        .collect()
+}
+
+/// The open projects that are put together, in the order they were opened.
+pub(crate) fn projects_in_open_order(cx: &App) -> Vec<Application> {
     let Some(projects) = cx.try_global::<Projects>() else {
         return Vec::new();
     };
@@ -290,27 +453,6 @@ pub fn projects(cx: &App) -> Vec<Application> {
         .collect()
 }
 
-/// The windows of the open projects in their order, also of the ones that wait for the user to look at them
-/// (REL-3): the order of the next run.
-pub fn project_windows(cx: &App) -> Vec<ProjectWindow> {
-    let Some(projects) = cx.try_global::<Projects>() else {
-        return Vec::new();
-    };
-    let windows = projects.open.iter().map(|open| {
-        let app = open.app();
-        let root = open.real_root.clone().or_else(|| {
-            let paths = &app?.paths;
-            Some(paths.real_root().unwrap_or(paths.root()).to_owned())
-        });
-        ProjectWindow {
-            window: open.window,
-            root: root.unwrap_or_default(),
-            application: app.cloned(),
-        }
-    });
-    windows.collect()
-}
-
 /// Puts together the project of a window that waits for the user to look at it, as its window does when it
 /// is in front for the first time (REL-3); the project of a window that does not wait as it is.
 pub fn build(window: WindowId, cx: &mut App) -> Option<Application> {
@@ -318,12 +460,47 @@ pub fn build(window: WindowId, cx: &mut App) -> Option<Application> {
         return Some(app);
     }
     let projects = cx.try_global::<Projects>()?;
-    let open = projects
-        .open
-        .iter()
-        .find(|open| open.window.window_id() == window)?;
-    let handle = open.window;
+    let open = projects.open.iter();
+    let handle = open
+        .map(|open| open.window)
+        .find(|handle| handle.window_id() == window)?;
     session::build(handle, cx)
+}
+
+/// The window of the project in front, also of one that waits: the active window if it is the window of a
+/// project; when the application is not the active one, its window of a project nearest to the front.
+pub(crate) fn active_project_window(cx: &App) -> Option<WindowId> {
+    let is_project = |window: WindowId| {
+        let projects = cx.try_global::<Projects>();
+        projects.is_some_and(|projects| {
+            projects
+                .open
+                .iter()
+                .any(|open| open.window.window_id() == window)
+        })
+    };
+    let active = cx.active_window().map(|window| window.window_id());
+    let active = active.filter(|window| is_project(*window));
+    active.or_else(|| {
+        let stack = cx.window_stack()?;
+        let mut stack = stack.iter().map(|window| window.window_id());
+        stack.find(|window| is_project(*window))
+    })
+}
+
+/// The project in front: the one of the active window; when the application is not the active one, the
+/// one of its window that is the nearest to the front; else the one opened last.
+pub fn active_project(cx: &App) -> Option<Application> {
+    let active = cx
+        .active_window()
+        .and_then(|window| project_of(window.window_id(), cx));
+    let front = || {
+        let stack = cx.window_stack()?;
+        stack
+            .iter()
+            .find_map(|window| project_of(window.window_id(), cx))
+    };
+    active.or_else(front).or_else(|| running(cx))
 }
 
 /// The project of a window, if it is the window of a project that is put together.
@@ -339,6 +516,17 @@ pub fn project_of(window: WindowId, cx: &App) -> Option<Application> {
 pub fn running(cx: &App) -> Option<Application> {
     let projects = cx.try_global::<Projects>()?;
     projects.open.iter().rev().find_map(Open::app).cloned()
+}
+
+/// Whether it is the window of an open project, also of one that waits.
+fn is_project_window(window: WindowId, cx: &App) -> bool {
+    let projects = cx.try_global::<Projects>();
+    projects.is_some_and(|projects| {
+        projects
+            .open
+            .iter()
+            .any(|open| open.window.window_id() == window)
+    })
 }
 
 /// Closes the project of the window: asks about its documents that are not saved, as quitting does, and
@@ -362,25 +550,10 @@ pub fn close_project(window: &mut Window, cx: &mut App) {
     ask_before_leaving(&[app.tabs], Leaving::CloseProject, close, window, cx);
 }
 
-/// The close button of a window: closes its project; the last one quits the application, with the same
-/// question as the command (docs/decisions/0016).
+/// The close button of the window of a project, and of its tab: closes the project with the same question as
+/// the command. After the last one the window without a project stays (UI-8, plan of stage 2a, decision 10).
 pub(crate) fn close_button(window: &mut Window, cx: &mut App) {
-    let here = window.window_handle().window_id();
-    let others = project_windows(cx)
-        .iter()
-        .any(|shown| shown.window.window_id() != here);
-    match others && is_project_window(here, cx) {
-        true => close_project(window, cx),
-        false => quit_all(window, cx),
-    }
-}
-
-/// Whether it is the window of an open project, also of one that waits.
-fn is_project_window(window: WindowId, cx: &App) -> bool {
-    let windows = project_windows(cx);
-    windows
-        .iter()
-        .any(|shown| shown.window.window_id() == window)
+    close_project(window, cx);
 }
 
 /// Quitting by the command and by the close button of the last window: the documents of every project
@@ -391,8 +564,17 @@ fn is_project_window(window: WindowId, cx: &App) -> bool {
 /// on macOS does not let it refuse, so there is no question then. The documents that save themselves were
 /// saved when the window lost the focus.
 fn quit_all(window: &mut Window, cx: &mut App) {
-    let tabs: Vec<_> = projects(cx).into_iter().map(|app| app.tabs).collect();
-    let quit: Quit = Rc::new(quit_process);
+    let quit = process(cx).quit;
+    let tabs: Vec<_> = projects_in_open_order(cx)
+        .into_iter()
+        .map(|app| app.tabs)
+        .collect();
+    let quit: Quit = Rc::new(move |cx: &mut App| {
+        cx.global_mut::<Projects>().quitting = true;
+        // The next run opens what is open now (REL-3); GPUI waits for the file when it quits.
+        let _ = session::quitting(cx);
+        quit(cx);
+    });
     // Without the documents there is nothing to save.
     if tabs.is_empty() {
         return quit(cx);
@@ -400,20 +582,27 @@ fn quit_all(window: &mut Window, cx: &mut App) {
     ask_before_leaving(&tabs, Leaving::Quit, quit, window, cx);
 }
 
-/// Ends what is the project's and forgets it; nothing when it is not open.
+/// Ends what is the project's and forgets it; nothing when it is not open. The last one leaves the window
+/// without a project, opened before its own goes: the process is never without a window.
 fn teardown(window: WindowId, cx: &mut App) {
     // How it was left, for when it is opened again (REL-3).
     session::closing(window, cx);
-    let projects = &mut cx.global_mut::<Projects>().open;
+    let projects = cx.global::<Projects>();
     let Some(index) = projects
+        .open
         .iter()
         .position(|open| open.window.window_id() == window)
     else {
         return;
     };
-    let Open { built, window, .. } = projects.remove(index);
+    if projects.open.len() == 1 && !projects.quitting {
+        welcome::open_without_project(cx);
+    }
+    let Open { built, window, .. } = cx.global_mut::<Projects>().open.remove(index);
     let Some(Built { app, runtime }) = built else {
+        // A project that waits has nothing but its window.
         let _ = window.update(cx, |_, window, _| window.remove_window());
+        tabs::retitle(cx);
         return;
     };
     // The programs end on threads of their own; no new one starts.
@@ -428,4 +617,5 @@ fn teardown(window: WindowId, cx: &mut App) {
     }
     // The tasks that wait for something of the project end, the ones that hold what they wait for too.
     runtime.close();
+    tabs::retitle(cx);
 }

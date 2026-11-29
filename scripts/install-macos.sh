@@ -8,15 +8,22 @@
 # of its own. Do not hand the bundle to other people before the license texts of the dependencies and
 # the NOTICE travel with it (docs/decisions/0018).
 #
-# The application has no command that asks for a project yet, and Finder starts an application with no
-# arguments. So the executable of the bundle is a small launcher: started without a directory it asks
-# for one with the folder chooser of the system and gives it to the binary. From a terminal:
+# The executable of the bundle is the binary itself (UI-8, docs/decisions/0040). Started from Finder or the
+# Dock without a directory, it shows the window without a project, with Open Project… and Recent Projects.
+# The bundle says that it opens directories (public.folder, as an alternative to Finder, never the default
+# one): `open -a WebCyclone <directory>`, a directory dropped on its icon in the Dock and "Open With" open a
+# project in the application that runs, or start it with that project. From a terminal, as before:
 #
-#   open -a WebCyclone --args /path/to/project
+#   open -a WebCyclone /path/to/project
 #   /Applications/WebCyclone.app/Contents/MacOS/webcyclone-bin /path/to/project
 #
-# The binary is named webcyclone-bin inside the bundle: the disk of macOS does not tell WebCyclone from
-# webcyclone, so the launcher and the binary cannot have the same name.
+# The binary keeps the name webcyclone-bin inside the bundle, so that the command above still works.
+#
+# For a check beside the installed application, another identifier and name (the system tells applications
+# apart by the identifier):
+#
+#   WEBCYCLONE_BUNDLE_ID=dev.webcyclone.check WEBCYCLONE_BUNDLE_NAME=WebCycloneCheck \
+#       scripts/install-macos.sh /some/directory
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -31,25 +38,15 @@ binary=${CARGO_TARGET_DIR:-target}/release/webcyclone
 version=$("$binary" --version | awk '{print $2}')
 commit=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)
 
+identifier=${WEBCYCLONE_BUNDLE_ID:-dev.webcyclone.app}
+name=${WEBCYCLONE_BUNDLE_NAME:-WebCyclone}
+
 staging=$(mktemp -d)
 trap 'rm -rf "$staging"' EXIT
-bundle=$staging/WebCyclone.app
+bundle=$staging/$name.app
 mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
 cp "$binary" "$bundle/Contents/MacOS/webcyclone-bin"
-
-cat >"$bundle/Contents/MacOS/WebCyclone" <<'LAUNCHER'
-#!/bin/sh
-# The launcher of the bundle: gives the binary a project directory, asking for one when there is none.
-here=$(cd "$(dirname "$0")" && pwd)
-# Older systems pass a process serial number as the first argument.
-case "${1:-}" in -psn_*) shift ;; esac
-if [ "$#" -gt 0 ]; then
-    exec "$here/webcyclone-bin" "$@"
-fi
-project=$(/usr/bin/osascript -e 'POSIX path of (choose folder with prompt "Choose the project directory to open in WebCyclone")' 2>/dev/null) || exit 0
-exec "$here/webcyclone-bin" "$project"
-LAUNCHER
-chmod 755 "$bundle/Contents/MacOS/WebCyclone" "$bundle/Contents/MacOS/webcyclone-bin"
+chmod 755 "$bundle/Contents/MacOS/webcyclone-bin"
 
 cat >"$bundle/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -57,13 +54,28 @@ cat >"$bundle/Contents/Info.plist" <<PLIST
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key>
-    <string>WebCyclone</string>
+    <string>$name</string>
     <key>CFBundleDisplayName</key>
-    <string>WebCyclone</string>
+    <string>$name</string>
     <key>CFBundleIdentifier</key>
-    <string>dev.webcyclone.app</string>
+    <string>$identifier</string>
     <key>CFBundleExecutable</key>
-    <string>WebCyclone</string>
+    <string>webcyclone-bin</string>
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Folder</string>
+            <key>CFBundleTypeRole</key>
+            <string>Editor</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>public.folder</string>
+            </array>
+        </dict>
+    </array>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -86,9 +98,9 @@ PLIST
 
 /usr/bin/codesign --force --deep --sign - "$bundle" 2>&1
 
-app=$destination/WebCyclone.app
+app=$destination/$name.app
 if [ -e "$app" ]; then
     rm -rf "$app"
 fi
 cp -R "$bundle" "$app"
-echo "installed $app: WebCyclone $version ($commit)"
+echo "installed $app: $name $version ($commit), $identifier"

@@ -24,8 +24,8 @@ use gpui_kit::{
 };
 use tempfile::TempDir;
 use webcyclone_app::{
-    Application, Opened, QUIT, Reports, Startup, close_project, launch, open_project, project_of,
-    project_windows, running,
+    Application, Launching, Opened, QUIT, Reports, Startup, close_project, launch, launch_any,
+    open_project, project_of, project_windows, running,
 };
 use webcyclone_builtin_lsp as lsp;
 use webcyclone_core::{
@@ -213,29 +213,26 @@ impl Launched {
     /// what the last run left open (REL-3). The one in front is the project of the result; the files of the
     /// projects belong to the runs before it, which have to be there as long as it is.
     fn restart(&self, cx: &TestAppContext) -> Self {
-        fn another(this: &Startup, project: PathBuf) -> Startup {
-            Startup {
-                fetch: Arc::new(NoNetwork),
-                open_file: Rc::new(|_, _, _| {}),
-                ..this.of_the_same_user(project)
-            }
-        }
         let heard = Heard::default();
         HEARD.with(|slot| *slot.borrow_mut() = heard.clone());
         let nowhere = tempfile::tempdir().unwrap();
-        let startup = Startup {
+        let config = self.config.clone();
+        let launching = Launching {
+            project: None,
+            from_the_system: Vec::new(),
             paths: Ok(Paths::new(&self.config)),
-            fetch: Arc::new(NoNetwork),
-            watch_the_disk: true,
-            open_file: Rc::new(|_, _, _| {}),
-            register_plugins: register,
-            named: false,
-            another,
-            ..Startup::new(nowhere.path().to_owned())
+            opening: Rc::new(move |project| Startup {
+                paths: Ok(Paths::new(&config)),
+                fetch: Arc::new(NoNetwork),
+                watch_the_disk: true,
+                open_file: Rc::new(|_, _, _| {}),
+                register_plugins: register,
+                ..Startup::new(project)
+            }),
         };
         let cx = cx.new_app();
         cx.executor().allow_parking();
-        cx.update(|cx| launch(startup, Reports::default(), |_| {}, cx));
+        cx.update(|cx| launch_any(launching, Reports::default(), |_| {}, cx));
         cx.run_until_parked();
         let front = cx.read(|cx| running(cx).expect("the application runs"));
         let root = front.paths.root().to_owned();
@@ -255,7 +252,7 @@ impl Launched {
 
     /// The window of an open project of this run, also of one that waits to be shown.
     fn window_of(&self, root: &std::path::Path) -> AnyWindowHandle {
-        let windows = self.read(project_windows);
+        let windows = self.cx.borrow().update(project_windows);
         let shown = windows.into_iter().find(|shown| shown.root == root);
         shown.expect("the project is open").window
     }
@@ -570,7 +567,7 @@ fn rel3_nav4_after_a_restart_a_reopened_tab_goes_to_the_declaration_and_a_waitin
     let restarted = first.restart(cx);
     assert_eq!(restarted.root, second.root, "the one in front in front");
     let waiting = restarted.window_of(&first.root);
-    let built: Vec<bool> = restarted.read(|cx| {
+    let built: Vec<bool> = restarted.cx.borrow().update(|cx| {
         let windows = project_windows(cx);
         windows
             .iter()

@@ -57,7 +57,7 @@ pub use places::PlaceState;
 pub const MAIN_WINDOW_ID: &str = "main-window";
 
 /// The size of a new window.
-pub const INITIAL_SIZE: Size<Pixels> = size(px(1440.), px(900.));
+const INITIAL_SIZE: Size<Pixels> = size(px(1440.), px(900.));
 const SIDE_DOCK_SIZE: Pixels = px(280.);
 const BOTTOM_DOCK_SIZE: Pixels = px(200.);
 const PALETTE_WIDTH: Pixels = px(640.);
@@ -560,13 +560,13 @@ impl MainWindow {
     }
 
     /// The palette of this kind, if it is the open one.
-    pub(crate) fn palette<V: 'static>(&self) -> Option<Entity<V>> {
+    pub fn palette<V: 'static>(&self) -> Option<Entity<V>> {
         self.palette.clone()?.downcast::<V>().ok()
     }
 
     /// Opens a palette over the window and gives it the focus. Close the one that is open first, and look
     /// at where the focus was before.
-    pub(crate) fn open_palette<V: Render + Focusable>(
+    pub fn open_palette<V: Render + Focusable>(
         &mut self,
         palette: Entity<V>,
         width: Pixels,
@@ -598,7 +598,7 @@ impl MainWindow {
 
     /// Closes the palette, if one is open, and gives the focus back. Whatever moves the focus calls it:
     /// the rest of the window cannot be used under the palette.
-    pub(crate) fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.palette.take().is_some() {
             window.close_dialog(cx);
         }
@@ -1001,17 +1001,9 @@ fn ignore_right_clicks() -> impl IntoElement {
     .size_0()
 }
 
-/// Opens a window for `project`. Call after [`init`](crate::init).
+/// Opens a window for `project` with `options`, such as [`main_window_options`] gives with the title of the
+/// project (UI-8). Call after [`init`](crate::init).
 pub fn open_main_window(
-    project: PathBuf,
-    services: MainWindowServices,
-    cx: &mut App,
-) -> Result<(AnyWindowHandle, Entity<MainWindow>)> {
-    open_main_window_with(project, services, window_options(cx), cx)
-}
-
-/// The same in a window with these options: its title and its place are the application's (UI-8, REL-3).
-pub fn open_main_window_with(
     project: PathBuf,
     services: MainWindowServices,
     options: WindowOptions,
@@ -1039,7 +1031,9 @@ pub fn main_window_in(
     })
 }
 
-fn window_options(cx: &App) -> WindowOptions {
+/// What a main window opens with: its size in the middle of the screen, the id of the application, the title
+/// of the product.
+pub fn main_window_options(cx: &App) -> WindowOptions {
     let bounds = Bounds::centered(None, INITIAL_SIZE, cx);
     WindowOptions {
         app_id: Some(webcyclone_core::APP_ID.into()),
@@ -1057,12 +1051,12 @@ mod tests {
     // Explicit imports: a glob of `gpui_kit` would shadow Rust's `#[test]`.
     use gpui_kit::{TestAppContext, WindowBounds, px, size};
 
-    use super::window_options;
+    use super::main_window_options;
 
     /// QA-4: the title comes from the string resources; the id is the product's one.
     #[gpui_kit::test]
     fn main_window_options_carry_the_title_the_size_and_the_app_id(cx: &mut TestAppContext) {
-        let options = cx.update(|cx| window_options(cx));
+        let options = cx.update(|cx| main_window_options(cx));
 
         let titlebar = options.titlebar.expect("the window has a title bar");
         assert_eq!(titlebar.title.as_deref(), Some("WebCyclone"));

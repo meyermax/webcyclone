@@ -2,6 +2,8 @@
 //! current tab, the tool windows and their sizes, the place of the window; the projects behind the one in
 //! front are put together when they are looked at; quitting and closing.
 
+use std::path::PathBuf;
+
 use gpui_kit::{TestAppContext, WindowBounds, point, px, size};
 use webcyclone_core::api::{text::Position, tool_windows::Location};
 use webcyclone_editor::TOGGLE_PROBLEMS;
@@ -157,7 +159,7 @@ fn rel3_three_projects_open_again_and_only_the_one_in_front_is_put_together(
     assert_eq!(second.built(), [false, true, false]);
     assert_eq!(second.active(), Some(roots[1].clone()));
     assert_eq!(
-        second.cx.read(|cx| webcyclone_app::projects(cx).len()),
+        second.cx.update(|cx| webcyclone_app::projects(cx).len()),
         1,
         "one set of parts"
     );
@@ -390,10 +392,11 @@ fn rel3_with_the_setting_off_only_a_project_opened_again_is_as_it_was_left(
     let third = user.launch(None, cx);
     assert_eq!(
         third.roots(),
-        [user.current().to_owned()],
+        Vec::<PathBuf>::new(),
         "nothing of the last run"
     );
-    third.quit(&third.app(user.current()));
+    assert!(third.welcome().is_some(), "the window without a project");
+    third.quit_without_project();
 
     let fourth = user.launch(Some(&a.root), cx);
     assert_eq!(fourth.roots(), vec![a.root.clone()]);
@@ -406,18 +409,20 @@ fn rel3_with_the_setting_off_only_a_project_opened_again_is_as_it_was_left(
     );
 }
 
-/// REL-3: without a set and without a directory the start opens the current directory, as before.
+/// REL-3, UI-8: without a set and without a directory the start opens the window without a project, not the
+/// current directory; the file is written when the application quits.
 #[gpui_kit::test]
-fn rel3_without_a_set_the_current_directory_opens(cx: &mut TestAppContext) {
+fn rel3_ui8_without_a_set_the_window_without_a_project_opens(cx: &mut TestAppContext) {
     let user = User::new();
     let run = user.launch(None, cx);
-    assert_eq!(run.roots(), [user.current().to_owned()]);
-    assert_eq!(run.built(), [true]);
+    assert_eq!(run.roots(), Vec::<PathBuf>::new());
+    let welcome = run.welcome().expect("the window without a project");
+    assert_eq!(run.cx.read(|cx| cx.windows()), [welcome]);
     assert!(
         !user.session().exists(),
         "nothing written before something changes"
     );
-    run.quit(&run.app(user.current()));
+    run.quit_without_project();
     assert!(user.session().exists(), "written when it quits");
 }
 

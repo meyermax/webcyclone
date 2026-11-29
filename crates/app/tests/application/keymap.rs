@@ -16,7 +16,24 @@ use crate::support::{HAS_THEMES, HAS_TREE, Profile, TOGGLE_THEME, TOGGLE_TREE};
 const PLATFORMS: [Platform; 3] = [Platform::Macos, Platform::Windows, Platform::Linux];
 
 /// Actions without a shortcut by default, and why.
-const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 24] = [
+const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 27] = [
+    // The projects (step 2 of stage 2a, docs/decisions/0040).
+    (
+        "app.open-project",
+        &[Platform::Windows, Platform::Linux],
+        "the source has Open… there without a shortcut (file.openProject); the window without a project \
+         has a button",
+    ),
+    (
+        "app.recent-projects",
+        &PLATFORMS,
+        "the source has no shortcut for the recent projects; the window without a project has a button",
+    ),
+    (
+        "app.close-project",
+        &PLATFORMS,
+        "the source has no shortcut for Close Project; the close button of the window does it",
+    ),
     (
         "ui.open-keymap-file",
         &PLATFORMS,

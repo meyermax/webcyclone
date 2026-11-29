@@ -1,11 +1,9 @@
 //! Pictures of the real window of the application, which starts the way `webcyclone` does
-//! (`webcyclone_app::gpui_application` and `launch`, with the icons): a script of keys and pictures.
+//! (`webcyclone_app::gpui_application` and `launch_any`, with the icons): a script of keys and pictures.
 //!
 //!   cargo run -p webcyclone-app --example window_pictures -- <script> <project> <configuration> <pictures>
 //!
-//! The configuration directory is the one of the user (`settings.toml` chooses the theme, for example), and
-//! it keeps the projects that were open (REL-3): `<project>` `-` starts without a directory, as from
-//! Finder, and opens them again. With
+//! The configuration directory is the one of the user (`settings.toml` chooses the theme, for example). With
 //! `WEBCYCLONE_TYPESCRIPT=<package of @typescript/native-preview for this platform>` the project gets that
 //! server in `node_modules` and is trusted, as the tests with the real server do. `sh
 //! scripts/window-pictures.sh` takes the pictures of the stage in both themes.
@@ -15,6 +13,9 @@
 //! frame of the renderer of GPUI instead, and the line says so: `PICTURE <file> window` or
 //! `PICTURE <file> renderer`.
 //!
+//! The keys, the commands and the pictures go to the window in front: the one of the project in front (UI-8),
+//! else the window without a project.
+//!
 //! The script: one step a line, `#` begins a comment.
 //!
 //! | Step | What it does |
@@ -22,20 +23,19 @@
 //! | `wait <ms>` | waits |
 //! | `wait-for-status <text>` | waits, up to 60 s, until an item of the status bar has the text |
 //! | `open <path> [<line>:<column>]` | opens a file of the project, the place from 1, and waits until it is the active one |
-//! | `command <id>` | runs a command of the registry, as Find Action does |
+//! | `command <id>` | runs a command of the registry in the window in front, as Find Action does |
+//! | `open-project <path>` | opens another directory as a project, as Open Project… does, and waits for it; a relative path is in the first project |
+//! | `windows` | prints the windows of the process: their numbers and titles, the one in front first |
 //! | `press <keys> …` | presses keys one after another, as the keymap writes them |
 //! | `type <text>` | types the text, a key a character |
 //! | `tap <modifier>` | presses a modifier twice, as for `shift shift` |
 //! | `pointer-away` | moves the pointer of GPUI to the bottom right: a palette selects the row under it |
 //! | `right-click <x> <y>` | clicks with the right button there, in pixels of the window |
-//! | `picture <name>` | takes `<pictures>/<name><suffix>.png`, the suffix from `WINDOW_PICTURES_SUFFIX` |
-//! | `picture-behind <name>` | the same of the window behind the others, on the screen only |
-//! | `project <directory>` | opens another project, as Open Project does; the next steps are in it |
-//! | `activate <directory>` | brings the window of an open project to the front; the next steps are in it |
+//! | `picture <name>` | takes `<pictures>/<name><suffix>.png` of the window in front, the suffix from `WINDOW_PICTURES_SUFFIX` |
+//! | `picture-each <name>` | takes `<pictures>/<name>-<n><suffix>.png` of each window, the one in front first |
+//! | `activate <directory>` | brings the window of an open project to the front, also of one that waits (REL-3) |
 //! | `quit` | quits |
 //! | `kill` | ends the process with SIGKILL, as a crash does: nothing is written when it ends |
-//!
-//! A picture is of the frontmost of the biggest windows of this process.
 
 use std::{
     path::{Path, PathBuf},
@@ -48,11 +48,9 @@ use gpui_kit::{
     Modifiers, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     point, px,
 };
-use std::cell::RefCell;
-
 use webcyclone_app::{
-    Application, Opened, Reports, Startup, gpui_application, launch, open_project, project_of,
-    project_windows, running,
+    Launching, Reports, Startup, active_project, gpui_application, launch_any, open_directory,
+    project_windows, projects, welcome_window,
 };
 use webcyclone_core::{
     Paths,
@@ -73,22 +71,26 @@ fn main() {
     if let Ok(package) = std::env::var("WEBCYCLONE_TYPESCRIPT") {
         put_typescript(&project, &config, Path::new(&package));
     }
-    // Without a directory: the projects of the last run, else the current one.
-    let named = project != Path::new("-");
-    let project = if named { project } else { PathBuf::from(".") };
-    let startup = Startup {
-        paths: Ok(Paths::new(&config)),
-        named,
-        ..Startup::new(project)
+    // `-`: started without a directory, as from Finder; the projects of the last run open (REL-3).
+    let named = (project != Path::new("-")).then_some(project);
+    let paths = Ok(Paths::new(&config));
+    let launching = Launching {
+        project: named,
+        from_the_system: Vec::new(),
+        paths: paths.clone(),
+        opening: std::rc::Rc::new(move |project| Startup {
+            paths: paths.clone(),
+            ..Startup::new(project)
+        }),
     };
-    CONFIG.with(|known| *known.borrow_mut() = Some(config.clone()));
     gpui_application().run(move |cx| {
-        launch(startup, Reports::default(), App::quit, cx);
+        launch_any(launching, Reports::default(), App::quit, cx);
         let steps: Vec<String> = script.lines().map(str::to_owned).collect();
         cx.spawn(async move |cx| {
-            // The projects open once the file of the last run is read, in the background.
+            // The windows open once the file of the last run is read, in the background.
             let deadline = Instant::now() + Duration::from_secs(30);
-            while cx.update(|cx| running(cx).is_none()) && Instant::now() < deadline {
+            let started = |cx: &mut App| !projects(cx).is_empty() || welcome_window(cx).is_some();
+            while !cx.update(started) && Instant::now() < deadline {
                 cx.background_executor()
                     .timer(Duration::from_millis(20))
                     .await;
@@ -135,22 +137,6 @@ fn put_typescript(project: &Path, config: &Path, package: &Path) {
     std::fs::write(config.join("trusted-projects.toml"), text).unwrap();
 }
 
-thread_local! {
-    /// The directory of the files of the user.
-    static CONFIG: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
-    /// The window of the project the steps are in, once a step chose one.
-    static TARGET: RefCell<Option<gpui_kit::AnyWindowHandle>> = const { RefCell::new(None) };
-}
-
-/// The project the steps are in: the one a step chose, else the last one opened.
-fn target(cx: &App) -> Option<Application> {
-    let chosen = TARGET.with(|target| *target.borrow());
-    match chosen {
-        Some(window) => project_of(window.window_id(), cx),
-        None => running(cx),
-    }
-}
-
 async fn do_step(step: &str, pictures: &Path, cx: &mut AsyncApp) {
     let (verb, rest) = step.split_once(' ').unwrap_or((step, ""));
     let executor = cx.background_executor().clone();
@@ -161,7 +147,7 @@ async fn do_step(step: &str, pictures: &Path, cx: &mut AsyncApp) {
             let deadline = Instant::now() + Duration::from_secs(60);
             while Instant::now() < deadline {
                 let found = cx.update(|cx| {
-                    let app = target(cx).expect("the application runs");
+                    let app = active_project(cx).expect("a project is open");
                     let items = app.services.status_items.items("en");
                     items.iter().any(|item| item.text.contains(rest))
                 });
@@ -186,7 +172,7 @@ async fn do_step(step: &str, pictures: &Path, cx: &mut AsyncApp) {
             let deadline = Instant::now() + Duration::from_secs(10);
             while Instant::now() < deadline {
                 let active = cx.update(|cx| {
-                    let app = target(cx).expect("the application runs");
+                    let app = active_project(cx).expect("a project is open");
                     app.documents.active().map(|active| active.path)
                 });
                 if active.as_deref() == Some(path) {
@@ -196,7 +182,32 @@ async fn do_step(step: &str, pictures: &Path, cx: &mut AsyncApp) {
             }
             timer(300).await;
         }
-        "command" => run_command(rest, Vec::new(), cx),
+        "command" => {
+            let id = rest.to_owned();
+            in_window(cx, |window, cx| {
+                let action = webcyclone_ui::commands::RunCommand::new(id);
+                window.dispatch_action(Box::new(action), cx);
+            });
+        }
+        "open-project" => {
+            let first = cx.update(|cx| projects(cx).first().map(|app| app.paths.root().to_owned()));
+            let directory = match first {
+                Some(first) => first.join(rest),
+                None => PathBuf::from(rest),
+            };
+            let before = cx.update(|cx| projects(cx).len());
+            cx.update(|cx| open_directory(directory, cx));
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while Instant::now() < deadline && cx.update(|cx| projects(cx).len()) == before {
+                timer(50).await;
+            }
+            timer(500).await;
+        }
+        "windows" => {
+            for (number, title) in window_numbers() {
+                println!("WINDOW {number} {title}");
+            }
+        }
         "press" => {
             for keys in rest.split(' ') {
                 press(keys, cx);
@@ -264,27 +275,28 @@ async fn do_step(step: &str, pictures: &Path, cx: &mut AsyncApp) {
                 window.dispatch_event(up.to_platform_input(), cx);
             });
         }
-        "picture" | "picture-behind" => {
+        "picture-each" => {
             let suffix = std::env::var("WINDOW_PICTURES_SUFFIX").unwrap_or_default();
-            let file = pictures.join(format!("{rest}{suffix}.png"));
-            picture(&file, verb == "picture-behind", cx).await;
-        }
-        "project" => {
-            let config = CONFIG
-                .with(|config| config.borrow().clone())
-                .expect("the configuration");
-            let startup = Startup {
-                paths: Ok(Paths::new(&config)),
-                ..Startup::new(PathBuf::from(rest))
-            };
-            let opening = cx.update(|cx| open_project(startup, cx));
-            match opening.await {
-                Ok(Opened::New(app) | Opened::AlreadyOpen(app)) => {
-                    TARGET.with(|target| *target.borrow_mut() = Some(app.window));
+            cx.background_executor()
+                .timer(Duration::from_millis(300))
+                .await;
+            for (index, (number, title)) in window_numbers().into_iter().enumerate() {
+                let file = pictures.join(format!("{rest}-{}{suffix}.png", index + 1));
+                let taken = Command::new("screencapture")
+                    .args(["-x", "-o", "-l", &number])
+                    .arg(&file)
+                    .status();
+                match taken {
+                    Ok(status) if status.success() => {
+                        println!("PICTURE {} window {title}", file.display());
+                    }
+                    _ => println!("NO PICTURE {}", file.display()),
                 }
-                Err(error) => println!("NOT OPENED {rest}: {error:#}"),
             }
-            timer(500).await;
+        }
+        "picture" => {
+            let suffix = std::env::var("WINDOW_PICTURES_SUFFIX").unwrap_or_default();
+            picture(&pictures.join(format!("{rest}{suffix}.png")), cx).await;
         }
         "activate" => {
             let root = Path::new(rest).canonicalize().expect("a directory");
@@ -293,13 +305,13 @@ async fn do_step(step: &str, pictures: &Path, cx: &mut AsyncApp) {
                 let shown = windows.into_iter().find(|shown| shown.root == root);
                 shown.map(|shown| shown.window)
             });
-            let Some(window) = window else {
-                println!("NOT OPEN {rest}");
-                return;
-            };
-            let _ = cx.update_window(window, |_, window, _| window.activate_window());
-            TARGET.with(|target| *target.borrow_mut() = Some(window));
-            timer(800).await;
+            match window {
+                Some(window) => {
+                    let _ = cx.update_window(window, |_, window, _| window.activate_window());
+                    timer(800).await;
+                }
+                None => println!("NOT OPEN {rest}"),
+            }
         }
         "quit" => {
             cx.update(|cx| cx.quit());
@@ -314,7 +326,7 @@ async fn do_step(step: &str, pictures: &Path, cx: &mut AsyncApp) {
 
 fn run_command(id: &str, arguments: Vec<Argument>, cx: &mut AsyncApp) {
     let done = cx.update(|cx| {
-        let app = target(cx).expect("the application runs");
+        let app = active_project(cx).expect("a project is open");
         app.runner.execute(id.into(), arguments)
     });
     if let Err(error) = done {
@@ -322,8 +334,18 @@ fn run_command(id: &str, arguments: Vec<Argument>, cx: &mut AsyncApp) {
     }
 }
 
+/// The window in front: the one of the project in front, else the window without a project.
+fn front(cx: &mut AsyncApp) -> gpui_kit::AnyWindowHandle {
+    cx.update(|cx| {
+        let project = active_project(cx).map(|app| app.window);
+        project
+            .or_else(|| welcome_window(cx))
+            .expect("a window is open")
+    })
+}
+
 fn in_window(cx: &mut AsyncApp, update: impl FnOnce(&mut gpui_kit::Window, &mut App)) {
-    let window = cx.update(|cx| target(cx).expect("the application runs").window);
+    let window = front(cx);
     let _ = cx.update_window(window, |_, window, cx| update(window, cx));
 }
 
@@ -360,14 +382,13 @@ fn type_character(character: char, cx: &mut AsyncApp) {
 }
 
 /// The picture of the window on the screen, else the frame of the renderer.
-/// `behind`: the backmost of the biggest windows, such as one of a project that waits to be shown.
-async fn picture(file: &Path, behind: bool, cx: &mut AsyncApp) {
+async fn picture(file: &Path, cx: &mut AsyncApp) {
     // The frame with the last changes is drawn.
     cx.background_executor()
         .timer(Duration::from_millis(300))
         .await;
     let _ = std::fs::remove_file(file);
-    if let Some(id) = window_number(behind) {
+    if let Some(id) = window_number() {
         let taken = Command::new("screencapture")
             .args(["-x", "-o", "-l", &id])
             .arg(file)
@@ -378,14 +399,8 @@ async fn picture(file: &Path, behind: bool, cx: &mut AsyncApp) {
             return;
         }
     }
-    if behind {
-        println!("NO PICTURE {}: no window on the screen", file.display());
-        return;
-    }
-    let frame = cx.update(|cx| {
-        let window = target(cx).expect("the application runs").window;
-        cx.update_window(window, |_, window, _| window.render_to_image())
-    });
+    let window = front(cx);
+    let frame = cx.update(|cx| cx.update_window(window, |_, window, _| window.render_to_image()));
     match frame {
         Ok(Ok(image)) => {
             image.save(file).expect("the picture is written");
@@ -395,27 +410,40 @@ async fn picture(file: &Path, behind: bool, cx: &mut AsyncApp) {
     }
 }
 
-/// The number of the biggest window of this process on the screen, by `CGWindowListCopyWindowInfo`.
-fn window_number(behind: bool) -> Option<String> {
+/// The number of the window of this process in front on the screen, by `CGWindowListCopyWindowInfo`, which
+/// lists them from the front.
+fn window_number() -> Option<String> {
+    let (number, _) = window_numbers().into_iter().next()?;
+    Some(number)
+}
+
+/// The numbers and titles of the windows of this process on the screen, the one in front first.
+fn window_numbers() -> Vec<(String, String)> {
     let script = format!(
         "ObjC.import('CoreGraphics');\
          var list = ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, 0));\
-         var best = null, area = 0;\
+         var found = [];\
          for (var i = 0; i < list.count; i++) {{\
            var w = list.objectAtIndex(i);\
            if (w.objectForKey('kCGWindowOwnerPID').js != {pid} || w.objectForKey('kCGWindowLayer').js != 0) continue;\
-           var b = w.objectForKey('kCGWindowBounds');\
-           var a = b.objectForKey('Width').js * b.objectForKey('Height').js;\
-           if (a > area || ({behind} && a == area)) {{ area = a; best = w.objectForKey('kCGWindowNumber').js; }}\
+           var name = w.objectForKey('kCGWindowName');\
+           found.push(String(w.objectForKey('kCGWindowNumber').js) + ' ' + (name ? name.js : ''));\
          }}\
-         best === null ? '' : String(best);",
-        pid = std::process::id(),
-        behind = behind
+         found.join('\\n');",
+        pid = std::process::id()
     );
-    let found = Command::new("osascript")
+    let Ok(found) = Command::new("osascript")
         .args(["-l", "JavaScript", "-e", &script])
         .output()
-        .ok()?;
-    let number = String::from_utf8_lossy(&found.stdout).trim().to_owned();
-    (!number.is_empty()).then_some(number)
+    else {
+        return Vec::new();
+    };
+    let text = String::from_utf8_lossy(&found.stdout).into_owned();
+    let lines = text.lines().filter(|line| !line.trim().is_empty());
+    lines
+        .map(|line| match line.split_once(' ') {
+            Some((number, title)) => (number.to_owned(), title.to_owned()),
+            None => (line.to_owned(), String::new()),
+        })
+        .collect()
 }

@@ -28,15 +28,19 @@ use gpui_kit::{
 use webcyclone_core::{Paths, api::errors::ApiError};
 use webcyclone_editor::EditorTabs;
 
+pub(crate) use file::WindowPlace;
 pub use waiting::WAITING_ID;
 
 use self::{
-    file::{ProjectState, Read, Saved, WindowPlace},
+    file::{ProjectState, Read, Saved},
     waiting::Waiting,
 };
 use crate::{
+    active_project,
     application::{Application, Startup, open_now},
-    projects::{self, WindowFor},
+    open,
+    projects::{self, WindowFor, process},
+    tabs, welcome,
 };
 
 /// The setting that decides whether the start opens the projects of the last run (decision 11 of the plan).
@@ -47,18 +51,35 @@ pub const REOPEN_PROJECTS: &str = "app.reopen-projects";
 /// a crash, and the look itself is a few reads of memory.
 pub(crate) const INTERVAL: Duration = Duration::from_secs(2);
 
+/// The directories named at the start (UI-8): they open in front of the projects of the last run.
+#[derive(Default)]
+pub(crate) struct Named {
+    /// The directory of the command line: opened as a project whatever is there, as before.
+    pub command_line: Option<PathBuf>,
+    /// What the system sent before the application finished launching: only a directory opens.
+    pub from_the_system: Vec<PathBuf>,
+    /// What the system sent that is not a file: the user is told.
+    pub refused: Vec<ApiError>,
+}
+
 /// What [`restore`] opened.
 pub(crate) enum Restored {
-    /// The project in front, the others of the last run behind it; or why the one in front could not be
-    /// opened (`start`).
+    /// The project in front, the others behind it; or why the one in front could not be opened (`start`).
     Opened(Box<Result<Application>>),
     /// Nothing: no directory was named, and no project of the last run is opened.
-    Nothing(Startup),
+    Nothing,
 }
 
 struct Session(Rc<RefCell<Inner>>);
 
 impl Global for Session {}
+
+/// What the user is to be told in the first project that opens, or in the window without a project: what
+/// of the last run and of the named directories is not opened. Also when the run keeps no file.
+#[derive(Default)]
+struct Untold(Vec<ApiError>);
+
+impl Global for Untold {}
 
 struct Inner {
     file: PathBuf,
@@ -72,8 +93,6 @@ struct Inner {
     places: HashMap<WindowId, WindowPlace>,
     /// The window of a project that was in front last.
     active: Option<WindowId>,
-    /// What the user is to be told in the first project that opens: what of the last run is not opened.
-    untold: Vec<ApiError>,
     /// The application quits: what is open now is what the next run opens.
     is_frozen: bool,
     /// What was written last, not to write the same again.
@@ -102,22 +121,31 @@ fn session(cx: &App) -> Option<Rc<RefCell<Inner>>> {
     cx.try_global::<Session>().map(|session| session.0.clone())
 }
 
-/// Opens what the last run left open, as the start does it (decisions 5–7 of the plan): without a named
-/// directory the projects of the last run in their order, the one that was in front in front; with one the
-/// same, and the directory too, in front, unless it is one of them, which is then the one in front. The one
-/// in front is put together at once, the others when they are first looked at. With `app.reopen-projects`
-/// off in the settings of the user nothing of the last run is opened but how a project that is opened was
-/// left. The file and the disk are read in the background (AR-4).
+/// Opens what the last run left open and what the start names, as the start does it (decisions 5–7 of the
+/// plan): the projects of the last run in their order, the one that was in front in front; the named
+/// directories after them, or where they were if they are among them, and the last one in front. The one in
+/// front and the named ones are put together at once, the others when they are first looked at. With
+/// `app.reopen-projects` off in the settings of the user nothing of the last run is opened but how a project
+/// that is opened was left. The file and the disk are read in the background (AR-4). The process is
+/// started: its files of the user and the way it starts a project are the ones of the projects.
 ///
 /// `remember`: whether this run keeps the file at all; a run that measures itself does not
 /// (`--benchmark`), so that one measurement does not depend on another.
-pub(crate) fn restore(startup: Startup, remember: bool, cx: &mut App) -> Task<Restored> {
-    let paths = startup.paths.as_ref().ok().cloned();
-    let named = startup.named.then(|| startup.project.clone());
-    let looking = cx.background_spawn(async move { Found::look(paths, named, remember) });
+pub(crate) fn restore(named: Named, remember: bool, cx: &mut App) -> Task<Restored> {
+    let paths = process(cx).user;
+    let Named {
+        command_line,
+        from_the_system,
+        refused,
+    } = named;
+    cx.default_global::<Untold>().0.extend(refused);
+    let looking =
+        cx.background_spawn(
+            async move { Found::look(paths, command_line, from_the_system, remember) },
+        );
     cx.spawn(async move |cx| {
         let found = looking.await;
-        cx.update(|cx| open_found(startup, found, cx))
+        cx.update(|cx| open_found(found, cx))
     })
 }
 
@@ -127,23 +155,45 @@ struct Found {
     read: Read,
     /// What `app.reopen-projects` of the user says.
     reopens: bool,
-    /// The real path of the named directory.
-    named: Option<PathBuf>,
+    /// The named directories as given, each with its real path, in their order.
+    named: Vec<(PathBuf, PathBuf)>,
     /// The projects of the last run that are there, by their real roots, in their order; the ones that are
     /// not.
     there: Vec<PathBuf>,
     gone: Vec<PathBuf>,
+    /// The directories of the system that are not opened, and why.
+    refused: Vec<ApiError>,
 }
 
 impl Found {
-    fn look(paths: Option<Paths>, named: Option<PathBuf>, remember: bool) -> Self {
+    fn look(
+        paths: Option<Paths>,
+        command_line: Option<PathBuf>,
+        from_the_system: Vec<PathBuf>,
+        remember: bool,
+    ) -> Self {
         let file = paths.as_ref().filter(|_| remember);
         let file = file.map(|paths| paths.data_dir().join(file::FILE));
         let read = file.as_deref().map_or(Read::Nothing, file::read);
         let reopens = paths
             .as_ref()
             .is_none_or(|paths| reopens(&paths.settings()));
-        let named = named.map(|named| projects::real_path(&named));
+        let mut named = Vec::new();
+        if let Some(directory) = command_line {
+            let real = projects::real_path(&directory);
+            named.push((directory, real));
+        }
+        let mut refused = Vec::new();
+        for directory in from_the_system {
+            match std::fs::metadata(&directory) {
+                Ok(found) if found.is_dir() => {
+                    let real = projects::real_path(&directory);
+                    named.push((directory, real));
+                }
+                Ok(_) => refused.push(open::not_opened(&directory, None)),
+                Err(error) => refused.push(open::not_opened(&directory, Some(error))),
+            }
+        }
         let (mut there, mut gone) = (Vec::new(), Vec::new());
         if let (Read::Saved(saved), true) = (&read, reopens) {
             for root in &saved.open {
@@ -161,6 +211,7 @@ impl Found {
             named,
             there,
             gone,
+            refused,
         }
     }
 }
@@ -179,7 +230,15 @@ fn reopens(settings: &Path) -> bool {
     value.and_then(toml::Value::as_bool).unwrap_or(true)
 }
 
-fn open_found(startup: Startup, found: Found, cx: &mut App) -> Restored {
+/// How a project opens at the start: a project of the last run waits, or is the one in front; a named
+/// directory is put together, and the user opened it.
+enum Role {
+    Waits,
+    InFront,
+    Named(PathBuf),
+}
+
+fn open_found(found: Found, cx: &mut App) -> Restored {
     let Found {
         file,
         read,
@@ -187,8 +246,9 @@ fn open_found(startup: Startup, found: Found, cx: &mut App) -> Restored {
         named,
         there,
         gone,
+        refused,
     } = found;
-    let mut untold = Vec::new();
+    let mut untold = refused;
     let mut saved = Saved::default();
     let mut keeps_file = false;
     let shown = file.as_deref().unwrap_or(Path::new(file::FILE));
@@ -205,6 +265,7 @@ fn open_found(startup: Startup, found: Found, cx: &mut App) -> Restored {
     for error in &untold {
         eprintln!("webcyclone: {}: {}", error.place, error.message);
     }
+    cx.default_global::<Untold>().0.extend(untold);
     if let Some(file) = file {
         install(
             Inner {
@@ -214,7 +275,6 @@ fn open_found(startup: Startup, found: Found, cx: &mut App) -> Restored {
                 waiting: HashMap::new(),
                 places: HashMap::new(),
                 active: None,
-                untold,
                 is_frozen: false,
                 written: None,
                 writes: Writes::default(),
@@ -223,26 +283,34 @@ fn open_found(startup: Startup, found: Found, cx: &mut App) -> Restored {
         );
     }
 
-    // The projects to open in their order, and the one in front.
-    let mut roots = match reopens {
-        true => there,
+    // The projects to open in their order, each with what it is at the start.
+    let mut roots: Vec<(PathBuf, Role)> = match reopens {
+        true => there.into_iter().map(|root| (root, Role::Waits)).collect(),
         false => Vec::new(),
     };
-    let front = match &named {
-        Some(named) => {
-            if !roots.contains(named) {
-                roots.push(named.clone());
-            }
-            named.clone()
+    // A directory named twice opens once.
+    for (given, real) in named {
+        match roots.iter_mut().find(|(root, _)| *root == real) {
+            Some((_, role)) => *role = Role::Named(given),
+            None => roots.push((real, Role::Named(given))),
         }
+    }
+    let last_named = roots
+        .iter()
+        .rposition(|(_, role)| matches!(role, Role::Named(_)));
+    let front = match last_named {
+        Some(front) => front,
         None => {
             let active = saved.active.as_ref().and_then(|active| {
                 let real = active.canonicalize().unwrap_or_else(|_| active.clone());
-                roots.iter().find(|root| **root == real).cloned()
+                roots.iter().position(|(root, _)| *root == real)
             });
-            match active.or_else(|| roots.first().cloned()) {
-                Some(front) => front,
-                None => return Restored::Nothing(startup),
+            match active.or_else(|| (!roots.is_empty()).then_some(0)) {
+                Some(front) => {
+                    roots[front].1 = Role::InFront;
+                    front
+                }
+                None => return Restored::Nothing,
             }
         }
     };
@@ -252,40 +320,34 @@ fn open_found(startup: Startup, found: Found, cx: &mut App) -> Restored {
             .cloned()
             .unwrap_or_else(|| ProjectState::new(root.to_owned()))
     };
-    // The others start as the named one does, with the files of the same user.
-    let mut startups: Vec<Option<Startup>> = roots
-        .iter()
-        .map(|root| {
-            (Some(root) != named.as_ref()).then(|| (startup.another)(&startup, root.clone()))
-        })
-        .collect();
-    if let Some(at) = startups.iter().position(Option::is_none) {
-        startups[at] = Some(startup);
-    }
-    let mut opened = None;
-    for (root, startup) in roots.iter().zip(startups) {
-        let Some(startup) = startup else {
-            continue;
+    let opening = process(cx).opening;
+    let mut in_front = None;
+    for (at, (root, role)) in roots.into_iter().enumerate() {
+        let state = state_of(&root);
+        let (startup, remember) = match role {
+            Role::Waits => {
+                open_waiting(opening(root), state, cx);
+                continue;
+            }
+            Role::InFront => (opening(root.clone()), false),
+            Role::Named(given) => (opening(given), true),
         };
-        let state = state_of(root);
-        if *root != front {
-            open_waiting(startup, state, cx);
-            continue;
-        }
-        let options = placed(
-            projects::window_options(&project_title(), cx),
-            state.window.as_ref(),
-            cx,
-        );
-        match open_now(startup, WindowFor::New(Box::new(options)), cx) {
+        let place = state.window.clone();
+        match open_now(startup, WindowFor::New { place, remember }, cx) {
             Ok(app) => {
                 put_back(&app, state, cx);
-                opened = Some(app);
+                if at == front {
+                    in_front = Some(app);
+                }
             }
-            Err(error) => return Restored::Opened(Box::new(Err(error))),
+            Err(error) if at == front => return Restored::Opened(Box::new(Err(error))),
+            Err(error) => {
+                let place = format!("project {}", root.display());
+                eprintln!("webcyclone: {place}: {error:#}");
+            }
         }
     }
-    let Some(app) = opened else {
+    let Some(app) = in_front else {
         // The one in front is among the ones to open.
         let none = std::io::Error::other("the project in front is not among the open ones");
         return Restored::Opened(Box::new(Err(none.into())));
@@ -301,10 +363,29 @@ fn open_found(startup: Startup, found: Found, cx: &mut App) -> Restored {
     Restored::Opened(Box::new(Ok(app)))
 }
 
-/// The title of the window of a project that is put together: the same as before (UI-8). Step 2 of the
-/// stage gives the windows the names of their projects.
-fn project_title() -> String {
-    rust_i18n::t!("application.name").into_owned()
+fn take_untold(cx: &mut App) -> Vec<ApiError> {
+    match cx.has_global::<Untold>() {
+        true => std::mem::take(&mut cx.global_mut::<Untold>().0),
+        false => Vec::new(),
+    }
+}
+
+/// Tells the user what is not opened, if nobody was told yet: in the project in front, else in the window
+/// without a project, which opens if it is not there.
+pub(crate) fn tell_untold(cx: &mut App) {
+    let untold = take_untold(cx);
+    if untold.is_empty() {
+        return;
+    }
+    match active_project(cx) {
+        Some(app) => app.messages.not_used(untold),
+        None => {
+            welcome::open_without_project(cx);
+            for error in untold {
+                welcome::tell(error, cx);
+            }
+        }
+    }
 }
 
 fn install(inner: Inner, cx: &mut App) {
@@ -324,12 +405,16 @@ fn install(inner: Inner, cx: &mut App) {
     .detach();
 }
 
-/// Opens the window of a project that waits for the user to look at it: with its name, where it was, and
-/// without taking the focus, which would put it together at once.
+/// Opens the window of a project that waits for the user to look at it: with the title of the project, where
+/// it was, and without taking the focus, which would put it together at once.
 fn open_waiting(startup: Startup, state: ProjectState, cx: &mut App) {
     let root = state.root.clone();
+    let open_roots = projects::roots_in_open_order(cx).into_iter();
+    let mut roots: Vec<PathBuf> = open_roots.map(|(_, root)| root).collect();
+    roots.push(root.clone());
+    let title = tabs::titles(&roots).pop().unwrap_or_default();
     let mut options = placed(
-        projects::window_options(&name_of(&root), cx),
+        projects::window_options(&title, cx),
         state.window.as_ref(),
         cx,
     );
@@ -383,17 +468,12 @@ pub(crate) fn build(window: AnyWindowHandle, cx: &mut App) -> Option<Application
     }
 }
 
-/// The options of the window of a project that opens: where its window was when it was closed, if it was.
-pub(crate) fn options_for(root: &Path, cx: &App) -> WindowOptions {
-    let options = projects::window_options(&project_title(), cx);
-    let Some(session) = session(cx) else {
-        return options;
-    };
+/// Where the window of a project that opens was when it was closed, if that is known.
+pub(crate) fn place_of(root: &Path, cx: &App) -> Option<WindowPlace> {
+    let session = session(cx)?;
     let session = session.borrow();
     let known = session.closed.iter().find(|state| state.root == root);
-    let place = known.and_then(|state| state.window.clone());
-    drop(session);
-    placed(options, place.as_ref(), cx)
+    known.and_then(|state| state.window.clone())
 }
 
 /// A project opened another way than at the start (Open Project, `open_project`) is the way it was left
@@ -425,8 +505,8 @@ fn put_back(app: &Application, state: ProjectState, cx: &mut App) {
         EditorTabs::reopen(&tabs, state.tabs, window, cx);
         follow(&main_window, window, cx);
     });
-    let untold = session(cx).map(|session| std::mem::take(&mut session.borrow_mut().untold));
-    app.messages.not_used(untold.unwrap_or_default());
+    let untold = take_untold(cx);
+    app.messages.not_used(untold);
 }
 
 /// Remembers where the window is, now and whenever it moves or changes its size, and when it is the one in
@@ -468,7 +548,11 @@ fn record_place(here: WindowId, window: &Window, cx: &App) {
 /// Where a window opens: where it was, on the display it was on; on the main one when that one is not
 /// there. A window that does not fit is moved, and made smaller if it has to be, so that it is whole in
 /// the part of the display that windows may take.
-fn placed(mut options: WindowOptions, place: Option<&WindowPlace>, cx: &App) -> WindowOptions {
+pub(crate) fn placed(
+    mut options: WindowOptions,
+    place: Option<&WindowPlace>,
+    cx: &App,
+) -> WindowOptions {
     let Some(place) = place else {
         return options;
     };
@@ -543,13 +627,16 @@ fn save(cx: &mut App) {
     let Some(session) = session(cx) else {
         return;
     };
-    let text = {
+    {
         let inner = session.borrow();
         if inner.is_frozen || inner.keeps_file {
             return;
         }
-        file::text(&snapshot(&inner, cx))
-    };
+    }
+    // The order of the tabs of the system is asked of the windows: not while the session is borrowed.
+    let windows = projects::project_windows(cx);
+    let in_front = projects::active_project_window(cx);
+    let text = file::text(&snapshot(&session.borrow(), windows, in_front, cx));
     let mut inner = session.borrow_mut();
     if inner.written.as_deref() == Some(text.as_str()) {
         return;
@@ -580,10 +667,16 @@ fn save(cx: &mut App) {
     .detach();
 }
 
-/// What is open now and how, and how the closed projects were left.
-fn snapshot(inner: &Inner, cx: &App) -> Saved {
+/// What is open now and how, and how the closed projects were left: `windows` in their order, `in_front`
+/// the window in front, if the system says one.
+fn snapshot(
+    inner: &Inner,
+    windows: Vec<projects::ProjectWindow>,
+    in_front: Option<WindowId>,
+    cx: &App,
+) -> Saved {
     let mut open: Vec<(WindowId, ProjectState)> = Vec::new();
-    for shown in projects::project_windows(cx) {
+    for shown in windows {
         let here = shown.window.window_id();
         let place = inner.places.get(&here);
         let state = match &shown.application {
@@ -600,10 +693,14 @@ fn snapshot(inner: &Inner, cx: &App) -> Saved {
             open.push((here, state));
         }
     }
-    let active = inner.active.and_then(|active| {
-        let found = open.iter().find(|(here, _)| *here == active);
-        found.map(|(_, state)| state.root.clone())
-    });
+    // The window in front, else the one that was active last.
+    let active = [in_front, inner.active]
+        .into_iter()
+        .flatten()
+        .find_map(|active| {
+            let found = open.iter().find(|(here, _)| *here == active);
+            found.map(|(_, state)| state.root.clone())
+        });
     let roots: Vec<PathBuf> = open.iter().map(|(_, state)| state.root.clone()).collect();
     let closed = inner
         .closed

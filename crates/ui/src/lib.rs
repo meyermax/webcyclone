@@ -24,10 +24,12 @@ mod tool_windows;
 
 pub use find_action::{ACTION_SHORTCUT_ID, FIND_ACTION_ID};
 pub use main_window::{
-    INITIAL_SIZE, MAIN_WINDOW_ID, MainWindow, MainWindowServices, PlaceState, RESIZE_STEP,
-    main_window_in, open_main_window, open_main_window_with,
+    MAIN_WINDOW_ID, MainWindow, MainWindowServices, PlaceState, RESIZE_STEP, main_window_in,
+    main_window_options, open_main_window,
 };
-pub use messages::{MESSAGE_ID, Message, MessageKind, MessageRequests, Messages, messages};
+pub use messages::{
+    MESSAGE_ID, Message, MessageKind, MessageRequests, Messages, messages, show_messages,
+};
 pub use plugin::{
     FIND_ACTION, FOCUS_EDITOR, HIDE_ACTIVE_TOOL_WINDOW, HIDE_ALL_TOOL_WINDOWS,
     JUMP_TO_LAST_TOOL_WINDOW, MOVE_TO_NEXT_SPLIT, NEXT_SPLIT, NEXT_TAB, OPEN_KEYMAP_FILE,

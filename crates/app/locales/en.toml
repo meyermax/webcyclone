@@ -9,6 +9,39 @@ no_window = "the main window does not open"
 [commands]
 quit = "Quit"
 trust_project = "Trust Project"
+open_project = "Open Project…"
+recent_projects = "Recent Projects"
+close_project = "Close Project"
+next_project = "Next Project"
+previous_project = "Previous Project"
+
+[projects]
+# The title of the window of a project whose directory has the name of another open one's.
+title = "%{name} — %{parent}"
+
+[welcome]
+title = "No project is open"
+
+[recent_projects]
+placeholder = "Find a project by its name or path"
+row = "%{name} — %{path}"
+open = "open"
+gone = "not on the disk"
+none = "No project was opened yet"
+nothing = "No project matches"
+unreadable = "The list of recent projects cannot be read (%{reason}): it starts again with the next project"
+
+[open]
+prompt = "Open"
+place = "Open Project"
+project = "project %{path}"
+expected = "a directory"
+fix = "open the directory of the project, not a file in it"
+not_a_directory = "it is a file: WebCyclone opens a directory as a project"
+not_there = "there is no such directory (%{reason})"
+not_a_file_url = "the system sent something that is not a file or a directory"
+no_prompt = "the system cannot ask for a directory: %{reason}"
+no_prompt_fix = "start WebCyclone with the path of the directory"
 
 [settings]
 reopen_projects = "Open the projects that were open when WebCyclone quit, each as it was left. Only the settings of the user count; off, a project that is opened again is still the way it was left"
@@ -28,8 +61,8 @@ help = """
 Usage: webcyclone [OPTIONS] [PROJECT_DIR]
 
   PROJECT_DIR    project directory to open, in front of the projects that were
-                 open when WebCyclone quit (default: those projects, or the
-                 current directory when there are none)
+                 open when WebCyclone quit (default: those projects; with none,
+                 the window without a project opens)
 
 Options:
   -h, --help            print this help

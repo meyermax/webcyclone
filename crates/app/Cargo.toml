@@ -30,7 +30,7 @@ builtin-themes = ["dep:webcyclone-builtin-themes"]
 async-channel.workspace = true
 gpui-kit.workspace = true
 rust-i18n.workspace = true
-# The file of the projects that were open (REL-3, docs/decisions/0041).
+# The list of recent projects and the file of the projects that were open (UI-8, REL-3).
 toml.workspace = true
 webcyclone-builtin-lsp = { workspace = true, optional = true }
 webcyclone-builtin-project-tree = { workspace = true, optional = true }

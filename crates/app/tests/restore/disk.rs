@@ -1,6 +1,8 @@
 //! REL-3, decision 9 of the plan, SEC-2: what is not on the disk any more, a file of the set that is not
 //! one, names outside of the projects, a window that does not fit, a project that is not trusted.
 
+use std::path::PathBuf;
+
 use gpui_kit::{Bounds, TestAppContext, WindowBounds, point, px, size};
 use webcyclone_core::{
     Registry, TrustLevel,
@@ -64,10 +66,10 @@ fn rel3_a_project_whose_directory_is_gone_is_left_out_and_told(cx: &mut TestAppC
     );
 }
 
-/// REL-3: when no project of the set is there and no directory is named, the current directory opens, and
-/// the user is told there.
+/// REL-3, UI-8: when no project of the set is there and no directory is named, the window without a project
+/// opens, and the user is told there.
 #[gpui_kit::test]
-fn rel3_when_no_project_of_the_set_is_there_the_current_directory_opens_and_tells(
+fn rel3_when_no_project_of_the_set_is_there_the_window_without_a_project_tells(
     cx: &mut TestAppContext,
 ) {
     let user = User::new();
@@ -77,9 +79,9 @@ fn rel3_when_no_project_of_the_set_is_there_the_current_directory_opens_and_tell
     b.remove();
 
     let run = user.launch(None, cx);
-    assert_eq!(run.roots(), [user.current().to_owned()]);
-    let here = run.app(user.current());
-    let message = one_message(&run, here.window);
+    assert_eq!(run.roots(), Vec::<PathBuf>::new());
+    let here = run.welcome().expect("the window without a project");
+    let message = one_message(&run, here);
     assert!(message.contains(gone.to_str().unwrap()), "{message}");
 }
 
@@ -173,9 +175,9 @@ fn rel3_an_empty_file_of_the_set_starts_without_it(cx: &mut TestAppContext) {
     let user = User::new();
     std::fs::write(user.session(), "").unwrap();
     let run = user.launch(None, cx);
-    assert_eq!(run.roots(), [user.current().to_owned()]);
-    let here = run.app(user.current());
-    let message = one_message(&run, here.window);
+    assert_eq!(run.roots(), Vec::<PathBuf>::new());
+    let here = run.welcome().expect("the window without a project");
+    let message = one_message(&run, here);
     assert!(message.contains("it is empty"), "{message}");
 }
 
@@ -190,11 +192,11 @@ fn rel3_a_file_of_the_set_of_megabytes_is_not_read(cx: &mut TestAppContext) {
     let run = user.launch(None, cx);
     assert_eq!(
         run.roots(),
-        [user.current().to_owned()],
+        Vec::<PathBuf>::new(),
         "the project in it is not opened"
     );
-    let here = run.app(user.current());
-    let message = one_message(&run, here.window);
+    let here = run.welcome().expect("the window without a project");
+    let message = one_message(&run, here);
     assert!(message.contains("bytes, more than"), "{message}");
 }
 
@@ -210,13 +212,13 @@ fn rel3_a_file_of_the_set_of_a_newer_version_is_neither_read_nor_written(cx: &mu
     );
     std::fs::write(user.session(), &newer).unwrap();
     let run = user.launch(None, cx);
-    assert_eq!(run.roots(), [user.current().to_owned()]);
-    let here = run.app(user.current());
-    let message = one_message(&run, here.window);
+    assert_eq!(run.roots(), Vec::<PathBuf>::new());
+    let here = run.welcome().expect("the window without a project");
+    let message = one_message(&run, here);
     assert!(message.contains("a newer WebCyclone"), "{message}");
-    run.open_project(&user, &a.root);
+    let in_a = run.open_project(&user, &a.root);
     run.wait(5);
-    run.quit(&here);
+    run.quit(&in_a);
     assert_eq!(std::fs::read_to_string(user.session()).unwrap(), newer);
 }
 

@@ -41,6 +41,18 @@ pub fn plugin(host: Host) -> Plugin {
     }
 }
 
+/// The themes alone, without the command that needs the host: for the window without a project, which has
+/// no plugins of a project (UI-8). The core still applies them by the setting of the user.
+pub fn themes() -> Plugin {
+    let mut manifest = manifest();
+    let is_theme = |contribution: &Contribution| matches!(contribution, Contribution::Theme(_));
+    manifest.contributions.retain(is_theme);
+    Plugin {
+        manifest,
+        handlers: Handlers::default(),
+    }
+}
+
 fn manifest() -> Manifest {
     Manifest {
         id: "themes".into(),
