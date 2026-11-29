@@ -35,6 +35,7 @@ use webcyclone_editor::{
 
 use webcyclone_ui::navigation::{self, BACK, FILE_STRUCTURE, FILE_STRUCTURE_ID, TOGGLE_STRUCTURE};
 use webcyclone_ui::search as navigation_keys;
+use webcyclone_ui::{commands::context_keys, key_contexts};
 
 use crate::window::Running;
 
@@ -1108,9 +1109,17 @@ fn nav3_find_usages_without_the_declaration_keeps_every_usage_with_the_real_serv
     };
     running.open_file(USING);
     running.open_file(USAGES);
-    // The window Find shows the search before until the answer of this one: its title names the name.
+    // A search ends when its answer is shown: the window Find takes the focus from the editor then (NAV-3).
+    // Until it does, the window shows the search before, which may have the same name; and an answer that
+    // comes after the caret moved for the next search would take the key of that one.
+    let focus = |running: &Running| running.update(|window, _| context_keys(window));
     let usages = |marker: &str, name: &str| -> Vec<String> {
         running.caret_after(USAGES, marker);
+        let before = focus(&running);
+        assert!(
+            before.contains(key_contexts::EDITOR) && !before.has_value("tool-window", FIND_WINDOW),
+            "the key of the search goes to the editor: {before:?}"
+        );
         press(&running, FIND_USAGES);
         let title = format!(" of {name} in ");
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
@@ -1118,14 +1127,16 @@ fn nav3_find_usages_without_the_declaration_keeps_every_usage_with_the_real_serv
             running.settle();
             let rows = running.rows(FIND_WINDOW).unwrap_or_default();
             let titled = rows.first().is_some_and(|row| row.contains(&title));
-            if titled && running.selected_row(FIND_WINDOW).is_some() {
+            let answered = focus(&running).has_value("tool-window", FIND_WINDOW);
+            if answered && titled && running.selected_row(FIND_WINDOW).is_some() {
                 break rows;
             }
             let (status, note) = (running.status(), note(&running, USAGES));
             assert!(
                 std::time::Instant::now() < deadline,
                 "the usages of {name} after {marker:?}: not in 30 s; the window Find has {rows:?}, the status \
-                 bar {status:?}, the editor says {note:?}"
+                 bar {status:?}, the editor says {note:?}, the focus is in {:?}",
+                focus(&running)
             );
             std::thread::sleep(std::time::Duration::from_millis(10));
         };
