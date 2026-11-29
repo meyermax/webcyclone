@@ -29,6 +29,17 @@ previous_project = "Previous Project"
 title = "%{name} — %{parent}"
 waiting_not_opened = "the project that waits cannot be opened"
 
+[menu]
+hide = "Hide WebCyclone"
+hide_others = "Hide Others"
+show_all = "Show All"
+quit = "Quit WebCyclone"
+file = "File"
+# GPUI gives the menu called "Window" the items of the system: the tabs and the list of the windows.
+window = "Window"
+minimize = "Minimize"
+zoom = "Zoom"
+
 [welcome]
 title = "No project is open"
 

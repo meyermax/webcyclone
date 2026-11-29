@@ -112,9 +112,15 @@ fn nav2_a_trusted_project_completes_imports_signs_hovers_and_saves_with_the_real
     {
         running.press("down");
     }
+    // The details about the text as it is: those of a letter before are shown too until the answer comes,
+    // with the same words, but Enter puts in the import only with these.
     running.wait_until("the details of the item", |running| {
-        let detail = running.read(|cx| assist.read(cx).chosen_detail());
-        detail.as_deref() == Some("Add import from \"./a\"")
+        running.read(|cx| {
+            let assist = assist.read(cx);
+            let detail = assist.chosen_detail();
+            detail.as_deref() == Some("Add import from \"./a\"")
+                && assist.chosen_details_are_current(cx)
+        })
     });
     running.press("enter");
     let text = running.text(B);

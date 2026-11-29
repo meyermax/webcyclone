@@ -95,8 +95,9 @@ taffy = { opt-level = 3 }
 ropey = { opt-level = 3 }
 tree-sitter = { opt-level = 3 }
 
-# The thin fork of the editor (docs/decisions/0020): these two crates are built from the copies in
-# third_party, the archive of crates.io with the patches of third_party/patches applied.
+# The thin fork of the editor (docs/decisions/0020) and the tab bar of macOS (docs/decisions/0043): these crates
+# are built from the copies in third_party, the archive of crates.io with the patches of third_party/patches applied.
 [patch.crates-io]
 gpui-base = { path = "third_party/gpui-base" }
 gpui-component = { path = "third_party/gpui-component" }
+gpui-pre-macos = { path = "third_party/gpui-pre-macos" }

@@ -141,10 +141,15 @@ fn qa3_the_copies_are_the_crates_of_the_archives_and_of_the_version_of_gpui_kit(
     let file = must_read("third_party/archives.txt");
     let archives = archives(&file);
     let names: Vec<_> = archives.iter().map(|[name, ..]| *name).collect();
-    assert_eq!(names, ["gpui-base", "gpui-component"]);
+    assert_eq!(names, ["gpui-base", "gpui-component", "gpui-pre-macos"]);
     for [name, archived, checksum] in archives {
         assert_eq!(archived, version(name), "{name}");
-        assert_eq!(archived, version("gpui-kit"), "{name}");
+        // The crates of gpui-kit have its version, the platform of macOS the one of the GPUI it takes.
+        let of = match name {
+            "gpui-pre-macos" => "gpui-pre",
+            _ => "gpui-kit",
+        };
+        assert_eq!(archived, version(of), "{name}");
         assert_eq!(checksum.len(), 64, "SHA-256 of {name}");
     }
 
@@ -159,6 +164,7 @@ fn qa3_the_copies_are_the_crates_of_the_archives_and_of_the_version_of_gpui_kit(
         "archives.txt",
         "gpui-base",
         "gpui-component",
+        "gpui-pre-macos",
         "patches",
     ];
     assert_eq!(entries, BTreeSet::from(expected.map(str::to_owned)));

@@ -573,6 +573,8 @@ fn open_found(found: Found, cx: &mut App) -> Restored {
     let opening = process(cx).opening;
     let mut in_front: Option<Application> = None;
     let mut waits_in_front: Option<AnyWindowHandle> = None;
+    // The tabs of one window, made at the end (UI-8, docs/decisions/0043).
+    tabs::begin_gathering(cx);
     for (at, (root, directory, role)) in roots.into_iter().enumerate() {
         let state = state_of(&root);
         let looked = directory.is_some();
@@ -614,13 +616,18 @@ fn open_found(found: Found, cx: &mut App) -> Restored {
                     in_front = Some(app);
                 }
             }
-            Err(error) if at == front => return Restored::Opened(Box::new(Err(error))),
+            Err(error) if at == front => {
+                tabs::gather(None, cx);
+                return Restored::Opened(Box::new(Err(error)));
+            }
             Err(error) => {
                 let place = format!("project {}", root.display());
                 eprintln!("webcyclone: {place}: {error:#}");
             }
         }
     }
+    let shown = in_front.as_ref().map(|app| app.window).or(waits_in_front);
+    tabs::gather(shown, cx);
     let Some(app) = in_front else {
         // Not looked at in time: its window comes to the front and looks again (`show`).
         if let Some(window) = waits_in_front {

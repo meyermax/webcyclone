@@ -22,6 +22,8 @@ use crate::per_window;
 
 type Command = dyn Fn(Vec<Argument>, &mut Window, &mut App) -> Result<(), ApiError>;
 
+type WithoutWindow = dyn Fn(Vec<Argument>, &mut App) -> Result<(), ApiError>;
+
 /// Who runs the commands and what the core does itself: in one window, or in every other one.
 #[derive(Default)]
 struct Commands {
@@ -41,6 +43,9 @@ struct MainThread {
     passed: bool,
     /// The window let the keystroke go on: the global handler of `RunCommand` must not run it again.
     key_passed: bool,
+    /// What a command of the process does when there is no window: an item of the menu of the application
+    /// with every window closed (UI-8).
+    without_window: HashMap<SharedString, Rc<WithoutWindow>>,
 }
 
 impl Global for MainThread {}
@@ -61,6 +66,31 @@ pub fn add_main_thread_command(
 ) {
     let commands = &mut cx.default_global::<MainThread>().process.commands;
     commands.insert(id.into(), Rc::new(command));
+}
+
+/// Says what a command of the process does when no window is there to run it in, such as an item of the menu
+/// of the application after the last window closed (UI-8). The runner of the process runs it ([`init`]
+/// (super::init)), with the condition of no place. `command` must not take long (AR-4).
+pub fn add_command_without_window(
+    id: impl Into<SharedString>,
+    command: impl Fn(Vec<Argument>, &mut App) -> Result<(), ApiError> + 'static,
+    cx: &mut App,
+) {
+    let commands = &mut cx.default_global::<MainThread>().without_window;
+    commands.insert(id.into(), Rc::new(command));
+}
+
+/// Runs a command of the process without a window, if there is a way to; `false` when there is none.
+pub(super) fn run_without_window(id: &str, cx: &mut App) -> bool {
+    let Some(runner) = process_runner(cx) else {
+        return false;
+    };
+    let main_thread = cx.default_global::<MainThread>();
+    let Some(command) = main_thread.without_window.get(id).cloned() else {
+        return false;
+    };
+    runner.run_here(id, &ContextKeys::default(), |args| command(args, cx));
+    true
 }
 
 /// Says what a command of the core does in one window, the window of a project (UI-8): the closure works

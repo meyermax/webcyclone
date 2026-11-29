@@ -30,7 +30,7 @@ use webcyclone_ui::{alive::Alive, commands, double_tap};
 
 use crate::{
     application::{Application, Startup, open_now},
-    downloads, open, plugin, recent, recent_palette,
+    downloads, menu, open, plugin, recent, recent_palette,
     runtime::ProjectRuntime,
     session::{self, WindowPlace},
     tabs, welcome,
@@ -146,10 +146,14 @@ pub(crate) fn start_process(
         quitting: false,
     });
     add_commands(cx);
+    menu::install(cx);
     cx.on_window_closed(|cx, window| {
         // A window of a project that closed some other way: the project goes with it.
         teardown(window, cx);
-        if cx.windows().is_empty() {
+        menu::refresh_later(cx);
+        // macOS keeps an application without windows, with its menu and its icon in the Dock, which brings
+        // a window back (`reopen`); elsewhere the application is its windows.
+        if cx.windows().is_empty() && !cx.platform_info().is_mac() {
             let quit = process(cx).quit;
             quit(cx);
         }
@@ -187,7 +191,7 @@ fn add_commands(cx: &mut App) {
         // Quitting is the process's: one question about the documents of every project.
         (plugin::QUIT, quit_all),
         (plugin::OPEN_PROJECT, |window, cx| {
-            open::ask_for_directory(window.window_handle(), cx);
+            open::ask_for_directory(Some(window.window_handle()), cx);
         }),
         (plugin::RECENT_PROJECTS, recent_palette::open),
         (plugin::CLOSE_PROJECT, close_project),
@@ -195,11 +199,55 @@ fn add_commands(cx: &mut App) {
         (plugin::PREVIOUS_PROJECT, |window, cx| go(window, -1, cx)),
     ];
     for (id, command) in commands {
-        let command = move |_, window: &mut Window, cx: &mut App| {
+        let in_window = move |_, window: &mut Window, cx: &mut App| {
             command(window, cx);
             Ok(())
         };
-        commands::add_main_thread_command(id, command, cx);
+        commands::add_main_thread_command(id, in_window, cx);
+        // From the menu with no window in front: Open Project… needs none; the others go to the window of the
+        // project nearest to the front, Recent Projects and Quit without a project to the window without one.
+        let without_window = move |_, cx: &mut App| {
+            match id {
+                plugin::OPEN_PROJECT => open::ask_for_directory(None, cx),
+                _ => in_the_front_window(id, command, cx),
+            }
+            Ok(())
+        };
+        commands::add_command_without_window(id, without_window, cx);
+    }
+}
+
+/// Does a command of the process in the window of the project nearest to the front, which comes to the front;
+/// without a project, Recent Projects in the window without a project and Quit at once.
+fn in_the_front_window(id: &str, command: fn(&mut Window, &mut App), cx: &mut App) {
+    let front = active_project(cx).map(|app| app.window);
+    let window = match (front, id) {
+        (Some(window), _) => Some(window),
+        (None, plugin::RECENT_PROJECTS) => welcome::open_without_project(cx),
+        (None, plugin::QUIT) => {
+            cx.global_mut::<Projects>().quitting = true;
+            let quit = process(cx).quit;
+            return quit(cx);
+        }
+        (None, _) => None,
+    };
+    if let Some(window) = window {
+        let _ = window.update(cx, |_, window, cx| {
+            window.activate_window();
+            command(window, cx);
+        });
+    }
+}
+
+/// The system was asked for the application while none of its windows is shown, such as by a click on its
+/// icon in the Dock: the window of the project nearest to the front comes back, else the window without a
+/// project opens (UI-8, macOS).
+pub fn reopen(cx: &mut App) {
+    match active_project(cx) {
+        Some(app) => tabs::activate(&app, cx),
+        None => {
+            welcome::open_without_project(cx);
+        }
     }
 }
 
@@ -207,7 +255,9 @@ fn add_commands(cx: &mut App) {
 /// that waits is put together when its window is in front (REL-3).
 fn go(window: &mut Window, by: isize, cx: &mut App) {
     let here = window.window_handle().window_id();
-    if let Some(next) = tabs::step(here, by, cx) {
+    let group = window.tabbed_windows();
+    let group = group.map(|tabs| tabs.into_iter().map(|tab| tab.id).collect());
+    if let Some(next) = tabs::step(here, group, by, cx) {
         tabs::activate_window(next, cx);
     }
 }
@@ -228,7 +278,10 @@ pub(crate) fn add(app: Application, runtime: ProjectRuntime, remember: bool, cx:
     let root = app.paths.root().to_owned();
     let here = app.window.window_id();
     let open = &mut cx.global_mut::<Projects>().open;
-    match open.iter_mut().find(|open| open.window.window_id() == here) {
+    let window = app.window;
+    let waited = open.iter_mut().find(|open| open.window.window_id() == here);
+    let is_new = waited.is_none();
+    match waited {
         Some(waited) => waited.built = Some(Built { app, runtime }),
         None => open.push(Open {
             window: app.window,
@@ -237,8 +290,15 @@ pub(crate) fn add(app: Application, runtime: ProjectRuntime, remember: bool, cx:
             identity: None,
         }),
     }
+    // A new window is a tab of the window in front, the tab in front; one that waited is in its group.
+    if is_new {
+        tabs::join_front_group(window, true, cx);
+    }
     tabs::retitle(cx);
     welcome::close(cx);
+    // The keys of the project are the ones of GPUI and of the menu from now on, not after its first key.
+    commands::bind_keys_of(here, cx);
+    menu::refresh_later(cx);
     if !remember {
         return;
     }
@@ -265,8 +325,11 @@ pub(crate) fn add_waiting(window: AnyWindowHandle, directory: Directory, cx: &mu
         identity: directory.identity,
     };
     cx.global_mut::<Projects>().open.push(open);
+    // A tab of the window in front, not the one shown: shown, it would be put together.
+    tabs::join_front_group(window, false, cx);
     tabs::retitle(cx);
     welcome::close(cx);
+    menu::refresh_later(cx);
 }
 
 /// What [`open_project`] did.
@@ -388,15 +451,14 @@ pub(crate) fn real_path(path: &Path) -> PathBuf {
 }
 
 /// What the window of a project opens with (UI-8): the size and the place of a main window, the title of the
-/// project. The windows are not a group of tabs of the system yet: GPUI 0.3.14 hides the tab bar of macOS,
-/// and a tab behind another one could not be seen (docs/decisions/0040).
+/// project, which is the title of its tab, and the group of tabs of the projects (docs/decisions/0043).
 pub fn window_options(title: &str, cx: &App) -> WindowOptions {
     let mut options = webcyclone_ui::main_window_options(cx);
     options.titlebar = Some(TitlebarOptions {
         title: Some(title.to_owned().into()),
         ..Default::default()
     });
-    options.tabbing_identifier = None;
+    options.tabbing_identifier = Some(tabs::PROJECTS.to_owned());
     options
 }
 
@@ -432,11 +494,25 @@ pub fn projects(cx: &mut App) -> Vec<Application> {
 /// the order they were opened; the projects of the last run that wait for the user to look at them too
 /// (REL-3). The order of the set of the next run.
 pub fn project_windows(cx: &mut App) -> Vec<ProjectWindow> {
+    project_windows_seen_from(None, cx)
+}
+
+/// The same, `known`: the group of tabs of a window that cannot be asked now, the one whose update is running.
+pub(crate) fn project_windows_seen_from(
+    known: Option<(WindowId, Option<Vec<WindowId>>)>,
+    cx: &mut App,
+) -> Vec<ProjectWindow> {
     let open = project_windows_in_open_order(cx);
     let windows: Vec<WindowId> = open.iter().map(|shown| shown.window.window_id()).collect();
     let groups: Vec<_> = open
         .iter()
-        .map(|shown| (shown.window.window_id(), tabs::group_of(shown.window, cx)))
+        .map(|shown| {
+            let id = shown.window.window_id();
+            match &known {
+                Some((window, group)) if *window == id => (id, group.clone()),
+                _ => (id, tabs::group_of(shown.window, cx)),
+            }
+        })
         .collect();
     let group_of = |window| {
         let found = groups.iter().find(|(id, _)| *id == window);

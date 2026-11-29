@@ -1,14 +1,26 @@
-# Step 2 of stage 2a: projects in one process (UI-8). Each project is a window of its own: GPUI 0.3.14 hides
-# the tab bar of macOS (docs/decisions/0040). Two directories named `web` are told apart by the directory
-# above. Then Recent Projects, and the window without a project after the last one closed.
+# Step 2 of stage 2a: projects in one process (UI-8), the tabs of one window of macOS (docs/decisions/0043).
+# Two directories named `web` are told apart by the directory above. Then a tab moved to a window of its
+# own and back, Recent Projects, and the window without a project after the last one closed.
 wait 1500
 open src/main.ts
 open-project web
 windows
-picture-each step-2a-two-projects
+tabs
+picture step-2a-two-tabs
 open-project tools/web
 windows
-picture-each step-2a-three-projects
+tabs
+picture step-2a-three-tabs
+move-tab-out
+wait 800
+windows
+tabs
+picture-each step-2a-tab-moved-out
+merge-all
+wait 800
+windows
+tabs
+picture step-2a-merged
 command app.recent-projects
 wait 300
 pointer-away

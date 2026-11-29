@@ -16,8 +16,9 @@ use crate::{
     tabs, welcome,
 };
 
-/// The command Open Project…: the system asks for one directory; nothing changes when the user cancels.
-pub(crate) fn ask_for_directory(_window: AnyWindowHandle, cx: &mut App) {
+/// The command Open Project…: the system asks for one directory; nothing changes when the user cancels. Also
+/// without a window, from the menu.
+pub(crate) fn ask_for_directory(_window: Option<AnyWindowHandle>, cx: &mut App) {
     let options = PathPromptOptions {
         files: false,
         directories: true,

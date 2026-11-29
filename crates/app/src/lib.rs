@@ -5,6 +5,7 @@ mod benchmark;
 mod builtin;
 pub mod cli;
 mod downloads;
+mod menu;
 mod open;
 mod plugin;
 mod projects;
@@ -23,13 +24,14 @@ pub use application::{
 };
 pub use benchmark::{KeystrokeTimes, Measurement, Scenario, benchmark};
 pub use builtin::register_builtin_plugins;
+pub use menu::{Hide, HideOthers, Minimize, ShowAll, Unavailable, Zoom};
 pub use open::{open_directory, open_from_system};
 pub use plugin::{
     CLOSE_PROJECT, NEXT_PROJECT, OPEN_PROJECT, PREVIOUS_PROJECT, QUIT, RECENT_PROJECTS,
 };
 pub use projects::{
     Opened, ProjectWindow, active_project, build, close_project, open_project, project_of,
-    project_windows, projects, running, window_options,
+    project_windows, projects, reopen, running, window_options,
 };
 pub use recent_palette::{RECENT_PROJECTS_ID, RECENT_PROJECTS_NOTE_ID, RecentProjects};
 pub use session::{REOPEN_PROJECTS, WAITING_ID, WAITING_RETRY_ID};

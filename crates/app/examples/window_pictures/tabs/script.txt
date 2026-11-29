@@ -1,0 +1,37 @@
+# Step 2 of stage 2a, the system tabs (docs/decisions/0043): a new project joins the window in front — a tab
+# moved to a window of its own, a minimized window, a window in full screen — and is the tab in front.
+wait 1500
+open src/main.ts
+open-project a
+move-tab-out
+wait 800
+open-project b
+windows
+tabs
+picture-each step-2a-joins-the-moved-out-window
+merge-all
+wait 800
+tabs
+projects
+minimize
+wait 1200
+open-project c
+wait 300
+projects
+wait 800
+windows
+tabs
+picture step-2a-joins-a-minimized-window
+fullscreen
+wait 2500
+open-project d
+wait 300
+projects
+wait 1500
+windows
+tabs
+picture step-2a-joins-a-full-screen-window
+fullscreen
+wait 2000
+tabs
+quit
