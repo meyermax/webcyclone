@@ -102,10 +102,8 @@ fn write(file: &Path, list: &[PathBuf]) -> io::Result<()> {
     let text = toml::to_string(&table).map_err(io::Error::other)?;
     let number = WRITES.fetch_add(1, Ordering::Relaxed);
     let partial = file.with_extension(format!("toml.{}.{number}", std::process::id()));
-    fs::write(&partial, format!("{HEADER}{text}"))?;
-    fs::rename(&partial, file).inspect_err(|_| {
-        let _ = fs::remove_file(&partial);
-    })
+    // Written through to the disk before it takes the name (docs/decisions/0044).
+    webcyclone_core::write_whole(file, &partial, format!("{HEADER}{text}").as_bytes())
 }
 
 /// The list of the process.

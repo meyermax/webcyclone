@@ -70,6 +70,8 @@ struct Open {
     built: Option<Built>,
     /// The root without symbolic links, once it is known.
     real_root: Option<PathBuf>,
+    /// The device and the file of the root, once they are known (`Directory`).
+    identity: Option<(u64, u64)>,
 }
 
 struct Built {
@@ -232,6 +234,7 @@ pub(crate) fn add(app: Application, runtime: ProjectRuntime, remember: bool, cx:
             window: app.window,
             built: Some(Built { app, runtime }),
             real_root: None,
+            identity: None,
         }),
     }
     tabs::retitle(cx);
@@ -254,11 +257,12 @@ pub(crate) fn add(app: Application, runtime: ProjectRuntime, remember: bool, cx:
 /// The window of a project of the last run that waits for the user to look at it is one of the set from now
 /// on (REL-3): the window without a project goes, the titles tell it apart from its namesakes. The list of
 /// recent projects does not change: it was not opened just now.
-pub(crate) fn add_waiting(window: AnyWindowHandle, real_root: PathBuf, cx: &mut App) {
+pub(crate) fn add_waiting(window: AnyWindowHandle, directory: Directory, cx: &mut App) {
     let open = Open {
         window,
         built: None,
-        real_root: Some(real_root),
+        real_root: Some(directory.real),
+        identity: directory.identity,
     };
     cx.global_mut::<Projects>().open.push(open);
     tabs::retitle(cx);
@@ -298,20 +302,21 @@ pub fn open_project(startup: Startup, cx: &mut App) -> Task<Result<Opened>> {
     let known: Vec<Arc<ProjectPaths>> = projects(cx).iter().map(|app| app.paths.clone()).collect();
     let wanted = startup.project.clone();
     cx.spawn(async move |cx| {
-        let real = cx
+        let found = cx
             .background_spawn(async move {
                 for paths in &known {
                     paths.find_real_root();
                 }
-                real_path(&wanted)
+                directory(&wanted)
             })
             .await;
         cx.update(|cx| {
-            if let Some((window, app)) = with_root(&real, cx) {
+            let real = found.real.clone();
+            if let Some((window, app)) = with_directory(&found, cx) {
                 // A project of the last run that waits is put together now (REL-3).
                 let app = app.or_else(|| session::build(window, cx));
                 return app.map(Opened::AlreadyOpen).ok_or_else(|| {
-                    std::io::Error::other("the project that waits cannot be opened").into()
+                    std::io::Error::other(t!("projects.waiting_not_opened").into_owned()).into()
                 });
             }
             // Where it was when it was closed, and as it was (REL-3).
@@ -324,15 +329,51 @@ pub fn open_project(startup: Startup, cx: &mut App) -> Task<Result<Opened>> {
                 },
                 cx,
             )?;
-            let here = app.window.window_id();
-            let open = cx.global_mut::<Projects>().open.iter_mut();
-            if let Some(open) = open.rev().find(|open| open.window.window_id() == here) {
-                open.real_root = Some(real.clone());
-            }
+            know(app.window.window_id(), found, cx);
             session::opened(&app, &real, cx);
             Ok(Opened::New(app))
         })
     })
+}
+
+/// What tells one directory from another (UI-8, docs/decisions/0044): its real path, and the device and
+/// the number of its file where the system has them. One directory may have two real paths: on macOS every
+/// file of the disk of the system is under `/System/Volumes/Data` too, by a link that is not a symbolic one.
+#[derive(Clone, Debug)]
+pub(crate) struct Directory {
+    pub real: PathBuf,
+    pub identity: Option<(u64, u64)>,
+}
+
+impl Directory {
+    /// Whether it is the same directory as the one with this real path and this identity.
+    pub(crate) fn is(&self, real: &Path, identity: Option<(u64, u64)>) -> bool {
+        self.real == real || (self.identity.is_some() && self.identity == identity)
+    }
+}
+
+/// The directory of a path. Reads the disk: not for the thread that draws (AR-4).
+pub(crate) fn directory(path: &Path) -> Directory {
+    let real = real_path(path);
+    #[cfg(unix)]
+    let identity = {
+        use std::os::unix::fs::MetadataExt as _;
+        std::fs::metadata(&real)
+            .ok()
+            .map(|found| (found.dev(), found.ino()))
+    };
+    #[cfg(not(unix))]
+    let identity = None;
+    Directory { real, identity }
+}
+
+/// The project of the window is of this directory, as it was found on the disk.
+pub(crate) fn know(window: WindowId, directory: Directory, cx: &mut App) {
+    let open = cx.global_mut::<Projects>().open.iter_mut();
+    if let Some(open) = open.rev().find(|open| open.window.window_id() == window) {
+        open.real_root = Some(directory.real);
+        open.identity = directory.identity;
+    }
 }
 
 /// The path without symbolic links, `.` and `..`; of a directory that is not there, the absolute one.
@@ -359,8 +400,12 @@ pub fn window_options(title: &str, cx: &App) -> WindowOptions {
     options
 }
 
-/// The open project whose root is this directory: its window, and the project unless it waits.
-fn with_root(real: &Path, cx: &App) -> Option<(AnyWindowHandle, Option<Application>)> {
+/// The open project whose root is this directory, by any of its paths or by its device and file: its
+/// window, and the project unless it waits. Every way of opening a project asks this first, the start too.
+pub(crate) fn with_directory(
+    directory: &Directory,
+    cx: &App,
+) -> Option<(AnyWindowHandle, Option<Application>)> {
     let open = cx.global::<Projects>().open.iter();
     let mut found = open.filter(|open| {
         let paths = open.app().map(|app| &app.paths);
@@ -369,7 +414,8 @@ fn with_root(real: &Path, cx: &App) -> Option<(AnyWindowHandle, Option<Applicati
             paths.and_then(|paths| paths.real_root()),
             paths.map(|paths| paths.root()),
         ];
-        roots.into_iter().flatten().any(|root| root == real)
+        let mut roots = roots.into_iter().flatten();
+        roots.any(|root| directory.is(root, open.identity))
     });
     found.next().map(|open| (open.window, open.app().cloned()))
 }

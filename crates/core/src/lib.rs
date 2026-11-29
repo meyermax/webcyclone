@@ -67,7 +67,7 @@ pub use keymap::{
 };
 pub use languages::{LANGUAGES, language_of};
 pub use notifications::{NotificationStore, ShownAction, ShownNotification};
-pub use paths::{CONFIG_DIR_VARIABLE, Paths};
+pub use paths::{CONFIG_DIR_VARIABLE, Paths, lock_for_writing, write_whole};
 pub use point::{ExtensionPoint, TrustLevel};
 pub use processes::SystemProcesses;
 pub use project::LocalProject;

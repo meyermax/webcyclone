@@ -182,3 +182,77 @@ fn qa4_resource_keys_join_nested_tables() {
         BTreeSet::from(["a.b", "a.c.d", "top"].map(str::to_owned))
     );
 }
+
+/// The texts of the errors of the application that are written into its code: the fields of an `ApiError`,
+/// the arguments of `ErrorCode::….error(…)` and `io::Error::other(…)` that are string literals. The tests of
+/// a file (after its `#[cfg(test)]`) do not count.
+fn texts_in_the_code(source: &str) -> Vec<(usize, String)> {
+    let code = source.split("#[cfg(test)]").next().unwrap_or_default();
+    let lines: Vec<&str> = code.lines().collect();
+    let is_text = |text: &str| text.starts_with('"') || text.starts_with("format!(\"");
+    let mut found = Vec::new();
+    for (at, line) in lines.iter().enumerate() {
+        let trimmed = line.trim();
+        let field = ["place: ", "message: ", "expected: ", "fix: "]
+            .iter()
+            .any(|field| trimmed.strip_prefix(field).is_some_and(is_text));
+        let other = trimmed
+            .split_once("Error::other(")
+            .is_some_and(|(_, after)| is_text(after.trim_start()));
+        let mut call = false;
+        if let Some((_, after)) = line.split_once(".error(") {
+            call = is_text(after.trim_start());
+            for (next, argument) in lines.iter().enumerate().skip(at + 1).take(5) {
+                let argument = argument.trim();
+                if argument.starts_with(')') {
+                    break;
+                }
+                if is_text(argument) {
+                    found.push((next + 1, argument.to_owned()));
+                }
+            }
+        }
+        if field || other || call {
+            found.push((at + 1, trimmed.to_owned()));
+        }
+    }
+    found
+}
+
+/// QA-4: what the application tells the user in its errors is a resource, not a text in its code. The test
+/// above sees the keys that are used and the texts that are there; a text written into the code has no key
+/// to miss, so it did not see the messages of the set of projects (finding 12 of the review of stage 2a,
+/// docs/decisions/0044). This looks at the code of the application (`crates/app/src`), whose errors are
+/// shown in its windows. The core and the plugins say their errors in English to the developers of
+/// plugins too (docs/decisions/0005) and are not looked at.
+#[test]
+fn qa4_the_errors_the_application_shows_are_texts_of_its_resources() {
+    let app = crate_dirs()
+        .into_iter()
+        .find(|dir| dir.ends_with("crates/app"))
+        .expect("the crate of the application");
+    let mut files = Vec::new();
+    rust_files(&app.join("src"), &mut files);
+    let mut problems = Vec::new();
+    for file in files {
+        let source = std::fs::read_to_string(&file).expect("the source file is readable");
+        for (line, text) in texts_in_the_code(&source) {
+            problems.push(format!("{}:{line}: {text}", file.display()));
+        }
+    }
+    assert!(
+        problems.is_empty(),
+        "texts for the user in the code, not in `locales/en.toml`:\n  {}",
+        problems.join("\n  ")
+    );
+}
+
+#[test]
+fn qa4_texts_in_the_code_are_found_in_every_form_of_an_error() {
+    let source = "let a = ApiError {\n    message: \"text\".into(),\n    fix: format!(\"x {y}\"),\n    expected: t!(\"key\").into(),\n};\nlet b = std::io::Error::other(\"gone\");\nlet c = code.error(\n    format!(\"project {}\", root),\n    message,\n    \"expected\",\n    t!(\"fix\"),\n);\nlet d = code.error(\"place\", m, e, f);\n#[cfg(test)]\nmod tests { const X: &str = message: \"in a test\"; }\n";
+    let found: Vec<usize> = texts_in_the_code(source)
+        .into_iter()
+        .map(|(line, _)| line)
+        .collect();
+    assert_eq!(found, [2, 3, 6, 8, 10, 13]);
+}

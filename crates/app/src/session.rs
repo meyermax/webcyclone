@@ -22,14 +22,16 @@ use std::{
 
 use async_channel::Receiver;
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Bounds, Entity, Global, Pixels, Result, Task, Window,
-    WindowBounds, WindowId, WindowOptions, size,
+    AnyWindowHandle, App, AppContext as _, Bounds, Entity, Global, Pixels, Result, Task,
+    WeakEntity, Window, WindowBounds, WindowId, WindowOptions, size,
 };
+use rust_i18n::t;
 use webcyclone_core::{Paths, api::errors::ApiError};
-use webcyclone_editor::EditorTabs;
+use webcyclone_editor::{EditorTabs, TabPlace};
+use webcyclone_ui::alive::Alive;
 
 pub(crate) use file::WindowPlace;
-pub use waiting::WAITING_ID;
+pub use waiting::{WAITING_ID, WAITING_RETRY_ID};
 
 use self::{
     file::{ProjectState, Read, Saved},
@@ -39,7 +41,7 @@ use crate::{
     active_project,
     application::{Application, Startup, open_now},
     open,
-    projects::{self, WindowFor, process},
+    projects::{self, Directory, WindowFor, process},
     tabs, welcome,
 };
 
@@ -68,6 +70,9 @@ pub(crate) enum Restored {
     Opened(Box<Result<Application>>),
     /// Nothing: no directory was named, and no project of the last run is opened.
     Nothing,
+    /// The projects of the last run wait in their windows: none was looked at within [`LOOK_LIMIT`]. The one
+    /// that was in front is in front and looks again.
+    Waits,
 }
 
 struct Session(Rc<RefCell<Inner>>);
@@ -83,20 +88,31 @@ impl Global for Untold {}
 
 struct Inner {
     file: PathBuf,
-    /// A newer WebCyclone wrote the file: it stays as it is.
+    /// A newer WebCyclone wrote the file, or it was not read in time: it stays as it is.
     keeps_file: bool,
+    /// The lock of the file that says this process keeps the set (docs/decisions/0044): held while it runs,
+    /// let go after the last write when it quits.
+    owner: Option<std::fs::File>,
     /// How the projects that are not open were left, the most recent first.
     closed: Vec<ProjectState>,
     /// The projects whose windows wait for the user to look at them.
     waiting: HashMap<WindowId, Pending>,
     /// Where each window of a project is: only the window knows it, so it says when it moves.
     places: HashMap<WindowId, WindowPlace>,
+    /// How a project whose tabs are still being opened again was left: what the set keeps of it until
+    /// they are open (docs/decisions/0044).
+    restoring: HashMap<WindowId, ProjectState>,
+    /// The tabs of a project that could not be read again for another reason than that their file is gone
+    /// (a disk that is away): kept in the set for the next run.
+    kept: HashMap<WindowId, Vec<TabPlace>>,
     /// The window of a project that was in front last.
     active: Option<WindowId>,
     /// The application quits: what is open now is what the next run opens.
     is_frozen: bool,
     /// What was written last, not to write the same again.
     written: Option<String>,
+    /// The user was told that the file cannot be written; told again after a write that works.
+    told_unwritable: bool,
     writes: Writes,
 }
 
@@ -104,6 +120,8 @@ struct Inner {
 struct Pending {
     startup: Startup,
     state: ProjectState,
+    /// What its window shows.
+    view: WeakEntity<Waiting>,
 }
 
 #[derive(Default)]
@@ -115,22 +133,35 @@ struct Writes {
     done: Arc<Mutex<u64>>,
     /// Closed when the last write that was started ends.
     last: Option<Receiver<()>>,
+    /// Why the last write failed, until the main thread looks: then it is said and written again.
+    failed: Arc<Mutex<Option<String>>>,
 }
 
 fn session(cx: &App) -> Option<Rc<RefCell<Inner>>> {
     cx.try_global::<Session>().map(|session| session.0.clone())
 }
 
+/// How long the start waits for what it reads before it opens its windows (AR-4, docs/decisions/0044): the
+/// file of the set, the settings of the user, the named directories and the directories of the projects of
+/// the last run. Each is read on its own, so one that does not answer — a network volume that hangs, a disk
+/// that is asleep — does not hold the others. On this machine all of it takes a few milliseconds (the record
+/// has the numbers); a second is far beyond that and still a start the user sees as one. What is not read
+/// by then is said, and nothing of the set is lost: a project not looked at waits in its window, a set not
+/// read is not written over.
+pub(crate) const LOOK_LIMIT: Duration = Duration::from_secs(1);
+
 /// Opens what the last run left open and what the start names, as the start does it (decisions 5–7 of the
 /// plan): the projects of the last run in their order, the one that was in front in front; the named
 /// directories after them, or where they were if they are among them, and the last one in front. The one in
 /// front and the named ones are put together at once, the others when they are first looked at. With
 /// `app.reopen-projects` off in the settings of the user nothing of the last run is opened but how a project
-/// that is opened was left. The file and the disk are read in the background (AR-4). The process is
-/// started: its files of the user and the way it starts a project are the ones of the projects.
+/// that is opened was left. The file and the disk are read in the background (AR-4), for
+/// [`LOOK_LIMIT`] at most. The process is started: its files of the user and the way it starts a project are
+/// the ones of the projects.
 ///
 /// `remember`: whether this run keeps the file at all; a run that measures itself does not
-/// (`--benchmark`), so that one measurement does not depend on another.
+/// (`--benchmark`), so that one measurement does not depend on another. Nor does a run that finds the set
+/// kept by another WebCyclone that runs (docs/decisions/0044): it opens only the named directories.
 pub(crate) fn restore(named: Named, remember: bool, cx: &mut App) -> Task<Restored> {
     let paths = process(cx).user;
     let Named {
@@ -139,81 +170,275 @@ pub(crate) fn restore(named: Named, remember: bool, cx: &mut App) -> Task<Restor
         refused,
     } = named;
     cx.default_global::<Untold>().0.extend(refused);
-    let looking =
-        cx.background_spawn(
-            async move { Found::look(paths, command_line, from_the_system, remember) },
-        );
+    let mut given: Vec<Given> = Vec::new();
+    given.extend(command_line.map(|path| Given {
+        path,
+        from_the_system: false,
+    }));
+    given.extend(from_the_system.into_iter().map(|path| Given {
+        path,
+        from_the_system: true,
+    }));
+    let file = paths.as_ref().filter(|_| remember);
+    let file = file.map(|paths| paths.data_dir().join(file::FILE));
+    let settings = paths.as_ref().map(Paths::settings);
+    let looking = look(file, settings, given, cx);
     cx.spawn(async move |cx| {
         let found = looking.await;
         cx.update(|cx| open_found(found, cx))
     })
 }
 
-/// What [`restore`] finds on the disk.
-struct Found {
-    file: Option<PathBuf>,
-    read: Read,
-    /// What `app.reopen-projects` of the user says.
-    reopens: bool,
-    /// The named directories as given, each with its real path, in their order.
-    named: Vec<(PathBuf, PathBuf)>,
-    /// The projects of the last run that are there, by their real roots, in their order; the ones that are
-    /// not.
-    there: Vec<PathBuf>,
-    gone: Vec<PathBuf>,
-    /// The directories of the system that are not opened, and why.
-    refused: Vec<ApiError>,
+/// A directory named at the start: the one of the command line opens whatever is there, as before; one the
+/// system sent opens if it is a directory.
+struct Given {
+    path: PathBuf,
+    from_the_system: bool,
 }
 
-impl Found {
-    fn look(
-        paths: Option<Paths>,
-        command_line: Option<PathBuf>,
-        from_the_system: Vec<PathBuf>,
-        remember: bool,
-    ) -> Self {
-        let file = paths.as_ref().filter(|_| remember);
-        let file = file.map(|paths| paths.data_dir().join(file::FILE));
-        let read = file.as_deref().map_or(Read::Nothing, file::read);
-        let reopens = paths
-            .as_ref()
-            .is_none_or(|paths| reopens(&paths.settings()));
-        let mut named = Vec::new();
-        if let Some(directory) = command_line {
-            let real = projects::real_path(&directory);
-            named.push((directory, real));
-        }
-        let mut refused = Vec::new();
-        for directory in from_the_system {
-            match std::fs::metadata(&directory) {
-                Ok(found) if found.is_dir() => {
-                    let real = projects::real_path(&directory);
-                    named.push((directory, real));
-                }
-                Ok(_) => refused.push(open::not_opened(&directory, None)),
-                Err(error) => refused.push(open::not_opened(&directory, Some(error))),
+/// What one part of the look found.
+enum Looked {
+    /// The file of the set, and whether this process keeps it.
+    Set(Read, file::Owner),
+    /// What `app.reopen-projects` of the user says.
+    Reopens(bool),
+    /// A named directory: where it really is, or why it is not opened.
+    Named(usize, Result<Directory, ApiError>),
+    /// A project of the last run: its directory, or `None` when it is not there any more.
+    Root(usize, Option<Directory>),
+    /// [`LOOK_LIMIT`] is over.
+    Deadline,
+}
+
+/// Reads each part in the background, the directories of the set once the set is read, and ends when all
+/// are read or when [`LOOK_LIMIT`] is over.
+fn look(
+    file: Option<PathBuf>,
+    settings: Option<PathBuf>,
+    given: Vec<Given>,
+    cx: &mut App,
+) -> Task<Found> {
+    let (sent, events) = async_channel::unbounded::<Looked>();
+    let send = |looked: Looked, sent: &async_channel::Sender<Looked>| {
+        // The look may be over: then nobody listens.
+        let _ = sent.try_send(looked);
+    };
+    if let Some(file) = file.clone() {
+        let sent = sent.clone();
+        cx.background_spawn(async move {
+            let owner = file::own(&file);
+            let read = match owner {
+                file::Owner::Other(_) => Read::Nothing,
+                file::Owner::Mine(_) => file::read(&file),
+            };
+            send(Looked::Set(read, owner), &sent);
+        })
+        .detach();
+    }
+    if let Some(settings) = settings.clone() {
+        let sent = sent.clone();
+        cx.background_spawn(async move { send(Looked::Reopens(reopens(&settings)), &sent) })
+            .detach();
+    }
+    for (at, given) in given.iter().enumerate() {
+        let (path, from_the_system, sent) =
+            (given.path.clone(), given.from_the_system, sent.clone());
+        cx.background_spawn(async move {
+            let found = match (from_the_system, std::fs::metadata(&path)) {
+                (false, _) => Ok(projects::directory(&path)),
+                (true, Ok(found)) if found.is_dir() => Ok(projects::directory(&path)),
+                (true, Ok(_)) => Err(open::not_opened(&path, None)),
+                (true, Err(error)) => Err(open::not_opened(&path, Some(error))),
+            };
+            send(Looked::Named(at, found), &sent);
+        })
+        .detach();
+    }
+    let deadline = cx.background_executor().timer(LOOK_LIMIT);
+    let late = sent.clone();
+    cx.background_spawn(async move {
+        deadline.await;
+        send(Looked::Deadline, &late);
+    })
+    .detach();
+    let mut looking = Looking::new(file, settings.is_some(), given);
+    cx.spawn(async move |cx| {
+        while !looking.is_done() {
+            let Ok(looked) = events.recv().await else {
+                break;
+            };
+            if let Looked::Deadline = looked {
+                break;
+            }
+            for (at, root) in looking.take(looked) {
+                let sent = sent.clone();
+                let checking = async move {
+                    let found = root.canonicalize().ok().filter(|real| real.is_dir());
+                    let found = found.map(|real| projects::directory(&real));
+                    send(Looked::Root(at, found), &sent);
+                };
+                cx.background_executor().spawn(checking).detach();
             }
         }
-        let (mut there, mut gone) = (Vec::new(), Vec::new());
-        if let (Read::Saved(saved), true) = (&read, reopens) {
-            for root in &saved.open {
-                match root.canonicalize() {
-                    Ok(real) if real.is_dir() && !there.contains(&real) => there.push(real),
-                    Ok(real) if real.is_dir() => {}
-                    _ => gone.push(root.clone()),
-                }
-            }
-        }
+        looking.found()
+    })
+}
+
+/// What the look has so far.
+struct Looking {
+    file: Option<PathBuf>,
+    set: Option<(Read, file::Owner)>,
+    has_settings: bool,
+    reopens: Option<bool>,
+    given: Vec<Given>,
+    named: Vec<Option<Result<Directory, ApiError>>>,
+    /// The projects of the last run, once the set is read, each with what was found of it.
+    roots: Vec<(PathBuf, Option<Option<Directory>>)>,
+}
+
+impl Looking {
+    fn new(file: Option<PathBuf>, has_settings: bool, given: Vec<Given>) -> Self {
+        let named = given.iter().map(|_| None).collect();
         Self {
             file,
-            read,
-            reopens,
+            set: None,
+            has_settings,
+            reopens: None,
+            given,
             named,
-            there,
-            gone,
-            refused,
+            roots: Vec::new(),
         }
     }
+
+    /// Takes what a part found; the directories of the set to look at, once it is read.
+    fn take(&mut self, looked: Looked) -> Vec<(usize, PathBuf)> {
+        match looked {
+            Looked::Set(read, owner) => {
+                if let Read::Saved(saved) = &read {
+                    self.roots = saved.open.iter().map(|root| (root.clone(), None)).collect();
+                }
+                self.set = Some((read, owner));
+                let roots = self.roots.iter().enumerate();
+                return roots.map(|(at, (root, _))| (at, root.clone())).collect();
+            }
+            Looked::Reopens(reopens) => self.reopens = Some(reopens),
+            Looked::Named(at, found) => {
+                if let Some(named) = self.named.get_mut(at) {
+                    *named = Some(found);
+                }
+            }
+            Looked::Root(at, found) => {
+                if let Some((_, root)) = self.roots.get_mut(at) {
+                    *root = Some(found);
+                }
+            }
+            Looked::Deadline => {}
+        }
+        Vec::new()
+    }
+
+    fn is_done(&self) -> bool {
+        let set = self.file.is_none() || self.set.is_some();
+        let settings = !self.has_settings || self.reopens.is_some();
+        let named = self.named.iter().all(Option::is_some);
+        // The directories of the set count only if they are opened.
+        let roots =
+            self.reopens == Some(false) || self.roots.iter().all(|(_, root)| root.is_some());
+        set && settings && named && roots
+    }
+
+    /// What was found, and what is said about what was not, by [`LOOK_LIMIT`] if it is over.
+    fn found(self) -> Found {
+        let seconds = LOOK_LIMIT.as_secs().to_string();
+        let mut found = Found {
+            file: self.file.clone(),
+            reopens: true,
+            ..Found::default()
+        };
+        match (self.file, self.set) {
+            (None, _) => {}
+            (Some(file), None) => {
+                found.set_late = true;
+                found.untold.push(late_file(&file, &seconds));
+            }
+            (Some(_), Some((read, owner))) => {
+                found.read = read;
+                match owner {
+                    file::Owner::Mine(handle) => found.owner = handle,
+                    file::Owner::Other(lock) => {
+                        found.file = None;
+                        found.untold.push(kept_by_another(&lock));
+                    }
+                }
+            }
+        }
+        match self.reopens {
+            Some(reopens) => found.reopens = reopens,
+            None if self.has_settings => found.untold.push(late_settings(&seconds)),
+            None => {}
+        }
+        for (given, named) in self.given.into_iter().zip(self.named) {
+            match named {
+                Some(Ok(directory)) => found.named.push((given.path, directory)),
+                Some(Err(error)) => found.untold.push(error),
+                // The command line opens its directory whatever is there, as before.
+                None if !given.from_the_system => {
+                    let real = std::path::absolute(&given.path).unwrap_or(given.path.clone());
+                    let directory = Directory {
+                        real,
+                        identity: None,
+                    };
+                    found.named.push((given.path, directory));
+                }
+                None => found.untold.push(late_named(&given.path, &seconds)),
+            }
+        }
+        if found.reopens && matches!(found.read, Read::Saved(_)) {
+            for (root, looked) in self.roots {
+                match looked {
+                    Some(Some(directory)) => {
+                        let identity = directory.identity;
+                        let known = found.there.iter().any(|(_, other)| {
+                            other
+                                .as_ref()
+                                .is_some_and(|other| other.is(&directory.real, identity))
+                        });
+                        if !known {
+                            found.there.push((directory.real.clone(), Some(directory)));
+                        }
+                    }
+                    Some(None) => found.gone.push(root),
+                    None => {
+                        found.untold.push(late_project(&root, &seconds));
+                        found.there.push((root, None));
+                    }
+                }
+            }
+        }
+        found
+    }
+}
+
+/// What [`restore`] finds on the disk within [`LOOK_LIMIT`].
+#[derive(Default)]
+struct Found {
+    /// The file of the set, when this run keeps it.
+    file: Option<PathBuf>,
+    read: Read,
+    /// The lock that says this process keeps the set, while it runs.
+    owner: Option<std::fs::File>,
+    /// The file was not read in time: this run does not write over it.
+    set_late: bool,
+    /// What `app.reopen-projects` of the user says.
+    reopens: bool,
+    /// The named directories as given, each with where it really is, in their order.
+    named: Vec<(PathBuf, Directory)>,
+    /// The projects of the last run that are there, by their real roots, in their order, with their
+    /// directories; `None` for one that was not looked at in time. The ones that are not there.
+    there: Vec<(PathBuf, Option<Directory>)>,
+    gone: Vec<PathBuf>,
+    /// What the user is told: directories of the system that are not opened, what was not read in time.
+    untold: Vec<ApiError>,
 }
 
 /// What the settings of the user say about [`REOPEN_PROJECTS`]: on, unless they say off. The setting of a
@@ -242,15 +467,17 @@ fn open_found(found: Found, cx: &mut App) -> Restored {
     let Found {
         file,
         read,
+        owner,
+        set_late,
         reopens,
         named,
         there,
         gone,
-        refused,
+        untold,
     } = found;
-    let mut untold = refused;
+    let mut untold = untold;
     let mut saved = Saved::default();
-    let mut keeps_file = false;
+    let mut keeps_file = set_late;
     let shown = file.as_deref().unwrap_or(Path::new(file::FILE));
     match read {
         Read::Nothing => {}
@@ -271,46 +498,69 @@ fn open_found(found: Found, cx: &mut App) -> Restored {
             Inner {
                 file,
                 keeps_file,
+                owner,
                 closed: saved.projects.clone(),
                 waiting: HashMap::new(),
                 places: HashMap::new(),
+                restoring: HashMap::new(),
+                kept: HashMap::new(),
                 active: None,
                 is_frozen: false,
                 written: None,
+                told_unwritable: false,
                 writes: Writes::default(),
             },
             cx,
         );
     }
 
-    // The projects to open in their order, each with what it is at the start.
-    let mut roots: Vec<(PathBuf, Role)> = match reopens {
-        true => there.into_iter().map(|root| (root, Role::Waits)).collect(),
+    // The projects to open in their order, each with its directory (`None`: not looked at in time) and
+    // what it is at the start.
+    let mut roots: Vec<(PathBuf, Option<Directory>, Role)> = match reopens {
+        true => there
+            .into_iter()
+            .map(|(root, directory)| (root, directory, Role::Waits))
+            .collect(),
         false => Vec::new(),
     };
     // A directory named twice opens once.
-    for (given, real) in named {
-        match roots.iter_mut().find(|(root, _)| *root == real) {
-            Some((_, role)) => *role = Role::Named(given),
-            None => roots.push((real, Role::Named(given))),
+    for (given, directory) in named {
+        let known = roots.iter_mut().find(|(root, found, _)| {
+            directory.is(root, found.as_ref().and_then(|found| found.identity))
+        });
+        match known {
+            Some((_, found, role)) => {
+                *role = Role::Named(given);
+                *found = Some(directory);
+            }
+            None => roots.push((directory.real.clone(), Some(directory), Role::Named(given))),
         }
     }
     let last_named = roots
         .iter()
-        .rposition(|(_, role)| matches!(role, Role::Named(_)));
+        .rposition(|(_, _, role)| matches!(role, Role::Named(_)));
     let front = match last_named {
         Some(front) => front,
         None => {
-            let active = saved.active.as_ref().and_then(|active| {
-                let real = active.canonicalize().unwrap_or_else(|_| active.clone());
-                roots.iter().position(|(root, _)| *root == real)
-            });
-            match active.or_else(|| (!roots.is_empty()).then_some(0)) {
+            // The one that was in front, if it was looked at in time; else the first one that was.
+            let looked = |at: &usize| roots[*at].1.is_some();
+            let active = saved
+                .active
+                .as_ref()
+                .and_then(|active| roots.iter().position(|(root, _, _)| root == active));
+            let checked = active
+                .filter(looked)
+                .or_else(|| (0..roots.len()).find(looked));
+            match checked {
                 Some(front) => {
-                    roots[front].1 = Role::InFront;
+                    roots[front].2 = Role::InFront;
                     front
                 }
-                None => return Restored::Nothing,
+                // None was looked at in time: the one in front waits too, in front.
+                None => match active.or_else(|| (!roots.is_empty()).then_some(0)) {
+                    Some(front) => front,
+                    None => return Restored::Nothing,
+                },
             }
         }
     };
@@ -321,12 +571,35 @@ fn open_found(found: Found, cx: &mut App) -> Restored {
             .unwrap_or_else(|| ProjectState::new(root.to_owned()))
     };
     let opening = process(cx).opening;
-    let mut in_front = None;
-    for (at, (root, role)) in roots.into_iter().enumerate() {
+    let mut in_front: Option<Application> = None;
+    let mut waits_in_front: Option<AnyWindowHandle> = None;
+    for (at, (root, directory, role)) in roots.into_iter().enumerate() {
         let state = state_of(&root);
+        let looked = directory.is_some();
+        let directory = directory.unwrap_or_else(|| Directory {
+            real: root.clone(),
+            identity: None,
+        });
+        // Opened meanwhile another way, such as a directory the system sent while the start looked.
+        if let Some((window, app)) = projects::with_directory(&directory, cx) {
+            if at == front {
+                match app.or_else(|| build(window, cx)) {
+                    Some(app) => in_front = Some(app),
+                    None => waits_in_front = Some(window),
+                }
+            }
+            continue;
+        }
         let (startup, remember) = match role {
+            Role::Waits | Role::InFront if !looked => {
+                let window = open_waiting(opening(root), state, directory, cx);
+                if at == front {
+                    waits_in_front = window;
+                }
+                continue;
+            }
             Role::Waits => {
-                open_waiting(opening(root), state, cx);
+                open_waiting(opening(root), state, directory, cx);
                 continue;
             }
             Role::InFront => (opening(root.clone()), false),
@@ -335,6 +608,7 @@ fn open_found(found: Found, cx: &mut App) -> Restored {
         let place = state.window.clone();
         match open_now(startup, WindowFor::New { place, remember }, cx) {
             Ok(app) => {
+                projects::know(app.window.window_id(), directory, cx);
                 put_back(&app, state, cx);
                 if at == front {
                     in_front = Some(app);
@@ -348,8 +622,16 @@ fn open_found(found: Found, cx: &mut App) -> Restored {
         }
     }
     let Some(app) = in_front else {
+        // Not looked at in time: its window comes to the front and looks again (`show`).
+        if let Some(window) = waits_in_front {
+            if let Some(session) = session(cx) {
+                session.borrow_mut().active = Some(window.window_id());
+            }
+            let _ = window.update(cx, |_, window, _| window.activate_window());
+            return Restored::Waits;
+        }
         // The one in front is among the ones to open.
-        let none = std::io::Error::other("the project in front is not among the open ones");
+        let none = std::io::Error::other(t!("session.no_front").into_owned());
         return Restored::Opened(Box::new(Err(none.into())));
     };
     // In front of the windows that wait, which opened without taking the focus.
@@ -390,9 +672,13 @@ pub(crate) fn tell_untold(cx: &mut App) {
 
 fn install(inner: Inner, cx: &mut App) {
     cx.set_global(Session(Rc::new(RefCell::new(inner))));
+    let alive = Alive::of(cx);
     cx.spawn(async move |cx| {
         loop {
             cx.background_executor().timer(INTERVAL).await;
+            if !alive.is_alive() {
+                return;
+            }
             let goes_on = cx.update(|cx| {
                 save(cx);
                 session(cx).is_some_and(|session| !session.borrow().is_frozen)
@@ -407,7 +693,12 @@ fn install(inner: Inner, cx: &mut App) {
 
 /// Opens the window of a project that waits for the user to look at it: with the title of the project, where
 /// it was, and without taking the focus, which would put it together at once.
-fn open_waiting(startup: Startup, state: ProjectState, cx: &mut App) {
+fn open_waiting(
+    startup: Startup,
+    state: ProjectState,
+    directory: Directory,
+    cx: &mut App,
+) -> Option<AnyWindowHandle> {
     let root = state.root.clone();
     let open_roots = projects::roots_in_open_order(cx).into_iter();
     let mut roots: Vec<PathBuf> = open_roots.map(|(_, root)| root).collect();
@@ -427,12 +718,16 @@ fn open_waiting(startup: Startup, state: ProjectState, cx: &mut App) {
         Ok(opened) => opened,
         Err(error) => {
             eprintln!("webcyclone: project {}: {error:#}", root.display());
-            return;
+            return None;
         }
     };
-    projects::add_waiting(window, root, cx);
+    projects::add_waiting(window, directory, cx);
     if let Some(session) = session(cx) {
-        let pending = Pending { startup, state };
+        let pending = Pending {
+            startup,
+            state,
+            view: view.downgrade(),
+        };
         session
             .borrow_mut()
             .waiting
@@ -445,16 +740,60 @@ fn open_waiting(startup: Startup, state: ProjectState, cx: &mut App) {
             false
         });
     });
+    Some(window)
+}
+
+/// The window of a project that waits is in front (REL-3): its directory is looked at in the background
+/// (AR-4), and the project is put together in it if the directory is there. If it is not — a disk that is
+/// away — the window says so and offers to try again; the project keeps waiting, and the set keeps how it
+/// was left (docs/decisions/0044).
+pub(crate) fn show(window: AnyWindowHandle, cx: &mut App) {
+    let Some(inner) = session(cx) else {
+        return;
+    };
+    let root = {
+        let inner = inner.borrow();
+        let pending = inner.waiting.get(&window.window_id());
+        pending.map(|pending| pending.state.root.clone())
+    };
+    let Some(root) = root else {
+        return;
+    };
+    let looking = cx.background_spawn(async move { std::fs::read_dir(&root).map(drop) });
+    let alive = Alive::of(cx);
+    cx.spawn(async move |cx| {
+        let found = looking.await;
+        if !alive.is_alive() {
+            return;
+        }
+        cx.update(|cx| match found {
+            Ok(()) => {
+                build(window, cx);
+            }
+            Err(error) => {
+                let view = {
+                    let inner = inner.borrow();
+                    let pending = inner.waiting.get(&window.window_id());
+                    pending.map(|pending| pending.view.clone())
+                };
+                if let Some(view) = view {
+                    let reason = error.to_string();
+                    let _ = view.update(cx, |view, cx| view.unreachable(reason, cx));
+                }
+            }
+        });
+    })
+    .detach();
 }
 
 /// Puts the project of a window that waits together in it, as it was left (REL-3): the window is in front
-/// for the first time. Nothing when the window does not wait.
+/// for the first time and its directory is there ([`show`]). Nothing when the window does not wait.
 pub(crate) fn build(window: AnyWindowHandle, cx: &mut App) -> Option<Application> {
     let pending = session(cx)?
         .borrow_mut()
         .waiting
         .remove(&window.window_id())?;
-    let Pending { startup, state } = pending;
+    let Pending { startup, state, .. } = pending;
     let root = state.root.clone();
     match open_now(startup, WindowFor::Waiting(window), cx) {
         Ok(app) => {
@@ -495,16 +834,49 @@ pub(crate) fn opened(app: &Application, root: &Path, cx: &mut App) {
     );
 }
 
-/// The tool windows and the tabs as they were left, and from now on the window says where it is.
+/// The tool windows and the tabs as they were left, and from now on the window says where it is. Until the
+/// tabs are open again the set keeps the state they come from: quitting, closing the project or the write
+/// every [`INTERVAL`] meanwhile do not replace it with what is open so far (docs/decisions/0044).
 fn put_back(app: &Application, state: ProjectState, cx: &mut App) {
+    let here = app.window.window_id();
+    if let Some(session) = session(cx) {
+        session.borrow_mut().restoring.insert(here, state.clone());
+    }
     let (main_window, tabs) = (app.main_window.clone(), app.tabs.clone());
-    let _ = app.window.update(cx, |_, window, cx| {
+    let reopening = app.window.update(cx, |_, window, cx| {
         main_window.update(cx, |main_window, cx| {
             main_window.restore_places(&state.places, window, cx);
         });
-        EditorTabs::reopen(&tabs, state.tabs, window, cx);
+        let reopening = EditorTabs::reopen(&tabs, state.tabs, window, cx);
         follow(&main_window, window, cx);
+        reopening
     });
+    match reopening {
+        Ok(reopening) => {
+            let alive = Alive::of(cx);
+            cx.spawn(async move |cx| {
+                let kept = reopening.await;
+                if !alive.is_alive() {
+                    return;
+                }
+                cx.update(|cx| {
+                    if let Some(session) = session(cx) {
+                        let mut session = session.borrow_mut();
+                        session.restoring.remove(&here);
+                        if !kept.is_empty() {
+                            session.kept.insert(here, kept);
+                        }
+                    }
+                });
+            })
+            .detach();
+        }
+        Err(_) => {
+            if let Some(session) = session(cx) {
+                session.borrow_mut().restoring.remove(&here);
+            }
+        }
+    }
     let untold = take_untold(cx);
     app.messages.not_used(untold);
 }
@@ -597,11 +969,13 @@ pub(crate) fn closing(window: WindowId, cx: &App) {
         Some(pending) => Some(pending.state),
         None => projects::project_of(window, cx).map(|app| {
             let session = session.borrow();
-            capture(&app, session.places.get(&window), cx)
+            capture(&app, window, &session, cx)
         }),
     };
     let mut session = session.borrow_mut();
     session.places.remove(&window);
+    session.restoring.remove(&window);
+    session.kept.remove(&window);
     if session.active == Some(window) {
         session.active = None;
     }
@@ -619,7 +993,19 @@ pub(crate) fn quitting(cx: &mut App) -> Option<Receiver<()>> {
         save(cx);
         session.borrow_mut().is_frozen = true;
     }
-    session.borrow().writes.last.clone()
+    let last = session.borrow().writes.last.clone();
+    // The set is another process's to keep once the last write is on the disk.
+    if let Some(owner) = session.borrow_mut().owner.take() {
+        let written = last.clone();
+        cx.background_spawn(async move {
+            if let Some(written) = written {
+                let _ = written.recv().await;
+            }
+            drop(owner);
+        })
+        .detach();
+    }
+    last
 }
 
 /// Writes the file in the background when what is open is not what was written.
@@ -633,6 +1019,7 @@ fn save(cx: &mut App) {
             return;
         }
     }
+    told_failure(&session, cx);
     // The order of the tabs of the system is asked of the windows: not while the session is borrowed.
     let windows = projects::project_windows(cx);
     let in_front = projects::active_project_window(cx);
@@ -648,23 +1035,55 @@ fn save(cx: &mut App) {
         inner.writes.done.clone(),
         inner.file.clone(),
     );
+    let failed = inner.writes.failed.clone();
     let (end, ended) = async_channel::bounded::<()>(1);
     inner.writes.last = Some(ended);
     drop(inner);
     cx.background_spawn(async move {
         let mut last = done.lock().unwrap_or_else(PoisonError::into_inner);
         if *last < number {
-            if let Err(error) = file::write(&file, &text) {
+            let written = file::write(&file, &text);
+            if let Err(error) = &written {
                 eprintln!(
                     "webcyclone: file {}: the open projects cannot be remembered: {error}",
                     file.display()
                 );
             }
+            *failed.lock().unwrap_or_else(PoisonError::into_inner) =
+                written.err().map(|error| error.to_string());
             *last = number;
         }
         drop(end);
     })
     .detach();
+}
+
+/// A write that failed is written again at the next look, and the user is told once (docs/decisions/0044);
+/// after a write that works, a new failure is told again.
+fn told_failure(session: &Rc<RefCell<Inner>>, cx: &mut App) {
+    let failed = session.borrow().writes.failed.clone();
+    let failed = failed
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    let mut inner = session.borrow_mut();
+    let Some(reason) = failed else {
+        // The last write that ended worked.
+        if inner.writes.last.as_ref().is_some_and(Receiver::is_closed) {
+            inner.told_unwritable = false;
+        }
+        return;
+    };
+    inner.written = None;
+    if std::mem::replace(&mut inner.told_unwritable, true) {
+        return;
+    }
+    let error = unwritable_file(&inner.file, &reason);
+    drop(inner);
+    match active_project(cx) {
+        Some(app) => app.messages.not_used(vec![error]),
+        None => welcome::tell(error, cx),
+    }
 }
 
 /// What is open now and how, and how the closed projects were left: `windows` in their order, `in_front`
@@ -680,7 +1099,7 @@ fn snapshot(
         let here = shown.window.window_id();
         let place = inner.places.get(&here);
         let state = match &shown.application {
-            Some(app) => capture(app, place, cx),
+            Some(app) => capture(app, here, inner, cx),
             None => match inner.waiting.get(&here) {
                 Some(pending) => ProjectState {
                     window: place.cloned().or_else(|| pending.state.window.clone()),
@@ -717,14 +1136,29 @@ fn snapshot(
     }
 }
 
-/// How a project that is put together is now.
-fn capture(app: &Application, place: Option<&WindowPlace>, cx: &App) -> ProjectState {
+/// How a project that is put together is now: while its tabs are still being opened again, as it was left;
+/// with the tabs that could not be read again because their disk was away.
+fn capture(app: &Application, here: WindowId, inner: &Inner, cx: &App) -> ProjectState {
+    let place = inner.places.get(&here).cloned();
+    if let Some(left) = inner.restoring.get(&here) {
+        let window = place.or_else(|| left.window.clone());
+        return ProjectState {
+            window,
+            ..left.clone()
+        };
+    }
     let root = app.paths.real_root().unwrap_or(app.paths.root());
+    let mut tabs = app.tabs.read(cx).places(cx);
+    for kept in inner.kept.get(&here).into_iter().flatten() {
+        if !tabs.tabs.iter().any(|tab| tab.path == kept.path) {
+            tabs.tabs.push(kept.clone());
+        }
+    }
     ProjectState {
         root: root.to_owned(),
-        tabs: app.tabs.read(cx).places(cx),
+        tabs,
         places: app.main_window.read(cx).place_states(cx),
-        window: place.cloned(),
+        window: place,
     }
 }
 
@@ -734,38 +1168,112 @@ pub(crate) fn name_of(root: &Path) -> String {
     name.to_string_lossy().into_owned()
 }
 
-fn project_gone(root: &Path) -> ApiError {
+/// What the user is told about the set and its projects (QA-4: the texts are resources).
+fn told(code: &str, place: String, texts: [std::borrow::Cow<'_, str>; 3]) -> ApiError {
+    let [message, expected, fix] = texts.map(std::borrow::Cow::into_owned);
     ApiError {
-        code: "app.project-gone".into(),
-        place: format!("project {}", root.display()),
-        message: "it was open when WebCyclone quit, and the directory is not there any more; it is not opened".into(),
-        expected: "the directory of a project".into(),
-        fix: "if the directory is somewhere else now, open it from there".into(),
+        code: code.into(),
+        place,
+        message,
+        expected,
+        fix,
     }
+}
+
+fn place_of_file(file: &Path) -> String {
+    t!("session.place_file", path = file.display().to_string()).into_owned()
+}
+
+fn place_of_project(root: &Path) -> String {
+    t!("session.place_project", path = root.display().to_string()).into_owned()
+}
+
+fn project_gone(root: &Path) -> ApiError {
+    let texts = [
+        t!("session.gone"),
+        t!("session.gone_expected"),
+        t!("session.gone_fix"),
+    ];
+    told("app.project-gone", place_of_project(root), texts)
 }
 
 fn unreadable_file(file: &Path, reason: &str) -> ApiError {
-    ApiError {
-        code: "app.session-unreadable".into(),
-        place: format!("file {}", file.display()),
-        message: format!(
-            "the projects that were open cannot be read: {reason}; none of them is opened, and the file is written anew"
-        ),
-        expected: "the file that WebCyclone writes when it quits".into(),
-        fix: "open the projects again; nothing else is needed".into(),
-    }
+    let texts = [
+        t!("session.unreadable_file", reason = reason),
+        t!("session.unreadable_file_expected"),
+        t!("session.unreadable_file_fix"),
+    ];
+    told("app.session-unreadable", place_of_file(file), texts)
 }
 
 fn newer_file(file: &Path, version: i64) -> ApiError {
-    ApiError {
-        code: "app.session-newer".into(),
-        place: format!("file {}", file.display()),
-        message: format!(
-            "a newer WebCyclone wrote it (version {version} of the file); the projects in it are not opened, and this WebCyclone does not write over it"
+    let texts = [
+        t!("session.newer", version = version.to_string()),
+        t!(
+            "session.newer_expected",
+            version = file::VERSION.to_string()
         ),
-        expected: format!("version {} of the file", file::VERSION),
-        fix: "use the newer WebCyclone, or delete the file to start anew".into(),
-    }
+        t!("session.newer_fix"),
+    ];
+    told("app.session-newer", place_of_file(file), texts)
+}
+
+fn unwritable_file(file: &Path, reason: &str) -> ApiError {
+    let texts = [
+        t!("session.unwritable", reason = reason),
+        t!("session.unwritable_expected"),
+        t!("session.unwritable_fix"),
+    ];
+    told("app.session-unwritable", place_of_file(file), texts)
+}
+
+fn kept_by_another(lock: &Path) -> ApiError {
+    let texts = [
+        t!("session.kept_by_another"),
+        t!("session.kept_by_another_expected"),
+        t!("session.kept_by_another_fix"),
+    ];
+    told("app.session-kept", place_of_file(lock), texts)
+}
+
+fn late_file(file: &Path, seconds: &str) -> ApiError {
+    let texts = [
+        t!("session.late_file", seconds = seconds),
+        t!("session.late_file_expected"),
+        t!("session.late_file_fix"),
+    ];
+    told("app.session-late", place_of_file(file), texts)
+}
+
+fn late_settings(seconds: &str) -> ApiError {
+    let texts = [
+        t!("session.late_settings", seconds = seconds),
+        t!("session.late_settings_expected"),
+        t!("session.late_settings_fix"),
+    ];
+    told(
+        "app.settings-late",
+        t!("session.place_settings").into_owned(),
+        texts,
+    )
+}
+
+fn late_named(directory: &Path, seconds: &str) -> ApiError {
+    let texts = [
+        t!("session.late_named", seconds = seconds),
+        t!("session.late_named_expected"),
+        t!("session.late_named_fix"),
+    ];
+    told("app.directory-late", place_of_project(directory), texts)
+}
+
+fn late_project(root: &Path, seconds: &str) -> ApiError {
+    let texts = [
+        t!("session.late_project", seconds = seconds),
+        t!("session.late_project_expected"),
+        t!("session.late_project_fix"),
+    ];
+    told("app.project-late", place_of_project(root), texts)
 }
 
 #[cfg(test)]
@@ -798,5 +1306,102 @@ mod tests {
             fit(at(10., 10., 4000., 3000.), area),
             at(0., 25., 1920., 1055.)
         );
+    }
+
+    fn codes(found: &Found) -> Vec<&str> {
+        found
+            .untold
+            .iter()
+            .map(|error| error.code.as_str())
+            .collect()
+    }
+
+    /// AR-4, REL-3: when [`LOOK_LIMIT`] is over, the start opens what was read and says what was not;
+    /// nothing of the set is lost: a project that was not looked at waits in its window (docs/decisions/0044).
+    #[test]
+    fn ar4_rel3_what_is_not_read_in_time_is_said_and_nothing_of_the_set_is_lost() {
+        let file = PathBuf::from("/data/session.toml");
+        let given = vec![
+            Given {
+                path: "/work/named".into(),
+                from_the_system: false,
+            },
+            Given {
+                path: "/work/sent".into(),
+                from_the_system: true,
+            },
+        ];
+        let mut looking = Looking::new(Some(file), true, given);
+        let saved = Saved {
+            open: vec!["/work/a".into(), "/work/b".into()],
+            active: Some("/work/b".into()),
+            projects: Vec::new(),
+        };
+        let roots = looking.take(Looked::Set(Read::Saved(saved), file::Owner::Mine(None)));
+        assert_eq!(roots, [(0, "/work/a".into()), (1, "/work/b".into())]);
+        let a = Directory {
+            real: "/work/a".into(),
+            identity: Some((1, 2)),
+        };
+        looking.take(Looked::Root(0, Some(a)));
+        assert!(
+            !looking.is_done(),
+            "the settings, two named directories and B are not read"
+        );
+        let found = looking.found();
+        assert!(!found.set_late);
+        assert!(found.reopens, "as by default");
+        let named: Vec<_> = found.named.iter().map(|(given, _)| given.clone()).collect();
+        assert_eq!(
+            named,
+            [PathBuf::from("/work/named")],
+            "the command line opens its directory"
+        );
+        let there: Vec<_> = found
+            .there
+            .iter()
+            .map(|(root, looked)| (root.clone(), looked.is_some()))
+            .collect();
+        assert_eq!(
+            there,
+            [("/work/a".into(), true), ("/work/b".into(), false)],
+            "B waits, not looked at"
+        );
+        assert_eq!(
+            codes(&found),
+            [
+                "app.settings-late",
+                "app.directory-late",
+                "app.project-late"
+            ]
+        );
+
+        // The file of the set itself is not read in time: nothing of it opens, and it is not written over.
+        let looking = Looking::new(Some("/data/session.toml".into()), false, Vec::new());
+        assert!(!looking.is_done());
+        let found = looking.found();
+        assert!(found.set_late);
+        assert_eq!(codes(&found), ["app.session-late"]);
+
+        // Everything read: done, nothing to say.
+        let mut looking = Looking::new(Some("/data/session.toml".into()), true, Vec::new());
+        looking.take(Looked::Set(Read::Nothing, file::Owner::Mine(None)));
+        looking.take(Looked::Reopens(false));
+        assert!(looking.is_done());
+        assert!(looking.found().untold.is_empty());
+    }
+
+    /// UI-8: a set kept by another WebCyclone that runs is neither read nor written by this one, which says so
+    /// (docs/decisions/0044).
+    #[test]
+    fn ui8_a_set_kept_by_another_process_is_not_this_one_s() {
+        let mut looking = Looking::new(Some("/data/session.toml".into()), false, Vec::new());
+        let lock = PathBuf::from("/data/session.lock");
+        looking.take(Looked::Set(Read::Nothing, file::Owner::Other(lock)));
+        assert!(looking.is_done());
+        let found = looking.found();
+        assert!(found.file.is_none(), "not written");
+        assert!(found.there.is_empty());
+        assert_eq!(codes(&found), ["app.session-kept"]);
     }
 }
