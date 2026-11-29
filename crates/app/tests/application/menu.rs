@@ -164,6 +164,11 @@ fn ui8_an_item_with_nothing_to_do_is_not_available(cx: &mut TestAppContext) {
         "Next Project",
         "Open Project…",
         "Quit WebCyclone",
+        "Hide WebCyclone",
+        "Hide Others",
+        "Show All",
+        "Minimize",
+        "Zoom",
     ] {
         assert!(running.is_available(name), "{name} with a project");
     }
