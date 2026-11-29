@@ -30,6 +30,20 @@ const KILL_RETRY: Duration = Duration::from_millis(10);
 /// How often the end of a process is looked for when nothing else says that it may have come.
 const LONGEST_PAUSE: Duration = Duration::from_millis(50);
 
+/// How old a process that has said nothing must be before it gets a signal. A signal that comes while a
+/// program replaces itself with another one (`exec`) hangs for 12 s on this kind of machine, and the process
+/// cannot be ended until then by anyone (docs/plans/stage-0/report-lsp.md,
+/// docs/plans/stage-2a/report-step-1-flaky-tests.md). A program does that when it starts — `/bin/sh` starts
+/// the shell of the system, `env` the program it names — and often right after its first words, as a script
+/// that prints and runs its last command in its own place. So the signal waits `GRACE` after the first byte of
+/// output, or until the process is this old: the age alone was not enough on a busy machine, where a process
+/// may not even have run in its first `GRACE`.
+const SILENCE: Duration = Duration::from_millis(500);
+
+/// The same when the application quits: shorter than the 200 ms GPUI gives its end, so that a silent program
+/// still ends with it.
+const QUIT_SILENCE: Duration = Duration::from_millis(150);
+
 pub(super) struct Child {
     pub(super) number: u32,
     pub(super) contribution: ContributionId,
@@ -66,6 +80,10 @@ struct Shared {
     reported: bool,
     /// When the signal is to be sent.
     kill_at: Option<Instant>,
+    /// When the process wrote something or closed an output for the first time ([`SILENCE`]).
+    spoke_at: Option<Instant>,
+    /// The application quits: the signal does not wait as long ([`QUIT_SILENCE`]).
+    is_quitting: bool,
     /// The system accepted the signal.
     killed: bool,
     /// The one `read` that waits.
@@ -157,10 +175,17 @@ impl Child {
         self.kill_after(Duration::ZERO);
     }
 
-    /// The contribution is gone or the application quits: the input is closed, 50 ms later the signal.
+    /// The contribution is gone: the input is closed, 50 ms later the signal, or later for a process that is
+    /// still starting ([`SILENCE`]).
     pub(super) fn end(&self) {
         self.close_input();
         self.kill_after(GRACE);
+    }
+
+    /// The application quits: as [`Child::end`], within the time GPUI gives its end ([`QUIT_SILENCE`]).
+    pub(super) fn quit(&self) {
+        self.shared().is_quitting = true;
+        self.end();
     }
 
     fn kill_after(&self, delay: Duration) {
@@ -275,6 +300,11 @@ impl Child {
                 Err(_) => break,
             };
             let mut shared = self.shared();
+            if shared.spoke_at.is_none() {
+                shared.spoke_at = Some(Instant::now());
+                // A signal that waits for this has another time now.
+                self.waiter.notify_one();
+            }
             if !shared.discards() {
                 shared.outputs[which].kept.extend(&part[..read]);
                 shared.wake_reader();
@@ -282,6 +312,7 @@ impl Child {
         }
         let mut shared = self.shared();
         shared.outputs[which].ended = true;
+        shared.spoke_at.get_or_insert_with(Instant::now);
         shared.wake_reader();
         self.waiter.notify_one();
     }
@@ -303,7 +334,11 @@ impl Child {
             if let Some(at) = shared.kill_at
                 && !shared.killed
             {
-                let due = at.max(self.started + GRACE);
+                let silence = match shared.is_quitting {
+                    true => QUIT_SILENCE,
+                    false => SILENCE,
+                };
+                let due = signal_at(at, self.started, shared.spoke_at, silence);
                 if now >= due {
                     drop(shared);
                     let sent = process.kill();
@@ -353,6 +388,20 @@ impl Child {
         }
         self.ended.0.close();
     }
+}
+
+/// When a signal that is asked for at `asked` goes to a process that started at `started` and first spoke at
+/// `spoke_at`: when it is `GRACE` old at the earliest, and `GRACE` after its first words or when it is
+/// `silence` old, whichever comes first ([`SILENCE`]).
+fn signal_at(
+    asked: Instant,
+    started: Instant,
+    spoke_at: Option<Instant>,
+    silence: Duration,
+) -> Instant {
+    let silent = started + silence;
+    let settled = spoke_at.map_or(silent, |spoke| (spoke + GRACE).min(silent));
+    asked.max(started + GRACE).max(settled)
 }
 
 fn wait<'a>(condvar: &Condvar, guard: MutexGuard<'a, Shared>) -> MutexGuard<'a, Shared> {
@@ -535,4 +584,36 @@ fn spawn_error(place: &str, program: &Path, error: &io::Error) -> ApiError {
         _ => format!("the system cannot start {}: {error}", program.display()),
     };
     cannot_start(place, message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// REL-1: the signal waits `GRACE` after the first words of a process, and for a silent one until it is
+    /// `SILENCE` old, `QUIT_SILENCE` when the application quits; never longer, and a signal asked for later goes
+    /// then. The old rule, `GRACE` for every process, signalled programs that were still starting on a busy
+    /// machine (the 12 s of `kill`).
+    #[test]
+    fn rel1_a_process_gets_its_signal_once_it_is_past_its_start() {
+        let started = Instant::now();
+        let after = |millis| started + Duration::from_millis(millis);
+        let at = |spoke_at| signal_at(started, started, spoke_at, SILENCE);
+        assert_eq!(at(None), started + SILENCE, "silent");
+        assert_eq!(at(Some(after(10))), after(10) + GRACE);
+        assert_eq!(at(Some(after(0))), started + GRACE);
+        assert_eq!(
+            at(Some(after(490))),
+            started + SILENCE,
+            "late words do not delay it more"
+        );
+        let quitting = signal_at(started, started, None, QUIT_SILENCE);
+        assert_eq!(quitting, started + QUIT_SILENCE);
+        let later = after(1000);
+        assert_eq!(signal_at(later, started, None, SILENCE), later);
+        assert_eq!(signal_at(later, started, Some(after(10)), SILENCE), later);
+        assert!(GRACE < QUIT_SILENCE && QUIT_SILENCE < SILENCE);
+        // The end of the application: GPUI waits 200 ms for the programs to end.
+        assert!(QUIT_SILENCE < Duration::from_millis(200));
+    }
 }

@@ -751,18 +751,18 @@ fn nav3_from_a_usage_to_the_interface_its_implementations_and_back_with_the_real
     };
     let cmd = running.read(gpui_kit::Modifiers::secondary_key);
     let cmd_alt = gpui_kit::Modifiers { alt: true, ..cmd };
+    // The jump has come: the file of the interface is in front with the caret on its line. Not only the line:
+    // the file is open after the first jump, and its caret stays there while another jump is on its way.
     let at_interface = |running: &Running| {
-        line(running, SHAPES).is_some_and(|line| line == "export interface Фигура {")
+        running.active().as_deref() == Some(SHAPES)
+            && line(running, SHAPES).is_some_and(|line| line == "export interface Фигура {")
     };
 
-    // The server starts: the jump waits for it.
+    // Right after the first file opens, while the server may still start: the jump waits for it. That it waits
+    // for a server that has not answered yet is `navigation::nav3_a_jump_waits_for_a_server_that_starts_…`
+    // with a server the test plays; the real one may be ready before the test looks.
     running.open_file(USES);
     running.caret_after(USES, "фигура: Фиг");
-    let status = running.status();
-    assert!(
-        status.iter().any(|item| item == "TypeScript: starting"),
-        "{status:?}"
-    );
     press(&running, GO_TO_DECLARATION);
     running.wait_until("the declaration after the start", at_interface);
     assert_eq!(running.caret_line(SHAPES).1, 17);
