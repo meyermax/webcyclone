@@ -1002,3 +1002,500 @@ fn nav8_the_marks_ask_the_server_once_for_a_text_and_again_after_a_change(cx: &m
     cx.run_until_parked();
     assert_eq!(server.methods(), ["$/cancelRequest"]);
 }
+
+/// What a server that the test plays answers to the questions of the marks: the symbols of each file, and
+/// the places of `textDocument/implementation` and `textDocument/definition` at the places it knows (the
+/// answers of `tsc --lsp` 7.0.2 to the same files, taken by a probe).
+struct Knows {
+    symbols: Vec<(&'static str, Value)>,
+    places: Vec<Known>,
+}
+
+/// A question the played server knows: its method without `textDocument/`, the file and the place it is
+/// about, and the places of the answer.
+type Known = (
+    &'static str,
+    &'static str,
+    (u32, u32),
+    Vec<(&'static str, (u32, u32))>,
+);
+
+/// A symbol of an answer, its places in the text: the declaration from the start of the line of its name
+/// to the end of its last line, its name at the word on its line.
+fn declared(
+    text: &str,
+    name: &str,
+    kind: u64,
+    at: (u32, u32),
+    last: u32,
+    children: Value,
+) -> Value {
+    let lines: Vec<&str> = text.lines().collect();
+    let line = lines[at.0 as usize];
+    let indent = (line.len() - line.trim_start().len()) as u32;
+    let end = (at.0, at.1 + name.chars().count() as u32);
+    json!({
+        "name": name, "kind": kind,
+        "range": lsp_range((at.0, indent), (last, lines[last as usize].chars().count() as u32)),
+        "selectionRange": lsp_range(at, end),
+        "children": children,
+    })
+}
+
+/// The marks of the lines of a file, said by the plugin as the server played them, and the questions it
+/// asked the server, in order.
+fn played_marks(
+    client: &Client,
+    server: &Server,
+    path: &str,
+    knows: &Knows,
+    cx: &mut TestAppContext,
+) -> (Vec<String>, Vec<String>) {
+    let document = client.document(path);
+    let calls = &client.host.calls;
+    let asked = client.spawn(
+        calls
+            .line_marks(&document, range((0, 0), (100, 0)))
+            .unwrap(),
+        cx,
+    );
+    let mut questions = Vec::new();
+    loop {
+        cx.run_until_parked();
+        let heard = server.heard();
+        let requests: Vec<&Value> = heard
+            .iter()
+            .filter(|message| message.get("id").is_some() && message.get("method").is_some())
+            .collect();
+        if requests.is_empty() {
+            break;
+        }
+        for request in requests {
+            let method = request["method"].as_str().unwrap();
+            let params = &request["params"];
+            let file = params["textDocument"]["uri"].as_str().unwrap();
+            let (path, symbols) = knows
+                .symbols
+                .iter()
+                .find(|(path, _)| uri(path) == file)
+                .unwrap_or_else(|| panic!("a file the test does not know: {file}"));
+            let answer = match method {
+                "textDocument/documentSymbol" => {
+                    questions.push(format!("documentSymbol {path}"));
+                    symbols.clone()
+                }
+                _ => {
+                    let at = &params["position"];
+                    let at = (
+                        at["line"].as_u64().unwrap() as u32,
+                        at["character"].as_u64().unwrap() as u32,
+                    );
+                    let method = method.trim_start_matches("textDocument/");
+                    questions.push(format!("{method} {path} {}:{}", at.0, at.1));
+                    let known = knows
+                        .places
+                        .iter()
+                        .find(|(known, known_path, known_at, _)| {
+                            *known == method && known_path == path && *known_at == at
+                        });
+                    let (.., places) =
+                        known.unwrap_or_else(|| panic!("{method} at {path} {at:?} is not known"));
+                    let places = places.iter().map(|(path, at)| {
+                        json!({"uri": uri(path), "range": lsp_range(*at, (at.0, at.1 + 1))})
+                    });
+                    Value::Array(places.collect())
+                }
+            };
+            server.answer(&request["id"], answer);
+        }
+    }
+    let marks = asked.take(cx).unwrap().unwrap().value;
+    let marks = marks.iter().map(|mark| {
+        let arguments: Vec<String> = mark
+            .tooltip
+            .arguments
+            .iter()
+            .map(|argument| argument.value.clone())
+            .collect();
+        let targets: Vec<String> = mark
+            .targets
+            .iter()
+            .map(|target| format!("{} {}", target.path, target.range))
+            .collect();
+        format!(
+            "{} {:?} {} {arguments:?} {targets:?}",
+            mark.name, mark.kind, mark.tooltip.key
+        )
+    });
+    (marks.collect(), questions)
+}
+
+const STATICS: &str = "src/statics.ts";
+const STATICS_TEXT: &str = "export class Base {
+  static create(): Base { return new Base(); }
+  #secret = 1;
+  private hidden(): void {}
+  protected kept(): void {}
+  static make(): void {}
+}
+export class Child extends Base {
+  create(): void {}
+  #secret = 2;
+  kept(): void {}
+  static make(): void {}
+}
+";
+
+/// NAV-8: a static member and one of an instance with its name are not one member; `#names` and
+/// `private` members are not overridden, and the server does not name them as implementations. A static
+/// member that a static one overrides has no mark below, as the server does not name it either (its click
+/// and Go to Implementation would find nothing); the static one has its mark above.
+#[gpui_kit::test]
+fn nav8_a_static_member_is_one_with_a_static_one_and_private_ones_have_no_marks(
+    cx: &mut TestAppContext,
+) {
+    let (client, server) = started(cx);
+    client.host.documents.add_file(STATICS, STATICS_TEXT);
+    client.host.documents.open(STATICS);
+    cx.run_until_parked();
+    server.heard();
+    let text = STATICS_TEXT;
+    let method = |name, at, last| declared(text, name, 6, at, last, json!([]));
+    let field = |name, at: (u32, u32)| declared(text, name, 7, at, at.0, json!([]));
+    let knows = Knows {
+        symbols: vec![(
+            STATICS,
+            json!([
+                declared(
+                    text,
+                    "Base",
+                    5,
+                    (0, 13),
+                    6,
+                    json!([
+                        method("create", (1, 9), 1),
+                        field("#secret", (2, 2)),
+                        method("hidden", (3, 10), 3),
+                        method("kept", (4, 12), 4),
+                        method("make", (5, 9), 5),
+                    ])
+                ),
+                declared(
+                    text,
+                    "Child",
+                    5,
+                    (7, 13),
+                    12,
+                    json!([
+                        method("create", (8, 2), 8),
+                        field("#secret", (9, 2)),
+                        method("kept", (10, 2), 10),
+                        method("make", (11, 9), 11),
+                    ])
+                ),
+            ]),
+        )],
+        places: vec![
+            (
+                "implementation",
+                STATICS,
+                (0, 13),
+                vec![(STATICS, (0, 13)), (STATICS, (7, 13))],
+            ),
+            ("implementation", STATICS, (7, 13), vec![(STATICS, (7, 13))]),
+            ("definition", STATICS, (7, 27), vec![(STATICS, (0, 13))]),
+        ],
+    };
+    let (marks, questions) = played_marks(&client, &server, STATICS, &knows, cx);
+    assert_eq!(
+        marks,
+        [
+            "0:13-0:17 Overridden marks.subclassed-by [\"Child\"] []",
+            "4:12-4:16 Overridden marks.overridden-in [\"Child\"] []",
+            "10:2-10:6 Overrides marks.overrides [\"kept\", \"Base\"] [\"src/statics.ts 4:12-4:16\"]",
+            "11:9-11:13 Overrides marks.overrides [\"make\", \"Base\"] [\"src/statics.ts 5:9-5:13\"]",
+        ]
+    );
+    assert_eq!(
+        questions,
+        [
+            "documentSymbol src/statics.ts",
+            "implementation src/statics.ts 0:13",
+            "implementation src/statics.ts 7:13",
+            "definition src/statics.ts 7:27",
+        ],
+        "a question for each type and each base, as before"
+    );
+}
+
+const OVERLOADS: &str = "src/overloads.ts";
+const OVERLOADS_TEXT: &str = "export class Base {
+  go(x: string): void;
+  go(x: number): void;
+  go(x: string | number): void {}
+}
+export class Child extends Base {
+  go(x: string): void;
+  go(x: number): void;
+  go(x: string | number): void {}
+}
+export interface Shape {
+  area(x: string): number;
+  area(x: number): number;
+}
+export class Square implements Shape {
+  area(x: string | number): number { return 4; }
+}
+";
+
+/// NAV-8, NAV-3: the overloads of a member have one mark, on the signature with the body, which the server
+/// names as the implementation: a click below there lists the others and not the body itself. Of an
+/// interface the last signature. A mark above leads to that one signature of the base.
+#[gpui_kit::test]
+fn nav8_the_overloads_of_a_member_have_one_mark_on_the_signature_with_the_body(
+    cx: &mut TestAppContext,
+) {
+    let (client, server) = started(cx);
+    client.host.documents.add_file(OVERLOADS, OVERLOADS_TEXT);
+    client.host.documents.open(OVERLOADS);
+    cx.run_until_parked();
+    server.heard();
+    let text = OVERLOADS_TEXT;
+    let method = |name, line| declared(text, name, 6, (line, 2), line, json!([]));
+    let knows = Knows {
+        symbols: vec![(
+            OVERLOADS,
+            json!([
+                declared(
+                    text,
+                    "Base",
+                    5,
+                    (0, 13),
+                    4,
+                    json!([method("go", 1), method("go", 2), method("go", 3)])
+                ),
+                declared(
+                    text,
+                    "Child",
+                    5,
+                    (5, 13),
+                    9,
+                    json!([method("go", 6), method("go", 7), method("go", 8)])
+                ),
+                declared(
+                    text,
+                    "Shape",
+                    11,
+                    (10, 17),
+                    13,
+                    json!([method("area", 11), method("area", 12)])
+                ),
+                declared(text, "Square", 5, (14, 13), 16, json!([method("area", 15)])),
+            ]),
+        )],
+        places: vec![
+            (
+                "implementation",
+                OVERLOADS,
+                (0, 13),
+                vec![(OVERLOADS, (0, 13)), (OVERLOADS, (5, 13))],
+            ),
+            (
+                "implementation",
+                OVERLOADS,
+                (5, 13),
+                vec![(OVERLOADS, (5, 13))],
+            ),
+            (
+                "implementation",
+                OVERLOADS,
+                (10, 17),
+                vec![(OVERLOADS, (14, 13))],
+            ),
+            (
+                "implementation",
+                OVERLOADS,
+                (14, 13),
+                vec![(OVERLOADS, (14, 13))],
+            ),
+            ("definition", OVERLOADS, (5, 27), vec![(OVERLOADS, (0, 13))]),
+            (
+                "definition",
+                OVERLOADS,
+                (14, 31),
+                vec![(OVERLOADS, (10, 17))],
+            ),
+        ],
+    };
+    let (marks, _) = played_marks(&client, &server, OVERLOADS, &knows, cx);
+    assert_eq!(
+        marks,
+        [
+            "0:13-0:17 Overridden marks.subclassed-by [\"Child\"] []",
+            "3:2-3:4 Overridden marks.overridden-in [\"Child\"] []",
+            "8:2-8:4 Overrides marks.overrides [\"go\", \"Base\"] [\"src/overloads.ts 3:2-3:4\"]",
+            "10:17-10:22 Implemented marks.implemented-by [\"Square\"] []",
+            "12:2-12:6 Implemented marks.implemented-in [\"Square\"] []",
+            "15:2-15:6 Implements marks.implements [\"area\", \"Shape\"] [\"src/overloads.ts 12:2-12:6\"]",
+        ]
+    );
+}
+
+const EXPRESSIONS: &str = "src/expressions.ts";
+const EXPRESSIONS_TEXT: &str = "export class Base {
+  run(): void {}
+}
+export const Mixed = class extends Base {
+  run(): void {}
+};
+export const Named = class Inside extends Base {
+  run(): void {}
+};
+export interface Shape {
+  area(): number;
+}
+export const literal: Shape = {
+  area() { return 1; },
+};
+export class Square implements Shape {
+  area(): number { return 4; }
+}
+";
+const DEFAULT: &str = "src/default.ts";
+const DEFAULT_TEXT: &str = "import { Base } from \"./expressions\";\nexport default class extends Base {\n  run(): void {}\n}\n";
+
+/// NAV-8: a class expression is a type: the server names it by its word `class` or the name after it,
+/// and says that it is a variable. So is a default class without a name, in a file that is not open. An
+/// object of the type of an interface implements it for the server, but it is no type: no marks.
+#[gpui_kit::test]
+fn nav8_class_expressions_and_the_default_class_are_types_and_an_object_is_not(
+    cx: &mut TestAppContext,
+) {
+    let (client, server) = started(cx);
+    let documents = &client.host.documents;
+    documents.add_file(EXPRESSIONS, EXPRESSIONS_TEXT);
+    documents.add_file(DEFAULT, DEFAULT_TEXT);
+    documents.open(EXPRESSIONS);
+    cx.run_until_parked();
+    server.heard();
+    let text = EXPRESSIONS_TEXT;
+    let method = |name, line| declared(text, name, 6, (line, 2), line, json!([]));
+    let mut default_class = declared(
+        DEFAULT_TEXT,
+        "default",
+        5,
+        (1, 0),
+        3,
+        json!([declared(DEFAULT_TEXT, "run", 6, (2, 2), 2, json!([])),]),
+    );
+    default_class["selectionRange"] = lsp_range((1, 0), (1, 0));
+    let knows = Knows {
+        symbols: vec![
+            (
+                EXPRESSIONS,
+                json!([
+                    declared(text, "Base", 5, (0, 13), 2, json!([method("run", 1)])),
+                    declared(text, "Mixed", 13, (3, 13), 5, json!([method("run", 4)])),
+                    declared(text, "Named", 13, (6, 13), 8, json!([method("run", 7)])),
+                    declared(text, "Shape", 11, (9, 17), 11, json!([method("area", 10)])),
+                    declared(
+                        text,
+                        "literal",
+                        13,
+                        (12, 13),
+                        14,
+                        json!([method("area", 13)])
+                    ),
+                    declared(text, "Square", 5, (15, 13), 17, json!([method("area", 16)])),
+                ]),
+            ),
+            (
+                DEFAULT,
+                json!([
+                    declared(DEFAULT_TEXT, "Base", 13, (0, 9), 0, json!([])),
+                    default_class
+                ]),
+            ),
+        ],
+        places: vec![
+            (
+                "implementation",
+                EXPRESSIONS,
+                (0, 13),
+                vec![
+                    (EXPRESSIONS, (0, 13)),
+                    (EXPRESSIONS, (3, 21)),
+                    (EXPRESSIONS, (6, 27)),
+                    (DEFAULT, (1, 0)),
+                ],
+            ),
+            (
+                "implementation",
+                EXPRESSIONS,
+                (3, 13),
+                vec![(EXPRESSIONS, (3, 13))],
+            ),
+            (
+                "implementation",
+                EXPRESSIONS,
+                (6, 13),
+                vec![(EXPRESSIONS, (6, 13))],
+            ),
+            (
+                "implementation",
+                EXPRESSIONS,
+                (9, 17),
+                vec![(EXPRESSIONS, (12, 30)), (EXPRESSIONS, (15, 13))],
+            ),
+            (
+                "implementation",
+                EXPRESSIONS,
+                (15, 13),
+                vec![(EXPRESSIONS, (15, 13))],
+            ),
+            (
+                "definition",
+                EXPRESSIONS,
+                (3, 35),
+                vec![(EXPRESSIONS, (0, 13))],
+            ),
+            (
+                "definition",
+                EXPRESSIONS,
+                (6, 42),
+                vec![(EXPRESSIONS, (0, 13))],
+            ),
+            (
+                "definition",
+                EXPRESSIONS,
+                (15, 31),
+                vec![(EXPRESSIONS, (9, 17))],
+            ),
+        ],
+    };
+    let (marks, questions) = played_marks(&client, &server, EXPRESSIONS, &knows, cx);
+    assert_eq!(
+        marks,
+        [
+            "0:13-0:17 Overridden marks.subclassed-by [\"Mixed, Named, default\"] []",
+            "1:2-1:5 Overridden marks.overridden-in [\"Mixed, Named, default\"] []",
+            "4:2-4:5 Overrides marks.overrides [\"run\", \"Base\"] [\"src/expressions.ts 1:2-1:5\"]",
+            "7:2-7:5 Overrides marks.overrides [\"run\", \"Base\"] [\"src/expressions.ts 1:2-1:5\"]",
+            "9:17-9:22 Implemented marks.implemented-by [\"Square\"] []",
+            "10:2-10:6 Implemented marks.implemented-in [\"Square\"] []",
+            "16:2-16:6 Implements marks.implements [\"area\", \"Shape\"] [\"src/expressions.ts 10:2-10:6\"]",
+        ]
+    );
+    // The default class: the symbols of its file, which is not open; its text is read for its word
+    // `class`, not asked of the server.
+    let symbols = questions
+        .iter()
+        .filter(|question| question.starts_with("documentSymbol"));
+    assert_eq!(
+        symbols.collect::<Vec<_>>(),
+        [
+            "documentSymbol src/expressions.ts",
+            "documentSymbol src/default.ts"
+        ]
+    );
+}
