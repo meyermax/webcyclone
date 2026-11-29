@@ -9,7 +9,7 @@
 | 1 | Правка другого окна при открытом вопросе о выходе теряется | После ответа и после каждого круга записей изменённое собирается заново; «Save All» пишет всё изменённое на момент ответа, «Do Not Save» отбрасывает только перечисленное, о новом спрашивает (`crates/editor/src/tabs/leaving.rs`) | `ed5_ui8_save_all_writes_what_another_window_changed_while_the_question_was_open`, `ed5_ui8_do_not_save_asks_about_what_another_window_changed_since_the_question`, `ed5_ui8_with_autosave_a_change_of_another_window_is_written_before_quitting` | — |
 | 9 | Cmd+Q, кнопка окна, Close Project при вопросе в другом окне молча пропадают | Открытый вопрос, который покрывает действие, выходит вперёд; более широкое действие заменяет узкий вопрос вопросом обо всём | `ui8_closing_while_the_question_before_quitting_is_open_brings_it_to_the_front`, `ui8_quitting_while_another_window_asks_before_closing_asks_about_everything`, `ed5_two_quits_in_a_row_and_a_quit_while_writing_quit_once_after_the_writes` | — |
 | 2 | Ждущий проект без каталога собирается и затирает вкладки | Каталог проверяется в фоне до сборки; нет — окно «cannot be reached» с «Try Again», состояние остаётся; вкладки, которые «не достать» (корня нет, система отказала в чтении), остаются в наборе | `rel3_a_project_that_waits_whose_directory_is_away_keeps_how_it_was_left`, `rel3_a_tab_the_disk_refuses_to_read_stays_in_the_set` | Частично, ниже |
-| 3 | Выход во время чтения вкладок пишет проект без вкладок | Пока вкладки открываются, в набор пишется состояние, из которого они открываются; так же Close Project и запись раз в 2 с | `rel3_quitting_while_the_tabs_are_read_again_keeps_them`, `rel3_closing_while_the_tabs_are_read_again_keeps_them` | — |
+| 3 | Выход во время чтения вкладок пишет проект без вкладок | Пока вкладки открываются, в набор пишется состояние, из которого они открываются; так же Close Project и запись раз в 2 с | `rel3_quitting_while_the_tabs_are_read_again_keeps_them`; `rel3_closing_while_the_tabs_are_read_again_keeps_them` проверяет исход, гонку не воспроизводит (ниже) | — |
 | 4 | Второй процесс открывает и пишет набор первого | Набор принадлежит процессу с блокировкой `session.lock`; второй открывает только названное и говорит почему | `ui8_rel3_a_second_webcyclone_neither_opens_nor_writes_the_set_of_the_first`, `ui8_one_process_keeps_the_set` | Да, ниже |
 | 5 | Один каталог по двум настоящим путям — два проекта | Сравнение и по `dev`/`inode` | `ui8_one_directory_by_the_path_of_the_data_volume_is_one_project` | — |
 | 16 | Каталог от системы во время чтения набора открывается вторым проектом | `open_found` проходит ту же проверку «уже открыт» | `ui8_a_directory_from_the_system_while_the_start_reads_the_set_opens_once` (30 итераций со случайным порядком задач) | — |
@@ -102,7 +102,16 @@ Release-бинарник `target/release/webcyclone` и пример `window_pic
 
 ## Слияние с main
 
-MERGE_RESULT
+`git merge main` после коммита исправлений: `main` ушёл на `d124111` (влиты системные вкладки и меню станции `s2a-tabs` и значки трудных объявлений). Конфликты два:
+
+| Файл | Что | Как решено |
+| --- | --- | --- |
+| `crates/app/src/session.rs`, `open_found` | `main`: окна запуска собираются во вкладки одного окна (`tabs::begin_gathering` до цикла, `tabs::gather(впереди)` после); здесь: цикл с каталогами и проверкой «уже открыт», ждущий проект впереди (`Restored::Waits`) | Оба: `begin_gathering` перед циклом этой ветки; `gather` получает окно проекта впереди, а если впереди ждущий — его окно |
+| `crates/app/tests/lsp/acceptance.rs` | Обе ветки добавили тесты в конец файла | Оба набора тестов |
+
+Без конфликтов слились `projects.rs` (`add_waiting` с `Directory` и вступлением во вкладки `join_front_group`), `application.rs`, `lib.rs`, `locales/en.toml`, `docs/backlog.md`. После слияния: `sh scripts/ci.sh` — все шаги прошли, 1506 тестов прошли, 4 пропущены (как на `main`).
+
+Настоящим release-бинарником на слитом коде повторены находки 4 и 6: второй процесс открыл только `p3`, сказал о другом WebCyclone, файл набора первого не изменился (`cmp`); при `settings.toml`-канале окно проекта через 1 с с сообщением. Находка 2 на слитом коде: после закрытия вкладки `a` вкладка `b` вышла вперёд, но окно не стало ключевым (приложение, запущенное из терминала, со слитым кодом стартует неактивным — `startup content inactive`), поэтому показ не начался; вкладка `b` в наборе осталась. Снимки «cannot be reached» в `evidence/` — с кода до слияния.
 
 ## Вопросы владельцу
 
