@@ -111,6 +111,8 @@ struct Inner {
     is_frozen: bool,
     /// What was written last, not to write the same again.
     written: Option<String>,
+    /// The height of the title of a window of a project above what it shows, without a bar of tabs.
+    title_height: Option<Pixels>,
     /// The user was told that the file cannot be written; told again after a write that works.
     told_unwritable: bool,
     writes: Writes,
@@ -507,6 +509,7 @@ fn open_found(found: Found, cx: &mut App) -> Restored {
                 active: None,
                 is_frozen: false,
                 written: None,
+                title_height: None,
                 told_unwritable: false,
                 writes: Writes::default(),
             },
@@ -766,7 +769,10 @@ pub(crate) fn show(window: AnyWindowHandle, cx: &mut App) {
     let Some(root) = root else {
         return;
     };
-    let looking = cx.background_spawn(async move { std::fs::read_dir(&root).map(drop) });
+    let looking = cx.background_spawn(async move {
+        // Where it really is too: the same directory may be open by another name (docs/decisions/0044).
+        std::fs::read_dir(&root).map(|_| projects::directory(&root))
+    });
     let alive = Alive::of(cx);
     cx.spawn(async move |cx| {
         let found = looking.await;
@@ -774,7 +780,8 @@ pub(crate) fn show(window: AnyWindowHandle, cx: &mut App) {
             return;
         }
         cx.update(|cx| match found {
-            Ok(()) => {
+            Ok(directory) => {
+                projects::know(window.window_id(), directory, cx);
                 build(window, cx);
             }
             Err(error) => {
@@ -796,10 +803,27 @@ pub(crate) fn show(window: AnyWindowHandle, cx: &mut App) {
 /// Puts the project of a window that waits together in it, as it was left (REL-3): the window is in front
 /// for the first time and its directory is there ([`show`]). Nothing when the window does not wait.
 pub(crate) fn build(window: AnyWindowHandle, cx: &mut App) -> Option<Application> {
-    let pending = session(cx)?
-        .borrow_mut()
-        .waiting
-        .remove(&window.window_id())?;
+    let here = window.window_id();
+    if !session(cx)?.borrow().waiting.contains_key(&here) {
+        return None;
+    }
+    // The same directory is open already, by another name that the start could not look at in time: this
+    // window goes, its tabs open there, and that project comes to the front (docs/decisions/0044).
+    if let Some((other, app)) = projects::same_directory_elsewhere(here, cx) {
+        let pending = session(cx)?.borrow_mut().waiting.remove(&here)?;
+        // Gone first: the other one, if it waits too, must not find this one.
+        projects::forget(here, cx);
+        let app = app.or_else(|| build(other, cx));
+        if let Some(app) = &app {
+            let tabs = app.tabs.clone();
+            let _ = app.window.update(cx, |_, window, cx| {
+                EditorTabs::reopen(&tabs, pending.state.tabs, window, cx).detach();
+            });
+        }
+        tabs::activate_window(other, cx);
+        return app;
+    }
+    let pending = session(cx)?.borrow_mut().waiting.remove(&here)?;
     let Pending { startup, state, .. } = pending;
     let root = state.root.clone();
     match open_now(startup, WindowFor::Waiting(window), cx) {
@@ -901,6 +925,8 @@ fn follow<T: 'static>(view: &Entity<T>, window: &mut Window, cx: &mut App) {
                 && let Some(session) = session(cx)
             {
                 session.borrow_mut().active = Some(here);
+                // The tab in front is the window on the screen: its frame is the one of its group.
+                record_place(here, window, cx);
             }
         })
         .detach();
@@ -908,6 +934,12 @@ fn follow<T: 'static>(view: &Entity<T>, window: &mut Window, cx: &mut App) {
 }
 
 /// A window in full screen keeps the place it had before.
+///
+/// The size is the one of what the window shows without the bar of tabs: GPUI opens a window of that size,
+/// the frame with its title is around it, and the bar of tabs comes inside the same frame when the windows
+/// become tabs of one — the frame stays from run to run, whatever number of tabs it has (docs/decisions/0044).
+/// The tabs of one window share its frame, and the system changes it only for the tab in front, which is the
+/// window this is called for when it moves or comes to the front: the place is the group's.
 fn record_place(here: WindowId, window: &Window, cx: &App) {
     let WindowBounds::Windowed(bounds) = window.window_bounds() else {
         return;
@@ -915,13 +947,28 @@ fn record_place(here: WindowId, window: &Window, cx: &App) {
     let Some(session) = session(cx) else {
         return;
     };
+    let viewport = window.viewport_size();
+    let above = bounds.size.height - viewport.height;
+    let mut session = session.borrow_mut();
+    // The title above what a window shows: the same for every window of a project, taken from the first one
+    // seen, which opens on its own before it becomes a tab (`tabs::gather`, `join_front_group`). Not from the
+    // bar of tabs: when the windows merge, the system makes what they show smaller before it says the bar is
+    // there.
+    let title = *session.title_height.get_or_insert(above);
     let display = window.display(cx).and_then(|display| display.uuid().ok());
     let place = WindowPlace {
-        // The size of what it shows: GPUI opens a window of that size, the frame is around it.
-        bounds: Bounds::new(bounds.origin, window.viewport_size()),
+        bounds: Bounds::new(
+            bounds.origin,
+            size(viewport.width, bounds.size.height - title),
+        ),
         display: display.map(|display| display.to_string()),
     };
-    session.borrow_mut().places.insert(here, place);
+    let group = window.tabbed_windows().unwrap_or_default();
+    let tabs = group.iter().map(|tab| tab.id).filter(|tab| *tab != here);
+    for tab in tabs.collect::<Vec<_>>() {
+        session.places.insert(tab, place.clone());
+    }
+    session.places.insert(here, place);
 }
 
 /// Where a window opens: where it was, on the display it was on; on the main one when that one is not

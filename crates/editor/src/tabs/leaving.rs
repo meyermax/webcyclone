@@ -68,7 +68,7 @@ pub fn ask_before_leaving(
         .into_iter()
         .filter(|other| !other.ids.is_disjoint(&ids))
         .collect();
-    if let Some(covering) = overlapping.iter().find(|other| other.ids.is_superset(&ids)) {
+    if let Some(covering) = overlapping.iter().find(|other| other.covers(&ids, leaving)) {
         // It does this too: its question comes to the front, or its writes go on.
         if covering.asks.get() {
             let shown = covering.window.get();
@@ -82,7 +82,13 @@ pub fn ask_before_leaving(
         if other.asks.get() {
             other.end();
             let shown = other.window.get();
-            let _ = shown.update(cx, |_, window, cx| window.close_dialog(cx));
+            // The window of the question may be this one, which is being updated now.
+            match shown.window_id() == window.window_handle().window_id() {
+                true => window.close_dialog(cx),
+                false => {
+                    let _ = shown.update(cx, |_, window, cx| window.close_dialog(cx));
+                }
+            }
         }
     }
     let leave = Rc::new(Leave {
@@ -134,6 +140,14 @@ struct Leave {
 }
 
 impl Leave {
+    /// Whether this leave does what is asked for too: the same documents or more, and quitting covers
+    /// closing a project, never the other way round — a project that closes leaves the application running,
+    /// also when it is the only one put together (docs/decisions/0044).
+    fn covers(&self, ids: &HashSet<EntityId>, leaving: Leaving) -> bool {
+        let wide_enough = self.leaving == Leaving::Quit || leaving == Leaving::CloseProject;
+        wide_enough && self.ids.is_superset(ids)
+    }
+
     fn end(&self) {
         self.asks.set(false);
         self.is_over.set(true);
@@ -329,27 +343,58 @@ fn save_then_go_on(
             })
         })
         .collect();
-    window
-        .spawn(cx, async move |cx| {
-            let mut not_written = Vec::new();
-            for ((document, _), saving) in documents.into_iter().zip(saving) {
-                match saving.await {
-                    Ok(()) => {}
-                    Err(NotSaved::Refused(why)) => not_written.push((document, Some(why))),
-                    Err(NotSaved::Unseen) => not_written.push((document, None)),
-                }
+    let _ = window;
+    // Not a task of the window: another leave may close it meanwhile (Close Project of the same project),
+    // and this one goes on in another window then (docs/decisions/0044).
+    cx.spawn(async move |cx| {
+        let mut not_written = Vec::new();
+        for ((document, _), saving) in documents.into_iter().zip(saving) {
+            match saving.await {
+                Ok(()) => {}
+                Err(NotSaved::Refused(why)) => not_written.push((document, Some(why))),
+                Err(NotSaved::Unseen) => not_written.push((document, None)),
             }
-            // Not when the window is gone meanwhile.
-            let _ = cx.update(|window, cx| match not_written.is_empty() {
-                // What changed meanwhile, in this window or another one.
-                true => go_on(leave, window, cx),
-                false => {
-                    for (document, _) in &not_written {
-                        leave.saved.borrow_mut().remove(&document.entity_id());
-                    }
-                    ask(leave, not_written, window, cx)
+        }
+        cx.update(|cx| {
+            for (document, _) in &not_written {
+                leave.saved.borrow_mut().remove(&document.entity_id());
+            }
+            in_a_window(leave, cx, move |leave, window, cx| {
+                match not_written.is_empty() {
+                    // What changed meanwhile, in this window or another one.
+                    true => go_on(leave, window, cx),
+                    false => ask(leave, not_written, window, cx),
                 }
             });
-        })
-        .detach();
+        });
+    })
+    .detach();
+}
+
+/// Goes on in the window of the leave, or, when it is gone, in the window in front, else in any other one.
+/// Without any window there is no project, so nothing to write or ask about: the leave ends as answered.
+fn in_a_window(
+    leave: Rc<Leave>,
+    cx: &mut App,
+    then: impl FnOnce(Rc<Leave>, &mut Window, &mut App) + 'static,
+) {
+    let mut candidates = vec![leave.window.get()];
+    candidates.extend(cx.active_window());
+    candidates.extend(cx.windows());
+    let then = RefCell::new(Some(then));
+    for window in candidates {
+        let leave = leave.clone();
+        let done = window.update(cx, |_, window, cx| {
+            leave.window.set(window.window_handle());
+            if let Some(then) = then.borrow_mut().take() {
+                then(leave, window, cx);
+            }
+        });
+        if done.is_ok() {
+            return;
+        }
+    }
+    if !leave.is_over.get() {
+        leave.finish(cx);
+    }
 }

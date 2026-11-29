@@ -176,8 +176,9 @@ pub(crate) fn parse(text: &str) -> Read {
 /// Whether this process keeps the set (docs/decisions/0044).
 #[derive(Debug)]
 pub(crate) enum Owner {
-    /// It does, while it holds the lock; `None` when the system cannot lock there (a directory that cannot be
-    /// written to): then nothing is written either.
+    /// It does, while it holds the lock; `None` when the system cannot lock there: a directory that cannot be
+    /// written to (then nothing is written either), or a file system without locks, as some network volumes
+    /// — there every WebCyclone keeps the set as before the lock, the last write wins (docs/decisions/0044).
     Mine(Option<fs::File>),
     /// Another WebCyclone that runs holds the lock, the one at this path. A process that ended holds none.
     Other(PathBuf),

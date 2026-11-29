@@ -35,7 +35,9 @@ pub const PREVIOUS_PROJECT: &str = "app.previous-project";
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Scope {
     Project,
-    /// The window without a project: what can be done there, nothing about a project.
+    /// The windows that are not the window of a project put together: the window without a project, and the
+    /// windows of the projects that wait (REL-3) — they are projects for these commands too
+    /// (docs/decisions/0044). Without a project in front, Close, Next and Previous Project do nothing.
     Process,
 }
 
@@ -53,7 +55,10 @@ pub(crate) fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
         (NEXT_PROJECT, "commands.next_project"),
         (PREVIOUS_PROJECT, "commands.previous_project"),
     ];
-    let of_project = of_project.iter().filter(|_| scope == Scope::Project);
+    // The trust is of a project that is put together.
+    let of_project = of_project
+        .iter()
+        .filter(|(id, _)| scope == Scope::Project || *id != TRUST_PROJECT);
     let commands = of_process.iter().chain(of_project);
     let mut contributions: Vec<Contribution> = commands
         .map(|(id, title_key)| {

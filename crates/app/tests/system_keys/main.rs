@@ -68,8 +68,8 @@ fn ui8_rel3_the_tabs_keep_their_order_after_a_restart() {
     restart::run(false);
 }
 
-/// Fails: the set remembers the place of each window, and a tab not shown keeps the frame it had when it was
-/// last shown (the review of stage 2a, 6.5; docs/plans/stage-2a/report-step-2-keys.md).
+/// The set remembers one place for the tabs of a window, the one of the tab in front, and the frame without
+/// the bar of tabs (the second review of stage 2a, findings 2 and 3; docs/decisions/0044).
 #[cfg(target_os = "macos")]
 fn ui8_rel3_the_window_of_the_tabs_keeps_its_frame_after_a_restart() {
     restart::run(true);

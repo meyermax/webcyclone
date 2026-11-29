@@ -19,6 +19,10 @@ use crate::{
 /// The command Open Project…: the system asks for one directory; nothing changes when the user cancels. Also
 /// without a window, from the menu.
 pub(crate) fn ask_for_directory(_window: Option<AnyWindowHandle>, cx: &mut App) {
+    // One choice at a time: the system would open a second panel beside the first (docs/decisions/0044).
+    if std::mem::replace(&mut cx.default_global::<Choosing>().0, true) {
+        return;
+    }
     let options = PathPromptOptions {
         files: false,
         directories: true,
@@ -32,6 +36,7 @@ pub(crate) fn ask_for_directory(_window: Option<AnyWindowHandle>, cx: &mut App) 
         if !alive.is_alive() {
             return;
         }
+        cx.update(|cx| cx.default_global::<Choosing>().0 = false);
         cx.update(|cx| match chosen {
             Ok(Ok(Some(paths))) => {
                 if let Some(directory) = paths.into_iter().next() {
@@ -53,6 +58,12 @@ pub(crate) fn ask_for_directory(_window: Option<AnyWindowHandle>, cx: &mut App) 
     })
     .detach();
 }
+
+/// The system asks for a directory now (Open Project…).
+#[derive(Default)]
+struct Choosing(bool);
+
+impl gpui_kit::Global for Choosing {}
 
 /// Opens the directory as a project, or brings its project to the front if it is open. What is not a
 /// directory is not opened: the user is told why.

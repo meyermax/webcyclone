@@ -237,6 +237,7 @@ pub fn launch_any(
     let restoring = session::restore(named, reports.benchmark.is_none(), cx);
     cx.spawn(async move |cx| {
         let restored = restoring.await;
+        let waits = matches!(restored, Restored::Waits);
         cx.update(|cx| {
             match restored {
                 Restored::Opened(opened) => {
@@ -260,7 +261,12 @@ pub fn launch_any(
                 // The projects of the last run wait: none could be looked at in time (AR-4).
                 Restored::Waits => {}
             }
-            session::tell_untold(cx);
+            // Without a project put together the projects of the start wait: what is to be said is said in the
+            // first one that is put together, not in a window without a project that would go at once
+            // (docs/decisions/0044).
+            if !waits {
+                session::tell_untold(cx);
+            }
             cx.activate(true);
         });
     })

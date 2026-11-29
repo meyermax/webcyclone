@@ -28,6 +28,9 @@ previous_project = "Previous Project"
 # The title of the window of a project whose directory has the name of another open one's.
 title = "%{name} — %{parent}"
 waiting_not_opened = "the project that waits cannot be opened"
+renamed = "this directory is the open project %{old}, renamed or moved while it is open; the project still works with its old name"
+renamed_expected = "a project that works with the name its directory has"
+renamed_fix = "save what is not saved, close the project and open the directory again"
 
 [menu]
 hide = "Hide WebCyclone"
