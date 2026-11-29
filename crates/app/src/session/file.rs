@@ -36,8 +36,12 @@ pub(crate) const FILE: &str = "session.toml";
 /// The version of the format this build writes and reads.
 pub(crate) const VERSION: i64 = 1;
 
-/// A bigger file is not read: no set of projects is that big, so it is not ours or it is broken.
+/// A bigger file is not read: it is not ours or it is broken. Nor is one written (`text`): when the set
+/// gets close to it, the projects closed longest ago are forgotten first (docs/decisions/0044).
 pub(crate) const LARGEST: u64 = 1 << 20;
+
+/// The name of the lock of the file next to it: the process that holds it keeps the set.
+pub(crate) const LOCK: &str = "session.lock";
 
 /// How many projects are remembered, the open ones and the closed ones, the most recent first.
 pub(crate) const REMEMBERED: usize = 50;
@@ -91,9 +95,10 @@ pub(crate) struct WindowPlace {
 }
 
 /// What reading found.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Default, PartialEq)]
 pub(crate) enum Read {
     /// There is no file.
+    #[default]
     Nothing,
     Saved(Saved),
     /// A newer WebCyclone wrote it: it is not read, and this build does not write over it.
@@ -168,8 +173,76 @@ pub(crate) fn parse(text: &str) -> Read {
     })
 }
 
-/// The text of the file.
+/// Whether this process keeps the set (docs/decisions/0044).
+#[derive(Debug)]
+pub(crate) enum Owner {
+    /// It does, while it holds the lock; `None` when the system cannot lock there (a directory that cannot be
+    /// written to): then nothing is written either.
+    Mine(Option<fs::File>),
+    /// Another WebCyclone that runs holds the lock, the one at this path. A process that ended holds none.
+    Other(PathBuf),
+}
+
+/// Takes the lock of the set next to `file`, without waiting for another process. Reads the disk: not
+/// for the thread that draws (AR-4).
+pub(crate) fn own(file: &Path) -> Owner {
+    let lock = file.with_file_name(LOCK);
+    if let Some(parent) = lock.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let opened = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&lock);
+    let Ok(handle) = opened else {
+        return Owner::Mine(None);
+    };
+    match handle.try_lock() {
+        Ok(()) => Owner::Mine(Some(handle)),
+        Err(fs::TryLockError::WouldBlock) => Owner::Other(lock),
+        Err(fs::TryLockError::Error(_)) => Owner::Mine(None),
+    }
+}
+
+/// The text of the file, [`LARGEST`] at most: when the set is bigger, the projects that are not open are
+/// left out, the ones closed longest ago first, then tabs of the open ones from the end of each.
 pub(crate) fn text(saved: &Saved) -> String {
+    let text = whole_text(saved);
+    if (text.len() as u64) <= LARGEST {
+        return text;
+    }
+    let mut smaller = saved.clone();
+    // The closed projects come after the open ones, the one closed longest ago last.
+    while smaller.projects.len() > smaller.open.len()
+        && smaller
+            .projects
+            .last()
+            .is_some_and(|state| !smaller.open.contains(&state.root))
+    {
+        smaller.projects.pop();
+        let text = whole_text(&smaller);
+        if (text.len() as u64) <= LARGEST {
+            return text;
+        }
+    }
+    loop {
+        for state in &mut smaller.projects {
+            let kept = state.tabs.tabs.len() * 3 / 4;
+            state.tabs.tabs.truncate(kept);
+        }
+        let text = whole_text(&smaller);
+        let has_tabs = smaller
+            .projects
+            .iter()
+            .any(|state| !state.tabs.tabs.is_empty());
+        if (text.len() as u64) <= LARGEST || !has_tabs {
+            return text;
+        }
+    }
+}
+
+fn whole_text(saved: &Saved) -> String {
     let mut table = Table::new();
     table.insert("version".into(), Value::Integer(VERSION));
     let open = saved.open.iter().filter_map(|root| path_value(root));
@@ -185,22 +258,15 @@ pub(crate) fn text(saved: &Saved) -> String {
     format!("{HEADER}{body}")
 }
 
-/// Writes the file whole: the text goes into a file of this process next to it, which then takes its name,
-/// so a crash, a full disk or another WebCyclone that writes at the same time leaves either the old file or
-/// a new one, never a part of one. Of two processes the one that writes last wins.
+/// Writes the file whole: the text goes into a file of this process next to it, written through to the
+/// disk, which then takes its name, so a crash, a full disk, a loss of power or another WebCyclone that
+/// writes at the same time leaves either the old file or a new one, never a part of one.
 pub(crate) fn write(file: &Path, text: &str) -> io::Result<()> {
-    if let Some(parent) = file.parent() {
-        fs::create_dir_all(parent)?;
-    }
     // Of this process and of this write: two applications of one process, as in the tests, never share it.
     static WRITES: AtomicU64 = AtomicU64::new(0);
     let number = WRITES.fetch_add(1, Ordering::Relaxed);
     let partial = file.with_extension(format!("toml.{}.{number}.partial", std::process::id()));
-    let written = fs::write(&partial, text).and_then(|()| fs::rename(&partial, file));
-    if written.is_err() {
-        let _ = fs::remove_file(&partial);
-    }
-    written
+    webcyclone_core::write_whole(file, &partial, text.as_bytes())
 }
 
 fn project(table: &Table) -> Option<ProjectState> {
@@ -526,5 +592,87 @@ mod tests {
         };
         assert_eq!(read.projects.len(), REMEMBERED);
         assert_eq!(read.open.len(), REMEMBERED);
+    }
+
+    /// REL-3: the application never writes a set it would not read: the projects closed longest ago are
+    /// forgotten first, the open ones and their tabs stay as long as they fit (docs/decisions/0044).
+    #[test]
+    fn rel3_the_file_written_is_never_bigger_than_the_one_read() {
+        let tab = |n: usize| TabPlace {
+            path: format!(
+                "packages/web-client/src/features/checkout/components/step-{n:03}/index.tsx"
+            ),
+            caret: Position::new(1234, 56),
+            scroll: (0., -45678.5),
+        };
+        let project = |n: usize| ProjectState {
+            root: format!("/Users/someone/work/clients/project-number-{n:02}").into(),
+            tabs: TabPlaces {
+                tabs: (0..TABS).map(tab).collect(),
+                active: Some(tab(7).path),
+            },
+            ..state("/work/x")
+        };
+        let saved = Saved {
+            open: (0..3).map(|n| project(n).root).collect(),
+            active: Some(project(0).root),
+            projects: (0..REMEMBERED).map(project).collect(),
+        };
+        let text = text(&saved);
+        assert!(text.len() as u64 <= LARGEST, "{} bytes", text.len());
+        let Read::Saved(read) = parse(&text) else {
+            panic!("the file is read");
+        };
+        assert_eq!(read.open, saved.open);
+        assert_eq!(
+            read.projects[..3],
+            saved.projects[..3],
+            "the open ones are whole"
+        );
+        let kept: Vec<_> = read
+            .projects
+            .iter()
+            .map(|state| state.root.clone())
+            .collect();
+        let expected: Vec<_> = saved.projects[..kept.len()]
+            .iter()
+            .map(|state| state.root.clone())
+            .collect();
+        assert_eq!(kept, expected, "the ones closed longest ago are forgotten");
+        assert!(kept.len() < REMEMBERED && kept.len() > 3, "{}", kept.len());
+
+        // Open projects alone too big: their tabs are cut from the end, the file is still read.
+        let open = Saved {
+            open: (0..REMEMBERED).map(|n| project(n).root).collect(),
+            active: Some(project(0).root),
+            projects: (0..REMEMBERED).map(project).collect(),
+        };
+        let text = super::text(&open);
+        assert!(text.len() as u64 <= LARGEST, "{} bytes", text.len());
+        let Read::Saved(read) = parse(&text) else {
+            panic!("the file is read");
+        };
+        assert_eq!(read.projects.len(), REMEMBERED, "every open project");
+        assert_eq!(
+            read.projects[0].tabs.tabs[..10],
+            open.projects[0].tabs.tabs[..10]
+        );
+    }
+
+    /// UI-8: one process keeps the set: a second one that runs finds the lock held; when the first one
+    /// lets it go — it quits, or it ends any other way — the next one keeps it (docs/decisions/0044).
+    #[test]
+    fn ui8_one_process_keeps_the_set() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join(FILE);
+        let Owner::Mine(Some(first)) = own(&file) else {
+            panic!("the first one keeps it");
+        };
+        assert!(matches!(own(&file), Owner::Other(lock) if lock == directory.path().join(LOCK)));
+        drop(first);
+        assert!(
+            matches!(own(&file), Owner::Mine(Some(_))),
+            "a lock that is let go does not count"
+        );
     }
 }

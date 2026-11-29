@@ -34,7 +34,7 @@ pub use projects::{
     project_windows, projects, reopen, running, window_options,
 };
 pub use recent_palette::{RECENT_PROJECTS_ID, RECENT_PROJECTS_NOTE_ID, RecentProjects};
-pub use session::{REOPEN_PROJECTS, WAITING_ID};
+pub use session::{REOPEN_PROJECTS, WAITING_ID, WAITING_RETRY_ID};
 pub use startup_report::{Milestone, WindowState, report_startup};
 pub use trust::{KEEP_UNTRUSTED_ID, TRUST_ID, TRUST_PROJECT, TRUST_QUESTION_ID};
 pub use welcome::{

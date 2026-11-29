@@ -177,6 +177,11 @@ fn startup(config: &Path, register_plugins: Register, project: PathBuf) -> Start
     }
 }
 
+/// How a project of the user of `config` starts in the tests, for a start the test steps itself.
+pub fn startup_of(config: &Path, project: PathBuf) -> Startup {
+    startup(config, webcyclone_app::register_builtin_plugins, project)
+}
+
 /// The URL `file://` the system sends for a path.
 pub fn file_url(path: &Path) -> String {
     let text = path.to_str().unwrap().replace(' ', "%20");

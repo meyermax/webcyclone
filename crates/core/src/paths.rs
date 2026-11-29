@@ -3,6 +3,8 @@
 use std::{
     env,
     ffi::OsString,
+    fs,
+    io::{self, Write as _},
     path::{Path, PathBuf},
 };
 
@@ -165,6 +167,50 @@ fn data_dir(
         },
     };
     Some(applications.join(DIRECTORY))
+}
+
+/// Writes a file of the user whole (docs/decisions/0044): the bytes go into `partial` next to it, which is
+/// written through to the disk before it takes the name of `file`, and the directory with the new name too.
+/// A crash, a full disk or a loss of power leaves the old file or the new one, never an empty one or a part.
+/// `partial` is removed when something fails. Reads and writes the disk: not for the thread that draws (AR-4).
+pub fn write_whole(file: &Path, partial: &Path, bytes: &[u8]) -> io::Result<()> {
+    let written = (|| {
+        if let Some(parent) = file.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let mut out = fs::File::create(partial)?;
+        out.write_all(bytes)?;
+        out.sync_all()?;
+        drop(out);
+        fs::rename(partial, file)?;
+        // The new name is a change of the directory: without this a loss of power may forget it.
+        if let Some(parent) = file.parent()
+            && let Ok(directory) = fs::File::open(parent)
+        {
+            let _ = directory.sync_all();
+        }
+        Ok(())
+    })();
+    if written.is_err() {
+        let _ = fs::remove_file(partial);
+    }
+    written
+}
+
+/// Locks the file `lock` for writing, waiting for another process that holds it; the lock goes with the
+/// returned handle, and with the process when it ends. For a file of the user that several processes read,
+/// change and write (docs/decisions/0044).
+pub fn lock_for_writing(lock: &Path) -> io::Result<fs::File> {
+    if let Some(parent) = lock.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let handle = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(lock)?;
+    handle.lock()?;
+    Ok(handle)
 }
 
 #[cfg(test)]

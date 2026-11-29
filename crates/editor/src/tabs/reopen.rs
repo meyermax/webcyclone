@@ -4,9 +4,9 @@
 
 use std::path::Path;
 
-use gpui_kit::{App, AppContext as _, Entity, EntityId, Pixels, Point, Window, point, px};
+use gpui_kit::{App, AppContext as _, Entity, EntityId, Pixels, Point, Task, Window, point, px};
 use webcyclone_core::{
-    ProjectPaths,
+    ErrorCode, ProjectPaths,
     api::text::Position,
     documents::{
         disk,
@@ -85,9 +85,19 @@ impl EditorTabs {
     /// out of the project — `..`, an absolute name, a symbolic link to outside — is not opened, and nobody is
     /// asked or told: the user sees the tabs that could be opened. A file that is open already stays as it
     /// is. A caret beyond the end of a file that changed meanwhile is at its end.
-    pub fn reopen(this: &Entity<Self>, places: TabPlaces, window: &mut Window, cx: &mut App) {
+    ///
+    /// The task ends when the tabs are open, with the tabs that could not be read for another reason than
+    /// that their file is gone: the root of the project cannot be reached (a disk that is away), or the disk
+    /// refuses to read the file. They are not the user's choice, so the next run tries them again
+    /// (docs/decisions/0044). When the window closes first, every tab is one of them.
+    pub fn reopen(
+        this: &Entity<Self>,
+        places: TabPlaces,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Task<Vec<TabPlace>> {
         if places.tabs.is_empty() {
-            return;
+            return Task::ready(Vec::new());
         }
         let services = this.read(cx).services.clone();
         let (paths, editorconfigs) = (services.paths.clone(), services.editorconfigs.clone());
@@ -95,22 +105,29 @@ impl EditorTabs {
         let wanted = active.and_then(|active| tabs.iter().position(|tab| tab.path == active));
         let reading = cx.background_spawn(async move {
             let root = paths.root().canonicalize().ok();
-            let read = tabs.into_iter().enumerate().filter_map(|(index, place)| {
-                let opened = read(&paths, root.as_deref(), &editorconfigs, &place.path)?;
-                Some((index, opened, place))
-            });
-            read.collect::<Vec<_>>()
+            let (mut read, mut kept) = (Vec::new(), Vec::new());
+            for (index, place) in tabs.into_iter().enumerate() {
+                match self::read(&paths, root.as_deref(), &editorconfigs, &place.path) {
+                    Ok(opened) => read.push((index, opened, place)),
+                    Err(NotRead::Gone) => {}
+                    Err(NotRead::Unreachable) => kept.push(place),
+                }
+            }
+            (read, kept)
         });
-        let kept = this.downgrade();
-        window
-            .spawn(cx, async move |cx| {
-                let read = reading.await;
-                // The window may be closed meanwhile.
-                let _ = kept.update_in(cx, |tabs, window, cx| {
-                    tabs.put_back(read, wanted, window, cx);
-                });
-            })
-            .detach();
+        let tabs = this.downgrade();
+        window.spawn(cx, async move |cx| {
+            let (read, mut kept) = reading.await;
+            let places: Vec<TabPlace> = read.iter().map(|(_, _, place)| place.clone()).collect();
+            // The window may be closed meanwhile: then nothing is opened, and nothing is forgotten.
+            let opened = tabs.update_in(cx, |tabs, window, cx| {
+                tabs.put_back(read, wanted, window, cx);
+            });
+            if opened.is_err() {
+                kept.extend(places);
+            }
+            kept
+        })
     }
 
     /// `active`: the index of the current tab among the ones asked for.
@@ -177,6 +194,17 @@ fn names_of(layout: &EditorLayout, names: &mut Vec<String>) {
     }
 }
 
+/// Why the file of a tab is not opened again.
+#[derive(Debug, PartialEq)]
+enum NotRead {
+    /// It is not a text file of the project any more: not there while its project is, not a text, a name
+    /// that leads out of the project. The tab is gone.
+    Gone,
+    /// The root of the project cannot be reached, or the disk refuses to read the file: it may be there
+    /// once the disk is. The tab is kept for the next run.
+    Unreachable,
+}
+
 /// The file of a tab, read, if it is a text file of the project: its name is a name of the project, and
 /// the file it leads to, links followed, is inside the real root.
 fn read(
@@ -184,18 +212,28 @@ fn read(
     real_root: Option<&Path>,
     editorconfigs: &EditorConfigs,
     name: &str,
-) -> Option<Opened> {
+) -> Result<Opened, NotRead> {
     if name.is_empty() || Path::new(name).is_absolute() {
-        return None;
+        return Err(NotRead::Gone);
     }
-    let file = paths.resolve(name).ok()?;
-    let real = file.canonicalize().ok()?;
-    if !real.starts_with(real_root?) || !real.is_file() {
-        return None;
+    let file = paths.resolve(name).map_err(|_| NotRead::Gone)?;
+    // Without the root nothing of the project can be told apart from a disk that is away.
+    let real_root = real_root.ok_or(NotRead::Unreachable)?;
+    let real = file.canonicalize().map_err(|error| match error.kind() {
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory => NotRead::Gone,
+        _ => NotRead::Unreachable,
+    })?;
+    if !real.starts_with(real_root) || !real.is_file() {
+        return Err(NotRead::Gone);
     }
-    let read = disk::read(&file, name).ok()?;
+    let read = disk::read(&file, name).map_err(|error| {
+        match error.code == ErrorCode::DocumentsUnreadable.as_str() {
+            true => NotRead::Unreachable,
+            false => NotRead::Gone,
+        }
+    })?;
     let properties = editorconfigs.properties(&file);
-    Some(Opened {
+    Ok(Opened {
         name: name.to_owned(),
         file,
         read,

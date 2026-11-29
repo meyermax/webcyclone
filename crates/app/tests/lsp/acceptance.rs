@@ -1074,6 +1074,123 @@ fn nav8_the_marks_of_the_real_server_and_their_clicks(cx: &mut TestAppContext) {
     );
 }
 
+const USAGES: &str = "src/usages.ts";
+const USAGES_TEXT: &str = "export interface Point { x: number; y: number; }
+export function make(x: number, y: number): Point {
+  return { x, y };
+}
+export function size({ x, y }: Point): number {
+  return Math.hypot(x, y);
+}
+export function pick(value: string): string;
+export function pick(value: number): number;
+export function pick(value: string | number) { return value; }
+pick(\"a\"); pick(1);
+export default function main(): number { return size(make(1, 2)); }
+";
+const USING: &str = "src/using.ts";
+const USING_TEXT: &str = "import main, { pick, type Point } from \"./usages\";
+const p: Point = { x: 1, y: 2 };
+console.log(p.x, main(), pick(2));
+";
+
+/// NAV-3 with the real server (docs/decisions/0037, 0044): Find Usages leaves out the declaration only, never
+/// a usage that shares a place or a name with it: a shorthand property, a destructuring, overloads, a
+/// default export, a usage where the search starts.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn nav3_find_usages_without_the_declaration_keeps_every_usage_with_the_real_server(
+    cx: &mut TestAppContext,
+) {
+    let files = [(USAGES, USAGES_TEXT), (USING, USING_TEXT)];
+    let Some(running) = project(&files, None, USAGES, cx) else {
+        return;
+    };
+    running.open_file(USING);
+    running.open_file(USAGES);
+    // The window Find shows the search before until the answer of this one: its title names the name.
+    let usages = |marker: &str, name: &str| -> Vec<String> {
+        running.caret_after(USAGES, marker);
+        press(&running, FIND_USAGES);
+        let title = format!(" of {name} in ");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let rows = loop {
+            running.settle();
+            let rows = running.rows(FIND_WINDOW).unwrap_or_default();
+            let titled = rows.first().is_some_and(|row| row.contains(&title));
+            if titled && running.selected_row(FIND_WINDOW).is_some() {
+                break rows;
+            }
+            let (status, note) = (running.status(), note(&running, USAGES));
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the usages of {name} after {marker:?}: not in 30 s; the window Find has {rows:?}, the status \
+                 bar {status:?}, the editor says {note:?}"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        };
+        rows.into_iter()
+            .map(|row| row.trim().to_owned())
+            .filter(|row| !row.starts_with("src/"))
+            .collect()
+    };
+    let has = |rows: &[String], line: &str, what: &str| {
+        let found = rows.iter().filter(|row| row.contains(line)).count();
+        assert!(found > 0, "{what}: {line:?} in {rows:?}");
+    };
+    let has_not = |rows: &[String], line: &str, what: &str| {
+        assert!(
+            !rows.iter().any(|row| row.contains(line)),
+            "{what}: {line:?} in {rows:?}"
+        );
+    };
+
+    // The property `x` of the interface: the shorthand, the destructuring, a use and a literal stay.
+    let rows = usages("interface Point { ", "x");
+    has(&rows, "return { x, y };", "a shorthand property");
+    has(
+        &rows,
+        "export function size({ x, y }: Point)",
+        "a destructuring",
+    );
+    has(&rows, "console.log(p.x", "a use in another file");
+    has(&rows, "const p: Point = { x: 1", "a literal");
+    has_not(&rows, "export interface Point", "the declaration");
+
+    // The parameter `x`: the shorthand that is its usage stays.
+    let rows = usages("make(", "x");
+    has(
+        &rows,
+        "return { x, y };",
+        "the shorthand is a usage of the parameter",
+    );
+
+    // The shorthand itself, where the search starts: what it uses, and it stays a usage.
+    let rows = usages("return { ", "x");
+    has(
+        &rows,
+        "return { x, y };",
+        "the usage where the search starts",
+    );
+
+    // Overloads: every call and the import stay, the signatures go.
+    let rows = usages("export function pi", "pick");
+    has(&rows, "pick(\"a\"); pick(1);", "the calls");
+    has(&rows, "import main, { pick", "the import");
+    has(
+        &rows,
+        "console.log(p.x, main(), pick(2));",
+        "a call in another file",
+    );
+    has_not(&rows, "export function pick", "the signatures");
+
+    // The default export: the import line and the call stay.
+    let rows = usages("export default function ", "main");
+    has(&rows, "import main", "the default import");
+    has(&rows, "console.log(p.x, main()", "the call");
+    has_not(&rows, "export default function main", "the declaration");
+}
+
 const HARD: &str = "src/hard.ts";
 /// The declarations of the independent review of stage 2a (findings 7, 8, 11), then class expressions with
 /// a name, in a function, and an object that implements an interface by its type.

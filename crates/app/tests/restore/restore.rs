@@ -314,9 +314,9 @@ fn rel3_after_a_crash_the_last_written_is_opened(cx: &mut TestAppContext) {
     first.wait(3);
     assert!(user.session().exists(), "written while it runs");
     first.open(&in_a, "b.ts", 0, 0);
-    // The process ends without quitting: nothing more is written.
+    // The process ends without quitting: nothing more is written, and the lock of the set goes with it.
     drop(in_a);
-    let crashed = first;
+    drop(first);
 
     let second = user.launch(None, cx);
     let in_a = second.app(&a.root);
@@ -325,7 +325,6 @@ fn rel3_after_a_crash_the_last_written_is_opened(cx: &mut TestAppContext) {
         second.carets(&in_a),
         [("a.ts".to_owned(), Position::new(2, 1))]
     );
-    drop(crashed);
 }
 
 /// REL-3: a directory named at the start opens in front of the set, one more project behind which the set
