@@ -24,7 +24,8 @@ mod tool_windows;
 
 pub use find_action::{ACTION_SHORTCUT_ID, FIND_ACTION_ID};
 pub use main_window::{
-    MAIN_WINDOW_ID, MainWindow, MainWindowServices, RESIZE_STEP, open_main_window,
+    INITIAL_SIZE, MAIN_WINDOW_ID, MainWindow, MainWindowServices, PlaceState, RESIZE_STEP,
+    main_window_in, open_main_window, open_main_window_with,
 };
 pub use messages::{MESSAGE_ID, Message, MessageKind, MessageRequests, Messages, messages};
 pub use plugin::{

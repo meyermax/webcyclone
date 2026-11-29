@@ -10,6 +10,13 @@ no_window = "the main window does not open"
 quit = "Quit"
 trust_project = "Trust Project"
 
+[settings]
+reopen_projects = "Open the projects that were open when WebCyclone quit, each as it was left. Only the settings of the user count; off, a project that is opened again is still the way it was left"
+
+[session]
+waiting = "The project opens when this window is in front"
+opening = "Opening the project…"
+
 [trust]
 question = "Trust the project %{project}?"
 detail = "WebCyclone will run the programs of the project, such as its TypeScript language server. Trust only a project whose source you know.\n\n%{path}"
@@ -20,7 +27,9 @@ cancel = "Cancel"
 help = """
 Usage: webcyclone [OPTIONS] [PROJECT_DIR]
 
-  PROJECT_DIR    project directory to open (default: current directory)
+  PROJECT_DIR    project directory to open, in front of the projects that were
+                 open when WebCyclone quit (default: those projects, or the
+                 current directory when there are none)
 
 Options:
   -h, --help            print this help

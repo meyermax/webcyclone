@@ -1,4 +1,4 @@
-use std::process::ExitCode;
+use std::{path::PathBuf, process::ExitCode};
 
 use webcyclone_app::{
     Milestone, Reports, Startup,
@@ -15,7 +15,14 @@ fn main() -> ExitCode {
             if reports.startup || reports.benchmark.is_some() {
                 Milestone::Main.print();
             }
-            webcyclone_app::run(Startup::new(options.project), reports);
+            // Without a directory: the projects of the last run, else the current directory (REL-3).
+            let named = options.project.is_some();
+            let project = options.project.unwrap_or_else(|| PathBuf::from("."));
+            let startup = Startup {
+                named,
+                ..Startup::new(project)
+            };
+            webcyclone_app::run(startup, reports);
         }
         Ok(Parsed::Help) => println!("{}", cli::help()),
         Ok(Parsed::Version) => println!("{}", cli::version()),

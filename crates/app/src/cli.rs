@@ -8,8 +8,9 @@ use crate::benchmark::Scenario;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Options {
-    /// The project directory, as given or the current directory.
-    pub project: PathBuf,
+    /// The project directory as given; without one the projects of the last run are opened, or the
+    /// current directory when there are none (REL-3).
+    pub project: Option<PathBuf>,
     /// Print how far the startup is, see [`crate::Milestone`].
     pub report_startup: bool,
     /// What to measure, see [`crate::Measurement`]. Reports the startup too.
@@ -82,9 +83,8 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Parsed, ParseEr
         });
     }
 
-    let project = positional.pop().unwrap_or_else(|| PathBuf::from("."));
     Ok(Parsed::Run(Options {
-        project,
+        project: positional.pop(),
         report_startup,
         benchmark,
     }))
@@ -115,15 +115,22 @@ mod tests {
 
     fn run(project: &str) -> Result<Parsed, ParseError> {
         Ok(Parsed::Run(Options {
-            project: PathBuf::from(project),
+            project: Some(PathBuf::from(project)),
             report_startup: false,
             benchmark: None,
         }))
     }
 
+    /// REL-3: without a directory the application opens the projects of the last run.
     #[test]
-    fn cli_opens_the_given_directory_or_the_current_one() {
-        assert_eq!(parse_strs(&[]), run("."));
+    fn rel3_cli_opens_the_given_directory_or_says_that_there_is_none() {
+        let none = Options {
+            project: None,
+            report_startup: false,
+            benchmark: None,
+        };
+        assert_eq!(parse_strs(&[]), Ok(Parsed::Run(none)));
+        assert_eq!(parse_strs(&["."]), run("."));
         assert_eq!(parse_strs(&["/work/app"]), run("/work/app"));
         assert_eq!(parse_strs(&["работа/проект 1"]), run("работа/проект 1"));
     }
@@ -137,7 +144,7 @@ mod tests {
         assert_eq!(
             parse([dir.clone()]),
             Ok(Parsed::Run(Options {
-                project: PathBuf::from(dir),
+                project: Some(PathBuf::from(dir)),
                 report_startup: false,
                 benchmark: None,
             }))
@@ -151,7 +158,7 @@ mod tests {
             &["/work/app", "--report-startup"],
         ] {
             let expected = Options {
-                project: PathBuf::from("/work/app"),
+                project: Some(PathBuf::from("/work/app")),
                 report_startup: true,
                 benchmark: None,
             };
@@ -187,7 +194,7 @@ mod tests {
                 ["/work/app", "--benchmark", argument],
             ] {
                 let expected = Options {
-                    project: PathBuf::from("/work/app"),
+                    project: Some(PathBuf::from("/work/app")),
                     report_startup: false,
                     benchmark: Some(scenario.clone()),
                 };

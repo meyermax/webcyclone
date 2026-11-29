@@ -8,10 +8,12 @@ use webcyclone_core::api::{
     commands::{Argument, Command},
     errors::ApiError,
     manifest::{Manifest, StringResource},
+    settings::Setting,
+    values::{Value, ValueKind},
 };
 use webcyclone_ui::commands::{MainThreadCommands, MainThreadRequests, main_thread_commands};
 
-use crate::trust::TRUST_PROJECT;
+use crate::{session::REOPEN_PROJECTS, trust::TRUST_PROJECT};
 
 /// Command that ends the application.
 pub const QUIT: &str = "app.quit";
@@ -37,6 +39,15 @@ pub(crate) fn plugin() -> (Plugin, MainThreadRequests) {
                 title_key: "commands.trust_project".into(),
                 condition: None,
                 parameters: Vec::new(),
+            }
+            .into(),
+            // Read at the start from the settings of the user only (REL-3, docs/decisions/0041).
+            Setting {
+                key: REOPEN_PROJECTS.into(),
+                kind: ValueKind::Boolean,
+                default: Value::Boolean(true),
+                description_key: "settings.reopen_projects".into(),
+                choices: Vec::new(),
             }
             .into(),
         ],

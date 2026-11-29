@@ -259,7 +259,7 @@ fn ui6_the_window_has_a_page_of_each_plugin_with_its_settings(cx: &mut TestAppCo
     running.open_settings();
     assert_eq!(
         running.pages(),
-        pages_with(&["Keymap", "Interface", "Editor", "Acme Tools"])
+        pages_with(&["Keymap", "Interface", "Editor", "Application", "Acme Tools"])
     );
     assert_eq!(running.shown_settings(), ["ui.theme", INTERVAL]);
     let interval = running.row(INTERVAL);
@@ -291,7 +291,7 @@ fn ui6_the_window_has_a_page_of_each_plugin_with_its_settings(cx: &mut TestAppCo
     running.settle();
     assert_eq!(
         running.pages(),
-        pages_with(&["Keymap", "Interface", "Editor"])
+        pages_with(&["Keymap", "Interface", "Editor", "Application"])
     );
 }
 
@@ -323,7 +323,7 @@ fn ui6_the_search_finds_settings_by_description_key_and_plugin(cx: &mut TestAppC
     let pages = running.pages();
     assert_eq!(
         pages,
-        pages_with(&["Keymap", "Interface", "Editor", "Acme Tools"])
+        pages_with(&["Keymap", "Interface", "Editor", "Application", "Acme Tools"])
     );
     running.search("");
     assert_eq!(running.shown_settings(), ["ui.theme", INTERVAL]);
@@ -760,9 +760,10 @@ fn ui1_an_edit_of_the_keymap_file_counts_without_a_restart(cx: &mut TestAppConte
 fn pages_with(pages: &[&str]) -> Vec<String> {
     let mut pages: Vec<String> = pages.iter().map(|page| (*page).to_owned()).collect();
     if crate::support::HAS_LSP {
+        // After the plugins of the core and of the application.
         let at = pages
             .iter()
-            .position(|page| page == "Editor")
+            .position(|page| page == "Application")
             .map_or(0, |at| at + 1);
         pages.insert(at, "TypeScript Language Server".to_owned());
     }

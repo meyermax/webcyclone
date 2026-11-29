@@ -25,8 +25,9 @@ use webcyclone_ui::{
     commands::{self, CommandRunner},
     double_tap, follow_theme_in,
     icons::UiAssets,
+    main_window_in,
     navigation::{self, NavigationParts},
-    open_main_window,
+    open_main_window_with,
     settings_window::{self, OpenFile, SettingsWindowServices},
 };
 
@@ -34,8 +35,10 @@ use crate::{
     benchmark::{Measurement, Scenario, benchmark},
     builtin::register_builtin_plugins,
     downloads::OneAtATime,
-    plugin, projects,
+    plugin,
+    projects::{self, WindowFor},
     runtime::ProjectRuntime,
+    session::{self, Restored},
     startup_report::{Milestone, report_startup},
     trust::Trust,
 };
@@ -57,6 +60,12 @@ pub struct Startup {
     pub watch_the_disk: bool,
     /// Opens a file of the user, such as the keymap file, for editing.
     pub open_file: OpenFile,
+    /// Whether the user named the directory, for [`launch`]: it opens whatever the last run left open,
+    /// and in front. Without a name the projects of the last run are opened, and the directory only when
+    /// none is (REL-3, docs/decisions/0041).
+    pub named: bool,
+    /// How [`launch`] starts another project of the same user, one that the last run left open (REL-3).
+    pub another: fn(&Startup, PathBuf) -> Startup,
 }
 
 impl Startup {
@@ -71,6 +80,20 @@ impl Startup {
             paths: Paths::of_user(),
             register_plugins: register_builtin_plugins,
             watch_the_disk: true,
+            named: true,
+            another: Self::of_the_same_user,
+        }
+    }
+
+    /// Another project with the files of the user, the plugins and the watch of the disk of this one;
+    /// downloads and files of the user are opened as [`Startup::new`] does it for that directory (SEC-2).
+    pub fn of_the_same_user(&self, project: PathBuf) -> Self {
+        Self {
+            paths: self.paths.clone(),
+            register_plugins: self.register_plugins,
+            watch_the_disk: self.watch_the_disk,
+            another: self.another,
+            ..Self::new(project)
         }
     }
 }
@@ -126,6 +149,8 @@ pub struct Application {
     pub watcher: ProjectWatcher,
     /// The names of the files of the project, its root among them.
     pub paths: Arc<ProjectPaths>,
+    /// What the user is told in the window when something does not work as configured.
+    pub messages: Messages,
     /// Closed when the files of the user are read for the first time, also if there was something wrong
     /// with them. Nothing is sent.
     pub configuration_read: Receiver<()>,
@@ -157,24 +182,43 @@ pub fn gpui_application() -> gpui_kit::Application {
         .with_quit_mode(QuitMode::Explicit)
 }
 
-/// What [`run`] does when GPUI has started: starts the application, reports what was asked and keeps
-/// nothing. Ends the process when the application cannot start.
+/// What [`run`] does when GPUI has started: opens what the last run left open and the named directory
+/// (REL-3, `Startup::named`), reports what was asked about the project in front and keeps nothing. Ends the
+/// process when the application cannot start. The disk is read in the background: the projects open a
+/// moment later (AR-4).
 ///
 /// `quit`: see [`start`].
 pub fn launch(startup: Startup, reports: Reports, quit: impl Fn(&App) + 'static, cx: &mut App) {
-    let app = start(startup, quit, cx).unwrap_or_else(|error| {
-        let reason = t!("application.start_failed", reason = format!("{error:#}"));
-        eprintln!("{}", t!("cli.error", reason = reason));
-        std::process::exit(1);
-    });
-    match reports.benchmark {
-        Some(scenario) => {
-            benchmark(&app, scenario, Milestone::print, Measurement::print, cx);
-        }
-        None if reports.startup => report_startup(&app, Milestone::print, cx),
-        None => {}
-    }
-    cx.activate(true);
+    projects::start_process(Rc::new(quit), cx);
+    // A run that measures itself does not depend on the one before it.
+    let restoring = session::restore(startup, reports.benchmark.is_none(), cx);
+    cx.spawn(async move |cx| {
+        let opened = match restoring.await {
+            Restored::Opened(opened) => *opened,
+            // Nothing of the last run is open and no directory was named: the current directory, as
+            // before (step 2 of stage 2a puts the window without a project here).
+            Restored::Nothing(startup) => {
+                let opening = cx.update(|cx| projects::open_project(startup, cx));
+                opening.await.map(|opened| opened.application().clone())
+            }
+        };
+        cx.update(|cx| {
+            let app = opened.unwrap_or_else(|error| {
+                let reason = t!("application.start_failed", reason = format!("{error:#}"));
+                eprintln!("{}", t!("cli.error", reason = reason));
+                std::process::exit(1);
+            });
+            match reports.benchmark {
+                Some(scenario) => {
+                    benchmark(&app, scenario, Milestone::print, Measurement::print, cx);
+                }
+                None if reports.startup => report_startup(&app, Milestone::print, cx),
+                None => {}
+            }
+            cx.activate(true);
+        });
+    })
+    .detach();
 }
 
 /// Starts the application in this GPUI application, if it is not started yet, and opens the project in a
@@ -189,12 +233,14 @@ pub fn launch(startup: Startup, reports: Reports, quit: impl Fn(&App) + 'static,
 /// a process says it; another project of the process opens with [`open_project`](crate::open_project).
 pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> Result<Application> {
     projects::start_process(Rc::new(quit), cx);
-    open_now(startup, cx)
+    let title = t!("application.name");
+    let options = projects::window_options(&title, cx);
+    open_now(startup, WindowFor::New(Box::new(options)), cx)
 }
 
-/// Puts one project together and opens its window; the process is started. The project is one of the set
-/// of the process from now on.
-pub(crate) fn open_now(startup: Startup, cx: &mut App) -> Result<Application> {
+/// Puts one project together and opens its window, or shows it in the window where it waited (REL-3); the
+/// process is started. The project is one of the set of the process from now on.
+pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Result<Application> {
     let Startup {
         project,
         paths,
@@ -202,6 +248,7 @@ pub(crate) fn open_now(startup: Startup, cx: &mut App) -> Result<Application> {
         fetch,
         watch_the_disk,
         open_file,
+        ..
     } = startup;
     let process = projects::process(cx);
 
@@ -338,7 +385,14 @@ pub(crate) fn open_now(startup: Startup, cx: &mut App) -> Result<Application> {
         status_items: services.status_items.clone(),
         notifications: services.notifications.clone(),
     };
-    let opened = open_main_window(root.clone(), window_services, cx);
+    let opened = match window {
+        WindowFor::New(options) => {
+            open_main_window_with(root.clone(), window_services, *options, cx)
+        }
+        WindowFor::Waiting(window) => {
+            main_window_in(window, root.clone(), window_services, cx).map(|view| (window, view))
+        }
+    };
     let (window, main_window) = match opened {
         Ok(opened) => opened,
         Err(error) => {
@@ -405,6 +459,7 @@ pub(crate) fn open_now(startup: Startup, cx: &mut App) -> Result<Application> {
         downloads,
         watcher,
         paths: project_paths,
+        messages,
         configuration_read,
         project_checked,
     };

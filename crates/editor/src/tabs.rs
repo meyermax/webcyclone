@@ -52,6 +52,10 @@ use crate::{
     tab::{EditorTab, LeftTab},
 };
 
+mod reopen;
+
+pub use reopen::{TabPlace, TabPlaces};
+
 /// Element ids of the buttons of the question whether to save a document that is closed.
 pub const SAVE_CHANGES_ID: &str = "save-changes";
 pub const DISCARD_CHANGES_ID: &str = "discard-changes";
@@ -91,6 +95,8 @@ pub struct EditorTabs {
     status: RefCell<Option<(StatusKey, CaretStatus)>>,
     /// How many times it was counted: for the tests.
     status_counted: Cell<usize>,
+    /// The scroll of the tabs opened again from the last run, until they are drawn (REL-3).
+    reopened: reopen::Reopened,
     _window: Subscription,
 }
 
@@ -192,6 +198,7 @@ impl EditorTabs {
                 asks_to_quit: false,
                 status: RefCell::default(),
                 status_counted: Cell::default(),
+                reopened: reopen::Reopened::default(),
                 _window: activation,
             }
         });
@@ -705,6 +712,7 @@ impl EditorTabs {
             return;
         };
         self.subscriptions.remove(&id);
+        self.forget_reopened(id);
         let (name, language) = {
             let document = document.read(cx);
             (document.name().to_owned(), document.language())

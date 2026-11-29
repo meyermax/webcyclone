@@ -3,7 +3,9 @@
 //!
 //!   cargo run -p webcyclone-app --example window_pictures -- <script> <project> <configuration> <pictures>
 //!
-//! The configuration directory is the one of the user (`settings.toml` chooses the theme, for example). With
+//! The configuration directory is the one of the user (`settings.toml` chooses the theme, for example), and
+//! it keeps the projects that were open (REL-3): `<project>` `-` starts without a directory, as from
+//! Finder, and opens them again. With
 //! `WEBCYCLONE_TYPESCRIPT=<package of @typescript/native-preview for this platform>` the project gets that
 //! server in `node_modules` and is trusted, as the tests with the real server do. `sh
 //! scripts/window-pictures.sh` takes the pictures of the stage in both themes.
@@ -27,7 +29,13 @@
 //! | `pointer-away` | moves the pointer of GPUI to the bottom right: a palette selects the row under it |
 //! | `right-click <x> <y>` | clicks with the right button there, in pixels of the window |
 //! | `picture <name>` | takes `<pictures>/<name><suffix>.png`, the suffix from `WINDOW_PICTURES_SUFFIX` |
+//! | `picture-behind <name>` | the same of the window behind the others, on the screen only |
+//! | `project <directory>` | opens another project, as Open Project does; the next steps are in it |
+//! | `activate <directory>` | brings the window of an open project to the front; the next steps are in it |
 //! | `quit` | quits |
+//! | `kill` | ends the process with SIGKILL, as a crash does: nothing is written when it ends |
+//!
+//! A picture is of the frontmost of the biggest windows of this process.
 
 use std::{
     path::{Path, PathBuf},
@@ -40,7 +48,12 @@ use gpui_kit::{
     Modifiers, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     point, px,
 };
-use webcyclone_app::{Reports, Startup, gpui_application, launch, running};
+use std::cell::RefCell;
+
+use webcyclone_app::{
+    Application, Opened, Reports, Startup, gpui_application, launch, open_project, project_of,
+    project_windows, running,
+};
 use webcyclone_core::{
     Paths,
     api::{
@@ -60,14 +73,26 @@ fn main() {
     if let Ok(package) = std::env::var("WEBCYCLONE_TYPESCRIPT") {
         put_typescript(&project, &config, Path::new(&package));
     }
+    // Without a directory: the projects of the last run, else the current one.
+    let named = project != Path::new("-");
+    let project = if named { project } else { PathBuf::from(".") };
     let startup = Startup {
         paths: Ok(Paths::new(&config)),
+        named,
         ..Startup::new(project)
     };
+    CONFIG.with(|known| *known.borrow_mut() = Some(config.clone()));
     gpui_application().run(move |cx| {
         launch(startup, Reports::default(), App::quit, cx);
         let steps: Vec<String> = script.lines().map(str::to_owned).collect();
         cx.spawn(async move |cx| {
+            // The projects open once the file of the last run is read, in the background.
+            let deadline = Instant::now() + Duration::from_secs(30);
+            while cx.update(|cx| running(cx).is_none()) && Instant::now() < deadline {
+                cx.background_executor()
+                    .timer(Duration::from_millis(20))
+                    .await;
+            }
             for step in steps {
                 let step = step.trim();
                 if step.is_empty() || step.starts_with('#') {
@@ -110,6 +135,22 @@ fn put_typescript(project: &Path, config: &Path, package: &Path) {
     std::fs::write(config.join("trusted-projects.toml"), text).unwrap();
 }
 
+thread_local! {
+    /// The directory of the files of the user.
+    static CONFIG: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+    /// The window of the project the steps are in, once a step chose one.
+    static TARGET: RefCell<Option<gpui_kit::AnyWindowHandle>> = const { RefCell::new(None) };
+}
+
+/// The project the steps are in: the one a step chose, else the last one opened.
+fn target(cx: &App) -> Option<Application> {
+    let chosen = TARGET.with(|target| *target.borrow());
+    match chosen {
+        Some(window) => project_of(window.window_id(), cx),
+        None => running(cx),
+    }
+}
+
 async fn do_step(step: &str, pictures: &Path, cx: &mut AsyncApp) {
     let (verb, rest) = step.split_once(' ').unwrap_or((step, ""));
     let executor = cx.background_executor().clone();
@@ -120,7 +161,7 @@ async fn do_step(step: &str, pictures: &Path, cx: &mut AsyncApp) {
             let deadline = Instant::now() + Duration::from_secs(60);
             while Instant::now() < deadline {
                 let found = cx.update(|cx| {
-                    let app = running(cx).expect("the application runs");
+                    let app = target(cx).expect("the application runs");
                     let items = app.services.status_items.items("en");
                     items.iter().any(|item| item.text.contains(rest))
                 });
@@ -145,7 +186,7 @@ async fn do_step(step: &str, pictures: &Path, cx: &mut AsyncApp) {
             let deadline = Instant::now() + Duration::from_secs(10);
             while Instant::now() < deadline {
                 let active = cx.update(|cx| {
-                    let app = running(cx).expect("the application runs");
+                    let app = target(cx).expect("the application runs");
                     app.documents.active().map(|active| active.path)
                 });
                 if active.as_deref() == Some(path) {
@@ -223,12 +264,49 @@ async fn do_step(step: &str, pictures: &Path, cx: &mut AsyncApp) {
                 window.dispatch_event(up.to_platform_input(), cx);
             });
         }
-        "picture" => {
+        "picture" | "picture-behind" => {
             let suffix = std::env::var("WINDOW_PICTURES_SUFFIX").unwrap_or_default();
-            picture(&pictures.join(format!("{rest}{suffix}.png")), cx).await;
+            let file = pictures.join(format!("{rest}{suffix}.png"));
+            picture(&file, verb == "picture-behind", cx).await;
+        }
+        "project" => {
+            let config = CONFIG
+                .with(|config| config.borrow().clone())
+                .expect("the configuration");
+            let startup = Startup {
+                paths: Ok(Paths::new(&config)),
+                ..Startup::new(PathBuf::from(rest))
+            };
+            let opening = cx.update(|cx| open_project(startup, cx));
+            match opening.await {
+                Ok(Opened::New(app) | Opened::AlreadyOpen(app)) => {
+                    TARGET.with(|target| *target.borrow_mut() = Some(app.window));
+                }
+                Err(error) => println!("NOT OPENED {rest}: {error:#}"),
+            }
+            timer(500).await;
+        }
+        "activate" => {
+            let root = Path::new(rest).canonicalize().expect("a directory");
+            let window = cx.update(|cx| {
+                let windows = project_windows(cx);
+                let shown = windows.into_iter().find(|shown| shown.root == root);
+                shown.map(|shown| shown.window)
+            });
+            let Some(window) = window else {
+                println!("NOT OPEN {rest}");
+                return;
+            };
+            let _ = cx.update_window(window, |_, window, _| window.activate_window());
+            TARGET.with(|target| *target.borrow_mut() = Some(window));
+            timer(800).await;
         }
         "quit" => {
             cx.update(|cx| cx.quit());
+        }
+        "kill" => {
+            let pid = std::process::id().to_string();
+            let _ = Command::new("kill").args(["-KILL", &pid]).status();
         }
         other => println!("UNKNOWN STEP {other}"),
     }
@@ -236,7 +314,7 @@ async fn do_step(step: &str, pictures: &Path, cx: &mut AsyncApp) {
 
 fn run_command(id: &str, arguments: Vec<Argument>, cx: &mut AsyncApp) {
     let done = cx.update(|cx| {
-        let app = running(cx).expect("the application runs");
+        let app = target(cx).expect("the application runs");
         app.runner.execute(id.into(), arguments)
     });
     if let Err(error) = done {
@@ -245,7 +323,7 @@ fn run_command(id: &str, arguments: Vec<Argument>, cx: &mut AsyncApp) {
 }
 
 fn in_window(cx: &mut AsyncApp, update: impl FnOnce(&mut gpui_kit::Window, &mut App)) {
-    let window = cx.update(|cx| running(cx).expect("the application runs").window);
+    let window = cx.update(|cx| target(cx).expect("the application runs").window);
     let _ = cx.update_window(window, |_, window, cx| update(window, cx));
 }
 
@@ -282,13 +360,14 @@ fn type_character(character: char, cx: &mut AsyncApp) {
 }
 
 /// The picture of the window on the screen, else the frame of the renderer.
-async fn picture(file: &Path, cx: &mut AsyncApp) {
+/// `behind`: the backmost of the biggest windows, such as one of a project that waits to be shown.
+async fn picture(file: &Path, behind: bool, cx: &mut AsyncApp) {
     // The frame with the last changes is drawn.
     cx.background_executor()
         .timer(Duration::from_millis(300))
         .await;
     let _ = std::fs::remove_file(file);
-    if let Some(id) = window_number() {
+    if let Some(id) = window_number(behind) {
         let taken = Command::new("screencapture")
             .args(["-x", "-o", "-l", &id])
             .arg(file)
@@ -299,8 +378,12 @@ async fn picture(file: &Path, cx: &mut AsyncApp) {
             return;
         }
     }
+    if behind {
+        println!("NO PICTURE {}: no window on the screen", file.display());
+        return;
+    }
     let frame = cx.update(|cx| {
-        let window = running(cx).expect("the application runs").window;
+        let window = target(cx).expect("the application runs").window;
         cx.update_window(window, |_, window, _| window.render_to_image())
     });
     match frame {
@@ -313,7 +396,7 @@ async fn picture(file: &Path, cx: &mut AsyncApp) {
 }
 
 /// The number of the biggest window of this process on the screen, by `CGWindowListCopyWindowInfo`.
-fn window_number() -> Option<String> {
+fn window_number(behind: bool) -> Option<String> {
     let script = format!(
         "ObjC.import('CoreGraphics');\
          var list = ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, 0));\
@@ -323,10 +406,11 @@ fn window_number() -> Option<String> {
            if (w.objectForKey('kCGWindowOwnerPID').js != {pid} || w.objectForKey('kCGWindowLayer').js != 0) continue;\
            var b = w.objectForKey('kCGWindowBounds');\
            var a = b.objectForKey('Width').js * b.objectForKey('Height').js;\
-           if (a > area) {{ area = a; best = w.objectForKey('kCGWindowNumber').js; }}\
+           if (a > area || ({behind} && a == area)) {{ area = a; best = w.objectForKey('kCGWindowNumber').js; }}\
          }}\
          best === null ? '' : String(best);",
-        pid = std::process::id()
+        pid = std::process::id(),
+        behind = behind
     );
     let found = Command::new("osascript")
         .args(["-l", "JavaScript", "-e", &script])

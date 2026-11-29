@@ -8,6 +8,7 @@ mod downloads;
 mod plugin;
 mod projects;
 mod runtime;
+mod session;
 mod startup_report;
 mod trust;
 
@@ -15,7 +16,11 @@ pub use application::{Application, Reports, Startup, gpui_application, launch, r
 pub use benchmark::{KeystrokeTimes, Measurement, Scenario, benchmark};
 pub use builtin::register_builtin_plugins;
 pub use plugin::QUIT;
-pub use projects::{Opened, close_project, open_project, project_of, projects, running};
+pub use projects::{
+    Opened, ProjectWindow, build, close_project, open_project, project_of, project_windows,
+    projects, running,
+};
+pub use session::{REOPEN_PROJECTS, WAITING_ID};
 pub use startup_report::{Milestone, WindowState, report_startup};
 pub use trust::{KEEP_UNTRUSTED_ID, TRUST_ID, TRUST_PROJECT, TRUST_QUESTION_ID};
 
