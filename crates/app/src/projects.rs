@@ -220,7 +220,8 @@ fn add_commands(cx: &mut App) {
 /// Does a command of the process in the window of the project nearest to the front, which comes to the front;
 /// without a project, Recent Projects in the window without a project and Quit at once.
 fn in_the_front_window(id: &str, command: fn(&mut Window, &mut App), cx: &mut App) {
-    let front = active_project(cx).map(|app| app.window);
+    // A project that waits is a project here too (docs/decisions/0044).
+    let front = front_window(cx);
     let window = match (front, id) {
         (Some(window), _) => Some(window),
         (None, plugin::RECENT_PROJECTS) => welcome::open_without_project(cx),
@@ -243,12 +244,65 @@ fn in_the_front_window(id: &str, command: fn(&mut Window, &mut App), cx: &mut Ap
 /// icon in the Dock: the window of the project nearest to the front comes back, else the window without a
 /// project opens (UI-8, macOS).
 pub fn reopen(cx: &mut App) {
-    match active_project(cx) {
-        Some(app) => tabs::activate(&app, cx),
+    // Also of a project that waits: no window without a project beside a project (docs/decisions/0044).
+    match front_window(cx) {
+        Some(window) => tabs::activate_window(window, cx),
         None => {
             welcome::open_without_project(cx);
         }
     }
+}
+
+/// The window of the project nearest to the front, also of one that waits.
+pub(crate) fn front_window(cx: &App) -> Option<AnyWindowHandle> {
+    let front = active_project_window(cx)?;
+    let projects = cx.try_global::<Projects>()?;
+    let mut open = projects.open.iter();
+    open.find(|open| open.window.window_id() == front)
+        .map(|open| open.window)
+}
+
+/// A project that waits is not opened: it is the same directory as another open project (docs/decisions/0044).
+pub(crate) fn forget(window: WindowId, cx: &mut App) {
+    teardown(window, cx);
+}
+
+/// Another open project of the directory of the project of this window, by its paths or by its device and
+/// file: its window, and the project unless it waits. For a project that waits and is about to be put
+/// together, whose directory may have been looked at too late at the start (docs/decisions/0044).
+pub(crate) fn same_directory_elsewhere(
+    window: WindowId,
+    cx: &App,
+) -> Option<(AnyWindowHandle, Option<Application>)> {
+    let projects = cx.try_global::<Projects>()?;
+    let here = projects
+        .open
+        .iter()
+        .find(|open| open.window.window_id() == window)?;
+    let directory = Directory {
+        real: here.real_root.clone().unwrap_or_else(|| here.root()),
+        identity: here.identity,
+    };
+    let mut others = projects
+        .open
+        .iter()
+        .filter(|open| open.window.window_id() != window);
+    let found = others.find(|open| {
+        let paths = open.app().map(|app| &app.paths);
+        let roots = [
+            open.real_root.as_deref(),
+            paths.and_then(|paths| paths.real_root()),
+            paths.map(|paths| paths.root()),
+        ];
+        let mut roots = roots.into_iter().flatten();
+        roots.any(|root| directory.is(root, open.identity))
+    });
+    found.map(|open| (open.window, open.app().cloned()))
+}
+
+/// Whether it is the window of a project that waits (REL-3).
+pub(crate) fn is_waiting_window(window: WindowId, cx: &App) -> bool {
+    is_project_window(window, cx) && project_of(window, cx).is_none()
 }
 
 /// Brings the project `by` places after the one of the window to the front, in the order of the tabs; one
@@ -365,17 +419,29 @@ pub fn open_project(startup: Startup, cx: &mut App) -> Task<Result<Opened>> {
     let known: Vec<Arc<ProjectPaths>> = projects(cx).iter().map(|app| app.paths.clone()).collect();
     let wanted = startup.project.clone();
     cx.spawn(async move |cx| {
-        let found = cx
+        let (found, gone) = cx
             .background_spawn(async move {
                 for paths in &known {
                     paths.find_real_root();
                 }
-                directory(&wanted)
+                // The roots of open projects that are not there any more: renamed or moved meanwhile.
+                let gone = known.iter().map(|paths| paths.root().to_owned());
+                let gone: Vec<PathBuf> = gone.filter(|root| !root.exists()).collect();
+                (directory(&wanted), gone)
             })
             .await;
         cx.update(|cx| {
             let real = found.real.clone();
             if let Some((window, app)) = with_directory(&found, cx) {
+                // The same directory under the name the project was opened with, which is not there any more:
+                // the project comes to the front and says so, the user closes it and opens it again
+                // (docs/decisions/0044). Its documents keep what is not saved meanwhile.
+                if let Some(app) = &app
+                    && gone.iter().any(|root| root == app.paths.root())
+                {
+                    app.messages
+                        .command_refused(renamed(app.paths.root(), &real));
+                }
                 // A project of the last run that waits is put together now (REL-3).
                 let app = app.or_else(|| session::build(window, cx));
                 return app.map(Opened::AlreadyOpen).ok_or_else(|| {
@@ -436,6 +502,17 @@ pub(crate) fn know(window: WindowId, directory: Directory, cx: &mut App) {
     if let Some(open) = open.rev().find(|open| open.window.window_id() == window) {
         open.real_root = Some(directory.real);
         open.identity = directory.identity;
+    }
+}
+
+/// What the user is told when a directory is open as a project under the name it had before.
+fn renamed(old: &Path, new: &Path) -> webcyclone_core::api::errors::ApiError {
+    webcyclone_core::api::errors::ApiError {
+        code: "app.project-renamed".into(),
+        place: t!("project.place", path = new.display().to_string()).into_owned(),
+        message: t!("projects.renamed", old = old.display().to_string()).into_owned(),
+        expected: t!("projects.renamed_expected").into_owned(),
+        fix: t!("projects.renamed_fix").into_owned(),
     }
 }
 
@@ -700,6 +777,22 @@ fn quit_all(window: &mut Window, cx: &mut App) {
     // Without the documents there is nothing to save.
     if tabs.is_empty() {
         return quit(cx);
+    }
+    // Not in the window of a project that waits: putting it together replaces what the window shows, the
+    // question with it. In the window of the project in front that is put together, which comes to the front
+    // (docs/decisions/0044).
+    let here = window.window_handle().window_id();
+    if is_waiting_window(here, cx)
+        && let Some(front) = active_project(cx)
+    {
+        let asking = front.window;
+        cx.defer(move |cx| {
+            let _ = asking.update(cx, |_, window, cx| {
+                window.activate_window();
+                ask_before_leaving(&tabs, Leaving::Quit, quit, window, cx);
+            });
+        });
+        return;
     }
     ask_before_leaving(&tabs, Leaving::Quit, quit, window, cx);
 }

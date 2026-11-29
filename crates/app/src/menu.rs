@@ -17,7 +17,7 @@ use webcyclone_ui::{alive::Alive, commands::RunCommand};
 
 use crate::{
     plugin::{CLOSE_PROJECT, NEXT_PROJECT, OPEN_PROJECT, PREVIOUS_PROJECT, QUIT, RECENT_PROJECTS},
-    projects::projects_in_open_order,
+    projects::project_windows_in_open_order,
 };
 
 actions!(webcyclone_menu, [Hide, HideOthers, ShowAll, Minimize, Zoom]);
@@ -65,7 +65,8 @@ pub(crate) fn install(cx: &mut App) {
 
 /// The menus as they are now.
 pub(crate) fn menus(cx: &App) -> Vec<Menu> {
-    let has_project = !projects_in_open_order(cx).is_empty();
+    // A project that waits is a project of the menu too (docs/decisions/0044).
+    let has_project = !project_windows_in_open_order(cx).is_empty();
     let has_window = !cx.windows().is_empty();
     let command = |title: String, id: &'static str, can_run: bool| {
         let id = SharedString::from(id);

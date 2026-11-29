@@ -29,7 +29,7 @@ use webcyclone_core::{
     current_platform,
 };
 use webcyclone_ui::{
-    GpuiRuntime, MessageRequests, Messages,
+    GpuiRuntime, MessageKind, MessageRequests, Messages,
     commands::{self, CommandRunner, RunCommand},
     follow_theme_in, show_messages,
 };
@@ -48,6 +48,9 @@ pub const WELCOME_OPEN_ID: &str = "welcome-open-project";
 pub const WELCOME_RECENT_ID: &str = "welcome-recent-projects";
 
 const SIZE: gpui_kit::Size<gpui_kit::Pixels> = size(px(760.), px(480.));
+/// Where the title and the buttons begin: they end before the cards of the messages, which the window has on
+/// the right, about 380 pixels wide.
+const CONTENT_LEFT: gpui_kit::Pixels = px(64.);
 
 /// What the windows without a project share in the process, and the one that is open.
 struct WithoutProject {
@@ -132,6 +135,15 @@ pub fn open_without_project(cx: &mut App) -> Option<AnyWindowHandle> {
         parts.runner.clone(),
     );
     let requests = parts.requests.clone();
+    // A refusal while no window without a project was there was a refusal in another window, such as the one
+    // of a project that waits: it is not told here later. What is not used as set up is (docs/decisions/0044).
+    let (mut stale, mut kept) = (requests.clone(), Vec::new());
+    while let Some(message) = stale.try_next() {
+        if message.kind == MessageKind::NotUsed {
+            kept.extend(message.errors);
+        }
+    }
+    parts.messages.not_used(kept);
     settings.reload().detach();
     keymap.reload().detach();
     // Before the window: its first frame has the theme (UI-5).
@@ -185,10 +197,11 @@ pub(crate) fn close(cx: &mut App) {
     }
 }
 
-/// Tells the user something in the window without a project.
+/// Tells the user something in the window without a project: what the start found, under the title of what
+/// is not used as it is set up, not as an action that cannot be run (docs/decisions/0044).
 pub(crate) fn tell(error: ApiError, cx: &mut App) {
     if let Some(parts) = cx.try_global::<WithoutProject>() {
-        parts.messages.command_refused(error);
+        parts.messages.not_used(vec![error]);
     }
 }
 
@@ -199,7 +212,9 @@ pub(crate) fn open_palette<V: Render + Focusable>(
     make: impl FnOnce(Close, &mut Window, &mut App) -> (Entity<V>, gpui_kit::Pixels),
 ) {
     let here = window.window_handle();
-    if welcome_window(cx) != Some(here) || window.has_active_dialog(cx) {
+    // Over the window of a project that waits too: it is a project for Recent Projects (docs/decisions/0044).
+    let waits = projects::is_waiting_window(here.window_id(), cx);
+    if (welcome_window(cx) != Some(here) && !waits) || window.has_active_dialog(cx) {
         return;
     }
     let close: Close = Rc::new(|window, cx| window.close_dialog(cx));
@@ -303,8 +318,11 @@ impl Render for Welcome {
             .size_full()
             .flex()
             .flex_col()
-            .items_center()
+            // On the left: the cards of the messages come on the right and do not cover the buttons
+            // (docs/decisions/0044).
+            .items_start()
             .justify_center()
+            .pl(CONTENT_LEFT)
             .gap_6()
             .bg(background)
             .text_color(foreground)
@@ -312,7 +330,7 @@ impl Render for Welcome {
                 div()
                     .flex()
                     .flex_col()
-                    .items_center()
+                    .items_start()
                     .gap_2()
                     .child(
                         div()

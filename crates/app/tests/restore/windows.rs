@@ -392,3 +392,319 @@ fn ui8_rel3_the_projects_opened_again_do_not_change_the_recent_ones(cx: &mut Tes
         "the directory of the command line is opened by the user"
     );
 }
+
+// The findings of the second review of stage 2a (docs/decisions/0044): a project that waits is a project for
+// every command, and quitting is never lost.
+
+mod waiting {
+    use gpui_kit::{AnyWindowHandle, App, OwnedMenuItem};
+    use webcyclone_app::{close_project, reopen};
+    use webcyclone_editor::{QUIT_QUESTION_TITLE_ID, QUIT_WITHOUT_SAVING_ID};
+    use webcyclone_ui::commands::RunCommand;
+
+    use super::*;
+    use crate::support::Run;
+
+    fn title(run: &Run, window: AnyWindowHandle) -> Option<String> {
+        run.update(window, |window, _| {
+            let title = window.try_find(QUIT_QUESTION_TITLE_ID)?;
+            Some(title.label().unwrap_or_default().to_owned())
+        })
+    }
+
+    /// The name of the action of the item of the menu with this title.
+    fn item(run: &Run, name: &str) -> String {
+        let menus = run.cx.update(|cx| cx.get_menus()).unwrap();
+        for menu in &menus {
+            for item in &menu.items {
+                if let OwnedMenuItem::Action {
+                    name: found,
+                    action,
+                    ..
+                } = item
+                    && found == name
+                {
+                    return action.name().to_owned();
+                }
+            }
+        }
+        "no item".into()
+    }
+
+    /// The set A, B, C with A in front; B is away when the user looks at it.
+    fn with_b_away(user: &User, roots: &[PathBuf], cx: &TestAppContext) -> (Run, PathBuf) {
+        write_set(user, &[&roots[0], &roots[1], &roots[2]], &roots[0]);
+        let run = user.launch(None, cx);
+        let away = roots[1].with_extension("away");
+        std::fs::rename(&roots[1], &away).unwrap();
+        run.show(&roots[1]);
+        run.wait(1);
+        let b = run.window_of(&roots[1]);
+        let said = run.waiting(b).unwrap_or_default();
+        assert!(said.contains("cannot be reached"), "{said}");
+        (run, away)
+    }
+
+    /// UI-8, REL-3: in the window of a project that waits, also one whose directory cannot be reached, Next and
+    /// Previous Project, Recent Projects and Close Project work as their keys and the menu run them; nothing
+    /// is refused to be told later in another window.
+    #[gpui_kit::test]
+    fn ui8_rel3_the_commands_of_the_projects_work_in_a_window_that_waits(cx: &mut TestAppContext) {
+        let user = User::new();
+        let projects = three();
+        let roots = roots(&projects);
+        let (run, away) = with_b_away(&user, &roots, cx);
+        let (a, b, c) = (
+            run.window_of(&roots[0]),
+            run.window_of(&roots[1]),
+            run.window_of(&roots[2]),
+        );
+        run.command_in(b, NEXT_PROJECT);
+        assert_eq!(run.front_window(), Some(c), "Next Project");
+        run.show(&roots[1]);
+        run.command_in(b, PREVIOUS_PROJECT);
+        assert_eq!(run.front_window(), Some(a), "Previous Project");
+        run.show(&roots[1]);
+        run.command_in(b, RECENT_PROJECTS);
+        assert!(run.asks(b), "Recent Projects over the window that waits");
+        run.press(b, "escape");
+        // A command that has nothing to do in a window that waits is refused there, not later elsewhere.
+        run.command_in(b, "editor.save");
+        run.command_in(b, CLOSE_PROJECT);
+        assert_eq!(run.roots().len(), 2, "Close Project");
+        run.close(&roots[0]);
+        run.close(&roots[2]);
+        let welcome = run.welcome().expect("the window without a project");
+        let messages = run.messages(welcome);
+        assert!(
+            !messages
+                .iter()
+                .any(|message| message.contains("no such command")),
+            "{messages:?}"
+        );
+        std::fs::rename(&away, &roots[1]).unwrap();
+    }
+
+    /// UI-8: only a project that waits is left: the menu has the commands of the projects, the icon in the
+    /// Dock and Recent Projects from the menu bring its window, not a window without a project.
+    #[gpui_kit::test]
+    fn ui8_only_a_project_that_waits_is_left(cx: &mut TestAppContext) {
+        let user = User::new();
+        let projects = three();
+        let roots = roots(&projects);
+        write_set(&user, &[&roots[0], &roots[1]], &roots[0]);
+        let run = user.launch(None, cx);
+        let away = roots[1].with_extension("away");
+        std::fs::rename(&roots[1], &away).unwrap();
+        run.show(&roots[1]);
+        run.close(&roots[0]);
+        run.wait(1);
+        let b = run.window_of(&roots[1]);
+        assert_eq!(run.built(), [false]);
+        assert_eq!(item(&run, "Close Project"), "webcyclone::RunCommand");
+        assert_eq!(item(&run, "Next Project"), "webcyclone::RunCommand");
+        run.cx.update(reopen);
+        run.settle();
+        assert!(run.welcome().is_none(), "no window without a project");
+        assert_eq!(run.front_window(), Some(b));
+        run.cx
+            .update(|cx: &mut App| cx.dispatch_action(&RunCommand::new(RECENT_PROJECTS)));
+        run.settle();
+        assert!(run.welcome().is_none(), "no window without a project");
+        assert!(run.asks(b), "Recent Projects over the window that waits");
+        std::fs::rename(&away, &roots[1]).unwrap();
+    }
+
+    /// UI-8, ED-5: Cmd+Q while the only project that is put together asks before it closes — the others
+    /// wait — quits after the answer: quitting is wider than closing a project.
+    #[gpui_kit::test]
+    fn ui8_ed5_quitting_while_the_project_in_front_asks_before_closing(cx: &mut TestAppContext) {
+        for others in [true, false] {
+            let user = User::new();
+            let projects = three();
+            let roots = roots(&projects);
+            user.write_settings("[editor]\nautosave = false\n");
+            match others {
+                true => write_set(&user, &[&roots[0], &roots[1]], &roots[0]),
+                false => write_set(&user, &[&roots[0]], &roots[0]),
+            }
+            let run = user.launch(None, cx);
+            let a = run.app(&roots[0]);
+            run.update(a.window, |window, cx| window.input("x", cx));
+            run.settle();
+            run.close_button(a.window);
+            run.command_in(a.window, QUIT);
+            // The question about closing leaves with its animation.
+            run.wait(1);
+            let asked = title(&run, a.window).unwrap_or_default();
+            assert!(asked.contains("before quitting"), "{others}: {asked}");
+            run.update(a.window, |window, cx| {
+                window.click(QUIT_WITHOUT_SAVING_ID, cx)
+            });
+            run.settle();
+            assert_eq!(run.quits.get(), 1, "{others}: quits after the answer");
+        }
+    }
+
+    /// UI-8, ED-5: Cmd+Q right after Close Project, while the project writes what saves itself.
+    #[gpui_kit::test]
+    fn ui8_ed5_quitting_while_closing_writes(cx: &mut TestAppContext) {
+        let user = User::new();
+        let projects = three();
+        let roots = roots(&projects);
+        write_set(&user, &[&roots[0], &roots[1]], &roots[0]);
+        let run = user.launch(None, cx);
+        let a = run.app(&roots[0]);
+        run.update(a.window, |window, cx| window.input("x", cx));
+        run.settle();
+        run.update(a.window, |window, cx| {
+            close_project(window, cx);
+            window.dispatch_action(Box::new(RunCommand::new(QUIT)), cx);
+        });
+        run.settle();
+        assert_eq!(run.quits.get(), 1, "Cmd+Q quits");
+        let on_disk = std::fs::read_to_string(roots[0].join("f.ts")).unwrap();
+        assert!(on_disk.contains('x'), "written first: {on_disk:?}");
+    }
+
+    /// UI-8, ED-5: quitting, while it writes, goes on in another window when its own window closes
+    /// meanwhile, as when another leave closed its project: what was typed during the write is asked about
+    /// there, not lost.
+    #[gpui_kit::test]
+    fn ui8_ed5_quitting_goes_on_when_its_window_closes_while_it_writes(cx: &mut TestAppContext) {
+        use gpui_kit::test::TestWindowExt as _;
+        let user = User::new();
+        let projects = three();
+        let roots = roots(&projects);
+        write_set(&user, &[&roots[0], &roots[1]], &roots[0]);
+        let run = user.launch(None, cx);
+        run.show(&roots[1]);
+        let in_b = run.window_of(&roots[1]);
+        run.show(&roots[0]);
+        let a = run.window_of(&roots[0]);
+        // A change in B that is not written yet: B is not in front, nothing makes it save itself.
+        run.update(in_b, |window, cx| window.input("y", cx));
+        run.settle();
+        run.update(a, |window, cx| {
+            window.dispatch_action(Box::new(RunCommand::new(QUIT)), cx);
+            // Once the command has started to write the document of B: the window of the question goes, and
+            // the user types in B again.
+            cx.defer(move |cx| {
+                cx.defer(move |cx| {
+                    let _ = a.update(cx, |_, window, _| window.remove_window());
+                    let _ = in_b.update(cx, |_, window, cx| window.input("z", cx));
+                });
+            });
+        });
+        run.settle();
+        assert_eq!(
+            run.quits.get(),
+            0,
+            "asks about what was typed during the write"
+        );
+        let asked = title(&run, in_b).unwrap_or_default();
+        assert!(
+            asked.contains("before quitting"),
+            "in the other window: {asked}"
+        );
+        run.update(in_b, |window, cx| {
+            window.click(webcyclone_editor::SAVE_AND_QUIT_ID, cx)
+        });
+        run.settle();
+        assert_eq!(run.quits.get(), 1, "Cmd+Q quits");
+        let on_disk = std::fs::read_to_string(roots[1].join("f.ts")).unwrap();
+        assert!(on_disk.contains("yz"), "{on_disk:?}");
+    }
+
+    /// UI-8, ED-5: Cmd+Q in the window of a project that waits asks in the window of the project that is put
+    /// together, where the question outlives the project put together later in the window that waited.
+    #[gpui_kit::test]
+    fn ui8_ed5_the_question_asked_in_a_window_that_waits_is_not_lost(cx: &mut TestAppContext) {
+        let user = User::new();
+        let projects = three();
+        let roots = roots(&projects);
+        user.write_settings("[editor]\nautosave = false\n");
+        write_set(&user, &[&roots[0], &roots[1]], &roots[0]);
+        let run = user.launch(None, cx);
+        let a = run.app(&roots[0]);
+        run.update(a.window, |window, cx| window.input("x", cx));
+        run.settle();
+        let away = roots[1].with_extension("away");
+        std::fs::rename(&roots[1], &away).unwrap();
+        run.show(&roots[1]);
+        let b = run.window_of(&roots[1]);
+        run.command_in(b, QUIT);
+        assert!(!run.asks(b), "not in the window that waits");
+        let asked = title(&run, a.window).unwrap_or_default();
+        assert!(asked.contains("before quitting"), "{asked}");
+        std::fs::rename(&away, &roots[1]).unwrap();
+        run.show(&roots[1]);
+        assert_eq!(run.built(), [true, true]);
+        assert!(run.asks(a.window), "the question is still there");
+        run.update(a.window, |window, cx| {
+            window.click(QUIT_WITHOUT_SAVING_ID, cx)
+        });
+        run.settle();
+        assert_eq!(run.quits.get(), 1);
+    }
+
+    /// UI-8: the directory of an open project was renamed, and the user opens it by its new name: the
+    /// project comes to the front and says that it works with the old name.
+    #[gpui_kit::test]
+    fn ui8_a_directory_renamed_while_its_project_is_open_is_said(cx: &mut TestAppContext) {
+        let user = User::new();
+        let projects = three();
+        let roots = roots(&projects);
+        write_set(&user, &[&roots[0]], &roots[0]);
+        let run = user.launch(None, cx);
+        let a = run.app(&roots[0]);
+        let renamed = roots[0].with_extension("renamed");
+        std::fs::rename(&roots[0], &renamed).unwrap();
+        let opened = run.open_project(&user, &renamed);
+        assert_eq!(opened.window, a.window, "the open project");
+        assert_eq!(run.roots().len(), 1);
+        let messages = run.messages(a.window);
+        assert!(
+            messages
+                .iter()
+                .any(|message| message.contains("renamed or moved")),
+            "{messages:?}"
+        );
+        std::fs::rename(&renamed, &roots[0]).unwrap();
+    }
+
+    /// UI-8: a project that waits whose directory is open already by another name — a name the start could not
+    /// look at in time — is not put together a second time: its window goes, its tabs open in the other one.
+    #[cfg(unix)]
+    #[gpui_kit::test]
+    fn ui8_a_project_that_waits_is_not_put_together_beside_its_directory_open(
+        cx: &mut TestAppContext,
+    ) {
+        let user = User::new();
+        let projects = three();
+        let roots = roots(&projects);
+        write_set(&user, &[&roots[0], &roots[1]], &roots[1]);
+        let run = user.launch(None, cx);
+        assert_eq!(run.built(), [false, true]);
+        // A opened by a link, the way the start opens a named directory it could not look at in time.
+        let link = roots[2].with_extension("link");
+        std::os::unix::fs::symlink(&roots[0], &link).unwrap();
+        let startup = user.startup(&link);
+        run.cx
+            .update(|cx| webcyclone_app::start(startup, |_| {}, cx))
+            .unwrap();
+        run.settle();
+        run.show(&roots[0]);
+        let of_a: Vec<_> = run
+            .windows()
+            .into_iter()
+            .filter(|shown| shown.root == roots[0])
+            .collect();
+        assert_eq!(of_a.len(), 1, "one project of A");
+        assert!(of_a[0].application.is_some());
+        let app = of_a[0].application.clone().unwrap();
+        let tabs: Vec<String> = run.tabs(&app).into_iter().map(|tab| tab.path).collect();
+        assert_eq!(tabs, ["f.ts"], "the tabs of the one that waited");
+        std::fs::remove_file(&link).unwrap();
+    }
+}

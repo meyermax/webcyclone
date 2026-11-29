@@ -119,3 +119,26 @@ fn ui8_a_directory_from_the_system_while_the_start_reads_the_set_opens_once(
     assert_eq!(of_a, 1, "A is open once: {roots:?}");
     assert_eq!(roots.len(), 2, "{roots:?}");
 }
+
+/// UI-8: Open Project… while the system already asks for a directory asks no second time: the system would
+/// open a second panel beside the first. Once answered, it asks again.
+#[gpui_kit::test]
+fn ui8_open_project_asks_for_one_directory_at_a_time(cx: &mut TestAppContext) {
+    let user = User::new();
+    let a = Project::new(&[("a.ts", "let a;\n")]);
+    let run = user.launch(Some(&a.root), cx);
+    let window = run.window_of(&a.root);
+    run.command_in(window, webcyclone_app::OPEN_PROJECT);
+    run.command_in(window, webcyclone_app::OPEN_PROJECT);
+    assert!(run.cx.did_prompt_for_paths());
+    run.cx.simulate_path_prompt_response(|_| None);
+    run.settle();
+    assert!(!run.cx.did_prompt_for_paths(), "one question, not two");
+    run.command_in(window, webcyclone_app::OPEN_PROJECT);
+    assert!(
+        run.cx.did_prompt_for_paths(),
+        "asked again after the answer"
+    );
+    run.cx.simulate_path_prompt_response(|_| None);
+    run.settle();
+}
