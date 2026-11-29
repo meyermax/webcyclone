@@ -25,7 +25,7 @@ use webcyclone_core::{
         text::{Position, TextEdit},
     },
     documents::{
-        Now, OpenDocument, ReadFile, Stamp, Unreadable, disk,
+        FileId, Now, OpenDocument, ReadFile, Stamp, Unreadable, disk,
         editorconfig::Indent,
         text_file::{self, Encoding, LineBreak},
     },
@@ -77,8 +77,12 @@ pub(crate) enum OnDisk {
         stamp: Stamp,
         hash: u64,
     },
-    /// It was deleted: the document stays, with changes that are not saved.
-    Deleted,
+    /// It was deleted: the document stays, with changes that are not saved. `was`: the file it had, by which
+    /// the document knows it again under another name when the watcher tells the new name in a later go
+    /// than the old one (ED-5).
+    Deleted {
+        was: Option<(Stamp, u64)>,
+    },
 }
 
 impl OnDisk {
@@ -86,7 +90,18 @@ impl OnDisk {
     pub(crate) fn known(self) -> Option<(Stamp, u64)> {
         match self {
             Self::File { stamp, hash } => Some((stamp, hash)),
-            Self::Deleted => None,
+            Self::Deleted { .. } => None,
+        }
+    }
+
+    /// Which file it is or was, if the system says: a file created with it is this one under a new name.
+    pub(crate) fn file_id(self) -> Option<FileId> {
+        match self {
+            Self::File { stamp, .. }
+            | Self::Deleted {
+                was: Some((stamp, _)),
+            } => stamp.id,
+            Self::Deleted { was: None } => None,
         }
     }
 }
@@ -283,7 +298,7 @@ impl Document {
     }
 
     pub fn is_deleted(&self) -> bool {
-        self.on_disk == OnDisk::Deleted
+        matches!(self.on_disk, OnDisk::Deleted { .. })
     }
 
     pub(crate) fn text(&self) -> &Rope {
@@ -464,7 +479,7 @@ impl Document {
         if is_saved {
             self.saved_version = self.version;
         }
-        let is_modified = self.on_disk == OnDisk::Deleted || !is_saved;
+        let is_modified = self.is_deleted() || !is_saved;
         if is_modified != self.is_modified {
             self.is_modified = is_modified;
             self.publish();
@@ -568,7 +583,11 @@ impl Document {
 
     /// The file is gone from the disk.
     pub(crate) fn set_deleted(&mut self, cx: &mut Context<Self>) {
-        self.on_disk = OnDisk::Deleted;
+        let was = match self.on_disk {
+            OnDisk::File { stamp, hash } => Some((stamp, hash)),
+            OnDisk::Deleted { was } => was,
+        };
+        self.on_disk = OnDisk::Deleted { was };
         self.conflict = None;
         self.update_modified();
         self.publish();
@@ -604,10 +623,19 @@ impl Document {
             self.editor
                 .update(cx, |editor, cx| editor.set_highlighter(grammar, cx));
         }
+        // Deleted, it is found again under the new name: the file it had.
+        if let OnDisk::Deleted {
+            was: Some((stamp, hash)),
+        } = self.on_disk
+        {
+            self.on_disk = OnDisk::File { stamp, hash };
+            self.conflict = None;
+        }
         self.version = self.services.store.next_version();
         if !self.is_modified {
             self.saved_version = self.version;
         }
+        self.update_modified();
         self.publish();
         cx.notify();
         language

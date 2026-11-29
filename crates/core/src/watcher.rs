@@ -481,9 +481,14 @@ mod tests {
         assert_eq!(names, BTreeSet::from(["last.ts", "saved.ts"]), "{heard:?}");
     }
 
+    /// A burst of thousands of files is a few events, not one a file (AR-4): the watcher tells at most once a
+    /// pause, whatever came meanwhile. How long writing them takes depends on the machine — 0.3 s when it is
+    /// free, 8.9 s at a load of 73 in CI, 17 s with 32 copies of the test at once — and so does how many
+    /// pauses there are: the bound is counted from it (docs/plans/stage-2a/report-step-4-flaky-2.md).
     #[test]
     fn ar4_many_changes_at_once_are_a_few_events() {
         let project = Project::new(true);
+        let began = Instant::now();
         let modules = project.path("node_modules");
         for package in 0..30 {
             let directory = modules.join(format!("package-{package}"));
@@ -493,10 +498,20 @@ mod tests {
             }
         }
         project.heard_of(&["node_modules/package-29/99.js"]);
-        let events = lock(&project.heard).len();
+        let took = began.elapsed();
+        let heard = lock(&project.heard).clone();
+        let events = heard
+            .iter()
+            .filter(|event| matches!(event, ProjectEvent::FilesChanged(_)));
+        let events = events.count();
         let files = project.files().len();
         assert!(files >= 3000, "{files}");
-        assert!(events < 100, "{events} events for {files} files");
+        // A go a pause at most, and one more on each side.
+        let most = (took.as_millis() / PAUSE.as_millis()) as usize + 2;
+        assert!(
+            events <= most,
+            "{events} events for {files} files in {took:?}: at most {most}"
+        );
     }
 
     #[test]
@@ -528,9 +543,21 @@ mod tests {
         fs::rename(project.path("a.ts"), project.path("b.ts")).unwrap();
         project.watcher.saw(&project.path("a.ts"), false);
         project.watcher.saw(&project.path("b.ts"), true);
-        let changes = crate::testing::wait(project.changes.next()).unwrap();
+        // In one go or in two: this watcher tells as soon as it can, the one of the system 50 ms after the
+        // first change, and a rename on the edge of a go comes in two there as well. The documents know a
+        // rename either way (ED-5, `editor/tests/documents/disk.rs`).
+        let mut files: Vec<ChangedFile> = Vec::new();
+        let heard = |files: &[ChangedFile], name: &str| files.iter().any(|file| file.path == name);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !(heard(&files, "a.ts") && heard(&files, "b.ts")) {
+            assert!(Instant::now() < deadline, "heard only {files:?}");
+            match project.changes.try_next() {
+                Some(changes) => files.extend(changes.files.iter().cloned()),
+                None => std::thread::sleep(Duration::from_millis(5)),
+            }
+        }
         assert_eq!(
-            changes.files,
+            files,
             [
                 ChangedFile {
                     path: "a.ts".into(),

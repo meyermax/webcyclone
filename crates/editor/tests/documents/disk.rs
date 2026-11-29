@@ -186,6 +186,99 @@ fn pl6_a_renamed_file_is_closed_and_opened_with_its_new_name(cx: &mut TestAppCon
     );
 }
 
+/// A rename that the watcher tells in two parts — the old name is gone in one go, the new one is there in
+/// the next — is a rename all the same (ED-5, PL-6). The watcher tells what the system said in goes of 50 ms
+/// after the first change, and a rename may fall on the edge of one (docs/plans/stage-2a/report-step-4-flaky-2.md):
+/// the document must not stay deleted beside its file under the new name. With changes and without them.
+#[gpui_kit::test]
+fn ed5_pl6_a_rename_told_in_two_parts_is_a_rename(cx: &mut TestAppContext) {
+    let desk = desk::open(
+        &[
+            ("src/old.ts", TEXT.as_bytes()),
+            ("src/same.ts", TEXT.as_bytes()),
+        ],
+        cx,
+    );
+    desk.open_file("src/same.ts", cx);
+    desk.open_file("src/old.ts", cx);
+    desk.type_after("src/old.ts", "первая", " правка", cx);
+    desk.take();
+    std::fs::rename(desk.path("src/old.ts"), desk.path("src/new.js")).unwrap();
+    std::fs::rename(desk.path("src/same.ts"), desk.path("src/moved.ts")).unwrap();
+    desk.saw(&[("src/old.ts", false), ("src/same.ts", false)], cx);
+    assert!(
+        desk.has_element(DELETED_BAR_ID, cx),
+        "for now the file is gone"
+    );
+    desk.take_documents();
+
+    desk.saw(&[("src/new.js", true), ("src/moved.ts", true)], cx);
+    let heard = desk.take_documents();
+    // The two documents in no particular order, each closed before it opens.
+    let mut names: Vec<String> = heard
+        .iter()
+        .map(|event| match event {
+            DocumentEvent::Closed(name) => format!("closed {name}"),
+            DocumentEvent::Opened(record) => format!("opened {}", record.path),
+            other => format!("{other:?}"),
+        })
+        .collect();
+    let at = |name: &str| names.iter().position(|seen| seen == name).unwrap();
+    assert!(
+        at("closed src/old.ts") < at("opened src/new.js"),
+        "{names:?}"
+    );
+    assert!(
+        at("closed src/same.ts") < at("opened src/moved.ts"),
+        "{names:?}"
+    );
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            "closed src/old.ts",
+            "closed src/same.ts",
+            "opened src/moved.ts",
+            "opened src/new.js"
+        ]
+    );
+    assert!(desk.tab("src/old.ts", cx).is_none());
+    assert!(desk.tab("src/new.js", cx).is_some());
+    assert!(!desk.has_element(DELETED_BAR_ID, cx), "the file is there");
+    assert!(!desk.has_element(CONFLICT_BAR_ID, cx), "nothing to decide");
+    assert!(desk.is_modified("src/new.js", cx), "the changes stay");
+    assert!(
+        !desk.is_modified("src/moved.ts", cx),
+        "its text is the file"
+    );
+    assert_eq!(
+        desk.snapshot("src/new.js"),
+        TEXT.replace("первая", "первая правка")
+    );
+    desk.command(SAVE, cx);
+    assert!(!desk.path("src/old.ts").exists());
+    assert_eq!(
+        desk.disk("src/new.js"),
+        TEXT.replace("первая", "первая правка").as_bytes()
+    );
+}
+
+/// The two goes of a rename the other way round: the new name first, then the old one gone (ED-5).
+#[gpui_kit::test]
+fn ed5_pl6_a_rename_told_new_name_first_is_a_rename(cx: &mut TestAppContext) {
+    let desk = desk::open(&[("src/old.ts", TEXT.as_bytes())], cx);
+    desk.open_file("src/old.ts", cx);
+    desk.take();
+    std::fs::rename(desk.path("src/old.ts"), desk.path("src/new.ts")).unwrap();
+    desk.saw(&[("src/new.ts", true)], cx);
+    assert!(desk.tab("src/old.ts", cx).is_some(), "nothing about it yet");
+    desk.saw(&[("src/old.ts", false)], cx);
+    assert!(desk.tab("src/old.ts", cx).is_none());
+    assert!(desk.tab("src/new.ts", cx).is_some());
+    assert!(!desk.has_element(DELETED_BAR_ID, cx));
+    assert!(!desk.is_modified("src/new.ts", cx));
+}
+
 /// A deleted file leaves the document open, with changes that are not saved; saving writes it again.
 #[gpui_kit::test]
 fn pl6_a_deleted_file_leaves_the_document_with_unsaved_changes(cx: &mut TestAppContext) {
