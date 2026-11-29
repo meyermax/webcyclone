@@ -130,10 +130,18 @@ fn nav3_go_to_declaration_on_a_declaration_lists_its_usages_and_one_opens(cx: &m
         ["user.имя;", "export const x = user;", ""],
         "the line of the file that is not open comes from the disk"
     );
-    // Show Usages there is the same list, with the declaration.
+    // Show Usages there is the same list, without the declaration too (docs/decisions/0037).
     running.press("escape");
+    fake.take_log();
     press(&running, SHOW_USAGES);
-    assert_eq!(pick(&running).len(), 4);
+    assert_eq!(
+        fake.take_log(),
+        ["locate usages 1:6 v1", "locate declaration 1:6 v1"]
+    );
+    assert_eq!(
+        pick(&running),
+        ["> src/главная.ts:3", "src/другой.ts:2", "lib.d.ts:8"]
+    );
     assert_eq!(title(&running).as_deref(), Some("Usages"));
     running.press("escape");
 

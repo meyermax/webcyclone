@@ -14,7 +14,7 @@ use crate::{
         commands::{Command, Parameter},
         downloads::Download,
         keymap::KeyBinding,
-        languages::LanguageProvider,
+        languages::{Feature, LanguageProvider},
         listeners::{DocumentListener, ProjectListener},
         manifest::StringResource,
         menus::{Menu, MenuItem},
@@ -436,6 +436,26 @@ fn ag6_a_language_provider_says_which_languages_and_characters() {
     let error = register(&Registry::new(), full_plugin("a", vec![listener.into()])).unwrap_err();
     assert_eq!(error.code, "languages.unknown");
     assert!(error.expected.contains("typescriptreact"), "{error}");
+}
+
+/// NAV-8: a click on a mark of what is below asks for the implementations, so a provider of marks has
+/// them; without the marks it needs none.
+#[test]
+fn nav8_a_provider_of_line_marks_has_the_implementations() {
+    let provider = |features: Vec<Feature>| {
+        let provider = LanguageProvider {
+            features,
+            ..language_provider("a.language")
+        };
+        register(&Registry::new(), full_plugin("a", vec![provider.into()]))
+    };
+    provider(vec![Feature::LineMarks, Feature::Implementation]).unwrap();
+    provider(vec![Feature::Usages]).unwrap();
+    let error = provider(vec![Feature::Usages, Feature::LineMarks]).unwrap_err();
+    assert_eq!(error.code, "languages.invalid-provider");
+    assert_eq!(error.place, "plugin a, language provider a.language");
+    assert!(error.message.contains("line-marks"), "{error}");
+    assert_complete(&error);
 }
 
 /// What is not a command id can never be run by the button.

@@ -275,7 +275,9 @@ fn ui6_the_window_has_a_page_of_each_plugin_with_its_settings(cx: &mut TestAppCo
         [
             "editor.autosave",
             "editor.complete-while-typing",
-            "editor.format-on-save"
+            "editor.format-on-save",
+            // NAV-8: the marks of inheritance, unless the user says otherwise.
+            "editor.inheritance-marks"
         ]
     );
 

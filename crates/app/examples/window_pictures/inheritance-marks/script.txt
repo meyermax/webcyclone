@@ -1,0 +1,20 @@
+# NAV-8 of stage 2a with the real `tsc --lsp`: the marks of inheritance before the line numbers of an
+# interface with its members (implemented below), of a class that implements it (implements above), of an
+# abstract class and the classes under it (both directions on one line). Then the list that Go to
+# Implementation (a mark below) shows, and the jump of Go to Super Method (a mark above).
+wait 1500
+pointer-away
+open src/shapes.ts 1:1
+wait-for-status TypeScript 7.0.2
+wait 5000
+picture stage-2a-marks
+open src/shapes.ts 2:3
+press alt-cmd-b
+wait 4000
+picture stage-2a-marks-implementations
+press escape
+open src/shapes.ts 23:3
+press cmd-u
+wait 3000
+picture stage-2a-marks-super-method
+quit

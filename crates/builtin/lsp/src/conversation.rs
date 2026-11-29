@@ -632,6 +632,7 @@ fn forget(state: &mut State) -> Vec<Waker> {
     state.writer = None;
     state.sent.clear();
     state.told = None;
+    state.marks.forget(None);
     state.watchers.clear();
     state.progress.clear();
     state.completion = None;

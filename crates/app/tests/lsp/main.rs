@@ -12,6 +12,7 @@ mod fields;
 mod gpui_runtime;
 mod launched;
 mod locate;
+mod marks;
 mod navigation;
 mod on_disk;
 mod places;
