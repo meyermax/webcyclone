@@ -54,8 +54,8 @@ pub use tab::{
 };
 pub use tabs::{
     CLOSE_QUESTION_ID, CLOSE_REASON_ID, DISCARD_CHANGES_ID, EditorTabs, KEEP_OPEN_ID,
-    KEEP_WORKING_ID, Leaving, QUIT_QUESTION_ID, QUIT_WITHOUT_SAVING_ID, Quit, SAVE_AND_QUIT_ID,
-    SAVE_CHANGES_ID, ask_before_leaving,
+    KEEP_WORKING_ID, Leaving, QUIT_QUESTION_ID, QUIT_QUESTION_TITLE_ID, QUIT_WITHOUT_SAVING_ID,
+    Quit, SAVE_AND_QUIT_ID, SAVE_CHANGES_ID, ask_before_leaving,
 };
 
 // String resources of this crate (QA-4, docs/decisions/0005).

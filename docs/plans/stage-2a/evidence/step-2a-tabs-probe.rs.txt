@@ -1,0 +1,165 @@
+//! TEMPORARY probe of the system tabs of macOS (step 2 of stage 2a), not committed.
+
+use std::{process::Command, time::Duration};
+
+use gpui_kit::{
+    AnyWindowHandle, App, AppContext as _, AsyncApp, Context, IntoElement, ParentElement as _,
+    Render, Styled as _, TitlebarOptions, Window, WindowOptions, div,
+};
+
+struct Probe(String);
+
+impl Render for Probe {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().bg(gpui_kit::white()).child(self.0.clone())
+    }
+}
+
+fn options(title: &str, id: Option<&str>) -> WindowOptions {
+    WindowOptions {
+        titlebar: Some(TitlebarOptions {
+            title: Some(title.to_owned().into()),
+            ..Default::default()
+        }),
+        tabbing_identifier: id.map(str::to_owned),
+        ..Default::default()
+    }
+}
+
+fn open(title: &str, id: Option<&str>, cx: &mut App) -> AnyWindowHandle {
+    let title = title.to_owned();
+    let handle = cx
+        .open_window(options(&title, id), |_, cx| cx.new(|_| Probe(title.clone())))
+        .unwrap();
+    handle.into()
+}
+
+fn tabs(window: AnyWindowHandle, cx: &mut AsyncApp) -> String {
+    cx.update_window(window, |_, window, _| {
+        let tabs = window.tabbed_windows();
+        format!(
+            "{:?} visible={}",
+            tabs.map(|tabs| tabs.iter().map(|tab| tab.title.to_string()).collect::<Vec<_>>()),
+            window.tab_bar_visible()
+        )
+    })
+    .unwrap_or_else(|_| "closed".into())
+}
+
+fn shot(name: &str) {
+    let dir = std::env::var("PROBE_DIR").unwrap();
+    let script = format!(
+        "ObjC.import('CoreGraphics');\
+         var list = ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, 0));\
+         var out = [];\
+         for (var i = 0; i < list.count; i++) {{\
+           var w = list.objectAtIndex(i);\
+           if (w.objectForKey('kCGWindowOwnerPID').js != {pid} || w.objectForKey('kCGWindowLayer').js != 0) continue;\
+           out.push(String(w.objectForKey('kCGWindowNumber').js));\
+         }}\
+         out.join(' ');",
+        pid = std::process::id()
+    );
+    let found = Command::new("osascript")
+        .args(["-l", "JavaScript", "-e", &script])
+        .output()
+        .unwrap();
+    let ids = String::from_utf8_lossy(&found.stdout).trim().to_owned();
+    println!("SHOT {name}: windows on screen {ids:?}");
+    for id in ids.split(' ').filter(|id| !id.is_empty()) {
+        let file = format!("{dir}/{name}-{id}.png");
+        let status = Command::new("screencapture")
+            .args(["-x", "-o", "-l", id, &file])
+            .status();
+        println!("  {file}: {status:?}");
+    }
+}
+
+fn main() {
+    let menus = std::env::var("PROBE_MENU").is_ok();
+    gpui_kit::application().run(move |cx| {
+        gpui_kit::init(cx);
+        if menus {
+            cx.set_menus([
+                gpui_kit::Menu {
+                    name: "Probe".into(),
+                    items: vec![],
+                    disabled: false,
+                },
+                gpui_kit::Menu {
+                    name: "Window".into(),
+                    items: vec![],
+                    disabled: false,
+                },
+            ]);
+        }
+        let id = Some("webcyclone.project");
+        let a = open("alpha", id, cx);
+        cx.activate(true);
+        cx.spawn(async move |cx| {
+            let executor = cx.background_executor().clone();
+            let wait = |ms| executor.timer(Duration::from_millis(ms));
+            wait(800).await;
+            let b = cx.update(|cx| open("beta", id, cx));
+            wait(800).await;
+            println!("after b: a {} | b {}", tabs(a, cx), tabs(b, cx));
+            shot("1-two-windows");
+            // Merge from a.
+            let _ = cx.update_window(a, |_, window, _| window.merge_all_windows());
+            wait(800).await;
+            println!("after merge: a {} | b {}", tabs(a, cx), tabs(b, cx));
+            println!("active {:?}, a {:?} b {:?}", cx.update(|cx| cx.active_window()), a, b);
+            shot("2-merged");
+            // Activating the tab behind.
+            let _ = cx.update_window(b, |_, window, _| window.activate_window());
+            wait(500).await;
+            shot("2b-b-activated");
+            let _ = cx.update_window(a, |_, window, _| window.activate_window());
+            wait(500).await;
+            println!("after activate a: active {:?}", cx.update(|cx| cx.active_window()));
+            shot("3-a-active");
+            // Title change.
+            let _ = cx.update_window(b, |_, window, _| window.set_window_title("beta — renamed"));
+            wait(300).await;
+            println!("after title: a {}", tabs(a, cx));
+            // Move b out, then open c with the identifier trick.
+            let _ = cx.update_window(b, |_, window, _| window.move_tab_to_new_window());
+            wait(800).await;
+            println!("after move out: a {} | b {}", tabs(a, cx), tabs(b, cx));
+            let _ = cx.update_window(a, |_, window, _| window.activate_window());
+            wait(500).await;
+            let c = cx.update(|cx| open("gamma", id, cx));
+            wait(500).await;
+            println!("c opened: a {} | b {} | c {}", tabs(a, cx), tabs(b, cx), tabs(c, cx));
+            let _ = cx.update_window(b, |_, window, _| {
+                window.set_tabbing_identifier(Some("webcyclone.aside".into()))
+            });
+            let _ = cx.update_window(a, |_, window, _| window.merge_all_windows());
+            wait(800).await;
+            let _ = cx.update_window(b, |_, window, _| {
+                window.set_tabbing_identifier(Some("webcyclone.project".into()))
+            });
+            wait(300).await;
+            println!("after trick: a {} | b {} | c {}", tabs(a, cx), tabs(b, cx), tabs(c, cx));
+            shot("4-trick");
+            // A window without identifier opened while there are tabs.
+            let d = cx.update(|cx| open("delta-no-id", None, cx));
+            wait(600).await;
+            println!("d opened: a {} | d {}", tabs(a, cx), tabs(d, cx));
+            let e = cx.update(|cx| open("epsilon", id, cx));
+            wait(600).await;
+            println!("e opened: a {} | e {}", tabs(a, cx), tabs(e, cx));
+            let _ = cx.update_window(a, |_, window, _| window.merge_all_windows());
+            wait(800).await;
+            println!("e merged: a {} | b {} | d {} | e {}", tabs(a, cx), tabs(b, cx), tabs(d, cx), tabs(e, cx));
+            shot("5-last");
+            // Close a tab from the code: the window goes, the group stays.
+            let _ = cx.update_window(c, |_, window, _| window.remove_window());
+            wait(600).await;
+            println!("c removed: a {}", tabs(a, cx));
+            wait(600).await;
+            cx.update(|cx| cx.quit());
+        })
+        .detach();
+    });
+}

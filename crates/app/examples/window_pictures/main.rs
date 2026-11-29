@@ -13,6 +13,9 @@
 //! frame of the renderer of GPUI instead, and the line says so: `PICTURE <file> window` or
 //! `PICTURE <file> renderer`.
 //!
+//! The keys, the commands and the pictures go to the window in front: the one of the project in front (UI-8),
+//! else the window without a project.
+//!
 //! The script: one step a line, `#` begins a comment.
 //!
 //! | Step | What it does |
@@ -20,13 +23,16 @@
 //! | `wait <ms>` | waits |
 //! | `wait-for-status <text>` | waits, up to 60 s, until an item of the status bar has the text |
 //! | `open <path> [<line>:<column>]` | opens a file of the project, the place from 1, and waits until it is the active one |
-//! | `command <id>` | runs a command of the registry, as Find Action does |
+//! | `command <id>` | runs a command of the registry in the window in front, as Find Action does |
+//! | `open-project <path>` | opens another directory as a project, as Open Project… does, and waits for it; a relative path is in the first project |
+//! | `windows` | prints the windows of the process: their numbers and titles, the one in front first |
 //! | `press <keys> …` | presses keys one after another, as the keymap writes them |
 //! | `type <text>` | types the text, a key a character |
 //! | `tap <modifier>` | presses a modifier twice, as for `shift shift` |
 //! | `pointer-away` | moves the pointer of GPUI to the bottom right: a palette selects the row under it |
 //! | `right-click <x> <y>` | clicks with the right button there, in pixels of the window |
-//! | `picture <name>` | takes `<pictures>/<name><suffix>.png`, the suffix from `WINDOW_PICTURES_SUFFIX` |
+//! | `picture <name>` | takes `<pictures>/<name><suffix>.png` of the window in front, the suffix from `WINDOW_PICTURES_SUFFIX` |
+//! | `picture-each <name>` | takes `<pictures>/<name>-<n><suffix>.png` of each window, the one in front first |
 //! | `quit` | quits |
 
 use std::{
@@ -40,7 +46,10 @@ use gpui_kit::{
     Modifiers, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     point, px,
 };
-use webcyclone_app::{Reports, Startup, gpui_application, launch, running};
+use webcyclone_app::{
+    Reports, Startup, active_project, gpui_application, launch, open_directory, projects,
+    welcome_window,
+};
 use webcyclone_core::{
     Paths,
     api::{
@@ -120,7 +129,7 @@ async fn do_step(step: &str, pictures: &Path, cx: &mut AsyncApp) {
             let deadline = Instant::now() + Duration::from_secs(60);
             while Instant::now() < deadline {
                 let found = cx.update(|cx| {
-                    let app = running(cx).expect("the application runs");
+                    let app = active_project(cx).expect("a project is open");
                     let items = app.services.status_items.items("en");
                     items.iter().any(|item| item.text.contains(rest))
                 });
@@ -145,7 +154,7 @@ async fn do_step(step: &str, pictures: &Path, cx: &mut AsyncApp) {
             let deadline = Instant::now() + Duration::from_secs(10);
             while Instant::now() < deadline {
                 let active = cx.update(|cx| {
-                    let app = running(cx).expect("the application runs");
+                    let app = active_project(cx).expect("a project is open");
                     app.documents.active().map(|active| active.path)
                 });
                 if active.as_deref() == Some(path) {
@@ -155,7 +164,32 @@ async fn do_step(step: &str, pictures: &Path, cx: &mut AsyncApp) {
             }
             timer(300).await;
         }
-        "command" => run_command(rest, Vec::new(), cx),
+        "command" => {
+            let id = rest.to_owned();
+            in_window(cx, |window, cx| {
+                let action = webcyclone_ui::commands::RunCommand::new(id);
+                window.dispatch_action(Box::new(action), cx);
+            });
+        }
+        "open-project" => {
+            let first = cx.update(|cx| projects(cx).first().map(|app| app.paths.root().to_owned()));
+            let directory = match first {
+                Some(first) => first.join(rest),
+                None => PathBuf::from(rest),
+            };
+            let before = cx.update(|cx| projects(cx).len());
+            cx.update(|cx| open_directory(directory, cx));
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while Instant::now() < deadline && cx.update(|cx| projects(cx).len()) == before {
+                timer(50).await;
+            }
+            timer(500).await;
+        }
+        "windows" => {
+            for (number, title) in window_numbers() {
+                println!("WINDOW {number} {title}");
+            }
+        }
         "press" => {
             for keys in rest.split(' ') {
                 press(keys, cx);
@@ -223,6 +257,25 @@ async fn do_step(step: &str, pictures: &Path, cx: &mut AsyncApp) {
                 window.dispatch_event(up.to_platform_input(), cx);
             });
         }
+        "picture-each" => {
+            let suffix = std::env::var("WINDOW_PICTURES_SUFFIX").unwrap_or_default();
+            cx.background_executor()
+                .timer(Duration::from_millis(300))
+                .await;
+            for (index, (number, title)) in window_numbers().into_iter().enumerate() {
+                let file = pictures.join(format!("{rest}-{}{suffix}.png", index + 1));
+                let taken = Command::new("screencapture")
+                    .args(["-x", "-o", "-l", &number])
+                    .arg(&file)
+                    .status();
+                match taken {
+                    Ok(status) if status.success() => {
+                        println!("PICTURE {} window {title}", file.display());
+                    }
+                    _ => println!("NO PICTURE {}", file.display()),
+                }
+            }
+        }
         "picture" => {
             let suffix = std::env::var("WINDOW_PICTURES_SUFFIX").unwrap_or_default();
             picture(&pictures.join(format!("{rest}{suffix}.png")), cx).await;
@@ -236,7 +289,7 @@ async fn do_step(step: &str, pictures: &Path, cx: &mut AsyncApp) {
 
 fn run_command(id: &str, arguments: Vec<Argument>, cx: &mut AsyncApp) {
     let done = cx.update(|cx| {
-        let app = running(cx).expect("the application runs");
+        let app = active_project(cx).expect("a project is open");
         app.runner.execute(id.into(), arguments)
     });
     if let Err(error) = done {
@@ -244,8 +297,18 @@ fn run_command(id: &str, arguments: Vec<Argument>, cx: &mut AsyncApp) {
     }
 }
 
+/// The window in front: the one of the project in front, else the window without a project.
+fn front(cx: &mut AsyncApp) -> gpui_kit::AnyWindowHandle {
+    cx.update(|cx| {
+        let project = active_project(cx).map(|app| app.window);
+        project
+            .or_else(|| welcome_window(cx))
+            .expect("a window is open")
+    })
+}
+
 fn in_window(cx: &mut AsyncApp, update: impl FnOnce(&mut gpui_kit::Window, &mut App)) {
-    let window = cx.update(|cx| running(cx).expect("the application runs").window);
+    let window = front(cx);
     let _ = cx.update_window(window, |_, window, cx| update(window, cx));
 }
 
@@ -299,10 +362,8 @@ async fn picture(file: &Path, cx: &mut AsyncApp) {
             return;
         }
     }
-    let frame = cx.update(|cx| {
-        let window = running(cx).expect("the application runs").window;
-        cx.update_window(window, |_, window, _| window.render_to_image())
-    });
+    let window = front(cx);
+    let frame = cx.update(|cx| cx.update_window(window, |_, window, _| window.render_to_image()));
     match frame {
         Ok(Ok(image)) => {
             image.save(file).expect("the picture is written");
@@ -312,26 +373,40 @@ async fn picture(file: &Path, cx: &mut AsyncApp) {
     }
 }
 
-/// The number of the biggest window of this process on the screen, by `CGWindowListCopyWindowInfo`.
+/// The number of the window of this process in front on the screen, by `CGWindowListCopyWindowInfo`, which
+/// lists them from the front.
 fn window_number() -> Option<String> {
+    let (number, _) = window_numbers().into_iter().next()?;
+    Some(number)
+}
+
+/// The numbers and titles of the windows of this process on the screen, the one in front first.
+fn window_numbers() -> Vec<(String, String)> {
     let script = format!(
         "ObjC.import('CoreGraphics');\
          var list = ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, 0));\
-         var best = null, area = 0;\
+         var found = [];\
          for (var i = 0; i < list.count; i++) {{\
            var w = list.objectAtIndex(i);\
            if (w.objectForKey('kCGWindowOwnerPID').js != {pid} || w.objectForKey('kCGWindowLayer').js != 0) continue;\
-           var b = w.objectForKey('kCGWindowBounds');\
-           var a = b.objectForKey('Width').js * b.objectForKey('Height').js;\
-           if (a > area) {{ area = a; best = w.objectForKey('kCGWindowNumber').js; }}\
+           var name = w.objectForKey('kCGWindowName');\
+           found.push(String(w.objectForKey('kCGWindowNumber').js) + ' ' + (name ? name.js : ''));\
          }}\
-         best === null ? '' : String(best);",
+         found.join('\\n');",
         pid = std::process::id()
     );
-    let found = Command::new("osascript")
+    let Ok(found) = Command::new("osascript")
         .args(["-l", "JavaScript", "-e", &script])
         .output()
-        .ok()?;
-    let number = String::from_utf8_lossy(&found.stdout).trim().to_owned();
-    (!number.is_empty()).then_some(number)
+    else {
+        return Vec::new();
+    };
+    let text = String::from_utf8_lossy(&found.stdout).into_owned();
+    let lines = text.lines().filter(|line| !line.trim().is_empty());
+    lines
+        .map(|line| match line.split_once(' ') {
+            Some((number, title)) => (number.to_owned(), title.to_owned()),
+            None => (line.to_owned(), String::new()),
+        })
+        .collect()
 }

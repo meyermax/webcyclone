@@ -39,7 +39,7 @@ use webcyclone_editor::{COMPLETE_WHILE_TYPING, EditorTabs, OPEN_FILE};
 use webcyclone_ui::{
     GpuiRuntime, MainWindowServices,
     commands::{self, CommandRunner},
-    open_main_window,
+    main_window_options, open_main_window,
 };
 
 use crate::language;
@@ -178,7 +178,8 @@ impl OnDisk {
             gpui_kit::init(cx);
             webcyclone_ui::init(cx);
             commands::init(runner, keymap, cx);
-            open_main_window(root.clone(), window_services, cx).expect("the window opens")
+            open_main_window(root.clone(), window_services, main_window_options(cx), cx)
+                .expect("the window opens")
         });
         let tabs = cx
             .update_window(window, |_, window, cx| {

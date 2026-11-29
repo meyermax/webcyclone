@@ -776,7 +776,14 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
     ui.push(command("ui.hide-all-tool-windows", None));
     ui.push(command("ui.jump-to-last-tool-window", Some("!tool-window")));
     register(&registry, "ui", ui);
-    register(&registry, "app", vec![command("app.quit", None)]);
+    // The projects (step 2 of stage 2a): the plugin `app` of the application.
+    let app = [
+        "app.quit",
+        "app.open-project",
+        "app.next-project",
+        "app.previous-project",
+    ];
+    register(&registry, "app", app.map(|id| command(id, None)).into());
     // The documents (step 3 of stage 2): the editor is a part of the core.
     let editor = [
         "editor.save-all",
@@ -866,6 +873,8 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
     let windows_linux = &[
         "ctrl-shift-a ui.find-action",
         "ctrl-alt-s ui.open-settings",
+        "ctrl-alt-] app.next-project",
+        "ctrl-alt-[ app.previous-project",
         "ctrl-s editor.save-all",
         "ctrl-f4 editor.close-tab",
         "ctrl-alt-y editor.reload-from-disk",
@@ -953,6 +962,9 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
                 "cmd-shift-a ui.find-action",
                 "cmd-, ui.open-settings",
                 "cmd-q app.quit",
+                "alt-cmd-shift-o app.open-project",
+                "alt-cmd-` app.next-project",
+                "alt-cmd-~ app.previous-project",
                 "cmd-s editor.save-all",
                 "cmd-w editor.close-tab",
                 "alt-cmd-y editor.reload-from-disk",

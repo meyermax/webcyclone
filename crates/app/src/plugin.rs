@@ -7,7 +7,7 @@ use webcyclone_core::api::{
     command_handler::CommandHandler,
     commands::{Argument, Command},
     errors::ApiError,
-    manifest::{Manifest, StringResource},
+    manifest::{Contribution, Manifest, StringResource},
 };
 use webcyclone_ui::commands::{MainThreadCommands, MainThreadRequests, main_thread_commands};
 
@@ -16,30 +16,60 @@ use crate::trust::TRUST_PROJECT;
 /// Command that ends the application.
 pub const QUIT: &str = "app.quit";
 
+/// Command that asks the system for a directory and opens it as a project (UI-8).
+pub const OPEN_PROJECT: &str = "app.open-project";
+
+/// Command that shows the projects opened before; one of them opens, or comes to the front if it is open.
+pub const RECENT_PROJECTS: &str = "app.recent-projects";
+
+/// Command that closes the project of the window, after the question about its documents.
+pub const CLOSE_PROJECT: &str = "app.close-project";
+
+/// Commands that bring the next and the previous project to the front, round (UI-8).
+pub const NEXT_PROJECT: &str = "app.next-project";
+pub const PREVIOUS_PROJECT: &str = "app.previous-project";
+
+/// Where the plugin is: in a project, or in the windows without one (UI-8).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Scope {
+    Project,
+    /// The window without a project: what can be done there, nothing about a project.
+    Process,
+}
+
 /// The plugin, and what it asks the main thread for: only there the application can quit.
-pub(crate) fn plugin() -> (Plugin, MainThreadRequests) {
+pub(crate) fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
     let (main_thread, requests) = main_thread_commands();
+    let of_process = [
+        (QUIT, "commands.quit"),
+        (OPEN_PROJECT, "commands.open_project"),
+        (RECENT_PROJECTS, "commands.recent_projects"),
+    ];
+    let of_project = [
+        (TRUST_PROJECT, "commands.trust_project"),
+        (CLOSE_PROJECT, "commands.close_project"),
+        (NEXT_PROJECT, "commands.next_project"),
+        (PREVIOUS_PROJECT, "commands.previous_project"),
+    ];
+    let of_project = of_project.iter().filter(|_| scope == Scope::Project);
+    let commands = of_process.iter().chain(of_project);
+    let contributions: Vec<Contribution> = commands
+        .map(|(id, title_key)| {
+            Command {
+                id: (*id).into(),
+                title_key: (*title_key).into(),
+                condition: None,
+                parameters: Vec::new(),
+            }
+            .into()
+        })
+        .collect();
     let manifest = Manifest {
         id: "app".into(),
         name_key: "plugin.name".into(),
         version: env!("CARGO_PKG_VERSION").into(),
         api_version: VERSION.into(),
-        contributions: vec![
-            Command {
-                id: QUIT.into(),
-                title_key: "commands.quit".into(),
-                condition: None,
-                parameters: Vec::new(),
-            }
-            .into(),
-            Command {
-                id: TRUST_PROJECT.into(),
-                title_key: "commands.trust_project".into(),
-                condition: None,
-                parameters: Vec::new(),
-            }
-            .into(),
-        ],
+        contributions,
         strings: vec![StringResource {
             locale: "en".into(),
             toml: include_str!("../locales/en.toml").into(),

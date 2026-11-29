@@ -50,7 +50,9 @@ pub struct Message {
 #[derive(Clone)]
 pub struct Messages(Sender<Message>);
 
-/// The messages to show, for [`open_main_window`](crate::open_main_window).
+/// The messages to show, for [`open_main_window`](crate::open_main_window). A clone takes from the same
+/// queue: each message is shown in one window.
+#[derive(Clone)]
 pub struct MessageRequests(Receiver<Message>);
 
 pub fn messages() -> (Messages, MessageRequests) {
@@ -100,6 +102,24 @@ impl Message {
             MessageKind::NotUsed => t!("messages.not_used").into(),
         }
     }
+}
+
+/// Shows the messages in a window that is not a main window, such as the window without a project (UI-8),
+/// as long as the window is there.
+pub fn show_messages(mut requests: MessageRequests, window: &Window, cx: &App) {
+    window
+        .spawn(cx, async move |cx| {
+            let cards = MessageCards::default();
+            while let Some(message) = requests.next().await {
+                if cx
+                    .update(|window, cx| cards.show(message, window, cx))
+                    .is_err()
+                {
+                    return; // the window is closed
+                }
+            }
+        })
+        .detach();
 }
 
 /// Shows messages in a window.
