@@ -19,6 +19,13 @@ path = "src/main.rs"
 
 # One feature per built-in plugin, named `builtin-<directory>` (AR-1): scripts/ci.sh derives the
 # list from crates/builtin and crates/app/tests/policy/architecture.rs checks it.
+# The tab bar of the system in a real window (patch 0008 of third_party): the platform of macOS runs only in
+# the main thread, so the test is a program of its own.
+[[test]]
+name = "system_tabs"
+path = "tests/system_tabs.rs"
+harness = false
+
 [features]
 default = ["builtin-lsp", "builtin-project-tree", "builtin-search", "builtin-themes"]
 builtin-lsp = ["dep:webcyclone-builtin-lsp"]

@@ -1,0 +1,108 @@
+The tab bar of the system on macOS, and the system switches its tabs
+
+Why: GPUI hid the tab bar that macOS adds to windows that are tabs of one window, because Zed draws a strip
+    of its own, and took Show Next Tab and Show Previous Tab of the system into its own list of groups, which
+    does not know a group merged after the windows opened. The projects of WebCyclone are windows that are tabs
+    of one window of the system (UI-8): without the bar a tab behind another could not be seen nor clicked.
+    The system lays the bar out and switches the tabs itself; Move Tab to New Window and Merge All Windows
+    stay as they were.
+Requirement: UI-8
+Decision: docs/decisions/0043-system-tabs-and-menu.md
+Upstream: docs/plans/stage-2/upstream/07-system-tab-bar.md
+Test: crates/app/tests/system_tabs.rs ui8_the_system_tab_bar_is_shown
+
+diff --git a/gpui-pre-macos/src/window.rs b/gpui-pre-macos/src/window.rs
+index 681f3fc..68638d1 100644
+--- a/gpui-pre-macos/src/window.rs
++++ b/gpui-pre-macos/src/window.rs
+@@ -526,16 +526,6 @@ unsafe fn build_window_class(name: &CStr, superclass: &AnyClass) -> *const AnyCl
+             merge_all_windows as extern "C" fn(_, Sel, *mut AnyObject),
+         );
+ 
+-        decl.add_method(
+-            sel!(selectNextTab:),
+-            select_next_tab as extern "C" fn(_, Sel, *mut AnyObject),
+-        );
+-
+-        decl.add_method(
+-            sel!(selectPreviousTab:),
+-            select_previous_tab as extern "C" fn(_, Sel, *mut AnyObject),
+-        );
+-
+         decl.add_method(
+             sel!(toggleTabBar:),
+             toggle_tab_bar as extern "C" fn(_, Sel, *mut AnyObject),
+@@ -706,8 +696,6 @@ struct MacWindowState {
+     simple_fullscreen_state: Option<SimpleFullscreenState>,
+     move_tab_to_new_window_callback: Option<Box<dyn FnMut()>>,
+     merge_all_windows_callback: Option<Box<dyn FnMut()>>,
+-    select_next_tab_callback: Option<Box<dyn FnMut()>>,
+-    select_previous_tab_callback: Option<Box<dyn FnMut()>>,
+     toggle_tab_bar_callback: Option<Box<dyn FnMut()>>,
+     activated_least_once: bool,
+     closed: Arc<AtomicBool>,
+@@ -1214,8 +1202,6 @@ impl MacWindow {
+                 simple_fullscreen_state: None,
+                 move_tab_to_new_window_callback: None,
+                 merge_all_windows_callback: None,
+-                select_next_tab_callback: None,
+-                select_previous_tab_callback: None,
+                 toggle_tab_bar_callback: None,
+                 activated_least_once: false,
+                 closed: Arc::new(AtomicBool::new(false)),
+@@ -2173,14 +2159,6 @@ impl PlatformWindow for MacWindow {
+         self.0.as_ref().lock().merge_all_windows_callback = Some(callback);
+     }
+ 
+-    fn on_select_next_tab(&self, callback: Box<dyn FnMut()>) {
+-        self.0.as_ref().lock().select_next_tab_callback = Some(callback);
+-    }
+-
+-    fn on_select_previous_tab(&self, callback: Box<dyn FnMut()>) {
+-        self.0.as_ref().lock().select_previous_tab_callback = Some(callback);
+-    }
+-
+     fn on_toggle_tab_bar(&self, callback: Box<dyn FnMut()>) {
+         self.0.as_ref().lock().toggle_tab_bar_callback = Some(callback);
+     }
+@@ -4215,13 +4193,6 @@ extern "C" fn add_titlebar_accessory_view_controller(
+ ) {
+     unsafe {
+         let _: () = msg_send![super(this, class!(NSWindow)), addTitlebarAccessoryViewController: view_controller];
+-
+-        // Hide the native tab bar and set its height to 0, since we render our own.
+-        let accessory_view: *mut AnyObject = msg_send![view_controller, view];
+-        let _: () = msg_send![accessory_view, setHidden: Bool::YES];
+-        let mut frame: NSRect = msg_send![accessory_view, frame];
+-        frame.size.height = 0.0;
+-        let _: () = msg_send![accessory_view, setFrame: frame];
+     }
+ }
+ 
+@@ -4254,26 +4225,6 @@ extern "C" fn merge_all_windows(this: &AnyObject, _: Sel, _: *mut AnyObject) {
+     }
+ }
+ 
+-extern "C" fn select_next_tab(this: &AnyObject, _sel: Sel, _id: *mut AnyObject) {
+-    let window_state = unsafe { get_window_state(this) };
+-    let mut lock = window_state.as_ref().lock();
+-    if let Some(mut callback) = lock.select_next_tab_callback.take() {
+-        drop(lock);
+-        callback();
+-        window_state.lock().select_next_tab_callback = Some(callback);
+-    }
+-}
+-
+-extern "C" fn select_previous_tab(this: &AnyObject, _sel: Sel, _id: *mut AnyObject) {
+-    let window_state = unsafe { get_window_state(this) };
+-    let mut lock = window_state.as_ref().lock();
+-    if let Some(mut callback) = lock.select_previous_tab_callback.take() {
+-        drop(lock);
+-        callback();
+-        window_state.lock().select_previous_tab_callback = Some(callback);
+-    }
+-}
+-
+ extern "C" fn toggle_tab_bar(this: &AnyObject, _sel: Sel, _id: *mut AnyObject) {
+     unsafe {
+         let _: () =

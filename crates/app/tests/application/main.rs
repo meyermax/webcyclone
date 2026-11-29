@@ -11,6 +11,7 @@ mod find_action;
 mod interface;
 mod keyboard;
 mod keymap;
+mod menu;
 mod navigation;
 mod project_windows;
 mod projects;

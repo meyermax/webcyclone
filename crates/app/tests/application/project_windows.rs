@@ -634,7 +634,7 @@ impl Launched {
 
 /// UI-8: started without a directory and with nothing from the system, the application shows the window
 /// without a project, in the theme of the user, with its two actions by a click and by their keys; Quit works
-/// there; closing it quits.
+/// there; closing it leaves the application without windows on macOS (the Dock brings it back).
 #[gpui_kit::test]
 fn ui8_the_window_without_a_project_at_the_start(cx: &mut TestAppContext) {
     let a = Profile::new();
@@ -675,10 +675,12 @@ fn ui8_the_window_without_a_project_at_the_start(cx: &mut TestAppContext) {
     assert_eq!(launched.quits.get(), 1, "Quit");
 
     launched.in_window(welcome, |window, _| window.remove_window());
+    let is_mac = launched.cx.borrow().read(|cx| cx.platform_info().is_mac());
+    let expected = if is_mac { 1 } else { 2 };
     assert_eq!(
         launched.quits.get(),
-        2,
-        "closing it quits: there is no other window"
+        expected,
+        "closing it quits only where the application is its windows"
     );
     let _ = &launched.profile;
 }

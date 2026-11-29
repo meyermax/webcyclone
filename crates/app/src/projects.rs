@@ -25,7 +25,7 @@ use webcyclone_ui::{alive::Alive, commands, double_tap};
 
 use crate::{
     application::{Application, Startup, open_now},
-    downloads, open, plugin, recent, recent_palette,
+    downloads, menu, open, plugin, recent, recent_palette,
     runtime::ProjectRuntime,
     tabs, welcome,
 };
@@ -98,10 +98,14 @@ pub(crate) fn start_process(
         quitting: false,
     });
     add_commands(cx);
+    menu::install(cx);
     cx.on_window_closed(|cx, window| {
         // A window of a project that closed some other way: the project goes with it.
         teardown(window, cx);
-        if cx.windows().is_empty() {
+        menu::refresh_later(cx);
+        // macOS keeps an application without windows, with its menu and its icon in the Dock, which brings
+        // a window back (`reopen`); elsewhere the application is its windows.
+        if cx.windows().is_empty() && !cx.platform_info().is_mac() {
             let quit = process(cx).quit;
             quit(cx);
         }
@@ -134,7 +138,7 @@ fn add_commands(cx: &mut App) {
         // Quitting is the process's: one question about the documents of every project.
         (plugin::QUIT, quit_all),
         (plugin::OPEN_PROJECT, |window, cx| {
-            open::ask_for_directory(window.window_handle(), cx);
+            open::ask_for_directory(Some(window.window_handle()), cx);
         }),
         (plugin::RECENT_PROJECTS, recent_palette::open),
         (plugin::CLOSE_PROJECT, close_project),
@@ -142,18 +146,64 @@ fn add_commands(cx: &mut App) {
         (plugin::PREVIOUS_PROJECT, |window, cx| go(window, -1, cx)),
     ];
     for (id, command) in commands {
-        let command = move |_, window: &mut Window, cx: &mut App| {
+        let in_window = move |_, window: &mut Window, cx: &mut App| {
             command(window, cx);
             Ok(())
         };
-        commands::add_main_thread_command(id, command, cx);
+        commands::add_main_thread_command(id, in_window, cx);
+        // From the menu with no window in front: Open Project… needs none; the others go to the window of the
+        // project nearest to the front, Recent Projects and Quit without a project to the window without one.
+        let without_window = move |_, cx: &mut App| {
+            match id {
+                plugin::OPEN_PROJECT => open::ask_for_directory(None, cx),
+                _ => in_the_front_window(id, command, cx),
+            }
+            Ok(())
+        };
+        commands::add_command_without_window(id, without_window, cx);
+    }
+}
+
+/// Does a command of the process in the window of the project nearest to the front, which comes to the front;
+/// without a project, Recent Projects in the window without a project and Quit at once.
+fn in_the_front_window(id: &str, command: fn(&mut Window, &mut App), cx: &mut App) {
+    let front = active_project(cx).map(|app| app.window);
+    let window = match (front, id) {
+        (Some(window), _) => Some(window),
+        (None, plugin::RECENT_PROJECTS) => welcome::open_without_project(cx),
+        (None, plugin::QUIT) => {
+            cx.global_mut::<Projects>().quitting = true;
+            let quit = process(cx).quit;
+            return quit(cx);
+        }
+        (None, _) => None,
+    };
+    if let Some(window) = window {
+        let _ = window.update(cx, |_, window, cx| {
+            window.activate_window();
+            command(window, cx);
+        });
+    }
+}
+
+/// The system was asked for the application while none of its windows is shown, such as by a click on its
+/// icon in the Dock: the window of the project nearest to the front comes back, else the window without a
+/// project opens (UI-8, macOS).
+pub fn reopen(cx: &mut App) {
+    match active_project(cx) {
+        Some(app) => tabs::activate(&app, cx),
+        None => {
+            welcome::open_without_project(cx);
+        }
     }
 }
 
 /// Brings the project `by` places after the one of the window to the front, in the order of the tabs.
 fn go(window: &mut Window, by: isize, cx: &mut App) {
     let here = window.window_handle().window_id();
-    if let Some(next) = tabs::step(here, by, cx) {
+    let group = window.tabbed_windows();
+    let group = group.map(|tabs| tabs.into_iter().map(|tab| tab.id).collect());
+    if let Some(next) = tabs::step(here, group, by, cx) {
         tabs::activate(&next, cx);
     }
 }
@@ -176,9 +226,14 @@ pub(crate) fn add(app: Application, runtime: ProjectRuntime, cx: &mut App) {
         runtime,
         real_root: None,
     };
+    let window = open.app.window;
     cx.global_mut::<Projects>().open.push(open);
+    tabs::join_front_group(window, cx);
     tabs::retitle(cx);
     welcome::close(cx);
+    // The keys of the project are the ones of GPUI and of the menu from now on, not after its first key.
+    commands::bind_keys_of(window.window_id(), cx);
+    menu::refresh_later(cx);
     // By its real path, found in the background (AR-4): the list has each project once.
     let real = cx.background_spawn(async move { real_path(&root) });
     let alive = Alive::of(cx);
@@ -259,15 +314,14 @@ pub(crate) fn real_path(path: &Path) -> PathBuf {
 }
 
 /// What the window of a project opens with (UI-8): the size and the place of a main window, the title of the
-/// project. The windows are not a group of tabs of the system yet: GPUI 0.3.14 hides the tab bar of macOS,
-/// and a tab behind another one could not be seen (docs/decisions/0040).
+/// project, which is the title of its tab, and the group of tabs of the projects (docs/decisions/0043).
 pub fn window_options(title: &str, cx: &App) -> WindowOptions {
     let mut options = webcyclone_ui::main_window_options(cx);
     options.titlebar = Some(TitlebarOptions {
         title: Some(title.to_owned().into()),
         ..Default::default()
     });
-    options.tabbing_identifier = None;
+    options.tabbing_identifier = Some(tabs::PROJECTS.to_owned());
     options
 }
 
@@ -289,19 +343,7 @@ fn with_root(real: &Path, cx: &App) -> Option<Application> {
 /// The open projects in the order of the tabs of the system where the windows are tabs of one window, else in
 /// the order they were opened (UI-8).
 pub fn projects(cx: &mut App) -> Vec<Application> {
-    let open = projects_in_open_order(cx);
-    let windows: Vec<WindowId> = open.iter().map(|app| app.window.window_id()).collect();
-    let groups: Vec<_> = open
-        .iter()
-        .map(|app| (app.window.window_id(), tabs::group_of(app.window, cx)))
-        .collect();
-    let group_of = |window| {
-        let found = groups.iter().find(|(id, _)| *id == window);
-        found.and_then(|(_, group)| group.clone())
-    };
-    let ordered = tabs::in_tab_order(&windows, group_of);
-    let by_window = |window: &WindowId| open.iter().find(|app| app.window.window_id() == *window);
-    ordered.iter().filter_map(by_window).cloned().collect()
+    tabs::ordered(None, cx)
 }
 
 /// The open projects, in the order they were opened.

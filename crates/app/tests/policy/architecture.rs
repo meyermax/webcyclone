@@ -41,9 +41,11 @@ const ALLOWED_TO_PLUGINS: &[(&str, &str)] = &[
 
 /// The thin fork of the editor (docs/decisions/0020): the only packages on this disk that are not ours, with
 /// their directories. Another one needs a decision of its own.
-const THIRD_PARTY_COPIES: [(&str, &str); 2] = [
+const THIRD_PARTY_COPIES: [(&str, &str); 3] = [
     ("gpui-base", "third_party/gpui-base"),
     ("gpui-component", "third_party/gpui-component"),
+    // The tab bar of the system (docs/decisions/0043).
+    ("gpui-pre-macos", "third_party/gpui-pre-macos"),
 ];
 
 /// Which of our crates a crate may depend on.
@@ -184,8 +186,8 @@ fn foreign_packages(metadata: &Value) -> Vec<String> {
         .collect()
 }
 
-/// AR-1: what is wrong with the copies of third-party crates. Both are there, neither is a member, and
-/// nothing they are built from is on this disk except the two of them: a copy behind which one of our crates
+/// AR-1: what is wrong with the copies of third-party crates. All are there, none is a member, and
+/// nothing they are built from is on this disk except the copies themselves: a copy behind which one of our crates
 /// hides would be a bridge around every other rule.
 fn copy_violations(metadata: &Value) -> Vec<String> {
     let packages = list(metadata, "packages");
@@ -623,7 +625,7 @@ mod detection {
         }
     }
 
-    /// The two copies in `packages`, and what each package is built from.
+    /// The copies in `packages`, and what each package is built from.
     fn with_graph(packages: &[Value], graph: &[(&str, &[&str])]) -> Value {
         let mut metadata = workspace_of(packages);
         let nodes: Vec<_> = graph
@@ -659,13 +661,14 @@ mod detection {
         ];
         let check = |base: Value, component: Value, base_deps: &[&str], ropey_deps: &[&str]| {
             let mut packages = others.to_vec();
-            packages.extend([base, component]);
-            let graph: [(&str, &[&str]); 5] = [
+            packages.extend([base, component, copy("gpui-pre-macos", &[])]);
+            let graph: [(&str, &[&str]); 6] = [
                 (CORE, &[]),
                 ("bridge", &[]),
                 ("ropey", ropey_deps),
                 ("gpui-base", base_deps),
                 ("gpui-component", &["gpui-base"]),
+                ("gpui-pre-macos", &[]),
             ];
             copy_violations(&with_graph(&packages, &graph))
         };
@@ -722,8 +725,17 @@ mod detection {
     #[test]
     fn ar1_a_copy_of_a_third_party_crate_is_not_a_member_of_the_workspace() {
         let copy = |name: &str| package(name, &format!("/work/third_party/{name}"), None, &[]);
-        let packages = [copy("gpui-base"), copy("gpui-component")];
-        let mut metadata = with_graph(&packages, &[("gpui-base", &[]), ("gpui-component", &[])]);
+        let packages = [
+            copy("gpui-base"),
+            copy("gpui-component"),
+            copy("gpui-pre-macos"),
+        ];
+        let graph: [(&str, &[&str]); 3] = [
+            ("gpui-base", &[]),
+            ("gpui-component", &[]),
+            ("gpui-pre-macos", &[]),
+        ];
+        let mut metadata = with_graph(&packages, &graph);
         assert_eq!(copy_violations(&metadata), [""; 0]);
         metadata["workspace_members"] = serde_json::json!(["gpui-base"]);
         assert_eq!(

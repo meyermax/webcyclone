@@ -167,6 +167,8 @@ pub fn run(project: Option<PathBuf>, reports: Reports) {
     application.on_open_urls(move |urls| {
         let _ = sent.try_send(urls);
     });
+    // A click on the icon in the Dock while no window is shown.
+    application.on_reopen(crate::reopen);
     application.run(move |cx| {
         // The directories that started the application come before it finishes launching.
         let at_start = std::iter::from_fn(|| from_the_system.try_recv().ok());
@@ -214,6 +216,8 @@ pub fn launch_any(
         paths,
     } = launching;
     projects::start_process(Rc::new(quit), opening.clone(), paths.ok(), cx);
+    // The menu runs the commands of the process also when no window is there.
+    crate::welcome::prepare(cx);
     match project {
         Some(project) => launch(opening(project), reports, App::quit, cx),
         None if !from_the_system.is_empty() => {}

@@ -25,8 +25,8 @@ mod runner;
 
 pub use context::context_keys;
 pub use main_thread::{
-    MainThreadCommands, MainThreadRequests, add_main_thread_command, add_window_command,
-    handles_key, main_thread_commands, pass_key, run, serve,
+    MainThreadCommands, MainThreadRequests, add_command_without_window, add_main_thread_command,
+    add_window_command, handles_key, main_thread_commands, pass_key, run, serve,
 };
 pub use runner::CommandRunner;
 
@@ -69,6 +69,14 @@ pub fn connect_window(window: WindowId, runner: CommandRunner, keymap: KeymapSto
     install(cx);
     main_thread::set_window_runner(window, runner, cx);
     follow_keymap(Source::Window(window), keymap, cx);
+}
+
+/// Binds the keys of the keymap of the window of a project now, as its first keystroke would (UI-8): the menu of
+/// the application shows them at once.
+pub fn bind_keys_of(window: WindowId, cx: &mut App) {
+    if per_window::get::<WindowKeymap>(window, cx).is_some() {
+        bind_source(Source::Window(window), false, cx);
+    }
 }
 
 /// What the keys of a window are bound by.
@@ -230,6 +238,25 @@ pub fn bind_keymap(keymap: &Keymap, cx: &mut App) {
     cx.clear_key_bindings();
     // GPUI prefers the binding that was added later.
     cx.bind_keys(others.into_iter().chain(ours));
+    let observers = cx.try_global::<KeysBound>().map(|bound| bound.0.clone());
+    for observer in observers.into_iter().flatten() {
+        observer(cx);
+    }
+}
+
+/// Who is told that the keys of GPUI were bound anew.
+#[derive(Default)]
+struct KeysBound(Vec<Rc<Observer>>);
+
+type Observer = dyn Fn(&mut App);
+
+impl Global for KeysBound {}
+
+/// Tells `observer` every time the keys of a keymap are bound anew, such as the menu of the application,
+/// whose items show the keys of their commands (UI-8). It is called while the keys are bound: what it does
+/// with the windows or the system it should do later.
+pub fn on_keys_bound(observer: impl Fn(&mut App) + 'static, cx: &mut App) {
+    cx.default_global::<KeysBound>().0.push(Rc::new(observer));
 }
 
 fn key_binding(binding: &Binding, cx: &App) -> Option<KeyBinding> {
@@ -352,8 +379,10 @@ fn run_commands(cx: &mut App) {
                 });
                 done.ok()
             });
-            // Without a window: the runner of the process, if there is one; a project has a window.
+            // Without a window, such as an item of the menu after the last window closed: what the command of
+            // the process does then, else the runner of the process, if there is one; a project has a window.
             if done.is_none()
+                && !main_thread::run_without_window(&id, cx)
                 && let Some(runner) = main_thread::process_runner(cx)
             {
                 runner.run(&id, &ContextKeys::default());

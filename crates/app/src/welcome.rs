@@ -106,6 +106,14 @@ fn parts(cx: &mut App) -> &mut WithoutProject {
     cx.global_mut::<WithoutProject>()
 }
 
+/// Makes the parts of the process for the windows that are not the window of a project, without a window: the
+/// menu of the application runs its commands with them when no window is there (UI-8).
+pub(crate) fn prepare(cx: &mut App) {
+    if projects::is_started(cx) {
+        parts(cx);
+    }
+}
+
 /// Opens the window without a project, or brings it to the front if it is open; nothing while the process
 /// is not started. The files of the user are read in the background, as for a project (AR-4).
 pub fn open_without_project(cx: &mut App) -> Option<AnyWindowHandle> {
@@ -136,6 +144,9 @@ pub fn open_without_project(cx: &mut App) -> Option<AnyWindowHandle> {
             ..Default::default()
         }),
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, SIZE, cx))),
+        // A group of its own: never a tab of a project. Without one GPUI would turn the tabs of the system off
+        // for every window (docs/decisions/0043).
+        tabbing_identifier: Some(crate::tabs::WITHOUT_PROJECT.to_owned()),
         ..Default::default()
     };
     let opened = gpui_kit::open_window(options, cx, |window, cx| {
