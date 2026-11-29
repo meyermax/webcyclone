@@ -1,0 +1,355 @@
+//! The question before quitting and before closing a project (ED-5, UI-8; docs/decisions/0031, 0044).
+//!
+//! The question is a dialog of one window, and the other windows of projects stay usable while it is
+//! open: the user may change documents there meanwhile. So the documents are gathered again after every
+//! answer and after every round of writes, and the application quits — or the project closes — only when
+//! nothing that changed is left that was neither written nor asked about. "Save All" writes what is changed
+//! at the moment of the answer; "Do Not Save" leaves only the documents that were listed.
+//!
+//! A leave that is not over is known to the process ([`Leaves`]): quitting, the close button or Close
+//! Project while a question is open in another window is never dropped. When the open question covers what
+//! is asked for, its window comes to the front; when what is asked for is wider (quitting while a project
+//! asks before it closes), the open question gives way to a question about everything.
+
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashSet,
+    rc::{Rc, Weak},
+};
+
+use gpui_kit::{
+    AnyWindowHandle, App, Entity, EntityId, Global, InteractiveElement as _, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, WeakEntity,
+    Window,
+    component::{
+        WindowExt as _,
+        button::{Button, ButtonVariants as _},
+        dialog::DialogFooter,
+    },
+    div,
+};
+use rust_i18n::t;
+
+use super::{
+    EditorTabs, KEEP_WORKING_ID, QUIT_QUESTION_ID, QUIT_QUESTION_TITLE_ID, QUIT_WITHOUT_SAVING_ID,
+    Quit, SAVE_AND_QUIT_ID, quit_line,
+};
+use crate::document::{Document, NotSaved};
+
+/// What the question before quitting or before closing a project is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Leaving {
+    /// The application quits.
+    Quit,
+    /// A project is closed, the others stay (UI-8).
+    CloseProject,
+}
+
+/// The application wants to quit, by the command or by the close button of the window, or a project is
+/// closed (ED-5, decision 0031, UI-8). The documents of every project in `all` are asked about in one
+/// question in this window. What the documents save themselves is saved first; the ones they do not — the
+/// documents save nothing by themselves, the file changed on the disk meanwhile, the file is gone — are
+/// asked about in one question: save them all, do not save them, or keep working. `quit` runs when
+/// everything that has to be written is written and nothing changed since that was not asked about. What
+/// is not written is asked about in the same question, with why; "Do Not Save" quits without it.
+///
+/// While a question about some of the same documents is open in another window, that window comes to the
+/// front if its question covers these documents; else its question gives way to this one.
+pub fn ask_before_leaving(
+    all: &[Entity<EditorTabs>],
+    leaving: Leaving,
+    quit: Quit,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let ids: HashSet<EntityId> = all.iter().map(Entity::entity_id).collect();
+    let open = Leaves::open(cx);
+    let overlapping: Vec<Rc<Leave>> = open
+        .into_iter()
+        .filter(|other| !other.ids.is_disjoint(&ids))
+        .collect();
+    if let Some(covering) = overlapping.iter().find(|other| other.ids.is_superset(&ids)) {
+        // It does this too: its question comes to the front, or its writes go on.
+        if covering.asks.get() {
+            let shown = covering.window.get();
+            let _ = shown.update(cx, |_, window, _| window.activate_window());
+            cx.activate(true);
+        }
+        return;
+    }
+    // Wider than the open ones: their questions give way to this one; their writes go on.
+    for other in overlapping {
+        if other.asks.get() {
+            other.end();
+            let shown = other.window.get();
+            let _ = shown.update(cx, |_, window, cx| window.close_dialog(cx));
+        }
+    }
+    let leave = Rc::new(Leave {
+        tabs: all.iter().map(Entity::downgrade).collect(),
+        ids,
+        leaving,
+        quit,
+        window: Cell::new(window.window_handle()),
+        asks: Cell::new(false),
+        is_over: Cell::new(false),
+        discarded: RefCell::default(),
+        saved: RefCell::default(),
+    });
+    cx.default_global::<Leaves>().0.push(Rc::downgrade(&leave));
+    go_on(leave, window, cx);
+}
+
+/// The leaves of the process that are not over.
+#[derive(Default)]
+struct Leaves(Vec<Weak<Leave>>);
+
+impl Global for Leaves {}
+
+impl Leaves {
+    fn open(cx: &mut App) -> Vec<Rc<Leave>> {
+        let leaves = &mut cx.default_global::<Self>().0;
+        leaves.retain(|leave| leave.upgrade().is_some_and(|leave| !leave.is_over.get()));
+        leaves.iter().filter_map(Weak::upgrade).collect()
+    }
+}
+
+/// Who is asked and what happens after.
+struct Leave {
+    /// The tabs of the projects whose documents are asked about.
+    tabs: Vec<WeakEntity<EditorTabs>>,
+    ids: HashSet<EntityId>,
+    leaving: Leaving,
+    quit: Quit,
+    /// The window of the question.
+    window: Cell<AnyWindowHandle>,
+    /// The question is open.
+    asks: Cell<bool>,
+    /// The user kept working, or the application quits or the project closes.
+    is_over: Cell<bool>,
+    /// The documents the user said not to save.
+    discarded: RefCell<HashSet<EntityId>>,
+    /// The documents written in this leave: one that changed again is asked about, not written again.
+    saved: RefCell<HashSet<EntityId>>,
+}
+
+impl Leave {
+    fn end(&self) {
+        self.asks.set(false);
+        self.is_over.set(true);
+    }
+
+    /// The lines name the projects when the documents are of more than one.
+    fn names_projects(&self) -> bool {
+        self.tabs.len() > 1
+    }
+
+    /// What has changed now and is not discarded: the documents that save themselves, and the ones the
+    /// user is asked about.
+    fn pending(&self, cx: &App) -> (Vec<Entity<Document>>, Vec<Entity<Document>>) {
+        let (mut by_themselves, mut asked) = (Vec::new(), Vec::new());
+        let discarded = self.discarded.borrow();
+        let saved = self.saved.borrow();
+        for tabs in self.tabs.iter().filter_map(WeakEntity::upgrade) {
+            let (saving, asking) = tabs.read(cx).before_quitting(cx);
+            let kept = |document: &Entity<Document>| !discarded.contains(&document.entity_id());
+            for document in saving.into_iter().filter(kept) {
+                // Changed again after it was written in this leave: the user typed while it was written.
+                match saved.contains(&document.entity_id()) {
+                    true => asked.push(document),
+                    false => by_themselves.push(document),
+                }
+            }
+            asked.extend(asking.into_iter().filter(kept));
+        }
+        (by_themselves, asked)
+    }
+
+    fn finish(&self, cx: &mut App) {
+        self.end();
+        (self.quit)(cx);
+    }
+}
+
+/// Writes what saves itself, asks about the rest; quits when nothing is left.
+fn go_on(leave: Rc<Leave>, window: &mut Window, cx: &mut App) {
+    if leave.is_over.get() {
+        return;
+    }
+    let (by_themselves, asked) = leave.pending(cx);
+    if asked.is_empty() {
+        let documents = by_themselves.into_iter().map(|document| (document, false));
+        return save_then_go_on(leave, documents.collect(), window, cx);
+    }
+    let asked = asked.into_iter().map(|document| (document, None)).collect();
+    ask(leave, asked, window, cx);
+}
+
+/// The question: `asked` are its lines, each with why its last write failed, if it did. What saves itself
+/// is written after any answer but "Cancel": the answer gathers the documents again.
+fn ask(
+    leave: Rc<Leave>,
+    asked: Vec<(Entity<Document>, Option<String>)>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    leave.asks.set(true);
+    leave.window.set(window.window_handle());
+    let names: Vec<String> = asked
+        .iter()
+        .map(|(document, refused)| {
+            let document = document.read(cx);
+            let line = quit_line(document, refused.as_deref());
+            match leave.names_projects() {
+                true => {
+                    let root = document.services().paths.root();
+                    let project = root.file_name().unwrap_or(root.as_os_str());
+                    let project = project.to_string_lossy();
+                    t!("quit.in_project", project = project, line = line).into_owned()
+                }
+                false => line,
+            }
+        })
+        .collect();
+    let listed = names.join("\n");
+    let listed_documents: Vec<Entity<Document>> =
+        asked.into_iter().map(|(document, _)| document).collect();
+    let title = match leave.leaving {
+        Leaving::Quit => t!("quit.title"),
+        Leaving::CloseProject => t!("quit.close_title"),
+    };
+    let title = SharedString::from(title.into_owned());
+    // The answer was given: the dialog closes because of it, not because the user went back to work.
+    let answered = Rc::new(Cell::new(false));
+    window.open_dialog(cx, move |dialog, _, _| {
+        let button = |id: &'static str, label: String| Button::new(id).label(label).tab_stop(false);
+        let (stay, closed) = (leave.clone(), leave.clone());
+        let (discard, save) = (leave.clone(), leave.clone());
+        let (discarding, saving) = (listed_documents.clone(), listed_documents.clone());
+        let (answered_discard, answered_save) = (answered.clone(), answered.clone());
+        let answered_close = answered.clone();
+        let footer = DialogFooter::new()
+            .child(
+                button(KEEP_WORKING_ID, t!("quit.cancel").into_owned())
+                    .ghost()
+                    .on_click(move |_, window, cx| {
+                        stay.end();
+                        window.close_dialog(cx);
+                    }),
+            )
+            .child(
+                button(QUIT_WITHOUT_SAVING_ID, t!("quit.discard").into_owned())
+                    .outline()
+                    .on_click(move |_, window, cx| {
+                        answered_discard.set(true);
+                        window.close_dialog(cx);
+                        discard.asks.set(false);
+                        let ids = discarding.iter().map(Entity::entity_id);
+                        discard.discarded.borrow_mut().extend(ids);
+                        go_on(discard.clone(), window, cx);
+                    }),
+            )
+            .child(
+                button(SAVE_AND_QUIT_ID, t!("quit.save").into_owned())
+                    .primary()
+                    .on_click(move |_, window, cx| {
+                        answered_save.set(true);
+                        window.close_dialog(cx);
+                        save.asks.set(false);
+                        // Everything that is changed now: the listed ones over what the disk has, as the
+                        // user saw them; what changed since the question as a save does it.
+                        let (by_themselves, asked) = save.pending(cx);
+                        let listed: HashSet<EntityId> =
+                            saving.iter().map(Entity::entity_id).collect();
+                        let mut documents: Vec<(Entity<Document>, bool)> = Vec::new();
+                        for document in by_themselves.into_iter().chain(asked) {
+                            let over = listed.contains(&document.entity_id());
+                            documents.push((document, over));
+                        }
+                        for document in &saving {
+                            let known = documents.iter().any(|(other, _)| other == document);
+                            if !known && document.read(cx).is_modified() {
+                                documents.push((document.clone(), true));
+                            }
+                        }
+                        save_then_go_on(save.clone(), documents, window, cx);
+                    }),
+            );
+        let question = SharedString::from(t!("quit.question").into_owned());
+        let listed = SharedString::from(listed.clone());
+        dialog
+            .title(
+                div()
+                    .id(QUIT_QUESTION_TITLE_ID)
+                    .aria_label(title.clone())
+                    .test_support()
+                    .child(title.clone()),
+            )
+            .child(
+                div()
+                    .id(QUIT_QUESTION_ID)
+                    .aria_label(listed.clone())
+                    .test_support()
+                    .text_sm()
+                    .child(question)
+                    .child(div().pt_2().whitespace_normal().child(listed)),
+            )
+            .footer(footer)
+            // Escape or a click outside: the user keeps working.
+            .on_close(move |_, _, _| {
+                if !answered_close.get() {
+                    closed.end();
+                }
+            })
+    });
+}
+
+/// Writes the documents, each over what the disk has if its flag says so, as after "Save All"; then looks
+/// again at what is changed. What is not written is asked about, with why: the failure is told by the
+/// document too.
+fn save_then_go_on(
+    leave: Rc<Leave>,
+    documents: Vec<(Entity<Document>, bool)>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if leave.is_over.get() {
+        return;
+    }
+    if documents.is_empty() {
+        return leave.finish(cx);
+    }
+    let saving: Vec<_> = documents
+        .iter()
+        .map(|(document, over)| {
+            leave.saved.borrow_mut().insert(document.entity_id());
+            document.update(cx, |document, cx| match over {
+                true => document.save_over(cx),
+                false => document.save(cx),
+            })
+        })
+        .collect();
+    window
+        .spawn(cx, async move |cx| {
+            let mut not_written = Vec::new();
+            for ((document, _), saving) in documents.into_iter().zip(saving) {
+                match saving.await {
+                    Ok(()) => {}
+                    Err(NotSaved::Refused(why)) => not_written.push((document, Some(why))),
+                    Err(NotSaved::Unseen) => not_written.push((document, None)),
+                }
+            }
+            // Not when the window is gone meanwhile.
+            let _ = cx.update(|window, cx| match not_written.is_empty() {
+                // What changed meanwhile, in this window or another one.
+                true => go_on(leave, window, cx),
+                false => {
+                    for (document, _) in &not_written {
+                        leave.saved.borrow_mut().remove(&document.entity_id());
+                    }
+                    ask(leave, not_written, window, cx)
+                }
+            });
+        })
+        .detach();
+}

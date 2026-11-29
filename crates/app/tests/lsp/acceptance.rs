@@ -35,6 +35,7 @@ use webcyclone_editor::{
 
 use webcyclone_ui::navigation::{self, BACK, FILE_STRUCTURE, FILE_STRUCTURE_ID, TOGGLE_STRUCTURE};
 use webcyclone_ui::search as navigation_keys;
+use webcyclone_ui::{commands::context_keys, key_contexts};
 
 use crate::window::Running;
 
@@ -1072,4 +1073,320 @@ fn nav8_the_marks_of_the_real_server_and_their_clicks(cx: &mut TestAppContext) {
                 && running.active().as_deref() == Some(MARKED)
         },
     );
+}
+
+const USAGES: &str = "src/usages.ts";
+const USAGES_TEXT: &str = "export interface Point { x: number; y: number; }
+export function make(x: number, y: number): Point {
+  return { x, y };
+}
+export function size({ x, y }: Point): number {
+  return Math.hypot(x, y);
+}
+export function pick(value: string): string;
+export function pick(value: number): number;
+export function pick(value: string | number) { return value; }
+pick(\"a\"); pick(1);
+export default function main(): number { return size(make(1, 2)); }
+";
+const USING: &str = "src/using.ts";
+const USING_TEXT: &str = "import main, { pick, type Point } from \"./usages\";
+const p: Point = { x: 1, y: 2 };
+console.log(p.x, main(), pick(2));
+";
+
+/// NAV-3 with the real server (docs/decisions/0037, 0044): Find Usages leaves out the declaration only, never
+/// a usage that shares a place or a name with it: a shorthand property, a destructuring, overloads, a
+/// default export, a usage where the search starts.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn nav3_find_usages_without_the_declaration_keeps_every_usage_with_the_real_server(
+    cx: &mut TestAppContext,
+) {
+    let files = [(USAGES, USAGES_TEXT), (USING, USING_TEXT)];
+    let Some(running) = project(&files, None, USAGES, cx) else {
+        return;
+    };
+    running.open_file(USING);
+    running.open_file(USAGES);
+    // A search ends when its answer is shown: the window Find takes the focus from the editor then (NAV-3).
+    // Until it does, the window shows the search before, which may have the same name; and an answer that
+    // comes after the caret moved for the next search would take the key of that one.
+    let focus = |running: &Running| running.update(|window, _| context_keys(window));
+    let usages = |marker: &str, name: &str| -> Vec<String> {
+        running.caret_after(USAGES, marker);
+        let before = focus(&running);
+        assert!(
+            before.contains(key_contexts::EDITOR) && !before.has_value("tool-window", FIND_WINDOW),
+            "the key of the search goes to the editor: {before:?}"
+        );
+        press(&running, FIND_USAGES);
+        let title = format!(" of {name} in ");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let rows = loop {
+            running.settle();
+            let rows = running.rows(FIND_WINDOW).unwrap_or_default();
+            let titled = rows.first().is_some_and(|row| row.contains(&title));
+            let answered = focus(&running).has_value("tool-window", FIND_WINDOW);
+            if answered && titled && running.selected_row(FIND_WINDOW).is_some() {
+                break rows;
+            }
+            let (status, note) = (running.status(), note(&running, USAGES));
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the usages of {name} after {marker:?}: not in 30 s; the window Find has {rows:?}, the status \
+                 bar {status:?}, the editor says {note:?}, the focus is in {:?}",
+                focus(&running)
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        };
+        rows.into_iter()
+            .map(|row| row.trim().to_owned())
+            .filter(|row| !row.starts_with("src/"))
+            .collect()
+    };
+    let has = |rows: &[String], line: &str, what: &str| {
+        let found = rows.iter().filter(|row| row.contains(line)).count();
+        assert!(found > 0, "{what}: {line:?} in {rows:?}");
+    };
+    let has_not = |rows: &[String], line: &str, what: &str| {
+        assert!(
+            !rows.iter().any(|row| row.contains(line)),
+            "{what}: {line:?} in {rows:?}"
+        );
+    };
+
+    // The property `x` of the interface: the shorthand, the destructuring, a use and a literal stay.
+    let rows = usages("interface Point { ", "x");
+    has(&rows, "return { x, y };", "a shorthand property");
+    has(
+        &rows,
+        "export function size({ x, y }: Point)",
+        "a destructuring",
+    );
+    has(&rows, "console.log(p.x", "a use in another file");
+    has(&rows, "const p: Point = { x: 1", "a literal");
+    has_not(&rows, "export interface Point", "the declaration");
+
+    // The parameter `x`: the shorthand that is its usage stays.
+    let rows = usages("make(", "x");
+    has(
+        &rows,
+        "return { x, y };",
+        "the shorthand is a usage of the parameter",
+    );
+
+    // The shorthand itself, where the search starts: what it uses, and it stays a usage.
+    let rows = usages("return { ", "x");
+    has(
+        &rows,
+        "return { x, y };",
+        "the usage where the search starts",
+    );
+
+    // Overloads: every call and the import stay, the signatures go.
+    let rows = usages("export function pi", "pick");
+    has(&rows, "pick(\"a\"); pick(1);", "the calls");
+    has(&rows, "import main, { pick", "the import");
+    has(
+        &rows,
+        "console.log(p.x, main(), pick(2));",
+        "a call in another file",
+    );
+    has_not(&rows, "export function pick", "the signatures");
+
+    // The default export: the import line and the call stay.
+    let rows = usages("export default function ", "main");
+    has(&rows, "import main", "the default import");
+    has(&rows, "console.log(p.x, main()", "the call");
+    has_not(&rows, "export default function main", "the declaration");
+}
+
+const HARD: &str = "src/hard.ts";
+/// The declarations of the independent review of stage 2a (findings 7, 8, 11), then class expressions with
+/// a name, in a function, and an object that implements an interface by its type.
+const HARD_TEXT: &str = "import { Declared } from \"./decl\";
+export class Base {
+  static create(): Base { return new Base(); }
+  #secret = 1;
+  run(): void {}
+  go(x: string): void;
+  go(x: number): void;
+  go(x: string | number): void {}
+}
+export class Child extends Base {
+  create(): void {}
+  #secret = 2;
+  run(): void {}
+  go(x: string | number): void {}
+}
+export class Other {
+  run(): void {}
+}
+export const Mixed = class extends Base {
+  run(): void {}
+};
+export class Handler<T extends (e: string) => void> extends Base {
+  run(): void {}
+}
+export class MyError extends Error {
+  message = \"x\";
+}
+export class One extends Base { run(): void {} go(x: string | number): void {} }
+export class FromDecl extends Declared {
+  run(): void {}
+}
+export interface Left { size(): number; }
+export interface Right { size(): number; }
+export class Both implements Left, Right {
+  size(): number { return 1; }
+}
+export interface Merged { first(): void; }
+export interface Merged { second(): void; }
+export class ImplMerged implements Merged {
+  first(): void {}
+  second(): void {}
+}
+export const Named = class Inside extends Base {
+  run(): void {}
+};
+export function factory() {
+  class Inner extends Base {
+    run(): void {}
+  }
+  return Inner;
+}
+export const literal: Left = {
+  size() { return 1; },
+};
+export class Statics {
+  static make(): void {}
+  private hidden(): void {}
+  protected kept(): void {}
+}
+export class MoreStatics extends Statics {
+  static make(): void {}
+  kept(): void {}
+}
+";
+const DECL: &str = "src/decl.d.ts";
+const DECL_TEXT: &str = "export declare class Declared {\n  run(): void;\n}\n";
+const DEFAULT: &str = "src/default.ts";
+const DEFAULT_TEXT: &str =
+    "import { Base } from \"./hard\";\nexport default class extends Base {\n  run(): void {}\n}\n";
+
+/// NAV-8, NAV-3 on declarations that are easy to get wrong, with the real `tsc --lsp`: a static member
+/// and one of an instance are not one member; `#names` and `private` members are not overridden; one mark
+/// for the overloads of a member, on the signature with the body; class expressions are types, an object
+/// is not.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn nav8_the_marks_of_the_real_server_on_hard_declarations(cx: &mut TestAppContext) {
+    let files = [
+        (HARD, HARD_TEXT),
+        (DECL, DECL_TEXT),
+        (DEFAULT, DEFAULT_TEXT),
+    ];
+    let Some(running) = project(&files, None, HARD, cx) else {
+        return;
+    };
+    running.wait_with_the_clock("the marks", |running| !marks_of(running, HARD).is_empty());
+    let expected = [
+        (
+            1,
+            "Overridden",
+            "Is subclassed by Child, Mixed, Handler, One, Named, Inner, default",
+        ),
+        // `run` of every class under Base, the class expressions and the default class too.
+        (
+            4,
+            "Overridden",
+            "Is overridden in Child, Mixed, Handler, One, Named, Inner, default",
+        ),
+        // The overloads of `go`: one mark, on the signature with the body. The static `create` and the one
+        // of the instance in Child, `#secret` of both: none.
+        (7, "Overridden", "Is overridden in Child, One"),
+        (12, "Overrides", "Overrides run in Base"),
+        (13, "Overrides", "Overrides go in Base"),
+        (19, "Overrides", "Overrides run in Base"),
+        (22, "Overrides", "Overrides run in Base"),
+        // `Error` of the library is an interface: as the server says (docs/decisions/0039).
+        (25, "Implements", "Implements message in Error"),
+        // Two members on one line: both marks, the first one is drawn (docs/decisions/0039).
+        (27, "Overrides", "Overrides run in Base"),
+        (27, "Overrides", "Overrides go in Base"),
+        (29, "Overrides", "Overrides run in Declared"),
+        // The object of the type Left is no type: not among the ones that implement it.
+        (31, "Implemented", "Is implemented by Both"),
+        (31, "Implemented", "Is implemented in Both"),
+        (32, "Implemented", "Is implemented by Both"),
+        (32, "Implemented", "Is implemented in Both"),
+        (34, "Implements", "Implements size in Left, Right"),
+        (36, "Implemented", "Is implemented by ImplMerged"),
+        (36, "Implemented", "Is implemented in ImplMerged"),
+        (37, "Implemented", "Is implemented by ImplMerged"),
+        (37, "Implemented", "Is implemented in ImplMerged"),
+        (39, "Implements", "Implements first in Merged"),
+        (40, "Implements", "Implements second in Merged"),
+        (43, "Overrides", "Overrides run in Base"),
+        (47, "Overrides", "Overrides run in Base"),
+        // The static `make` is overridden by a static one, but the server does not name it as an
+        // implementation: no mark below; above, there is. A `private` member: none.
+        (54, "Overridden", "Is subclassed by MoreStatics"),
+        (57, "Overridden", "Is overridden in MoreStatics"),
+        (60, "Overrides", "Overrides make in Statics"),
+        (61, "Overrides", "Overrides kept in Statics"),
+    ];
+    let expected: Vec<(u32, String, String)> = expected
+        .iter()
+        .map(|(line, kind, text)| (*line, (*kind).to_owned(), (*text).to_owned()))
+        .collect();
+    assert_eq!(marks_of(&running, HARD), expected);
+
+    // Below, on the body of the overloads: the two overrides, not the body itself.
+    click_mark(&running, HARD, 7, "Overridden");
+    running.wait_until("the overrides", |running| !pick(running, HARD).is_empty());
+    assert_eq!(pick(&running, HARD), ["> src/hard.ts:14", "src/hard.ts:28"]);
+    running.press("escape");
+
+    // Above, from the static member: the static member of the base.
+    running.caret_after(HARD, "MoreStatics extends Statics {\n");
+    running.wait_with_the_clock("the line on the screen", |running| {
+        let marks = running.line_marks(HARD);
+        let drawn = running.read(|cx| marks.read(cx).drawn());
+        drawn.iter().any(|drawn| drawn.row == 60)
+    });
+    click_mark(&running, HARD, 60, "Overrides");
+    running.wait_until("the static member of the base", |running| {
+        running.caret_line(HARD) == ("  static make(): void {}".to_owned(), 9)
+    });
+
+    // The class without a name, and the class of a declaration file with its subclass.
+    running.open_file(DEFAULT);
+    running.wait_with_the_clock("the marks of the default class", |running| {
+        !marks_of(running, DEFAULT).is_empty()
+    });
+    let overrides = (
+        2,
+        "Overrides".to_owned(),
+        "Overrides run in Base".to_owned(),
+    );
+    assert_eq!(marks_of(&running, DEFAULT), [overrides]);
+    running.open_file(DECL);
+    running.wait_with_the_clock("the marks of the declaration file", |running| {
+        !marks_of(running, DECL).is_empty()
+    });
+    let below = [
+        (
+            0,
+            "Overridden".to_owned(),
+            "Is subclassed by FromDecl".to_owned(),
+        ),
+        (
+            1,
+            "Overridden".to_owned(),
+            "Is overridden in FromDecl".to_owned(),
+        ),
+    ];
+    assert_eq!(marks_of(&running, DECL), below);
 }

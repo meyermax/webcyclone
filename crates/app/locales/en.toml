@@ -6,6 +6,15 @@ name = "WebCyclone"
 start_failed = "cannot start: %{reason}"
 no_window = "the main window does not open"
 
+[project]
+place = "project %{path}"
+not_found = "there is no such directory"
+not_a_directory = "it is not a directory"
+access_denied = "the system does not let the application read it: %{reason}"
+unreadable = "the system cannot read it: %{reason}"
+expected = "a directory that can be read"
+fix = "start the application with the path of a directory that you may read"
+
 [commands]
 quit = "Quit"
 trust_project = "Trust Project"
@@ -18,6 +27,7 @@ previous_project = "Previous Project"
 [projects]
 # The title of the window of a project whose directory has the name of another open one's.
 title = "%{name} — %{parent}"
+waiting_not_opened = "the project that waits cannot be opened"
 
 [menu]
 hide = "Hide WebCyclone"
@@ -60,6 +70,39 @@ reopen_projects = "Open the projects that were open when WebCyclone quit, each a
 [session]
 waiting = "The project opens when this window is in front"
 opening = "Opening the project…"
+unreachable = "The directory of the project cannot be reached (%{reason}); the disk it is on may be away. How it was left is kept"
+try_again = "Try Again"
+no_front = "the project in front is not among the open ones"
+place_file = "file %{path}"
+place_project = "project %{path}"
+place_settings = "the settings of the user"
+gone = "it was open when WebCyclone quit, and the directory is not there any more; it is not opened"
+gone_expected = "the directory of a project"
+gone_fix = "if the directory is somewhere else now, open it from there"
+unreadable_file = "the projects that were open cannot be read: %{reason}; none of them is opened, and the file is written anew"
+unreadable_file_expected = "the file that WebCyclone writes when it quits"
+unreadable_file_fix = "open the projects again; nothing else is needed"
+newer = "a newer WebCyclone wrote it (version %{version} of the file); the projects in it are not opened, and this WebCyclone does not write over it"
+newer_expected = "version %{version} of the file"
+newer_fix = "use the newer WebCyclone, or delete the file to start anew"
+unwritable = "the projects that are open cannot be remembered: %{reason}; WebCyclone tries again every two seconds"
+unwritable_expected = "a directory of data that WebCyclone may write to, with room on its disk"
+unwritable_fix = "make room on the disk or let WebCyclone write to the directory; nothing else is needed"
+kept_by_another = "another WebCyclone that runs keeps the projects that were open; this one opens only the directories it is given, and does not remember them"
+kept_by_another_expected = "one WebCyclone that keeps the projects that are open"
+kept_by_another_fix = "open the projects in the WebCyclone that runs, or quit it first"
+late_file = "it was not read in %{seconds} s; none of the projects in it is opened, and this run does not write over it"
+late_file_expected = "a file that can be read at once"
+late_file_fix = "if its disk is slow or away, start WebCyclone again once it is there"
+late_settings = "they were not read in %{seconds} s; the projects that were open are opened, as the settings do by default"
+late_settings_expected = "a file of settings that can be read at once"
+late_settings_fix = "if its disk is slow or away, start WebCyclone again once it is there"
+late_named = "the directory was not looked at in %{seconds} s; it is not opened"
+late_named_expected = "a directory that can be read at once"
+late_named_fix = "open it again once its disk is there"
+late_project = "the directory was not looked at in %{seconds} s, its disk may be slow or away; the project waits in its window and opens when the window is in front"
+late_project_expected = "a directory that can be read at once"
+late_project_fix = "bring its window to the front once its disk is there"
 
 [trust]
 question = "Trust the project %{project}?"

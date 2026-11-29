@@ -37,6 +37,8 @@ const CLASS: u64 = 5;
 const INTERFACE: u64 = 11;
 /// Method, property, field.
 const MEMBERS: [u64; 3] = [6, 7, 8];
+/// Property, field, variable, constant: whose value may be a class, `const Mixed = class extends Base {}`.
+const VALUES: [u64; 4] = [7, 8, 13, 14];
 /// How many levels of bases are looked through.
 const MOST_LEVELS: usize = 10;
 /// How many names a tooltip lists; the rest are counted.
@@ -92,6 +94,8 @@ pub(crate) struct Symbols {
 struct Symbol {
     name: String,
     kind: u64,
+    /// The whole declaration, from its first modifier or decorator.
+    range: Range,
     selection: Range,
     children: Vec<usize>,
 }
@@ -109,10 +113,12 @@ impl Symbols {
         let name = symbol["name"].as_str()?.to_owned();
         let selection =
             range(&symbol["selectionRange"]).or_else(|| range(&symbol["location"]["range"]))?;
+        let whole = range(&symbol["range"]).unwrap_or(selection);
         let index = self.all.len();
         self.all.push(Symbol {
             name,
             kind: symbol["kind"].as_u64().unwrap_or(0),
+            range: whole,
             selection,
             children: Vec::new(),
         });
@@ -126,8 +132,29 @@ impl Symbols {
         Some(index)
     }
 
-    fn is_type(&self, index: usize) -> bool {
-        [CLASS, INTERFACE].contains(&self.all[index].kind)
+    /// A class or an interface; or a variable or a property whose value is a class expression: the server
+    /// says it is a variable, its members are the ones of the class.
+    fn is_type(&self, index: usize, text: &Text) -> bool {
+        let symbol = &self.all[index];
+        [CLASS, INTERFACE].contains(&symbol.kind)
+            || (VALUES.contains(&symbol.kind) && text.is_class_after(symbol.selection.end))
+    }
+
+    /// The type at a place that the server names: the name of a declaration; of a class expression the
+    /// word `class` or the name after it, inside the variable whose value it is.
+    fn type_at(&self, at: Position, text: &Text) -> Option<usize> {
+        if let Some(&index) = self.by_place.get(&at) {
+            return self.is_type(index, text).then_some(index);
+        }
+        if !text.is_class_expression_at(at) {
+            return None;
+        }
+        let around = (0..self.all.len()).filter(|index| {
+            let range = self.all[*index].range;
+            range.start <= at && at < range.end && self.is_type(*index, text)
+        });
+        // The innermost one starts last.
+        around.max_by_key(|index| self.all[*index].range.start)
     }
 
     fn members(&self, index: usize) -> impl Iterator<Item = usize> + '_ {
@@ -135,10 +162,35 @@ impl Symbols {
         children.filter(|child| MEMBERS.contains(&self.all[*child].kind))
     }
 
-    fn member(&self, index: usize, name: &str) -> Option<usize> {
-        self.members(index)
-            .find(|member| self.all[*member].name == name)
+    /// The member of a type that stands for `name`, static or not, in the marks: the last of its
+    /// signatures, which of a class is the one with the body (the server names it as the implementation).
+    /// Not a `#name` and not `private`: they are not overridden, and the server does not count them as
+    /// implementations either.
+    fn member(&self, index: usize, name: &str, is_static: bool, text: &Text) -> Option<usize> {
+        let same = self.members(index).filter(|member| {
+            let symbol = &self.all[*member];
+            symbol.name == name && text.modifiers(symbol).is_static == is_static
+        });
+        let last = same.last()?;
+        let symbol = &self.all[last];
+        let is_private = symbol.name.starts_with('#') || text.modifiers(symbol).is_private;
+        (!is_private).then_some(last)
     }
+
+    /// Whether a member of a type gets marks: it is the one that stands for its name ([`Self::member`]).
+    fn is_marked(&self, index: usize, member: usize, text: &Text) -> bool {
+        let symbol = &self.all[member];
+        let is_static = text.modifiers(symbol).is_static;
+        self.member(index, &symbol.name, is_static, text) == Some(member)
+    }
+}
+
+/// The words before the name of a declaration that the marks look at.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Modifiers {
+    is_abstract: bool,
+    is_static: bool,
+    is_private: bool,
 }
 
 /// A text and where its lines start.
@@ -153,19 +205,114 @@ impl Text {
         Self { text, lines }
     }
 
-    /// Whether the word `abstract` is before `name` on its line.
-    fn is_abstract(&self, name: Position) -> bool {
-        let Some(line) = self.lines.line(&self.text, name.line as usize) else {
-            return false;
-        };
-        let end = self
-            .lines
-            .offset(&self.text, name)
-            .clamp(line.start, line.end);
-        let before = &self.text[line.start..end];
+    /// The modifiers of a declaration: the words from its start to its name, also on the lines before
+    /// the name (`static` alone on its line). The words of decorators and comments are not.
+    fn modifiers(&self, symbol: &Symbol) -> Modifiers {
+        let text = &self.text;
+        let start = self.lines.offset(text, symbol.range.start);
+        let end = self.lines.offset(text, symbol.selection.start).max(start);
+        let mut modifiers = Modifiers::default();
+        let (mut depth, mut before) = (0_i32, ' ');
+        let mut characters = text[start..end].char_indices().peekable();
+        while let Some((at, character)) = characters.next() {
+            let next = characters.peek().map(|(_, next)| *next);
+            match character {
+                '/' if next == Some('/') => {
+                    while characters.next_if(|(_, next)| *next != '\n').is_some() {}
+                }
+                '/' if next == Some('*') => {
+                    characters.next();
+                    let mut star = false;
+                    for (_, inside) in characters.by_ref() {
+                        if star && inside == '/' {
+                            break;
+                        }
+                        star = inside == '*';
+                    }
+                }
+                '(' | '[' | '{' => depth += 1,
+                ')' | ']' | '}' => depth -= 1,
+                _ if is_word(character) => {
+                    let mut word_end = at + character.len_utf8();
+                    while let Some((at, next)) = characters.next_if(|(_, next)| is_word(*next)) {
+                        word_end = at + next.len_utf8();
+                    }
+                    // A decorator and its arguments, `@a.b(c)`, say nothing of the declaration.
+                    if depth == 0 && before != '@' && before != '.' {
+                        match &text[start + at..start + word_end] {
+                            "abstract" => modifiers.is_abstract = true,
+                            "static" => modifiers.is_static = true,
+                            "private" => modifiers.is_private = true,
+                            _ => {}
+                        }
+                    }
+                }
+                _ => {}
+            }
+            if !character.is_whitespace() {
+                before = character;
+            }
+        }
+        modifiers
+    }
+
+    /// Whether the value after the name of a variable or a property that ends at `name_end` is a class:
+    /// `= class`, also after a type, `: typeof Base = class`.
+    fn is_class_after(&self, name_end: Position) -> bool {
+        let text = &self.text;
+        let start = self.lines.offset(text, name_end);
+        let rest = &text[start..];
+        let mut depth = 0_i32;
+        let mut characters = rest.char_indices().peekable();
+        while let Some((at, character)) = characters.next() {
+            let next = characters.peek().map(|(_, next)| *next);
+            match character {
+                ')' | ']' | '}' | ';' | ',' if depth == 0 => return false,
+                '(' | '[' | '{' | '<' => depth += 1,
+                ')' | ']' | '}' => depth -= 1,
+                '>' if depth > 0 => depth -= 1,
+                '=' if next == Some('>') => {
+                    characters.next();
+                }
+                '=' if depth == 0 && next != Some('=') => {
+                    let value = rest[at + 1..].trim_start_matches(|character: char| {
+                        character.is_whitespace() || character == '('
+                    });
+                    return value
+                        .strip_prefix("class")
+                        .is_some_and(|after| !after.starts_with(is_word));
+                }
+                // The end of a line ends the declaration, unless its type or its value goes on.
+                '\n' if depth == 0 => {
+                    let so_far = rest[..at].trim_end();
+                    let goes_on = match so_far.is_empty() {
+                        true => rest[at..].trim_start().starts_with(['=', ':']),
+                        false => so_far.ends_with([':', '|', '&']),
+                    };
+                    if !goes_on {
+                        return false;
+                    }
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+
+    /// Whether a place is the word `class` of a class expression or the name after that word.
+    fn is_class_expression_at(&self, at: Position) -> bool {
+        let text = &self.text;
+        let offset = self.lines.offset(text, at);
+        let word_end = text[offset..]
+            .find(|character: char| !is_word(character))
+            .map_or(text.len(), |end| offset + end);
+        if &text[offset..word_end] == "class" {
+            return true;
+        }
+        let before = text[..offset].trim_end();
         before
-            .split(|character: char| !is_word(character))
-            .any(|word| word == "abstract")
+            .strip_suffix("class")
+            .is_some_and(|start| !start.ends_with(is_word))
     }
 
     /// The names after `extends` and `implements` in the head of a type whose name ends at `after`, up to
@@ -247,11 +394,12 @@ fn is_word(character: char) -> bool {
     character.is_alphanumeric() || character == '_' || character == '$'
 }
 
-/// A type found in a file.
+/// A type found in a file, with the text of the file: its modifiers and class expressions are read there.
 #[derive(Clone)]
 struct Found {
     path: String,
     symbols: Arc<Symbols>,
+    text: Arc<Text>,
     index: usize,
 }
 
@@ -259,11 +407,21 @@ impl Found {
     fn symbol(&self) -> &Symbol {
         &self.symbols.all[self.index]
     }
+
+    /// Its member that stands for `name` in the marks ([`Symbols::member`]).
+    fn member(&self, name: &str, is_static: bool) -> Option<usize> {
+        self.symbols.member(self.index, name, is_static, &self.text)
+    }
+
+    fn is_same(&self, other: &Found) -> bool {
+        self.path == other.path && self.index == other.index
+    }
 }
 
-/// The question about the lines of a document.
+/// The question about the lines of a document, and its text of that version.
 struct Asked<'a> {
     document: &'a Document,
+    text: Arc<Text>,
     generation: u64,
 }
 
@@ -277,25 +435,27 @@ impl Lsp {
         // A server that is starting answers when it is there.
         self.server().await?;
         let generation = self.state().marks.generation;
-        let asked = Asked {
-            document: &document,
-            generation,
-        };
         let path = document.path.clone();
         let text = self.host.documents.text(path.clone());
         let text = text.filter(|text| text.version == document.version);
-        let text = Text::new(text.ok_or_else(|| crate::stale(&path))?.text);
+        let text = Arc::new(Text::new(text.ok_or_else(|| crate::stale(&path))?.text));
+        let asked = Asked {
+            document: &document,
+            text: text.clone(),
+            generation,
+        };
         let symbols = self.symbols_in(&asked, &path).await?;
         let is_in = |name: &Range| lines.start <= name.start && name.start < lines.end;
         let mut marks = Vec::new();
         for index in 0..symbols.all.len() {
-            if !symbols.is_type(index) {
+            if !symbols.is_type(index, &text) {
                 continue;
             }
             let of_type = &symbols.all[index];
             let wanted: Vec<usize> = symbols
                 .members(index)
                 .filter(|member| is_in(&symbols.all[*member].selection))
+                .filter(|member| symbols.is_marked(index, *member, &text))
                 .collect();
             let type_is_in = is_in(&of_type.selection);
             if !type_is_in && wanted.is_empty() {
@@ -304,13 +464,14 @@ impl Lsp {
             let found = Found {
                 path: path.clone(),
                 symbols: symbols.clone(),
+                text: text.clone(),
                 index,
             };
             let is_interface = of_type.kind == INTERFACE;
             let below = self.below(&asked, &found).await?;
             if type_is_in && !below.is_empty() {
                 let names = below.iter().map(|found| found.symbol().name.clone());
-                let kind = match is_interface || text.is_abstract(of_type.selection.start) {
+                let kind = match is_interface || text.modifiers(of_type).is_abstract {
                     true => LineMarkKind::Implemented,
                     false => LineMarkKind::Overridden,
                 };
@@ -318,14 +479,20 @@ impl Lsp {
             }
             for &member in &wanted {
                 let member = &symbols.all[member];
+                let modifiers = text.modifiers(member);
+                // The server does not name the static members under a static one as its implementations:
+                // a mark below would lead its click and Go to Implementation nowhere. Above it is.
+                if modifiers.is_static {
+                    continue;
+                }
                 let mut names = below.iter().filter_map(|found| {
-                    found.symbols.member(found.index, &member.name)?;
+                    found.member(&member.name, false)?;
                     Some(found.symbol().name.clone())
                 });
                 let Some(first) = names.next() else {
                     continue;
                 };
-                let kind = match is_interface || text.is_abstract(member.selection.start) {
+                let kind = match is_interface || modifiers.is_abstract {
                     true => LineMarkKind::Implemented,
                     false => LineMarkKind::Overridden,
                 };
@@ -335,68 +502,18 @@ impl Lsp {
             if wanted.is_empty() || text.heritage(of_type.selection.end).is_empty() {
                 continue;
             }
-            let levels = self.above(&asked, &found, &text).await?;
+            let levels = self.above(&asked, &found).await?;
             for &member in &wanted {
                 let member = &symbols.all[member];
+                let is_static = text.modifiers(member).is_static;
                 let mark = levels
                     .iter()
-                    .find_map(|level| self.above_mark(level, member, is_interface, (&path, &text)));
+                    .find_map(|level| above_mark(level, member, is_static, is_interface));
                 marks.extend(mark);
             }
         }
         marks.sort_by_key(|mark| (mark.name.start, mark.kind));
         Ok(marks)
-    }
-
-    /// The mark of a member above, if a base of this level has a member of its name. It implements when
-    /// every one it is found in is abstract or, for a member of a class, of an interface.
-    fn above_mark(
-        &self,
-        level: &[Found],
-        member: &Symbol,
-        is_interface: bool,
-        (path, text): (&str, &Text),
-    ) -> Option<LineMark> {
-        let hits: Vec<(&Found, usize)> = level
-            .iter()
-            .filter_map(|base| Some((base, base.symbols.member(base.index, &member.name)?)))
-            .collect();
-        if hits.is_empty() {
-            return None;
-        }
-        let implements = hits.iter().all(|(base, found)| {
-            let of_interface = base.symbol().kind == INTERFACE && !is_interface;
-            let name = base.symbols.all[*found].selection.start;
-            of_interface
-                || match base.path == path {
-                    true => text.is_abstract(name),
-                    false => self.is_abstract_in(&base.path, name),
-                }
-        });
-        let targets = hits.iter().map(|(base, found)| Location {
-            path: base.path.clone(),
-            range: base.symbols.all[*found].selection,
-        });
-        let names = names_of(hits.iter().map(|(base, _)| base.symbol().name.clone()));
-        let (kind, key) = match implements {
-            true => (LineMarkKind::Implements, "marks.implements"),
-            false => (LineMarkKind::Overrides, "marks.overrides"),
-        };
-        Some(LineMark {
-            name: member.selection,
-            kind,
-            tooltip: Message::new(key)
-                .with("name", member.name.clone())
-                .with("names", names.0),
-            targets: targets.collect(),
-        })
-    }
-
-    /// Whether `abstract` is before the name, in a text that was read for the bases.
-    fn is_abstract_in(&self, path: &str, name: Position) -> bool {
-        let state = self.state();
-        let text = state.marks.texts.get(path);
-        text.is_some_and(|text| text.is_abstract(name))
     }
 
     /// The symbols of a file, of the version the server has.
@@ -435,8 +552,11 @@ impl Lsp {
         (asked.document.path == path).then_some(asked.document)
     }
 
-    /// The text of a file other than the one of the question.
+    /// The text of a file: of the document of the question, the version it is about.
     async fn text_of(&self, asked: &Asked<'_>, path: &str) -> Result<Arc<Text>, ApiError> {
+        if asked.document.path == path {
+            return Ok(asked.text.clone());
+        }
         if let Some(text) = self.state().marks.texts.get(path) {
             return Ok(text.clone());
         }
@@ -466,7 +586,7 @@ impl Lsp {
         places.collect()
     }
 
-    /// The type whose name is at a place.
+    /// The type at a place the server names ([`Symbols::type_at`]), with the text of its file.
     async fn type_at(
         &self,
         asked: &Asked<'_>,
@@ -474,11 +594,12 @@ impl Lsp {
         at: Position,
     ) -> Result<Option<Found>, ApiError> {
         let symbols = self.symbols_in(asked, &path).await?;
-        let index = symbols.by_place.get(&at).copied();
-        let index = index.filter(|index| symbols.is_type(*index));
+        let text = self.text_of(asked, &path).await?;
+        let index = symbols.type_at(at, &text);
         Ok(index.map(|index| Found {
             path,
             symbols,
+            text,
             index,
         }))
     }
@@ -499,11 +620,13 @@ impl Lsp {
             .await?;
         let mut below = Vec::new();
         for (other, at) in self.places(&answer) {
-            // A class is one of its own implementations.
+            // A class is one of its own implementations; of a class expression the server names the word
+            // `class`, not the variable.
             if other == of.path && at == name {
                 continue;
             }
-            below.extend(self.type_at(asked, other, at).await?);
+            let found = self.type_at(asked, other, at).await?;
+            below.extend(found.filter(|found| !found.is_same(of)));
         }
         let below = Arc::new(below);
         let mut state = self.state();
@@ -515,12 +638,7 @@ impl Lsp {
 
     /// The bases of a type of the document, level after level: the types named after `extends` and
     /// `implements`, then theirs. Each type once.
-    async fn above(
-        &self,
-        asked: &Asked<'_>,
-        of: &Found,
-        text: &Text,
-    ) -> Result<Arc<Vec<Vec<Found>>>, ApiError> {
+    async fn above(&self, asked: &Asked<'_>, of: &Found) -> Result<Arc<Vec<Vec<Found>>>, ApiError> {
         let key = (of.path.clone(), of.symbol().selection.start);
         if let Some(levels) = self.state().marks.above.get(&key) {
             return Ok(levels.clone());
@@ -531,14 +649,7 @@ impl Lsp {
         while !current.is_empty() && levels.len() < MOST_LEVELS {
             let mut next = Vec::new();
             for found in &current {
-                let names = match found.path == of.path && found.index == of.index {
-                    true => text.heritage(found.symbol().selection.end),
-                    false => {
-                        let other = self.text_of(asked, &found.path).await?;
-                        other.heritage(found.symbol().selection.end)
-                    }
-                };
-                for name in names {
+                for name in found.text.heritage(found.symbol().selection.end) {
                     let path = found.path.as_str();
                     let answer = self
                         .ask(self.about(asked, path), "textDocument/definition", |state| {
@@ -552,10 +663,6 @@ impl Lsp {
                         let Some(base) = self.type_at(asked, other, at).await? else {
                             continue;
                         };
-                        // Its text tells `abstract` of its members.
-                        if base.path != asked.document.path {
-                            self.text_of(asked, &base.path).await?;
-                        }
                         next.push(base);
                     }
                 }
@@ -572,6 +679,45 @@ impl Lsp {
         }
         Ok(levels)
     }
+}
+
+/// The mark of a member above, if a base of this level has a member of its name, static as it is or not.
+/// It implements when every one it is found in is abstract or, for a member of a class, of an interface.
+/// Its targets are the members that stand for the name there: of overloads the last signature.
+fn above_mark(
+    level: &[Found],
+    member: &Symbol,
+    is_static: bool,
+    is_interface: bool,
+) -> Option<LineMark> {
+    let hits: Vec<(&Found, usize)> = level
+        .iter()
+        .filter_map(|base| Some((base, base.member(&member.name, is_static)?)))
+        .collect();
+    if hits.is_empty() {
+        return None;
+    }
+    let implements = hits.iter().all(|(base, found)| {
+        let of_interface = base.symbol().kind == INTERFACE && !is_interface;
+        of_interface || base.text.modifiers(&base.symbols.all[*found]).is_abstract
+    });
+    let targets = hits.iter().map(|(base, found)| Location {
+        path: base.path.clone(),
+        range: base.symbols.all[*found].selection,
+    });
+    let names = names_of(hits.iter().map(|(base, _)| base.symbol().name.clone()));
+    let (kind, key) = match implements {
+        true => (LineMarkKind::Implements, "marks.implements"),
+        false => (LineMarkKind::Overrides, "marks.overrides"),
+    };
+    Some(LineMark {
+        name: member.selection,
+        kind,
+        tooltip: Message::new(key)
+            .with("name", member.name.clone())
+            .with("names", names.0),
+        targets: targets.collect(),
+    })
 }
 
 /// A mark of what is below: implemented by types or in them, subclassed or overridden.
@@ -647,16 +793,150 @@ mod tests {
         );
     }
 
+    /// A symbol of a member as the server gives it: its declaration from `start`, its name at `name`.
+    fn declared(start: (u32, u32), name: (u32, u32)) -> Symbol {
+        let name = Position::new(name.0, name.1);
+        Symbol {
+            name: String::new(),
+            kind: 6,
+            range: Range::new(Position::new(start.0, start.1), name),
+            selection: Range::at(name),
+            children: Vec::new(),
+        }
+    }
+
     #[test]
-    fn nav8_abstract_is_a_word_before_the_name() {
+    fn nav8_the_modifiers_are_the_words_from_the_start_of_a_declaration_to_its_name() {
         let text = Text::new(
-            "export abstract class Base {\n  protected abstract run(): void;\n  stop(): void {}\n  @abstracted keep(): void {}\n}"
+            "export abstract class Base {\n  protected abstract run(): void;\n  stop(): void {}\n  @abstract keep(): void {}\n  /** static */\n  static\n  make(): void {}\n  @dec(private) private hidden = 1;\n  static /* abstract */ #count = 0;\n}"
                 .to_owned(),
         );
-        assert!(text.is_abstract(Position::new(0, 22)));
-        assert!(text.is_abstract(Position::new(1, 21)));
-        assert!(!text.is_abstract(Position::new(2, 2)));
-        assert!(!text.is_abstract(Position::new(3, 14)));
+        let of = |start, name| text.modifiers(&declared(start, name));
+        let only = |is_abstract, is_static, is_private| Modifiers {
+            is_abstract,
+            is_static,
+            is_private,
+        };
+        assert_eq!(of((0, 0), (0, 22)), only(true, false, false));
+        assert_eq!(of((1, 2), (1, 21)), only(true, false, false));
+        assert_eq!(of((2, 2), (2, 2)), Modifiers::default());
+        // A decorator is no modifier, also with the name of one.
+        assert_eq!(of((3, 2), (3, 12)), Modifiers::default());
+        // `static` alone on the line before the name; the comment before is not a part of it.
+        assert_eq!(of((5, 2), (6, 2)), only(false, true, false));
+        assert_eq!(of((7, 2), (7, 24)), only(false, false, true));
+        assert_eq!(of((8, 2), (8, 24)), only(false, true, false));
+    }
+
+    #[test]
+    fn nav8_a_variable_whose_value_is_a_class_is_a_type() {
+        let text = Text::new(
+            "export const Mixed = class extends Base {\n};\nconst Named: typeof Base = class Inside extends Base {};\nconst literal: Shape = {\n  area() { return 1; },\n};\nconst made = mixin(Base);\nlet later\nlater = class {};\nconst Split\n  = class {};\n"
+                .to_owned(),
+        );
+        // After the name of the variable.
+        assert!(text.is_class_after(Position::new(0, 18)));
+        assert!(text.is_class_after(Position::new(2, 11)), "after a type");
+        assert!(!text.is_class_after(Position::new(3, 13)), "an object");
+        assert!(!text.is_class_after(Position::new(6, 10)), "a call");
+        assert!(!text.is_class_after(Position::new(7, 9)), "no value");
+        assert!(
+            text.is_class_after(Position::new(9, 11)),
+            "on the next line"
+        );
+        // The places the server names for a class expression: `class`, the name after it.
+        assert!(text.is_class_expression_at(Position::new(0, 21)));
+        assert!(text.is_class_expression_at(Position::new(2, 33)));
+        assert!(!text.is_class_expression_at(Position::new(2, 20)), "Base");
+        assert!(
+            !text.is_class_expression_at(Position::new(3, 23)),
+            "the object"
+        );
+    }
+
+    fn symbol(name: &str, kind: u64, range: [u32; 4], at: (u32, u32), children: Value) -> Value {
+        let end = (at.0, at.1 + name.chars().count() as u32);
+        json!({
+            "name": name, "kind": kind,
+            "range": {"start": {"line": range[0], "character": range[1]}, "end": {"line": range[2], "character": range[3]}},
+            "selectionRange": {"start": {"line": at.0, "character": at.1}, "end": {"line": end.0, "character": end.1}},
+            "children": children,
+        })
+    }
+
+    #[test]
+    fn nav8_a_member_stands_for_its_name_static_or_not_once_and_not_private() {
+        let text = Text::new(
+            "class Base {\n  static create() {}\n  create() {}\n  #secret = 1;\n  private hidden() {}\n  go(x: string): void;\n  go(x: number): void;\n  go(x: unknown) {}\n}\n"
+                .to_owned(),
+        );
+        let member = |name, line, at| symbol(name, 6, [line, 2, line, 20], (line, at), json!([]));
+        let answer = json!([symbol(
+            "Base",
+            CLASS,
+            [0, 0, 8, 1],
+            (0, 6),
+            json!([
+                member("create", 1, 9),
+                member("create", 2, 2),
+                member("#secret", 3, 2),
+                member("hidden", 4, 10),
+                member("go", 5, 2),
+                member("go", 6, 2),
+                member("go", 7, 2),
+            ])
+        )]);
+        let symbols = Symbols::of(&answer);
+        let line_of =
+            |index: Option<usize>| index.map(|index| symbols.all[index].selection.start.line);
+        assert_eq!(line_of(symbols.member(0, "create", true, &text)), Some(1));
+        assert_eq!(line_of(symbols.member(0, "create", false, &text)), Some(2));
+        assert_eq!(line_of(symbols.member(0, "#secret", false, &text)), None);
+        assert_eq!(line_of(symbols.member(0, "hidden", false, &text)), None);
+        // Of overloads the last signature, the one with the body.
+        assert_eq!(line_of(symbols.member(0, "go", false, &text)), Some(7));
+        let marked: Vec<u32> = symbols
+            .members(0)
+            .filter(|member| symbols.is_marked(0, *member, &text))
+            .map(|member| symbols.all[member].selection.start.line)
+            .collect();
+        assert_eq!(marked, [1, 2, 7]);
+    }
+
+    #[test]
+    fn nav8_the_server_names_a_class_expression_by_its_word_class_and_an_object_is_no_type() {
+        let text = Text::new(
+            "export class Base {}\nexport const Mixed = class extends Base {\n  run() {}\n};\nexport const literal: Shape = {\n  area() { return 1; },\n};\n"
+                .to_owned(),
+        );
+        let answer = json!([
+            symbol("Base", CLASS, [0, 0, 0, 20], (0, 13), json!([])),
+            symbol(
+                "Mixed",
+                13,
+                [1, 13, 3, 1],
+                (1, 13),
+                json!([symbol("run", 6, [2, 2, 2, 10], (2, 2), json!([]))])
+            ),
+            symbol(
+                "literal",
+                13,
+                [4, 13, 6, 1],
+                (4, 13),
+                json!([symbol("area", 6, [5, 2, 5, 22], (5, 2), json!([]))])
+            ),
+        ]);
+        let symbols = Symbols::of(&answer);
+        let name_of = |at: (u32, u32)| {
+            let index = symbols.type_at(Position::new(at.0, at.1), &text)?;
+            Some(symbols.all[index].name.clone())
+        };
+        assert_eq!(name_of((0, 13)).as_deref(), Some("Base"));
+        assert_eq!(name_of((1, 21)).as_deref(), Some("Mixed"), "the word class");
+        assert_eq!(name_of((1, 13)).as_deref(), Some("Mixed"), "the variable");
+        assert_eq!(name_of((4, 30)), None, "the object");
+        assert_eq!(name_of((4, 13)), None, "the variable of the object");
+        assert_eq!(name_of((2, 2)), None, "a member");
     }
 
     #[test]

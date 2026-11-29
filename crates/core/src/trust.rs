@@ -94,6 +94,11 @@ impl TrustedProjects {
                 "the application has no directory for its data",
             ));
         };
+        // Read, add, write: under the lock that the other processes take too, so neither loses a project
+        // the other one trusted (docs/decisions/0044).
+        let lock = file.with_extension("lock");
+        let held = crate::paths::lock_for_writing(&lock)
+            .map_err(|error| self.unwritable(&lock, &error.to_string()))?;
         let mut roots = self.read()?;
         let root = root.to_string_lossy().into_owned();
         if roots.contains(&root) {
@@ -105,16 +110,12 @@ impl TrustedProjects {
         table.insert(KEY.into(), toml::Value::Array(list));
         let text =
             toml::to_string(&table).map_err(|error| self.unwritable(file, &error.to_string()))?;
-        let write = || -> io::Result<()> {
-            if let Some(parent) = file.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            // Another program reads either the old file or the new one.
-            let partial = file.with_extension(format!("toml.{}", std::process::id()));
-            fs::write(&partial, format!("{HEADER}{text}"))?;
-            fs::rename(&partial, file)
-        };
-        write().map_err(|error| self.unwritable(file, &error.to_string()))
+        // Another program reads either the old file or the new one, also after a loss of power.
+        let partial = file.with_extension(format!("toml.{}", std::process::id()));
+        let text = format!("{HEADER}{text}");
+        let written = crate::paths::write_whole(file, &partial, text.as_bytes());
+        drop(held);
+        written.map_err(|error| self.unwritable(file, &error.to_string()))
     }
 
     fn read(&self) -> Result<Vec<String>, ApiError> {
@@ -252,5 +253,39 @@ mod tests {
         let homeless = TrustedProjects::new(None);
         assert!(!homeless.contains(app).unwrap());
         assert_eq!(homeless.add(app).unwrap_err().code, "trust.unwritable-file");
+    }
+
+    /// SEC-2, UI-8: writers of the list that do not share a lock of a process — two WebCyclone that trust a
+    /// project each at the same time — lose no project: the list is changed under a lock of the file
+    /// (docs/decisions/0044).
+    #[test]
+    fn sec2_ui8_writers_of_two_processes_lose_no_trusted_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("trusted-projects.toml");
+        let writers: Vec<_> = (0..8)
+            .map(|writer| {
+                let trusted = TrustedProjects::new(Some(file.clone()));
+                std::thread::spawn(move || {
+                    for n in 0..5 {
+                        trusted
+                            .add(Path::new(&format!("/work/{writer}-{n}")))
+                            .unwrap();
+                    }
+                })
+            })
+            .collect();
+        for writer in writers {
+            writer.join().unwrap();
+        }
+        let trusted = TrustedProjects::new(Some(file));
+        let listed = trusted.read().unwrap();
+        assert_eq!(listed.len(), 40, "{listed:?}");
+        let left: Vec<_> = std::fs::read_dir(dir.path()).unwrap().flatten().collect();
+        let names: Vec<_> = left.iter().map(|entry| entry.file_name()).collect();
+        assert_eq!(
+            names.len(),
+            2,
+            "the list and its lock, no partial file: {names:?}"
+        );
     }
 }

@@ -752,3 +752,353 @@ fn ui8_two_projects_download_the_same_file_once(cx: &mut TestAppContext) {
     let file = Path::new(&paths[0]).join("same.txt");
     assert_eq!(std::fs::read_to_string(file).unwrap(), CONTENT);
 }
+
+// The question before quitting or closing while other windows stay usable (docs/decisions/0044).
+
+/// The name of the directory of a project, as the lines of a question about several projects say it.
+fn project_name(profile: &Profile) -> String {
+    let name = profile.project().file_name().unwrap();
+    name.to_string_lossy().into_owned()
+}
+
+/// ED-5, UI-8: the question before quitting is open in one window, and the user changes a document in
+/// another window meanwhile; "Save All" writes that change too before the application quits.
+#[gpui_kit::test]
+fn ed5_ui8_save_all_writes_what_another_window_changed_while_the_question_was_open(
+    cx: &mut TestAppContext,
+) {
+    let a = Profile::new();
+    let b = a.of_the_same_user();
+    std::fs::write(a.settings(), "[editor]\nautosave = false\n").unwrap();
+    let in_a = a.start(cx);
+    let in_b = b.open_in(&in_a);
+    in_a.open_file(FILE);
+    in_a.type_text("// a\n");
+    in_a.app.runner.run(QUIT, &in_a.context());
+    in_a.settle();
+    assert_eq!(
+        in_a.quit_question(),
+        Some(format!("{}: {FILE}", project_name(&a)))
+    );
+    // Meanwhile, in the other window.
+    in_b.open_file(OTHER_FILE);
+    in_b.type_text("// b\n");
+    in_a.press_button(SAVE_AND_QUIT_ID);
+    assert_eq!(in_a.quits.get(), 1);
+    assert_eq!(in_a.file_on_disk(FILE).as_deref(), Some("// a\nlet a;\n"));
+    assert_eq!(
+        in_b.file_on_disk(OTHER_FILE).as_deref(),
+        Some("// b\nlet o;\n"),
+        "the change made while the question was open is written too"
+    );
+}
+
+/// ED-5, UI-8: after "Do Not Save", a document that changed in another window since the question is asked
+/// about in a new question; the one that was listed is not.
+#[gpui_kit::test]
+fn ed5_ui8_do_not_save_asks_about_what_another_window_changed_since_the_question(
+    cx: &mut TestAppContext,
+) {
+    let a = Profile::new();
+    let b = a.of_the_same_user();
+    std::fs::write(a.settings(), "[editor]\nautosave = false\n").unwrap();
+    let in_a = a.start(cx);
+    let in_b = b.open_in(&in_a);
+    in_a.open_file(FILE);
+    in_a.type_text("// a\n");
+    in_a.app.runner.run(QUIT, &in_a.context());
+    in_a.settle();
+    in_b.open_file(OTHER_FILE);
+    in_b.type_text("// b\n");
+    in_a.press_button(QUIT_WITHOUT_SAVING_ID);
+    assert_eq!(in_a.quits.get(), 0, "asks about the new change first");
+    assert_eq!(
+        in_a.quit_question(),
+        Some(format!("{}: {OTHER_FILE}", project_name(&b))),
+        "only the document that was not asked about"
+    );
+    in_a.press_button(QUIT_WITHOUT_SAVING_ID);
+    assert_eq!(in_a.quits.get(), 1);
+    assert_eq!(in_a.file_on_disk(FILE).as_deref(), Some("let a;\n"));
+    assert_eq!(in_b.file_on_disk(OTHER_FILE).as_deref(), Some("let o;\n"));
+}
+
+/// ED-5, UI-8: with the autosave of the settings by default, the question is about a document whose file
+/// changed on the disk; what the user typed in another window meanwhile is written before the application
+/// quits, whatever the answer but "Cancel".
+#[gpui_kit::test]
+fn ed5_ui8_with_autosave_a_change_of_another_window_is_written_before_quitting(
+    cx: &mut TestAppContext,
+) {
+    for answer in [SAVE_AND_QUIT_ID, QUIT_WITHOUT_SAVING_ID] {
+        let a = Profile::new();
+        let b = a.of_the_same_user();
+        let in_a = a.start(cx);
+        let in_b = b.open_in(&in_a);
+        in_a.open_file(FILE);
+        in_a.type_text("// a\n");
+        in_a.write(FILE, "let theirs;\n");
+        in_a.app.runner.run(QUIT, &in_a.context());
+        in_a.settle();
+        let asked = in_a.quit_question().expect("the conflict is asked about");
+        assert!(asked.contains(FILE), "{asked}");
+        in_b.open_file(OTHER_FILE);
+        in_b.type_text("// b\n");
+        in_a.press_button(answer);
+        assert_eq!(in_a.quits.get(), 1, "{answer}");
+        assert_eq!(
+            in_b.file_on_disk(OTHER_FILE).as_deref(),
+            Some("// b\nlet o;\n"),
+            "{answer}: written before quitting"
+        );
+        drop((in_a, in_b));
+    }
+}
+
+/// UI-8: Cmd+Q in one window while another one asks before its project closes is not dropped: the
+/// question about one project gives way to the question about every project.
+#[gpui_kit::test]
+fn ui8_quitting_while_another_window_asks_before_closing_asks_about_everything(
+    cx: &mut TestAppContext,
+) {
+    let a = Profile::new();
+    let b = a.of_the_same_user();
+    std::fs::write(a.settings(), "[editor]\nautosave = false\n").unwrap();
+    let in_a = a.start(cx);
+    let in_b = b.open_in(&in_a);
+    in_a.open_file(FILE);
+    in_a.type_text("// a\n");
+    in_b.open_file(OTHER_FILE);
+    in_b.type_text("// b\n");
+    assert!(!in_a.close_window(), "asks first");
+    in_a.settle();
+    assert_eq!(in_a.quit_question().as_deref(), Some(FILE));
+    in_b.app.runner.run(QUIT, &in_b.context());
+    in_b.settle();
+    assert_eq!(in_a.quit_question(), None, "the narrower question gave way");
+    assert_eq!(
+        in_b.quit_question(),
+        Some(format!(
+            "{}: {FILE}\n{}: {OTHER_FILE}",
+            project_name(&a),
+            project_name(&b)
+        ))
+    );
+    in_b.press_button(SAVE_AND_QUIT_ID);
+    assert_eq!(in_b.quits.get(), 1);
+    assert_eq!(in_a.file_on_disk(FILE).as_deref(), Some("// a\nlet a;\n"));
+    assert_eq!(
+        in_b.file_on_disk(OTHER_FILE).as_deref(),
+        Some("// b\nlet o;\n")
+    );
+}
+
+/// UI-8: the close button of a window while the question before quitting is open in another one brings
+/// that question to the front; nothing else happens.
+#[gpui_kit::test]
+fn ui8_closing_while_the_question_before_quitting_is_open_brings_it_to_the_front(
+    cx: &mut TestAppContext,
+) {
+    let a = Profile::new();
+    let b = a.of_the_same_user();
+    std::fs::write(a.settings(), "[editor]\nautosave = false\n").unwrap();
+    let in_a = a.start(cx);
+    let in_b = b.open_in(&in_a);
+    in_a.open_file(FILE);
+    in_a.type_text("// a\n");
+    in_a.app.runner.run(QUIT, &in_a.context());
+    in_a.settle();
+    assert!(in_a.quit_question().is_some());
+    in_b.update(|window, _| window.activate_window());
+    in_b.settle();
+    assert!(!in_b.close_window(), "the window stays");
+    in_b.settle();
+    let active = in_b.cx.borrow().read(|cx| cx.active_window());
+    assert_eq!(
+        active,
+        Some(in_a.app.window),
+        "the question comes to the front"
+    );
+    assert_eq!(in_b.quit_question(), None, "no second question");
+    assert!(in_b.is_open());
+    assert_eq!(in_a.quits.get(), 0);
+    assert!(in_a.quit_question().is_some(), "the question is still open");
+}
+
+/// ED-5: two quits in a row write first and quit once; a quit while a document is written waits for it.
+#[gpui_kit::test]
+fn ed5_two_quits_in_a_row_and_a_quit_while_writing_quit_once_after_the_writes(
+    cx: &mut TestAppContext,
+) {
+    let a = Profile::new();
+    let in_a = a.start(cx);
+    in_a.open_file(FILE);
+    in_a.type_text("// a\n");
+    in_a.app
+        .runner
+        .run(webcyclone_editor::SAVE, &in_a.context());
+    in_a.app.runner.run(QUIT, &in_a.context());
+    in_a.app.runner.run(QUIT, &in_a.context());
+    in_a.settle();
+    assert_eq!(in_a.quits.get(), 1, "quits once");
+    assert_eq!(
+        in_a.file_at_quit.borrow().as_deref(),
+        Some("// a\nlet a;\n"),
+        "written before quitting"
+    );
+}
+
+/// The first download is never done: it waits until it is cancelled, having written a part of the file.
+/// The next one writes the file.
+struct StopsTheFirstTime {
+    fetched: AtomicUsize,
+}
+
+impl Fetch for StopsTheFirstTime {
+    fn fetch(&self, _: &str, file: &Path, cancelled: &dyn Fn() -> bool) -> Result<(), String> {
+        if self.fetched.fetch_add(1, Ordering::SeqCst) > 0 {
+            return std::fs::write(file, CONTENT).map_err(|error| error.to_string());
+        }
+        std::fs::write(file, "a part of the").map_err(|error| error.to_string())?;
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !cancelled() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        Err("cancelled".into())
+    }
+}
+
+/// UI-8, SEC-3: a project closes while it downloads the file of a plugin, and another project asks for the
+/// same file: what the closed one wrote neither stops nor spoils it, and nothing of it is left behind
+/// (docs/decisions/0044).
+#[gpui_kit::test]
+fn ui8_a_download_of_a_project_that_closes_spoils_nothing_of_another_one(cx: &mut TestAppContext) {
+    let a = Profile::new();
+    let b = a.of_the_same_user();
+    let stops = Arc::new(StopsTheFirstTime {
+        fetched: AtomicUsize::new(0),
+    });
+    let startup = |profile: &Rc<Profile>| Startup {
+        register_plugins: with_a_download,
+        fetch: stops.clone(),
+        ..profile.startup()
+    };
+    let in_a = a.start_with(startup(&a), cx);
+    let in_b = b.open_with_in(startup(&b), &in_a);
+    in_a.cx.borrow().executor().allow_parking();
+    let downloads = a.startup().paths.unwrap().downloads();
+    let of_a = in_a.app.downloads.clone();
+    let downloading = in_a
+        .cx
+        .borrow()
+        .executor()
+        .spawn(async move { of_a.fetch(DOWNLOAD.into()).await });
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while stops.fetched.load(Ordering::SeqCst) == 0 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+        in_a.settle();
+    }
+    assert_eq!(stops.fetched.load(Ordering::SeqCst), 1, "A downloads");
+    // A closes: what it runs is dropped, as its runtime drops it.
+    drop(downloading);
+    assert!(!in_a.close_window(), "asks first, or closes later");
+    in_a.settle();
+
+    let of_b = in_b.app.downloads.clone();
+    let path = Arc::new(Mutex::new(None));
+    let got = path.clone();
+    std::thread::spawn(move || *got.lock().unwrap() = Some(wait(of_b.fetch(DOWNLOAD.into()))));
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while path.lock().unwrap().is_none() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+        in_b.settle();
+    }
+    let path = path
+        .lock()
+        .unwrap()
+        .take()
+        .expect("B gets an answer")
+        .unwrap();
+    let file = Path::new(&path).join("same.txt");
+    assert_eq!(std::fs::read_to_string(file).unwrap(), CONTENT);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let left = || {
+        let entries = std::fs::read_dir(&downloads).unwrap().flatten();
+        let names = entries.map(|entry| entry.file_name().to_string_lossy().into_owned());
+        names
+            .filter(|name| name.starts_with(".partial"))
+            .collect::<Vec<_>>()
+    };
+    while !left().is_empty() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(left(), [""; 0], "nothing of the download of A is left");
+}
+
+/// UI-8, ED-5: a project inside another one (B is a directory of A) has the same file open in both: what
+/// one saves the other reads, and a change of the other is never written over without a word — it is a
+/// conflict, and quitting asks about it (docs/decisions/0044).
+#[gpui_kit::test]
+fn ui8_ed5_a_file_of_a_project_inside_another_one_is_never_written_over_silently(
+    cx: &mut TestAppContext,
+) {
+    let a = Profile::new();
+    std::fs::write(a.settings(), "[editor]\nautosave = false\n").unwrap();
+    let inner = a.project().join("sub");
+    std::fs::create_dir_all(&inner).unwrap();
+    let file = inner.join("f.ts");
+    std::fs::write(&file, "let f;\n").unwrap();
+    let in_a = a.start(cx);
+    let in_b = a.open_with_in(
+        Startup {
+            project: inner.clone(),
+            ..a.startup()
+        },
+        &in_a,
+    );
+    in_a.open_file("sub/f.ts");
+    in_b.open_file("f.ts");
+    let text_in_b = || {
+        let documents = in_b.documents();
+        let (_, text, modified, conflict) = documents
+            .into_iter()
+            .find(|(name, ..)| name == "f.ts")
+            .expect("open in B");
+        (text, modified, conflict)
+    };
+
+    // A saves: B, without changes of its own, reads what A wrote.
+    in_a.type_text("// a\n");
+    in_a.app
+        .runner
+        .run(webcyclone_editor::SAVE, &in_a.context());
+    in_a.settle();
+    in_b.app.watcher.saw(&file, false);
+    in_b.settle();
+    assert_eq!(text_in_b(), ("// a\nlet f;\n".to_owned(), false, false));
+
+    // B changes it, A saves again: B keeps its change and is told that the file changed.
+    in_b.type_text("// b\n");
+    in_a.type_text("// a2\n");
+    in_a.app
+        .runner
+        .run(webcyclone_editor::SAVE, &in_a.context());
+    in_a.settle();
+    in_b.app.watcher.saw(&file, false);
+    in_b.settle();
+    let (text, modified, conflict) = text_in_b();
+    assert!(text.starts_with("// b\n"), "{text:?}");
+    assert!(modified && conflict, "a conflict, not a silent write over");
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        "// a\n// a2\nlet f;\n",
+        "what A saved"
+    );
+    in_a.app.runner.run(QUIT, &in_a.context());
+    in_a.settle();
+    let asked = in_a.quit_question().expect("quitting asks");
+    assert!(
+        asked.contains("f.ts (the file changed on the disk)"),
+        "{asked}"
+    );
+}

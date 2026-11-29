@@ -257,6 +257,8 @@ pub fn launch_any(
                 Restored::Nothing => {
                     crate::open_without_project(cx);
                 }
+                // The projects of the last run wait: none could be looked at in time (AR-4).
+                Restored::Waits => {}
             }
             session::tell_untold(cx);
             cx.activate(true);
@@ -663,28 +665,26 @@ fn check_project(
 }
 
 fn project_error(root: &Path, error: &io::Error) -> ApiError {
+    let reason = error.to_string();
     let (code, message) = match error.kind() {
-        io::ErrorKind::NotFound => (
-            ErrorCode::ProjectNotFound,
-            "there is no such directory".to_owned(),
-        ),
+        io::ErrorKind::NotFound => (ErrorCode::ProjectNotFound, t!("project.not_found")),
         io::ErrorKind::NotADirectory => (
             ErrorCode::ProjectNotADirectory,
-            "it is not a directory".to_owned(),
+            t!("project.not_a_directory"),
         ),
         io::ErrorKind::PermissionDenied => (
             ErrorCode::ProjectAccessDenied,
-            format!("the system does not let the application read it: {error}"),
+            t!("project.access_denied", reason = reason),
         ),
         _ => (
             ErrorCode::ProjectUnreadable,
-            format!("the system cannot read it: {error}"),
+            t!("project.unreadable", reason = reason),
         ),
     };
     code.error(
-        format!("project {}", root.display()),
+        t!("project.place", path = root.display().to_string()),
         message,
-        "a directory that can be read",
-        "start the application with the path of a directory that you may read",
+        t!("project.expected"),
+        t!("project.fix"),
     )
 }
