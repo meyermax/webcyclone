@@ -132,7 +132,8 @@ pub struct Shown {
     pub tooltip: SharedString,
 }
 
-/// What a mark of the last frame was drawn as: its line of the editor and its place in the window.
+/// What a mark of the last frame was drawn as: its line of the editor and its place in the window, the
+/// square its picture is in the middle of.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Drawn {
     pub row: usize,
@@ -609,12 +610,11 @@ impl Element for MarksElement {
                 continue;
             };
             taken.push((row, column));
-            let origin = point(left + SLOT * column as f32, line.origin.y);
-            placed.push((
-                mark.clone(),
-                row,
-                Bounds::new(origin, size(SLOT, line_height)),
-            ));
+            // In the middle of the line, as the editor puts its folding mark: on a line with the number and
+            // the text whatever the size of the font and the height of the line.
+            let top = line.origin.y + (line_height - SLOT) / 2.;
+            let origin = point(left + SLOT * column as f32, top);
+            placed.push((mark.clone(), row, Bounds::new(origin, size(SLOT, SLOT))));
         }
         let tooltip = marks.tooltip.clone();
         if scrolled {

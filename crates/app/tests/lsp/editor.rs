@@ -366,10 +366,18 @@ fn nav2_the_details_of_an_older_text_do_not_go_in(cx: &mut TestAppContext) {
         )],
     });
     running.type_text("п");
+    let assist = running.assist(FILE);
+    let current =
+        |running: &Running| running.read(|cx| assist.read(cx).chosen_details_are_current(cx));
+    assert!(current(&running));
     fake.take_log();
     fake.hangs.store(true, Ordering::SeqCst);
     running.type_text("р");
     assert_eq!(fake.take_log(), ["resolve data of приветствовать v3"]);
+    // The details of the text before are still next to the list, but they do not go in.
+    let detail = running.read(|cx| assist.read(cx).chosen_detail());
+    assert_eq!(detail.as_deref(), Some("Add import from \"./a\""));
+    assert!(!current(&running));
     running.press("enter");
     assert_eq!(running.text(FILE), format!("{TEXT}приветствовать"));
     assert_eq!(fake.take_log(), ["cancelled resolve"]);

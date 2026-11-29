@@ -512,6 +512,20 @@ impl Assist {
         details.detail.clone()
     }
 
+    /// Whether the details of the chosen item are about the text as it is now: only then Enter and Tab put
+    /// in what they add, its import. After a key the item is asked about again, and until the answer comes
+    /// the details of the text before stay next to the list ([`Self::chosen_detail`]).
+    pub fn chosen_details_are_current(&self, cx: &App) -> bool {
+        let Some((_, record)) = self.record(cx) else {
+            return false;
+        };
+        let list = self.list.as_ref();
+        let details = list
+            .and_then(|list| list.chosen())
+            .and_then(|item| item.details.as_ref());
+        details.is_some_and(|(version, _)| *version == record.version)
+    }
+
     /// The label of the signature shown and the part of it that is the active parameter, in bytes.
     pub fn signature(&self) -> Option<(String, Option<Offsets<usize>>)> {
         let help = self.signature.as_ref()?;
@@ -883,14 +897,10 @@ impl Assist {
         if self.list.is_none() {
             return false;
         }
-        let Some((document, record)) = self.record(cx) else {
+        let Some((document, _)) = self.record(cx) else {
             return false;
         };
-        let list = self.list.as_ref();
-        let details = list
-            .and_then(|list| list.chosen())
-            .and_then(|item| item.details.as_ref());
-        let ready = details.is_some_and(|(version, _)| *version == record.version);
+        let ready = self.chosen_details_are_current(cx);
         self.apply(replace, ready, &document, window, cx);
         true
     }
