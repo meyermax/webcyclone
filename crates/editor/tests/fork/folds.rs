@@ -188,7 +188,8 @@ async fn ed4_a_keystroke_does_not_walk_a_large_document(cx: &mut TestAppContext)
 }
 
 /// A large document that is folded whole: every reading of it looked for every fold among all the
-/// candidates.
+/// candidates. Read folded and unfolded in turns, so that both are measured as busy as the machine is
+/// (docs/plans/stage-2a/report-step-4-flaky-2.md); the shortest of each.
 #[gpui_kit::test]
 async fn ed4_the_folds_of_a_large_document_are_kept_without_a_stall(cx: &mut TestAppContext) {
     let block = "function f() {\n  a();\n  b();\n}\n";
@@ -196,16 +197,20 @@ async fn ed4_the_folds_of_a_large_document_are_kept_without_a_stall(cx: &mut Tes
     let candidates = folds(&probe, cx);
     assert_eq!(candidates.len(), 5_000);
     let read = |cx: &mut TestAppContext| {
-        shortest(5, || {
-            let candidates = candidates.clone();
-            probe.edit(cx, |editor, _, cx| {
-                editor.apply_highlighter_fold_candidates(candidates, cx);
-            });
-        })
+        let candidates = candidates.clone();
+        let began = Instant::now();
+        probe.edit(cx, |editor, _, cx| {
+            editor.apply_highlighter_fold_candidates(candidates, cx);
+        });
+        began.elapsed()
     };
-    let unfolded = read(cx);
-    probe.edit(cx, |editor, _, cx| editor.fold_all(cx));
-    let folded = read(cx);
+    let (mut unfolded, mut folded) = (Duration::MAX, Duration::MAX);
+    for _ in 0..9 {
+        probe.edit(cx, |editor, _, cx| editor.unfold_all(cx));
+        unfolded = unfolded.min(read(cx));
+        probe.edit(cx, |editor, _, cx| editor.fold_all(cx));
+        folded = folded.min(read(cx));
+    }
     assert!(
         folded < unfolded * 3 + Duration::from_millis(2),
         "{folded:?} with every candidate folded, {unfolded:?} without"

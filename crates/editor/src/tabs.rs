@@ -6,7 +6,7 @@ use std::{
     collections::{HashMap, HashSet},
     ops::Range as Offsets,
     rc::Rc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use gpui_kit::{
@@ -99,8 +99,16 @@ pub struct EditorTabs {
     status_counted: Cell<usize>,
     /// The scroll of the tabs opened again from the last run, until they are drawn (REL-3).
     reopened: reopen::Reopened,
+    /// The files the watcher said were created in the last [`RENAME_WINDOW`]: a rename may come in two goes
+    /// of the watcher, the new name before or after the old one (ED-5).
+    created: Vec<(Instant, String, FileId)>,
     _window: Subscription,
 }
+
+/// How long a file that was created may be the new name of a document whose file went. The two halves of a
+/// rename come in goes of the watcher next to each other, 50 ms apart; numbers of files may be used again
+/// by the system later, so not for long.
+const RENAME_WINDOW: Duration = Duration::from_secs(2);
 
 /// What the place of the caret and the selected characters depend on. Every edit of a document gives it a
 /// new version; the length and the selections tell also what the editor holds before the document has
@@ -200,6 +208,7 @@ impl EditorTabs {
                 status: RefCell::default(),
                 status_counted: Cell::default(),
                 reopened: reopen::Reopened::default(),
+                created: Vec::new(),
                 _window: activation,
             }
         });
@@ -794,7 +803,7 @@ impl EditorTabs {
         if window.is_window_active() {
             // Files outside of the project are not watched, and a watcher may miss something.
             for document in documents {
-                self.check(document, Vec::new(), window, cx);
+                self.check(document, window, cx);
             }
         } else {
             self.autosave(&documents, cx);
@@ -851,54 +860,63 @@ impl EditorTabs {
             .iter()
             .map(|file| file.path.as_str())
             .collect();
+        let now = cx.background_executor().now();
+        let new = changes
+            .files
+            .iter()
+            .filter(|file| file.kind == ChangeKind::Created);
+        let new = new.filter_map(|file| Some((now, file.path.clone(), file.id?)));
+        self.created.extend(new);
+        let created = self.created_lately(cx).into_iter();
+        let created_ids: HashSet<FileId> = created.map(|(_, id)| id).collect();
         let documents: Vec<_> = self.by_name.values().cloned().collect();
         let touched: Vec<_> = documents
             .into_iter()
             .filter(|document| {
-                let name = document.read(cx).name();
+                let document = document.read(cx);
+                let name = document.name();
                 let is_in = |directory: &String| {
                     directory.is_empty() || name.starts_with(&format!("{directory}/"))
                 };
-                changes.everything || changed.contains(name) || changes.rescan.iter().any(is_in)
+                // Its file went in an earlier go and is there under another name now.
+                let is_back = document.is_deleted()
+                    && document
+                        .on_disk()
+                        .file_id()
+                        .is_some_and(|id| created_ids.contains(&id));
+                changes.everything
+                    || changed.contains(name)
+                    || changes.rescan.iter().any(is_in)
+                    || is_back
             })
             .collect();
         if touched.is_empty() {
             return;
         }
-        let created: Vec<(String, Option<FileId>)> = changes
-            .files
-            .iter()
-            .filter(|file| file.kind == ChangeKind::Created && file.id.is_some())
-            .map(|file| (file.path.clone(), file.id))
-            .collect();
         for document in touched {
-            self.check(document, created.clone(), window, cx);
+            self.check(document, window, cx);
         }
     }
 
+    /// The files created in the last [`RENAME_WINDOW`], the older ones forgotten.
+    fn created_lately(&mut self, cx: &App) -> Vec<(String, FileId)> {
+        let now = cx.background_executor().now();
+        self.created
+            .retain(|(at, _, _)| now.saturating_duration_since(*at) < RENAME_WINDOW);
+        let created = self.created.iter();
+        created.map(|(_, name, id)| (name.clone(), *id)).collect()
+    }
+
     /// Looks at the file of a document in the background.
-    fn check(
-        &mut self,
-        document: Entity<Document>,
-        created: Vec<(String, Option<FileId>)>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn check(&mut self, document: Entity<Document>, window: &mut Window, cx: &mut Context<Self>) {
         let question = {
             let state = document.read(cx);
-            let on_disk = state.on_disk();
-            let id = match on_disk {
-                OnDisk::File { stamp, .. } => stamp.id,
-                OnDisk::Deleted => None,
-            };
             Question {
                 name: state.name().to_owned(),
                 file: state.file().clone(),
                 version: state.version(),
                 text: state.text().clone(),
-                on_disk,
-                id,
-                created,
+                on_disk: state.on_disk(),
             }
         };
         let asked = question.version;
@@ -926,12 +944,22 @@ impl EditorTabs {
         match news {
             News::Same => {}
             News::Stamp(stamp) => document.update(cx, |document, cx| document.set_stamp(stamp, cx)),
-            News::Deleted => {
-                if !document.read(cx).is_deleted() {
-                    document.update(cx, |document, cx| document.set_deleted(cx));
+            // Deleted, or renamed: the file it is or was created lately under another name, in the same go of
+            // the watcher or in one before or after it, as long as the answer was on its way (ED-5).
+            News::Missing => {
+                let id = document.read(cx).on_disk().file_id();
+                let created = self.created_lately(cx).into_iter().rev();
+                let mut created = created.filter(|(name, created)| {
+                    id == Some(*created) && !self.by_name.contains_key(name)
+                });
+                match created.next() {
+                    Some((name, _)) => self.found_again(document, name, window, cx),
+                    None if !document.read(cx).is_deleted() => {
+                        document.update(cx, |document, cx| document.set_deleted(cx));
+                    }
+                    None => {}
                 }
             }
-            News::Renamed(name) => self.rename(&document, name, cx),
             News::Changed { read, edits } => {
                 let state = document.read(cx);
                 if state.is_saving() {
@@ -941,7 +969,7 @@ impl EditorTabs {
                     let conflict = Conflict::Changed(read);
                     document.update(cx, |document, cx| document.set_conflict(conflict, cx));
                 } else if state.version() != asked {
-                    self.check(document, Vec::new(), window, cx);
+                    self.check(document, window, cx);
                 } else {
                     self.reload(&document, read, edits, window, cx);
                 }
@@ -967,7 +995,7 @@ impl EditorTabs {
         cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(AFTER_SAVING).await;
             let _ = this.update_in(cx, |this, window, cx| {
-                this.check(document, Vec::new(), window, cx);
+                this.check(document, window, cx);
             });
         })
         .detach();
@@ -993,6 +1021,19 @@ impl EditorTabs {
     }
 
     /// The file of a document has another name on the disk: plugins hear that it was closed and opened.
+    /// The file of a document that went is there under another name: renamed, and what the file has now is
+    /// looked at.
+    fn found_again(
+        &mut self,
+        document: Entity<Document>,
+        name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.rename(&document, name, cx);
+        self.check(document, window, cx);
+    }
+
     fn rename(&mut self, document: &Entity<Document>, name: String, cx: &mut Context<Self>) {
         let Ok(file) = self.services.paths.absolute(&name) else {
             return;

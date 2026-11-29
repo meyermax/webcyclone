@@ -5,7 +5,7 @@ use std::{ops::Range as Offsets, path::PathBuf, time::Duration};
 
 use gpui_kit::component::input::Rope;
 use similar::{DiffTag, TextDiff};
-use webcyclone_core::documents::{FileId, Now, ReadFile, Unreadable, disk};
+use webcyclone_core::documents::{Now, ReadFile, Unreadable, disk};
 
 use crate::document::OnDisk;
 
@@ -19,9 +19,6 @@ pub(crate) struct Question {
     pub version: u32,
     pub text: Rope,
     pub on_disk: OnDisk,
-    pub id: Option<FileId>,
-    /// What appeared on the disk at the same time, with the ids: a file renamed is one of them.
-    pub created: Vec<(String, Option<FileId>)>,
 }
 
 pub(crate) enum News {
@@ -36,8 +33,8 @@ pub(crate) enum News {
     },
     /// The file cannot be read as a text any more: it is its own state, not the same file.
     NotText(Unreadable),
-    Deleted,
-    Renamed(String),
+    /// Not there: deleted, or renamed — the main thread knows by the files created lately.
+    Missing,
 }
 
 /// Reads the disk: not for the main thread.
@@ -50,17 +47,7 @@ pub(crate) fn find_out(question: &Question) -> News {
             News::Changed { read, edits }
         }
         Now::NotText(unreadable) => News::NotText(unreadable),
-        Now::Missing => {
-            let id = question.id;
-            let renamed = question
-                .created
-                .iter()
-                .find(|(_, created)| id.is_some() && *created == id);
-            match renamed {
-                Some((name, _)) => News::Renamed(name.clone()),
-                None => News::Deleted,
-            }
-        }
+        Now::Missing => News::Missing,
     }
 }
 
