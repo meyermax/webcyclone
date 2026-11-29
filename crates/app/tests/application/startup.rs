@@ -132,6 +132,12 @@ fn ar1_the_application_starts_without_built_in_plugins(cx: &mut TestAppContext) 
         "Stretch Tool Window",
         "Structure",
         "Trust Project",
+        // The projects (UI-8, step 2 of stage 2a).
+        "Open Project…",
+        "Recent Projects",
+        "Close Project",
+        "Next Project",
+        "Previous Project",
         "Go to Previous Split",
         "Hide Active Tool Window",
         "Hide All Tool Windows",

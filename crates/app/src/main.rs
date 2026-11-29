@@ -1,7 +1,7 @@
 use std::process::ExitCode;
 
 use webcyclone_app::{
-    Milestone, Reports, Startup,
+    Milestone, Reports,
     cli::{self, Parsed},
 };
 
@@ -15,7 +15,7 @@ fn main() -> ExitCode {
             if reports.startup || reports.benchmark.is_some() {
                 Milestone::Main.print();
             }
-            webcyclone_app::run(Startup::new(options.project), reports);
+            webcyclone_app::run(options.project, reports);
         }
         Ok(Parsed::Help) => println!("{}", cli::help()),
         Ok(Parsed::Version) => println!("{}", cli::version()),

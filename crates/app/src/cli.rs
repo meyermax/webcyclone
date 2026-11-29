@@ -8,8 +8,8 @@ use crate::benchmark::Scenario;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Options {
-    /// The project directory, as given or the current directory.
-    pub project: PathBuf,
+    /// The project directory, as given; without one the window without a project opens (UI-8).
+    pub project: Option<PathBuf>,
     /// Print how far the startup is, see [`crate::Milestone`].
     pub report_startup: bool,
     /// What to measure, see [`crate::Measurement`]. Reports the startup too.
@@ -69,6 +69,8 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Parsed, ParseEr
                 benchmark = Some(parsed.map_err(unknown)?);
                 continue;
             }
+            // What older systems of macOS give an application they start: not ours (UI-8).
+            serial if serial.starts_with("-psn_") => continue,
             option if option.starts_with('-') => {
                 return Err(ParseError::UnknownOption(option.to_owned()));
             }
@@ -82,7 +84,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Parsed, ParseEr
         });
     }
 
-    let project = positional.pop().unwrap_or_else(|| PathBuf::from("."));
+    let project = positional.pop();
     Ok(Parsed::Run(Options {
         project,
         report_startup,
@@ -115,15 +117,21 @@ mod tests {
 
     fn run(project: &str) -> Result<Parsed, ParseError> {
         Ok(Parsed::Run(Options {
-            project: PathBuf::from(project),
+            project: Some(PathBuf::from(project)),
             report_startup: false,
             benchmark: None,
         }))
     }
 
+    /// UI-8: without a directory there is no project, not the current directory.
     #[test]
-    fn cli_opens_the_given_directory_or_the_current_one() {
-        assert_eq!(parse_strs(&[]), run("."));
+    fn ui8_cli_opens_the_given_directory_or_none() {
+        let none = Ok(Parsed::Run(Options {
+            project: None,
+            report_startup: false,
+            benchmark: None,
+        }));
+        assert_eq!(parse_strs(&[]), none);
         assert_eq!(parse_strs(&["/work/app"]), run("/work/app"));
         assert_eq!(parse_strs(&["работа/проект 1"]), run("работа/проект 1"));
     }
@@ -137,7 +145,7 @@ mod tests {
         assert_eq!(
             parse([dir.clone()]),
             Ok(Parsed::Run(Options {
-                project: PathBuf::from(dir),
+                project: Some(PathBuf::from(dir)),
                 report_startup: false,
                 benchmark: None,
             }))
@@ -151,7 +159,7 @@ mod tests {
             &["/work/app", "--report-startup"],
         ] {
             let expected = Options {
-                project: PathBuf::from("/work/app"),
+                project: Some(PathBuf::from("/work/app")),
                 report_startup: true,
                 benchmark: None,
             };
@@ -187,7 +195,7 @@ mod tests {
                 ["/work/app", "--benchmark", argument],
             ] {
                 let expected = Options {
-                    project: PathBuf::from("/work/app"),
+                    project: Some(PathBuf::from("/work/app")),
                     report_startup: false,
                     benchmark: Some(scenario.clone()),
                 };
@@ -215,6 +223,14 @@ mod tests {
         }
         let error = ParseError::UnknownScenario(String::new());
         assert_eq!(parse_strs(&["/work/app", "--benchmark"]), Err(error));
+    }
+
+    /// UI-8: the executable of the bundle is the binary: a number of the process that the system may add is
+    /// not an option.
+    #[test]
+    fn ui8_cli_ignores_the_serial_number_of_the_process_of_macos() {
+        assert_eq!(parse_strs(&["-psn_0_12345"]), parse_strs(&[]));
+        assert_eq!(parse_strs(&["-psn_0_1", "/work/app"]), run("/work/app"));
     }
 
     #[test]

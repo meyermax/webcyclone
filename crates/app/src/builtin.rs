@@ -31,6 +31,20 @@ pub fn register_builtin_plugins(registry: &Registry, host: &Host) -> Vec<ApiErro
     )
 }
 
+/// The themes of the built-in plugins, for the window without a project (UI-8): there is no project to give
+/// the plugins, so only what needs none of it, the themes, is there.
+pub(crate) fn register_themes(registry: &Registry) -> Vec<ApiError> {
+    register(registry, THEMES.iter().copied())
+}
+
+/// The name of a plugin and its function that gives its themes alone.
+type Themes = (&'static str, fn() -> Plugin);
+
+const THEMES: &[Themes] = &[
+    #[cfg(feature = "builtin-themes")]
+    ("themes", webcyclone_builtin_themes::themes),
+];
+
 fn register<F: FnOnce() -> Plugin>(
     registry: &Registry,
     plugins: impl Iterator<Item = (&'static str, F)>,

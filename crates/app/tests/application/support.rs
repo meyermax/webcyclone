@@ -16,7 +16,9 @@ use gpui_kit::{
     test::{ElementSnapshot, TestEventExt as _, TestWindowExt as _},
 };
 use tempfile::TempDir;
-use webcyclone_app::{Application, Opened, Startup, open_project, start};
+use webcyclone_app::{
+    Application, Opened, RecentProjects, Startup, open_project, start, welcome_window,
+};
 use webcyclone_core::{
     ContextKeys, Keys, Paths, TrustLevel,
     api::{
@@ -31,7 +33,9 @@ use webcyclone_core::{
         values::Value,
     },
 };
-use webcyclone_editor::{CLOSE_QUESTION_ID, EditorTab, QUIT_QUESTION_ID, TabState};
+use webcyclone_editor::{
+    CLOSE_QUESTION_ID, EditorTab, QUIT_QUESTION_ID, QUIT_QUESTION_TITLE_ID, TabState,
+};
 use webcyclone_ui::{
     ACTION_SHORTCUT_ID, FIND_ACTION, FIND_ACTION_ID, MESSAGE_ID,
     commands::context_keys,
@@ -255,6 +259,13 @@ impl Profile {
         Paths::new(self.config.path()).keymap()
     }
 
+    /// The list of recent projects of the user (UI-8).
+    pub fn recent_file(&self) -> PathBuf {
+        Paths::new(self.config.path())
+            .data_dir()
+            .join("recent-projects.toml")
+    }
+
     pub fn startup(&self) -> Startup {
         let opened = self.opened.clone();
         Startup {
@@ -337,6 +348,28 @@ impl Profile {
     }
 }
 
+impl Profile {
+    /// The project of this profile that the application opened itself — by a command, from Recent Projects,
+    /// by the system (UI-8) — as one more project of the application of `running`.
+    pub fn opened_by_the_application(
+        self: &Rc<Self>,
+        app: Application,
+        running: &Running,
+    ) -> Running {
+        let other = Running {
+            app,
+            quits: running.quits.clone(),
+            file_at_quit: running.file_at_quit.clone(),
+            cx: RefCell::new(running.cx.borrow().clone()),
+            profile: self.clone(),
+            without_frames: Cell::new(false),
+            owns_the_application: false,
+        };
+        other.settle();
+        other
+    }
+}
+
 /// Opens a project in the application of `running` with `open_project` and waits for it.
 pub fn open(startup: Startup, running: &Running) -> Opened {
     let cx = running.cx.borrow().clone();
@@ -379,6 +412,10 @@ impl Running {
         }
         for _ in 0..2 {
             self.cx.borrow().run_until_parked();
+            // Close Project closes it (UI-8).
+            if !self.window_is_open() {
+                return;
+            }
             self.update(|window, cx| window.render_frame(cx));
         }
     }
@@ -668,6 +705,50 @@ impl Running {
         })
     }
 
+    /// The title of the question before quitting or closing the project, if it is open.
+    pub fn quit_title(&self) -> Option<String> {
+        self.update(|window, _| {
+            let title = window.try_find(QUIT_QUESTION_TITLE_ID)?;
+            Some(title.label().unwrap_or_default().to_owned())
+        })
+    }
+
+    /// Whether the window of the project is still there.
+    pub fn window_is_open(&self) -> bool {
+        let mut cx = self.cx.borrow_mut();
+        gpui_kit::AppContext::update_window(&mut *cx, self.app.window, |_, _, _| ()).is_ok()
+    }
+
+    /// Whether the window without a project is there (UI-8).
+    pub fn welcome_is_open(&self) -> bool {
+        self.cx.borrow().update(|cx| welcome_window(cx).is_some())
+    }
+
+    /// Whether the system was asked for a directory and has not answered (Open Project…).
+    pub fn picks_a_directory(&self) -> bool {
+        self.cx.borrow().did_prompt_for_paths()
+    }
+
+    /// The rows of Recent Projects over the window of the project, if it is open there; the directory of
+    /// the project of the test is `<project>`, wherever it is.
+    pub fn recent_projects(&self) -> Option<Vec<String>> {
+        let rows = {
+            let cx = self.cx.borrow();
+            cx.read(|cx| {
+                let palette = self.app.main_window.read(cx).palette::<RecentProjects>()?;
+                Some(palette.read(cx).rows())
+            })?
+        };
+        let real = self.project().canonicalize().unwrap();
+        let name = real.file_name().unwrap().to_string_lossy().into_owned();
+        let path = real.to_string_lossy().into_owned();
+        let rows = rows.into_iter().map(|row| {
+            let row = row.replace(&path, "<path>");
+            row.replace(&name, "<project>")
+        });
+        Some(rows.collect())
+    }
+
     /// The splits and the tabs, see `EditorLayout::shape`.
     pub fn layout(&self) -> String {
         let cx = self.cx.borrow();
@@ -696,8 +777,11 @@ impl Running {
         cx.read(|cx| self.app.tabs.read(cx).tab(path).cloned())
     }
 
-    /// What the user is told in the window.
+    /// What the user is told in the window; nothing when it is closed.
     pub fn messages(&self) -> Vec<String> {
+        if !self.window_is_open() {
+            return Vec::new();
+        }
         let messages = self.update(|window, _| window.find_all(MESSAGE_ID));
         let texts = messages.iter().map(|message| message.label().unwrap());
         texts.map(str::to_owned).collect()
@@ -843,8 +927,21 @@ impl Running {
         })
     }
 
-    /// All that a user can see of the application.
+    /// All that a user can see of the application. Without the window of the project, what is there instead.
     pub fn state(&self) -> State {
+        if !self.window_is_open() {
+            return State {
+                window: false,
+                welcome: self.welcome_is_open(),
+                picks_a_directory: self.picks_a_directory(),
+                quits: self.quits.get(),
+                files: [FILE, OTHER_FILE, NOTES_FILE]
+                    .map(|path| std::fs::read_to_string(self.profile.project().join(path)).ok())
+                    .to_vec(),
+                opened: self.opened(),
+                ..State::default()
+            };
+        }
         let windows = self.app.registry.all::<ToolWindow>();
         let windows = windows.iter().map(|window| window.value.id.clone());
         let settings = self.app.registry.all::<Setting>();
@@ -854,6 +951,11 @@ impl Running {
         let asks = self.trust_question().is_some() || self.cx.borrow().has_pending_prompt();
         let tools = self.tools();
         State {
+            window: true,
+            welcome: self.welcome_is_open(),
+            picks_a_directory: self.picks_a_directory(),
+            recent_projects: self.recent_projects(),
+            quit_title: self.quit_title(),
             context: self.context(),
             palette: self.is_palette_open().then(|| self.found()),
             search: self.search_palette(),
@@ -941,8 +1043,18 @@ impl Drop for Running {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct State {
+    /// The window of the project is there (UI-8): Close Project closes it.
+    window: bool,
+    /// The window without a project is there.
+    welcome: bool,
+    /// The system was asked for a directory (Open Project…).
+    picks_a_directory: bool,
+    /// The rows of Recent Projects.
+    recent_projects: Option<Vec<String>>,
+    /// The title of the question before quitting or closing the project.
+    quit_title: Option<String>,
     context: ContextKeys,
     palette: Option<Vec<String>>,
     /// Search Everywhere and its tab, or Find in Files.

@@ -1,0 +1,27 @@
+after b: a None visible=false | b None visible=false
+SHOT 1-two-windows: windows on screen "19142 19141"
+  probe3/1-two-windows-19142.png: Ok(ExitStatus(unix_wait_status(0)))
+  probe3/1-two-windows-19141.png: Ok(ExitStatus(unix_wait_status(0)))
+after merge: a Some(["alpha", "beta"]) visible=true | b Some(["alpha", "beta"]) visible=true
+active None, a AnyWindowHandle { id: WindowId(1v1), state_type: TypeId(0xe358b89ef06afce6688285c5aa939c26), root_entity_type_name: "tabs_probe::Probe" } b AnyWindowHandle { id: WindowId(2v1), state_type: TypeId(0xe358b89ef06afce6688285c5aa939c26), root_entity_type_name: "tabs_probe::Probe" }
+SHOT 2-merged: windows on screen "19141"
+  probe3/2-merged-19141.png: Ok(ExitStatus(unix_wait_status(0)))
+SHOT 2b-b-activated: windows on screen "19142"
+  probe3/2b-b-activated-19142.png: Ok(ExitStatus(unix_wait_status(0)))
+after activate a: active None
+SHOT 3-a-active: windows on screen "19141"
+  probe3/3-a-active-19141.png: Ok(ExitStatus(unix_wait_status(0)))
+after title: a Some(["alpha", "beta — renamed"]) visible=true
+after move out: a None visible=false | b None visible=false
+c opened: a None visible=false | b None visible=false | c None visible=false
+after trick: a Some(["alpha", "gamma"]) visible=true | b None visible=false | c Some(["alpha", "gamma"]) visible=true
+SHOT 4-trick: windows on screen "19141 19142"
+  probe3/4-trick-19141.png: Ok(ExitStatus(unix_wait_status(0)))
+  probe3/4-trick-19142.png: Ok(ExitStatus(unix_wait_status(0)))
+d opened: a Some(["alpha", "gamma"]) visible=true | d None visible=false
+e opened: a Some(["alpha", "gamma"]) visible=true | e None visible=false
+e merged: a Some(["alpha", "gamma", "beta — renamed", "epsilon"]) visible=true | b Some(["alpha", "gamma", "beta — renamed", "epsilon"]) visible=true | d None visible=false | e Some(["alpha", "gamma", "beta — renamed", "epsilon"]) visible=true
+SHOT 5-last: windows on screen "19151 19141"
+  probe3/5-last-19151.png: Ok(ExitStatus(unix_wait_status(0)))
+  probe3/5-last-19141.png: Ok(ExitStatus(unix_wait_status(0)))
+c removed: a Some(["alpha", "beta — renamed", "epsilon"]) visible=true

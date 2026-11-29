@@ -5,19 +5,37 @@ mod benchmark;
 mod builtin;
 pub mod cli;
 mod downloads;
+mod open;
 mod plugin;
 mod projects;
+mod recent;
+mod recent_palette;
 mod runtime;
 mod startup_report;
+mod tabs;
 mod trust;
+mod welcome;
 
-pub use application::{Application, Reports, Startup, gpui_application, launch, run, start};
+pub use application::{
+    Application, Launching, Reports, Startup, gpui_application, launch, launch_any, run, start,
+    start_without_project,
+};
 pub use benchmark::{KeystrokeTimes, Measurement, Scenario, benchmark};
 pub use builtin::register_builtin_plugins;
-pub use plugin::QUIT;
-pub use projects::{Opened, close_project, open_project, project_of, projects, running};
+pub use open::{open_directory, open_from_system};
+pub use plugin::{
+    CLOSE_PROJECT, NEXT_PROJECT, OPEN_PROJECT, PREVIOUS_PROJECT, QUIT, RECENT_PROJECTS,
+};
+pub use projects::{
+    Opened, active_project, close_project, open_project, project_of, projects, running,
+    window_options,
+};
+pub use recent_palette::{RECENT_PROJECTS_ID, RECENT_PROJECTS_NOTE_ID, RecentProjects};
 pub use startup_report::{Milestone, WindowState, report_startup};
 pub use trust::{KEEP_UNTRUSTED_ID, TRUST_ID, TRUST_PROJECT, TRUST_QUESTION_ID};
+pub use welcome::{
+    WELCOME_ID, WELCOME_OPEN_ID, WELCOME_RECENT_ID, open_without_project, welcome_window,
+};
 
 // The dependencies are part of the architecture before there is code that uses them.
 use webcyclone_control_api as _;
