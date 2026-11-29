@@ -115,6 +115,47 @@ fn ui3_the_switcher_goes_to_the_file_before_when_ctrl_is_let_go(cx: &mut TestApp
     assert_eq!(current(&running), highlighted);
 }
 
+/// UI-3, UI-8: Ctrl+Shift+Tab goes up the Switcher: it opens with the last file highlighted, Tab with Ctrl and
+/// Shift held goes up, Tab with only Ctrl down again, letting Ctrl go opens the file. With the projects as tabs
+/// of macOS, Show Previous Tab of the system has these keys too, and the keys of the window come first: without
+/// the binding it would switch the project.
+#[gpui_kit::test]
+fn ui3_ctrl_shift_tab_goes_up_the_switcher(cx: &mut TestAppContext) {
+    let running = Place::Editor.start(&Profile::new(), cx);
+    let held = |shift: bool| Modifiers {
+        control: true,
+        shift,
+        ..Modifiers::default()
+    };
+    running.update(|window, cx| window.change_modifiers(held(true), cx));
+    running.press("ctrl-shift-tab");
+    let (rows, highlighted) = switcher(&running).expect("the Switcher is open");
+    assert_eq!(rows[0], FILE, "{rows:?}");
+    let last = rows.len() - 1;
+    assert_eq!(
+        highlighted.as_deref(),
+        Some(rows[last].as_str()),
+        "the last file"
+    );
+    running.press("ctrl-shift-tab");
+    let (_, highlighted) = switcher(&running).unwrap();
+    assert_eq!(highlighted.as_deref(), Some(rows[last - 1].as_str()), "up");
+    running.update(|window, cx| window.change_modifiers(held(false), cx));
+    running.press("ctrl-tab");
+    let (_, highlighted) = switcher(&running).unwrap();
+    assert_eq!(
+        highlighted.as_deref(),
+        Some(rows[last].as_str()),
+        "down again"
+    );
+    running.update(|window, cx| window.change_modifiers(held(true), cx));
+    running.press("ctrl-shift-tab");
+    running.update(|window, cx| window.change_modifiers(Modifiers::default(), cx));
+    running.settle();
+    assert_eq!(switcher(&running), None, "closed");
+    assert_eq!(current(&running).as_deref(), Some(rows[last - 1].as_str()));
+}
+
 /// UI-3: Reopen Closed Tab opens the tab that was closed last, where its caret was; then the one before.
 #[gpui_kit::test]
 fn ui3_a_closed_tab_opens_again_where_its_caret_was(cx: &mut TestAppContext) {

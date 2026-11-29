@@ -69,7 +69,8 @@ pub fn open_recent_files(
 }
 
 /// Opens the Switcher (UI-3): the open files, the last one first and the one before it highlighted. When it
-/// is open already, the next file is highlighted. Opened by keys with Ctrl, it opens the highlighted file
+/// is open already, the next file is highlighted. With Shift held (Ctrl+Shift+Tab) it goes the other way: it
+/// opens with the last row highlighted and goes up. Opened by keys with Ctrl, it opens the highlighted file
 /// when Ctrl is let go.
 pub fn open_switcher(
     main_window: &mut MainWindow,
@@ -77,18 +78,19 @@ pub fn open_switcher(
     window: &mut Window,
     cx: &mut Context<MainWindow>,
 ) {
+    let back = window.modifiers().shift;
     if let Some(open) = main_window.palette::<RecentFiles>()
         && open.read(cx).switcher.is_some()
     {
-        open.update(cx, |switcher, cx| switcher.highlight_next(window, cx));
+        open.update(cx, |switcher, cx| switcher.highlight_next(back, window, cx));
         return;
     }
     let held = window.modifiers().control;
     let palette = open(main_window, files, Some(Switcher { held }), window, cx);
     palette.update(cx, |switcher, _| {
-        switcher.highlighted = (switcher.shown.len() > 1)
-            .then_some(1)
-            .or(switcher.highlighted);
+        let rows = switcher.shown.len();
+        let first = if back { rows.saturating_sub(1) } else { 1 };
+        switcher.highlighted = (rows > 1).then_some(first).or(switcher.highlighted);
     });
 }
 
@@ -213,9 +215,11 @@ impl RecentFiles {
         });
     }
 
-    /// The Switcher is asked again: the next row is highlighted, after the last one the first.
-    fn highlight_next(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.shown.is_empty() {
+    /// The Switcher is asked again: the next row is highlighted, after the last one the first; `back`, the
+    /// row before, before the first one the last.
+    fn highlight_next(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let rows = self.shown.len();
+        if rows == 0 {
             return;
         }
         let row = self
@@ -223,7 +227,8 @@ impl RecentFiles {
             .read(cx)
             .selected_index()
             .map_or(0, |index| index.row);
-        self.highlight((row + 1) % self.shown.len(), window, cx);
+        let next = if back { row + rows - 1 } else { row + 1 };
+        self.highlight(next % rows, window, cx);
         cx.notify();
     }
 

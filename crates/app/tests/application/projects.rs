@@ -589,6 +589,45 @@ fn ui8_quitting_asks_once_about_the_documents_of_every_project(cx: &mut TestAppC
     );
 }
 
+/// UI-8: the close button of a project that is not in front — with the projects as tabs of macOS, the close
+/// button of a tab that is not shown — asks about its documents in its window, and that window comes to the
+/// front with the question: it is not left in a tab nobody sees. Quitting asks where it is asked for.
+#[gpui_kit::test]
+fn ui8_the_question_of_a_project_behind_comes_to_the_front_with_its_window(
+    cx: &mut TestAppContext,
+) {
+    let a = Profile::new();
+    let b = a.of_the_same_user();
+    std::fs::write(a.settings(), "[editor]\nautosave = false\n").unwrap();
+    let in_a = a.start(cx);
+    let in_b = b.open_in(&in_a);
+    in_a.open_file(FILE);
+    in_a.type_text("// a\n");
+    let front = || in_a.cx.borrow().update(|cx| cx.active_window());
+    in_b.update(|window, _| window.activate_window());
+    in_b.settle();
+    assert_eq!(front(), Some(in_b.app.window), "b in front");
+
+    assert!(!in_a.close_window(), "asks first");
+    in_a.settle();
+    assert_eq!(in_a.quit_question().as_deref(), Some(FILE));
+    assert_eq!(
+        front(),
+        Some(in_a.app.window),
+        "the window of the question in front"
+    );
+    in_a.press_button(KEEP_WORKING_ID);
+    assert!(in_a.is_open());
+
+    // Quitting from b asks in b, which is in front already.
+    in_b.update(|window, _| window.activate_window());
+    in_b.settle();
+    in_b.app.runner.run(QUIT, &in_b.context());
+    in_b.settle();
+    assert!(in_b.quit_question().is_some());
+    assert_eq!(front(), Some(in_b.app.window));
+}
+
 /// UI-1, UI-8: the second project binds no key twice, and a plugin gone from one project keeps its keys in
 /// the other one.
 #[gpui_kit::test]
