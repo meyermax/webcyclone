@@ -71,8 +71,18 @@ fn program_of(profile: &Profile) -> ProcessCommand {
     use std::os::unix::fs::PermissionsExt as _;
     let file = profile.project().join("tools/server");
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-    std::fs::write(&file, "#!/bin/sh\nexec sleep 30\n").unwrap();
+    std::fs::write(
+        &file,
+        "#!/bin/sh\n[ -z \"$WARM_UP\" ] || exit 0\nexec sleep 30\n",
+    )
+    .unwrap();
     std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // The system may take seconds to let a new program run the first time while many others start, after
+    // that it is quick (docs/plans/stage-2a/report-step-1-flaky-tests.md); not what the test is about.
+    let warm_up = std::process::Command::new(&file)
+        .env("WARM_UP", "1")
+        .status();
+    assert!(warm_up.unwrap().success());
     ProcessCommand {
         program: "tools/server".into(),
         arguments: Vec::new(),

@@ -7,13 +7,19 @@
 //! its own stays there. The tab bar is the system's (patch 0008 of `third_party/gpui-pre-macos`). Windows and
 //! Linux have no tabs of windows: there every project is a window of its own, the calls below change nothing.
 
-use std::path::{Path, PathBuf};
+use std::{
+    collections::VecDeque,
+    path::{Path, PathBuf},
+};
 
-use gpui_kit::{AnyWindowHandle, App, WindowId};
+use gpui_kit::{AnyWindowHandle, App, Global, WindowId};
 use rust_i18n::t;
 use webcyclone_ui::alive::Alive;
 
-use crate::{Application, projects::projects_in_open_order};
+use crate::{
+    Application,
+    projects::{project_windows_in_open_order, roots_in_open_order},
+};
 
 /// The group of tabs of the windows of the projects.
 pub(crate) const PROJECTS: &str = "dev.webcyclone.projects";
@@ -64,12 +70,13 @@ pub(crate) fn titles(roots: &[PathBuf]) -> Vec<String> {
         .collect()
 }
 
-/// Gives every window of a project its title: after a project opens or closes, a namesake may come or go.
+/// Gives every window of a project its title, of a project that waits too (REL-3): after a project opens or
+/// closes, a namesake may come or go.
 pub(crate) fn retitle(cx: &mut App) {
-    let open = projects_in_open_order(cx);
-    let roots: Vec<PathBuf> = open.iter().map(|app| app.paths.root().to_owned()).collect();
-    for (app, title) in open.iter().zip(titles(&roots)) {
-        let _ = app.window.update(cx, |_, window, _| {
+    let open = roots_in_open_order(cx);
+    let roots: Vec<PathBuf> = open.iter().map(|(_, root)| root.clone()).collect();
+    for ((window, _), title) in open.iter().zip(titles(&roots)) {
+        let _ = window.update(cx, |_, window, _| {
             if window.window_title() != title {
                 window.set_window_title(&title);
             }
@@ -111,33 +118,6 @@ pub(crate) fn group_of(window: AnyWindowHandle, cx: &mut App) -> Option<Vec<Wind
     Some(tabs.into_iter().map(|tab| tab.id).collect())
 }
 
-/// The open projects in the order of the tabs. `known`: the group of a window that cannot be asked now, the
-/// one whose update is running.
-pub(crate) fn ordered(
-    known: Option<(WindowId, Option<Vec<WindowId>>)>,
-    cx: &mut App,
-) -> Vec<Application> {
-    let open = projects_in_open_order(cx);
-    let windows: Vec<WindowId> = open.iter().map(|app| app.window.window_id()).collect();
-    let groups: Vec<_> = open
-        .iter()
-        .map(|app| {
-            let id = app.window.window_id();
-            match &known {
-                Some((window, group)) if *window == id => (id, group.clone()),
-                _ => (id, group_of(app.window, cx)),
-            }
-        })
-        .collect();
-    let group_of = |window| {
-        let found = groups.iter().find(|(id, _)| *id == window);
-        found.and_then(|(_, group)| group.clone())
-    };
-    let ordered = in_tab_order(&windows, group_of);
-    let by_window = |window: &WindowId| open.iter().find(|app| app.window.window_id() == *window);
-    ordered.iter().filter_map(by_window).cloned().collect()
-}
-
 /// Where a new project goes and which windows step aside meanwhile: the window of a project nearest to the
 /// front, other than the new one, and its group; the windows of the projects in no group with it.
 pub(crate) fn join_plan(
@@ -157,12 +137,76 @@ pub(crate) fn join_plan(
     Some((target, aside.collect()))
 }
 
-/// The window of a project that just opened joins the group of tabs of the window in front, and its tab is
-/// the one shown (macOS; elsewhere nothing happens).
-pub(crate) fn join_front_group(new: AnyWindowHandle, cx: &mut App) {
-    let projects: Vec<AnyWindowHandle> = projects_in_open_order(cx)
+/// The window of a project that just opened joins the group of tabs of the window in front, and with
+/// `activate` its tab is the one shown (macOS; elsewhere nothing happens). The window of a project that waits
+/// (REL-3) joins without it: in front it would be put together.
+///
+/// One window at a time: the system merges on the main queue after the call, and a second join meanwhile
+/// would see the groups as they were before the first one and put windows aside that must be merged. The
+/// next one is joined when the system has merged the last one.
+pub(crate) fn join_front_group(new: AnyWindowHandle, activate: bool, cx: &mut App) {
+    let joining = cx.default_global::<Joining>();
+    // The windows of the start join all at once (`gather`).
+    if joining.gathering {
+        return;
+    }
+    joining.waiting.push_back((new, activate));
+    if !joining.busy {
+        join_next(cx);
+    }
+}
+
+/// The windows that wait to join a group, and whether one is joining now.
+#[derive(Default)]
+struct Joining {
+    waiting: VecDeque<(AnyWindowHandle, bool)>,
+    busy: bool,
+    /// The windows of the projects of the last run are opening (REL-3): they join in one go at the end.
+    gathering: bool,
+}
+
+/// The windows of the projects of the start open now: they do not join one by one, the order of the windows of
+/// the system is not settled while they open; [`gather`] makes them the tabs of one window.
+pub(crate) fn begin_gathering(cx: &mut App) {
+    cx.default_global::<Joining>().gathering = true;
+}
+
+/// The windows of the projects of the start are open: every one is a tab of the window of the first, in the
+/// order they opened, and the tab of `front` is the one shown — after the system merged them. Merging does not
+/// show the tabs one by one, so a project that waits stays waiting (REL-3).
+pub(crate) fn gather(front: Option<AnyWindowHandle>, cx: &mut App) {
+    cx.default_global::<Joining>().gathering = false;
+    let windows = project_windows_in_open_order(cx);
+    if let Some(first) = windows.first().map(|shown| shown.window)
+        && windows.len() > 1
+    {
+        let _ = first.update(cx, |_, window, _| window.merge_all_windows());
+    }
+    let Some(front) = front else {
+        return;
+    };
+    let alive = Alive::of(cx);
+    cx.spawn(async move |cx| {
+        if alive.is_alive() {
+            cx.update(|cx| {
+                let _ = front.update(cx, |_, window, _| window.activate_window());
+            });
+        }
+    })
+    .detach();
+}
+
+impl Global for Joining {}
+
+fn join_next(cx: &mut App) {
+    let Some((new, activate)) = cx.default_global::<Joining>().waiting.pop_front() else {
+        cx.default_global::<Joining>().busy = false;
+        return;
+    };
+    cx.default_global::<Joining>().busy = true;
+    let projects: Vec<AnyWindowHandle> = project_windows_in_open_order(cx)
         .iter()
-        .map(|app| app.window)
+        .map(|shown| shown.window)
         .collect();
     let ids: Vec<WindowId> = projects.iter().map(AnyWindowHandle::window_id).collect();
     let stack = cx.window_stack().unwrap_or_default();
@@ -175,8 +219,9 @@ pub(crate) fn join_front_group(new: AnyWindowHandle, cx: &mut App) {
         let found = groups.iter().find(|(id, _)| *id == window);
         found.and_then(|(_, group)| group.clone())
     };
-    let Some((target, aside)) = join_plan(new.window_id(), &ids, &stack, group) else {
-        return;
+    let plan = match ids.contains(&new.window_id()) {
+        true => join_plan(new.window_id(), &ids, &stack, group),
+        false => None, // closed meanwhile
     };
     let handle = |id: WindowId| {
         projects
@@ -184,20 +229,23 @@ pub(crate) fn join_front_group(new: AnyWindowHandle, cx: &mut App) {
             .copied()
             .find(|window| window.window_id() == id)
     };
-    let aside: Vec<AnyWindowHandle> = aside.into_iter().filter_map(handle).collect();
     let set = |window: AnyWindowHandle, group: &'static str, cx: &mut App| {
         let _ = window.update(cx, |_, window, _| {
             window.set_tabbing_identifier(Some(group.to_owned()));
         });
     };
-    for window in &aside {
-        set(*window, ASIDE, cx);
+    let mut aside = Vec::new();
+    if let Some((target, others)) = plan {
+        aside = others.into_iter().filter_map(handle).collect();
+        for window in &aside {
+            set(*window, ASIDE, cx);
+        }
+        if let Some(target) = handle(target) {
+            let _ = target.update(cx, |_, window, _| window.merge_all_windows());
+        }
     }
-    if let Some(target) = handle(target) {
-        let _ = target.update(cx, |_, window, _| window.merge_all_windows());
-    }
-    // The system merges on the main queue, after this: then the other groups are projects again, and the new
-    // tab is the one in front.
+    // The system merges on the main queue, before this task: then the other groups are projects again, the
+    // new tab is the one in front, and the next window joins.
     let alive = Alive::of(cx);
     cx.spawn(async move |cx| {
         if !alive.is_alive() {
@@ -207,7 +255,10 @@ pub(crate) fn join_front_group(new: AnyWindowHandle, cx: &mut App) {
             for window in aside {
                 set(window, PROJECTS, cx);
             }
-            let _ = new.update(cx, |_, window, _| window.activate_window());
+            if activate {
+                let _ = new.update(cx, |_, window, _| window.activate_window());
+            }
+            join_next(cx);
         });
     })
     .detach();
@@ -215,27 +266,31 @@ pub(crate) fn join_front_group(new: AnyWindowHandle, cx: &mut App) {
 
 /// Brings the window of the project to the front, its tab too, and the application with it.
 pub(crate) fn activate(app: &Application, cx: &mut App) {
-    let _ = app
-        .window
-        .update(cx, |_, window, _| window.activate_window());
+    activate_window(app.window, cx);
+}
+
+/// The same by the window of a project, also of one that waits: in front, it is put together (REL-3).
+pub(crate) fn activate_window(window: AnyWindowHandle, cx: &mut App) {
+    let _ = window.update(cx, |_, window, _| window.activate_window());
     cx.activate(true);
 }
 
-/// The project `by` places after the one of `window` in the order of the projects, round: through the tabs of
-/// a window, then into the next window. `group`: the tabs of `window`, which is being updated.
+/// The window of the project `by` places after the one of `window` in the order of the projects, round:
+/// through the tabs of a window, then into the next window; the projects that wait are among them (REL-3).
+/// `group`: the tabs of `window`, which is being updated.
 pub(crate) fn step(
     window: WindowId,
     group: Option<Vec<WindowId>>,
     by: isize,
     cx: &mut App,
-) -> Option<Application> {
-    let open = ordered(Some((window, group)), cx);
+) -> Option<AnyWindowHandle> {
+    let open = crate::projects::project_windows_seen_from(Some((window, group)), cx);
     let here = open
         .iter()
-        .position(|app| app.window.window_id() == window)?;
+        .position(|shown| shown.window.window_id() == window)?;
     let count = open.len() as isize;
     let next = (here as isize + by).rem_euclid(count) as usize;
-    Some(open[next].clone())
+    Some(open[next].window)
 }
 
 #[cfg(test)]

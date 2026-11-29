@@ -20,7 +20,7 @@ use gpui_kit::{
 use rust_i18n::t;
 use webcyclone_core::fuzzy_score;
 
-use crate::{open, project_of, projects::projects_in_open_order, recent, tabs, welcome};
+use crate::{open, project_of, projects::project_windows_in_open_order, recent, tabs, welcome};
 
 /// Element id of the palette.
 pub const RECENT_PROJECTS_ID: &str = "recent-projects";
@@ -100,13 +100,15 @@ pub struct RecentProjects {
 impl RecentProjects {
     fn new(close: Close, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let (roots, problem) = recent::list(cx);
-        let open: Vec<PathBuf> = projects_in_open_order(cx)
+        // The projects that wait for the user to look at them are open too (REL-3).
+        let open: Vec<PathBuf> = project_windows_in_open_order(cx)
             .iter()
-            .flat_map(|app| {
-                let paths = &app.paths;
+            .flat_map(|shown| {
+                let paths = shown.application.as_ref().map(|app| &app.paths);
                 [
-                    paths.real_root().map(PathBuf::from),
-                    Some(paths.root().to_owned()),
+                    paths.and_then(|paths| paths.real_root().map(PathBuf::from)),
+                    paths.map(|paths| paths.root().to_owned()),
+                    Some(shown.root.clone()),
                 ]
             })
             .flatten()
@@ -209,12 +211,16 @@ impl RecentProjects {
             return;
         }
         (self.close)(window, cx);
-        let open_one = projects_in_open_order(cx).into_iter().find(|app| {
-            let paths = &app.paths;
-            paths.real_root() == Some(row.root.as_path()) || paths.root() == row.root
+        // One that waits comes to the front and is put together there (REL-3).
+        let open_one = project_windows_in_open_order(cx).into_iter().find(|shown| {
+            let paths = shown.application.as_ref().map(|app| &app.paths);
+            shown.root == row.root
+                || paths.is_some_and(|paths| {
+                    paths.real_root() == Some(row.root.as_path()) || paths.root() == row.root
+                })
         });
         match open_one {
-            Some(app) => tabs::activate(&app, cx),
+            Some(shown) => tabs::activate_window(shown.window, cx),
             None => open::open_directory(row.root, cx),
         }
     }

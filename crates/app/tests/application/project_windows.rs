@@ -707,10 +707,12 @@ fn ui8_the_system_starts_the_application_with_a_directory(cx: &mut TestAppContex
     assert_eq!(both.projects(), [a.project(), b.project()]);
     drop(both);
 
+    // A user without a set of the last run (REL-3): the runs above left A and B open for `a`'s user.
+    let c = Profile::new();
     let file = launch(
-        &a,
+        &c,
         None,
-        vec![file_url(&a.project().join(FILE))],
+        vec![file_url(&c.project().join(FILE))],
         &cx.clone(),
     );
     assert!(file.projects().is_empty());

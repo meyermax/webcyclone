@@ -1,0 +1,530 @@
+//! The file of the set of projects (REL-3, docs/decisions/0041): what it says and how it is read and
+//! written. One TOML file in the directory of the data of the user, outside of every project.
+//!
+//! ```toml
+//! version = 1
+//! open = ["/work/a", "/work/b"]
+//! active = "/work/b"
+//!
+//! [[project]]
+//! root = "/work/a"
+//! active-tab = "src/main.ts"
+//! window = { x = 240.0, y = 90.0, width = 1440.0, height = 900.0, display = "…" }
+//! tab = [{ path = "src/main.ts", line = 3, character = 4, scroll-x = 0.0, scroll-y = -120.0 }]
+//! place = [{ location = "left", open = true, size = 280.0, front = "project-tree.tree" }]
+//! ```
+//!
+//! Reading forgives what it can: an entry of a wrong kind is left out, and only a file that is not TOML, too
+//! big, empty or without the version gives nothing at all. The names are whatever the file says; whether a
+//! project is still there and a tab is a file of its project is looked at when they are opened.
+
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+use gpui_kit::{Bounds, Pixels, point, px, size};
+use toml::{Table, Value};
+use webcyclone_core::api::{text::Position, tool_windows::Location};
+use webcyclone_editor::{TabPlace, TabPlaces};
+use webcyclone_ui::PlaceState;
+
+/// The name of the file in the directory of the data of the user.
+pub(crate) const FILE: &str = "session.toml";
+
+/// The version of the format this build writes and reads.
+pub(crate) const VERSION: i64 = 1;
+
+/// A bigger file is not read: no set of projects is that big, so it is not ours or it is broken.
+pub(crate) const LARGEST: u64 = 1 << 20;
+
+/// How many projects are remembered, the open ones and the closed ones, the most recent first.
+pub(crate) const REMEMBERED: usize = 50;
+
+/// How many tabs of a project are remembered.
+pub(crate) const TABS: usize = 200;
+
+const HEADER: &str = "# The projects WebCyclone had open and how each one was left (REL-3). WebCyclone writes this file \
+itself; it holds no text of the documents.\n";
+
+/// What the file says.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Saved {
+    /// The real roots of the projects that were open, in their order.
+    pub open: Vec<PathBuf>,
+    /// The one in front.
+    pub active: Option<PathBuf>,
+    /// How the projects were left, the open ones and the closed ones, the most recent first; one for a root.
+    pub projects: Vec<ProjectState>,
+}
+
+/// How a project was left.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ProjectState {
+    /// The real path of its root.
+    pub root: PathBuf,
+    pub tabs: TabPlaces,
+    pub places: Vec<PlaceState>,
+    /// Unknown for a project whose window was never seen.
+    pub window: Option<WindowPlace>,
+}
+
+impl ProjectState {
+    pub(crate) fn new(root: PathBuf) -> Self {
+        Self {
+            root,
+            tabs: TabPlaces::default(),
+            places: Vec::new(),
+            window: None,
+        }
+    }
+}
+
+/// Where a window was: its top left corner from the top left one of its display, and the size of what it
+/// shows, as GPUI opens a window.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct WindowPlace {
+    pub bounds: Bounds<Pixels>,
+    /// The id of the display the system keeps between its starts.
+    pub display: Option<String>,
+}
+
+/// What reading found.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Read {
+    /// There is no file.
+    Nothing,
+    Saved(Saved),
+    /// A newer WebCyclone wrote it: it is not read, and this build does not write over it.
+    Newer(i64),
+    /// It cannot be read, and why; the next write replaces it.
+    Unreadable(String),
+}
+
+/// Reads the file. Reads the disk: not for the thread that draws (AR-4).
+pub(crate) fn read(file: &Path) -> Read {
+    let metadata = match fs::metadata(file) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Read::Nothing,
+        Err(error) => return Read::Unreadable(error.to_string()),
+    };
+    if !metadata.is_file() {
+        return Read::Unreadable("it is not a file".into());
+    }
+    if metadata.len() > LARGEST {
+        let size = metadata.len();
+        return Read::Unreadable(format!("it has {size} bytes, more than {LARGEST}"));
+    }
+    match fs::read_to_string(file) {
+        Ok(text) => parse(&text),
+        Err(error) => Read::Unreadable(error.to_string()),
+    }
+}
+
+/// What a text of the file says.
+pub(crate) fn parse(text: &str) -> Read {
+    if text.trim().is_empty() {
+        return Read::Unreadable("it is empty".into());
+    }
+    let table: Table = match text.parse() {
+        Ok(table) => table,
+        Err(error) => {
+            let error: toml::de::Error = error;
+            return Read::Unreadable(format!("it is not TOML: {}", error.message()));
+        }
+    };
+    match table.get("version").and_then(Value::as_integer) {
+        Some(VERSION) => {}
+        Some(newer) if newer > VERSION => return Read::Newer(newer),
+        Some(other) => return Read::Unreadable(format!("its version {other} is not known")),
+        None => return Read::Unreadable("it has no version".into()),
+    }
+    let roots = |value: Option<&Value>| -> Vec<PathBuf> {
+        let list = value.and_then(Value::as_array).map(Vec::as_slice);
+        let roots = list.unwrap_or_default().iter().filter_map(absolute);
+        roots.take(REMEMBERED).collect()
+    };
+    let mut projects: Vec<ProjectState> = Vec::new();
+    let tables = table.get("project").and_then(Value::as_array);
+    for state in tables.map(Vec::as_slice).unwrap_or_default() {
+        let Some(state) = state.as_table().and_then(project) else {
+            continue;
+        };
+        if projects.len() < REMEMBERED && !projects.iter().any(|known| known.root == state.root) {
+            projects.push(state);
+        }
+    }
+    let mut open = Vec::new();
+    for root in roots(table.get("open")) {
+        if !open.contains(&root) {
+            open.push(root);
+        }
+    }
+    Read::Saved(Saved {
+        open,
+        active: table.get("active").and_then(absolute),
+        projects,
+    })
+}
+
+/// The text of the file.
+pub(crate) fn text(saved: &Saved) -> String {
+    let mut table = Table::new();
+    table.insert("version".into(), Value::Integer(VERSION));
+    let open = saved.open.iter().filter_map(|root| path_value(root));
+    table.insert("open".into(), Value::Array(open.collect()));
+    if let Some(active) = saved.active.as_deref().and_then(path_value) {
+        table.insert("active".into(), active);
+    }
+    let projects = saved.projects.iter().take(REMEMBERED);
+    let projects = projects.filter_map(|state| project_table(state).map(Value::Table));
+    table.insert("project".into(), Value::Array(projects.collect()));
+    // A table of TOML always has a text.
+    let body = toml::to_string(&table).unwrap_or_default();
+    format!("{HEADER}{body}")
+}
+
+/// Writes the file whole: the text goes into a file of this process next to it, which then takes its name,
+/// so a crash, a full disk or another WebCyclone that writes at the same time leaves either the old file or
+/// a new one, never a part of one. Of two processes the one that writes last wins.
+pub(crate) fn write(file: &Path, text: &str) -> io::Result<()> {
+    if let Some(parent) = file.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    // Of this process and of this write: two applications of one process, as in the tests, never share it.
+    static WRITES: AtomicU64 = AtomicU64::new(0);
+    let number = WRITES.fetch_add(1, Ordering::Relaxed);
+    let partial = file.with_extension(format!("toml.{}.{number}.partial", std::process::id()));
+    let written = fs::write(&partial, text).and_then(|()| fs::rename(&partial, file));
+    if written.is_err() {
+        let _ = fs::remove_file(&partial);
+    }
+    written
+}
+
+fn project(table: &Table) -> Option<ProjectState> {
+    let root = absolute(table.get("root")?)?;
+    let list = |key: &str| {
+        let list = table.get(key).and_then(Value::as_array).map(Vec::as_slice);
+        list.unwrap_or_default().iter().filter_map(Value::as_table)
+    };
+    let tabs = list("tab").filter_map(tab).take(TABS).collect();
+    let active = table.get("active-tab").and_then(Value::as_str);
+    let places = list("place").filter_map(place).collect();
+    let window = table
+        .get("window")
+        .and_then(Value::as_table)
+        .and_then(window);
+    Some(ProjectState {
+        root,
+        tabs: TabPlaces {
+            tabs,
+            active: active.map(str::to_owned),
+        },
+        places,
+        window,
+    })
+}
+
+fn project_table(state: &ProjectState) -> Option<Table> {
+    let mut table = Table::new();
+    table.insert("root".into(), path_value(&state.root)?);
+    if let Some(active) = &state.tabs.active {
+        table.insert("active-tab".into(), Value::String(active.clone()));
+    }
+    if let Some(window) = &state.window {
+        table.insert("window".into(), Value::Table(window_table(window)));
+    }
+    let tabs = state.tabs.tabs.iter().take(TABS).map(tab_table);
+    table.insert("tab".into(), Value::Array(tabs.map(Value::Table).collect()));
+    let places = state.places.iter().map(place_table);
+    table.insert(
+        "place".into(),
+        Value::Array(places.map(Value::Table).collect()),
+    );
+    Some(table)
+}
+
+fn tab(table: &Table) -> Option<TabPlace> {
+    let path = table.get("path")?.as_str()?;
+    // Whether it is a file of the project is decided when it is opened; an absolute name never is.
+    if path.is_empty() || Path::new(path).is_absolute() {
+        return None;
+    }
+    let number = |key| {
+        let number = table.get(key).and_then(Value::as_integer).unwrap_or(0);
+        u32::try_from(number).unwrap_or(0)
+    };
+    Some(TabPlace {
+        path: path.to_owned(),
+        caret: Position::new(number("line"), number("character")),
+        scroll: (scroll(table.get("scroll-x")), scroll(table.get("scroll-y"))),
+    })
+}
+
+fn tab_table(tab: &TabPlace) -> Table {
+    let mut table = Table::new();
+    table.insert("path".into(), Value::String(tab.path.clone()));
+    table.insert("line".into(), Value::Integer(tab.caret.line.into()));
+    table.insert(
+        "character".into(),
+        Value::Integer(tab.caret.character.into()),
+    );
+    table.insert("scroll-x".into(), Value::Float(tab.scroll.0.into()));
+    table.insert("scroll-y".into(), Value::Float(tab.scroll.1.into()));
+    table
+}
+
+/// A scroll is 0 or less; anything else is no scroll.
+fn scroll(value: Option<&Value>) -> f32 {
+    let number = value.and_then(number).unwrap_or(0.);
+    if number <= 0. { number } else { 0. }
+}
+
+fn place(table: &Table) -> Option<PlaceState> {
+    let location = match table.get("location")?.as_str()? {
+        "left" => Location::Left,
+        "right" => Location::Right,
+        "bottom" => Location::Bottom,
+        _ => return None,
+    };
+    Some(PlaceState {
+        location,
+        is_open: table.get("open")?.as_bool()?,
+        size: table.get("size").and_then(number).unwrap_or(0.),
+        front: table
+            .get("front")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+    })
+}
+
+fn place_table(place: &PlaceState) -> Table {
+    let location = match place.location {
+        Location::Left => "left",
+        Location::Right => "right",
+        Location::Bottom => "bottom",
+    };
+    let mut table = Table::new();
+    table.insert("location".into(), Value::String(location.into()));
+    table.insert("open".into(), Value::Boolean(place.is_open));
+    table.insert("size".into(), Value::Float(place.size.into()));
+    if let Some(front) = &place.front {
+        table.insert("front".into(), Value::String(front.clone()));
+    }
+    table
+}
+
+fn window(table: &Table) -> Option<WindowPlace> {
+    let number = |key| table.get(key).and_then(number);
+    let (width, height) = (number("width")?, number("height")?);
+    if width <= 0. || height <= 0. {
+        return None;
+    }
+    Some(WindowPlace {
+        bounds: Bounds::new(
+            point(px(number("x")?), px(number("y")?)),
+            size(px(width), px(height)),
+        ),
+        display: table
+            .get("display")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+    })
+}
+
+fn window_table(window: &WindowPlace) -> Table {
+    let Bounds { origin, size } = window.bounds;
+    let mut table = Table::new();
+    for (key, number) in [
+        ("x", origin.x),
+        ("y", origin.y),
+        ("width", size.width),
+        ("height", size.height),
+    ] {
+        table.insert(key.into(), Value::Float(f32::from(number).into()));
+    }
+    if let Some(display) = &window.display {
+        table.insert("display".into(), Value::String(display.clone()));
+    }
+    table
+}
+
+/// A finite number, written as an integer or not; not beyond what a window could measure.
+fn number(value: &Value) -> Option<f32> {
+    let number = match value {
+        Value::Float(number) => *number,
+        Value::Integer(number) => *number as f64,
+        _ => return None,
+    };
+    (number.is_finite() && number.abs() <= 1e6).then_some(number as f32)
+}
+
+fn absolute(value: &Value) -> Option<PathBuf> {
+    let path = Path::new(value.as_str()?);
+    path.is_absolute().then(|| path.to_owned())
+}
+
+/// A path that TOML can hold: of a name that is not UTF-8 there is no text, and the project is not
+/// remembered.
+fn path_value(path: &Path) -> Option<Value> {
+    path.to_str().map(|path| Value::String(path.to_owned()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn state(root: &str) -> ProjectState {
+        ProjectState {
+            root: root.into(),
+            tabs: TabPlaces {
+                tabs: vec![TabPlace {
+                    path: "src/main.ts".into(),
+                    caret: Position::new(3, 4),
+                    scroll: (-2., -120.5),
+                }],
+                active: Some("src/main.ts".into()),
+            },
+            places: vec![PlaceState {
+                location: Location::Bottom,
+                is_open: true,
+                size: 210.,
+                front: Some("lsp.problems".into()),
+            }],
+            window: Some(WindowPlace {
+                bounds: Bounds::new(point(px(10.), px(20.)), size(px(1200.), px(800.))),
+                display: Some("display".into()),
+            }),
+        }
+    }
+
+    /// REL-3: what is written is read back the same.
+    #[test]
+    fn rel3_the_file_of_the_set_is_read_back_as_it_was_written() {
+        let saved = Saved {
+            open: vec!["/work/a".into(), "/work/b".into()],
+            active: Some("/work/b".into()),
+            projects: vec![state("/work/a"), ProjectState::new("/work/b".into())],
+        };
+        let text = text(&saved);
+        assert_eq!(parse(&text), Read::Saved(saved), "{text}");
+        assert!(!text.contains("let "), "no text of a document");
+    }
+
+    /// REL-3: a broken file, an empty one, one without a version, of another version or of a newer one is
+    /// not taken; entries of a wrong kind and names outside of the projects are left out.
+    #[test]
+    fn rel3_a_file_that_is_not_the_set_gives_nothing_of_it() {
+        let unreadable = |text: &str| matches!(parse(text), Read::Unreadable(_));
+        assert!(unreadable(""), "empty");
+        assert!(unreadable("  \n"), "only spaces");
+        assert!(unreadable("version = 1\nopen = ["), "not TOML");
+        assert!(unreadable("open = []"), "no version");
+        assert!(unreadable("version = 0"), "a version before the first");
+        assert!(
+            unreadable("version = \"1\""),
+            "a version that is not a number"
+        );
+        assert_eq!(parse("version = 2\nwhatever = 1"), Read::Newer(2));
+
+        let text = r#"
+            version = 1
+            open = ["/work/a", "relative", 5, "/work/a", "/work/b"]
+            active = "relative"
+            [[project]]
+            root = "/work/a"
+            tab = [
+                { path = "../outside.ts" },
+                { path = "/etc/passwd" },
+                { path = "" },
+                { path = "src/a.ts", line = -4, character = 1e30, scroll-y = inf, scroll-x = 5 },
+                { path = 3 },
+            ]
+            place = [{ location = "top", open = true }, { location = "left", open = "yes" }]
+            window = { x = 0, y = 0, width = -1, height = 10 }
+            [[project]]
+            root = "relative"
+            [[project]]
+            whatever = 1
+        "#;
+        let Read::Saved(saved) = parse(text) else {
+            panic!("a file with entries of wrong kinds is read");
+        };
+        assert_eq!(saved.open, [PathBuf::from("/work/a"), "/work/b".into()]);
+        assert_eq!(saved.active, None);
+        assert_eq!(saved.projects.len(), 1);
+        let project = &saved.projects[0];
+        let paths: Vec<_> = project.tabs.tabs.iter().map(|tab| &tab.path).collect();
+        // `..` is refused when the tab is opened: its name is a name of the project only then.
+        assert_eq!(paths, ["../outside.ts", "src/a.ts"]);
+        let tab = &project.tabs.tabs[1];
+        assert_eq!(tab.caret, Position::new(0, 0));
+        assert_eq!(tab.scroll, (0., 0.));
+        assert!(project.places.is_empty());
+        assert_eq!(project.window, None);
+    }
+
+    /// REL-3: two writers at the same time, as two processes of WebCyclone, never leave a part of a file:
+    /// whoever reads finds the whole text of one of them, and the file is the one of the last writer.
+    #[test]
+    fn rel3_two_writers_never_leave_a_part_of_a_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join(FILE);
+        let texts: Vec<String> = ["a", "b"]
+            .iter()
+            .map(|name| {
+                let projects = (0..REMEMBERED).map(|index| state(&format!("/{name}/{index}")));
+                text(&Saved {
+                    open: Vec::new(),
+                    active: None,
+                    projects: projects.collect(),
+                })
+            })
+            .collect();
+        std::thread::scope(|scope| {
+            for text in &texts {
+                let file = &file;
+                scope.spawn(move || {
+                    for _ in 0..200 {
+                        write(file, text).unwrap();
+                    }
+                });
+            }
+            scope.spawn(|| {
+                for _ in 0..400 {
+                    if let Ok(read) = fs::read_to_string(&file) {
+                        assert!(
+                            texts.contains(&read),
+                            "a part of a file: {} bytes",
+                            read.len()
+                        );
+                    }
+                }
+            });
+        });
+        write(&file, &texts[1]).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), texts[1]);
+        let left: Vec<_> = fs::read_dir(directory.path()).unwrap().collect();
+        assert_eq!(left.len(), 1, "no file of a write is left: {left:?}");
+    }
+
+    /// REL-3: the file has at most so many projects and tabs.
+    #[test]
+    fn rel3_the_file_of_the_set_has_a_limit() {
+        let many: Vec<_> = (0..REMEMBERED + 10)
+            .map(|index| state(&format!("/work/{index}")))
+            .collect();
+        let saved = Saved {
+            open: many.iter().map(|state| state.root.clone()).collect(),
+            active: None,
+            projects: many,
+        };
+        let Read::Saved(read) = parse(&text(&saved)) else {
+            panic!("read");
+        };
+        assert_eq!(read.projects.len(), REMEMBERED);
+        assert_eq!(read.open.len(), REMEMBERED);
+    }
+}

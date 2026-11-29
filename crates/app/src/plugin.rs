@@ -8,10 +8,12 @@ use webcyclone_core::api::{
     commands::{Argument, Command},
     errors::ApiError,
     manifest::{Contribution, Manifest, StringResource},
+    settings::Setting,
+    values::{Value, ValueKind},
 };
 use webcyclone_ui::commands::{MainThreadCommands, MainThreadRequests, main_thread_commands};
 
-use crate::trust::TRUST_PROJECT;
+use crate::{session::REOPEN_PROJECTS, trust::TRUST_PROJECT};
 
 /// Command that ends the application.
 pub const QUIT: &str = "app.quit";
@@ -53,7 +55,7 @@ pub(crate) fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
     ];
     let of_project = of_project.iter().filter(|_| scope == Scope::Project);
     let commands = of_process.iter().chain(of_project);
-    let contributions: Vec<Contribution> = commands
+    let mut contributions: Vec<Contribution> = commands
         .map(|(id, title_key)| {
             Command {
                 id: (*id).into(),
@@ -64,6 +66,18 @@ pub(crate) fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
             .into()
         })
         .collect();
+    // Read at the start from the settings of the user only (REL-3, docs/decisions/0041); known in the window
+    // without a project too, whose store reads the same file.
+    contributions.push(
+        Setting {
+            key: REOPEN_PROJECTS.into(),
+            kind: ValueKind::Boolean,
+            default: Value::Boolean(true),
+            description_key: "settings.reopen_projects".into(),
+            choices: Vec::new(),
+        }
+        .into(),
+    );
     let manifest = Manifest {
         id: "app".into(),
         name_key: "plugin.name".into(),

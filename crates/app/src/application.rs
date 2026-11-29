@@ -25,6 +25,7 @@ use webcyclone_ui::{
     commands::{self, CommandRunner},
     double_tap, follow_theme_in,
     icons::UiAssets,
+    main_window_in,
     navigation::{self, NavigationParts},
     open_main_window,
     settings_window::{self, OpenFile, SettingsWindowServices},
@@ -34,8 +35,10 @@ use crate::{
     benchmark::{Measurement, Scenario, benchmark},
     builtin::register_builtin_plugins,
     downloads::OneAtATime,
-    plugin, projects,
+    open, plugin,
+    projects::{self, WindowFor},
     runtime::ProjectRuntime,
+    session::{self, Named, Restored},
     startup_report::{Milestone, report_startup},
     trust::Trust,
 };
@@ -200,9 +203,11 @@ pub struct Launching {
     pub paths: Result<Paths, ApiError>,
 }
 
-/// What [`run`] does when GPUI has started: the project of the command line, the directories the system
-/// sent, and when there is neither, the window without a project. Ends the process when the project of the
-/// command line cannot start, as [`launch`] does.
+/// What [`run`] does when GPUI has started (UI-8, REL-3): the projects of the last run in their order, and in
+/// front of them the directories that were named — the one of the command line and the ones the system sent;
+/// when nothing opens, the window without a project. The disk is read in the background (AR-4), so the
+/// windows open a moment later. Ends the process when the project in front cannot start, as [`launch`]
+/// does.
 pub fn launch_any(
     launching: Launching,
     reports: Reports,
@@ -215,20 +220,49 @@ pub fn launch_any(
         opening,
         paths,
     } = launching;
-    projects::start_process(Rc::new(quit), opening.clone(), paths.ok(), cx);
+    projects::start_process(Rc::new(quit), opening, paths.ok(), cx);
     // The menu runs the commands of the process also when no window is there.
     crate::welcome::prepare(cx);
-    match project {
-        Some(project) => launch(opening(project), reports, App::quit, cx),
-        None if !from_the_system.is_empty() => {}
-        None => {
-            // Step 3 of stage 2a restores the projects of the last run here, before this; with nothing to
-            // restore: the window without a project.
-            crate::open_without_project(cx);
+    let mut named = Named {
+        command_line: project,
+        ..Named::default()
+    };
+    for url in from_the_system {
+        match open::file_path(&url) {
+            Some(path) => named.from_the_system.push(path),
+            None => named.refused.push(open::not_a_file_url(&url)),
         }
     }
-    crate::open_from_system(from_the_system, cx);
-    cx.activate(true);
+    // A run that measures itself does not depend on the one before it.
+    let restoring = session::restore(named, reports.benchmark.is_none(), cx);
+    cx.spawn(async move |cx| {
+        let restored = restoring.await;
+        cx.update(|cx| {
+            match restored {
+                Restored::Opened(opened) => {
+                    let app = opened.unwrap_or_else(|error| {
+                        let reason = t!("application.start_failed", reason = format!("{error:#}"));
+                        eprintln!("{}", t!("cli.error", reason = reason));
+                        std::process::exit(1);
+                    });
+                    match reports.benchmark {
+                        Some(scenario) => {
+                            benchmark(&app, scenario, Milestone::print, Measurement::print, cx);
+                        }
+                        None if reports.startup => report_startup(&app, Milestone::print, cx),
+                        None => {}
+                    }
+                }
+                // Nothing of the last run and no directory: the window without a project.
+                Restored::Nothing => {
+                    crate::open_without_project(cx);
+                }
+            }
+            session::tell_untold(cx);
+            cx.activate(true);
+        });
+    })
+    .detach();
 }
 
 /// GPUI as the product runs it.
@@ -236,29 +270,25 @@ pub fn gpui_application() -> gpui_kit::Application {
     application()
         // Our icons, the ones of Lucide we use, and the ones of gpui-kit (UI-5).
         .with_assets(UiAssets)
-        // The rule "closing the last window quits" lives in `projects::start_process`, the same on every
-        // platform.
+        // The rule "closing the last window quits" lives in `projects::start_process`: on Windows and Linux;
+        // macOS keeps the application without windows (docs/decisions/0043).
         .with_quit_mode(QuitMode::Explicit)
 }
 
-/// What [`run`] does when GPUI has started: starts the application, reports what was asked and keeps
-/// nothing. Ends the process when the application cannot start.
+/// Starts the application as [`run`] does, with the directory of `startup` named: the projects of the last
+/// run open too (REL-3). The other projects start as `startup` does, with their own directories. For the
+/// tests and the examples, which give the plugins, the network and the files of the user.
 ///
 /// `quit`: see [`start`].
 pub fn launch(startup: Startup, reports: Reports, quit: impl Fn(&App) + 'static, cx: &mut App) {
-    let app = start(startup, quit, cx).unwrap_or_else(|error| {
-        let reason = t!("application.start_failed", reason = format!("{error:#}"));
-        eprintln!("{}", t!("cli.error", reason = reason));
-        std::process::exit(1);
-    });
-    match reports.benchmark {
-        Some(scenario) => {
-            benchmark(&app, scenario, Milestone::print, Measurement::print, cx);
-        }
-        None if reports.startup => report_startup(&app, Milestone::print, cx),
-        None => {}
-    }
-    cx.activate(true);
+    let first = startup.like(PathBuf::new());
+    let launching = Launching {
+        project: Some(startup.project.clone()),
+        from_the_system: Vec::new(),
+        paths: startup.paths.clone(),
+        opening: Rc::new(move |project| first.like(project)),
+    };
+    launch_any(launching, reports, quit, cx);
 }
 
 /// Starts the application in this GPUI application, if it is not started yet, and opens the project in a
@@ -275,7 +305,11 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
     let first = startup.like(PathBuf::new());
     let opening = Rc::new(move |project| first.like(project));
     projects::start_process(Rc::new(quit), opening, startup.paths.clone().ok(), cx);
-    open_now(startup, cx)
+    let window = WindowFor::New {
+        place: None,
+        remember: true,
+    };
+    open_now(startup, window, cx)
 }
 
 /// Starts the application in this GPUI application without a project: the window without a project opens
@@ -291,9 +325,9 @@ pub fn start_without_project(
     crate::open_without_project(cx)
 }
 
-/// Puts one project together and opens its window; the process is started. The project is one of the set
-/// of the process from now on.
-pub(crate) fn open_now(startup: Startup, cx: &mut App) -> Result<Application> {
+/// Puts one project together and opens its window, or shows it in the window where it waited (REL-3); the
+/// process is started. The project is one of the set of the process from now on.
+pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Result<Application> {
     let Startup {
         project,
         paths,
@@ -437,15 +471,22 @@ pub(crate) fn open_now(startup: Startup, cx: &mut App) -> Result<Application> {
         status_items: services.status_items.clone(),
         notifications: services.notifications.clone(),
     };
-    let open_roots = projects::projects_in_open_order(cx);
-    let mut roots: Vec<PathBuf> = open_roots
-        .iter()
-        .map(|app| app.paths.root().to_owned())
-        .collect();
-    roots.push(root.clone());
-    let title = crate::tabs::titles(&roots).pop().unwrap_or_default();
-    let options = projects::window_options(&title, cx);
-    let opened = open_main_window(root.clone(), window_services, options, cx);
+    let remember = matches!(window, WindowFor::New { remember: true, .. });
+    let opened = match window {
+        WindowFor::New { place, .. } => {
+            // Namesakes are told apart, the projects that wait among them.
+            let open_roots = projects::roots_in_open_order(cx).into_iter();
+            let mut roots: Vec<PathBuf> = open_roots.map(|(_, root)| root).collect();
+            roots.push(root.clone());
+            let title = crate::tabs::titles(&roots).pop().unwrap_or_default();
+            let options = projects::window_options(&title, cx);
+            let options = session::placed(options, place.as_ref(), cx);
+            open_main_window(root.clone(), window_services, options, cx)
+        }
+        WindowFor::Waiting(window) => {
+            main_window_in(window, root.clone(), window_services, cx).map(|view| (window, view))
+        }
+    };
     let (window, main_window) = match opened {
         Ok(opened) => opened,
         Err(error) => {
@@ -517,7 +558,7 @@ pub(crate) fn open_now(startup: Startup, cx: &mut App) -> Result<Application> {
         messages,
     };
     // The watcher has no other owner, and nothing here should depend on who else has one.
-    projects::add(app.clone(), project_runtime, cx);
+    projects::add(app.clone(), project_runtime, remember, cx);
     Ok(app)
 }
 

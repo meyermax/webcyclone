@@ -220,6 +220,12 @@ fn ui8_an_item_runs_its_command_with_a_window_and_without_one(cx: &mut TestAppCo
     in_window("Open Project…");
     assert!(running.picks_a_directory());
     running.cx.borrow().simulate_path_prompt_response(|_| None);
+    // The window that closes is not the active one any more, as on macOS (the test platform keeps it).
+    {
+        let cx = running.cx.borrow();
+        let mut visual = gpui_kit::VisualTestContext::from_window(running.app.window, &cx);
+        visual.deactivate_window();
+    }
     in_window("Close Project");
     assert!(!running.window_is_open(), "the project is closed");
 

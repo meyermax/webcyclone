@@ -1,5 +1,5 @@
 //! Pictures of the real window of the application, which starts the way `webcyclone` does
-//! (`webcyclone_app::gpui_application` and `launch`, with the icons): a script of keys and pictures.
+//! (`webcyclone_app::gpui_application` and `launch_any`, with the icons): a script of keys and pictures.
 //!
 //!   cargo run -p webcyclone-app --example window_pictures -- <script> <project> <configuration> <pictures>
 //!
@@ -28,9 +28,13 @@
 //! | `windows` | prints the windows of the process: their numbers and titles, the one in front first |
 //! | `tabs` | prints the tabs of the window in front, as the system has them |
 //! | `projects` | prints every project: the title of its window, whether it is seen, its tabs |
+//! | `project-windows` | the same for every window of a project, also of one that waits (REL-3): whether it is put together |
 //! | `move-tab-out` | the tab in front goes to a window of its own, as Move Tab to New Window of the system |
 //! | `merge-all` | every window of the projects becomes a tab of the one in front, as Merge All Windows |
 //! | `minimize`, `fullscreen` | the window in front is minimized, goes to full screen or back |
+//! | `close-window` | the window in front closes, as by its button when nothing asks |
+//! | `reopen` | what a click on the icon in the Dock does without a window shown |
+//! | `alive` | prints the number of the windows of the process, which still runs |
 //! | `press <keys> …` | presses keys one after another, as the keymap writes them |
 //! | `type <text>` | types the text, a key a character |
 //! | `tap <modifier>` | presses a modifier twice, as for `shift shift` |
@@ -38,7 +42,9 @@
 //! | `right-click <x> <y>` | clicks with the right button there, in pixels of the window |
 //! | `picture <name>` | takes `<pictures>/<name><suffix>.png` of the window in front, the suffix from `WINDOW_PICTURES_SUFFIX` |
 //! | `picture-each <name>` | takes `<pictures>/<name>-<n><suffix>.png` of each window, the one in front first |
+//! | `activate <directory>` | brings the window of an open project to the front, also of one that waits (REL-3) |
 //! | `quit` | quits |
+//! | `kill` | ends the process with SIGKILL, as a crash does: nothing is written when it ends |
 
 use std::{
     path::{Path, PathBuf},
@@ -52,8 +58,8 @@ use gpui_kit::{
     point, px,
 };
 use webcyclone_app::{
-    Reports, Startup, active_project, gpui_application, launch, open_directory, projects,
-    welcome_window,
+    Launching, Reports, Startup, active_project, gpui_application, launch_any, open_directory,
+    project_windows, projects, welcome_window,
 };
 use webcyclone_core::{
     Paths,
@@ -74,15 +80,32 @@ fn main() {
     if let Ok(package) = std::env::var("WEBCYCLONE_TYPESCRIPT") {
         put_typescript(&project, &config, Path::new(&package));
     }
+    // A relative path of `open-project` is in the directory of the start.
     let base = project.clone();
-    let startup = Startup {
-        paths: Ok(Paths::new(&config)),
-        ..Startup::new(project)
+    // `-`: started without a directory, as from Finder; the projects of the last run open (REL-3).
+    let named = (project != Path::new("-")).then_some(project);
+    let paths = Ok(Paths::new(&config));
+    let launching = Launching {
+        project: named,
+        from_the_system: Vec::new(),
+        paths: paths.clone(),
+        opening: std::rc::Rc::new(move |project| Startup {
+            paths: paths.clone(),
+            ..Startup::new(project)
+        }),
     };
     gpui_application().run(move |cx| {
-        launch(startup, Reports::default(), App::quit, cx);
+        launch_any(launching, Reports::default(), App::quit, cx);
         let steps: Vec<String> = script.lines().map(str::to_owned).collect();
         cx.spawn(async move |cx| {
+            // The windows open once the file of the last run is read, in the background.
+            let deadline = Instant::now() + Duration::from_secs(30);
+            let started = |cx: &mut App| !projects(cx).is_empty() || welcome_window(cx).is_some();
+            while !cx.update(started) && Instant::now() < deadline {
+                cx.background_executor()
+                    .timer(Duration::from_millis(20))
+                    .await;
+            }
             for step in steps {
                 let step = step.trim();
                 if step.is_empty() || step.starts_with('#') {
@@ -215,6 +238,27 @@ async fn do_step(step: &str, pictures: &Path, base: &Path, cx: &mut AsyncApp) {
                 }
             }
         }
+        "project-windows" => {
+            let open = cx.update(project_windows);
+            for shown in open {
+                let built = shown.application.is_some();
+                let seen = cx.update_window(shown.window, |_, window, _| {
+                    let tabs = window.tabbed_windows().map_or(0, |tabs| tabs.len());
+                    (window.window_title(), window.is_visible(), tabs)
+                });
+                if let Ok((title, visible, tabs)) = seen {
+                    println!(
+                        "PROJECT WINDOW {title:?} built={built} visible={visible} tabs={tabs}"
+                    );
+                }
+            }
+        }
+        "close-window" => in_window(cx, |window, _| window.remove_window()),
+        "reopen" => cx.update(webcyclone_app::reopen),
+        "alive" => {
+            let windows = cx.update(|cx| cx.windows().len());
+            println!("ALIVE windows={windows}");
+        }
         "move-tab-out" => in_window(cx, |window, _| window.move_tab_to_new_window()),
         "merge-all" => in_window(cx, |window, _| window.merge_all_windows()),
         "minimize" => in_window(cx, |window, _| window.minimize_window()),
@@ -309,8 +353,27 @@ async fn do_step(step: &str, pictures: &Path, base: &Path, cx: &mut AsyncApp) {
             let suffix = std::env::var("WINDOW_PICTURES_SUFFIX").unwrap_or_default();
             picture(&pictures.join(format!("{rest}{suffix}.png")), cx).await;
         }
+        "activate" => {
+            let root = Path::new(rest).canonicalize().expect("a directory");
+            let window = cx.update(|cx| {
+                let windows = project_windows(cx);
+                let shown = windows.into_iter().find(|shown| shown.root == root);
+                shown.map(|shown| shown.window)
+            });
+            match window {
+                Some(window) => {
+                    let _ = cx.update_window(window, |_, window, _| window.activate_window());
+                    timer(800).await;
+                }
+                None => println!("NOT OPEN {rest}"),
+            }
+        }
         "quit" => {
             cx.update(|cx| cx.quit());
+        }
+        "kill" => {
+            let pid = std::process::id().to_string();
+            let _ = Command::new("kill").args(["-KILL", &pid]).status();
         }
         other => println!("UNKNOWN STEP {other}"),
     }
