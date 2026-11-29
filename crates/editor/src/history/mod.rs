@@ -23,7 +23,7 @@ use webcyclone_core::{
 };
 use webcyclone_ui::{
     MainWindow,
-    commands::add_main_thread_command,
+    commands::add_window_command,
     navigation::{
         self, BACK, FILE_STRUCTURE, FORWARD, RECENT_FILES, REOPEN_CLOSED_TAB, RecentFile, SWITCHER,
         UserPlace,
@@ -200,10 +200,10 @@ pub fn mark_jump(document: &Entity<Document>, cx: &App) {
     navigation.look_later();
 }
 
-/// Looks where the user is and tells the window Structure.
+/// Looks where the user is and tells the window Structure of the project.
 fn look(services: &Services, cx: &mut App) {
     let place = services.navigation.look(&services.store);
-    navigation::user_is_at(place, cx);
+    navigation::user_is_at(place, services.window, cx);
 }
 
 /// The looks of the window and the commands of navigation, as long as the window is there.
@@ -215,34 +215,41 @@ pub(crate) fn serve(
     cx: &mut App,
 ) {
     let looking = services.navigation.looking.clone();
-    let looked = services.clone();
+    // Not the services themselves: they have the other end of the channel, so it would never close and the
+    // project that is closed would stay (UI-8).
+    let looked = Rc::downgrade(services);
     window
         .spawn(cx, async move |cx| {
             while looking.recv().await.is_ok() {
+                let Some(looked) = looked.upgrade() else {
+                    return; // the documents are gone
+                };
                 if cx.update(|_, cx| look(&looked, cx)).is_err() {
                     return; // the window is closed
                 }
             }
         })
         .detach();
+    // The commands of this window, with the places of its project (UI-8).
+    let here = services.window;
     let window = NavigationCommands::new(services, tabs, main_window);
     for (id, direction) in [(BACK, Direction::Back), (FORWARD, Direction::Forward)] {
         let window = window.clone();
         let command = move |_, w: &mut Window, cx: &mut App| window.go(direction, w, cx);
-        add_main_thread_command(id, command, cx);
+        add_window_command(here, id, command, cx);
     }
     let recent = window.clone();
     let command = move |_, w: &mut Window, cx: &mut App| recent.recent_files(w, cx);
-    add_main_thread_command(RECENT_FILES, command, cx);
+    add_window_command(here, RECENT_FILES, command, cx);
     let switcher = window.clone();
     let command = move |_, w: &mut Window, cx: &mut App| switcher.switcher(w, cx);
-    add_main_thread_command(SWITCHER, command, cx);
+    add_window_command(here, SWITCHER, command, cx);
     let reopen = window.clone();
     let command = move |_, _: &mut Window, cx: &mut App| reopen.reopen_closed_tab(cx);
-    add_main_thread_command(REOPEN_CLOSED_TAB, command, cx);
+    add_window_command(here, REOPEN_CLOSED_TAB, command, cx);
     let structure = window;
     let command = move |_, w: &mut Window, cx: &mut App| structure.file_structure(w, cx);
-    add_main_thread_command(FILE_STRUCTURE, command, cx);
+    add_window_command(here, FILE_STRUCTURE, command, cx);
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -504,7 +511,7 @@ impl NavigationCommands {
     /// Opens File Structure for the document where the user is.
     fn file_structure(&self, window: &mut Window, cx: &mut App) -> Result<(), ApiError> {
         let place = self.services.navigation.look(&self.services.store);
-        navigation::user_is_at(place.clone(), cx);
+        navigation::user_is_at(place.clone(), self.services.window, cx);
         let _ = self.main_window.update(cx, |main_window, cx| {
             navigation::open_file_structure(main_window, place, window, cx);
         });

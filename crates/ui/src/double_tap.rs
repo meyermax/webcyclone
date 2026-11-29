@@ -19,7 +19,7 @@ use gpui_kit::{
     AnyElement, App, Capslock, Context, Empty, Global, InputEvent as _, InteractiveElement as _,
     IntoElement, KeyDownEvent, Keystroke, Modifiers, ModifiersChangedEvent, MouseDownEvent,
     MouseUpEvent, ParentElement as _, Render, ScrollEvent, Styled as _, Subscription, WeakEntity,
-    Window,
+    Window, WindowId,
     base::{Root, RootPlugin},
     canvas, div,
 };
@@ -27,6 +27,8 @@ use webcyclone_core::{
     DOUBLE_TAP_INTERVAL_SETTING, Keys, SettingsStore, api::settings::Settings as _,
     double_tap_interval,
 };
+
+use crate::per_window;
 
 /// A modifier that can be tapped twice.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -190,16 +192,38 @@ impl Recognizer {
 
 /// Recognizes double taps in every window opened after this: [`key`] is dispatched as a keystroke where
 /// the focus is. The interval is the setting of the core, read at every change of the modifiers. Call
-/// once, after `gpui_kit::init` and before the first window.
+/// once, after `gpui_kit::init` and before the first window: the settings are the ones of every window that
+/// is not the window of a project ([`init_in`]).
 pub fn init(settings: SettingsStore, cx: &mut App) {
-    let interval = move || {
+    install(cx);
+    cx.set_global(Interval(Rc::new(interval_of(settings))));
+}
+
+/// The interval of the window of a project is the one of its settings: the one of the user, unless the
+/// project has its own (UI-8). Call [`install`] before the window opens.
+pub fn init_in(window: WindowId, settings: SettingsStore, cx: &mut App) {
+    per_window::insert(window, Interval(Rc::new(interval_of(settings))), cx);
+}
+
+/// Recognizes double taps in every window opened after this, one recognizer for each window, whatever
+/// number of projects calls it: else a window would recognize each double tap twice.
+pub fn install(cx: &mut App) {
+    struct Installed;
+    impl Global for Installed {}
+    if cx.has_global::<Installed>() {
+        return;
+    }
+    cx.set_global(Installed);
+    Root::register_plugin(cx, Watcher::new);
+}
+
+fn interval_of(settings: SettingsStore) -> impl Fn() -> Duration + 'static {
+    move || {
         let value = settings.get(DOUBLE_TAP_INTERVAL_SETTING.to_owned());
         // Before the plugin `ui` is registered there is no setting.
         let value = value.unwrap_or_else(|_| webcyclone_core::DOUBLE_TAP_INTERVAL_DEFAULT.into());
         double_tap_interval(&value)
-    };
-    cx.set_global(Interval(Rc::new(interval)));
-    Root::register_plugin(cx, Watcher::new);
+    }
 }
 
 struct Interval(Rc<dyn Fn() -> Duration>);
@@ -227,9 +251,9 @@ impl Watcher {
                 }
             }
         });
-        let activation = cx.observe_window_activation(window, |this, _, cx| {
+        let activation = cx.observe_window_activation(window, |this, window, cx| {
             // The release may go to another window.
-            let interval = interval(cx);
+            let interval = interval(window, cx);
             this.recognizer.feed(Input::Other, now(cx), interval);
         });
         Self {
@@ -244,13 +268,15 @@ fn now(cx: &App) -> Instant {
     cx.background_executor().now()
 }
 
-fn interval(cx: &App) -> Duration {
-    cx.try_global::<Interval>()
-        .map_or(Duration::ZERO, |interval| (interval.0)())
+/// The interval of the project of the window, else the one of the process.
+fn interval(window: &Window, cx: &App) -> Duration {
+    let own = per_window::get::<Interval>(window.window_handle().window_id(), cx);
+    let interval = own.or_else(|| cx.try_global::<Interval>());
+    interval.map_or(Duration::ZERO, |interval| (interval.0)())
 }
 
 fn feed(watcher: &WeakEntity<Watcher>, input: Input, window: &mut Window, cx: &mut App) {
-    let (now, interval) = (now(cx), interval(cx));
+    let (now, interval) = (now(cx), interval(window, cx));
     let tapped = watcher.update(cx, |watcher, _| {
         watcher.recognizer.feed(input, now, interval)
     });

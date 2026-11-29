@@ -8,7 +8,7 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
-use gpui_kit::{App, Global};
+use gpui_kit::{App, Context, EntityId, Global, WindowId};
 use rust_i18n::t;
 use webcyclone_core::{
     Calls, DiagnosticsStore, Runtime,
@@ -125,24 +125,39 @@ impl Shared {
     }
 }
 
-/// The services of the language of the window, once the application connected them.
-pub(crate) struct Connected(pub Arc<Shared>);
+/// The services of the language of the project of each assistant (UI-8): an assistant finds the ones of
+/// its own project, whatever project was connected last. Given when the assistant is made, gone with it.
+#[derive(Default)]
+pub(crate) struct Connected(HashMap<EntityId, Arc<Shared>>);
 
 impl Global for Connected {}
 
-pub(crate) fn connected(cx: &App) -> Option<Arc<Shared>> {
-    cx.try_global::<Connected>()
-        .map(|connected| connected.0.clone())
+/// The services of the language of the project of the assistant that is being updated.
+pub(crate) fn connected<T: 'static>(cx: &Context<T>) -> Option<Arc<Shared>> {
+    cx.try_global::<Connected>()?
+        .0
+        .get(&cx.entity_id())
+        .cloned()
+}
+
+/// The assistant `assist` works with the services of the language of its project from now on.
+pub(crate) fn connect_assist(assist: EntityId, shared: Arc<Shared>, cx: &mut App) {
+    cx.default_global::<Connected>().0.insert(assist, shared);
+}
+
+pub(crate) fn disconnect_assist(assist: EntityId, cx: &mut App) {
+    let gone = cx.default_global::<Connected>().0.remove(&assist);
+    drop(gone);
 }
 
 /// What the application gives the editor for the language: the diagnostics of the core and the tool
-/// windows. Before the plugins are registered, so that the windows have their handler.
+/// windows. Before the plugins are registered, so that the windows have their handler. The window of the
+/// project gets them with the parts of the editor ([`EditorPlugin::window`]).
 pub fn connect_language(
     editor: &mut EditorPlugin,
     diagnostics: DiagnosticsStore,
     tool_windows: Arc<dyn ToolWindows>,
     runtime: Arc<dyn Runtime>,
-    cx: &mut App,
 ) {
     let shared = Arc::new(Shared {
         calls: editor.window.calls.clone(),
@@ -161,7 +176,7 @@ pub fn connect_language(
     handlers.tool_window_handler = Some(windows.clone());
     handlers.document_handler = Some(windows.clone());
     handlers.project_handler = Some(windows);
-    cx.set_global(Connected(shared));
+    editor.window.language = Some(shared);
     // Problems follows the store; the core joins the refreshes and asks while the window is shown.
     let mut updates = diagnostics.subscribe();
     runtime.spawn(Box::pin(async move {
@@ -169,15 +184,19 @@ pub fn connect_language(
             let _ = tool_windows.refresh(PROBLEMS_WINDOW.into(), None);
         }
     }));
+}
+
+/// The commands that show and hide the windows, in the window of their project.
+pub(crate) fn add_commands(here: WindowId, shared: &Arc<Shared>, cx: &mut App) {
     for (id, window) in [
         (TOGGLE_FIND, FIND_WINDOW),
         (TOGGLE_PROBLEMS, PROBLEMS_WINDOW),
     ] {
-        let command = move |_, _: &mut gpui_kit::Window, cx: &mut App| match connected(cx) {
-            Some(shared) => shared.tool_windows.toggle(window.into()),
-            None => Ok(()),
+        let shared = shared.clone();
+        let command = move |_, _: &mut gpui_kit::Window, _: &mut App| {
+            shared.tool_windows.toggle(window.into())
         };
-        commands::add_main_thread_command(id, command, cx);
+        commands::add_window_command(here, id, command, cx);
     }
 }
 

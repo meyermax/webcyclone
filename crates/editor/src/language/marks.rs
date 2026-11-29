@@ -99,12 +99,15 @@ pub(crate) fn is_command(id: &str) -> bool {
     id == GO_TO_SUPER_METHOD
 }
 
-/// The command is the core's own, as the other tools: it runs in the keystroke and only sends a question.
+/// The command is the core's own, as the other tools: it runs in the keystroke and only sends a question, in
+/// the window of its project.
 pub(crate) fn add_commands(
     services: Rc<Services>,
     tabs: WeakEntity<crate::tabs::EditorTabs>,
     cx: &mut App,
 ) {
+    // In the window of the project, with its documents (UI-8).
+    let here = services.window;
     let command = move |_, window: &mut Window, cx: &mut App| {
         if crate::actions::key_is_for_a_field(&tabs, window, cx) {
             commands::pass_key(cx);
@@ -118,7 +121,7 @@ pub(crate) fn add_commands(
         }
         Ok(())
     };
-    commands::add_main_thread_command(GO_TO_SUPER_METHOD, command, cx);
+    commands::add_window_command(here, GO_TO_SUPER_METHOD, command, cx);
 }
 
 /// A mark that is shown: the byte of the start of the name, which moves with the edits.

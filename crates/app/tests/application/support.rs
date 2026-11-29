@@ -16,7 +16,7 @@ use gpui_kit::{
     test::{ElementSnapshot, TestEventExt as _, TestWindowExt as _},
 };
 use tempfile::TempDir;
-use webcyclone_app::{Application, Startup, start};
+use webcyclone_app::{Application, Opened, Startup, open_project, start};
 use webcyclone_core::{
     ContextKeys, Keys, Paths, TrustLevel,
     api::{
@@ -210,7 +210,8 @@ pub const CLIPBOARD: &str = "zz-clip";
 
 /// The files of a user and of a project.
 pub struct Profile {
-    config: TempDir,
+    /// The same for the projects of one user ([`Profile::of_the_same_user`]).
+    config: Rc<TempDir>,
     project: TempDir,
     /// The names of the files of the user that the application opened for editing.
     opened: Rc<RefCell<Vec<String>>>,
@@ -219,8 +220,17 @@ pub struct Profile {
 impl Profile {
     /// The project has one file, [`FILE`].
     pub fn new() -> Rc<Self> {
+        Self::with_config(Rc::new(tempfile::tempdir().unwrap()))
+    }
+
+    /// Another project of the user of this one: the same files of the user (UI-8).
+    pub fn of_the_same_user(&self) -> Rc<Self> {
+        Self::with_config(self.config.clone())
+    }
+
+    fn with_config(config: Rc<TempDir>) -> Rc<Self> {
         let this = Self {
-            config: tempfile::tempdir().unwrap(),
+            config,
             project: tempfile::tempdir().unwrap(),
             opened: Rc::default(),
         };
@@ -298,8 +308,51 @@ impl Profile {
             cx: RefCell::new(cx),
             profile: self.clone(),
             without_frames: Cell::new(false),
+            owns_the_application: true,
         }
     }
+
+    /// Opens this project as one more project of the application of `running`, the way the product does
+    /// (`open_project`), and lets it do all it has to do (UI-8). Quitting is counted by `running`.
+    pub fn open_in(self: &Rc<Self>, running: &Running) -> Running {
+        self.open_with_in(self.startup(), running)
+    }
+
+    pub fn open_with_in(self: &Rc<Self>, startup: Startup, running: &Running) -> Running {
+        let app = match open(startup, running) {
+            Opened::New(app) => app,
+            Opened::AlreadyOpen(_) => panic!("the project was open already"),
+        };
+        let other = Running {
+            app,
+            quits: running.quits.clone(),
+            file_at_quit: running.file_at_quit.clone(),
+            cx: RefCell::new(running.cx.borrow().clone()),
+            profile: self.clone(),
+            without_frames: Cell::new(false),
+            owns_the_application: false,
+        };
+        other.settle();
+        other
+    }
+}
+
+/// Opens a project in the application of `running` with `open_project` and waits for it.
+pub fn open(startup: Startup, running: &Running) -> Opened {
+    let cx = running.cx.borrow().clone();
+    let opened = Rc::new(RefCell::new(None));
+    let task = cx.update(|cx| open_project(startup, cx));
+    let put = opened.clone();
+    cx.update(|cx| {
+        cx.spawn(async move |_| *put.borrow_mut() = Some(task.await))
+            .detach();
+    });
+    cx.run_until_parked();
+    let opened = opened
+        .borrow_mut()
+        .take()
+        .expect("opened in the background");
+    opened.expect("the project opens")
 }
 
 pub struct Running {
@@ -313,6 +366,8 @@ pub struct Running {
     profile: Rc<Profile>,
     /// Inside [`Running::without_frames`].
     without_frames: Cell<bool>,
+    /// The first project of the application quits it when the test is done with it; another one does not.
+    owns_the_application: bool,
 }
 
 impl Running {
@@ -880,7 +935,7 @@ impl Running {
 
 impl Drop for Running {
     fn drop(&mut self) {
-        if !std::thread::panicking() {
+        if self.owns_the_application && !std::thread::panicking() {
             self.cx.borrow().quit();
         }
     }

@@ -174,6 +174,11 @@ pub(crate) fn add_commands(
     tabs: WeakEntity<crate::tabs::EditorTabs>,
     cx: &mut App,
 ) {
+    // In the window of the project, with its documents (UI-8).
+    let here = services.window;
+    if let Some(shared) = &services.language {
+        super::windows::add_commands(here, shared, cx);
+    }
     type Action = fn(&mut Assist, &mut Window, &mut Context<Assist>);
     let commands: [(&str, Action); 15] = [
         (COMPLETE, |assist, window, cx| {
@@ -233,7 +238,7 @@ pub(crate) fn add_commands(
             }
             Ok(())
         };
-        commands::add_main_thread_command(id, command, cx);
+        commands::add_window_command(here, id, command, cx);
     }
 }
 
@@ -255,6 +260,16 @@ pub fn assist(document: &Entity<Document>, window: &mut Window, cx: &mut App) ->
         return assist;
     }
     let assist = cx.new(|cx| Assist::new(document, window, cx));
+    // The services of the language of its own project.
+    let language = document.read(cx).services().language.clone();
+    if let Some(shared) = language {
+        let id = assist.entity_id();
+        super::windows::connect_assist(id, shared, cx);
+        cx.observe_release(&assist, move |_, cx| {
+            super::windows::disconnect_assist(id, cx);
+        })
+        .detach();
+    }
     assist.update(cx, |assist, cx| assist.mark_problems(cx));
     let id = document.entity_id();
     cx.default_global::<Assists>()
@@ -422,8 +437,9 @@ impl Assist {
             lsp.definition_provider = Some(provider);
             lsp.show_document = Some(Rc::new(move |_, _, _| shown.show()));
         });
-        // The problems follow the store of the core.
-        let following = super::windows::connected(cx).map(|shared| {
+        // The problems follow the store of the core, the one of the project of the document.
+        let shared = document.read(cx).services().language.clone();
+        let following = shared.map(|shared| {
             let mut updates = shared.diagnostics.subscribe();
             let path = document.read(cx).name().to_owned();
             cx.spawn(async move |this, cx| {

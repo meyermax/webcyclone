@@ -24,7 +24,7 @@ use webcyclone_core::{
 };
 
 use super::{
-    Following, UserPlace,
+    UserPlace,
     inspect::{OpenPalette, Row as InspectedRow},
     plugin::OPEN_FILE,
     structure::Symbols,
@@ -106,9 +106,8 @@ impl FileStructure {
         let Some(place) = place else {
             return this;
         };
-        let known = cx
-            .try_global::<Following>()
-            .and_then(|Following(follower)| follower.read(cx).symbols_of(&place.document));
+        let follower = super::following(window.window_handle().window_id(), cx);
+        let known = follower.and_then(|follower| follower.read(cx).symbols_of(&place.document));
         match known {
             Some(tree) => this.show(Symbols::Found {
                 version: place.document.version,

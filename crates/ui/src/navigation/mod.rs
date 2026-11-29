@@ -7,8 +7,10 @@
 //! language provider for the symbols (`Calls::document_symbols`); a built-in plugin has no service to ask
 //! it, so the window is not one of a built-in plugin.
 
-use gpui_kit::{App, Global};
+use gpui_kit::{App, WindowId};
 use webcyclone_core::api::{documents::Document, text::Position};
+
+use crate::per_window;
 
 mod file_structure;
 mod plugin;
@@ -19,7 +21,7 @@ mod symbols;
 pub use file_structure::{
     FILE_STRUCTURE_ID, FILE_STRUCTURE_NOTE_ID, SYMBOL_NAME_ID, open_file_structure,
 };
-pub use plugin::{NavigationParts, plugin};
+pub use plugin::{NavigationParts, Structure, plugin};
 pub use recent_files::{
     RECENT_FILES_ID, RECENT_FILES_NOTE_ID, RecentFile, RecentFiles, open_recent_files,
     open_switcher,
@@ -49,28 +51,37 @@ pub struct UserPlace {
     pub caret: Position,
 }
 
-/// The window Structure of the application, if the plugin is there.
+/// The window Structure of the project of a window, if the plugin is there.
 struct Following(gpui_kit::Entity<structure::Follower>);
 
-impl Global for Following {}
+/// The window of the project follows the user: the window Structure of the plugin of this project is the
+/// one [`user_is_at`] tells in this window (UI-8).
+pub fn follow_in(window: WindowId, structure: Structure, cx: &mut App) {
+    per_window::insert(window, Following(structure.0), cx);
+}
 
-/// The editor says where the user is now, or that no document is open. The window Structure follows it.
-/// Cheap when nothing changed: call it whenever the caret or the document may have.
-pub fn user_is_at(place: Option<UserPlace>, cx: &mut App) {
-    let Some(Following(follower)) = cx.try_global::<Following>() else {
+/// The editor of a window says where the user is now, or that no document is open. The window Structure of
+/// its project follows it. Cheap when nothing changed: call it whenever the caret or the document may have.
+pub fn user_is_at(place: Option<UserPlace>, window: WindowId, cx: &mut App) {
+    let Some(Following(follower)) = per_window::get::<Following>(window, cx) else {
         return; // a build or a test without the plugin
     };
     let follower = follower.clone();
     follower.update(cx, |follower, cx| follower.moved(place, cx));
 }
 
+/// The window Structure that follows the user in a window.
+fn following(window: WindowId, cx: &App) -> Option<&gpui_kit::Entity<structure::Follower>> {
+    per_window::get::<Following>(window, cx).map(|Following(follower)| follower)
+}
+
 /// What a test sees of the navigation.
 pub mod inspect {
-    use gpui_kit::{App, Entity};
+    use gpui_kit::{App, Entity, WindowId};
 
     pub use super::structure::StructureState;
-    use super::{Following, file_structure::FileStructure, recent_files::RecentFiles};
-    use crate::main_window::MainWindow;
+    use super::{Following, file_structure::FileStructure, following, recent_files::RecentFiles};
+    use crate::{main_window::MainWindow, per_window};
 
     /// A row of a palette: its label, how deep the symbol is, whether the file is marked as deleted.
     #[derive(Clone, Debug, PartialEq, Eq)]
@@ -97,9 +108,15 @@ pub mod inspect {
         Some(palette.read(cx).inspect())
     }
 
-    /// What the window Structure has to show.
+    /// What the window Structure of the project of a window has to show.
+    pub fn structure_in(window: WindowId, cx: &App) -> Option<StructureState> {
+        Some(following(window, cx)?.read(cx).state())
+    }
+
+    /// The same for a test with one project: the window Structure of any window that has one.
     pub fn structure(cx: &App) -> Option<StructureState> {
-        let Following(follower) = cx.try_global::<Following>()?;
+        let mut all = per_window::all::<Following>(cx);
+        let (_, Following(follower)) = all.next()?;
         Some(follower.read(cx).state())
     }
 }
