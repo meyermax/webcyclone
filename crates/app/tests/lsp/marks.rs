@@ -10,7 +10,10 @@ use std::{
 };
 
 use gpui_kit::{
-    Modifiers, Pixels, TestAppContext, component::input::RopeExt as _, test::TestEventExt as _,
+    Modifiers, Pixels, TestAppContext,
+    component::{Theme as KitTheme, input::RopeExt as _},
+    px, size,
+    test::TestEventExt as _,
 };
 use webcyclone_core::{
     SettingsLayer,
@@ -158,6 +161,20 @@ fn line_start(running: &Running, row: usize) -> (Pixels, Pixels) {
     })
 }
 
+/// The middle of a line from its top to its bottom, where the editor puts the number and its folding mark.
+fn line_middle(running: &Running, row: usize) -> Pixels {
+    let editor = running.editor(FILE);
+    let height = running.read(|cx| editor.read(cx).line_height().expect("laid out"));
+    line_start(running, row).0 + height / 2.
+}
+
+/// Each mark is a square in the middle of its line (UI-5): on a line with the number and the text.
+fn assert_in_the_middle(running: &Running, drawn: &Drawn) {
+    assert_eq!(drawn.bounds.size, size(SLOT, SLOT), "{drawn:?}");
+    let off = drawn.bounds.center().y - line_middle(running, drawn.row);
+    assert!(off.abs() < px(0.01), "{off:?} off the middle: {drawn:?}");
+}
+
 /// The left of the strip before the line numbers.
 fn strip_left(running: &Running) -> Pixels {
     let editor = running.editor(FILE);
@@ -269,11 +286,7 @@ fn nav8_each_kind_is_marked_before_the_number_of_its_line_with_its_tooltip(
             Implemented | Overridden => 1.,
         };
         assert_eq!(drawn.bounds.origin.x, left + SLOT * column, "{drawn:?}");
-        assert_eq!(
-            drawn.bounds.origin.y,
-            line_start(&running, drawn.row).0,
-            "{drawn:?}"
-        );
+        assert_in_the_middle(&running, drawn);
         // Over the strip, not over the numbers and the folding after it, nor the text.
         assert!(drawn.bounds.right() <= left + SLOT * 2., "{drawn:?}");
         assert!(drawn.bounds.right() < text_before, "{drawn:?}");
@@ -290,6 +303,35 @@ fn nav8_each_kind_is_marked_before_the_number_of_its_line_with_its_tooltip(
     running.update(|window, cx| window.pointer_move(over, None, cx));
     running.advance(Duration::from_secs(1));
     assert_eq!(tooltip().as_deref(), Some("Overrides speak in Animal"));
+}
+
+/// The marks stay in the middle of their lines when the code is smaller or bigger and its lines lower or
+/// higher (UI-5), two marks of a line too. The editor of gpui-kit takes its size from the theme.
+#[gpui_kit::test]
+fn ui5_nav8_the_marks_are_in_the_middle_of_their_lines_at_any_size_of_the_text(
+    cx: &mut TestAppContext,
+) {
+    let (running, _fake) = started(cx);
+    answered(&running);
+    let editor = running.editor(FILE);
+    let mut heights = Vec::new();
+    for code in [9., 13., 23.] {
+        running.update(|window, cx| {
+            KitTheme::global_mut(cx).mono_font_size = px(code);
+            window.refresh();
+        });
+        running.settle();
+        heights.push(running.read(|cx| editor.read(cx).line_height().expect("laid out")));
+        let drawn = drawn(&running);
+        assert_eq!(drawn.len(), 7, "{drawn:?}");
+        for drawn in &drawn {
+            assert_in_the_middle(&running, drawn);
+        }
+    }
+    assert!(
+        heights.is_sorted() && heights[0] < heights[2],
+        "{heights:?}"
+    );
 }
 
 /// A click puts the caret at the start of the name and runs the command of its direction: below Go to
@@ -384,11 +426,7 @@ fn nav8_the_marks_follow_the_folds_and_the_scroll(cx: &mut TestAppContext) {
         rows(&running)
     );
     for drawn in drawn(&running) {
-        assert_eq!(
-            drawn.bounds.origin.y,
-            line_start(&running, drawn.row).0,
-            "{drawn:?}"
-        );
+        assert_in_the_middle(&running, &drawn);
     }
     press(&running, "editor.unfold");
     assert!(rows(&running).contains(&(9, Overridden)));
@@ -408,11 +446,7 @@ fn nav8_the_marks_follow_the_folds_and_the_scroll(cx: &mut TestAppContext) {
         "scrolled away"
     );
     for drawn in drawn(&running) {
-        assert_eq!(
-            drawn.bounds.origin.y,
-            line_start(&running, drawn.row).0,
-            "{drawn:?}"
-        );
+        assert_in_the_middle(&running, &drawn);
     }
 }
 
