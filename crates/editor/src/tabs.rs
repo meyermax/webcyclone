@@ -63,6 +63,8 @@ pub const CLOSE_QUESTION_ID: &str = "close-question";
 pub const CLOSE_REASON_ID: &str = "close-reason";
 /// Element ids of the question before quitting, whose label names the documents, and of its buttons.
 pub const QUIT_QUESTION_ID: &str = "quit-question";
+/// The title of that question: before quitting or before closing a project (UI-8).
+pub const QUIT_QUESTION_TITLE_ID: &str = "quit-question-title";
 pub const SAVE_AND_QUIT_ID: &str = "save-and-quit";
 pub const QUIT_WITHOUT_SAVING_ID: &str = "quit-without-saving";
 pub const KEEP_WORKING_ID: &str = "keep-working";
@@ -1388,7 +1390,13 @@ fn ask_to_quit(
         let question = SharedString::from(t!("quit.question").into_owned());
         let listed = SharedString::from(listed.clone());
         dialog
-            .title(div().child(title.clone()))
+            .title(
+                div()
+                    .id(QUIT_QUESTION_TITLE_ID)
+                    .aria_label(title.clone())
+                    .test_support()
+                    .child(title.clone()),
+            )
             .child(
                 div()
                     .id(QUIT_QUESTION_ID)

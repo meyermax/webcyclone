@@ -12,8 +12,9 @@ use webcyclone_plugin_api::{
     language_handler::LanguageHandler,
     languages::{
         CodeAction, CodeActionKind, CompletionDetails, CompletionEdit, CompletionItem,
-        CompletionList, DocumentSymbol, HoverText, Location, Place, RenameAnswer, RenameCheck,
-        Signature, SignatureHelp, SignatureParameter, SignatureReason, SymbolKind, Target,
+        CompletionList, DocumentSymbol, HoverText, LineMark, Location, Place, RenameAnswer,
+        RenameCheck, Signature, SignatureHelp, SignatureParameter, SignatureReason, SymbolKind,
+        Target,
     },
     positions::{self, Lines},
     text::{Position, Range, Span, TextEdit},
@@ -518,6 +519,18 @@ impl LanguageHandler for Lsp {
         Box::pin(async move {
             self.the_server(&provider)?;
             self.symbols_of(document).await
+        })
+    }
+
+    fn line_marks(
+        &self,
+        provider: String,
+        document: Document,
+        lines: Range,
+    ) -> BoxFuture<'_, Result<Vec<LineMark>, ApiError>> {
+        Box::pin(async move {
+            self.the_server(&provider)?;
+            self.line_marks_of(document, lines).await
         })
     }
 }

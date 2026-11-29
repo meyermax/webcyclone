@@ -99,7 +99,13 @@ impl Places {
 }
 
 /// Actions that may leave all as it was, and why.
-const MAY_CHANGE_NOTHING: [(&str, &str); 5] = [
+const MAY_CHANGE_NOTHING: [(&str, &str); 7] = [
+    (
+        "app.next-project",
+        "the place has one project, which is the next one itself (crates/app/tests/application/tabs.rs \
+     goes round two and three)",
+    ),
+    ("app.previous-project", "the same"),
     (
         "editor.complete",
         "the project of the test has no language server: the question has no answer (crates/app/tests/lsp)",
@@ -252,7 +258,7 @@ fn ui4_different_actions_are_seen_to_do_different_things(cx: &mut TestAppContext
 
 /// `ctrl-alt-f1`, …, `ctrl-alt-f35`, `ctrl-alt-shift-f1`, …: keys of the user for the actions, one each.
 fn keys_of_the_user() -> Vec<String> {
-    let modifiers = ["ctrl-alt", "ctrl-alt-shift", "ctrl-shift"].into_iter();
+    let modifiers = ["ctrl-alt", "ctrl-alt-shift", "ctrl-shift", "ctrl-alt-cmd"].into_iter();
     let keys = modifiers.flat_map(|modifiers| (1..=35).map(move |n| format!("{modifiers}-f{n}")));
     keys.collect()
 }
@@ -358,6 +364,8 @@ ways!(
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_20,
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_21,
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_22,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_23,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_24,
 );
 
 /// In every place where an action is available, it is found by its title and runs from the palette, by

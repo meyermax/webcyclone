@@ -51,6 +51,9 @@ interface languages {
     formatting,
     /// `document-symbols`
     document-symbols,
+    /// `line-marks`. A provider with it has `implementation` too: a click on a mark of what is below asks
+    /// `locate` with `implementation`.
+    line-marks,
   }
 
   /// What the user asks about.
@@ -211,6 +214,30 @@ interface languages {
     selection: range,
   }
 
+  /// What a mark before the number of a line says about the declaration whose name is on the line (NAV-8).
+  /// The ones below lead to `locate` with `implementation` at the name, the ones above to their targets.
+  enum line-mark-kind {
+    /// An interface, an abstract class or a member of them that is implemented below.
+    implemented,
+    /// A class with classes below it, or a member of it that they override.
+    overridden,
+    /// A member that implements a member of an interface or an abstract member above.
+    implements,
+    /// A member that overrides a member of a class above.
+    overrides,
+  }
+
+  record line-mark {
+    /// The name of the declaration: the mark is on its line, and a click puts the caret at its start.
+    name: range,
+    kind: line-mark-kind,
+    /// What the pointer over the mark shows.
+    tooltip: message,
+    /// For `implements` and `overrides`: the declarations above, the nearest ones, at least one. Empty for
+    /// the others.
+    targets: list<location>,
+  }
+
   /// What a name stands for. It decides the icon.
   enum symbol-kind {
     file,
@@ -238,13 +265,14 @@ interface languages {
 /// it answers the other ones with an error. `provider` is the id of the contribution.
 ///
 /// The limit is 5 s for what is asked while the user types (`complete`, `resolve-completion`, `hover`,
-/// `signatures`, `document-symbols`) and 30 s for the rest, where the user asked and waits.
+/// `signatures`, `document-symbols`) and 30 s for the rest: where the user asked and waits, and the marks
+/// of the lines, which are asked after a pause.
 interface language-handler {
   use documents.{document, document-edits};
   use errors.{api-error};
   use languages.{
     code-action, code-action-kind, completion-details, completion-list, document-symbol, hover-text,
-    location, place, rename-answer, rename-check, signature-help, signature-reason, target,
+    line-mark, location, place, rename-answer, rename-check, signature-help, signature-reason, target,
   };
   use text.{range, text-edit};
 
@@ -280,4 +308,9 @@ interface language-handler {
   format: async func(provider: string, document: document, range: option<range>) -> result<option<list<text-edit>>, api-error>;
 
   document-symbols: async func(provider: string, document: document) -> result<list<document-symbol>, api-error>;
+
+  /// The marks of the declarations whose names start in `lines`, in the order of the lines; several on a
+  /// line are possible, one of a kind. The core asks for the lines it shows and a few around them, after
+  /// the text has not changed for a while, and again when the document or another file has changed.
+  line-marks: async func(provider: string, document: document, lines: range) -> result<list<line-mark>, api-error>;
 }

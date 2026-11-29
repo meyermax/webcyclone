@@ -11,8 +11,8 @@ use crate::{
         language_handler::LanguageHandler,
         languages::{
             CodeAction, CodeActionKind, CompletionDetails, CompletionList, DocumentSymbol, Feature,
-            HoverText, LanguageProvider, Location, Place, RenameAnswer, RenameCheck, SignatureHelp,
-            SignatureReason, Target,
+            HoverText, LanguageProvider, LineMark, LineMarkKind, Location, Place, RenameAnswer,
+            RenameCheck, SignatureHelp, SignatureReason, Target,
         },
         text::{Position, Range, TextEdit},
         texts::Message,
@@ -328,6 +328,49 @@ impl Calls {
             self.limits.suggestion,
             ask(move |handler, provider| handler.document_symbols(provider, asked.clone())),
         )
+    }
+
+    /// The marks of the declarations whose names start in `lines` (NAV-8). A mark above without a target
+    /// leads nowhere and is left out; a tooltip that is not a text of the provider's plugin is an error
+    /// (QA-4).
+    pub fn line_marks(
+        &self,
+        document: &Document,
+        lines: Range,
+    ) -> Result<Request<Option<Answer<Vec<LineMark>>>>, ApiError> {
+        let asked = document.clone();
+        let request = self.ask_in_turn(
+            document,
+            Feature::LineMarks,
+            self.limits.answer,
+            ask(move |handler, provider| handler.line_marks(provider, asked.clone(), lines)),
+        )?;
+        let calls = self.clone();
+        Ok(Request(Box::pin(async move {
+            let Some(Answer { provider, value }) = request.await? else {
+                return Ok(None);
+            };
+            let mut marks = value;
+            marks.retain(|mark| {
+                let is_above = matches!(
+                    mark.kind,
+                    LineMarkKind::Implements | LineMarkKind::Overrides
+                );
+                !is_above || !mark.targets.is_empty()
+            });
+            for mark in &marks {
+                calls.check_refusal(&provider, &mark.tooltip)?;
+            }
+            Ok(Some(Answer {
+                provider,
+                value: marks,
+            }))
+        })))
+    }
+
+    /// What the user reads of a provider: the text of its plugin in a language.
+    pub fn provider_text(&self, provider: &str, message: &Message, locale: &str) -> String {
+        self.refusal(provider, message, locale)
     }
 
     /// The providers that may be asked, in the order they were registered.

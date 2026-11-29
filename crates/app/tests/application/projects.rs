@@ -178,7 +178,7 @@ fn ui8_three_projects_live_in_one_process_each_with_all_of_its_parts(cx: &mut Te
     in_a.cx.borrow().executor().allow_parking();
 
     assert_eq!(in_a.windows(), 3);
-    let open = in_a.cx.borrow().read(projects);
+    let open = in_a.cx.borrow().update(projects);
     let roots: Vec<_> = open.iter().map(|app| app.paths.root().to_owned()).collect();
     let expected: Vec<PathBuf> = [&a, &b, &c]
         .map(|profile| profile.project().to_owned())
@@ -393,7 +393,7 @@ fn ui8_closing_a_project_ends_what_is_its_own_and_the_other_one_works(cx: &mut T
         in_a.app.registry.plugins().is_empty(),
         "the plugins are gone"
     );
-    let open = in_b.cx.borrow().read(projects);
+    let open = in_b.cx.borrow().update(projects);
     assert_eq!(open.len(), 1);
     assert_eq!(open[0].window, in_b.app.window);
 

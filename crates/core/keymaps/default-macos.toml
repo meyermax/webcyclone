@@ -19,6 +19,21 @@ keys = "cmd-,"
 command = "app.quit"
 keys = "cmd-q"
 
+# OpenIDEA, file.openProject (see NOTICE). Cmd+O there is Go to Class (docs/plans/stage-2/keymap-pending.toml).
+[[bindings]]
+command = "app.open-project"
+keys = "alt-cmd-shift-o"
+
+# OpenIDEA, window.next (see NOTICE): the next project window.
+[[bindings]]
+command = "app.next-project"
+keys = "alt-cmd-`"
+
+# OpenIDEA, window.previous (see NOTICE): Shift with ` is reported as ~.
+[[bindings]]
+command = "app.previous-project"
+keys = "alt-cmd-~"
+
 # OpenIDEA, file.save (see NOTICE): there these keys save all documents; a separate Save has none.
 [[bindings]]
 command = "editor.save-all"
@@ -387,6 +402,12 @@ context = "editor"
 [[bindings]]
 command = "editor.go-to-implementation"
 keys = "alt-cmd-b"
+context = "editor"
+
+# OpenIDEA, navigate.superMethod (see NOTICE).
+[[bindings]]
+command = "editor.go-to-super-method"
+keys = "cmd-u"
 context = "editor"
 
 # OpenIDEA, navigate.typeDeclaration (see NOTICE).

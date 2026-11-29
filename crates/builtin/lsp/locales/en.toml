@@ -40,3 +40,16 @@ keyword = "“%{name}” is a reserved word"
 
 [settings]
 node = "The program node that runs Prettier of the project; empty means the one found in PATH"
+
+# The marks before the line numbers (NAV-8). `names` are the names of the types, joined with commas.
+[marks]
+implemented-by = "Is implemented by %{names}"
+implemented-by-more = "Is implemented by %{names} and %{count} more"
+implemented-in = "Is implemented in %{names}"
+implemented-in-more = "Is implemented in %{names} and %{count} more"
+subclassed-by = "Is subclassed by %{names}"
+subclassed-by-more = "Is subclassed by %{names} and %{count} more"
+overridden-in = "Is overridden in %{names}"
+overridden-in-more = "Is overridden in %{names} and %{count} more"
+implements = "Implements %{name} in %{names}"
+overrides = "Overrides %{name} in %{names}"

@@ -37,7 +37,7 @@ use webcyclone_editor::{Document, EditorTab, EditorTabs};
 use webcyclone_ui::{
     GpuiRuntime, MainWindow, MainWindowServices,
     commands::{self, CommandRunner},
-    open_main_window,
+    main_window_options, open_main_window,
 };
 
 /// What the plugin heard.
@@ -149,7 +149,8 @@ pub fn open(files: &[(&str, &[u8])], cx: &mut TestAppContext) -> Desk {
         gpui_kit::init(cx);
         webcyclone_ui::init(cx);
         commands::init(runner, keymap, cx);
-        open_main_window(root.clone(), services, cx).expect("the window opens")
+        open_main_window(root.clone(), services, main_window_options(cx), cx)
+            .expect("the window opens")
     });
     let tabs = cx
         .update_window(window, |_, window, cx| {

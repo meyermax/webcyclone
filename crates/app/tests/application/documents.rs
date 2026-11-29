@@ -274,7 +274,8 @@ fn ed5_quitting_stays_when_a_document_cannot_be_written(cx: &mut TestAppContext)
     }
 }
 
-/// The close button of the window goes the way of the command (docs/decisions/0016).
+/// The close button of the window goes the way of the command Close Project (docs/decisions/0016, 0040):
+/// the same question, and after the last project the window without a project stays (UI-8).
 #[gpui_kit::test]
 fn ed5_the_close_button_of_the_window_asks_the_same(cx: &mut TestAppContext) {
     let running = with_changes(Reason::NoAutosave, cx);
@@ -292,18 +293,30 @@ fn ed5_the_close_button_of_the_window_asks_the_same(cx: &mut TestAppContext) {
         running.quit_question().as_deref(),
         Some("src/main.ts\nsrc/other.ts")
     );
+    assert_eq!(
+        running.quit_title().as_deref(),
+        Some("Save the changes before closing the project?")
+    );
     running.click(KEEP_WORKING_ID);
     assert!(running.has_window());
     assert_eq!(running.quits.get(), 0);
     assert!(!close(&running));
     running.settle();
     running.click(SAVE_AND_QUIT_ID);
-    assert_eq!(running.quits.get(), 1);
+    running.cx.borrow().run_until_parked();
+    assert!(!running.has_window(), "the project is closed");
+    assert!(
+        running.welcome_is_open(),
+        "the window without a project stays"
+    );
+    assert_eq!(running.quits.get(), 0);
     assert_eq!(running.on_disk(FILE).as_deref(), Some("// mine\nlet a;\n"));
 
-    // Without changes the button quits at once, as the command does.
+    // Without changes the button closes the project at once, as the command does.
     let running = Profile::new().start(cx);
     assert!(!close(&running));
-    running.settle();
-    assert_eq!(running.quits.get(), 1);
+    running.cx.borrow().run_until_parked();
+    assert!(!running.has_window());
+    assert!(running.welcome_is_open());
+    assert_eq!(running.quits.get(), 0);
 }

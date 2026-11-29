@@ -11,7 +11,7 @@ use gpui_kit::{
     test::TestWindowExt as _,
 };
 use tempfile::TempDir;
-use webcyclone_app::{Application, QUIT, Startup, start};
+use webcyclone_app::{Application, QUIT, Startup, start, welcome_window};
 use webcyclone_core::{
     Calls, KeymapStore, NotificationStore, Paths, Registry, SettingsFiles, SettingsStore,
     StatusItems, TrustLevel,
@@ -21,7 +21,7 @@ use webcyclone_core::{
 use webcyclone_editor::{EDITOR_TAB_ID, OPEN_FILE};
 use webcyclone_ui::{
     FIND_ACTION, GpuiRuntime, MAIN_WINDOW_ID, MainWindowServices, SELECT_THEME,
-    commands::CommandRunner, open_main_window,
+    commands::CommandRunner, main_window_options, open_main_window,
 };
 
 struct Started {
@@ -134,17 +134,28 @@ fn app_quits_by_its_command(cx: &mut TestAppContext) {
     assert_eq!(title, "Quit");
 }
 
+/// UI-8: the last project that closes leaves the window without a project (docs/decisions/0040); the
+/// application quits when the last window closes and not earlier.
 #[gpui_kit::test]
 fn app_quits_when_the_last_window_closes_and_not_earlier(cx: &mut TestAppContext) {
     let Started { app, quits, .. } = start_app(".", cx);
     let (second, _) = cx
-        .update(|cx| open_main_window(PathBuf::from("/work/other"), services(cx), cx))
+        .update(|cx| {
+            let options = main_window_options(cx);
+            open_main_window(PathBuf::from("/work/other"), services(cx), options, cx)
+        })
         .expect("the second window opens");
 
     close(app.window, cx);
-    assert_eq!(quits.get(), 0, "one window is still open");
+    assert_eq!(quits.get(), 0, "two windows are still open");
+    let welcome = cx
+        .update(welcome_window)
+        .expect("the window without a project");
 
     close(second, cx);
+    assert_eq!(quits.get(), 0, "one window is still open");
+
+    close(welcome, cx);
     assert_eq!(quits.get(), 1);
 }
 

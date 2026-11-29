@@ -12,6 +12,7 @@ mod interface;
 mod keyboard;
 mod keymap;
 mod navigation;
+mod project_windows;
 mod projects;
 mod scenario;
 mod seams;

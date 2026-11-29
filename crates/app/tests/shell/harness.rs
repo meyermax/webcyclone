@@ -25,7 +25,7 @@ use webcyclone_editor::{EditorTab, EditorTabs};
 use webcyclone_ui::{
     GpuiRuntime, MainWindow, MainWindowServices, Messages,
     commands::{self, CommandRunner},
-    follow_theme, open_main_window, tool_window_element_id,
+    follow_theme, main_window_options, open_main_window, tool_window_element_id,
 };
 
 use crate::sample::{self, Sample};
@@ -133,7 +133,8 @@ fn open_window(
         let appearances = appearances.clone();
         let set_appearance = move |appearance, _: &App| appearances.borrow_mut().push(appearance);
         follow_theme(registry.clone(), settings, set_appearance, cx);
-        open_main_window(project.clone(), services, cx).expect("the window opens")
+        open_main_window(project.clone(), services, main_window_options(cx), cx)
+            .expect("the window opens")
     });
     let tabs = cx
         .update_window(window, |_, window, cx| {

@@ -216,7 +216,13 @@ impl ProjectHandler for Mini {
         LanguageProvider {
             id: PROVIDER.into(),
             languages: vec!["typescript".into()],
-            features: vec![Feature::Completion, Feature::Usages, Feature::Rename],
+            features: vec![
+                Feature::Completion,
+                Feature::Implementation,
+                Feature::Usages,
+                Feature::Rename,
+                Feature::LineMarks,
+            ],
             completion_triggers: vec![".".into()],
             signature_triggers: Vec::new(),
         }
@@ -314,6 +320,32 @@ impl Drop for Request<'_> {
                 return Ok(Some(RenameCheck::Refused(refused)));
             }
 ```
+
+### Отметки строк (NAV-8, этап 2а)
+
+Значки наследования слева от номеров строк. Ядро спрашивает `line-marks(документ, строки)` — строки на экране и по 40 вокруг — после паузы 600 мс без правок; новая версия, другой изменённый документ или прокрутка за спрошенное спрашивают снова, прежний вопрос отменяется. Предел — 30 с (`Limits::answer`). Ответ — отметки деклараций, чьё имя начинается в этих строках: место имени, вид, подсказка (`texts.message` ресурсов плагина, проверяется) и цели.
+
+| Вид | Значит | Щелчок | `targets` |
+| --- | --- | --- | --- |
+| `implemented` | Интерфейс, абстрактный класс или их член реализован ниже | Каретка на имя, Go to Implementation (`locate` с `implementation`) | Пусто |
+| `overridden` | У класса есть наследники, член переопределён в них | То же | Пусто |
+| `implements` | Член реализует член интерфейса или абстрактный выше | Каретка на имя, Go to Super Method | Объявления выше, хотя бы одно: иначе ядро отметку не показывает |
+| `overrides` | Член переопределяет член класса выше | То же | То же |
+
+Поставщик с `line-marks` обязан иметь и `implementation` (`languages.invalid-provider`): по щелчку «вниз» ядро спрашивает реализации. На одной строке может быть несколько отметок, по одной каждого вида; ядро рисует «вверх» в первом столбце полосы, «вниз» — во втором, у номеров. Ошибка ответа пользователю не показывается: отметок нет.
+
+```rust
+                if !targets.is_empty() {
+                    marks.push(LineMark {
+                        name,
+                        kind: LineMarkKind::Overrides,
+                        tooltip: Message::new("marks.overrides").with("name", word),
+                        targets,
+                    });
+                }
+```
+
+Ядро (редактор) спрашивает `Calls::line_marks(документ, строки)` → `Request<Option<Answer<Vec<LineMark>>>>`; текст подсказки на языке интерфейса — `Calls::provider_text`. Как плагин `lsp` отвечает на сервере TypeScript 7.0.2 без иерархии типов — `docs/decisions/0039-inheritance-marks.md`.
 
 ### Символы и использования до первого открытого файла
 

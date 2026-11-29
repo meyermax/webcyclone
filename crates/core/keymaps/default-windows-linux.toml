@@ -5,7 +5,8 @@
 # yet are in docs/plans/stage-2/keymap-pending.toml.
 #
 # `app.quit` has no shortcut here: the source has none, and the system closes the last window with
-# its own (Alt+F4).
+# its own (Alt+F4). `app.open-project`, `app.recent-projects` and `app.close-project` have none either:
+# the source has none (crates/app/tests/application/keymap.rs says why for each).
 
 # OpenIDEA, navigate.findAction (see NOTICE).
 [[bindings]]
@@ -16,6 +17,16 @@ keys = "ctrl-shift-a"
 [[bindings]]
 command = "ui.open-settings"
 keys = "ctrl-alt-s"
+
+# OpenIDEA, window.next (see NOTICE): the next project window.
+[[bindings]]
+command = "app.next-project"
+keys = "ctrl-alt-]"
+
+# OpenIDEA, window.previous (see NOTICE).
+[[bindings]]
+command = "app.previous-project"
+keys = "ctrl-alt-["
 
 # OpenIDEA, file.save (see NOTICE): there these keys save all documents; a separate Save has none.
 [[bindings]]
@@ -360,6 +371,12 @@ context = "editor"
 [[bindings]]
 command = "editor.go-to-implementation"
 keys = "ctrl-alt-b"
+context = "editor"
+
+# OpenIDEA, navigate.superMethod (see NOTICE).
+[[bindings]]
+command = "editor.go-to-super-method"
+keys = "ctrl-u"
 context = "editor"
 
 # OpenIDEA, navigate.typeDeclaration (see NOTICE).

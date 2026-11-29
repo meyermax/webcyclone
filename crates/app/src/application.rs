@@ -73,6 +73,20 @@ impl Startup {
             watch_the_disk: true,
         }
     }
+
+    /// A project of another directory with the same files of the user, plugins, network and system: how a
+    /// process started by [`start`] in the tests and the examples opens more projects. The product starts
+    /// each one with [`Startup::new`], whose network and system never run a program of that project.
+    pub fn like(&self, project: PathBuf) -> Self {
+        Self {
+            project,
+            paths: self.paths.clone(),
+            register_plugins: self.register_plugins,
+            fetch: self.fetch.clone(),
+            watch_the_disk: self.watch_the_disk,
+            open_file: self.open_file.clone(),
+        }
+    }
 }
 
 /// Opens a file of the user with the application the system has for it, on a thread that may wait. Not
@@ -131,6 +145,8 @@ pub struct Application {
     pub configuration_read: Receiver<()>,
     /// Whether there is a project to show, once that is known. Sent one time.
     pub project_checked: Receiver<Result<(), ApiError>>,
+    /// What the user is told in the window of the project.
+    pub messages: Messages,
 }
 
 /// What the application says on its standard output.
@@ -142,9 +158,73 @@ pub struct Reports {
     pub benchmark: Option<Scenario>,
 }
 
-/// Runs the application until it quits.
-pub fn run(startup: Startup, reports: Reports) {
-    gpui_application().run(move |cx| launch(startup, reports, App::quit, cx));
+/// Runs the application until it quits: with the project of the directory, or without a project (UI-8).
+/// What the system sends meanwhile — `open -a`, a directory dropped on the icon in the Dock — opens too.
+pub fn run(project: Option<PathBuf>, reports: Reports) {
+    let application = gpui_application();
+    // The system tells the application on its own thread of events: the directories wait for GPUI here.
+    let (sent, from_the_system) = async_channel::unbounded::<Vec<String>>();
+    application.on_open_urls(move |urls| {
+        let _ = sent.try_send(urls);
+    });
+    application.run(move |cx| {
+        // The directories that started the application come before it finishes launching.
+        let at_start = std::iter::from_fn(|| from_the_system.try_recv().ok());
+        let launching = Launching {
+            project,
+            from_the_system: at_start.flatten().collect(),
+            opening: Rc::new(Startup::new),
+            paths: Paths::of_user(),
+        };
+        launch_any(launching, reports, App::quit, cx);
+        cx.spawn(async move |cx| {
+            while let Ok(urls) = from_the_system.recv().await {
+                cx.update(|cx| crate::open_from_system(urls, cx));
+            }
+        })
+        .detach();
+    });
+}
+
+/// What the application starts with (UI-8).
+pub struct Launching {
+    /// The directory of the command line.
+    pub project: Option<PathBuf>,
+    /// What the system sent before the application finished launching: URLs of files.
+    pub from_the_system: Vec<String>,
+    /// How a project starts: [`Startup::new`] in the product.
+    pub opening: Rc<dyn Fn(PathBuf) -> Startup>,
+    /// The files of the user.
+    pub paths: Result<Paths, ApiError>,
+}
+
+/// What [`run`] does when GPUI has started: the project of the command line, the directories the system
+/// sent, and when there is neither, the window without a project. Ends the process when the project of the
+/// command line cannot start, as [`launch`] does.
+pub fn launch_any(
+    launching: Launching,
+    reports: Reports,
+    quit: impl Fn(&App) + 'static,
+    cx: &mut App,
+) {
+    let Launching {
+        project,
+        from_the_system,
+        opening,
+        paths,
+    } = launching;
+    projects::start_process(Rc::new(quit), opening.clone(), paths.ok(), cx);
+    match project {
+        Some(project) => launch(opening(project), reports, App::quit, cx),
+        None if !from_the_system.is_empty() => {}
+        None => {
+            // Step 3 of stage 2a restores the projects of the last run here, before this; with nothing to
+            // restore: the window without a project.
+            crate::open_without_project(cx);
+        }
+    }
+    crate::open_from_system(from_the_system, cx);
+    cx.activate(true);
 }
 
 /// GPUI as the product runs it.
@@ -188,8 +268,23 @@ pub fn launch(startup: Startup, reports: Reports, quit: impl Fn(&App) + 'static,
 /// [`App::quit`], tests observe the call, because the test platform ignores `App::quit`. The first start in
 /// a process says it; another project of the process opens with [`open_project`](crate::open_project).
 pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> Result<Application> {
-    projects::start_process(Rc::new(quit), cx);
+    let first = startup.like(PathBuf::new());
+    let opening = Rc::new(move |project| first.like(project));
+    projects::start_process(Rc::new(quit), opening, startup.paths.clone().ok(), cx);
     open_now(startup, cx)
+}
+
+/// Starts the application in this GPUI application without a project: the window without a project opens
+/// (UI-8). `opening` starts the projects the user opens then, `paths` are the files of the user. For the
+/// tests, as [`start`]; the product does it in [`run`].
+pub fn start_without_project(
+    paths: Result<Paths, ApiError>,
+    opening: impl Fn(PathBuf) -> Startup + 'static,
+    quit: impl Fn(&App) + 'static,
+    cx: &mut App,
+) -> Option<AnyWindowHandle> {
+    projects::start_process(Rc::new(quit), Rc::new(opening), paths.ok(), cx);
+    crate::open_without_project(cx)
 }
 
 /// Puts one project together and opens its window; the process is started. The project is one of the set
@@ -276,7 +371,7 @@ pub(crate) fn open_now(startup: Startup, cx: &mut App) -> Result<Application> {
         tool_windows: tool_windows.clone(),
     };
     let (navigation, navigation_requests, structure) = navigation::plugin(parts, cx);
-    let (app, quit_requests) = plugin::plugin();
+    let (app, quit_requests) = plugin::plugin(plugin::Scope::Project);
     for plugin in [ui, editor.plugin, app] {
         problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     }
@@ -338,7 +433,15 @@ pub(crate) fn open_now(startup: Startup, cx: &mut App) -> Result<Application> {
         status_items: services.status_items.clone(),
         notifications: services.notifications.clone(),
     };
-    let opened = open_main_window(root.clone(), window_services, cx);
+    let open_roots = projects::projects_in_open_order(cx);
+    let mut roots: Vec<PathBuf> = open_roots
+        .iter()
+        .map(|app| app.paths.root().to_owned())
+        .collect();
+    roots.push(root.clone());
+    let title = crate::tabs::titles(&roots).pop().unwrap_or_default();
+    let options = projects::window_options(&title, cx);
+    let opened = open_main_window(root.clone(), window_services, options, cx);
     let (window, main_window) = match opened {
         Ok(opened) => opened,
         Err(error) => {
@@ -407,6 +510,7 @@ pub(crate) fn open_now(startup: Startup, cx: &mut App) -> Result<Application> {
         paths: project_paths,
         configuration_read,
         project_checked,
+        messages,
     };
     // The watcher has no other owner, and nothing here should depend on who else has one.
     projects::add(app.clone(), project_runtime, cx);

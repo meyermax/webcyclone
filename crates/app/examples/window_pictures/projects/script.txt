@@ -1,0 +1,32 @@
+# Step 2 of stage 2a: projects in one process (UI-8). Each project is a window of its own: GPUI 0.3.14 hides
+# the tab bar of macOS (docs/decisions/0040). Two directories named `web` are told apart by the directory
+# above. Then Recent Projects, and the window without a project after the last one closed.
+wait 1500
+open src/main.ts
+open-project web
+windows
+picture-each step-2a-two-projects
+open-project tools/web
+windows
+picture-each step-2a-three-projects
+command app.recent-projects
+wait 300
+pointer-away
+wait 500
+picture step-2a-recent-projects
+press escape
+command app.close-project
+wait 500
+command app.close-project
+wait 500
+command app.close-project
+wait 1000
+windows
+picture step-2a-without-a-project
+command app.recent-projects
+wait 300
+pointer-away
+wait 500
+picture step-2a-recent-without-a-project
+press escape
+quit

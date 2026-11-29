@@ -22,8 +22,8 @@ use webcyclone_core::{
         language_handler::LanguageHandler,
         languages::{
             CodeAction, CodeActionKind, CompletionDetails, CompletionList, DocumentSymbol, Feature,
-            HoverText, LanguageProvider, Location, Place, RenameAnswer, RenameCheck, SignatureHelp,
-            SignatureReason, SymbolKind, Target,
+            HoverText, LanguageProvider, LineMark, Location, Place, RenameAnswer, RenameCheck,
+            SignatureHelp, SignatureReason, SymbolKind, Target,
         },
         manifest::{Manifest, StringResource},
         positions,
@@ -266,6 +266,15 @@ impl LanguageHandler for Symbols {
             answering.answered = true;
             Ok(symbols_of(&text.unwrap_or_default()))
         })
+    }
+
+    fn line_marks(
+        &self,
+        _: String,
+        _: Document,
+        _: Range,
+    ) -> BoxFuture<'_, Result<Vec<LineMark>, ApiError>> {
+        refused()
     }
 }
 

@@ -24,7 +24,7 @@ use webcyclone_editor::{EditorTabs, OPEN_FILE};
 use webcyclone_ui::{
     GpuiRuntime, MainWindowServices, SELECT_THEME,
     commands::{self, CommandRunner},
-    follow_theme, open_main_window,
+    follow_theme, main_window_options, open_main_window,
 };
 
 const KEY_PAUSE: Duration = Duration::from_millis(200);
@@ -89,7 +89,7 @@ fn start(is_bench: bool, cx: &mut App) -> Result<()> {
     if is_bench {
         return bench::run(project, services, service, sample, cx);
     }
-    let (window, main_window) = open_main_window(project, services, cx)?;
+    let (window, main_window) = open_main_window(project, services, main_window_options(cx), cx)?;
     window.update(cx, |_, window, cx| {
         EditorTabs::serve(editor.window, None, &main_window, window, cx);
     })?;

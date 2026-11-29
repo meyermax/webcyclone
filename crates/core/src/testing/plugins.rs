@@ -15,8 +15,9 @@ use crate::api::{
     language_handler::LanguageHandler,
     languages::{
         CodeAction, CodeActionKind, CompletionDetails, CompletionItem, CompletionList,
-        DocumentSymbol, Feature, HoverText, LanguageProvider, Location, Place, RenameAnswer,
-        RenameCheck, RenameTarget, SignatureHelp, SignatureReason, SymbolKind, Target,
+        DocumentSymbol, Feature, HoverText, LanguageProvider, LineMark, LineMarkKind, Location,
+        Place, RenameAnswer, RenameCheck, RenameTarget, SignatureHelp, SignatureReason, SymbolKind,
+        Target,
     },
     manifest::{Contribution, Manifest, StringResource},
     menus::{Menu, MenuItem},
@@ -124,6 +125,7 @@ pub fn language_provider(id: &str) -> LanguageProvider {
             Feature::CodeActions,
             Feature::Formatting,
             Feature::DocumentSymbols,
+            Feature::LineMarks,
         ],
         completion_triggers: vec![".".into()],
         signature_triggers: vec!["(".into()],
@@ -539,6 +541,45 @@ where
                 range,
                 selection: range,
             }]
+        })
+    }
+
+    /// One mark above and one below, at the start of the lines, whose tooltip is the text `title`. A
+    /// provider whose id ends with `untargeted` names no target of the one above, one with `untold` a text
+    /// that the plugin does not have.
+    fn line_marks(
+        &self,
+        provider: String,
+        document: Document,
+        lines: Range,
+    ) -> BoxFuture<'_, Result<Vec<LineMark>, ApiError>> {
+        let call = format!("line-marks {provider} {} {lines}", document.path);
+        let name = Range {
+            start: lines.start,
+            end: lines.start,
+        };
+        let tooltip = match provider.ends_with("untold") {
+            true => Message::new("absent"),
+            false => Message::new("title"),
+        };
+        let targets = match provider.ends_with("untargeted") {
+            true => Vec::new(),
+            false => vec![location(provider)],
+        };
+        self.answer(call, || {
+            let below = LineMark {
+                name,
+                kind: LineMarkKind::Implemented,
+                tooltip: tooltip.clone(),
+                targets: Vec::new(),
+            };
+            let above = LineMark {
+                name,
+                kind: LineMarkKind::Overrides,
+                tooltip,
+                targets,
+            };
+            vec![below, above]
         })
     }
 }
