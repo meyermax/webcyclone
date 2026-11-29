@@ -408,6 +408,7 @@ pub fn editor_actions() -> Vec<&'static str> {
 /// Says what the actions do in the main thread. They work in the tab that has the focus, else in the one
 /// of the active document.
 pub(crate) fn add_commands(tabs: &Entity<EditorTabs>, cx: &mut App) {
+    let here = tabs.read(cx).services().window;
     for action in ACTIONS {
         let tabs = tabs.downgrade();
         let run = action.run;
@@ -423,7 +424,7 @@ pub(crate) fn add_commands(tabs: &Entity<EditorTabs>, cx: &mut App) {
             cx.stop_propagation();
             Ok(())
         };
-        commands::add_main_thread_command(action.id, command, cx);
+        commands::add_window_command(here, action.id, command, cx);
     }
 }
 

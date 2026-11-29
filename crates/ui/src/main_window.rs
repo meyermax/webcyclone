@@ -10,7 +10,7 @@ use gpui_kit::{
     AnyView, AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, EntityId, FocusHandle,
     Focusable, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
     ParentElement as _, Pixels, Render, Result, Size, Styled as _, Subscription,
-    TestSupportExt as _, TitlebarOptions, Window, WindowBounds, WindowOptions, canvas,
+    TestSupportExt as _, TitlebarOptions, Window, WindowBounds, WindowId, WindowOptions, canvas,
     component::{
         ActiveTheme as _, Placement, WindowExt as _,
         dialog::DialogEntrance,
@@ -43,7 +43,7 @@ use crate::{
         PREVIOUS_TAB, SHRINK_TOOL_WINDOW, SPLIT_AND_MOVE_DOWN, SPLIT_AND_MOVE_LEFT,
         SPLIT_AND_MOVE_RIGHT, SPLIT_AND_MOVE_UP, STRETCH_TOOL_WINDOW,
     },
-    search,
+    search::{self, SearchServices},
     status_bar::{self, DocumentStatusSource},
     stripes::{self, LEFT_STRIPE_ID, RIGHT_STRIPE_ID, StripeButton},
     tool_windows::{Move, Pending, ToolWindowPanel, ToolWindowRequests},
@@ -94,6 +94,8 @@ pub struct MainWindow {
     keymap: KeymapStore,
     /// The palette while it is open: Find Action, Search Everywhere or Find in Files.
     palette: Option<AnyView>,
+    /// What the palettes of search of this project work with, once the application connected them.
+    search: Option<SearchServices>,
     status_items: StatusItems,
     /// What plugins show, as it was when they changed it last.
     shown_status: Vec<ShownStatusItem>,
@@ -172,7 +174,7 @@ impl MainWindow {
             window,
             cx,
         );
-        Self::add_commands(cx);
+        Self::add_commands(window.window_handle().window_id(), cx);
         commands::serve(main_thread, window, cx);
         Self::follow_messages(messages, window, cx);
 
@@ -189,6 +191,7 @@ impl MainWindow {
             runner,
             keymap,
             palette: None,
+            search: None,
             status_items,
             shown_status: Vec::new(),
             document_status: None,
@@ -219,6 +222,16 @@ impl MainWindow {
 
     pub(crate) fn keymap(&self) -> &KeymapStore {
         &self.keymap
+    }
+
+    /// Gives the palettes of search of this window the sources and the texts of its project (NAV-6, NAV-7,
+    /// docs/decisions/0028). Without them the palettes show the actions only.
+    pub fn connect_search(&mut self, services: SearchServices) {
+        self.search = Some(services);
+    }
+
+    pub(crate) fn search(&self) -> Option<&SearchServices> {
+        self.search.as_ref()
     }
 
     /// The panel of a tool window.
@@ -382,8 +395,9 @@ impl MainWindow {
         .detach();
     }
 
-    /// What the window does itself when their keys are pressed.
-    fn add_commands(cx: &mut Context<Self>) {
+    /// What the window does itself when their keys are pressed: this window, whatever other windows there are
+    /// (UI-8).
+    fn add_commands(here: WindowId, cx: &mut Context<Self>) {
         type Do = fn(&mut MainWindow, &mut Window, &mut Context<MainWindow>);
         let commands: [(&str, Do); 16] = [
             (FIND_ACTION, |this, window, cx| {
@@ -452,9 +466,9 @@ impl MainWindow {
                 let _ = this.update(cx, |this, cx| code(this, window, cx));
                 Ok(())
             };
-            commands::add_main_thread_command(id, command, cx);
+            commands::add_window_command(here, id, command, cx);
         }
-        search::add_commands(cx);
+        search::add_commands(here, cx);
     }
 
     fn split_and_move(

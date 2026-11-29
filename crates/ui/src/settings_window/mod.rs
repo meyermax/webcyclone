@@ -13,11 +13,11 @@ mod fields;
 mod keymap_page;
 mod view;
 
-use std::{collections::HashMap, path::Path, rc::Rc};
+use std::{path::Path, rc::Rc};
 
 use gpui_kit::{
-    App, AppContext as _, Focusable as _, Global, ParentElement as _, Styled as _, WeakEntity,
-    Window, WindowId,
+    App, AppContext as _, Focusable as _, ParentElement as _, Styled as _, WeakEntity, Window,
+    WindowId,
     component::{WindowExt as _, dialog::DialogEntrance},
     px,
 };
@@ -28,7 +28,8 @@ use webcyclone_core::{
 
 use crate::{
     Messages,
-    commands::{CommandRunner, add_main_thread_command},
+    commands::{CommandRunner, add_window_command},
+    per_window,
     plugin::{FIND_ACTION, OPEN_KEYMAP_FILE, OPEN_SETTINGS, OPEN_SETTINGS_FILE},
 };
 
@@ -76,21 +77,24 @@ pub struct SettingsWindowServices {
     pub open_file: OpenFile,
 }
 
-/// The services and the windows that show it.
-struct SettingsWindows {
+/// The services of the settings window of a project and the view over its window, while it is open. The
+/// values of the user are the same file for every project; the values of the project and the pages of its
+/// plugins are its own (UI-8, docs/decisions/0038).
+struct SettingsWindow {
     services: SettingsWindowServices,
-    open: HashMap<WindowId, WeakEntity<SettingsView>>,
+    open: Option<WeakEntity<SettingsView>>,
 }
 
-impl Global for SettingsWindows {}
-
-/// Adds what the commands of the window do. Call once, after [`commands::init`](crate::commands::init).
-pub fn init(services: SettingsWindowServices, cx: &mut App) {
-    cx.set_global(SettingsWindows {
+/// Adds what the commands of the settings window do in the window of a project, with its services. Call
+/// after [`commands::connect_window`](crate::commands::connect_window).
+pub fn init(window: WindowId, services: SettingsWindowServices, cx: &mut App) {
+    let settings_window = SettingsWindow {
         services,
-        open: HashMap::new(),
-    });
-    add_main_thread_command(
+        open: None,
+    };
+    per_window::insert(window, settings_window, cx);
+    add_window_command(
+        window,
         OPEN_SETTINGS,
         |_, window, cx| {
             open(window, cx);
@@ -98,12 +102,14 @@ pub fn init(services: SettingsWindowServices, cx: &mut App) {
         },
         cx,
     );
-    add_main_thread_command(
+    add_window_command(
+        window,
         OPEN_KEYMAP_FILE,
         |_, window, cx| open_file_of_user(UserFile::Keymap, window, cx),
         cx,
     );
-    add_main_thread_command(
+    add_window_command(
+        window,
         OPEN_SETTINGS_FILE,
         |_, window, cx| open_file_of_user(UserFile::Settings, window, cx),
         cx,
@@ -112,20 +118,20 @@ pub fn init(services: SettingsWindowServices, cx: &mut App) {
 
 /// Opens the settings window over a window, or brings the focus back to it.
 pub fn open(window: &mut Window, cx: &mut App) {
-    let Some(windows) = cx.try_global::<SettingsWindows>() else {
+    let id = window.window_handle().window_id();
+    let Some(settings_window) = per_window::get::<SettingsWindow>(id, cx) else {
         return; // before `init`
     };
-    let id = window.window_handle().window_id();
-    if let Some(view) = windows.open.get(&id).and_then(WeakEntity::upgrade) {
+    if let Some(view) = settings_window.open.as_ref().and_then(WeakEntity::upgrade) {
         let focus = view.read(cx).focus_handle(cx);
         window.focus(&focus, cx);
         return;
     }
-    let services = windows.services.clone();
+    let services = settings_window.services.clone();
     let view = cx.new(|cx| SettingsView::new(services, window, cx));
-    cx.global_mut::<SettingsWindows>()
-        .open
-        .insert(id, view.downgrade());
+    if let Some(settings_window) = per_window::get_mut::<SettingsWindow>(id, cx) {
+        settings_window.open = Some(view.downgrade());
+    }
     let content = view.clone();
     window.open_dialog(cx, move |dialog, _, _| {
         dialog
@@ -134,7 +140,9 @@ pub fn open(window: &mut Window, cx: &mut App) {
             // It comes and goes at once, as the palette does.
             .entrance(DialogEntrance::None)
             .on_close(move |_, _, cx| {
-                cx.global_mut::<SettingsWindows>().open.remove(&id);
+                if let Some(settings_window) = per_window::get_mut::<SettingsWindow>(id, cx) {
+                    settings_window.open = None;
+                }
             })
             .child(content.clone())
     });
@@ -144,9 +152,9 @@ pub fn open(window: &mut Window, cx: &mut App) {
 
 /// The view of the settings window that is open over a window.
 pub fn settings_view(window: &Window, cx: &App) -> Option<gpui_kit::Entity<SettingsView>> {
-    let windows = cx.try_global::<SettingsWindows>()?;
     let id = window.window_handle().window_id();
-    windows.open.get(&id).and_then(WeakEntity::upgrade)
+    let settings_window = per_window::get::<SettingsWindow>(id, cx)?;
+    settings_window.open.as_ref().and_then(WeakEntity::upgrade)
 }
 
 #[derive(Clone, Copy)]
@@ -158,8 +166,11 @@ enum UserFile {
 /// Opens the keymap file or the settings file of the user. A file that is not there yet is made first, with
 /// comments that say what can be written in it; that waits for the disk, so it is done by a task.
 fn open_file_of_user(file: UserFile, window: &mut Window, cx: &mut App) -> Result<(), ApiError> {
-    let windows = cx.global::<SettingsWindows>();
-    let services = windows.services.clone();
+    let id = window.window_handle().window_id();
+    let Some(settings_window) = per_window::get::<SettingsWindow>(id, cx) else {
+        return Ok(()); // before `init`
+    };
+    let services = settings_window.services.clone();
     let path = match file {
         UserFile::Keymap => services.keymap.user_file().map(Path::to_owned),
         UserFile::Settings => services.settings.file(SettingsLayer::User),

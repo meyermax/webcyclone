@@ -202,12 +202,12 @@ impl SearchEverywhere {
     pub(crate) fn new(
         main_window: WeakEntity<MainWindow>,
         (runner, keymap): (CommandRunner, KeymapStore),
+        services: Option<SearchServices>,
         tab: Tab,
         context: ContextKeys,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let services = cx.try_global::<SearchServices>().cloned();
         // Before the first look at it, so that nothing is missed.
         let registry = runner.catalog().registry().subscribe();
         let mut this = Self {

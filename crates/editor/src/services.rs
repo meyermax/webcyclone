@@ -2,7 +2,7 @@
 
 use std::{cell::RefCell, sync::Arc};
 
-use gpui_kit::{App, Entity, EntityId, WeakEntity};
+use gpui_kit::{App, Entity, EntityId, WeakEntity, WindowId};
 use webcyclone_core::{
     Calls, ProjectPaths, SettingsStore,
     api::{documents::DocumentEvent, settings::Settings as _, values::Value},
@@ -13,6 +13,8 @@ use webcyclone_ui::Messages;
 use crate::{document::Document, plugin::AUTOSAVE};
 
 pub(crate) struct Services {
+    /// The window of the project: its commands are its own (UI-8).
+    pub window: WindowId,
     pub store: DocumentStore,
     pub calls: Calls,
     pub paths: Arc<ProjectPaths>,
@@ -21,12 +23,15 @@ pub(crate) struct Services {
     pub editorconfigs: Arc<EditorConfigs>,
     /// Where the user was (NAV-7).
     pub navigation: crate::history::Navigation,
+    /// The services of the language of the project, if the application connected them.
+    pub language: Option<Arc<crate::language::Shared>>,
     /// The document of the editor that has the focus or had it last.
     active: RefCell<Option<WeakEntity<Document>>>,
 }
 
 impl Services {
     pub(crate) fn new(
+        window: WindowId,
         store: DocumentStore,
         calls: Calls,
         paths: Arc<ProjectPaths>,
@@ -35,6 +40,7 @@ impl Services {
         editorconfigs: Arc<EditorConfigs>,
     ) -> Self {
         Self {
+            window,
             store,
             calls,
             paths,
@@ -42,8 +48,14 @@ impl Services {
             messages,
             editorconfigs,
             navigation: crate::history::Navigation::default(),
+            language: None,
             active: RefCell::default(),
         }
+    }
+
+    /// With the services of the language of the project.
+    pub(crate) fn with_language(self, language: Option<Arc<crate::language::Shared>>) -> Self {
+        Self { language, ..self }
     }
 
     /// Tells the plugins that listen to documents of the language, after the snapshot is there.

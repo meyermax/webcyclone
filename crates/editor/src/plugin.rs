@@ -77,6 +77,8 @@ pub struct ForWindow {
     pub(crate) settings: SettingsStore,
     pub(crate) messages: Messages,
     pub(crate) editorconfigs: Arc<EditorConfigs>,
+    /// The services of the language, once the application connected them (`connect_language`).
+    pub(crate) language: Option<Arc<crate::language::Shared>>,
 }
 
 /// The plugin for this project. Made before the plugins are registered; the documents are there when the
@@ -125,6 +127,7 @@ pub fn plugin(
             settings,
             messages,
             editorconfigs,
+            language: None,
         },
     }
 }
