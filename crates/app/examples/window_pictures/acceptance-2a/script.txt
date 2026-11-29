@@ -1,0 +1,79 @@
+# The acceptance of stage 2a in the real window, the first run (docs/plans/stage-2a.md, "Цель и приёмка"; the
+# same scenario as the test `lsp acceptance_2a::ui8_rel3_nav3_acceptance_…`). It starts with the project `a`
+# (the file `start`); `b` opens by the handler that Open Project… calls with the chosen directory: the dialog
+# of the system takes no synthetic input. Two files in A and one in B with their carets, by Go to File and Go
+# to Line; Next and Previous Project by their keys; Go to Declaration in A; quit with B in front. The next
+# start is `script-2.txt`.
+wait 1500
+pointer-away
+open-project ../b
+windows
+tabs
+# Previous Project: A. main.ts with the caret on `объявлено`, фигуры.ts in the body of the function.
+press alt-cmd-~
+wait 800
+windows
+press cmd-shift-o
+wait 300
+type main.ts
+wait 1000
+press enter
+wait 500
+press cmd-l
+wait 300
+type 4:34
+press enter
+wait 800
+press cmd-shift-o
+wait 300
+type фигуры
+wait 1000
+press enter
+wait 500
+press cmd-l
+wait 300
+type 2:10
+press enter
+wait 800
+# Next Project: B, main.ts with the caret in the last line.
+press alt-cmd-`
+wait 800
+windows
+press cmd-shift-o
+wait 300
+type main.ts
+wait 1000
+press enter
+wait 500
+press cmd-l
+wait 300
+type 5:9
+press enter
+wait 800
+documents
+servers
+# Previous Project: A; main.ts in front again, Go to Declaration opens объявления.ts in A, nothing in B.
+press alt-cmd-~
+wait 800
+windows
+press cmd-shift-o
+wait 300
+type main.ts
+wait 1000
+press enter
+wait 500
+press cmd-b
+wait 1500
+documents
+servers
+# Next Project: B in front. One window with the tabs of the two projects; quit.
+press alt-cmd-`
+wait 800
+pointer-away
+wait 300
+windows
+tabs
+documents
+picture acceptance-1-before-quit
+press cmd-q
+wait 2000

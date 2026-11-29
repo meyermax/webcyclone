@@ -5,7 +5,8 @@
 //!
 //! The configuration directory is the one of the user (`settings.toml` chooses the theme, for example). With
 //! `WEBCYCLONE_TYPESCRIPT=<package of @typescript/native-preview for this platform>` the project gets that
-//! server in `node_modules` and is trusted, as the tests with the real server do. `sh
+//! server in `node_modules` and is trusted, as the tests with the real server do; so does every directory of
+//! `open-project`. `sh
 //! scripts/window-pictures.sh` takes the pictures of the stage in both themes.
 //!
 //! A picture is of the window by the id of its window on the screen (`screencapture -l`, found by the PID
@@ -43,6 +44,8 @@
 //! | `picture <name>` | takes `<pictures>/<name><suffix>.png` of the window in front, the suffix from `WINDOW_PICTURES_SUFFIX` |
 //! | `picture-each <name>` | takes `<pictures>/<name>-<n><suffix>.png` of each window, the one in front first |
 //! | `activate <directory>` | brings the window of an open project to the front, also of one that waits (REL-3) |
+//! | `documents` | prints for every project its tabs with the caret of each, from 1, and the current one; or that it waits |
+//! | `servers` | prints the processes this process started and the directory each runs in: the language servers |
 //! | `quit` | quits |
 //! | `kill` | ends the process with SIGKILL, as a crash does: nothing is written when it ends |
 
@@ -77,7 +80,9 @@ fn main() {
     let (script, project, config, pictures) = (next(), next(), next(), next());
     let script = std::fs::read_to_string(&script).expect("the script can be read");
     std::fs::create_dir_all(&pictures).expect("the directory of the pictures");
-    if let Ok(package) = std::env::var("WEBCYCLONE_TYPESCRIPT") {
+    if let Ok(package) = std::env::var("WEBCYCLONE_TYPESCRIPT")
+        && project != Path::new("-")
+    {
         put_typescript(&project, &config, Path::new(&package));
     }
     // A relative path of `open-project` is in the directory of the start.
@@ -112,7 +117,7 @@ fn main() {
                     continue;
                 }
                 println!("STEP {step}");
-                do_step(step, &pictures, &base, cx).await;
+                do_step(step, &pictures, (&base, &config), cx).await;
             }
             println!("DONE");
             cx.update(|cx| cx.quit());
@@ -143,12 +148,25 @@ fn put_typescript(project: &Path, config: &Path, package: &Path) {
         "{\"name\": \"typescript\", \"version\": \"7.0.2\"}",
     )
     .unwrap();
+    // Trusted, with the ones trusted before.
     let root = project.canonicalize().unwrap();
-    let text = format!("projects = [{:?}]\n", root.to_str().unwrap());
-    std::fs::write(config.join("trusted-projects.toml"), text).unwrap();
+    let file = config.join("trusted-projects.toml");
+    let before = std::fs::read_to_string(&file).unwrap_or_default();
+    let mut roots: Vec<String> = before
+        .split('"')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_owned)
+        .collect();
+    let root = root.to_string_lossy().into_owned();
+    if !roots.contains(&root) {
+        roots.push(root);
+    }
+    let roots: Vec<String> = roots.iter().map(|root| format!("{root:?}")).collect();
+    std::fs::write(file, format!("projects = [{}]\n", roots.join(", "))).unwrap();
 }
 
-async fn do_step(step: &str, pictures: &Path, base: &Path, cx: &mut AsyncApp) {
+async fn do_step(step: &str, pictures: &Path, (base, config): (&Path, &Path), cx: &mut AsyncApp) {
     let (verb, rest) = step.split_once(' ').unwrap_or((step, ""));
     let executor = cx.background_executor().clone();
     let timer = |ms: u64| executor.timer(Duration::from_millis(ms));
@@ -202,6 +220,9 @@ async fn do_step(step: &str, pictures: &Path, base: &Path, cx: &mut AsyncApp) {
         }
         "open-project" => {
             let directory = base.join(rest);
+            if let Ok(package) = std::env::var("WEBCYCLONE_TYPESCRIPT") {
+                put_typescript(&directory, config, Path::new(&package));
+            }
             let before = cx.update(|cx| projects(cx).len());
             cx.update(|cx| open_directory(directory, cx));
             let deadline = Instant::now() + Duration::from_secs(10);
@@ -251,6 +272,32 @@ async fn do_step(step: &str, pictures: &Path, base: &Path, cx: &mut AsyncApp) {
                         "PROJECT WINDOW {title:?} built={built} visible={visible} tabs={tabs}"
                     );
                 }
+            }
+        }
+        "documents" => {
+            let open = cx.update(project_windows);
+            for shown in open {
+                let name = shown.root.file_name().unwrap_or_default().to_string_lossy();
+                let Some(app) = shown.application else {
+                    println!("DOCUMENTS {name} waits");
+                    continue;
+                };
+                let (tabs, current) = cx.update(|cx| {
+                    let tabs = app.tabs.read(cx);
+                    let places = tabs.places(cx).tabs.into_iter().map(|tab| {
+                        let (line, character) = (tab.caret.line + 1, tab.caret.character + 1);
+                        format!("{} {line}:{character}", tab.path)
+                    });
+                    let current = tabs.active_document();
+                    let current = current.map(|document| document.read(cx).name().to_owned());
+                    (places.collect::<Vec<_>>(), current)
+                });
+                println!("DOCUMENTS {name} {tabs:?} current={current:?}");
+            }
+        }
+        "servers" => {
+            for (pid, name, directory) in children() {
+                println!("SERVER {pid} {name} in {}", directory.display());
             }
         }
         "close-window" => in_window(cx, |window, _| window.remove_window()),
@@ -473,6 +520,40 @@ fn window_number() -> Option<String> {
 }
 
 /// The numbers and titles of the windows of this process on the screen, the one in front first.
+/// The processes this process started, by `ps`, with their names and the directories they run in, by
+/// `lsof`.
+fn children() -> Vec<(u32, String, PathBuf)> {
+    let me = std::process::id();
+    let listed = Command::new("ps")
+        .args(["-A", "-o", "pid=,ppid=,comm="])
+        .output()
+        .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+        .unwrap_or_default();
+    let children = listed.lines().filter_map(|line| {
+        let mut words = line.split_whitespace();
+        let pid: u32 = words.next()?.parse().ok()?;
+        let parent: u32 = words.next()?.parse().ok()?;
+        let name = words.collect::<Vec<_>>().join(" ");
+        (parent == me && !name.ends_with("ps")).then_some((pid, name))
+    });
+    let children: Vec<(u32, String)> = children.collect();
+    children
+        .into_iter()
+        .map(|(pid, name)| {
+            let cwd = Command::new("lsof")
+                .args(["-a", "-p", &pid.to_string(), "-d", "cwd", "-Fn"])
+                .output()
+                .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+                .unwrap_or_default();
+            let cwd = cwd
+                .lines()
+                .find_map(|line| line.strip_prefix('n'))
+                .unwrap_or("?");
+            (pid, name, PathBuf::from(cwd))
+        })
+        .collect()
+}
+
 fn window_numbers() -> Vec<(String, String)> {
     let script = format!(
         "ObjC.import('CoreGraphics');\

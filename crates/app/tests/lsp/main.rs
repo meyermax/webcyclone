@@ -4,6 +4,7 @@
 #![cfg(feature = "builtin-lsp")]
 
 mod acceptance;
+mod acceptance_2a;
 mod benchmark;
 mod editor;
 mod failures;

@@ -36,13 +36,26 @@ for scenario in $scenarios; do
         mkdir "$work/config"
         printf '[ui]\ntheme = "themes.%s"\n' "$theme" >"$work/config/settings.toml"
         echo "== $scenario, $theme"
-        WINDOW_PICTURES_SUFFIX="-$theme" WEBCYCLONE_TYPESCRIPT="$typescript" \
-            cargo run --locked -q -p webcyclone-app --example window_pictures -- \
-            "$source/script.txt" "$work/project" "$work/config" "$out" >"$work/log"
-        grep -v '^STEP ' "$work/log"
-        # The size of the window in points, as the other pictures of the reports.
-        grep '^PICTURE ' "$work/log" | while read -r _ file _; do
-            sips --resampleWidth 1440 "$file" >/dev/null
+        # A scenario may start in a directory of its project (`start`) and have a second run of the same
+        # user, started without a directory as from Finder (`script-2.txt`, REL-3).
+        start=$work/project
+        [ -f "$source/start" ] && start=$work/project/$(cat "$source/start")
+        for run in 1 2; do
+            script=$source/script.txt
+            if [ "$run" = 2 ]; then
+                [ -f "$source/script-2.txt" ] || break
+                script=$source/script-2.txt
+                start=-
+                echo "== $scenario, $theme, the next start"
+            fi
+            WINDOW_PICTURES_SUFFIX="-$theme" WEBCYCLONE_TYPESCRIPT="$typescript" \
+                cargo run --locked -q -p webcyclone-app --example window_pictures -- \
+                "$script" "$start" "$work/config" "$out" >"$work/log"
+            grep -v '^STEP ' "$work/log"
+            # The size of the window in points, as the other pictures of the reports.
+            grep '^PICTURE ' "$work/log" | while read -r _ file _; do
+                sips --resampleWidth 1440 "$file" >/dev/null
+            done
         done
         rm -rf "$work"
     done
