@@ -48,8 +48,9 @@ const PART: usize = 64 * 1024;
 const KEPT: usize = 256 * 1024;
 
 /// How long a process may go on with its input closed when its contribution is removed or the application
-/// quits, and how old it is before it gets a signal (the kill of a process in its first milliseconds may
-/// hang for 12 s, docs/plans/stage-0/report-lsp.md).
+/// quits, and how old it is before it gets a signal at the earliest (the kill of a process in its first
+/// milliseconds may hang for 12 s, docs/plans/stage-0/report-lsp.md; a process that is still starting waits
+/// longer, `child::SILENCE`).
 const GRACE: Duration = Duration::from_millis(50);
 
 /// How long after the end of the process a pipe that another process still holds keeps `exited` back.
@@ -143,7 +144,7 @@ impl SystemProcesses {
         let ended: Vec<_> = running
             .iter()
             .map(|child| {
-                child.end();
+                child.quit();
                 child.ended()
             })
             .collect();
@@ -277,7 +278,7 @@ impl Inner {
         let child = child(state.last_number);
         state.children.insert(child.number, child.clone());
         if state.is_quitting {
-            child.end();
+            child.quit();
         }
         child
     }

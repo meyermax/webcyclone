@@ -674,36 +674,51 @@ async fn ed7_text_that_an_input_method_composes_is_not_edited(cx: &mut TestAppCo
 }
 
 /// A batch of edits that adds lines to a document with folded regions. The folds were projected again
-/// after every edit of the batch: the work grew with the number of folds times the number of edits.
+/// after every edit of the batch: the work grew with the number of folds times the number of edits, 4.5 s
+/// against 0.14 s without folds (docs/plans/stage-2/report-step-13-fixes-3.md).
+///
+/// The batch is compared with the same edits made one by one, each of which projects the folds, as the
+/// batch did then: taken in rounds, one right after the other, the fastest of each. A busy machine slows
+/// both alike; the time of the batch with folds against the batch without them was not a measure there,
+/// one of them may be ten times the other (docs/plans/stage-2a/report-step-1-flaky-tests.md).
 #[gpui_kit::test]
 async fn ed4_ed6_a_batch_of_edits_projects_the_folds_once(cx: &mut TestAppContext) {
     let block = "function f() {\n  a();\n  b();\n}\n";
-    let source = block.repeat(2_000);
+    let source = block.repeat(1_000);
     // A line more in every function.
     let edits: Edits = source
         .match_indices("a();")
         .map(|(at, _)| (at..at + 4, "a();\n  c();".to_owned()))
         .collect();
-    let time = |fold: bool, cx: &mut TestAppContext| {
+    let time = |one_by_one: bool, cx: &mut TestAppContext| {
         let probe = open("typescript", &source, cx);
-        if fold {
-            probe.edit(cx, |editor, _, cx| editor.fold_all(cx));
-            let folded = probe.read(cx, |editor| editor.display_map().folded_ranges().len());
-            assert_eq!(folded, 2_000);
-        }
+        probe.edit(cx, |editor, _, cx| editor.fold_all(cx));
+        let folded = probe.read(cx, |editor| editor.display_map().folded_ranges().len());
+        assert_eq!(folded, 1_000);
         let began = std::time::Instant::now();
-        let applied = probe.edit(cx, |editor, window, cx| {
-            editor.apply_edits(edits.clone(), window, cx)
+        let applied = probe.edit(cx, |editor, window, cx| match one_by_one {
+            // From the end: the places before an edit stay where they are.
+            true => edits
+                .iter()
+                .rev()
+                .all(|edit| editor.apply_edits(vec![edit.clone()], window, cx)),
+            false => editor.apply_edits(edits.clone(), window, cx),
         });
         let time = began.elapsed();
         assert!(applied);
+        assert_eq!(probe.text(cx), source.replace("a();", "a();\n  c();"));
         time
     };
-    let unfolded = time(false, cx);
-    let folded = time(true, cx);
+    let rounds: Vec<_> = (0..3).map(|_| (time(false, cx), time(true, cx))).collect();
+    let batch = rounds.iter().map(|&(batch, _)| batch).min().unwrap();
+    let one_by_one = rounds
+        .iter()
+        .map(|&(_, one_by_one)| one_by_one)
+        .min()
+        .unwrap();
     assert!(
-        folded < unfolded * 3 + std::time::Duration::from_millis(50),
-        "{folded:?} with every region folded, {unfolded:?} without"
+        batch * 4 < one_by_one,
+        "the batch took {batch:?}, the edits one by one {one_by_one:?}: the fastest of {rounds:?}"
     );
 }
 

@@ -644,31 +644,40 @@ fn caret_line(launched: &Launched) -> usize {
 
 /// UI-8, ED-5, PL-6: with two projects of one process, a change of the disk in one reaches its documents and
 /// its plugins only, through the real watcher of each.
+///
+/// What a plugin heard is told by the names of files, and the names of the files the test writes before a
+/// project opens are the same in both. The system may tell a watcher of what was written a moment before it
+/// started (docs/plans/stage-2a/report-step-1-flaky-tests.md), so a plugin is asked about files that only
+/// its own project ever had, written while both watch.
 #[gpui_kit::test]
 fn ui8_a_change_of_the_disk_reaches_the_project_it_is_in_only(cx: &mut TestAppContext) {
+    const ONLY_FIRST: &str = "src/only-in-the-first.ts";
+    const ONLY_SECOND: &str = "src/only-in-the-second.ts";
     let first = Launched::start(FILES, false, cx).unwrap();
     let second = first.open_another(FILES, false).unwrap();
     first.open_file(FILE);
     second.open_file(FILE);
     std::fs::write(first.file(FILE), "export const b = 2;\n").unwrap();
+    std::fs::write(first.file(ONLY_FIRST), "").unwrap();
     first.wait_until(
         "the document of the first project has the text of its disk",
         |first| first.text(FILE).as_deref() == Some("export const b = 2;\n"),
     );
-    first.wait_until("its plugin hears it", |first| {
-        first.heard.lock().unwrap().iter().any(|path| path == FILE)
+    let has_heard = |launched: &Launched, path: &str| {
+        launched
+            .heard
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|heard| heard == path)
+    };
+    first.wait_until("its plugin hears of its file", |first| {
+        has_heard(first, ONLY_FIRST)
     });
-    std::fs::write(second.file("src/other.ts"), "").unwrap();
+    std::fs::write(second.file(ONLY_SECOND), "").unwrap();
     second.wait_until(
         "the plugin of the second project hears of its file",
-        |second| {
-            second
-                .heard
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|path| path == "src/other.ts")
-        },
+        |second| has_heard(second, ONLY_SECOND),
     );
     // Time for what did not come to come.
     for _ in 0..20 {
@@ -677,15 +686,9 @@ fn ui8_a_change_of_the_disk_reaches_the_project_it_is_in_only(cx: &mut TestAppCo
     }
     assert_eq!(second.text(FILE).as_deref(), Some("export const a = 1;\n"));
     let heard_by_second = second.heard.lock().unwrap().clone();
-    assert!(
-        !heard_by_second.iter().any(|path| path == FILE),
-        "{heard_by_second:?}"
-    );
+    assert!(!has_heard(&second, ONLY_FIRST), "{heard_by_second:?}");
     let heard_by_first = first.heard.lock().unwrap().clone();
-    assert!(
-        !heard_by_first.iter().any(|path| path == "src/other.ts"),
-        "{heard_by_first:?}"
-    );
+    assert!(!has_heard(&first, ONLY_SECOND), "{heard_by_first:?}");
 }
 
 /// UI-8, NAV-1, NAV-4: two trusted projects of one process each have a real `tsc --lsp` of their own; a

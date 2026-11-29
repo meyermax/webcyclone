@@ -157,16 +157,23 @@ impl Fake {
 }
 
 impl Drop for Fake {
-    /// Nothing outlives its launch, whatever it ended with: neither the application nor its server.
+    /// Nothing outlives its launch, whatever it ended with: neither the application nor its server. The
+    /// signal that ends them comes from another process and takes its moment, longer on a busy machine.
     fn drop(&mut self) {
         let servers = self.lines("servers");
         let launches = self.launches().into_iter().chain(servers);
         for launch in launches {
             let process = launch.split(' ').next().unwrap().to_owned();
-            let mut look = Command::new("/bin/ps");
-            let found = look.args(["-o", "pid=", "-p", &process]).output().unwrap();
-            let is_alive = found.status.success();
-            assert!(thread::panicking() || !is_alive, "{launch} is alive");
+            let is_alive = || {
+                let mut look = Command::new("/bin/ps");
+                let found = look.args(["-o", "pid=", "-p", &process]).output().unwrap();
+                found.status.success()
+            };
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while is_alive() && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(20));
+            }
+            assert!(thread::panicking() || !is_alive(), "{launch} is alive");
         }
     }
 }
@@ -629,7 +636,9 @@ fn qa1_a_server_where_none_may_run_or_none_where_one_must_fails_the_benchmark() 
 /// What the server does while the keys are typed is seen: its time of the processor in that while.
 #[test]
 fn qa1_typing_with_the_server_counts_the_list_and_the_work_of_the_server() {
-    // It works for 30 s at most: a benchmark that does not end it must not leave it working.
+    // It works for 30 s at most: a benchmark that does not end it must not leave it working. The keys are
+    // typed until it has worked 1 s of the processor, not for 1 s: a busy machine gives it a part of a
+    // processor (0.14 s in a second once, docs/plans/stage-2a/report-step-1-flaky-tests.md).
     let working = FINDINGS
         .replace(
             "  sleep 60 &\n",
@@ -637,7 +646,11 @@ fn qa1_typing_with_the_server_counts_the_list_and_the_work_of_the_server() {
         )
         .replace(
             "echo benchmark server 2500000;\n",
-            "echo benchmark server 2500000; sleep 1;\n",
+            // In a subshell: the benchmark counts the children of the application, and the short programs of
+            // the wait would be among them.
+            "echo benchmark server 2500000; worker=$!;\n    \
+             (while case \"$(ps -o time= -p $worker)\" in *:00.*) true;; *) false;; esac; \
+             do sleep 0.05; done);\n",
         );
     let fake = Fake::new(&format!("{working}\n{WORKS}"));
     let (typed, said, _) = fake.phase(&METHOD, |launcher, fake| {
