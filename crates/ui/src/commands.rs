@@ -26,7 +26,7 @@ mod runner;
 pub use context::context_keys;
 pub use main_thread::{
     MainThreadCommands, MainThreadRequests, add_command_without_window, add_main_thread_command,
-    add_window_command, handles_key, main_thread_commands, pass_key, run, serve,
+    add_window_command, handles_key, main_thread_commands, on_run, pass_key, run, serve,
 };
 pub use runner::CommandRunner;
 
@@ -385,6 +385,7 @@ fn run_commands(cx: &mut App) {
                 && !main_thread::run_without_window(&id, cx)
                 && let Some(runner) = main_thread::process_runner(cx)
             {
+                main_thread::tell_ran(&id, cx);
                 runner.run(&id, &ContextKeys::default());
             }
         });

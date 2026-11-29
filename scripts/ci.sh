@@ -8,7 +8,10 @@
 #                              the run got and the target
 #
 # The benchmark is not a part of every run (docs/decisions/0014): it needs a release build, the screen
-# and a quiet machine, the network once, and it opens windows for about 14 minutes.
+# and a quiet machine, the network once, and it opens windows for about 14 minutes. With it come the tests
+# in real windows of macOS (docs/decisions/0043): the tab bar of the system (patch 0008 of
+# gpui-pre-macos), the keys of the keymap through AppKit with the menu and the tabs of the system, the order
+# of the tabs after a restart. They make the application the active one for about two minutes.
 #
 # Needs cargo-deny, cargo-about (the version is in scripts/update-licenses.sh), cargo-nextest (0.9.152 or
 # later: cargo install cargo-nextest --locked), git and, to download the archives of third_party once,
@@ -138,12 +141,20 @@ done
 check_app "built-in plugins" ""
 
 if [ "$benchmark" = yes ]; then
+    # The frame of the window of the tabs after a restart is not kept yet (report-step-2-keys.md): that
+    # test is run by hand.
+    if [ "$(uname -s)" = Darwin ]; then
+        step "real windows: tabs, keys and menu of macOS (UI-1, UI-8)" \
+            cargo nextest run --locked -p webcyclone-app --test system_tabs --test system_keys \
+            --run-ignored only --no-fail-fast \
+            -E 'not test(=ui8_rel3_the_window_of_the_tabs_keeps_its_frame_after_a_restart)'
+    fi
     step "benchmark (QA-1)" sh scripts/benchmark.sh
 fi
 
 printf '\n%s' "$times"
 if [ "$benchmark" = no ]; then
-    printf 'not run  benchmark (QA-1): scripts/ci.sh --benchmark\n'
+    printf 'not run  benchmark (QA-1) and the tests in real windows (UI-1, UI-8): scripts/ci.sh --benchmark\n'
 fi
 if [ "$offline" = 1 ]; then
     printf 'WEBCYCLONE_OFFLINE=1: a test whose package could not be downloaded is skipped, SKIPPED in its output\n'

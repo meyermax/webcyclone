@@ -334,6 +334,11 @@ keys = "alt-7"
 command = "navigation.switcher"
 keys = "ctrl-tab"
 
+# OpenIDEA, navigate.switcher (see NOTICE): with Shift, up the list
+[[bindings]]
+command = "navigation.switcher"
+keys = "ctrl-shift-tab"
+
 # OpenIDEA, editor.nextTab (see NOTICE).
 [[bindings]]
 command = "ui.next-tab"

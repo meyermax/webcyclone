@@ -21,7 +21,7 @@ use std::{
 
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Global, Result, Task, TitlebarOptions, Window, WindowId,
-    WindowOptions,
+    WindowOptions, component::WindowExt as _,
 };
 use rust_i18n::t;
 use webcyclone_core::{Paths, ProjectPaths};
@@ -670,6 +670,16 @@ pub fn close_project(window: &mut Window, cx: &mut App) {
             .detach();
     });
     ask_before_leaving(&[app.tabs], Leaving::CloseProject, close, window, cx);
+    show_question(window, cx);
+}
+
+/// The question about the documents is in this window: it comes to the front. With the projects as tabs of the
+/// system the close button of a tab that is not shown closes its project (UI-8), and the question would be in
+/// a tab nobody sees.
+fn show_question(window: &mut Window, cx: &mut App) {
+    if window.has_active_dialog(cx) && !window.is_window_active() {
+        window.activate_window();
+    }
 }
 
 /// The close button of the window of a project, and of its tab: closes the project with the same question as
@@ -702,6 +712,7 @@ fn quit_all(window: &mut Window, cx: &mut App) {
         return quit(cx);
     }
     ask_before_leaving(&tabs, Leaving::Quit, quit, window, cx);
+    show_question(window, cx);
 }
 
 /// Ends what is the project's and forgets it; nothing when it is not open. The last one leaves the window
