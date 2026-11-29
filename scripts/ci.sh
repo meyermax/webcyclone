@@ -141,13 +141,10 @@ done
 check_app "built-in plugins" ""
 
 if [ "$benchmark" = yes ]; then
-    # The frame of the window of the tabs after a restart is not kept yet (report-step-2-keys.md): that
-    # test is run by hand.
     if [ "$(uname -s)" = Darwin ]; then
         step "real windows: tabs, keys and menu of macOS (UI-1, UI-8)" \
             cargo nextest run --locked -p webcyclone-app --test system_tabs --test system_keys \
-            --run-ignored only --no-fail-fast \
-            -E 'not test(=ui8_rel3_the_window_of_the_tabs_keeps_its_frame_after_a_restart)'
+            --run-ignored only --no-fail-fast
     fi
     step "benchmark (QA-1)" sh scripts/benchmark.sh
 fi
