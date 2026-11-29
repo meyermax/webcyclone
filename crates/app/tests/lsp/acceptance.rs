@@ -1073,3 +1073,192 @@ fn nav8_the_marks_of_the_real_server_and_their_clicks(cx: &mut TestAppContext) {
         },
     );
 }
+
+const HARD: &str = "src/hard.ts";
+/// The declarations of the independent review of stage 2a (findings 7, 8, 11), then class expressions with
+/// a name, in a function, and an object that implements an interface by its type.
+const HARD_TEXT: &str = "import { Declared } from \"./decl\";
+export class Base {
+  static create(): Base { return new Base(); }
+  #secret = 1;
+  run(): void {}
+  go(x: string): void;
+  go(x: number): void;
+  go(x: string | number): void {}
+}
+export class Child extends Base {
+  create(): void {}
+  #secret = 2;
+  run(): void {}
+  go(x: string | number): void {}
+}
+export class Other {
+  run(): void {}
+}
+export const Mixed = class extends Base {
+  run(): void {}
+};
+export class Handler<T extends (e: string) => void> extends Base {
+  run(): void {}
+}
+export class MyError extends Error {
+  message = \"x\";
+}
+export class One extends Base { run(): void {} go(x: string | number): void {} }
+export class FromDecl extends Declared {
+  run(): void {}
+}
+export interface Left { size(): number; }
+export interface Right { size(): number; }
+export class Both implements Left, Right {
+  size(): number { return 1; }
+}
+export interface Merged { first(): void; }
+export interface Merged { second(): void; }
+export class ImplMerged implements Merged {
+  first(): void {}
+  second(): void {}
+}
+export const Named = class Inside extends Base {
+  run(): void {}
+};
+export function factory() {
+  class Inner extends Base {
+    run(): void {}
+  }
+  return Inner;
+}
+export const literal: Left = {
+  size() { return 1; },
+};
+export class Statics {
+  static make(): void {}
+  private hidden(): void {}
+  protected kept(): void {}
+}
+export class MoreStatics extends Statics {
+  static make(): void {}
+  kept(): void {}
+}
+";
+const DECL: &str = "src/decl.d.ts";
+const DECL_TEXT: &str = "export declare class Declared {\n  run(): void;\n}\n";
+const DEFAULT: &str = "src/default.ts";
+const DEFAULT_TEXT: &str =
+    "import { Base } from \"./hard\";\nexport default class extends Base {\n  run(): void {}\n}\n";
+
+/// NAV-8, NAV-3 on declarations that are easy to get wrong, with the real `tsc --lsp`: a static member
+/// and one of an instance are not one member; `#names` and `private` members are not overridden; one mark
+/// for the overloads of a member, on the signature with the body; class expressions are types, an object
+/// is not.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn nav8_the_marks_of_the_real_server_on_hard_declarations(cx: &mut TestAppContext) {
+    let files = [
+        (HARD, HARD_TEXT),
+        (DECL, DECL_TEXT),
+        (DEFAULT, DEFAULT_TEXT),
+    ];
+    let Some(running) = project(&files, None, HARD, cx) else {
+        return;
+    };
+    running.wait_with_the_clock("the marks", |running| !marks_of(running, HARD).is_empty());
+    let expected = [
+        (
+            1,
+            "Overridden",
+            "Is subclassed by Child, Mixed, Handler, One, Named, Inner, default",
+        ),
+        // `run` of every class under Base, the class expressions and the default class too.
+        (
+            4,
+            "Overridden",
+            "Is overridden in Child, Mixed, Handler, One, Named, Inner, default",
+        ),
+        // The overloads of `go`: one mark, on the signature with the body. The static `create` and the one
+        // of the instance in Child, `#secret` of both: none.
+        (7, "Overridden", "Is overridden in Child, One"),
+        (12, "Overrides", "Overrides run in Base"),
+        (13, "Overrides", "Overrides go in Base"),
+        (19, "Overrides", "Overrides run in Base"),
+        (22, "Overrides", "Overrides run in Base"),
+        // `Error` of the library is an interface: as the server says (docs/decisions/0039).
+        (25, "Implements", "Implements message in Error"),
+        // Two members on one line: both marks, the first one is drawn (docs/decisions/0039).
+        (27, "Overrides", "Overrides run in Base"),
+        (27, "Overrides", "Overrides go in Base"),
+        (29, "Overrides", "Overrides run in Declared"),
+        // The object of the type Left is no type: not among the ones that implement it.
+        (31, "Implemented", "Is implemented by Both"),
+        (31, "Implemented", "Is implemented in Both"),
+        (32, "Implemented", "Is implemented by Both"),
+        (32, "Implemented", "Is implemented in Both"),
+        (34, "Implements", "Implements size in Left, Right"),
+        (36, "Implemented", "Is implemented by ImplMerged"),
+        (36, "Implemented", "Is implemented in ImplMerged"),
+        (37, "Implemented", "Is implemented by ImplMerged"),
+        (37, "Implemented", "Is implemented in ImplMerged"),
+        (39, "Implements", "Implements first in Merged"),
+        (40, "Implements", "Implements second in Merged"),
+        (43, "Overrides", "Overrides run in Base"),
+        (47, "Overrides", "Overrides run in Base"),
+        // The static `make` is overridden by a static one, but the server does not name it as an
+        // implementation: no mark below; above, there is. A `private` member: none.
+        (54, "Overridden", "Is subclassed by MoreStatics"),
+        (57, "Overridden", "Is overridden in MoreStatics"),
+        (60, "Overrides", "Overrides make in Statics"),
+        (61, "Overrides", "Overrides kept in Statics"),
+    ];
+    let expected: Vec<(u32, String, String)> = expected
+        .iter()
+        .map(|(line, kind, text)| (*line, (*kind).to_owned(), (*text).to_owned()))
+        .collect();
+    assert_eq!(marks_of(&running, HARD), expected);
+
+    // Below, on the body of the overloads: the two overrides, not the body itself.
+    click_mark(&running, HARD, 7, "Overridden");
+    running.wait_until("the overrides", |running| !pick(running, HARD).is_empty());
+    assert_eq!(pick(&running, HARD), ["> src/hard.ts:14", "src/hard.ts:28"]);
+    running.press("escape");
+
+    // Above, from the static member: the static member of the base.
+    running.caret_after(HARD, "MoreStatics extends Statics {\n");
+    running.wait_with_the_clock("the line on the screen", |running| {
+        let marks = running.line_marks(HARD);
+        let drawn = running.read(|cx| marks.read(cx).drawn());
+        drawn.iter().any(|drawn| drawn.row == 60)
+    });
+    click_mark(&running, HARD, 60, "Overrides");
+    running.wait_until("the static member of the base", |running| {
+        running.caret_line(HARD) == ("  static make(): void {}".to_owned(), 9)
+    });
+
+    // The class without a name, and the class of a declaration file with its subclass.
+    running.open_file(DEFAULT);
+    running.wait_with_the_clock("the marks of the default class", |running| {
+        !marks_of(running, DEFAULT).is_empty()
+    });
+    let overrides = (
+        2,
+        "Overrides".to_owned(),
+        "Overrides run in Base".to_owned(),
+    );
+    assert_eq!(marks_of(&running, DEFAULT), [overrides]);
+    running.open_file(DECL);
+    running.wait_with_the_clock("the marks of the declaration file", |running| {
+        !marks_of(running, DECL).is_empty()
+    });
+    let below = [
+        (
+            0,
+            "Overridden".to_owned(),
+            "Is subclassed by FromDecl".to_owned(),
+        ),
+        (
+            1,
+            "Overridden".to_owned(),
+            "Is overridden in FromDecl".to_owned(),
+        ),
+    ];
+    assert_eq!(marks_of(&running, DECL), below);
+}
