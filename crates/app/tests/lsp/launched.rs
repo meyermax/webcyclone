@@ -24,7 +24,8 @@ use gpui_kit::{
 };
 use tempfile::TempDir;
 use webcyclone_app::{
-    Application, Opened, Reports, Startup, close_project, launch, open_project, project_of, running,
+    Application, Launching, Opened, QUIT, Reports, Startup, close_project, launch, launch_any,
+    open_project, project_of, project_windows, running,
 };
 use webcyclone_builtin_lsp as lsp;
 use webcyclone_core::{
@@ -122,6 +123,8 @@ impl Launched {
         // The threads of the system wake the tasks: the watcher, the server, the files of the user.
         cx.executor().allow_parking();
         cx.update(|cx| launch(startup, Reports::default(), |_| {}, cx));
+        // The project opens once the files of the last run are looked at, in the background (REL-3).
+        cx.run_until_parked();
         // The first project of the process: the last one opened, the only one.
         let window = cx.read(|cx| running(cx).expect("the application runs").window);
         let launched = Self {
@@ -162,6 +165,9 @@ impl Launched {
             let roots = format!("projects = [{:?}, {:?}]\n", self.root, root);
             std::fs::write(self.config.join("trusted-projects.toml"), roots).unwrap();
         }
+        // The system may still tell a watcher that starts now of the files just written, more often on a
+        // busy machine (seen with a load of 30): the tests are about what changes after the start.
+        std::thread::sleep(Duration::from_millis(300));
         let heard = Heard::default();
         HEARD.with(|slot| *slot.borrow_mut() = heard.clone());
         let startup = Startup {
@@ -201,6 +207,54 @@ impl Launched {
         drop(app);
         another.settle();
         Some(another)
+    }
+
+    /// A new run of the application for the same user, started without a directory as from Finder: it opens
+    /// what the last run left open (REL-3). The one in front is the project of the result; the files of the
+    /// projects belong to the runs before it, which have to be there as long as it is.
+    fn restart(&self, cx: &TestAppContext) -> Self {
+        let heard = Heard::default();
+        HEARD.with(|slot| *slot.borrow_mut() = heard.clone());
+        let nowhere = tempfile::tempdir().unwrap();
+        let config = self.config.clone();
+        let launching = Launching {
+            project: None,
+            from_the_system: Vec::new(),
+            paths: Ok(Paths::new(&self.config)),
+            opening: Rc::new(move |project| Startup {
+                paths: Ok(Paths::new(&config)),
+                fetch: Arc::new(NoNetwork),
+                watch_the_disk: true,
+                open_file: Rc::new(|_, _, _| {}),
+                register_plugins: register,
+                ..Startup::new(project)
+            }),
+        };
+        let cx = cx.new_app();
+        cx.executor().allow_parking();
+        cx.update(|cx| launch_any(launching, Reports::default(), |_| {}, cx));
+        cx.run_until_parked();
+        let front = cx.read(|cx| running(cx).expect("the application runs"));
+        let root = front.paths.root().to_owned();
+        let restarted = Self {
+            cx: RefCell::new(cx),
+            window: front.window,
+            root,
+            config: self.config.clone(),
+            heard,
+            _project: nowhere,
+            _config: tempfile::tempdir().unwrap(),
+        };
+        drop(front);
+        restarted.settle();
+        restarted
+    }
+
+    /// The window of an open project of this run, also of one that waits to be shown.
+    fn window_of(&self, root: &std::path::Path) -> AnyWindowHandle {
+        let windows = self.cx.borrow().update(project_windows);
+        let shown = windows.into_iter().find(|shown| shown.root == root);
+        shown.expect("the project is open").window
     }
 
     /// Closes the project of the window, as the command of step 2 will.
@@ -473,6 +527,92 @@ fn server_processes() -> Vec<u32> {
         (parent == me && pid != ps_id).then_some(pid)
     });
     children.collect()
+}
+
+/// REL-3, NAV-4, AR-4 with the real `tsc --lsp`: the next run opens both projects again; in the tab of the
+/// project in front Go to Declaration works, and the project that waits has no server process until it is
+/// shown (by the PIDs of the children of the test).
+#[gpui_kit::test]
+fn rel3_nav4_after_a_restart_a_reopened_tab_goes_to_the_declaration_and_a_waiting_project_has_no_server(
+    cx: &mut TestAppContext,
+) {
+    let files = [
+        ("tsconfig.json", acceptance::CONFIG),
+        (FILE, "export const число = 1;\nчисло.toFixed();\n"),
+    ];
+    let Some(first) = Launched::start(&files, true, cx) else {
+        return; // no network: `acceptance::typescript` said so
+    };
+    let second = first.open_another(&files, true).unwrap();
+    let ready = format!("TypeScript {}", lsp::PINNED);
+    for launched in [&first, &second] {
+        launched.wait_until("the trust is read", |launched| {
+            launched.app().trust.is_trusted()
+        });
+        launched.open_file(FILE);
+        launched.wait_until("the server says hello", |launched| {
+            launched.status().contains(&ready)
+        });
+    }
+    assert_eq!(server_processes().len(), 2, "a server for each project");
+    second.update(|window, _| window.activate_window());
+    second.settle();
+    let runner = second.app().runner;
+    runner.execute(QUIT.into(), Vec::new()).unwrap();
+    second.settle();
+    // The application quits as GPUI quits it: the servers end with it.
+    first.cx.borrow().quit();
+    no_servers_left();
+
+    let restarted = first.restart(cx);
+    assert_eq!(restarted.root, second.root, "the one in front in front");
+    let waiting = restarted.window_of(&first.root);
+    let built: Vec<bool> = restarted.cx.borrow().update(|cx| {
+        let windows = project_windows(cx);
+        windows
+            .iter()
+            .map(|shown| shown.application.is_some())
+            .collect()
+    });
+    assert_eq!(built, [false, true]);
+    restarted.wait_until("the server says hello", |launched| {
+        launched.status().contains(&ready)
+    });
+    assert_eq!(
+        restarted.text(FILE).as_deref(),
+        Some(files[1].1),
+        "the tab is open again"
+    );
+    let servers = server_processes();
+    assert_eq!(
+        servers.len(),
+        1,
+        "the project that waits has no server: {servers:?}"
+    );
+    let declaration = |restarted: &Launched| {
+        go_to_declaration(restarted);
+        caret_line(restarted) == 1
+    };
+    restarted.wait_until("Go to Declaration in the tab opened again", declaration);
+
+    restarted.update(|_, cx| {
+        let _ = waiting.update(cx, |_, window, _| window.activate_window());
+    });
+    restarted.wait_until("the project shown has its server", |_| {
+        server_processes().len() == 2
+    });
+    assert!(server_processes().contains(&servers[0]));
+    restarted.cx.borrow().quit();
+    no_servers_left();
+}
+
+/// Waits on the real clock until no server of the application that quit runs.
+fn no_servers_left() {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !server_processes().is_empty() {
+        assert!(Instant::now() < deadline, "the servers end: not in 30 s");
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 /// Puts the caret on the use of `число` on the second line and asks for its declaration.

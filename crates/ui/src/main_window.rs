@@ -49,9 +49,14 @@ use crate::{
     tool_windows::{Move, Pending, ToolWindowPanel, ToolWindowRequests},
 };
 
+mod places;
+
+pub use places::PlaceState;
+
 /// Element id of the root view.
 pub const MAIN_WINDOW_ID: &str = "main-window";
 
+/// The size of a new window.
 const INITIAL_SIZE: Size<Pixels> = size(px(1440.), px(900.));
 const SIDE_DOCK_SIZE: Pixels = px(280.);
 const BOTTOM_DOCK_SIZE: Pixels = px(200.);
@@ -1006,6 +1011,23 @@ pub fn open_main_window(
 ) -> Result<(AnyWindowHandle, Entity<MainWindow>)> {
     gpui_kit::open_window(options, cx, |window, cx| {
         cx.new(|cx| MainWindow::new(project, services, window, cx))
+    })
+}
+
+/// Shows the main window of `project` in a window that is open already, in place of what it showed, such as
+/// a project that waited for the user to look at it (REL-3). The window keeps its place, its title and its
+/// id.
+pub fn main_window_in(
+    window: AnyWindowHandle,
+    project: PathBuf,
+    services: MainWindowServices,
+    cx: &mut App,
+) -> Result<Entity<MainWindow>> {
+    window.update(cx, |_, window, cx| {
+        let view = cx.new(|cx| MainWindow::new(project, services, window, cx));
+        let root = view.clone();
+        window.replace_root(cx, |window, cx| gpui_kit::base::Root::new(root, window, cx));
+        view
     })
 }
 

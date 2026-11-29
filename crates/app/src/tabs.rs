@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use gpui_kit::{AnyWindowHandle, App, WindowId};
 use rust_i18n::t;
 
-use crate::{Application, projects::projects_in_open_order};
+use crate::{Application, projects::roots_in_open_order};
 
 /// The titles of the windows of the projects with these roots, in the same order: the name of the
 /// directory; when another open project has a directory of the same name, as much of the path above as
@@ -52,12 +52,13 @@ pub(crate) fn titles(roots: &[PathBuf]) -> Vec<String> {
         .collect()
 }
 
-/// Gives every window of a project its title: after a project opens or closes, a namesake may come or go.
+/// Gives every window of a project its title, of a project that waits too (REL-3): after a project opens or
+/// closes, a namesake may come or go.
 pub(crate) fn retitle(cx: &mut App) {
-    let open = projects_in_open_order(cx);
-    let roots: Vec<PathBuf> = open.iter().map(|app| app.paths.root().to_owned()).collect();
-    for (app, title) in open.iter().zip(titles(&roots)) {
-        let _ = app.window.update(cx, |_, window, _| {
+    let open = roots_in_open_order(cx);
+    let roots: Vec<PathBuf> = open.iter().map(|(_, root)| root.clone()).collect();
+    for ((window, _), title) in open.iter().zip(titles(&roots)) {
+        let _ = window.update(cx, |_, window, _| {
             if window.window_title() != title {
                 window.set_window_title(&title);
             }
@@ -101,21 +102,25 @@ pub(crate) fn group_of(window: AnyWindowHandle, cx: &mut App) -> Option<Vec<Wind
 
 /// Brings the window of the project to the front, its tab too, and the application with it.
 pub(crate) fn activate(app: &Application, cx: &mut App) {
-    let _ = app
-        .window
-        .update(cx, |_, window, _| window.activate_window());
+    activate_window(app.window, cx);
+}
+
+/// The same by the window of a project, also of one that waits: in front, it is put together (REL-3).
+pub(crate) fn activate_window(window: AnyWindowHandle, cx: &mut App) {
+    let _ = window.update(cx, |_, window, _| window.activate_window());
     cx.activate(true);
 }
 
-/// The project `by` places after the one of `window` in the order of the projects, round.
-pub(crate) fn step(window: WindowId, by: isize, cx: &mut App) -> Option<Application> {
-    let open = crate::projects(cx);
+/// The window of the project `by` places after the one of `window` in the order of the projects, round; the
+/// projects that wait are among them (REL-3).
+pub(crate) fn step(window: WindowId, by: isize, cx: &mut App) -> Option<AnyWindowHandle> {
+    let open = crate::project_windows(cx);
     let here = open
         .iter()
-        .position(|app| app.window.window_id() == window)?;
+        .position(|shown| shown.window.window_id() == window)?;
     let count = open.len() as isize;
     let next = (here as isize + by).rem_euclid(count) as usize;
-    Some(open[next].clone())
+    Some(open[next].window)
 }
 
 #[cfg(test)]

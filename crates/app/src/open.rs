@@ -3,7 +3,7 @@
 //! directory a second time brings its project to the front; a file is not opened, the user is told that
 //! projects are directories. The disk is looked at in the background (AR-4).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use gpui_kit::{AnyWindowHandle, App, AppContext as _, PathPromptOptions};
 use rust_i18n::t;
@@ -75,13 +75,7 @@ pub fn open_directory(directory: PathBuf, cx: &mut App) {
             Err(error) => Some(t!("open.not_there", reason = error.to_string())),
         };
         if let Some(why) = refused {
-            let place = t!("open.project", path = directory.display().to_string());
-            let error = ErrorCode::ProjectNotADirectory.error(
-                place,
-                why,
-                t!("open.expected"),
-                t!("open.fix"),
-            );
+            let error = not_a_directory(&directory, why.into_owned());
             cx.update(|cx| tell(error, cx));
             return;
         }
@@ -116,17 +110,34 @@ pub fn open_from_system(urls: Vec<String>, cx: &mut App) {
     for url in urls {
         match file_path(&url) {
             Some(path) => open_directory(path, cx),
-            None => {
-                let error = ErrorCode::ProjectNotADirectory.error(
-                    t!("open.project", path = url),
-                    t!("open.not_a_file_url"),
-                    t!("open.expected"),
-                    t!("open.fix"),
-                );
-                tell(error, cx);
-            }
+            None => tell(not_a_file_url(&url), cx),
         }
     }
+}
+
+/// What the user is told about a path that is not opened as a project, and why.
+pub(crate) fn not_a_directory(directory: &Path, why: String) -> ApiError {
+    let place = t!("open.project", path = directory.display().to_string());
+    ErrorCode::ProjectNotADirectory.error(place, why, t!("open.expected"), t!("open.fix"))
+}
+
+/// Why a URL the system sent is not a directory, for the user.
+pub(crate) fn not_a_file_url(url: &str) -> ApiError {
+    ErrorCode::ProjectNotADirectory.error(
+        t!("open.project", path = url),
+        t!("open.not_a_file_url"),
+        t!("open.expected"),
+        t!("open.fix"),
+    )
+}
+
+/// Why a directory the system sent at the start is not opened: it is a file, or it is not there.
+pub(crate) fn not_opened(directory: &Path, error: Option<std::io::Error>) -> ApiError {
+    let why = match error {
+        None => t!("open.not_a_directory").into_owned(),
+        Some(error) => t!("open.not_there", reason = error.to_string()).into_owned(),
+    };
+    not_a_directory(directory, why)
 }
 
 /// The path of a URL `file://`, as the system writes it: an empty host or `localhost`, the bytes of the

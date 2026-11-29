@@ -12,6 +12,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// The file where the application keeps the projects that were open, in the directory of the user.
+const SESSION: &str = "session.toml";
+
 /// What to start.
 pub struct Application<'a> {
     pub binary: &'a Path,
@@ -172,6 +175,9 @@ impl Application<'_> {
     /// `scenario` is what it measures itself: `typing:KEYSTROKES:PATH`, `open:PATH` or `search:QUERY`, the
     /// first two also after `server:`.
     pub fn start(&self, scenario: Option<&str>) -> Result<Running, String> {
+        // Every launch opens only its project: what an earlier launch left open would open again (REL-3,
+        // docs/decisions/0041). The file may not be there.
+        let _ = std::fs::remove_file(self.config.join(SESSION));
         let mut command = Command::new(self.binary);
         match scenario {
             Some(scenario) => command.args(["--benchmark", scenario]),

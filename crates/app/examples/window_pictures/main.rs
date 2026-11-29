@@ -1,5 +1,5 @@
 //! Pictures of the real window of the application, which starts the way `webcyclone` does
-//! (`webcyclone_app::gpui_application` and `launch`, with the icons): a script of keys and pictures.
+//! (`webcyclone_app::gpui_application` and `launch_any`, with the icons): a script of keys and pictures.
 //!
 //!   cargo run -p webcyclone-app --example window_pictures -- <script> <project> <configuration> <pictures>
 //!
@@ -33,7 +33,9 @@
 //! | `right-click <x> <y>` | clicks with the right button there, in pixels of the window |
 //! | `picture <name>` | takes `<pictures>/<name><suffix>.png` of the window in front, the suffix from `WINDOW_PICTURES_SUFFIX` |
 //! | `picture-each <name>` | takes `<pictures>/<name>-<n><suffix>.png` of each window, the one in front first |
+//! | `activate <directory>` | brings the window of an open project to the front, also of one that waits (REL-3) |
 //! | `quit` | quits |
+//! | `kill` | ends the process with SIGKILL, as a crash does: nothing is written when it ends |
 
 use std::{
     path::{Path, PathBuf},
@@ -47,8 +49,8 @@ use gpui_kit::{
     point, px,
 };
 use webcyclone_app::{
-    Reports, Startup, active_project, gpui_application, launch, open_directory, projects,
-    welcome_window,
+    Launching, Reports, Startup, active_project, gpui_application, launch_any, open_directory,
+    project_windows, projects, welcome_window,
 };
 use webcyclone_core::{
     Paths,
@@ -69,14 +71,30 @@ fn main() {
     if let Ok(package) = std::env::var("WEBCYCLONE_TYPESCRIPT") {
         put_typescript(&project, &config, Path::new(&package));
     }
-    let startup = Startup {
-        paths: Ok(Paths::new(&config)),
-        ..Startup::new(project)
+    // `-`: started without a directory, as from Finder; the projects of the last run open (REL-3).
+    let named = (project != Path::new("-")).then_some(project);
+    let paths = Ok(Paths::new(&config));
+    let launching = Launching {
+        project: named,
+        from_the_system: Vec::new(),
+        paths: paths.clone(),
+        opening: std::rc::Rc::new(move |project| Startup {
+            paths: paths.clone(),
+            ..Startup::new(project)
+        }),
     };
     gpui_application().run(move |cx| {
-        launch(startup, Reports::default(), App::quit, cx);
+        launch_any(launching, Reports::default(), App::quit, cx);
         let steps: Vec<String> = script.lines().map(str::to_owned).collect();
         cx.spawn(async move |cx| {
+            // The windows open once the file of the last run is read, in the background.
+            let deadline = Instant::now() + Duration::from_secs(30);
+            let started = |cx: &mut App| !projects(cx).is_empty() || welcome_window(cx).is_some();
+            while !cx.update(started) && Instant::now() < deadline {
+                cx.background_executor()
+                    .timer(Duration::from_millis(20))
+                    .await;
+            }
             for step in steps {
                 let step = step.trim();
                 if step.is_empty() || step.starts_with('#') {
@@ -280,8 +298,27 @@ async fn do_step(step: &str, pictures: &Path, cx: &mut AsyncApp) {
             let suffix = std::env::var("WINDOW_PICTURES_SUFFIX").unwrap_or_default();
             picture(&pictures.join(format!("{rest}{suffix}.png")), cx).await;
         }
+        "activate" => {
+            let root = Path::new(rest).canonicalize().expect("a directory");
+            let window = cx.update(|cx| {
+                let windows = project_windows(cx);
+                let shown = windows.into_iter().find(|shown| shown.root == root);
+                shown.map(|shown| shown.window)
+            });
+            match window {
+                Some(window) => {
+                    let _ = cx.update_window(window, |_, window, _| window.activate_window());
+                    timer(800).await;
+                }
+                None => println!("NOT OPEN {rest}"),
+            }
+        }
         "quit" => {
             cx.update(|cx| cx.quit());
+        }
+        "kill" => {
+            let pid = std::process::id().to_string();
+            let _ = Command::new("kill").args(["-KILL", &pid]).status();
         }
         other => println!("UNKNOWN STEP {other}"),
     }

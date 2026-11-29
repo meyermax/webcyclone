@@ -11,6 +11,7 @@ mod projects;
 mod recent;
 mod recent_palette;
 mod runtime;
+mod session;
 mod startup_report;
 mod tabs;
 mod trust;
@@ -27,10 +28,11 @@ pub use plugin::{
     CLOSE_PROJECT, NEXT_PROJECT, OPEN_PROJECT, PREVIOUS_PROJECT, QUIT, RECENT_PROJECTS,
 };
 pub use projects::{
-    Opened, active_project, close_project, open_project, project_of, projects, running,
-    window_options,
+    Opened, ProjectWindow, active_project, build, close_project, open_project, project_of,
+    project_windows, projects, running, window_options,
 };
 pub use recent_palette::{RECENT_PROJECTS_ID, RECENT_PROJECTS_NOTE_ID, RecentProjects};
+pub use session::{REOPEN_PROJECTS, WAITING_ID};
 pub use startup_report::{Milestone, WindowState, report_startup};
 pub use trust::{KEEP_UNTRUSTED_ID, TRUST_ID, TRUST_PROJECT, TRUST_QUESTION_ID};
 pub use welcome::{

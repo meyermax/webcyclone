@@ -43,6 +43,13 @@ not_a_file_url = "the system sent something that is not a file or a directory"
 no_prompt = "the system cannot ask for a directory: %{reason}"
 no_prompt_fix = "start WebCyclone with the path of the directory"
 
+[settings]
+reopen_projects = "Open the projects that were open when WebCyclone quit, each as it was left. Only the settings of the user count; off, a project that is opened again is still the way it was left"
+
+[session]
+waiting = "The project opens when this window is in front"
+opening = "Opening the project…"
+
 [trust]
 question = "Trust the project %{project}?"
 detail = "WebCyclone will run the programs of the project, such as its TypeScript language server. Trust only a project whose source you know.\n\n%{path}"
@@ -53,8 +60,9 @@ cancel = "Cancel"
 help = """
 Usage: webcyclone [OPTIONS] [PROJECT_DIR]
 
-  PROJECT_DIR    project directory to open (default: none, the window without
-                 a project opens)
+  PROJECT_DIR    project directory to open, in front of the projects that were
+                 open when WebCyclone quit (default: those projects; with none,
+                 the window without a project opens)
 
 Options:
   -h, --help            print this help
