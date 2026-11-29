@@ -12,6 +12,7 @@ mod main_window;
 mod messages;
 pub mod navigation;
 pub mod notification_cards;
+mod per_window;
 mod plugin;
 mod runtime;
 pub mod search;
@@ -34,8 +35,8 @@ pub use plugin::{
     SPLIT_AND_MOVE_UP, STRETCH_TOOL_WINDOW, plugin,
 };
 pub use runtime::GpuiRuntime;
-pub use search::{SearchServices, connect_search};
-pub use themes::{THEME_SETTING, follow_theme};
+pub use search::SearchServices;
+pub use themes::{THEME_SETTING, ThemeSource, follow_theme, follow_theme_in};
 pub use tool_windows::{
     DETAIL_ID, ToolWindowPanel, ToolWindowRequests, tool_window_element_id, tool_windows,
 };
@@ -43,8 +44,15 @@ pub use tool_windows::{
 // String resources of this crate (QA-4, docs/decisions/0005).
 rust_i18n::i18n!("locales", fallback = "en");
 
-/// Call once, after `gpui_kit::init`.
+/// Call after `gpui_kit::init`. What it binds is bound once for the process: the second project of a
+/// process calls it too (UI-8).
 pub fn init(cx: &mut gpui_kit::App) {
+    struct Initialized;
+    impl gpui_kit::Global for Initialized {}
+    if cx.has_global::<Initialized>() {
+        return;
+    }
+    cx.set_global(Initialized);
     tool_windows::init(cx);
     search::init(cx);
 }

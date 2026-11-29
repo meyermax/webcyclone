@@ -8,11 +8,15 @@
 //! has the focus, Space and typing do nothing; only a click on "Trust Project", or Tab to it and Space,
 //! trusts. One question at a time: a second command while it is open does nothing (step 13 of stage 2).
 
-use std::{cell::Cell, rc::Rc, sync::Arc};
+use std::{
+    cell::Cell,
+    rc::Rc,
+    sync::{Arc, Mutex, PoisonError},
+};
 
 use gpui_kit::{
     App, InteractiveElement as _, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, WindowId,
     component::{
         WindowExt as _,
         button::{Button, ButtonVariants as _},
@@ -36,12 +40,16 @@ pub const TRUST_ID: &str = "trust-question-trust";
 /// The button that leaves the project as it is.
 pub const KEEP_UNTRUSTED_ID: &str = "trust-question-cancel";
 
-/// What the mark needs.
+/// What the mark needs. The mark and the question are the project's own; the list of trusted projects is
+/// one file for the process (UI-8).
 #[derive(Clone)]
 pub(crate) struct Trust {
     pub trust: ProjectTrust,
     pub paths: Arc<ProjectPaths>,
     pub trusted: TrustedProjects,
+    /// Held while the list is written: the file is read, a root is added and it is written whole, so two
+    /// projects trusted at the same time would lose one of them.
+    pub writing: Arc<Mutex<()>>,
     pub messages: Messages,
     pub runtime: Arc<dyn Runtime>,
 }
@@ -70,15 +78,18 @@ impl Trust {
             // Trusted in this run whatever the disk says.
             this.trust.set(true);
             let root = this.paths.real_root().unwrap_or(this.paths.root());
-            if let Err(error) = this.trusted.add(root) {
+            let writing = this.writing.lock().unwrap_or_else(PoisonError::into_inner);
+            let added = this.trusted.add(root);
+            drop(writing);
+            if let Err(error) = added {
                 this.messages.command_failed(error);
             }
         }));
     }
 
-    /// The command `app.trust-project`. It only shows the question; the answer comes later and is
-    /// written in the background.
-    pub(crate) fn add_command(self, cx: &mut App) {
+    /// The command `app.trust-project` in the window of the project. It only shows the question; the answer
+    /// comes later and is written in the background.
+    pub(crate) fn add_command(self, here: WindowId, cx: &mut App) {
         let asking = Rc::new(Cell::new(false));
         let command = move |_, window: &mut Window, cx: &mut App| {
             if self.trust.is_trusted() || asking.get() {
@@ -126,6 +137,6 @@ impl Trust {
             });
             Ok(())
         };
-        commands::add_main_thread_command(TRUST_PROJECT, command, cx);
+        commands::add_window_command(here, TRUST_PROJECT, command, cx);
     }
 }

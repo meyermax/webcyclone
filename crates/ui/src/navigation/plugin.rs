@@ -21,7 +21,7 @@ use webcyclone_core::{
 };
 
 use super::{
-    BACK, FILE_STRUCTURE, FORWARD, Following, RECENT_FILES, REOPEN_CLOSED_TAB, STRUCTURE, SWITCHER,
+    BACK, FILE_STRUCTURE, FORWARD, RECENT_FILES, REOPEN_CLOSED_TAB, STRUCTURE, SWITCHER,
     TOGGLE_STRUCTURE,
     structure::{Follower, Shown, lock, nodes, place_of},
 };
@@ -52,10 +52,14 @@ pub struct NavigationParts {
     pub tool_windows: Arc<dyn ToolWindows>,
 }
 
-/// The plugin, and the requests of its commands to the main window: serve them with
-/// [`commands::serve`](crate::commands::serve). The window Structure follows [`user_is_at`](super::user_is_at)
-/// from now on.
-pub fn plugin(parts: NavigationParts, cx: &mut App) -> (Plugin, MainThreadRequests) {
+/// The window Structure of one project: give it to the window of the project with
+/// [`follow_in`](super::follow_in).
+pub struct Structure(pub(super) gpui_kit::Entity<Follower>);
+
+/// The plugin, the requests of its commands to the main window: serve them with
+/// [`commands::serve`](crate::commands::serve), and the window Structure, which follows
+/// [`user_is_at`](super::user_is_at) in the window it is given to.
+pub fn plugin(parts: NavigationParts, cx: &mut App) -> (Plugin, MainThreadRequests, Structure) {
     let NavigationParts {
         calls,
         commands,
@@ -66,7 +70,6 @@ pub fn plugin(parts: NavigationParts, cx: &mut App) -> (Plugin, MainThreadReques
     let (demands, demanded) = async_channel::bounded(1);
     let windows = tool_windows.clone();
     let follower = cx.new(|cx| Follower::new(calls, windows, shown.clone(), demanded, cx));
-    cx.set_global(Following(follower));
     let (main_thread, requests) = main_thread_commands();
     let handler = Arc::new(Navigation {
         shown,
@@ -83,7 +86,7 @@ pub fn plugin(parts: NavigationParts, cx: &mut App) -> (Plugin, MainThreadReques
             ..Handlers::default()
         },
     };
-    (plugin, requests)
+    (plugin, requests, Structure(follower))
 }
 
 fn manifest() -> Manifest {

@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use gpui_kit::{App, AppContext as _, Context, Global, Pixels, Window, px};
+use gpui_kit::{App, AppContext as _, Context, Pixels, Window, WindowId, px};
 use webcyclone_core::{
     SearchResults,
     api::{commands::Command, documents::Documents, errors::ApiError, manifest::Contribution},
@@ -28,7 +28,7 @@ pub use in_files::{
 pub use preview::PREVIEW_ID;
 
 use crate::{
-    commands::{add_main_thread_command, context_keys},
+    commands::{add_window_command, context_keys},
     main_window::MainWindow,
 };
 use everywhere::SearchEverywhere;
@@ -54,19 +54,13 @@ const COMMANDS: [(&str, &str); 4] = [
 const EVERYWHERE_WIDTH: Pixels = px(720.);
 const IN_FILES_WIDTH: Pixels = px(960.);
 
-/// What the palettes of search work with. The application connects them once ([`connect_search`]); without
-/// them the palettes show the actions only.
+/// What the palettes of search of a window work with: the ones of its project. The application connects them
+/// to the window ([`MainWindow::connect_search`]); without them the palettes show the actions only.
 #[derive(Clone)]
 pub struct SearchServices {
     pub search: SearchResults,
     /// The texts for the preview: the ones the sources searched, with what is not saved.
     pub documents: Arc<dyn Documents>,
-}
-
-impl Global for SearchServices {}
-
-pub fn connect_search(services: SearchServices, cx: &mut App) {
-    cx.set_global(services);
 }
 
 /// The keys of the palettes themselves: the tabs of Search Everywhere, the options of Find in Files.
@@ -95,7 +89,7 @@ pub(crate) fn is_command(id: &str) -> bool {
 }
 
 /// What the window does when the keys of the commands are pressed.
-pub(crate) fn add_commands(cx: &mut Context<MainWindow>) {
+pub(crate) fn add_commands(here: WindowId, cx: &mut Context<MainWindow>) {
     let this = cx.weak_entity();
     for (command, tab) in [
         (SEARCH_EVERYWHERE, Tab::All),
@@ -110,13 +104,13 @@ pub(crate) fn add_commands(cx: &mut Context<MainWindow>) {
             });
             Ok(())
         };
-        add_main_thread_command(command, open, cx);
+        add_window_command(here, command, open, cx);
     }
     let open = move |_, window: &mut Window, cx: &mut App| -> Result<(), ApiError> {
         let _ = this.update(cx, |main_window, cx| open_in_files(main_window, window, cx));
         Ok(())
     };
-    add_main_thread_command(FIND_IN_FILES, open, cx);
+    add_window_command(here, FIND_IN_FILES, open, cx);
 }
 
 /// Opens the palette on a tab; when it is open, switches to the tab.
@@ -135,7 +129,9 @@ fn open_everywhere(
     let context = context_keys(window);
     let this = cx.weak_entity();
     let services = (main_window.runner().clone(), main_window.keymap().clone());
-    let palette = cx.new(|cx| SearchEverywhere::new(this, services, tab, context, window, cx));
+    let search = main_window.search().cloned();
+    let palette =
+        cx.new(|cx| SearchEverywhere::new(this, services, search, tab, context, window, cx));
     main_window.open_palette(palette, EVERYWHERE_WIDTH, window, cx);
 }
 
@@ -146,7 +142,8 @@ fn open_in_files(main_window: &mut MainWindow, window: &mut Window, cx: &mut Con
     main_window.close_palette(window, cx);
     let this = cx.weak_entity();
     let runner = main_window.runner().clone();
-    let palette = cx.new(|cx| FindInFiles::new(this, runner, window, cx));
+    let search = main_window.search().cloned();
+    let palette = cx.new(|cx| FindInFiles::new(this, runner, search, window, cx));
     main_window.open_palette(palette, IN_FILES_WIDTH, window, cx);
 }
 

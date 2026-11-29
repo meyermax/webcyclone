@@ -3,8 +3,9 @@
 //! with the real watcher of the disk, the built-in plugins and, for the language server, the real
 //! `tsc --lsp` of a trusted project.
 //!
-//! A test holds the window and nothing else, and looks at the application through `running`, one look at
-//! a time: whatever has to work while the application runs must be kept by the application itself. The
+//! A test holds the window and nothing else, and looks at the project of the window through `project_of`,
+//! one look at a time: whatever has to work while the application runs must be kept by the application
+//! itself. Several projects of one process (UI-8) are opened with `open_project`, the way the product does. The
 //! other tests of the application keep the value that `start` returns and tell the watcher themselves what
 //! changed, so a part that lived only as long as that value would work in them and not for the user.
 
@@ -22,7 +23,9 @@ use gpui_kit::{
     test::{ElementSnapshot, TestWindowExt as _},
 };
 use tempfile::TempDir;
-use webcyclone_app::{Application, Reports, Startup, launch, running};
+use webcyclone_app::{
+    Application, Opened, Reports, Startup, close_project, launch, open_project, project_of, running,
+};
 use webcyclone_builtin_lsp as lsp;
 use webcyclone_core::{
     Paths, Registry, TrustLevel,
@@ -119,6 +122,7 @@ impl Launched {
         // The threads of the system wake the tasks: the watcher, the server, the files of the user.
         cx.executor().allow_parking();
         cx.update(|cx| launch(startup, Reports::default(), |_| {}, cx));
+        // The first project of the process: the last one opened, the only one.
         let window = cx.read(|cx| running(cx).expect("the application runs").window);
         let launched = Self {
             cx: RefCell::new(cx),
@@ -133,9 +137,80 @@ impl Launched {
         Some(launched)
     }
 
-    /// One look at the application: the caller drops the handles when it is done.
+    /// One look at the project of the window: the caller drops the handles when it is done.
     fn app(&self) -> Application {
-        self.read(|cx| running(cx).expect("the application runs"))
+        let window = self.window.window_id();
+        self.read(|cx| project_of(window, cx).expect("the project is open"))
+    }
+
+    /// Another project of the same user in the same application (UI-8), as the product opens it: with
+    /// `typescript` both are trusted and have TypeScript 7, `None` then without the network.
+    fn open_another(&self, files: &[(&str, &str)], typescript: bool) -> Option<Self> {
+        let package = match typescript {
+            true => Some(acceptance::typescript()?),
+            false => None,
+        };
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path().canonicalize().unwrap();
+        for (path, text) in files {
+            let file = root.join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        }
+        if let Some(package) = package {
+            acceptance::put_typescript(&root, &self.config, &package);
+            let roots = format!("projects = [{:?}, {:?}]\n", self.root, root);
+            std::fs::write(self.config.join("trusted-projects.toml"), roots).unwrap();
+        }
+        let heard = Heard::default();
+        HEARD.with(|slot| *slot.borrow_mut() = heard.clone());
+        let startup = Startup {
+            paths: Ok(Paths::new(&self.config)),
+            fetch: Arc::new(NoNetwork),
+            watch_the_disk: true,
+            open_file: Rc::new(|_, _, _| {}),
+            register_plugins: register,
+            ..Startup::new(root.clone())
+        };
+        let cx = self.cx.borrow().clone();
+        let task = cx.update(|cx| open_project(startup, cx));
+        let opened = Rc::new(RefCell::new(None));
+        let put = opened.clone();
+        cx.update(|cx| {
+            cx.spawn(async move |_| *put.borrow_mut() = Some(task.await))
+                .detach();
+        });
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while opened.borrow().is_none() {
+            assert!(Instant::now() < deadline, "the project opens: not in 30 s");
+            self.settle();
+        }
+        let opened = opened.borrow_mut().take().unwrap();
+        let Ok(Opened::New(app)) = opened else {
+            panic!("a new project opens");
+        };
+        let another = Self {
+            cx: RefCell::new(cx),
+            window: app.window,
+            root,
+            config: self.config.clone(),
+            heard,
+            _project: project,
+            _config: tempfile::tempdir().unwrap(),
+        };
+        drop(app);
+        another.settle();
+        Some(another)
+    }
+
+    /// Closes the project of the window, as the command of step 2 will.
+    fn close(&self) {
+        self.update(close_project);
+    }
+
+    fn is_open(&self) -> bool {
+        let window = self.window.window_id();
+        self.read(|cx| project_of(window, cx).is_some())
     }
 
     fn read<R>(&self, read: impl FnOnce(&App) -> R) -> R {
@@ -425,4 +500,143 @@ fn caret_line(launched: &Launched) -> usize {
         let text = editor.text().to_string();
         text[..editor.cursor()].matches('\n').count() + 1
     })
+}
+
+/// UI-8, ED-5, PL-6: with two projects of one process, a change of the disk in one reaches its documents and
+/// its plugins only, through the real watcher of each.
+#[gpui_kit::test]
+fn ui8_a_change_of_the_disk_reaches_the_project_it_is_in_only(cx: &mut TestAppContext) {
+    let first = Launched::start(FILES, false, cx).unwrap();
+    let second = first.open_another(FILES, false).unwrap();
+    first.open_file(FILE);
+    second.open_file(FILE);
+    std::fs::write(first.file(FILE), "export const b = 2;\n").unwrap();
+    first.wait_until(
+        "the document of the first project has the text of its disk",
+        |first| first.text(FILE).as_deref() == Some("export const b = 2;\n"),
+    );
+    first.wait_until("its plugin hears it", |first| {
+        first.heard.lock().unwrap().iter().any(|path| path == FILE)
+    });
+    std::fs::write(second.file("src/other.ts"), "").unwrap();
+    second.wait_until(
+        "the plugin of the second project hears of its file",
+        |second| {
+            second
+                .heard
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|path| path == "src/other.ts")
+        },
+    );
+    // Time for what did not come to come.
+    for _ in 0..20 {
+        first.settle();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(second.text(FILE).as_deref(), Some("export const a = 1;\n"));
+    let heard_by_second = second.heard.lock().unwrap().clone();
+    assert!(
+        !heard_by_second.iter().any(|path| path == FILE),
+        "{heard_by_second:?}"
+    );
+    let heard_by_first = first.heard.lock().unwrap().clone();
+    assert!(
+        !heard_by_first.iter().any(|path| path == "src/other.ts"),
+        "{heard_by_first:?}"
+    );
+}
+
+/// UI-8, NAV-1, NAV-4: two trusted projects of one process each have a real `tsc --lsp` of their own; a
+/// rename in one changes the files of that one only; closing it ends its server, by its process, and the
+/// server of the other one answers.
+#[gpui_kit::test]
+fn ui8_nav4_two_projects_have_a_server_each_and_a_rename_stays_in_its_project(
+    cx: &mut TestAppContext,
+) {
+    const OTHER: &str = "src/other.ts";
+    const OTHER_TEXT: &str = "import { число } from \"./main\";\nexport const ещё = число;\n";
+    let files = [
+        ("tsconfig.json", acceptance::CONFIG),
+        (FILE, "export const число = 1;\nчисло.toFixed();\n"),
+        (OTHER, OTHER_TEXT),
+    ];
+    let Some(first) = Launched::start(&files, true, cx) else {
+        return; // no network: `acceptance::typescript` said so
+    };
+    let second = first.open_another(&files, true).unwrap();
+    let ready = format!("TypeScript {}", lsp::PINNED);
+    for launched in [&first, &second] {
+        launched.wait_until("the trust is read", |launched| {
+            launched.app().trust.is_trusted()
+        });
+        launched.open_file(FILE);
+        launched.wait_until("the server says hello", |launched| {
+            launched.status().contains(&ready)
+        });
+    }
+    let servers = server_processes();
+    assert_eq!(servers.len(), 2, "a server for each project: {servers:?}");
+
+    // Rename in the first project: its file that is not open is written, the second project's is not.
+    let tabs = first.app().tabs;
+    first.update(|window, cx| {
+        let document = tabs.read(cx).document(FILE).unwrap().clone();
+        let editor = document.read(cx).editor().clone();
+        let place = "export const ".len() + 2;
+        editor.update(cx, |editor, cx| editor.set_selected_range(place..place, cx));
+        window.focus(&editor.read(cx).focus_handle(cx), cx);
+    });
+    first.settle();
+    drop(tabs);
+    let keys = first.app().keymap.keymap();
+    let keys = keys.shortcuts(webcyclone_editor::RENAME)[0].to_string();
+    first.press(&keys);
+    let field = |launched: &Launched| {
+        launched.update(|window, _| window.try_find(webcyclone_editor::RENAME_ID).is_some())
+    };
+    first.wait_until("the field of a new name", field);
+    first.press("cmd-a");
+    first.type_text("цифра");
+    first.press("enter");
+    first.wait_until("the other file of the first project is renamed", |first| {
+        std::fs::read_to_string(first.file(OTHER))
+            .unwrap()
+            .contains("цифра")
+    });
+    assert!(first.text(FILE).unwrap().contains("export const цифра"));
+    for _ in 0..20 {
+        second.settle();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        std::fs::read_to_string(second.file(OTHER)).unwrap(),
+        OTHER_TEXT
+    );
+    assert_eq!(
+        second.text(FILE).as_deref(),
+        Some("export const число = 1;\nчисло.toFixed();\n")
+    );
+
+    // Saved, the first project is closed: its server ends, the second one's goes on and answers.
+    first.press("cmd-s");
+    first.wait_until("saved", |first| {
+        std::fs::read_to_string(first.file(FILE))
+            .unwrap()
+            .contains("цифра")
+    });
+    first.close();
+    second.wait_until("the first project is closed", |_| !first.is_open());
+    second.wait_until("its server ends", |_| server_processes().len() == 1);
+    let left = server_processes();
+    assert!(
+        servers.contains(&left[0]),
+        "the server of the second project: {left:?} of {servers:?}"
+    );
+    let declaration = |second: &Launched| {
+        go_to_declaration(second);
+        caret_line(second) == 1
+    };
+    second.wait_until("the server of the second project answers", declaration);
 }

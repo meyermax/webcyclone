@@ -11,20 +11,30 @@ use std::{
 };
 
 use async_channel::{Receiver, Sender};
-use gpui_kit::{App, Global, SharedString, Window};
+use gpui_kit::{App, Global, SharedString, Window, WindowId};
 use webcyclone_core::{
     ContextKeys, ErrorCode,
     api::{commands::Argument, errors::ApiError},
 };
 
 use super::CommandRunner;
+use crate::per_window;
 
 type Command = dyn Fn(Vec<Argument>, &mut Window, &mut App) -> Result<(), ApiError>;
 
+/// Who runs the commands and what the core does itself: in one window, or in every other one.
 #[derive(Default)]
-struct MainThread {
+struct Commands {
     runner: Option<CommandRunner>,
     commands: HashMap<SharedString, Rc<Command>>,
+}
+
+#[derive(Default)]
+struct MainThread {
+    /// For the windows that are not the window of a project: one runner and one set of commands for the
+    /// process, as [`init`](super::init) sets them. A command of the process, such as quitting, is here
+    /// for the windows of projects too.
+    process: Commands,
     /// A command is being done for a keystroke that the window handles.
     in_key: bool,
     /// The command of that keystroke left it to the next binding ([`pass_key`]).
@@ -35,8 +45,13 @@ struct MainThread {
 
 impl Global for MainThread {}
 
-/// Says what a command of the core does. It is contributed like any other, and its handler is
-/// [`MainThreadCommands`]: for whoever runs it elsewhere, such as a plugin.
+/// The commands of the window of one project and its runner (UI-8): a window finds its own, whatever
+/// window was opened last.
+struct WindowCommands(Commands);
+
+/// Says what a command of the core does in every window. It is contributed like any other, and its handler
+/// is [`MainThreadCommands`]: for whoever runs it elsewhere, such as a plugin. What a window of a project
+/// says itself ([`add_window_command`]) is stronger there.
 ///
 /// `command` must not take long (AR-4). No entity is being updated when it is called.
 pub fn add_main_thread_command(
@@ -44,8 +59,34 @@ pub fn add_main_thread_command(
     command: impl Fn(Vec<Argument>, &mut Window, &mut App) -> Result<(), ApiError> + 'static,
     cx: &mut App,
 ) {
-    let commands = &mut cx.default_global::<MainThread>().commands;
+    let commands = &mut cx.default_global::<MainThread>().process.commands;
     commands.insert(id.into(), Rc::new(command));
+}
+
+/// Says what a command of the core does in one window, the window of a project (UI-8): the closure works
+/// with the parts of that project. It goes with the window.
+pub fn add_window_command(
+    window: WindowId,
+    id: impl Into<SharedString>,
+    command: impl Fn(Vec<Argument>, &mut Window, &mut App) -> Result<(), ApiError> + 'static,
+    cx: &mut App,
+) {
+    window_commands(window, cx)
+        .commands
+        .insert(id.into(), Rc::new(command));
+}
+
+/// The runner of the commands of the window of a project.
+pub(super) fn set_window_runner(window: WindowId, runner: CommandRunner, cx: &mut App) {
+    window_commands(window, cx).runner = Some(runner);
+}
+
+fn window_commands(window: WindowId, cx: &mut App) -> &mut Commands {
+    if per_window::get::<WindowCommands>(window, cx).is_none() {
+        per_window::insert(window, WindowCommands(Commands::default()), cx);
+    }
+    let commands = per_window::get_mut::<WindowCommands>(window, cx);
+    &mut commands.expect("inserted above").0
 }
 
 /// Whether the command that is being done came by a keystroke, which [`pass_key`] can leave to the next
@@ -93,29 +134,47 @@ pub(super) fn key_was_passed(cx: &mut App) -> bool {
 }
 
 pub(super) fn set_runner(runner: CommandRunner, cx: &mut App) {
-    cx.default_global::<MainThread>().runner = Some(runner);
+    cx.default_global::<MainThread>().process.runner = Some(runner);
 }
 
 /// Runs a command without arguments if it is available in this context: here and now if the core does it
-/// itself, otherwise in the background.
+/// itself, otherwise in the background. The runner and the commands are the ones of this window.
 pub fn run(id: &str, context: &ContextKeys, window: &mut Window, cx: &mut App) {
-    let Some(runner) = cx.default_global::<MainThread>().runner.clone() else {
+    let here = window.window_handle().window_id();
+    let Some(runner) = runner(here, cx) else {
         return; // before `init`
     };
-    match find(id, cx) {
+    match find(id, here, cx) {
         Some(command) => runner.run_here(id, context, |args| command(args, window, cx)),
         None => runner.run(id, context),
     }
 }
 
-/// Whether the core does the command itself in the main thread.
-pub(crate) fn is_main_thread_command(id: &str, cx: &mut App) -> bool {
-    find(id, cx).is_some()
+/// Who runs the commands of a window: the runner of its project, else the one of the process.
+pub(super) fn runner(window: WindowId, cx: &mut App) -> Option<CommandRunner> {
+    let own = per_window::get::<WindowCommands>(window, cx);
+    let own = own.and_then(|commands| commands.0.runner.clone());
+    own.or_else(|| cx.default_global::<MainThread>().process.runner.clone())
 }
 
-fn find(id: &str, cx: &mut App) -> Option<Rc<Command>> {
+/// The runner of the windows that are not the window of a project, if [`init`](super::init) set one.
+pub(super) fn process_runner(cx: &App) -> Option<CommandRunner> {
+    let main_thread = cx.try_global::<MainThread>()?;
+    main_thread.process.runner.clone()
+}
+
+/// Whether the core does the command itself in the main thread of this window.
+pub(crate) fn is_main_thread_command(id: &str, window: &Window, cx: &mut App) -> bool {
+    find(id, window.window_handle().window_id(), cx).is_some()
+}
+
+fn find(id: &str, window: WindowId, cx: &mut App) -> Option<Rc<Command>> {
+    let own = per_window::get::<WindowCommands>(window, cx);
+    if let Some(command) = own.and_then(|commands| commands.0.commands.get(id)) {
+        return Some(command.clone());
+    }
     let main_thread = cx.default_global::<MainThread>();
-    main_thread.commands.get(id).cloned()
+    main_thread.process.commands.get(id).cloned()
 }
 
 /// Asks the main thread to do the commands of a plugin of the core.
@@ -170,13 +229,15 @@ pub fn serve(requests: MainThreadRequests, window: &Window, cx: &App) {
                     args,
                     answer,
                 } = request;
-                let done = cx.update(|window, cx| match find(&command, cx) {
-                    // A panic must not end the application (REL-1).
-                    Some(code) => {
-                        let done = catch_unwind(AssertUnwindSafe(|| code(args, window, cx)));
-                        done.unwrap_or_else(|_| Err(panicked(&command)))
+                let done = cx.update(|window, cx| {
+                    match find(&command, window.window_handle().window_id(), cx) {
+                        // A panic must not end the application (REL-1).
+                        Some(code) => {
+                            let done = catch_unwind(AssertUnwindSafe(|| code(args, window, cx)));
+                            done.unwrap_or_else(|_| Err(panicked(&command)))
+                        }
+                        None => Err(unknown(&command)),
                     }
-                    None => Err(unknown(&command)),
                 });
                 let Ok(done) = done else {
                     return; // the window is closed

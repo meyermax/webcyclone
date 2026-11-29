@@ -168,6 +168,9 @@ separator = ", "
 
 [quit]
 title = "Save the changes before quitting?"
+close_title = "Save the changes before closing the project?"
+# A document in the question about several projects.
+in_project = "%{project}: %{line}"
 question = "These documents have changes that are not saved:"
 conflict = "%{name} (the file changed on the disk)"
 deleted = "%{name} (the file is not on the disk any more)"

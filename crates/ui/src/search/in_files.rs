@@ -110,10 +110,10 @@ impl FindInFiles {
     pub(crate) fn new(
         main_window: WeakEntity<MainWindow>,
         runner: CommandRunner,
+        services: Option<SearchServices>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let services = cx.try_global::<SearchServices>().cloned();
         let documents = services.as_ref().map(|services| services.documents.clone());
         let mask =
             cx.new(|cx| InputState::new(window, cx).placeholder(t!("find_in_files.mask_hint")));

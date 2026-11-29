@@ -9,24 +9,21 @@ use std::{
 };
 
 use async_channel::Receiver;
-use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Entity, Global, QuitMode, Result, WeakEntity, Window,
-    application,
-};
+use gpui_kit::{AnyWindowHandle, App, AppContext as _, Entity, QuitMode, Result, application};
 use rust_i18n::t;
 use webcyclone_core::{
     Calls, CoreServices, Curl, ErrorCode, Fetch, KeymapStore, LocalProject, NetworkDownloads,
-    Paths, ProjectTrust, ProjectWatcher, Registry, Runtime, SettingsFiles, SettingsSeverity,
-    SettingsStore, SystemProcesses, TrustLevel, TrustedProjects, WATCH_INTERVAL,
-    api::{Host, errors::ApiError},
+    Paths, ProjectPaths, ProjectTrust, ProjectWatcher, Registry, Runtime, SettingsFiles,
+    SettingsSeverity, SettingsStore, SystemProcesses, TrustLevel, TrustedProjects, WATCH_INTERVAL,
+    api::{Host, downloads::Downloads, errors::ApiError},
     current_platform,
     documents::DocumentService,
 };
-use webcyclone_editor::{EditorTabs, Quit};
+use webcyclone_editor::EditorTabs;
 use webcyclone_ui::{
     GpuiRuntime, MainWindow, MainWindowServices, Messages, SearchServices,
     commands::{self, CommandRunner},
-    connect_search, follow_theme,
+    double_tap, follow_theme_in,
     icons::UiAssets,
     navigation::{self, NavigationParts},
     open_main_window,
@@ -36,7 +33,9 @@ use webcyclone_ui::{
 use crate::{
     benchmark::{Measurement, Scenario, benchmark},
     builtin::register_builtin_plugins,
-    plugin,
+    downloads::OneAtATime,
+    plugin, projects,
+    runtime::ProjectRuntime,
     startup_report::{Milestone, report_startup},
     trust::Trust,
 };
@@ -95,10 +94,16 @@ fn open_file_with_the_system(project: PathBuf) -> OpenFile {
     })
 }
 
-/// The running application: handles of its parts. The application keeps the same for as long as it runs
-/// ([`running`]), so dropping this changes nothing; [`run`] drops it at once. A part that has to live while
-/// the application does must not be owned only by a value that [`start`] returns: the tests of
-/// `crates/app/tests/lsp/launched.rs` drop it as [`run`] does (docs/decisions/0024, "Кто что держит").
+/// One project in its window: handles of its parts (UI-8). Everything a project works with is its own: the
+/// registry with the plugins of the core and the built-in ones, the services, the watcher of the disk, the
+/// trust, the documents, the programs, the window and its tabs. A process has a set of them
+/// ([`projects`](crate::projects)), each found by its window; they share only the files of the user and the
+/// directory of downloads (docs/decisions/0038).
+///
+/// The process keeps the parts for as long as the project is open, so dropping this changes nothing; [`run`]
+/// drops it at once. A part that has to live while the project does must not be owned only by a value that
+/// [`start`] returns: the tests of `crates/app/tests/lsp/launched.rs` drop it as [`run`] does
+/// (docs/decisions/0024, "Кто что держит").
 #[derive(Clone)]
 pub struct Application {
     pub window: AnyWindowHandle,
@@ -110,12 +115,17 @@ pub struct Application {
     pub runner: CommandRunner,
     pub services: CoreServices,
     pub trust: ProjectTrust,
-    /// The programs that plugins run; ended when the application quits.
+    /// The programs that plugins run; ended when the project is closed and when the application quits.
     pub processes: SystemProcesses,
     /// The service `documents` (PL-7).
     pub documents: DocumentService,
+    /// The service `downloads`: into the directory of the user, one download of a file at a time in the
+    /// process.
+    pub downloads: Arc<dyn Downloads>,
     /// The one watcher of the directory of the project (ED-5, PL-6).
     pub watcher: ProjectWatcher,
+    /// The names of the files of the project, its root among them.
+    pub paths: Arc<ProjectPaths>,
     /// Closed when the files of the user are read for the first time, also if there was something wrong
     /// with them. Nothing is sent.
     pub configuration_read: Receiver<()>,
@@ -132,19 +142,6 @@ pub struct Reports {
     pub benchmark: Option<Scenario>,
 }
 
-/// The applications started in this GPUI application, which keeps them as long as it runs.
-#[derive(Default)]
-struct Kept(Vec<Application>);
-
-impl Global for Kept {}
-
-/// The application that was started last in this GPUI application, if any: the same handles that
-/// [`start`] returned.
-pub fn running(cx: &App) -> Option<Application> {
-    let kept = cx.try_global::<Kept>()?;
-    kept.0.last().cloned()
-}
-
 /// Runs the application until it quits.
 pub fn run(startup: Startup, reports: Reports) {
     gpui_application().run(move |cx| launch(startup, reports, App::quit, cx));
@@ -155,7 +152,8 @@ pub fn gpui_application() -> gpui_kit::Application {
     application()
         // Our icons, the ones of Lucide we use, and the ones of gpui-kit (UI-5).
         .with_assets(UiAssets)
-        // The rule "closing the last window quits" lives in `start`, the same on every platform.
+        // The rule "closing the last window quits" lives in `projects::start_process`, the same on every
+        // platform.
         .with_quit_mode(QuitMode::Explicit)
 }
 
@@ -179,15 +177,24 @@ pub fn launch(startup: Startup, reports: Reports, quit: impl Fn(&App) + 'static,
     cx.activate(true);
 }
 
-/// Puts the application together and opens the main window. Does not touch the disk: the files of the
-/// user are read in the background, the window does not wait for them (AR-4).
+/// Starts the application in this GPUI application, if it is not started yet, and opens the project in a
+/// window of its own. Does not touch the disk: the files of the user are read in the background, the window
+/// does not wait for them (AR-4).
 ///
 /// The error means that there is nothing to work with: no project or no window. Everything else is
 /// shown in the window, the application works without it.
 ///
 /// `quit` is called by the command `app.quit` and when the last window closes: [`run`] passes
-/// [`App::quit`], tests observe the call, because the test platform ignores `App::quit`.
+/// [`App::quit`], tests observe the call, because the test platform ignores `App::quit`. The first start in
+/// a process says it; another project of the process opens with [`open_project`](crate::open_project).
 pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> Result<Application> {
+    projects::start_process(Rc::new(quit), cx);
+    open_now(startup, cx)
+}
+
+/// Puts one project together and opens its window; the process is started. The project is one of the set
+/// of the process from now on.
+pub(crate) fn open_now(startup: Startup, cx: &mut App) -> Result<Application> {
     let Startup {
         project,
         paths,
@@ -196,12 +203,11 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         watch_the_disk,
         open_file,
     } = startup;
-    gpui_kit::init(cx);
-    webcyclone_ui::init(cx);
-    cx.set_app_identity(webcyclone_core::APP_ID, &t!("application.name"));
+    let process = projects::process(cx);
 
     let registry = Registry::new();
-    let runtime: Arc<dyn Runtime> = Arc::new(GpuiRuntime::new(cx.background_executor().clone()));
+    let project_runtime = ProjectRuntime::new(GpuiRuntime::new(cx.background_executor().clone()));
+    let runtime: Arc<dyn Runtime> = Arc::new(project_runtime.clone());
     let calls = Calls::new(registry.clone(), runtime.clone());
     let trust = ProjectTrust::new(calls.clone());
     let project = LocalProject::new(&project, runtime.clone())?.with_trust(trust.clone());
@@ -232,18 +238,19 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         &*runtime,
     );
     let downloads = paths.as_ref().map(Paths::downloads);
-    let downloads = NetworkDownloads::new(registry.clone(), downloads, fetch);
+    let downloads: Arc<dyn Downloads> = Arc::new(OneAtATime {
+        downloads: NetworkDownloads::new(registry.clone(), downloads, fetch),
+        running: process.downloads.clone(),
+    });
     let trust_of_project = Trust {
         trust: trust.clone(),
         paths: paths_of_project,
         trusted: TrustedProjects::new(paths.as_ref().map(Paths::trusted_projects)),
+        writing: process.trusted_projects.clone(),
         messages: messages.clone(),
         runtime: runtime.clone(),
     };
     trust_of_project.remember();
-    trust_of_project.add_command(cx);
-    let quitting = processes.clone();
-    cx.on_app_quit(move |_| quitting.quit()).detach();
 
     let (ui, main_thread) = webcyclone_ui::plugin(registry.clone(), settings.clone());
     let mut editor = webcyclone_editor::plugin(
@@ -260,7 +267,6 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         diagnostics,
         tool_windows.clone(),
         runtime.clone(),
-        cx,
     );
     let documents = editor.documents.clone();
     // Recent Files, Back and Forward, File Structure and the window Structure (docs/decisions/0032).
@@ -269,7 +275,7 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         commands: Arc::new(runner.clone()),
         tool_windows: tool_windows.clone(),
     };
-    let (navigation, navigation_requests) = navigation::plugin(parts, cx);
+    let (navigation, navigation_requests, structure) = navigation::plugin(parts, cx);
     let (app, quit_requests) = plugin::plugin();
     for plugin in [ui, editor.plugin, app] {
         problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
@@ -286,14 +292,13 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         background: Arc::new(services.background.clone()),
         documents: Arc::new(documents.clone()),
         processes: Arc::new(processes.clone()),
-        downloads: Arc::new(downloads),
+        downloads: downloads.clone(),
     };
     // Search Everywhere and Find in Files ask the sources and show the texts (docs/decisions/0028).
     let search = SearchServices {
         search: services.search.clone(),
         documents: host.documents.clone(),
     };
-    connect_search(search, cx);
     problems.extend(register_plugins(&registry, &host));
     // After the built-in plugins: the first window of a side decides whether the side is open at the start,
     // and Structure is not; the project tree on the same side is.
@@ -307,24 +312,17 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         current_platform(),
         keymap_file,
     );
-    commands::init(runner.clone(), keymap.clone(), cx);
-    // The keymap and the settings: step 11 of stage 2 (docs/decisions/0026).
-    let settings_window = SettingsWindowServices {
-        registry: registry.clone(),
-        settings: settings.clone(),
-        keymap: keymap.clone(),
-        runner: runner.clone(),
-        messages: messages.clone(),
-        open_file,
-    };
-    keymap_and_settings(settings_window, cx);
+    // Before the window: its first frame has the theme (UI-5). One theme for the application.
     let set_appearance = |appearance, cx: &App| cx.set_window_appearance(Some(appearance));
-    follow_theme(registry.clone(), settings.clone(), set_appearance, cx);
+    let theme = follow_theme_in(registry.clone(), settings.clone(), set_appearance, cx);
     let (watcher, watching) = match watch_the_disk {
-        true => ProjectWatcher::start(project_paths, calls.clone(), runtime.clone()),
+        true => ProjectWatcher::start(project_paths.clone(), calls.clone(), runtime.clone()),
         false => {
-            let watcher =
-                ProjectWatcher::without_system(project_paths, calls.clone(), runtime.clone());
+            let watcher = ProjectWatcher::without_system(
+                project_paths.clone(),
+                calls.clone(),
+                runtime.clone(),
+            );
             (watcher, async_channel::bounded(1).1)
         }
     };
@@ -341,16 +339,42 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         notifications: services.notifications.clone(),
     };
     let opened = open_main_window(root.clone(), window_services, cx);
-    let (window, main_window) =
-        opened.map_err(|error| error.context(t!("application.no_window").into_owned()))?;
+    let (window, main_window) = match opened {
+        Ok(opened) => opened,
+        Err(error) => {
+            theme.stop(cx);
+            project_runtime.close();
+            return Err(error.context(t!("application.no_window").into_owned()));
+        }
+    };
+    let here = window.window_id();
+    theme.in_window(here, cx);
+    main_window.update(cx, |main_window, _| main_window.connect_search(search));
+    // The keys, the commands, the settings window and the trust of this window are the ones of this project.
+    commands::connect_window(here, runner.clone(), keymap.clone(), cx);
+    double_tap::init_in(here, settings.clone(), cx);
+    navigation::follow_in(here, structure, cx);
+    let settings_window = SettingsWindowServices {
+        registry: registry.clone(),
+        settings: settings.clone(),
+        keymap: keymap.clone(),
+        runner: runner.clone(),
+        messages: messages.clone(),
+        open_file,
+    };
+    settings_window::init(here, settings_window, cx);
+    trust_of_project.add_command(here, cx);
     let tabs = window.update(cx, |_, window, cx| {
         commands::serve(quit_requests, window, cx);
         commands::serve(navigation_requests, window, cx);
         EditorTabs::serve(editor.window, Some(&watcher), &main_window, window, cx)
     })?;
-    let weak_tabs = tabs.downgrade();
     window.update(cx, |_, window, cx| {
-        quit_when_asked(quit, window, weak_tabs, cx)
+        // The close button: the window stays until the documents let it go.
+        window.on_window_should_close(cx, move |window, cx| {
+            projects::close_button(window, cx);
+            false
+        });
     })?;
 
     messages.not_used(problems);
@@ -366,14 +390,6 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
     follow_files_of_user(&settings, &keymap, &messages, read, runtime.as_ref());
     settings.watch(WATCH_INTERVAL);
     keymap.watch(WATCH_INTERVAL);
-    // The watches end with the application: nobody is there to tell what they see.
-    let watched = (settings.clone(), keymap.clone());
-    cx.on_app_quit(move |_| {
-        watched.0.stop_watching();
-        watched.1.stop_watching();
-        async {}
-    })
-    .detach();
     let app = Application {
         window,
         main_window,
@@ -386,69 +402,15 @@ pub fn start(startup: Startup, quit: impl Fn(&App) + 'static, cx: &mut App) -> R
         trust,
         processes,
         documents,
+        downloads,
         watcher,
+        paths: project_paths,
         configuration_read,
         project_checked,
     };
     // The watcher has no other owner, and nothing here should depend on who else has one.
-    cx.default_global::<Kept>().0.push(app.clone());
+    projects::add(app.clone(), project_runtime, cx);
     Ok(app)
-}
-
-/// Quitting by the command and by the close button of the window go one way: the documents decide
-/// whether to save first and whether to ask (ED-5, decision 0031; `EditorTabs::quit`).
-///
-/// The system can end the application without asking it (the Dock, the end of a session): GPUI 0.3.14
-/// on macOS does not let it refuse, so there is no question then. The documents that save themselves were
-/// saved when the window lost the focus.
-fn quit_when_asked(
-    quit: impl Fn(&App) + 'static,
-    window: &mut Window,
-    tabs: WeakEntity<EditorTabs>,
-    cx: &mut App,
-) {
-    let quit = Rc::new(quit);
-    let documents_let_it: Quit = {
-        let quit = quit.clone();
-        Rc::new(move |cx: &mut App| quit(cx))
-    };
-    let leave = {
-        let tabs = tabs.clone();
-        move |window: &mut Window, cx: &mut App| {
-            let quit = documents_let_it.clone();
-            let asked = tabs.update(cx, |tabs, cx| tabs.quit(quit.clone(), window, cx));
-            // Without the documents there is nothing to save.
-            if asked.is_err() {
-                quit(cx);
-            }
-        }
-    };
-    let command = {
-        let leave = leave.clone();
-        move |_, window: &mut Window, cx: &mut App| {
-            leave(window, cx);
-            Ok(())
-        }
-    };
-    commands::add_main_thread_command(plugin::QUIT, command, cx);
-    // The close button: the window stays until the documents let the application quit.
-    window.on_window_should_close(cx, move |window, cx| {
-        leave(window, cx);
-        false
-    });
-    cx.on_window_closed(move |cx, _| {
-        if cx.windows().is_empty() {
-            quit(cx);
-        }
-    })
-    .detach();
-}
-
-/// The double taps of modifiers and the settings window. Before the window: the recognizer watches every
-/// window that is opened after it.
-fn keymap_and_settings(services: SettingsWindowServices, cx: &mut App) {
-    webcyclone_ui::double_tap::init(services.settings.clone(), cx);
-    settings_window::init(services, cx);
 }
 
 /// Says what is wrong with a file of the user whenever that changes after the first reading, which has a

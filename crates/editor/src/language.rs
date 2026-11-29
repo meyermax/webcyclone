@@ -19,4 +19,5 @@ pub use assist::{
 pub(crate) use assist::{add_commands, contributions, is_command};
 pub(crate) use tools::save;
 pub use tools::{NOTE_ID, PICK_ID, RENAME_ID};
+pub(crate) use windows::Shared;
 pub use windows::{FIND_WINDOW, PROBLEMS_WINDOW, TOGGLE_FIND, TOGGLE_PROBLEMS, connect_language};
