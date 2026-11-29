@@ -92,7 +92,34 @@
 
 ## Проверка
 
-ПРОВЕРКА
+| Что | Тест или команда | Результат |
+| --- | --- | --- |
+| Ctrl+Shift+Tab — переключатель вверх: открывается на последнем, ещё раз — выше, Ctrl+Tab — ниже, отпущенный Ctrl открывает | `keyboard::ui3_ctrl_shift_tab_goes_up_the_switcher` | Прошёл |
+| Раскладки по умолчанию — согласованные команды | `keymap::tests::ui1_the_default_keymaps_have_the_agreed_commands` (дополнен `ctrl-shift-tab`) | Прошёл |
+| О команде говорится один раз: клавиши, палитра, меню в окне, меню без окна, исполнитель процесса | `menu::ui1_each_command_that_runs_for_the_user_is_told_once` | Прошёл |
+| Вопрос проекта, окно которого не впереди, выводит окно вперёд; выход спрашивает там, где просили | `projects::ui8_the_question_of_a_project_behind_comes_to_the_front_with_its_window` | Прошёл |
+| Клавиши через AppKit, набор, вопросы, меню без окон | `system_keys` `ui1_ui8_the_keys_of_the_keymap_reach_webcyclone_through_appkit` | Прошёл: 77 сочетаний перебором, ⌃⇧⇥ отдельно, ⌘M, ⌘H, ⌥⌘H, ⌘\`, ⌘Q, набор, без окон; около 85 с |
+| Порядок вкладок после перезапуска | `system_keys` `ui8_rel3_the_tabs_keep_their_order_after_a_restart` | Прошёл |
+| Рамка окна вкладок после перезапуска | `system_keys` `ui8_rel3_the_window_of_the_tabs_keeps_its_frame_after_a_restart` | Падает (пункт 5), и на дереве после слияния с `main` |
+| Шаг «real windows» из `ci.sh --benchmark` | Та же команда, что в `scripts/ci.sh` | `system_tabs` и два теста `system_keys` прошли. Весь `ci.sh --benchmark` (замер 14 минут, нужна тихая машина; нагрузка 16–22) не запускался |
+| Все тесты и проверки | `sh scripts/ci.sh` на итоговом дереве (слито с `main` на `80b0e41`) | Все шаги прошли: 1510 тестов, 7 пропущены (тесты настоящих окон и прежние) |
+
+### Проверка возвратом ошибки
+
+Скрипт вне репозитория: правка на месте, нужные тесты, файл обратно из копии с новым временем; после прогонов дерево сверено с сохранённым — совпало.
+
+| Ошибка в коде | Упал тест |
+| --- | --- |
+| Переключатель не смотрит на Shift | `ui3_ctrl_shift_tab_goes_up_the_switcher` |
+| С Shift переключатель идёт вниз | `ui3_ctrl_shift_tab_goes_up_the_switcher` |
+| Нет привязки `ctrl-shift-tab` | `ui3_ctrl_shift_tab_goes_up_the_switcher`; в настоящем окне — тест клавиш: «ctrl-shift-tab: ran [], the menu chose ["Show Previous Tab"], another window or tab is in front» (впереди стала beta) |
+| О команде в окне не говорится | `ui1_each_command_that_runs_for_the_user_is_told_once` |
+| О команде без окна не говорится | `ui1_each_command_that_runs_for_the_user_is_told_once` |
+| О команде исполнителя процесса не говорится | `ui1_each_command_that_runs_for_the_user_is_told_once` |
+| Вопрос не выводит окно вперёд | `ui8_the_question_of_a_project_behind_comes_to_the_front_with_its_window`; в настоящем окне — тест клавиш: «the close button of a tab: its question is in a tab that is not shown» |
+| Меню GPUI без ⌘M у Minimize | Тест клавиш: «cmd-m: actions [], expected ["Minimize"]» |
+
+10 ошибок, все пойманы. Одна сначала прошла: без привязки `ctrl-shift-tab` перебор раскладки это сочетание не нажимал, а отдельную проверку я тогда убрал. Теперь ⌃⇧⇥ проверяется отдельно от раскладки.
 
 ## Что не проверено и что случилось
 
@@ -104,4 +131,14 @@
 
 ## Слияние с main
 
-СЛИЯНИЕ
+| Когда | Что влито | Конфликты |
+| --- | --- | --- |
+| Начало задачи | `e39e0d0` (вкладки и меню) | Нет, перемотка |
+| Перед отчётом | `80b0e41`: исправления первой проверки этапа (станция «Исправления этапа 2а»: набор, вопросы при выходе, один проект на каталог, предел времени запуска) и находки второй проверки | Нет; `show_question` встал рядом с их правками в `projects.rs`. После слияния `ci.sh` и шаг «real windows» прошли, тест рамки падает так же |
+
+`crates/editor/src/tabs.rs`, `crates/app/src/session*`, проверка «проект уже открыт» и путь запуска не тронуты.
+
+## Вопросы владельцу и станциям
+
+1. Пункт 5 (рамка окна с вкладками после перезапуска, вторая проверка — находки 2 и 3) — в `session.rs`. Предложение — выше, тест готов. Кому его отдать?
+2. Show Previous Tab и Show Next Tab системы остаются в меню Window со своими сочетаниями ⌃⇧⇥ и ⌃⇥, хотя эти клавиши теперь у переключателя файлов: щелчком они переключают вкладки проектов. Убрать их из меню нельзя без второй правки GPUI. Так оставить?
