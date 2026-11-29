@@ -7,11 +7,11 @@ mod sample;
 use std::{cell::Cell, path::Path, path::PathBuf, rc::Rc, sync::Arc};
 
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Focusable as _, TestAppContext, px, size,
-    test::TestWindowExt as _,
+    AnyWindowHandle, App, AppContext as _, Focusable as _, OperatingSystem, PlatformInfo,
+    PlatformTarget, TestAppContext, px, size, test::TestWindowExt as _,
 };
 use tempfile::TempDir;
-use webcyclone_app::{Application, QUIT, Startup, start, welcome_window};
+use webcyclone_app::{Application, QUIT, Startup, reopen, start, welcome_window};
 use webcyclone_core::{
     Calls, KeymapStore, NotificationStore, Paths, Registry, SettingsFiles, SettingsStore,
     StatusItems, TrustLevel,
@@ -134,29 +134,55 @@ fn app_quits_by_its_command(cx: &mut TestAppContext) {
     assert_eq!(title, "Quit");
 }
 
-/// UI-8: the last project that closes leaves the window without a project (docs/decisions/0040); the
-/// application quits when the last window closes and not earlier.
+/// UI-8: the last project that closes leaves the window without a project (docs/decisions/0040). When the last
+/// window closes, the application quits on Windows and Linux; on macOS it stays without windows, with its menu
+/// and its icon in the Dock, which brings a window back (docs/decisions/0042, 0043).
 #[gpui_kit::test]
 fn app_quits_when_the_last_window_closes_and_not_earlier(cx: &mut TestAppContext) {
-    let Started { app, quits, .. } = start_app(".", cx);
-    let (second, _) = cx
-        .update(|cx| {
-            let options = main_window_options(cx);
-            open_main_window(PathBuf::from("/work/other"), services(cx), options, cx)
-        })
-        .expect("the second window opens");
+    for os in [
+        OperatingSystem::Linux,
+        OperatingSystem::Windows,
+        OperatingSystem::Mac,
+    ] {
+        let mut cx = cx.new_app();
+        cx.set_platform_info(PlatformInfo {
+            os,
+            target: PlatformTarget::Native,
+        });
+        let Started { app, quits, .. } = start_app(".", &mut cx);
+        let (second, _) = cx
+            .update(|cx| {
+                let options = main_window_options(cx);
+                open_main_window(PathBuf::from("/work/other"), services(cx), options, cx)
+            })
+            .expect("the second window opens");
 
-    close(app.window, cx);
-    assert_eq!(quits.get(), 0, "two windows are still open");
-    let welcome = cx
-        .update(welcome_window)
-        .expect("the window without a project");
+        close(app.window, &mut cx);
+        assert_eq!(quits.get(), 0, "{os:?}: two windows are still open");
+        let welcome = cx
+            .update(welcome_window)
+            .expect("the window without a project");
 
-    close(second, cx);
-    assert_eq!(quits.get(), 0, "one window is still open");
+        close(second, &mut cx);
+        assert_eq!(quits.get(), 0, "{os:?}: one window is still open");
 
-    close(welcome, cx);
-    assert_eq!(quits.get(), 1);
+        close(welcome, &mut cx);
+        match os {
+            OperatingSystem::Mac => {
+                assert_eq!(quits.get(), 0, "macOS keeps the application");
+                assert!(cx.windows().is_empty());
+                cx.update(reopen);
+                cx.run_until_parked();
+                let back = cx.update(welcome_window);
+                assert!(
+                    back.is_some(),
+                    "the Dock brings the window without a project back"
+                );
+            }
+            _ => assert_eq!(quits.get(), 1, "{os:?}"),
+        }
+        cx.quit();
+    }
 }
 
 /// Stage 1, step 5: the commands of the core are there and work in the window.

@@ -322,6 +322,8 @@ fn open_found(found: Found, cx: &mut App) -> Restored {
     };
     let opening = process(cx).opening;
     let mut in_front = None;
+    // The tabs of one window, made at the end (UI-8, docs/decisions/0043).
+    tabs::begin_gathering(cx);
     for (at, (root, role)) in roots.into_iter().enumerate() {
         let state = state_of(&root);
         let (startup, remember) = match role {
@@ -340,13 +342,17 @@ fn open_found(found: Found, cx: &mut App) -> Restored {
                     in_front = Some(app);
                 }
             }
-            Err(error) if at == front => return Restored::Opened(Box::new(Err(error))),
+            Err(error) if at == front => {
+                tabs::gather(None, cx);
+                return Restored::Opened(Box::new(Err(error)));
+            }
             Err(error) => {
                 let place = format!("project {}", root.display());
                 eprintln!("webcyclone: {place}: {error:#}");
             }
         }
     }
+    tabs::gather(in_front.as_ref().map(|app| app.window), cx);
     let Some(app) = in_front else {
         // The one in front is among the ones to open.
         let none = std::io::Error::other("the project in front is not among the open ones");

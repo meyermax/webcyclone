@@ -24,8 +24,17 @@
 //! | `wait-for-status <text>` | waits, up to 60 s, until an item of the status bar has the text |
 //! | `open <path> [<line>:<column>]` | opens a file of the project, the place from 1, and waits until it is the active one |
 //! | `command <id>` | runs a command of the registry in the window in front, as Find Action does |
-//! | `open-project <path>` | opens another directory as a project, as Open Project… does, and waits for it; a relative path is in the first project |
+//! | `open-project <path>` | opens another directory as a project, as Open Project… does, and waits for it; a relative path is in the project of the start |
 //! | `windows` | prints the windows of the process: their numbers and titles, the one in front first |
+//! | `tabs` | prints the tabs of the window in front, as the system has them |
+//! | `projects` | prints every project: the title of its window, whether it is seen, its tabs |
+//! | `project-windows` | the same for every window of a project, also of one that waits (REL-3): whether it is put together |
+//! | `move-tab-out` | the tab in front goes to a window of its own, as Move Tab to New Window of the system |
+//! | `merge-all` | every window of the projects becomes a tab of the one in front, as Merge All Windows |
+//! | `minimize`, `fullscreen` | the window in front is minimized, goes to full screen or back |
+//! | `close-window` | the window in front closes, as by its button when nothing asks |
+//! | `reopen` | what a click on the icon in the Dock does without a window shown |
+//! | `alive` | prints the number of the windows of the process, which still runs |
 //! | `press <keys> …` | presses keys one after another, as the keymap writes them |
 //! | `type <text>` | types the text, a key a character |
 //! | `tap <modifier>` | presses a modifier twice, as for `shift shift` |
@@ -71,6 +80,8 @@ fn main() {
     if let Ok(package) = std::env::var("WEBCYCLONE_TYPESCRIPT") {
         put_typescript(&project, &config, Path::new(&package));
     }
+    // A relative path of `open-project` is in the directory of the start.
+    let base = project.clone();
     // `-`: started without a directory, as from Finder; the projects of the last run open (REL-3).
     let named = (project != Path::new("-")).then_some(project);
     let paths = Ok(Paths::new(&config));
@@ -101,7 +112,7 @@ fn main() {
                     continue;
                 }
                 println!("STEP {step}");
-                do_step(step, &pictures, cx).await;
+                do_step(step, &pictures, &base, cx).await;
             }
             println!("DONE");
             cx.update(|cx| cx.quit());
@@ -137,7 +148,7 @@ fn put_typescript(project: &Path, config: &Path, package: &Path) {
     std::fs::write(config.join("trusted-projects.toml"), text).unwrap();
 }
 
-async fn do_step(step: &str, pictures: &Path, cx: &mut AsyncApp) {
+async fn do_step(step: &str, pictures: &Path, base: &Path, cx: &mut AsyncApp) {
     let (verb, rest) = step.split_once(' ').unwrap_or((step, ""));
     let executor = cx.background_executor().clone();
     let timer = |ms: u64| executor.timer(Duration::from_millis(ms));
@@ -190,11 +201,7 @@ async fn do_step(step: &str, pictures: &Path, cx: &mut AsyncApp) {
             });
         }
         "open-project" => {
-            let first = cx.update(|cx| projects(cx).first().map(|app| app.paths.root().to_owned()));
-            let directory = match first {
-                Some(first) => first.join(rest),
-                None => PathBuf::from(rest),
-            };
+            let directory = base.join(rest);
             let before = cx.update(|cx| projects(cx).len());
             cx.update(|cx| open_directory(directory, cx));
             let deadline = Instant::now() + Duration::from_secs(10);
@@ -208,6 +215,54 @@ async fn do_step(step: &str, pictures: &Path, cx: &mut AsyncApp) {
                 println!("WINDOW {number} {title}");
             }
         }
+        "tabs" => in_window(cx, |window, _| {
+            let tabs = window.tabbed_windows().unwrap_or_default();
+            let titles: Vec<String> = tabs.iter().map(|tab| tab.title.to_string()).collect();
+            let full = window.is_fullscreen();
+            println!("TABS {} {titles:?} fullscreen={full}", titles.len());
+        }),
+        "projects" => {
+            let open = cx.update(projects);
+            for app in open {
+                let seen = cx.update_window(app.window, |_, window, _| {
+                    let tabs = window.tabbed_windows().map_or(0, |tabs| tabs.len());
+                    (
+                        window.window_title(),
+                        window.is_visible(),
+                        tabs,
+                        window.is_fullscreen(),
+                    )
+                });
+                if let Ok((title, visible, tabs, full)) = seen {
+                    println!("PROJECT {title:?} visible={visible} tabs={tabs} fullscreen={full}");
+                }
+            }
+        }
+        "project-windows" => {
+            let open = cx.update(project_windows);
+            for shown in open {
+                let built = shown.application.is_some();
+                let seen = cx.update_window(shown.window, |_, window, _| {
+                    let tabs = window.tabbed_windows().map_or(0, |tabs| tabs.len());
+                    (window.window_title(), window.is_visible(), tabs)
+                });
+                if let Ok((title, visible, tabs)) = seen {
+                    println!(
+                        "PROJECT WINDOW {title:?} built={built} visible={visible} tabs={tabs}"
+                    );
+                }
+            }
+        }
+        "close-window" => in_window(cx, |window, _| window.remove_window()),
+        "reopen" => cx.update(webcyclone_app::reopen),
+        "alive" => {
+            let windows = cx.update(|cx| cx.windows().len());
+            println!("ALIVE windows={windows}");
+        }
+        "move-tab-out" => in_window(cx, |window, _| window.move_tab_to_new_window()),
+        "merge-all" => in_window(cx, |window, _| window.merge_all_windows()),
+        "minimize" => in_window(cx, |window, _| window.minimize_window()),
+        "fullscreen" => in_window(cx, |window, _| window.toggle_fullscreen()),
         "press" => {
             for keys in rest.split(' ') {
                 press(keys, cx);

@@ -9504,12 +9504,12 @@ limitations under the License.
 
 ### Apache License 2.0 (`Apache-2.0`)
 
+- [gpui-pre-macos 0.3.14](https://github.com/zed-industries/zed)
 - [gpui-pre-apple 0.3.14](https://github.com/zed-industries/zed)
 - [gpui-pre-collections 0.3.14](https://github.com/zed-industries/zed)
 - [gpui-pre-derive-refineable 0.3.14](https://github.com/zed-industries/zed)
 - [gpui-pre-http-client 0.3.14](https://github.com/zed-industries/zed)
 - [gpui-pre-linux 0.3.14](https://github.com/zed-industries/zed)
-- [gpui-pre-macos 0.3.14](https://github.com/zed-industries/zed)
 - [gpui-pre-macros 0.3.14](https://github.com/zed-industries/zed)
 - [gpui-pre-platform 0.3.14](https://github.com/zed-industries/zed)
 - [gpui-pre-refineable 0.3.14](https://github.com/zed-industries/zed)

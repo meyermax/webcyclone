@@ -170,6 +170,8 @@ pub fn run(project: Option<PathBuf>, reports: Reports) {
     application.on_open_urls(move |urls| {
         let _ = sent.try_send(urls);
     });
+    // A click on the icon in the Dock while no window is shown.
+    application.on_reopen(crate::reopen);
     application.run(move |cx| {
         // The directories that started the application come before it finishes launching.
         let at_start = std::iter::from_fn(|| from_the_system.try_recv().ok());
@@ -219,6 +221,8 @@ pub fn launch_any(
         paths,
     } = launching;
     projects::start_process(Rc::new(quit), opening, paths.ok(), cx);
+    // The menu runs the commands of the process also when no window is there.
+    crate::welcome::prepare(cx);
     let mut named = Named {
         command_line: project,
         ..Named::default()
@@ -266,8 +270,8 @@ pub fn gpui_application() -> gpui_kit::Application {
     application()
         // Our icons, the ones of Lucide we use, and the ones of gpui-kit (UI-5).
         .with_assets(UiAssets)
-        // The rule "closing the last window quits" lives in `projects::start_process`, the same on every
-        // platform.
+        // The rule "closing the last window quits" lives in `projects::start_process`: on Windows and Linux;
+        // macOS keeps the application without windows (docs/decisions/0043).
         .with_quit_mode(QuitMode::Explicit)
 }
 
