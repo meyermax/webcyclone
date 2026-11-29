@@ -106,12 +106,14 @@ impl Assist {
             Ok(request) => request,
             Err(error) => return self.say(failed(title, &error.message), cx),
         };
+        let declared = self.declarations(&asked.record, asked.position, target);
         let waiting = cx.background_executor().timer(WAITING_NOTE_AFTER);
         self.asking_tool = Some(cx.spawn_in(window, async move |this, cx| {
             let answer = said_while_waiting(request, waiting, &this, &title, cx).await;
             let Some(mut places) = Assist::found(&this, &asked, &title, answer, cx) else {
                 return;
             };
+            without_declarations(&mut places, declared).await;
             let (mut title, mut shown) = (title, target);
             match target {
                 Target::Declaration if places.iter().any(|place| asked.is_here(place)) => {
@@ -164,6 +166,19 @@ impl Assist {
         }));
     }
 
+    /// For the usages, the question of the declarations of the name: they are not among its usages
+    /// (docs/decisions/0037), the lines of `import` are. Asked with the usages, it waits as long.
+    fn declarations(
+        &self,
+        record: &DocumentRecord,
+        position: Position,
+        target: Target,
+    ) -> Option<Declared> {
+        let is_usages = target == Target::Usages;
+        let request = is_usages.then(|| self.calls.locate(record, position, Target::Declaration));
+        request.and_then(Result::ok)
+    }
+
     /// The places of an answer, or `None` when there is nothing to show: what went wrong is said; the user
     /// typed meanwhile, and the answer is about another text.
     fn found(
@@ -192,7 +207,7 @@ impl Assist {
     }
 
     /// What a question that ended says; it ends the question.
-    fn said(&mut self, text: String, cx: &mut Context<Self>) {
+    pub(super) fn said(&mut self, text: String, cx: &mut Context<Self>) {
         self.asking_tool = None;
         self.say(text, cx);
     }
@@ -257,8 +272,12 @@ impl Assist {
                 );
             }
         };
+        let declared = self.declarations(&record, position, Target::Usages);
         self.asking_tool = Some(cx.spawn_in(window, async move |this, cx| {
-            let answer = request.await;
+            let mut answer = request.await;
+            if let Ok(Some(answer)) = &mut answer {
+                without_declarations(&mut answer.value, declared).await;
+            }
             let _ = this.update(cx, |this, cx| {
                 this.asking_tool = None;
                 match answer {
@@ -647,7 +666,7 @@ impl Assist {
         had || renamed
     }
 
-    fn is_current(&self, version: u32, cx: &App) -> bool {
+    pub(super) fn is_current(&self, version: u32, cx: &App) -> bool {
         let document = self.document.upgrade();
         document.is_some_and(|document| document.read(cx).version() == version)
     }
@@ -1060,8 +1079,27 @@ async fn first(
     .await
 }
 
+/// The question of the declarations of a name.
+type Declared = webcyclone_core::Request<Option<Answer<Vec<Location>>>>;
+
+/// The usages without the places of the declarations of the name. The server would leave out with the
+/// declaration the lines of `import` too (`includeDeclaration: false`, the probes of the contract), so the
+/// places are left out here, as Go to Declaration does on a declaration. Without an answer all stay.
+async fn without_declarations(usages: &mut Vec<Location>, declared: Option<Declared>) {
+    let Some(declared) = declared else {
+        return;
+    };
+    let declared = declared.await.ok().flatten();
+    let declared = declared.map(|answer| answer.value).unwrap_or_default();
+    usages.retain(|usage| {
+        let is =
+            |place: &Location| place.path == usage.path && place.range.start == usage.range.start;
+        !declared.iter().any(is)
+    });
+}
+
 /// What a tool says when its question failed: which tool and why.
-fn failed(tool: String, reason: &str) -> String {
+pub(super) fn failed(tool: String, reason: &str) -> String {
     format!("{tool}: {reason}")
 }
 
@@ -1083,7 +1121,7 @@ impl Asked {
 
 /// The answer of a question; one that is not there after [`WAITING_NOTE_AFTER`] says first that it is on
 /// its way, so that a jump that waits for a server that starts or loads the project is not silence.
-async fn said_while_waiting<T>(
+pub(super) async fn said_while_waiting<T>(
     request: impl std::future::Future<Output = T>,
     waiting: impl std::future::Future<Output = ()>,
     this: &gpui_kit::WeakEntity<Assist>,
@@ -1125,7 +1163,7 @@ fn nothing_found(target: Target, title: &str, name: &str) -> String {
 /// The rows of a list of places: `path:line` (a file outside of the project by its name) and the text of
 /// the line, of the open document or of the file on the disk. A file that is not read within `limit` has
 /// no text: the list does not wait for the disk (AR-4).
-async fn rows_of(
+pub(super) async fn rows_of(
     places: &[Location],
     shared: Option<std::sync::Arc<windows::Shared>>,
     limit: impl std::future::Future<Output = ()>,

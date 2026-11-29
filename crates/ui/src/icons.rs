@@ -16,11 +16,11 @@ use gpui_kit::{
 use webcyclone_core::api::{
     diagnostics::Severity,
     icons::{ActionIcon, Icon},
-    languages::SymbolKind,
+    languages::{LineMarkKind, SymbolKind},
 };
 
 /// The pictures of our own, by the path the asset source serves them at.
-const OWN: [(&str, &[u8]); 15] = [
+const OWN: [(&str, &[u8]); 19] = [
     (
         TYPESCRIPT,
         include_bytes!("../assets/icons/file-typescript.svg"),
@@ -51,6 +51,22 @@ const OWN: [(&str, &[u8]); 15] = [
         include_bytes!("../assets/icons/tool-problems.svg"),
     ),
     (FIND, include_bytes!("../assets/icons/tool-find.svg")),
+    (
+        IMPLEMENTED,
+        include_bytes!("../assets/icons/mark-implemented.svg"),
+    ),
+    (
+        OVERRIDDEN,
+        include_bytes!("../assets/icons/mark-overridden.svg"),
+    ),
+    (
+        IMPLEMENTS,
+        include_bytes!("../assets/icons/mark-implements.svg"),
+    ),
+    (
+        OVERRIDES,
+        include_bytes!("../assets/icons/mark-overrides.svg"),
+    ),
 ];
 
 const TYPESCRIPT: &str = "webcyclone/icons/file-typescript.svg";
@@ -68,6 +84,10 @@ const PROJECT: &str = "webcyclone/icons/tool-project.svg";
 const STRUCTURE: &str = "webcyclone/icons/tool-structure.svg";
 const PROBLEMS: &str = "webcyclone/icons/tool-problems.svg";
 const FIND: &str = "webcyclone/icons/tool-find.svg";
+const IMPLEMENTED: &str = "webcyclone/icons/mark-implemented.svg";
+const OVERRIDDEN: &str = "webcyclone/icons/mark-overridden.svg";
+const IMPLEMENTS: &str = "webcyclone/icons/mark-implements.svg";
+const OVERRIDES: &str = "webcyclone/icons/mark-overrides.svg";
 
 // The icons of Lucide that are not among the ones gpui-kit embeds for its components.
 gpui_kit::assets::icon_assets!(
@@ -287,6 +307,17 @@ fn action_picture(action: ActionIcon) -> Picture {
         ActionIcon::Close => IconName::X,
     };
     Picture::lucide(name, Tone::Plain)
+}
+
+/// The picture of a mark of inheritance before the number of a line (NAV-8): a circle for an interface or
+/// what is abstract, a square with round corners for a class; the arrow points to where the click leads.
+pub fn line_mark(kind: LineMarkKind) -> Picture {
+    match kind {
+        LineMarkKind::Implemented => Picture::own(IMPLEMENTED, Tone::Green),
+        LineMarkKind::Implements => Picture::own(IMPLEMENTS, Tone::Green),
+        LineMarkKind::Overridden => Picture::own(OVERRIDDEN, Tone::Blue),
+        LineMarkKind::Overrides => Picture::own(OVERRIDES, Tone::Blue),
+    }
 }
 
 /// The picture that says that something is going on.

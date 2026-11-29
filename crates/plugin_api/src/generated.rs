@@ -490,7 +490,8 @@ pub mod keymap {
 /// it answers the other ones with an error. `provider` is the id of the contribution.
 ///
 /// The limit is 5 s for what is asked while the user types (`complete`, `resolve-completion`, `hover`,
-/// `signatures`, `document-symbols`) and 30 s for the rest, where the user asked and waits.
+/// `signatures`, `document-symbols`) and 30 s for the rest: where the user asked and waits, and the marks
+/// of the lines, which are asked after a pause.
 pub mod language_handler {
     pub trait LanguageHandler: Send + Sync + 'static {
         /// `trigger` is the character that the user typed; absent when the user asked or goes on typing a
@@ -586,6 +587,15 @@ pub mod language_handler {
             '_,
             Result<Vec<super::languages::DocumentSymbol>, super::errors::ApiError>,
         >;
+        /// The marks of the declarations whose names start in `lines`, in the order of the lines; several on a
+        /// line are possible, one of a kind. The core asks for the lines it shows and a few around them, after
+        /// the text has not changed for a while, and again when the document or another file has changed.
+        fn line_marks(
+            &self,
+            provider: String,
+            document: super::documents::Document,
+            lines: super::text::Range,
+        ) -> crate::BoxFuture<'_, Result<Vec<super::languages::LineMark>, super::errors::ApiError>>;
     }
 }
 
@@ -628,6 +638,9 @@ pub mod languages {
         Formatting,
         /// `document-symbols`
         DocumentSymbols,
+        /// `line-marks`. A provider with it has `implementation` too: a click on a mark of what is below asks
+        /// `locate` with `implementation`.
+        LineMarks,
     }
 
     #[derive(Clone, Debug, PartialEq, Eq)]
@@ -773,6 +786,32 @@ pub mod languages {
         pub preferred: bool,
         /// Of the provider, for `resolve-code-action`.
         pub data: String,
+    }
+
+    /// What a mark before the number of a line says about the declaration whose name is on the line (NAV-8).
+    /// The ones below lead to `locate` with `implementation` at the name, the ones above to their targets.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub enum LineMarkKind {
+        /// An interface, an abstract class or a member of them that is implemented below.
+        Implemented,
+        /// A class with classes below it, or a member of it that they override.
+        Overridden,
+        /// A member that implements a member of an interface or an abstract member above.
+        Implements,
+        /// A member that overrides a member of a class above.
+        Overrides,
+    }
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct LineMark {
+        /// The name of the declaration: the mark is on its line, and a click puts the caret at its start.
+        pub name: super::text::Range,
+        pub kind: LineMarkKind,
+        /// What the pointer over the mark shows.
+        pub tooltip: super::texts::Message,
+        /// For `implements` and `overrides`: the declarations above, the nearest ones, at least one. Empty for
+        /// the others.
+        pub targets: Vec<Location>,
     }
 
     /// What a name stands for. It decides the icon.

@@ -119,6 +119,8 @@ pub struct EditorTab {
     /// The occurrences in the order they were added, and the selections they gave.
     occurrences: Vec<Range<usize>>,
     occurrences_to: Option<Vec<Selected>>,
+    /// The marks of inheritance before the line numbers (NAV-8).
+    marks: Entity<crate::language::Marks>,
     subscriptions: Vec<Subscription>,
 }
 
@@ -128,6 +130,8 @@ impl EventEmitter<LeftTab> for EditorTab {}
 impl EditorTab {
     pub(crate) fn new(document: Entity<Document>, cx: &mut Context<Self>) -> Self {
         let subscription = cx.observe(&document, |_, _, cx| cx.notify());
+        let marks = cx.new(|cx| crate::language::Marks::new(&document, cx));
+        let marked = cx.observe(&marks, |_, _, cx| cx.notify());
         let editor = document.read(cx).editor().clone();
         editor.update(cx, |editor, cx| {
             // The panel of the tab searches, and the menu of the right button is the tab's (UI-4).
@@ -147,8 +151,14 @@ impl EditorTab {
             extended_to: None,
             occurrences: Vec::new(),
             occurrences_to: None,
-            subscriptions: vec![subscription],
+            marks,
+            subscriptions: vec![subscription, marked],
         }
+    }
+
+    /// The marks of inheritance of the tab.
+    pub fn line_marks(&self) -> &Entity<crate::language::LineMarks> {
+        &self.marks
     }
 
     /// The path of the file, as the documents name it.
@@ -931,6 +941,8 @@ impl Render for EditorTab {
                     .aria_label(name.clone())
                     .size_full(),
             )
+            // Over the strip the editor keeps before its numbers, after the editor: its frame is laid out.
+            .child(crate::language::marks_element(&self.marks))
             .children(menu)
             .child(assist);
         div()

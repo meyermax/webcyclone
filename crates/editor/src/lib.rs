@@ -40,6 +40,9 @@ pub use language::{
     SHOW_ERROR_DESCRIPTION, SHOW_INTENTIONS, SHOW_USAGES, SIGNATURE_ID, TOGGLE_FIND,
     TOGGLE_PROBLEMS, assist_of, connect_language,
 };
+pub use language::{
+    Drawn, GO_TO_SUPER_METHOD, INHERITANCE_MARKS, LINE_MARK_ID, LineMarks, MARGIN, PAUSE, SLOT,
+};
 pub use plugin::{
     AUTOSAVE, CLOSE_OTHER_TABS, CLOSE_TAB, EditorPlugin, ForWindow, KEEP_CHANGES, OPEN_FILE,
     RELOAD_FROM_DISK, SAVE, SAVE_ALL, plugin,

@@ -5,7 +5,8 @@ use crate::{
     api::{
         documents::{Document, Indentation},
         languages::{
-            Feature, LanguageProvider, RenameAnswer, RenameCheck, SignatureReason, Target,
+            Feature, LanguageProvider, LineMarkKind, RenameAnswer, RenameCheck, SignatureReason,
+            Target,
         },
         manifest::StringResource,
         text::{Position, Range},
@@ -117,6 +118,9 @@ fn nav2_every_feature_asks_its_function() {
     }
     let symbols = calls.document_symbols(&document).unwrap();
     assert_eq!(wait(symbols).unwrap().unwrap().value.len(), 1);
+    let lines = Range::new(Position::new(2, 0), Position::new(5, 0));
+    let marks = calls.line_marks(&document, lines).unwrap();
+    assert_eq!(wait(marks).unwrap().unwrap().value.len(), 2);
 
     assert_eq!(
         take(&log),
@@ -138,6 +142,7 @@ fn nav2_every_feature_asks_its_function() {
             "format a.ts a.ts by 2",
             "format a.ts a.ts by 2 1:2-1:2",
             "document-symbols a.ts a.ts",
+            "line-marks a.ts a.ts 2:0-5:0",
         ]
     );
 }
@@ -256,6 +261,44 @@ fn ed6_an_error_of_a_formatter_is_the_answer() {
     let formatted = calls.format(&document(), None).unwrap();
     assert_eq!(wait(formatted), Err(failure()));
     assert_eq!(take(&log), ["format a.prettier a.ts by 2"]);
+}
+
+/// NAV-8: a mark above leads somewhere, or it is not shown; its tooltip is a text of the plugin (QA-4), in
+/// the language of the user.
+#[test]
+fn nav8_a_mark_above_has_a_target_and_a_tooltip_of_the_plugin() {
+    let lines = Range::new(Position::new(0, 0), Position::new(9, 0));
+    let marks = |id: &str| {
+        let (calls, _) = providers(vec![language_provider(id)], |_| ready(Ok(())));
+        let asked = calls.line_marks(&document(), lines).unwrap();
+        (wait(asked), calls)
+    };
+    let (answer, calls) = marks("a.ts");
+    let answer = answer.unwrap().unwrap();
+    let kinds: Vec<_> = answer.value.iter().map(|mark| mark.kind).collect();
+    assert_eq!(kinds, [LineMarkKind::Implemented, LineMarkKind::Overrides]);
+    let tooltip = &answer.value[1].tooltip;
+    assert_eq!(
+        calls.provider_text(&answer.provider, tooltip, "en"),
+        "Title"
+    );
+    let (answer, _) = marks("a.untargeted");
+    let kinds: Vec<_> = answer
+        .unwrap()
+        .unwrap()
+        .value
+        .iter()
+        .map(|mark| mark.kind)
+        .collect();
+    assert_eq!(
+        kinds,
+        [LineMarkKind::Implemented],
+        "the one above without a target goes"
+    );
+    let (answer, _) = marks("a.untold");
+    let error = answer.unwrap_err();
+    assert_eq!(error.code, "strings.missing-text");
+    assert_eq!(error.place, "plugin a, language provider a.untold");
 }
 
 /// QA-4: what the user reads is a text of the plugin, not a diagnostic.

@@ -5,6 +5,7 @@
 
 mod assist;
 mod completion;
+mod marks;
 mod popup;
 mod tools;
 mod windows;
@@ -16,7 +17,30 @@ pub use assist::{
     RENAME, SHOW_ERROR_DESCRIPTION, SHOW_INTENTIONS, SHOW_USAGES, SIGNATURE_ID, assist, clicks,
     keys, of as assist_of,
 };
-pub(crate) use assist::{add_commands, contributions, is_command};
+pub use marks::{
+    Drawn, GO_TO_SUPER_METHOD, INHERITANCE_MARKS, LINE_MARK_ID, LineMarks, MARGIN, PAUSE, SLOT,
+};
+pub(crate) use marks::{LineMarks as Marks, element as marks_element};
 pub(crate) use tools::save;
 pub use tools::{NOTE_ID, PICK_ID, RENAME_ID};
 pub use windows::{FIND_WINDOW, PROBLEMS_WINDOW, TOGGLE_FIND, TOGGLE_PROBLEMS, connect_language};
+
+/// The commands, settings and menu items of the language in the manifest of the editor.
+pub(crate) fn contributions() -> Vec<webcyclone_core::api::manifest::Contribution> {
+    let mut contributions = assist::contributions();
+    contributions.extend(marks::contributions());
+    contributions
+}
+
+pub(crate) fn is_command(id: &str) -> bool {
+    assist::is_command(id) || marks::is_command(id)
+}
+
+pub(crate) fn add_commands(
+    services: std::rc::Rc<crate::services::Services>,
+    tabs: gpui_kit::WeakEntity<crate::tabs::EditorTabs>,
+    cx: &mut gpui_kit::App,
+) {
+    marks::add_commands(services.clone(), tabs.clone(), cx);
+    assist::add_commands(services, tabs, cx);
+}
