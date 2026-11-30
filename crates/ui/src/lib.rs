@@ -21,6 +21,7 @@ pub mod status_bar;
 pub mod stripes;
 mod themes;
 mod tool_windows;
+mod write_refusal;
 
 pub use find_action::{ACTION_SHORTCUT_ID, FIND_ACTION_ID};
 pub use main_window::{
@@ -43,6 +44,7 @@ pub use themes::{THEME_SETTING, ThemeSource, follow_theme, follow_theme_in};
 pub use tool_windows::{
     DETAIL_ID, ToolWindowPanel, ToolWindowRequests, tool_window_element_id, tool_windows,
 };
+pub use write_refusal::{WRITE_REFUSAL_ID, follow_write_refusal};
 
 // String resources of this crate (QA-4, docs/decisions/0005).
 rust_i18n::i18n!("locales", fallback = "en");

@@ -37,6 +37,12 @@ not_used = "Something does not work as it is set up"
 error = "%{place}: %{message}. To fix it: %{fix}."
 more = "And %{count} more"
 
+[write_refusal]
+# The system refuses this running process to write files (docs/decisions/0047). No names of products.
+title = "WebCyclone cannot write files"
+text_mac = "The system or a program that protects this Mac refuses this running WebCyclone to write files; other programs, and WebCyclone started anew, usually may. The changes that are not saved stay in the window. What to do: copy the text that is not saved to another place (Copy Text in the bar of the document), then quit WebCyclone and start it again. If it happens again, ask the administrators of this Mac to allow WebCyclone."
+text = "The system or a program that protects this computer refuses this running WebCyclone to write files; other programs, and WebCyclone started anew, usually may. The changes that are not saved stay in the window. What to do: copy the text that is not saved to another place (Copy Text in the bar of the document), then quit WebCyclone and start it again. If it happens again, ask the administrators of this computer to allow WebCyclone."
+
 [commands]
 select_theme = "Select Theme"
 find_action = "Find Action"
@@ -78,6 +84,8 @@ double_tap_interval = "How fast a modifier has to be pressed twice for a shortcu
 
 [settings_window]
 title = "Settings"
+# The value was not written and is taken back (docs/decisions/0047).
+unwritable = "Not written, the value stays as it was: %{reason}. To fix it: %{fix}."
 search_placeholder = "Search settings"
 nothing = "No setting matches"
 modified = "Modified"

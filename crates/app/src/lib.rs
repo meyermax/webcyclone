@@ -16,6 +16,7 @@ mod session;
 mod startup_report;
 mod tabs;
 mod trust;
+mod unwritten;
 mod welcome;
 
 pub use application::{

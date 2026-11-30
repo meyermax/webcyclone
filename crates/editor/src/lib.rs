@@ -23,7 +23,7 @@ mod tab;
 mod tabs;
 
 pub use actions::*;
-pub use document::{Document, FileFormat};
+pub use document::{Document, FileFormat, RETRY_FIRST, RETRY_LONGEST, Unwritten};
 pub use find::Query;
 pub use find_panel::{
     CLOSE_FIND_ID, FIND_COUNTER_ID, FIND_FIELD_ID, FIND_NEXT_ID, FIND_PANEL_ID, FIND_PREVIOUS_ID,
@@ -49,13 +49,14 @@ pub use plugin::{
 };
 pub use requests::EditorRequests;
 pub use tab::{
-    CONFLICT_BAR_ID, DELETED_BAR_ID, EDITOR_TAB_ID, EDITOR_TEXT_ID, EditorTab, KEEP_CHANGES_ID,
-    RELOAD_FROM_DISK_ID, TabState,
+    CONFLICT_BAR_ID, COPY_TEXT_ID, DELETED_BAR_ID, EDITOR_TAB_ID, EDITOR_TEXT_ID, EditorTab,
+    KEEP_CHANGES_ID, RELOAD_FROM_DISK_ID, TRY_AGAIN_ID, TabState, UNWRITTEN_BAR_ID,
 };
 pub use tabs::{
-    CLOSE_QUESTION_ID, CLOSE_REASON_ID, DISCARD_CHANGES_ID, EditorTabs, KEEP_OPEN_ID,
-    KEEP_WORKING_ID, Leaving, QUIT_QUESTION_ID, QUIT_QUESTION_TITLE_ID, QUIT_WITHOUT_SAVING_ID,
-    Quit, SAVE_AND_QUIT_ID, SAVE_CHANGES_ID, TabPlace, TabPlaces, ask_before_leaving,
+    CLOSE_ADVICE_ID, CLOSE_QUESTION_ID, CLOSE_REASON_ID, DISCARD_CHANGES_ID, EditorTabs,
+    KEEP_OPEN_ID, KEEP_WORKING_ID, Leaving, QUIT_ADVICE_ID, QUIT_QUESTION_ID,
+    QUIT_QUESTION_TITLE_ID, QUIT_WITHOUT_SAVING_ID, Quit, SAVE_AND_QUIT_ID, SAVE_CHANGES_ID,
+    TabPlace, TabPlaces, ask_before_leaving,
 };
 
 // String resources of this crate (QA-4, docs/decisions/0005).

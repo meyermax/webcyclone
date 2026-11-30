@@ -12,6 +12,7 @@ use crate::{
     error::ErrorCode,
     lock,
     updates::{Subscribers, Updates},
+    writes::Failure,
 };
 
 /// The mark "the project is trusted". A project is not until the user says so. A clone is the same mark.
@@ -89,16 +90,14 @@ impl TrustedProjects {
     /// From now on the project with this real root is trusted, also in the next runs.
     pub fn add(&self, root: &Path) -> Result<(), ApiError> {
         let Some(file) = &self.file else {
-            return Err(self.unwritable(
-                Path::new("trusted-projects.toml"),
-                "the application has no directory for its data",
-            ));
+            let error = io::Error::other("the application has no directory for its data");
+            return Err(self.unwritable(Path::new("trusted-projects.toml"), &error));
         };
         // Read, add, write: under the lock that the other processes take too, so neither loses a project
         // the other one trusted (docs/decisions/0044).
         let lock = file.with_extension("lock");
         let held = crate::paths::lock_for_writing(&lock)
-            .map_err(|error| self.unwritable(&lock, &error.to_string()))?;
+            .map_err(|error| self.unwritable(&lock, &error))?;
         let mut roots = self.read()?;
         let root = root.to_string_lossy().into_owned();
         if roots.contains(&root) {
@@ -108,14 +107,14 @@ impl TrustedProjects {
         let mut table = toml::Table::new();
         let list = roots.into_iter().map(toml::Value::String).collect();
         table.insert(KEY.into(), toml::Value::Array(list));
-        let text =
-            toml::to_string(&table).map_err(|error| self.unwritable(file, &error.to_string()))?;
+        let text = toml::to_string(&table)
+            .map_err(|error| self.unwritable(file, &io::Error::other(error)))?;
         // Another program reads either the old file or the new one, also after a loss of power.
         let partial = file.with_extension(format!("toml.{}", std::process::id()));
         let text = format!("{HEADER}{text}");
         let written = crate::paths::write_whole(file, &partial, text.as_bytes());
         drop(held);
-        written.map_err(|error| self.unwritable(file, &error.to_string()))
+        written.map_err(|error| self.unwritable(file, &error))
     }
 
     fn read(&self) -> Result<Vec<String>, ApiError> {
@@ -151,12 +150,27 @@ impl TrustedProjects {
         )
     }
 
-    fn unwritable(&self, file: &Path, reason: &str) -> ApiError {
+    /// What to do follows from why (docs/decisions/0047): room on the disk is the answer to a full disk only.
+    fn unwritable(&self, file: &Path, error: &io::Error) -> ApiError {
+        let fix = match Failure::found_in(error).unwrap_or(Failure::Other) {
+            Failure::NoRoom => "make room on the disk, then trust the project again",
+            Failure::ReadOnlyDisk => {
+                "the directory of the data of WebCyclone is on a disk that can only be read"
+            }
+            Failure::NotPermitted => {
+                "let the user write the directory of the data of WebCyclone, then trust the project again"
+            }
+            Failure::RefusedToProcess => {
+                "the system or a program that protects this computer refuses this running WebCyclone \
+                 to write files: quit WebCyclone, start it again and trust the project again"
+            }
+            Failure::Other => "check the disk, then trust the project again",
+        };
         ErrorCode::TrustUnwritableFile.error(
             format!("file {}", file.display()),
-            format!("the project cannot be remembered as trusted: {reason}"),
+            format!("the project cannot be remembered as trusted: {error}"),
             "a directory of the application that can be written",
-            "free the disk or give the user the permission to write there; the project is trusted until the application quits",
+            format!("{fix}; until then the project is trusted only until the application quits"),
         )
     }
 }

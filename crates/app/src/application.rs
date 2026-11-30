@@ -505,6 +505,10 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
     };
     let here = window.window_id();
     theme.in_window(here, cx);
+    // One message for the window when the system refuses the process to write (docs/decisions/0047).
+    let _ = window.update(cx, |_, window, cx| {
+        webcyclone_ui::follow_write_refusal(window, cx);
+    });
     main_window.update(cx, |main_window, _| main_window.connect_search(search));
     // The keys, the commands, the settings window and the trust of this window are the ones of this project.
     commands::connect_window(here, runner.clone(), keymap.clone(), cx);

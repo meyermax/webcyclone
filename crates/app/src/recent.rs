@@ -167,7 +167,11 @@ pub(crate) fn remember(root: PathBuf, cx: &mut App) {
     if file.file.is_none() {
         return;
     }
-    let writing = cx.background_spawn(async move { file.add(&root) });
+    // Why it failed is found where the disk is at hand (docs/decisions/0047).
+    let writing = cx.background_spawn(async move {
+        let written = file.add(&root);
+        written.map_err(|error| crate::unwritten::why(file.file.as_deref(), error))
+    });
     let alive = Alive::of(cx);
     cx.spawn(async move |cx| {
         let written = writing.await;
@@ -182,7 +186,12 @@ pub(crate) fn remember(root: PathBuf, cx: &mut App) {
                     recent.list = list;
                     recent.problem = None;
                 }
-                Err(error) => recent.problem = Some(error.to_string()),
+                // Not a problem of reading the list: the user is told what is not written and why
+                // (docs/decisions/0047).
+                Err(error) => {
+                    let file = recent.file.file.clone();
+                    crate::unwritten::recent(file.as_deref(), &error, cx);
+                }
             }
         });
     })

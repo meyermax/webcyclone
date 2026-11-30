@@ -46,6 +46,8 @@
 //! | `activate <directory>` | brings the window of an open project to the front, also of one that waits (REL-3) |
 //! | `documents` | prints for every project its tabs with the caret of each, from 1, and the current one; or that it waits |
 //! | `servers` | prints the processes this process started and the directory each runs in: the language servers |
+//! | `read-only <path>`, `writable <path>` | takes the permission to write from a directory of the project, or `config`, the configuration directory, and gives it back (docs/decisions/0047) |
+//! | `hide-application`, `show-application` | hides the application, as Cmd+H does: the window loses the focus and the documents save themselves; shows it again |
 //! | `quit` | quits |
 //! | `kill` | ends the process with SIGKILL, as a crash does: nothing is written when it ends |
 
@@ -415,6 +417,18 @@ async fn do_step(step: &str, pictures: &Path, (base, config): (&Path, &Path), cx
                 None => println!("NOT OPEN {rest}"),
             }
         }
+        "read-only" | "writable" => {
+            use std::os::unix::fs::PermissionsExt as _;
+            let directory = match rest {
+                "config" => config.to_owned(),
+                relative => base.join(relative),
+            };
+            let mode = if verb == "read-only" { 0o555 } else { 0o755 };
+            let permissions = std::fs::Permissions::from_mode(mode);
+            std::fs::set_permissions(&directory, permissions).expect("a directory");
+        }
+        "hide-application" => cx.update(|cx| cx.hide()),
+        "show-application" => cx.update(|cx| cx.activate(true)),
         "quit" => {
             cx.update(|cx| cx.quit());
         }

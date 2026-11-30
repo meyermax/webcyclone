@@ -1,0 +1,37 @@
+# The system refuses to write (docs/decisions/0047). A directory of the project without the permission to
+# write: the autosave of a document fails, its tab says so with Try Again and Copy Text, a card says why
+# and what to do. Then the configuration directory too: "not permitted" in a document and in a file of
+# the user in a row is a refusal of the process, and the window says it once. Quitting names the loss.
+wait 1500
+open src/main.ts 2:3
+read-only src
+type // changed
+press enter
+# The tab is left: the autosave of main.ts fails.
+open src/other.ts
+open src/main.ts 2:3
+wait 500
+pointer-away
+picture refused-bar
+read-only config
+# The window loses the focus: the documents save themselves, the set of the projects is written.
+hide-application
+wait 1000
+show-application
+wait 1000
+open src/main.ts 1:1
+wait 3000
+open src/main.ts 3:1
+wait 3000
+pointer-away
+picture refused-window
+command app.quit
+wait 800
+pointer-away
+picture refused-quit
+press escape
+wait 300
+documents
+writable config
+writable src
+quit

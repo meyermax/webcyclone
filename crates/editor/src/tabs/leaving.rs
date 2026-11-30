@@ -31,8 +31,8 @@ use gpui_kit::{
 use rust_i18n::t;
 
 use super::{
-    EditorTabs, KEEP_WORKING_ID, QUIT_QUESTION_ID, QUIT_QUESTION_TITLE_ID, QUIT_WITHOUT_SAVING_ID,
-    Quit, SAVE_AND_QUIT_ID, quit_line,
+    EditorTabs, KEEP_WORKING_ID, QUIT_ADVICE_ID, QUIT_QUESTION_ID, QUIT_QUESTION_TITLE_ID,
+    QUIT_WITHOUT_SAVING_ID, Quit, SAVE_AND_QUIT_ID, quit_line,
 };
 use crate::document::{Document, NotSaved};
 
@@ -201,6 +201,10 @@ fn go_on(leave: Rc<Leave>, window: &mut Window, cx: &mut App) {
 
 /// The question: `asked` are its lines, each with why its last write failed, if it did. What saves itself
 /// is written after any answer but "Cancel": the answer gathers the documents again.
+///
+/// When a document cannot be written, the question says what is lost and how to keep it, and its buttons
+/// name it: go back (and copy the text), try again, or quit — or close — and lose the changes
+/// (docs/decisions/0047).
 fn ask(
     leave: Rc<Leave>,
     asked: Vec<(Entity<Document>, Option<String>)>,
@@ -209,6 +213,17 @@ fn ask(
 ) {
     leave.asks.set(true);
     leave.window.set(window.window_handle());
+    let asked: Vec<(Entity<Document>, Option<String>)> = asked
+        .into_iter()
+        .map(|(document, refused)| {
+            let refused = refused.or_else(|| {
+                let unwritten = document.read(cx).unwritten()?;
+                Some(unwritten.reason.clone())
+            });
+            (document, refused)
+        })
+        .collect();
+    let unwritten = asked.iter().any(|(_, refused)| refused.is_some());
     let names: Vec<String> = asked
         .iter()
         .map(|(document, refused)| {
@@ -228,11 +243,39 @@ fn ask(
     let listed = names.join("\n");
     let listed_documents: Vec<Entity<Document>> =
         asked.into_iter().map(|(document, _)| document).collect();
-    let title = match leave.leaving {
-        Leaving::Quit => t!("quit.title"),
-        Leaving::CloseProject => t!("quit.close_title"),
+    let title = match (leave.leaving, unwritten) {
+        (Leaving::Quit, false) => t!("quit.title"),
+        (Leaving::CloseProject, false) => t!("quit.close_title"),
+        (Leaving::Quit, true) => t!("quit.unwritten_title"),
+        (Leaving::CloseProject, true) => t!("quit.close_unwritten_title"),
     };
     let title = SharedString::from(title.into_owned());
+    let question = match unwritten {
+        true => t!("quit.unwritten_question"),
+        false => t!("quit.question"),
+    };
+    let question = SharedString::from(question.into_owned());
+    let advice = unwritten.then(|| {
+        let advice = match leave.leaving {
+            Leaving::Quit => t!("quit.unwritten_advice"),
+            Leaving::CloseProject => t!("quit.close_unwritten_advice"),
+        };
+        SharedString::from(advice.into_owned())
+    });
+    let [cancel_label, discard_label, save_label] = match (leave.leaving, unwritten) {
+        (_, false) => [t!("quit.cancel"), t!("quit.discard"), t!("quit.save")],
+        (Leaving::Quit, true) => [
+            t!("quit.go_back"),
+            t!("quit.discard_unwritten"),
+            t!("quit.try_again"),
+        ],
+        (Leaving::CloseProject, true) => [
+            t!("quit.go_back"),
+            t!("quit.close_discard_unwritten"),
+            t!("quit.try_again"),
+        ],
+    }
+    .map(std::borrow::Cow::into_owned);
     // The answer was given: the dialog closes because of it, not because the user went back to work.
     let answered = Rc::new(Cell::new(false));
     window.open_dialog(cx, move |dialog, _, _| {
@@ -244,7 +287,7 @@ fn ask(
         let answered_close = answered.clone();
         let footer = DialogFooter::new()
             .child(
-                button(KEEP_WORKING_ID, t!("quit.cancel").into_owned())
+                button(KEEP_WORKING_ID, cancel_label.clone())
                     .ghost()
                     .on_click(move |_, window, cx| {
                         stay.end();
@@ -252,7 +295,7 @@ fn ask(
                     }),
             )
             .child(
-                button(QUIT_WITHOUT_SAVING_ID, t!("quit.discard").into_owned())
+                button(QUIT_WITHOUT_SAVING_ID, discard_label.clone())
                     .outline()
                     .on_click(move |_, window, cx| {
                         answered_discard.set(true);
@@ -264,7 +307,7 @@ fn ask(
                     }),
             )
             .child(
-                button(SAVE_AND_QUIT_ID, t!("quit.save").into_owned())
+                button(SAVE_AND_QUIT_ID, save_label.clone())
                     .primary()
                     .on_click(move |_, window, cx| {
                         answered_save.set(true);
@@ -289,8 +332,18 @@ fn ask(
                         save_then_go_on(save.clone(), documents, window, cx);
                     }),
             );
-        let question = SharedString::from(t!("quit.question").into_owned());
+        let question = question.clone();
         let listed = SharedString::from(listed.clone());
+        let advice = advice.clone().map(|advice| {
+            div()
+                .id(QUIT_ADVICE_ID)
+                .aria_label(advice.clone())
+                .test_support()
+                .text_sm()
+                .pt_2()
+                .whitespace_normal()
+                .child(advice)
+        });
         dialog
             .title(
                 div()
@@ -308,6 +361,7 @@ fn ask(
                     .child(question)
                     .child(div().pt_2().whitespace_normal().child(listed)),
             )
+            .children(advice)
             .footer(footer)
             // Escape or a click outside: the user keeps working.
             .on_close(move |_, _, _| {

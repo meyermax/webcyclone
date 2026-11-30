@@ -105,8 +105,10 @@ impl Message {
 }
 
 /// Shows the messages in a window that is not a main window, such as the window without a project (UI-8),
-/// as long as the window is there.
+/// as long as the window is there, and the message of a refusal of the system to write.
 pub fn show_messages(mut requests: MessageRequests, window: &Window, cx: &App) {
+    // The refusal of the system to write is told in such a window too (docs/decisions/0047).
+    crate::follow_write_refusal(window, cx);
     window
         .spawn(cx, async move |cx| {
             let cards = MessageCards::default();

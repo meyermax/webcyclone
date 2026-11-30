@@ -7,7 +7,7 @@
 use std::ops::Range;
 
 use gpui_kit::{
-    Action as _, AnyElement, App, AppContext as _, Context, DismissEvent, Entity,
+    Action as _, AnyElement, App, AppContext as _, ClipboardItem, Context, DismissEvent, Entity,
     EntityInputHandler as _, EventEmitter, FocusHandle, Focusable, FontWeight,
     InteractiveElement as _, IntoElement, KeyContext, MouseButton, MouseUpEvent,
     ParentElement as _, Pixels, Point, Render, SharedString, StatefulInteractiveElement as _,
@@ -54,6 +54,12 @@ pub const DELETED_BAR_ID: &str = "deleted-bar";
 /// Element ids of the buttons of the conflict bar.
 pub const KEEP_CHANGES_ID: &str = "keep-changes";
 pub const RELOAD_FROM_DISK_ID: &str = "reload-from-disk";
+/// Element id of the bar that says that the last write of the document failed and why: its text is only in
+/// the editor (docs/decisions/0047).
+pub const UNWRITTEN_BAR_ID: &str = "unwritten-bar";
+/// Element ids of its buttons: write again; put the whole text on the clipboard, which writes no file.
+pub const TRY_AGAIN_ID: &str = "unwritten-try-again";
+pub const COPY_TEXT_ID: &str = "unwritten-copy-text";
 
 /// The tab is not in front any more: the time to save it (ED-5).
 pub(crate) struct LeftTab;
@@ -121,6 +127,8 @@ pub struct EditorTab {
     occurrences_to: Option<Vec<Selected>>,
     /// The marks of inheritance before the line numbers (NAV-8).
     marks: Entity<crate::language::Marks>,
+    /// The version of the document whose text Copy Text of the bar put on the clipboard.
+    copied: Option<u32>,
     subscriptions: Vec<Subscription>,
 }
 
@@ -152,6 +160,7 @@ impl EditorTab {
             occurrences: Vec::new(),
             occurrences_to: None,
             marks,
+            copied: None,
             subscriptions: vec![subscription, marked],
         }
     }
@@ -234,9 +243,15 @@ impl EditorTab {
         SharedString::new(name)
     }
 
-    fn bar(&self, cx: &App) -> Option<AnyElement> {
+    fn bar(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let document = self.document.read(cx);
-        let bar = |id: &'static str, text: String| {
+        let colored = |id: &'static str, text: String, danger: bool| {
+            // The themes set the color of errors, not one for a text on it: the background of the window
+            // is dark on the light red of the dark theme, and light on the dark red of the light one.
+            let (background, foreground) = match danger {
+                true => (cx.theme().danger, cx.theme().background),
+                false => (cx.theme().warning, cx.theme().warning_foreground),
+            };
             h_flex()
                 .id(id)
                 .test_support()
@@ -247,11 +262,13 @@ impl EditorTab {
                 .gap_2()
                 .border_b_1()
                 .border_color(cx.theme().border)
-                .bg(cx.theme().warning)
-                .text_color(cx.theme().warning_foreground)
-                // A long text wraps: the buttons stay in view.
-                .child(div().flex_grow_1().min_w_0().child(text))
+                .bg(background)
+                .text_color(foreground)
         };
+        // A long text wraps: the buttons stay in view.
+        let text_of = |text: String| div().flex_grow_1().min_w_0().child(text);
+        let bar =
+            |id: &'static str, text: String| colored(id, text.clone(), false).child(text_of(text));
         let command_button = |id: &'static str, text: String, command: &'static str| {
             Button::new(id)
                 .label(text)
@@ -280,11 +297,56 @@ impl EditorTab {
                 ));
             return Some(bar.into_any_element());
         }
+        // Before the one of a deleted file: saving it again is what failed.
+        if let Some(unwritten) = document.unwritten() {
+            let text = t!("tab.unwritten", reason = unwritten.reason.as_str()).into_owned();
+            let saved = self.document.downgrade();
+            let try_again = Button::new(TRY_AGAIN_ID)
+                .label(t!("tab.try_again").into_owned())
+                .xsmall()
+                .outline()
+                .tab_stop(false)
+                .on_click(move |_, window, cx| {
+                    if let Some(document) = saved.upgrade() {
+                        crate::language::save(&document, window, cx).detach();
+                    }
+                });
+            let version = document.version();
+            let copy = match self.copied == Some(version) {
+                true => t!("tab.text_copied"),
+                false => t!("tab.copy_text"),
+            };
+            let this = cx.entity().downgrade();
+            let copy_text = Button::new(COPY_TEXT_ID)
+                .label(copy.into_owned())
+                .xsmall()
+                .outline()
+                .tab_stop(false)
+                .on_click(move |_, _, cx| {
+                    let _ = this.update(cx, |this, cx| this.copy_text(cx));
+                });
+            // The buttons first: the cards of the window come over the right end of the bar.
+            let bar = colored(UNWRITTEN_BAR_ID, text.clone(), true)
+                .child(try_again)
+                .child(copy_text)
+                .child(text_of(text));
+            return Some(bar.into_any_element());
+        }
         if document.is_deleted() {
             let bar = bar(DELETED_BAR_ID, t!("tab.deleted").into_owned());
             return Some(bar.into_any_element());
         }
         None
+    }
+
+    /// Puts the whole text of the document on the clipboard: what the user keeps when the disk refuses to
+    /// write it. The clipboard is not a file (docs/decisions/0047).
+    pub fn copy_text(&mut self, cx: &mut Context<Self>) {
+        let document = self.document.read(cx);
+        let text = document.text().to_string();
+        self.copied = Some(document.version());
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        cx.notify();
     }
 
     // What the actions do (crate::actions).
@@ -858,12 +920,20 @@ impl Panel for EditorTab {
         // The mark of a file with changes that are not saved, as the other editors have it.
         let mark = document.is_modified().then_some("*");
         let is_deleted = document.is_deleted();
+        // A text that cannot be written is only here: the tab says so in front of the name too
+        // (docs/decisions/0047).
+        let unwritten = document.unwritten().is_some();
+        let danger = cx.theme().danger;
         h_flex()
             .children(mark)
+            .when(unwritten, |title| title.child("!"))
             .child(name)
             .when(is_deleted, |title| title.line_through())
             .when(document.has_conflict(), |title| {
                 title.font_weight(FontWeight::BOLD)
+            })
+            .when(unwritten, |title| {
+                title.text_color(danger).font_weight(FontWeight::BOLD)
             })
     }
 
