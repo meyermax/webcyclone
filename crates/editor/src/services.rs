@@ -2,14 +2,16 @@
 
 use std::{
     cell::{Cell, RefCell},
+    collections::HashMap,
     sync::Arc,
 };
 
 use gpui_kit::{App, Entity, EntityId, WeakEntity, WindowId};
 use webcyclone_core::{
     Calls, ProjectPaths, SettingsStore,
-    api::{documents::DocumentEvent, settings::Settings as _, values::Value},
+    api::{documents::DocumentEvent, errors::ApiError, settings::Settings as _, values::Value},
     documents::{DocumentStore, editorconfig::EditorConfigs},
+    writes::Failure,
 };
 use webcyclone_ui::Messages;
 
@@ -32,6 +34,9 @@ pub(crate) struct Services {
     active: RefCell<Option<WeakEntity<Document>>>,
     /// Counts the changes of the documents: what a provider said about one may be other now (NAV-8).
     generation: Cell<u64>,
+    /// The documents whose last write failed, and why: the user is told once for each reason, not for each
+    /// try (docs/decisions/0047).
+    unwritten: RefCell<HashMap<EntityId, Failure>>,
 }
 
 impl Services {
@@ -56,6 +61,7 @@ impl Services {
             language: None,
             active: RefCell::default(),
             generation: Cell::default(),
+            unwritten: RefCell::default(),
         }
     }
 
@@ -94,6 +100,26 @@ impl Services {
 
     pub(crate) fn active(&self) -> Option<Entity<Document>> {
         self.active.borrow().as_ref()?.upgrade()
+    }
+
+    /// The write of a document failed. A card says it when no other document of the window is unwritten
+    /// for the same reason; the bar of the document says it until it is written. A refusal of the process
+    /// has the message of the window instead (`webcyclone_ui::follow_write_refusal`): cards lie on top of
+    /// each other, and a new one would hide it.
+    pub(crate) fn unwritten(&self, document: EntityId, failure: Failure, error: ApiError) {
+        let mut unwritten = self.unwritten.borrow_mut();
+        let is_new = !unwritten.values().any(|known| *known == failure);
+        unwritten.insert(document, failure);
+        // While the process is refused the message of the window says it, and no card hides it.
+        let refused = failure == Failure::RefusedToProcess || webcyclone_core::writes::is_refused();
+        if is_new && !refused {
+            self.messages.command_failed(error);
+        }
+    }
+
+    /// The document is written, or has nothing to write, or is closed.
+    pub(crate) fn written(&self, document: EntityId) {
+        self.unwritten.borrow_mut().remove(&document);
     }
 
     /// Whether the documents are saved by themselves (ED-5).

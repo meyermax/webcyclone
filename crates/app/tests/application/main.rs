@@ -15,6 +15,7 @@ mod menu;
 mod navigation;
 mod project_windows;
 mod projects;
+mod refused;
 mod scenario;
 mod seams;
 mod search;

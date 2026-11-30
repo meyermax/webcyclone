@@ -113,9 +113,26 @@ struct Inner {
     written: Option<String>,
     /// The height of the title of a window of a project above what it shows, without a bar of tabs.
     title_height: Option<Pixels>,
-    /// The user was told that the file cannot be written; told again after a write that works.
-    told_unwritable: bool,
+    /// The number of the last failed write that was looked at: then the pause before the next try grew.
+    failure_seen: u64,
+    /// How many looks are left out before the next try after a failure, and how many the next pause has.
+    skipped: u32,
+    pause: u32,
     writes: Writes,
+}
+
+/// The longest pause between two tries of a write that fails, in looks of [`INTERVAL`]: a minute. A try
+/// costs a call of the system, and a program that protects the machine may count the refused ones
+/// (docs/decisions/0047).
+pub(crate) const LONGEST_PAUSE: u32 = 30;
+
+/// Why the last write failed.
+#[derive(Clone)]
+struct Failed {
+    /// Of the write.
+    number: u64,
+    reason: String,
+    failure: webcyclone_core::writes::Failure,
 }
 
 /// A project that waits to be put together.
@@ -135,8 +152,8 @@ struct Writes {
     done: Arc<Mutex<u64>>,
     /// Closed when the last write that was started ends.
     last: Option<Receiver<()>>,
-    /// Why the last write failed, until the main thread looks: then it is said and written again.
-    failed: Arc<Mutex<Option<String>>>,
+    /// Why the last write failed, until a write works: the main thread says it and tries again later.
+    failed: Arc<Mutex<Option<Failed>>>,
 }
 
 fn session(cx: &App) -> Option<Rc<RefCell<Inner>>> {
@@ -510,7 +527,9 @@ fn open_found(found: Found, cx: &mut App) -> Restored {
                 is_frozen: false,
                 written: None,
                 title_height: None,
-                told_unwritable: false,
+                failure_seen: 0,
+                skipped: 0,
+                pause: 1,
                 writes: Writes::default(),
             },
             cx,
@@ -690,7 +709,7 @@ fn install(inner: Inner, cx: &mut App) {
                 return;
             }
             let goes_on = cx.update(|cx| {
-                save(cx);
+                save(false, cx);
                 session(cx).is_some_and(|session| !session.borrow().is_frozen)
             });
             if !goes_on {
@@ -1044,7 +1063,7 @@ pub(crate) fn closing(window: WindowId, cx: &App) {
 pub(crate) fn quitting(cx: &mut App) -> Option<Receiver<()>> {
     let session = session(cx)?;
     if !session.borrow().is_frozen {
-        save(cx);
+        save(true, cx);
         session.borrow_mut().is_frozen = true;
     }
     let last = session.borrow().writes.last.clone();
@@ -1062,8 +1081,9 @@ pub(crate) fn quitting(cx: &mut App) -> Option<Receiver<()>> {
     last
 }
 
-/// Writes the file in the background when what is open is not what was written.
-fn save(cx: &mut App) {
+/// Writes the file in the background when what is open is not what was written. After a write that
+/// failed the next try waits a pause that grows to a minute; quitting tries once more whatever the pause.
+fn save(at_quit: bool, cx: &mut App) {
     let Some(session) = session(cx) else {
         return;
     };
@@ -1073,7 +1093,9 @@ fn save(cx: &mut App) {
             return;
         }
     }
-    told_failure(&session, cx);
+    if !told_failure(&session, cx) && !at_quit {
+        return;
+    }
     // The order of the tabs of the system is asked of the windows: not while the session is borrowed.
     let windows = projects::project_windows(cx);
     let in_front = projects::active_project_window(cx);
@@ -1104,7 +1126,12 @@ fn save(cx: &mut App) {
                 );
             }
             *failed.lock().unwrap_or_else(PoisonError::into_inner) =
-                written.err().map(|error| error.to_string());
+                written.err().map(|error| Failed {
+                    number,
+                    reason: error.to_string(),
+                    failure: webcyclone_core::writes::Failure::found_in(&error)
+                        .unwrap_or(webcyclone_core::writes::Failure::Other),
+                });
             *last = number;
         }
         drop(end);
@@ -1112,31 +1139,41 @@ fn save(cx: &mut App) {
     .detach();
 }
 
-/// A write that failed is written again at the next look, and the user is told once (docs/decisions/0044);
-/// after a write that works, a new failure is told again.
-fn told_failure(session: &Rc<RefCell<Inner>>, cx: &mut App) {
+/// A write that failed is written again after a pause that doubles from one look to a minute
+/// ([`LONGEST_PAUSE`]), and the user is told once for each reason (docs/decisions/0044, 0047); after a write
+/// that works, a new failure is told again. `false` while the pause lasts: this look writes nothing.
+fn told_failure(session: &Rc<RefCell<Inner>>, cx: &mut App) -> bool {
     let failed = session.borrow().writes.failed.clone();
     let failed = failed
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .clone();
     let mut inner = session.borrow_mut();
-    let Some(reason) = failed else {
+    let Some(failed) = failed else {
         // The last write that ended worked.
         if inner.writes.last.as_ref().is_some_and(Receiver::is_closed) {
-            inner.told_unwritable = false;
+            inner.pause = 1;
+            inner.skipped = 0;
         }
-        return;
+        return true;
     };
-    inner.written = None;
-    if std::mem::replace(&mut inner.told_unwritable, true) {
-        return;
+    if failed.number != inner.failure_seen {
+        // Looked at for the first time: what is open is written again after the pause.
+        inner.failure_seen = failed.number;
+        inner.written = None;
+        inner.skipped = inner.pause - 1;
+        inner.pause = (inner.pause * 2).min(LONGEST_PAUSE);
+        let error = unwritable_file(&inner.file, &failed.reason, failed.failure);
+        drop(inner);
+        crate::unwritten::tell(error, failed.failure, cx);
+        return false;
     }
-    let error = unwritable_file(&inner.file, &reason);
-    drop(inner);
-    match active_project(cx) {
-        Some(app) => app.messages.not_used(vec![error]),
-        None => welcome::tell(error, cx),
+    match inner.skipped {
+        0 => true,
+        _ => {
+            inner.skipped -= 1;
+            false
+        }
     }
 }
 
@@ -1272,11 +1309,15 @@ fn newer_file(file: &Path, version: i64) -> ApiError {
     told("app.session-newer", place_of_file(file), texts)
 }
 
-fn unwritable_file(file: &Path, reason: &str) -> ApiError {
+fn unwritable_file(
+    file: &Path,
+    reason: &str,
+    failure: webcyclone_core::writes::Failure,
+) -> ApiError {
     let texts = [
         t!("session.unwritable", reason = reason),
         t!("session.unwritable_expected"),
-        t!("session.unwritable_fix"),
+        crate::unwritten::fix(failure).into(),
     ];
     told("app.session-unwritable", place_of_file(file), texts)
 }

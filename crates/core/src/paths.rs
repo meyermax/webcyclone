@@ -11,6 +11,7 @@ use std::{
 use crate::{
     api::{errors::ApiError, keymap::Platform},
     error::ErrorCode,
+    writes::{self, Place},
 };
 
 /// The environment variable that replaces the configuration directory of the user: for tests that
@@ -173,16 +174,19 @@ fn data_dir(
 /// written through to the disk before it takes the name of `file`, and the directory with the new name too.
 /// A crash, a full disk or a loss of power leaves the old file or the new one, never an empty one or a part.
 /// `partial` is removed when something fails. Reads and writes the disk: not for the thread that draws (AR-4).
+///
+/// An error carries why the write failed ([`writes::Failure::found_in`]), and the process learns how it
+/// ended (docs/decisions/0047).
 pub fn write_whole(file: &Path, partial: &Path, bytes: &[u8]) -> io::Result<()> {
     let written = (|| {
         if let Some(parent) = file.parent() {
             fs::create_dir_all(parent)?;
         }
-        let mut out = fs::File::create(partial)?;
+        let mut out = writes::create(partial)?;
         out.write_all(bytes)?;
         out.sync_all()?;
         drop(out);
-        fs::rename(partial, file)?;
+        writes::rename(partial, file)?;
         // The new name is a change of the directory: without this a loss of power may forget it.
         if let Some(parent) = file.parent()
             && let Ok(directory) = fs::File::open(parent)
@@ -194,23 +198,24 @@ pub fn write_whole(file: &Path, partial: &Path, bytes: &[u8]) -> io::Result<()> 
     if written.is_err() {
         let _ = fs::remove_file(partial);
     }
-    written
+    writes::ended(Place::Data, file, written)
 }
 
 /// Locks the file `lock` for writing, waiting for another process that holds it; the lock goes with the
 /// returned handle, and with the process when it ends. For a file of the user that several processes read,
-/// change and write (docs/decisions/0044).
+/// change and write (docs/decisions/0044). An error carries why, as one of [`write_whole`] does; a lock that
+/// is taken says nothing of the writes, so only a failure is told to the process (docs/decisions/0047).
 pub fn lock_for_writing(lock: &Path) -> io::Result<fs::File> {
-    if let Some(parent) = lock.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let handle = fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(lock)?;
-    handle.lock()?;
-    Ok(handle)
+    let locked = (|| {
+        if let Some(parent) = lock.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let mut options = fs::OpenOptions::new();
+        let handle = writes::open(options.create(true).truncate(false).write(true), lock)?;
+        handle.lock()?;
+        Ok(handle)
+    })();
+    locked.map_err(|error| writes::failed_to_write(Place::Data, lock, error))
 }
 
 #[cfg(test)]

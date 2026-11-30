@@ -11,17 +11,17 @@ use std::{
     path::{Path, PathBuf},
     rc::Rc,
     sync::Arc,
+    time::Duration,
 };
 
 use gpui_kit::{
-    AppContext as _, Context, Entity, EntityInputHandler as _, EventEmitter, SharedString,
-    Subscription, Task, Window,
+    AppContext as _, Context, Entity, EntityId, EntityInputHandler as _, EventEmitter,
+    SharedString, Subscription, Task, Window,
     component::input::{EditorState, InputEditsEvent, InputEvent, Rope, TabSize},
 };
 use webcyclone_core::{
     api::{
         documents::{Document as DocumentRecord, DocumentChange, DocumentEvent, Indentation},
-        errors::ApiError,
         text::{Position, TextEdit},
     },
     documents::{
@@ -30,6 +30,7 @@ use webcyclone_core::{
         text_file::{self, Encoding, LineBreak},
     },
     language_of,
+    writes::Failure,
 };
 
 use crate::{
@@ -128,11 +129,28 @@ pub(crate) enum NotSaved {
 /// How a save ends.
 pub(crate) type Saving = Task<Result<(), NotSaved>>;
 
+/// The last write of a document failed, and its text is only in the editor (docs/decisions/0047).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unwritten {
+    /// What the system said, as the documents tell it.
+    pub reason: String,
+    pub failure: Failure,
+}
+
+/// The first pause before a document that the disk refused is written again by itself; every failure
+/// doubles it, up to [`RETRY_LONGEST`]. A refusal may go as it came (a disk with room again, a program
+/// that lets the process write again), and the bar of the document goes when it does; a write that fails
+/// costs one call of the system, and a program that protects the machine may count them.
+pub const RETRY_FIRST: Duration = Duration::from_secs(10);
+pub const RETRY_LONGEST: Duration = Duration::from_secs(60);
+
 /// What the background write did: the stamp and the hash of the file and the text it has; or what the
 /// disk had instead of the file the document knew; or why the disk refused.
-type Written = Result<Result<(Stamp, u64, Rope), Box<Now>>, ApiError>;
+type Written = Result<Result<(Stamp, u64, Rope), Box<Now>>, Box<disk::Unwritten>>;
 
 pub struct Document {
+    /// Its entity: what the services know it by.
+    id: EntityId,
     services: Rc<Services>,
     name: String,
     file: PathBuf,
@@ -159,6 +177,11 @@ pub struct Document {
     save_again: bool,
     /// Who waits for the next save.
     waiting: Vec<async_channel::Sender<Result<(), NotSaved>>>,
+    /// Why the last write failed, until a write works or there is nothing to write.
+    unwritten: Option<Unwritten>,
+    /// The next write by itself after a failure, and the pause before the one after it.
+    retry: Option<Task<()>>,
+    retry_pause: Duration,
     _subscriptions: [Subscription; 3],
 }
 
@@ -206,6 +229,7 @@ impl Document {
         ];
         let version = services.store.next_version();
         let this = Self {
+            id: cx.entity_id(),
             language,
             services,
             name,
@@ -229,6 +253,9 @@ impl Document {
             is_saving: false,
             save_again: false,
             waiting: Vec::new(),
+            unwritten: None,
+            retry: None,
+            retry_pause: RETRY_FIRST,
             _subscriptions: subscriptions,
         };
         this.publish();
@@ -299,6 +326,12 @@ impl Document {
 
     pub fn is_deleted(&self) -> bool {
         matches!(self.on_disk, OnDisk::Deleted { .. })
+    }
+
+    /// Why the text is not on the disk: the last write failed (docs/decisions/0047). Until a write works,
+    /// or the text is the one on the disk again.
+    pub fn unwritten(&self) -> Option<&Unwritten> {
+        self.unwritten.as_ref()
     }
 
     pub(crate) fn text(&self) -> &Rope {
@@ -484,6 +517,19 @@ impl Document {
             self.is_modified = is_modified;
             self.publish();
         }
+        if !is_modified {
+            self.forget_failure();
+        }
+    }
+
+    /// Nothing is left that a failed write did not write.
+    fn forget_failure(&mut self) {
+        if self.unwritten.is_some() {
+            self.services.written(self.id);
+        }
+        self.unwritten = None;
+        self.retry = None;
+        self.retry_pause = RETRY_FIRST;
     }
 
     /// Edits made by code: one step of undo; the cursors and the view stay on their text. `in_sequence`
@@ -705,7 +751,7 @@ impl Document {
                 Now::Missing if known.is_none() => Ok(()),
                 now => Err(Box::new(now)),
             };
-            let written = disk::write_if(&file, &bytes, &name, still)?;
+            let written = disk::write_unless(&file, &bytes, &name, still)?;
             Ok(written.map(|stamp| (stamp, hash, text)))
         });
         cx.spawn(async move |this, cx| {
@@ -734,6 +780,7 @@ impl Document {
                 self.conflict = None;
                 self.saved = text;
                 self.saved_version = version;
+                self.forget_failure();
                 self.update_modified();
                 self.publish();
                 let mut record = self.record();
@@ -746,9 +793,15 @@ impl Document {
                 self.learn(*now, cx);
                 Err(NotSaved::Unseen)
             }
-            Err(error) => {
+            Err(unwritten) => {
+                let disk::Unwritten { error, failure } = *unwritten;
                 let why = error.message.clone();
-                self.services.messages.command_failed(error);
+                self.unwritten = Some(Unwritten {
+                    reason: why.clone(),
+                    failure,
+                });
+                self.services.unwritten(cx.entity_id(), failure, error);
+                self.retry_later(cx);
                 Err(NotSaved::Refused(why))
             }
         };
@@ -757,6 +810,26 @@ impl Document {
         }
         cx.notify();
         saved
+    }
+
+    /// After a failed write, the documents that save themselves try again after a pause that grows, as long
+    /// as the text is not written and nothing else has to be decided about first (docs/decisions/0047).
+    fn retry_later(&mut self, cx: &mut Context<Self>) {
+        let pause = self.retry_pause;
+        self.retry_pause = (pause * 2).min(RETRY_LONGEST);
+        self.retry = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(pause).await;
+            let _ = this.update(cx, |this, cx| {
+                let writes_itself = this.unwritten.is_some()
+                    && this.is_modified
+                    && !this.is_deleted()
+                    && this.conflict.is_none()
+                    && this.services.autosaves(cx);
+                if writes_itself {
+                    this.save(cx).detach();
+                }
+            });
+        }));
     }
 
     /// What a save found on the disk instead of the file the document knew.

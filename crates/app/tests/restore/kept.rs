@@ -195,8 +195,8 @@ fn rel3_a_tab_the_disk_refuses_to_read_stays_in_the_set(cx: &mut TestAppContext)
     assert_eq!(tabs, ["a.ts", "b.ts"]);
 }
 
-/// REL-3: a set that cannot be written is said once, and written again every two seconds until it can be
-/// (docs/decisions/0044).
+/// REL-3: a set that cannot be written is said once, and written again until it can be (docs/decisions/0044):
+/// after a pause that grows from one look of two seconds to a minute while it fails (docs/decisions/0047).
 #[gpui_kit::test]
 fn rel3_a_set_that_cannot_be_written_is_said_once_and_written_again(cx: &mut TestAppContext) {
     let user = User::new();
@@ -233,7 +233,13 @@ fn rel3_a_set_that_cannot_be_written_is_said_once_and_written_again(cx: &mut Tes
     }
     assert_eq!(said(), 0, "said once");
     std::fs::remove_dir_all(&blocked).unwrap();
-    run.wait(3);
+    // Within the longest pause: 30 looks of two seconds.
+    for _ in 0..32 {
+        run.wait(2);
+        if blocked.is_file() {
+            break;
+        }
+    }
     let text = std::fs::read_to_string(&blocked).expect("written once it can be");
     assert!(text.contains(a.root.to_str().unwrap()));
 }

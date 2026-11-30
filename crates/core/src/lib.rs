@@ -49,6 +49,7 @@ mod trust;
 mod updates;
 mod watchdog;
 mod watcher;
+pub mod writes;
 
 pub use background::BackgroundTasks;
 pub use call::{Answer, Call, Calls, Limits, Request};

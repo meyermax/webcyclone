@@ -847,3 +847,34 @@ fn ui1_ui6_the_search_of_the_window_finds_keys_and_the_keymap_counts_conflicts(
         ["Find Action"]
     );
 }
+
+/// UI-6, REL-1 (docs/decisions/0047): a value the system refuses to write stays as it was, in effect and in
+/// the row, and the row says why and what to do.
+#[gpui_kit::test]
+fn ui6_rel1_a_value_that_cannot_be_written_stays_as_it_was_and_its_row_says_why(
+    cx: &mut TestAppContext,
+) {
+    let profile = Profile::new();
+    let running = profile.start(cx).with_acme();
+    let config = profile.settings().parent().unwrap().to_owned();
+    std::fs::create_dir_all(&config).unwrap();
+    let refusal = webcyclone_core::writes::refuse(&config, 1);
+    running.open_settings();
+    running.click_page("Acme Tools");
+    running.edit(SIZE, "18");
+    assert_eq!(running.setting(SIZE), Value::from(14), "not in effect");
+    assert_eq!(running.row(SIZE).value(), Some("14"));
+    assert_eq!(
+        running.row_error(SIZE).as_deref(),
+        Some(
+            "Not written, the value stays as it was: Operation not permitted (os error 1). To fix it: \
+             the system or a program that protects this computer refuses this running WebCyclone to \
+             write files: quit WebCyclone, start it again and change the setting again."
+        )
+    );
+    assert!(!profile.settings().exists());
+    drop(refusal);
+    running.edit(SIZE, "18");
+    assert_eq!(running.row_error(SIZE), None);
+    assert_eq!(running.setting(SIZE), Value::from(18));
+}

@@ -421,7 +421,7 @@ impl SettingsView {
         cx.spawn(async move |this, cx| {
             if let Err(error) = call.await {
                 let _ = this.update(cx, |this, cx| {
-                    this.errors.insert(key, error.message);
+                    this.errors.insert(key, row_error(error));
                     cx.notify();
                 });
             }
@@ -1078,5 +1078,19 @@ impl Render for SettingsView {
                         .child(content),
                 ),
             )
+    }
+}
+
+/// What the row of a setting says when its value was not written: the value is taken back, and what to do
+/// follows from why (docs/decisions/0047).
+fn row_error(error: webcyclone_core::api::errors::ApiError) -> String {
+    match error.code == webcyclone_core::ErrorCode::SettingsUnwritableFile.as_str() {
+        true => t!(
+            "settings_window.unwritable",
+            reason = error.message,
+            fix = error.fix
+        )
+        .into_owned(),
+        false => error.message,
     }
 }
