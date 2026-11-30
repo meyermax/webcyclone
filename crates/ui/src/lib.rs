@@ -5,6 +5,7 @@ pub mod commands;
 mod dock;
 pub mod double_tap;
 pub mod editor_area;
+mod file_statuses;
 mod find_action;
 pub mod icons;
 pub mod key_contexts;
@@ -26,6 +27,7 @@ pub mod title_bar;
 mod tool_windows;
 mod write_refusal;
 
+pub use file_statuses::show_file_statuses;
 pub use find_action::{ACTION_SHORTCUT_ID, FIND_ACTION_ID};
 pub use main_window::{
     MAIN_WINDOW_ID, MainWindow, MainWindowServices, PlaceState, RESIZE_STEP, main_window_in,
@@ -46,7 +48,7 @@ pub use runtime::GpuiRuntime;
 pub use search::SearchServices;
 pub use themes::{
     THEME_SETTING, TerminalColors, ThemeRoles, ThemeSource, VcsColors, follow_theme,
-    follow_theme_in,
+    follow_theme_in, vcs_color,
 };
 pub use tool_windows::{
     DETAIL_ID, ToolWindowPanel, ToolWindowRequests, tool_window_element_id, tool_windows,

@@ -20,7 +20,7 @@ pub use assist::{
 pub use marks::{
     Drawn, GO_TO_SUPER_METHOD, INHERITANCE_MARKS, LINE_MARK_ID, LineMarks, MARGIN, PAUSE, SLOT,
 };
-pub(crate) use marks::{LineMarks as Marks, element as marks_element};
+pub(crate) use marks::{LineMarks as Marks, prepaint as prepaint_marks, width as marks_width};
 pub(crate) use tools::save;
 pub use tools::{NOTE_ID, PICK_ID, RENAME_ID};
 pub(crate) use windows::Shared;

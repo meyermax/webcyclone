@@ -52,12 +52,14 @@ use crate::{
     runtime::Runtime,
 };
 
+mod bases;
 mod events;
 mod languages;
 mod notices;
 mod running;
 mod threads;
 
+pub use bases::{ANNOTATIONS_LIMIT, BASE_LIMIT};
 pub(crate) use events::Events;
 pub use languages::Answer;
 pub(crate) use languages::unknown_provider;

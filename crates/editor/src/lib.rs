@@ -4,6 +4,7 @@
 //! are in `webcyclone_core::documents` (`docs/decisions/0024`, `0029`).
 
 mod actions;
+mod changes;
 mod disk_news;
 mod document;
 mod find;
@@ -11,6 +12,7 @@ mod find_panel;
 mod folding;
 mod go_to_line;
 mod grammars;
+pub mod gutter;
 pub mod history;
 mod language;
 mod lines;
@@ -23,6 +25,10 @@ mod tab;
 mod tabs;
 
 pub use actions::*;
+pub use changes::{
+    BIG_TEXT_LINES, Changes, LONGEST_WAIT, Label, PANEL_LINES, RULER_MARKS, ShownChange,
+    TYPING_PAUSE, Timings, date, ruler_runs,
+};
 pub use document::{Document, FileFormat, RETRY_FIRST, RETRY_LONGEST, Unwritten};
 pub use find::Query;
 pub use find_panel::{
@@ -45,7 +51,7 @@ pub use language::{
 };
 pub use plugin::{
     AUTOSAVE, CLOSE_OTHER_TABS, CLOSE_TAB, EditorPlugin, ForWindow, KEEP_CHANGES, OPEN_FILE,
-    RELOAD_FROM_DISK, SAVE, SAVE_ALL, plugin,
+    RELOAD_FROM_DISK, SAVE, SAVE_ALL, connect_vcs, plugin,
 };
 pub use requests::EditorRequests;
 pub use tab::{

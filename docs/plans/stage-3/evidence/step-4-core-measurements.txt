@@ -1,0 +1,121 @@
+== s1-100000-layer
+100000 lines, layer: 2400 groups, strip 6 px
+typing 300 keys: keystroke ms 2.36 / 2.92 / 3.09 / 59.48
+typing 300 keys: frame ms 2.07 / 2.39 / 2.59 / 2.64
+handler of an edit ms 0.01 / 0.01 / 0.01 / 0.03
+comparisons off the main thread (43) ms 6.51 / 6.70 / 6.83 / 6.83
+from an edit to its marks ms 33.91 / 56.25 / 67.77 / 67.77
+scroll 200 frames by 37 px: frame ms 1.89 / 2.21 / 2.37 / 3.91
+bars on the screen at the end: 1
+DONE
+== s1-100000-plain
+100000 lines, plain: 0 groups, strip 0 px
+typing 300 keys: keystroke ms 2.41 / 3.26 / 3.52 / 84.48
+typing 300 keys: frame ms 2.11 / 2.96 / 3.07 / 4.53
+scroll 200 frames by 37 px: frame ms 2.01 / 2.59 / 2.77 / 3.84
+bars on the screen at the end: 0
+DONE
+== s1-5000-layer
+5000 lines, layer: 120 groups, strip 6 px
+typing 300 keys: keystroke ms 2.38 / 2.60 / 2.68 / 54.55
+typing 300 keys: frame ms 2.04 / 2.18 / 2.28 / 2.45
+handler of an edit ms 0.00 / 0.00 / 0.00 / 0.00
+comparisons off the main thread (300) ms 0.29 / 0.31 / 0.33 / 0.44
+from an edit to its marks ms 0.37 / 0.41 / 0.55 / 1.64
+scroll 200 frames by 37 px: frame ms 2.07 / 2.66 / 3.05 / 3.63
+bars on the screen at the end: 1
+DONE
+== s1-5000-plain
+5000 lines, plain: 0 groups, strip 0 px
+typing 300 keys: keystroke ms 2.50 / 3.33 / 3.44 / 57.59
+typing 300 keys: frame ms 2.21 / 2.91 / 2.99 / 3.36
+scroll 200 frames by 37 px: frame ms 2.83 / 3.12 / 3.24 / 5.08
+bars on the screen at the end: 0
+DONE
+== s2-100000-layer
+100000 lines, layer: 2400 groups, strip 6 px
+typing 300 keys: keystroke ms 2.47 / 3.41 / 4.04 / 58.76
+typing 300 keys: frame ms 2.17 / 3.02 / 3.73 / 4.22
+handler of an edit ms 0.01 / 0.01 / 0.02 / 0.02
+comparisons off the main thread (43) ms 6.75 / 9.86 / 11.32 / 11.32
+from an edit to its marks ms 35.24 / 53.42 / 72.41 / 72.41
+scroll 200 frames by 37 px: frame ms 2.22 / 2.50 / 2.61 / 4.48
+bars on the screen at the end: 1
+DONE
+== s2-100000-plain
+100000 lines, plain: 0 groups, strip 0 px
+typing 300 keys: keystroke ms 2.81 / 3.47 / 4.23 / 90.44
+typing 300 keys: frame ms 2.52 / 3.19 / 4.15 / 4.57
+scroll 200 frames by 37 px: frame ms 2.01 / 2.34 / 2.54 / 4.11
+bars on the screen at the end: 0
+DONE
+== s2-5000-layer
+5000 lines, layer: 120 groups, strip 6 px
+typing 300 keys: keystroke ms 3.31 / 4.04 / 6.45 / 80.67
+typing 300 keys: frame ms 3.01 / 3.48 / 4.14 / 6.60
+handler of an edit ms 0.00 / 0.00 / 0.00 / 0.00
+comparisons off the main thread (272) ms 0.42 / 0.47 / 1.31 / 3.23
+from an edit to its marks ms 0.54 / 0.90 / 3.36 / 33.79
+scroll 200 frames by 37 px: frame ms 2.83 / 3.13 / 4.33 / 5.23
+bars on the screen at the end: 1
+DONE
+== s2-5000-plain
+5000 lines, plain: 0 groups, strip 0 px
+typing 300 keys: keystroke ms 2.38 / 3.04 / 3.30 / 63.50
+typing 300 keys: frame ms 2.04 / 2.74 / 2.89 / 2.91
+scroll 200 frames by 37 px: frame ms 2.82 / 3.09 / 3.75 / 5.03
+bars on the screen at the end: 0
+DONE
+== s3-100000-layer
+100000 lines, layer: 2400 groups, strip 6 px
+typing 300 keys: keystroke ms 3.30 / 3.61 / 5.15 / 85.04
+typing 300 keys: frame ms 3.02 / 3.25 / 4.22 / 8.69
+handler of an edit ms 0.01 / 0.01 / 0.02 / 0.03
+comparisons off the main thread (44) ms 9.48 / 13.15 / 14.27 / 14.27
+from an edit to its marks ms 32.73 / 47.13 / 114.61 / 114.61
+scroll 200 frames by 37 px: frame ms 3.21 / 3.55 / 3.86 / 6.23
+bars on the screen at the end: 1
+DONE
+== s3-100000-plain
+100000 lines, plain: 0 groups, strip 0 px
+typing 300 keys: keystroke ms 3.31 / 3.67 / 4.69 / 96.21
+typing 300 keys: frame ms 3.03 / 3.50 / 5.08 / 7.81
+scroll 200 frames by 37 px: frame ms 3.23 / 3.47 / 3.62 / 5.40
+bars on the screen at the end: 0
+DONE
+== s3-5000-layer
+5000 lines, layer: 120 groups, strip 6 px
+typing 300 keys: keystroke ms 2.46 / 3.49 / 3.62 / 54.83
+typing 300 keys: frame ms 2.13 / 3.07 / 3.30 / 3.86
+handler of an edit ms 0.00 / 0.00 / 0.00 / 0.01
+comparisons off the main thread (294) ms 0.30 / 0.44 / 0.45 / 1.29
+from an edit to its marks ms 0.38 / 0.57 / 2.04 / 20.23
+scroll 200 frames by 37 px: frame ms 2.90 / 3.27 / 6.29 / 7.38
+bars on the screen at the end: 1
+DONE
+== s3-5000-plain
+5000 lines, plain: 0 groups, strip 0 px
+typing 300 keys: keystroke ms 2.25 / 4.22 / 5.33 / 80.80
+typing 300 keys: frame ms 1.91 / 3.82 / 4.52 / 5.36
+scroll 200 frames by 37 px: frame ms 1.92 / 3.43 / 4.09 / 5.35
+bars on the screen at the end: 0
+DONE
+== tree
+set-statuses of 20000: 4.51 ms
+frame of the window with the tree, no statuses: ms 0.81 / 0.85 / 2.59 / 11.45
+frame of the window with the tree, 20000 statuses: ms 0.83 / 2.49 / 3.60 / 6.03
+DONE
+set-statuses of 20000: 4.50 ms
+frame of the window with the tree, no statuses: ms 0.82 / 0.93 / 2.08 / 10.14
+frame of the window with the tree, 20000 statuses: ms 0.83 / 0.84 / 0.95 / 2.23
+DONE
+
+ 0:05  up 11 days, 11:57, 1 user, load averages: 55.35 49.38 38.67
+ 0:09  up 11 days, 12:01, 1 user, load averages: 70.05 47.34 39.34
+== real git
+provider: Some("git.repository")
+changes: [ShownChange { lines: 11..12, kind: Modified }, ShownChange { lines: 18..19, kind: Added }]
+state of the tab: Some(Modified)
+statuses: 2, src: Some(Modified)
+PICTURE /private/tmp/claude-502/-Users-max-personal-webcyclone-worktrees-s3-vcs-editor/415e6db5-51b4-4f28-afad-425dc67d00e7/scratchpad/measure/real/pictures/vcs-git-light.png renderer
+DONE

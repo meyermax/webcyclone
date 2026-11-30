@@ -22,6 +22,8 @@ gpui-kit = { workspace = true, features = [
     "tree-sitter-tsx",
     "tree-sitter-typescript",
 ] }
+# The date of an annotation in the time zone of the user (GIT-6). The version and the features gpui-base has.
+jiff = "=1.0.2"
 # What the hooks of the editor take: the hover of a language provider (NAV-2). The version gpui-base has.
 lsp-types = "0.97"
 regex.workspace = true
