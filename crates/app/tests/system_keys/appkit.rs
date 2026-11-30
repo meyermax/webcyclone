@@ -507,3 +507,21 @@ pub fn key_window_title() -> String {
         rust_string(msg_send![window, title])
     }
 }
+
+/// The title of the tab shown in the tab bar of the window with this title: the selected window of its group.
+pub fn selected_tab(title: &str) -> String {
+    let Some(window) = window_titled(title) else {
+        return String::new();
+    };
+    unsafe {
+        let group: *mut AnyObject = msg_send![window, tabGroup];
+        if group.is_null() {
+            return String::new();
+        }
+        let selected: *mut AnyObject = msg_send![group, selectedWindow];
+        if selected.is_null() {
+            return String::new();
+        }
+        rust_string(msg_send![selected, title])
+    }
+}

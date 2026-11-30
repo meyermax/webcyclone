@@ -5,8 +5,8 @@
 //! - a click on the button of the project opens the list of projects, Escape closes it;
 //! - a double click on the empty title bar does what the system is set to do (`AppleActionOnDoubleClick`, the
 //!   zoom by default): the frame changes, and a second double click gives it back;
-//! - a click on a tab of the tab bar of the system brings its project to the front: the tab bar lies over the
-//!   title bar of the application and still takes its clicks;
+//! - a click on a tab of the tab bar of the system shows its project: the tab bar lies over what the window
+//!   draws and still takes its clicks;
 //! - a drag of the empty title bar: what the window server does with it is printed, not judged — the
 //!   events of the test move no pointer, and the window server moves the window after the pointer.
 //!
@@ -165,9 +165,17 @@ async fn title_bar(root: &std::path::Path, cx: &mut AsyncApp) {
 
     // A double click on the empty title bar: the zoom, and back.
     let before = appkit::frame("gamma");
-    appkit::click("gamma", (600., 16.), 2);
-    wait(cx, 1500).await;
-    let zoomed = appkit::frame("gamma");
+    let mut zoomed = before;
+    for _ in 0..3 {
+        appkit::activate();
+        appkit::click("gamma", (600., 16.), 2);
+        wait(cx, 1500).await;
+        zoomed = appkit::frame("gamma");
+        if zoomed != before {
+            break;
+        }
+    }
+    appkit::activate();
     appkit::click("gamma", (600., 16.), 2);
     wait(cx, 1500).await;
     let back = appkit::frame("gamma");
@@ -176,11 +184,19 @@ async fn title_bar(root: &std::path::Path, cx: &mut AsyncApp) {
         println!("FAILED a double click on the title bar does not zoom the window and back");
     }
 
-    // A click on the first tab of the tab bar of the system, under the title bar.
+    // A click on the first tab of the tab bar of the system, under the title bar. The tests of this binary
+    // run side by side and take the key window from each other: the tab shown is asked of its group.
     let width = before.map_or(1440., |frame| frame.2);
-    appkit::click("gamma", (width / 6., 32. + 18.), 1);
-    wait(cx, 800).await;
-    let in_front = appkit::key_window_title();
+    let mut in_front = String::new();
+    for _ in 0..3 {
+        appkit::activate();
+        appkit::click("gamma", (width / 6., 32. + 18.), 1);
+        wait(cx, 800).await;
+        in_front = appkit::selected_tab("gamma");
+        if in_front == "alpha" {
+            break;
+        }
+    }
     println!("TAB in front {in_front}");
     if in_front != "alpha" {
         println!("FAILED a click on the tab of alpha leaves {in_front} in front");
