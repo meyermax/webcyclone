@@ -9,6 +9,7 @@ use std::{
 use crate::{
     api::{
         errors::ApiError,
+        icons::Icon,
         status_bar::{Side, Status, StatusBar, StatusItem, StatusLevel},
     },
     error::ErrorCode,
@@ -41,6 +42,8 @@ pub struct ShownStatusItem {
     pub tooltip: Option<String>,
     pub level: StatusLevel,
     pub command: Option<String>,
+    /// Shown before the text (0.3, UI-7): the branch of the repository.
+    pub icon: Option<Icon>,
 }
 
 impl StatusItems {
@@ -68,6 +71,7 @@ impl StatusItems {
                 tooltip: status.tooltip.as_ref().map(text),
                 level: status.level,
                 command: status.command.clone(),
+                icon: status.icon.clone(),
             })
         });
         let mut shown: Vec<_> = shown.collect();

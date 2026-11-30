@@ -48,10 +48,14 @@ use webcyclone_plugin_api::{
     vcs_handler::VcsHandler,
 };
 
+mod actions;
 mod base;
+pub mod branches;
 pub mod failure;
+mod operations;
 pub mod program;
 pub mod progress;
+pub mod report;
 pub mod repository;
 pub mod run;
 mod status;
@@ -104,6 +108,7 @@ pub fn with_handle(host: Host) -> (Plugin, Arc<Git>) {
         status: Worker::new("git.status"),
         read: Worker::new("git.read"),
         state: Mutex::new(State::default()),
+        branching: actions::Branching::default(),
     });
     let plugin = Plugin {
         manifest: Manifest {
@@ -119,6 +124,9 @@ pub fn with_handle(host: Host) -> (Plugin, Arc<Git>) {
         },
         handlers: Handlers {
             background_handler: Some(git.clone()),
+            // The branches and the network (step 7).
+            command_handler: Some(git.clone()),
+            pick_list_handler: Some(git.clone()),
             project_handler: Some(git.clone()),
             settings_handler: Some(git.clone()),
             vcs_handler: Some(git.clone()),
@@ -138,7 +146,7 @@ fn contributions() -> Vec<Contribution> {
         }
         .into()
     };
-    vec![
+    let mut contributions = vec![
         VcsProvider {
             id: PROVIDER.into(),
             // The column of the annotations is step 8, the difference of a change step 5.
@@ -167,7 +175,10 @@ fn contributions() -> Vec<Contribution> {
         .into(),
         notification(MISSING, "notifications.missing"),
         notification(TOO_OLD, "notifications.too-old"),
-    ]
+    ];
+    // The branches and the network (step 7 of stage 3, docs/decisions/0057).
+    contributions.extend(actions::contributions());
+    contributions
 }
 
 /// The plugin. The handle of [`with_handle`] reads its state.
@@ -179,6 +190,8 @@ pub struct Git {
     /// The opening of the repository, its state, the bases.
     read: Worker,
     state: Mutex<State>,
+    /// The status item of the branch and the operations of the user (step 7).
+    branching: actions::Branching,
 }
 
 /// What the handlers share. The lock is never held across an `await`.
@@ -324,6 +337,11 @@ impl Git {
         self.state().status_took
     }
 
+    /// Whether an operation of the user runs or waits (step 7): for the tests.
+    pub fn is_operating(&self) -> bool {
+        self.branching.operations.is_busy()
+    }
+
     /// What went wrong the last time the repository was read.
     pub fn last_error(&self) -> Option<String> {
         self.state().last_error.clone()
@@ -361,11 +379,13 @@ impl Git {
             };
             if wanted.discover {
                 self.discover().await;
+                self.show_branch().await;
                 // What the repository is now is read in the next round, with what came meanwhile.
                 continue;
             }
             if wanted.snapshot {
                 self.read_snapshot().await;
+                self.show_branch().await;
             }
             if wanted.statuses {
                 self.read_statuses().await;
@@ -614,6 +634,10 @@ impl BackgroundHandler for Git {
         Box::pin(async move {
             match task.as_str() {
                 REFRESH => self.refresh().await,
+                operations::TASK => {
+                    self.run_operations().await;
+                    Ok(())
+                }
                 _ => Ok(()),
             }
         })

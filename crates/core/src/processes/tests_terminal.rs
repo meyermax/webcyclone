@@ -399,6 +399,10 @@ fn sec2_a_terminal_does_not_run_a_program_of_a_project_that_is_not_trusted() {
     fs::write(&tool, "#!/bin/sh\necho tool\n").unwrap();
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+    // The system may take seconds to let a new program run the first time while many others start, after
+    // that it is quick (docs/plans/stage-2a/report-step-1-flaky-tests.md); that is not what is tested here.
+    let warm_up = std::process::Command::new(&tool).output().unwrap();
+    assert_eq!(warm_up.stdout, b"tool\n");
     let error = f.start(f.command("tool", &[])).unwrap_err();
     assert_eq!(error.code, "processes.cannot-start", "not in PATH: {error}");
     let error = f

@@ -414,9 +414,8 @@ impl TerminalWindow {
                     }
                 }
                 Request::Stop(run) => {
-                    let tab = self.tabs.iter().find(|tab| tab.run == Some(run));
-                    if let Some(process) = tab.and_then(|tab| tab.session.process()) {
-                        let _ = self.host.processes.kill(process);
+                    if let Some(tab) = self.tabs.iter().find(|tab| tab.run == Some(run)) {
+                        tab.session.stop();
                     }
                 }
             }

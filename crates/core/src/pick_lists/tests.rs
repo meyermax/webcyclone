@@ -1,0 +1,125 @@
+use std::{future::ready, sync::Arc, time::Duration};
+
+use super::*;
+use crate::{
+    api::{Plugin, manifest::StringResource},
+    call::{Calls, Limits},
+    point::TrustLevel,
+    testing::{
+        ThreadRuntime, handlers, pick_list, plugin, status_item, text_command, text_prompt, wait,
+    },
+};
+
+/// The plugin `a` with a list, a status item and a prompt; `b` with a status item of its own.
+fn registry() -> Registry {
+    let registry = Registry::new();
+    let mut a = Plugin {
+        handlers: handlers(|_| ready(Ok(()))),
+        ..plugin(
+            "a",
+            vec![
+                pick_list("a.branches").into(),
+                status_item("a.branch").into(),
+                text_prompt("a.new-branch", "a.create-branch").into(),
+                text_command("a.create-branch", &[("text", true)]).into(),
+            ],
+        )
+    };
+    a.manifest.strings = vec![StringResource {
+        locale: "en".into(),
+        toml: "title = \"Title\"\ntaken = \"%{branch} exists\"".into(),
+    }];
+    registry.register(a, TrustLevel::BuiltIn).unwrap();
+    let b = Plugin {
+        handlers: handlers(|_| ready(Ok(()))),
+        ..plugin("b", vec![status_item("b.server").into()])
+    };
+    registry.register(b, TrustLevel::BuiltIn).unwrap();
+    registry
+}
+
+fn described(requests: &PickRequests) -> Vec<String> {
+    let taken = requests.take().into_iter();
+    taken.map(|request| request.described()).collect()
+}
+
+/// GIT-4: a list goes to the window in the middle or above a status item of its plugin, a prompt with what
+/// was typed and why it was not taken; in the order they were asked, from any thread, at once (AR-4).
+#[test]
+fn git4_what_a_plugin_shows_goes_to_the_window_in_order() {
+    let (service, requests) = pick_lists(registry());
+    service
+        .show("a.branches".into(), None, PickAnchor::Center)
+        .unwrap();
+    let from_another_thread = service.clone();
+    std::thread::spawn(move || {
+        let anchor = PickAnchor::StatusItem("a.branch".into());
+        let context = Some("refs/heads/main".into());
+        from_another_thread
+            .show("a.branches".into(), context, anchor)
+            .unwrap();
+    })
+    .join()
+    .unwrap();
+    let error = Some(Message::new("taken").with("branch", "main"));
+    let arguments = vec![Argument::new("from", "main")];
+    service
+        .ask_text("a.new-branch".into(), "main".into(), error, arguments)
+        .unwrap();
+    assert_eq!(
+        described(&requests),
+        [
+            "show-list a.branches - center",
+            "show-list a.branches refs/heads/main status-item a.branch",
+            "ask-text a.new-branch \"main\" error taken",
+        ]
+    );
+    assert!(described(&requests).is_empty(), "taken once");
+    // The window is gone: nobody shows anything, and the plugin is not told an error.
+    drop(requests);
+    service
+        .show("a.branches".into(), None, PickAnchor::Center)
+        .unwrap();
+}
+
+/// GIT-4, AG-6: what is not there, or is of another plugin, is an error that says so.
+#[test]
+fn git4_a_list_or_a_prompt_that_is_not_there_is_an_error() {
+    let (service, requests) = pick_lists(registry());
+    let show = |list: &str, anchor: PickAnchor| service.show(list.into(), None, anchor);
+    let error = show("a.tags", PickAnchor::Center).expect_err("a list that is not there");
+    assert_eq!(error.code, "contribution.unknown", "{error}");
+    let item = PickAnchor::StatusItem("a.tag".into());
+    let error = show("a.branches", item).expect_err("a status item that is not there");
+    assert_eq!(error.code, "status-bar.unknown", "{error}");
+    let foreign = PickAnchor::StatusItem("b.server".into());
+    let error = show("a.branches", foreign).expect_err("a status item of another plugin");
+    assert_eq!(error.code, "contribution.foreign-id", "{error}");
+    assert!(error.message.contains("plugin b"), "{error}");
+
+    let ask = |prompt: &str, error| service.ask_text(prompt.into(), String::new(), error, vec![]);
+    let error = ask("a.old-branch", None).expect_err("a prompt that is not there");
+    assert_eq!(error.code, "contribution.unknown", "{error}");
+    let missing = Some(Message::new("missing"));
+    let error = ask("a.new-branch", missing).expect_err("an error without a text");
+    assert_eq!(error.code, "strings.missing-text", "{error}");
+    assert!(described(&requests).is_empty(), "nothing is shown");
+}
+
+/// GIT-4: the items come from the handler of the list within the limit of a command; a label of data that is
+/// too long is cut.
+#[test]
+fn git4_the_items_of_a_list_come_from_its_handler() {
+    let registry = registry();
+    let limits = Limits {
+        command: Duration::from_secs(10),
+        ..Limits::default()
+    };
+    let calls = Calls::with_limits(registry, Arc::new(ThreadRuntime), limits);
+    let items = calls.pick_list_items("a.branches", Some("main".into()));
+    let items = wait(items.unwrap()).unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].command.command, "a.branches.choose");
+    let error = calls.pick_list_items("a.tags", None).err().unwrap();
+    assert_eq!(error.code, "contribution.unknown", "{error}");
+}

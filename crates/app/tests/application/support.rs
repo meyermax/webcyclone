@@ -79,6 +79,7 @@ pub fn plugins_with_actions() -> usize {
     3 + usize::from(HAS_TREE)
         + usize::from(HAS_THEMES)
         + usize::from(HAS_LSP)
+        + usize::from(HAS_GIT)
         + usize::from(HAS_TERMINAL)
 }
 

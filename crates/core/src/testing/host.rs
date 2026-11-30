@@ -24,11 +24,12 @@ use crate::{
     call::Calls,
     error::ErrorCode,
     id::PluginId,
+    pick_lists::{PickListService, PickRequests},
     point::TrustLevel,
     project_paths::ProjectPaths,
     registry::Registry,
     runtime::Runtime,
-    services::{CoreServices, NotConnected},
+    services::CoreServices,
     system::SystemService,
     terminals::TerminalService,
     trust::ProjectTrust,
@@ -59,6 +60,10 @@ pub struct TestHost {
     pub terminals: TerminalService,
     /// What plugins did with tool windows, and the files they opened.
     pub log: Log,
+    /// The lists and the prompts that plugins showed: [`TestHost::take_log`] has them as
+    /// `show-list <list> <context> <anchor>` and `ask-text <prompt> "<initial>" [error <key>]`.
+    pub pick_lists: PickListService,
+    pick_requests: Arc<PickRequests>,
 }
 
 impl TestHost {
@@ -75,7 +80,10 @@ impl TestHost {
         let paths = ProjectPaths::new(Path::new("/project")).expect("an absolute path");
         let paths = Arc::new(paths);
         let trust = ProjectTrust::new(calls.clone());
+        let (pick_lists, pick_requests) = crate::pick_lists::pick_lists(registry.clone());
         let host = Self {
+            pick_lists,
+            pick_requests: Arc::new(pick_requests),
             services: CoreServices::new(&calls, &runtime, paths.clone()),
             documents: MemoryDocuments::new(calls.clone(), paths.clone(), runtime.clone()),
             processes: MemoryProcesses::new(
@@ -127,8 +135,8 @@ impl TestHost {
             // The statuses and the bases; the directories of version control need a watcher of the
             // system (docs/decisions/0053), which a test host does not have.
             vcs: Arc::new(self.services.vcs.clone()),
-            pick_lists: Arc::new(NotConnected),
-            dialogs: Arc::new(NotConnected),
+            pick_lists: Arc::new(self.pick_lists.clone()),
+            dialogs: Arc::new(self.pick_lists.clone()),
             terminals: Arc::new(self.terminals.clone()),
             system: Arc::new(self.system()),
         }
@@ -152,6 +160,9 @@ impl TestHost {
     }
 
     pub fn take_log(&self) -> Vec<String> {
+        let shown = self.pick_requests.take().into_iter();
+        let shown = shown.map(|request| request.described());
+        self.log.lock().unwrap().extend(shown);
         take(&self.log)
     }
 

@@ -16,7 +16,27 @@ use crate::support::{HAS_THEMES, HAS_TREE, Profile, TOGGLE_THEME, TOGGLE_TREE};
 const PLATFORMS: [Platform; 3] = [Platform::Macos, Platform::Windows, Platform::Linux];
 
 /// Actions without a shortcut by default, and why.
-const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 28] = [
+const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 34] = [
+    // The branches and the network (step 7 of stage 3, docs/decisions/0057): the keymap data of the reference
+    // here (crates/core/keymaps, docs/plans/stage-2/keymap-pending.toml) has none of them; step 11.
+    (
+        "git.branches",
+        &PLATFORMS,
+        "no data of the reference; the status item of the branch opens the list",
+    ),
+    (
+        "git.new-branch",
+        &PLATFORMS,
+        "no data of the reference; the list of branches has it",
+    ),
+    ("git.fetch", &PLATFORMS, "no data of the reference"),
+    ("git.pull", &PLATFORMS, "no data of the reference"),
+    ("git.push", &PLATFORMS, "no data of the reference"),
+    (
+        "git.cancel",
+        &PLATFORMS,
+        "no data of the reference; the status item of the operation cancels it",
+    ),
     // The projects (step 2 of stage 2a, docs/decisions/0040).
     (
         "app.open-project",

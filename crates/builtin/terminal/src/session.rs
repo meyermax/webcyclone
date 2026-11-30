@@ -225,6 +225,8 @@ pub struct SessionShared {
     process: OnceLock<u32>,
     /// What was typed before the process started: it gets it then.
     early: Mutex<Vec<u8>>,
+    /// The program is to end, also when it has not started yet (`terminals.stop` of a run that just began).
+    stop_asked: AtomicBool,
     told: Mutex<VecDeque<Told>>,
     /// Wakes the view: there is something to draw or to read.
     pub signal: Signal,
@@ -295,15 +297,29 @@ impl SessionShared {
         let _ = self.processes.write(process, bytes);
     }
 
-    /// The process started: it gets what was typed before.
+    /// The process started: it gets what was typed before, or its end when that was asked for meanwhile.
     fn started(&self, process: u32) {
         let early = {
             let mut early = lock(&self.early);
             let _ = self.process.set(process);
             std::mem::take(&mut *early)
         };
-        if !early.is_empty() {
+        if self.stop_asked.load(Ordering::Acquire) {
+            let _ = self.processes.kill(process);
+        } else if !early.is_empty() {
             let _ = self.processes.write(process, early);
+        }
+    }
+
+    /// Ends the program: now when it runs, as soon as it starts otherwise.
+    fn stop(&self) {
+        let process = {
+            let _early = lock(&self.early);
+            self.stop_asked.store(true, Ordering::Release);
+            self.process.get().copied()
+        };
+        if let Some(process) = process {
+            let _ = self.processes.kill(process);
         }
     }
 
@@ -319,6 +335,7 @@ impl Session {
             processes,
             process: OnceLock::new(),
             early: Mutex::default(),
+            stop_asked: AtomicBool::new(false),
             told: Mutex::default(),
             signal: Signal::default(),
             snapshot_wanted: AtomicBool::new(false),
@@ -351,6 +368,11 @@ impl Session {
     /// The number of the process, once it started.
     pub fn process(&self) -> Option<u32> {
         self.shared.process.get().copied()
+    }
+
+    /// Ends the program of the tab, also one that is still starting (`terminals.stop`).
+    pub fn stop(&self) {
+        self.shared.stop();
     }
 
     /// Typing and pastes: into the queue of the input of the process, at once.
@@ -766,8 +788,8 @@ mod tests {
 
     use super::*;
 
-    /// A process that wrote everything already.
-    struct Written(Mutex<VecDeque<ProcessOutput>>, Mutex<Vec<u8>>);
+    /// A process that wrote everything already: its output, what it was given, how often it was killed.
+    struct Written(Mutex<VecDeque<ProcessOutput>>, Mutex<Vec<u8>>, Mutex<usize>);
 
     impl Processes for Written {
         fn start(&self, _: String, _: ProcessCommand) -> BoxFuture<'_, Result<u32, ApiError>> {
@@ -789,6 +811,7 @@ mod tests {
         }
 
         fn kill(&self, _: u32) -> Result<(), ApiError> {
+            *lock(&self.2) += 1;
             Ok(())
         }
 
@@ -815,7 +838,11 @@ mod tests {
         let parts = output
             .iter()
             .map(|part| ProcessOutput::Standard(part.to_vec()));
-        let written = Arc::new(Written(Mutex::new(parts.collect()), Mutex::default()));
+        let written = Arc::new(Written(
+            Mutex::new(parts.collect()),
+            Mutex::default(),
+            Mutex::default(),
+        ));
         let size = GridSize {
             columns: 20,
             lines: 4,
@@ -881,7 +908,11 @@ mod tests {
     /// RUN-1: what is typed before the shell started is not lost: the shell gets it when it is there.
     #[test]
     fn run1_typing_before_the_start_reaches_the_program() {
-        let written = Arc::new(Written(Mutex::default(), Mutex::default()));
+        let written = Arc::new(Written(
+            Mutex::default(),
+            Mutex::default(),
+            Mutex::default(),
+        ));
         let size = GridSize {
             columns: 20,
             lines: 4,
@@ -892,6 +923,30 @@ mod tests {
         let (shared, model) = (session.shared().clone(), session.model.clone());
         run_to_end(Session::run(shared, model, Ok(1), None));
         assert_eq!(lock(&written.1).as_slice(), b"ls\r");
+    }
+
+    /// RUN-2: a run that is stopped before its program started ends it as soon as it starts.
+    #[test]
+    fn run2_a_stop_before_the_start_ends_the_program_at_its_start() {
+        let written = Arc::new(Written(
+            Mutex::default(),
+            Mutex::default(),
+            Mutex::default(),
+        ));
+        let size = GridSize {
+            columns: 20,
+            lines: 4,
+        };
+        let session = Session::new(written.clone(), size);
+        session.stop();
+        session.write(b"ls\r".to_vec());
+        let (shared, model) = (session.shared().clone(), session.model.clone());
+        run_to_end(Session::run(shared, model, Ok(1), None));
+        assert_eq!(*lock(&written.2), 1, "killed once, at its start");
+        assert!(
+            lock(&written.1).is_empty(),
+            "a stopped program gets nothing typed"
+        );
     }
 
     /// RUN-3: the directory where a line was written goes with its links, then the one of the shell.
