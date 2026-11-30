@@ -195,10 +195,11 @@ impl EditorTabs {
             messages,
             editorconfigs,
             language,
+            vcs,
         } = parts;
         let here = window.window_handle().window_id();
         let services = Services::new(here, store, calls, paths, settings, messages, editorconfigs);
-        let services = services.with_language(language);
+        let services = services.with_language(language).with_vcs(vcs);
         let services = Rc::new(services);
         let tabs = cx.new(|cx| {
             let activation = cx.observe_window_activation(window, Self::on_activation);

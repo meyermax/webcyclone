@@ -338,11 +338,14 @@ impl ToolWindowPanel {
             _ => {}
         }
         let is_tree = self.entry.value.content == ContentKind::Tree;
-        let rows = cx.processor(|this, rows: Range<usize>, _, cx| {
+        let rows = cx.processor(|this, rows: Range<usize>, window, cx| {
             let Content::Elements(elements) = &this.content else {
                 return Vec::new();
             };
-            let rows = rows.filter_map(|row| this.render_row(elements, row, cx));
+            // One snapshot for the rows of a frame (GIT-1).
+            let statuses = crate::file_statuses::of_window(window, cx);
+            let rows =
+                rows.filter_map(|row| this.render_row(elements, row, statuses.as_deref(), cx));
             rows.collect()
         });
         div()
@@ -362,6 +365,7 @@ impl ToolWindowPanel {
         &self,
         elements: &Elements,
         row: usize,
+        statuses: Option<&webcyclone_core::Statuses>,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let is_tree = self.entry.value.content == ContentKind::Tree;
@@ -402,6 +406,7 @@ impl ToolWindowPanel {
                                 this.on_chevron_click(&id, cx);
                             }))
                     });
+                    let state = crate::file_statuses::state(statuses, element.path.as_deref());
                     base(depth)
                         .role(if is_tree {
                             Role::TreeItem
@@ -409,6 +414,10 @@ impl ToolWindowPanel {
                             Role::ListItem
                         })
                         .aria_label(element.label.clone())
+                        // What the color says, for whoever does not see it (GIT-1).
+                        .when_some(state, |row, state| {
+                            row.aria_description(crate::file_statuses::name(state))
+                        })
                         .aria_selected(selected)
                         .when(element.expandable, |row| row.aria_expanded(expanded))
                         // The background alone is faint on a light panel: a stripe of the accent too.
@@ -430,7 +439,16 @@ impl ToolWindowPanel {
                             let icon = icons::icon(icon, cx).small();
                             div().flex_none().mr_1p5().child(icon)
                         }))
-                        .child(div().min_w_0().truncate().child(label(element, cx)))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                // The color of its status in version control (GIT-1).
+                                .when_some(state, |label, state| {
+                                    label.text_color(crate::vcs_color(state, cx))
+                                })
+                                .child(label(element, cx)),
+                        )
                         .children(element.detail.clone().map(|detail| {
                             div()
                                 .id(DETAIL_ID)

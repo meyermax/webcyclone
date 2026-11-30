@@ -36,6 +36,8 @@ pub(super) struct Element {
     pub(super) expandable: bool,
     /// The plugin wants it expanded until the user collapses it.
     pub(super) starts_expanded: bool,
+    /// The file or the directory of a tree node: its status in version control colors it (GIT-1).
+    pub(super) path: Option<SharedString>,
 }
 
 /// What a plugin answered for one level. Preparing and freeing a big one takes a while, so it is done
@@ -78,6 +80,7 @@ impl Level {
                 icon: node.icon,
                 expandable: node.expandable,
                 starts_expanded: node.expanded,
+                path: node.path.map(SharedString::from),
             }
         });
         elements.collect()

@@ -4,7 +4,7 @@
 //! search and replace, the bar of Go to Line, the menu of the right button, the column selection by keys and
 //! what the last extensions and occurrences of the selection were.
 
-use std::ops::Range;
+use std::{cell::RefCell, ops::Range, rc::Rc};
 
 use gpui_kit::{
     Action as _, AnyElement, App, AppContext as _, ClipboardItem, Context, DismissEvent, Entity,
@@ -27,17 +27,22 @@ use gpui_kit::{
     px,
 };
 use rust_i18n::t;
-use webcyclone_core::{CommandCatalog, api::menus::Menu};
+use webcyclone_core::{
+    CommandCatalog,
+    api::{menus::Menu, vcs::FileState},
+};
 use webcyclone_ui::{
     commands::{RunCommand, context_keys},
     key_contexts,
 };
 
 use crate::{
+    changes::{Changes, StatusesChanged},
     document::Document,
     find_panel::{Closed, FindPanel, FindState},
     folding,
     go_to_line::{Done, GoToLine},
+    gutter::{self, Drawn, Strip},
     lines::{self, Change},
     plugin::{KEEP_CHANGES, RELOAD_FROM_DISK},
     selection::{self, Column, Selected},
@@ -129,6 +134,12 @@ pub struct EditorTab {
     occurrences_to: Option<Vec<Selected>>,
     /// The marks of inheritance before the line numbers (NAV-8).
     marks: Entity<crate::language::Marks>,
+    /// The changes against the base of version control and the annotations (GIT-1, GIT-6).
+    changes: Entity<Changes>,
+    /// The strip before the line numbers that the layer of the margin draws over.
+    strip: Strip,
+    /// What the layer drew in the last frame.
+    drawn: Rc<RefCell<Drawn>>,
     /// The version of the document whose text Copy Text of the bar put on the clipboard.
     copied: Option<u32>,
     subscriptions: Vec<Subscription>,
@@ -141,13 +152,27 @@ impl EditorTab {
     pub(crate) fn new(document: Entity<Document>, cx: &mut Context<Self>) -> Self {
         let subscription = cx.observe(&document, |_, _, cx| cx.notify());
         let marks = cx.new(|cx| crate::language::Marks::new(&document, cx));
-        let marked = cx.observe(&marks, |_, _, cx| cx.notify());
+        let marked = cx.observe(&marks, |this, _, cx| {
+            this.fit_strip(cx);
+            cx.notify();
+        });
+        let changes = cx.new(|cx| Changes::new(&document, cx));
+        let changed = cx.observe(&changes, |this, _, cx| {
+            this.fit_strip(cx);
+            cx.notify();
+        });
+        // The color of the title follows the status of the file.
+        let statuses = cx.subscribe(&changes, |_, _, _: &StatusesChanged, cx| cx.notify());
         let editor = document.read(cx).editor().clone();
         editor.update(cx, |editor, cx| {
             // The panel of the tab searches, and the menu of the right button is the tab's (UI-4).
             editor.set_searchable(false, cx);
             editor.set_context_menu_enabled(false);
         });
+        // The strip is there for the first frame: the text does not move when the marks come.
+        let mut strip = Strip::default();
+        let widths = gutter::widths(marks.read(cx), changes.read(cx));
+        strip.fit(&editor, widths.total(), cx);
         Self {
             document,
             editor,
@@ -162,9 +187,61 @@ impl EditorTab {
             occurrences: Vec::new(),
             occurrences_to: None,
             marks,
+            changes,
+            strip,
+            drawn: Rc::default(),
             copied: None,
-            subscriptions: vec![subscription, marked],
+            subscriptions: vec![subscription, marked, changed, statuses],
         }
+    }
+
+    /// The state of the file in version control, which colors the title (GIT-1).
+    pub fn vcs_state(&self, cx: &App) -> Option<FileState> {
+        let document = self.document.read(cx);
+        let vcs = document.services().vcs.as_ref()?;
+        vcs.statuses().of(document.name())
+    }
+
+    /// The changes and the annotations of the document of the tab (GIT-1, GIT-6).
+    pub fn changes(&self) -> &Entity<Changes> {
+        &self.changes
+    }
+
+    /// What the layer of the margin drew in the last frame: the bars of the changes and the annotations.
+    pub fn gutter_drawn(&self) -> Drawn {
+        self.drawn.borrow().clone()
+    }
+
+    /// How wide the strip before the line numbers is: the columns that are on.
+    pub fn strip_width(&self) -> Pixels {
+        self.strip.width()
+    }
+
+    /// The strip is as wide as the columns of the layer that are on.
+    fn fit_strip(&mut self, cx: &mut Context<Self>) {
+        let widths = gutter::widths(self.marks.read(cx), self.changes.read(cx));
+        self.strip.fit(&self.editor, widths.total(), cx);
+    }
+
+    /// Next Change and Previous Change (GIT-1): the caret goes to the start of the next or the previous
+    /// group of changed lines, round.
+    pub(crate) fn go_to_change(&mut self, forward: bool, _: &mut Window, cx: &mut Context<Self>) {
+        self.changes
+            .update(cx, |changes, cx| changes.go_to_change(forward, cx));
+    }
+
+    /// Revert the change at the carets (GIT-1): one edit, one step of undo.
+    pub(crate) fn revert_change(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.changes.update(cx, |changes, cx| {
+            let groups = changes.groups_at_selections(cx);
+            changes.revert(&groups, window, cx);
+        });
+    }
+
+    /// Annotate (GIT-6): the column of who last changed each line goes on or off.
+    pub(crate) fn toggle_annotations(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        self.changes
+            .update(cx, |changes, cx| changes.toggle_annotations(cx));
     }
 
     /// The marks of inheritance of the tab.
@@ -932,7 +1009,13 @@ impl Panel for EditorTab {
         // (docs/decisions/0047).
         let unwritten = document.unwritten().is_some();
         let danger = cx.theme().danger;
+        // The color of its status in version control (GIT-1); a text that cannot be written keeps the color
+        // that says so.
+        let status = self
+            .vcs_state(cx)
+            .map(|state| webcyclone_ui::vcs_color(state, cx));
         h_flex()
+            .when_some(status, |title, color| title.text_color(color))
             .children(mark)
             .when(unwritten, |title| title.child("!"))
             .child(name)
@@ -1021,7 +1104,8 @@ impl Render for EditorTab {
                     .size_full(),
             )
             // Over the strip the editor keeps before its numbers, after the editor: its frame is laid out.
-            .child(crate::language::marks_element(&self.marks))
+            .child(gutter::element(&self.marks, &self.changes, &self.drawn))
+            .children(gutter::panel(&self.changes, cx))
             .children(menu)
             .child(assist);
         div()

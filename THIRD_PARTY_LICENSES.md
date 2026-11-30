@@ -10,7 +10,7 @@ Other third-party materials are described in `NOTICE`.
 
 | License | Crates |
 | --- | --- |
-| Apache License 2.0 (`Apache-2.0`) | 443 |
+| Apache License 2.0 (`Apache-2.0`) | 444 |
 | MIT License (`MIT`) | 151 |
 | Unicode License v3 (`Unicode-3.0`) | 24 |
 | BSD 3-Clause "New" or "Revised" License (`BSD-3-Clause`) | 9 |
@@ -5413,6 +5413,7 @@ limitations under the License.
 - [futures-lite 2.6.1](https://github.com/smol-rs/futures-lite) by Stjepan Glavina <stjepang@gmail.com>, Contributors to futures-rs
 - [gethostname 1.1.0](https://codeberg.org/swsnr/gethostname.rs.git) by Sebastian Wiesner <sebastian@swsnr.de>
 - [gimli 0.34.0](https://github.com/gimli-rs/gimli)
+- [gix-imara-diff 0.3.4](https://github.com/GitoxideLabs/gitoxide) by pascalkuthe <pascalkuthe@pm.me>, Sebastian Thiel <sebastian.thiel@icloud.com>
 - [glob 0.3.4](https://github.com/rust-lang/glob) by The Rust Project Developers
 - [hash32 0.3.1](https://github.com/japaric/hash32) by Jorge Aparicio <jorge@japaric.io>
 - [hashbrown 0.14.5](https://github.com/rust-lang/hashbrown) by Amanieu d'Antras <amanieu@gmail.com>

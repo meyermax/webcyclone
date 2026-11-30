@@ -9,6 +9,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+use crate::sample_vcs::SampleVcs;
 use gpui_kit::{
     App, AppContext as _, Entity, Focusable as _, Hsla, Keystroke, Modifiers, Pixels, Role,
     TestAppContext, Window,
@@ -34,7 +35,7 @@ use webcyclone_core::{
     },
 };
 use webcyclone_editor::{
-    CLOSE_QUESTION_ID, EditorTab, QUIT_QUESTION_ID, QUIT_QUESTION_TITLE_ID, TabState,
+    CLOSE_QUESTION_ID, EditorTab, QUIT_QUESTION_ID, QUIT_QUESTION_TITLE_ID, ShownChange, TabState,
 };
 use webcyclone_ui::{
     ACTION_SHORTCUT_ID, FIND_ACTION, FIND_ACTION_ID, MESSAGE_ID,
@@ -133,6 +134,12 @@ impl Place {
         }
         let running = profile.start(cx);
         running.without_frames(|| {
+            // Version control (GIT-1, GIT-6): the text in front differs from its base at the line of the caret
+            // and below it, besides `// mine` above; the lines of the base have annotations.
+            let vcs = SampleVcs::new();
+            vcs.set_base(FILE, BASE_OF_PROGRAM);
+            vcs.set_annotations(FILE, &[(0, 22, "Ann", 1_735_819_200)]);
+            vcs.register(&running, true);
             running.open_file(CLOSED_FILE);
             let closed = vec![Argument::new("path", CLOSED_FILE)];
             running.execute(webcyclone_editor::CLOSE_TAB, closed);
@@ -203,6 +210,32 @@ class D {
   }
 }
 let a;
+";
+
+/// The base of [`FILE`] in version control: [`PROGRAM`] with another name of `bee` and another last line.
+pub const BASE_OF_PROGRAM: &str = "\
+function a() {
+  let q = 1;
+  function b() {
+    if (bee) {
+      bee();
+    }
+  }
+  if (q) {
+    q++;
+  }
+}
+class C {
+  m() {
+    return 1;
+  }
+}
+class D {
+  n() {
+    return 2;
+  }
+}
+let z;
 ";
 
 /// The first lines of the regions [`Place::start`] folds, with `// mine` above [`PROGRAM`]: the function
@@ -584,6 +617,17 @@ impl Running {
         let rows = self.row_elements(id)?;
         let labels = rows.iter().map(|row| row.label().unwrap().to_owned());
         Some(labels.collect())
+    }
+
+    /// The labels of the rows of a tool window that is shown, with what a reader of the screen hears after
+    /// them: the state of the file in version control (GIT-1).
+    pub fn row_descriptions(&self, id: &str) -> Option<Vec<(String, Option<String>)>> {
+        let rows = self.row_elements(id)?.into_iter();
+        let rows = rows.map(|row| {
+            let label = row.label().unwrap().to_owned();
+            (label, row.description().map(str::to_owned))
+        });
+        Some(rows.collect())
     }
 
     fn row_elements(&self, id: &str) -> Option<Vec<ElementSnapshot>> {
@@ -993,7 +1037,26 @@ impl Running {
             place: self.place(),
             navigation: self.navigation_palette(),
             tools,
+            vcs: self.vcs(),
         }
+    }
+
+    /// What the strip of the margin of the editor in front shows of version control.
+    pub fn vcs(&self) -> Option<(Vec<ShownChange>, Option<usize>, Vec<usize>)> {
+        let cx = self.cx.borrow();
+        cx.read(|cx| {
+            let tabs = self.app.tabs.read(cx);
+            let document = tabs.active_document()?;
+            let tab = tabs.tab(document.read(cx).name())?;
+            let changes = tab.read(cx).changes().read(cx);
+            let panel = changes.open_panel().map(|(change, _)| change.lines.start);
+            let drawn = tab.read(cx).gutter_drawn().annotations.into_iter();
+            let annotated = match changes.annotations_on() {
+                true => drawn.map(|annotation| annotation.row).collect(),
+                false => Vec::new(),
+            };
+            Some((changes.shown(), panel, annotated))
+        })
     }
 
     /// What the tools of the language show at the caret of the open documents (step 7): what they said,
@@ -1091,6 +1154,9 @@ pub struct State {
     navigation: Option<OpenPalette>,
     /// The list, the note or the field of a tool of the language at the caret.
     tools: Vec<String>,
+    /// The changes against the base of the editor in front, the line of its open panel and the rows of its
+    /// annotations (GIT-1, GIT-6).
+    vcs: Option<(Vec<ShownChange>, Option<usize>, Vec<usize>)>,
 }
 
 // A plugin of the test.

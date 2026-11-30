@@ -450,6 +450,27 @@ fn nav8_the_marks_follow_the_folds_and_the_scroll(cx: &mut TestAppContext) {
     }
 }
 
+/// NAV-8, ED-4: in a text shorter than the window, the marks below a fold are drawn: the editor has more
+/// visible rows than the folded text, and the row after the last one is not the first line.
+#[gpui_kit::test]
+fn nav8_ed4_the_marks_below_a_fold_of_a_short_text_are_drawn(cx: &mut TestAppContext) {
+    let (running, _fake) = started(cx);
+    answered(&running);
+    running.caret_after(FILE, "class Кр");
+    press(&running, "editor.fold");
+    let rows = rows(&running);
+    for row in [0, 1, 8, 9, 13] {
+        assert!(
+            rows.iter().any(|(drawn, _)| *drawn == row),
+            "line {row}: {rows:?}"
+        );
+    }
+    assert!(
+        !rows.iter().any(|(drawn, _)| *drawn == 5),
+        "inside the fold: {rows:?}"
+    );
+}
+
 /// An edit above a mark moves it with its line until the next answer; the marks of the new text are asked
 /// after the pause.
 #[gpui_kit::test]

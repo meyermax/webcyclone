@@ -28,6 +28,7 @@ mod id;
 mod keymap;
 mod labels;
 mod languages;
+pub mod line_changes;
 mod notifications;
 mod paths;
 mod point;
@@ -49,12 +50,13 @@ pub mod testing;
 mod trust;
 mod updates;
 mod vcs;
+mod version_control;
 mod watchdog;
 mod watcher;
 pub mod writes;
 
 pub use background::BackgroundTasks;
-pub use call::{Answer, Call, Calls, Limits, Request};
+pub use call::{ANNOTATIONS_LIMIT, Answer, BASE_LIMIT, Call, Calls, Limits, Request};
 pub use commands::{CommandCatalog, CommandInfo, ELEMENT, MenuEntry, is_action};
 pub use condition::{Condition, ContextKeys};
 pub use diagnostics::{DiagnosticsStore, Published};
@@ -89,6 +91,7 @@ pub use system::SystemService;
 pub use system_programs::{find_system_program, open_url_with_the_system, open_with_the_system};
 pub use trust::{ProjectTrust, TrustedProjects};
 pub use updates::Updates;
+pub use version_control::{Statuses, VcsService, VcsStore, VcsUpdate};
 pub use watcher::{ChangedFile, ProjectChanges, ProjectWatcher, WatchedChanges};
 
 /// Identifier of the application in the operating system.

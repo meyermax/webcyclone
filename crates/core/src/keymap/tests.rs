@@ -849,6 +849,10 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
         "editor.split-line",
         "editor.go-to-line",
         "editor.match-brace",
+        // Version control (step 4 of stage 3, docs/decisions/0054).
+        "editor.next-change",
+        "editor.previous-change",
+        "editor.revert-change",
     ];
     let editor = editor.into_iter().chain(actions);
     register(
@@ -955,6 +959,9 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
         "ctrl-f1 editor.show-error-description",
         "alt-6 editor.toggle-problems",
         "alt-3 editor.toggle-find",
+        "ctrl-alt-shift-down editor.next-change",
+        "ctrl-alt-shift-up editor.previous-change",
+        "ctrl-alt-z editor.revert-change",
     ];
     for (platform, expected) in [
         (
@@ -1052,6 +1059,9 @@ fn ui1_the_default_keymaps_have_the_agreed_commands() {
                 "cmd-f1 editor.show-error-description",
                 "cmd-6 editor.toggle-problems",
                 "cmd-3 editor.toggle-find",
+                "ctrl-alt-shift-down editor.next-change",
+                "ctrl-alt-shift-up editor.previous-change",
+                "alt-cmd-z editor.revert-change",
             ][..],
         ),
         (Platform::Windows, windows_linux),

@@ -4,9 +4,10 @@
 //!
 //! The editor of gpui-kit keeps a strip before the line numbers while it has a collection of gutter
 //! decorations: an empty one keeps the place of the marks, so the text does not move when they come. The
-//! marks are drawn over the strip by an element of the tab that comes after the editor: it is laid out in
-//! the frame after the editor, with the lines, the scroll and the folds of that frame, and it does work
-//! for the marks of the lines on the screen only.
+//! marks are drawn over the strip by the layer of the tab that comes after the editor (`crate::gutter`, with
+//! the marks of version control and the annotations): it is laid out in the frame after the editor, with the
+//! lines, the scroll and the folds of that frame, and it does work for the marks of the lines on the screen
+//! only.
 //!
 //! A mark is a command, as everything that has a name (docs/decisions/0016): a click puts the caret at the
 //! start of the name and runs Go to Implementation for what is below, Go to Super Method for what is
@@ -17,16 +18,15 @@
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use gpui_kit::{
-    AnyElement, App, Bounds, ContentMask, Context, Element, ElementId, Entity, Focusable as _,
-    GlobalElementId, InspectorElementId, InteractiveElement as _, IntoElement as _, LayoutId,
-    MouseButton, ParentElement as _, Pixels, SharedString, StatefulInteractiveElement as _, Style,
-    Styled as _, Subscription, Task, WeakEntity, Window,
+    AnyElement, App, Bounds, Context, Entity, Focusable as _, InteractiveElement as _,
+    IntoElement as _, MouseButton, ParentElement as _, Pixels, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, WeakEntity, Window,
     component::{
         Sizable as _,
-        input::{EditorState, GutterDecorationCollection, InputEditsEvent, RopeExt as _},
+        input::{EditorState, InputEditsEvent, RopeExt as _},
         tooltip::Tooltip,
     },
-    div, point, px, relative, size,
+    div, point, px, size,
 };
 use rust_i18n::t;
 use webcyclone_core::{
@@ -166,8 +166,8 @@ pub struct LineMarks {
     editor: Entity<EditorState>,
     calls: Calls,
     language: &'static str,
-    /// The empty collection that keeps the strip while the marks are on.
-    strip: Option<GutterDecorationCollection>,
+    /// The marks are wanted: the strip of the margin keeps their columns (`crate::gutter`).
+    on: bool,
     /// In the order of the text.
     shown: Vec<Shown>,
     covered: Option<Covered>,
@@ -214,7 +214,7 @@ impl LineMarks {
             editor,
             calls,
             language,
-            strip: None,
+            on: false,
             shown: Vec::new(),
             covered: None,
             asking: None,
@@ -255,7 +255,7 @@ impl LineMarks {
 
     /// Whether the strip before the line numbers is kept for the marks.
     pub fn is_on(&self) -> bool {
-        self.strip.is_some()
+        self.on
     }
 
     /// Whether a question is on its way.
@@ -284,18 +284,14 @@ impl LineMarks {
                 self.shown.clear();
                 cx.notify();
             }
-            if let Some(strip) = self.strip.take() {
-                strip.dispose(cx);
+            if self.on {
+                self.on = false;
                 cx.notify();
             }
             return;
         }
-        if self.strip.is_none() {
-            let strip = self.editor.update(cx, |editor, cx| {
-                editor.set_gutter_decorations_width(SLOT * SLOTS as f32, cx);
-                editor.create_gutter_decorations_collection(Vec::new(), cx)
-            });
-            self.strip = Some(strip);
+        if !self.on {
+            self.on = true;
             cx.notify();
         }
         let Some(wanted) = self.wanted(cx) else {
@@ -340,10 +336,7 @@ impl LineMarks {
         let document = self.document.upgrade()?;
         let document = document.read(cx);
         let editor = self.editor.read(cx);
-        let rows = editor.visible_row_range()?;
-        let display = editor.display_map();
-        let first = display.display_row_to_buffer_line(rows.start);
-        let last = display.display_row_to_buffer_line(rows.end.saturating_sub(1).max(rows.start));
+        let (first, last) = crate::gutter::lines_on_screen(editor)?;
         let text = editor.text();
         let line_of = |row: usize| {
             let row = row.min(text.lines_len().saturating_sub(1));
@@ -513,170 +506,100 @@ fn slot(kind: LineMarkKind) -> usize {
     }
 }
 
-/// The element of the marks of a tab, over the editor and after it in the tree.
-pub(crate) fn element(marks: &Entity<LineMarks>) -> MarksElement {
-    MarksElement {
-        marks: marks.clone(),
-        icons: Vec::new(),
-    }
+/// How wide the columns of the marks are while they are on.
+pub(crate) fn width() -> Pixels {
+    SLOT * SLOTS as f32
 }
 
-pub(crate) struct MarksElement {
-    marks: Entity<LineMarks>,
-    icons: Vec<AnyElement>,
-}
-
-impl Element for MarksElement {
-    type RequestLayoutState = ();
-    type PrepaintState = ();
-
-    fn id(&self) -> Option<ElementId> {
-        Some(LINE_MARK_ID.into())
+/// The marks of the lines on the screen, their columns starting at `left`: a part of the layer over the strip
+/// of the margin (`crate::gutter`), which comes after the editor in the tree. Only the marks of the lines on
+/// the screen are looked at, by a binary search.
+pub(crate) fn prepaint(
+    this: &Entity<LineMarks>,
+    left: Pixels,
+    window: &mut Window,
+    cx: &mut App,
+) -> Vec<AnyElement> {
+    let marks = this.read(cx);
+    let drawn = marks.drawn.clone();
+    drawn.borrow_mut().clear();
+    if !marks.is_on() {
+        return Vec::new();
     }
-
-    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
-        None
-    }
-
-    /// Over the whole text of the tab, taking no place.
-    fn request_layout(
-        &mut self,
-        _id: Option<&GlobalElementId>,
-        _inspector_id: Option<&InspectorElementId>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> (LayoutId, Self::RequestLayoutState) {
-        let style = Style {
-            position: gpui_kit::Position::Absolute,
-            inset: gpui_kit::Edges {
-                top: px(0.).into(),
-                left: px(0.).into(),
-                ..Default::default()
-            },
-            size: gpui_kit::Size {
-                width: relative(1.).into(),
-                height: relative(1.).into(),
-            },
-            ..Style::default()
+    let editor = marks.editor.read(cx);
+    let (Some((first, last)), Some(line_height)) =
+        (crate::gutter::lines_on_screen(editor), editor.line_height())
+    else {
+        return Vec::new();
+    };
+    let text = editor.text();
+    // The editor scrolled in its prepaint: the lines of this frame may want a question.
+    let scrolled = marks.seen.replace(Some((first, last))) != Some((first, last));
+    let start = text.line_start_offset(first);
+    let end = text.line_end_offset(last);
+    let from = marks.shown.partition_point(|mark| mark.offset < start);
+    let to = marks.shown.partition_point(|mark| mark.offset <= end);
+    let mut taken: Vec<(usize, usize)> = Vec::new();
+    let mut placed = Vec::new();
+    for mark in &marks.shown[from..to.max(from)] {
+        let row = text.offset_to_point(mark.offset).row;
+        let column = slot(mark.kind);
+        if taken.contains(&(row, column)) {
+            continue;
+        }
+        let line_start = text.line_start_offset(row);
+        // A line inside a fold is not laid out: nothing to draw.
+        let Some(line) = editor.range_to_bounds(&(line_start..line_start)) else {
+            continue;
         };
-        (window.request_layout(style, [], cx), ())
+        taken.push((row, column));
+        // In the middle of the line, as the editor puts its folding mark: on a line with the number and the
+        // text whatever the size of the font and the height of the line.
+        let top = line.origin.y + (line_height - SLOT) / 2.;
+        let origin = point(left + SLOT * column as f32, top);
+        placed.push((mark.clone(), row, Bounds::new(origin, size(SLOT, SLOT))));
     }
-
-    /// After the editor: its lines, scroll and folds are the ones of this frame. Only the marks of the
-    /// lines on the screen are looked at, by a binary search.
-    fn prepaint(
-        &mut self,
-        _id: Option<&GlobalElementId>,
-        _inspector_id: Option<&InspectorElementId>,
-        bounds: Bounds<Pixels>,
-        _request_layout: &mut Self::RequestLayoutState,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        self.icons.clear();
-        let marks = self.marks.read(cx);
-        let drawn = marks.drawn.clone();
-        drawn.borrow_mut().clear();
-        if !marks.is_on() {
-            return;
-        }
-        let editor = marks.editor.read(cx);
-        let (Some(rows), Some(line_height)) = (editor.visible_row_range(), editor.line_height())
-        else {
-            return;
-        };
-        let display = editor.display_map();
-        let text = editor.text();
-        let first = display.display_row_to_buffer_line(rows.start);
-        let last = display.display_row_to_buffer_line(rows.end.saturating_sub(1).max(rows.start));
-        // The editor scrolled in its prepaint: the lines of this frame may want a question.
-        let scrolled = marks.seen.replace(Some((first, last))) != Some((first, last));
-        let start = text.line_start_offset(first);
-        let end = text.line_end_offset(last);
-        let from = marks.shown.partition_point(|mark| mark.offset < start);
-        let to = marks.shown.partition_point(|mark| mark.offset <= end);
-        let left = editor.input_bounds().origin.x;
-        let mut taken: Vec<(usize, usize)> = Vec::new();
-        let mut placed = Vec::new();
-        for mark in &marks.shown[from..to.max(from)] {
-            let row = text.offset_to_point(mark.offset).row;
-            let column = slot(mark.kind);
-            if taken.contains(&(row, column)) {
-                continue;
-            }
-            let line_start = text.line_start_offset(row);
-            // A line inside a fold is not laid out: nothing to draw.
-            let Some(line) = editor.range_to_bounds(&(line_start..line_start)) else {
-                continue;
-            };
-            taken.push((row, column));
-            // In the middle of the line, as the editor puts its folding mark: on a line with the number and
-            // the text whatever the size of the font and the height of the line.
-            let top = line.origin.y + (line_height - SLOT) / 2.;
-            let origin = point(left + SLOT * column as f32, top);
-            placed.push((mark.clone(), row, Bounds::new(origin, size(SLOT, SLOT))));
-        }
-        let tooltip = marks.tooltip.clone();
-        if scrolled {
-            let marks = self.marks.downgrade();
-            cx.defer(move |cx| {
-                let _ = marks.update(cx, |marks, cx| marks.refresh(cx));
-            });
-        }
-        window.with_content_mask(Some(ContentMask { bounds }), |window| {
-            for (mark, row, place) in placed {
-                let picture = icons::line_mark(mark.kind);
-                let id =
-                    SharedString::from(format!("{LINE_MARK_ID}-{}-{}", row + 1, slot(mark.kind)));
-                let (text, seen) = (mark.tooltip.clone(), tooltip.clone());
-                let clicked = self.marks.downgrade();
-                let (offset, kind) = (mark.offset, mark.kind);
-                let mut icon = div()
-                    .id(id)
-                    .size(SLOT)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor_pointer()
-                    .block_mouse_except_scroll()
-                    .tooltip(move |window, cx| {
-                        seen.replace(Some(text.clone()));
-                        Tooltip::new(text.clone()).build(window, cx)
-                    })
-                    .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                        cx.stop_propagation();
-                        let _ =
-                            clicked.update(cx, |marks, cx| marks.clicked(offset, kind, window, cx));
-                    })
-                    .child(picture.element(cx).size(PICTURE).small())
-                    .into_any_element();
-                icon.prepaint_as_root(place.origin, place.size.into(), window, cx);
-                self.icons.push(icon);
-                drawn.borrow_mut().push(Drawn {
-                    row,
-                    kind: mark.kind,
-                    bounds: place,
-                });
-            }
+    let tooltip = marks.tooltip.clone();
+    if scrolled {
+        let marks = this.downgrade();
+        cx.defer(move |cx| {
+            let _ = marks.update(cx, |marks, cx| marks.refresh(cx));
         });
     }
-
-    fn paint(
-        &mut self,
-        _id: Option<&GlobalElementId>,
-        _inspector_id: Option<&InspectorElementId>,
-        bounds: Bounds<Pixels>,
-        _request_layout: &mut Self::RequestLayoutState,
-        _prepaint: &mut Self::PrepaintState,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        window.with_content_mask(Some(ContentMask { bounds }), |window| {
-            for icon in &mut self.icons {
-                icon.paint(window, cx);
-            }
+    let mut icons = Vec::with_capacity(placed.len());
+    for (mark, row, place) in placed {
+        let picture = icons::line_mark(mark.kind);
+        let id = SharedString::from(format!("{LINE_MARK_ID}-{}-{}", row + 1, slot(mark.kind)));
+        let (text, seen) = (mark.tooltip.clone(), tooltip.clone());
+        let clicked = this.downgrade();
+        let (offset, kind) = (mark.offset, mark.kind);
+        let mut icon = div()
+            .id(id)
+            .size(SLOT)
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .block_mouse_except_scroll()
+            .tooltip(move |window, cx| {
+                seen.replace(Some(text.clone()));
+                Tooltip::new(text.clone()).build(window, cx)
+            })
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                cx.stop_propagation();
+                let _ = clicked.update(cx, |marks, cx| marks.clicked(offset, kind, window, cx));
+            })
+            .child(picture.element(cx).size(PICTURE).small())
+            .into_any_element();
+        icon.prepaint_as_root(place.origin, place.size.into(), window, cx);
+        icons.push(icon);
+        drawn.borrow_mut().push(Drawn {
+            row,
+            kind: mark.kind,
+            bounds: place,
         });
     }
+    icons
 }
 
 impl Assist {

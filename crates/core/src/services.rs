@@ -35,6 +35,7 @@ use crate::{
     runtime::Runtime,
     search::SearchResults,
     status_items::StatusItems,
+    version_control::VcsStore,
 };
 
 /// What the core keeps for plugins and the interface. Each one is a service of the host.
@@ -45,6 +46,8 @@ pub struct CoreServices {
     pub status_items: StatusItems,
     pub notifications: NotificationStore,
     pub background: BackgroundTasks,
+    /// The statuses and the bases of version control (`vcs`): the interface and the editor read them.
+    pub vcs: VcsStore,
 }
 
 impl CoreServices {
@@ -53,6 +56,7 @@ impl CoreServices {
         let registry = calls.registry();
         Self {
             diagnostics: DiagnosticsStore::new(registry.clone(), paths.clone(), &**runtime),
+            vcs: VcsStore::new(registry.clone(), paths.clone(), &**runtime),
             search: SearchResults::new(calls.clone(), runtime.clone(), paths),
             status_items: StatusItems::new(registry.clone()),
             notifications: NotificationStore::new(registry.clone()),

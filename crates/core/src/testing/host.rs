@@ -29,6 +29,7 @@ use crate::{
     services::{CoreServices, NotConnected},
     system::SystemService,
     trust::ProjectTrust,
+    version_control::VcsService,
 };
 
 /// What plugins did with the services that only write it down, in order.
@@ -115,7 +116,11 @@ impl TestHost {
             downloads: Arc::new(self.downloads.clone()),
             // The services of stage 3 come with the steps that make them (docs/decisions/0051).
             native_views: Arc::new(NotConnected),
-            vcs: Arc::new(NotConnected),
+            // The directories of version control come with step 3 of stage 3.
+            vcs: Arc::new(VcsService::new(
+                self.services.vcs.clone(),
+                Arc::new(NotConnected),
+            )),
             pick_lists: Arc::new(NotConnected),
             dialogs: Arc::new(NotConnected),
             terminals: Arc::new(NotConnected),

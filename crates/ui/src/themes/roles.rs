@@ -3,6 +3,7 @@
 //! draws them, such as the tree, the tabs and the native views of the built-in plugins, reads them here.
 
 use gpui_kit::{App, Global, Hsla, Rgba, component::Theme as KitTheme};
+use webcyclone_core::api::vcs::FileState;
 
 /// The colors for the current theme: a global of the application, set together with the theme of
 /// gpui-kit.
@@ -37,6 +38,26 @@ pub struct TerminalColors {
 }
 
 impl Global for ThemeRoles {}
+
+impl VcsColors {
+    /// The color of a file in this state (`vcs.file-state`).
+    pub fn of(&self, state: FileState) -> Hsla {
+        match state {
+            FileState::Added => self.added,
+            FileState::Modified => self.modified,
+            FileState::Deleted => self.deleted,
+            FileState::Renamed => self.renamed,
+            FileState::Untracked => self.untracked,
+            FileState::Ignored => self.ignored,
+            FileState::Conflicted => self.conflicted,
+        }
+    }
+}
+
+/// The color of the name of a file or a directory in this state, in the current theme (GIT-1, UI-5).
+pub fn vcs_color(state: FileState, cx: &App) -> Hsla {
+    ThemeRoles::global(cx).vcs.of(state)
+}
 
 impl ThemeRoles {
     /// What a theme without these roles has: the colors of other roles of the same theme where the contract
