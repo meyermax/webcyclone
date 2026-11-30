@@ -301,3 +301,16 @@ pub(crate) fn no_view(made: &Made, title: SharedString, cx: &mut App) -> NativeV
     });
     NativeView::new(&view, cx).title(title)
 }
+
+#[cfg(test)]
+mod tests {
+    use webcyclone_core::ErrorCode;
+
+    /// AG-6: the crate of the plugins, which does not see the core, writes the code of the core.
+    #[test]
+    fn ag6_the_view_api_and_the_core_agree_on_the_codes() {
+        let code = ErrorCode::NativeViewsNotOpen.as_str();
+        assert_eq!(webcyclone_view_api::NOT_OPEN, code);
+        assert_eq!(super::not_open("pad.clear").code, code);
+    }
+}

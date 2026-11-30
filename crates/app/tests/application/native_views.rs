@@ -170,6 +170,23 @@ fn ui3_a_tab_of_a_view_is_one_for_its_key(cx: &mut TestAppContext) {
     let page = running.page("a");
     let lines = running.cx.borrow().read(|cx| page.read(cx).lines.clone());
     assert_eq!(lines.map(|lines| lines.len()), Some(40));
+    // A shadowed binding would live to the end of the test.
+    let page = {
+        let weak = page.downgrade();
+        drop(page);
+        weak
+    };
+    // The next run opens the files of the tabs, not the views (`native-views.wit`).
+    let places = running
+        .cx
+        .borrow()
+        .read(|cx| running.app.tabs.read(cx).places(cx));
+    let paths: Vec<_> = places
+        .tabs
+        .iter()
+        .map(|place| place.path.as_str())
+        .collect();
+    assert_eq!(paths, [FILE]);
 
     running.open_file(FILE);
     assert!(holds(&running.context(), "editor"));
@@ -197,6 +214,8 @@ fn ui3_a_tab_of_a_view_is_one_for_its_key(cx: &mut TestAppContext) {
     assert_eq!(running.layout(), "[src/main.ts*!]");
     assert!(running.view_tabs().is_empty());
     assert!(holds(&running.context(), "editor"), "the focus went back");
+    let gone = running.cx.borrow().read(|_| page.upgrade().is_none());
+    assert!(gone, "the view of a closed tab is let go");
 }
 
 /// UI-1, docs/decisions/0022: a command of a view is a command of the registry: its keys and its condition
