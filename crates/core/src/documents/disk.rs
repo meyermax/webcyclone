@@ -11,7 +11,11 @@ use std::{
 };
 
 use super::text_file::{self, NotText, TextFile};
-use crate::{api::errors::ApiError, error::ErrorCode};
+use crate::{
+    api::errors::ApiError,
+    error::ErrorCode,
+    writes::{self, Failure, Place},
+};
 
 /// A bigger file is not opened: the editor would take seconds for it, a language server minutes.
 pub const TEXT_LIMIT: u64 = 32 * 1024 * 1024;
@@ -135,7 +139,40 @@ pub fn write_if<T>(
     name: &str,
     still: impl FnOnce(&Path) -> Result<(), T>,
 ) -> Result<Result<Stamp, T>, ApiError> {
-    write_file(path, bytes, still).map_err(|error| write_error(name, &error))
+    write_unless(path, bytes, name, still).map_err(|unwritten| unwritten.error)
+}
+
+/// Why a file was not written: the error the documents give, and why by the code of the system
+/// (docs/decisions/0047).
+#[derive(Clone, Debug)]
+pub struct Unwritten {
+    pub error: ApiError,
+    pub failure: Failure,
+}
+
+/// [`write_if`], with why the disk refused. The process learns how the write ended (`writes`).
+pub fn write_unless<T>(
+    path: &Path,
+    bytes: &[u8],
+    name: &str,
+    still: impl FnOnce(&Path) -> Result<(), T>,
+) -> Result<Result<Stamp, T>, Box<Unwritten>> {
+    match write_file(path, bytes, still) {
+        Ok(Ok(stamp)) => {
+            writes::wrote(Place::Project);
+            Ok(Ok(stamp))
+        }
+        // Nothing was written: it says nothing about the disk.
+        Ok(Err(why)) => Ok(Err(why)),
+        Err(error) => {
+            // The directory where the temporary file was made: the one of the target of a link.
+            let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+            let failure = Failure::of(&error, &target);
+            writes::failed(Place::Project, failure);
+            let error = write_error(name, &error, failure);
+            Err(Box::new(Unwritten { error, failure }))
+        }
+    }
 }
 
 fn write_file<T>(
@@ -153,17 +190,15 @@ fn write_file<T>(
         if let Err(why) = still(&target) {
             return Ok(Err(why));
         }
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .truncate(true)
-            .open(&target)?;
+        let mut options = fs::OpenOptions::new();
+        let mut file = writes::open(options.write(true).truncate(true), &target)?;
         file.write_all(bytes)?;
         file.sync_all()?;
         return stamp(&target).map(Ok);
     }
     let temporary = temporary_path(&target);
     let written = (|| {
-        let mut file = fs::File::create_new(&temporary)?;
+        let mut file = writes::create_new(&temporary)?;
         file.write_all(bytes)?;
         if let Some(existing) = &existing {
             file.set_permissions(existing.permissions())?;
@@ -173,7 +208,7 @@ fn write_file<T>(
         if let Err(why) = still(&target) {
             return Ok(Err(why));
         }
-        fs::rename(&temporary, &target).map(Ok)
+        writes::rename(&temporary, &target).map(Ok)
     })();
     match written {
         Ok(Ok(())) => stamp(&target).map(Ok),
@@ -378,12 +413,13 @@ fn read_error(name: &str, error: &io::Error) -> ApiError {
     }
 }
 
-fn write_error(name: &str, error: &io::Error) -> ApiError {
+/// What to do follows from why (docs/decisions/0047): room on the disk is the answer to a full disk only.
+fn write_error(name: &str, error: &io::Error, failure: Failure) -> ApiError {
     ErrorCode::DocumentsUnwritable.error(
         place(name),
         format!("the file cannot be written: {error}"),
         "a file in a directory the user may write to",
-        "check the permissions of the file and of its directory, and the space on the disk",
+        failure.fix(),
     )
 }
 

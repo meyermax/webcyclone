@@ -67,10 +67,15 @@ pub const CLOSE_QUESTION_ID: &str = "close-question";
 /// Element id of the line of that question that says why the document is asked about, when it is not only
 /// that the documents do not save themselves; its label is the line.
 pub const CLOSE_REASON_ID: &str = "close-reason";
+/// Element id of the line of that question that says what is lost and what to do; its label is the line.
+pub const CLOSE_ADVICE_ID: &str = "close-advice";
 /// Element ids of the question before quitting, whose label names the documents, and of its buttons.
 pub const QUIT_QUESTION_ID: &str = "quit-question";
 /// The title of that question: before quitting or before closing a project (UI-8).
 pub const QUIT_QUESTION_TITLE_ID: &str = "quit-question-title";
+/// The line of that question after the documents: what is lost and what to do, when a document cannot be
+/// written (docs/decisions/0047); its label is the line.
+pub const QUIT_ADVICE_ID: &str = "quit-advice";
 pub const SAVE_AND_QUIT_ID: &str = "save-and-quit";
 pub const QUIT_WITHOUT_SAVING_ID: &str = "quit-without-saving";
 pub const KEEP_WORKING_ID: &str = "keep-working";
@@ -644,8 +649,32 @@ impl EditorTabs {
         cx: &mut Context<Self>,
     ) {
         let this = cx.weak_entity();
-        let title = t!("close.title", name = name).into_owned();
-        let question = t!("close.question").into_owned();
+        // The disk refused it: the choice is to go back to the text, to try again, or to lose the changes,
+        // said as it is (docs/decisions/0047).
+        let unwritten = refused.is_some() || document.read(cx).unwritten().is_some();
+        let title = match unwritten {
+            true => t!("close.unwritten_title", name = name),
+            false => t!("close.title", name = name),
+        };
+        let title = title.into_owned();
+        let question = match unwritten {
+            true => t!("close.unwritten_question"),
+            false => t!("close.question"),
+        };
+        let question = question.into_owned();
+        let [cancel_label, discard_label, save_label] = match unwritten {
+            true => [
+                t!("close.go_back"),
+                t!("close.discard_unwritten"),
+                t!("close.try_again"),
+            ],
+            false => [t!("close.cancel"), t!("close.discard"), t!("close.save")],
+        }
+        .map(std::borrow::Cow::into_owned);
+        let refused = refused.or_else(|| {
+            let unwritten = document.read(cx).unwritten()?;
+            Some(unwritten.reason.clone())
+        });
         let reason = close_reason(document.read(cx), refused.as_deref());
         window.open_dialog(cx, move |dialog, _, _| {
             let button =
@@ -656,17 +685,15 @@ impl EditorTabs {
             );
             let cancel = this.clone();
             let footer = DialogFooter::new()
+                .child(button(KEEP_OPEN_ID, cancel_label.clone()).ghost().on_click(
+                    move |_, window, cx| {
+                        window.close_dialog(cx);
+                        // The other tabs that wait for closing stay too.
+                        let _ = cancel.update(cx, |this, _| this.closing.clear());
+                    },
+                ))
                 .child(
-                    button(KEEP_OPEN_ID, t!("close.cancel").into_owned())
-                        .ghost()
-                        .on_click(move |_, window, cx| {
-                            window.close_dialog(cx);
-                            // The other tabs that wait for closing stay too.
-                            let _ = cancel.update(cx, |this, _| this.closing.clear());
-                        }),
-                )
-                .child(
-                    button(DISCARD_CHANGES_ID, t!("close.discard").into_owned())
+                    button(DISCARD_CHANGES_ID, discard_label.clone())
                         .outline()
                         .on_click(move |_, window, cx| {
                             window.close_dialog(cx);
@@ -678,7 +705,7 @@ impl EditorTabs {
                         }),
                 )
                 .child(
-                    button(SAVE_CHANGES_ID, t!("close.save").into_owned())
+                    button(SAVE_CHANGES_ID, save_label.clone())
                         .primary()
                         .on_click(move |_, window, cx| {
                             window.close_dialog(cx);
@@ -710,7 +737,16 @@ impl EditorTabs {
                         .child(title),
                 )
                 .children(reason)
-                .child(div().text_sm().child(SharedString::from(question.clone())))
+                .child({
+                    let question = SharedString::from(question.clone());
+                    div()
+                        .id(CLOSE_ADVICE_ID)
+                        .aria_label(question.clone())
+                        .test_support()
+                        .text_sm()
+                        .whitespace_normal()
+                        .child(question)
+                })
                 .footer(footer)
         });
     }
@@ -723,6 +759,7 @@ impl EditorTabs {
         };
         self.subscriptions.remove(&id);
         self.forget_reopened(id);
+        self.services.written(id);
         let (name, language) = {
             let document = document.read(cx);
             (document.name().to_owned(), document.language())

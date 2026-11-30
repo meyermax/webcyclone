@@ -492,7 +492,11 @@ impl Shared {
         let written = edited.and_then(|edited| {
             let is_changed = edited != text;
             if is_changed {
-                file::replace(file, &edited)?;
+                let place = match layer {
+                    SettingsLayer::User => crate::writes::Place::Data,
+                    SettingsLayer::Project => crate::writes::Place::Project,
+                };
+                file::replace(file, &edited, place)?;
             }
             Ok((
                 Contents::parse(&edited)?,

@@ -10,7 +10,10 @@ use std::{
 };
 
 use super::diagnostic::Problem;
-use crate::error::ErrorCode;
+use crate::{
+    error::ErrorCode,
+    writes::{self, Failure, Place},
+};
 
 /// A file that is bigger was not written by a person, and reading it must not take the memory.
 const MAX_BYTES: u64 = 1024 * 1024;
@@ -52,16 +55,37 @@ pub(super) fn read(path: &Path) -> Result<Option<String>, Problem> {
 }
 
 /// Replaces the text of a file, or creates it with its directories. Whoever reads the file sees the
-/// old text or the new one; after an error the old one stays.
-pub(super) fn replace(path: &Path, text: &str) -> Result<(), Problem> {
-    replace_with(path, |file| file.write_all(text.as_bytes())).map_err(|error| {
+/// old text or the new one; after an error the old one stays. `place`: whose file it is, for the process
+/// to learn how the write ended (docs/decisions/0047).
+pub(super) fn replace(path: &Path, text: &str, place: Place) -> Result<(), Problem> {
+    let written = replace_with(path, |file| file.write_all(text.as_bytes()));
+    writes::ended(place, path, written).map_err(|error| {
+        let failure = Failure::found_in(&error).unwrap_or(Failure::Other);
         Problem::of_file(
             ErrorCode::SettingsUnwritableFile,
             error.to_string(),
             "a file that can be written",
-            "allow to write the file and its directory, then change the setting again",
+            fix(failure),
         )
     })
+}
+
+/// What the user does about a setting that was not written: it follows from why (docs/decisions/0047).
+fn fix(failure: Failure) -> &'static str {
+    match failure {
+        Failure::NoRoom => "make room on the disk, then change the setting again",
+        Failure::ReadOnlyDisk => "the disk can only be read: the setting cannot be kept there",
+        Failure::NotPermitted => {
+            "allow to write the file and its directory, then change the setting again"
+        }
+        Failure::RefusedToProcess => {
+            "the system or a program that protects this computer refuses this running WebCyclone to \
+             write files: quit WebCyclone, start it again and change the setting again"
+        }
+        Failure::Other => {
+            "check the disk and the directory of the file, then change the setting again"
+        }
+    }
 }
 
 fn replace_with(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
@@ -89,7 +113,7 @@ fn replace_with(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) ->
     // The new text must be on the disk before the name points to it.
     file.sync_all()?;
     drop(file);
-    fs::rename(&temporary.0, &target)
+    writes::rename(&temporary.0, &target)
 }
 
 /// The file itself when the path is a symbolic link: the link stays, as people who keep their
@@ -121,7 +145,7 @@ impl Temporary {
         let number = NUMBER.fetch_add(1, Ordering::Relaxed);
         name.push(format!(".{}-{number}.tmp", process::id()));
         let path = target.with_file_name(name);
-        let file = File::create_new(&path)?;
+        let file = writes::create_new(&path)?;
         Ok((Self(path), file))
     }
 }
@@ -152,9 +176,9 @@ mod tests {
         let file = dir.path("a/b/settings.toml");
         assert!(matches!(read(&file), Ok(None)));
 
-        replace(&file, "one").unwrap();
+        replace(&file, "one", Place::Data).unwrap();
         assert_eq!(read(&file).unwrap().as_deref(), Some("one"));
-        replace(&file, "2").unwrap();
+        replace(&file, "2", Place::Data).unwrap();
         assert_eq!(read(&file).unwrap().as_deref(), Some("2"));
         assert_eq!(names(&dir.path("a/b")), ["settings.toml"]);
     }
@@ -187,7 +211,7 @@ mod tests {
         // The last step fails: a file cannot replace a directory.
         let directory = dir.path("directory");
         fs::create_dir(&directory).unwrap();
-        let problem = replace(&directory, "new").unwrap_err();
+        let problem = replace(&directory, "new", Place::Data).unwrap_err();
         assert_eq!(problem.code.as_str(), "settings.unwritable-file");
         assert!(directory.is_dir());
         assert_eq!(names(&dir.path("")), ["directory", "settings.toml"]);
@@ -254,16 +278,16 @@ mod tests {
         fn ui6_a_symbolic_link_stays_a_link() {
             let dir = TempDir::new();
             let (file, link) = (dir.path("dotfiles/settings.toml"), dir.path("link.toml"));
-            replace(&file, "old").unwrap();
+            replace(&file, "old", Place::Data).unwrap();
             symlink("dotfiles/settings.toml", &link).unwrap();
-            replace(&link, "new").unwrap();
+            replace(&link, "new", Place::Data).unwrap();
 
             assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
             assert_eq!(fs::read_to_string(&file).unwrap(), "new");
             assert_eq!(names(&dir.path("")), ["dotfiles", "link.toml"]);
 
             fs::remove_file(&file).unwrap();
-            let problem = replace(&link, "new").unwrap_err();
+            let problem = replace(&link, "new", Place::Data).unwrap_err();
             assert!(
                 problem.message.contains("symbolic link"),
                 "{}",
@@ -280,12 +304,12 @@ mod tests {
             let mode = |mode| fs::set_permissions(&file, fs::Permissions::from_mode(mode)).unwrap();
 
             mode(0o600);
-            replace(&file, "new").unwrap();
+            replace(&file, "new", Place::Data).unwrap();
             let permissions = fs::metadata(&file).unwrap().permissions();
             assert_eq!(permissions.mode() & 0o777, 0o600);
 
             mode(0o400);
-            let problem = replace(&file, "newer").unwrap_err();
+            let problem = replace(&file, "newer", Place::Data).unwrap_err();
             assert_eq!(problem.message, "the file is read-only");
             assert_eq!(fs::read_to_string(&file).unwrap(), "new");
         }

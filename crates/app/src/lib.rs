@@ -16,6 +16,7 @@ mod startup_report;
 mod switcher;
 mod tabs;
 mod trust;
+mod unwritten;
 mod welcome;
 
 pub use application::{
