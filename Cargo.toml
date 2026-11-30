@@ -89,6 +89,15 @@ todo = "warn"
 unimplemented = "warn"
 
 # Heavy dependencies are optimized in debug builds too: the window is unusably slow otherwise.
+# Debug information is cut to keep `target/debug` small: our crates keep the file and the line of each frame of
+# a backtrace, the dependencies carry none. A debugger shows no variables; a build that needs them sets
+# `CARGO_PROFILE_DEV_DEBUG=true` for itself.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.dev.package]
 gpui-pre = { opt-level = 3 }
 gpui-pre-platform = { opt-level = 3 }
