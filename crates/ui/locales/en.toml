@@ -27,6 +27,9 @@ failed = "Cannot show the content: %{reason}"
 no_view = "This build has no view for the window"
 structure = "Structure"
 
+[native_views]
+failed = "The view could not be made: its plugin failed"
+
 [find_action]
 placeholder = "Type the name of an action"
 nothing = "There is no such action"

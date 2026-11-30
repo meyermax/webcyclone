@@ -8980,6 +8980,7 @@ dependencies = [
  "webcyclone-plugin-api",
  "webcyclone-plugin-host",
  "webcyclone-ui",
+ "webcyclone-view-api",
 ]
 
 [[package]]
@@ -9092,6 +9093,16 @@ dependencies = [
  "gpui-kit",
  "rust-i18n",
  "webcyclone-core",
+ "webcyclone-view-api",
+]
+
+[[package]]
+name = "webcyclone-view-api"
+version = "0.1.0"
+dependencies = [
+ "async-channel",
+ "gpui-kit",
+ "webcyclone-plugin-api",
 ]
 
 [[package]]

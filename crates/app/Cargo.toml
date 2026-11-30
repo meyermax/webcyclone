@@ -59,6 +59,7 @@ webcyclone-editor.workspace = true
 webcyclone-plugin-api.workspace = true
 webcyclone-plugin-host.workspace = true
 webcyclone-ui.workspace = true
+webcyclone-view-api.workspace = true
 
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }
@@ -71,6 +72,7 @@ lsp-types = "0.97"
 serde_json.workspace = true
 tempfile.workspace = true
 webcyclone-core = { workspace = true, features = ["testing"] }
+webcyclone-view-api = { workspace = true, features = ["testing"] }
 
 # The events of the keyboard of AppKit for the test of the keys (tests/system_keys); the versions GPUI has.
 [target.'cfg(target_os = "macos")'.dev-dependencies]

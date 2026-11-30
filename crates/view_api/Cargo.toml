@@ -1,0 +1,23 @@
+[package]
+name = "webcyclone-view-api"
+description = "What a built-in plugin sees of the views it draws itself: factories, commands of views, the host of views, the roles of the theme (docs/decisions/0052)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# A host of views for the tests of a view without the application (`testing::TestViewHost`).
+testing = []
+
+[dependencies]
+async-channel.workspace = true
+gpui-kit.workspace = true
+webcyclone-plugin-api.workspace = true
+
+[dev-dependencies]
+gpui-kit = { workspace = true, features = ["test-support"] }

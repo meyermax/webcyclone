@@ -14,6 +14,7 @@ use crate::{
         commands::{Argument, Command, Parameter},
         errors::ApiError,
         manifest::{Contribution, Manifest, StringResource},
+        native_views::{EditorView, NativeViews},
         project::{DirectoryEntry, EntryKind, Project},
         settings::{Setting, Settings},
         text::{Position, Range},
@@ -21,6 +22,7 @@ use crate::{
         values::{Value, ValueKind},
     },
     call::Calls,
+    error::ErrorCode,
     id::PluginId,
     point::TrustLevel,
     project_paths::ProjectPaths,
@@ -113,8 +115,11 @@ impl TestHost {
             background: Arc::new(self.services.background.clone()),
             processes: Arc::new(self.processes.clone()),
             downloads: Arc::new(self.downloads.clone()),
+            native_views: Arc::new(LoggedNativeViews {
+                registry: self.registry.clone(),
+                log: self.log.clone(),
+            }),
             // The services of stage 3 come with the steps that make them (docs/decisions/0051).
-            native_views: Arc::new(NotConnected),
             vcs: Arc::new(NotConnected),
             pick_lists: Arc::new(NotConnected),
             dialogs: Arc::new(NotConnected),
@@ -313,6 +318,40 @@ impl ToolWindows for LoggedToolWindows {
 
     fn select(&self, window: String, node: String) -> Result<(), ApiError> {
         self.write(format!("select {window} {node}"))
+    }
+}
+
+/// The service `native-views` without a window (docs/decisions/0052): `open-view <view> <key>`, with ` with
+/// focus`, and `close-view <view> <key>` in the log; a view that is not contributed is an error, as in the
+/// application.
+struct LoggedNativeViews {
+    registry: Registry,
+    log: Log,
+}
+
+impl LoggedNativeViews {
+    fn write(&self, view: &str, line: String) -> Result<(), ApiError> {
+        if self.registry.find::<EditorView>(view).is_none() {
+            return Err(ErrorCode::NativeViewsUnknown.error(
+                format!("native view {view}"),
+                "there is no such editor view",
+                "the id of a registered `editor-view`",
+                "correct the id or contribute the editor view",
+            ));
+        }
+        self.log.lock().unwrap().push(line);
+        Ok(())
+    }
+}
+
+impl NativeViews for LoggedNativeViews {
+    fn open(&self, view: String, key: String, focus: bool) -> Result<(), ApiError> {
+        let how = if focus { " with focus" } else { "" };
+        self.write(&view, format!("open-view {view} {key}{how}"))
+    }
+
+    fn close(&self, view: String, key: String) -> Result<(), ApiError> {
+        self.write(&view, format!("close-view {view} {key}"))
     }
 }
 

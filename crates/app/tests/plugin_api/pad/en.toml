@@ -1,0 +1,21 @@
+[plugin]
+name = "Pad"
+
+[tool_windows]
+board = "Board"
+
+[commands]
+toggle_board = "Board"
+open_page = "Open Page"
+close_page = "Close Page"
+clear = "Clear the Board"
+next_line = "Next Line"
+count = "Count"
+
+[board]
+hint = "Type something; Enter opens a page of it"
+clear = "Clear"
+
+[page]
+title = "Page %{name}"
+loading = "Loading…"

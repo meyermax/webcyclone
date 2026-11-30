@@ -13,6 +13,8 @@ const PLUGIN_API: &str = "webcyclone-plugin-api";
 const PLUGIN_API_BINDGEN: &str = "webcyclone-plugin-api-bindgen";
 const CORE: &str = "webcyclone-core";
 const UI: &str = "webcyclone-ui";
+/// What a built-in plugin sees of the views it draws itself (docs/decisions/0052).
+const VIEW_API: &str = "webcyclone-view-api";
 const EDITOR: &str = "webcyclone-editor";
 const PLUGIN_HOST: &str = "webcyclone-plugin-host";
 const CONTROL_API: &str = "webcyclone-control-api";
@@ -62,12 +64,15 @@ fn allowed(krate: &Crate) -> Option<Allowed> {
     Some(match krate.name.as_str() {
         PLUGIN_API | PLUGIN_API_BINDGEN | APP_BENCHMARK => Allowed::Only(&[]),
         CORE => Allowed::Only(&[PLUGIN_API]),
-        UI => Allowed::Only(&[CORE]),
+        // GPUI and the plugin API, nothing of the core: a plugin with views depends on it (docs/decisions/0052).
+        VIEW_API => Allowed::Only(&[PLUGIN_API]),
+        UI => Allowed::Only(&[CORE, VIEW_API]),
         EDITOR => Allowed::Only(&[CORE, UI]),
         // Placeholders until stages 4 and 5.
         PLUGIN_HOST | CONTROL_API => Allowed::Only(&[]),
         APP => Allowed::Everything,
-        _ if krate.is_builtin() => Allowed::Only(&[PLUGIN_API]),
+        // The views of a plugin are in its module `views` (crates/app/tests/policy/views.rs).
+        _ if krate.is_builtin() => Allowed::Only(&[PLUGIN_API, VIEW_API]),
         _ => return None,
     })
 }
@@ -549,7 +554,15 @@ mod detection {
 
     #[test]
     fn ar1_a_core_crate_that_depends_on_a_builtin_plugin_is_reported() {
-        for name in [PLUGIN_API, CORE, UI, EDITOR, PLUGIN_HOST, CONTROL_API] {
+        for name in [
+            PLUGIN_API,
+            CORE,
+            UI,
+            EDITOR,
+            PLUGIN_HOST,
+            CONTROL_API,
+            VIEW_API,
+        ] {
             let violations =
                 direction_violations(&[krate(name, "crates/x", &["webcyclone-builtin-themes"])]);
             assert_eq!(violations.len(), 1, "{violations:?}");
@@ -561,11 +574,30 @@ mod detection {
     #[test]
     fn ar3_a_builtin_plugin_that_bypasses_the_plugin_api_is_reported() {
         assert!(direction_violations(&[themes(&[PLUGIN_API])]).is_empty());
+        assert!(direction_violations(&[themes(&[PLUGIN_API, VIEW_API])]).is_empty());
         for name in [CORE, UI, EDITOR, APP, "webcyclone-builtin-project-tree"] {
             assert_eq!(
                 direction_violations(&[themes(&[PLUGIN_API, name])]),
                 [format!(
-                    "webcyclone-builtin-themes must not depend on {name}; allowed: webcyclone-plugin-api"
+                    "webcyclone-builtin-themes must not depend on {name}; allowed: webcyclone-plugin-api, \
+                     webcyclone-view-api"
+                )]
+            );
+        }
+    }
+
+    /// AR-3 (docs/decisions/0052): the crate a plugin draws its views with reaches nothing of the core, and the
+    /// core sees it.
+    #[test]
+    fn ar3_the_view_api_depends_on_the_plugin_api_only() {
+        let view_api = |own: &[&str]| krate(VIEW_API, "crates/view_api", own);
+        assert!(direction_violations(&[view_api(&[PLUGIN_API])]).is_empty());
+        assert!(direction_violations(&[krate(UI, "crates/ui", &[CORE, VIEW_API])]).is_empty());
+        for name in [CORE, UI, EDITOR, APP] {
+            assert_eq!(
+                direction_violations(&[view_api(&[PLUGIN_API, name])]),
+                [format!(
+                    "{VIEW_API} must not depend on {name}; allowed: {PLUGIN_API}"
                 )]
             );
         }
@@ -888,7 +920,15 @@ mod detection {
                 app_violations(&[app(&[name], &[]), tool]),
                 [format!("webcyclone-app must not depend on the tool {name}")]
             );
-            for krate_name in [PLUGIN_API, CORE, UI, EDITOR, PLUGIN_HOST, CONTROL_API] {
+            for krate_name in [
+                PLUGIN_API,
+                CORE,
+                UI,
+                EDITOR,
+                PLUGIN_HOST,
+                CONTROL_API,
+                VIEW_API,
+            ] {
                 let violations = direction_violations(&[krate(krate_name, "crates/x", &[name])]);
                 assert_eq!(violations.len(), 1, "{violations:?}");
             }
