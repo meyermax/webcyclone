@@ -1,0 +1,21 @@
+# cargo run --release --example live -- --branches 120 --hold 2; 2026-11-30 16:39, load average 9.3, AC power, High Power, window without focus
+changes            400 files made in 0.1 ms
+history            50000 commits; first rows in the list after 48.3 ms; laid out in the background in 10.1 ms; all in the list after 57.2 ms
+memory             RSS 75 MiB before the history, 87 MiB with it
+idle frame (nothing changed)                 frames   60  p50   0.43 ms  p95   0.57 ms  max   0.96 ms
+scroll 11 px a frame (trackpad, slow)        frames  300  p50   0.96 ms  p95   1.17 ms  max   1.41 ms
+scroll 3 rows a frame (trackpad, fast)       frames  300  p50   1.11 ms  p95   1.32 ms  max   2.16 ms
+scroll 40 rows a frame (all rows new)        frames  300  p50   2.18 ms  p95   2.51 ms  max   2.73 ms
+scroll 3 rows a frame, every line a path     frames  300  p50   1.52 ms  p95   1.88 ms  max   2.54 ms
+scroll 40 rows a frame, every line a path    frames  300  p50   2.38 ms  p95   2.64 ms  max   3.10 ms
+jump: the middle, the end, the start         frames   60  p50   2.15 ms  p95   2.49 ms  max   2.75 ms
+selection one row down (the key Down)        frames  300  p50   1.07 ms  p95   1.25 ms  max   2.27 ms
+filter Branch("HEAD")               45100 rows; the part made in 9.06 ms, with its frame 11.16 ms
+  scroll after the filter Branch("HEAD")     frames  100  p50   0.86 ms  p95   0.98 ms  max   1.31 ms
+filter Author(3)                    1619 rows; the part made in 0.04 ms, with its frame 1.95 ms
+  scroll after the filter Author(3)          frames  100  p50   0.79 ms  p95   0.93 ms  max   1.25 ms
+filter All                          50000 rows; the part made in 0.00 ms, with its frame 2.96 ms
+  scroll after the filter All                frames  100  p50   1.11 ms  p95   1.26 ms  max   1.65 ms
+commit tree: scroll 3 rows a frame           frames  300  p50   1.07 ms  p95   1.19 ms  max   1.47 ms
+commit tree: check and clear all files       frames   20  p50   1.01 ms  p95   1.04 ms  max   1.05 ms
+done

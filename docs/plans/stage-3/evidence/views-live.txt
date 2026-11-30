@@ -1,0 +1,18 @@
+# cargo run --release --example live -- --hold 3 (prototype/stage3/views); 2026-11-30 16:38, load average 12.2 (other stations), AC power, High Power, window without focus
+history            50000 commits; first rows in the list after 29.7 ms; laid out in the background in 4.2 ms; all in the list after 35.1 ms
+memory             RSS 75 MiB before the history, 86 MiB with it
+idle frame (nothing changed)                 frames   60  p50   0.52 ms  p95   0.68 ms  max   1.34 ms
+scroll 11 px a frame (trackpad, slow)        frames  300  p50   0.86 ms  p95   1.08 ms  max   1.32 ms
+scroll 3 rows a frame (trackpad, fast)       frames  300  p50   0.93 ms  p95   1.05 ms  max   1.98 ms
+scroll 40 rows a frame (all rows new)        frames  300  p50   1.80 ms  p95   2.06 ms  max   2.39 ms
+scroll 3 rows a frame, every line a path     frames  300  p50   1.09 ms  p95   1.34 ms  max   1.81 ms
+scroll 40 rows a frame, every line a path    frames  300  p50   2.07 ms  p95   2.50 ms  max   2.71 ms
+jump: the middle, the end, the start         frames   60  p50   1.90 ms  p95   2.36 ms  max   2.65 ms
+selection one row down (the key Down)        frames  300  p50   1.00 ms  p95   1.25 ms  max   1.95 ms
+filter Branch("HEAD")               46327 rows; the part made in 4.60 ms, with its frame 6.67 ms
+  scroll after the filter Branch("HEAD")     frames  100  p50   0.84 ms  p95   1.01 ms  max   1.27 ms
+filter Author(3)                    1568 rows; the part made in 0.04 ms, with its frame 2.11 ms
+  scroll after the filter Author(3)          frames  100  p50   0.82 ms  p95   0.93 ms  max   1.05 ms
+filter All                          50000 rows; the part made in 0.00 ms, with its frame 2.62 ms
+  scroll after the filter All                frames  100  p50   1.02 ms  p95   1.24 ms  max   1.53 ms
+done

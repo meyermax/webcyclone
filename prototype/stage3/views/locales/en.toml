@@ -1,0 +1,29 @@
+[log]
+title = "Git"
+loading = "Loading: %{count} commits so far"
+count = "%{count} commits"
+filter_all = "Branch: all · User: all"
+filter_branch = "Branch: %{name}"
+filter_author = "User: %{name}"
+changes_of = "Changes of %{hash}"
+
+[commit]
+title = "Commit"
+changes = "Changes: %{count} files"
+files = "%{count} files"
+message_placeholder = "Commit message"
+commit = "Commit"
+commit_and_push = "Commit and Push…"
+nothing_checked = "Nothing to commit: check the files to commit"
+no_message = "Write a commit message"
+done = "Committed %{count} files"
+done_and_push = "Committed %{count} files; pushing"
+
+[diff]
+title = "Diff: %{file}"
+stand_in = "%{key}: a stand-in for the diff of the editor probe, change %{current}"
+
+[shell]
+editor = "editor.ts"
+editor_text = "An editor tab of the probe: the native tabs open next to it."
+no_view = "The view %{id} has no factory: its plugin is not in this build"
