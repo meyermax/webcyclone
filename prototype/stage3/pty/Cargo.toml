@@ -1,0 +1,49 @@
+[package]
+name = "webcyclone-stage3-pty-probe"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Throwaway probe of stage 3, step 1: a pseudo-terminal held by the core without unsafe code of ours"
+
+# Reference code with its own Cargo.lock, not a member of the workspace in the root.
+[workspace]
+
+[dependencies]
+# Candidate 1: the pseudo-terminal of wezterm (Unix and ConPTY).
+portable-pty = { version = "=0.9.0", default-features = false }
+# Candidate 2: std::process::Command on a pseudo-terminal, Unix only, on rustix alone.
+pty-process = { version = "=0.5.4", default-features = false }
+# The safe calls both need around them: signals to a group, the foreground group, the size, poll and a pipe
+# to wake a thread. The version the product has (Cargo.lock of the root: rustix 1.1.6, features fs and std).
+rustix = { version = "1.1.6", default-features = false, features = [
+    "std",
+    "event",
+    "fs",
+    "pipe",
+    "process",
+    "termios",
+] }
+async-channel = "2.5"
+
+# The current directory of another process on macOS (`proc_pidinfo`, PROC_PIDVNODEPATHINFO) without unsafe of
+# ours. Only the processes part.
+[target.'cfg(target_os = "macos")'.dependencies]
+sysinfo = { version = "=0.40.4", default-features = false, features = ["system"] }
+# The other candidate: no `pidcwd` on macOS, a generic `pidinfo`, bindings made by bindgen at build time.
+libproc = { version = "=0.15.0", optional = true }
+# The structure `libproc` fills for us (already in the graph).
+libc = { version = "0.2", optional = true }
+
+[features]
+libproc = ["dep:libproc", "dep:libc"]
+
+# As in the root: little debug information.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+debug = false

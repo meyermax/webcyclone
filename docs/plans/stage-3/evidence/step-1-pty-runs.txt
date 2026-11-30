@@ -1,0 +1,175 @@
+# Stage 3, step 1, the pseudo-terminal without unsafe: the output of `PROBE_ROOT=<root> sh scripts/run-all.sh` in prototype/stage3/pty, 2026-11-30 17:47, Mac16,8, macOS 26.2, Rust 1.100.0. <root> is a scratch directory, <home> the home directory.
+    Finished `release` profile [optimized] target(s) in 1.17s
+checks native : load { 3.77 4.78 9.99 }
+start: first output 25.8ms, the answer to the first command 33.1ms
+PASS a login shell (argv0 with a dash): argv0=-zsh | login-yes
+PASS a session of its own, the terminal its controlling one (pid = pgid, stat s, a tty): 13220 13220 13223 Ss   ttys027 | /dev/ttys027
+PASS tcgetpgrp of the master = the shell at the prompt: Some(13220), shell 13220
+PASS Ctrl+C: sleep in its own group in the foreground, gone, the shell in the foreground again: group of sleep Some(13225), the shell back after 2.5ms
+PASS the directory and the environment (a variable added, one taken out): <root>/project | added=yes removed=unset term=xterm-256color program=unset
+PASS the current directory of the shell after `cd sub/dir`: Some("<root>/project/sub/dir") in 184.79µs
+PASS the directory of the group in the foreground, a subshell in `..`: group Some(13226): Some("<root>/project/sub")
+     libproc: Some("<root>/project/sub") in 3.42µs
+     current_directory, 50 calls: p50 25.50µs, max 34.71µs
+PASS the size at the start: 30 100
+PASS the size after resize(120, 40): 40 120
+PASS `exit 3`: the code, the end of the output: "exit status: 3"; write() returned in 7.4µs
+PASS after close(): no thread of the terminal: 0 running
+PASS `kill -SEGV $$`: the end is seen, the probe lives: signal: 11 (SIGSEGV)
+PASS `sh -c 'echo out; exit 7'`: "exit status: 7", output "out\r\n"
+PASS a directory that does not exist: an error: No such file or directory (os error 2)
+PASS a program that does not exist: an error: No such file or directory (os error 2)
+close native : load { 3.55 4.72 9.94 }
+close: shell 13323, background Some(13326), nohup Some(13327), foreground Some(13328)
+  shell      Some(13323): gone after 13ms
+  background Some(13326): gone after 6ms
+  foreground Some(13328): gone after 6ms
+  nohup      Some(13327): ALIVE after 1.5 s
+  threads: none after 13ms; output closed: after 47µs
+  ps:   PID  PPID  PGID STAT COMMAND
+  ps: 13327     1 13327 SN   sleep 4302
+  killed the leftover 13327
+close native trap: load { 3.55 4.72 9.94 }
+close: shell 14026, background Some(14029), nohup Some(14030), foreground Some(14031)
+  shell      Some(14026): gone after 548ms
+  background Some(14029): ALIVE after 1.5 s
+  foreground Some(14031): gone after 548ms
+  nohup      Some(14030): ALIVE after 1.5 s
+  threads: none after 548ms; output closed: after 83µs
+  ps:   PID  PPID  PGID STAT COMMAND
+  ps: 14029     1 14029 SN   sleep 4301
+  ps: 14030     1 14030 SN   sleep 4302
+  killed the leftover 14029
+  killed the leftover 14030
+stuck native : load { 3.59 4.71 9.90 }
+stuck native: 1 MiB queued to `sleep 30`, the longest write() 58.4µs
+  after close(): no threads after 8ms; shell alive false
+badexec native : load { 3.59 4.71 9.90 }
+std::process::Command alone: Err(Os { code: 86, kind: Uncategorized, message: "Bad CPU type in executable" })
+badexec native: start refused: Bad CPU type in executable (os error 86)
+halfline native close: the command ran 0 of 10 times
+speed native first: load { 3.34 4.62 9.81 }
+first output, ms (sorted): 37.5 38.6 39.2 39.6 40.0 41.9 42.4 43.0 43.5 47.0
+answer to the first command, ms: 45.1 45.6 45.8 46.1 48.3 48.6 48.7 50.7 51.1 53.4
+speed native cat: load { 3.34 4.62 9.81 }
+cat 100 MB: 0.894 s, 105843728 bytes, 113 MiB/s
+cat 100 MB: 0.895 s, 105843728 bytes, 113 MiB/s
+cat 100 MB: 0.909 s, 105843741 bytes, 111 MiB/s
+cat 100 MB: 0.907 s, 105843743 bytes, 111 MiB/s
+cat 100 MB: 0.921 s, 105843730 bytes, 110 MiB/s
+speed native yes: load { 3.40 4.61 9.77 }
+yes, 3 s: 109 MiB/s; 252 rounds of foreground + resize + write, the longest 131.8µs
+  close(): no threads after 3ms
+checks portable : load { 3.60 4.63 9.75 }
+start: first output 28.2ms, the answer to the first command 36.0ms
+PASS a login shell (argv0 with a dash): argv0=-zsh | login-yes
+PASS a session of its own, the terminal its controlling one (pid = pgid, stat s, a tty): 16082 16082 16085 Ss   ttys027 | /dev/ttys027
+PASS tcgetpgrp of the master = the shell at the prompt: Some(16082), shell 16082
+PASS Ctrl+C: sleep in its own group in the foreground, gone, the shell in the foreground again: group of sleep Some(16087), the shell back after 2.5ms
+PASS the directory and the environment (a variable added, one taken out): <root>/project | added=yes removed=unset term=xterm-256color program=unset
+PASS the current directory of the shell after `cd sub/dir`: Some("<root>/project/sub/dir") in 185.71µs
+PASS the directory of the group in the foreground, a subshell in `..`: group Some(16088): Some("<root>/project/sub")
+     libproc: Some("<root>/project/sub") in 3.46µs
+     current_directory, 50 calls: p50 26.54µs, max 44.92µs
+PASS the size at the start: 30 100
+PASS the size after resize(120, 40): 40 120
+PASS `exit 3`: the code, the end of the output: "Exited with code 3"; write() returned in 5.4µs
+PASS after close(): no thread of the terminal: 0 running
+PASS `kill -SEGV $$`: the end is seen, the probe lives: Terminated by Segmentation fault: 11
+PASS `sh -c 'echo out; exit 7'`: "Exited with code 7", output "out\r\n"
+FAIL a directory that does not exist: an error: started, pwd printed "<home>"
+PASS a program that does not exist: an error: Unable to spawn /no/such/program because it doesn't exist on the filesystem (ENOENT: No such file or directory)
+close portable : load { 3.60 4.63 9.75 }
+close: shell 16147, background Some(16150), nohup Some(16151), foreground Some(16152)
+  shell      Some(16147): gone after 14ms
+  background Some(16150): gone after 7ms
+  foreground Some(16152): gone after 7ms
+  nohup      Some(16151): ALIVE after 1.5 s
+  threads: none after 14ms; output closed: after 281µs
+  ps:   PID  PPID  PGID STAT COMMAND
+  ps: 16151     1 16151 SN   sleep 4312
+  killed the leftover 16151
+close portable trap: load { 3.64 4.62 9.72 }
+close: shell 16243, background Some(16246), nohup Some(16247), foreground Some(16248)
+  shell      Some(16243): gone after 556ms
+  background Some(16246): ALIVE after 1.5 s
+  foreground Some(16248): gone after 557ms
+  nohup      Some(16247): ALIVE after 1.5 s
+  threads: none after 557ms; output closed: after 79µs
+  ps:   PID  PPID  PGID STAT COMMAND
+  ps: 16246     1 16246 SN   sleep 4311
+  ps: 16247     1 16247 SN   sleep 4312
+  killed the leftover 16246
+  killed the leftover 16247
+stuck portable : load { 3.64 4.62 9.72 }
+stuck portable: 1 MiB queued to `sleep 30`, the longest write() 115.0µs
+  after close(): no threads after 3ms; shell alive false
+badexec portable : load { 3.64 4.62 9.72 }
+std::process::Command alone: Err(Os { code: 86, kind: Uncategorized, message: "Bad CPU type in executable" })
+badexec portable: START SUCCEEDED; the end: "Terminated by Abort trap: 6"; output: "fatal runtime error: assertion failed: output.write(&bytes).is_ok(), aborting"
+halfline portable close: the command ran 0 of 10 times
+speed portable first: load { 3.76 4.61 9.66 }
+first output, ms (sorted): 44.5 45.2 45.4 47.2 48.2 48.4 48.4 48.8 49.8 54.9
+answer to the first command, ms: 52.3 52.8 52.7 55.2 55.1 57.1 55.4 55.1 57.4 61.3
+speed portable cat: load { 3.76 4.61 9.66 }
+cat 100 MB: 0.631 s, 105843743 bytes, 160 MiB/s
+cat 100 MB: 0.613 s, 105843735 bytes, 165 MiB/s
+cat 100 MB: 0.622 s, 105843740 bytes, 162 MiB/s
+cat 100 MB: 0.624 s, 105843740 bytes, 162 MiB/s
+cat 100 MB: 0.632 s, 105843733 bytes, 160 MiB/s
+speed portable yes: load { 3.78 4.60 9.62 }
+yes, 3 s: 112 MiB/s; 261 rounds of foreground + resize + write, the longest 99.8µs
+  close(): no threads after 3ms
+halfline portable drop: load { 4.03 4.64 9.61 }
+  try 0: the typed command RAN
+  try 1: the typed command RAN
+  try 2: the typed command RAN
+halfline portable drop: the command ran 3 of 3 times
+halfline portable close-after: the command ran 0 of 10 times
+wake native : load { 3.80 4.57 9.52 }
+wake: threads 3 -> 2 after 2.5ms; `sleep 30` alive true
+  after close(): 0 threads, sleep alive false
+speed native cat: load { 3.74 4.55 9.48 }
+cat 100 MB: 0.619 s, 105843737 bytes, 163 MiB/s
+cat 100 MB: 0.592 s, 105843734 bytes, 170 MiB/s
+cat 100 MB: 0.584 s, 105843732 bytes, 173 MiB/s
+cat 100 MB: 0.578 s, 105843724 bytes, 175 MiB/s
+cat 100 MB: 0.628 s, 105843745 bytes, 161 MiB/s
+close native : load { 3.74 4.55 9.48 }
+close: shell 20555, background Some(20559), nohup Some(20560), foreground Some(20561)
+  shell      Some(20555): gone after 5ms
+  background Some(20559): gone after 5ms
+  foreground Some(20561): gone after 5ms
+  nohup      Some(20560): ALIVE after 1.5 s
+  threads: none after 5ms; output closed: after 14µs
+  ps:   PID  PPID  PGID STAT COMMAND
+  ps: 20560     1 20560 SN   sleep 4302
+  killed the leftover 20560
+close native trap: load { 4.00 4.59 9.47 }
+close: shell 20772, background Some(20775), nohup Some(20776), foreground Some(20777)
+  shell      Some(20772): gone after 511ms
+  background Some(20775): ALIVE after 1.5 s
+  foreground Some(20777): gone after 511ms
+  nohup      Some(20776): ALIVE after 1.5 s
+  threads: none after 512ms; output closed: after 30µs
+  ps:   PID  PPID  PGID STAT COMMAND
+  ps: 20775     1 20775 SN   sleep 4301
+  ps: 20776     1 20776 SN   sleep 4302
+  killed the leftover 20775
+  killed the leftover 20776
+stuck native : load { 4.00 4.59 9.47 }
+stuck native: 1 MiB queued to `sleep 30`, the longest write() 27.3µs
+  after close(): no threads after 5ms; shell alive false
+native exit: application 20980, shell 20997, background 21017, foreground 21025; 300 ms later:
+    PID  PPID  PGID STAT COMMAND
+  1 s later: 0 of them left
+native kill9: application 21597, shell 21610, background 21613, foreground 21614; 300 ms later:
+    PID  PPID  PGID STAT COMMAND
+  1 s later: 0 of them left
+portable exit: application 21692, shell 21703, background 21711, foreground 21715; 300 ms later:
+    PID  PPID  PGID STAT COMMAND
+  1 s later: 0 of them left
+portable kill9: application 21846, shell 21860, background 21865, foreground 21868; 300 ms later:
+    PID  PPID  PGID STAT COMMAND
+  1 s later: 0 of them left
+exit 0
