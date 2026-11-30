@@ -28,6 +28,14 @@ pub const ALL: [&str; 6] = [
     VIEW,
 ];
 
+/// The context of the tab of a native view: `view == <id>`. GPUI cannot parse a value with a dot, so it is not
+/// written as a text.
+pub(crate) fn view(id: &str) -> KeyContext {
+    let mut context = KeyContext::default();
+    context.set(VIEW, id.to_owned());
+    context
+}
+
 /// GPUI cannot parse a value with a dot, so it is not written as a text.
 pub(crate) fn tool_window(tool_window: &ToolWindow) -> KeyContext {
     let content = match tool_window.content {
@@ -40,7 +48,7 @@ pub(crate) fn tool_window(tool_window: &ToolWindow) -> KeyContext {
     context.set(TOOL_WINDOW, tool_window.id.clone());
     context.set(TOOL_WINDOW_CONTENT, content);
     // The key of a window that takes the keys (`native-content.key-context`): the bindings with it come
-    // before the view (step 9 of stage 3).
+    // before the view (`native_views::keys`).
     if let ContentKind::Native(NativeContent {
         key_context: Some(key),
     }) = &tool_window.content

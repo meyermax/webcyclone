@@ -5,4 +5,5 @@ mod disk;
 mod licenses;
 mod strings;
 mod third_party;
+mod views;
 mod workspace;

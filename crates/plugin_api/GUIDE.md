@@ -2,7 +2,7 @@
 
 Один справочник для того, кто пишет встроенный плагин; он заменил `docs/plans/stage-1/api-guide.md` (0.1) и `docs/plans/stage-2/api-guide.md` (0.2) и лежит рядом с контрактом. Контракт — `wit/*.wit` (правила для всего API — в начале `world.wit`), что изменилось и как перейти — `CHANGELOG.md`, причины — `docs/decisions/0008` (0.1), `0021` (0.2), `0051` (0.3).
 
-Фрагменты кода взяты из образцов, которые собираются и проходят тесты: `crates/app/tests/plugin_api/sample.rs` (плагин, команда, настройка, окно, тема), `language.rs` (плагин языкового сервера, 0.2), `stage3.rs` (git, терминал и npm, 0.3). Тест `guide` проверяет, что каждый блок `rust` ниже есть в одном из них дословно, что показан вклад в каждую точку и что названа каждая служба.
+Фрагменты кода взяты из образцов, которые собираются и проходят тесты: `crates/app/tests/plugin_api/sample.rs` (плагин, команда, настройка, окно, тема), `language.rs` (плагин языкового сервера, 0.2), `stage3.rs` (git, терминал и npm, 0.3), `pad/` (плагин с нативными представлениями) и его тесты `crates/app/tests/application/native_views.rs`. Тест `guide` проверяет, что каждый блок `rust` ниже есть в одном из них дословно, что показан вклад в каждую точку и что названа каждая служба.
 
 ## Где что лежит
 
@@ -12,7 +12,7 @@
 | Rust-типы и трейты | `crates/plugin_api/src/generated.rs`, генерируется. После правки WIT: `sh scripts/update-plugin-api.sh` |
 | Реестр, вызовы обработчиков | `crates/core`: `Registry`, `Calls`, `Runtime` |
 | Встроенные плагины | `crates/builtin/*`; список сборки — `crates/app/src/builtin.rs` |
-| Представления, которые плагин рисует сам | Rust, не WIT: крейт `webcyclone-view-api` (станция нативных представлений этапа 3, раздел «Нативные представления») |
+| Представления, которые плагин рисует сам | Rust, не WIT: крейт `crates/view_api` (`webcyclone-view-api`); сторона ядра — `crates/ui/src/native_views`, раздел «Нативные представления» |
 | Запуск приложения, службы `Host` | `crates/app/src/application.rs` |
 | Почему так | `docs/decisions/0007`, `0008`, `0012`, `0013`, `0015`, `0021`, `0051` |
 
@@ -931,52 +931,204 @@ impl Drop for Request<'_> {
 
 ## Нативные представления: `content-kind.native`, `editor-view`, `native-views`
 
-Только встроенным (AR-5): сторонний плагин с таким вкладом не регистрируется (`contribution.trust`). Окно или вкладку рисует сам плагин: WIT описывает вклад, а представление — Rust-код модуля `views` крейта плагина на `webcyclone-view-api` и gpui-kit (решения `0049`, `0050`, вариант А). Плагин отдаёт фабрики представлений по идентификаторам вкладов; ядро зовёт фабрику в главном потоке, когда окно или вкладку показывают впервые, и держит представление в своей панели.
+Только встроенным (AR-5): сторонний плагин с таким вкладом не регистрируется (`contribution.trust`). Окно или вкладку рисует сам плагин: WIT описывает вклад, а представление — Rust-код модуля `views` крейта плагина на крейте `webcyclone-view-api` и gpui-kit (решения `0049`, `0050`, вариант А; сторона ядра — `0052`). Образец — плагин `pad` в `crates/app/tests/plugin_api/pad` (`mod.rs` — плагин без GPUI, `views.rs` — модуль `views`), его тесты — `crates/app/tests/application/native_views.rs`.
 
-Окно инструмента, которое рисует плагин, — тот же вклад `tool-window` с `ContentKind::Native`. Обработчик окон ему не нужен; `show`, `toggle`, кнопка, место и кнопки заголовка — как у всех:
+Плагин с представлениями зависит от `webcyclone-plugin-api`, `webcyclone-view-api` и `gpui-kit` (строка `ALLOWED_TO_PLUGINS` для `gpui-kit` — у каждого такого плагина своя), но не от `webcyclone-ui` (AR-3). GPUI — только в модуле `views`: файл `views.rs` или каталог `views/` (тест `policy/views.rs`). Clippy запрещает в нём методы GPUI, меняющие весь процесс (`crates/builtin/clippy.toml`); если представлению их не хватает, расширяется `ViewHost`, а не снимается запрет.
+
+Точка входа такого плагина отдаёт вместе с записью фабрики представлений (`NativeViews`) — по одной на идентификатор вклада. Ядро держит их у окна проекта и отпускает с окном:
+
+```rust
+pub fn plugin(host: Host) -> (Plugin, NativeViews) {
+    let pad = Arc::new(Pad::default());
+    let views = views::views(pad.clone(), host.clone());
+    let handler = Arc::new(Handler {
+        host,
+        pad,
+        main_thread: views.main_thread(),
+    });
+    let plugin = Plugin {
+        manifest: manifest(),
+        handlers: Handlers {
+            command_handler: Some(handler),
+            ..Handlers::default()
+        },
+    };
+    (plugin, views)
+}
+```
+
+В сборке плагин стоит в списке `WITH_VIEWS` в `crates/app/src/builtin.rs` за своим признаком, как остальные; приложение получает его представления через `Startup::register_plugins_with_views`. Тест регистрирует образец так же:
+
+```rust
+const WITH_PAD: [PluginWithViews; 1] = [("pad", pad::plugin)];
+
+fn with_pad(registry: &Registry, host: &Host) -> RegisteredViews {
+    register_views(registry, host, WITH_PAD)
+}
+
+/// The plugin without its views: a build whose plugin has the contributions and no factory (AR-1).
+fn without_views(registry: &Registry, host: &Host) -> RegisteredViews {
+    let plugin = |host| (pad::plugin(host).0, NativeViews::new());
+    let plugins: [PluginWithViews; 1] = [("pad", plugin)];
+    register_views(registry, host, plugins)
+}
+
+fn startup(profile: &Rc<Profile>) -> Startup {
+    Startup {
+        register_plugins_with_views: with_pad,
+        ..profile.startup()
+    }
+}
+```
+
+Окно инструмента, которое рисует плагин, — тот же вклад `tool-window` с `ContentKind::Native`. Обработчик окон ему не нужен; `show`, `toggle`, кнопка, место и кнопки заголовка — как у всех. Ключ контекста окна (`key-context`) — для окна, которое берёт клавиши:
 
 ```rust
         ToolWindow {
-            id: LOG.into(),
-            title_key: "tool_windows.log".into(),
+            id: BOARD.into(),
+            title_key: "tool_windows.board".into(),
             location: Location::Bottom,
-            icon: Some(Icon::Action(ActionIcon::Branch)),
-            toggle_command: TOGGLE_LOG.into(),
-            // The plugin draws it: the view of the log comes from `webcyclone-view-api`.
-            content: ContentKind::Native(NativeContent { key_context: None }),
-            open_at_start: false,
-            actions: vec![WindowAction {
-                command: REFRESH.into(),
-                icon: Icon::Action(ActionIcon::Refresh),
-            }],
-        }
-```
-
-Окно, которое берёт клавиши (терминал), называет свой ключ контекста: пока фокус в нём, ядро ставит этот ключ и отдаёт нажатия представлению раньше привязок, кроме сочетаний с Cmd и привязок, чьё условие называет ключ. Ключ — строчные буквы, цифры и дефисы, не ключ ядра (`tool-windows.invalid-key-context`):
-
-```rust
-            // The shell gets the keys; the bindings with `terminal` and the ones with Cmd come first.
+            icon: None,
+            toggle_command: TOGGLE_BOARD.into(),
+            // The plugin draws it and it takes the keys: the factory of `BOARD` makes its view.
             content: ContentKind::Native(NativeContent {
-                key_context: Some("terminal".into()),
+                key_context: Some(KEYS.into()),
             }),
-```
-
-```rust
-        KeyBinding {
-            command: CLEAR.into(),
-            keys: "cmd-k".into(),
-            platforms: Vec::new(),
-            context: Some("terminal".into()),
+            open_at_start: false,
+            actions: Vec::new(),
         }
+        .into(),
+        EditorView { id: PAGE.into() }.into(),
 ```
 
 Вкладка редакторной области — вклад `editor-view`; пока фокус в ней, ключ контекста `view == <id>` (а `editor` — нет); после перезапуска вкладки не восстанавливаются:
 
 ```rust
-        EditorView { id: DIFF.into() }.into(),
+        EditorView { id: PAGE.into() }.into(),
 ```
 
-Открыть вкладку — `native-views.open(вид, ключ, фокус)` из любого потока: одна вкладка на вид и ключ, повторный вызов выводит имеющуюся вперёд; ключ — свой у плагина (файл и с чем сравнивать), представление получает его и говорит заголовок. `close(вид, ключ)` закрывает:
+Фабрика — замыкание `(ключ, ViewHost, окно, контекст) -> NativeView`. Ключ пуст у окна инструмента, у вкладки это то, что плагин дал `native-views.open`. Ядро зовёт её в главном потоке, когда окно или вкладку показывают впервые; она делает представление и не ждёт ни диска, ни плагина (AR-4). Данные плагина и службы ядра (`Host`) фабрика захватывает; `ViewHost` — то, что представление просит у ядра в главном потоке: тексты своего плагина на языке интерфейса (`text`, `message`, QA-4 — строки из ресурсов манифеста, а не `rust_i18n` в плагине) и запуск команды реестра как от пользователя (`run`):
+
+```rust
+pub fn views(pad: Arc<Pad>, host: Host) -> NativeViews {
+    let mut views = NativeViews::new();
+    let of_board = pad.clone();
+    views.add(BOARD, move |_, view_host, _, cx| {
+        of_board.made.fetch_add(1, Ordering::SeqCst);
+        let (pad, host, view_host) = (of_board.clone(), host.clone(), view_host.clone());
+        let board = cx.new(|cx| Board::new(pad, host, view_host, cx));
+        NativeView::new(&board, cx)
+            .command(CLEAR, &board, |board, _, _, cx| {
+                board.clear(cx);
+                Ok(())
+            })
+            .keys(&board, Board::key)
+    });
+    views.add(PAGE, move |key, view_host, _, cx| {
+        pad.made.fetch_add(1, Ordering::SeqCst);
+        let page = cx.new(|cx| Page::new(key, view_host.clone(), cx));
+        NativeView::new(&page, cx)
+            .title_with(&page, |page, _| page.title.clone())
+            .command(NEXT_LINE, &page, |page, _, _, cx| {
+                page.next_line(cx);
+                Ok(())
+            })
+    });
+    views
+}
+```
+
+`NativeView` несёт представление, его фокус (ядро переводит фокус туда, когда окно или вкладку показывают с фокусом), заголовок вкладки (`title` — постоянный, `title_with` — читается при каждом кадре), команды (`command`, `command_fn`) и, у окна, которое берёт клавиши, обработчик нажатий (`keys`).
+
+**Команды представления — команды реестра.** Вклад команды и её сочетание — в манифесте, с условием, где фокус (`tool-window == …`, `view == …`); что команда делает — замыкание представления. Ядро делает её командой окна: проверяет условие и считает вызов, как у любой команды ядра (`0022`). Несколько представлений с одной командой (две вкладки) — выполняет то, где фокус, иначе сделанное последним; без открытого представления — ошибка `native-views.not-open`. Если команду запускает другой плагин (`commands.execute`), её получает обработчик плагина в фоновом потоке и передаёт окну:
+
+```rust
+        // The conditions say where the focus is: in the board, in a page.
+        command(CLEAR, "commands.clear", Some("tool-window == pad.board")).into(),
+        command(NEXT_LINE, "commands.next_line", Some("view == pad.page")).into(),
+        command(COUNT, "commands.count", None).into(),
+        keys(TOGGLE_BOARD, "alt-8", None),
+        // In the board the keys are its own, except the ones whose binding names its key: `alt-8` hides it
+        // there too, `ctrl-l` clears it.
+        keys(TOGGLE_BOARD, "alt-8", Some(KEYS)),
+        keys(CLEAR, "ctrl-l", Some(KEYS)),
+        keys(NEXT_LINE, "f7", None),
+        keys(COUNT, "ctrl-m", None),
+```
+
+```rust
+                // What a view does, when another plugin runs it: the window of the view does it.
+                CLEAR | NEXT_LINE => self.main_thread.run(command, args).await,
+```
+
+**Окно берёт клавиши.** Пока фокус в окне с `key-context`, ядро отдаёт обработчику `keys` каждое нажатие раньше привязок: Escape, Ctrl+M, стрелки, F-клавиши, буквы. IDE оставляет себе нажатия с Cmd, привязки, чьё условие (вместе с условием команды) называет ключ окна (`context = "terminal"` — так пользователь и плагин сохраняют клавишу за IDE), продолжение начатой последовательности клавиш и двойное нажатие модификатора (Shift Shift). Текст приходит нажатиями: `keystroke.key_char` — набранное в любой раскладке. Нажатие, которое обработчик не взял (`false`), идёт дальше обычным путём. Перехватчик — у ядра; плагину `App::intercept_keystrokes` запрещён:
+
+```rust
+    /// Every keystroke the core gives it: text in any layout, Enter, and the rest.
+    fn key(&mut self, keystroke: &Keystroke, _: &mut Window, cx: &mut Context<Self>) -> bool {
+        let modifiers = keystroke.modifiers;
+        let text = keystroke.key_char.as_deref();
+        match text {
+            _ if keystroke.key == "enter" && !modifiers.modified() => self.enter(),
+            Some(text) if !modifiers.control && !modifiers.alt => self.typed.push_str(text),
+            _ => self.keys.push(keystroke.unparse(cx.platform_info().os)),
+        }
+        cx.notify();
+        true
+    }
+```
+
+Представление зовёт службы ядра и из главного потока: они возвращаются сразу.
+
+```rust
+    /// Opens the page of what was typed with a service of the core: it returns at once (AR-4).
+    fn enter(&mut self) {
+        let name = std::mem::take(&mut self.typed);
+        if !name.is_empty() {
+            // A page that cannot open says why in the statistics of the plugin; the board goes on.
+            let _ = self.host.native_views.open(PAGE.into(), name, true);
+        }
+    }
+```
+
+Кнопка представления запускает свою команду через `ViewHost::run`, чтобы то же действие было в Find Action (UI-4, `0016`); команда выполняется после текущего обновления:
+
+```rust
+        // A button runs a command of the registry, so that Find Action has it too (UI-4).
+        let clear = Button::new("clear")
+            .label(self.view_host.text("board.clear"))
+            .on_click(cx.listener(|board, _, window, cx| {
+                board.view_host.run(CLEAR, window, cx);
+            }));
+```
+
+Долгое — в фоне, представление показывает результат, когда он готов (AR-4):
+
+```rust
+        // What takes time is done in the background; the view shows it when it is there (AR-4).
+        let name = key.to_owned();
+        let making = cx.background_spawn(async move {
+            let lines = (1..=40).map(|number| format!("{name} {number}"));
+            lines.map(SharedString::from).collect::<Vec<_>>()
+        });
+        cx.spawn(async move |page, cx| {
+            let lines = making.await;
+            let _ = page.update(cx, |page, cx| {
+                page.lines = Some(lines);
+                cx.notify();
+            });
+        })
+        .detach();
+```
+
+Роли темы, для которых в теме gpui-kit нет места (статусы файлов, линии графа, терминал), представление читает из `webcyclone_view_api::ThemeRoles` (ядро ставит их вместе с темой); остальные цвета — `cx.theme()` gpui-kit:
+
+```rust
+        // The roles of the theme that gpui-kit has no place for: the states of files, the graph, the terminal.
+        let current = ThemeRoles::global(cx).vcs.added;
+```
+
+Открыть вкладку — `native-views.open(вид, ключ, фокус)` из любого потока: одна вкладка на вид и ключ, повторный вызов выводит имеющуюся вперёд; без `focus` фокус остаётся, где был. `close(вид, ключ)` закрывает; неизвестный вид — ошибка `native-views.unknown`. Close Tab (Cmd+W), крестик и средняя кнопка закрывают вкладку представления, как вкладку файла (`editor.close-tab` с условием `editor || view`):
 
 ```rust
                 SHOW_DIFF => {
@@ -992,7 +1144,48 @@ impl Drop for Request<'_> {
                 SHOW_BRANCHES => self.host.pick_lists.show(
 ```
 
-Сторону ядра — `webcyclone-view-api`, панель окна и вкладку в `ui`, службу `native-views` — делает станция нативных представлений после шага 2. До неё панель окна `native` пишет, что представления нет, а служба отвечает `host.not-connected`. Что она обязана соблюсти — `docs/plans/stage-3/report-step-2.md`, раздел «Что должна соблюсти станция нативных представлений».
+Нет фабрики для вклада (сборка без части плагина, AR-1) — окно и вкладка так и пишут: «This build has no view for the window»; фабрика упала — «The view could not be made: its plugin failed» (REL-1). Фабрика без вклада и вклад без фабрики — ошибки старта проекта (`native-views.unknown`).
+
+**Тест представления без приложения**: фабрика, `TestViewHost` из `webcyclone-view-api` (признак `testing`) и окно теста GPUI; нажатия — прямо обработчику, как их отдаёт ядро; кнопки — щелчком, команды — из `NativeView::commands`:
+
+```rust
+    // A view of gpui-kit needs its theme.
+    cx.update(gpui_kit::init);
+    let core = TestHost::new(ManualRuntime::new());
+    let (_, views) = pad::plugin(core.host());
+    let view_host = TestViewHost::new(&[("board.clear", "Clear")]);
+    let factory = views.factory(BOARD).unwrap().clone();
+    let made = Rc::new(std::cell::RefCell::new(None));
+    let keep = made.clone();
+    let (_, window) = cx.add_window_view(|window, cx| {
+        let view_host: Rc<dyn ViewHost> = view_host.clone();
+        let view = factory("", &view_host, window, cx);
+        let shown = view.view().clone();
+        *keep.borrow_mut() = Some(view);
+        Holder(shown)
+    });
+    let view = made.borrow_mut().take().unwrap();
+    let take = view.key_handler().unwrap().clone();
+    window.update(|window, cx| {
+        for key in ["h", "i", "ctrl-c"] {
+            let mut keystroke = Keystroke::parse(key).unwrap();
+            if key.len() == 1 {
+                keystroke.key_char = Some(key.to_owned());
+            }
+            assert!(take(&keystroke, window, cx), "{key}");
+        }
+    });
+    let board: Entity<Board> = view.view().clone().downcast().unwrap();
+    let read = |window: &mut gpui_kit::VisualTestContext| {
+        window.update(|_, cx| {
+            let board = board.read(cx);
+            (board.typed.clone(), board.keys.clone())
+        })
+    };
+    assert_eq!(read(window), ("hi".to_owned(), vec!["ctrl-c".to_owned()]));
+```
+
+Поведение в приложении — с настоящими раскладкой, реестром и двумя окнами — проверяют тесты `application native_views::*`: они собирают приложение с образцом через `register_plugins_with_views`.
 
 ## Система контроля версий: `vcs`, `vcs-handler`, `vcs-provider`
 
@@ -1301,7 +1494,7 @@ impl TerminalHandler for MiniTerm {
 | `system` | `core::SystemService` | Готово (шаг 2 этапа 3) | — |
 | `processes`: группа, снятие переменных, `argv0` | `core::SystemProcesses` | Готово (шаг 2) | — |
 | `processes`: `terminal`, `resize`, `foreground` | `core::SystemProcesses` | Шаг 9 | `host.not-connected` у `start`, `processes.not-a-terminal` |
-| `native-views`; окно `native`, вкладка `editor-view`, ключи `view` и окна | `webcyclone-view-api`, `ui` | Станция нативных представлений | `host.not-connected`; панель пишет, что представления нет |
+| `native-views`; окно `native`, вкладка `editor-view`, ключи `view` и окна; Page Up/Down, Home, End в окнах | `webcyclone-view-api`, `ui::native_views` | Готово (станция нативных представлений, `0052`) | — |
 | `vcs.watch`, `vcs-handler.event` | `core` (наблюдатель каталогов) | Шаг 3 | `host.not-connected` |
 | `vcs.set-statuses`, `vcs.bases-changed`, `vcs-handler.base`; цвета в дереве и на вкладках, отметки на поле | `core`, `ui`, `editor` | Шаг 4 | `host.not-connected` |
 | `vcs-handler.annotations`, колонка аннотаций | `editor` | Шаг 8 | Не спрашивается |
@@ -1318,7 +1511,7 @@ impl TerminalHandler for MiniTerm {
 ## Новый плагин в сборке
 
 1. Каталог `crates/builtin/<имя>`, пакет `webcyclone-builtin-<имя>`; он зависит только от `webcyclone-plugin-api`, другие крейты запрещены и в тестах, и в сборке (AR-3, `docs/decisions/0016`, проверяет тест).
-2. Feature `builtin-<имя>` в `crates/app/Cargo.toml` и в `default`, строка в `crates/app/src/builtin.rs` с именем каталога.
+2. Feature `builtin-<имя>` в `crates/app/Cargo.toml` и в `default`, строка в `crates/app/src/builtin.rs` с именем каталога: в `PLUGINS`, а у плагина с нативными представлениями (`fn plugin(host: Host) -> (Plugin, NativeViews)`) — в `WITH_VIEWS`.
 3. Тексты в `locales/en.toml` и `build.rs`, как у соседних плагинов (`docs/decisions/0005`).
 4. Приложение собирается и проходит тесты и без нового плагина: это шаги AR-1 в `scripts/ci.sh`. Тест, которому нужен именно этот плагин, в сборке без него пропускается (`cfg_attr(not(feature = …), ignore = …)`, образцы — в `crates/app/tests/application`), остальные обходят его часть по константе вида `HAS_TREE` из `support.rs`.
 5. Новое действие само попадает в сценарный тест приёмки `crates/app/tests/application/scenario.rs`. Тест сравнивает всё, что видит пользователь (`State` в `support.rs`); если действие меняет что-то ещё, допишите это туда.
@@ -1332,4 +1525,4 @@ impl TerminalHandler for MiniTerm {
 - `TestHost::new(runtime)` — реестр, `Calls`, настоящие службы ядра и подставные: `documents` (`open`, `edit`, `type_after`, `save`, `close`, `select`, `undo`, `set_indentation`, `rename_file`, `delete_file`; `hold_apply` останавливает `apply` между диском и редакторами, `set_composing` — метод ввода), `processes` (`add_program`, `started` → `MemoryProcess`: `read_input`, `write`, `write_error`, `exit`), `downloads` (`offer`), `settings` (`set`), `log` окон и открытых файлов. Команды ядра `editor.open-file` и `app.trust-project` там есть.
 - `ManualRuntime` — задачи и время по слову теста; на исполнителе GPUI — `GpuiRuntime` из `crates/app/tests/plugin_api`, с `iterations`, чтобы порядок задач был разным.
 - Процесс, который «не читает», — `MemoryProcess`, у которого не зовут `read_input`.
-- 0.3: `TestHost` даёт `system`, который пишет `open-url <адрес>` в журнал, и `NotConnected` для служб, чья сторона ядра ещё не готова; помощники вкладов — `editor_view`, `vcs_provider`, `pick_list`, `text_prompt`, `text_command`, `terminal_provider`. Образцы 0.3 и их тесты — `crates/app/tests/plugin_api/stage3.rs`, `stage3_tests.rs`.
+- 0.3: `TestHost` даёт `system`, который пишет `open-url <адрес>` в журнал, `native-views`, который пишет `open-view <вид> <ключ>` (` with focus`) и `close-view <вид> <ключ>` и отвечает `native-views.unknown` на вид без вклада, и `NotConnected` для служб, чья сторона ядра ещё не готова; помощники вкладов — `editor_view`, `vcs_provider`, `pick_list`, `text_prompt`, `text_command`, `terminal_provider`. Образцы 0.3 и их тесты — `crates/app/tests/plugin_api/stage3.rs`, `stage3_tests.rs`.

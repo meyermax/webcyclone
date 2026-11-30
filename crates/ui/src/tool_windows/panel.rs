@@ -8,8 +8,11 @@ use gpui_kit::{
     Focusable, FontWeight, HighlightStyle, InteractiveElement as _, IntoElement, KeyBinding,
     ListHorizontalSizingBehavior, ParentElement as _, Pixels, Render, Role, ScrollStrategy,
     SharedString, StatefulInteractiveElement as _, Styled as _, StyledText, TestSupportExt as _,
-    UniformListScrollHandle, Window,
-    base::actions::{Confirm, SelectDown, SelectLeft, SelectRight, SelectUp},
+    UniformListScrollHandle, Window, WindowId,
+    base::actions::{
+        Confirm, SelectDown, SelectFirst, SelectLast, SelectLeft, SelectPageDown, SelectPageUp,
+        SelectRight, SelectUp,
+    },
     component::{
         ActiveTheme as _, Icon, IconName, Sizable as _,
         dock::{BasePanel, Panel, PanelEvent},
@@ -24,16 +27,20 @@ use webcyclone_core::{
     Call, Calls, Entry, ErrorCode,
     api::{
         errors::ApiError,
-        tool_windows::{ContentKind, ToolWindow, ToolWindowEvent},
+        tool_windows::{ContentKind, NativeContent, ToolWindow, ToolWindowEvent},
     },
 };
+use webcyclone_view_api::NativeView;
 
 use super::{
     elements::{Element, Elements, Level, Request, RowView},
     load::Load,
     service::Refresh,
 };
-use crate::{icons, key_contexts};
+use crate::{
+    icons, key_contexts,
+    native_views::{self, Made},
+};
 
 const ROW_HEIGHT: Pixels = px(24.);
 const INDENT: Pixels = px(14.);
@@ -47,7 +54,11 @@ pub fn tool_window_element_id(id: &str) -> ElementId {
     ElementId::Name(format!("tool-window:{id}").into())
 }
 
-/// The keys that work inside a tool window.
+/// How many rows Page Up and Page Down go before the list is laid out.
+const PAGE_BEFORE_LAYOUT: usize = 10;
+
+/// The keys that work inside a tool window, also in a native one: a view that has lists handles the same
+/// actions (docs/decisions/0052).
 pub(crate) fn init(cx: &mut App) {
     let context = Some(key_contexts::TOOL_WINDOW);
     cx.bind_keys([
@@ -56,6 +67,10 @@ pub(crate) fn init(cx: &mut App) {
         KeyBinding::new("left", SelectLeft, context),
         KeyBinding::new("right", SelectRight, context),
         KeyBinding::new("enter", Confirm { secondary: false }, context),
+        KeyBinding::new("pageup", SelectPageUp, context),
+        KeyBinding::new("pagedown", SelectPageDown, context),
+        KeyBinding::new("home", SelectFirst, context),
+        KeyBinding::new("end", SelectLast, context),
     ]);
 }
 
@@ -76,9 +91,27 @@ enum Content {
     /// A tree or a list.
     Elements(Box<Elements>),
     Text(Load<Text>),
-    /// A window that a built-in plugin draws. Its view comes with the native views of stage 3
-    /// (docs/decisions/0051); until then the window says that there is none.
-    Native,
+    /// A window that a built-in plugin draws (docs/decisions/0052).
+    Native(Native),
+}
+
+/// The view of a native window: made in the main thread when the window is shown the first time.
+enum Native {
+    NotShown,
+    /// The build has no view for it (AR-1), or the factory panicked (REL-1).
+    Missing(Made),
+    View {
+        view: NativeView,
+        window: WindowId,
+    },
+}
+
+#[derive(Clone, Copy)]
+enum Page {
+    Up,
+    Down,
+    First,
+    Last,
 }
 
 /// The text of a window by lines: only the visible ones are drawn.
@@ -107,8 +140,15 @@ impl ToolWindowPanel {
         let content = match entry.value.content {
             ContentKind::Tree | ContentKind::List => Content::Elements(Box::new(Elements::new())),
             ContentKind::Text => Content::Text(Load::default()),
-            ContentKind::Native(_) => Content::Native,
+            ContentKind::Native(_) => Content::Native(Native::NotShown),
         };
+        // Its commands and its keys go with the view.
+        cx.on_release(|this, cx| {
+            if let Content::Native(Native::View { view, window }) = &this.content {
+                native_views::forget(*window, view.view().entity_id(), cx);
+            }
+        })
+        .detach();
         Self {
             entry,
             title: title.into(),
@@ -135,7 +175,7 @@ impl ToolWindowPanel {
         match &self.content {
             Content::Elements(elements) => elements.row_count(),
             Content::Text(load) => load.ready().map_or(0, |text| text.lines.len()),
-            Content::Native => 0,
+            Content::Native(_) => 0,
         }
     }
 
@@ -144,8 +184,53 @@ impl ToolWindowPanel {
         match &self.content {
             Content::Elements(elements) => elements.has_content(),
             Content::Text(load) => load.ready().is_some(),
-            Content::Native => false,
+            Content::Native(native) => matches!(native, Native::View { .. }),
         }
+    }
+
+    /// The view a built-in plugin draws in the window, once it is made.
+    pub fn native_view(&self) -> Option<&NativeView> {
+        match &self.content {
+            Content::Native(Native::View { view, .. }) => Some(view),
+            _ => None,
+        }
+    }
+
+    /// The window is about to be shown: a native one makes its view now, in the main thread, unless it has
+    /// it (AR-4: the factory does not wait). The focus that the panel got before the view was there goes
+    /// into the view.
+    pub(crate) fn prepare(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Content::Native(native) = &self.content else {
+            return;
+        };
+        if matches!(native, Native::View { .. }) {
+            return;
+        }
+        let takes_keys = match &self.entry.value.content {
+            ContentKind::Native(NativeContent { key_context }) => key_context.as_deref(),
+            _ => None,
+        };
+        let registry = self.calls.registry();
+        let made = native_views::make(
+            &self.entry.value.id,
+            self.entry.plugin.as_str(),
+            "",
+            takes_keys,
+            registry,
+            window,
+            cx,
+        );
+        self.content = Content::Native(match made {
+            Made::View(view) => {
+                if self.focus.is_focused(window) {
+                    window.focus(view.focus_handle(), cx);
+                }
+                let here = window.window_handle().window_id();
+                Native::View { view, window: here }
+            }
+            missing => Native::Missing(missing),
+        });
+        cx.notify();
     }
 
     /// The plugin says that the content changed.
@@ -155,7 +240,7 @@ impl ToolWindowPanel {
             (Content::Elements(elements), Refresh::Nodes(ids)) => elements.refresh_nodes(ids),
             (Content::Text(load), Refresh::Window | Refresh::Nodes(_)) => load.refresh(),
             // The service refuses it (`tool-windows.wrong-content`).
-            (Content::Native, _) => {}
+            (Content::Native(_), _) => {}
         }
         self.changed(cx);
     }
@@ -196,7 +281,7 @@ impl ToolWindowPanel {
                     self.request_text(cx);
                 }
             }
-            Content::Native => {}
+            Content::Native(_) => {}
         }
         cx.notify();
     }
@@ -328,6 +413,60 @@ impl ToolWindowPanel {
             let row = elements.row_of(id)?;
             elements.toggle(row)
         });
+    }
+
+    /// Page Up, Page Down, Home and End: a tree or a list moves its selection by the rows in sight, less one
+    /// that stays, or to its first or last element; a text scrolls as much. A native view handles the actions
+    /// itself, if it wants them.
+    fn page(&mut self, page: Page, cx: &mut Context<Self>) {
+        let rows = self.row_count();
+        let in_sight = self.rows_in_sight(rows) as isize;
+        match &self.content {
+            Content::Elements(_) => self.act(cx, |elements| match page {
+                Page::Up => elements.select_by(-in_sight),
+                Page::Down => elements.select_by(in_sight),
+                Page::First => elements.select_first(),
+                Page::Last => elements.select_last(),
+            }),
+            Content::Text(_) if rows > 0 => {
+                let top = self.top_row(rows);
+                let (row, strategy) = match page {
+                    Page::Up => (top.saturating_sub_signed(in_sight), ScrollStrategy::Top),
+                    Page::Down => (top.saturating_add_signed(in_sight), ScrollStrategy::Top),
+                    Page::First => (0, ScrollStrategy::Top),
+                    Page::Last => (rows, ScrollStrategy::Bottom),
+                };
+                // Strict: the row goes to the top also when it is in sight already.
+                self.scroll
+                    .scroll_to_item_strict(row.min(rows - 1), strategy);
+                cx.notify();
+            }
+            Content::Text(_) | Content::Native(_) => {}
+        }
+    }
+
+    /// The row at the top of the list, or the one it is about to scroll to.
+    fn top_row(&self, rows: usize) -> usize {
+        let state = self.scroll.0.borrow();
+        if let Some(deferred) = &state.deferred_scroll_to_item {
+            return deferred.item_index;
+        }
+        let Some(size) = state.last_item_size.filter(|_| rows > 0) else {
+            return 0;
+        };
+        let row = size.contents.height / rows as f32;
+        let scrolled = -state.base_handle.offset().y;
+        (scrolled / row).max(0.).floor() as usize
+    }
+
+    /// How many rows a page goes: the rows the list shows, less one, at least one.
+    fn rows_in_sight(&self, rows: usize) -> usize {
+        let size = self.scroll.0.borrow().last_item_size;
+        let shown = size.filter(|_| rows > 0).map(|size| {
+            let row = size.contents.height / rows as f32;
+            (size.item.height / row).floor() as usize
+        });
+        shown.unwrap_or(PAGE_BEFORE_LAYOUT).saturating_sub(1).max(1)
     }
 
     fn render_elements(&self, elements: &Elements, cx: &mut Context<Self>) -> AnyElement {
@@ -544,12 +683,12 @@ fn empty(cx: &App) -> AnyElement {
     message(Role::Status, t!("tool_windows.empty").into(), color)
 }
 
-fn no_view(cx: &App) -> AnyElement {
+pub(crate) fn no_view(cx: &App) -> AnyElement {
     let color = cx.theme().muted_foreground;
     message(Role::Status, t!("tool_windows.no_view").into(), color)
 }
 
-fn failed(reason: SharedString, cx: &App) -> AnyElement {
+pub(crate) fn failed(reason: SharedString, cx: &App) -> AnyElement {
     message(Role::Alert, reason, cx.theme().danger)
 }
 
@@ -568,9 +707,13 @@ fn message(role: Role, text: SharedString, color: gpui_kit::Hsla) -> AnyElement 
 
 impl EventEmitter<PanelEvent> for ToolWindowPanel {}
 
+/// The focus of a native window is the one of its view, once it is there.
 impl Focusable for ToolWindowPanel {
     fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.focus.clone()
+        match &self.content {
+            Content::Native(Native::View { view, .. }) => view.focus_handle().clone(),
+            _ => self.focus.clone(),
+        }
     }
 }
 
@@ -579,7 +722,7 @@ impl BasePanel for ToolWindowPanel {
         "ToolWindow"
     }
 
-    fn set_active(&mut self, active: bool, _: &mut Window, cx: &mut Context<Self>) {
+    fn set_active(&mut self, active: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.is_displayed = active;
         if !active {
             return;
@@ -587,7 +730,7 @@ impl BasePanel for ToolWindowPanel {
         match &mut self.content {
             Content::Elements(elements) => elements.retry(),
             Content::Text(load) => load.retry(),
-            Content::Native => {}
+            Content::Native(_) => self.prepare(window, cx),
         }
         self.changed(cx);
     }
@@ -608,7 +751,12 @@ impl Render for ToolWindowPanel {
         let content = match &self.content {
             Content::Elements(elements) => self.render_elements(elements, cx),
             Content::Text(load) => self.render_text(load, cx),
-            Content::Native => no_view(cx),
+            Content::Native(Native::View { view, .. }) => view.view().clone().into_any_element(),
+            Content::Native(Native::Missing(Made::Failed)) => {
+                failed(t!("native_views.failed").into(), cx)
+            }
+            Content::Native(Native::Missing(_)) => no_view(cx),
+            Content::Native(Native::NotShown) => div().into_any_element(),
         };
         div()
             .id(tool_window_element_id(&self.entry.value.id))
@@ -630,6 +778,10 @@ impl Render for ToolWindowPanel {
                 this.act(cx, Elements::expand_selected);
             }))
             .on_action(cx.listener(Self::on_confirm))
+            .on_action(cx.listener(|this, _: &SelectPageUp, _, cx| this.page(Page::Up, cx)))
+            .on_action(cx.listener(|this, _: &SelectPageDown, _, cx| this.page(Page::Down, cx)))
+            .on_action(cx.listener(|this, _: &SelectFirst, _, cx| this.page(Page::First, cx)))
+            .on_action(cx.listener(|this, _: &SelectLast, _, cx| this.page(Page::Last, cx)))
             .size_full()
             .text_sm()
             .bg(cx.theme().sidebar)

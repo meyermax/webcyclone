@@ -11,6 +11,7 @@ members = [
     "crates/plugin_api/bindgen",
     "crates/plugin_host",
     "crates/ui",
+    "crates/view_api",
 ]
 # The stage 0 prototype is reference code with its own Cargo.lock. The copies of third-party crates are not
 # ours: neither clippy nor rustfmt looks at them.
@@ -36,6 +37,7 @@ webcyclone-editor = { version = "0.1.0", path = "crates/editor" }
 webcyclone-plugin-api = { version = "0.1.0", path = "crates/plugin_api" }
 webcyclone-plugin-host = { version = "0.1.0", path = "crates/plugin_host" }
 webcyclone-ui = { version = "0.1.0", path = "crates/ui" }
+webcyclone-view-api = { version = "0.1.0", path = "crates/view_api" }
 
 # Exact pin: gpui-kit ships weekly with breaking minor versions (docs/decisions/0002).
 gpui-kit = "=0.11.0"
