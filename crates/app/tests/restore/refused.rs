@@ -54,7 +54,7 @@ fn rel3_rel1_a_refused_set_is_tried_less_often_said_by_the_window_and_written_wh
     cx: &mut TestAppContext,
 ) {
     let user = User::new();
-    let a = Project::new(&[("a.ts", "let a;\nlet b;\n")]);
+    let a = Project::new(&[("a.ts", "let a;\nlet b;\n"), ("b.ts", "let b;\n")]);
     let run = user.launch(Some(&a.root), cx);
     let in_a = run.app(&a.root);
     run.open(&in_a, "a.ts", 0, 1);
@@ -63,6 +63,8 @@ fn rel3_rel1_a_refused_set_is_tried_less_often_said_by_the_window_and_written_wh
 
     let refusal = writes::refuse(&config, EPERM);
     let before = calls(&config);
+    // A new tab is written at the next look; the carets alone would wait a minute.
+    run.open(&in_a, "b.ts", 0, 0);
     a_minute(&run, &in_a, true);
     let typing = calls(&config) - before;
     let before = calls(&config);
@@ -145,7 +147,7 @@ fn rel1_rel3_not_permitted_for_a_document_and_the_set_is_said_by_the_window_only
     cx: &mut TestAppContext,
 ) {
     let user = User::new();
-    let a = Project::new(&[("src/a.ts", "let a;\n")]);
+    let a = Project::new(&[("src/a.ts", "let a;\n"), ("src/b.ts", "let b;\n")]);
     let run = user.launch(Some(&a.root), cx);
     let in_a = run.app(&a.root);
     run.open(&in_a, "src/a.ts", 0, 0);
@@ -155,11 +157,137 @@ fn rel1_rel3_not_permitted_for_a_document_and_the_set_is_said_by_the_window_only
     run.execute(&in_a, webcyclone_editor::SAVE, Vec::new());
     assert_eq!(refusals(&run, in_a.window), 0, "one place: its permissions");
     let _data = ReadOnly::new(user.config());
-    run.open(&in_a, "src/a.ts", 0, 2);
+    run.open(&in_a, "src/b.ts", 0, 0);
     for _ in 0..3 {
         run.wait(2);
     }
     assert!(writes::is_refused());
     assert_eq!(refusals(&run, in_a.window), 1, "the window says it");
     assert_eq!(remembered(&run, in_a.window), [""; 0], "no card over it");
+}
+
+/// How many times the set was written: a file made and renamed onto it, two calls each.
+fn writes_of_the_set(config: &std::path::Path) -> usize {
+    let real = config.canonicalize().unwrap();
+    let calls = Refusal::calls();
+    let made = calls.iter().filter(|call| {
+        let name = call.file_name().unwrap_or_default().to_string_lossy();
+        (call.starts_with(config) || call.starts_with(&real)) && name.ends_with(".partial")
+    });
+    made.count()
+}
+
+/// One look of the set, two seconds later, without drawing frames: an hour of them is cheap.
+fn look(run: &Run) {
+    run.cx
+        .executor()
+        .advance_clock(std::time::Duration::from_secs(2));
+    run.cx.run_until_parked();
+}
+
+/// The caret moves, as `Run::open` puts it, without drawing frames.
+fn move_caret(run: &Run, app: &webcyclone_app::Application, line: i64, character: i64) {
+    use webcyclone_core::api::commands::{Argument, Commands as _};
+    let arguments = vec![
+        Argument::new("path", "a.ts"),
+        Argument::new("line", line),
+        Argument::new("character", character),
+    ];
+    app.runner
+        .execute("editor.open-file".into(), arguments)
+        .unwrap();
+    run.cx.run_until_parked();
+}
+
+/// REL-3 (docs/decisions/0041, 0047): an hour of typing — the caret moves at every look — writes the set
+/// about once a minute, not 1800 times; an hour without anything to do writes it never. A new tab is
+/// written at the next look, with the caret as it is then.
+#[gpui_kit::test]
+fn rel3_an_hour_of_typing_writes_the_set_about_once_a_minute(cx: &mut TestAppContext) {
+    let user = User::new();
+    let a = Project::new(&[("a.ts", "let a;\nlet b;\nlet c;\n"), ("b.ts", "let b;\n")]);
+    let run = user.launch(Some(&a.root), cx);
+    let in_a = run.app(&a.root);
+    run.open(&in_a, "a.ts", 0, 1);
+    run.wait(3);
+    let config = user.config().to_owned();
+
+    let before = writes_of_the_set(&config);
+    for step in 0..1800 {
+        move_caret(&run, &in_a, step % 3, step % 5);
+        look(&run);
+    }
+    let typing = writes_of_the_set(&config) - before;
+    // 58 on the clock of the test: a write when a minute has gone since the last one, at the next look.
+    assert!(
+        (55..=62).contains(&typing),
+        "{typing} writes in an hour of typing"
+    );
+
+    let before = writes_of_the_set(&config);
+    for _ in 0..1800 {
+        look(&run);
+    }
+    let idle = writes_of_the_set(&config) - before;
+    // The carets of the last minute of typing, once.
+    assert!(idle <= 1, "{idle} writes in an hour without anything to do");
+
+    let before = writes_of_the_set(&config);
+    run.open(&in_a, "b.ts", 0, 0);
+    run.open(&in_a, "a.ts", 2, 3);
+    run.wait(2);
+    assert_eq!(writes_of_the_set(&config), before + 1, "a new tab at once");
+    let text = std::fs::read_to_string(user.session()).unwrap();
+    assert!(text.contains("b.ts"), "{text}");
+}
+
+/// REL-3 (docs/decisions/0047): when the user goes to another application, the carets of the last minute
+/// are written at the next look, and nothing more while the application is behind.
+#[gpui_kit::test]
+fn rel3_the_carets_are_written_when_the_application_goes_behind_other_ones(
+    cx: &mut TestAppContext,
+) {
+    let user = User::new();
+    let a = Project::new(&[("a.ts", "let a;\nlet b;\nlet c;\n"), ("b.ts", "let bee;\n")]);
+    let run = user.launch(Some(&a.root), cx);
+    let in_a = run.app(&a.root);
+    run.open(&in_a, "a.ts", 0, 1);
+    run.wait(3);
+    let config = user.config().to_owned();
+    let before = writes_of_the_set(&config);
+    run.open(&in_a, "a.ts", 2, 3);
+    run.wait(2);
+    assert_eq!(writes_of_the_set(&config), before, "the caret alone waits");
+    // A new tab within the minute: at once, with the caret as it is.
+    run.open(&in_a, "b.ts", 0, 0);
+    run.wait(2);
+    assert_eq!(writes_of_the_set(&config), before + 1, "a new tab at once");
+    let text = std::fs::read_to_string(user.session()).unwrap();
+    assert!(
+        text.contains("b.ts") && text.contains("character = 3\nline = 2"),
+        "{text}"
+    );
+    let before = before + 1;
+    run.open(&in_a, "b.ts", 0, 4);
+    run.wait(2);
+    assert_eq!(writes_of_the_set(&config), before, "the caret alone waits");
+    let mut window = gpui_kit::VisualTestContext::from_window(in_a.window, &run.cx);
+    window.deactivate_window();
+    drop(window);
+    run.wait(2);
+    assert_eq!(
+        writes_of_the_set(&config),
+        before + 1,
+        "written when behind"
+    );
+    let text = std::fs::read_to_string(user.session()).unwrap();
+    assert!(text.contains("character = 4\nline = 0"), "{text}");
+    for _ in 0..60 {
+        run.wait(2);
+    }
+    assert_eq!(
+        writes_of_the_set(&config),
+        before + 1,
+        "nothing more while behind"
+    );
 }

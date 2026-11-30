@@ -17,11 +17,13 @@ use webcyclone_core::{
     writes::{self, Failure, Refusal},
 };
 use webcyclone_editor::{
-    CLOSE_ADVICE_ID, CLOSE_QUESTION_ID, CLOSE_REASON_ID, CLOSE_TAB, COPY_TEXT_ID,
-    DISCARD_CHANGES_ID, KEEP_OPEN_ID, KEEP_WORKING_ID, QUIT_ADVICE_ID, QUIT_QUESTION_ID,
-    QUIT_QUESTION_TITLE_ID, QUIT_WITHOUT_SAVING_ID, Quit, RETRY_FIRST, RETRY_LONGEST, SAVE,
-    SAVE_ALL, SAVE_AND_QUIT_ID, SAVE_CHANGES_ID, TRY_AGAIN_ID, UNWRITTEN_BAR_ID,
+    BAR_TEXT_ID, CLOSE_ADVICE_ID, CLOSE_QUESTION_ID, CLOSE_REASON_ID, CLOSE_TAB, CONFLICT_BAR_ID,
+    COPY_TEXT_ID, DISCARD_CHANGES_ID, KEEP_OPEN_ID, KEEP_WORKING_ID, QUIT_ADVICE_ID,
+    QUIT_QUESTION_ID, QUIT_QUESTION_TITLE_ID, QUIT_WITHOUT_SAVING_ID, Quit, RETRY_FIRST,
+    RETRY_LONGEST, SAVE, SAVE_ALL, SAVE_AND_QUIT_ID, SAVE_CHANGES_ID, TRY_AGAIN_ID,
+    UNWRITTEN_BAR_ID,
 };
+use webcyclone_editor::{KEEP_CHANGES_ID, RELOAD_FROM_DISK_ID};
 
 use crate::desk::{self, Desk, result};
 
@@ -388,4 +390,71 @@ fn pl7_rel1_a_rename_that_cannot_be_written_changes_nothing(cx: &mut TestAppCont
     );
     assert_eq!(desk.disk_text("c.ts"), "let user;\n");
     assert_eq!(desk.text("b.ts", cx), "let b;\n", "all or nothing");
+}
+
+/// The bounds of an element of the window.
+fn bounds(
+    desk: &Desk,
+    id: &'static str,
+    cx: &mut TestAppContext,
+) -> gpui_kit::Bounds<gpui_kit::Pixels> {
+    use gpui_kit::test::TestWindowExt as _;
+    desk.update(cx, |window, _| window.find(id).bounds())
+}
+
+/// UI-5, REL-1: while a card is open, the text and the buttons of a bar of a document stay left of the cards —
+/// the bar of a document that is not written, and the bar of a conflict with the disk of step 3 of stage 2;
+/// when the card goes, the text takes the width again. The window is not active, so nothing else draws the
+/// tab again (its view is cached by the dock, and the caret does not blink): a card that comes or goes
+/// does, with a card that has nothing to do with the document.
+#[gpui_kit::test]
+fn ui5_rel1_the_bars_of_a_document_keep_their_text_out_of_the_cards(cx: &mut TestAppContext) {
+    let (desk, _refused) = refused(EPERM, cx);
+    desk.type_after("b.ts", "let b", "2", cx);
+    desk.write("b.ts", b"let theirs;\n", cx);
+    desk.open_file("a.ts", cx);
+    desk.command(SAVE, cx);
+    assert!(desk.has_element(UNWRITTEN_BAR_ID, cx));
+    assert_eq!(desk.messages(cx), [""; 0], "no card yet");
+    let alone = bounds(&desk, BAR_TEXT_ID, cx);
+    lose_the_focus(&desk, cx);
+
+    let card = |desk: &Desk, cx: &mut TestAppContext| {
+        let error = webcyclone_core::ErrorCode::CommandsUnknown.error("a test", "a card", "", "");
+        desk.cards.command_failed(error);
+        desk.settle(cx);
+        assert_eq!(desk.messages(cx).len(), 1, "a card");
+        bounds(desk, webcyclone_ui::MESSAGE_ID, cx)
+    };
+    let shown = card(&desk, cx);
+    assert!(
+        alone.right() > shown.left(),
+        "the bar went under where the card is"
+    );
+    for id in [BAR_TEXT_ID, TRY_AGAIN_ID, COPY_TEXT_ID] {
+        let element = bounds(&desk, id, cx);
+        assert!(
+            element.right() <= shown.left(),
+            "{id}: {element:?} under the card {shown:?}"
+        );
+    }
+    // The card goes by itself; nothing else happens, and the bar takes the whole width.
+    wait(&desk, Duration::from_secs(9), cx);
+    assert_eq!(desk.messages(cx), [""; 0], "the card went");
+    assert_eq!(
+        bounds(&desk, BAR_TEXT_ID, cx),
+        alone,
+        "the whole width again"
+    );
+
+    desk.open_file("b.ts", cx);
+    assert!(desk.has_element(CONFLICT_BAR_ID, cx));
+    let shown = card(&desk, cx);
+    for id in [BAR_TEXT_ID, KEEP_CHANGES_ID, RELOAD_FROM_DISK_ID] {
+        let element = bounds(&desk, id, cx);
+        assert!(
+            element.right() <= shown.left(),
+            "{id}: {element:?} under the card {shown:?}"
+        );
+    }
 }

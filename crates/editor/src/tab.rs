@@ -60,6 +60,8 @@ pub const UNWRITTEN_BAR_ID: &str = "unwritten-bar";
 /// Element ids of its buttons: write again; put the whole text on the clipboard, which writes no file.
 pub const TRY_AGAIN_ID: &str = "unwritten-try-again";
 pub const COPY_TEXT_ID: &str = "unwritten-copy-text";
+/// Element id of the text of the bar of a document, whichever bar it is.
+pub const BAR_TEXT_ID: &str = "document-bar-text";
 
 /// The tab is not in front any more: the time to save it (ED-5).
 pub(crate) struct LeftTab;
@@ -243,7 +245,9 @@ impl EditorTab {
         SharedString::new(name)
     }
 
-    fn bar(&self, cx: &Context<Self>) -> Option<AnyElement> {
+    /// `cards`: how much of the right side of the window the cards take, while one is shown: the text and
+    /// the buttons of the bar stay out of it (docs/decisions/0047).
+    fn bar(&self, cards: Option<Pixels>, cx: &Context<Self>) -> Option<AnyElement> {
         let document = self.document.read(cx);
         let colored = |id: &'static str, text: String, danger: bool| {
             // The themes set the color of errors, not one for a text on it: the background of the window
@@ -264,9 +268,13 @@ impl EditorTab {
                 .border_color(cx.theme().border)
                 .bg(background)
                 .text_color(foreground)
+                .when_some(cards, |bar, cards| bar.pr(cards))
         };
         // A long text wraps: the buttons stay in view.
-        let text_of = |text: String| div().flex_grow_1().min_w_0().child(text);
+        let text_of = |text: String| {
+            let element = div().id(BAR_TEXT_ID).test_support().flex_grow_1();
+            element.min_w_0().child(text)
+        };
         let bar =
             |id: &'static str, text: String| colored(id, text.clone(), false).child(text_of(text));
         let command_button = |id: &'static str, text: String, command: &'static str| {
@@ -944,6 +952,7 @@ impl Panel for EditorTab {
 
 impl Render for EditorTab {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let cards = webcyclone_ui::cards_width(window, cx);
         let name = self.file_name(cx);
         let document = self.document.read(cx);
         let mut context = KeyContext::default();
@@ -1023,7 +1032,7 @@ impl Render for EditorTab {
             .size_full()
             .flex()
             .flex_col()
-            .children(self.bar(cx))
+            .children(self.bar(cards, cx))
             .children(self.go_to_line.clone())
             .children(find)
             .child(text)

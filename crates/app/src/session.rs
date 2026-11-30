@@ -53,6 +53,14 @@ pub const REOPEN_PROJECTS: &str = "app.reopen-projects";
 /// a crash, and the look itself is a few reads of memory.
 pub(crate) const INTERVAL: Duration = Duration::from_secs(2);
 
+/// The carets and the scroll of the tabs alone are written at most this often (docs/decisions/0041, 0047):
+/// they change at every step of the user, and every write makes a file and renames it onto the set — 1800
+/// times an hour of typing with the look of two seconds. What else changes (projects, tabs, the tab and the
+/// project in front, tool windows, the place of a window) is written at the next look, with the carets as
+/// they are then; so is everything when the application quits, and at the first look after it went behind
+/// other applications.
+pub(crate) const CARETS_INTERVAL: Duration = Duration::from_secs(60);
+
 /// The directories named at the start (UI-8): they open in front of the projects of the last run.
 #[derive(Default)]
 pub(crate) struct Named {
@@ -111,6 +119,10 @@ struct Inner {
     is_frozen: bool,
     /// What was written last, not to write the same again.
     written: Option<String>,
+    /// The same without the carets and the scroll of the tabs, and when it was written: carets alone wait
+    /// for [`CARETS_INTERVAL`].
+    written_shape: Option<String>,
+    written_at: Option<std::time::Instant>,
     /// The height of the title of a window of a project above what it shows, without a bar of tabs.
     title_height: Option<Pixels>,
     /// The number of the last failed write that was looked at: then the pause before the next try grew.
@@ -526,6 +538,8 @@ fn open_found(found: Found, cx: &mut App) -> Restored {
                 active: None,
                 is_frozen: false,
                 written: None,
+                written_shape: None,
+                written_at: None,
                 title_height: None,
                 failure_seen: 0,
                 skipped: 0,
@@ -1081,8 +1095,10 @@ pub(crate) fn quitting(cx: &mut App) -> Option<Receiver<()>> {
     last
 }
 
-/// Writes the file in the background when what is open is not what was written. After a write that
-/// failed the next try waits a pause that grows to a minute; quitting tries once more whatever the pause.
+/// Writes the file in the background when what is open is not what was written: at once when more than the
+/// carets and the scroll changed, else after [`CARETS_INTERVAL`] since the last write — at once too when the
+/// application quits or is behind other applications. After a write that failed the next try waits a pause
+/// that grows to a minute; quitting tries once more whatever the pause.
 fn save(at_quit: bool, cx: &mut App) {
     let Some(session) = session(cx) else {
         return;
@@ -1099,12 +1115,26 @@ fn save(at_quit: bool, cx: &mut App) {
     // The order of the tabs of the system is asked of the windows: not while the session is borrowed.
     let windows = projects::project_windows(cx);
     let in_front = projects::active_project_window(cx);
-    let text = file::text(&snapshot(&session.borrow(), windows, in_front, cx));
+    let saved = snapshot(&session.borrow(), windows, in_front, cx);
+    let text = file::text(&saved);
     let mut inner = session.borrow_mut();
     if inner.written.as_deref() == Some(text.as_str()) {
         return;
     }
+    let shape = file::text(&without_carets(saved));
+    let now = cx.background_executor().now();
+    let carets_only = inner.written_shape.as_deref() == Some(shape.as_str());
+    let lately = inner
+        .written_at
+        .is_some_and(|at| now.saturating_duration_since(at) < CARETS_INTERVAL);
+    // The user went to another application: nothing moves here until they come back.
+    let behind = cx.active_window().is_none();
+    if carets_only && lately && !at_quit && !behind {
+        return;
+    }
     inner.written = Some(text.clone());
+    inner.written_shape = Some(shape);
+    inner.written_at = Some(now);
     inner.writes.started += 1;
     let (number, done, file) = (
         inner.writes.started,
@@ -1158,9 +1188,10 @@ fn told_failure(session: &Rc<RefCell<Inner>>, cx: &mut App) -> bool {
         return true;
     };
     if failed.number != inner.failure_seen {
-        // Looked at for the first time: what is open is written again after the pause.
+        // Looked at for the first time: what is open is written again after the pause, the carets too.
         inner.failure_seen = failed.number;
         inner.written = None;
+        inner.written_shape = None;
         inner.skipped = inner.pause - 1;
         inner.pause = (inner.pause * 2).min(LONGEST_PAUSE);
         let error = unwritable_file(&inner.file, &failed.reason, failed.failure);
@@ -1175,6 +1206,17 @@ fn told_failure(session: &Rc<RefCell<Inner>>, cx: &mut App) -> bool {
             false
         }
     }
+}
+
+/// The set without the carets and the scroll of the tabs: what it is about besides where the user looks.
+fn without_carets(mut saved: Saved) -> Saved {
+    for project in &mut saved.projects {
+        for tab in &mut project.tabs.tabs {
+            tab.caret = webcyclone_core::api::text::Position::new(0, 0);
+            tab.scroll = (0.0, 0.0);
+        }
+    }
+    saved
 }
 
 /// What is open now and how, and how the closed projects were left: `windows` in their order, `in_front`

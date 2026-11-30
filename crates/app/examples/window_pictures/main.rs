@@ -47,6 +47,7 @@
 //! | `documents` | prints for every project its tabs with the caret of each, from 1, and the current one; or that it waits |
 //! | `servers` | prints the processes this process started and the directory each runs in: the language servers |
 //! | `read-only <path>`, `writable <path>` | takes the permission to write from a directory of the project, or `config`, the configuration directory, and gives it back (docs/decisions/0047) |
+//! | `write-file <path> <line>` | another program adds the line at the end of a file of the project |
 //! | `hide-application`, `show-application` | hides the application, as Cmd+H does: the window loses the focus and the documents save themselves; shows it again |
 //! | `quit` | quits |
 //! | `kill` | ends the process with SIGKILL, as a crash does: nothing is written when it ends |
@@ -426,6 +427,12 @@ async fn do_step(step: &str, pictures: &Path, (base, config): (&Path, &Path), cx
             let mode = if verb == "read-only" { 0o555 } else { 0o755 };
             let permissions = std::fs::Permissions::from_mode(mode);
             std::fs::set_permissions(&directory, permissions).expect("a directory");
+        }
+        "write-file" => {
+            let (path, line) = rest.split_once(' ').unwrap_or((rest, ""));
+            let file = base.join(path);
+            let text = std::fs::read_to_string(&file).unwrap_or_default();
+            std::fs::write(&file, format!("{text}{line}\n")).expect("the file is written");
         }
         "hide-application" => cx.update(|cx| cx.hide()),
         "show-application" => cx.update(|cx| cx.activate(true)),

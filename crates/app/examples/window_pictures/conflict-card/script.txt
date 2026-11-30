@@ -1,0 +1,15 @@
+# The bar of a conflict with the disk (step 3 of stage 2) while a card is open (docs/decisions/0047): the
+# configuration directory cannot be written, so a card about the set of projects stays; another program
+# changes the file that has changes of the editor.
+wait 1500
+read-only config
+open src/main.ts 2:3
+type // mine
+press enter
+wait 4000
+write-file src/main.ts // theirs
+wait 2000
+pointer-away
+picture conflict-card
+writable config
+quit

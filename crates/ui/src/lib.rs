@@ -29,7 +29,8 @@ pub use main_window::{
     main_window_options, open_main_window,
 };
 pub use messages::{
-    MESSAGE_ID, Message, MessageKind, MessageRequests, Messages, messages, show_messages,
+    MESSAGE_ID, Message, MessageKind, MessageRequests, Messages, cards_width, messages,
+    show_messages,
 };
 pub use plugin::{
     FIND_ACTION, FOCUS_EDITOR, HIDE_ACTIVE_TOOL_WINDOW, HIDE_ALL_TOOL_WINDOWS,
