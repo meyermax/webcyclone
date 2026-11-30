@@ -13,9 +13,9 @@ use gpui_kit::{
     component::Theme as KitTheme, test::TestWindowExt as _,
 };
 use webcyclone_app::{
-    CLOSE_PROJECT, Launching, NEXT_PROJECT, OPEN_PROJECT, PREVIOUS_PROJECT, QUIT, RECENT_PROJECTS,
-    RECENT_PROJECTS_ID, RECENT_PROJECTS_NOTE_ID, RecentProjects, Reports, Startup, WELCOME_ID,
-    WELCOME_OPEN_ID, WELCOME_RECENT_ID, active_project, launch_any, open_from_system, projects,
+    CLOSE_PROJECT, Launching, NEXT_PROJECT, OPEN_PROJECT, PREVIOUS_PROJECT, PROJECT_LIST_ID,
+    PROJECT_LIST_NOTE_ID, QUIT, RECENT_PROJECTS, Reports, Startup, WELCOME_ID, WELCOME_OPEN_ID,
+    WELCOME_RECENT_ID, active_project, launch_any, open_from_system, project_list, projects,
     welcome_window,
 };
 use webcyclone_core::ErrorCode;
@@ -61,21 +61,20 @@ impl Running {
         window.window_title().unwrap_or_default()
     }
 
-    /// The rows of Recent Projects over this window, the paths of the projects of the test by their names.
+    /// The rows of the list of projects over this window (UI-9), the paths of the projects of the test by
+    /// their names.
     fn recent_rows(&self, names: &[(&Rc<Profile>, &str)]) -> Option<Vec<String>> {
         let rows = {
             let cx = self.cx.borrow();
-            cx.read(|cx| {
-                let palette = self.app.main_window.read(cx).palette::<RecentProjects>()?;
-                Some(palette.read(cx).rows())
-            })?
+            let here = self.app.window.window_id();
+            cx.read(|cx| Some(project_list(here, cx)?.read(cx).rows()))?
         };
         Some(rows.into_iter().map(|row| named(row, names)).collect())
     }
 
     fn recent_note(&self) -> Option<String> {
         self.update(|window, _| {
-            let note = window.try_find(RECENT_PROJECTS_NOTE_ID)?;
+            let note = window.try_find(PROJECT_LIST_NOTE_ID)?;
             Some(note.label().unwrap_or_default().to_owned())
         })
     }
@@ -139,7 +138,7 @@ fn file_url(path: &Path) -> String {
 }
 
 /// UI-8: Open Project… asks the system for one directory; cancelling changes nothing; the directory opens as
-/// a project in front of the other one, and Recent Projects has it first.
+/// a project in front of the other one, and the list of projects has it among the open ones (UI-9).
 #[gpui_kit::test]
 fn ui8_open_project_asks_for_one_directory_and_opens_it_in_front(cx: &mut TestAppContext) {
     let a = Profile::new();
@@ -170,9 +169,9 @@ fn ui8_open_project_asks_for_one_directory_and_opens_it_in_front(cx: &mut TestAp
     in_b.run_command(RECENT_PROJECTS);
     let names = [(&a, "A"), (&b, "B")];
     assert_eq!(
-        in_b.recent_rows(&names).expect("the palette is open"),
-        ["B (open)", "A (open)"],
-        "the last one first"
+        in_b.recent_rows(&names).expect("the list is open"),
+        ["Open…", "# Open Projects", "A", "B (this window)"],
+        "in the order of the windows"
     );
 }
 
@@ -228,8 +227,9 @@ fn ui8_the_same_directory_brings_its_project_to_the_front_by_every_way(cx: &mut 
     }
 }
 
-/// UI-8: Recent Projects — the last one first; open ones marked; a directory that is gone marked and not
-/// opened; one that is closed opens; the open one comes to the front; looked for by name and by path.
+/// UI-8, UI-9: the list of projects — the open ones, then the recent ones, the last one first; a directory
+/// that is gone marked and not opened; one that is closed opens; the open one comes to the front; looked for
+/// by name and by path.
 #[gpui_kit::test]
 fn ui8_recent_projects_marks_what_is_open_and_what_is_gone(cx: &mut TestAppContext) {
     let a = Profile::new();
@@ -248,7 +248,14 @@ fn ui8_recent_projects_marks_what_is_open_and_what_is_gone(cx: &mut TestAppConte
     in_a.run_command(RECENT_PROJECTS);
     assert_eq!(
         in_a.recent_rows(&names).unwrap(),
-        ["C (not on the disk)", "B", "A (open)"]
+        [
+            "Open…",
+            "# Open Projects",
+            "A (this window)",
+            "# Recent Projects",
+            "C (not on the disk)",
+            "B"
+        ]
     );
     // Enter goes to the first project that can be opened: B, not C.
     in_a.press("enter");
@@ -288,11 +295,19 @@ fn ui8_without_a_directory_of_data_the_recent_projects_are_of_this_run(cx: &mut 
     let in_a = a.start_with(no_paths(&a), cx);
     b.open_with_in(no_paths(&b), &in_a);
     let in_c = c.open_with_in(no_paths(&c), &in_a);
+    in_a.run_command(CLOSE_PROJECT);
     in_c.run_command(RECENT_PROJECTS);
     let names = [(&a, "A"), (&b, "B"), (&c, "C")];
     assert_eq!(
         in_c.recent_rows(&names).unwrap(),
-        ["C (open)", "B (open)", "A (open)"]
+        [
+            "Open…",
+            "# Open Projects",
+            "B",
+            "C (this window)",
+            "# Recent Projects",
+            "A"
+        ]
     );
     assert!(!a.recent_file().exists(), "nothing is written");
 }
@@ -308,7 +323,7 @@ fn ui8_a_broken_list_of_recent_projects_stops_nothing(cx: &mut TestAppContext) {
     let welcome = launched.welcome().expect("the window without a project");
     launched.click(welcome, WELCOME_RECENT_ID);
     let note = launched.in_window(welcome, |window, _| {
-        let note = window.try_find(RECENT_PROJECTS_NOTE_ID)?;
+        let note = window.try_find(PROJECT_LIST_NOTE_ID)?;
         Some(note.label().unwrap_or_default().to_owned())
     });
     let note = note.expect("the palette says why it is empty");
@@ -448,7 +463,7 @@ fn ui8_the_last_project_closed_leaves_the_window_without_a_project(cx: &mut Test
     in_welcome(&|window, cx| window.click(WELCOME_RECENT_ID, cx));
     in_welcome(&|window, cx| {
         assert!(
-            window.try_find(RECENT_PROJECTS_ID).is_some(),
+            window.try_find(PROJECT_LIST_ID).is_some(),
             "Recent Projects"
         );
         window.press("enter", cx);

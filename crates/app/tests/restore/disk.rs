@@ -300,14 +300,15 @@ fn rel3_a_window_opens_where_it_was_and_whole_on_the_display(cx: &mut TestAppCon
             size(px(width), px(height)),
         ))
     };
-    // The display of the tests: 1920 × 1080.
+    // The display of the tests: 1920 × 1080. A window that draws its title bar is higher by it (UI-9).
+    let title = f32::from(run.under_the_title());
     assert_eq!(
         run.bounds(run.window_of(&a.root)),
-        at(100., 120., 900., 600.)
+        at(100., 120., 900., 600. + title)
     );
     assert_eq!(
         run.bounds(run.window_of(&b.root)),
-        at(1020., 0., 900., 600.)
+        at(1020., 0., 900., 600. + title)
     );
     assert_eq!(run.bounds(run.window_of(&c.root)), at(0., 0., 1920., 1080.));
 }

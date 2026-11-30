@@ -23,14 +23,17 @@ fn main() {
     // A run of the application for the test of the restart.
     #[cfg(target_os = "macos")]
     if let Ok(phase) = std::env::var(restart::PHASE) {
-        restart::phase(phase);
+        match phase == title_bar::PHASE {
+            true => title_bar::phase(),
+            false => restart::phase(phase),
+        }
         return;
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |flag: &str| args.iter().any(|arg| arg == flag);
     let is_here = cfg!(target_os = "macos");
     #[cfg(target_os = "macos")]
-    let tests = [TEST, restart::TEST, restart::FRAME_TEST];
+    let tests = [TEST, restart::TEST, restart::FRAME_TEST, title_bar::TEST];
     #[cfg(not(target_os = "macos"))]
     let tests: [&str; 0] = [];
     if has("--list") {
@@ -53,7 +56,10 @@ fn main() {
         match test {
             TEST => ui1_ui8_the_keys_of_the_keymap_reach_webcyclone_through_appkit(),
             restart::TEST => ui8_rel3_the_tabs_keep_their_order_after_a_restart(),
-            _ => ui8_rel3_the_window_of_the_tabs_keeps_its_frame_after_a_restart(),
+            restart::FRAME_TEST => {
+                ui8_rel3_the_window_of_the_tabs_keeps_its_frame_after_a_restart()
+            }
+            _ => ui9_the_title_bar_through_appkit(),
         }
     }
 }
@@ -75,6 +81,13 @@ fn ui8_rel3_the_window_of_the_tabs_keeps_its_frame_after_a_restart() {
     restart::run(true);
 }
 
+/// The title bar the window draws itself (UI-9, docs/decisions/0048): the button of the project, the double
+/// click, the tab bar of the system over it, through the events of the mouse of AppKit.
+#[cfg(target_os = "macos")]
+fn ui9_the_title_bar_through_appkit() {
+    title_bar::run();
+}
+
 // The events of AppKit: the product has no `unsafe`, this test talks to AppKit itself.
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
@@ -85,3 +98,5 @@ mod keys;
 mod restart;
 #[cfg(target_os = "macos")]
 mod scenario;
+#[cfg(target_os = "macos")]
+mod title_bar;

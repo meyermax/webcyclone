@@ -2,13 +2,15 @@
 //! the plan of stage 2a): its name and path, and that it opens then. The window is in front for the first
 //! time — it is active — and the project is put together in it once its directory is found there
 //! (`session::show`). A directory that cannot be reached — a disk that is away — is said, with a button
-//! that tries again; the project keeps waiting (docs/decisions/0044).
+//! that tries again; the project keeps waiting (docs/decisions/0044). Its title bar has the button of the
+//! project, as the window of a project put together has (UI-9).
 
 use std::path::Path;
 
 use gpui_kit::{
-    Context, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
+    AnyView, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    SharedString, StatefulInteractiveElement as _, Styled as _, SystemWindowTabController,
+    TestSupportExt as _, Window,
     component::{
         ActiveTheme as _,
         button::{Button, ButtonVariants as _},
@@ -16,6 +18,9 @@ use gpui_kit::{
     },
 };
 use rust_i18n::t;
+use webcyclone_ui::title_bar::title_bar;
+
+use crate::switcher;
 
 /// Element id of what the window of a project that waits shows; its label is the line about it.
 pub const WAITING_ID: &str = "project-waiting";
@@ -29,6 +34,8 @@ pub(crate) struct Waiting {
     is_opening: bool,
     /// Why the directory could not be reached the last time it was looked for.
     unreachable: Option<SharedString>,
+    /// The button of the project in the title bar (UI-9).
+    button: AnyView,
 }
 
 impl Waiting {
@@ -40,7 +47,12 @@ impl Waiting {
             }
         })
         .detach();
+        // The tab bar of the system may have come or gone: the title bar leaves room for it (UI-9).
+        cx.observe_global::<SystemWindowTabController>(|_, cx| cx.notify())
+            .detach();
+        let button = switcher::button(root, window, cx);
         Self {
+            button: switcher::title_content(&button),
             name: super::name_of(root).into(),
             path: root.display().to_string().into(),
             is_opening: false,
@@ -85,13 +97,14 @@ impl Render for Waiting {
                 .on_click(cx.listener(move |this, _, _, cx| this.open(here, cx)))
         });
         let theme = cx.theme();
-        v_flex()
-            .size_full()
+        let title = title_bar(Some(self.button.clone().into_any_element()), window, cx);
+        let content = v_flex()
+            .flex_1()
+            .min_h_0()
+            .w_full()
             .items_center()
             .justify_center()
             .gap_2()
-            .bg(theme.background)
-            .text_color(theme.foreground)
             .child(div_text(self.name.clone()).text_xl())
             .child(
                 div_text(self.path.clone())
@@ -106,7 +119,13 @@ impl Render for Waiting {
                     .text_sm()
                     .text_color(theme.muted_foreground),
             )
-            .children(retry)
+            .children(retry);
+        v_flex()
+            .size_full()
+            .bg(theme.background)
+            .text_color(theme.foreground)
+            .child(title)
+            .child(content)
     }
 }
 

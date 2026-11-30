@@ -38,7 +38,7 @@ use crate::{
     builtin,
     plugin::{self, OPEN_PROJECT, RECENT_PROJECTS, Scope},
     projects,
-    recent_palette::Close,
+    switcher::Close,
 };
 
 /// Element id of the window without a project.

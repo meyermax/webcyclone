@@ -20,8 +20,8 @@ use std::{
 };
 
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Global, Result, Task, TitlebarOptions, Window, WindowId,
-    WindowOptions, component::WindowExt as _,
+    AnyWindowHandle, App, AppContext as _, Global, Result, Task, Window, WindowId, WindowOptions,
+    component::WindowExt as _,
 };
 use rust_i18n::t;
 use webcyclone_core::{Paths, ProjectPaths};
@@ -30,10 +30,10 @@ use webcyclone_ui::{alive::Alive, commands, double_tap};
 
 use crate::{
     application::{Application, Startup, open_now},
-    downloads, menu, open, plugin, recent, recent_palette,
+    downloads, menu, open, plugin, recent,
     runtime::ProjectRuntime,
     session::{self, WindowPlace},
-    tabs, welcome,
+    switcher, tabs, welcome,
 };
 
 /// How a project that the user opens later is started: [`Startup::new`] in the product.
@@ -193,7 +193,7 @@ fn add_commands(cx: &mut App) {
         (plugin::OPEN_PROJECT, |window, cx| {
             open::ask_for_directory(Some(window.window_handle()), cx);
         }),
-        (plugin::RECENT_PROJECTS, recent_palette::open),
+        (plugin::RECENT_PROJECTS, switcher::open),
         (plugin::CLOSE_PROJECT, close_project),
         (plugin::NEXT_PROJECT, |window, cx| go(window, 1, cx)),
         (plugin::PREVIOUS_PROJECT, |window, cx| go(window, -1, cx)),
@@ -530,11 +530,9 @@ pub(crate) fn real_path(path: &Path) -> PathBuf {
 /// What the window of a project opens with (UI-8): the size and the place of a main window, the title of the
 /// project, which is the title of its tab, and the group of tabs of the projects (docs/decisions/0043).
 pub fn window_options(title: &str, cx: &App) -> WindowOptions {
-    let mut options = webcyclone_ui::main_window_options(cx);
-    options.titlebar = Some(TitlebarOptions {
-        title: Some(title.to_owned().into()),
-        ..Default::default()
-    });
+    let options = webcyclone_ui::main_window_options(cx);
+    // The title bar the window draws itself on macOS, with the button of the project (UI-9).
+    let mut options = webcyclone_ui::title_bar::window_options(options, title, cx);
     options.tabbing_identifier = Some(tabs::PROJECTS.to_owned());
     options
 }

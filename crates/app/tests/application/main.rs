@@ -13,6 +13,7 @@ mod keyboard;
 mod keymap;
 mod menu;
 mod navigation;
+mod project_switcher;
 mod project_windows;
 mod projects;
 mod refused;

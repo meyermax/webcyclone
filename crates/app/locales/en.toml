@@ -46,9 +46,18 @@ zoom = "Zoom"
 [welcome]
 title = "No project is open"
 
-[recent_projects]
+[project_button]
+# What a screen reader says of the button of the project in the title bar (UI-9).
+label = "Project %{name}: open projects and recent ones"
+
+[project_list]
 placeholder = "Find a project by its name or path"
+open_directory = "Open…"
+open_projects = "Open Projects"
+recent_projects = "Recent Projects"
 row = "%{name} — %{path}"
+row_with_branch = "%{row} — %{branch}"
+current = "this window"
 open = "open"
 gone = "not on the disk"
 none = "No project was opened yet"

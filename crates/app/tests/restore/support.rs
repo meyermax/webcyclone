@@ -368,6 +368,20 @@ impl Run {
         self.update(window, |window, cx| window.has_active_dialog(cx))
     }
 
+    /// Whether the list of projects is open under the button of the window (UI-9).
+    pub fn lists(&self, window: AnyWindowHandle) -> bool {
+        let here = window.window_id();
+        self.cx
+            .read(|cx| webcyclone_app::project_list(here, cx).is_some())
+    }
+
+    /// The height the window draws under the title bar of the system (UI-9): it is that much higher than the
+    /// place kept for it.
+    pub fn under_the_title(&self) -> gpui_kit::Pixels {
+        self.cx
+            .read(webcyclone_ui::title_bar::drawn_under_the_title_bar)
+    }
+
     /// Opens another project in this run, as Open Project does.
     pub fn open_project(&self, user: &User, root: &Path) -> Application {
         let task = self.cx.update(|cx| open_project(user.startup(root), cx));
@@ -414,14 +428,12 @@ impl Run {
         self.settle();
     }
 
-    /// The rows of Recent Projects over the window of a project, if it is open there.
+    /// The rows of the list of projects over the window of a project (UI-9), if it is open there.
     pub fn recent_rows(&self, app: &Application) -> Option<Vec<String>> {
+        let here = app.window.window_id();
         self.cx.read(|cx| {
-            let palette = app
-                .main_window
-                .read(cx)
-                .palette::<webcyclone_app::RecentProjects>()?;
-            Some(palette.read(cx).rows())
+            let list = webcyclone_app::project_list(here, cx)?;
+            Some(list.read(cx).rows())
         })
     }
 

@@ -20,7 +20,7 @@ use webcyclone_core::api::{
 };
 
 /// The pictures of our own, by the path the asset source serves them at.
-const OWN: [(&str, &[u8]); 19] = [
+const OWN: [(&str, &[u8]); 21] = [
     (
         TYPESCRIPT,
         include_bytes!("../assets/icons/file-typescript.svg"),
@@ -67,6 +67,11 @@ const OWN: [(&str, &[u8]); 19] = [
         OVERRIDES,
         include_bytes!("../assets/icons/mark-overrides.svg"),
     ),
+    (
+        PROJECT_ARROW,
+        include_bytes!("../assets/icons/project-arrow.svg"),
+    ),
+    (BRANCH, include_bytes!("../assets/icons/branch.svg")),
 ];
 
 const TYPESCRIPT: &str = "webcyclone/icons/file-typescript.svg";
@@ -88,6 +93,8 @@ const IMPLEMENTED: &str = "webcyclone/icons/mark-implemented.svg";
 const OVERRIDDEN: &str = "webcyclone/icons/mark-overridden.svg";
 const IMPLEMENTS: &str = "webcyclone/icons/mark-implements.svg";
 const OVERRIDES: &str = "webcyclone/icons/mark-overrides.svg";
+const PROJECT_ARROW: &str = "webcyclone/icons/project-arrow.svg";
+const BRANCH: &str = "webcyclone/icons/branch.svg";
 
 // The icons of Lucide that are not among the ones gpui-kit embeds for its components.
 gpui_kit::assets::icon_assets!(
@@ -318,6 +325,16 @@ pub fn line_mark(kind: LineMarkKind) -> Picture {
         LineMarkKind::Overridden => Picture::own(OVERRIDDEN, Tone::Blue),
         LineMarkKind::Overrides => Picture::own(OVERRIDES, Tone::Blue),
     }
+}
+
+/// The arrow of the button of the project in the title bar (UI-9): a list opens under it.
+pub fn project_arrow() -> Picture {
+    Picture::own(PROJECT_ARROW, Tone::Plain)
+}
+
+/// The branch of the repository of a project in the list of projects (UI-9).
+pub fn branch() -> Picture {
+    Picture::own(BRANCH, Tone::Plain)
 }
 
 /// The picture that says that something is going on.

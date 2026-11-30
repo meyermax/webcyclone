@@ -1,0 +1,485 @@
+//! TEMPORARY probe (UI-9, not committed): a button of our own in the title bar of macOS, with the tab bar of
+//! the system (patch 0008). Transparent title bar, the window moves itself (`app_owns_titlebar_drag`).
+//!
+//!   PROBE_DIR=<dir> [PROBE_ROW=32] [PROBE_LIGHTS=x,y] cargo run -p webcyclone-app --example titlebar_probe
+
+#![allow(unsafe_code)]
+
+use std::{cell::RefCell, process::Command, rc::Rc, time::Duration};
+
+mod appkit {
+    use std::ffi::{CStr, c_char};
+
+    use objc2::{
+        Encode, Encoding, class, msg_send,
+        runtime::AnyObject,
+    };
+
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug)]
+    pub struct Point {
+        x: f64,
+        y: f64,
+    }
+    unsafe impl Encode for Point {
+        const ENCODING: Encoding = Encoding::Struct("CGPoint", &[Encoding::Double, Encoding::Double]);
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug)]
+    pub struct Size {
+        w: f64,
+        h: f64,
+    }
+    unsafe impl Encode for Size {
+        const ENCODING: Encoding = Encoding::Struct("CGSize", &[Encoding::Double, Encoding::Double]);
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug)]
+    pub struct Rect {
+        origin: Point,
+        size: Size,
+    }
+    unsafe impl Encode for Rect {
+        const ENCODING: Encoding = Encoding::Struct("CGRect", &[Point::ENCODING, Size::ENCODING]);
+    }
+
+    pub fn tear_off(title_wanted: &str) {
+        unsafe {
+            let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+            let windows: *mut AnyObject = msg_send![app, windows];
+            let count: usize = msg_send![windows, count];
+            for index in 0..count {
+                let window: *mut AnyObject = msg_send![windows, objectAtIndex: index];
+                let title: *mut AnyObject = msg_send![window, title];
+                let utf8: *const c_char = msg_send![title, UTF8String];
+                let title = CStr::from_ptr(utf8).to_string_lossy().into_owned();
+                if title == title_wanted {
+                    let group: *mut AnyObject = msg_send![window, tabGroup];
+                    let _: () = msg_send![group, removeWindow: window];
+                    let _: () = msg_send![window, makeKeyAndOrderFront: std::ptr::null_mut::<AnyObject>()];
+                }
+            }
+        }
+    }
+
+    pub fn dump(label: &str) {
+        unsafe {
+            let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+            let windows: *mut AnyObject = msg_send![app, windows];
+            let count: usize = msg_send![windows, count];
+            for index in 0..count {
+                let window: *mut AnyObject = msg_send![windows, objectAtIndex: index];
+                let visible: bool = msg_send![window, isVisible];
+                if !visible {
+                    continue;
+                }
+                let title: *mut AnyObject = msg_send![window, title];
+                let utf8: *const c_char = msg_send![title, UTF8String];
+                let title = CStr::from_ptr(utf8).to_string_lossy().into_owned();
+                let frame: Rect = msg_send![window, frame];
+                let layout: Rect = msg_send![window, contentLayoutRect];
+                let content: *mut AnyObject = msg_send![window, contentView];
+                let content: Rect = msg_send![content, frame];
+                println!(
+                    "APPKIT {label} {title:?}: frame {}x{} layout y={} h={} (above layout {}) content h={}",
+                    frame.size.w,
+                    frame.size.h,
+                    layout.origin.y,
+                    layout.size.h,
+                    frame.size.h - layout.origin.y - layout.size.h,
+                    content.size.h
+                );
+            }
+        }
+    }
+}
+
+use gpui_kit::{
+    AnyWindowHandle, App, AppContext as _, AsyncApp, Context, InteractiveElement as _,
+    IntoElement, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, ParentElement as _,
+    PlatformInput, Render, StatefulInteractiveElement as _, Styled as _, TitlebarOptions, Window,
+    WindowAppearance, WindowOptions,
+    component::{ActiveTheme as _, TitleBar},
+    div, point, prelude::FluentBuilder as _, px, rgb,
+};
+
+type Log = Rc<RefCell<Vec<String>>>;
+
+struct Probe {
+    title: String,
+    log: Log,
+    clicks: usize,
+    row: f32,
+}
+
+impl Probe {
+    fn new(title: String, log: Log, row: f32, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let name = title.clone();
+        let bounds_log = log.clone();
+        cx.observe_window_bounds(window, move |_, window, _| {
+            bounds_log.borrow_mut().push(format!(
+                "{name}: bounds {:?} viewport {:?} tabbar {}",
+                window.bounds().size,
+                window.viewport_size(),
+                window.tab_bar_visible()
+            ));
+        })
+        .detach();
+        let name = title.clone();
+        let active_log = log.clone();
+        cx.observe_window_activation(window, move |_, window, _| {
+            active_log.borrow_mut().push(format!(
+                "{name}: active {} tabbar {}",
+                window.is_window_active(),
+                window.tab_bar_visible()
+            ));
+        })
+        .detach();
+        cx.observe_global::<gpui_kit::SystemWindowTabController>(|_, cx| cx.notify())
+            .detach();
+        Self {
+            title,
+            log,
+            clicks: 0,
+            row: row,
+        }
+    }
+}
+
+impl Render for Probe {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let tab_bar = window.tab_bar_visible();
+        self.log.borrow_mut().push(format!(
+            "{}: render tabbar {} viewport {:?} fullscreen {}",
+            self.title,
+            tab_bar,
+            window.viewport_size(),
+            window.is_fullscreen()
+        ));
+        let stripes = (0..16).map(|n| {
+            let color = if n % 2 == 0 { rgb(0xffcc00) } else { rgb(0x3366ff) };
+            div()
+                .h(px(8.))
+                .w_full()
+                .bg(color)
+                .text_size(px(7.))
+                .child(format!("{}", self.row as i32 + n * 8))
+        });
+        let this = cx.weak_entity();
+        let full = window.is_fullscreen();
+        let band = |on: bool| on.then(|| div().h(px(36.)).w_full().bg(rgb(0x88cc88)));
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(cx.theme().background)
+            .text_color(cx.theme().foreground)
+            .children(band(tab_bar && full))
+            .child(
+                TitleBar::new().h(px(self.row)).when(full, |bar| bar.pl(px(12.))).child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .id("probe-button")
+                                .px_2()
+                                .py_0p5()
+                                .rounded_md()
+                                .bg(rgb(0xcc3366))
+                                .text_color(gpui_kit::white())
+                                .on_mouse_down(MouseButton::Left, |_, window, _| {
+                                    window.prevent_default()
+                                })
+                                .on_click(move |_, _, cx| {
+                                    let _ = this.update(cx, |this, cx| {
+                                        this.clicks += 1;
+                                        this.log
+                                            .borrow_mut()
+                                            .push(format!("{}: CLICK {}", this.title, this.clicks));
+                                        cx.notify();
+                                    });
+                                })
+                                .child(format!("PB {} ▾ clicks {}", self.title, self.clicks)),
+                        )
+                        .child(format!("tab bar {tab_bar}")),
+                ),
+            )
+            .children(band(tab_bar && !full))
+            .children(stripes)
+    }
+}
+
+fn options(title: &str, lights: Option<(f32, f32)>) -> WindowOptions {
+    WindowOptions {
+        titlebar: Some(TitlebarOptions {
+            title: Some(title.to_owned().into()),
+            appears_transparent: true,
+            traffic_light_position: lights.map(|(x, y)| point(px(x), px(y))),
+        }),
+        app_owns_titlebar_drag: true,
+        tabbing_identifier: Some("webcyclone.probe".to_owned()),
+        window_bounds: Some(gpui_kit::WindowBounds::Windowed(gpui_kit::Bounds::new(
+            point(px(200.), px(120.)),
+            gpui_kit::size(px(900.), px(560.)),
+        ))),
+        ..Default::default()
+    }
+}
+
+fn open(
+    title: &str,
+    log: &Log,
+    row: f32,
+    lights: Option<(f32, f32)>,
+    cx: &mut App,
+) -> AnyWindowHandle {
+    let title = title.to_owned();
+    let log = log.clone();
+    let handle = gpui_kit::open_window(options(&title, lights), cx, |window, cx| {
+        cx.new(|cx| Probe::new(title.clone(), log, row, window, cx))
+    })
+    .unwrap();
+    handle.0
+}
+
+fn state(window: AnyWindowHandle, cx: &mut AsyncApp) -> String {
+    cx.update_window(window, |_, window, _| {
+        let tabs = window.tabbed_windows();
+        format!(
+            "frame {:?} viewport {:?} tabs {:?} tabbar {} fullscreen {} active {}",
+            window.bounds(),
+            window.viewport_size(),
+            tabs.map(|tabs| tabs.iter().map(|tab| tab.title.to_string()).collect::<Vec<_>>()),
+            window.tab_bar_visible(),
+            window.is_fullscreen(),
+            window.is_window_active(),
+        )
+    })
+    .unwrap_or_else(|_| "closed".into())
+}
+
+fn flush(log: &Log, label: &str) {
+    let lines: Vec<String> = log.borrow_mut().drain(..).collect();
+    let mut last = String::new();
+    let mut repeated = 0;
+    println!("--- events before {label}:");
+    for line in lines {
+        if line == last {
+            repeated += 1;
+            continue;
+        }
+        if repeated > 0 {
+            println!("      (x{repeated} more)");
+            repeated = 0;
+        }
+        println!("    {line}");
+        last = line;
+    }
+    if repeated > 0 {
+        println!("      (x{repeated} more)");
+    }
+}
+
+fn shot(name: &str) {
+    let dir = std::env::var("PROBE_DIR").unwrap();
+    let script = format!(
+        "ObjC.import('CoreGraphics');\
+         var list = ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, 0));\
+         var out = [];\
+         for (var i = 0; i < list.count; i++) {{\
+           var w = list.objectAtIndex(i);\
+           if (w.objectForKey('kCGWindowOwnerPID').js != {pid} || w.objectForKey('kCGWindowLayer').js != 0) continue;\
+           out.push(String(w.objectForKey('kCGWindowNumber').js));\
+         }}\
+         out.join(' ');",
+        pid = std::process::id()
+    );
+    let found = Command::new("osascript")
+        .args(["-l", "JavaScript", "-e", &script])
+        .output()
+        .unwrap();
+    let ids = String::from_utf8_lossy(&found.stdout).trim().to_owned();
+    println!("SHOT {name}: windows on screen {ids:?}");
+    for id in ids.split(' ').filter(|id| !id.is_empty()) {
+        let file = format!("{dir}/{name}-{id}.png");
+        let _ = Command::new("screencapture")
+            .args(["-x", "-o", "-l", id, &file])
+            .status();
+    }
+}
+
+fn click(window: AnyWindowHandle, at: (f32, f32), count: usize, cx: &mut AsyncApp) {
+    let position = point(px(at.0), px(at.1));
+    let _ = cx.update_window(window, |_, window, cx| {
+        window.dispatch_event(
+            PlatformInput::MouseDown(MouseDownEvent {
+                button: MouseButton::Left,
+                position,
+                modifiers: Modifiers::default(),
+                click_count: count,
+                first_mouse: false,
+            }),
+            cx,
+        );
+        window.dispatch_event(
+            PlatformInput::MouseUp(MouseUpEvent {
+                button: MouseButton::Left,
+                position,
+                modifiers: Modifiers::default(),
+                click_count: count,
+            }),
+            cx,
+        );
+    });
+}
+
+fn main() {
+    let row: f32 = std::env::var("PROBE_ROW")
+        .ok()
+        .and_then(|row| row.parse().ok())
+        .unwrap_or(32.);
+    let lights = std::env::var("PROBE_LIGHTS").ok().and_then(|lights| {
+        let (x, y) = lights.split_once(',')?;
+        Some((x.parse().ok()?, y.parse().ok()?))
+    });
+    gpui_kit::application().run(move |cx| {
+        gpui_kit::init(cx);
+        cx.set_menus([
+            gpui_kit::Menu {
+                name: "Probe".into(),
+                items: vec![],
+                disabled: false,
+            },
+            gpui_kit::Menu {
+                name: "Window".into(),
+                items: vec![],
+                disabled: false,
+            },
+        ]);
+        let log: Log = Rc::default();
+        // A window with the usual title bar, to know its height.
+        let plain = cx
+            .open_window(
+                WindowOptions {
+                    titlebar: Some(TitlebarOptions {
+                        title: Some("plain".into()),
+                        ..Default::default()
+                    }),
+                    tabbing_identifier: Some("webcyclone.plain".to_owned()),
+                    ..Default::default()
+                },
+                |_, cx| cx.new(|_| gpui_kit::Empty),
+            )
+            .unwrap();
+        let plain: AnyWindowHandle = plain.into();
+        let a = open("alpha", &log, row, lights, cx);
+        cx.activate(true);
+        cx.spawn(async move |cx| {
+            let executor = cx.background_executor().clone();
+            let wait = |ms| executor.timer(Duration::from_millis(ms));
+            wait(1000).await;
+            println!("plain: {}", state(plain, cx));
+            appkit::dump("plain");
+            let _ = cx.update_window(plain, |_, window, _| window.remove_window());
+            wait(500).await;
+            flush(&log, "one");
+            println!("ONE alpha: {}", state(a, cx));
+            shot("1-one-light");
+            appkit::dump("one");
+            // The button takes a click; the bar elsewhere does not.
+            click(a, (100., row / 2.), 1, cx);
+            wait(200).await;
+            flush(&log, "button click");
+            let b = cx.update(|cx| open("beta", &log, row, lights, cx));
+            wait(800).await;
+            let _ = cx.update_window(a, |_, window, _| window.merge_all_windows());
+            wait(1000).await;
+            flush(&log, "two");
+            println!("TWO alpha: {}", state(a, cx));
+            println!("TWO beta: {}", state(b, cx));
+            shot("2-two-light");
+            appkit::dump("two");
+            let c = cx.update(|cx| open("gamma", &log, row, lights, cx));
+            wait(800).await;
+            let _ = cx.update_window(a, |_, window, _| window.merge_all_windows());
+            wait(1000).await;
+            flush(&log, "three");
+            println!("THREE alpha: {}", state(a, cx));
+            println!("THREE gamma: {}", state(c, cx));
+            shot("3-three-light");
+            appkit::dump("three");
+            cx.update(|cx| cx.set_window_appearance(Some(WindowAppearance::Dark)));
+            wait(800).await;
+            flush(&log, "dark");
+            shot("4-three-dark");
+            // The tab in front takes a click on its button.
+            click(c, (100., row / 2.), 1, cx);
+            wait(200).await;
+            flush(&log, "button click in the tab");
+            // Double click on the empty bar: the system's action (zoom by default).
+            println!("before double click gamma: {}", state(c, cx));
+            click(c, (600., row / 2.), 1, cx);
+            click(c, (600., row / 2.), 2, cx);
+            wait(1200).await;
+            flush(&log, "double click");
+            println!("after double click gamma: {}", state(c, cx));
+            shot("5-zoomed-dark");
+            click(c, (600., row / 2.), 1, cx);
+            click(c, (600., row / 2.), 2, cx);
+            wait(1200).await;
+            println!("after second double click gamma: {}", state(c, cx));
+            flush(&log, "move out");
+            let _ = cx.update_window(c, |_, window, _| window.move_tab_to_new_window());
+            wait(1200).await;
+            flush(&log, "moved out");
+            println!("MOVED alpha: {}", state(a, cx));
+            println!("MOVED gamma: {}", state(c, cx));
+            shot("6-moved-out-dark");
+            appkit::dump("moved");
+            let _ = cx.update_window(b, |_, window, _| window.activate_window());
+            wait(500).await;
+            flush(&log, "before tear off");
+            appkit::tear_off("beta");
+            wait(1200).await;
+            flush(&log, "torn off");
+            println!("TORN alpha: {}", state(a, cx));
+            println!("TORN beta: {}", state(b, cx));
+            appkit::dump("torn");
+            shot("6b-torn-off-dark");
+            let _ = cx.update_window(b, |_, window, _| window.remove_window());
+            wait(1000).await;
+            flush(&log, "beta closed");
+            println!("ALONE alpha: {}", state(a, cx));
+            shot("7-alpha-alone-dark");
+            appkit::dump("alone");
+            let _ = cx.update_window(c, |_, window, _| {
+                window.set_tabbing_identifier(Some("webcyclone.probe".into()))
+            });
+            let _ = cx.update_window(a, |_, window, _| window.merge_all_windows());
+            wait(1000).await;
+            flush(&log, "merged back");
+            println!("MERGED alpha: {}", state(a, cx));
+            let _ = cx.update_window(a, |_, window, _| window.activate_window());
+            wait(300).await;
+            let _ = cx.update_window(a, |_, window, _| window.toggle_fullscreen());
+            wait(2500).await;
+            flush(&log, "full screen");
+            println!("FULL alpha: {}", state(a, cx));
+            shot("8-full-screen-dark");
+            appkit::dump("full");
+            cx.update(|cx| cx.set_window_appearance(Some(WindowAppearance::Light)));
+            wait(800).await;
+            shot("9-full-screen-light");
+            let _ = cx.update_window(a, |_, window, _| window.toggle_fullscreen());
+            wait(2500).await;
+            flush(&log, "back from full screen");
+            println!("BACK alpha: {}", state(a, cx));
+            shot("10-back-light");
+            appkit::dump("back");
+            cx.update(|cx| cx.quit());
+        })
+        .detach();
+    });
+}

@@ -70,6 +70,17 @@ pub(crate) fn titles(roots: &[PathBuf]) -> Vec<String> {
         .collect()
 }
 
+/// The title of the window of a project, of one that waits too, as [`retitle`] gives it: for the button of
+/// the project in its title bar (UI-9).
+pub(crate) fn title_of(window: WindowId, cx: &App) -> Option<String> {
+    let open = roots_in_open_order(cx);
+    let roots: Vec<PathBuf> = open.iter().map(|(_, root)| root.clone()).collect();
+    let at = open
+        .iter()
+        .position(|(shown, _)| shown.window_id() == window)?;
+    titles(&roots).into_iter().nth(at)
+}
+
 /// Gives every window of a project its title, of a project that waits too (REL-3): after a project opens or
 /// closes, a namesake may come or go.
 pub(crate) fn retitle(cx: &mut App) {
@@ -79,6 +90,8 @@ pub(crate) fn retitle(cx: &mut App) {
         let _ = window.update(cx, |_, window, _| {
             if window.window_title() != title {
                 window.set_window_title(&title);
+                // The button of the project in the title bar shows it too (UI-9).
+                window.refresh();
             }
         });
     }

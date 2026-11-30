@@ -981,7 +981,10 @@ fn record_place(here: WindowId, window: &Window, cx: &App) {
         return;
     };
     let viewport = window.viewport_size();
-    let above = bounds.size.height - viewport.height;
+    // A window that draws its title bar shows its content under the title bar of the system too (UI-9): the
+    // place is kept without it, as before, and the frame stays from run to run (docs/decisions/0048).
+    let under_the_title = webcyclone_ui::title_bar::drawn_under_the_title_bar(cx);
+    let above = bounds.size.height - viewport.height + under_the_title;
     let mut session = session.borrow_mut();
     // The title above what a window shows: the same for every window of a project, taken from the first one
     // seen, which opens on its own before it becomes a tab (`tabs::gather`, `join_front_group`). Not from the
@@ -1025,7 +1028,10 @@ pub(crate) fn placed(
     };
     let (whole, free) = (display.bounds(), display.visible_bounds());
     let free = Bounds::new(free.origin - whole.origin, free.size);
-    options.window_bounds = Some(WindowBounds::Windowed(fit(place.bounds, free)));
+    // The window that draws its title bar opens that much higher (UI-9, `record_place`).
+    let mut bounds = place.bounds;
+    bounds.size.height += webcyclone_ui::title_bar::drawn_under_the_title_bar(cx);
+    options.window_bounds = Some(WindowBounds::Windowed(fit(bounds, free)));
     options.display_id = Some(display.id());
     options
 }

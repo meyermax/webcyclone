@@ -45,6 +45,8 @@ gpui-kit.workspace = true
 rust-i18n.workspace = true
 # The list of recent projects and the file of the projects that were open (UI-8, REL-3).
 toml.workspace = true
+# The two letters of a project in the badge of its button (UI-9): letters with their signs.
+unicode-segmentation.workspace = true
 webcyclone-builtin-lsp = { workspace = true, optional = true }
 webcyclone-builtin-project-tree = { workspace = true, optional = true }
 webcyclone-builtin-search = { workspace = true, optional = true }
