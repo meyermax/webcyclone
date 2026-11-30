@@ -27,5 +27,18 @@ interface icons {
     previous,
     next,
     close,
+    /// Starts something, such as a script.
+    run,
+    /// Ends what runs.
+    stop,
+    /// A branch of a version control system.
+    branch,
+    tag,
+    /// Changes put aside.
+    stash,
+    /// A package, such as one with a `package.json`.
+    %package,
+    /// A script, such as one of `package.json`.
+    script,
   }
 }

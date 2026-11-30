@@ -9,14 +9,15 @@ use webcyclone_core::api::{
     themes::{Appearance, Color, ColorRole, Theme, ThemeColor},
     values::Value,
 };
-use webcyclone_ui::{SELECT_THEME, THEME_SETTING};
+use webcyclone_ui::{SELECT_THEME, THEME_SETTING, ThemeRoles};
 
 use crate::harness::{self, Shell};
 
 const DARK: &str = "sample.dark";
 const LIGHT: &str = "sample.light";
 
-const ROLES: [ColorRole; 27] = [
+/// The roles that gpui-kit has a place for.
+const ROLES: [ColorRole; 28] = [
     ColorRole::Background,
     ColorRole::Foreground,
     ColorRole::MutedForeground,
@@ -44,6 +45,7 @@ const ROLES: [ColorRole; 27] = [
     ColorRole::Warning,
     ColorRole::Success,
     ColorRole::Info,
+    ColorRole::MutedBackground,
 ];
 
 fn theme(id: &str, appearance: Appearance, colors: &[(ColorRole, Color)]) -> Theme {
@@ -288,6 +290,7 @@ fn ui5_every_role_has_colors_of_its_own(cx: &mut TestAppContext) {
         ("warning", ColorRole::Warning),
         ("success", ColorRole::Success),
         ("info", ColorRole::Info),
+        ("muted", ColorRole::MutedBackground),
     ] {
         assert_eq!(owners.get(field), Some(&role), "{field}");
     }
@@ -306,4 +309,90 @@ fn ui5_the_plugin_of_the_interface_registers_the_setting_and_the_command(cx: &mu
     assert!(command.value.parameters[0].required);
     let title = shell.registry.text("ui", &command.value.title_key, "en");
     assert_eq!(title, "Select Theme");
+}
+
+fn roles(cx: &mut TestAppContext) -> ThemeRoles {
+    cx.update(|cx| ThemeRoles::global(cx))
+}
+
+/// UI-5, GIT-1, GIT-6, RUN-1: the roles that gpui-kit has no place for are seen by what draws the files,
+/// the graph and the terminal; a theme without them gets the colors of its own other roles where the
+/// contract says so, and the ones of the core for its appearance otherwise (`themes.wit`).
+#[gpui_kit::test]
+fn ui5_the_roles_of_stage_3_have_their_colors_or_the_ones_they_fall_back_to(
+    cx: &mut TestAppContext,
+) {
+    let added = Color::rgb(0x11aa22);
+    let lane = Color::rgb(0x2233cc);
+    let behind = Color::rgb(0x050607);
+    let red = Color::rgb(0xee1122);
+    let colors = [
+        (ColorRole::Background, Color::rgb(0x102030)),
+        (ColorRole::VcsAdded, added),
+        (ColorRole::Graph3, lane),
+        (ColorRole::TerminalBackground, behind),
+        (ColorRole::AnsiRed, red),
+    ];
+    let shell = open(vec![theme(DARK, Appearance::Dark, &colors)], cx);
+    let standard = roles(cx);
+    select(&shell, DARK, cx).unwrap();
+    let applied = kit(cx);
+    let roles = self::roles(cx);
+    let kit = &applied;
+    assert_eq!(hex(roles.vcs.added), "11aa22ff");
+    assert_eq!(
+        roles.vcs.modified, kit.info,
+        "vcs-modified falls back to info"
+    );
+    assert_eq!(
+        roles.vcs.deleted, kit.muted_foreground,
+        "vcs-deleted falls back to muted_foreground"
+    );
+    assert_eq!(
+        roles.vcs.renamed, kit.info,
+        "vcs-renamed falls back to info"
+    );
+    assert_eq!(
+        roles.vcs.untracked, kit.danger,
+        "vcs-untracked falls back to danger"
+    );
+    assert_eq!(
+        roles.vcs.ignored, kit.warning,
+        "vcs-ignored falls back to warning"
+    );
+    assert_eq!(
+        roles.vcs.conflicted, kit.danger,
+        "vcs-conflicted falls back to danger"
+    );
+    assert_eq!(hex(roles.graph[2]), "2233ccff");
+    assert_ne!(roles.graph[0], roles.graph[2]);
+    assert_ne!(
+        roles.graph[0], standard.graph[0],
+        "the core has other lanes for a dark theme"
+    );
+    assert_eq!(hex(roles.terminal.background), "050607ff");
+    assert_eq!(
+        hex(kit.background),
+        "102030ff",
+        "the terminal has its own background"
+    );
+    assert_eq!(
+        roles.terminal.foreground, kit.foreground,
+        "terminal-foreground falls back to foreground"
+    );
+    assert_eq!(
+        roles.terminal.cursor, kit.caret,
+        "terminal-cursor falls back to caret"
+    );
+    assert_eq!(
+        roles.terminal.selection, kit.selection,
+        "terminal-selection falls back to selection"
+    );
+    assert_eq!(hex(roles.terminal.ansi[1]), "ee1122ff");
+    assert_ne!(roles.terminal.ansi[9], roles.terminal.ansi[1]);
+
+    // Nothing of the theme stays with the standard look.
+    select(&shell, "", cx).unwrap();
+    assert_eq!(self::roles(cx), standard);
+    assert_eq!(standard.vcs.added, self::kit(cx).success);
 }

@@ -85,10 +85,19 @@ pub enum ErrorCode {
     DocumentsBusy,
     TrustUnreadableFile,
     TrustUnwritableFile,
+    ContributionOnlyOne,
+    ToolWindowsInvalidKeyContext,
+    VcsInvalidProvider,
+    DialogsInvalidPrompt,
+    TerminalsNoProvider,
+    TerminalsUntrusted,
+    ProcessesNotATerminal,
+    SystemUnsupportedUrl,
+    SystemCannotOpen,
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 80] = [
+    pub const ALL: [Self; 89] = [
         Self::PluginInvalidId,
         Self::PluginInvalidVersion,
         Self::PluginIncompatibleApi,
@@ -169,6 +178,15 @@ impl ErrorCode {
         Self::DocumentsBusy,
         Self::TrustUnreadableFile,
         Self::TrustUnwritableFile,
+        Self::ContributionOnlyOne,
+        Self::ToolWindowsInvalidKeyContext,
+        Self::VcsInvalidProvider,
+        Self::DialogsInvalidPrompt,
+        Self::TerminalsNoProvider,
+        Self::TerminalsUntrusted,
+        Self::ProcessesNotATerminal,
+        Self::SystemUnsupportedUrl,
+        Self::SystemCannotOpen,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -253,6 +271,15 @@ impl ErrorCode {
             Self::DocumentsBusy => "documents.busy",
             Self::TrustUnreadableFile => "trust.unreadable-file",
             Self::TrustUnwritableFile => "trust.unwritable-file",
+            Self::ContributionOnlyOne => "contribution.only-one",
+            Self::ToolWindowsInvalidKeyContext => "tool-windows.invalid-key-context",
+            Self::VcsInvalidProvider => "vcs.invalid-provider",
+            Self::DialogsInvalidPrompt => "dialogs.invalid-prompt",
+            Self::TerminalsNoProvider => "terminals.no-provider",
+            Self::TerminalsUntrusted => "terminals.untrusted",
+            Self::ProcessesNotATerminal => "processes.not-a-terminal",
+            Self::SystemUnsupportedUrl => "system.unsupported-url",
+            Self::SystemCannotOpen => "system.cannot-open",
         }
     }
 

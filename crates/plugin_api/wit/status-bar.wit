@@ -1,6 +1,7 @@
 /// Extension point "status items": texts in the status bar (PL-9, UI-7).
 interface status-bar {
   use errors.{api-error};
+  use icons.{icon};
   use texts.{message};
 
   /// Nothing is shown until the plugin calls `update`.
@@ -22,8 +23,11 @@ interface status-bar {
     /// Shown when the pointer is over the item.
     tooltip: option<message>,
     level: status-level,
-    /// Run when the user presses the item.
+    /// Run when the user presses the item. A command that shows a list of choices above the item calls
+    /// `pick-lists.show` with the anchor `status-item`.
     command: option<string>,
+    /// Shown before the text.
+    icon: option<icon>,
   }
 
   enum status-level {

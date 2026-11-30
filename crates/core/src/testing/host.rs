@@ -26,7 +26,8 @@ use crate::{
     project_paths::ProjectPaths,
     registry::Registry,
     runtime::Runtime,
-    services::CoreServices,
+    services::{CoreServices, NotConnected},
+    system::SystemService,
     trust::ProjectTrust,
 };
 
@@ -112,7 +113,23 @@ impl TestHost {
             background: Arc::new(self.services.background.clone()),
             processes: Arc::new(self.processes.clone()),
             downloads: Arc::new(self.downloads.clone()),
+            // The services of stage 3 come with the steps that make them (docs/decisions/0051).
+            native_views: Arc::new(NotConnected),
+            vcs: Arc::new(NotConnected),
+            pick_lists: Arc::new(NotConnected),
+            dialogs: Arc::new(NotConnected),
+            terminals: Arc::new(NotConnected),
+            system: Arc::new(self.system()),
         }
+    }
+
+    /// Opens no link: writes it down, `open-url https://…`.
+    fn system(&self) -> SystemService {
+        let log = self.log.clone();
+        SystemService::with_opener(move |url| {
+            log.lock().unwrap().push(format!("open-url {url}"));
+            Ok(())
+        })
     }
 
     /// Registers a plugin the way the application registers the built-in ones.

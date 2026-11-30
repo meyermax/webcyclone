@@ -6,6 +6,10 @@ interface menus {
     ///
     /// In the menu of a tool window a command that has the parameter `element` of the kind `text` gets the
     /// id of the node or the list item that the menu was opened for. No other parameter may be required.
+    ///
+    /// The same command run otherwise while the focus is in the tool window, by its keys, by a button of
+    /// the window (`tool-window.actions`) or from Find Action, gets the selected node or list item; without
+    /// one it gets no `element`. So the parameter is not required.
     command: string,
     menu: menu,
     /// Items of one group are together; the groups with smaller numbers come first. The ones of the core

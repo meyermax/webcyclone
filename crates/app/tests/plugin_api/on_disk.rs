@@ -19,7 +19,7 @@ use gpui_kit::{
 };
 use tempfile::TempDir;
 use webcyclone_core::{
-    Calls, CoreServices, KeymapStore, LocalProject, NotificationStore, ProjectTrust,
+    Calls, CoreServices, KeymapStore, LocalProject, NotConnected, NotificationStore, ProjectTrust,
     ProjectWatcher, Registry, SettingsFiles, SettingsLayer, SettingsStore, StatusItems, TrustLevel,
     api::{
         BoxFuture, Handlers, Host, Plugin,
@@ -154,6 +154,12 @@ impl OnDisk {
             background: Arc::new(services.background.clone()),
             processes: Arc::new(processes.clone()),
             downloads: Arc::new(MemoryDownloads::new(registry.clone())),
+            native_views: Arc::new(NotConnected),
+            vcs: Arc::new(NotConnected),
+            pick_lists: Arc::new(NotConnected),
+            dialogs: Arc::new(NotConnected),
+            terminals: Arc::new(NotConnected),
+            system: Arc::new(NotConnected),
         };
         registry
             .register(language::plugin(host), TrustLevel::BuiltIn)

@@ -1,0 +1,140 @@
+/// Extension point "version control": what the core shows of a version control system, such as git. The
+/// colors of the files in the trees and on the tabs, the marks of the changes on the margin of the editor
+/// with the panel of a change and its revert, the annotations of the lines: the core keeps the data, works
+/// out the rest and draws it, so typing never waits for the provider (AR-4). The provider gives the data
+/// seldom: when a file is opened and when the state of the repository changes.
+///
+/// Built-in plugins only, and one provider in a registry (`contribution.only-one`): one repository for a
+/// project.
+interface vcs {
+  use errors.{api-error};
+  use text.{range};
+
+  record vcs-provider {
+    id: string,
+    /// Run when the user clicks the annotation of a line: a command of the plugin with the parameters
+    /// `path` and `revision`, both of the kind `text`, and no other required one (`vcs.invalid-provider`).
+    /// It gets the file and the `annotation.revision` of the line. Absent: the click does nothing.
+    annotation-command: option<string>,
+    /// "Show Diff" of the panel of a change on the margin: a command of the plugin with the parameters
+    /// `path` of the kind `text` and `line` of the kind `integer`, the line of the document where the
+    /// change is, and no other required one (`vcs.invalid-provider`). Absent: the panel has no such button.
+    diff-command: option<string>,
+    /// What in the watched directories (`watch`) the core does not tell the provider about: the paths
+    /// that change in bulk without changing the state, such as the objects and the journals of git, and
+    /// the files that are there only while a program writes, such as `*.lock`. A pattern is a path
+    /// relative to the directory, `/` between the names:
+    ///
+    /// - `name/`: the directory and everything in it, such as `objects/`;
+    /// - `*.lock`: every file or directory whose name ends with `.lock`, in any directory;
+    /// - `logs/refs/stash`: the file or the directory with this path, and everything in it;
+    /// - `!` before a pattern takes back what an earlier one covers: `!objects/info/commit-graph`.
+    ///
+    /// The last pattern that covers a path decides. `*` is only at the start; no `.`, `..` or empty
+    /// names (`vcs.invalid-provider`).
+    ignored: list<string>,
+  }
+
+  /// What happened to a file, as one color: the one of the theme role `vcs-<state>`.
+  enum file-state {
+    /// New in the repository.
+    added,
+    modified,
+    /// Gone from the disk, still in the repository.
+    deleted,
+    /// Moved here from another path, maybe changed too.
+    renamed,
+    /// Not in the repository and not ignored.
+    untracked,
+    /// The repository ignores it.
+    ignored,
+    /// A merge left it with conflicts.
+    conflicted,
+  }
+
+  record file-status {
+    /// See `documents`. A directory has a status when the system has one for it as a whole, such as an
+    /// ignored `node_modules`: what is in it has the same unless it is listed with a status of its own.
+    path: string,
+    state: file-state,
+  }
+
+  /// What a file was before its changes: what the marks on the margin are against.
+  record file-base {
+    /// The bytes of the file as the repository has it, in the form of the working tree: with the line
+    /// breaks and the filters of the repository, as `git cat-file --filters` gives them. The core reads
+    /// them with the encoding of the document. Empty for a file that is new: every line is added.
+    content: list<u8>,
+    /// What the user reads about the base, such as a short commit id; data, shown as it is.
+    revision: string,
+  }
+
+  /// Who last changed some lines of a file.
+  record annotation {
+    /// Whole lines of the text of the `file-base`: from the start of the first one to the start of the
+    /// line after the last one. The core moves them to the lines of the document by the changes it has;
+    /// a line that was changed since has no annotation.
+    lines: range,
+    /// The id of the revision, for `annotation-command`.
+    revision: string,
+    /// Data, shown as they are.
+    author: string,
+    /// When the revision was made: seconds since 1970-01-01 UTC. The core writes the date.
+    time: s64,
+    /// The first line of its message, for the tooltip.
+    summary: string,
+  }
+
+  /// What changed in the watched directories, see `vcs-handler.event`. Changes are joined while the
+  /// plugin handles an earlier event and for 50 ms after the first one, as `project-event` joins them.
+  variant vcs-event {
+    /// One entry for each directory where something changed.
+    changed(list<directory-change>),
+    /// Too much changed to list it, or some events did not reach the plugin: look again at everything in
+    /// these directories, as `watch` named them. Empty means all of them.
+    rescan(list<string>),
+  }
+
+  record directory-change {
+    /// As `watch` named it.
+    directory: string,
+    /// Relative to the directory, `/` between the names: `HEAD`, `refs/heads/main`. Created, changed and
+    /// deleted alike; the plugin looks at what is there now.
+    paths: list<string>,
+  }
+
+  /// Replaces the statuses of all files: the ones not listed have none. `provider` is the id of the
+  /// contribution. Usually tens of files, all of them in the worst case. Returns at once.
+  set-statuses: func(provider: string, statuses: list<file-status>) -> result<_, api-error>;
+
+  /// Says that the bases of these files changed, after a commit, a switch of the branch, a stash: the
+  /// core asks `base` and `annotations` again for the ones it shows. Absent means every file. Returns at
+  /// once.
+  bases-changed: func(provider: string, paths: option<list<string>>) -> result<_, api-error>;
+
+  /// The directories the core watches for the provider, such as the directory of git and the common one
+  /// of a `git worktree`; they may be outside of the project. Replaces the ones named before; empty means
+  /// none. A path is absolute, as the system writes it, or one of the project, see `documents`; a
+  /// directory that does not exist (yet) is watched when it is there. Returns at once.
+  ///
+  /// The core tells `vcs-handler.event` what changed in them, whoever changed it, the provider too. It
+  /// is the only way to hear of the directory `.git` of the project: `project-handler` is never told.
+  watch: func(provider: string, directories: list<string>) -> result<_, api-error>;
+}
+
+/// What a plugin with a `vcs-provider` implements.
+interface vcs-handler {
+  use errors.{api-error};
+  use vcs.{annotation, file-base, vcs-event};
+
+  /// The base of a file of the project; absent when there are no marks for it: not in the repository,
+  /// ignored, binary. The limit is 5 s.
+  base: async func(provider: string, path: string) -> result<option<file-base>, api-error>;
+
+  /// Who last changed each line of the base of a file, for the column of annotations. The core asks when
+  /// the user wants the column. The limit is 30 s.
+  annotations: async func(provider: string, path: string) -> result<list<annotation>, api-error>;
+
+  /// Event: something changed in the watched directories. The limit is 50 ms.
+  event: async func(provider: string, event: vcs-event) -> result<_, api-error>;
+}

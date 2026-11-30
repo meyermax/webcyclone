@@ -16,6 +16,17 @@ mod tests;
 
 pub(crate) use overlap::can_hold;
 
+/// The context keys that the interface sets (`keymap.wit`). A tool window that a plugin draws names a key
+/// of its own, never one of these (`tool-windows.native-content.key-context`).
+pub(crate) const CORE_CONTEXT_KEYS: [&str; 6] = [
+    "main-window",
+    "editor",
+    "editor-language",
+    "tool-window",
+    "tool-window-content",
+    "view",
+];
+
 /// The state of the interface that conditions ask about: what is focused and around it.
 ///
 /// The interface sets the keys, the core does not know their names. A key has at most one value at

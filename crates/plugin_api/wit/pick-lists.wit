@@ -1,0 +1,66 @@
+/// Extension point "pick lists": a short list of choices with a field to filter it, such as the branches
+/// of the repository. The plugin gives the items when the list is shown; the core draws the list, filters
+/// it by what the user types and runs the command of the chosen item (AR-5).
+///
+/// Built-in plugins only in 0.3; whether third-party plugins get it is decided by the plan of stage 4.
+interface pick-lists {
+  use errors.{api-error};
+  use icons.{icon};
+  use search.{command-target};
+  use texts.{message};
+
+  record pick-list {
+    id: string,
+    /// Key of the title in the string resources: a list in the middle of the window shows it, a screen
+    /// reader says it.
+    title-key: string,
+    /// Key of the text in the empty field.
+    placeholder-key: option<string>,
+  }
+
+  record pick-item {
+    label: pick-label,
+    /// Shown after the label, such as the upstream of a branch; data, shown as it is.
+    detail: option<string>,
+    icon: option<icon>,
+    /// Key of the title of the group of the item in the string resources, such as "Local" and "Remote".
+    /// The items of a group are together, the groups in the order of their first items.
+    group-key: option<string>,
+    /// Shown above the others whatever the user types, such as "New Branch…".
+    pinned: bool,
+    /// Run when the user chooses the item; the list is closed then. The command may show another list,
+    /// such as the actions of a branch.
+    command: command-target,
+  }
+
+  /// What an item says.
+  variant pick-label {
+    /// An action: a text of the string resources of the plugin.
+    message(message),
+    /// Data shown as it is, such as the name of a branch. Of more than 500 UTF-16 code units a part is
+    /// shown.
+    data(string),
+  }
+
+  /// Where the list is shown.
+  variant pick-anchor {
+    /// In the middle of the window at the top, as Search Everywhere.
+    center,
+    /// Above a status item of the plugin, the payload is its id; in the middle while it is not shown.
+    status-item(string),
+  }
+
+  /// Shows the list and returns at once; the core asks `pick-list-handler.items` for its items with
+  /// `context`, such as the branch whose actions the list offers. Whatever was shown before closes. When
+  /// the user closes the list, nothing is run.
+  show: func(%list: string, context: option<string>, anchor: pick-anchor) -> result<_, api-error>;
+}
+
+/// What a plugin with a `pick-list` implements.
+interface pick-list-handler {
+  use errors.{api-error};
+  use pick-lists.{pick-item};
+
+  /// The items of a list in the order they are shown. The limit is 5 s.
+  items: async func(%list: string, context: option<string>) -> result<list<pick-item>, api-error>;
+}

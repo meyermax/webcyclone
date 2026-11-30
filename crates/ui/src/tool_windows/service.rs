@@ -59,6 +59,14 @@ impl Service {
 impl ToolWindows for Service {
     fn refresh(&self, window: String, parent: Option<String>) -> Result<(), ApiError> {
         let entry = self.window(&window)?;
+        if let ContentKind::Native(_) = entry.value.content {
+            return Err(ErrorCode::ToolWindowsWrongContent.error(
+                format!("plugin {}, tool window {window}", entry.plugin),
+                "the plugin draws the window itself: there is no content to ask for",
+                "a window whose content is Tree, List or Text",
+                "update the view of the window instead",
+            ));
+        }
         if parent.is_some() && entry.value.content != ContentKind::Tree {
             return Err(ErrorCode::ToolWindowsWrongContent.error(
                 format!("plugin {}, tool window {window}", entry.plugin),
@@ -85,12 +93,17 @@ impl ToolWindows for Service {
 
     fn select(&self, window: String, node: String) -> Result<(), ApiError> {
         let entry = self.window(&window)?;
-        if entry.value.content == ContentKind::Text {
+        let content = match entry.value.content {
+            ContentKind::Tree | ContentKind::List => None,
+            ContentKind::Text => Some("Text"),
+            ContentKind::Native(_) => Some("Native"),
+        };
+        if let Some(content) = content {
             return Err(ErrorCode::ToolWindowsWrongContent.error(
                 format!("plugin {}, tool window {window}", entry.plugin),
-                "the content of the window is Text",
+                format!("the content of the window is {content}"),
                 "a window whose content is Tree or List",
-                "select nothing in a window of text",
+                "select nothing in a window without nodes",
             ));
         }
         self.request(|pending| {

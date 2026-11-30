@@ -52,6 +52,7 @@ pub fn plugin(sample: Arc<Sample>) -> Plugin {
         toggle_command: TOGGLE.into(),
         content,
         open_at_start: true,
+        actions: Vec::new(),
     };
     let color = |role, rgb| ThemeColor {
         role,
@@ -81,7 +82,7 @@ pub fn plugin(sample: Arc<Sample>) -> Plugin {
             id: "sample".into(),
             name_key: "plugin.name".into(),
             version: "0.1.0".into(),
-            api_version: "0.2.0".into(),
+            api_version: "0.3.0".into(),
             contributions: vec![
                 window(
                     FILES,
@@ -176,10 +177,8 @@ impl ToolWindowHandler for Sample {
     }
 
     fn list_items(&self, _window: String) -> BoxFuture<'_, Result<Vec<ListItem>, ApiError>> {
-        let items = ["build", "lint", "test", "start"].map(|task| ListItem {
-            id: task.into(),
-            label: format!("npm run {task}"),
-        });
+        let items = ["build", "lint", "test", "start"]
+            .map(|task| ListItem::new(task, format!("npm run {task}")));
         Box::pin(std::future::ready(Ok(items.into())))
     }
 

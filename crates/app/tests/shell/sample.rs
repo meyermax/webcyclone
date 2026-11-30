@@ -39,6 +39,7 @@ pub fn tool_window(id: &str, location: Location, content: ContentKind) -> ToolWi
         toggle_command: TOGGLE.into(),
         content,
         open_at_start: true,
+        actions: Vec::new(),
     }
 }
 
@@ -176,7 +177,7 @@ pub fn plugin(sample: Arc<Sample>, mut contributions: Vec<Contribution>) -> Plug
             id: "sample".into(),
             name_key: "plugin.name".into(),
             version: "0.1.0".into(),
-            api_version: "0.2.0".into(),
+            api_version: "0.3.0".into(),
             contributions,
             strings: vec![StringResource {
                 locale: "en".into(),
@@ -234,10 +235,9 @@ impl ToolWindowHandler for Sample {
         Box::pin(async move {
             self.log("list".to_owned());
             let items = self.answer(window, TOP).give().await?;
-            let items = items.into_iter().map(|id| ListItem {
-                label: label(&id),
-                id,
-            });
+            let items = items
+                .into_iter()
+                .map(|id| ListItem::new(id.clone(), label(&id)));
             Ok(items.collect())
         })
     }

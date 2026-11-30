@@ -88,6 +88,8 @@ fn program_of(profile: &Profile) -> ProcessCommand {
         arguments: Vec::new(),
         directory: None,
         environment: Vec::new(),
+        argv0: None,
+        terminal: None,
     }
 }
 
@@ -99,6 +101,8 @@ fn sleeper() -> ProcessCommand {
         arguments: vec!["-c".into(), "cat; exec sleep 30".into()],
         directory: None,
         environment: Vec::new(),
+        argv0: None,
+        terminal: None,
     }
 }
 

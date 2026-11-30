@@ -5,7 +5,8 @@ interface themes {
     /// Key of the name in the string resources.
     name-key: string,
     appearance: appearance,
-    /// A role that is not listed keeps the color the core has for this appearance.
+    /// A role that is not listed keeps the color the core has for this appearance. For some roles it is
+    /// the color of another role of the same theme: the role says which.
     colors: list<theme-color>,
   }
 
@@ -63,5 +64,49 @@ interface themes {
     warning,
     success,
     info,
+    /// Behind what stands back, such as the folded lines of a difference.
+    muted-background,
+    /// The name of a file in a tree or on a tab by its state in the version control system (`vcs`).
+    /// Without them: `success`, `info`, `muted-foreground`, `info`, `error`, `warning`, `error`.
+    vcs-added,
+    vcs-modified,
+    vcs-deleted,
+    vcs-renamed,
+    vcs-untracked,
+    vcs-ignored,
+    vcs-conflicted,
+    /// The lines of the graph of the log, one for each branch, round, on `panel-background`.
+    graph1,
+    graph2,
+    graph3,
+    graph4,
+    graph5,
+    graph6,
+    graph7,
+    graph8,
+    /// The terminal. Its text and what is behind it; without them `foreground` and `background`.
+    terminal-foreground,
+    terminal-background,
+    /// Without it `caret`.
+    terminal-cursor,
+    /// Without it `selection`.
+    terminal-selection,
+    /// The 16 colors that programs name by number, 0 to 15.
+    ansi-black,
+    ansi-red,
+    ansi-green,
+    ansi-yellow,
+    ansi-blue,
+    ansi-magenta,
+    ansi-cyan,
+    ansi-white,
+    ansi-bright-black,
+    ansi-bright-red,
+    ansi-bright-green,
+    ansi-bright-yellow,
+    ansi-bright-blue,
+    ansi-bright-magenta,
+    ansi-bright-cyan,
+    ansi-bright-white,
   }
 }

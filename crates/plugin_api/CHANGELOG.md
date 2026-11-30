@@ -1,6 +1,47 @@
 # Журнал изменений API плагинов (PL-4)
 
-Версии — semver пакета `webcyclone:plugin` (`wit/world.wit`). До 1.0 младшая версия может ломать контракт; каждое такое изменение описано здесь вместе с шагами миграции. Плагин для 0.1 ядром 0.2 не регистрируется (`plugin.incompatible-api`). Причины решений: `docs/decisions/0021`.
+Версии — semver пакета `webcyclone:plugin` (`wit/world.wit`). До 1.0 младшая версия может ломать контракт; каждое такое изменение описано здесь вместе с шагами миграции. Плагин для 0.1 ядром 0.2 не регистрируется, плагин для 0.2 ядром 0.3 — тоже (`plugin.incompatible-api`). Причины решений: `docs/decisions/0021` (0.2), `docs/decisions/0051` (0.3). Как писать плагин: `GUIDE.md` рядом.
+
+## 0.3.0 — 2026-11-30
+
+Точки этапа 3: git, терминал, npm. Все новые точки — только для встроенных плагинов; открывать ли их сторонним, решает план этапа 4.
+
+### Ломает
+
+| Что | Как перейти |
+| --- | --- |
+| Версия API | `api_version: "0.3.0"` в манифесте. Плагин для 0.2 не регистрируется |
+| `tool-windows.content-kind` — вариант, а не перечисление: случай `native(native-content)` | `ContentKind::Tree`, `List`, `Text` — как было, `==` работает. `match` добавляет `ContentKind::Native(_)`; тип больше не `Copy` — сравнивать по ссылке или клонировать |
+| `tool-windows.tool-window`: поле `actions` | `actions: Vec::new()` — окно без кнопок |
+| `tool-windows.tree-node`: поля `busy` и `path` | `TreeNode::new` их заполняет; в литерале — `busy: false, path: None`. Узел файла или каталога называет его путь: `path: Some(id)` у дерева проекта, тогда ядро показывает его статус (GIT-1) |
+| `tool-windows.list-item`: поля `matches`, `detail`, `icon` | `ListItem::new(id, label)` |
+| `status-bar.status`: поле `icon` | `icon: None` |
+| `processes.process-command`: поля `argv0` и `terminal` | `ProcessCommand::new(program, arguments)` или `argv0: None, terminal: None` |
+| `processes.environment-variable.value` — `option<string>` | `EnvironmentVariable::set(name, value)`; `EnvironmentVariable::remove(name)` снимает переменную |
+| `processes`: функции `resize` и `foreground` | Плагину ничего. Реализация службы добавляет их |
+| `processes.kill`, конец вклада и выход приложения завершают группу процессов, а не один процесс | Плагину ничего: то, что запустила программа (`ssh` у `git`, сервер у сценария), уходит вместе с ней. Программа, которая сама ушла из группы (демон), остаётся |
+| `icons.action-icon`: семь случаев | `match` добавляет их или `_` |
+| `themes.color-role`: 36 ролей | `match` по ролям добавляет их. Тема без них получает цвета других своих ролей или ядра (`themes.wit`); встроенные темы дают цвета всем ролям |
+| `manifest.contribution`: пять случаев | `match` по вкладу добавляет их или `_` |
+| `Handlers` получил три поля: `vcs_handler`, `pick_list_handler`, `terminal_handler` | `..Handlers::default()` |
+| `Host` получил шесть служб: `native_views`, `vcs`, `pick_lists`, `dialogs`, `terminals`, `system` | Плагину ничего. Тест собирает `Host` через `core::testing::TestHost` или ставит `core::NotConnected` |
+| Ключ контекста `view`; у `tool-window-content` значение `native` | Плагину ничего; привязка с условием по ним — новая возможность |
+| Окно `tool-window-handler` для окна `native` не нужно; `refresh` и `select` такого окна — `tool-windows.wrong-content` | Плагину с одними нативными окнами обработчик окон не нужен |
+
+### Добавлено
+
+- **Нативные представления** (только встроенным, AR-5): случай `tool-windows.content-kind.native` с `native-content.key-context` — окно, которое берёт клавиши раньше привязок, кроме сочетаний с Cmd и привязок с его ключом (терминал: `terminal`); вклад `editor-view` и служба `native-views` (`open` по ключу с выводом вперёд имеющейся вкладки, `close`). Сам код представления — Rust, не WIT: крейт `webcyclone-view-api` (станция нативных представлений).
+- **Система контроля версий** (`vcs`, `vcs-handler`, вклад `vcs-provider`; один в реестре, только встроенным): статусы файлов снимком по путям (`set-statuses`), основа файла для отметок на поле (`vcs-handler.base`) и «основы изменились» (`bases-changed`), аннотации строк (`vcs-handler.annotations`), команды щелчка по аннотации и «Show Diff» (`annotation-command`, `diff-command`), слежение за каталогами системы, в том числе вне проекта (`watch`, `vcs-handler.event`), с шаблонами того, о чём не сообщать (`ignored`).
+- **Список выбора** (`pick-lists`, `pick-list-handler`, вклад `pick-list`; только встроенным в 0.3): группы, закреплённые действия, вызов с контекстом, показ по центру или над элементом строки состояния; выбор пункта — команда.
+- **Ввод строки** (`dialogs.ask-text`, вклад `text-prompt`; только встроенным в 0.3): ответ приходит командой с параметром `text`.
+- **Терминал для других плагинов** (`terminals`, `terminal-handler`, вклад `terminal-provider`; один в реестре, только встроенным): `run`, `wait`, `stop`, `ended`; без поставщика — `terminals.no-provider`, в недоверенном проекте — `terminals.untrusted`.
+- **Открыть ссылку** (`system.open-url`): только `http`, `https`, `mailto`.
+- **Процессы**: псевдотерминал (`terminal`, `argv0`, `resize`, `foreground`; сторону ядра делает шаг 9), снятие переменных окружения, завершение группы процессов.
+- **Декларативные окна**: кнопки в заголовке (`tool-window.actions`), «идёт» у узла (`tree-node.busy`), путь узла (`tree-node.path`), `matches`, `detail`, `icon` у строки списка; команда с параметром `element`, запущенная клавишей, кнопкой окна или из Find Action при фокусе в окне, получает выделенный узел.
+- `status-bar.status.icon`; значки действий `run`, `stop`, `branch`, `tag`, `stash`, `package`, `script`.
+- Роли темы: `muted-background`, статусы файлов `vcs-*`, линии графа `graph1`…`graph8`, терминал `terminal-*` и 16 цветов `ansi-*`.
+- Правило для встроенного плагина: блокирующая работа — на своих потоках, ожидание — у `await` (`world.wit`, `GUIDE.md`, «Блокирующая работа»).
+- Коды ошибок: `contribution.only-one`, `tool-windows.invalid-key-context`, `vcs.invalid-provider`, `dialogs.invalid-prompt`, `terminals.no-provider`, `terminals.untrusted`, `processes.not-a-terminal`, `system.unsupported-url`, `system.cannot-open`.
 
 ## 0.2.0 — 2026-11-25
 

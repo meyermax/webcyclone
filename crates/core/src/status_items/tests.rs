@@ -45,6 +45,7 @@ fn status(key: &str) -> Status {
         tooltip: None,
         level: StatusLevel::Normal,
         command: Some("a.restart".into()),
+        icon: None,
     }
 }
 

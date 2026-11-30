@@ -186,6 +186,7 @@ fn shown(text: Message, level: StatusLevel, command: Option<&str>) -> Status {
         tooltip: Some(Message::new("status.tooltip")),
         level,
         command: command.map(str::to_owned),
+        icon: None,
     }
 }
 

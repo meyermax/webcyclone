@@ -1,5 +1,5 @@
-//! A built-in plugin that contributes to every extension point: the example of
-//! `docs/plans/stage-1/api-guide.md`. A test checks that the code in the guide is the code here.
+//! A built-in plugin that contributes to the extension points of 0.1: an example of
+//! `crates/plugin_api/GUIDE.md`. A test checks that the code in the guide is the code here.
 //!
 //! Like a crate in `crates/builtin` it sees nothing but the plugin API (AR-3).
 
@@ -47,7 +47,7 @@ fn manifest() -> Manifest {
         id: "sample".into(),
         name_key: "plugin.name".into(),
         version: env!("CARGO_PKG_VERSION").into(),
-        api_version: "0.2.0".into(),
+        api_version: "0.3.0".into(),
         contributions: contributions(),
         strings: vec![StringResource {
             locale: "en".into(),
@@ -95,6 +95,7 @@ fn contributions() -> Vec<Contribution> {
             toggle_command: TOGGLE.into(),
             content: ContentKind::Tree,
             open_at_start: true,
+            actions: Vec::new(),
         }
         .into(),
         Theme {

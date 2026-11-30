@@ -3,6 +3,10 @@
 /// A process belongs to a contribution. When that is removed and when the application quits, the core
 /// closes the input of the process and 50 ms later kills it.
 ///
+/// A process leads a process group of its own, and the core ends the whole group: what the program started
+/// does not outlive it, such as the `ssh` of a `git` that is killed. A program that leaves its group on
+/// purpose, such as a daemon, does.
+///
 /// PL-14: the list of commands the plugin may run goes to the contribution (stage 4).
 interface processes {
   use errors.{api-error};
@@ -18,13 +22,39 @@ interface processes {
     arguments: list<string>,
     /// Absent means `project.root`.
     directory: option<string>,
-    /// Added to the environment of the application.
+    /// Changes of the environment of the application, in this order.
     environment: list<environment-variable>,
+    /// What the program gets as the first word of its command line instead of its path, such as `-zsh` for
+    /// a login shell.
+    argv0: option<string>,
+    /// Present: the process gets a pseudoterminal of this size for its input and both of its outputs, and
+    /// is the leader of a session of its own with the pseudoterminal as the controlling terminal: a shell,
+    /// a program that draws on the screen. `read` gives `standard` only, the outputs mixed as on a screen;
+    /// `write` is typing. `kill` and the end of the contribution send the group of the session `SIGHUP`,
+    /// and 500 ms later `SIGKILL`.
+    terminal: option<terminal-size>,
   }
 
   record environment-variable {
     name: string,
-    value: string,
+    /// Absent removes the variable, such as a `GIT_DIR` that the application was started with.
+    value: option<string>,
+  }
+
+  /// The size of a pseudoterminal in cells.
+  record terminal-size {
+    columns: u16,
+    rows: u16,
+  }
+
+  /// Who has the pseudoterminal of a process now.
+  record foreground-group {
+    /// The name of the program that leads the process group in the foreground: `zsh`, `npm`, `vim`.
+    program: string,
+    /// Its current directory, absolute, as the system writes it; absent when the system does not say.
+    directory: option<string>,
+    /// The group is the one of the process itself: a shell waits for a command.
+    leader: bool,
   }
 
   variant process-output {
@@ -48,7 +78,8 @@ interface processes {
   /// are waiting there, nothing is added (`processes.queue-full`): the process does not read.
   write: func(process: u32, data: list<u8>) -> result<_, api-error>;
 
-  /// Closes the input of the process when what is in the queue is written.
+  /// Closes the input of the process when what is in the queue is written. For a pseudoterminal: when
+  /// the program reads, it gets the end of its input.
   close-input: func(process: u32) -> result<_, api-error>;
 
   /// The next part of what the process writes, in order for each of the two outputs. Waits until there
@@ -56,8 +87,17 @@ interface processes {
   /// that is dropped loses nothing. After `exited` there is nothing to read (`processes.ended`).
   read: async func(process: u32) -> result<process-output, api-error>;
 
-  /// Ends the process by force. Returns at once; `read` gives `exited` when it is gone. The rest of the
-  /// output need not be read: the core forgets the process when it is gone. Does nothing to a process
-  /// that has ended.
+  /// Ends the process and its group by force. Returns at once; `read` gives `exited` when it is gone.
+  /// The rest of the output need not be read: the core forgets the process when it is gone. Does nothing
+  /// to a process that has ended.
   kill: func(process: u32) -> result<_, api-error>;
+
+  /// Changes the size of the pseudoterminal of the process; the program is told (`SIGWINCH`). Only a
+  /// process with a `terminal` has one (`processes.not-a-terminal`). Returns at once.
+  resize: func(process: u32, size: terminal-size) -> result<_, api-error>;
+
+  /// What runs in the foreground of the pseudoterminal of the process; absent when nothing does, such as
+  /// after its end. Answers at once from the system. Only a process with a `terminal` has one
+  /// (`processes.not-a-terminal`).
+  foreground: func(process: u32) -> result<option<foreground-group>, api-error>;
 }

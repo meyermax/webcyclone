@@ -7,7 +7,8 @@ use crate::api::{
     background::BackgroundTask,
     background_handler::BackgroundHandler,
     command_handler::CommandHandler,
-    commands::{Argument, Command},
+    commands::{Argument, Command, Parameter},
+    dialogs::TextPrompt,
     document_handler::DocumentHandler,
     documents::{Document, DocumentChange, DocumentEdits, DocumentEvent},
     downloads::{Download, DownloadContent},
@@ -21,21 +22,28 @@ use crate::api::{
     },
     manifest::{Contribution, Manifest, StringResource},
     menus::{Menu, MenuItem},
+    native_views::EditorView,
     notifications::{Notification, NotificationAction},
-    processes::Process,
+    pick_list_handler::PickListHandler,
+    pick_lists::{PickItem, PickLabel, PickList},
+    processes::{Process, ProcessCommand},
     project::ProjectEvent,
     project_handler::ProjectHandler,
-    search::{SearchKind, SearchQuery, SearchSource},
+    search::{CommandTarget, SearchKind, SearchQuery, SearchSource},
     search_handler::SearchHandler,
     settings::Setting,
     settings_handler::SettingsHandler,
     status_bar::{Side, StatusItem},
+    terminal_handler::TerminalHandler,
+    terminals::TerminalProvider,
     text::{Position, Range, Span, TextEdit},
     texts::Message,
     themes::{Appearance, Theme},
     tool_window_handler::ToolWindowHandler,
     tool_windows::{self, ContentKind, ListItem, ToolWindow, ToolWindowEvent, TreeNode},
-    values::Value,
+    values::{Value, ValueKind},
+    vcs::{Annotation, FileBase, VcsEvent, VcsProvider},
+    vcs_handler::VcsHandler,
 };
 
 /// A plugin with the text `title` and without handlers.
@@ -96,6 +104,7 @@ pub fn tool_window(id: &str, content: ContentKind) -> ToolWindow {
         toggle_command: format!("{}.command", plugin_of(id)),
         content,
         open_at_start: true,
+        actions: Vec::new(),
     }
 }
 
@@ -185,6 +194,56 @@ pub fn download(id: &str) -> Download {
     }
 }
 
+pub fn editor_view(id: &str) -> EditorView {
+    EditorView { id: id.into() }
+}
+
+/// Without commands and patterns.
+pub fn vcs_provider(id: &str) -> VcsProvider {
+    VcsProvider {
+        id: id.into(),
+        annotation_command: None,
+        diff_command: None,
+        ignored: Vec::new(),
+    }
+}
+
+pub fn pick_list(id: &str) -> PickList {
+    PickList {
+        id: id.into(),
+        title_key: "title".into(),
+        placeholder_key: Some("title".into()),
+    }
+}
+
+/// The command it names: [`text_command`].
+pub fn text_prompt(id: &str, command: &str) -> TextPrompt {
+    TextPrompt {
+        id: id.into(),
+        title_key: "title".into(),
+        placeholder_key: None,
+        command: command.into(),
+    }
+}
+
+/// A command with the parameters `names`, required or not, of the kind `text`: what a text prompt or a
+/// provider of version control names.
+pub fn text_command(id: &str, names: &[(&str, bool)]) -> Command {
+    let parameters = names.iter().map(|(name, required)| Parameter {
+        name: (*name).into(),
+        kind: ValueKind::Text,
+        required: *required,
+    });
+    Command {
+        parameters: parameters.collect(),
+        ..command(id)
+    }
+}
+
+pub fn terminal_provider(id: &str) -> TerminalProvider {
+    TerminalProvider { id: id.into() }
+}
+
 /// Handlers that do the same for every call.
 pub struct Handler<F>(F);
 
@@ -203,7 +262,10 @@ where
         project_handler: Some(handler.clone()),
         language_handler: Some(handler.clone()),
         search_handler: Some(handler.clone()),
-        background_handler: Some(handler),
+        background_handler: Some(handler.clone()),
+        vcs_handler: Some(handler.clone()),
+        pick_list_handler: Some(handler.clone()),
+        terminal_handler: Some(handler),
     }
 }
 
@@ -264,10 +326,7 @@ where
         let handled = (self.0)(format!("items {window}"));
         Box::pin(async move {
             handled.await?;
-            Ok(vec![ListItem {
-                id: "item".into(),
-                label: "Item".into(),
-            }])
+            Ok(vec![ListItem::new("item", "Item")])
         })
     }
 
@@ -366,6 +425,112 @@ where
 {
     fn run(&self, task: String) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin((self.0)(format!("background {task}")))
+    }
+}
+
+/// `base a.git src/a.ts`; the base is `base of <path>`, the annotations are none.
+impl<F, R> VcsHandler for Handler<F>
+where
+    F: Fn(String) -> R + Send + Sync + 'static,
+    R: Future<Output = Result<(), ApiError>> + Send + 'static,
+{
+    fn base(
+        &self,
+        provider: String,
+        path: String,
+    ) -> BoxFuture<'_, Result<Option<FileBase>, ApiError>> {
+        let handled = (self.0)(format!("base {provider} {path}"));
+        Box::pin(async move {
+            handled.await?;
+            Ok(Some(FileBase {
+                content: format!("base of {path}").into_bytes(),
+                revision: provider,
+            }))
+        })
+    }
+
+    fn annotations(
+        &self,
+        provider: String,
+        path: String,
+    ) -> BoxFuture<'_, Result<Vec<Annotation>, ApiError>> {
+        let handled = (self.0)(format!("annotations {provider} {path}"));
+        Box::pin(async move {
+            handled.await?;
+            Ok(Vec::new())
+        })
+    }
+
+    /// `vcs a.git changed /p/.git:HEAD,index`, `vcs a.git rescan`.
+    fn event(&self, provider: String, event: VcsEvent) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin((self.0)(match event {
+            VcsEvent::Changed(changes) => {
+                let changes = changes
+                    .into_iter()
+                    .map(|change| format!(" {}:{}", change.directory, change.paths.join(",")));
+                format!("vcs {provider} changed{}", changes.collect::<String>())
+            }
+            VcsEvent::Rescan(directories) => {
+                let directories = directories
+                    .into_iter()
+                    .map(|directory| format!(" {directory}"));
+                format!("vcs {provider} rescan{}", directories.collect::<String>())
+            }
+        }))
+    }
+}
+
+/// `items a.branches main`: one item that runs `<list>.choose`.
+impl<F, R> PickListHandler for Handler<F>
+where
+    F: Fn(String) -> R + Send + Sync + 'static,
+    R: Future<Output = Result<(), ApiError>> + Send + 'static,
+{
+    fn items(
+        &self,
+        list: String,
+        context: Option<String>,
+    ) -> BoxFuture<'_, Result<Vec<PickItem>, ApiError>> {
+        let context = context.map_or(String::new(), |context| format!(" {context}"));
+        let handled = (self.0)(format!("items {list}{context}"));
+        Box::pin(async move {
+            handled.await?;
+            Ok(vec![PickItem {
+                label: PickLabel::Data("Item".into()),
+                detail: None,
+                icon: None,
+                group_key: None,
+                pinned: false,
+                command: CommandTarget {
+                    command: format!("{list}.choose"),
+                    arguments: Vec::new(),
+                },
+            }])
+        })
+    }
+}
+
+/// `terminal a.terminal run 1 build npm`, `terminal a.terminal stop 1`.
+impl<F, R> TerminalHandler for Handler<F>
+where
+    F: Fn(String) -> R + Send + Sync + 'static,
+    R: Future<Output = Result<(), ApiError>> + Send + 'static,
+{
+    fn run(
+        &self,
+        provider: String,
+        run: u32,
+        title: String,
+        command: ProcessCommand,
+    ) -> BoxFuture<'_, Result<(), ApiError>> {
+        let program = command.program;
+        Box::pin((self.0)(format!(
+            "terminal {provider} run {run} {title} {program}"
+        )))
+    }
+
+    fn stop(&self, provider: String, run: u32) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin((self.0)(format!("terminal {provider} stop {run}")))
     }
 }
 

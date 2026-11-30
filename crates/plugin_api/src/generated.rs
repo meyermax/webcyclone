@@ -41,7 +41,9 @@
 //! - Handlers do not block their threads. The ones of a plugin may take two threads at the same time,
 //!   or one on a machine with one or two processors; a handler that waits at an `await` takes none.
 //!   A call whose handler cannot be started within 5 s ends with an error without being started, and
-//!   while the handler of an event does not return, so do the events after it.
+//!   while the handler of an event does not return, so do the events after it. A built-in plugin does
+//!   work that blocks, such as a library that reads a repository, on threads of its own and waits for it at
+//!   an `await`; the conditions are in the guide, `crates/plugin_api/GUIDE.md`.
 //! - After a plugin is removed none of its handlers is started: calls that have not begun end with an
 //!   error.
 //! - Permissions (PL-14) are checked where a call of a third-party plugin enters the host, before
@@ -51,7 +53,7 @@
 //! how to migrate is in `crates/plugin_api/CHANGELOG.md`.
 
 /// Version of the API (PL-4).
-pub const VERSION: &str = "0.2.0";
+pub const VERSION: &str = "0.3.0";
 
 /// Extension point "background tasks": work that takes longer than a command may and that nobody waits
 /// for, such as the conversation with a process. Built-in plugins only.
@@ -204,6 +206,38 @@ pub mod diagnostics {
             path: String,
             version: Option<u32>,
             diagnostics: Vec<Diagnostic>,
+        ) -> Result<(), super::errors::ApiError>;
+    }
+}
+
+/// Extension point "text prompts": a field where the user types one line, such as the name of a new
+/// branch. The answer goes to a command: the user takes longer than any call may wait.
+///
+/// Built-in plugins only in 0.3; whether third-party plugins get it is decided by the plan of stage 4.
+pub mod dialogs {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct TextPrompt {
+        pub id: String,
+        /// Key of the title in the string resources.
+        pub title_key: String,
+        /// Key of the text in the empty field.
+        pub placeholder_key: Option<String>,
+        /// A command of the plugin with the parameter `text` of the kind `text` (`dialogs.invalid-prompt`): it
+        /// gets what the user typed, also nothing, when the user presses Enter. Escape runs nothing.
+        pub command: String,
+    }
+
+    pub trait Dialogs: Send + Sync + 'static {
+        /// Shows the field with `initial` in it, selected, and returns at once. `error` is shown under it: why the
+        /// answer before was not taken, such as a name of a branch that is taken. The command of the prompt gets
+        /// `arguments` together with `text`, such as the branch the new one starts from. Whatever was shown before
+        /// closes.
+        fn ask_text(
+            &self,
+            prompt: String,
+            initial: String,
+            error: Option<super::texts::Message>,
+            arguments: Vec<super::commands::Argument>,
         ) -> Result<(), super::errors::ApiError>;
     }
 }
@@ -426,6 +460,19 @@ pub mod icons {
         Previous,
         Next,
         Close,
+        /// Starts something, such as a script.
+        Run,
+        /// Ends what runs.
+        Stop,
+        /// A branch of a version control system.
+        Branch,
+        Tag,
+        /// Changes put aside.
+        Stash,
+        /// A package, such as one with a `package.json`.
+        Package,
+        /// A script, such as one of `package.json`.
+        Script,
     }
 
     /// What an icon stands for. Which picture it is, the core decides (UI-5).
@@ -477,7 +524,11 @@ pub mod keymap {
         /// - `editor-language`: the language of the document in the editor tab, see `documents`:
         ///   `editor-language == typescript`;
         /// - `tool-window`: a tool window, the value is its id: `tool-window == project-tree.project`;
-        /// - `tool-window-content`: what is in the tool window: `tree`, `list` or `text`.
+        /// - `tool-window-content`: what is in the tool window: `tree`, `list`, `text` or `native`;
+        /// - `view`: a tab of a native view, the value is the id of the `editor-view`: `view == git.diff`.
+        ///
+        /// A tool window that a built-in plugin draws may name one more, which holds while it has the focus
+        /// (`tool-windows.native-content.key-context`): the terminal names `terminal`.
         ///
         /// A binding without a condition, or with one that holds in a palette too, such as `!editor`,
         /// takes its keys from the palette: Enter, Escape, the arrows, letters. Add `main-window` to
@@ -901,8 +952,9 @@ pub mod listeners {
 /// this interface is not a part of the world.
 pub mod manifest {
     /// What a plugin adds, one case per extension point. Which trust level a point needs is decided
-    /// by the core; in 0.2 language providers, background tasks, processes and downloads are for built-in
-    /// plugins only.
+    /// by the core. For built-in plugins only are, in 0.3: language providers, background tasks, processes,
+    /// downloads, editor views, tool windows with `native` content, version control, pick lists, text
+    /// prompts and terminal providers.
     #[derive(Clone, Debug, PartialEq)]
     pub enum Contribution {
         Command(super::commands::Command),
@@ -920,6 +972,11 @@ pub mod manifest {
         BackgroundTask(super::background::BackgroundTask),
         Process(super::processes::Process),
         Download(super::downloads::Download),
+        EditorView(super::native_views::EditorView),
+        VcsProvider(super::vcs::VcsProvider),
+        PickList(super::pick_lists::PickList),
+        TextPrompt(super::dialogs::TextPrompt),
+        TerminalProvider(super::terminals::TerminalProvider),
     }
 
     /// The texts of the plugin in one language.
@@ -964,6 +1021,10 @@ pub mod menus {
         ///
         /// In the menu of a tool window a command that has the parameter `element` of the kind `text` gets the
         /// id of the node or the list item that the menu was opened for. No other parameter may be required.
+        ///
+        /// The same command run otherwise while the focus is in the tool window, by its keys, by a button of
+        /// the window (`tool-window.actions`) or from Find Action, gets the selected node or list item; without
+        /// one it gets no `element`. So the parameter is not required.
         pub command: String,
         pub menu: Menu,
         /// Items of one group are together; the groups with smaller numbers come first. The ones of the core
@@ -971,6 +1032,38 @@ pub mod menus {
         pub group: i32,
         /// The items of a group with smaller numbers come first, then the ones that were added earlier.
         pub order: i32,
+    }
+}
+
+/// Extension point "editor views": tabs of the editor area that a built-in plugin draws itself, such as
+/// the difference of a file. The plugin gives the core the view for the id of the contribution, in Rust,
+/// not in this contract (`webcyclone-view-api`); the core keeps the tab, its place and its focus.
+/// Built-in plugins only (`contribution.trust`, AR-5). A tool window that a plugin draws is
+/// `tool-windows.content-kind.native`.
+///
+/// While the focus is in such a tab, the core sets the context key `view` to the id of the contribution
+/// (`keymap.key-binding.context`): `view == git.diff`. It is not an editor: `editor` does not hold.
+///
+/// The tabs are not restored when the application starts again.
+pub mod native_views {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct EditorView {
+        pub id: String,
+    }
+
+    pub trait NativeViews: Send + Sync + 'static {
+        /// Opens a tab of the view for `key`, or brings the one there is to the front: one tab for a view and a
+        /// key. The key is the plugin's own, such as the path of the file and the revision a difference is
+        /// against; the view gets it and says the title of the tab. With `focus` the tab gets the focus. Returns
+        /// at once; may be called from any thread.
+        fn open(
+            &self,
+            view: String,
+            key: String,
+            focus: bool,
+        ) -> Result<(), super::errors::ApiError>;
+        /// Closes the tab of the view for `key`, if there is one. Returns at once.
+        fn close(&self, view: String, key: String) -> Result<(), super::errors::ApiError>;
     }
 }
 
@@ -1007,10 +1100,90 @@ pub mod notifications {
     }
 }
 
+/// What a plugin with a `pick-list` implements.
+pub mod pick_list_handler {
+    pub trait PickListHandler: Send + Sync + 'static {
+        /// The items of a list in the order they are shown. The limit is 5 s.
+        fn items(
+            &self,
+            list: String,
+            context: Option<String>,
+        ) -> crate::BoxFuture<'_, Result<Vec<super::pick_lists::PickItem>, super::errors::ApiError>>;
+    }
+}
+
+/// Extension point "pick lists": a short list of choices with a field to filter it, such as the branches
+/// of the repository. The plugin gives the items when the list is shown; the core draws the list, filters
+/// it by what the user types and runs the command of the chosen item (AR-5).
+///
+/// Built-in plugins only in 0.3; whether third-party plugins get it is decided by the plan of stage 4.
+pub mod pick_lists {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct PickList {
+        pub id: String,
+        /// Key of the title in the string resources: a list in the middle of the window shows it, a screen
+        /// reader says it.
+        pub title_key: String,
+        /// Key of the text in the empty field.
+        pub placeholder_key: Option<String>,
+    }
+
+    /// What an item says.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub enum PickLabel {
+        /// An action: a text of the string resources of the plugin.
+        Message(super::texts::Message),
+        /// Data shown as it is, such as the name of a branch. Of more than 500 UTF-16 code units a part is
+        /// shown.
+        Data(String),
+    }
+
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct PickItem {
+        pub label: PickLabel,
+        /// Shown after the label, such as the upstream of a branch; data, shown as it is.
+        pub detail: Option<String>,
+        pub icon: Option<super::icons::Icon>,
+        /// Key of the title of the group of the item in the string resources, such as "Local" and "Remote".
+        /// The items of a group are together, the groups in the order of their first items.
+        pub group_key: Option<String>,
+        /// Shown above the others whatever the user types, such as "New Branch…".
+        pub pinned: bool,
+        /// Run when the user chooses the item; the list is closed then. The command may show another list,
+        /// such as the actions of a branch.
+        pub command: super::search::CommandTarget,
+    }
+
+    /// Where the list is shown.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub enum PickAnchor {
+        /// In the middle of the window at the top, as Search Everywhere.
+        Center,
+        /// Above a status item of the plugin, the payload is its id; in the middle while it is not shown.
+        StatusItem(String),
+    }
+
+    pub trait PickLists: Send + Sync + 'static {
+        /// Shows the list and returns at once; the core asks `pick-list-handler.items` for its items with
+        /// `context`, such as the branch whose actions the list offers. Whatever was shown before closes. When
+        /// the user closes the list, nothing is run.
+        fn show(
+            &self,
+            list: String,
+            context: Option<String>,
+            anchor: PickAnchor,
+        ) -> Result<(), super::errors::ApiError>;
+    }
+}
+
 /// Extension point "processes": other programs. Built-in plugins only.
 ///
 /// A process belongs to a contribution. When that is removed and when the application quits, the core
 /// closes the input of the process and 50 ms later kills it.
+///
+/// A process leads a process group of its own, and the core ends the whole group: what the program started
+/// does not outlive it, such as the `ssh` of a `git` that is killed. A program that leaves its group on
+/// purpose, such as a daemon, does.
 ///
 /// PL-14: the list of commands the plugin may run goes to the contribution (stage 4).
 pub mod processes {
@@ -1022,7 +1195,15 @@ pub mod processes {
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct EnvironmentVariable {
         pub name: String,
-        pub value: String,
+        /// Absent removes the variable, such as a `GIT_DIR` that the application was started with.
+        pub value: Option<String>,
+    }
+
+    /// The size of a pseudoterminal in cells.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub struct TerminalSize {
+        pub columns: u16,
+        pub rows: u16,
     }
 
     #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1033,8 +1214,28 @@ pub mod processes {
         pub arguments: Vec<String>,
         /// Absent means `project.root`.
         pub directory: Option<String>,
-        /// Added to the environment of the application.
+        /// Changes of the environment of the application, in this order.
         pub environment: Vec<EnvironmentVariable>,
+        /// What the program gets as the first word of its command line instead of its path, such as `-zsh` for
+        /// a login shell.
+        pub argv0: Option<String>,
+        /// Present: the process gets a pseudoterminal of this size for its input and both of its outputs, and
+        /// is the leader of a session of its own with the pseudoterminal as the controlling terminal: a shell,
+        /// a program that draws on the screen. `read` gives `standard` only, the outputs mixed as on a screen;
+        /// `write` is typing. `kill` and the end of the contribution send the group of the session `SIGHUP`,
+        /// and 500 ms later `SIGKILL`.
+        pub terminal: Option<TerminalSize>,
+    }
+
+    /// Who has the pseudoterminal of a process now.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ForegroundGroup {
+        /// The name of the program that leads the process group in the foreground: `zsh`, `npm`, `vim`.
+        pub program: String,
+        /// Its current directory, absolute, as the system writes it; absent when the system does not say.
+        pub directory: Option<String>,
+        /// The group is the one of the process itself: a shell waits for a command.
+        pub leader: bool,
     }
 
     #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1062,7 +1263,8 @@ pub mod processes {
         /// Puts bytes into the queue of the input of the process and returns at once. When more than 16 MiB
         /// are waiting there, nothing is added (`processes.queue-full`): the process does not read.
         fn write(&self, process: u32, data: Vec<u8>) -> Result<(), super::errors::ApiError>;
-        /// Closes the input of the process when what is in the queue is written.
+        /// Closes the input of the process when what is in the queue is written. For a pseudoterminal: when
+        /// the program reads, it gets the end of its input.
         fn close_input(&self, process: u32) -> Result<(), super::errors::ApiError>;
         /// The next part of what the process writes, in order for each of the two outputs. Waits until there
         /// is one. While the plugin does not read, the core keeps a little of it and the process waits; a call
@@ -1071,10 +1273,20 @@ pub mod processes {
             &self,
             process: u32,
         ) -> crate::BoxFuture<'_, Result<ProcessOutput, super::errors::ApiError>>;
-        /// Ends the process by force. Returns at once; `read` gives `exited` when it is gone. The rest of the
-        /// output need not be read: the core forgets the process when it is gone. Does nothing to a process
-        /// that has ended.
+        /// Ends the process and its group by force. Returns at once; `read` gives `exited` when it is gone.
+        /// The rest of the output need not be read: the core forgets the process when it is gone. Does nothing
+        /// to a process that has ended.
         fn kill(&self, process: u32) -> Result<(), super::errors::ApiError>;
+        /// Changes the size of the pseudoterminal of the process; the program is told (`SIGWINCH`). Only a
+        /// process with a `terminal` has one (`processes.not-a-terminal`). Returns at once.
+        fn resize(&self, process: u32, size: TerminalSize) -> Result<(), super::errors::ApiError>;
+        /// What runs in the foreground of the pseudoterminal of the process; absent when nothing does, such as
+        /// after its end. Answers at once from the system. Only a process with a `terminal` has one
+        /// (`processes.not-a-terminal`).
+        fn foreground(
+            &self,
+            process: u32,
+        ) -> Result<Option<ForegroundGroup>, super::errors::ApiError>;
     }
 }
 
@@ -1336,8 +1548,11 @@ pub mod status_bar {
         /// Shown when the pointer is over the item.
         pub tooltip: Option<super::texts::Message>,
         pub level: StatusLevel,
-        /// Run when the user presses the item.
+        /// Run when the user presses the item. A command that shows a list of choices above the item calls
+        /// `pick-lists.show` with the anchor `status-item`.
         pub command: Option<String>,
+        /// Shown before the text.
+        pub icon: Option<super::icons::Icon>,
     }
 
     pub trait StatusBar: Send + Sync + 'static {
@@ -1346,6 +1561,88 @@ pub mod status_bar {
             &self,
             item: String,
             status: Option<Status>,
+        ) -> Result<(), super::errors::ApiError>;
+    }
+}
+
+/// The operating system.
+pub mod system {
+    pub trait System: Send + Sync + 'static {
+        /// Opens a link with the application the system has for it: the browser, the mail program. Only the
+        /// schemes `http`, `https` and `mailto`, without spaces and control characters (`system.unsupported-url`);
+        /// a file is opened by the editor (`editor.open-file`). Ends when the system has taken the link
+        /// (`system.cannot-open`).
+        ///
+        /// PL-14: the permission to open links is checked here (stage 4).
+        fn open_url(
+            &self,
+            url: String,
+        ) -> crate::BoxFuture<'_, Result<(), super::errors::ApiError>>;
+    }
+}
+
+/// What a plugin with a `terminal-provider` implements.
+pub mod terminal_handler {
+    pub trait TerminalHandler: Send + Sync + 'static {
+        /// Opens a tab and starts the program of `terminals.run` in it, with the number of the run; the core has
+        /// checked the trust. Says `terminals.ended` when the program ends. The limit is 5 s.
+        fn run(
+            &self,
+            provider: String,
+            run: u32,
+            title: String,
+            command: super::processes::ProcessCommand,
+        ) -> crate::BoxFuture<'_, Result<(), super::errors::ApiError>>;
+        /// Ends the program of a run. The limit is 5 s.
+        fn stop(
+            &self,
+            provider: String,
+            run: u32,
+        ) -> crate::BoxFuture<'_, Result<(), super::errors::ApiError>>;
+    }
+}
+
+/// Extension point "terminal providers": a program in a tab of the terminal, such as a script of
+/// `package.json` that the user watches and answers. One plugin gives the terminal, others run programs in
+/// it through the core: a plugin never calls another one (AR-3), and a build without the terminal works,
+/// with an error for the ones that ask (`terminals.no-provider`, AR-1).
+///
+/// Built-in plugins only, and one provider in a registry (`contribution.only-one`).
+pub mod terminals {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct TerminalProvider {
+        pub id: String,
+    }
+
+    pub trait Terminals: Send + Sync + 'static {
+        /// Runs a program in a new tab of the terminal and returns the number of the run, when the provider has
+        /// taken it. `title` is the title of the tab, data shown as it is, such as the name of a script. The
+        /// program runs in the pseudoterminal of the tab, not typed into a shell; how it is started, directly or
+        /// through the shell of the user, is up to the provider. Its `terminal` is the size of the tab, whatever
+        /// `command` says. The tab stays after the end, with the code.
+        ///
+        /// While the project is not trusted, nothing is run (`terminals.untrusted`, SEC-2): a plugin runs nothing
+        /// the project brings. What the user types into a shell is not a call. Without a provider:
+        /// `terminals.no-provider`.
+        fn run(
+            &self,
+            title: String,
+            command: super::processes::ProcessCommand,
+        ) -> crate::BoxFuture<'_, Result<u32, super::errors::ApiError>>;
+        /// Completes when the program of the run has ended: its exit code, none when it was killed. Answers at
+        /// once for a run that has ended. A call that is dropped changes nothing.
+        fn wait(
+            &self,
+            run: u32,
+        ) -> crate::BoxFuture<'_, Result<Option<i32>, super::errors::ApiError>>;
+        /// Ends the program of the run, as `processes.kill` does; the tab stays. Returns at once.
+        fn stop(&self, run: u32) -> Result<(), super::errors::ApiError>;
+        /// For the provider: the program of the run has ended. `provider` is the id of the contribution.
+        fn ended(
+            &self,
+            provider: String,
+            run: u32,
+            code: Option<i32>,
         ) -> Result<(), super::errors::ApiError>;
     }
 }
@@ -1465,6 +1762,50 @@ pub mod themes {
         Warning,
         Success,
         Info,
+        /// Behind what stands back, such as the folded lines of a difference.
+        MutedBackground,
+        /// The name of a file in a tree or on a tab by its state in the version control system (`vcs`).
+        /// Without them: `success`, `info`, `muted-foreground`, `info`, `error`, `warning`, `error`.
+        VcsAdded,
+        VcsModified,
+        VcsDeleted,
+        VcsRenamed,
+        VcsUntracked,
+        VcsIgnored,
+        VcsConflicted,
+        /// The lines of the graph of the log, one for each branch, round, on `panel-background`.
+        Graph1,
+        Graph2,
+        Graph3,
+        Graph4,
+        Graph5,
+        Graph6,
+        Graph7,
+        Graph8,
+        /// The terminal. Its text and what is behind it; without them `foreground` and `background`.
+        TerminalForeground,
+        TerminalBackground,
+        /// Without it `caret`.
+        TerminalCursor,
+        /// Without it `selection`.
+        TerminalSelection,
+        /// The 16 colors that programs name by number, 0 to 15.
+        AnsiBlack,
+        AnsiRed,
+        AnsiGreen,
+        AnsiYellow,
+        AnsiBlue,
+        AnsiMagenta,
+        AnsiCyan,
+        AnsiWhite,
+        AnsiBrightBlack,
+        AnsiBrightRed,
+        AnsiBrightGreen,
+        AnsiBrightYellow,
+        AnsiBrightBlue,
+        AnsiBrightMagenta,
+        AnsiBrightCyan,
+        AnsiBrightWhite,
     }
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -1479,13 +1820,15 @@ pub mod themes {
         /// Key of the name in the string resources.
         pub name_key: String,
         pub appearance: Appearance,
-        /// A role that is not listed keeps the color the core has for this appearance.
+        /// A role that is not listed keeps the color the core has for this appearance. For some roles it is
+        /// the color of another role of the same theme: the role says which.
         pub colors: Vec<ThemeColor>,
     }
 }
 
 /// What a plugin with tool windows implements. The core calls the function of the content kind of
-/// the window; a plugin answers the other ones with an error.
+/// the window; a plugin answers the other ones with an error. A plugin whose windows are all `native`
+/// needs none.
 pub mod tool_window_handler {
     pub trait ToolWindowHandler: Send + Sync + 'static {
         /// The children of a tree node in the order they are shown; without `parent` the top level.
@@ -1516,12 +1859,20 @@ pub mod tool_window_handler {
 }
 
 /// Extension point "tool windows": panels around the editor. The plugin describes the content with
-/// data, the core draws it (AR-5).
+/// data, the core draws it (AR-5). A built-in plugin may draw a window itself (`native`).
 ///
 /// The core asks for the content when it has to show it, and for a tree one level at a time, so a
 /// project with 100 thousand files costs as much as the part of it that is expanded. When the
 /// content changes, the plugin calls `refresh` and the core asks again.
 pub mod tool_windows {
+    /// A button in the title of a tool window.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct WindowAction {
+        /// Of any plugin or of the core. Its title is the tooltip of the button.
+        pub command: String,
+        pub icon: super::icons::Icon,
+    }
+
     #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub enum Location {
         Left,
@@ -1529,8 +1880,20 @@ pub mod tool_windows {
         Bottom,
     }
 
+    /// A window that a built-in plugin draws.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct NativeContent {
+        /// A view with a key context takes the keystrokes before the key bindings while it has the focus:
+        /// all of them but the ones with `cmd` and the ones of the bindings whose condition has this key,
+        /// which the core sets while the focus is in the view. So the terminal names `terminal`, and a
+        /// shell gets Escape, Ctrl+M and the arrows that a global binding would take. The key is not one of
+        /// the core (`keymap.key-binding.context`, `tool-windows.invalid-key-context`). Absent: the bindings
+        /// come first, as everywhere.
+        pub key_context: Option<String>,
+    }
+
     /// What the window shows and which function of `tool-window-handler` the core calls for it.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    #[derive(Clone, Debug, PartialEq, Eq)]
     pub enum ContentKind {
         /// `tree-children`
         Tree,
@@ -1538,6 +1901,12 @@ pub mod tool_windows {
         List,
         /// `text`
         Text,
+        /// None: a built-in plugin draws the window itself. It gives the core the view of the window with
+        /// the id of the contribution, in Rust, not in this contract (`webcyclone-view-api`); the core shows
+        /// it where the window is. `refresh` and `select` do not apply to it (`tool-windows.wrong-content`);
+        /// `show`, `toggle`, the button and the place are the same as for any window. Built-in plugins only
+        /// (`contribution.trust`, AR-5).
+        Native(NativeContent),
     }
 
     #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1556,6 +1925,11 @@ pub mod tool_windows {
         pub content: ContentKind,
         /// Whether it is shown before the user or the plugin shows it for the first time.
         pub open_at_start: bool,
+        /// Buttons in the title of the window, in this order. A command that does not exist is not an error:
+        /// the plugin that owns it may be absent, and the button is not shown. Where the command is not
+        /// available, the button is inactive. A command with the parameter `element` gets the selected node,
+        /// see `menus.menu-item.command`.
+        pub actions: Vec<WindowAction>,
     }
 
     #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1574,13 +1948,22 @@ pub mod tool_windows {
         pub expandable: bool,
         /// The node is shown expanded until the user collapses it.
         pub expanded: bool,
+        /// Something is going on, such as a script that runs: the core shows that it is.
+        pub busy: bool,
+        /// The file or the directory the node stands for, see `documents`: the core shows its status
+        /// (`vcs`). A directory that it does not name, such as a group of results, has none.
+        pub path: Option<String>,
     }
 
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct ListItem {
         /// Unique in the window and stable, see `tree-node.id`.
         pub id: String,
+        /// See `tree-node.label`.
         pub label: String,
+        pub matches: Vec<super::text::Span>,
+        pub detail: Option<String>,
+        pub icon: Option<super::icons::Icon>,
     }
 
     /// What the user did in the window. The payload is the id of a tree node or a list item.
@@ -1597,7 +1980,8 @@ pub mod tool_windows {
     pub trait ToolWindows: Send + Sync + 'static {
         /// Says that the content changed, so the core has to ask for it again. `parent` limits the change
         /// to the children of one tree node; absent means the whole window. Returns without waiting. The
-        /// core joins repeated calls and asks for nothing while the window is hidden.
+        /// core joins repeated calls and asks for nothing while the window is hidden. Only a tree has parents,
+        /// and a `native` window has no content to ask for (`tool-windows.wrong-content`).
         fn refresh(
             &self,
             window: String,
@@ -1612,7 +1996,8 @@ pub mod tool_windows {
         /// expanded, as when the user moves the selection there; the focus stays where it is and the plugin
         /// is not told `selected`: it chose the node itself. A node that the core has not got yet, such as a
         /// child it is still asking for, is selected when it comes, unless the user selects another one
-        /// first. The last call wins. Returns without waiting.
+        /// first. The last call wins. Returns without waiting. Only a tree or a list has nodes
+        /// (`tool-windows.wrong-content`).
         fn select(&self, window: String, node: String) -> Result<(), super::errors::ApiError>;
     }
 }
@@ -1639,6 +2024,172 @@ pub mod values {
     }
 }
 
+/// Extension point "version control": what the core shows of a version control system, such as git. The
+/// colors of the files in the trees and on the tabs, the marks of the changes on the margin of the editor
+/// with the panel of a change and its revert, the annotations of the lines: the core keeps the data, works
+/// out the rest and draws it, so typing never waits for the provider (AR-4). The provider gives the data
+/// seldom: when a file is opened and when the state of the repository changes.
+///
+/// Built-in plugins only, and one provider in a registry (`contribution.only-one`): one repository for a
+/// project.
+pub mod vcs {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct VcsProvider {
+        pub id: String,
+        /// Run when the user clicks the annotation of a line: a command of the plugin with the parameters
+        /// `path` and `revision`, both of the kind `text`, and no other required one (`vcs.invalid-provider`).
+        /// It gets the file and the `annotation.revision` of the line. Absent: the click does nothing.
+        pub annotation_command: Option<String>,
+        /// "Show Diff" of the panel of a change on the margin: a command of the plugin with the parameters
+        /// `path` of the kind `text` and `line` of the kind `integer`, the line of the document where the
+        /// change is, and no other required one (`vcs.invalid-provider`). Absent: the panel has no such button.
+        pub diff_command: Option<String>,
+        /// What in the watched directories (`watch`) the core does not tell the provider about: the paths
+        /// that change in bulk without changing the state, such as the objects and the journals of git, and
+        /// the files that are there only while a program writes, such as `*.lock`. A pattern is a path
+        /// relative to the directory, `/` between the names:
+        ///
+        /// - `name/`: the directory and everything in it, such as `objects/`;
+        /// - `*.lock`: every file or directory whose name ends with `.lock`, in any directory;
+        /// - `logs/refs/stash`: the file or the directory with this path, and everything in it;
+        /// - `!` before a pattern takes back what an earlier one covers: `!objects/info/commit-graph`.
+        ///
+        /// The last pattern that covers a path decides. `*` is only at the start; no `.`, `..` or empty
+        /// names (`vcs.invalid-provider`).
+        pub ignored: Vec<String>,
+    }
+
+    /// What happened to a file, as one color: the one of the theme role `vcs-<state>`.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub enum FileState {
+        /// New in the repository.
+        Added,
+        Modified,
+        /// Gone from the disk, still in the repository.
+        Deleted,
+        /// Moved here from another path, maybe changed too.
+        Renamed,
+        /// Not in the repository and not ignored.
+        Untracked,
+        /// The repository ignores it.
+        Ignored,
+        /// A merge left it with conflicts.
+        Conflicted,
+    }
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct FileStatus {
+        /// See `documents`. A directory has a status when the system has one for it as a whole, such as an
+        /// ignored `node_modules`: what is in it has the same unless it is listed with a status of its own.
+        pub path: String,
+        pub state: FileState,
+    }
+
+    /// What a file was before its changes: what the marks on the margin are against.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct FileBase {
+        /// The bytes of the file as the repository has it, in the form of the working tree: with the line
+        /// breaks and the filters of the repository, as `git cat-file --filters` gives them. The core reads
+        /// them with the encoding of the document. Empty for a file that is new: every line is added.
+        pub content: Vec<u8>,
+        /// What the user reads about the base, such as a short commit id; data, shown as it is.
+        pub revision: String,
+    }
+
+    /// Who last changed some lines of a file.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Annotation {
+        /// Whole lines of the text of the `file-base`: from the start of the first one to the start of the
+        /// line after the last one. The core moves them to the lines of the document by the changes it has;
+        /// a line that was changed since has no annotation.
+        pub lines: super::text::Range,
+        /// The id of the revision, for `annotation-command`.
+        pub revision: String,
+        /// Data, shown as they are.
+        pub author: String,
+        /// When the revision was made: seconds since 1970-01-01 UTC. The core writes the date.
+        pub time: i64,
+        /// The first line of its message, for the tooltip.
+        pub summary: String,
+    }
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct DirectoryChange {
+        /// As `watch` named it.
+        pub directory: String,
+        /// Relative to the directory, `/` between the names: `HEAD`, `refs/heads/main`. Created, changed and
+        /// deleted alike; the plugin looks at what is there now.
+        pub paths: Vec<String>,
+    }
+
+    /// What changed in the watched directories, see `vcs-handler.event`. Changes are joined while the
+    /// plugin handles an earlier event and for 50 ms after the first one, as `project-event` joins them.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub enum VcsEvent {
+        /// One entry for each directory where something changed.
+        Changed(Vec<DirectoryChange>),
+        /// Too much changed to list it, or some events did not reach the plugin: look again at everything in
+        /// these directories, as `watch` named them. Empty means all of them.
+        Rescan(Vec<String>),
+    }
+
+    pub trait Vcs: Send + Sync + 'static {
+        /// Replaces the statuses of all files: the ones not listed have none. `provider` is the id of the
+        /// contribution. Usually tens of files, all of them in the worst case. Returns at once.
+        fn set_statuses(
+            &self,
+            provider: String,
+            statuses: Vec<FileStatus>,
+        ) -> Result<(), super::errors::ApiError>;
+        /// Says that the bases of these files changed, after a commit, a switch of the branch, a stash: the
+        /// core asks `base` and `annotations` again for the ones it shows. Absent means every file. Returns at
+        /// once.
+        fn bases_changed(
+            &self,
+            provider: String,
+            paths: Option<Vec<String>>,
+        ) -> Result<(), super::errors::ApiError>;
+        /// The directories the core watches for the provider, such as the directory of git and the common one
+        /// of a `git worktree`; they may be outside of the project. Replaces the ones named before; empty means
+        /// none. A path is absolute, as the system writes it, or one of the project, see `documents`; a
+        /// directory that does not exist (yet) is watched when it is there. Returns at once.
+        ///
+        /// The core tells `vcs-handler.event` what changed in them, whoever changed it, the provider too. It
+        /// is the only way to hear of the directory `.git` of the project: `project-handler` is never told.
+        fn watch(
+            &self,
+            provider: String,
+            directories: Vec<String>,
+        ) -> Result<(), super::errors::ApiError>;
+    }
+}
+
+/// What a plugin with a `vcs-provider` implements.
+pub mod vcs_handler {
+    pub trait VcsHandler: Send + Sync + 'static {
+        /// The base of a file of the project; absent when there are no marks for it: not in the repository,
+        /// ignored, binary. The limit is 5 s.
+        fn base(
+            &self,
+            provider: String,
+            path: String,
+        ) -> crate::BoxFuture<'_, Result<Option<super::vcs::FileBase>, super::errors::ApiError>>;
+        /// Who last changed each line of the base of a file, for the column of annotations. The core asks when
+        /// the user wants the column. The limit is 30 s.
+        fn annotations(
+            &self,
+            provider: String,
+            path: String,
+        ) -> crate::BoxFuture<'_, Result<Vec<super::vcs::Annotation>, super::errors::ApiError>>;
+        /// Event: something changed in the watched directories. The limit is 50 ms.
+        fn event(
+            &self,
+            provider: String,
+            event: super::vcs::VcsEvent,
+        ) -> crate::BoxFuture<'_, Result<(), super::errors::ApiError>>;
+    }
+}
+
 /// What a plugin calls (imports) and what it implements (exports).
 pub mod plugin {
     use std::sync::Arc;
@@ -1658,6 +2209,12 @@ pub mod plugin {
         pub background: Arc<dyn super::background::Background>,
         pub processes: Arc<dyn super::processes::Processes>,
         pub downloads: Arc<dyn super::downloads::Downloads>,
+        pub native_views: Arc<dyn super::native_views::NativeViews>,
+        pub vcs: Arc<dyn super::vcs::Vcs>,
+        pub pick_lists: Arc<dyn super::pick_lists::PickLists>,
+        pub dialogs: Arc<dyn super::dialogs::Dialogs>,
+        pub terminals: Arc<dyn super::terminals::Terminals>,
+        pub system: Arc<dyn super::system::System>,
     }
 
     /// The handlers a plugin implements: only the ones its contributions need.
@@ -1671,5 +2228,8 @@ pub mod plugin {
         pub language_handler: Option<Arc<dyn super::language_handler::LanguageHandler>>,
         pub search_handler: Option<Arc<dyn super::search_handler::SearchHandler>>,
         pub background_handler: Option<Arc<dyn super::background_handler::BackgroundHandler>>,
+        pub vcs_handler: Option<Arc<dyn super::vcs_handler::VcsHandler>>,
+        pub pick_list_handler: Option<Arc<dyn super::pick_list_handler::PickListHandler>>,
+        pub terminal_handler: Option<Arc<dyn super::terminal_handler::TerminalHandler>>,
     }
 }

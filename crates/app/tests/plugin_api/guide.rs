@@ -1,11 +1,21 @@
-//! The code in the guides is the code of the samples, which compile and are tested.
+//! The code in the guide is the code of the samples, which compile and are tested.
 
-const GUIDE: &str = include_str!("../../../../docs/plans/stage-1/api-guide.md");
-const SAMPLE: &str = include_str!("sample.rs");
+/// The one guide of the plugin API, next to the contract (docs/decisions/0051).
+const GUIDE: &str = include_str!("../../../plugin_api/GUIDE.md");
 
-/// What 0.2 adds.
-const GUIDE_0_2: &str = include_str!("../../../../docs/plans/stage-2/api-guide.md");
-const SAMPLE_0_2: &str = include_str!("language.rs");
+/// The plugin, a command, a setting, a window, a theme (0.1); the plugin of a language server (0.2); git,
+/// the terminal and npm (0.3).
+const SAMPLES: [&str; 3] = [
+    include_str!("sample.rs"),
+    include_str!("language.rs"),
+    include_str!("stage3.rs"),
+];
+
+/// The guides that it replaced point to it, and only that.
+const FORMER: [&str; 2] = [
+    include_str!("../../../../docs/plans/stage-1/api-guide.md"),
+    include_str!("../../../../docs/plans/stage-2/api-guide.md"),
+];
 
 use webcyclone_core::ExtensionPoint;
 
@@ -19,24 +29,21 @@ fn rust_blocks(markdown: &str) -> Vec<&str> {
 }
 
 #[test]
-fn ag8_the_code_of_the_guide_is_in_the_sample() {
-    for (guide, sample) in [(GUIDE, SAMPLE), (GUIDE_0_2, SAMPLE_0_2)] {
-        let blocks = rust_blocks(guide);
-        assert!(blocks.len() >= 10, "{} blocks", blocks.len());
-        for block in blocks {
-            assert!(
-                sample.contains(block),
-                "not in the sample, copy it from there with its indentation:\n{block}"
-            );
-        }
+fn ag8_the_code_of_the_guide_is_in_the_samples() {
+    let blocks = rust_blocks(GUIDE);
+    assert!(blocks.len() >= 40, "{} blocks", blocks.len());
+    for block in blocks {
+        assert!(
+            SAMPLES.iter().any(|sample| sample.contains(block)),
+            "not in a sample, copy it from there with its indentation:\n{block}"
+        );
     }
 }
 
-/// Every extension point is in one of the guides.
+/// Every extension point is in the guide.
 #[test]
 fn ag8_the_guide_shows_a_contribution_to_every_point() {
-    let code = [GUIDE, GUIDE_0_2].map(|guide| rust_blocks(guide).concat());
-    let code = code.concat();
+    let code = rust_blocks(GUIDE).concat();
     let contributions = [
         "Command {",
         "KeyBinding {",
@@ -53,6 +60,11 @@ fn ag8_the_guide_shows_a_contribution_to_every_point() {
         "BackgroundTask {",
         "Process {",
         "Download {",
+        "EditorView {",
+        "VcsProvider {",
+        "PickList {",
+        "TextPrompt {",
+        "TerminalProvider {",
     ];
     assert_eq!(contributions.len(), ExtensionPoint::ALL.len());
     for contribution in contributions {
@@ -65,7 +77,6 @@ fn ag8_the_guide_shows_a_contribution_to_every_point() {
 fn ag8_the_guide_names_every_service_and_handler() {
     let generated = include_str!("../../../plugin_api/src/generated.rs");
     let world = generated.split("pub struct Imports").nth(1).unwrap();
-    let guides = [GUIDE, GUIDE_0_2].concat();
     let fields = world.lines().filter_map(|line| {
         let (name, _) = line.trim().strip_prefix("pub ")?.split_once(": ")?;
         Some(name.replace('_', "-"))
@@ -74,13 +85,20 @@ fn ag8_the_guide_names_every_service_and_handler() {
     for name in fields {
         // In the text or as a field in the code.
         let names = [format!("`{name}`"), format!("{}:", name.replace('-', "_"))];
-        assert!(
-            names.iter().any(|name| guides.contains(name)),
-            "no `{name}`"
-        );
+        assert!(names.iter().any(|name| GUIDE.contains(name)), "no `{name}`");
         count += 1;
     }
-    assert_eq!(count, 12 + 8);
+    // The services of 0.1, 0.2 and 0.3, then the handlers.
+    assert_eq!(count, (4 + 8 + 6) + (3 + 5 + 3));
+}
+
+/// AG-8: one guide; the old ones only say where it is.
+#[test]
+fn ag8_there_is_one_guide() {
+    for former in FORMER {
+        assert!(rust_blocks(former).is_empty(), "{former}");
+        assert!(former.contains("crates/plugin_api/GUIDE.md"), "{former}");
+    }
 }
 
 #[test]

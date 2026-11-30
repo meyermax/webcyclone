@@ -213,3 +213,213 @@ fn rel1_the_service_ends_with_its_owner() {
     runtime.run();
     assert_eq!(registry.stats("a").unwrap().calls, 0);
 }
+
+/// What docs/decisions/0051 says of the work of a built-in plugin that blocks its thread, such as a call
+/// of `gix`: 20 ms to 1.5 s, with threads of its own.
+mod blocking {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    use super::*;
+    use crate::{
+        api::{
+            BoxFuture, Handlers, background_handler::BackgroundHandler,
+            command_handler::CommandHandler, commands::Argument, errors::ApiError,
+        },
+        call::Limits,
+        testing::{Pool, eventually, wait},
+    };
+
+    /// The work that blocks: it ends when it is opened or when it is told to stop, looking at the flag now
+    /// and then, as `gix` looks at its `should_interrupt`.
+    struct Work {
+        open: Arc<AtomicBool>,
+        running: Arc<AtomicUsize>,
+    }
+
+    impl Work {
+        fn run(&self, stop: &AtomicBool) -> Result<&'static str, &'static str> {
+            self.running.fetch_add(1, Ordering::SeqCst);
+            let result = loop {
+                if self.open.load(Ordering::SeqCst) {
+                    break Ok("status");
+                }
+                if stop.load(Ordering::SeqCst) {
+                    break Err("stopped");
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            };
+            self.running.fetch_sub(1, Ordering::SeqCst);
+            result
+        }
+    }
+
+    /// The plugin: the task `a.inline` does the work in its handler, `a.own` on a thread of its own and
+    /// waits at an `await`; the command answers at once.
+    struct Git {
+        work: Arc<Work>,
+        results: Log,
+    }
+
+    /// Dropping the future of the handler tells the thread to stop.
+    struct StopOnDrop(Arc<AtomicBool>);
+
+    impl Drop for StopOnDrop {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+
+    impl BackgroundHandler for Git {
+        fn run(&self, task: String) -> BoxFuture<'_, Result<(), ApiError>> {
+            Box::pin(async move {
+                let result = match task.as_str() {
+                    // What a plugin must not do: the thread of the handler waits.
+                    "a.inline" => self.work.run(&AtomicBool::new(false)),
+                    _ => {
+                        let stop = Arc::new(AtomicBool::new(false));
+                        let _stop_on_drop = StopOnDrop(stop.clone());
+                        let (sender, receiver) = async_channel::bounded(1);
+                        let work = self.work.clone();
+                        std::thread::Builder::new()
+                            .name("a.work".into())
+                            .spawn(move || {
+                                let _ = sender.try_send(work.run(&stop));
+                            })
+                            .unwrap();
+                        receiver.recv().await.unwrap_or(Err("the thread panicked"))
+                    }
+                };
+                self.results
+                    .lock()
+                    .unwrap()
+                    .push(format!("{task}: {result:?}"));
+                Ok(())
+            })
+        }
+    }
+
+    impl CommandHandler for Git {
+        fn run(
+            &self,
+            _command: String,
+            _args: Vec<Argument>,
+        ) -> BoxFuture<'_, Result<(), ApiError>> {
+            Box::pin(ready(Ok(())))
+        }
+    }
+
+    fn work() -> Arc<Work> {
+        Arc::new(Work {
+            open: Arc::new(AtomicBool::new(false)),
+            running: Arc::new(AtomicUsize::new(0)),
+        })
+    }
+
+    impl Work {
+        fn open(&self) {
+            self.open.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// AR-4, GIT-1: blocking work in the handler of a task holds a thread of the plugin for as long as it
+    /// runs, so the commands and the events of the plugin cannot start; on a thread of its own, waited for at
+    /// an `await`, it leaves them free, and dropping the task stops it.
+    #[test]
+    fn ar4_blocking_work_of_a_plugin_runs_on_a_thread_of_its_own() {
+        let pool = Pool::new(4);
+        let registry = Registry::new();
+        let limits = Limits {
+            threads: 1,
+            start: Duration::from_millis(300),
+            ..Limits::default()
+        };
+        let calls = Calls::with_limits(registry.clone(), pool.clone(), limits);
+        let tasks = BackgroundTasks::new(calls.clone(), pool);
+        let work = work();
+        let results = Log::default();
+        let git = Arc::new(Git {
+            work: work.clone(),
+            results: results.clone(),
+        });
+        let contributions = vec![
+            background_task("a.inline", false).into(),
+            background_task("a.own", false).into(),
+            command("a.command").into(),
+        ];
+        let plugin = Plugin {
+            handlers: Handlers {
+                command_handler: Some(git.clone()),
+                background_handler: Some(git),
+                ..Handlers::default()
+            },
+            ..plugin("a", contributions)
+        };
+        registry.register(plugin, TrustLevel::BuiltIn).unwrap();
+        let command = || wait(calls.run_command("a.command", Vec::new()).unwrap());
+
+        // In the handler: the command waits for the thread of the plugin and is not started.
+        Background::start(&tasks, "a.inline".into()).unwrap();
+        eventually(|| work.running.load(Ordering::SeqCst) == 1);
+        let refused = command().expect_err(
+            "while the task blocks the thread of the plugin, its command does not start",
+        );
+        assert_eq!(refused.code, "call.busy", "{refused}");
+        work.open();
+        eventually(|| results.lock().unwrap().len() == 1);
+        assert_eq!(results.lock().unwrap()[0], "a.inline: Ok(\"status\")");
+
+        // On a thread of its own: the command runs while the work blocks.
+        let work = work_again(&registry, &results);
+        Background::start(&tasks, "a.own".into()).unwrap();
+        eventually(|| work.running.load(Ordering::SeqCst) == 1);
+        assert_eq!(
+            command(),
+            Ok(()),
+            "the plugin answers while the work blocks"
+        );
+        work.open();
+        eventually(|| results.lock().unwrap().len() == 2);
+        assert_eq!(results.lock().unwrap()[1], "a.own: Ok(\"status\")");
+
+        // The task is dropped with its contribution: the work is told to stop, and stops.
+        let work = work_again(&registry, &results);
+        Background::start(&tasks, "a.own".into()).unwrap();
+        eventually(|| work.running.load(Ordering::SeqCst) == 1);
+        let own = registry.find::<BackgroundTask>("a.own").unwrap().id;
+        registry.withdraw(own).unwrap();
+        eventually(|| work.running.load(Ordering::SeqCst) == 0);
+        assert!(
+            !work.open.load(Ordering::SeqCst),
+            "it stopped before its end"
+        );
+        assert_eq!(
+            results.lock().unwrap().len(),
+            2,
+            "nobody waited for the result"
+        );
+    }
+
+    /// The plugin `a` again, with new work.
+    fn work_again(registry: &Registry, results: &Log) -> Arc<Work> {
+        registry.unregister("a").unwrap();
+        let work = work();
+        let git = Arc::new(Git {
+            work: work.clone(),
+            results: results.clone(),
+        });
+        let contributions = vec![
+            background_task("a.own", false).into(),
+            command("a.command").into(),
+        ];
+        let plugin = Plugin {
+            handlers: Handlers {
+                command_handler: Some(git.clone()),
+                background_handler: Some(git),
+                ..Handlers::default()
+            },
+            ..plugin("a", contributions)
+        };
+        registry.register(plugin, TrustLevel::BuiltIn).unwrap();
+        work
+    }
+}

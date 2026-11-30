@@ -4,18 +4,23 @@
 interface manifest {
   use background.{background-task};
   use commands.{command};
+  use dialogs.{text-prompt};
   use downloads.{download};
   use keymap.{key-binding};
   use languages.{language-provider};
   use listeners.{document-listener, project-listener};
   use menus.{menu-item};
+  use native-views.{editor-view};
   use notifications.{notification};
+  use pick-lists.{pick-list};
   use processes.{process};
   use search.{search-source};
   use settings.{setting};
   use status-bar.{status-item};
+  use terminals.{terminal-provider};
   use themes.{theme};
   use tool-windows.{tool-window};
+  use vcs.{vcs-provider};
 
   record manifest {
     id: string,
@@ -33,8 +38,9 @@ interface manifest {
   }
 
   /// What a plugin adds, one case per extension point. Which trust level a point needs is decided
-  /// by the core; in 0.2 language providers, background tasks, processes and downloads are for built-in
-  /// plugins only.
+  /// by the core. For built-in plugins only are, in 0.3: language providers, background tasks, processes,
+  /// downloads, editor views, tool windows with `native` content, version control, pick lists, text
+  /// prompts and terminal providers.
   variant contribution {
     command(command),
     key-binding(key-binding),
@@ -51,6 +57,11 @@ interface manifest {
     background-task(background-task),
     process(process),
     download(download),
+    editor-view(editor-view),
+    vcs-provider(vcs-provider),
+    pick-list(pick-list),
+    text-prompt(text-prompt),
+    terminal-provider(terminal-provider),
   }
 
   /// The texts of the plugin in one language.

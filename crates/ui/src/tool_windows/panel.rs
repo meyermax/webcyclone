@@ -76,6 +76,9 @@ enum Content {
     /// A tree or a list.
     Elements(Box<Elements>),
     Text(Load<Text>),
+    /// A window that a built-in plugin draws. Its view comes with the native views of stage 3
+    /// (docs/decisions/0051); until then the window says that there is none.
+    Native,
 }
 
 /// The text of a window by lines: only the visible ones are drawn.
@@ -104,6 +107,7 @@ impl ToolWindowPanel {
         let content = match entry.value.content {
             ContentKind::Tree | ContentKind::List => Content::Elements(Box::new(Elements::new())),
             ContentKind::Text => Content::Text(Load::default()),
+            ContentKind::Native(_) => Content::Native,
         };
         Self {
             entry,
@@ -131,6 +135,7 @@ impl ToolWindowPanel {
         match &self.content {
             Content::Elements(elements) => elements.row_count(),
             Content::Text(load) => load.ready().map_or(0, |text| text.lines.len()),
+            Content::Native => 0,
         }
     }
 
@@ -139,6 +144,7 @@ impl ToolWindowPanel {
         match &self.content {
             Content::Elements(elements) => elements.has_content(),
             Content::Text(load) => load.ready().is_some(),
+            Content::Native => false,
         }
     }
 
@@ -148,6 +154,8 @@ impl ToolWindowPanel {
             (Content::Elements(elements), Refresh::Window) => elements.refresh(),
             (Content::Elements(elements), Refresh::Nodes(ids)) => elements.refresh_nodes(ids),
             (Content::Text(load), Refresh::Window | Refresh::Nodes(_)) => load.refresh(),
+            // The service refuses it (`tool-windows.wrong-content`).
+            (Content::Native, _) => {}
         }
         self.changed(cx);
     }
@@ -188,6 +196,7 @@ impl ToolWindowPanel {
                     self.request_text(cx);
                 }
             }
+            Content::Native => {}
         }
         cx.notify();
     }
@@ -201,7 +210,7 @@ impl ToolWindowPanel {
                     this.level_loaded(request, level);
                 });
             }
-            ContentKind::Tree | ContentKind::Text => {
+            ContentKind::Tree | ContentKind::Text | ContentKind::Native(_) => {
                 let call = self.calls.tree_children(window, request.parent.as_deref());
                 self.receive(call, Level::of_nodes, cx, move |this, level| {
                     this.level_loaded(request, level);
@@ -535,6 +544,11 @@ fn empty(cx: &App) -> AnyElement {
     message(Role::Status, t!("tool_windows.empty").into(), color)
 }
 
+fn no_view(cx: &App) -> AnyElement {
+    let color = cx.theme().muted_foreground;
+    message(Role::Status, t!("tool_windows.no_view").into(), color)
+}
+
 fn failed(reason: SharedString, cx: &App) -> AnyElement {
     message(Role::Alert, reason, cx.theme().danger)
 }
@@ -573,6 +587,7 @@ impl BasePanel for ToolWindowPanel {
         match &mut self.content {
             Content::Elements(elements) => elements.retry(),
             Content::Text(load) => load.retry(),
+            Content::Native => {}
         }
         self.changed(cx);
     }
@@ -593,6 +608,7 @@ impl Render for ToolWindowPanel {
         let content = match &self.content {
             Content::Elements(elements) => self.render_elements(elements, cx),
             Content::Text(load) => self.render_text(load, cx),
+            Content::Native => no_view(cx),
         };
         div()
             .id(tool_window_element_id(&self.entry.value.id))

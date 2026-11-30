@@ -67,7 +67,7 @@ fn manifest() -> Manifest {
         id: "search".into(),
         name_key: "plugin.name".into(),
         version: env!("CARGO_PKG_VERSION").into(),
-        api_version: "0.2.0".into(),
+        api_version: "0.3.0".into(),
         contributions: contributions(),
         strings: vec![StringResource {
             locale: "en".into(),

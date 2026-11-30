@@ -118,6 +118,7 @@ fn plugin(answers: async_channel::Receiver<Answer>) -> Plugin {
             toggle_command: TOGGLE.into(),
             content: ContentKind::Text,
             open_at_start: true,
+            actions: Vec::new(),
         }
         .into()
     });
@@ -133,7 +134,7 @@ fn plugin(answers: async_channel::Receiver<Answer>) -> Plugin {
             id: "test".into(),
             name_key: "title".into(),
             version: "0.1.0".into(),
-            api_version: "0.2.0".into(),
+            api_version: "0.3.0".into(),
             strings: vec![StringResource {
                 locale: "en".into(),
                 toml: "title = \"Window\"\n".into(),

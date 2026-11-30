@@ -161,6 +161,7 @@ fn register(registry: &Registry, id: &str, handlers: Handlers) {
             toggle_command: format!("{id}.command"),
             content: ContentKind::Tree,
             open_at_start: true,
+            actions: Vec::new(),
         };
         contributions.push(window.into());
     }

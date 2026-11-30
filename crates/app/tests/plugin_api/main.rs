@@ -7,6 +7,8 @@ mod host;
 mod language;
 mod on_disk;
 mod sample;
+mod stage3;
+mod stage3_tests;
 
 use std::{
     sync::{Arc, Mutex},

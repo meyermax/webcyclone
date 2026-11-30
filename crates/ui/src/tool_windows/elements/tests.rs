@@ -1,4 +1,5 @@
 use super::*;
+use webcyclone_core::api::icons::{ActionIcon, Icon};
 
 /// A level from the ids of its elements; the ones that end with `/` can be expanded.
 fn level(ids: &[&str]) -> Level {
@@ -328,11 +329,25 @@ fn pl9_a_label_is_one_line() {
         "the id is what the plugin gave"
     );
     assert_eq!(level.elements[0].label, "a  b");
-    let item = ListItem {
-        id: "c".into(),
-        label: "c\nd".into(),
-    };
+    let item = ListItem::new("c", "c\nd");
     assert_eq!(Level::of_items(vec![item]).elements[0].label, "c d");
+}
+
+/// UI-2, GIT-7: a row of a list shows what a node shows: the date of a stash, its icon, the match.
+#[test]
+fn ui2_an_item_of_a_list_has_a_detail_an_icon_and_matches() {
+    let item = ListItem {
+        matches: vec![Span { start: 6, end: 9 }],
+        detail: Some("2 days\nago".into()),
+        icon: Some(Icon::Action(ActionIcon::Stash)),
+        ..ListItem::new("stash@{0}", "On main: wip")
+    };
+    let element = &Level::of_items(vec![item]).elements[0];
+    assert_eq!(element.label, "On main: wip");
+    assert_eq!(element.matches, vec![Range { start: 6, end: 9 }]);
+    assert_eq!(element.detail.as_deref(), Some("2 days ago"));
+    assert_eq!(element.icon, Some(Icon::Action(ActionIcon::Stash)));
+    assert!(!element.expandable);
 }
 
 #[test]

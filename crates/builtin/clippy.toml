@@ -4,8 +4,8 @@
 # path resolves to, not its text: an alias such as `use std::{fs as f}` is the same function. The step
 # "clippy" of scripts/ci.sh runs with -D warnings, so any of these fails it. A plugin may not have a
 # clippy.toml of its own: Clippy would read that one instead (crates/app/tests/policy/disk.rs). Why:
-# docs/decisions/0028, step 13 of stage 2. `#![forbid(unsafe_code)]` in every lib.rs keeps `extern "C"`
-# out.
+# docs/decisions/0028, step 13 of stage 2; the methods of GPUI that change the process: docs/decisions/0051.
+# `#![forbid(unsafe_code)]` in every lib.rs keeps `extern "C"` out.
 
 disallowed-types = [
     { path = "std::fs::File", reason = "AR-3: the disk only through the services of the core" },
@@ -63,4 +63,27 @@ disallowed-methods = [
     { path = "ignore::gitignore::GitignoreBuilder::add", reason = "AR-3: it reads a file; use add_line with a text from the service documents" },
     { path = "ignore::gitignore::GitignoreBuilder::build_global", reason = "AR-3: it reads a file; the texts come from the service documents" },
     { path = "ignore::gitignore::gitconfig_excludes_path", reason = "AR-3: it reads the configuration of git" },
+    # GPUI, which a plugin with native views has in its module `views` (docs/decisions/0050, 0051): the state of
+    # the whole process — globals, the keymap, windows, the menu, the theme — belongs to the core. A plugin
+    # without GPUI has no such paths: Clippy then has nothing to resolve.
+    { path = "gpui::App::set_global", reason = "AR-3: a view of a plugin does not change the state of the process (docs/decisions/0051)" },
+    { path = "gpui::App::global_mut", reason = "AR-3: a view of a plugin does not change the state of the process (docs/decisions/0051)" },
+    { path = "gpui::App::default_global", reason = "AR-3: a view of a plugin does not change the state of the process (docs/decisions/0051)" },
+    { path = "gpui::App::bind_keys", reason = "AR-3: a view of a plugin does not change the state of the process (docs/decisions/0051)" },
+    { path = "gpui::App::clear_key_bindings", reason = "AR-3: a view of a plugin does not change the state of the process (docs/decisions/0051)" },
+    { path = "gpui::App::intercept_keystrokes", reason = "AR-3: a view of a plugin does not change the state of the process (docs/decisions/0051)" },
+    { path = "gpui::App::open_window", reason = "AR-3: a view of a plugin does not change the state of the process (docs/decisions/0051)" },
+    { path = "gpui::App::quit", reason = "AR-3: a view of a plugin does not change the state of the process (docs/decisions/0051)" },
+    { path = "gpui::App::set_quit_mode", reason = "AR-3: a view of a plugin does not change the state of the process (docs/decisions/0051)" },
+    { path = "gpui::App::set_menus", reason = "AR-3: a view of a plugin does not change the state of the process (docs/decisions/0051)" },
+    { path = "gpui::App::set_window_appearance", reason = "AR-3: a view of a plugin does not change the state of the process (docs/decisions/0051)" },
+    { path = "gpui::App::activate", reason = "AR-3: a view of a plugin does not change the state of the process (docs/decisions/0051)" },
+    { path = "gpui::App::hide", reason = "AR-3: a view of a plugin does not change the state of the process (docs/decisions/0051)" },
+    { path = "gpui::BorrowAppContext::set_global", reason = "AR-3: a view of a plugin does not change the state of the process (docs/decisions/0051)" },
+    { path = "gpui::BorrowAppContext::update_global", reason = "AR-3: a view of a plugin does not change the state of the process (docs/decisions/0051)" },
+    { path = "gpui::BorrowAppContext::update_default_global", reason = "AR-3: a view of a plugin does not change the state of the process (docs/decisions/0051)" },
+    { path = "gpui_component::theme::Theme::change", reason = "AR-3: a view of a plugin does not change the state of the process (docs/decisions/0051)" },
+    { path = "gpui_component::theme::Theme::global_mut", reason = "AR-3: a view of a plugin does not change the state of the process (docs/decisions/0051)" },
+    { path = "gpui_component::theme::Theme::update", reason = "AR-3: a view of a plugin does not change the state of the process (docs/decisions/0051)" },
+    { path = "gpui_component::theme::Theme::sync_system_appearance", reason = "AR-3: a view of a plugin does not change the state of the process (docs/decisions/0051)" },
 ]

@@ -54,8 +54,9 @@ toml = "1"
 # Settings files: the place of every key in the text. The version the GPUI tree already has.
 toml_edit = "0.25.20"
 # Whether the permissions let a process write a file (`access(2)` without `unsafe`), to tell a refusal of the
-# system from the permissions (docs/decisions/0047). The version and features the GPUI tree already has.
-rustix = { version = "1.1.6", default-features = false, features = ["fs", "std"] }
+# system from the permissions (docs/decisions/0047), and the signal to a group of processes
+# (docs/decisions/0051). The version the GPUI tree already has.
+rustix = { version = "1.1.6", default-features = false, features = ["fs", "process", "std"] }
 # The service `downloads` (SEC-3, docs/decisions/0025): the checksum and the archives of npm. The versions
 # the GPUI tree already has; tar without the extended attributes it does not need.
 flate2 = "1.1"

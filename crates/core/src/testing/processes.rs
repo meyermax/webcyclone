@@ -12,7 +12,9 @@ use crate::{
     api::{
         BoxFuture,
         errors::ApiError,
-        processes::{Process, ProcessCommand, ProcessOutput, Processes},
+        processes::{
+            ForegroundGroup, Process, ProcessCommand, ProcessOutput, Processes, TerminalSize,
+        },
     },
     error::ErrorCode,
     id::ContributionId,
@@ -279,6 +281,29 @@ impl Processes for MemoryProcesses {
     fn kill(&self, process: u32) -> Result<(), ApiError> {
         self.process(process)?.exit(None);
         Ok(())
+    }
+
+    fn resize(&self, process: u32, _size: TerminalSize) -> Result<(), ApiError> {
+        Err(self.not_a_terminal(process))
+    }
+
+    fn foreground(&self, process: u32) -> Result<Option<ForegroundGroup>, ApiError> {
+        Err(self.not_a_terminal(process))
+    }
+}
+
+impl MemoryProcesses {
+    /// The processes of a test have no pseudoterminals yet (step 9 of stage 3).
+    fn not_a_terminal(&self, process: u32) -> ApiError {
+        if let Err(error) = self.process(process) {
+            return error;
+        }
+        ErrorCode::ProcessesNotATerminal.error(
+            format!("process {process}"),
+            "the process has no pseudoterminal",
+            "a process that was started with a `terminal`",
+            "start the program with a `terminal`",
+        )
     }
 }
 

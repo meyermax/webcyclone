@@ -24,7 +24,7 @@ fn speaking() -> Plugin {
             id: "speaking".into(),
             name_key: "name".into(),
             version: "0.1.0".into(),
-            api_version: "0.2.0".into(),
+            api_version: "0.3.0".into(),
             contributions: vec![
                 StatusItem {
                     id: "speaking.status".into(),
@@ -81,6 +81,7 @@ fn rel1_the_tasks_of_an_application_that_is_gone_end_quietly(cx: &mut TestAppCon
         tooltip: None,
         level: StatusLevel::Busy,
         command: None,
+        icon: None,
     };
     status
         .update("speaking.status".into(), Some(ready))

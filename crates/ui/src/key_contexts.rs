@@ -2,7 +2,7 @@
 //! to. They are a part of the contract of plugins: `keymap.wit` lists them, a test compares the lists.
 
 use gpui_kit::KeyContext;
-use webcyclone_core::api::tool_windows::{ContentKind, ToolWindow};
+use webcyclone_core::api::tool_windows::{ContentKind, NativeContent, ToolWindow};
 
 /// The main window, whatever is focused in it.
 pub const MAIN_WINDOW: &str = "main-window";
@@ -12,16 +12,20 @@ pub const EDITOR: &str = "editor";
 pub const EDITOR_LANGUAGE: &str = "editor-language";
 /// A tool window; the value is its id.
 pub const TOOL_WINDOW: &str = "tool-window";
-/// What is in the tool window: `tree`, `list` or `text`.
+/// What is in the tool window: `tree`, `list`, `text` or `native`.
 pub const TOOL_WINDOW_CONTENT: &str = "tool-window-content";
+/// A tab of a native view (`native-views.wit`); the value is the id of its `editor-view`. The tab of the
+/// native views of stage 3 sets it (docs/decisions/0051).
+pub const VIEW: &str = "view";
 
 /// All of them.
-pub const ALL: [&str; 5] = [
+pub const ALL: [&str; 6] = [
     MAIN_WINDOW,
     EDITOR,
     EDITOR_LANGUAGE,
     TOOL_WINDOW,
     TOOL_WINDOW_CONTENT,
+    VIEW,
 ];
 
 /// GPUI cannot parse a value with a dot, so it is not written as a text.
@@ -30,9 +34,18 @@ pub(crate) fn tool_window(tool_window: &ToolWindow) -> KeyContext {
         ContentKind::Tree => "tree",
         ContentKind::List => "list",
         ContentKind::Text => "text",
+        ContentKind::Native(_) => "native",
     };
     let mut context = KeyContext::default();
     context.set(TOOL_WINDOW, tool_window.id.clone());
     context.set(TOOL_WINDOW_CONTENT, content);
+    // The key of a window that takes the keys (`native-content.key-context`): the bindings with it come
+    // before the view (step 9 of stage 3).
+    if let ContentKind::Native(NativeContent {
+        key_context: Some(key),
+    }) = &tool_window.content
+    {
+        context.add(key.clone());
+    }
     context
 }

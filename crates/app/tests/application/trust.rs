@@ -183,6 +183,8 @@ fn rel1_the_programs_of_plugins_end_when_the_application_quits(cx: &mut TestAppC
         arguments: vec!["-c".into(), "cat; exec sleep 30".into()],
         directory: None,
         environment: Vec::new(),
+        argv0: None,
+        terminal: None,
     };
     let number = wait(processes.start(PROCESS.into(), command)).unwrap();
     std::thread::sleep(Duration::from_millis(60));

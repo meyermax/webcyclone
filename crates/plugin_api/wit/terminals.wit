@@ -1,0 +1,48 @@
+/// Extension point "terminal providers": a program in a tab of the terminal, such as a script of
+/// `package.json` that the user watches and answers. One plugin gives the terminal, others run programs in
+/// it through the core: a plugin never calls another one (AR-3), and a build without the terminal works,
+/// with an error for the ones that ask (`terminals.no-provider`, AR-1).
+///
+/// Built-in plugins only, and one provider in a registry (`contribution.only-one`).
+interface terminals {
+  use errors.{api-error};
+  use processes.{process-command};
+
+  record terminal-provider {
+    id: string,
+  }
+
+  /// Runs a program in a new tab of the terminal and returns the number of the run, when the provider has
+  /// taken it. `title` is the title of the tab, data shown as it is, such as the name of a script. The
+  /// program runs in the pseudoterminal of the tab, not typed into a shell; how it is started, directly or
+  /// through the shell of the user, is up to the provider. Its `terminal` is the size of the tab, whatever
+  /// `command` says. The tab stays after the end, with the code.
+  ///
+  /// While the project is not trusted, nothing is run (`terminals.untrusted`, SEC-2): a plugin runs nothing
+  /// the project brings. What the user types into a shell is not a call. Without a provider:
+  /// `terminals.no-provider`.
+  run: async func(title: string, command: process-command) -> result<u32, api-error>;
+
+  /// Completes when the program of the run has ended: its exit code, none when it was killed. Answers at
+  /// once for a run that has ended. A call that is dropped changes nothing.
+  wait: async func(run: u32) -> result<option<s32>, api-error>;
+
+  /// Ends the program of the run, as `processes.kill` does; the tab stays. Returns at once.
+  stop: func(run: u32) -> result<_, api-error>;
+
+  /// For the provider: the program of the run has ended. `provider` is the id of the contribution.
+  ended: func(provider: string, run: u32, code: option<s32>) -> result<_, api-error>;
+}
+
+/// What a plugin with a `terminal-provider` implements.
+interface terminal-handler {
+  use errors.{api-error};
+  use processes.{process-command};
+
+  /// Opens a tab and starts the program of `terminals.run` in it, with the number of the run; the core has
+  /// checked the trust. Says `terminals.ended` when the program ends. The limit is 5 s.
+  run: async func(provider: string, run: u32, title: string, command: process-command) -> result<_, api-error>;
+
+  /// Ends the program of a run. The limit is 5 s.
+  stop: async func(provider: string, run: u32) -> result<_, api-error>;
+}

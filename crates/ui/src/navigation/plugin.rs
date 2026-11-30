@@ -123,6 +123,7 @@ fn manifest() -> Manifest {
         toggle_command: TOGGLE_STRUCTURE.into(),
         content: ContentKind::Tree,
         open_at_start: false,
+        actions: Vec::new(),
     };
     Manifest {
         id: "navigation".into(),
