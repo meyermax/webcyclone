@@ -1,0 +1,56 @@
+[package]
+name = "webcyclone-stage3-views-probe"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Throwaway probe of stage 3, step 1: native views of built-in plugins, the log graph on 50 thousand commits, the Commit window"
+
+# Reference code with its own Cargo.lock, not a member of the workspace in the root. It starts from the
+# Cargo.lock of the root, so the versions are the ones of the product.
+[workspace]
+
+[lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[dependencies]
+# The exact version of the product (docs/decisions/0002).
+gpui-kit = "=0.11.0"
+# The string resources of the probe (QA-4); the version of the product.
+rust-i18n = "4.2.4"
+async-channel = "2.5"
+# The real registry, keymap, conditions and the runner of commands: what the native views plug into. The
+# versions keep `cargo deny` happy: a path without a version is a wildcard.
+webcyclone-core = { version = "0.1.0", path = "../../../crates/core" }
+webcyclone-plugin-api = { version = "0.1.0", path = "../../../crates/plugin_api" }
+webcyclone-ui = { version = "0.1.0", path = "../../../crates/ui" }
+
+[dev-dependencies]
+gpui-kit = { version = "=0.11.0", features = ["test-support"] }
+
+# The same copies of the fork as the product (docs/decisions/0020, 0043): the archive of crates.io with the
+# patches of third_party/patches applied. The probe does not change them.
+[patch.crates-io]
+gpui-base = { path = "../../../third_party/gpui-base" }
+gpui-component = { path = "../../../third_party/gpui-component" }
+gpui-pre-macos = { path = "../../../third_party/gpui-pre-macos" }
+
+# As in the product: heavy dependencies optimized in debug builds, debug information cut (QA-1), so that the
+# target directory of the probe does not grow.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.dev.package]
+gpui-pre = { opt-level = 3 }
+gpui-pre-platform = { opt-level = 3 }
+gpui-component = { opt-level = 3 }
+gpui-kit = { opt-level = 3 }
+taffy = { opt-level = 3 }
+ropey = { opt-level = 3 }
+
+[profile.release]
+debug = "line-tables-only"

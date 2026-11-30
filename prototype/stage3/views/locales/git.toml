@@ -1,0 +1,10 @@
+[plugin]
+name = "Git"
+
+[commands]
+toggle_log = "Git"
+toggle_commit = "Commit"
+commit = "Commit"
+commit_and_push = "Commit and Push…"
+show_diff = "Show Diff"
+next_change = "Next Change"

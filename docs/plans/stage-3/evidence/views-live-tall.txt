@@ -1,0 +1,21 @@
+# cargo run --release --example live -- --log-height 760 --changes 20000 --hold 2; 2026-11-30 16:39, load average 10.0, AC power, High Power, window without focus
+changes            20000 files made in 3.7 ms
+history            50000 commits; first rows in the list after 32.0 ms; laid out in the background in 4.1 ms; all in the list after 37.1 ms
+memory             RSS 82 MiB before the history, 95 MiB with it
+idle frame (nothing changed)                 frames   60  p50   0.61 ms  p95   0.81 ms  max   1.23 ms
+scroll 11 px a frame (trackpad, slow)        frames  300  p50   1.31 ms  p95   1.62 ms  max   1.87 ms
+scroll 3 rows a frame (trackpad, fast)       frames  300  p50   1.34 ms  p95   1.62 ms  max   3.35 ms
+scroll 40 rows a frame (all rows new)        frames  300  p50   3.49 ms  p95   4.00 ms  max   4.22 ms
+scroll 3 rows a frame, every line a path     frames  300  p50   1.63 ms  p95   1.95 ms  max   3.70 ms
+scroll 40 rows a frame, every line a path    frames  300  p50   3.89 ms  p95   4.54 ms  max   4.81 ms
+jump: the middle, the end, the start         frames   60  p50   3.36 ms  p95   3.91 ms  max   4.37 ms
+selection one row down (the key Down)        frames  300  p50   1.41 ms  p95   1.64 ms  max   3.39 ms
+filter Branch("HEAD")               46327 rows; the part made in 4.41 ms, with its frame 7.87 ms
+  scroll after the filter Branch("HEAD")     frames  100  p50   1.21 ms  p95   1.38 ms  max   1.70 ms
+filter Author(3)                    1568 rows; the part made in 0.05 ms, with its frame 3.27 ms
+  scroll after the filter Author(3)          frames  100  p50   1.07 ms  p95   1.28 ms  max   1.50 ms
+filter All                          50000 rows; the part made in 0.00 ms, with its frame 4.53 ms
+  scroll after the filter All                frames  100  p50   1.48 ms  p95   1.73 ms  max   1.88 ms
+commit tree: scroll 3 rows a frame           frames  300  p50   1.33 ms  p95   1.59 ms  max   1.85 ms
+commit tree: check and clear all files       frames   20  p50   1.37 ms  p95   1.55 ms  max   1.58 ms
+done

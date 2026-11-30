@@ -1,0 +1,70 @@
+# cargo run --release --example graph_numbers (prototype/stage3/views); 2026-11-30 16:59, load average 33.07 (other stations), AC power, High Power
+== 50000 commits, up to 24 open branches, seed 3
+generate            42.65 ms
+merges              1995; refs 198; history bytes 1820000
+layout              6.66 ms (median of 5), longest part of 1000 commits 0.39 ms
+graph               width 25 columns, 18.8 edges per row, 8912896 bytes (8.5 MiB)
+widest row          27 edges
+compact layout      4.60 ms (median of 5): 41913 segments, 2564832 bytes (2.45 MiB)
+compact lanes       all rows read in 4.54 ms (0.09 µs per row)
+branch filter HEAD  46327 commits, 4.78 ms with the compact graph
+author filter       1568 commits, 0.02 ms (flat list)
+
+== 50000 commits, up to 120 open branches, seed 3
+generate            71.02 ms
+merges              1954; refs 344; history bytes 1820000
+layout              22.22 ms (median of 5), longest part of 1000 commits 1.45 ms
+graph               width 121 columns, 93.9 edges per row, 67633152 bytes (64.5 MiB)
+widest row          122 edges
+compact layout      11.08 ms (median of 5): 43012 segments, 2738912 bytes (2.61 MiB)
+compact lanes       all rows read in 7.37 ms (0.15 µs per row)
+branch filter HEAD  45100 commits, 10.38 ms with the compact graph
+author filter       1619 commits, 0.02 ms (flat list)
+
+== 500000 commits, up to 24 open branches, seed 3
+generate            2823.74 ms
+merges              19681; refs 1721; history bytes 18200000
+layout              59.39 ms (median of 5), longest part of 1000 commits 2.23 ms
+graph               width 25 columns, 19.1 edges per row, 138412032 bytes (132.0 MiB)
+widest row          27 edges
+compact layout      52.44 ms (median of 5): 417317 segments, 20913816 bytes (19.94 MiB)
+compact lanes       all rows read in 89.90 ms (0.18 µs per row)
+branch filter HEAD  465974 commits, 53.21 ms with the compact graph
+author filter       15196 commits, 0.28 ms (flat list)
+
+== commit tree of 20000 changed files
+made 4.02 ms, root checked or cleared 0.02 ms, paths of the checked 1.44 ms
+
+# The same command an hour earlier, 2026-11-30 ≈16:33, load average ≈12 (other stations): the output as it was
+== 50000 commits, up to 24 open branches, seed 3
+generate            46.07 ms
+merges              1995; refs 198; history bytes 1820000
+layout              4.42 ms (median of 5), longest part of 1000 commits 0.24 ms
+graph               width 25 columns, 18.8 edges per row, 8912896 bytes (8.5 MiB)
+widest row          27 edges
+compact layout      3.92 ms (median of 5): 41913 segments, 2564832 bytes (2.45 MiB)
+compact lanes       all rows read in 4.46 ms (0.09 µs per row)
+branch filter HEAD  46327 commits, 3.99 ms with the compact graph
+author filter       1568 commits, 0.03 ms (flat list)
+
+== 50000 commits, up to 120 open branches, seed 3
+generate            44.72 ms
+merges              1954; refs 344; history bytes 1820000
+layout              12.53 ms (median of 5), longest part of 1000 commits 0.38 ms
+graph               width 121 columns, 93.9 edges per row, 67633152 bytes (64.5 MiB)
+widest row          122 edges
+compact layout      9.85 ms (median of 5): 43012 segments, 2738912 bytes (2.61 MiB)
+compact lanes       all rows read in 5.96 ms (0.12 µs per row)
+branch filter HEAD  45100 commits, 8.60 ms with the compact graph
+author filter       1619 commits, 0.02 ms (flat list)
+
+== 500000 commits, up to 24 open branches, seed 3
+generate            2013.77 ms
+merges              19681; refs 1721; history bytes 18200000
+layout              44.53 ms (median of 5), longest part of 1000 commits 0.42 ms
+graph               width 25 columns, 19.1 edges per row, 138412032 bytes (132.0 MiB)
+widest row          27 edges
+compact layout      41.10 ms (median of 5): 417317 segments, 20913816 bytes (19.94 MiB)
+compact lanes       all rows read in 45.25 ms (0.09 µs per row)
+branch filter HEAD  465974 commits, 42.88 ms with the compact graph
+author filter       15196 commits, 0.26 ms (flat list)
