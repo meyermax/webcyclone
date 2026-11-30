@@ -112,3 +112,10 @@ DONE
 
  0:05  up 11 days, 11:57, 1 user, load averages: 55.35 49.38 38.67
  0:09  up 11 days, 12:01, 1 user, load averages: 70.05 47.34 39.34
+== real git
+provider: Some("git.repository")
+changes: [ShownChange { lines: 11..12, kind: Modified }, ShownChange { lines: 18..19, kind: Added }]
+state of the tab: Some(Modified)
+statuses: 2, src: Some(Modified)
+PICTURE /private/tmp/claude-502/-Users-max-personal-webcyclone-worktrees-s3-vcs-editor/415e6db5-51b4-4f28-afad-425dc67d00e7/scratchpad/measure/real/pictures/vcs-git-light.png renderer
+DONE

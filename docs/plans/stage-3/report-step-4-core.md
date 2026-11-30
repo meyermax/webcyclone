@@ -8,7 +8,7 @@
 
 ## Что сделано
 
-1. **Сторона ядра службы `vcs`.** `core::VcsStore` (в `CoreServices`): снимок статусов с множеством каталогов «с изменениями внутри», новости `VcsUpdate` (`Statuses`, `Base(путь)`, `Bases`, `Provider`), пути приводятся `ProjectPaths::name`, снятый вклад поставщика очищает снимок. `core::VcsService` — служба хоста: статусы и основы — хранилищу, `watch` — второй части (шаг 3; пока `NotConnected`). `Calls::vcs_base` (5 с) и `Calls::vcs_annotations` (30 с) — вопросы обработчику с пределами контракта, брошенный запрос отменяется. В `application.rs` — одна строка `Host` вместо `NotConnected`, `connect_vcs` редактора и `show_file_statuses` окна; в `TestHost` — то же.
+1. **Сторона ядра службы `vcs`.** `core::VcsStore` (в `CoreServices`): снимок статусов с множеством каталогов «с изменениями внутри», новости `VcsUpdate` (`Statuses`, `Base(путь)`, `Bases`, `Provider`), пути приводятся `ProjectPaths::name`, снятый вклад поставщика очищает снимок. Служба хоста — `WatchingVcs` шага 3 (слит в `main` раньше), хранилище — его часть `rest` (`impl Vcs for VcsStore`): каталоги git — наблюдателю шага 3, статусы и основы — хранилищу. `Calls::vcs_base` (5 с) и `Calls::vcs_annotations` (30 с) — вопросы обработчику с пределами контракта, брошенный запрос отменяется. В `application.rs` — `rest` службы `vcs`, `connect_vcs` редактора и `show_file_statuses` окна; в `TestHost` — хранилище (без наблюдателя `watch` отвечает `host.not-connected`).
 2. **Цвета имён.** Узел любого окна с `tree-node.path` (не только дерева проекта) красится ролью `vcs-*` своего состояния; каталог с добавленным, изменённым, удалённым, переименованным или конфликтным файлом внутри — `vcs-modified`; игнорируемый каталог красит содержимое, у которого нет своего статуса; читатель экрана слышит состояние (`aria_description`). Вкладка редактора — тот же цвет; `*`, зачёркивание, жирный конфликт и красная вкладка не записанного файла остаются. Снимок читается без блокировки, поиск — несколько поисков в хэш-таблице.
 3. **Отметки изменений на поле.** `core::line_changes` (Myers `gix-imara-diff` с эвристиками git, сдвиг правкой, перенос строк основы, декодирование основы кодировкой документа) и `editor::Changes` на вкладку. Основа спрашивается при открытии, после `bases-changed` своего пути или всех, после переименования и прихода поставщика; пока ответа нет — отметок нет, ввод не ждёт. Правка двигает группы сразу; сравнение в фоне, одно за раз, поздний результат доигрывается правками; большой текст (от 20 тысяч строк) сравнивается в паузах набора (60 мс, не позже 250 мс). Удалённые строки — короткая метка между строками; свёртка — полоса на строке свёртки; перенос строк — полоса до низа последней строки переноса; полоса прокрутки — метки полосы `Left` (не больше 400). CRLF, файл без перевода строки в конце, новый файл (всё добавлено), двоичная основа и основа больше 16 МиБ (отметок нет) — тестами.
 4. **Панель фрагмента.** Щелчок по полосе: старые строки (до 12), «Revert» — одна правка, один шаг undo; «Show Diff» — команда поставщика `diff-command` с `path` и `line`, без команды кнопки нет; щелчок мимо и правка закрывают панель. Действия реестра: `editor.next-change`, `editor.previous-change` (по кругу), `editor.revert-change` (группы строк всех выделений), `editor.toggle-annotations` (Annotate).
@@ -20,7 +20,7 @@
 
 ## Требование или пункт задания → чем проверено
 
-Команды — из корня ветки. Тесты приложения — `cargo nextest run -p webcyclone-app --test application -E 'test(/vcs::/)'` (17 тестов, модуль `crates/app/tests/application/vcs.rs`, поставщик-образец `sample_vcs.rs`); ядра — `cargo nextest run -p webcyclone-core --features testing -E 'test(/version_control|line_changes|call::bases/)'` (16 тестов).
+Команды — из корня ветки. Тесты приложения — `cargo nextest run -p webcyclone-app --test application -E 'test(/vcs::/)'` (17 тестов, модуль `crates/app/tests/application/vcs.rs`, поставщик-образец `sample_vcs.rs`); ядра — `cargo nextest run -p webcyclone-core --features testing -E 'test(/version_control|line_changes|call::bases/)'` (16 тестов этой станции среди 19 найденных фильтром).
 
 | Пункт | Тесты | Результат |
 | --- | --- | --- |
@@ -40,6 +40,7 @@
 | 8. Доступность и строки | Подписи — `aria_label`/`role` (тесты находят полосы, панель и кнопки по ним); `policy strings` (QA-4) в CI | Проходят |
 | 8. Снимки в обеих темах | `docs/plans/stage-3/evidence/step-4-core-vcs-{gutter,panel}-{light,dark}.png` | Сняты кадром рендерера GPUI, не экрана (ниже почему) |
 | Раскладка клавиш | `keymap::*` ядра и приложения | Проходят |
+| Работает с настоящим плагином git | `vcs_gutter real` на временном репозитории (раздел «С настоящим плагином git») | Отметки, статусы вкладки, каталога и неотслеживаемого файла — от плагина `git` |
 | Мутации | раздел «Мутации» | — |
 | Локальный CI | `sh scripts/ci.sh` | См. «Проверки ветки» |
 
@@ -72,19 +73,55 @@
 
 **Это кадры рендерера GPUI, а не снимки экрана.** Окно открывается без активации приложения (фокус не забирается), поэтому оно под окнами владельца и система не просит у него кадров: `screencapture -l` по номеру окна (найден по PID) дал устаревший кадр «Loading…». Поднять окно поверх без фокуса (вид `PopUp`, как в пробе) нельзя без правки продукта: вид окна задаёт сборка проекта (`projects::window_options`). Пример рисует кадр явно и, если окно не видно, сохраняет кадр рендерера (`render_to_image`) — так же, как запасной путь `window_pictures`.
 
+## С настоящим плагином git
+
+После `git merge main` (там уже шаг 3 — плагин `git`) сторона ядра проверена с ним без правок: `vcs_gutter real <config> <repository> <pictures>` — временный репозиторий в scratchpad, созданный системным `git` со своей конфигурацией (`HOME`, `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM`; ни конфигурация, ни проекты владельца не тронуты), `src/big.ts` закоммичен, потом в нём изменена строка 12 и добавлена строка 19, рядом неотслеживаемый `notes.md`. Вывод: `provider: Some("git.repository")`, `changes: [11..12 Modified, 18..19 Added]`, `state of the tab: Some(Modified)`, `statuses: 2, src: Some(Modified)`; снимок `docs/plans/stage-3/evidence/step-4-core-vcs-git-light.png` (кадр рендерера). Колонка аннотаций с настоящим плагином не проверялась: `annotations` — шаг 8.
+
 ## Мутации
 
-(заполняется)
+Сценарий в scratchpad (`mutate.py`, вне репозитория): каждая мутация правит одну строку кода под одним новым тестом, запускает этот тест (`cargo nextest run … -E 'test(=…)'`) и возвращает файл из копии; после всех — `git diff` продукта пуст. **35 из 35 мутаций пойманы** тестом с сообщением о том, что не так. Примеры:
+
+| Мутация | Тест | Сообщение |
+| --- | --- | --- |
+| Добавленная группа считается удалённой | `line_changes::…the_groups_are_the_added_changed_and_deleted_lines` | `left: [Deleted, Modified, Deleted]`, `right: [Added, …]` |
+| Перевод строки в конце не сравнивается | `…the_last_line_break_counts` | `left: []`, `right: [Group { old: 1..2, new: 1..2 }]` |
+| UTF-16 без метки — не в порядке документа | `…the_base_is_read_in_the_encoding_of_the_document` | `left: None`, `right: Some("я\n")` |
+| Неотслеживаемый файл красит каталог | `version_control::…files_and_directories…` | «an untracked file is not a change of the directory» |
+| Снятый поставщик оставляет статусы | `…the_statuses_go_with_the_provider` | `left: Some(Modified)`, `right: None` |
+| Неизвестный поставщик принимается | `…an_unknown_provider_is_refused` | «b.git is not registered: its statuses are refused» |
+| Основа спрашивается с пределом 30 с | `call::bases::…the_questions_end_at_their_limits` | «the question of the base ends at 5 s» |
+| Узел дерева без описания состояния | `vcs::git1_ui5_the_tree_and_the_tab…` | «a change inside», `left: None`, `right: Some("Modified")` |
+| Правка не двигает группы | `vcs::git1_ar4_an_edit_moves_the_marks_at_once` | «moved by the edit» |
+| Откат двумя правками | `vcs::…reverts_it_in_one_step` | «one step of undo» |
+| Основа без `decode_base` | `vcs::…the_line_breaks_and_the_kinds_of_bases` | «CRLF on both sides» |
+| Ошибка основы показывается пользователю | `vcs::ar4_git1_a_provider_that_hangs…` | «the user is not told», в `left` — текст карточки |
+| Подпись у изменённой строки | `vcs::git6_the_column_of_annotations` | «the added and the changed lines have none» |
+| Строка свёртки не ищется | `vcs::git1_ed4_the_marks_follow_the_folds…` | полос нет: `left: 0`, `right: 1` |
+| Порядок столбцов другой | `vcs::…the_columns_are_in_their_order` | `left: [Marks, Annotations, Changes]` |
+| Нет предела ожидания при наборе | `vcs::ar4_git1_a_big_text_is_compared_when_the_typing_pauses` | «compared while typing on, without a pause» |
+| Метка полосы прокрутки на группу | `vcs::…the_marks_of_the_scroll_bar_are_few` | `2000` |
+| Полоса не ставится при создании вкладки | `lsp marks::nav8_each_kind…` | «the text stays», `121.4px` против `89.4px` |
+| Annotate ничего не делает | `scenario::ui4_different_actions…` | «editor.toggle-annotations in Editor changes nothing the test sees» |
+| Строка показа за последней не ограничена | `lsp marks::nav8_ed4_the_marks_below_a_fold_of_a_short_text_are_drawn` | значков ниже свёртки нет |
+
+Найдено мутациями и исправлено в тестах: (1) тест предела ожидания проверял на деле паузу после набора — теперь требует сравнения во время непрерывного набора; (2) удаление `panel = None` из `forget` безвредно (без групп панель не рисуется) — для этого теста взята мутация «колонка аннотаций не снимается» (`left: 125px`, `right: 0px`); (3) три сообщения `unwrap_err() on an Ok value` заменены словами. Ловушка сценария: файл, возвращённый из копии, старше сборки мутации, и cargo не пересобирает его, пока не изменится другой файл крейта; сценарий теперь обновляет время файла, а все тронутые файлы перед CI обновлены (`touch`), их содержимое совпадает с коммитом.
 
 ## Проверки ветки
 
-(заполняется)
+| Что | Команда | Результат |
+| --- | --- | --- |
+| Локальный CI до слияния | `sh scripts/ci.sh` | 1-й прогон: упал сценарный тест `scenario::ui1_ui4_…_1` и `_10` — не нестабильность машины, а моя ошибка: порог «большого текста» зависел от времени прошлого сравнения, под нагрузкой маленький файл уходил в паузу; порог сделан по числу строк. 2-й: 1626 тестов прошли, не прошёл шаг лицензий (нужен `scripts/update-licenses.sh` с `gix-imara-diff`). 3-й: `ci.sh: all steps passed`, 1626 тестов, 8 пропущены — после него коммит `7f60f3e` |
+| Слияние | `git merge main` (станции нативных представлений и «Основа git») | Конфликты в `application.rs`, `core/src/lib.rs`, `testing/host.rs`, `ui/src/themes/roles.rs`, тестах приложения, `Cargo.lock`, `THIRD_PARTY_LICENSES.md`; решено (`0054`, «Слияние»); `Cargo.lock` и список лицензий — из `main` и пересобраны |
+| Локальный CI после слияния | `sh scripts/ci.sh` | `ci.sh: all steps passed`: 1715 тестов прошли, 9 пропущены; сборки и Clippy без каждого встроенного плагина (git тоже) и без всех (AR-1) |
+| Зависимости | `cargo deny --locked check` (шаг CI) | `advisories ok, bans ok, licenses ok, sources ok`; после слияния новых пакетов нет |
+| Нестабильные тесты из backlog | — | В моих прогонах не падали |
+| Процессы | `ps` | Примеров и тестов этой станции не осталось |
 
 ## Новые зависимости
 
 | Пакет | Версия | Лицензия | Кому | Новых пакетов в графе |
 | --- | --- | --- | --- | --- |
-| `gix-imara-diff` | 0.3.4 | Apache-2.0 | `webcyclone-core` (обязательство шага 4 по `0051`, раздел 12) | 1 (`bstr`, `hashbrown` 0.17 уже были) |
+| `gix-imara-diff` | =0.3.4 | Apache-2.0 | `webcyclone-core` (обязательство шага 4 по `0051`, раздел 12) | До слияния — 1 (`bstr`, `hashbrown` 0.17 уже были); после слияния с шагом 3 — 0: тот же пакет приходит с `gix` |
 | `jiff` | =1.0.2 | MIT OR Unlicense (уже в графе через gpui-base) | `webcyclone-editor` (дата аннотации) | 0 |
 
 `cargo deny --locked check` — в «Проверках ветки».
@@ -101,7 +138,7 @@
 
 ## Что нужно следующим шагам
 
-- **Станция «Основа git» (шаг 3) при слиянии:** служба `vcs` хоста — `VcsService::new(services.vcs.clone(), watching)`; вторым аргументом передать свою часть `watch` (любой `Arc<dyn Vcs>` с работающим `watch`) или звать `VcsStore::set_statuses`/`bases_changed` из своей реализации `Vcs`. Файлы `crates/core/src/vcs*` эта станция не меняла. Плагину git: `set-statuses` после каждого обновления статуса (каталог с изменениями внутри ядро считает само), `bases-changed` после коммита, checkout, stash, изменения индекса; `base` — байты рабочего вида из HEAD; пустые байты для нового файла.
+- **Слияние со станцией «Основа git» уже сделано** этой веткой (`git merge main` с её шагом 3): служба — её `WatchingVcs` с хранилищем в `rest`, `VcsService` убран (`0054`, раздел «Слияние»). С настоящим плагином сторона ядра работает без правок (раздел «С настоящим плагином git»). Плагину шага 8 осталось ответить на `annotations`.
 - **Сценарный тест** после слияния с плагином git: `Place::start` снимает вклад поставщика сборки (`registry.withdraw`) и регистрирует образец — сценарий от плагина git не зависит.
 - **Шаг 5 (дифф):** `Changes` знает основу и группы документа; «Show Diff» передаёт команде `path` и `line` строки документа (`documents.wit`).
 - **Шаг 8:** настоящий blame — плагин; колонка готова, `annotations` спрашивается при Annotate и после `bases-changed`.
