@@ -15,7 +15,7 @@ use webcyclone_core::{
     Calls, CoreServices, Curl, ErrorCode, Fetch, KeymapStore, LocalProject, NetworkDownloads,
     NotConnected, Paths, ProjectPaths, ProjectTrust, ProjectWatcher, Registry, Runtime,
     SettingsFiles, SettingsSeverity, SettingsStore, SystemProcesses, SystemService,
-    TerminalService, TrustLevel, TrustedProjects, WATCH_INTERVAL,
+    TerminalService, TrustLevel, TrustedProjects, VcsWatcher, WATCH_INTERVAL, WatchingVcs,
     api::{Host, downloads::Downloads, errors::ApiError},
     current_platform,
     documents::DocumentService,
@@ -411,6 +411,8 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
         settings.clone(),
         messages.clone(),
     );
+    // GIT-1, GIT-6: the marks of the changes and the annotations (docs/decisions/0054).
+    webcyclone_editor::connect_vcs(&mut editor, services.vcs.clone());
     // NAV-3, NAV-5: Find Usages and Problems of the editor (docs/decisions/0033).
     let diagnostics = services.diagnostics.clone();
     webcyclone_editor::connect_language(
@@ -431,6 +433,11 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
     for plugin in [ui, editor.plugin, app] {
         problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     }
+    // The directories of git for the provider of version control (step 3 of stage 3, docs/decisions/0053).
+    let vcs_watcher = match watch_the_disk {
+        true => VcsWatcher::start(project_paths.clone(), calls.clone(), runtime.clone()),
+        false => VcsWatcher::without_system(project_paths.clone(), calls.clone(), runtime.clone()),
+    };
     let host = Host {
         commands: Arc::new(runner.clone()),
         settings: Arc::new(settings.clone()),
@@ -448,7 +455,11 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
         // The core sides of these come with the steps of stage 3 that need them (docs/decisions/0051,
         // `crates/plugin_api/GUIDE.md`): each replaces one line.
         native_views,
-        vcs: Arc::new(NotConnected),
+        // The directories of git (step 3), the statuses and the bases (step 4): docs/decisions/0053, 0054.
+        vcs: Arc::new(WatchingVcs {
+            watcher: vcs_watcher,
+            rest: Arc::new(services.vcs.clone()),
+        }),
         pick_lists: Arc::new(NotConnected),
         dialogs: Arc::new(NotConnected),
         // The terminal for other plugins: the core checks the trust and calls the provider (step 9).
@@ -530,6 +541,8 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
     };
     let here = window.window_id();
     theme.in_window(here, cx);
+    // The colors of the statuses of version control in the trees (GIT-1).
+    webcyclone_ui::show_file_statuses(window, services.vcs.clone(), cx);
     // One message for the window when the system refuses the process to write (docs/decisions/0047).
     let _ = window.update(cx, |_, window, cx| {
         webcyclone_ui::follow_write_refusal(window, cx);

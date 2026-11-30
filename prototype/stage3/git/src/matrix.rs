@@ -883,7 +883,7 @@ fn hex(data: &[u8]) -> String {
 
 fn log(root: &Path, table: &mut Table) -> R<()> {
     let dir = root.join("log");
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/make-big-repo.py");
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../scripts/make-big-repository.py");
     let status = std::process::Command::new("python3")
         .args([
             script.to_str().ok_or("path")?,
@@ -896,7 +896,7 @@ fn log(root: &Path, table: &mut Table) -> R<()> {
         .stdout(std::process::Stdio::null())
         .status()?;
     if !status.success() {
-        return Err("make-big-repo.py failed".into());
+        return Err("make-big-repository.py failed".into());
     }
     // Commits whose dates go back: the clock of somebody was wrong.
     git(&dir, &["switch", "-q", "-c", "skew", "main~40"])?;

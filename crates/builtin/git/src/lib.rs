@@ -1,0 +1,769 @@
+//! Built-in plugin: git (GIT-1, GIT-7, and the ground of GIT-2…GIT-6). Step 3 of stage 3.
+//!
+//! It sees nothing but the plugin API and `gix` (AR-3, docs/decisions/0051): `gix` reads the repository in
+//! the process, the system `git` writes and talks to other repositories (docs/decisions/0049, 0050). Who does
+//! what and why: docs/decisions/0053-git-core.md.
+//!
+//! - [`repository`]: where the repository of the project is, how it is opened (SEC-2), its state;
+//! - `status`: the statuses of the files for the core, on a thread of the plugin;
+//! - `base`: the text of a file in HEAD, which the marks on the margin are against;
+//! - [`run`]: the queue of the runs of the system `git`, with [`progress`] and [`failure`];
+//! - [`program`]: which `git`, and whether it is new enough.
+//!
+//! The plugin tells the core the statuses and the bases (`vcs`) and watches the directory of git through it.
+//! A task (`git.refresh`) finds the repository, reads its state and the statuses when the directory of git,
+//! the files of the project or the trust change; a newer status stops an older one. Nothing waits for git in
+//! a handler: the work that blocks runs on two threads of the plugin, `git.status` and `git.read`, which a
+//! project without a repository never starts (`worker`).
+
+// AR-3: no `unsafe`, so no `extern "C"`, and no path that crates/builtin/clippy.toml forbids; `forbid`
+// cannot be undone by an `allow` below it (crates/app/tests/policy/disk.rs).
+#![forbid(unsafe_code, clippy::disallowed_methods, clippy::disallowed_types)]
+
+use std::{
+    path::PathBuf,
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+
+use webcyclone_plugin_api::{
+    BoxFuture, Handlers, Host, Plugin, VERSION,
+    background::BackgroundTask,
+    background_handler::BackgroundHandler,
+    diagnostics::Severity,
+    errors::ApiError,
+    listeners::ProjectListener,
+    manifest::{Contribution, Manifest, StringResource},
+    notifications::Notification,
+    processes::Process,
+    project::ProjectEvent,
+    project_handler::ProjectHandler,
+    settings::Setting,
+    settings_handler::SettingsHandler,
+    texts::MessageArgument,
+    values::{Value, ValueKind},
+    vcs::{Annotation, DirectoryChange, FileBase, FileStatus, VcsEvent, VcsProvider},
+    vcs_handler::VcsHandler,
+};
+
+mod base;
+pub mod failure;
+pub mod program;
+pub mod progress;
+pub mod repository;
+pub mod run;
+mod status;
+mod worker;
+
+use repository::{Location, Opened, Snapshot};
+use run::{PATH_SETTING, Queue, Target};
+use worker::Worker;
+
+/// The provider of version control for the core.
+pub const PROVIDER: &str = "git.repository";
+/// Finds the repository and keeps its state and the statuses up to date.
+const REFRESH: &str = "git.refresh";
+/// There is no `git`: told once.
+const MISSING: &str = "git.missing";
+/// The `git` is too old to write: told once.
+const TOO_OLD: &str = "git.too-old";
+
+/// How many statuses in a row a newer one may stop: then the one that runs ends, so that files that change all
+/// the time, such as the output of a build, do not keep the statuses from coming at all.
+const MAX_STOPPED: u32 = 3;
+
+/// What the core does not tell about the directory of git: the locks, the objects and the journals change in
+/// bulk without changing anything the plugin reads (`docs/plans/stage-3/report-step-1-git.md`, 1.6); the
+/// commit-graph and the journal of the stash are kept for the log and the stash of step 8.
+const NOISE: [&str; 6] = [
+    "*.lock",
+    "objects/",
+    "!objects/info/commit-graph",
+    "!objects/info/commit-graphs/",
+    "logs/",
+    "!logs/refs/stash",
+];
+
+pub fn plugin(host: Host) -> Plugin {
+    with_handle(host).0
+}
+
+/// The plugin and the handle the next steps of the stage and the tests read it through: the state of the
+/// repository and the queue of the runs.
+pub fn with_handle(host: Host) -> (Plugin, Arc<Git>) {
+    let queue = Queue::new(
+        host.processes.clone(),
+        host.project.clone(),
+        host.settings.clone(),
+    );
+    let git = Arc::new(Git {
+        host,
+        queue,
+        status: Worker::new("git.status"),
+        read: Worker::new("git.read"),
+        state: Mutex::new(State::default()),
+    });
+    let plugin = Plugin {
+        manifest: Manifest {
+            id: "git".into(),
+            name_key: "plugin.name".into(),
+            version: env!("CARGO_PKG_VERSION").into(),
+            api_version: VERSION.into(),
+            contributions: contributions(),
+            strings: vec![StringResource {
+                locale: "en".into(),
+                toml: include_str!("../locales/en.toml").into(),
+            }],
+        },
+        handlers: Handlers {
+            background_handler: Some(git.clone()),
+            project_handler: Some(git.clone()),
+            settings_handler: Some(git.clone()),
+            vcs_handler: Some(git.clone()),
+            ..Handlers::default()
+        },
+    };
+    (plugin, git)
+}
+
+fn contributions() -> Vec<Contribution> {
+    let notification = |id: &str, text_key: &str| -> Contribution {
+        Notification {
+            id: id.into(),
+            severity: Severity::Warning,
+            text_key: text_key.into(),
+            actions: Vec::new(),
+        }
+        .into()
+    };
+    vec![
+        VcsProvider {
+            id: PROVIDER.into(),
+            // The column of the annotations is step 8, the difference of a change step 5.
+            annotation_command: None,
+            diff_command: None,
+            ignored: NOISE.map(str::to_owned).to_vec(),
+        }
+        .into(),
+        ProjectListener { file_changes: true }.into(),
+        BackgroundTask {
+            id: REFRESH.into(),
+            at_start: true,
+        }
+        .into(),
+        Process {
+            id: run::PROCESS.into(),
+        }
+        .into(),
+        Setting {
+            key: PATH_SETTING.into(),
+            kind: ValueKind::Text,
+            default: Value::Text(String::new()),
+            description_key: "settings.path".into(),
+            choices: Vec::new(),
+        }
+        .into(),
+        notification(MISSING, "notifications.missing"),
+        notification(TOO_OLD, "notifications.too-old"),
+    ]
+}
+
+/// The plugin. The handle of [`with_handle`] reads its state.
+pub struct Git {
+    host: Host,
+    queue: Queue,
+    /// The statuses, one at a time.
+    status: Worker,
+    /// The opening of the repository, its state, the bases.
+    read: Worker,
+    state: Mutex<State>,
+}
+
+/// What the handlers share. The lock is never held across an `await`.
+struct State {
+    /// What the task does next.
+    wanted: Wanted,
+    /// The task runs or is about to.
+    is_refreshing: bool,
+    /// The real root of the project, once the task asked for it.
+    root: Option<PathBuf>,
+    repository: Option<Arc<Opened>>,
+    snapshot: Option<Snapshot>,
+    /// The flag of the status that runs: a newer one sets it.
+    status_stop: Option<Arc<AtomicBool>>,
+    stopped_in_a_row: u32,
+    /// How many statuses a newer one stopped, in all.
+    stopped: u64,
+    /// How long the last status that ended took on its thread.
+    status_took: Option<std::time::Duration>,
+    /// The core got statuses that are not empty.
+    has_statuses: bool,
+    /// What the core watches for the plugin.
+    watched: Vec<String>,
+    /// What the user was told about the `git` that writes: the notification and its arguments, so that the
+    /// same is told once, also when it is looked for again.
+    told_about_git: Option<(String, Vec<MessageArgument>)>,
+    /// The last thing that went wrong while reading, for the tests and the status of step 4.
+    last_error: Option<String>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            // The task runs at the start of the plugin.
+            wanted: Wanted {
+                discover: true,
+                ..Wanted::default()
+            },
+            is_refreshing: true,
+            root: None,
+            repository: None,
+            snapshot: None,
+            status_stop: None,
+            stopped_in_a_row: 0,
+            stopped: 0,
+            status_took: None,
+            has_statuses: false,
+            watched: Vec::new(),
+            told_about_git: None,
+            last_error: None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Wanted {
+    /// Find the repository and open it again: at the start, after a `rescan`, a change of the configuration or
+    /// of the trust.
+    discover: bool,
+    /// The branch, the upstream, what is in progress.
+    snapshot: bool,
+    statuses: bool,
+}
+
+impl Wanted {
+    const SNAPSHOT: Self = Self {
+        discover: false,
+        snapshot: true,
+        statuses: false,
+    };
+    const STATUSES: Self = Self {
+        discover: false,
+        snapshot: false,
+        statuses: true,
+    };
+    const DISCOVER: Self = Self {
+        discover: true,
+        snapshot: false,
+        statuses: false,
+    };
+
+    fn is_nothing(self) -> bool {
+        self == Self::default()
+    }
+
+    fn with(self, other: Self) -> Self {
+        Self {
+            discover: self.discover || other.discover,
+            snapshot: self.snapshot || other.snapshot,
+            statuses: self.statuses || other.statuses,
+        }
+    }
+}
+
+impl Git {
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The state of the repository the last time it was read; `None` without a repository.
+    pub fn snapshot(&self) -> Option<Snapshot> {
+        self.state().snapshot.clone()
+    }
+
+    /// Where the repository is; `None` when the project has none.
+    pub fn location(&self) -> Option<Location> {
+        let state = self.state();
+        state
+            .repository
+            .as_ref()
+            .map(|opened| opened.location.clone())
+    }
+
+    /// Where the runs of `git` for the repository of the project go.
+    pub fn target(&self) -> Option<Target> {
+        let state = self.state();
+        state.repository.as_ref().map(|opened| Target {
+            directory: opened.location.workdir.clone(),
+            repository: opened.location.common_dir.clone(),
+            filters: opened.filters.clone(),
+            differs: opened.differs.clone(),
+        })
+    }
+
+    /// The queue of the runs of the system `git`.
+    pub fn queue(&self) -> &Queue {
+        &self.queue
+    }
+
+    /// Whether the task has nothing to do: what the repository is now has been told to the core.
+    pub fn is_idle(&self) -> bool {
+        let state = self.state();
+        !state.is_refreshing && state.wanted.is_nothing()
+    }
+
+    /// How many statuses a newer one stopped before they ended.
+    pub fn statuses_stopped(&self) -> u64 {
+        self.state().stopped
+    }
+
+    /// How long the last status took on the thread of the plugin, stopped or not: for the measures.
+    pub fn last_status_took(&self) -> Option<std::time::Duration> {
+        self.state().status_took
+    }
+
+    /// What went wrong the last time the repository was read.
+    pub fn last_error(&self) -> Option<String> {
+        self.state().last_error.clone()
+    }
+
+    /// Asks the task for something; a status that runs is stale then, unless too many were stopped in a row.
+    fn want(&self, wanted: Wanted) -> Result<(), ApiError> {
+        let mut state = self.state();
+        state.wanted = state.wanted.with(wanted);
+        if (wanted.statuses || wanted.discover)
+            && state.stopped_in_a_row < MAX_STOPPED
+            && let Some(stop) = &state.status_stop
+        {
+            stop.store(true, Ordering::SeqCst);
+        }
+        let was_refreshing = std::mem::replace(&mut state.is_refreshing, true);
+        drop(state);
+        match was_refreshing {
+            true => Ok(()),
+            false => self.host.background.start(REFRESH.into()),
+        }
+    }
+
+    /// The task: does what is wanted until nothing is.
+    async fn refresh(&self) -> Result<(), ApiError> {
+        loop {
+            let wanted = {
+                let mut state = self.state();
+                let wanted = std::mem::take(&mut state.wanted);
+                if wanted.is_nothing() {
+                    state.is_refreshing = false;
+                    return Ok(());
+                }
+                wanted
+            };
+            if wanted.discover {
+                self.discover().await;
+                // What the repository is now is read in the next round, with what came meanwhile.
+                continue;
+            }
+            if wanted.snapshot {
+                self.read_snapshot().await;
+            }
+            if wanted.statuses {
+                self.read_statuses().await;
+            }
+        }
+    }
+
+    /// Finds the repository of the project and opens it for the trust the project has now.
+    async fn discover(&self) {
+        let root = PathBuf::from(self.host.project.root().await);
+        let trusted = self.host.project.is_trusted();
+        self.state().root = Some(root.clone());
+        // A few `stat` calls, here: a project without a repository starts no thread (docs/decisions/0053).
+        if !repository::is_there_one(&root) {
+            return self.forget_repository(&root);
+        }
+        let opening = root.clone();
+        let opened = self
+            .read
+            .run(move |_| repository::open(&opening, trusted))
+            .await;
+        let opened = match opened {
+            Ok(Ok(opened)) => Arc::new(opened),
+            Ok(Err(error)) => {
+                self.state().last_error = Some(error.0);
+                return self.forget_repository(&root);
+            }
+            Err(worker::Gone) => {
+                self.state().last_error = Some("reading the repository panicked".into());
+                return self.forget_repository(&root);
+            }
+        };
+        self.watch(opened.location.watched());
+        {
+            let mut state = self.state();
+            state.repository = Some(opened);
+            state.wanted = state.wanted.with(Wanted::SNAPSHOT).with(Wanted::STATUSES);
+        }
+        // Another repository, or the filters of another trust: every base may be another one.
+        self.bases_changed();
+        self.check_git().await;
+    }
+
+    /// The project has no repository (any more): no statuses, no bases, and the directory of git of the root is
+    /// watched for one to come.
+    fn forget_repository(&self, root: &std::path::Path) {
+        let (had_repository, had_statuses) = {
+            let mut state = self.state();
+            state.snapshot = None;
+            let had = state.repository.take().is_some();
+            (had, std::mem::take(&mut state.has_statuses))
+        };
+        if had_statuses {
+            self.set_statuses(Vec::new());
+        }
+        if had_repository {
+            self.bases_changed();
+        }
+        self.watch(vec![root.join(".git").to_string_lossy().into_owned()]);
+    }
+
+    async fn read_snapshot(&self) {
+        let Some(opened) = self.state().repository.clone() else {
+            return;
+        };
+        let read = self
+            .read
+            .run(move |_| repository::snapshot(&opened.repository.to_thread_local()))
+            .await;
+        let snapshot = match read {
+            Ok(Ok(snapshot)) => snapshot,
+            Ok(Err(error)) => return self.state().last_error = Some(error.0),
+            Err(worker::Gone) => {
+                return self.state().last_error = Some("reading the state panicked".into());
+            }
+        };
+        let commit_changed = {
+            let mut state = self.state();
+            let before = state.snapshot.replace(snapshot.clone());
+            let commit_changed = before
+                .as_ref()
+                .is_some_and(|before| before.head.commit() != snapshot.head.commit());
+            if commit_changed {
+                state.wanted = state.wanted.with(Wanted::STATUSES);
+            }
+            commit_changed
+        };
+        if commit_changed {
+            self.bases_changed();
+        }
+    }
+
+    async fn read_statuses(&self) {
+        let Some(opened) = self.state().repository.clone() else {
+            return;
+        };
+        let pending = self.status.run(move |stop| {
+            let began = std::time::Instant::now();
+            (status::statuses(&opened, stop), began.elapsed())
+        });
+        self.state().status_stop = Some(pending.stop_flag());
+        let read = pending.await;
+        let statuses = {
+            let mut state = self.state();
+            state.status_stop = None;
+            let read = read.map(|(read, took)| {
+                state.status_took = Some(took);
+                read
+            });
+            match read {
+                Ok(Ok(Some(statuses))) => {
+                    state.stopped_in_a_row = 0;
+                    state.has_statuses = !statuses.is_empty();
+                    statuses
+                }
+                // Stopped by a newer one, which comes in the next round.
+                Ok(Ok(None)) => {
+                    state.stopped_in_a_row += 1;
+                    state.stopped += 1;
+                    state.wanted = state.wanted.with(Wanted::STATUSES);
+                    return;
+                }
+                Ok(Err(error)) => return state.last_error = Some(error.0),
+                Err(worker::Gone) => {
+                    return state.last_error = Some("reading the statuses panicked".into());
+                }
+            }
+        };
+        self.set_statuses(statuses);
+    }
+
+    /// Tells the user once that there is no `git` to write with, or that it is too old; reading goes on with
+    /// `gix` either way. A `git` that is fine takes the notification away.
+    async fn check_git(&self) {
+        let argument = |name: &str, value: String| MessageArgument {
+            name: name.into(),
+            value,
+        };
+        let tell = match self.queue.program().await {
+            Ok(program) if program.version.is_enough() => None,
+            Ok(program) => Some((
+                TOO_OLD.to_owned(),
+                vec![
+                    argument("version", program.version.to_string()),
+                    argument("minimum", program::MINIMUM.to_string()),
+                ],
+            )),
+            Err(_) => Some((MISSING.to_owned(), Vec::new())),
+        };
+        let told = std::mem::replace(&mut self.state().told_about_git, tell.clone());
+        if told == tell {
+            return;
+        }
+        if let Some((notification, _)) = told {
+            quietly(self.host.notifications.hide(notification));
+        }
+        if let Some((notification, arguments)) = tell {
+            quietly(self.host.notifications.show(notification, arguments));
+        }
+    }
+
+    fn watch(&self, directories: Vec<String>) {
+        {
+            let mut state = self.state();
+            if state.watched == directories {
+                return;
+            }
+            state.watched = directories.clone();
+        }
+        quietly(self.host.vcs.watch(PROVIDER.into(), directories));
+    }
+
+    fn set_statuses(&self, statuses: Vec<FileStatus>) {
+        quietly(self.host.vcs.set_statuses(PROVIDER.into(), statuses));
+    }
+
+    fn bases_changed(&self) {
+        quietly(self.host.vcs.bases_changed(PROVIDER.into(), None));
+    }
+
+    /// What a change in the directories of git means for the plugin.
+    fn wanted_by(&self, changes: &[DirectoryChange]) -> Wanted {
+        let Some(location) = self.location() else {
+            // `git init` in the project: its `.git` appeared.
+            return Wanted::DISCOVER;
+        };
+        let git_dir = location.git_dir.to_string_lossy();
+        let common_dir = location.common_dir.to_string_lossy();
+        let mut wanted = Wanted::default();
+        for change in changes {
+            let is_own = change.directory == git_dir;
+            let is_common = change.directory == common_dir;
+            for path in &change.paths {
+                wanted = wanted.with(wanted_by_path(path, is_own, is_common));
+            }
+        }
+        wanted
+    }
+}
+
+/// What a path of the directory of git means: `is_own` for the one of this working tree, `is_common` for the
+/// one with the references and the configuration (both for a repository that is not a `git worktree`).
+fn wanted_by_path(path: &str, is_own: bool, is_common: bool) -> Wanted {
+    let first = path.split('/').next().unwrap_or_default();
+    let mut wanted = Wanted::default();
+    if is_common {
+        match first {
+            "config" => wanted = wanted.with(Wanted::DISCOVER),
+            "refs" | "packed-refs" => wanted = wanted.with(Wanted::SNAPSHOT),
+            "info" if path == "info/exclude" => wanted = wanted.with(Wanted::STATUSES),
+            _ => {}
+        }
+    }
+    if is_own {
+        match first {
+            "index" | "sparse-checkout" => wanted = wanted.with(Wanted::STATUSES),
+            "HEAD" | "FETCH_HEAD" | "MERGE_HEAD" | "REBASE_HEAD" | "CHERRY_PICK_HEAD"
+            | "REVERT_HEAD" | "BISECT_LOG" | "rebase-merge" | "rebase-apply" | "sequencer" => {
+                wanted = wanted.with(Wanted::SNAPSHOT).with(Wanted::STATUSES);
+            }
+            "config.worktree" | "commondir" | "gitdir" => wanted = wanted.with(Wanted::DISCOVER),
+            _ => {}
+        }
+    }
+    wanted
+}
+
+/// The answer of a service whose side of the core comes with another step (`host.not-connected`) is not an
+/// error of the plugin; nor is any other: what the core has is replaced with the next call.
+fn quietly(result: Result<(), ApiError>) {
+    let _ = result;
+}
+
+fn error(code: &str, place: &str, message: impl Into<String>) -> ApiError {
+    ApiError {
+        code: code.into(),
+        place: place.into(),
+        message: message.into(),
+        expected: "a repository that git can read".into(),
+        fix: "check the repository with `git status` in a terminal".into(),
+    }
+}
+
+impl BackgroundHandler for Git {
+    fn run(&self, task: String) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async move {
+            match task.as_str() {
+                REFRESH => self.refresh().await,
+                _ => Ok(()),
+            }
+        })
+    }
+}
+
+impl ProjectHandler for Git {
+    fn event(&self, event: ProjectEvent) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async move {
+            let wanted = match event {
+                // Opened again: with or without the programs of its configuration (SEC-2).
+                ProjectEvent::TrustChanged(_) => Wanted::DISCOVER,
+                // Everything again, the trust too.
+                ProjectEvent::Rescan(places) if places.is_empty() => Wanted::DISCOVER,
+                ProjectEvent::Rescan(_) | ProjectEvent::FilesChanged(_) => {
+                    if self.state().repository.is_none() {
+                        return Ok(()); // nothing to read; `git init` is told by the core through `vcs`
+                    }
+                    Wanted::STATUSES
+                }
+            };
+            self.want(wanted)
+        })
+    }
+}
+
+impl SettingsHandler for Git {
+    fn changed(&self, key: String, _value: Value) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async move {
+            if key == PATH_SETTING {
+                self.queue.forget_program();
+                if self.state().repository.is_some() {
+                    // Looked for again, and told about, with the next discovery.
+                    return self.want(Wanted::DISCOVER);
+                }
+            }
+            Ok(())
+        })
+    }
+}
+
+impl VcsHandler for Git {
+    fn base(
+        &self,
+        _provider: String,
+        path: String,
+    ) -> BoxFuture<'_, Result<Option<FileBase>, ApiError>> {
+        Box::pin(async move {
+            let (opened, root) = {
+                let state = self.state();
+                (state.repository.clone(), state.root.clone())
+            };
+            let (Some(opened), Some(root)) = (opened, root) else {
+                return Ok(None); // the core asks again when the bases change
+            };
+            let Some(in_repository) = opened.location.in_repository(&path, &root) else {
+                return Ok(None);
+            };
+            let read = self
+                .read
+                .run(move |_| base::base(&opened, &in_repository))
+                .await;
+            let place = format!("plugin git, base of {path}");
+            match read {
+                Ok(Ok(base)) => Ok(base),
+                Ok(Err(failed)) => Err(error("git.unreadable", &place, failed.0)),
+                Err(worker::Gone) => {
+                    Err(error("git.unreadable", &place, "reading the file panicked"))
+                }
+            }
+        })
+    }
+
+    fn annotations(
+        &self,
+        _provider: String,
+        path: String,
+    ) -> BoxFuture<'_, Result<Vec<Annotation>, ApiError>> {
+        Box::pin(async move {
+            Err(ApiError {
+                code: "git.no-annotations".into(),
+                place: format!("plugin git, annotations of {path}"),
+                message: "the annotations of the lines come with step 8 of stage 3".into(),
+                expected: "a build that has the annotations".into(),
+                fix: "use a newer version of the application".into(),
+            })
+        })
+    }
+
+    fn event(&self, _provider: String, event: VcsEvent) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async move {
+            let wanted = match event {
+                VcsEvent::Changed(changes) => self.wanted_by(&changes),
+                VcsEvent::Rescan(_) => Wanted::DISCOVER,
+            };
+            match wanted.is_nothing() {
+                true => Ok(()),
+                false => self.want(wanted),
+            }
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// GIT-1: what the plugin reads again for a change in the directory of git.
+    #[test]
+    fn git1_a_change_of_git_is_read_again_where_it_matters() {
+        let both = |path| wanted_by_path(path, true, true);
+        assert_eq!(both("index"), Wanted::STATUSES);
+        assert_eq!(both("HEAD"), Wanted::SNAPSHOT.with(Wanted::STATUSES));
+        assert_eq!(both("MERGE_HEAD"), Wanted::SNAPSHOT.with(Wanted::STATUSES));
+        assert_eq!(
+            both("rebase-merge/msgnum"),
+            Wanted::SNAPSHOT.with(Wanted::STATUSES)
+        );
+        assert_eq!(both("refs/heads/main"), Wanted::SNAPSHOT);
+        assert_eq!(both("refs/remotes/origin/main"), Wanted::SNAPSHOT);
+        assert_eq!(both("packed-refs"), Wanted::SNAPSHOT);
+        assert_eq!(both("config"), Wanted::DISCOVER);
+        assert_eq!(both("info/exclude"), Wanted::STATUSES);
+        for nothing in [
+            "COMMIT_EDITMSG",
+            "ORIG_HEAD",
+            "description",
+            "hooks/pre-commit",
+            "logs/refs/stash",
+        ] {
+            assert!(both(nothing).is_nothing(), "{nothing}");
+        }
+        // A `git worktree`: the HEAD and the index of the main working tree are not of this one.
+        let common = |path| wanted_by_path(path, false, true);
+        assert!(common("HEAD").is_nothing());
+        assert!(common("index").is_nothing());
+        assert_eq!(common("refs/heads/main"), Wanted::SNAPSHOT);
+        let own = |path| wanted_by_path(path, true, false);
+        assert_eq!(own("HEAD"), Wanted::SNAPSHOT.with(Wanted::STATUSES));
+        assert!(own("refs/heads/main").is_nothing());
+    }
+
+    /// QA-4: every text the plugin shows is in its resources, in English.
+    #[test]
+    fn qa4_the_texts_of_the_failures_are_in_the_resources() {
+        let resources = include_str!("../locales/en.toml");
+        for key in failure::ALL_KEYS {
+            let name = key.strip_prefix("failures.").unwrap();
+            let line = format!("\n{name} = \"");
+            assert!(resources.contains(&line), "{key} in locales/en.toml");
+        }
+    }
+}

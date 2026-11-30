@@ -13,8 +13,8 @@
 //! - the next event of the plugin starts when nothing is left of the handler of the last one;
 //! - a call that cannot start within [`Limits::start`] ends with an error.
 //!
-//! Events about documents and the project are joined while they wait, and a request to a language
-//! provider waits for them (docs/decisions/0021).
+//! Events about documents, the project and the directories of version control are joined while they wait,
+//! and a request to a language provider waits for them (docs/decisions/0021, 0053).
 
 use std::{
     collections::BTreeSet,
@@ -43,6 +43,7 @@ use crate::{
         terminals::TerminalProvider,
         tool_windows::{ContentKind, ListItem, ToolWindow, ToolWindowEvent, TreeNode},
         values::Value,
+        vcs::{VcsEvent, VcsProvider},
     },
     error::ErrorCode,
     guard::guarded,
@@ -52,12 +53,14 @@ use crate::{
     runtime::Runtime,
 };
 
+mod bases;
 mod events;
 mod languages;
 mod notices;
 mod running;
 mod threads;
 
+pub use bases::{ANNOTATIONS_LIMIT, BASE_LIMIT};
 pub(crate) use events::Events;
 pub use languages::Answer;
 pub(crate) use languages::unknown_provider;
@@ -403,6 +406,15 @@ impl Calls {
             if listens && told.insert(entry.plugin.clone()) {
                 self.notify(record, notice.clone());
             }
+        }
+    }
+
+    /// Tells the provider of version control with this id what changed in the directories it watches
+    /// (`vcs-handler.event`). Returns at once; the event waits for its turn among the events of the plugin and
+    /// is joined with the ones of the provider that wait. Nothing happens when there is no such provider.
+    pub fn vcs_event(&self, provider: &str, event: VcsEvent) {
+        if let Some(Found { record, .. }) = self.registry.look_up::<VcsProvider>(provider) {
+            self.notify(record, Notice::vcs(provider.to_owned(), event));
         }
     }
 

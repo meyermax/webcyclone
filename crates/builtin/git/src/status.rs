@@ -1,0 +1,299 @@
+//! The statuses of the files of the project for the core (GIT-1): what `gix status` says, in the seven
+//! states of `vcs.file-state`. Runs on the thread `git.status`; a newer status stops an older one
+//! (`crate::Git::want_statuses`).
+
+use std::{
+    collections::BTreeMap,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+
+use gix::{
+    bstr::{BStr, ByteSlice},
+    status::{
+        UntrackedFiles, index_worktree,
+        plumbing::index_as_worktree::{Change, EntryStatus},
+    },
+};
+use webcyclone_plugin_api::vcs::{FileState, FileStatus};
+
+use crate::repository::{Location, Read, ReadError, Reading};
+
+/// How many threads of its own the status of `gix` takes for the files that changed on the disk, besides the
+/// walk of the directories and the comparison of HEAD and the index: the default of `gix` on macOS, on every
+/// system (`crates/plugin_api/GUIDE.md`, "Блокирующая работа", rule 4).
+const THREADS: usize = 3;
+
+/// What one file is in the index (against HEAD) and in the working tree (against the index), as the columns
+/// X and Y of `git status --porcelain`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Columns {
+    index: Option<Staged>,
+    worktree: Option<Unstaged>,
+    conflict: bool,
+    untracked: bool,
+    ignored: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Staged {
+    Added,
+    Modified,
+    Deleted,
+    Renamed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Unstaged {
+    Modified,
+    Deleted,
+    /// `git add --intent-to-add`.
+    Added,
+}
+
+impl Columns {
+    /// One color for a file: the conflict first, then what the file is on the disk now.
+    fn state(self) -> FileState {
+        if self.conflict {
+            return FileState::Conflicted;
+        }
+        match (self.index, self.worktree) {
+            (_, Some(Unstaged::Deleted)) => FileState::Deleted,
+            // Removed from the index and there on the disk: untracked again.
+            (Some(Staged::Deleted), _) if self.untracked => FileState::Untracked,
+            (Some(Staged::Deleted), _) => FileState::Deleted,
+            (Some(Staged::Added), _) | (None, Some(Unstaged::Added)) => FileState::Added,
+            (Some(Staged::Renamed), _) => FileState::Renamed,
+            (Some(Staged::Modified), _) | (_, Some(Unstaged::Modified)) => FileState::Modified,
+            (None, None) if self.untracked => FileState::Untracked,
+            (None, None) => FileState::Ignored,
+        }
+    }
+}
+
+/// The statuses of the files of the project, sorted by path; `None` when `stop` was set meanwhile: `gix` gives
+/// what it had by then without an error, which is not every file (`docs/plans/stage-3/report-step-1-git.md`).
+pub(crate) fn statuses(
+    opened: &crate::repository::Opened,
+    stop: &Arc<AtomicBool>,
+) -> Read<Option<Vec<FileStatus>>> {
+    let repository = opened.repository.to_thread_local();
+    let location = &opened.location;
+    let mut columns: BTreeMap<String, Columns> = BTreeMap::new();
+    let submodules = match opened.reading {
+        Reading::Everything => gix::status::Submodule::AsConfigured { check_dirty: true },
+        // The status of a submodule runs the filters of its own configuration: only its commit then.
+        Reading::WithoutPrograms | Reading::Nothing => gix::status::Submodule::Given {
+            ignore: gix::submodule::config::Ignore::Dirty,
+            check_dirty: false,
+        },
+    };
+    let platform = repository
+        .status(gix::progress::Discard)
+        .map_err(ReadError::of)?
+        .untracked_files(UntrackedFiles::Collapsed)
+        .index_worktree_submodules(submodules)
+        .index_worktree_options_mut(|options| options.thread_limit = Some(THREADS))
+        .tree_index_track_renames(gix::status::tree_index::TrackRenames::AsConfigured)
+        .dirwalk_options(|options| {
+            options.emit_ignored(Some(gix::dir::walk::EmissionMode::CollapseDirectory))
+        })
+        .should_interrupt_owned(stop.clone());
+    // Only the project, when it is a directory of the working tree.
+    let patterns = match location.prefix.is_empty() {
+        true => Vec::new(),
+        false => vec![location.prefix.clone().into()],
+    };
+    let items = platform.into_iter(patterns).map_err(ReadError::of)?;
+    for item in items {
+        if stop.load(Ordering::SeqCst) {
+            return Ok(None);
+        }
+        let item = match item {
+            Ok(item) => item,
+            Err(_) if stop.load(Ordering::SeqCst) => return Ok(None),
+            Err(error) => return Err(ReadError::of(error)),
+        };
+        take(&mut columns, item);
+    }
+    if stop.load(Ordering::SeqCst) {
+        return Ok(None);
+    }
+    Ok(Some(in_project(location, columns)))
+}
+
+fn take(columns: &mut BTreeMap<String, Columns>, item: gix::status::Item) {
+    use gix::diff::index::ChangeRef;
+
+    match item {
+        gix::status::Item::TreeIndex(change) => match change {
+            ChangeRef::Addition { location, .. } => {
+                if let Some(file) = slot(columns, location.as_ref()) {
+                    file.index = Some(Staged::Added);
+                }
+            }
+            ChangeRef::Deletion { location, .. } => {
+                if let Some(file) = slot(columns, location.as_ref()) {
+                    file.index = Some(Staged::Deleted);
+                }
+            }
+            ChangeRef::Modification { location, .. } => {
+                if let Some(file) = slot(columns, location.as_ref()) {
+                    file.index = Some(Staged::Modified);
+                }
+            }
+            ChangeRef::Rewrite { location, copy, .. } => {
+                if let Some(file) = slot(columns, location.as_ref()) {
+                    file.index = Some(if copy { Staged::Added } else { Staged::Renamed });
+                }
+            }
+        },
+        gix::status::Item::IndexWorktree(item) => match item {
+            index_worktree::Item::Modification {
+                rela_path, status, ..
+            } => {
+                let Some(file) = slot(columns, rela_path.as_ref()) else {
+                    return;
+                };
+                match status {
+                    EntryStatus::Conflict { .. } => file.conflict = true,
+                    EntryStatus::Change(Change::Removed) => file.worktree = Some(Unstaged::Deleted),
+                    EntryStatus::Change(
+                        Change::Type { .. }
+                        | Change::Modification { .. }
+                        | Change::SubmoduleModification(_),
+                    ) => file.worktree = Some(Unstaged::Modified),
+                    EntryStatus::IntentToAdd => file.worktree = Some(Unstaged::Added),
+                    // Only the time of the file changed: nothing to show.
+                    EntryStatus::NeedsUpdate(_) => {}
+                }
+            }
+            index_worktree::Item::DirectoryContents { entry, .. }
+            | index_worktree::Item::Rewrite {
+                dirwalk_entry: entry,
+                ..
+            } => {
+                let Some(file) = slot(columns, entry.rela_path.as_ref()) else {
+                    return;
+                };
+                match entry.status {
+                    gix::dir::entry::Status::Untracked => file.untracked = true,
+                    gix::dir::entry::Status::Ignored(_) => file.ignored = true,
+                    gix::dir::entry::Status::Tracked | gix::dir::entry::Status::Pruned => {}
+                }
+            }
+        },
+    }
+}
+
+/// The columns of a file; a name that is not Unicode has none.
+fn slot<'a>(columns: &'a mut BTreeMap<String, Columns>, path: &BStr) -> Option<&'a mut Columns> {
+    let path = path.to_str().ok()?;
+    Some(columns.entry(path.to_owned()).or_default())
+}
+
+/// The paths of the project with their states; a path outside of it is left out.
+fn in_project(location: &Location, columns: BTreeMap<String, Columns>) -> Vec<FileStatus> {
+    let statuses = columns.into_iter().filter_map(|(path, columns)| {
+        let is_something = columns.index.is_some()
+            || columns.worktree.is_some()
+            || columns.conflict
+            || columns.untracked
+            || columns.ignored;
+        if !is_something {
+            return None;
+        }
+        // A collapsed directory ends with `/`.
+        let path = path.strip_suffix('/').unwrap_or(&path);
+        Some(FileStatus {
+            path: location.in_project(path)?,
+            state: columns.state(),
+        })
+    });
+    statuses.collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn state(index: Option<Staged>, worktree: Option<Unstaged>) -> FileState {
+        Columns {
+            index,
+            worktree,
+            ..Columns::default()
+        }
+        .state()
+    }
+
+    /// GIT-1: one color for each pair of columns of `git status --porcelain`.
+    #[test]
+    fn git1_a_file_has_one_state() {
+        use Staged as S;
+        use Unstaged as U;
+        assert_eq!(state(Some(S::Modified), None), FileState::Modified);
+        assert_eq!(state(None, Some(U::Modified)), FileState::Modified);
+        assert_eq!(state(Some(S::Added), Some(U::Modified)), FileState::Added);
+        assert_eq!(state(Some(S::Added), Some(U::Deleted)), FileState::Deleted);
+        assert_eq!(
+            state(Some(S::Renamed), Some(U::Modified)),
+            FileState::Renamed
+        );
+        assert_eq!(state(Some(S::Deleted), None), FileState::Deleted);
+        assert_eq!(state(None, Some(U::Deleted)), FileState::Deleted);
+        assert_eq!(state(None, Some(U::Added)), FileState::Added);
+        let untracked = Columns {
+            index: Some(S::Deleted),
+            untracked: true,
+            ..Columns::default()
+        };
+        assert_eq!(untracked.state(), FileState::Untracked, "`git rm --cached`");
+        let conflict = Columns {
+            index: Some(S::Modified),
+            conflict: true,
+            ..Columns::default()
+        };
+        assert_eq!(conflict.state(), FileState::Conflicted);
+        let ignored = Columns {
+            ignored: true,
+            ..Columns::default()
+        };
+        assert_eq!(ignored.state(), FileState::Ignored);
+    }
+
+    /// GIT-1: a collapsed directory is one entry without its `/`; what is outside of the project is left out.
+    #[test]
+    fn git1_the_statuses_are_of_the_project() {
+        let location = Location {
+            workdir: "/w".into(),
+            git_dir: "/w/.git".into(),
+            common_dir: "/w/.git".into(),
+            kind: crate::repository::Kind::Main,
+            prefix: "app".into(),
+        };
+        let mut columns = BTreeMap::new();
+        let ignored = Columns {
+            ignored: true,
+            ..Columns::default()
+        };
+        columns.insert("app/node_modules/".to_owned(), ignored);
+        columns.insert(
+            "README.md".to_owned(),
+            Columns {
+                worktree: Some(Unstaged::Modified),
+                ..Columns::default()
+            },
+        );
+        columns.insert("app/a.ts".to_owned(), Columns::default());
+        let statuses = in_project(&location, columns);
+        assert_eq!(
+            statuses,
+            [FileStatus {
+                path: "node_modules".into(),
+                state: FileState::Ignored
+            }]
+        );
+    }
+}

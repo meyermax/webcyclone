@@ -19,6 +19,7 @@ mod project_switcher;
 mod project_windows;
 mod projects;
 mod refused;
+mod sample_vcs;
 mod scenario;
 mod seams;
 mod search;
@@ -31,6 +32,7 @@ mod support;
 #[cfg(feature = "builtin-terminal")]
 mod terminal;
 mod trust;
+mod vcs;
 
 // The sample of a built-in plugin with native views: next to the other samples of the plugin API.
 #[path = "../plugin_api/pad/mod.rs"]
