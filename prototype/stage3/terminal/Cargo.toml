@@ -1,0 +1,70 @@
+[package]
+name = "webcyclone-stage3-terminal-probe"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Throwaway probe of stage 3, step 1: alacritty_terminal and a pseudo-terminal in a window of GPUI"
+
+# Reference code with its own Cargo.lock, not a member of the workspace in the root.
+[workspace]
+
+[dependencies]
+# The model of the screen (option T1 of docs/plans/stage-3.md). Without `serde`: nothing is saved.
+alacritty_terminal = { version = "=0.26.0", default-features = false }
+# The exact version of the product (docs/decisions/0002); the editor next to the terminal is the one of the
+# product, with the patches of third_party (see [patch.crates-io] below).
+gpui-kit = { version = "=0.11.0", features = ["tree-sitter", "tree-sitter-typescript"] }
+# Variant B: the pseudo-terminal the core would own. Both come with alacritty_terminal already.
+rustix-openpty = "0.2.0"
+libc = "0.2"
+# Links and paths in the output (RUN-3). The version the GPUI tree already has.
+regex = "1.13.2"
+async-channel = "2.5"
+futures-lite = "2.6"
+
+# `examples/probe.rs` sends events of AppKit to itself and finds its window. All of it is in the tree of GPUI.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "NSApplication",
+    "NSEvent",
+    "NSGraphicsContext",
+    "NSResponder",
+    "NSWindow",
+    "objc2-core-foundation",
+] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+    "NSArray",
+    "NSGeometry",
+    "NSString",
+    "objc2-core-foundation",
+] }
+
+# The same forks as the product: the editor speed patches (0005–0007) and the tab bar (0008). Nothing in
+# third_party is changed by this probe.
+[patch.crates-io]
+gpui-base = { path = "../../../third_party/gpui-base" }
+gpui-component = { path = "../../../third_party/gpui-component" }
+gpui-pre-macos = { path = "../../../third_party/gpui-pre-macos" }
+
+# As in the root: little debug information, heavy dependencies optimized in debug builds too.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.dev.package]
+gpui-pre = { opt-level = 3 }
+gpui-pre-platform = { opt-level = 3 }
+gpui-component = { opt-level = 3 }
+gpui-kit = { opt-level = 3 }
+taffy = { opt-level = 3 }
+ropey = { opt-level = 3 }
+tree-sitter = { opt-level = 3 }
+alacritty_terminal = { opt-level = 3 }
+vte = { opt-level = 3 }
+
+[profile.release]
+debug = false
