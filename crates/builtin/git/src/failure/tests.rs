@@ -411,3 +411,18 @@ fn qa4_every_reason_has_a_text_with_its_data() {
     .message();
     assert_eq!(conflict.arguments[0].value, "a, b");
 }
+
+/// GIT-5: a repository of the remote that may not be written, a directory without the rights (step 7): no
+/// access, not a refused reference.
+#[test]
+fn git5_a_remote_without_the_rights_to_write_is_no_access() {
+    let stderr = "error: remote unpack failed: unable to create temporary object directory\n\
+                  error: failed to push some refs to '../ro.git'\n";
+    let stdout =
+        "To ../ro.git\n!\trefs/heads/main:refs/heads/main\t[remote rejected] (unpacker error)\n";
+    let arguments = "push --porcelain --progress origin refs/heads/main:refs/heads/main";
+    assert_eq!(reason_of(arguments, 1, stdout, stderr), Reason::NoAccess);
+    let shared =
+        "error: insufficient permission for adding an object to repository database ./objects\n";
+    assert_eq!(reason_of("fetch origin", 1, "", shared), Reason::NoAccess);
+}

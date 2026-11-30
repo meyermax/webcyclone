@@ -8,19 +8,29 @@
 use std::rc::Rc;
 
 use gpui_kit::{
-    Action as _, AnyElement, App, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    Role, SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
-    component::{ActiveTheme as _, Sizable as _, h_flex, tooltip::Tooltip},
+    Action as _, Anchor, AnyElement, App, Entity, Focusable as _, InteractiveElement as _,
+    IntoElement, ParentElement as _, RenderOnce, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
+    component::{
+        ActiveTheme as _, Selectable, Sizable as _, h_flex, popover::Popover, tooltip::Tooltip,
+    },
     div,
     prelude::FluentBuilder as _,
 };
 use rust_i18n::t;
 use webcyclone_core::{
     ShownStatusItem,
-    api::status_bar::{Side, StatusLevel},
+    api::{
+        icons::Icon,
+        status_bar::{Side, StatusLevel},
+    },
 };
 
-use crate::{commands::RunCommand, icons};
+use crate::{
+    commands::RunCommand,
+    icons,
+    pick_lists::{self, PickListView},
+};
 
 /// Element id of the status bar.
 pub const STATUS_BAR_ID: &str = "status-bar";
@@ -36,6 +46,20 @@ pub fn status_item_id(id: &str) -> SharedString {
 
 /// Element id of the mark that an item is busy.
 pub const BUSY_ID: &str = "status-busy";
+
+/// Element id of the icon of an item.
+pub const STATUS_ICON_ID: &str = "status-icon";
+
+/// What closes a list above an item.
+pub(crate) type ClosePopup = Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// A list of choices of a plugin above one of its items (GIT-4): the main window has it open.
+pub(crate) struct Popup {
+    pub(crate) item: String,
+    pub(crate) list: Entity<PickListView>,
+    /// Closes it: a click elsewhere, or on the item again.
+    pub(crate) close: ClosePopup,
+}
 
 /// The orders of the items of the core, from the edge of the window.
 const ENCODING_ORDER: i32 = 10;
@@ -85,6 +109,7 @@ struct Item {
     tooltip: Option<SharedString>,
     level: StatusLevel,
     command: Option<SharedString>,
+    icon: Option<Icon>,
 }
 
 impl Item {
@@ -97,6 +122,7 @@ impl Item {
             tooltip: item.tooltip.clone().map(Into::into),
             level: item.level,
             command: item.command.clone().map(Into::into),
+            icon: item.icon.clone(),
         }
     }
 
@@ -109,10 +135,11 @@ impl Item {
             tooltip: Some(tooltip),
             level: StatusLevel::Normal,
             command: None,
+            icon: None,
         }
     }
 
-    fn render(self, cx: &App) -> AnyElement {
+    fn render(self, popup: Option<Popup>, cx: &App) -> AnyElement {
         let theme = cx.theme();
         let color = match self.level {
             StatusLevel::Normal | StatusLevel::Busy => theme.muted_foreground,
@@ -127,25 +154,35 @@ impl Item {
         });
         let hover = theme.list_hover;
         let tooltip = self.tooltip.clone();
-        h_flex()
+        let icon = self.icon.as_ref().map(|icon| {
+            div()
+                .id(STATUS_ICON_ID)
+                .test_support()
+                .child(icons::icon(icon, cx).xsmall().text_color(color))
+        });
+        // The item a list is open above closes it when it is pressed, as a click elsewhere does.
+        let role = match self.command.is_some() {
+            true => Role::Button,
+            false => Role::Status,
+        };
+        let command = self.command.filter(|_| popup.is_none());
+        let side = self.side;
+        let item = h_flex()
             .id(self.id)
             .test_support()
-            .role(if self.command.is_some() {
-                Role::Button
-            } else {
-                Role::Status
-            })
+            .role(role)
             .aria_label(self.text.clone())
             .h_full()
             .px_2()
             .gap_1()
             .text_color(color)
             .children(busy)
+            .children(icon)
             .child(self.text)
             .when_some(tooltip, |item, tooltip| {
                 item.tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
             })
-            .when_some(self.command, |item, command| {
+            .when_some(command, |item, command| {
                 item.cursor_pointer()
                     .hover(move |item| item.bg(hover))
                     .on_click(move |_, window, cx| {
@@ -153,7 +190,61 @@ impl Item {
                         window.dispatch_action(action.boxed_clone(), cx);
                     })
             })
+            .into_any_element();
+        let Some(Popup {
+            list,
+            close,
+            item: id,
+        }) = popup
+        else {
+            return item;
+        };
+        // Above the item, at its edge of the window.
+        let anchor = match side {
+            Side::Left => Anchor::BottomLeft,
+            Side::Right => Anchor::BottomRight,
+        };
+        let focus = list.focus_handle(cx);
+        Popover::new(SharedString::from(format!("status-popup:{id}")))
+            .p_0()
+            .anchor(anchor)
+            .trigger(Trigger {
+                element: item,
+                selected: true,
+            })
+            .open(true)
+            .on_open_change(move |open, window, cx| {
+                if !*open {
+                    close(window, cx);
+                }
+            })
+            .track_focus(&focus)
+            .content(move |_, _, _| div().w(pick_lists::ANCHORED_WIDTH).child(list.clone()))
             .into_any_element()
+    }
+}
+
+/// An item as the trigger of the popover of its list.
+#[derive(IntoElement)]
+struct Trigger {
+    element: AnyElement,
+    selected: bool,
+}
+
+impl Selectable for Trigger {
+    fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
+        self
+    }
+
+    fn is_selected(&self) -> bool {
+        self.selected
+    }
+}
+
+impl RenderOnce for Trigger {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        self.element
     }
 }
 
@@ -161,6 +252,7 @@ impl Item {
 pub(crate) fn render(
     shown: &[ShownStatusItem],
     document: Option<DocumentStatus>,
+    mut popup: Option<Popup>,
     _: &mut Window,
     cx: &App,
 ) -> AnyElement {
@@ -191,12 +283,15 @@ pub(crate) fn render(
     items.sort_by_key(|item| (item.side, item.order));
     let (left, right): (Vec<Item>, Vec<Item>) =
         items.into_iter().partition(|item| item.side == Side::Left);
-    let left: Vec<_> = left.into_iter().map(|item| item.render(cx)).collect();
-    let right: Vec<_> = right
-        .into_iter()
-        .rev()
-        .map(|item| item.render(cx))
-        .collect();
+    let mut render = |item: Item| {
+        let is_open = popup
+            .as_ref()
+            .is_some_and(|popup| status_item_id(&popup.item) == item.id);
+        let popup = is_open.then(|| popup.take()).flatten();
+        item.render(popup, cx)
+    };
+    let left: Vec<_> = left.into_iter().map(&mut render).collect();
+    let right: Vec<_> = right.into_iter().rev().map(&mut render).collect();
     let theme = cx.theme();
     h_flex()
         .id(STATUS_BAR_ID)

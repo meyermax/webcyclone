@@ -104,3 +104,10 @@ what a read of a repository that is not trusted must not run, the environment
 that asks for no password, the splitting of the progress of git, the files
 that git lists in its refusals. The first comment of each of these files says
 what was taken and what was changed.
+
+Parts of crates/builtin/git/src/report.rs are adapted from OpenIDEA
+(https://github.com/l0ng-ai/openidea, file crates/ide-vcs/src/push_report.rs,
+commit 5006e1934da26a991b6369120aef39681755a997), Copyright 2026 OpenIDEA
+contributors, licensed under the Apache License, Version 2.0 (see LICENSE): the
+reading of a line of git push --porcelain and of the range of commits of a
+fast-forward. The first comment of the file says what was changed.
