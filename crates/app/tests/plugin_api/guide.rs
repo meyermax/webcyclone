@@ -4,11 +4,14 @@
 const GUIDE: &str = include_str!("../../../plugin_api/GUIDE.md");
 
 /// The plugin, a command, a setting, a window, a theme (0.1); the plugin of a language server (0.2); git,
-/// the terminal and npm (0.3).
-const SAMPLES: [&str; 3] = [
+/// the terminal and npm (0.3); a plugin with native views, its views and their tests (docs/decisions/0052).
+const SAMPLES: [&str; 6] = [
     include_str!("sample.rs"),
     include_str!("language.rs"),
     include_str!("stage3.rs"),
+    include_str!("pad/mod.rs"),
+    include_str!("pad/views.rs"),
+    include_str!("../application/native_views.rs"),
 ];
 
 /// The guides that it replaced point to it, and only that.

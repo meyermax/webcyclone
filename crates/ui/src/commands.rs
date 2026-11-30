@@ -32,6 +32,9 @@ pub use runner::CommandRunner;
 
 pub(crate) use main_thread::is_main_thread_command;
 
+#[cfg(test)]
+pub(crate) use context::predicate as condition_predicate;
+
 /// Runs a command of the registry without arguments. To run one from an element:
 /// `window.dispatch_action(RunCommand::new(id).boxed_clone(), cx)`.
 #[derive(Clone, Debug, PartialEq, Action)]
@@ -116,6 +119,8 @@ pub fn install(cx: &mut App) {
     cx.default_global::<Bindings>();
     Root::register_plugin(cx, |_, _| DispatchedIn);
     run_commands(cx);
+    // After the keys of the project of the window are bound: a view that takes the keys looks at them.
+    crate::native_views::install_keys(cx);
     cx.on_window_closed(|cx, window| {
         // The keymap of another window, if there is one, so that GPUI does not keep the keys of a project
         // that is gone.

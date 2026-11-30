@@ -33,7 +33,7 @@ pub(super) fn flat(stack: &[KeyContext]) -> ContextKeys {
 /// priority of a binding is its place in the keymap. A negation is the one predicate that GPUI evaluates
 /// over the whole path, so a key becomes a double negation: it gives the same at every depth, and all
 /// bindings of the keymap match at the greatest one, like those without a predicate.
-pub(super) fn predicate(condition: &Condition) -> Predicate {
+pub(crate) fn predicate(condition: &Condition) -> Predicate {
     build(condition, true)
 }
 

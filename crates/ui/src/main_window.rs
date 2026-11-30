@@ -738,6 +738,9 @@ impl MainWindow {
         let Some(shown) = self.find_tool_window(id, cx) else {
             return;
         };
+        // A native window makes its view before it takes the focus.
+        let panel = shown.panel.clone();
+        panel.update(cx, |panel, cx| panel.prepare(window, cx));
         let placement = shown.placement;
         let panel = shown.panel_id();
         let handle = shown.focus(cx);
@@ -844,8 +847,17 @@ impl MainWindow {
         };
         let placement = shown.placement;
         let panel = shown.panel_id();
+        let hide =
+            self.is_displayed(placement, panel, cx) && shown.focus(cx).contains_focused(window, cx);
+        if !hide {
+            // A native window makes its view before it takes the focus.
+            let panel = shown.panel.clone();
+            panel.update(cx, |panel, cx| panel.prepare(window, cx));
+        }
+        let Some(shown) = self.find_tool_window(id, cx) else {
+            return;
+        };
         let focus = shown.focus(cx);
-        let hide = self.is_displayed(placement, panel, cx) && focus.contains_focused(window, cx);
         self.dock.update(cx, |dock, cx| {
             if !hide {
                 dock.select_panel(panel, window, cx);

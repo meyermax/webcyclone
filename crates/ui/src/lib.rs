@@ -10,6 +10,7 @@ pub mod icons;
 pub mod key_contexts;
 mod main_window;
 mod messages;
+pub mod native_views;
 pub mod navigation;
 pub mod notification_cards;
 mod per_window;

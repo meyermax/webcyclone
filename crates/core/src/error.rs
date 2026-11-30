@@ -94,10 +94,12 @@ pub enum ErrorCode {
     ProcessesNotATerminal,
     SystemUnsupportedUrl,
     SystemCannotOpen,
+    NativeViewsUnknown,
+    NativeViewsNotOpen,
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 89] = [
+    pub const ALL: [Self; 91] = [
         Self::PluginInvalidId,
         Self::PluginInvalidVersion,
         Self::PluginIncompatibleApi,
@@ -187,6 +189,8 @@ impl ErrorCode {
         Self::ProcessesNotATerminal,
         Self::SystemUnsupportedUrl,
         Self::SystemCannotOpen,
+        Self::NativeViewsUnknown,
+        Self::NativeViewsNotOpen,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -280,6 +284,8 @@ impl ErrorCode {
             Self::ProcessesNotATerminal => "processes.not-a-terminal",
             Self::SystemUnsupportedUrl => "system.unsupported-url",
             Self::SystemCannotOpen => "system.cannot-open",
+            Self::NativeViewsUnknown => "native-views.unknown",
+            Self::NativeViewsNotOpen => "native-views.not-open",
         }
     }
 

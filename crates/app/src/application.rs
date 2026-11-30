@@ -34,7 +34,7 @@ use webcyclone_ui::{
 
 use crate::{
     benchmark::{Measurement, Scenario, benchmark},
-    builtin::register_builtin_plugins,
+    builtin::{RegisteredViews, register_builtin_plugins, register_builtin_views},
     downloads::OneAtATime,
     open, plugin,
     projects::{self, WindowFor},
@@ -54,6 +54,9 @@ pub struct Startup {
     /// Registers the plugins that are not a part of the core; returns the errors of the ones that could
     /// not be registered.
     pub register_plugins: fn(&Registry, &Host) -> Vec<ApiError>,
+    /// Registers the built-in plugins that draw views of their own and returns the views for the window of
+    /// the project (docs/decisions/0052).
+    pub register_plugins_with_views: fn(&Registry, &Host) -> RegisteredViews,
     /// How the service `downloads` gets files: `curl` of the system, something else in tests.
     pub fetch: Arc<dyn Fetch>,
     /// Whether the system tells the application about the changes of the files of the project. Without
@@ -75,6 +78,7 @@ impl Startup {
             project,
             paths: Paths::of_user(),
             register_plugins: register_builtin_plugins,
+            register_plugins_with_views: register_builtin_views,
             watch_the_disk: true,
         }
     }
@@ -87,6 +91,7 @@ impl Startup {
             project,
             paths: self.paths.clone(),
             register_plugins: self.register_plugins,
+            register_plugins_with_views: self.register_plugins_with_views,
             fetch: self.fetch.clone(),
             watch_the_disk: self.watch_the_disk,
             open_file: self.open_file.clone(),
@@ -342,6 +347,7 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
         project,
         paths,
         register_plugins,
+        register_plugins_with_views,
         fetch,
         watch_the_disk,
         open_file,
@@ -371,6 +377,8 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
     let (messages, message_requests) = webcyclone_ui::messages();
     let runner = CommandRunner::new(calls.clone(), runtime.clone(), messages.clone());
     let (tool_windows, tool_window_requests) = webcyclone_ui::tool_windows(registry.clone());
+    let (native_views, native_view_requests) =
+        webcyclone_ui::native_views::native_views(registry.clone());
 
     // Programs, downloads and the trust of the project (step 6 of stage 2, docs/decisions/0025).
     let paths_of_project = project.paths().clone();
@@ -439,7 +447,7 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
         system: Arc::new(SystemService::new(project_paths.clone())),
         // The core sides of these come with the steps of stage 3 that need them (docs/decisions/0051,
         // `crates/plugin_api/GUIDE.md`): each replaces one line.
-        native_views: Arc::new(NotConnected),
+        native_views,
         vcs: Arc::new(NotConnected),
         pick_lists: Arc::new(NotConnected),
         dialogs: Arc::new(NotConnected),
@@ -451,6 +459,8 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
         documents: host.documents.clone(),
     };
     problems.extend(register_plugins(&registry, &host));
+    let with_views = register_plugins_with_views(&registry, &host);
+    problems.extend(with_views.errors);
     // After the built-in plugins: the first window of a side decides whether the side is open at the start,
     // and Structure is not; the project tree on the same side is.
     problems.extend(registry.register(navigation, TrustLevel::BuiltIn).err());
@@ -529,6 +539,11 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
     })?;
     // The keys, the commands, the settings window and the trust of this window are the ones of this project.
     commands::connect_window(here, runner.clone(), keymap.clone(), cx);
+    // The views that the built-in plugins draw themselves live and go with the window (docs/decisions/0052).
+    window.update(cx, |_, window, cx| {
+        let (views, requests) = (with_views.views, native_view_requests);
+        webcyclone_ui::native_views::connect(&main_window, views, requests, window, cx);
+    })?;
     double_tap::init_in(here, settings.clone(), cx);
     navigation::follow_in(here, structure, cx);
     let settings_window = SettingsWindowServices {
