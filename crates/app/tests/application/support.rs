@@ -74,7 +74,10 @@ pub const HAS_GIT: bool = cfg!(feature = "builtin-git");
 
 /// How many plugins have an action: `ui`, `app`, `editor` and the built-in ones.
 pub fn plugins_with_actions() -> usize {
-    3 + usize::from(HAS_TREE) + usize::from(HAS_THEMES) + usize::from(HAS_LSP)
+    3 + usize::from(HAS_TREE)
+        + usize::from(HAS_THEMES)
+        + usize::from(HAS_LSP)
+        + usize::from(HAS_GIT)
 }
 
 /// The tests of the application do not use the network.

@@ -14,6 +14,7 @@ pub mod native_views;
 pub mod navigation;
 pub mod notification_cards;
 mod per_window;
+pub mod pick_lists;
 mod plugin;
 mod runtime;
 pub mod search;

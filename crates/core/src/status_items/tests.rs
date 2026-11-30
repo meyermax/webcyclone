@@ -83,6 +83,24 @@ fn ui7_an_item_shows_what_the_plugin_said_last() {
     assert!(updates.try_next().is_empty(), "it was hidden already");
 }
 
+/// UI-7, GIT-4 (0.3): the icon of an item is shown before its text: the branch of the repository.
+#[test]
+fn ui7_an_item_has_the_icon_the_plugin_gave() {
+    use crate::api::icons::{ActionIcon, Icon};
+    let items = StatusItems::new(registry());
+    let branch = Status {
+        icon: Some(Icon::Action(ActionIcon::Branch)),
+        ..status("ready")
+    };
+    items.update("a.branch".into(), Some(branch)).unwrap();
+    let shown = items.items("en").remove(0);
+    assert_eq!(shown.icon, Some(Icon::Action(ActionIcon::Branch)));
+    items
+        .update("a.branch".into(), Some(status("ready")))
+        .unwrap();
+    assert_eq!(items.items("en").remove(0).icon, None, "taken away");
+}
+
 #[test]
 fn ui7_items_are_in_the_order_they_are_drawn() {
     let registry = registry();

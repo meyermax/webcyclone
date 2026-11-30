@@ -38,6 +38,7 @@ use crate::{
     key_contexts,
     messages::{MessageCards, MessageRequests},
     notification_cards,
+    pick_lists::{self, PickListView, TextPromptView},
     plugin::{
         FIND_ACTION, FOCUS_EDITOR, HIDE_ACTIVE_TOOL_WINDOW, HIDE_ALL_TOOL_WINDOWS,
         JUMP_TO_LAST_TOOL_WINDOW, MOVE_TO_NEXT_SPLIT, NEXT_SPLIT, NEXT_TAB, PREVIOUS_SPLIT,
@@ -116,7 +117,17 @@ pub struct MainWindow {
     hidden_by_all: Vec<DockPlacement>,
     /// What the application shows in the title bar (UI-9): the button of the project.
     title: Option<AnyView>,
+    /// The list of choices of a plugin above one of its status items (GIT-4), while it is open; one in the
+    /// middle of the window is the palette.
+    anchored: Option<Anchored>,
     _subscriptions: [Subscription; 3],
+}
+
+/// A list above a status item, and where the focus was before it.
+struct Anchored {
+    item: String,
+    list: Entity<PickListView>,
+    before: Option<FocusHandle>,
 }
 
 /// A contribution and its panel.
@@ -211,6 +222,7 @@ impl MainWindow {
             last_tool_window: None,
             hidden_by_all: Vec::new(),
             title: None,
+            anchored: None,
             _subscriptions: subscriptions,
         };
         this.sync_tool_windows(window, cx);
@@ -611,11 +623,95 @@ impl MainWindow {
     }
 
     /// Closes the palette, if one is open, and gives the focus back. Whatever moves the focus calls it:
-    /// the rest of the window cannot be used under the palette.
+    /// the rest of the window cannot be used under the palette. A list above a status item goes too.
     pub fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.palette.take().is_some() {
+        if let Some(palette) = self.palette.take() {
+            if let Ok(list) = palette.clone().downcast::<PickListView>() {
+                list.update(cx, |list, _| list.closed());
+            }
+            if let Ok(prompt) = palette.downcast::<TextPromptView>() {
+                prompt.update(cx, |prompt, _| prompt.closed());
+            }
             window.close_dialog(cx);
         }
+        if let Some(anchored) = self.anchored.take() {
+            anchored.list.update(cx, |list, _| list.closed());
+            match anchored.before {
+                Some(before) => window.focus(&before, cx),
+                None => self.focus_center(window, cx),
+            }
+            cx.notify();
+        }
+    }
+
+    /// Closes the list or the prompt `id` if it is the one shown: one that closes late leaves a newer one open.
+    pub(crate) fn close_shown(
+        &mut self,
+        id: EntityId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let in_the_middle = self.palette.as_ref().map(|palette| palette.entity_id());
+        let above = self
+            .anchored
+            .as_ref()
+            .map(|anchored| anchored.list.entity_id());
+        if in_the_middle == Some(id) || above == Some(id) {
+            self.close_palette(window, cx);
+        }
+    }
+
+    /// Shows a list of choices of a plugin (GIT-4): above its status item while that is shown, else in the
+    /// middle of the window at the top. Whatever was shown before closes.
+    pub fn show_pick_list(
+        &mut self,
+        list: Entity<PickListView>,
+        anchor: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.close_palette(window, cx);
+        let shown = |item: &String| self.shown_status.iter().any(|shown| shown.id == *item);
+        match anchor.filter(shown) {
+            Some(item) => {
+                let before = window.focused(cx);
+                window.focus(&list.focus_handle(cx), cx);
+                self.anchored = Some(Anchored { item, list, before });
+                cx.notify();
+            }
+            None => self.open_palette(list, pick_lists::CENTER_WIDTH, window, cx),
+        }
+    }
+
+    /// Shows a prompt for a line of text of a plugin in the middle of the window at the top.
+    pub fn show_text_prompt(
+        &mut self,
+        prompt: Entity<TextPromptView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.close_palette(window, cx);
+        self.open_palette(prompt, pick_lists::PROMPT_WIDTH, window, cx);
+    }
+
+    /// The list of choices of a plugin that is open, above a status item or in the middle.
+    pub fn pick_list(&self) -> Option<Entity<PickListView>> {
+        match &self.anchored {
+            Some(anchored) => Some(anchored.list.clone()),
+            None => self.palette::<PickListView>(),
+        }
+    }
+
+    /// The status item a list is open above.
+    pub fn pick_list_anchor(&self) -> Option<&str> {
+        self.anchored
+            .as_ref()
+            .map(|anchored| anchored.item.as_str())
+    }
+
+    /// The prompt for a line of text that is open.
+    pub fn text_prompt(&self) -> Option<Entity<TextPromptView>> {
+        self.palette::<TextPromptView>()
     }
 
     /// Makes the panels agree with the contributions.
@@ -970,7 +1066,26 @@ impl Render for MainWindow {
         let right =
             (!right.is_empty()).then(|| stripes::stripe(RIGHT_STRIPE_ID, right, Vec::new(), cx));
         let document = self.document_status.as_ref().and_then(|source| source(cx));
-        let status_bar = status_bar::render(&self.shown_status, document, window, cx);
+        // The item a list was open above is gone: so is the list.
+        if let Some(anchored) = &self.anchored
+            && !self
+                .shown_status
+                .iter()
+                .any(|shown| shown.id == anchored.item)
+        {
+            cx.defer_in(window, |this, window, cx| this.close_palette(window, cx));
+        }
+        let popup = self.anchored.as_ref().map(|anchored| {
+            let this = cx.weak_entity();
+            status_bar::Popup {
+                item: anchored.item.clone(),
+                list: anchored.list.clone(),
+                close: std::rc::Rc::new(move |window: &mut Window, cx: &mut App| {
+                    let _ = this.update(cx, |this, cx| this.close_palette(window, cx));
+                }),
+            }
+        });
+        let status_bar = status_bar::render(&self.shown_status, document, popup, window, cx);
         let notifications =
             notification_cards::render(&self.shown_notifications, &self.notifications, cx);
         div()

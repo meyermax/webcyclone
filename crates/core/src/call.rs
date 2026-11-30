@@ -36,6 +36,7 @@ use crate::{
         documents::DocumentEvent,
         errors::ApiError,
         listeners::{DocumentListener, ProjectListener},
+        pick_lists::{PickItem, PickLabel, PickList},
         project::ProjectEvent,
         search::{SearchQuery, SearchSource},
         settings::Setting,
@@ -297,6 +298,45 @@ impl Calls {
             Box::new(move |handlers| {
                 let handler = handlers.tool_window_handler.as_ref()?;
                 Some(handler.list_items(window))
+            }),
+        ))
+    }
+
+    /// Asks for the items of a pick list (GIT-4): within the limit of a command, as the contract says.
+    pub fn pick_list_items(
+        &self,
+        list: &str,
+        context: Option<String>,
+    ) -> Result<Call<Vec<PickItem>>, ApiError> {
+        let found = self.registry.look_up::<PickList>(list);
+        let Found { entry, record } = found.ok_or_else(|| {
+            ErrorCode::ContributionUnknown.error(
+                format!("pick list {list}"),
+                "there is no such pick list",
+                "the id of a registered `pick-list`",
+                "correct the id or contribute the pick list",
+            )
+        })?;
+        let place = format!("plugin {}, pick list {list}", entry.plugin);
+        let list = list.to_owned();
+        Ok(self.start(
+            record,
+            place,
+            Box::new(move |handlers| {
+                let items = handlers.pick_list_handler.as_ref()?.items(list, context);
+                // Of a label or a detail that is too long a part is shown (`pick-lists.wit`).
+                Some(Box::pin(async move {
+                    let mut items = items.await?;
+                    for item in &mut items {
+                        if let PickLabel::Data(label) = &mut item.label {
+                            labels::bound(label, &mut Vec::new());
+                        }
+                        if let Some(detail) = &mut item.detail {
+                            labels::bound(detail, &mut Vec::new());
+                        }
+                    }
+                    Ok(items)
+                }))
             }),
         ))
     }

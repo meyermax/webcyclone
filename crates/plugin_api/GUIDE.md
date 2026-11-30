@@ -1398,7 +1398,19 @@ pub fn views(pad: Arc<Pad>, host: Host) -> NativeViews {
     }
 ```
 
-Сторона ядра обеих служб — шаг 7 (список веток, GIT-4). До него — `host.not-connected`.
+Сторона ядра обеих служб — шаг 7 (`docs/decisions/0057`): служба `core::PickListService` (проверки и очередь, из любого потока), окно — `ui::pick_lists`. Что видит плагин:
+
+| Что | Правило |
+| --- | --- |
+| Где | `status-item(id)` — над элементом строки состояния того же плагина, пока элемент показан (иначе по центру); `center` — по центру сверху, как палитра. Окно проекта своё: другие окна ничего не видят (UI-8) |
+| Ошибки `show` | Нет списка — `contribution.unknown`; нет элемента — `status-bar.unknown`; элемент другого плагина — `contribution.foreign-id` |
+| Пока плагин отвечает | Список открыт и говорит «Loading…»; набранное остаётся в поле и фильтрует пункты, когда они придут. Ответ — в пределе команды (5 с); ошибка или предел — текст ошибки в списке |
+| Фильтр | Нечёткое сравнение ядра по видимой подписи (`core::fuzzy_score`); `pinned` — всегда сверху; группы — в порядке первых пунктов, внутри — лучшие совпадения первыми; ничего не совпало — «Nothing matches» |
+| Выбор | Enter закрывает список и запускает команду пункта (ошибку показывает ядро); Escape и щелчок мимо закрывают, ничего не запуская; щелчок по тому же элементу строки состояния — тоже закрывает |
+| Вопрос строки | Поле с `initial`, выделенным; `error` под полем красным; Enter закрывает и запускает команду с `text` и `arguments` (свой `text` в `arguments` заменяется введённым); Escape — ничего. Ошибка `ask-text`: нет вопроса — `contribution.unknown`, нет текста ошибки — `strings.missing-text` |
+| Снятие | Снятый вклад списка или вопроса (или плагин) закрывает его |
+
+`TestHost` пишет показанное в журнал: `show-list <список> <контекст или -> center|status-item <элемент>` и `ask-text <вопрос> "<начальный текст>" [error <ключ>]`.
 
 ## Терминал для других плагинов: `terminals`, `terminal-handler`, `terminal-provider`
 
@@ -1498,10 +1510,11 @@ impl TerminalHandler for MiniTerm {
 | `vcs.watch`, `vcs-handler.event` | `core::VcsWatcher`, `core::WatchingVcs` | Готово (шаг 3) | — |
 | `vcs.set-statuses`, `vcs.bases-changed`, `vcs-handler.base`; цвета в дереве и на вкладках, отметки на поле | `core`, `ui`, `editor` | Шаг 4 | `host.not-connected` |
 | `vcs-handler.annotations`, колонка аннотаций | `editor` | Шаг 8 | Не спрашивается |
-| `pick-lists`, `dialogs` | `ui` | Шаг 7 | `host.not-connected` |
+| `pick-lists`, `dialogs` | `core::PickListService`, `ui::pick_lists` | Готово (шаг 7, `0057`) | — |
 | `terminals`, `terminal-handler` | `core` | Шаг 9 (поставщик и сторона ядра) | `host.not-connected` |
 | `tool-window.actions`, `tree-node.busy`, `element` по клавише и кнопке | `ui` | Шаг 10 (окно npm; шаг 8 пользуется) | Не показываются |
-| `status.icon`, роли `vcs-*` в дереве и на вкладках | `ui` | Шаг 4 | Не показываются |
+| `status.icon` | `core::ShownStatusItem.icon`, `ui::status_bar` | Готово (шаг 7) | — |
+| Роли `vcs-*` в дереве и на вкладках | `ui` | Шаг 4 | Не показываются |
 | `list-item.matches`, `detail`, `icon`; роль `muted-background` | `ui` | Готово (шаг 2) | — |
 
 Изменения реестра читает `registry.subscribe()`, настроек — `SettingsStore::subscribe()`, раскладки — `KeymapStore::subscribe()`: в интерфейсе это задача переднего плана с циклом `while let Some(change) = changes.next().await`. Все методы `Registry` и `Calls` возвращаются сразу, их можно звать из главного потока; ждать `Call` в нём нельзя — результат забирает задача.
@@ -1525,4 +1538,4 @@ impl TerminalHandler for MiniTerm {
 - `TestHost::new(runtime)` — реестр, `Calls`, настоящие службы ядра и подставные: `documents` (`open`, `edit`, `type_after`, `save`, `close`, `select`, `undo`, `set_indentation`, `rename_file`, `delete_file`; `hold_apply` останавливает `apply` между диском и редакторами, `set_composing` — метод ввода), `processes` (`add_program`, `started` → `MemoryProcess`: `read_input`, `write`, `write_error`, `exit`), `downloads` (`offer`), `settings` (`set`), `log` окон и открытых файлов. Команды ядра `editor.open-file` и `app.trust-project` там есть.
 - `ManualRuntime` — задачи и время по слову теста; на исполнителе GPUI — `GpuiRuntime` из `crates/app/tests/plugin_api`, с `iterations`, чтобы порядок задач был разным.
 - Процесс, который «не читает», — `MemoryProcess`, у которого не зовут `read_input`.
-- 0.3: `TestHost` даёт `system`, который пишет `open-url <адрес>` в журнал, `native-views`, который пишет `open-view <вид> <ключ>` (` with focus`) и `close-view <вид> <ключ>` и отвечает `native-views.unknown` на вид без вклада, и `NotConnected` для служб, чья сторона ядра ещё не готова; помощники вкладов — `editor_view`, `vcs_provider`, `pick_list`, `text_prompt`, `text_command`, `terminal_provider`. Образцы 0.3 и их тесты — `crates/app/tests/plugin_api/stage3.rs`, `stage3_tests.rs`.
+- 0.3: `TestHost` даёт `system`, который пишет `open-url <адрес>` в журнал, `native-views`, который пишет `open-view <вид> <ключ>` (` with focus`) и `close-view <вид> <ключ>` и отвечает `native-views.unknown` на вид без вклада, `pick-lists` и `dialogs`, которые пишут `show-list …` и `ask-text …` (раздел «Список выбора и ввод строки»), и `NotConnected` для служб, чья сторона ядра ещё не готова; помощники вкладов — `editor_view`, `vcs_provider`, `pick_list`, `text_prompt`, `text_command`, `terminal_provider`. Образцы 0.3 и их тесты — `crates/app/tests/plugin_api/stage3.rs`, `stage3_tests.rs`.

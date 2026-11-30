@@ -34,6 +34,12 @@ failed = "The view could not be made: its plugin failed"
 placeholder = "Type the name of an action"
 nothing = "There is no such action"
 
+[pick_list]
+loading = "Loading…"
+failed = "The list cannot be shown: %{reason}"
+empty = "Nothing to choose"
+nothing = "Nothing matches"
+
 [messages]
 command_refused = "The action cannot be run"
 command_failed = "The action did not work"

@@ -30,6 +30,7 @@ mod labels;
 mod languages;
 mod notifications;
 mod paths;
+mod pick_lists;
 mod point;
 mod processes;
 mod project;
@@ -72,6 +73,7 @@ pub use keymap::{
 pub use languages::{LANGUAGES, language_of};
 pub use notifications::{NotificationStore, ShownAction, ShownNotification};
 pub use paths::{CONFIG_DIR_VARIABLE, Paths, lock_for_writing, write_whole};
+pub use pick_lists::{PickListService, PickRequest, PickRequests, pick_lists};
 pub use point::{ExtensionPoint, TrustLevel};
 pub use processes::SystemProcesses;
 pub use project::LocalProject;
