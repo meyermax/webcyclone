@@ -301,16 +301,19 @@ fn git4_escape_closes_the_list_and_a_list_without_its_item_is_in_the_middle(
     assert_eq!(running.anchor(), None);
     assert!(running.in_the_middle(), "in the middle, as a palette");
     assert_eq!(running.picks().unwrap()[0], "[Git Branches]");
+    // With something typed: one Escape closes the list, it does not only clear the field.
+    running.type_text("ma");
     running.press("escape");
-    assert!(running.pick_list().is_none());
+    assert!(running.pick_list().is_none(), "one Escape closes it");
     assert!(!running.in_the_middle());
     assert_eq!(running.status_item("minigit.branch"), None, "nothing ran");
 
     running.execute("minigit.checkout", branch("main"));
     running.execute("minigit.show-branches", Vec::new());
     assert_eq!(running.anchor().as_deref(), Some("minigit.branch"));
+    running.type_text("fe");
     running.press("escape");
-    assert!(running.pick_list().is_none());
+    assert!(running.pick_list().is_none(), "one Escape closes it");
     assert_eq!(running.anchor(), None);
     assert_eq!(
         running.status_item("minigit.branch").as_deref(),

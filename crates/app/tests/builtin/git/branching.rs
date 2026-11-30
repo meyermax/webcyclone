@@ -342,6 +342,8 @@ fn git4_checkout_of_a_local_and_a_remote_branch_and_what_keeps_it_from_happening
         path
     };
     let root = clone("work");
+    // A user who does not want upstreams set by themselves: the checkout of a remote branch sets it anyway.
+    fixture.git(&root, &["config", "branch.autoSetupMerge", "false"]);
     let running = start_in(&fixture, &root, Start::default());
     running
         .command("git.checkout", branch("refs/remotes/origin/remote-only"))

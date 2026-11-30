@@ -87,18 +87,21 @@ fn git4_what_a_plugin_shows_goes_to_the_window_in_order() {
 fn git4_a_list_or_a_prompt_that_is_not_there_is_an_error() {
     let (service, requests) = pick_lists(registry());
     let show = |list: &str, anchor: PickAnchor| service.show(list.into(), None, anchor);
-    let error = show("a.tags", PickAnchor::Center).unwrap_err();
+    let error = show("a.tags", PickAnchor::Center).expect_err("a list that is not there");
     assert_eq!(error.code, "contribution.unknown", "{error}");
-    let error = show("a.branches", PickAnchor::StatusItem("a.tag".into())).unwrap_err();
+    let item = PickAnchor::StatusItem("a.tag".into());
+    let error = show("a.branches", item).expect_err("a status item that is not there");
     assert_eq!(error.code, "status-bar.unknown", "{error}");
-    let error = show("a.branches", PickAnchor::StatusItem("b.server".into())).unwrap_err();
+    let foreign = PickAnchor::StatusItem("b.server".into());
+    let error = show("a.branches", foreign).expect_err("a status item of another plugin");
     assert_eq!(error.code, "contribution.foreign-id", "{error}");
     assert!(error.message.contains("plugin b"), "{error}");
 
     let ask = |prompt: &str, error| service.ask_text(prompt.into(), String::new(), error, vec![]);
-    let error = ask("a.old-branch", None).unwrap_err();
+    let error = ask("a.old-branch", None).expect_err("a prompt that is not there");
     assert_eq!(error.code, "contribution.unknown", "{error}");
-    let error = ask("a.new-branch", Some(Message::new("missing"))).unwrap_err();
+    let missing = Some(Message::new("missing"));
+    let error = ask("a.new-branch", missing).expect_err("an error without a text");
     assert_eq!(error.code, "strings.missing-text", "{error}");
     assert!(described(&requests).is_empty(), "nothing is shown");
 }
