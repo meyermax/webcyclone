@@ -132,8 +132,8 @@ pub struct Queue {
     processes: Arc<dyn Processes>,
     project: Arc<dyn Project>,
     settings: Arc<dyn Settings>,
-    /// The `git` that was found, or why there is none; looked for at the first run.
-    program: Mutex<Option<Result<Program, Failure>>>,
+    /// The `git` that was found, at the first run that found one.
+    program: Mutex<Option<Program>>,
     writes: Arc<Writes>,
 }
 
@@ -152,27 +152,28 @@ impl Queue {
         }
     }
 
-    /// The `git` the runs use, found with its first run; `NoGit` when there is none.
+    /// The `git` the runs use, found with its first run; `NoGit` when there is none. One that is found is kept
+    /// until the setting changes; none is looked for again with the next run: a start that the system refused
+    /// once (a security agent, `docs/decisions/0046`) is not "no git" for good.
     pub async fn program(&self) -> Result<Program, Failure> {
         if let Some(found) = lock(&self.program).clone() {
-            return found;
+            return Ok(found);
         }
         let setting = match self.settings.get(PATH_SETTING.into()) {
             Ok(Value::Text(path)) => path,
             _ => String::new(),
         };
-        let mut found = Err(Failure::new(Reason::NoGit, ""));
         for candidate in program::candidates(&setting) {
             if let Some(version) = self.version_of(&candidate).await {
-                found = Ok(Program {
+                let found = Program {
                     path: candidate,
                     version,
-                });
-                break;
+                };
+                *lock(&self.program) = Some(found.clone());
+                return Ok(found);
             }
         }
-        *lock(&self.program) = Some(found.clone());
-        found
+        Err(Failure::new(Reason::NoGit, ""))
     }
 
     /// The setting changed: the next run looks for `git` again.
