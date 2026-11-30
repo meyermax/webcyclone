@@ -32,6 +32,12 @@ name = "system_keys"
 path = "tests/system_keys/main.rs"
 harness = false
 
+# The tab of a difference of the plugin git in a real window (step 5 of stage 3): a build without the plugin
+# has none.
+[[example]]
+name = "diff_view"
+required-features = ["builtin-git"]
+
 [features]
 default = ["builtin-git", "builtin-lsp", "builtin-project-tree", "builtin-search", "builtin-themes"]
 builtin-git = ["dep:webcyclone-builtin-git"]

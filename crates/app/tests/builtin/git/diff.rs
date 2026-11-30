@@ -212,7 +212,8 @@ fn git3_the_differences_hear_that_head_moved() {
     let running = start(&root, Start::default());
     running.settled();
     let source = diff::source(&running.git);
-    let watch = source.changes().watch(vec!["a.txt".into()]);
+    // No file is watched: what comes is the news of the repository, not the one of the file that is written.
+    let watch = source.changes().watch(Vec::new());
     let seen = watch.seen();
     write(&root.join("a.txt"), "one\ntwo\nthree\nfour\n");
     fixture.git(&root, &["commit", "-q", "-am", "four"]);

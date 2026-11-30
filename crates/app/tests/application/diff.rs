@@ -176,6 +176,8 @@ fn git3_show_diff_compares_the_document_with_head(cx: &mut TestAppContext) {
 fn git3_a_revert_in_an_open_document_is_one_step_of_undo(cx: &mut TestAppContext) {
     let git = Git::new();
     let profile = repository(&git);
+    // The document keeps its changes that are not saved: the revert edits the version it was compared with.
+    std::fs::write(profile.settings(), "[editor]\nautosave = false\n").unwrap();
     let running = start(&profile, cx);
     running.open_file(FILE);
     running.input_at_once("// mine\n");
@@ -286,6 +288,49 @@ fn git3_show_diff_at_a_line_of_the_margin(cx: &mut TestAppContext) {
     });
 }
 
+/// GIT-1, GIT-3: "Show Diff" of the panel of a change on the margin, with the plugin git of the build as the
+/// provider (docs/decisions/0054): the tab of the file, at the group of the change.
+#[gpui_kit::test]
+fn git3_show_diff_of_the_panel_of_a_change_on_the_margin(cx: &mut TestAppContext) {
+    use gpui_kit::{
+        MouseButton,
+        test::{TestEventExt as _, TestWindowExt as _},
+    };
+    let git = Git::new();
+    let profile = repository(&git);
+    let changed = HEAD.replace("let b;", "let B;").replace("let f;", "let F;");
+    std::fs::write(profile.project().join(FILE), changed).unwrap();
+    let running = start(&profile, cx);
+    running.open_file(FILE);
+    let tab = running.tab(FILE).unwrap();
+    let bars = |running: &Running| {
+        running.update(|window, cx| {
+            window.render_frame(cx);
+            let drawn = tab.read(cx).gutter_drawn();
+            drawn
+                .bars
+                .iter()
+                .map(|bar| bar.bounds.center())
+                .collect::<Vec<_>>()
+        })
+    };
+    wait_until(&running, "the marks of the changes", |running| {
+        bars(running).len() == 2
+    });
+    let at = bars(&running)[1];
+    running.update(|window, cx| window.pointer_move(at, None, cx));
+    running.settle();
+    running.update(|window, cx| {
+        window.pointer_down(at, MouseButton::Left, cx);
+        window.pointer_up(at, MouseButton::Left, cx);
+    });
+    running.settle();
+    running.update(|window, cx| window.click(webcyclone_editor::gutter::SHOW_DIFF_ID, cx));
+    wait_until(&running, "the tab at the second group", |running| {
+        shows(running, "Modified 2/2")
+    });
+}
+
 /// GIT-3: the lines of the tab are copied as the view of gpui-kit copies them: Cmd+A, Cmd+C.
 #[gpui_kit::test]
 fn git3_the_lines_of_the_tab_are_copied(cx: &mut TestAppContext) {
@@ -342,7 +387,11 @@ fn ar4_show_diff_does_not_wait_for_git(cx: &mut TestAppContext) {
     let began = Instant::now();
     running.execute(SHOW_DIFF, vec![Argument::new("path", FILE)]);
     let opened = began.elapsed();
-    assert!(shows(&running, "loading"), "{:?}", summary(&running));
+    assert!(
+        shows(&running, "loading"),
+        "the tab is there at once and compares: {:?}",
+        summary(&running)
+    );
     assert!(opened < Duration::from_secs(1), "the tab took {opened:?}");
     running.open_file(OTHER_FILE);
     running.input_at_once("typed ");

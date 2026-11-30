@@ -1,0 +1,44 @@
+# Step 5 of stage 3, the tab of a difference in the real window: cargo run --release -p webcyclone-app --example diff_view -- measure <case> <layout> <config> <project>
+# 2026-12-01, Mac16,8, release; load averages 88-135 (other stations): only the order of the numbers is meaningful.
+
+case p10k, split: 2667 groups, patch 10671 lines, whole file true
+from the command to the first frame with the difference: 114.5 ms (that frame 54.49 ms)
+scroll 300 frames by 48 px, frame ms p50/p95/p99/max: 8.33 / 9.09 / 10.22 / 15.89
+switch of the layout ×2, frame ms: 10.50 / 10.50 / 10.50 / 10.50
+next difference ×20, frame ms p50/p95/p99/max: 8.04 / 8.99 / 10.66 / 10.66
+memory, MiB: before 101, with the difference 122, highlighted 115, after the scroll 126
+
+case p10k, unified: 2667 groups, patch 10671 lines, whole file true
+from the command to the first frame with the difference: 37.1 ms (that frame 15.45 ms)
+scroll 300 frames by 48 px, frame ms p50/p95/p99/max: 5.87 / 6.67 / 9.24 / 10.69
+switch of the layout ×2, frame ms: 10.70 / 10.70 / 10.70 / 10.70
+next difference ×20, frame ms p50/p95/p99/max: 5.67 / 6.21 / 7.51 / 7.51
+memory, MiB: before 105, with the difference 133, highlighted 155, after the scroll 121
+
+case f100k, split: 100 groups, patch 903 lines, whole file false
+from the command to the first frame with the difference: 58.1 ms (that frame 12.52 ms)
+scroll 300 frames by 48 px, frame ms p50/p95/p99/max: 5.80 / 7.11 / 7.40 / 10.61
+switch of the layout ×2, frame ms: 6.11 / 6.11 / 6.11 / 6.11
+next difference ×20, frame ms p50/p95/p99/max: 5.43 / 6.69 / 6.88 / 6.88
+memory, MiB: before 111, with the difference 129, highlighted 135, after the scroll 139
+
+case f100k, unified: 100 groups, patch 903 lines, whole file false
+from the command to the first frame with the difference: 49.0 ms (that frame 12.48 ms)
+scroll 300 frames by 48 px, frame ms p50/p95/p99/max: 3.63 / 5.39 / 5.54 / 7.24
+switch of the layout ×2, frame ms: 5.59 / 5.59 / 5.59 / 5.59
+next difference ×20, frame ms p50/p95/p99/max: 3.49 / 4.12 / 4.88 / 4.88
+memory, MiB: before 111, with the difference 139, highlighted 140, after the scroll 142
+
+case f20k, split: 100 groups, patch 20104 lines, whole file true
+from the command to the first frame with the difference: 27.0 ms (that frame 9.33 ms)
+scroll 300 frames by 48 px, frame ms p50/p95/p99/max: 4.60 / 4.98 / 5.16 / 7.67
+switch of the layout ×2, frame ms: 5.97 / 5.97 / 5.97 / 5.97
+next difference ×20, frame ms p50/p95/p99/max: 4.68 / 5.37 / 6.42 / 6.42
+memory, MiB: before 108, with the difference 136, highlighted 180, after the scroll 186
+
+case f20k, unified: 100 groups, patch 20104 lines, whole file true
+from the command to the first frame with the difference: 28.5 ms (that frame 10.33 ms)
+scroll 300 frames by 48 px, frame ms p50/p95/p99/max: 2.96 / 5.84 / 7.66 / 8.58
+switch of the layout ×2, frame ms: 9.08 / 9.08 / 9.08 / 9.08
+next difference ×20, frame ms p50/p95/p99/max: 3.27 / 8.32 / 15.14 / 15.14
+memory, MiB: before 109, with the difference 137, highlighted 182, after the scroll 185

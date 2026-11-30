@@ -133,7 +133,7 @@ fn started(
             std::os::unix::fs::symlink(prettier, root.join("node_modules/prettier")).unwrap();
         }
     };
-    let running = Running::start(&all, before, webcyclone_app::register_builtin_plugins, cx);
+    let running = Running::start(&all, before, crate::window::built_in, cx);
     running.cx.borrow().executor().allow_parking();
     running.wait_until("the trust is read", |running| {
         running.app.trust.is_trusted()

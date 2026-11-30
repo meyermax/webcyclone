@@ -503,8 +503,8 @@ impl DiffView {
                     .xsmall()
                     .tab_stop(false)
                     .selected(split)
-                    .on_click(run(TOGGLE_DIFF_LAYOUT))
-                    .when(split, |button| button.disabled(true)),
+                    // The layout that is shown is only marked; the other one switches to itself.
+                    .when(!split, |button| button.on_click(run(TOGGLE_DIFF_LAYOUT))),
             )
             .child(
                 Button::new("diff-unified")
@@ -513,8 +513,7 @@ impl DiffView {
                     .xsmall()
                     .tab_stop(false)
                     .selected(!split)
-                    .on_click(run(TOGGLE_DIFF_LAYOUT))
-                    .when(!split, |button| button.disabled(true)),
+                    .when(split, |button| button.on_click(run(TOGGLE_DIFF_LAYOUT))),
             )
             .when(can_revert, |bar| {
                 bar.child(

@@ -260,19 +260,22 @@ fn ar4_git3_the_tab_is_there_before_the_sides_are_read(cx: &mut TestAppContext) 
 /// the tabs that open next, the current group is reverted with the version of the document it was read with.
 #[gpui_kit::test]
 fn git3_the_commands_of_the_tab(cx: &mut TestAppContext) {
-    let source = Fake::new("1\n2\n3\n4\n5\n6\n", "1\nTWO\n3\n4\n5\nSIX\n");
+    let source = Fake::new(
+        "1\n2\n3\n4\n5\n6\n7\n8\n9\n",
+        "1\nTWO\n3\n4\nFIVE\n6\n7\n8\nNINE\n",
+    );
     let (view, diff, window) = open(source.clone(), &DiffKey::working(PATH), cx);
     window.run_until_parked();
     let current = |window: &mut VisualTestContext| window.update(|_, cx| diff.read(cx).current());
     assert_eq!(current(window), None);
-    run(&view, NEXT_DIFFERENCE, window);
-    assert_eq!(current(window), Some(0));
-    run(&view, NEXT_DIFFERENCE, window);
-    assert_eq!(current(window), Some(1));
-    run(&view, NEXT_DIFFERENCE, window);
-    assert_eq!(current(window), Some(0), "round");
-    run(&view, PREVIOUS_DIFFERENCE, window);
-    assert_eq!(current(window), Some(1));
+    for expected in [0, 1, 2, 0] {
+        run(&view, NEXT_DIFFERENCE, window);
+        assert_eq!(current(window), Some(expected), "next, round");
+    }
+    for expected in [2, 1] {
+        run(&view, PREVIOUS_DIFFERENCE, window);
+        assert_eq!(current(window), Some(expected), "previous, round");
+    }
 
     run(&view, TOGGLE_DIFF_LAYOUT, window);
     window.update(|_, cx| assert_eq!(diff.read(cx).state().read(cx).mode(), DiffMode::Unified));
@@ -282,9 +285,10 @@ fn git3_the_commands_of_the_tab(cx: &mut TestAppContext) {
 
     run(&view, REVERT_DIFFERENCE, window);
     let reverts = source.reverts.lock().unwrap().clone();
+    // The current group, the second one.
     let expected = Revert {
-        lines: 5..6,
-        text: "6\n".into(),
+        lines: 4..5,
+        text: "5\n".into(),
     };
     assert_eq!(reverts, [(PATH.to_owned(), Some(3), expected)]);
 }
@@ -503,4 +507,74 @@ fn git3_the_patches_are_read_by_gpui_kit() {
     assert_eq!(quoted.path().as_str(), "src/a \"b\".ts");
     let empty = parsed(text("e.ts", ""), text("e.ts", "one\n"));
     assert_eq!(empty.additions(), 1);
+}
+
+/// The memory of this process, in MiB, as `ps` says it.
+fn resident() -> f64 {
+    let output = std::process::Command::new("ps")
+        .args(["-o", "rss=", "-p", &std::process::id().to_string()])
+        .output()
+        .unwrap();
+    let kib: f64 = String::from_utf8_lossy(&output.stdout)
+        .trim()
+        .parse()
+        .unwrap();
+    kib / 1024.
+}
+
+/// Functions of ten lines: what a big TypeScript file looks like.
+fn typescript(lines: usize) -> String {
+    let functions = (0..lines.div_ceil(10)).map(|n| {
+        format!(
+            "export function f{n}(a: number): number {{\n  const b = a * {n};\n  // компонент {n}\n  if (b > 10) {{\n    return b - 1;\n  }}\n  const c = `t${{b}}`;\n  return b + c.length;\n}}\n\n"
+        )
+    });
+    functions.collect()
+}
+
+/// GIT-3, question 5 of docs/decisions/0050: a file of 100 thousand lines is above the threshold, its patch has
+/// the groups with three lines around them, and its tab — compared, parsed, highlighted, drawn — takes the
+/// process up by less than [`LIMIT`] MiB. The whole file in the patch took 0.4–0.9 GiB in the probe of step 1;
+/// what this test measures is in docs/plans/stage-3/report-step-5.md.
+#[gpui_kit::test]
+fn git3_a_file_of_100_thousand_lines_keeps_the_memory_down(cx: &mut TestAppContext) {
+    /// MiB.
+    const LIMIT: f64 = 80.;
+    let old = typescript(100_000);
+    let mut new = String::with_capacity(old.len());
+    for (number, line) in old.split_inclusive('\n').enumerate() {
+        match number % 1000 == 500 {
+            true => new.push_str("  return 0; // изменено\n"),
+            false => new.push_str(line),
+        }
+    }
+    let before = resident();
+    let source = Fake::new(&old, &new);
+    drop((old, new));
+    let (_, diff, window) = open(source, &DiffKey::working(PATH), cx);
+    for _ in 0..3 {
+        window.run_until_parked();
+        window.update(|window, cx| window.render_frame(cx));
+    }
+    window.run_until_parked();
+    let after = resident();
+    let (whole, groups, rows) = window.update(|_, cx| {
+        let diff = diff.read(cx);
+        let difference = &diff.compared().unwrap().difference;
+        (
+            difference.is_whole_in_the_patch(),
+            difference.groups().len(),
+            difference.patch().lines().count(),
+        )
+    });
+    assert!(!whole, "above the threshold");
+    assert_eq!(groups, 100);
+    // The headers, then for each group its header, three lines before, the old line, the new one, three after.
+    assert_eq!(rows, 3 + 100 * (1 + 3 + 2 + 3), "the lines of the patch");
+    println!("100 thousand lines: {before:.0} → {after:.0} MiB");
+    assert!(
+        after - before < LIMIT,
+        "the tab took {:.0} MiB, at most {LIMIT}",
+        after - before
+    );
 }

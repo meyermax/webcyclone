@@ -388,14 +388,19 @@ mod tests {
             .collect()
     }
 
-    /// GIT-3: the groups of git. A function added between two others is the function and the empty line after
-    /// it, as `git diff` shows it, not the closing brace of the one before; a changed line and a removed one
-    /// are a group each.
+    /// GIT-3: the groups of git, as `git diff --no-index` gives them: a function added between two others is the
+    /// function and the empty line after it; a block added between two of its kind is the whole block (the
+    /// heuristics of git move it); a changed line and a removed one are a group each.
     #[test]
     fn git3_the_groups_are_the_ones_of_git() {
         let old = "function a() {\n  return 1;\n}\n\nfunction c() {\n  return 3;\n}\n";
         let new = "function a() {\n  return 1;\n}\n\nfunction b() {\n  return 2;\n}\n\nfunction c() {\n  return 3;\n}\n";
         assert_eq!(ranges(&difference(old, new)), [(4..4, 4..8)]);
+        // A block between two of its kind: Myers alone puts it one line lower, `{ b }` there would be
+        // `} {`; git and the heuristics give the whole block.
+        let old = "  {\n    a\n  }\n  {\n    c\n  }\n";
+        let new = "  {\n    a\n  }\n  {\n    b\n  }\n  {\n    c\n  }\n";
+        assert_eq!(ranges(&difference(old, new)), [(3..3, 3..6)]);
         let old = "one\ntwo\nthree\nfour\nfive\n";
         let new = "one\nTWO\nthree\nfive\nsix\n";
         assert_eq!(
