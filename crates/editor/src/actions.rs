@@ -65,6 +65,12 @@ pub const GO_TO_LINE: &str = "editor.go-to-line";
 pub const MATCH_BRACE: &str = "editor.match-brace";
 pub const INDENT: &str = "editor.indent";
 pub const UNINDENT: &str = "editor.unindent";
+/// The changes against the base of version control (GIT-1) and the column of annotations (GIT-6):
+/// `crate::changes`.
+pub const NEXT_CHANGE: &str = "editor.next-change";
+pub const PREVIOUS_CHANGE: &str = "editor.previous-change";
+pub const REVERT_CHANGE: &str = "editor.revert-change";
+pub const TOGGLE_ANNOTATIONS: &str = "editor.toggle-annotations";
 
 type TabAction = fn(&mut EditorTab, &mut Window, &mut Context<EditorTab>);
 
@@ -368,6 +374,26 @@ const ACTIONS: &[EditorAction] = &[
         Run::Tab(|tab, window, cx| tab.indent(true, window, cx)),
         CODE,
         40,
+    ),
+    action(
+        NEXT_CHANGE,
+        "actions.next_change",
+        Run::Tab(|tab, window, cx| tab.go_to_change(true, window, cx)),
+    ),
+    action(
+        PREVIOUS_CHANGE,
+        "actions.previous_change",
+        Run::Tab(|tab, window, cx| tab.go_to_change(false, window, cx)),
+    ),
+    action(
+        REVERT_CHANGE,
+        "actions.revert_change",
+        Run::Tab(EditorTab::revert_change),
+    ),
+    action(
+        TOGGLE_ANNOTATIONS,
+        "actions.toggle_annotations",
+        Run::Tab(EditorTab::toggle_annotations),
     ),
 ];
 

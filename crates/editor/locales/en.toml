@@ -104,6 +104,29 @@ go_to_line = "Go to Line"
 match_brace = "Move Caret to Matching Brace"
 indent = "Indent Line or Selection"
 unindent = "Unindent Line or Selection"
+next_change = "Next Change"
+previous_change = "Previous Change"
+revert_change = "Revert Change"
+toggle_annotations = "Annotate"
+
+# The layer of the margin: the bar of the changes against the base of version control (GIT-1). A label is what a
+# reader of the screen hears of a bar; the lines count from one.
+[gutter]
+added = "Added lines %{first}–%{last}"
+added_one = "Added line %{line}"
+modified = "Changed lines %{first}–%{last}"
+modified_one = "Changed line %{line}"
+deleted = "Deleted before line %{line}"
+revert = "Revert"
+show_diff = "Show Diff"
+nothing_before = "The lines are new."
+more_lines = "… and %{count} more lines"
+
+# The column of annotations (GIT-6): who last changed a line and when. The date is in the time zone of the user.
+[annotations]
+date = "%{year}-%{month}-%{day}"
+label = "%{date}  %{author}"
+tooltip = "%{summary}\n%{author}, %{date}, %{revision}"
 
 [find]
 panel = "Find in the File"

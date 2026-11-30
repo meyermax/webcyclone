@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use webcyclone_core::{
-    Calls, LocalProject, ProjectPaths, Runtime, SettingsStore,
+    Calls, LocalProject, ProjectPaths, Runtime, SettingsStore, VcsStore,
     api::{
         BoxFuture, Handlers, Plugin, VERSION,
         command_handler::CommandHandler,
@@ -79,6 +79,8 @@ pub struct ForWindow {
     pub(crate) editorconfigs: Arc<EditorConfigs>,
     /// The services of the language, once the application connected them (`connect_language`).
     pub(crate) language: Option<Arc<crate::language::Shared>>,
+    /// The statuses and the bases of version control, once the application connected them (`connect_vcs`).
+    pub(crate) vcs: Option<VcsStore>,
 }
 
 /// The plugin for this project. Made before the plugins are registered; the documents are there when the
@@ -128,8 +130,15 @@ pub fn plugin(
             messages,
             editorconfigs,
             language: None,
+            vcs: None,
         },
     }
+}
+
+/// What the application gives the editor for version control (GIT-1, GIT-6): the store of the core where the
+/// provider puts the statuses and says that the bases changed. Without it the editor shows no marks.
+pub fn connect_vcs(editor: &mut EditorPlugin, vcs: VcsStore) {
+    editor.window.vcs = Some(vcs);
 }
 
 fn manifest() -> Manifest {

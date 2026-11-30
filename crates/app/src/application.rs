@@ -411,6 +411,8 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
         settings.clone(),
         messages.clone(),
     );
+    // GIT-1, GIT-6: the marks of the changes and the annotations (docs/decisions/0054).
+    webcyclone_editor::connect_vcs(&mut editor, services.vcs.clone());
     // NAV-3, NAV-5: Find Usages and Problems of the editor (docs/decisions/0033).
     let diagnostics = services.diagnostics.clone();
     webcyclone_editor::connect_language(
@@ -453,9 +455,10 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
         // The core sides of these come with the steps of stage 3 that need them (docs/decisions/0051,
         // `crates/plugin_api/GUIDE.md`): each replaces one line.
         native_views,
+        // The directories of git (step 3), the statuses and the bases (step 4): docs/decisions/0053, 0054.
         vcs: Arc::new(WatchingVcs {
             watcher: vcs_watcher,
-            rest: Arc::new(NotConnected),
+            rest: Arc::new(services.vcs.clone()),
         }),
         pick_lists: Arc::new(NotConnected),
         dialogs: Arc::new(NotConnected),
@@ -533,6 +536,8 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
     };
     let here = window.window_id();
     theme.in_window(here, cx);
+    // The colors of the statuses of version control in the trees (GIT-1).
+    webcyclone_ui::show_file_statuses(window, services.vcs.clone(), cx);
     // One message for the window when the system refuses the process to write (docs/decisions/0047).
     let _ = window.update(cx, |_, window, cx| {
         webcyclone_ui::follow_write_refusal(window, cx);

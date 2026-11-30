@@ -366,6 +366,7 @@ ways!(
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_22,
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_23,
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_24,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_25,
 );
 
 /// In every place where an action is available, it is found by its title and runs from the palette, by
