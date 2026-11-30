@@ -40,6 +40,7 @@ use crate::{
     runtime::ProjectRuntime,
     session::{self, Named, Restored},
     startup_report::{Milestone, report_startup},
+    switcher,
     trust::Trust,
 };
 
@@ -506,6 +507,13 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
     let here = window.window_id();
     theme.in_window(here, cx);
     main_window.update(cx, |main_window, _| main_window.connect_search(search));
+    // The button of the project in the title bar (UI-9).
+    window.update(cx, |_, window, cx| {
+        let button = switcher::button(&root, window, cx);
+        main_window.update(cx, |main_window, cx| {
+            main_window.set_title_content(switcher::title_content(&button), cx);
+        });
+    })?;
     // The keys, the commands, the settings window and the trust of this window are the ones of this project.
     commands::connect_window(here, runner.clone(), keymap.clone(), cx);
     double_tap::init_in(here, settings.clone(), cx);

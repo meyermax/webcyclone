@@ -1,0 +1,52 @@
+# UI-9 (docs/decisions/0048): the button of the project in the title bar and its list. The start project and
+# two namesakes `web` as three tabs, `lib` and `docs-site` closed and so recent; every one with a branch read
+# from `.git/HEAD`, `docs-site` without a repository.
+wait 1500
+head . ref: refs/heads/main
+head web ref: refs/heads/feature/project-switcher
+head tools/web 8ac4ff7d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b
+head lib ref: refs/heads/release/2.1
+open src/main.ts
+pointer-away
+picture ui9-one-tab
+open-project lib
+command app.close-project
+wait 600
+open-project docs-site
+command app.close-project
+wait 600
+open-project web
+open-project tools/web
+wait 800
+tabs
+windows
+pointer-away
+picture ui9-three-tabs
+click 100 16
+wait 500
+pointer-away
+wait 400
+list
+picture ui9-list
+type web
+wait 400
+list
+picture ui9-search
+press escape
+wait 300
+list
+fullscreen
+wait 2500
+tabs
+pointer-away
+picture ui9-full-screen
+command app.recent-projects
+wait 500
+pointer-away
+wait 300
+list
+picture ui9-full-screen-list
+press escape
+fullscreen
+wait 2500
+quit

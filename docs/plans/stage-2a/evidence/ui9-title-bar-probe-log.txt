@@ -1,0 +1,45 @@
+APPKIT plain "plain": frame 1536x1127 layout y=0 h=1095 (above layout 32) content h=1095
+APPKIT plain "alpha": frame 900x560 layout y=0 h=528 (above layout 32) content h=560
+ONE alpha: frame Bounds { origin: Point { x: 200px, y: 120px }, size: Size { 900px × 560px } } viewport Size { 900px × 560px } tabs None tabbar false fullscreen false active true
+APPKIT one "alpha": frame 900x560 layout y=0 h=528 (above layout 32) content h=560
+    alpha: CLICK 1
+TWO alpha: frame Bounds { origin: Point { x: 200px, y: 120px }, size: Size { 900px × 560px } } viewport Size { 900px × 560px } tabs Some(["alpha", "beta"]) tabbar true fullscreen false active false
+TWO beta: frame Bounds { origin: Point { x: 200px, y: 120px }, size: Size { 900px × 560px } } viewport Size { 900px × 560px } tabs Some(["alpha", "beta"]) tabbar true fullscreen false active true
+APPKIT two "alpha": frame 900x560 layout y=0 h=492 (above layout 68) content h=560
+APPKIT two "beta": frame 900x560 layout y=0 h=492 (above layout 68) content h=560
+THREE alpha: frame Bounds { origin: Point { x: 200px, y: 120px }, size: Size { 900px × 560px } } viewport Size { 900px × 560px } tabs Some(["alpha", "beta", "gamma"]) tabbar true fullscreen false active false
+THREE gamma: frame Bounds { origin: Point { x: 200px, y: 120px }, size: Size { 900px × 560px } } viewport Size { 900px × 560px } tabs Some(["alpha", "beta", "gamma"]) tabbar true fullscreen false active true
+APPKIT three "alpha": frame 900x560 layout y=0 h=492 (above layout 68) content h=560
+APPKIT three "beta": frame 900x560 layout y=0 h=492 (above layout 68) content h=560
+APPKIT three "gamma": frame 900x560 layout y=0 h=492 (above layout 68) content h=560
+    gamma: CLICK 1
+before double click gamma: frame Bounds { origin: Point { x: 200px, y: 120px }, size: Size { 900px × 560px } } viewport Size { 900px × 560px } tabs Some(["alpha", "beta", "gamma"]) tabbar true fullscreen false active true
+--- events before double click:
+after double click gamma: frame Bounds { origin: Point { x: 0px, y: 39px }, size: Size { 1800px × 1130px } } viewport Size { 1800px × 1130px } tabs Some(["alpha", "beta", "gamma"]) tabbar true fullscreen false active true
+after second double click gamma: frame Bounds { origin: Point { x: 200px, y: 120px }, size: Size { 900px × 560px } } viewport Size { 900px × 560px } tabs Some(["alpha", "beta", "gamma"]) tabbar true fullscreen false active true
+MOVED alpha: frame Bounds { origin: Point { x: 200px, y: 120px }, size: Size { 900px × 560px } } viewport Size { 900px × 560px } tabs Some(["alpha", "beta"]) tabbar true fullscreen false active false
+MOVED gamma: frame Bounds { origin: Point { x: 229px, y: 149px }, size: Size { 900px × 560px } } viewport Size { 900px × 560px } tabs None tabbar false fullscreen false active true
+APPKIT moved "alpha": frame 900x560 layout y=0 h=492 (above layout 68) content h=560
+APPKIT moved "beta": frame 900x560 layout y=0 h=492 (above layout 68) content h=560
+APPKIT moved "gamma": frame 900x560 layout y=0 h=528 (above layout 32) content h=560
+TORN alpha: frame Bounds { origin: Point { x: 200px, y: 120px }, size: Size { 900px × 560px } } viewport Size { 900px × 560px } tabs None tabbar false fullscreen false active false
+TORN beta: frame Bounds { origin: Point { x: 200px, y: 120px }, size: Size { 900px × 560px } } viewport Size { 900px × 560px } tabs None tabbar false fullscreen false active true
+APPKIT torn "alpha": frame 900x560 layout y=0 h=528 (above layout 32) content h=560
+APPKIT torn "beta": frame 900x560 layout y=0 h=528 (above layout 32) content h=560
+APPKIT torn "gamma": frame 900x560 layout y=0 h=528 (above layout 32) content h=560
+ALONE alpha: frame Bounds { origin: Point { x: 200px, y: 120px }, size: Size { 900px × 560px } } viewport Size { 900px × 560px } tabs None tabbar false fullscreen false active true
+APPKIT alone "alpha": frame 900x560 layout y=0 h=528 (above layout 32) content h=560
+APPKIT alone "gamma": frame 900x560 layout y=0 h=528 (above layout 32) content h=560
+MERGED alpha: frame Bounds { origin: Point { x: 200px, y: 120px }, size: Size { 900px × 560px } } viewport Size { 900px × 560px } tabs Some(["alpha", "gamma"]) tabbar true fullscreen false active true
+FULL alpha: frame Bounds { origin: Point { x: 0px, y: 39px }, size: Size { 1800px × 1130px } } viewport Size { 1800px × 1130px } tabs Some(["alpha", "gamma"]) tabbar true fullscreen true active true
+APPKIT full "alpha": frame 1800x1130 layout y=0 h=1094 (above layout 36) content h=1130
+APPKIT full "gamma": frame 900x560 layout y=0 h=492 (above layout 68) content h=560
+APPKIT full "": frame 1800x68 layout y=0 h=68 (above layout 0) content h=68
+APPKIT full "": frame 1800x39 layout y=0 h=39 (above layout 0) content h=39
+BACK alpha: frame Bounds { origin: Point { x: 200px, y: 120px }, size: Size { 900px × 560px } } viewport Size { 900px × 560px } tabs Some(["alpha", "gamma"]) tabbar true fullscreen false active true
+APPKIT back "alpha": frame 900x560 layout y=0 h=492 (above layout 68) content h=560
+APPKIT back "gamma": frame 900x560 layout y=0 h=492 (above layout 68) content h=560
+before double click gamma: frame Bounds { origin: Point { x: 200px, y: 120px }, size: Size { 900px × 560px } } viewport Size { 900px × 560px } tabs Some(["alpha", "beta", "gamma"]) tabbar true fullscreen false active true
+--- events before double click:
+after double click gamma: frame Bounds { origin: Point { x: 0px, y: 39px }, size: Size { 1800px × 1130px } } viewport Size { 1800px × 1130px } tabs Some(["alpha", "beta", "gamma"]) tabbar true fullscreen false active true
+after second double click gamma: frame Bounds { origin: Point { x: 200px, y: 120px }, size: Size { 900px × 560px } } viewport Size { 900px × 560px } tabs Some(["alpha", "beta", "gamma"]) tabbar true fullscreen false active true

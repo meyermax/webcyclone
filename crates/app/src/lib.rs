@@ -10,10 +10,10 @@ mod open;
 mod plugin;
 mod projects;
 mod recent;
-mod recent_palette;
 mod runtime;
 mod session;
 mod startup_report;
+mod switcher;
 mod tabs;
 mod trust;
 mod welcome;
@@ -33,9 +33,13 @@ pub use projects::{
     Opened, ProjectWindow, active_project, build, close_project, open_project, project_of,
     project_windows, projects, reopen, running, window_options,
 };
-pub use recent_palette::{RECENT_PROJECTS_ID, RECENT_PROJECTS_NOTE_ID, RecentProjects};
 pub use session::{REOPEN_PROJECTS, WAITING_ID, WAITING_RETRY_ID};
 pub use startup_report::{Milestone, WindowState, report_startup};
+pub use switcher::{
+    BADGE_COLORS, BADGE_LETTERS, Look, LookAt, PROJECT_BUTTON_ID, PROJECT_LIST_ID,
+    PROJECT_LIST_NOTE_ID, ProjectButton, ProjectList, click_project_button, look_at_the_disk_with,
+    project_button, project_list, read_the_disk,
+};
 pub use trust::{KEEP_UNTRUSTED_ID, TRUST_ID, TRUST_PROJECT, TRUST_QUESTION_ID};
 pub use welcome::{
     WELCOME_ID, WELCOME_OPEN_ID, WELCOME_RECENT_ID, open_without_project, welcome_window,

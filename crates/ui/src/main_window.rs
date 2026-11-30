@@ -10,7 +10,8 @@ use gpui_kit::{
     AnyView, AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, EntityId, FocusHandle,
     Focusable, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
     ParentElement as _, Pixels, Render, Result, Size, Styled as _, Subscription,
-    TestSupportExt as _, TitlebarOptions, Window, WindowBounds, WindowId, WindowOptions, canvas,
+    SystemWindowTabController, TestSupportExt as _, Window, WindowBounds, WindowId, WindowOptions,
+    canvas,
     component::{
         ActiveTheme as _, Placement, WindowExt as _,
         dialog::DialogEntrance,
@@ -46,6 +47,7 @@ use crate::{
     search::{self, SearchServices},
     status_bar::{self, DocumentStatusSource},
     stripes::{self, LEFT_STRIPE_ID, RIGHT_STRIPE_ID, StripeButton},
+    title_bar,
     tool_windows::{Move, Pending, ToolWindowPanel, ToolWindowRequests},
 };
 
@@ -112,7 +114,9 @@ pub struct MainWindow {
     last_tool_window: Option<String>,
     /// The places that Hide All Tool Windows hid, to show them again.
     hidden_by_all: Vec<DockPlacement>,
-    _subscriptions: [Subscription; 2],
+    /// What the application shows in the title bar (UI-9): the button of the project.
+    title: Option<AnyView>,
+    _subscriptions: [Subscription; 3],
 }
 
 /// A contribution and its panel.
@@ -161,6 +165,8 @@ impl MainWindow {
             cx.subscribe_in(&dock, window, Self::on_dock_dragged),
             // Something is always focused, else the key bindings with conditions do not work.
             cx.on_focus_lost(window, |this, window, cx| this.focus_center(window, cx)),
+            // The tab bar of the system may have come or gone: the title bar leaves room for it (UI-9).
+            cx.observe_global::<SystemWindowTabController>(|_, cx| cx.notify()),
         ];
 
         // Before the first look at the registry and the stores, so that nothing is missed.
@@ -204,12 +210,20 @@ impl MainWindow {
             shown_notifications: Vec::new(),
             last_tool_window: None,
             hidden_by_all: Vec::new(),
+            title: None,
             _subscriptions: subscriptions,
         };
         this.sync_tool_windows(window, cx);
         this.read_status_items(cx);
         this.read_notifications(cx);
         this
+    }
+
+    /// What the title bar of the window shows (UI-9, docs/decisions/0048): the application gives the button of
+    /// the project.
+    pub fn set_title_content(&mut self, content: AnyView, cx: &mut Context<Self>) {
+        self.title = Some(content);
+        cx.notify();
     }
 
     /// The directory of the project shown in this window.
@@ -961,6 +975,11 @@ impl Render for MainWindow {
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .child(ignore_right_clicks())
+            .child(title_bar::title_bar(
+                self.title.clone().map(AnyView::into_any_element),
+                window,
+                cx,
+            ))
             .child(
                 h_flex()
                     .flex_1()
@@ -1032,18 +1051,18 @@ pub fn main_window_in(
 }
 
 /// What a main window opens with: its size in the middle of the screen, the id of the application, the title
-/// of the product.
+/// of the product, the title bar it draws itself where it does (UI-9). The size is the one of what the window
+/// shows under the title bar of the system; the window that draws its title bar itself is that much higher.
 pub fn main_window_options(cx: &App) -> WindowOptions {
-    let bounds = Bounds::centered(None, INITIAL_SIZE, cx);
-    WindowOptions {
+    let mut initial = INITIAL_SIZE;
+    initial.height += title_bar::drawn_under_the_title_bar(cx);
+    let bounds = Bounds::centered(None, initial, cx);
+    let options = WindowOptions {
         app_id: Some(webcyclone_core::APP_ID.into()),
-        titlebar: Some(TitlebarOptions {
-            title: Some(t!("main_window.title").into()),
-            ..Default::default()
-        }),
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         ..Default::default()
-    }
+    };
+    title_bar::window_options(options, &t!("main_window.title"), cx)
 }
 
 #[cfg(test)]
@@ -1052,18 +1071,24 @@ mod tests {
     use gpui_kit::{TestAppContext, WindowBounds, px, size};
 
     use super::main_window_options;
+    use crate::title_bar::TITLE_HEIGHT;
 
-    /// QA-4: the title comes from the string resources; the id is the product's one.
+    /// QA-4: the title comes from the string resources; the id is the product's one. UI-9: on macOS the window
+    /// draws its title bar, and is higher by it, so that what it shows under it has the size it had.
     #[gpui_kit::test]
     fn main_window_options_carry_the_title_the_size_and_the_app_id(cx: &mut TestAppContext) {
         let options = cx.update(|cx| main_window_options(cx));
+        let is_mac = cx.update(|cx| cx.platform_info().is_mac());
 
         let titlebar = options.titlebar.expect("the window has a title bar");
         assert_eq!(titlebar.title.as_deref(), Some("WebCyclone"));
+        assert_eq!(titlebar.appears_transparent, is_mac);
+        assert_eq!(options.app_owns_titlebar_drag, is_mac);
         assert_eq!(options.app_id.as_deref(), Some("dev.webcyclone.app"));
         let Some(WindowBounds::Windowed(bounds)) = options.window_bounds else {
             panic!("the window opens neither maximized nor fullscreen");
         };
-        assert_eq!(bounds.size, size(px(1440.), px(900.)));
+        let title = if is_mac { TITLE_HEIGHT } else { px(0.) };
+        assert_eq!(bounds.size, size(px(1440.), px(900.) + title));
     }
 }

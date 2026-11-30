@@ -330,7 +330,12 @@ fn qa1_the_project_of_the_product_is_reported(cx: &mut TestAppContext) {
     let Some(Milestone::Content(window)) = report.0.borrow().last().cloned() else {
         panic!("{:?}", report.0);
     };
-    assert_eq!(window.size, [1440., 900.]);
+    // A window that draws its title bar is higher by it (UI-9).
+    let title = running
+        .cx
+        .borrow()
+        .read(webcyclone_ui::title_bar::drawn_under_the_title_bar);
+    assert_eq!(window.size, [1440., 900. + f32::from(title)]);
 }
 
 fn pass_time(running: &Running, seconds: u64) {

@@ -426,3 +426,84 @@ pub fn perform_close(title: &str) {
         let _: () = msg_send![window, performClose: null_mut::<AnyObject>()];
     }
 }
+
+const LEFT_MOUSE_DOWN: usize = 1;
+const LEFT_MOUSE_UP: usize = 2;
+const LEFT_MOUSE_DRAGGED: usize = 6;
+
+/// An event of the left button of the mouse in the window, at a place in its coordinates (from the bottom left).
+fn mouse(kind: usize, window: *mut AnyObject, at: Point, clicks: isize) -> *mut AnyObject {
+    unsafe {
+        let number: isize = msg_send![window, windowNumber];
+        let info: *mut AnyObject = msg_send![class!(NSProcessInfo), processInfo];
+        let now: f64 = msg_send![info, systemUptime];
+        let event: *mut AnyObject = msg_send![
+            class!(NSEvent),
+            mouseEventWithType: kind,
+            location: at,
+            modifierFlags: 0usize,
+            timestamp: now,
+            windowNumber: number,
+            context: null_mut::<AnyObject>(),
+            eventNumber: 0isize,
+            clickCount: clicks,
+            pressure: 1.0f32
+        ];
+        assert!(!event.is_null(), "AppKit made the event");
+        event
+    }
+}
+
+/// The place `(x, y)` of the window with this title, `y` from its top, in the coordinates of the window.
+fn in_window(title: &str, (x, y): (f64, f64)) -> (*mut AnyObject, Point) {
+    let window = window_titled(title).expect("the window is open");
+    let frame: Rect = unsafe { msg_send![window, frame] };
+    (
+        window,
+        Point {
+            x,
+            y: frame.size.height - y,
+        },
+    )
+}
+
+/// Clicks with the left button `clicks` times at a place of the window with this title, `y` from its top: the
+/// events a mouse gives, in the queue of the application. They go the way of the events of the system: the
+/// title bar and the tab bar of AppKit, then the view of GPUI.
+pub fn click(title: &str, at: (f64, f64), clicks: isize) {
+    let (window, at) = in_window(title, at);
+    for count in 1..=clicks {
+        post(mouse(LEFT_MOUSE_DOWN, window, at, count));
+        post(mouse(LEFT_MOUSE_UP, window, at, count));
+    }
+}
+
+/// Presses the left button at a place of the window, drags it by `by` and lets it go.
+pub fn drag(title: &str, from: (f64, f64), by: (f64, f64)) {
+    let (window, start) = in_window(title, from);
+    post(mouse(LEFT_MOUSE_DOWN, window, start, 1));
+    for step in 1..=5 {
+        let part = f64::from(step) / 5.;
+        let at = Point {
+            x: start.x + by.0 * part,
+            y: start.y - by.1 * part,
+        };
+        post(mouse(LEFT_MOUSE_DRAGGED, window, at, 1));
+    }
+    let end = Point {
+        x: start.x + by.0,
+        y: start.y - by.1,
+    };
+    post(mouse(LEFT_MOUSE_UP, window, end, 1));
+}
+
+/// The title of the key window of the application.
+pub fn key_window_title() -> String {
+    unsafe {
+        let window: *mut AnyObject = msg_send![application(), keyWindow];
+        if window.is_null() {
+            return String::new();
+        }
+        rust_string(msg_send![window, title])
+    }
+}

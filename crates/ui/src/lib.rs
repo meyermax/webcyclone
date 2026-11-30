@@ -20,6 +20,7 @@ pub mod settings_window;
 pub mod status_bar;
 pub mod stripes;
 mod themes;
+pub mod title_bar;
 mod tool_windows;
 
 pub use find_action::{ACTION_SHORTCUT_ID, FIND_ACTION_ID};

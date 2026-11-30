@@ -17,7 +17,7 @@ use gpui_kit::{
 };
 use tempfile::TempDir;
 use webcyclone_app::{
-    Application, Opened, RecentProjects, Startup, open_project, start, welcome_window,
+    Application, Opened, Startup, open_project, project_list, start, welcome_window,
 };
 use webcyclone_core::{
     ContextKeys, Keys, Paths, TrustLevel,
@@ -729,15 +729,13 @@ impl Running {
         self.cx.borrow().did_prompt_for_paths()
     }
 
-    /// The rows of Recent Projects over the window of the project, if it is open there; the directory of
-    /// the project of the test is `<project>`, wherever it is.
+    /// The rows of the list of projects over the window of the project (UI-9), if it is open there; the
+    /// directory of the project of the test is `<project>`, wherever it is.
     pub fn recent_projects(&self) -> Option<Vec<String>> {
         let rows = {
             let cx = self.cx.borrow();
-            cx.read(|cx| {
-                let palette = self.app.main_window.read(cx).palette::<RecentProjects>()?;
-                Some(palette.read(cx).rows())
-            })?
+            let here = self.app.window.window_id();
+            cx.read(|cx| Some(project_list(here, cx)?.read(cx).rows()))?
         };
         let real = self.project().canonicalize().unwrap();
         let name = real.file_name().unwrap().to_string_lossy().into_owned();

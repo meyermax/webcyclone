@@ -41,6 +41,10 @@
 //! | `tap <modifier>` | presses a modifier twice, as for `shift shift` |
 //! | `pointer-away` | moves the pointer of GPUI to the bottom right: a palette selects the row under it |
 //! | `right-click <x> <y>` | clicks with the right button there, in pixels of the window |
+//! | `click <x> <y>` | clicks with the left button there, in pixels of the window: `click 100 16` is the button of the project in the title bar (UI-9) |
+//! | `head <path> <text>` | writes `<path>/.git/HEAD` in the project of the start: the branch the list of projects shows (UI-9) |
+//! | `list` | prints the entries of the list of projects over the window in front (UI-9) |
+//! | `frame` | prints the frame of the window in front, as GPUI has it, and its tabs |
 //! | `picture <name>` | takes `<pictures>/<name><suffix>.png` of the window in front, the suffix from `WINDOW_PICTURES_SUFFIX` |
 //! | `picture-each <name>` | takes `<pictures>/<name>-<n><suffix>.png` of each window, the one in front first |
 //! | `activate <directory>` | brings the window of an open project to the front, also of one that waits (REL-3) |
@@ -351,13 +355,37 @@ async fn do_step(step: &str, pictures: &Path, (base, config): (&Path, &Path), cx
             };
             window.dispatch_event(event.to_platform_input(), cx);
         }),
-        "right-click" => {
+        "frame" => in_window(cx, |window, _| {
+            let tabs = window.tabbed_windows().map_or(1, |tabs| tabs.len());
+            println!("FRAME {:?} tabs={tabs}", window.bounds());
+        }),
+        "head" => {
+            let (path, text) = rest.split_once(' ').expect("a path and a text");
+            let git = base.join(path).join(".git");
+            std::fs::create_dir_all(&git).expect("the directory .git");
+            std::fs::write(git.join("HEAD"), format!("{text}\n")).expect("HEAD");
+        }
+        "list" => {
+            let window = front(cx);
+            let rows = cx.update(|cx| {
+                let list = webcyclone_app::project_list(window.window_id(), cx)?;
+                Some(list.read(cx).rows())
+            });
+            match rows {
+                Some(rows) => println!("LIST {rows:?}"),
+                None => println!("LIST none"),
+            }
+        }
+        "right-click" | "click" => {
             let mut numbers = rest
                 .split(' ')
                 .map(|number| number.parse::<f32>().expect("pixels"));
             let (x, y) = (numbers.next().unwrap(), numbers.next().unwrap());
             let position = point(px(x), px(y));
-            let button = MouseButton::Right;
+            let button = match verb {
+                "click" => MouseButton::Left,
+                _ => MouseButton::Right,
+            };
             in_window(cx, |window, cx| {
                 let modifiers = Modifiers::default();
                 let down = MouseDownEvent {

@@ -92,7 +92,9 @@ fn app_opens_a_window_with_the_root_view(cx: &mut TestAppContext) {
         let root = window.find(MAIN_WINDOW_ID);
         assert!(root.visible());
         assert_eq!(root.bounds().size, window.viewport_size());
-        assert_eq!(window.viewport_size(), size(px(1440.), px(900.)));
+        // A window that draws its title bar shows the root view under it too (UI-9).
+        let title = webcyclone_ui::title_bar::drawn_under_the_title_bar(cx);
+        assert_eq!(window.viewport_size(), size(px(1440.), px(900.) + title));
         assert_eq!(app.main_window.read(cx).project(), Path::new("/work/app"));
     })
     .unwrap();

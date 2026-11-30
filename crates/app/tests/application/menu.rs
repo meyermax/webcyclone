@@ -3,7 +3,7 @@
 
 use gpui_kit::{Action, AppContext as _, OwnedMenuItem, TestAppContext, test::TestWindowExt as _};
 use webcyclone_app::{
-    CLOSE_PROJECT, Minimize, NEXT_PROJECT, OPEN_PROJECT, QUIT, RECENT_PROJECTS, RECENT_PROJECTS_ID,
+    CLOSE_PROJECT, Minimize, NEXT_PROJECT, OPEN_PROJECT, PROJECT_LIST_ID, QUIT, RECENT_PROJECTS,
     Unavailable, reopen, welcome_window,
 };
 use webcyclone_ui::commands::RunCommand;
@@ -260,7 +260,7 @@ fn ui8_an_item_runs_its_command_with_a_window_and_without_one(cx: &mut TestAppCo
     let mut cx = running.cx.borrow_mut();
     let has_list = cx.update_window(welcome, |_, window, cx| {
         window.render_frame(cx);
-        window.try_find(RECENT_PROJECTS_ID).is_some()
+        window.try_find(PROJECT_LIST_ID).is_some()
     });
     drop(cx);
     assert_eq!(

@@ -137,8 +137,8 @@ fn ui8_rel3_the_last_project_closed_may_be_one_that_waits(cx: &mut TestAppContex
     assert_eq!(run.quits.get(), 0);
 }
 
-/// UI-8, REL-3: Recent Projects marks the projects that wait "open"; choosing one brings its window to the
-/// front and puts it together, nothing opens twice.
+/// UI-8, UI-9, REL-3: the list of projects has the projects that wait among the open ones, in the order of
+/// the tabs; choosing one brings its window to the front and puts it together, nothing opens twice.
 #[gpui_kit::test]
 fn ui8_rel3_recent_projects_brings_a_project_that_waits_to_the_front(cx: &mut TestAppContext) {
     let user = User::new();
@@ -153,13 +153,24 @@ fn ui8_rel3_recent_projects_brings_a_project_that_waits_to_the_front(cx: &mut Te
 
     let run = user.launch(None, cx);
     assert_eq!(run.built(), [false, true]);
+    let name = |root: &std::path::Path| root.file_name().unwrap().to_string_lossy().into_owned();
+    // The window that waits has the button of its project (UI-9).
+    let button = run.update(run.window_of(&roots[0]), |window, cx| {
+        window.render_frame(cx);
+        let button = window.find(webcyclone_app::PROJECT_BUTTON_ID);
+        button.label().unwrap_or_default().to_owned()
+    });
+    assert!(button.contains(&name(&roots[0])), "{button}");
     let in_b = run.app(&roots[1]);
     run.command_in(in_b.window, RECENT_PROJECTS);
-    let rows = run.recent_rows(&in_b).expect("the palette");
-    assert_eq!(rows.len(), 2, "{rows:?}");
-    assert!(rows.iter().all(|row| row.ends_with("(open)")), "{rows:?}");
-    // B is first, A — the one that waits — second.
-    run.press(in_b.window, "down");
+    let rows = run.recent_rows(&in_b).expect("the list");
+    assert_eq!(rows.len(), 4, "{rows:?}");
+    assert_eq!(rows[..2], ["Open…", "# Open Projects"], "{rows:?}");
+    assert!(rows[2].starts_with(&name(&roots[0])), "{rows:?}");
+    assert!(!rows[2].ends_with("(this window)"), "{rows:?}");
+    assert!(rows[3].starts_with(&name(&roots[1])), "{rows:?}");
+    assert!(rows[3].ends_with("(this window)"), "{rows:?}");
+    // A, the one that waits, is highlighted: the list is opened to go to another project.
     run.press(in_b.window, "enter");
     assert_eq!(run.front_window(), Some(run.window_of(&roots[0])));
     assert_eq!(run.built(), [true, true]);
@@ -466,7 +477,10 @@ mod waiting {
         assert_eq!(run.front_window(), Some(a), "Previous Project");
         run.show(&roots[1]);
         run.command_in(b, RECENT_PROJECTS);
-        assert!(run.asks(b), "Recent Projects over the window that waits");
+        assert!(
+            run.lists(b),
+            "Recent Projects under the button of the window that waits"
+        );
         run.press(b, "escape");
         // A command that has nothing to do in a window that waits is refused there, not later elsewhere.
         run.command_in(b, "editor.save");
@@ -511,7 +525,10 @@ mod waiting {
             .update(|cx: &mut App| cx.dispatch_action(&RunCommand::new(RECENT_PROJECTS)));
         run.settle();
         assert!(run.welcome().is_none(), "no window without a project");
-        assert!(run.asks(b), "Recent Projects over the window that waits");
+        assert!(
+            run.lists(b),
+            "Recent Projects under the button of the window that waits"
+        );
         std::fs::rename(&away, &roots[1]).unwrap();
     }
 
