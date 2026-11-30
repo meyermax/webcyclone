@@ -16,7 +16,7 @@ use crate::support::{HAS_THEMES, HAS_TREE, Profile, TOGGLE_THEME, TOGGLE_TREE};
 const PLATFORMS: [Platform; 3] = [Platform::Macos, Platform::Windows, Platform::Linux];
 
 /// Actions without a shortcut by default, and why.
-const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 32] = [
+const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 33] = [
     // The projects (step 2 of stage 2a, docs/decisions/0040).
     (
         "app.open-project",
@@ -154,6 +154,12 @@ const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 32] = [
         "editor.unindent",
         &PLATFORMS,
         "Shift+Tab unindents as typing does, the same as above",
+    ),
+    // Version control (step 4 of stage 3, docs/decisions/0054).
+    (
+        "editor.toggle-annotations",
+        &PLATFORMS,
+        "the reference has no keys for Annotate, from memory; Find Action runs it",
     ),
     // The tab of a difference (step 5 of stage 3, docs/decisions/0056): the data of the reference here
     // (crates/core/keymaps, docs/plans/stage-2/keymap-pending.toml) has none of these actions, and the task

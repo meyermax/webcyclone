@@ -227,3 +227,13 @@ no_symbols = "The file has no symbols"
 no_provider = "No language plugin gives the structure of %{language} files"
 timeout = "The language server did not answer in time"
 failed = "Cannot get the structure: %{reason}"
+
+# The state of a file in version control: what the color of its name in a tree says, for the readers of the screen.
+[vcs]
+added = "Added"
+modified = "Modified"
+deleted = "Deleted"
+renamed = "Renamed"
+untracked = "Unversioned"
+ignored = "Ignored"
+conflicted = "Merge conflict"

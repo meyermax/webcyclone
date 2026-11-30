@@ -8,7 +8,7 @@ use std::{
 
 use gpui_kit::{App, Entity, EntityId, WeakEntity, WindowId};
 use webcyclone_core::{
-    Calls, ProjectPaths, SettingsStore,
+    Calls, ProjectPaths, SettingsStore, VcsStore,
     api::{documents::DocumentEvent, errors::ApiError, settings::Settings as _, values::Value},
     documents::{DocumentStore, editorconfig::EditorConfigs},
     writes::Failure,
@@ -30,6 +30,8 @@ pub(crate) struct Services {
     pub navigation: crate::history::Navigation,
     /// The services of the language of the project, if the application connected them.
     pub language: Option<Arc<crate::language::Shared>>,
+    /// The statuses and the bases of version control, if the application connected them.
+    pub vcs: Option<VcsStore>,
     /// The document of the editor that has the focus or had it last.
     active: RefCell<Option<WeakEntity<Document>>>,
     /// Counts the changes of the documents: what a provider said about one may be other now (NAV-8).
@@ -59,6 +61,7 @@ impl Services {
             editorconfigs,
             navigation: crate::history::Navigation::default(),
             language: None,
+            vcs: None,
             active: RefCell::default(),
             generation: Cell::default(),
             unwritten: RefCell::default(),
@@ -68,6 +71,11 @@ impl Services {
     /// With the services of the language of the project.
     pub(crate) fn with_language(self, language: Option<Arc<crate::language::Shared>>) -> Self {
         Self { language, ..self }
+    }
+
+    /// With the store of version control of the project.
+    pub(crate) fn with_vcs(self, vcs: Option<VcsStore>) -> Self {
+        Self { vcs, ..self }
     }
 
     /// Tells the plugins that listen to documents of the language, after the snapshot is there.

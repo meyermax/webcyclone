@@ -454,3 +454,21 @@ keys = "alt-6"
 [[bindings]]
 command = "editor.toggle-find"
 keys = "alt-3"
+
+# The changes against the base of version control (GIT-1, docs/decisions/0054). The keys of the reference, from
+# memory: not checked against the data of OpenIDEA, which this step could not read. In a tool window the same
+# keys change its size: the conditions say that the two never hold together.
+[[bindings]]
+command = "editor.next-change"
+keys = "ctrl-alt-shift-down"
+context = "editor && !tool-window"
+
+[[bindings]]
+command = "editor.previous-change"
+keys = "ctrl-alt-shift-up"
+context = "editor && !tool-window"
+
+[[bindings]]
+command = "editor.revert-change"
+keys = "ctrl-alt-z"
+context = "editor"

@@ -20,6 +20,7 @@ mod project_switcher;
 mod project_windows;
 mod projects;
 mod refused;
+mod sample_vcs;
 mod scenario;
 mod seams;
 mod search;
@@ -30,6 +31,7 @@ mod startup_report;
 mod structure;
 mod support;
 mod trust;
+mod vcs;
 
 // The sample of a built-in plugin with native views: next to the other samples of the plugin API.
 #[path = "../plugin_api/pad/mod.rs"]

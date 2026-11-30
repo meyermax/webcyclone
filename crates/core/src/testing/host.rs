@@ -120,7 +120,9 @@ impl TestHost {
                 log: self.log.clone(),
             }),
             // The services of stage 3 come with the steps that make them (docs/decisions/0051).
-            vcs: Arc::new(NotConnected),
+            // The statuses and the bases; the directories of version control need a watcher of the
+            // system (docs/decisions/0053), which a test host does not have.
+            vcs: Arc::new(self.services.vcs.clone()),
             pick_lists: Arc::new(NotConnected),
             dialogs: Arc::new(NotConnected),
             terminals: Arc::new(NotConnected),
