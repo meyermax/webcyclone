@@ -10,6 +10,8 @@ use webcyclone_core::{
 type BuiltIn = (&'static str, fn(Host) -> Plugin);
 
 const PLUGINS: &[BuiltIn] = &[
+    #[cfg(feature = "builtin-git")]
+    ("git", webcyclone_builtin_git::plugin),
     #[cfg(feature = "builtin-lsp")]
     ("lsp", webcyclone_builtin_lsp::plugin),
     #[cfg(feature = "builtin-project-tree")]

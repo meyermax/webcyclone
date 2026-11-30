@@ -37,6 +37,9 @@ const ALLOWED_TO_PLUGINS: &[(&str, &str)] = &[
     // Find in Files and the rules of `.gitignore`, matched in texts that the core gives (docs/decisions/0028).
     ("webcyclone-builtin-search", "ignore"),
     ("webcyclone-builtin-search", "regex"),
+    // Reads the repository of the project: no state of the process with the features it has (docs/decisions/0050,
+    // 0051, 0053).
+    ("webcyclone-builtin-git", "gix"),
 ];
 
 /// The thin fork of the editor (docs/decisions/0020): the only packages on this disk that are not ours, with

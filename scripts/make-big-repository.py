@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""A repository for the measures of stage 3 (GIT-6, criterion 3): branches, merges, a long history.
+"""A repository for the measures of stage 3 (GIT-1, GIT-6, criterion 3): branches, merges, a long history.
 
-    python3 make-big-repo.py OUT [--commits 50000] [--files 20000] [--seed 1] [--node-modules 0]
+    python3 scripts/make-big-repository.py OUT [--commits 50000] [--files 20000] [--seed 1] [--node-modules 0]
+
+Moved from the probe of step 1 (prototype/stage3/git) by step 3, for the measures of step 11 (scripts/benchmark.sh)
+and of the plugin git: `WEBCYCLONE_BIG_REPOSITORY=OUT cargo nextest run -p webcyclone-app --test builtin
+--run-ignored only qa1_ --no-capture` (crates/app/tests/builtin/git/scale.rs).
 
 Builds OUT with `git fast-import`, without the network, the same for the same arguments:
 

@@ -1,0 +1,17 @@
+[package]
+name = "webcyclone-builtin-git"
+description = "Built-in plugin: the repository of git of the project, its state and the statuses of its files for the core, and the runs of the system git"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# Reads the repository in the process: its state, the statuses, the bases of the marks (docs/decisions/0049,
+# 0050, 0053). The features are in the root.
+gix.workspace = true
+webcyclone-plugin-api.workspace = true
