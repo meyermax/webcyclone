@@ -13,7 +13,7 @@ use gpui_kit::{TestAppContext, test::TestWindowExt as _};
 use webcyclone_app::{CLOSE_PROJECT, TRUST_ID, TRUST_PROJECT};
 use webcyclone_core::writes::{self, Refusal};
 use webcyclone_editor::{
-    KEEP_WORKING_ID, QUIT_ADVICE_ID, QUIT_WITHOUT_SAVING_ID, SAVE, SAVE_AND_QUIT_ID,
+    BAR_TEXT_ID, KEEP_WORKING_ID, QUIT_ADVICE_ID, QUIT_WITHOUT_SAVING_ID, SAVE, SAVE_AND_QUIT_ID,
     UNWRITTEN_BAR_ID,
 };
 use webcyclone_ui::WRITE_REFUSAL_ID;
@@ -115,6 +115,12 @@ fn rel1_the_window_says_once_that_the_system_refuses_the_process_until_a_write_w
         running.label(UNWRITTEN_BAR_ID).is_some(),
         "the bar of the tab"
     );
+    // UI-5: the message does not hide the text of the bar.
+    let (card, text) = running.update(|window, _| {
+        let card = window.find(WRITE_REFUSAL_ID).bounds();
+        (card, window.find(BAR_TEXT_ID).bounds())
+    });
+    assert!(text.right() <= card.left(), "{text:?} under {card:?}");
     // A second document, a second try: still one message.
     running.open_file(crate::support::OTHER_FILE);
     running.type_text("// o\n");

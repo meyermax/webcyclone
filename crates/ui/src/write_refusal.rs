@@ -35,9 +35,12 @@ pub fn follow_write_refusal(window: &Window, cx: &App) {
             loop {
                 let refused = writes::is_refused();
                 if refused != shown {
-                    let updated = cx.update(|window, cx| match refused {
-                        true => window.push_notification(card(), cx),
-                        false => window.remove_notification::<Refusal>(cx),
+                    let updated = cx.update(|window, cx| {
+                        match refused {
+                            true => crate::messages::push_card(window, card(), cx),
+                            // It is drawn anew when it is gone (`on_close`).
+                            false => window.remove_notification::<Refusal>(cx),
+                        }
                     });
                     if updated.is_err() {
                         return; // the window is closed
@@ -64,6 +67,7 @@ fn card() -> Notification {
         .with_type(NotificationType::Error)
         // It is true until a write works again: it is taken away then, not by the time.
         .autohide(false)
+        .on_close(|window, _| window.refresh())
         .content(move |_, _, _| {
             div()
                 .id(WRITE_REFUSAL_ID)

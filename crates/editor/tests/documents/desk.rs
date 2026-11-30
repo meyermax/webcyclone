@@ -76,6 +76,8 @@ pub struct Desk {
     pub documents: DocumentService,
     pub watcher: ProjectWatcher,
     heard: Listener,
+    /// Sends cards to the window, as any part of the application does.
+    pub cards: webcyclone_ui::Messages,
     _config: TempDir,
 }
 
@@ -169,6 +171,7 @@ pub fn open(files: &[(&str, &[u8])], cx: &mut TestAppContext) -> Desk {
         documents: editor.documents,
         watcher,
         heard,
+        cards: messages,
         _config: config,
     };
     desk.settle(cx);

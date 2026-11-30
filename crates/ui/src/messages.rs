@@ -13,7 +13,7 @@ use gpui_kit::{
     App, InteractiveElement as _, IntoElement as _, ParentElement as _, Role, SharedString,
     StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
     component::{
-        WindowExt as _,
+        ActiveTheme as _, WindowExt as _,
         notification::{Notification, NotificationType},
     },
     div,
@@ -148,7 +148,10 @@ impl MessageCards {
                 card(text(&not_used))
                     .id1::<Shown>("not-used")
                     .autohide(false)
-                    .on_close(move |_, _| closed.borrow_mut().clear())
+                    .on_close(move |window, _| {
+                        closed.borrow_mut().clear();
+                        window.refresh();
+                    })
             }
             MessageKind::CommandRefused | MessageKind::CommandFailed => {
                 let text = text(&[message]);
@@ -156,15 +159,36 @@ impl MessageCards {
                 let mut hasher = DefaultHasher::new();
                 (kind, &text).hash(&mut hasher);
                 let key = format!("{:x}", hasher.finish());
-                card(text).id1::<Shown>(SharedString::from(key))
+                card(text)
+                    .id1::<Shown>(SharedString::from(key))
+                    .on_close(|window, _| window.refresh())
             }
         };
         let notification = notification.title(title).with_type(match kind {
             MessageKind::CommandRefused => NotificationType::Warning,
             MessageKind::CommandFailed | MessageKind::NotUsed => NotificationType::Error,
         });
-        window.push_notification(notification, cx);
+        push_card(window, notification, cx);
     }
+}
+
+/// Shows a card. The bars of the documents keep their text out of the way of the cards (`cards_width`); their
+/// views are cached by the dock, so the window is drawn anew when a card comes — and, by the `on_close` of
+/// each card, when it goes (docs/decisions/0047).
+pub(crate) fn push_card(window: &mut Window, card: Notification, cx: &mut App) {
+    window.push_notification(card, cx);
+    window.refresh();
+}
+
+/// How much of the right side of the window the cards take while one is shown, with their margin; `None`
+/// without cards. The bars above the text of a document keep their text and buttons out of it, so that a card
+/// never hides them (docs/decisions/0047).
+pub fn cards_width(window: &mut Window, cx: &mut App) -> Option<gpui_kit::Pixels> {
+    if window.notifications(cx).is_empty() {
+        return None;
+    }
+    let settings = &cx.theme().notification;
+    Some(settings.width + settings.margins.right)
 }
 
 fn card(text: SharedString) -> Notification {
