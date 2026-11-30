@@ -82,6 +82,8 @@ fn ar1_the_application_starts_without_built_in_plugins(cx: &mut TestAppContext) 
     let profile = Profile::new();
     let startup = Startup {
         register_plugins: |_, _| Vec::new(),
+        // The ones that draw views of their own too (`git`, docs/decisions/0052).
+        register_plugins_with_views: |_, _| webcyclone_app::RegisteredViews::default(),
         ..profile.startup()
     };
     let running = profile.start_with(startup, cx);

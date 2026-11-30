@@ -1,0 +1,231 @@
+//! The sides of the differences (GIT-3, step 5) on real repositories: the working file against HEAD with the
+//! text of the open document or of the file, the index and the commits (the keys of steps 6 and 8), new,
+//! deleted, renamed, untracked and binary files, CRLF, and the news that HEAD moved. The documents are the
+//! ones of the core for the tests (`MemoryDocuments`), the repository is real.
+
+use std::time::{Duration, Instant};
+
+use webcyclone_builtin_git::diff::{self, Content, DiffKey, Problem, Sides};
+use webcyclone_core::{
+    api::text::{Position, Range, TextEdit},
+    testing::wait,
+};
+
+use super::support::{Fixture, Running, Start, start, write};
+
+fn read(running: &Running, key: &DiffKey) -> Result<Sides, Problem> {
+    wait(diff::source(&running.git).read(key))
+}
+
+fn text(content: &Content) -> String {
+    match content {
+        Content::Bytes(bytes) => String::from_utf8_lossy(bytes).into_owned(),
+        other => format!("{other:?}"),
+    }
+}
+
+fn label(sides: &Sides) -> (String, String) {
+    let argument = |message: &webcyclone_core::api::texts::Message| {
+        let arguments = message
+            .arguments
+            .iter()
+            .map(|argument| argument.value.clone());
+        format!(
+            "{} {}",
+            message.key,
+            arguments.collect::<Vec<_>>().join(" ")
+        )
+    };
+    (argument(&sides.old.label), argument(&sides.new.label))
+}
+
+/// GIT-3: the working file against HEAD: the file as the core reads it, then the text of its open document
+/// with the changes that are not saved and its version; HEAD as it was committed, with its short id.
+#[test]
+fn git3_the_working_file_against_head() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("working");
+    write(&root.join("a.txt"), "one\nTWO\nthree\n");
+    let running = start(&root, Start::default());
+    running.settled();
+    let documents = &running.host.documents;
+    documents.add_file("a.txt", "one\nTWO\nthree\n");
+    let head = fixture.git(&root, &["rev-parse", "--short=7", "HEAD"]);
+
+    let sides = read(&running, &DiffKey::working("a.txt")).unwrap();
+    assert_eq!(text(&sides.old.content), "one\ntwo\nthree\n");
+    assert_eq!(text(&sides.new.content), "one\nTWO\nthree\n");
+    assert_eq!(sides.version, None);
+    assert_eq!(sides.language, "plaintext");
+    assert!(!sides.untracked);
+    assert_eq!(
+        label(&sides),
+        (
+            format!("diff.side.head {head}"),
+            "diff.side.working ".into()
+        )
+    );
+
+    let document = documents.open("a.txt");
+    let start = Position::new(0, 0);
+    documents.edit("a.txt", &[TextEdit::new(Range::at(start), "zero\n")]);
+    let sides = read(&running, &DiffKey::working("a.txt")).unwrap();
+    assert_eq!(text(&sides.new.content), "zero\none\nTWO\nthree\n");
+    assert!(
+        sides.version > Some(document.version),
+        "{:?}",
+        sides.version
+    );
+}
+
+/// GIT-3: new in the index, untracked, deleted, renamed in the index, binary: each side says what it has.
+#[test]
+fn git3_new_untracked_deleted_renamed_and_binary_files() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("kinds");
+    write(&root.join("move-me.txt"), "a\nb\nc\nd\ne\n");
+    std::fs::write(root.join("logo.png"), b"PNG\0\x01\x02").unwrap();
+    fixture.git(&root, &["add", "."]);
+    fixture.git(&root, &["commit", "-q", "-m", "kinds"]);
+    write(&root.join("staged.txt"), "new\n");
+    fixture.git(&root, &["add", "staged.txt"]);
+    fixture.git(&root, &["mv", "move-me.txt", "moved.txt"]);
+    std::fs::remove_file(root.join("a.txt")).unwrap();
+    let running = start(&root, Start::default());
+    running.settled();
+    let documents = &running.host.documents;
+    documents.add_file("staged.txt", "new\n");
+    documents.add_file("untracked.txt", "mine\n");
+    documents.add_file("moved.txt", "a\nb\nc\nd\ne\n");
+
+    let staged = read(&running, &DiffKey::working("staged.txt")).unwrap();
+    assert_eq!(staged.old.content, Content::Absent);
+    assert!(!staged.untracked);
+    let untracked = read(&running, &DiffKey::working("untracked.txt")).unwrap();
+    assert_eq!(untracked.old.content, Content::Absent);
+    assert!(untracked.untracked);
+    let deleted = read(&running, &DiffKey::working("a.txt")).unwrap();
+    assert_eq!(text(&deleted.old.content), "one\ntwo\nthree\n");
+    assert_eq!(deleted.new.content, Content::Absent);
+    let renamed = read(&running, &DiffKey::working("moved.txt")).unwrap();
+    assert_eq!(renamed.old.path, "move-me.txt");
+    assert_eq!(text(&renamed.old.content), "a\nb\nc\nd\ne\n");
+    assert_eq!(renamed.new.path, "moved.txt");
+    let binary = read(&running, &DiffKey::working("logo.png")).unwrap();
+    assert_eq!(
+        binary.old.content,
+        Content::Bytes(b"PNG\0\x01\x02".as_slice().into())
+    );
+    let difference = diff::Difference::new(binary.old, binary.new);
+    assert!(difference.is_binary());
+}
+
+/// GIT-3: against the document the old side has `\n` for CRLF, as the core has the text of a document: a file
+/// with CRLF in the working tree is no change; Cyrillic stays.
+#[test]
+fn git3_crlf_of_the_working_tree_is_no_change_against_the_document() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("crlf");
+    write(&root.join(".gitattributes"), "*.txt eol=crlf\n");
+    write(&root.join("windows.txt"), "первая\nвторая\n");
+    fixture.git(&root, &["add", "."]);
+    fixture.git(&root, &["commit", "-q", "-m", "crlf"]);
+    let running = start(&root, Start::default());
+    running.settled();
+    // What the core gives of the file with CRLF on the disk: `\n`.
+    running
+        .host
+        .documents
+        .add_file("windows.txt", "первая\nвторая\n");
+    let sides = read(&running, &DiffKey::working("windows.txt")).unwrap();
+    assert_eq!(text(&sides.old.content), "первая\nвторая\n");
+    let difference = diff::Difference::new(sides.old, sides.new);
+    assert_eq!(difference.change(), diff::Change::Unchanged);
+}
+
+/// GIT-3, steps 6 and 8: the index against HEAD, and a file of a commit against its parent, as git has them,
+/// with CRLF; a commit the repository does not have is said.
+#[test]
+fn git3_the_index_and_a_commit_against_its_parent() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("revisions");
+    write(&root.join("a.txt"), "one\r\ntwo\nthree\n");
+    fixture.git(&root, &["commit", "-q", "-am", "second"]);
+    write(&root.join("a.txt"), "staged\n");
+    fixture.git(&root, &["add", "a.txt"]);
+    write(&root.join("a.txt"), "working\n");
+    let running = start(&root, Start::default());
+    running.settled();
+
+    let staged = read(&running, &DiffKey::staged("a.txt")).unwrap();
+    assert_eq!(text(&staged.old.content), "one\r\ntwo\nthree\n");
+    assert_eq!(text(&staged.new.content), "staged\n");
+    assert_eq!(label(&staged).1, "diff.side.index ");
+
+    let id = fixture.git(&root, &["rev-parse", "HEAD"]);
+    let commit = read(&running, &DiffKey::in_commit(&id, "a.txt", None)).unwrap();
+    assert_eq!(text(&commit.old.content), "one\ntwo\nthree\n");
+    assert_eq!(text(&commit.new.content), "one\r\ntwo\nthree\n");
+    let short: String = id.chars().take(7).collect();
+    assert_eq!(
+        label(&commit),
+        (
+            format!("diff.side.parent {short}"),
+            format!("diff.side.commit {short}")
+        )
+    );
+    let first = fixture.git(&root, &["rev-parse", "HEAD^"]);
+    let added = read(&running, &DiffKey::in_commit(&first, "a.txt", None)).unwrap();
+    assert_eq!(
+        added.old.content,
+        Content::Absent,
+        "the first commit has no parent"
+    );
+    let unknown = DiffKey::in_commit("0123456789abcdef0123456789abcdef01234567", "a.txt", None);
+    assert_eq!(read(&running, &unknown), Err(Problem::UnknownRevision));
+}
+
+/// GIT-3: a project without a repository says so, after the plugin looked for one; a file outside of the
+/// working tree too.
+#[test]
+fn git3_no_repository_and_a_file_outside_of_it() {
+    let fixture = Fixture::new();
+    let root = fixture.path("plain");
+    std::fs::create_dir_all(&root).unwrap();
+    let running = start(&root, Start::default());
+    assert_eq!(
+        read(&running, &DiffKey::working("a.txt")),
+        Err(Problem::NoRepository)
+    );
+    let repository = fixture.repository("outside");
+    let running = start(&repository, Start::default());
+    let outside = fixture.path("plain/x.txt");
+    let key = DiffKey::working(outside.to_str().unwrap());
+    assert_eq!(read(&running, &key), Err(Problem::OutsideOfTheRepository));
+}
+
+/// GIT-3: a commit moves HEAD: the open differences hear of it and read their old side again.
+#[test]
+fn git3_the_differences_hear_that_head_moved() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("moves");
+    let running = start(&root, Start::default());
+    running.settled();
+    let source = diff::source(&running.git);
+    let watch = source.changes().watch(vec!["a.txt".into()]);
+    let seen = watch.seen();
+    write(&root.join("a.txt"), "one\ntwo\nthree\nfour\n");
+    fixture.git(&root, &["commit", "-q", "-am", "four"]);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while watch.seen() == seen {
+        assert!(Instant::now() < deadline, "the difference was not told");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    running.settled();
+    running
+        .host
+        .documents
+        .add_file("a.txt", "one\ntwo\nthree\nfour\n");
+    let sides = read(&running, &DiffKey::working("a.txt")).unwrap();
+    assert_eq!(text(&sides.old.content), "one\ntwo\nthree\nfour\n");
+}

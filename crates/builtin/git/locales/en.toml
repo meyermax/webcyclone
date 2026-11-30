@@ -7,6 +7,7 @@ path = "The program git that commits, switches branches, pushes and pulls: a pat
 [notifications]
 missing = "Git is not found, so commits, branches, push and pull are not available. Install git, or set its path in the setting git.path. The changes of the files are shown anyway."
 too-old = "Git %{version} is too old for commits, branches, push and pull: %{minimum} or newer is needed. Install a newer git, or set its path in the setting git.path. The changes of the files are shown anyway."
+no-file-to-diff = "Open a file to see its changes against HEAD."
 
 # Why git did not do what it was asked (`failure::Reason`). The words of git are shown below the text.
 [failures]
@@ -37,3 +38,52 @@ cancelled = "Cancelled"
 cannot-start = "Git cannot be started"
 too-much-output = "Git wrote more than can be read"
 other = "Git failed"
+
+# The differences (step 5): the commands, the tab of a difference.
+[commands]
+show-diff = "Show Diff"
+next-difference = "Next Difference"
+previous-difference = "Previous Difference"
+toggle-diff-layout = "Side-by-Side or Unified Diff"
+revert-difference = "Revert Difference"
+
+[diff]
+title = "%{name}: %{old} vs %{new}"
+loading = "Comparing…"
+identical = "No differences."
+binary = "A binary file: its contents are not compared."
+revert-marker = "Revert this change"
+revert-failed = "Not reverted: %{reason}"
+count = "%{count} changes"
+position = "Change %{current} of %{count}"
+sides = "%{old} vs %{new}"
+
+# What a side of a difference is.
+[diff.side]
+head = "HEAD %{revision}"
+unborn = "HEAD, no commits yet"
+index = "Index"
+working = "Working Tree"
+commit = "Commit %{revision}"
+parent = "Parent of %{revision}"
+
+# The sides in the title of a tab.
+[diff.short]
+index = "Index"
+working = "Working Tree"
+
+[diff.layout]
+split = "Side by Side"
+unified = "Unified"
+
+[diff.change]
+added = "New file"
+untracked = "Not in git: every line is new"
+deleted = "Deleted"
+renamed = "Renamed from %{path}"
+
+[diff.problem]
+no-repository = "The project is not in a git repository."
+outside = "The file is outside of the git repository."
+unknown-revision = "The repository has no such revision."
+unreadable = "The file cannot be compared: %{reason}"

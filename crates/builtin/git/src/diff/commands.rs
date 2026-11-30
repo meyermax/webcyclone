@@ -1,0 +1,220 @@
+//! The commands of the differences (GIT-3) and what the plugin hears for its open differences: the files of
+//! the project, the open documents. No GPUI: a command of a view that comes from another thread goes to the
+//! window of the view (`MainThreadCommands`, docs/decisions/0052).
+//!
+//! - `git.show-diff`: the tab of the working file against HEAD, of the file `path` or else of the one in the
+//!   active editor; with `line`, at the group there. It is the `diff-command` of the provider too: "Show
+//!   Diff" of the panel of a change on the margin.
+//! - `git.next-difference`, `git.previous-difference`, `git.toggle-diff-layout`, `git.revert-difference`:
+//!   where the focus is in a tab of a difference (`view == git.diff`).
+
+use std::sync::atomic::Ordering;
+
+use webcyclone_plugin_api::{
+    BoxFuture,
+    command_handler::CommandHandler,
+    commands::{Argument, Command, Parameter},
+    diagnostics::Severity,
+    document_handler::DocumentHandler,
+    documents::DocumentEvent,
+    errors::ApiError,
+    listeners::DocumentListener,
+    manifest::Contribution,
+    native_views::EditorView,
+    notifications::Notification,
+    values::{Value, ValueKind},
+};
+
+use super::DiffKey;
+use crate::Git;
+
+/// The tab of a difference: the `editor-view` and its factory.
+pub const DIFF: &str = "git.diff";
+pub const SHOW_DIFF: &str = "git.show-diff";
+pub const NEXT_DIFFERENCE: &str = "git.next-difference";
+pub const PREVIOUS_DIFFERENCE: &str = "git.previous-difference";
+pub const TOGGLE_DIFF_LAYOUT: &str = "git.toggle-diff-layout";
+pub const REVERT_DIFFERENCE: &str = "git.revert-difference";
+/// `git.show-diff` without a file and without an editor: told once.
+const NO_FILE: &str = "git.no-file-to-diff";
+
+/// The condition of the commands of a tab of a difference.
+const IN_A_DIFF: &str = "view == git.diff";
+
+/// The parameters of `git.show-diff`, which `vcs.wit` names for `diff-command`.
+const PATH: &str = "path";
+const LINE: &str = "line";
+
+/// The contributions of the differences, after the ones of step 3 in the manifest.
+pub(crate) fn contributions() -> Vec<Contribution> {
+    let command = |id: &str, title_key: &str, condition: Option<&str>| Command {
+        id: id.into(),
+        title_key: title_key.into(),
+        condition: condition.map(str::to_owned),
+        parameters: Vec::new(),
+    };
+    let optional = |name: &str, kind| Parameter {
+        name: name.into(),
+        kind,
+        required: false,
+    };
+    vec![
+        EditorView { id: DIFF.into() }.into(),
+        Command {
+            parameters: vec![
+                optional(PATH, ValueKind::Text),
+                optional(LINE, ValueKind::Integer),
+            ],
+            ..command(SHOW_DIFF, "commands.show-diff", None)
+        }
+        .into(),
+        command(NEXT_DIFFERENCE, "commands.next-difference", Some(IN_A_DIFF)).into(),
+        command(
+            PREVIOUS_DIFFERENCE,
+            "commands.previous-difference",
+            Some(IN_A_DIFF),
+        )
+        .into(),
+        command(
+            TOGGLE_DIFF_LAYOUT,
+            "commands.toggle-diff-layout",
+            Some(IN_A_DIFF),
+        )
+        .into(),
+        command(
+            REVERT_DIFFERENCE,
+            "commands.revert-difference",
+            Some(IN_A_DIFF),
+        )
+        .into(),
+        // An open difference reads its document again when it changes: every language.
+        DocumentListener {
+            languages: Vec::new(),
+        }
+        .into(),
+        Notification {
+            id: NO_FILE.into(),
+            severity: Severity::Information,
+            text_key: "notifications.no-file-to-diff".into(),
+            actions: Vec::new(),
+        }
+        .into(),
+    ]
+}
+
+impl Git {
+    /// Opens the tab of a difference, or brings the one there is to the front: for the next steps too (the
+    /// window Commit, the log). Returns at once.
+    pub fn open_diff(&self, key: &DiffKey, focus: bool) -> Result<(), ApiError> {
+        self.host
+            .native_views
+            .open(DIFF.into(), key.encode(), focus)
+    }
+
+    /// The line that `git.show-diff` asked the tab of `key` to show, once.
+    pub(crate) fn take_diff_line(&self, key: &DiffKey) -> Option<usize> {
+        let mut lines = self
+            .diff_lines
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        lines.remove(&key.encode())
+    }
+
+    /// Whether the differences are side by side: what the last switch chose, for the tabs that open next.
+    pub fn diffs_are_split(&self) -> bool {
+        self.split.load(Ordering::SeqCst)
+    }
+
+    async fn show_diff(&self, args: Vec<Argument>) -> Result<(), ApiError> {
+        let path = match argument(&args, PATH) {
+            Some(Value::Text(path)) => Some(self.in_project(path).await),
+            _ => self.host.documents.active().map(|active| active.path),
+        };
+        let Some(path) = path else {
+            // Nothing to compare: said, not an error of the command.
+            let _ = self.host.notifications.show(NO_FILE.into(), Vec::new());
+            return Ok(());
+        };
+        let key = DiffKey::working(path.clone());
+        if let Some(Value::Integer(line)) = argument(&args, LINE) {
+            let mut lines = self
+                .diff_lines
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            lines.insert(key.encode(), usize::try_from(*line).unwrap_or(0));
+            drop(lines);
+            // A tab that is open goes to the line.
+            self.changes.file(&path);
+        }
+        self.open_diff(&key, true)
+    }
+
+    /// The path of the project of an absolute path in it, as the documents name it: one tab for a file,
+    /// however it is named.
+    async fn in_project(&self, path: &str) -> String {
+        if !path.starts_with('/') {
+            return path.to_owned();
+        }
+        let root = self.host.project.root().await;
+        let relative = path
+            .strip_prefix(root.as_str())
+            .and_then(|rest| rest.strip_prefix('/'));
+        relative.map_or_else(|| path.to_owned(), str::to_owned)
+    }
+}
+
+fn argument<'a>(args: &'a [Argument], name: &str) -> Option<&'a Value> {
+    let mut args = args.iter();
+    args.find(|argument| argument.name == name)
+        .map(|argument| &argument.value)
+}
+
+impl CommandHandler for Git {
+    fn run(&self, command: String, args: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async move {
+            match command.as_str() {
+                SHOW_DIFF => self.show_diff(args).await,
+                // What a tab does, when another plugin runs it: the window of the tab does it.
+                NEXT_DIFFERENCE | PREVIOUS_DIFFERENCE | TOGGLE_DIFF_LAYOUT | REVERT_DIFFERENCE => {
+                    match &self.main_thread {
+                        Some(main_thread) => main_thread.run(command, args).await,
+                        None => Err(no_views(&command)),
+                    }
+                }
+                _ => Err(ApiError {
+                    code: "git.unknown-command".into(),
+                    place: format!("command {command}"),
+                    message: "the plugin git has no such command".into(),
+                    expected: "a command of the manifest of the plugin git".into(),
+                    fix: "run a command that the plugin contributes".into(),
+                }),
+            }
+        })
+    }
+}
+
+/// A build of the plugin without its views, as the tests of step 3 have it.
+fn no_views(command: &str) -> ApiError {
+    ApiError {
+        code: "git.no-views".into(),
+        place: format!("command {command}"),
+        message: "the plugin was made without its views".into(),
+        expected: "the plugin with its views (`webcyclone_builtin_git::plugin`)".into(),
+        fix: "register the plugin with its views".into(),
+    }
+}
+
+impl DocumentHandler for Git {
+    fn event(&self, event: DocumentEvent) -> BoxFuture<'_, Result<(), ApiError>> {
+        match event {
+            // The new side is the text of the document from now on, or the file on the disk again.
+            DocumentEvent::Opened(document) => self.changes.file(&document.path),
+            DocumentEvent::Closed(path) => self.changes.file(&path),
+            DocumentEvent::Changed(change) => self.changes.file(&change.path),
+            DocumentEvent::Lost => self.changes.everything(),
+            // The text is the same; the disk tells the project.
+            DocumentEvent::Saved(_) | DocumentEvent::IndentationChanged(_) => {}
+        }
+        Box::pin(std::future::ready(Ok(())))
+    }
+}

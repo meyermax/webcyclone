@@ -98,14 +98,19 @@ pub enum Place {
     Window,
     ToolWindow,
     Editor,
+    /// A tab of the difference of [`OTHER_FILE`] against HEAD, with the focus; [`FILE`] in the editor beside
+    /// it (GIT-3, step 5 of stage 3).
+    Diff,
 }
 
 impl Place {
-    /// The tree is the only tool window, so a build without it has no such place.
+    /// The tree is the only tool window, so a build without it has no such place; without `git` there is no
+    /// difference.
     pub fn all() -> impl Iterator<Item = Self> {
-        let all = [Self::Window, Self::ToolWindow, Self::Editor];
+        let all = [Self::Window, Self::ToolWindow, Self::Editor, Self::Diff];
         all.into_iter()
             .filter(|place| HAS_TREE || !matches!(place, Self::ToolWindow))
+            .filter(|place| HAS_GIT || !matches!(place, Self::Diff))
     }
 
     /// Starts an application and goes there. Where there are tabs, two documents have changes that are not
@@ -132,12 +137,18 @@ impl Place {
         for file in [BEFORE_FILE, AFTER_FILE, CLOSED_FILE] {
             std::fs::write(profile.project().join(file), "let x;\n").unwrap();
         }
+        #[cfg(feature = "builtin-git")]
+        if self == Self::Diff {
+            crate::diff::make_the_repository_of_the_place(profile);
+            // The plugin git reads the repository on threads of its own (docs/decisions/0053).
+            cx.executor().allow_parking();
+        }
         let running = profile.start(cx);
         running.without_frames(|| {
             running.open_file(CLOSED_FILE);
             let closed = vec![Argument::new("path", CLOSED_FILE)];
             running.execute(webcyclone_editor::CLOSE_TAB, closed);
-            if self != Self::Window {
+            if matches!(self, Self::ToolWindow | Self::Editor) {
                 running.open_file(NOTES_FILE);
                 running.input_at_once("// other\n");
                 running.open_file(BEFORE_FILE);
@@ -175,6 +186,11 @@ impl Place {
             Self::Window => {}
             Self::ToolWindow => running.focus_tool_window(TREE),
             Self::Editor => running.open_file(FILE),
+            Self::Diff => {
+                running.open_file(FILE);
+                #[cfg(feature = "builtin-git")]
+                crate::diff::show_the_difference(running, OTHER_FILE);
+            }
         }
     }
 }
@@ -409,6 +425,8 @@ impl Running {
     pub fn settle(&self) {
         if self.without_frames.get() {
             self.cx.borrow().run_until_parked();
+            #[cfg(feature = "builtin-git")]
+            crate::diff::wait_for_the_differences(self);
             return;
         }
         for _ in 0..2 {
@@ -417,6 +435,8 @@ impl Running {
             if !self.window_is_open() {
                 return;
             }
+            #[cfg(feature = "builtin-git")]
+            crate::diff::wait_for_the_differences(self);
             self.update(|window, cx| window.render_frame(cx));
         }
     }
@@ -994,7 +1014,16 @@ impl Running {
             place: self.place(),
             navigation: self.navigation_palette(),
             tools,
+            differences: self.differences(),
         }
+    }
+
+    /// What the tabs of differences show (GIT-3).
+    pub fn differences(&self) -> Vec<String> {
+        #[cfg(feature = "builtin-git")]
+        return crate::diff::summaries(self);
+        #[cfg(not(feature = "builtin-git"))]
+        Vec::new()
     }
 
     /// What the tools of the language show at the caret of the open documents (step 7): what they said,
@@ -1092,6 +1121,8 @@ pub struct State {
     navigation: Option<OpenPalette>,
     /// The list, the note or the field of a tool of the language at the caret.
     tools: Vec<String>,
+    /// The tabs of differences: the sides, the layout, the current group (GIT-3).
+    differences: Vec<String>,
 }
 
 // A plugin of the test.

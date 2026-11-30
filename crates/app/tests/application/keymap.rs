@@ -16,7 +16,7 @@ use crate::support::{HAS_THEMES, HAS_TREE, Profile, TOGGLE_THEME, TOGGLE_TREE};
 const PLATFORMS: [Platform; 3] = [Platform::Macos, Platform::Windows, Platform::Linux];
 
 /// Actions without a shortcut by default, and why.
-const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 27] = [
+const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 32] = [
     // The projects (step 2 of stage 2a, docs/decisions/0040).
     (
         "app.open-project",
@@ -154,6 +154,34 @@ const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 27] = [
         "editor.unindent",
         &PLATFORMS,
         "Shift+Tab unindents as typing does, the same as above",
+    ),
+    // The tab of a difference (step 5 of stage 3, docs/decisions/0056): the data of the reference here
+    // (crates/core/keymaps, docs/plans/stage-2/keymap-pending.toml) has none of these actions, and the task
+    // binds nothing from memory; Find Action and the buttons of the tab run them (step 11).
+    (
+        "git.show-diff",
+        &PLATFORMS,
+        "no keys in the data of the reference; the panel of a change on the margin has a button",
+    ),
+    (
+        "git.next-difference",
+        &PLATFORMS,
+        "no keys in the data of the reference; the bar of the tab has a button",
+    ),
+    (
+        "git.previous-difference",
+        &PLATFORMS,
+        "the same as Next Difference",
+    ),
+    (
+        "git.toggle-diff-layout",
+        &PLATFORMS,
+        "the same as Next Difference",
+    ),
+    (
+        "git.revert-difference",
+        &PLATFORMS,
+        "the same as Next Difference; every group has its button too",
     ),
 ];
 

@@ -129,7 +129,7 @@ fn may_change_nothing(action: &str) -> bool {
 
 /// Actions that do in a place what another one does there, by what they are, and why: the test does not
 /// tell them apart there. They differ in the other places.
-const ALIKE: [(Place, &str, &str, &str); 4] = [
+const ALIKE: [(Place, &str, &str, &str); 5] = [
     (
         Place::Window,
         "ui.jump-to-last-tool-window",
@@ -138,6 +138,12 @@ const ALIKE: [(Place, &str, &str, &str); 4] = [
     ),
     (
         Place::Editor,
+        "ui.jump-to-last-tool-window",
+        "editor.toggle-problems",
+        "the same as in the window",
+    ),
+    (
+        Place::Diff,
         "ui.jump-to-last-tool-window",
         "editor.toggle-problems",
         "the same as in the window",
@@ -366,6 +372,12 @@ ways!(
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_22,
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_23,
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_24,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_25,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_26,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_27,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_28,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_29,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_30,
 );
 
 /// In every place where an action is available, it is found by its title and runs from the palette, by

@@ -1,0 +1,514 @@
+//! The tab of a difference in the application (GIT-3, step 5): `git.show-diff` on a real repository in the
+//! directory of the project, with the real plugin git and its view, the documents of the core and the editor.
+//! The plugin reads git on threads of its own (docs/decisions/0053): these tests allow the executor of GPUI to
+//! wait for them and wait in real time.
+
+use std::{
+    path::Path,
+    process::Command,
+    rc::Rc,
+    time::{Duration, Instant},
+};
+
+use gpui_kit::{Entity, TestAppContext};
+use tempfile::TempDir;
+use webcyclone_builtin_git::{
+    diff::commands::{REVERT_DIFFERENCE, SHOW_DIFF},
+    views::DiffView,
+};
+use webcyclone_core::api::commands::Argument;
+
+use crate::support::{FILE, OTHER_FILE, Profile, Running};
+
+/// The text of [`FILE`] in HEAD.
+const HEAD: &str = "let a;\nlet b;\nlet c;\nlet d;\nlet e;\nlet f;\nlet g;\n";
+
+/// `git` with a configuration of the test, not of the user.
+struct Git {
+    home: TempDir,
+}
+
+impl Git {
+    fn new() -> Self {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::write(
+            home.path().join("gitconfig"),
+            "[user]\n\tname = Tester\n\temail = tester@example.org\n[init]\n\tdefaultBranch = main\n\
+             [core]\n\tautocrlf = false\n",
+        )
+        .unwrap();
+        Self { home }
+    }
+
+    fn run(&self, directory: &Path, arguments: &[&str]) {
+        let home = self.home.path();
+        let output = Command::new("git")
+            .args(arguments)
+            .current_dir(directory)
+            .env("HOME", home)
+            .env("XDG_CONFIG_HOME", home)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", home.join("gitconfig"))
+            .env("LC_ALL", "C")
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .env_remove("GIT_INDEX_FILE")
+            .output()
+            .expect("git is installed");
+        assert!(output.status.success(), "git {arguments:?}: {output:?}");
+    }
+}
+
+/// A project in a repository whose HEAD has every file of the profile, [`FILE`] with [`HEAD`].
+fn repository(git: &Git) -> Rc<Profile> {
+    let profile = Profile::new();
+    let root = profile.project();
+    std::fs::write(root.join(FILE), HEAD).unwrap();
+    git.run(root, &["init", "-q", "-b", "main"]);
+    git.run(root, &["add", "."]);
+    git.run(root, &["commit", "-q", "-m", "first"]);
+    profile
+}
+
+/// The project is trusted, as the user said before.
+fn trust(profile: &Profile) {
+    let root = profile.project().canonicalize().unwrap();
+    let config = profile.settings().parent().unwrap().to_owned();
+    std::fs::create_dir_all(&config).unwrap();
+    let text = format!("projects = [{:?}]\n", root.to_str().unwrap());
+    std::fs::write(config.join("trusted-projects.toml"), text).unwrap();
+}
+
+fn start(profile: &Rc<Profile>, cx: &mut TestAppContext) -> Running {
+    // The plugin reads git on threads of its own.
+    cx.executor().allow_parking();
+    profile.start(cx)
+}
+
+fn view(running: &Running) -> Option<Entity<DiffView>> {
+    running.update(|window, cx| {
+        let tabs = webcyclone_ui::native_views::tabs(window, cx).into_iter();
+        let mut views = tabs.filter_map(|tab| tab.read(cx).view().view().clone().downcast().ok());
+        views.next()
+    })
+}
+
+/// What the tab shows, in a line (`DiffView::summary`).
+fn summary(running: &Running) -> Option<String> {
+    let view = view(running)?;
+    Some(running.update(|_, cx| view.read(cx).summary(cx)))
+}
+
+fn wait_until(running: &Running, what: &str, done: impl Fn(&Running) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        running.settle();
+        if done(running) {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{what}: the tab is {:?}, the layout {}",
+            summary(running),
+            running.layout()
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn shows(running: &Running, end: &str) -> bool {
+    summary(running).is_some_and(|summary| summary.ends_with(end))
+}
+
+fn document(running: &Running, path: &str) -> Option<String> {
+    let documents = running.documents().into_iter();
+    let mut found = documents.filter(|(name, ..)| name == path);
+    found.next().map(|(_, text, ..)| text)
+}
+
+/// GIT-3: Show Diff of the editor in front opens a tab of its file: the text of the document with the changes
+/// that are not saved against HEAD, the focus in it; the tab follows the typing.
+#[gpui_kit::test]
+fn git3_show_diff_compares_the_document_with_head(cx: &mut TestAppContext) {
+    let git = Git::new();
+    let profile = repository(&git);
+    let running = start(&profile, cx);
+    running.open_file(FILE);
+    running.input_at_once("// mine\n");
+    running.execute(SHOW_DIFF, Vec::new());
+    wait_until(&running, "the difference", |running| {
+        shows(running, "Modified -/1")
+    });
+    assert!(
+        running
+            .layout()
+            .contains("git.diff:HEAD WORKING src/main.ts"),
+        "{}",
+        running.layout()
+    );
+    let context = running.context();
+    assert!(context.contains("view"), "{context:?}");
+    let view = view(&running).unwrap();
+    let title = running.update(|_, cx| view.read(cx).title(cx));
+    assert_eq!(title, "main.ts: HEAD vs Working Tree");
+
+    // Typing in the editor: the tab reads the document again.
+    running.open_file(FILE);
+    running.input_at_once("let z;\n");
+    wait_until(&running, "the typing", |running| {
+        shows(running, "Modified -/1")
+            && running.update(|_, cx| {
+                let compared = view
+                    .read(cx)
+                    .compared()
+                    .map(|compared| compared.sides.new.clone());
+                compared.is_some_and(|new| {
+                    matches!(&new.content, webcyclone_builtin_git::diff::Content::Bytes(bytes)
+                        if bytes.starts_with(b"// mine\nlet z;\n"))
+                })
+            })
+    });
+}
+
+/// GIT-3: the revert of a group of an open document is an edit of the document, one step of undo in its
+/// editor; the tab then has no differences.
+#[gpui_kit::test]
+fn git3_a_revert_in_an_open_document_is_one_step_of_undo(cx: &mut TestAppContext) {
+    let git = Git::new();
+    let profile = repository(&git);
+    let running = start(&profile, cx);
+    running.open_file(FILE);
+    running.input_at_once("// mine\n");
+    running.execute(SHOW_DIFF, Vec::new());
+    wait_until(&running, "the difference", |running| {
+        shows(running, "Modified -/1")
+    });
+    running.execute(REVERT_DIFFERENCE, Vec::new());
+    wait_until(&running, "the revert", |running| {
+        shows(running, "Unchanged -/0")
+    });
+    assert_eq!(document(&running, FILE).as_deref(), Some(HEAD));
+
+    running.open_file(FILE);
+    running.execute("editor.undo", Vec::new());
+    assert_eq!(
+        document(&running, FILE),
+        Some(format!("// mine\n{HEAD}")),
+        "one step of undo takes the revert back"
+    );
+    wait_until(&running, "the difference again", |running| {
+        shows(running, "Modified -/1")
+    });
+}
+
+/// GIT-3, SEC-2: a file that is not open is reverted on the disk, also in a project that is not trusted: it is
+/// an edit of the user, not a run of a program. The tab follows the disk.
+#[gpui_kit::test]
+fn git3_sec2_a_file_that_is_not_open_is_reverted_on_the_disk(cx: &mut TestAppContext) {
+    let git = Git::new();
+    let profile = repository(&git);
+    let changed = HEAD.replace("let b;", "let B;").replace("let f;", "let F;");
+    std::fs::write(profile.project().join(FILE), &changed).unwrap();
+    let running = start(&profile, cx);
+    assert!(!running.app.trust.is_trusted());
+    running.execute(SHOW_DIFF, vec![Argument::new("path", FILE)]);
+    wait_until(&running, "the difference", |running| {
+        shows(running, "Modified -/2")
+    });
+    // The second group: the next difference twice.
+    running.execute("git.next-difference", Vec::new());
+    running.execute("git.next-difference", Vec::new());
+    assert!(shows(&running, "Modified 2/2"), "{:?}", summary(&running));
+    running.execute(REVERT_DIFFERENCE, Vec::new());
+    let file = profile.project().join(FILE);
+    let expected = HEAD.replace("let b;", "let B;");
+    wait_until(&running, "the file on the disk", |_| {
+        std::fs::read_to_string(&file).unwrap() == expected
+    });
+    wait_until(&running, "the tab", |running| {
+        shows(running, "Modified -/1")
+    });
+    assert_eq!(document(&running, FILE), None, "not opened");
+}
+
+/// GIT-3: the tab follows another program that writes the file, and HEAD: after a commit there is nothing to
+/// show.
+#[gpui_kit::test]
+fn git3_the_tab_follows_the_disk_and_head(cx: &mut TestAppContext) {
+    let git = Git::new();
+    let profile = repository(&git);
+    std::fs::write(
+        profile.project().join(FILE),
+        HEAD.replace("let a;", "let A;"),
+    )
+    .unwrap();
+    let running = start(&profile, cx);
+    running.execute(SHOW_DIFF, vec![Argument::new("path", FILE)]);
+    wait_until(&running, "the difference", |running| {
+        shows(running, "Modified -/1")
+    });
+    let changed = HEAD.replace("let a;", "let A;").replace("let g;", "let G;");
+    running.write(FILE, &changed);
+    wait_until(&running, "the change on the disk", |running| {
+        shows(running, "Modified -/2")
+    });
+    git.run(profile.project(), &["commit", "-q", "-am", "second"]);
+    // The tests watch no disk: the core tells the plugin that it lost the events (`rescan`), and it reads the
+    // repository again, HEAD with it.
+    running.app.watcher.lost();
+    wait_until(&running, "the new HEAD", |running| {
+        shows(running, "Unchanged -/0")
+    });
+}
+
+/// GIT-3: "Show Diff" of the panel of a change on the margin (`diff-command` of the provider): the file and the
+/// line of the document, the tab at the group there.
+#[gpui_kit::test]
+fn git3_show_diff_at_a_line_of_the_margin(cx: &mut TestAppContext) {
+    let git = Git::new();
+    let profile = repository(&git);
+    let changed = HEAD.replace("let b;", "let B;").replace("let f;", "let F;");
+    std::fs::write(profile.project().join(FILE), changed).unwrap();
+    let running = start(&profile, cx);
+    let provider = running
+        .app
+        .registry
+        .all::<webcyclone_core::api::vcs::VcsProvider>();
+    let provider = provider
+        .iter()
+        .find(|entry| entry.value.id == "git.repository");
+    let command = provider.and_then(|provider| provider.value.diff_command.clone());
+    assert_eq!(command.as_deref(), Some(SHOW_DIFF));
+    let arguments = vec![Argument::new("path", FILE), Argument::new("line", 5_i64)];
+    running.execute(SHOW_DIFF, arguments);
+    wait_until(&running, "the group of line 6", |running| {
+        shows(running, "Modified 2/2")
+    });
+}
+
+/// GIT-3: the lines of the tab are copied as the view of gpui-kit copies them: Cmd+A, Cmd+C.
+#[gpui_kit::test]
+fn git3_the_lines_of_the_tab_are_copied(cx: &mut TestAppContext) {
+    let git = Git::new();
+    let profile = repository(&git);
+    std::fs::write(
+        profile.project().join(FILE),
+        HEAD.replace("let c;", "let C;"),
+    )
+    .unwrap();
+    let running = start(&profile, cx);
+    running.execute(SHOW_DIFF, vec![Argument::new("path", FILE)]);
+    wait_until(&running, "the difference", |running| {
+        shows(running, "Modified -/1")
+    });
+    running.press("cmd-a");
+    running.press("cmd-c");
+    let copied = running.clipboard().unwrap_or_default();
+    assert!(copied.contains("let a;\n"), "{copied:?}");
+    assert!(
+        copied.contains("let C;") || copied.contains("let c;"),
+        "{copied:?}"
+    );
+}
+
+/// AR-4: Show Diff does not hold the main thread while git reads: with a filter of the repository that takes
+/// 2 s (a trusted project), the tab is there at once and says that it compares, the editor takes keys, and the
+/// difference comes later.
+#[gpui_kit::test]
+fn ar4_show_diff_does_not_wait_for_git(cx: &mut TestAppContext) {
+    let git = Git::new();
+    let profile = repository(&git);
+    let root = profile.project().to_owned();
+    let filter = root.join(".git/slow-filter");
+    std::fs::write(&filter, "#!/bin/sh\nsleep 2\ncat\n").unwrap();
+    let mut permissions = std::fs::metadata(&filter).unwrap().permissions();
+    std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o755);
+    std::fs::set_permissions(&filter, permissions).unwrap();
+    git.run(
+        &root,
+        &["config", "filter.slow.smudge", filter.to_str().unwrap()],
+    );
+    git.run(&root, &["config", "filter.slow.clean", "cat"]);
+    std::fs::write(root.join(".gitattributes"), "*.ts filter=slow\n").unwrap();
+    std::fs::write(root.join(FILE), HEAD.replace("let a;", "let A;")).unwrap();
+    trust(&profile);
+    let running = start(&profile, cx);
+    wait_until(&running, "the trust", |running| {
+        running.app.trust.is_trusted()
+    });
+
+    // The steps of the test do not wait for the tab: what is seen is what the application does meanwhile.
+    let without_waiting = WithoutWaiting::new();
+    let began = Instant::now();
+    running.execute(SHOW_DIFF, vec![Argument::new("path", FILE)]);
+    let opened = began.elapsed();
+    assert!(shows(&running, "loading"), "{:?}", summary(&running));
+    assert!(opened < Duration::from_secs(1), "the tab took {opened:?}");
+    running.open_file(OTHER_FILE);
+    running.input_at_once("typed ");
+    assert!(
+        document(&running, OTHER_FILE)
+            .unwrap()
+            .starts_with("typed ")
+    );
+    assert!(shows(&running, "loading"), "{:?}", summary(&running));
+    drop(without_waiting);
+    wait_until(&running, "the difference", |running| {
+        shows(running, "Modified -/1")
+    });
+    assert!(
+        began.elapsed() >= Duration::from_secs(2),
+        "{:?}",
+        began.elapsed()
+    );
+}
+
+// The place `Diff` of the acceptance scenario of stage 1 (`scenario.rs`, `support::Place`).
+
+/// [`OTHER_FILE`] in HEAD of the repository of the place.
+const OTHER_IN_HEAD: &str = "let o;\nlet p;\nlet q;\nlet r;\nlet s;\nlet t;\nlet u;\n";
+
+/// The repository of the place `Diff`: made once by `git` in the directory of the temporary files of the
+/// target and copied into the project of every place, which the scenario starts hundreds of times. Its
+/// commit has fixed names and dates, so it is the same every time.
+fn template() -> &'static Path {
+    static TEMPLATE: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    TEMPLATE.get_or_init(|| {
+        let target = Path::new(env!("CARGO_TARGET_TMPDIR"));
+        let done = target.join("diff-scenario-repository-1");
+        if done.join(".git/HEAD").is_file() {
+            return done;
+        }
+        std::fs::create_dir_all(target).unwrap();
+        let work = tempfile::tempdir_in(target).unwrap();
+        let file = work.path().join(OTHER_FILE);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, OTHER_IN_HEAD).unwrap();
+        let git = |arguments: &[&str]| {
+            let output = Command::new("git")
+                .args(arguments)
+                .current_dir(work.path())
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("HOME", work.path())
+                .env("GIT_AUTHOR_NAME", "Tester")
+                .env("GIT_AUTHOR_EMAIL", "tester@example.org")
+                .env("GIT_AUTHOR_DATE", "2026-01-01T00:00:00Z")
+                .env("GIT_COMMITTER_NAME", "Tester")
+                .env("GIT_COMMITTER_EMAIL", "tester@example.org")
+                .env("GIT_COMMITTER_DATE", "2026-01-01T00:00:00Z")
+                .env_remove("GIT_DIR")
+                .env_remove("GIT_INDEX_FILE")
+                .output()
+                .expect("git is installed");
+            assert!(output.status.success(), "git {arguments:?}: {output:?}");
+        };
+        git(&["init", "-q", "--template=", "-b", "main"]);
+        git(&["add", OTHER_FILE]);
+        git(&["commit", "-q", "-m", "base"]);
+        // Another process of the tests may have made it meanwhile: then its copy is the same.
+        let _ = std::fs::rename(work.keep(), &done);
+        done
+    })
+}
+
+fn copy(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        match entry.file_type().unwrap().is_dir() {
+            true => copy(&entry.path(), &target),
+            false => {
+                std::fs::copy(entry.path(), target).unwrap();
+            }
+        }
+    }
+}
+
+/// The project of the place `Diff` is a repository whose HEAD has [`OTHER_FILE`]; the file differs from it in
+/// two groups.
+pub fn make_the_repository_of_the_place(profile: &Profile) {
+    copy(&template().join(".git"), &profile.project().join(".git"));
+    let changed = OTHER_IN_HEAD
+        .replace("let p;", "let P;")
+        .replace("let t;", "let T;");
+    std::fs::write(profile.project().join(OTHER_FILE), changed).unwrap();
+}
+
+/// Shows the difference of a file, with the focus, and waits until it is compared (or says why it is not).
+pub fn show_the_difference(running: &Running, path: &str) {
+    running.execute(SHOW_DIFF, vec![Argument::new("path", path)]);
+    wait_until(running, "the difference of the place", |running| {
+        view(running).is_some_and(|view| running.update(|_, cx| !view.read(cx).is_loading()))
+    });
+}
+
+thread_local! {
+    /// Whether the steps of a test wait for the tabs of differences: not in a test of AR-4, which shows that the
+    /// application does not wait for them.
+    static WAITS: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+/// The steps of a test do not wait for the tabs of differences while it lives.
+struct WithoutWaiting;
+
+impl WithoutWaiting {
+    fn new() -> Self {
+        WAITS.set(false);
+        Self
+    }
+}
+
+impl Drop for WithoutWaiting {
+    fn drop(&mut self) {
+        WAITS.set(true);
+    }
+}
+
+/// Waits until no tab of a difference reads: the plugin reads git on threads of its own, which the executor of
+/// the test does not wait for. Every way to run an action ends here, so they all see the same.
+pub fn wait_for_the_differences(running: &Running) {
+    if !WAITS.get() {
+        return;
+    }
+    let reading = |running: &Running| {
+        if !running.window_is_open() {
+            return false;
+        }
+        running.update(|window, cx| {
+            let tabs = webcyclone_ui::native_views::tabs(window, cx).into_iter();
+            let mut views = tabs.filter_map(|tab| {
+                tab.read(cx)
+                    .view()
+                    .view()
+                    .clone()
+                    .downcast::<DiffView>()
+                    .ok()
+            });
+            views.any(|view| view.read(cx).is_reading())
+        })
+    };
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while reading(running) {
+        assert!(Instant::now() < deadline, "a difference reads for 20 s");
+        std::thread::sleep(Duration::from_millis(2));
+        running.cx.borrow().run_until_parked();
+    }
+}
+
+/// What the tabs of differences show, for `State`.
+pub fn summaries(running: &Running) -> Vec<String> {
+    running.update(|window, cx| {
+        let tabs = webcyclone_ui::native_views::tabs(window, cx).into_iter();
+        let views = tabs.filter_map(|tab| {
+            tab.read(cx)
+                .view()
+                .view()
+                .clone()
+                .downcast::<DiffView>()
+                .ok()
+        });
+        views.map(|view| view.read(cx).summary(cx)).collect()
+    })
+}

@@ -8995,7 +8995,9 @@ name = "webcyclone-builtin-git"
 version = "0.1.0"
 dependencies = [
  "gix",
+ "gpui-kit",
  "webcyclone-plugin-api",
+ "webcyclone-view-api",
 ]
 
 [[package]]

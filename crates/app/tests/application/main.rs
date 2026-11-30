@@ -3,6 +3,8 @@
 
 mod after_quit;
 mod benchmark;
+#[cfg(feature = "builtin-git")]
+mod diff;
 mod documents;
 mod double_tap;
 mod editor_actions;
