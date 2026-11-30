@@ -70,11 +70,19 @@ pub const HAS_TREE: bool = cfg!(feature = "builtin-project-tree");
 pub const HAS_THEMES: bool = cfg!(feature = "builtin-themes");
 pub const HAS_LSP: bool = cfg!(feature = "builtin-lsp");
 pub const HAS_SEARCH: bool = cfg!(feature = "builtin-search");
+pub const HAS_TERMINAL: bool = cfg!(feature = "builtin-terminal");
 
 /// How many plugins have an action: `ui`, `app`, `editor` and the built-in ones.
 pub fn plugins_with_actions() -> usize {
-    3 + usize::from(HAS_TREE) + usize::from(HAS_THEMES) + usize::from(HAS_LSP)
+    3 + usize::from(HAS_TREE)
+        + usize::from(HAS_THEMES)
+        + usize::from(HAS_LSP)
+        + usize::from(HAS_TERMINAL)
 }
+
+/// The tool window of the terminal and the command that shows it (`builtin/terminal`).
+pub const TERMINAL: &str = "terminal.window";
+pub const TOGGLE_TERMINAL: &str = "terminal.toggle";
 
 /// The tests of the application do not use the network.
 pub struct NoNetwork;
@@ -97,14 +105,18 @@ pub enum Place {
     Window,
     ToolWindow,
     Editor,
+    /// The focus in the terminal: its shell takes the keys without Cmd (docs/decisions/0055).
+    Terminal,
 }
 
 impl Place {
-    /// The tree is the only tool window, so a build without it has no such place.
+    /// The tree is the only tool window, so a build without it has no such place; a build without the
+    /// terminal has no terminal.
     pub fn all() -> impl Iterator<Item = Self> {
-        let all = [Self::Window, Self::ToolWindow, Self::Editor];
+        let all = [Self::Window, Self::ToolWindow, Self::Editor, Self::Terminal];
         all.into_iter()
             .filter(|place| HAS_TREE || !matches!(place, Self::ToolWindow))
+            .filter(|place| HAS_TERMINAL || !matches!(place, Self::Terminal))
     }
 
     /// Starts an application and goes there. Where there are tabs, two documents have changes that are not
@@ -164,6 +176,10 @@ impl Place {
             // Shown with the focus, which goes back: to the window itself, where there is no editor.
             running.execute(webcyclone_editor::TOGGLE_PROBLEMS, Vec::new());
             running.execute(webcyclone_ui::FOCUS_EDITOR, Vec::new());
+            // At the bottom, where Problems was.
+            if self == Self::Terminal {
+                running.prepare_the_terminal();
+            }
             self.go(&running);
         });
         running
@@ -174,6 +190,7 @@ impl Place {
             Self::Window => {}
             Self::ToolWindow => running.focus_tool_window(TREE),
             Self::Editor => running.open_file(FILE),
+            Self::Terminal => running.focus_tool_window(TERMINAL),
         }
     }
 }
@@ -273,6 +290,8 @@ impl Profile {
             fetch: Arc::new(NoNetwork),
             // What changes on the disk the tests say themselves.
             watch_the_disk: false,
+            // The shells of the terminal are played: a real one is read by a thread of the system.
+            register_plugins_with_views: crate::played_shells::views_with_played_shells,
             // The test platform cannot open a file with the system.
             open_file: Rc::new(move |path, _, _| {
                 let name = path.file_name().unwrap_or_default();
@@ -621,6 +640,70 @@ impl Running {
         self.settle();
     }
 
+    /// The terminal of [`Place::Terminal`]: shown with three tabs, the second one in front with a selection on
+    /// its screen, a text on the clipboard. So every command of the terminal changes something of its own: a
+    /// new tab, one less, the third one, the first one, the clipboard, the screen.
+    fn prepare_the_terminal(&self) {
+        self.execute(TOGGLE_TERMINAL, Vec::new());
+        for command in [
+            "terminal.new-tab",
+            "terminal.new-tab",
+            "terminal.previous-tab",
+        ] {
+            self.execute(command, Vec::new());
+        }
+        #[cfg(feature = "builtin-terminal")]
+        self.with_terminal(|terminal, cx| terminal.select_cells((0, 0), (0, 0), cx));
+        self.update(|_, cx| {
+            cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(CLIPBOARD.into()))
+        });
+        self.settle();
+    }
+
+    /// The view of the window of the terminal, once it was shown.
+    #[cfg(feature = "builtin-terminal")]
+    pub fn terminal_view(
+        &self,
+    ) -> Option<Entity<webcyclone_builtin_terminal::views::TerminalWindow>> {
+        let cx = self.cx.borrow();
+        cx.read(|cx| {
+            let panel = self.app.main_window.read(cx).tool_window(TERMINAL, cx)?;
+            let view = panel.read(cx).native_view()?.view().clone();
+            view.downcast().ok()
+        })
+    }
+
+    /// Does something with the view of the terminal, as the user does it in it.
+    #[cfg(feature = "builtin-terminal")]
+    pub fn with_terminal<R>(
+        &self,
+        act: impl FnOnce(
+            &mut webcyclone_builtin_terminal::views::TerminalWindow,
+            &mut gpui_kit::Context<webcyclone_builtin_terminal::views::TerminalWindow>,
+        ) -> R,
+    ) -> R {
+        let view = self.terminal_view().expect("the terminal is shown");
+        let result = self.cx.borrow_mut().update(|cx| view.update(cx, act));
+        self.settle();
+        result
+    }
+
+    /// The tabs of the terminal and the screen of the one in front, while its window is shown.
+    #[cfg(feature = "builtin-terminal")]
+    pub fn terminal(&self) -> Option<String> {
+        let id = tool_window_element_id(TERMINAL);
+        let shown =
+            self.update(|window, _| window.try_find(id).is_some_and(|panel| panel.visible()));
+        let view = self.terminal_view().filter(|_| shown)?;
+        let cx = self.cx.borrow();
+        Some(cx.read(|cx| view.read(cx).describe()))
+    }
+
+    #[cfg(not(feature = "builtin-terminal"))]
+    pub fn terminal(&self) -> Option<String> {
+        None
+    }
+
     /// The state of the editor in front that [`Place::start`] makes, by what a user does.
     fn prepare_the_editor(&self) {
         // An edit that redo makes again.
@@ -827,7 +910,25 @@ impl Running {
     }
 
     pub fn open_palette(&self) {
-        self.press_shortcut(FIND_ACTION);
+        // In the terminal the keys without Cmd are its shell's (docs/decisions/0055): a shortcut with Cmd, or
+        // the command itself where there is none.
+        let in_terminal = self.context().contains("terminal");
+        let keys = {
+            let keymap = self.app.keymap.keymap();
+            let shortcuts = keymap.shortcuts(FIND_ACTION).iter();
+            let mut shortcuts = shortcuts.filter(|keys| {
+                !in_terminal
+                    || keys
+                        .keystrokes()
+                        .first()
+                        .is_some_and(|key| key.modifiers.cmd)
+            });
+            shortcuts.next().cloned()
+        };
+        match keys {
+            Some(keys) => self.press_keys(&keys),
+            None => self.execute(FIND_ACTION, Vec::new()),
+        }
         assert!(self.is_palette_open(), "the palette opens");
     }
 
@@ -993,6 +1094,7 @@ impl Running {
             place: self.place(),
             navigation: self.navigation_palette(),
             tools,
+            terminal: self.terminal(),
         }
     }
 
@@ -1091,6 +1193,8 @@ pub struct State {
     navigation: Option<OpenPalette>,
     /// The list, the note or the field of a tool of the language at the caret.
     tools: Vec<String>,
+    /// The tabs of the terminal and the screen of the active one, while its window is shown.
+    terminal: Option<String>,
 }
 
 // A plugin of the test.

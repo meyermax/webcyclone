@@ -44,6 +44,7 @@ mod strings;
 mod syntax;
 mod system;
 mod system_programs;
+mod terminals;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 mod trust;
@@ -87,6 +88,7 @@ pub use status_items::{ShownStatusItem, StatusItems};
 pub use syntax::SyntaxError;
 pub use system::SystemService;
 pub use system_programs::{find_system_program, open_url_with_the_system, open_with_the_system};
+pub use terminals::TerminalService;
 pub use trust::{ProjectTrust, TrustedProjects};
 pub use updates::Updates;
 pub use watcher::{ChangedFile, ProjectChanges, ProjectWatcher, WatchedChanges};

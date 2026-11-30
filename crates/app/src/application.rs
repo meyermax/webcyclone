@@ -14,8 +14,8 @@ use rust_i18n::t;
 use webcyclone_core::{
     Calls, CoreServices, Curl, ErrorCode, Fetch, KeymapStore, LocalProject, NetworkDownloads,
     NotConnected, Paths, ProjectPaths, ProjectTrust, ProjectWatcher, Registry, Runtime,
-    SettingsFiles, SettingsSeverity, SettingsStore, SystemProcesses, SystemService, TrustLevel,
-    TrustedProjects, WATCH_INTERVAL,
+    SettingsFiles, SettingsSeverity, SettingsStore, SystemProcesses, SystemService,
+    TerminalService, TrustLevel, TrustedProjects, WATCH_INTERVAL,
     api::{Host, downloads::Downloads, errors::ApiError},
     current_platform,
     documents::DocumentService,
@@ -451,7 +451,12 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
         vcs: Arc::new(NotConnected),
         pick_lists: Arc::new(NotConnected),
         dialogs: Arc::new(NotConnected),
-        terminals: Arc::new(NotConnected),
+        // The terminal for other plugins: the core checks the trust and calls the provider (step 9).
+        terminals: Arc::new(TerminalService::new(
+            calls.clone(),
+            trust.clone(),
+            &*runtime,
+        )),
     };
     // Search Everywhere and Find in Files ask the sources and show the texts (docs/decisions/0028).
     let search = SearchServices {

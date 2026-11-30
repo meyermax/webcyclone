@@ -39,6 +39,12 @@ const ALLOWED_TO_PLUGINS: &[(&str, &str)] = &[
     // Find in Files and the rules of `.gitignore`, matched in texts that the core gives (docs/decisions/0028).
     ("webcyclone-builtin-search", "ignore"),
     ("webcyclone-builtin-search", "regex"),
+    // The model of the screen of the terminal (docs/decisions/0050, 0051, 0055).
+    ("webcyclone-builtin-terminal", "alacritty_terminal"),
+    // The views the plugin draws itself, in its module `views` (docs/decisions/0050, 0051, 0052).
+    ("webcyclone-builtin-terminal", "gpui-kit"),
+    // Paths and links in the text of the screen (RUN-3, docs/decisions/0055).
+    ("webcyclone-builtin-terminal", "regex"),
 ];
 
 /// The thin fork of the editor (docs/decisions/0020): the only packages on this disk that are not ours, with

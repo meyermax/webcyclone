@@ -1,0 +1,26 @@
+[package]
+name = "webcyclone-builtin-terminal"
+description = "Built-in plugin: the terminal in the bottom panel, its tabs, and the provider of the terminal for other plugins"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# The model of the screen (docs/decisions/0050, 0051): grid, scrollback, the second screen, the modes of the
+# mouse, the selection. Without `serde`: nothing is saved.
+alacritty_terminal.workspace = true
+# The view of the terminal, in the module `views` only (docs/decisions/0052).
+gpui-kit.workspace = true
+# Paths and links in the output (RUN-3), in texts the view gives it.
+regex.workspace = true
+webcyclone-plugin-api.workspace = true
+webcyclone-view-api.workspace = true
+
+[dev-dependencies]
+gpui-kit = { workspace = true, features = ["test-support"] }
+webcyclone-view-api = { workspace = true, features = ["testing"] }

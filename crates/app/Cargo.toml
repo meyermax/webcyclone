@@ -32,11 +32,18 @@ name = "system_keys"
 path = "tests/system_keys/main.rs"
 harness = false
 
+# The measures and the pictures of the terminal in a real window (docs/decisions/0055): with the terminal only.
+[[example]]
+name = "terminal"
+path = "examples/terminal/main.rs"
+required-features = ["builtin-terminal"]
+
 [features]
-default = ["builtin-lsp", "builtin-project-tree", "builtin-search", "builtin-themes"]
+default = ["builtin-lsp", "builtin-project-tree", "builtin-search", "builtin-terminal", "builtin-themes"]
 builtin-lsp = ["dep:webcyclone-builtin-lsp"]
 builtin-project-tree = ["dep:webcyclone-builtin-project-tree"]
 builtin-search = ["dep:webcyclone-builtin-search"]
+builtin-terminal = ["dep:webcyclone-builtin-terminal"]
 builtin-themes = ["dep:webcyclone-builtin-themes"]
 
 [dependencies]
@@ -50,6 +57,7 @@ unicode-segmentation.workspace = true
 webcyclone-builtin-lsp = { workspace = true, optional = true }
 webcyclone-builtin-project-tree = { workspace = true, optional = true }
 webcyclone-builtin-search = { workspace = true, optional = true }
+webcyclone-builtin-terminal = { workspace = true, optional = true }
 webcyclone-builtin-themes = { workspace = true, optional = true }
 webcyclone-control-api.workspace = true
 webcyclone-core.workspace = true

@@ -27,7 +27,13 @@ toml_edit.workspace = true
 webcyclone-plugin-api.workspace = true
 
 [target.'cfg(unix)'.dependencies]
-rustix.workspace = true
+# `termios`: the group in the foreground and the modes of a pseudoterminal (docs/decisions/0055).
+rustix = { workspace = true, features = ["termios"] }
+pty-process.workspace = true
+
+# The current directory and the name of the program in the foreground of a pseudoterminal.
+[target.'cfg(target_os = "macos")'.dependencies]
+sysinfo.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

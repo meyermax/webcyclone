@@ -118,23 +118,67 @@ fn git3_the_plugin_opens_the_tab_of_a_difference(cx: &mut TestAppContext) {
     assert_eq!(error.unwrap_err().code, "native-views.unknown");
 }
 
-/// GIT-1, GIT-4, RUN-2: a service whose side of the core comes with a later step says so, and the plugin
-/// that calls it tells the user why (AG-6).
+/// GIT-1, GIT-4: a service whose side of the core comes with a later step says so, and the plugin that
+/// calls it tells the user why (AG-6).
 #[gpui_kit::test]
-fn git1_run2_a_service_of_a_later_step_says_that_it_is_not_connected(cx: &mut TestAppContext) {
+fn git1_a_service_of_a_later_step_says_that_it_is_not_connected(cx: &mut TestAppContext) {
     let host = host(cx);
     for (command, args, service) in [
         ("minigit.refresh", Vec::new(), "service vcs"),
         ("minigit.show-branches", Vec::new(), "service pick-lists"),
         ("minigit.ask-new-branch", Vec::new(), "service dialogs"),
-        (
-            "mininpm.run",
-            vec![Argument::new("script", "test")],
-            "service terminals",
-        ),
     ] {
         let error = run(&host, command, args, cx).unwrap_err();
         assert_eq!(error.code, "host.not-connected", "{command}");
         assert_eq!(error.place, service, "{command}");
     }
+}
+
+/// The result of a future that is ready now.
+fn now<T>(future: impl std::future::Future<Output = T>) -> T {
+    let mut future = std::pin::pin!(future);
+    let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+    match future.as_mut().poll(&mut context) {
+        std::task::Poll::Ready(value) => value,
+        std::task::Poll::Pending => panic!("not ready"),
+    }
+}
+
+/// RUN-2, SEC-2, AR-1 (step 9 of stage 3, docs/decisions/0055): a plugin runs a program in the terminal of
+/// another one through the core. The core checks the trust before the provider hears of it; the provider
+/// starts the program in a pseudoterminal; whoever waits hears its end from the core; a build without a
+/// terminal says so.
+#[gpui_kit::test]
+fn run2_sec2_ar1_a_plugin_runs_a_program_in_the_terminal_through_the_core(cx: &mut TestAppContext) {
+    let host = host(cx);
+    let script = || vec![Argument::new("script", "test")];
+    let error = run(&host, "mininpm.run", script(), cx).unwrap_err();
+    assert_eq!(error.code, "terminals.untrusted");
+    assert!(
+        host.processes.started().is_empty(),
+        "the provider was not asked"
+    );
+
+    host.trust.set(true);
+    host.processes.add_program("npm");
+    run(&host, "mininpm.run", script(), cx).unwrap();
+    let started = host.processes.started();
+    let [program] = started.as_slice() else {
+        panic!("one program: {}", started.len());
+    };
+    assert_eq!(program.command.program, "npm");
+    assert_eq!(program.command.arguments, ["run", "test"]);
+    assert!(program.command.terminal.is_some(), "in a pseudoterminal");
+
+    let terminals = host.host().terminals;
+    terminals
+        .ended("miniterm.terminal".into(), 1, Some(0))
+        .unwrap();
+    assert_eq!(now(terminals.wait(1)), Ok(Some(0)));
+
+    let without = TestHost::new(Arc::new(GpuiRuntime(cx.executor())));
+    without.register(stage3::npm);
+    without.trust.set(true);
+    let error = run(&without, "mininpm.run", script(), cx).unwrap_err();
+    assert_eq!(error.code, "terminals.no-provider");
 }
