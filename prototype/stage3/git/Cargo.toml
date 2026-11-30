@@ -1,0 +1,38 @@
+[package]
+name = "webcyclone-stage3-git-probe"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Throwaway probe of stage 3, step 1: gix against the system git (GIT-1…GIT-7, AR-4, QA-3)"
+
+# Reference code with its own Cargo.lock, not a member of the workspace in the root.
+[workspace]
+
+[lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[dependencies]
+# What reads the repository in the process (docs/decisions/0049, engine G1). Without the default features:
+# no network, no credentials, no archives, no signal handlers; the compression is zlib-rs (Rust).
+gix = { version = "=0.91.0", default-features = false, features = [
+    "sha1",
+    "status",
+    "blame",
+    "revision",
+    "mailmap",
+    "parallel",
+] }
+# Records the events of the file system inside `.git` (question 6). The version of the core.
+notify = "8.2"
+
+# As in the root: line tables for the probe, no debug information for the dependencies.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+debug = false

@@ -1,0 +1,14 @@
+[package]
+name = "webcyclone-stage3-bek-compare"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Question 7 of the git probe: the order of bek.rs of OpenIDEA against git --topo-order and --date-order"
+
+# Reference code, not a member of any workspace. bek.rs is not in the repository: copy it from a clone of
+# OpenIDEA at 5006e1934da26a991b6369120aef39681755a997 (crates/ide-vcs/src/bek.rs) into src/ before a build.
+[workspace]
+
+[profile.release]
+debug = false

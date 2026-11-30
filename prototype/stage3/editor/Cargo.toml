@@ -1,0 +1,51 @@
+[package]
+name = "webcyclone-stage3-editor-probe"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Throwaway probe of stage 3, step 1: the diff of gpui-kit, git marks and blame on the gutter of the editor"
+
+# Reference code with its own Cargo.lock, not a member of the workspace in the root.
+[workspace]
+
+[lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[dependencies]
+# The exact version of the product (docs/decisions/0002), with the grammars of the editor.
+gpui-kit = { version = "=0.11.0", features = [
+    "tree-sitter",
+    "tree-sitter-css",
+    "tree-sitter-html",
+    "tree-sitter-javascript",
+    "tree-sitter-markdown",
+    "tree-sitter-tsx",
+    "tree-sitter-typescript",
+] }
+# Already in the graph of the product (the editor reads the changes of the disk with it).
+similar = "=2.7.0"
+# Compared with similar for the speed of a line diff. Not in the graph of the product.
+imara-diff = "0.2"
+# The copy of imara-diff that gitoxide keeps: its dependencies (bstr, hashbrown 0.15-0.17) are in the graph of
+# the product already.
+gix-imara-diff = "=0.3.4"
+# Channels between the main thread and the measurements; the version the product has.
+async-channel = "=2.5.0"
+
+# The same copies of the fork as the product: the probe sees exactly what the product would.
+[patch.crates-io]
+gpui-base = { path = "../../../third_party/gpui-base" }
+gpui-component = { path = "../../../third_party/gpui-component" }
+gpui-pre-macos = { path = "../../../third_party/gpui-pre-macos" }
+
+# The debug information is cut as in the root: the target of the probe stays small.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+debug = false
