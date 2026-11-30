@@ -1,0 +1,12 @@
+/// The operating system.
+interface system {
+  use errors.{api-error};
+
+  /// Opens a link with the application the system has for it: the browser, the mail program. Only the
+  /// schemes `http`, `https` and `mailto`, without spaces and control characters (`system.unsupported-url`);
+  /// a file is opened by the editor (`editor.open-file`). Ends when the system has taken the link
+  /// (`system.cannot-open`).
+  ///
+  /// PL-14: the permission to open links is checked here (stage 4).
+  open-url: async func(url: string) -> result<_, api-error>;
+}

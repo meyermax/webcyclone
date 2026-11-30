@@ -8,21 +8,29 @@ use gpui_kit::{
 };
 use webcyclone_core::api::themes::{Appearance, Color, ColorRole, Theme};
 
+use super::roles::ThemeRoles;
+
 /// The look without a theme: the colors of gpui-kit for the light appearance.
 pub(super) fn apply_default(cx: &mut App) {
     KitTheme::change(ThemeMode::Light, None, cx);
+    let roles = ThemeRoles::of(KitTheme::global(cx), false);
+    cx.set_global(roles);
 }
 
-/// A role the theme does not list keeps the color of gpui-kit for the appearance of the theme.
+/// A role the theme does not list keeps the color of gpui-kit for the appearance of the theme, or of the
+/// core for the roles gpui-kit has no place for ([`ThemeRoles`]).
 pub(super) fn apply(theme: &Theme, cx: &mut App) {
     let mode = match theme.appearance {
         Appearance::Light => ThemeMode::Light,
         Appearance::Dark => ThemeMode::Dark,
     };
     KitTheme::change(mode, None, cx);
+    let mut own = Vec::new();
     KitTheme::update(cx, |kit| {
         for color in &theme.colors {
-            set_color(kit, color.role, hsla(&color.color));
+            if !set_color(kit, color.role, hsla(&color.color)) {
+                own.push(color);
+            }
         }
         // gpui-kit has its own color for the line of the caret, made for its own background.
         let colors = &mut theme.colors.iter();
@@ -32,6 +40,12 @@ pub(super) fn apply(theme: &Theme, cx: &mut App) {
             highlight.style.editor_active_line = Some(line);
         }
     });
+    // After the roles of gpui-kit: some of these take their colors when the theme has none.
+    let mut roles = ThemeRoles::of(KitTheme::global(cx), theme.appearance == Appearance::Dark);
+    for color in own {
+        set_role(&mut roles, color.role, hsla(&color.color));
+    }
+    cx.set_global(roles);
 }
 
 fn hsla(color: &Color) -> Hsla {
@@ -44,9 +58,10 @@ fn hsla(color: &Color) -> Hsla {
     })
 }
 
-/// Where a role is seen. Every role has its own fields, so the order of the colors in a theme does not
+/// Where a role is seen in the theme of gpui-kit; `false` for the roles it has no place for, which
+/// [`set_role`] places. Every role has its own fields, so the order of the colors in a theme does not
 /// matter. The match is exhaustive on purpose: a new role does not compile until it is placed here.
-fn set_color(theme: &mut KitTheme, role: ColorRole, color: Hsla) {
+fn set_color(theme: &mut KitTheme, role: ColorRole, color: Hsla) -> bool {
     // gpui-kit derives them from the color in the same way.
     let hover = color.opacity(0.9);
     let active = color.opacity(0.8);
@@ -154,5 +169,87 @@ fn set_color(theme: &mut KitTheme, role: ColorRole, color: Hsla) {
             theme.info_hover = hover;
             theme.info_active = active;
         }
+        // The folded lines and the empty cells of a difference.
+        ColorRole::MutedBackground => theme.muted = color,
+        ColorRole::VcsAdded
+        | ColorRole::VcsModified
+        | ColorRole::VcsDeleted
+        | ColorRole::VcsRenamed
+        | ColorRole::VcsUntracked
+        | ColorRole::VcsIgnored
+        | ColorRole::VcsConflicted
+        | ColorRole::Graph1
+        | ColorRole::Graph2
+        | ColorRole::Graph3
+        | ColorRole::Graph4
+        | ColorRole::Graph5
+        | ColorRole::Graph6
+        | ColorRole::Graph7
+        | ColorRole::Graph8
+        | ColorRole::TerminalForeground
+        | ColorRole::TerminalBackground
+        | ColorRole::TerminalCursor
+        | ColorRole::TerminalSelection
+        | ColorRole::AnsiBlack
+        | ColorRole::AnsiRed
+        | ColorRole::AnsiGreen
+        | ColorRole::AnsiYellow
+        | ColorRole::AnsiBlue
+        | ColorRole::AnsiMagenta
+        | ColorRole::AnsiCyan
+        | ColorRole::AnsiWhite
+        | ColorRole::AnsiBrightBlack
+        | ColorRole::AnsiBrightRed
+        | ColorRole::AnsiBrightGreen
+        | ColorRole::AnsiBrightYellow
+        | ColorRole::AnsiBrightBlue
+        | ColorRole::AnsiBrightMagenta
+        | ColorRole::AnsiBrightCyan
+        | ColorRole::AnsiBrightWhite => return false,
     }
+    true
+}
+
+/// Where a role that gpui-kit has no place for is seen.
+fn set_role(roles: &mut ThemeRoles, role: ColorRole, color: Hsla) {
+    let place = match role {
+        ColorRole::VcsAdded => &mut roles.vcs.added,
+        ColorRole::VcsModified => &mut roles.vcs.modified,
+        ColorRole::VcsDeleted => &mut roles.vcs.deleted,
+        ColorRole::VcsRenamed => &mut roles.vcs.renamed,
+        ColorRole::VcsUntracked => &mut roles.vcs.untracked,
+        ColorRole::VcsIgnored => &mut roles.vcs.ignored,
+        ColorRole::VcsConflicted => &mut roles.vcs.conflicted,
+        ColorRole::Graph1 => &mut roles.graph[0],
+        ColorRole::Graph2 => &mut roles.graph[1],
+        ColorRole::Graph3 => &mut roles.graph[2],
+        ColorRole::Graph4 => &mut roles.graph[3],
+        ColorRole::Graph5 => &mut roles.graph[4],
+        ColorRole::Graph6 => &mut roles.graph[5],
+        ColorRole::Graph7 => &mut roles.graph[6],
+        ColorRole::Graph8 => &mut roles.graph[7],
+        ColorRole::TerminalForeground => &mut roles.terminal.foreground,
+        ColorRole::TerminalBackground => &mut roles.terminal.background,
+        ColorRole::TerminalCursor => &mut roles.terminal.cursor,
+        ColorRole::TerminalSelection => &mut roles.terminal.selection,
+        ColorRole::AnsiBlack => &mut roles.terminal.ansi[0],
+        ColorRole::AnsiRed => &mut roles.terminal.ansi[1],
+        ColorRole::AnsiGreen => &mut roles.terminal.ansi[2],
+        ColorRole::AnsiYellow => &mut roles.terminal.ansi[3],
+        ColorRole::AnsiBlue => &mut roles.terminal.ansi[4],
+        ColorRole::AnsiMagenta => &mut roles.terminal.ansi[5],
+        ColorRole::AnsiCyan => &mut roles.terminal.ansi[6],
+        ColorRole::AnsiWhite => &mut roles.terminal.ansi[7],
+        ColorRole::AnsiBrightBlack => &mut roles.terminal.ansi[8],
+        ColorRole::AnsiBrightRed => &mut roles.terminal.ansi[9],
+        ColorRole::AnsiBrightGreen => &mut roles.terminal.ansi[10],
+        ColorRole::AnsiBrightYellow => &mut roles.terminal.ansi[11],
+        ColorRole::AnsiBrightBlue => &mut roles.terminal.ansi[12],
+        ColorRole::AnsiBrightMagenta => &mut roles.terminal.ansi[13],
+        ColorRole::AnsiBrightCyan => &mut roles.terminal.ansi[14],
+        ColorRole::AnsiBrightWhite => &mut roles.terminal.ansi[15],
+        // Placed by `set_color`.
+        _ => return,
+    };
+    *place = color;
 }

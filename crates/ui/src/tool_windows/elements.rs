@@ -83,11 +83,19 @@ impl Level {
         elements.collect()
     }
 
+    /// The same as a node without children (UI-2, docs/decisions/0051).
     pub(super) fn of_items(items: Vec<ListItem>) -> Self {
-        let elements = items.into_iter().map(|item| Element {
-            id: item.id.into(),
-            label: single_line(item.label),
-            ..Element::default()
+        let elements = items.into_iter().map(|item| {
+            let label = single_line(item.label);
+            let (label, matches) = shown_part(&label, &item.matches);
+            Element {
+                id: item.id.into(),
+                label,
+                matches,
+                detail: item.detail.map(single_line),
+                icon: item.icon,
+                ..Element::default()
+            }
         });
         elements.collect()
     }

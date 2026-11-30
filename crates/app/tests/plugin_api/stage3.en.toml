@@ -1,0 +1,34 @@
+[plugin]
+name = "Mini Git"
+terminal = "Mini Terminal"
+npm = "Mini npm"
+
+[commands]
+toggle-log = "Git"
+refresh = "Refresh"
+show-commit = "Show Commit"
+show-diff = "Show Diff"
+show-branches = "Branches…"
+branch-actions = "Branch Actions"
+ask-new-branch = "New Branch…"
+create-branch = "Create Branch"
+checkout = "Checkout"
+toggle-terminal = "Terminal"
+clear = "Clear Terminal"
+open-link = "Open Link"
+run-script = "Run Script"
+
+[tool_windows]
+log = "Git"
+terminal = "Terminal"
+
+[branches]
+title = "Git Branches"
+filter = "Filter branches"
+local = "Local"
+new = "New Branch…"
+checkout = "Checkout"
+current = "%{branch}"
+empty = "A branch needs a name"
+new-title = "New Branch"
+new-name = "Name of the branch"

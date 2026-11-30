@@ -109,6 +109,7 @@ impl Lsp {
             tooltip,
             level,
             command: command.map(str::to_owned),
+            icon: None,
         };
         self.host.status_bar.update(STATUS.into(), Some(status))
     }

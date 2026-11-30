@@ -42,7 +42,10 @@ pub use plugin::{
 };
 pub use runtime::GpuiRuntime;
 pub use search::SearchServices;
-pub use themes::{THEME_SETTING, ThemeSource, follow_theme, follow_theme_in};
+pub use themes::{
+    THEME_SETTING, TerminalColors, ThemeRoles, ThemeSource, VcsColors, follow_theme,
+    follow_theme_in,
+};
 pub use tool_windows::{
     DETAIL_ID, ToolWindowPanel, ToolWindowRequests, tool_window_element_id, tool_windows,
 };

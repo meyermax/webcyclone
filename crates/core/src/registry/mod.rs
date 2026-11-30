@@ -327,8 +327,9 @@ impl Registry {
     ) -> Result<(), ApiError> {
         check::trust(record, contribution, self.required_trust)?;
         check::content(record, contribution)?;
-        check::toggle_command(&state.tables, record, contribution, listed)?;
-        check::unique(&state.tables, record, contribution)
+        check::named_commands(&state.tables, record, contribution, listed)?;
+        check::unique(&state.tables, record, contribution)?;
+        check::only_one(&state.tables, record, contribution, listed)
     }
 }
 

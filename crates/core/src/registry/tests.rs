@@ -12,29 +12,37 @@ use crate::{
         Handlers,
         background::BackgroundTask,
         commands::{Command, Parameter},
+        dialogs::TextPrompt,
         downloads::Download,
         keymap::KeyBinding,
         languages::{Feature, LanguageProvider},
         listeners::{DocumentListener, ProjectListener},
         manifest::StringResource,
         menus::{Menu, MenuItem},
+        native_views::EditorView,
         notifications::Notification,
+        pick_lists::PickList,
         processes::Process,
         search::{SearchKind, SearchSource},
         settings::{Setting, SettingChoice},
         status_bar::StatusItem,
+        terminals::TerminalProvider,
         texts::Message,
         themes::Theme,
         tool_windows::{ContentKind, ToolWindow},
         values::{Value, ValueKind},
+        vcs::VcsProvider,
     },
     call::Calls,
     testing::{
-        Gate, ManualRuntime, background_task, command, download, eventually, handlers,
-        language_provider, menu_item, notification, plugin, process, search_source, setting,
-        status_item, theme, tool_window,
+        Gate, ManualRuntime, background_task, command, download, editor_view, eventually, handlers,
+        language_provider, menu_item, notification, pick_list, plugin, process, search_source,
+        setting, status_item, terminal_provider, text_command, text_prompt, theme, tool_window,
+        vcs_provider,
     },
 };
+
+mod stage3;
 
 fn key_binding(command: &str) -> KeyBinding {
     KeyBinding {
@@ -53,10 +61,24 @@ fn full_plugin(id: &str, contributions: Vec<Contribution>) -> Plugin {
     }
 }
 
+/// The command of [`everything`]: a tool window shows and hides with it, a text prompt gives it the text.
+fn the_command(id: &str) -> Command {
+    text_command(&format!("{id}.command"), &[("text", false)])
+}
+
 /// One contribution per point.
 fn everything(id: &str) -> Vec<Contribution> {
+    let mut contributions = shared(id);
+    contributions.push(vcs_provider(&format!("{id}.vcs")).into());
+    contributions.push(terminal_provider(&format!("{id}.terminal")).into());
+    contributions
+}
+
+/// [`everything`] but the points that take one contribution in a registry: what several plugins of one
+/// registry may have each.
+fn shared(id: &str) -> Vec<Contribution> {
     vec![
-        command(&format!("{id}.command")).into(),
+        the_command(id).into(),
         key_binding(&format!("{id}.command")).into(),
         setting(&format!("{id}.setting"), 1).into(),
         tool_window(&format!("{id}.window"), ContentKind::Tree).into(),
@@ -74,8 +96,14 @@ fn everything(id: &str) -> Vec<Contribution> {
         background_task(&format!("{id}.background"), false).into(),
         process(&format!("{id}.process")).into(),
         download(&format!("{id}.download")).into(),
+        editor_view(&format!("{id}.view")).into(),
+        pick_list(&format!("{id}.list")).into(),
+        text_prompt(&format!("{id}.prompt"), &format!("{id}.command")).into(),
     ]
 }
+
+/// How many contributions [`shared`] is.
+const SHARED: usize = POINTS - 2;
 
 /// What a third-party plugin may contribute of it.
 fn everything_open(id: &str) -> Vec<Contribution> {
@@ -90,10 +118,16 @@ fn register(registry: &Registry, plugin: Plugin) -> Result<PluginId, ApiError> {
     registry.register(plugin, TrustLevel::BuiltIn)
 }
 
-/// With the command that the tool window names.
+/// With the command that the tool window or the text prompt names.
 fn with_command(contribution: Contribution) -> Vec<Contribution> {
     match contribution {
         Contribution::ToolWindow(_) => vec![command("a.command").into(), contribution],
+        Contribution::TextPrompt(ref prompt) => {
+            vec![
+                text_command(&prompt.command, &[("text", true)]).into(),
+                contribution,
+            ]
+        }
         contribution => vec![contribution],
     }
 }
@@ -117,7 +151,12 @@ fn contribution_count(registry: &Registry) -> usize {
         + registry.all::<Notification>().len()
         + registry.all::<BackgroundTask>().len()
         + registry.all::<Process>().len()
-        + registry.all::<Download>().len();
+        + registry.all::<Download>().len()
+        + registry.all::<EditorView>().len()
+        + registry.all::<VcsProvider>().len()
+        + registry.all::<PickList>().len()
+        + registry.all::<TextPrompt>().len()
+        + registry.all::<TerminalProvider>().len();
     assert_eq!(in_tables, lock(&registry.state).contributions.len());
     in_tables
 }
@@ -142,6 +181,8 @@ fn has_text(contribution: &Contribution) -> bool {
             | Contribution::ToolWindow(_)
             | Contribution::Theme(_)
             | Contribution::Notification(_)
+            | Contribution::PickList(_)
+            | Contribution::TextPrompt(_)
     )
 }
 
@@ -159,7 +200,7 @@ fn ar3_contributions_of_a_registered_plugin_are_found_in_every_point() {
 
     let found = registry.find::<Command>("a.command").unwrap();
     assert_eq!(found.plugin, plugin);
-    assert_eq!(found.value, command("a.command"));
+    assert_eq!(found.value, the_command("a"));
     assert_eq!(
         registry.get::<Command>(found.id).unwrap().value,
         found.value
@@ -191,14 +232,20 @@ fn ar3_contributions_of_a_registered_plugin_are_found_in_every_point() {
     assert!(registry.find::<BackgroundTask>("a.background").is_some());
     assert!(registry.find::<Process>("a.process").is_some());
     assert!(registry.find::<Download>("a.download").is_some());
+    assert!(registry.find::<EditorView>("a.view").is_some());
+    assert!(registry.find::<VcsProvider>("a.vcs").is_some());
+    assert!(registry.find::<PickList>("a.list").is_some());
+    assert!(registry.find::<TextPrompt>("a.prompt").is_some());
+    assert!(registry.find::<TerminalProvider>("a.terminal").is_some());
 
     assert!(registry.find::<Command>("a.theme").is_none());
     assert!(registry.find::<KeyBinding>("a.command").is_none());
-    let points: Vec<_> = registry
+    let mut points: Vec<_> = registry
         .contributions("a")
         .into_iter()
         .unzip::<_, _, Vec<_>, _>()
         .1;
+    points.sort();
     assert_eq!(points, ExtensionPoint::ALL);
     assert!(registry.contributions("b").is_empty());
 }
@@ -314,7 +361,7 @@ fn ag6_the_id_of_a_plugin_does_not_continue_the_id_of_another_one() {
         "acme.bye",
         "other.ui",
     ] {
-        register(&registry, full_plugin(id, everything(id))).unwrap();
+        register(&registry, full_plugin(id, shared(id))).unwrap();
     }
 }
 
@@ -323,17 +370,17 @@ fn ag6_the_id_of_a_plugin_does_not_continue_the_id_of_another_one() {
 fn ar3_a_plugin_is_not_mixed_up_with_one_whose_id_starts_the_same_way() {
     let registry = Registry::new();
     for id in ["a", "ab", "a-b"] {
-        register(&registry, full_plugin(id, everything(id))).unwrap();
+        register(&registry, full_plugin(id, shared(id))).unwrap();
     }
     for id in ["a", "ab", "a-b"] {
-        assert_eq!(registry.contributions(id).len(), POINTS);
+        assert_eq!(registry.contributions(id).len(), SHARED);
     }
     registry.withdraw_all("a").unwrap();
     assert!(registry.contributions("a").is_empty());
-    assert_eq!(contribution_count(&registry), 2 * POINTS);
+    assert_eq!(contribution_count(&registry), 2 * SHARED);
     registry.unregister("a").unwrap();
     for id in ["ab", "a-b"] {
-        assert_eq!(registry.contributions(id).len(), POINTS);
+        assert_eq!(registry.contributions(id).len(), SHARED);
         assert!(registry.find::<Command>(&format!("{id}.command")).is_some());
     }
 }
@@ -378,11 +425,20 @@ fn ag6_a_contribution_without_its_handler_is_refused() {
         Contribution::LanguageProvider(_) => Some("language-handler"),
         Contribution::SearchSource(_) => Some("search-handler"),
         Contribution::BackgroundTask(_) => Some("background-handler"),
+        Contribution::VcsProvider(_) => Some("vcs-handler"),
+        Contribution::PickList(_) => Some("pick-list-handler"),
+        Contribution::TerminalProvider(_) => Some("terminal-handler"),
+        // Not of its own: the one of its command.
+        Contribution::TextPrompt(_) => Some("command-handler"),
         _ => None,
     };
     for contribution in everything("a") {
         let expected = handler(&contribution);
-        let registered = register(&Registry::new(), plugin("a", vec![contribution]));
+        let contributions = match contribution {
+            Contribution::TextPrompt(_) => with_command(contribution),
+            contribution => vec![contribution],
+        };
+        let registered = register(&Registry::new(), plugin("a", contributions));
         let Some(handler) = expected else {
             registered.unwrap();
             continue;
@@ -688,13 +744,13 @@ fn ar3_a_contribution_is_removed_alone() {
 #[test]
 fn ar3_all_contributions_of_a_plugin_are_removed_at_once() {
     let registry = Registry::new();
-    register(&registry, full_plugin("a", everything("a"))).unwrap();
-    register(&registry, full_plugin("b", everything("b"))).unwrap();
+    register(&registry, full_plugin("a", shared("a"))).unwrap();
+    register(&registry, full_plugin("b", shared("b"))).unwrap();
 
     registry.withdraw_all("a").unwrap();
-    assert_eq!(contribution_count(&registry), POINTS);
+    assert_eq!(contribution_count(&registry), SHARED);
     assert!(registry.contributions("a").is_empty());
-    assert_eq!(registry.contributions("b").len(), POINTS);
+    assert_eq!(registry.contributions("b").len(), SHARED);
     registry.contribute("a", command("a.command")).unwrap();
 
     registry.unregister("b").unwrap();
@@ -753,6 +809,11 @@ fn ar5_the_points_that_are_not_in_the_specification_are_for_built_in_plugins_onl
         ExtensionPoint::BackgroundTasks,
         ExtensionPoint::Processes,
         ExtensionPoint::Downloads,
+        ExtensionPoint::EditorViews,
+        ExtensionPoint::VcsProviders,
+        ExtensionPoint::PickLists,
+        ExtensionPoint::TextPrompts,
+        ExtensionPoint::TerminalProviders,
     ];
     for point in ExtensionPoint::ALL {
         let expected = match closed.contains(&point) {
@@ -791,14 +852,18 @@ fn pl4_a_plugin_for_another_api_version_is_rejected() {
         plugin.manifest.api_version = api_version.into();
         register(&Registry::new(), plugin)
     };
-    with_api_version("0.2.0").unwrap();
-    for version in ["0.0.1", "0.1.0", "0.1.9", "0.2.1", "0.3.0", "1.0.0"] {
+    with_api_version("0.3.0").unwrap();
+    // A plugin for 0.2 is not registered by the core of 0.3, as one for 0.1 was not by 0.2
+    // (docs/decisions/0051).
+    for version in [
+        "0.0.1", "0.1.0", "0.2.0", "0.2.9", "0.3.1", "0.4.0", "1.0.0",
+    ] {
         let error = with_api_version(version).unwrap_err();
         assert_eq!(error.code, "plugin.incompatible-api");
         assert_eq!(error.place, "plugin a, api-version");
         assert_eq!(
             error.expected,
-            "a version that the API 0.2.0 is compatible with"
+            "a version that the API 0.3.0 is compatible with"
         );
         assert_complete(&error);
     }
@@ -1136,7 +1201,7 @@ fn ar3_a_subscriber_gets_every_change_however_late_it_reads() {
 }
 
 /// How many handlers a plugin may have.
-const HANDLERS: usize = 8;
+const HANDLERS: usize = 11;
 
 /// Handlers whose `drop` does what the test says. One value per handler, as in a plugin with a type for
 /// each of them.
@@ -1166,6 +1231,9 @@ fn with_drop(plugin: Plugin, on_drop: impl Fn() + Clone + Send + Sync + 'static)
             language_handler: handlers().language_handler,
             search_handler: handlers().search_handler,
             background_handler: handlers().background_handler,
+            vcs_handler: handlers().vcs_handler,
+            pick_list_handler: handlers().pick_list_handler,
+            terminal_handler: handlers().terminal_handler,
         },
         ..plugin
     }

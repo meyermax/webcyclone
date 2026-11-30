@@ -55,7 +55,7 @@ fn manifest() -> Manifest {
         id: "project-tree".into(),
         name_key: "plugin.name".into(),
         version: env!("CARGO_PKG_VERSION").into(),
-        api_version: "0.2.0".into(),
+        api_version: "0.3.0".into(),
         contributions: contributions(),
         strings: vec![StringResource {
             locale: "en".into(),
@@ -74,6 +74,7 @@ fn contributions() -> Vec<Contribution> {
             toggle_command: TOGGLE.into(),
             content: ContentKind::Tree,
             open_at_start: true,
+            actions: Vec::new(),
         }
         .into(),
         Command {
@@ -165,6 +166,8 @@ fn node(directory: &str, entry: DirectoryEntry) -> TreeNode {
     TreeNode {
         expandable: is_directory,
         icon: Some(icon),
+        // The core shows the status of the file in the version control system (GIT-1).
+        path: Some(id.clone()),
         ..TreeNode::new(id, entry.name)
     }
 }

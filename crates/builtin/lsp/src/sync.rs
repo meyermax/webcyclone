@@ -2,7 +2,7 @@
 //! `didSave`, `didClose`, everything again after `lost`; the files that change on the disk.
 //!
 //! The server has a version of each document (`State::sent`). The versions follow the rules of
-//! `docs/plans/stage-2/api-guide.md`: an event not newer than the server's copy is skipped, one that does
+//! `crates/plugin_api/GUIDE.md`: an event not newer than the server's copy is skipped, one that does
 //! not go on from it sends the text anew. Everything happens under the lock that requests are sent under.
 
 use serde_json::{Value, json};

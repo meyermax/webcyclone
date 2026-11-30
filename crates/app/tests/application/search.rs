@@ -328,7 +328,7 @@ fn register_symbols(running: &Running) {
             id: "symbols".into(),
             name_key: "name".into(),
             version: "0.1.0".into(),
-            api_version: "0.2.0".into(),
+            api_version: "0.3.0".into(),
             contributions: vec![
                 SearchSource {
                     id: "symbols.all".into(),

@@ -1,0 +1,26 @@
+/// Extension point "text prompts": a field where the user types one line, such as the name of a new
+/// branch. The answer goes to a command: the user takes longer than any call may wait.
+///
+/// Built-in plugins only in 0.3; whether third-party plugins get it is decided by the plan of stage 4.
+interface dialogs {
+  use commands.{argument};
+  use errors.{api-error};
+  use texts.{message};
+
+  record text-prompt {
+    id: string,
+    /// Key of the title in the string resources.
+    title-key: string,
+    /// Key of the text in the empty field.
+    placeholder-key: option<string>,
+    /// A command of the plugin with the parameter `text` of the kind `text` (`dialogs.invalid-prompt`): it
+    /// gets what the user typed, also nothing, when the user presses Enter. Escape runs nothing.
+    command: string,
+  }
+
+  /// Shows the field with `initial` in it, selected, and returns at once. `error` is shown under it: why the
+  /// answer before was not taken, such as a name of a branch that is taken. The command of the prompt gets
+  /// `arguments` together with `text`, such as the branch the new one starts from. Whatever was shown before
+  /// closes.
+  ask-text: func(prompt: string, initial: string, error: option<message>, arguments: list<argument>) -> result<_, api-error>;
+}

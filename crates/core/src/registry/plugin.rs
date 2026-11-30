@@ -201,6 +201,9 @@ macro_rules! each_handler {
             language_handler,
             search_handler,
             background_handler,
+            vcs_handler,
+            pick_list_handler,
+            terminal_handler,
         } = $handlers;
         [
             {
@@ -233,6 +236,18 @@ macro_rules! each_handler {
             },
             {
                 let $handler = background_handler;
+                $do
+            },
+            {
+                let $handler = vcs_handler;
+                $do
+            },
+            {
+                let $handler = pick_list_handler;
+                $do
+            },
+            {
+                let $handler = terminal_handler;
                 $do
             },
         ]

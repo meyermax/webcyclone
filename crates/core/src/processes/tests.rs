@@ -98,12 +98,7 @@ impl Drop for Fixture {
 }
 
 fn command(program: &str, arguments: &[&str]) -> ProcessCommand {
-    ProcessCommand {
-        program: program.into(),
-        arguments: arguments.iter().map(|&argument| argument.into()).collect(),
-        directory: None,
-        environment: Vec::new(),
-    }
+    ProcessCommand::new(program, arguments.iter().copied())
 }
 
 fn is_alive(pid: &str) -> bool {
@@ -133,10 +128,7 @@ fn nav1_a_program_runs_with_its_arguments_environment_and_directory() {
             "аргумент 😀",
         ],
     );
-    command.environment = vec![EnvironmentVariable {
-        name: "WEBCYCLONE_TEST".into(),
-        value: "значение".into(),
-    }];
+    command.environment = vec![EnvironmentVariable::set("WEBCYCLONE_TEST", "значение")];
     command.directory = Some("каталог с пробелом".into());
     let number = wait(f.processes.start(SERVER.into(), command)).unwrap();
     let (standard, error, code) = f.read_all(number);
@@ -345,10 +337,10 @@ fn sec2_a_program_of_a_project_that_is_not_trusted_does_not_run() {
     std::os::unix::fs::symlink(f.dir.join("project"), &link).unwrap();
     let through_link = link.join("bin/tool");
     let mut by_path = command("tool", &[]);
-    by_path.environment = vec![EnvironmentVariable {
-        name: "PATH".into(),
-        value: f.dir.join("project/bin").display().to_string(),
-    }];
+    by_path.environment = vec![EnvironmentVariable::set(
+        "PATH",
+        f.dir.join("project/bin").display().to_string(),
+    )];
     let names = [
         command("bin/tool", &[]),
         command(&tool.display().to_string(), &[]),
@@ -464,4 +456,149 @@ fn ar4_the_name_of_a_program_is_found_in_the_absolute_directories_of_path() {
     let empty = std::ffi::OsString::from(format!(":{}:", dir.join("none").display()));
     assert_eq!(find_in_path("Cargo.toml", &empty), None);
     fs::remove_dir_all(dir).unwrap();
+}
+
+/// Reads the standard output until it has a whole line: the number of a process the script printed.
+fn first_line(f: &Fixture, number: u32) -> String {
+    let mut line = Vec::new();
+    while !line.ends_with(b"\n") {
+        match f.read(number).unwrap() {
+            ProcessOutput::Standard(part) => line.extend(part),
+            ProcessOutput::Error(part) => panic!("{}", String::from_utf8_lossy(&part)),
+            ProcessOutput::Exited(code) => panic!("exited with {code:?} before a line"),
+        }
+    }
+    String::from_utf8(line).unwrap().trim().to_owned()
+}
+
+/// What a test sees of a grandchild that outlives the process: a `sleep` with the parent of every orphan.
+fn assert_gone(pid: &str, how: &str) {
+    let began = Instant::now();
+    while is_alive(pid) {
+        assert!(
+            began.elapsed() < Duration::from_secs(5),
+            "{how}: the grandchild {pid} outlived the process; its group was not ended"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// GIT-5, REL-1: what the program started does not outlive it: a `git` that is killed takes its `ssh`
+/// along (docs/plans/stage-3/report-step-1-git.md, 1.5). The kill, the removal of the contribution and
+/// the quit end the whole group.
+#[test]
+fn git5_a_grandchild_does_not_outlive_the_end_of_the_process() {
+    // `trap` keeps the shell from ending when its input is closed: only the signal ends it.
+    let script = "trap '' TERM HUP; sleep 30 & echo $!; wait";
+    for how in ["kill", "removal", "quit"] {
+        let f = Fixture::new(&format!("group-{how}"));
+        let number = f.shell(script);
+        let grandchild = first_line(&f, number);
+        assert!(is_alive(&grandchild), "{how}: {grandchild}");
+        let began = Instant::now();
+        match how {
+            "kill" => f.processes.kill(number).unwrap(),
+            "removal" => f.registry.withdraw_all("a").unwrap(),
+            _ => wait(f.processes.quit()),
+        }
+        assert_eq!(f.read_all(number).2, None, "{how}");
+        assert_gone(&grandchild, how);
+        // Nothing waited for a pipe that the grandchild held.
+        assert!(began.elapsed() < PIPE_GRACE, "{how}: {:?}", began.elapsed());
+    }
+}
+
+/// GIT-5: the environment of the application loses what the program must not see, such as the
+/// `GIT_DIR` of a hook the application was started from; the changes are made in order.
+#[test]
+fn git5_a_variable_of_the_environment_is_removed() {
+    let f = Fixture::new("environment");
+    let mut command = command(
+        "/bin/sh",
+        &[
+            "-c",
+            "printf '%s|%s|%s' \"${HOME-none}\" \"${WEBCYCLONE_A-none}\" \"${WEBCYCLONE_B-none}\"",
+        ],
+    );
+    assert!(std::env::var_os("HOME").is_some(), "the test needs a HOME");
+    command.environment = vec![
+        EnvironmentVariable::remove("HOME"),
+        EnvironmentVariable::set("WEBCYCLONE_A", "a"),
+        EnvironmentVariable::remove("WEBCYCLONE_A"),
+        EnvironmentVariable::remove("WEBCYCLONE_B"),
+        EnvironmentVariable::set("WEBCYCLONE_B", "b"),
+    ];
+    let number = wait(f.processes.start(SERVER.into(), command)).unwrap();
+    let (standard, error, code) = f.read_all(number);
+    assert_eq!(String::from_utf8_lossy(&error), "");
+    assert_eq!(String::from_utf8(standard).unwrap(), "none|none|b");
+    assert_eq!(code, Some(0));
+
+    // Without `PATH` a name is found nowhere.
+    let mut by_name = command_by_name("sh");
+    by_name.environment = vec![EnvironmentVariable::remove("PATH")];
+    let error = wait(f.processes.start(SERVER.into(), by_name)).unwrap_err();
+    assert_eq!(error.code, "processes.cannot-start");
+    assert_eq!(
+        error.message,
+        "there is no program `sh` in the directories of PATH"
+    );
+}
+
+fn command_by_name(name: &str) -> ProcessCommand {
+    command(name, &["-c", "true"])
+}
+
+/// RUN-1: a login shell is `-zsh` on its command line.
+#[test]
+fn run1_a_program_gets_the_first_word_it_is_given() {
+    let f = Fixture::new("argv0");
+    let mut command = command("/bin/sh", &[]);
+    command.argv0 = Some("webcyclone-shell".into());
+    let number = wait(f.processes.start(SERVER.into(), command)).unwrap();
+    f.processes
+        .write(number, b"printf '%s' \"$0\"\n".to_vec())
+        .unwrap();
+    f.processes.close_input(number).unwrap();
+    let (standard, _, code) = f.read_all(number);
+    assert_eq!(String::from_utf8(standard).unwrap(), "webcyclone-shell");
+    assert_eq!(code, Some(0));
+}
+
+/// RUN-1: the pseudoterminal is the work of step 9 of stage 3; until then the service says so, and a
+/// process without one cannot be resized.
+#[test]
+fn run1_a_process_without_a_pseudoterminal_has_no_size_and_no_foreground() {
+    let f = Fixture::new("terminal");
+    let mut command = command("/bin/sh", &[]);
+    command.terminal = Some(TerminalSize {
+        columns: 80,
+        rows: 24,
+    });
+    let error = wait(f.processes.start(SERVER.into(), command))
+        .expect_err("the pseudoterminal comes with step 9 of stage 3: until then it is refused");
+    assert_eq!(error.code, "host.not-connected");
+    assert!(error.place.starts_with("service processes, "), "{error}");
+
+    let number = f.start("/bin/cat", &[]).unwrap();
+    let size = TerminalSize {
+        columns: 100,
+        rows: 30,
+    };
+    let errors = [
+        f.processes.resize(number, size).unwrap_err(),
+        f.processes.foreground(number).unwrap_err(),
+    ];
+    for error in errors {
+        assert_eq!(error.code, "processes.not-a-terminal");
+        assert_eq!(error.place, format!("process {number}"));
+    }
+    for error in [
+        f.processes.resize(9999, size).unwrap_err(),
+        f.processes.foreground(9999).unwrap_err(),
+    ] {
+        assert_eq!(error.code, "processes.not-running");
+    }
+    f.processes.close_input(number).unwrap();
+    assert_eq!(f.read_all(number).2, Some(0));
 }

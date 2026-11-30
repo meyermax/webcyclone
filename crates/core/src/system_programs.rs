@@ -57,6 +57,30 @@ pub fn find_system_program(
 /// `/usr/bin/open` on macOS, `xdg-open` elsewhere. Waits for the program: for a thread that may wait.
 /// Never runs a program of `project`.
 pub fn open_with_the_system(file: &Path, project: Option<&Path>) -> Result<(), String> {
+    let directory = file.parent().filter(|parent| parent.is_dir());
+    let arguments = [OsStr::new("--"), file.as_os_str()];
+    run_the_opener(&arguments, directory, project)
+}
+
+/// Opens a link with the application the system has for its scheme, such as the browser: `/usr/bin/open -u`
+/// on macOS, `xdg-open` elsewhere. Which links are allowed, the caller decides (`system.wit`). Waits for the
+/// program: for a thread that may wait. Never runs a program of `project`.
+pub fn open_url_with_the_system(url: &str, project: Option<&Path>) -> Result<(), String> {
+    let arguments: &[&OsStr] = if cfg!(target_os = "macos") {
+        &[OsStr::new("-u"), OsStr::new(url)]
+    } else {
+        &[OsStr::new(url)]
+    };
+    run_the_opener(arguments, None, project)
+}
+
+/// Runs the program that opens things with their applications, with `arguments`, in `directory` or in the
+/// root of the file system.
+fn run_the_opener(
+    arguments: &[&OsStr],
+    directory: Option<&Path>,
+    project: Option<&Path>,
+) -> Result<(), String> {
     let (name, known): (&str, &[&str]) = if cfg!(target_os = "macos") {
         ("open", &["/usr/bin/open"])
     } else {
@@ -65,11 +89,9 @@ pub fn open_with_the_system(file: &Path, project: Option<&Path>) -> Result<(), S
     let known: Vec<PathBuf> = known.iter().map(PathBuf::from).collect();
     let path = std::env::var_os("PATH");
     let program = find_system_program(name, &known, path.as_deref(), project)?;
-    let directory = file.parent().filter(|parent| parent.is_dir());
     let mut command = Command::new(&program);
     command
-        .arg("--")
-        .arg(file)
+        .args(arguments)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());

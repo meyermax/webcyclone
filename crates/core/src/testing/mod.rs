@@ -6,7 +6,7 @@
 //! - [`ManualRuntime`] runs tasks and moves the time when the test says so, [`ThreadRuntime`] and [`Pool`]
 //!   have threads and the real time.
 //!
-//! How to use it: `docs/plans/stage-2/api-guide.md`.
+//! How to use it: `crates/plugin_api/GUIDE.md`.
 
 mod documents;
 mod downloads;
@@ -19,9 +19,9 @@ pub use documents::MemoryDocuments;
 pub use downloads::MemoryDownloads;
 pub use host::{Log, MemoryProject, MemorySettings, TestHost, take};
 pub use plugins::{
-    Handler, background_task, command, download, handlers, language_provider, menu_item,
-    notification, plugin, process, search_source, setting, status_item, theme, tool_window,
-    with_toggle,
+    Handler, background_task, command, download, editor_view, handlers, language_provider,
+    menu_item, notification, pick_list, plugin, process, search_source, setting, status_item,
+    terminal_provider, text_command, text_prompt, theme, tool_window, vcs_provider, with_toggle,
 };
 pub use processes::{MemoryProcess, MemoryProcesses};
 pub use runtimes::{Gate, ManualRuntime, Pool, ThreadRuntime, eventually, wait};

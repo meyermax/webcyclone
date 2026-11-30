@@ -341,7 +341,7 @@ impl Child {
                 let due = signal_at(at, self.started, shared.spoke_at, silence);
                 if now >= due {
                     drop(shared);
-                    let sent = process.kill();
+                    let sent = kill_group(process);
                     let mut shared = self.shared();
                     match sent {
                         Ok(()) => shared.killed = true,
@@ -388,6 +388,26 @@ impl Child {
         }
         self.ended.0.close();
     }
+}
+
+/// Kills the process and the processes of its group, such as the `ssh` of a `git` (docs/decisions/0051). The
+/// process has not been waited for, so its number is still its own and the one of its group, even if it
+/// has just ended. Where there are no groups, the process alone.
+fn kill_group(process: &mut std::process::Child) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        use rustix::process::{Pid, Signal, kill_process_group};
+        let group = i32::try_from(process.id()).ok().and_then(Pid::from_raw);
+        if let Some(group) = group {
+            return match kill_process_group(group, Signal::KILL) {
+                Ok(()) => Ok(()),
+                // The group is gone, all of it: the process is a zombie that nobody waited for yet.
+                Err(rustix::io::Errno::SRCH) => Ok(()),
+                Err(error) => Err(error.into()),
+            };
+        }
+    }
+    process.kill()
 }
 
 /// When a signal that is asked for at `asked` goes to a process that started at `started` and first spoke at
@@ -517,10 +537,25 @@ fn run(inner: &Arc<Inner>, plan: Plan, slot: &Slot) {
     command
         .args(&plan.arguments)
         .current_dir(&plan.directory)
-        .envs(plan.environment.iter().map(|(name, value)| (name, value)))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    for (name, value) in &plan.environment {
+        match value {
+            Some(value) => command.env(name, value),
+            None => command.env_remove(name),
+        };
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt as _;
+        // A group of its own: the signal of `kill` reaches what the program started too
+        // (docs/decisions/0051).
+        command.process_group(0);
+        if let Some(argv0) = &plan.argv0 {
+            command.arg0(argv0);
+        }
+    }
     let mut process = match command.spawn() {
         Ok(process) => process,
         Err(error) => return slot.deliver(inner, Err(spawn_error(&plan.place, &program, &error))),

@@ -100,6 +100,7 @@ const BRANCH: &str = "webcyclone/icons/branch.svg";
 gpui_kit::assets::icon_assets!(
     Lucide,
     [
+        Archive,
         Box,
         ChevronsDownUp,
         CircleDot,
@@ -110,6 +111,7 @@ gpui_kit::assets::icon_assets!(
         Parentheses,
         Pi,
         Pilcrow,
+        ScrollText,
         SquareCode,
         SquareFunction,
         Tag,
@@ -312,6 +314,13 @@ fn action_picture(action: ActionIcon) -> Picture {
         ActionIcon::Previous => IconName::ChevronUp,
         ActionIcon::Next => IconName::ChevronDown,
         ActionIcon::Close => IconName::X,
+        ActionIcon::Run => return Picture::lucide(IconName::Play, Tone::Green),
+        ActionIcon::Stop => return Picture::lucide(IconName::Square, Tone::Red),
+        ActionIcon::Branch => return Picture::own(BRANCH, Tone::Plain),
+        ActionIcon::Tag => IconName::Tag,
+        ActionIcon::Stash => IconName::Archive,
+        ActionIcon::Package => IconName::Package,
+        ActionIcon::Script => IconName::ScrollText,
     };
     Picture::lucide(name, Tone::Plain)
 }

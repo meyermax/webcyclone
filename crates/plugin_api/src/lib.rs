@@ -4,8 +4,7 @@
 //! interfaces are generated from them, see `docs/decisions/0007`. Written by hand are only the
 //! conversions below, [`positions`] and [`Plugin`], the way a built-in plugin reaches the application.
 //!
-//! How to write a built-in plugin: `docs/plans/stage-1/api-guide.md`; what 0.2 adds:
-//! `docs/plans/stage-2/api-guide.md`.
+//! How to write a built-in plugin: `GUIDE.md` next to this crate; what changed: `CHANGELOG.md`.
 
 use std::pin::Pin;
 
@@ -23,7 +22,8 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 /// A built-in plugin, ready to be registered.
 ///
 /// The crate of the plugin has the function `pub fn plugin(host: Host) -> Plugin`; the application
-/// calls it and gives the result to the registry. A third-party plugin becomes the same record in the
+/// calls it and gives the result to the registry. A plugin that draws views of its own gives their factories
+/// next to it, in Rust (`webcyclone-view-api`, docs/decisions/0051). A third-party plugin becomes the same record in the
 /// plugin host (stage 4): the manifest comes from `plugin.toml`, the handlers call the WASM component.
 pub struct Plugin {
     pub manifest: manifest::Manifest,

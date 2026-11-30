@@ -5,6 +5,7 @@ use std::{error::Error, fmt};
 use crate::{
     background::BackgroundTask,
     commands::{Argument, Command},
+    dialogs::TextPrompt,
     downloads::Download,
     errors::ApiError,
     keymap::KeyBinding,
@@ -12,16 +13,20 @@ use crate::{
     listeners::{DocumentListener, ProjectListener},
     manifest::Contribution,
     menus::MenuItem,
+    native_views::EditorView,
     notifications::Notification,
-    processes::Process,
+    pick_lists::PickList,
+    processes::{EnvironmentVariable, Process, ProcessCommand},
     search::SearchSource,
     settings::Setting,
     status_bar::StatusItem,
+    terminals::TerminalProvider,
     text::{Position, Range, TextEdit},
     texts::{Message, MessageArgument},
     themes::{Color, Theme},
-    tool_windows::{ToolWindow, TreeNode},
+    tool_windows::{ListItem, ToolWindow, TreeNode},
     values::{Value, ValueKind},
+    vcs::VcsProvider,
 };
 
 impl fmt::Display for ApiError {
@@ -227,6 +232,57 @@ impl TreeNode {
             icon: None,
             expandable: false,
             expanded: false,
+            busy: false,
+            path: None,
+        }
+    }
+}
+
+impl ListItem {
+    /// An item with nothing but a label.
+    pub fn new(id: impl Into<String>, label: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            matches: Vec::new(),
+            detail: None,
+            icon: None,
+        }
+    }
+}
+
+impl ProcessCommand {
+    /// A program with its arguments, in the root of the project, with the environment of the application,
+    /// without a pseudoterminal.
+    pub fn new(
+        program: impl Into<String>,
+        arguments: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        Self {
+            program: program.into(),
+            arguments: arguments.into_iter().map(Into::into).collect(),
+            directory: None,
+            environment: Vec::new(),
+            argv0: None,
+            terminal: None,
+        }
+    }
+}
+
+impl EnvironmentVariable {
+    /// Sets the variable.
+    pub fn set(name: impl Into<String>, value: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            value: Some(value.into()),
+        }
+    }
+
+    /// Removes the variable.
+    pub fn remove(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            value: None,
         }
     }
 }
@@ -260,6 +316,11 @@ contributions!(
     BackgroundTask,
     Process,
     Download,
+    EditorView,
+    VcsProvider,
+    PickList,
+    TextPrompt,
+    TerminalProvider,
 );
 
 #[cfg(test)]

@@ -42,8 +42,14 @@ const FORBID: &str =
 
 /// What is not the disk nor another program: the number of this process, which the plugin `lsp` gives its
 /// server as `processId` so that the server ends with the application (docs/decisions/0025); the results
-/// of a search, which go to the service `search` of the core (`search.add`); the line above.
-const ALLOWED: [&str; 3] = ["std::process::id()", "search.add(", FORBID];
+/// of a search, which go to the service `search` of the core (`search.add`); what a plugin asks the service
+/// `processes` of the core to run (`ProcessCommand::new`, docs/decisions/0051); the line above.
+const ALLOWED: [&str; 4] = [
+    "std::process::id()",
+    "search.add(",
+    "ProcessCommand::new(",
+    FORBID,
+];
 
 /// What Clippy must forbid in the built-in plugins: one path of each kind of the review of stage 2.
 const CLIPPY_FORBIDS: [&str; 9] = [
@@ -56,6 +62,20 @@ const CLIPPY_FORBIDS: [&str; 9] = [
     "ignore::WalkBuilder",
     "ignore::gitignore::GitignoreBuilder::add",
     "ignore::gitignore::Gitignore::new",
+];
+
+/// What Clippy must forbid in the module of the native views of a built-in plugin, which has GPUI: what
+/// changes the whole process (docs/decisions/0051). `BorrowAppContext` is how a context that is not `App`
+/// reaches the same globals: the trait has a path of its own.
+const GPUI_FORBIDS: [&str; 8] = [
+    "gpui::App::set_global",
+    "gpui::App::bind_keys",
+    "gpui::App::open_window",
+    "gpui::App::quit",
+    "gpui::BorrowAppContext::set_global",
+    "gpui::BorrowAppContext::update_global",
+    "gpui_component::theme::Theme::change",
+    "gpui_component::theme::Theme::global_mut",
 ];
 
 /// Where a forbidden call is, as `file:line: text`.
@@ -121,13 +141,16 @@ fn ar3_the_plugin_search_reads_the_disk_only_through_the_core() {
 #[test]
 fn ar3_a_call_of_the_disk_is_seen_and_a_comment_is_not() {
     let source = "use std::fs;\n// std::fs in a comment\nlet walk = ignore::WalkBuilder::new(root);\n\
-        let id = std::process::id();\nlet child = std::process::Command::new(\"tsc\");\n";
+        let id = std::process::id();\nlet child = std::process::Command::new(\"tsc\");\n\
+        let asked = ProcessCommand::new(\"git\", [\"status\"]);\nlet c = Command::new(\"sh\");\n";
     assert_eq!(
         violations(source, "a.rs"),
         [
             "a.rs:1: std::fs in `use std::fs;`",
             "a.rs:3: WalkBuilder in `let walk = ignore::WalkBuilder::new(root);`",
-            "a.rs:5: process:: in `let child = std::process::Command::new(\"tsc\");`"
+            "a.rs:5: process:: in `let child = std::process::Command::new(\"tsc\");`",
+            // The request to the service is not the type of `std` of the same name.
+            "a.rs:7: Command::new in `let c = Command::new(\"sh\");`"
         ]
     );
 }
@@ -208,9 +231,9 @@ fn ar3_every_built_in_plugin_forbids_unsafe_and_what_clippy_forbids() {
         .flat_map(|key| table[*key].as_array().unwrap())
         .map(|entry| entry["path"].as_str().unwrap())
         .collect();
-    for forbidden in CLIPPY_FORBIDS {
+    for forbidden in CLIPPY_FORBIDS.iter().chain(&GPUI_FORBIDS) {
         assert!(
-            paths.contains(&forbidden),
+            paths.contains(forbidden),
             "clippy.toml does not forbid {forbidden}"
         );
     }

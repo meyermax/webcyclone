@@ -530,7 +530,7 @@ fn nav6_nav3_nav4_the_acceptance_scenario_of_the_stage(cx: &mut TestAppContext) 
 }
 
 /// The symbols and the usages before a file is open, in a monorepo of ten packages: the plugin starts the
-/// server and gives it a file of every `tsconfig.json` (docs/plans/stage-2/api-guide.md). The time it
+/// server and gives it a file of every `tsconfig.json` (crates/plugin_api/GUIDE.md). The time it
 /// takes is written down for the report.
 #[cfg(unix)]
 #[gpui_kit::test]

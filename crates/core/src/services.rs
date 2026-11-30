@@ -6,19 +6,25 @@ use crate::{
     api::{
         BoxFuture, Host,
         background::Background,
-        commands::Commands,
+        commands::{Argument, Commands},
         diagnostics::{Diagnostic, Diagnostics},
+        dialogs::Dialogs,
         documents::{ActiveEditor, Document, DocumentEdits, DocumentText, Documents},
         downloads::Downloads,
         errors::ApiError,
+        native_views::NativeViews,
         notifications::Notifications,
-        processes::{ProcessCommand, ProcessOutput, Processes},
+        pick_lists::{PickAnchor, PickLists},
+        processes::{ForegroundGroup, ProcessCommand, ProcessOutput, Processes, TerminalSize},
         project::Project,
         search::{Search, SearchResult},
         settings::Settings,
         status_bar::{Status, StatusBar},
-        texts::MessageArgument,
+        system::System,
+        terminals::Terminals,
+        texts::{Message, MessageArgument},
         tool_windows::ToolWindows,
+        vcs::{FileStatus, Vcs},
     },
     background::BackgroundTasks,
     call::Calls,
@@ -56,7 +62,7 @@ impl CoreServices {
 }
 
 /// The services that a build does not have: no document is open, the rest is an error. The ones the
-/// application lacks come in the steps of stage 2 (docs/plans/stage-2/api-guide.md).
+/// application lacks come in the steps of stage 3 (`crates/plugin_api/GUIDE.md`, "Кто что реализует").
 pub struct NotConnected;
 
 impl NotConnected {
@@ -80,6 +86,12 @@ impl NotConnected {
             background: Arc::new(Self),
             processes: Arc::new(Self),
             downloads: Arc::new(Self),
+            native_views: Arc::new(Self),
+            vcs: Arc::new(Self),
+            pick_lists: Arc::new(Self),
+            dialogs: Arc::new(Self),
+            terminals: Arc::new(Self),
+            system: Arc::new(Self),
         }
     }
 
@@ -138,6 +150,93 @@ impl Processes for NotConnected {
 
     fn kill(&self, _process: u32) -> Result<(), ApiError> {
         Self::error("processes")
+    }
+
+    fn resize(&self, _process: u32, _size: TerminalSize) -> Result<(), ApiError> {
+        Self::error("processes")
+    }
+
+    fn foreground(&self, _process: u32) -> Result<Option<ForegroundGroup>, ApiError> {
+        Self::error("processes")
+    }
+}
+
+impl NativeViews for NotConnected {
+    fn open(&self, _view: String, _key: String, _focus: bool) -> Result<(), ApiError> {
+        Self::error("native-views")
+    }
+
+    fn close(&self, _view: String, _key: String) -> Result<(), ApiError> {
+        Self::error("native-views")
+    }
+}
+
+impl Vcs for NotConnected {
+    fn set_statuses(&self, _provider: String, _statuses: Vec<FileStatus>) -> Result<(), ApiError> {
+        Self::error("vcs")
+    }
+
+    fn bases_changed(
+        &self,
+        _provider: String,
+        _paths: Option<Vec<String>>,
+    ) -> Result<(), ApiError> {
+        Self::error("vcs")
+    }
+
+    fn watch(&self, _provider: String, _directories: Vec<String>) -> Result<(), ApiError> {
+        Self::error("vcs")
+    }
+}
+
+impl PickLists for NotConnected {
+    fn show(
+        &self,
+        _list: String,
+        _context: Option<String>,
+        _anchor: PickAnchor,
+    ) -> Result<(), ApiError> {
+        Self::error("pick-lists")
+    }
+}
+
+impl Dialogs for NotConnected {
+    fn ask_text(
+        &self,
+        _prompt: String,
+        _initial: String,
+        _error: Option<Message>,
+        _arguments: Vec<Argument>,
+    ) -> Result<(), ApiError> {
+        Self::error("dialogs")
+    }
+}
+
+impl Terminals for NotConnected {
+    fn run(
+        &self,
+        _title: String,
+        _command: ProcessCommand,
+    ) -> BoxFuture<'_, Result<u32, ApiError>> {
+        Box::pin(async { Self::error("terminals") })
+    }
+
+    fn wait(&self, _run: u32) -> BoxFuture<'_, Result<Option<i32>, ApiError>> {
+        Box::pin(async { Self::error("terminals") })
+    }
+
+    fn stop(&self, _run: u32) -> Result<(), ApiError> {
+        Self::error("terminals")
+    }
+
+    fn ended(&self, _provider: String, _run: u32, _code: Option<i32>) -> Result<(), ApiError> {
+        Self::error("terminals")
+    }
+}
+
+impl System for NotConnected {
+    fn open_url(&self, _url: String) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async { Self::error("system") })
     }
 }
 
@@ -213,12 +312,7 @@ mod tests {
         assert_eq!(none.active(), None);
         assert_eq!(none.text("a.ts".into()), None);
         block_on(none.sleep(1));
-        let command = ProcessCommand {
-            program: "node".into(),
-            arguments: Vec::new(),
-            directory: None,
-            environment: Vec::new(),
-        };
+        let command = ProcessCommand::new("node", Vec::<String>::new());
         for (service, error) in [
             (
                 "documents",
@@ -233,11 +327,62 @@ mod tests {
             ("processes", none.close_input(1).err()),
             ("processes", block_on(Processes::read(&none, 1)).err()),
             ("processes", none.kill(1).err()),
+            (
+                "processes",
+                none.resize(
+                    1,
+                    TerminalSize {
+                        columns: 80,
+                        rows: 24,
+                    },
+                )
+                .err(),
+            ),
+            ("processes", none.foreground(1).err()),
+            (
+                "native-views",
+                none.open("a.b".into(), "k".into(), true).err(),
+            ),
+            (
+                "native-views",
+                NativeViews::close(&none, "a.b".into(), "k".into()).err(),
+            ),
+            ("vcs", none.set_statuses("a.b".into(), Vec::new()).err()),
+            ("vcs", none.bases_changed("a.b".into(), None).err()),
+            ("vcs", none.watch("a.b".into(), Vec::new()).err()),
+            (
+                "pick-lists",
+                PickLists::show(&none, "a.b".into(), None, PickAnchor::Center).err(),
+            ),
+            (
+                "dialogs",
+                none.ask_text("a.b".into(), String::new(), None, Vec::new())
+                    .err(),
+            ),
+            (
+                "terminals",
+                block_on(Terminals::run(
+                    &none,
+                    "t".into(),
+                    ProcessCommand::new("npm", ["test"]),
+                ))
+                .err(),
+            ),
+            ("terminals", block_on(none.wait(1)).err()),
+            ("terminals", Terminals::stop(&none, 1).err()),
+            ("terminals", none.ended("a.b".into(), 1, None).err()),
+            (
+                "system",
+                block_on(none.open_url("https://example.org".into())).err(),
+            ),
             ("downloads", block_on(none.fetch("a.b".into())).err()),
             ("downloads", block_on(none.find("a.b".into())).err()),
             ("search", none.add(1, Vec::new()).err()),
             ("status-bar", none.update("a.b".into(), None).err()),
-            ("notifications", none.show("a.b".into(), Vec::new()).err()),
+            (
+                "notifications",
+                Notifications::show(&none, "a.b".into(), Vec::new()).err(),
+            ),
             ("notifications", none.hide("a.b".into()).err()),
             ("background", Background::start(&none, "a.b".into()).err()),
             (

@@ -1160,6 +1160,8 @@ async fn sec2_the_project_is_recognized_by_its_real_path(cx: &mut TestAppContext
             arguments: Vec::new(),
             directory: None,
             environment: Vec::new(),
+            argv0: None,
+            terminal: None,
         };
         futures_result(processes.start("mini.server".into(), command))
     };
@@ -1304,6 +1306,8 @@ fn ar5_a_third_party_plugin_cannot_contribute_to_the_closed_points(cx: &mut Test
                 arguments: Vec::new(),
                 directory: None,
                 environment: Vec::new(),
+                argv0: None,
+                terminal: None,
             },
         ))
         .unwrap_err(),

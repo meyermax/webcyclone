@@ -159,7 +159,7 @@ pub fn register_editor(registry: &Registry, log: &Log) {
             id: "editor".into(),
             name_key: "commands.open_file".into(),
             version: "0.1.0".into(),
-            api_version: "0.2.0".into(),
+            api_version: "0.3.0".into(),
             contributions: vec![open_file.into()],
             strings: vec![StringResource {
                 locale: "en".into(),

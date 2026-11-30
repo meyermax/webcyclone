@@ -1,5 +1,5 @@
 /// Extension point "tool windows": panels around the editor. The plugin describes the content with
-/// data, the core draws it (AR-5).
+/// data, the core draws it (AR-5). A built-in plugin may draw a window itself (`native`).
 ///
 /// The core asks for the content when it has to show it, and for a tree one level at a time, so a
 /// project with 100 thousand files costs as much as the part of it that is expanded. When the
@@ -24,6 +24,18 @@ interface tool-windows {
     content: content-kind,
     /// Whether it is shown before the user or the plugin shows it for the first time.
     open-at-start: bool,
+    /// Buttons in the title of the window, in this order. A command that does not exist is not an error:
+    /// the plugin that owns it may be absent, and the button is not shown. Where the command is not
+    /// available, the button is inactive. A command with the parameter `element` gets the selected node,
+    /// see `menus.menu-item.command`.
+    actions: list<window-action>,
+  }
+
+  /// A button in the title of a tool window.
+  record window-action {
+    /// Of any plugin or of the core. Its title is the tooltip of the button.
+    command: string,
+    icon: icon,
   }
 
   enum location {
@@ -33,13 +45,30 @@ interface tool-windows {
   }
 
   /// What the window shows and which function of `tool-window-handler` the core calls for it.
-  enum content-kind {
+  variant content-kind {
     /// `tree-children`
     tree,
     /// `list-items`
     %list,
     /// `text`
     text,
+    /// None: a built-in plugin draws the window itself. It gives the core the view of the window with
+    /// the id of the contribution, in Rust, not in this contract (`webcyclone-view-api`); the core shows
+    /// it where the window is. `refresh` and `select` do not apply to it (`tool-windows.wrong-content`);
+    /// `show`, `toggle`, the button and the place are the same as for any window. Built-in plugins only
+    /// (`contribution.trust`, AR-5).
+    native(native-content),
+  }
+
+  /// A window that a built-in plugin draws.
+  record native-content {
+    /// A view with a key context takes the keystrokes before the key bindings while it has the focus:
+    /// all of them but the ones with `cmd` and the ones of the bindings whose condition has this key,
+    /// which the core sets while the focus is in the view. So the terminal names `terminal`, and a
+    /// shell gets Escape, Ctrl+M and the arrows that a global binding would take. The key is not one of
+    /// the core (`keymap.key-binding.context`, `tool-windows.invalid-key-context`). Absent: the bindings
+    /// come first, as everywhere.
+    key-context: option<string>,
   }
 
   record tree-node {
@@ -57,12 +86,21 @@ interface tool-windows {
     expandable: bool,
     /// The node is shown expanded until the user collapses it.
     expanded: bool,
+    /// Something is going on, such as a script that runs: the core shows that it is.
+    busy: bool,
+    /// The file or the directory the node stands for, see `documents`: the core shows its status
+    /// (`vcs`). A directory that it does not name, such as a group of results, has none.
+    path: option<string>,
   }
 
   record list-item {
     /// Unique in the window and stable, see `tree-node.id`.
     id: string,
+    /// See `tree-node.label`.
     label: string,
+    matches: list<span>,
+    detail: option<string>,
+    icon: option<icon>,
   }
 
   /// What the user did in the window. The payload is the id of a tree node or a list item.
@@ -77,7 +115,8 @@ interface tool-windows {
 
   /// Says that the content changed, so the core has to ask for it again. `parent` limits the change
   /// to the children of one tree node; absent means the whole window. Returns without waiting. The
-  /// core joins repeated calls and asks for nothing while the window is hidden.
+  /// core joins repeated calls and asks for nothing while the window is hidden. Only a tree has parents,
+  /// and a `native` window has no content to ask for (`tool-windows.wrong-content`).
   refresh: func(window: string, parent: option<string>) -> result<_, api-error>;
 
   /// Shows the window and, with `focus`, moves the focus to it. Returns without waiting.
@@ -91,12 +130,14 @@ interface tool-windows {
   /// expanded, as when the user moves the selection there; the focus stays where it is and the plugin
   /// is not told `selected`: it chose the node itself. A node that the core has not got yet, such as a
   /// child it is still asking for, is selected when it comes, unless the user selects another one
-  /// first. The last call wins. Returns without waiting.
+  /// first. The last call wins. Returns without waiting. Only a tree or a list has nodes
+  /// (`tool-windows.wrong-content`).
   select: func(window: string, node: string) -> result<_, api-error>;
 }
 
 /// What a plugin with tool windows implements. The core calls the function of the content kind of
-/// the window; a plugin answers the other ones with an error.
+/// the window; a plugin answers the other ones with an error. A plugin whose windows are all `native`
+/// needs none.
 interface tool-window-handler {
   use errors.{api-error};
   use tool-windows.{list-item, tool-window-event, tree-node};

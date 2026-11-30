@@ -9,19 +9,24 @@ use crate::{
     api::{
         background::BackgroundTask,
         commands::Command,
+        dialogs::TextPrompt,
         downloads::Download,
         keymap::KeyBinding,
         languages::LanguageProvider,
         listeners::{DocumentListener, ProjectListener},
         manifest::Contribution,
         menus::MenuItem,
+        native_views::EditorView,
         notifications::Notification,
+        pick_lists::PickList,
         processes::Process,
         search::SearchSource,
         settings::Setting,
         status_bar::StatusItem,
+        terminals::TerminalProvider,
         themes::Theme,
         tool_windows::ToolWindow,
+        vcs::VcsProvider,
     },
     id::{ContributionId, PluginId},
     point::ExtensionPoint,
@@ -94,6 +99,11 @@ impl<T: Contributed> Table<T> {
     fn owner(&self, key: &str) -> Option<PluginId> {
         Some(self.find(key)?.plugin.clone())
     }
+
+    /// The plugin of the first contribution, if there is one.
+    fn first_owner(&self) -> Option<PluginId> {
+        Some(self.entries.values().next()?.plugin.clone())
+    }
 }
 
 /// The tables of all points: the type of a contribution, its point, its table and its id in the point.
@@ -126,6 +136,13 @@ macro_rules! points {
             pub(super) fn owner(&self, point: ExtensionPoint, key: &str) -> Option<PluginId> {
                 match point {
                     $(ExtensionPoint::$point => self.$table.owner(key),)*
+                }
+            }
+
+            /// The plugin of a contribution to the point, any of them.
+            pub(super) fn any_owner(&self, point: ExtensionPoint) -> Option<PluginId> {
+                match point {
+                    $(ExtensionPoint::$point => self.$table.first_owner(),)*
                 }
             }
         }
@@ -165,4 +182,9 @@ points! {
     BackgroundTask: BackgroundTasks in background_tasks, |task| Some(&task.id);
     Process: Processes in processes, |process| Some(&process.id);
     Download: Downloads in downloads, |download| Some(&download.id);
+    EditorView: EditorViews in editor_views, |view| Some(&view.id);
+    VcsProvider: VcsProviders in vcs_providers, |provider| Some(&provider.id);
+    PickList: PickLists in pick_lists, |list| Some(&list.id);
+    TextPrompt: TextPrompts in text_prompts, |prompt| Some(&prompt.id);
+    TerminalProvider: TerminalProviders in terminal_providers, |provider| Some(&provider.id);
 }

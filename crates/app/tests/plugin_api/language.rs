@@ -1,4 +1,4 @@
-//! A built-in plugin for a small language server: the example of `docs/plans/stage-2/api-guide.md` and
+//! A built-in plugin for a small language server: an example of `crates/plugin_api/GUIDE.md` and
 //! the plugin of the scenarios in `contract.rs`. A test checks that the code in the guide is the code here.
 //!
 //! Like a crate in `crates/builtin` it sees nothing but the plugin API (AR-3).
@@ -82,7 +82,7 @@ pub fn plugin(host: Host) -> Plugin {
             id: "mini".into(),
             name_key: "plugin.name".into(),
             version: env!("CARGO_PKG_VERSION").into(),
-            api_version: "0.2.0".into(),
+            api_version: "0.3.0".into(),
             contributions: contributions(),
             strings: vec![StringResource {
                 locale: "en".into(),
@@ -176,6 +176,7 @@ fn contributions() -> Vec<Contribution> {
             toggle_command: TOGGLE_USAGES.into(),
             content: ContentKind::Tree,
             open_at_start: false,
+            actions: Vec::new(),
         }
         .into(),
         MenuItem {
@@ -256,6 +257,7 @@ impl Mini {
             tooltip: None,
             level,
             command: None,
+            icon: None,
         };
         self.host.status_bar.update(STATUS.into(), Some(status))
     }
@@ -507,6 +509,8 @@ impl Mini {
             arguments: vec!["--stdio".into()],
             directory: None,
             environment: Vec::new(),
+            argv0: None,
+            terminal: None,
         };
         let server = self.host.processes.start(SERVER.into(), command).await?;
         self.send(server, "hello")?;

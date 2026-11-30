@@ -33,7 +33,11 @@ interface keymap {
     /// - `editor-language`: the language of the document in the editor tab, see `documents`:
     ///   `editor-language == typescript`;
     /// - `tool-window`: a tool window, the value is its id: `tool-window == project-tree.project`;
-    /// - `tool-window-content`: what is in the tool window: `tree`, `list` or `text`.
+    /// - `tool-window-content`: what is in the tool window: `tree`, `list`, `text` or `native`;
+    /// - `view`: a tab of a native view, the value is the id of the `editor-view`: `view == git.diff`.
+    ///
+    /// A tool window that a built-in plugin draws may name one more, which holds while it has the focus
+    /// (`tool-windows.native-content.key-context`): the terminal names `terminal`.
     ///
     /// A binding without a condition, or with one that holds in a palette too, such as `!editor`,
     /// takes its keys from the palette: Enter, Escape, the arrows, letters. Add `main-window` to

@@ -20,7 +20,9 @@ use crate::{
     api::{
         BoxFuture,
         errors::ApiError,
-        processes::{Process, ProcessCommand, ProcessOutput, Processes},
+        processes::{
+            ForegroundGroup, Process, ProcessCommand, ProcessOutput, Processes, TerminalSize,
+        },
     },
     error::ErrorCode,
     id::ContributionId,
@@ -84,7 +86,9 @@ struct Plan {
     program: Program,
     arguments: Vec<String>,
     directory: PathBuf,
-    environment: Vec<(String, String)>,
+    /// Set or, without a value, removed, in this order.
+    environment: Vec<(String, Option<String>)>,
+    argv0: Option<String>,
 }
 
 enum Program {
@@ -175,8 +179,19 @@ impl Inner {
             arguments,
             directory,
             environment,
+            argv0,
+            terminal,
         } = command;
         let place = format!("process {process}, program {program}");
+        if terminal.is_some() {
+            // The pseudoterminal comes with step 9 of stage 3 (docs/decisions/0051).
+            return Err(ErrorCode::HostNotConnected.error(
+                format!("service processes, {place}"),
+                "this build of the application has no pseudoterminals",
+                "a build that has them",
+                "use a newer version of the application",
+            ));
+        }
         let entry = self.registry.find::<Process>(process).ok_or_else(|| {
             ErrorCode::ProcessesUnknown.error(
                 place.clone(),
@@ -217,6 +232,7 @@ impl Inner {
             arguments,
             directory,
             environment: environment.collect(),
+            argv0,
         })
     }
 
@@ -246,13 +262,14 @@ impl Inner {
             }
             Program::Name(name) => name,
         };
+        // The last change of `PATH` decides; a removed one has no directories.
         let path = plan
             .environment
             .iter()
             .rev()
             .find(|(name, _)| name == "PATH");
         let path = match path {
-            Some((_, value)) => Some(OsString::from(value)),
+            Some((_, value)) => value.as_ref().map(OsString::from),
             None => env::var_os("PATH"),
         };
         let found = path.and_then(|path| find_in_path(name, &path));
@@ -413,6 +430,29 @@ impl Processes for SystemProcesses {
             Err(Missing::Ended) => Ok(()),
             Err(missing) => Err(missing.not_running(process)),
         }
+    }
+
+    fn resize(&self, process: u32, _size: TerminalSize) -> Result<(), ApiError> {
+        Err(self.not_a_terminal(process))
+    }
+
+    fn foreground(&self, process: u32) -> Result<Option<ForegroundGroup>, ApiError> {
+        Err(self.not_a_terminal(process))
+    }
+}
+
+impl SystemProcesses {
+    /// No process has a pseudoterminal before step 9 of stage 3: `start` refuses one.
+    fn not_a_terminal(&self, process: u32) -> ApiError {
+        if let Err(missing) = self.inner.child(process) {
+            return missing.not_running(process);
+        }
+        ErrorCode::ProcessesNotATerminal.error(
+            format!("process {process}"),
+            "the process has no pseudoterminal",
+            "a process that was started with a `terminal`",
+            "start the program with a `terminal` to resize it or to ask what runs in it",
+        )
     }
 }
 

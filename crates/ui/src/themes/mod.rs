@@ -2,6 +2,7 @@
 //! of gpui-kit is what the windows draw with.
 
 mod apply;
+mod roles;
 
 use std::rc::Rc;
 
@@ -16,6 +17,8 @@ use webcyclone_core::{
 };
 
 use crate::alive::Alive;
+
+pub use roles::{TerminalColors, ThemeRoles, VcsColors};
 
 /// Key of the setting: the id of the current theme, empty for the standard look.
 pub const THEME_SETTING: &str = "ui.theme";

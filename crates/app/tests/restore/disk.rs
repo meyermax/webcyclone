@@ -403,6 +403,8 @@ fn rel3_sec2_a_project_of_the_set_that_is_not_trusted_runs_nothing(cx: &mut Test
         arguments: Vec::new(),
         directory: None,
         environment: Vec::new(),
+        argv0: None,
+        terminal: None,
     };
     let started = wait(in_b.processes.start(PROCESS.into(), program.clone()));
     let refused = started.map(drop).expect_err("not trusted");

@@ -51,7 +51,43 @@ fn roles() -> impl Iterator<Item = ColorRole> {
             Error => Warning,
             Warning => Success,
             Success => Info,
-            Info => return None,
+            Info => MutedBackground,
+            MutedBackground => VcsAdded,
+            VcsAdded => VcsModified,
+            VcsModified => VcsDeleted,
+            VcsDeleted => VcsRenamed,
+            VcsRenamed => VcsUntracked,
+            VcsUntracked => VcsIgnored,
+            VcsIgnored => VcsConflicted,
+            VcsConflicted => Graph1,
+            Graph1 => Graph2,
+            Graph2 => Graph3,
+            Graph3 => Graph4,
+            Graph4 => Graph5,
+            Graph5 => Graph6,
+            Graph6 => Graph7,
+            Graph7 => Graph8,
+            Graph8 => TerminalForeground,
+            TerminalForeground => TerminalBackground,
+            TerminalBackground => TerminalCursor,
+            TerminalCursor => TerminalSelection,
+            TerminalSelection => AnsiBlack,
+            AnsiBlack => AnsiRed,
+            AnsiRed => AnsiGreen,
+            AnsiGreen => AnsiYellow,
+            AnsiYellow => AnsiBlue,
+            AnsiBlue => AnsiMagenta,
+            AnsiMagenta => AnsiCyan,
+            AnsiCyan => AnsiWhite,
+            AnsiWhite => AnsiBrightBlack,
+            AnsiBrightBlack => AnsiBrightRed,
+            AnsiBrightRed => AnsiBrightGreen,
+            AnsiBrightGreen => AnsiBrightYellow,
+            AnsiBrightYellow => AnsiBrightBlue,
+            AnsiBrightBlue => AnsiBrightMagenta,
+            AnsiBrightMagenta => AnsiBrightCyan,
+            AnsiBrightCyan => AnsiBrightWhite,
+            AnsiBrightWhite => return None,
         })
     })
 }
@@ -111,7 +147,7 @@ fn ui5_there_is_a_light_and_a_dark_theme(cx: &mut TestAppContext) {
 fn ui5_a_theme_has_one_opaque_color_for_each_role(cx: &mut TestAppContext) {
     let registry = application(Path::new("/work"), cx).registry;
     let roles: Vec<_> = roles().collect();
-    assert_eq!(roles.len(), 27);
+    assert_eq!(roles.len(), 63);
     for id in THEMES {
         let theme = theme(&registry, id);
         let mut set: Vec<_> = theme.colors.iter().map(|color| color.role).collect();
@@ -150,6 +186,18 @@ fn ui5_text_stands_out_from_what_is_behind_it(cx: &mut TestAppContext) {
     let places = [Background, PanelBackground, PopupBackground];
     let bars = [TitleBarBackground, StatusBarBackground, TabBarBackground];
     let rows = [RowHoverBackground, RowSelectedBackground];
+    let vcs = [
+        VcsAdded,
+        VcsModified,
+        VcsDeleted,
+        VcsRenamed,
+        VcsUntracked,
+        VcsIgnored,
+        VcsConflicted,
+    ];
+    let graph = [
+        Graph1, Graph2, Graph3, Graph4, Graph5, Graph6, Graph7, Graph8,
+    ];
     let on = |roles: &[ColorRole], behind: &[&[ColorRole]], ratio: f64| {
         let behind = behind.concat();
         let pairs = roles.iter().flat_map(|role| {
@@ -168,13 +216,65 @@ fn ui5_text_stands_out_from_what_is_behind_it(cx: &mut TestAppContext) {
         on(&[Link], &[&places], TEXT),
         on(&[Error, Warning, Success, Info], &[&places, &bars], TEXT),
         on(&[Accent, FocusBorder, Caret], &[&places], NOT_TEXT),
+        // The folded lines of a difference.
+        on(&[Foreground, MutedForeground], &[&[MutedBackground]], TEXT),
+        // The names of files in the tree and on the tabs (GIT-1).
+        on(
+            &vcs,
+            &[
+                &[PanelBackground, TabBarBackground, TabActiveBackground],
+                &rows,
+            ],
+            TEXT,
+        ),
+        // The lines of the graph of the log in the window Git (GIT-6).
+        on(&graph, &[&[PanelBackground], &rows], NOT_TEXT),
+        // The terminal (RUN-1).
+        on(
+            &[TerminalForeground],
+            &[&[TerminalBackground, TerminalSelection]],
+            TEXT,
+        ),
+        on(&[TerminalCursor], &[&[TerminalBackground]], NOT_TEXT),
     ];
+    // Text of programs in the terminal. In a light theme white stands for the background, in a dark one
+    // black: a program that prints in them is unreadable in every terminal of the kind. Bright black is
+    // what programs dim.
+    let ansi_text = |appearance| {
+        let mut text = vec![
+            AnsiRed,
+            AnsiGreen,
+            AnsiYellow,
+            AnsiBlue,
+            AnsiMagenta,
+            AnsiCyan,
+            AnsiBrightRed,
+            AnsiBrightGreen,
+            AnsiBrightYellow,
+            AnsiBrightBlue,
+            AnsiBrightMagenta,
+            AnsiBrightCyan,
+        ];
+        text.extend(match appearance {
+            Appearance::Light => [AnsiBlack],
+            Appearance::Dark => [AnsiWhite],
+        });
+        if appearance == Appearance::Dark {
+            text.push(AnsiBrightWhite);
+        }
+        let mut pairs = on(&text, &[&[TerminalBackground]], TEXT);
+        pairs.extend(on(&[AnsiBrightBlack], &[&[TerminalBackground]], NOT_TEXT));
+        pairs
+    };
 
     let registry = application(Path::new("/work"), cx).registry;
     let mut problems = Vec::new();
     for id in THEMES {
-        let colors = colors(&theme(&registry, id));
-        for (front, behind, required) in pairs.concat() {
+        let theme = theme(&registry, id);
+        let colors = colors(&theme);
+        let mut pairs = pairs.concat();
+        pairs.extend(ansi_text(theme.appearance));
+        for (front, behind, required) in pairs {
             let ratio = contrast(&colors[&front], &colors[&behind]);
             if ratio < required {
                 problems.push(format!(

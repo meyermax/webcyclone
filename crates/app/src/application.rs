@@ -13,8 +13,9 @@ use gpui_kit::{AnyWindowHandle, App, AppContext as _, Entity, QuitMode, Result, 
 use rust_i18n::t;
 use webcyclone_core::{
     Calls, CoreServices, Curl, ErrorCode, Fetch, KeymapStore, LocalProject, NetworkDownloads,
-    Paths, ProjectPaths, ProjectTrust, ProjectWatcher, Registry, Runtime, SettingsFiles,
-    SettingsSeverity, SettingsStore, SystemProcesses, TrustLevel, TrustedProjects, WATCH_INTERVAL,
+    NotConnected, Paths, ProjectPaths, ProjectTrust, ProjectWatcher, Registry, Runtime,
+    SettingsFiles, SettingsSeverity, SettingsStore, SystemProcesses, SystemService, TrustLevel,
+    TrustedProjects, WATCH_INTERVAL,
     api::{Host, downloads::Downloads, errors::ApiError},
     current_platform,
     documents::DocumentService,
@@ -435,6 +436,14 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
         documents: Arc::new(documents.clone()),
         processes: Arc::new(processes.clone()),
         downloads: downloads.clone(),
+        system: Arc::new(SystemService::new(project_paths.clone())),
+        // The core sides of these come with the steps of stage 3 that need them (docs/decisions/0051,
+        // `crates/plugin_api/GUIDE.md`): each replaces one line.
+        native_views: Arc::new(NotConnected),
+        vcs: Arc::new(NotConnected),
+        pick_lists: Arc::new(NotConnected),
+        dialogs: Arc::new(NotConnected),
+        terminals: Arc::new(NotConnected),
     };
     // Search Everywhere and Find in Files ask the sources and show the texts (docs/decisions/0028).
     let search = SearchServices {

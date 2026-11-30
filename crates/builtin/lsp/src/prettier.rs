@@ -53,16 +53,12 @@ impl Lsp {
             Ok(SettingValue::Text(node)) if !node.trim().is_empty() => node,
             _ => "node".to_owned(),
         };
-        let command = ProcessCommand {
-            program: node,
-            arguments: vec![
-                absolute(&format!("node_modules/prettier/{program}")),
-                "--stdin-filepath".into(),
-                absolute(&document.path),
-            ],
-            directory: None,
-            environment: Vec::new(),
-        };
+        let arguments = [
+            absolute(&format!("node_modules/prettier/{program}")),
+            "--stdin-filepath".into(),
+            absolute(&document.path),
+        ];
+        let command = ProcessCommand::new(node, arguments);
         let processes = &self.host.processes;
         let process = processes.start(PRETTIER_PROCESS.into(), command).await?;
         processes.write(process, text.clone().into_bytes())?;

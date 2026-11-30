@@ -211,6 +211,7 @@ fn contributions() -> Vec<Contribution> {
             toggle_command: toggle.into(),
             content: ContentKind::Tree,
             open_at_start: false,
+            actions: Vec::new(),
         }
         .into()
     };

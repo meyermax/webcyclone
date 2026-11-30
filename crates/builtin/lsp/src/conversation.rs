@@ -119,12 +119,7 @@ impl Lsp {
                 .to_owned(),
             path: root,
         };
-        let command = ProcessCommand {
-            program: program.path.clone(),
-            arguments: vec!["--lsp".into(), "--stdio".into()],
-            directory: None,
-            environment: Vec::new(),
-        };
+        let command = ProcessCommand::new(program.path.clone(), ["--lsp", "--stdio"]);
         let process = match self.host.processes.start(SERVER.into(), command).await {
             Ok(process) => process,
             Err(error) => {

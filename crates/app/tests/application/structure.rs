@@ -292,7 +292,7 @@ impl Running {
                 id: "symbols".into(),
                 name_key: "title".into(),
                 version: "0.1.0".into(),
-                api_version: "0.2.0".into(),
+                api_version: "0.3.0".into(),
                 strings: vec![StringResource {
                     locale: "en".into(),
                     toml: "title = \"Symbols\"\n".into(),

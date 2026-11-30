@@ -38,7 +38,9 @@
 /// - Handlers do not block their threads. The ones of a plugin may take two threads at the same time,
 ///   or one on a machine with one or two processors; a handler that waits at an `await` takes none.
 ///   A call whose handler cannot be started within 5 s ends with an error without being started, and
-///   while the handler of an event does not return, so do the events after it.
+///   while the handler of an event does not return, so do the events after it. A built-in plugin does
+///   work that blocks, such as a library that reads a repository, on threads of its own and waits for it at
+///   an `await`; the conditions are in the guide, `crates/plugin_api/GUIDE.md`.
 /// - After a plugin is removed none of its handlers is started: calls that have not begun end with an
 ///   error.
 /// - Permissions (PL-14) are checked where a call of a third-party plugin enters the host, before
@@ -46,7 +48,7 @@
 ///
 /// Versions follow semver (PL-4). Before 1.0 a minor version may break the contract; what changed and
 /// how to migrate is in `crates/plugin_api/CHANGELOG.md`.
-package webcyclone:plugin@0.2.0;
+package webcyclone:plugin@0.3.0;
 
 /// What a plugin calls (imports) and what it implements (exports).
 world plugin {
@@ -68,6 +70,12 @@ world plugin {
   import background;
   import processes;
   import downloads;
+  import native-views;
+  import vcs;
+  import pick-lists;
+  import dialogs;
+  import terminals;
+  import system;
 
   export command-handler;
   export settings-handler;
@@ -77,4 +85,7 @@ world plugin {
   export language-handler;
   export search-handler;
   export background-handler;
+  export vcs-handler;
+  export pick-list-handler;
+  export terminal-handler;
 }
