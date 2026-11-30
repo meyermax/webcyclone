@@ -365,7 +365,8 @@ fn ar4_show_diff_does_not_wait_for_git(cx: &mut TestAppContext) {
     let profile = repository(&git);
     let root = profile.project().to_owned();
     let filter = root.join(".git/slow-filter");
-    std::fs::write(&filter, "#!/bin/sh\nsleep 2\ncat\n").unwrap();
+    // Without the standard error of the test: a filter that ends after the test is no leak of it.
+    std::fs::write(&filter, "#!/bin/sh\nexec 2>/dev/null\nsleep 2\ncat\n").unwrap();
     let mut permissions = std::fs::metadata(&filter).unwrap().permissions();
     std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o755);
     std::fs::set_permissions(&filter, permissions).unwrap();

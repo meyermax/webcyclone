@@ -191,13 +191,23 @@ fn open<'a>(
     key: &DiffKey,
     cx: &'a mut TestAppContext,
 ) -> (NativeView, Entity<DiffView>, &'a mut VisualTestContext) {
+    open_with(source, key, host(), cx)
+}
+
+/// The same with a host of views that the test keeps: it writes down the commands that the view runs.
+fn open_with<'a>(
+    source: Arc<Fake>,
+    key: &DiffKey,
+    host: Rc<TestViewHost>,
+    cx: &'a mut TestAppContext,
+) -> (NativeView, Entity<DiffView>, &'a mut VisualTestContext) {
     cx.update(gpui_kit::init);
     let mut views = NativeViews::new();
     add_with(&mut views, source);
     let factory = views.factory(DIFF).unwrap().clone();
     let made = Rc::new(RefCell::new(None));
     let keep = made.clone();
-    let host: Rc<dyn ViewHost> = host();
+    let host: Rc<dyn ViewHost> = host;
     let key = key.encode();
     let (_, window) = cx.add_window_view(|window, cx| {
         let view = factory(&key, &host, window, cx);
@@ -291,6 +301,28 @@ fn git3_the_commands_of_the_tab(cx: &mut TestAppContext) {
         text: "5\n".into(),
     };
     assert_eq!(reverts, [(PATH.to_owned(), Some(3), expected)]);
+}
+
+/// GIT-3, UI-4: every group of the working file has its revert marker in the lane of the markers; a click on
+/// one makes its group the current one and runs Revert Difference as a command of the registry, as Find
+/// Action does.
+#[gpui_kit::test]
+fn git3_ui4_the_marker_of_a_group_reverts_it_through_the_registry(cx: &mut TestAppContext) {
+    let source = Fake::new("1\n2\n3\n4\n5\n6\n", "1\nTWO\n3\n4\n5\nSIX\n");
+    let host = host();
+    let (_, diff, window) = open_with(source.clone(), &DiffKey::working(PATH), host.clone(), cx);
+    window.run_until_parked();
+    window.update(|window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window.try_find(("diff-group", 0usize)).is_some(),
+            "the marker of the first group"
+        );
+        window.click(("diff-group", 1usize), cx);
+    });
+    window.run_until_parked();
+    assert_eq!(host.take_ran(), [REVERT_DIFFERENCE]);
+    window.update(|_, cx| assert_eq!(diff.read(cx).current(), Some(1)));
 }
 
 /// GIT-3: a difference of two revisions has nothing to revert, and a tab of the commit (step 6) neither.
