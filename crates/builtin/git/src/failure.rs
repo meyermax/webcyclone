@@ -185,6 +185,11 @@ impl Failure {
         }
     }
 
+    /// A write or the network in a project that is not trusted (SEC-2).
+    pub(crate) fn untrusted() -> Self {
+        Self::new(Reason::Untrusted, "")
+    }
+
     pub(crate) fn new(reason: Reason, text: impl Into<String>) -> Self {
         Self {
             reason,
@@ -288,6 +293,13 @@ fn reason(subcommand: &str, stdout: &str, stderr: &str) -> Reason {
             || line.starts_with("nothing added to commit")
     }) {
         return Reason::NothingToCommit;
+    }
+    // A repository of the remote that may not be written, such as a directory without the rights: before the
+    // refused reference, which says only `unpacker error`.
+    if has("unable to create temporary object directory")
+        || has("insufficient permission for adding an object")
+    {
+        return Reason::NoAccess;
     }
     if let Some(reason) = refused_push(stdout, stderr) {
         return reason;

@@ -3,6 +3,9 @@
 
 mod after_quit;
 mod benchmark;
+// Needs the crate of the built-in plugin git: not in a build without it (AR-1).
+#[cfg(feature = "builtin-git")]
+mod branches;
 #[cfg(feature = "builtin-git")]
 mod diff;
 mod documents;
@@ -16,6 +19,7 @@ mod keymap;
 mod menu;
 mod native_views;
 mod navigation;
+mod pick_lists;
 mod project_switcher;
 mod project_windows;
 mod projects;
@@ -36,3 +40,8 @@ mod vcs;
 // The sample of a built-in plugin with native views: next to the other samples of the plugin API.
 #[path = "../plugin_api/pad/mod.rs"]
 mod pad;
+
+// The samples of the contract 0.3.0: the list of branches and the prompt of `minigit` (GIT-4).
+#[path = "../plugin_api/stage3.rs"]
+#[allow(dead_code)]
+mod stage3;

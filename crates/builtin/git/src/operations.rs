@@ -1,0 +1,725 @@
+//! What the user asks git to do with the branches and the remotes (GIT-4, GIT-5): create, check out, delete,
+//! merge, rebase, fetch, pull, push. Step 7 of stage 3, docs/decisions/0057.
+//!
+//! A command only checks what it can at once and puts the operation into a queue; the background task
+//! `git.operations` runs them one after another through the queue of the runs of `git` ([`crate::run`]), so a
+//! hook or a network that takes a minute does not end in the limit of a command, which would kill `git` in the
+//! middle (`call.timeout` drops the run). While one runs, the status item `git.operation` says what runs, busy,
+//! with the progress of the network; a fetch, a pull and a push are cancelled by pressing it, or by the action
+//! Cancel Git Operation: the run is dropped, and the core ends `git` with its group (`ssh`, the hooks). A local
+//! operation is not cancelled: stopped in the middle, it would leave the files half-changed.
+//!
+//! What came of it is told with a notification of its own: what was done, or why not, in the words of the
+//! resources with the words of `git` under them (QA-4); a conflict says how to go on in a terminal until the
+//! commands to continue and to abort come (step 8). Then the plugin reads the state of the repository again:
+//! the status item of the branch follows it.
+
+use std::{
+    collections::VecDeque,
+    future::Future,
+    pin::pin,
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
+    task::{Poll, Waker},
+};
+
+use webcyclone_plugin_api::{
+    status_bar::{Status, StatusLevel},
+    texts::{Message, MessageArgument},
+};
+
+use crate::{
+    Git, Wanted,
+    actions::{CANCEL, OPERATION_ITEM},
+    branches::{self, LOCAL, REMOTE},
+    failure::{Failure, Reason},
+    progress::Progress,
+    report::{self, Pushed},
+    repository::{Head, Operation as InProgress},
+    run::{Access, GitRun, Output},
+    worker,
+};
+
+/// The background task that runs the operations.
+pub const TASK: &str = "git.operations";
+
+/// What the user asked for. Branches by their full names: `refs/heads/a`, `refs/remotes/origin/a`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Operation {
+    /// A new branch from `from` (or from HEAD), which becomes the current one.
+    Create {
+        name: String,
+        from: Option<String>,
+    },
+    /// A local branch, or a branch of a remote: then the local branch of its name, which is made from it
+    /// with it as the upstream when there is none.
+    Checkout {
+        branch: String,
+    },
+    Delete {
+        branch: String,
+    },
+    /// `branch` into the current one.
+    Merge {
+        branch: String,
+    },
+    /// The current branch onto `branch`.
+    Rebase {
+        branch: String,
+    },
+    Fetch,
+    /// Update Project: a merge or a rebase of the upstream, as the configuration of the user says.
+    Pull,
+    Push,
+}
+
+impl Operation {
+    /// The network ones may be cancelled; the ones that only change the files may not.
+    fn is_cancellable(&self) -> bool {
+        matches!(self, Self::Fetch | Self::Pull | Self::Push)
+    }
+
+    /// What the status item says while it runs.
+    fn message(&self) -> Message {
+        let with_branch = |key: &str, branch: &str| Message::new(key).with("branch", short(branch));
+        match self {
+            Self::Create { name, .. } => with_branch("progress.create", name),
+            Self::Checkout { branch } => with_branch("progress.checkout", branch),
+            Self::Delete { branch } => with_branch("progress.delete", branch),
+            Self::Merge { branch } => with_branch("progress.merge", branch),
+            Self::Rebase { branch } => with_branch("progress.rebase", branch),
+            Self::Fetch => Message::new("progress.fetch"),
+            Self::Pull => Message::new("progress.pull"),
+            Self::Push => Message::new("progress.push"),
+        }
+    }
+
+    /// The same with the progress of `git`: `Push: Writing objects 45%`.
+    fn with_progress(&self, progress: &Progress) -> Option<Message> {
+        let key = match self {
+            Self::Fetch => "progress.fetch-phase",
+            Self::Pull => "progress.pull-phase",
+            Self::Push => "progress.push-phase",
+            _ => return None,
+        };
+        let done = match (progress.percent, progress.total) {
+            (Some(percent), _) => format!("{percent}%"),
+            (None, Some(total)) => format!("{}/{total}", progress.count),
+            (None, None) => progress.count.to_string(),
+        };
+        Some(
+            Message::new(key)
+                .with("phase", progress.phase.clone())
+                .with("done", done),
+        )
+    }
+}
+
+/// `main` of `refs/heads/main`, `origin/main` of `refs/remotes/origin/main`.
+pub fn short(branch: &str) -> &str {
+    branch
+        .strip_prefix(LOCAL)
+        .or_else(|| branch.strip_prefix(REMOTE))
+        .unwrap_or(branch)
+}
+
+/// The queue of the operations and the one that runs.
+#[derive(Default)]
+pub(crate) struct Operations {
+    state: Mutex<State>,
+}
+
+#[derive(Default)]
+struct State {
+    waiting: VecDeque<Operation>,
+    /// The task runs or is about to.
+    is_working: bool,
+    /// The cancel of the one that runs, if it may be cancelled.
+    running: Option<Running>,
+}
+
+struct Running {
+    cancellable: bool,
+    cancel: Arc<Cancel>,
+}
+
+/// What [`Operations::cancel`] found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Cancelled {
+    Done,
+    NothingRuns,
+    NotCancellable,
+}
+
+impl Operations {
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Puts an operation in the queue; `true` when the task has to be started.
+    pub(crate) fn queue_up(&self, operation: Operation) -> bool {
+        let mut state = self.state();
+        state.waiting.push_back(operation);
+        !std::mem::replace(&mut state.is_working, true)
+    }
+
+    /// The task could not be started: nothing runs the queue.
+    pub(crate) fn not_started(&self) {
+        let mut state = self.state();
+        state.waiting.clear();
+        state.is_working = false;
+    }
+
+    pub(crate) fn cancel(&self) -> Cancelled {
+        let state = self.state();
+        match &state.running {
+            None => Cancelled::NothingRuns,
+            Some(running) if !running.cancellable => Cancelled::NotCancellable,
+            Some(running) => {
+                running.cancel.set();
+                Cancelled::Done
+            }
+        }
+    }
+
+    /// Whether an operation runs or waits: for the tests.
+    pub(crate) fn is_busy(&self) -> bool {
+        let state = self.state();
+        state.is_working || !state.waiting.is_empty()
+    }
+
+    fn next(&self) -> Option<(Operation, Arc<Cancel>)> {
+        let mut state = self.state();
+        let Some(operation) = state.waiting.pop_front() else {
+            state.is_working = false;
+            state.running = None;
+            return None;
+        };
+        let cancel = Arc::new(Cancel::default());
+        state.running = Some(Running {
+            cancellable: operation.is_cancellable(),
+            cancel: cancel.clone(),
+        });
+        Some((operation, cancel))
+    }
+}
+
+/// Set once to cancel the operation that runs; its future wakes whoever waits.
+#[derive(Default)]
+pub(crate) struct Cancel {
+    is_set: AtomicBool,
+    waker: Mutex<Option<Waker>>,
+}
+
+impl Cancel {
+    fn set(&self) {
+        self.is_set.store(true, Ordering::SeqCst);
+        let waker = self
+            .waker
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(waker) = waker {
+            waker.wake();
+        }
+    }
+
+    /// `work`, unless the operation is cancelled first: then `None`, and `work` is dropped.
+    async fn unless<T>(&self, work: impl Future<Output = T>) -> Option<T> {
+        let mut work = pin!(work);
+        std::future::poll_fn(|cx| {
+            if let Poll::Ready(done) = work.as_mut().poll(cx) {
+                return Poll::Ready(Some(done));
+            }
+            *self.waker.lock().unwrap_or_else(PoisonError::into_inner) = Some(cx.waker().clone());
+            match self.is_set.load(Ordering::SeqCst) {
+                true => Poll::Ready(None),
+                false => Poll::Pending,
+            }
+        })
+        .await
+    }
+}
+
+/// What came of an operation: a notification of the plugin and its arguments.
+pub(crate) struct Told {
+    pub(crate) notification: &'static str,
+    pub(crate) arguments: Vec<MessageArgument>,
+}
+
+impl Told {
+    fn new(notification: &'static str) -> Self {
+        Self {
+            notification,
+            arguments: Vec::new(),
+        }
+    }
+
+    fn with(mut self, name: &str, value: impl Into<String>) -> Self {
+        self.arguments.push(MessageArgument {
+            name: name.into(),
+            value: value.into(),
+        });
+        self
+    }
+}
+
+impl Git {
+    /// Puts an operation into the queue, and starts the task that runs them when it does not run.
+    pub(crate) fn enqueue(
+        &self,
+        operation: Operation,
+    ) -> Result<(), webcyclone_plugin_api::errors::ApiError> {
+        if !self.branching.operations.queue_up(operation) {
+            return Ok(());
+        }
+        self.host.background.start(TASK.into()).inspect_err(|_| {
+            self.branching.operations.not_started();
+        })
+    }
+
+    /// The task: runs the operations until there are none.
+    pub(crate) async fn run_operations(&self) {
+        while let Some((operation, cancel)) = self.branching.operations.next() {
+            self.show_progress(&operation, operation.message());
+            let told = match cancel.unless(self.operate(&operation)).await {
+                Some(told) => told,
+                // Dropped: the core ended `git` with its group.
+                None => Some(Told::new("git.cancelled")),
+            };
+            self.hide_progress();
+            if let Some(told) = told {
+                self.tell(told);
+            }
+            // The branch, the upstream, what is in progress, the statuses: as they are now, also without the
+            // watcher of the disk.
+            let _ = self.want(Wanted::SNAPSHOT.with(Wanted::STATUSES));
+        }
+    }
+
+    fn show_progress(&self, operation: &Operation, text: Message) {
+        let cancellable = operation.is_cancellable();
+        let status = Status {
+            text,
+            tooltip: cancellable.then(|| Message::new("progress.cancel-tooltip")),
+            level: StatusLevel::Busy,
+            command: cancellable.then(|| CANCEL.to_owned()),
+            icon: None,
+        };
+        let _ = self
+            .host
+            .status_bar
+            .update(OPERATION_ITEM.into(), Some(status));
+    }
+
+    fn hide_progress(&self) {
+        let _ = self.host.status_bar.update(OPERATION_ITEM.into(), None);
+    }
+
+    pub(crate) fn tell(&self, told: Told) {
+        let _ = self
+            .host
+            .notifications
+            .show(told.notification.into(), told.arguments);
+    }
+
+    /// Runs `git` for the operation; `None` when there is nothing to tell.
+    async fn run_git(
+        &self,
+        operation: &Operation,
+        access: Access,
+        arguments: Vec<String>,
+    ) -> Result<Output, Failure> {
+        let Some(target) = self.target() else {
+            return Err(Failure {
+                reason: Reason::Other,
+                text: "the project is not in a repository any more".into(),
+                code: None,
+            });
+        };
+        let mut shown: Option<(String, Option<u8>)> = None;
+        let mut progress = |record: Progress| {
+            let now = (record.phase.clone(), record.percent);
+            if shown.as_ref() == Some(&now) {
+                return;
+            }
+            shown = Some(now);
+            if let Some(text) = operation.with_progress(&record) {
+                self.show_progress(operation, text);
+            }
+        };
+        let run = GitRun::new(access, arguments);
+        self.queue
+            .run_with_progress(&target, run, &mut progress)
+            .await
+    }
+
+    async fn operate(&self, operation: &Operation) -> Option<Told> {
+        // SEC-2: before anything else, as the queue would say it at the first run.
+        if !self.host.project.is_trusted() {
+            return Some(self.failed(&Failure::untrusted(), operation));
+        }
+        let before = self.snapshot();
+        let current = match before.as_ref().map(|snapshot| &snapshot.head) {
+            Some(Head::Branch { name, .. } | Head::Unborn { name }) => Some(name.clone()),
+            _ => None,
+        };
+        let strings = |items: &[&str]| -> Vec<String> {
+            items.iter().map(|item| (*item).to_owned()).collect()
+        };
+        match operation {
+            Operation::Create { name, from } => {
+                let mut arguments = strings(&["switch", "-c", name]);
+                arguments.extend(from.as_deref().map(|from| short(from).to_owned()));
+                let ran = self.run_git(operation, Access::Write, arguments).await;
+                ran.err().map(|failure| self.failed(&failure, operation))
+            }
+            Operation::Checkout { branch } => {
+                let arguments = match self.checkout_arguments(branch).await {
+                    Ok(arguments) => arguments,
+                    Err(told) => return Some(told),
+                };
+                let ran = self.run_git(operation, Access::Write, arguments).await;
+                ran.err().map(|failure| self.failed(&failure, operation))
+            }
+            Operation::Delete { branch } => {
+                let arguments = strings(&["branch", "-d", short(branch)]);
+                match self.run_git(operation, Access::Write, arguments).await {
+                    Ok(_) => Some(Told::new("git.deleted").with("branch", short(branch))),
+                    Err(failure) => Some(self.failed(&failure, operation)),
+                }
+            }
+            Operation::Merge { branch } => {
+                let arguments = strings(&["merge", "--no-edit", short(branch)]);
+                let current = current.unwrap_or_else(|| "HEAD".into());
+                match self.run_git(operation, Access::Write, arguments).await {
+                    Ok(output) => {
+                        let id = match is_up_to_date(&output) {
+                            true => "git.merge-up-to-date",
+                            false => "git.merged",
+                        };
+                        Some(
+                            Told::new(id)
+                                .with("branch", short(branch))
+                                .with("current", current),
+                        )
+                    }
+                    Err(failure) => Some(self.failed(&failure, operation)),
+                }
+            }
+            Operation::Rebase { branch } => {
+                let arguments = strings(&["rebase", short(branch)]);
+                let current = current.unwrap_or_else(|| "HEAD".into());
+                match self.run_git(operation, Access::Write, arguments).await {
+                    Ok(_) => Some(
+                        Told::new("git.rebased")
+                            .with("branch", short(branch))
+                            .with("current", current),
+                    ),
+                    Err(failure) => Some(self.failed(&failure, operation)),
+                }
+            }
+            Operation::Fetch => self.fetch(operation).await,
+            Operation::Pull => self.pull(operation, before.as_ref()).await,
+            Operation::Push => self.push(operation, current).await,
+        }
+    }
+
+    /// A local branch is checked out; a branch of a remote as the local branch of its name, which is made
+    /// with the remote one as its upstream when there is none.
+    async fn checkout_arguments(&self, branch: &str) -> Result<Vec<String>, Told> {
+        if let Some(local) = branch.strip_prefix(LOCAL) {
+            return Ok(vec!["switch".into(), local.into()]);
+        }
+        let branches = self
+            .read_branches()
+            .await
+            .map_err(|failure| self.failed(&failure, &Operation::Fetch))?;
+        let short_name = short(branch);
+        let Some(remote) = branches.remote(short_name) else {
+            return Ok(vec!["switch".into(), short_name.into()]);
+        };
+        match branches.local(&remote.branch) {
+            Some(local) => Ok(vec!["switch".into(), local.name.clone()]),
+            None => Ok(vec![
+                "switch".into(),
+                "-c".into(),
+                remote.branch.clone(),
+                "--track".into(),
+                remote.name.clone(),
+            ]),
+        }
+    }
+
+    async fn fetch(&self, operation: &Operation) -> Option<Told> {
+        let branches = match self.read_branches().await {
+            Ok(branches) => branches,
+            Err(failure) => return Some(self.failed(&failure, operation)),
+        };
+        if branches.remotes.is_empty() {
+            return Some(Told::new("git.no-remote"));
+        }
+        let arguments = ["fetch", "--all", "--prune", "--porcelain", "--progress"];
+        let arguments = arguments.map(str::to_owned).to_vec();
+        let output = match self.run_git(operation, Access::Network, arguments).await {
+            Ok(output) => output,
+            Err(failure) => return Some(self.failed(&failure, operation)),
+        };
+        let changes = report::fetch_changes(&String::from_utf8_lossy(&output.stdout));
+        let remotes = branches.remotes.join(", ");
+        Some(match changes {
+            0 => Told::new("git.fetch-up-to-date").with("remotes", remotes),
+            count => Told::new("git.fetched")
+                .with("remotes", remotes)
+                .with("count", count.to_string()),
+        })
+    }
+
+    async fn pull(
+        &self,
+        operation: &Operation,
+        before: Option<&crate::repository::Snapshot>,
+    ) -> Option<Told> {
+        let Some(before) = before else {
+            return Some(Told::new("git.no-repository-pull"));
+        };
+        let branch = match &before.head {
+            Head::Branch { name, .. } | Head::Unborn { name } => name.clone(),
+            Head::Detached { .. } => return Some(Told::new("git.detached")),
+        };
+        let Some(upstream) = &before.upstream else {
+            return Some(Told::new("git.no-upstream").with("branch", branch));
+        };
+        let arguments = ["pull", "--no-edit", "--progress"]
+            .map(str::to_owned)
+            .to_vec();
+        let ran = self.run_git(operation, Access::Network, arguments).await;
+        let after = self.read_snapshot_now().await;
+        match ran {
+            Ok(_) => {
+                let moved =
+                    after.as_ref().map(|after| after.head.commit()) != Some(before.head.commit());
+                let id = match moved {
+                    true => "git.pulled",
+                    false => "git.pull-up-to-date",
+                };
+                Some(Told::new(id).with("upstream", upstream.name.clone()))
+            }
+            Err(failure) => {
+                // A pull that stopped is a merge or a rebase that stopped, as the configuration says.
+                let rebasing = after
+                    .and_then(|after| after.operation)
+                    .is_some_and(|operation| operation == InProgress::Rebase);
+                let as_what = match rebasing {
+                    true => Operation::Rebase {
+                        branch: upstream.name.clone(),
+                    },
+                    false => Operation::Merge {
+                        branch: upstream.name.clone(),
+                    },
+                };
+                Some(self.failed(&failure, &as_what))
+            }
+        }
+    }
+
+    async fn push(&self, operation: &Operation, current: Option<String>) -> Option<Told> {
+        let Some(branch) = current else {
+            return Some(Told::new("git.detached"));
+        };
+        let reading = branch.clone();
+        let Some(opened) = self.state().repository.clone() else {
+            return Some(Told::new("git.no-repository-push"));
+        };
+        let target = self
+            .read
+            .run(move |_| branches::push_target(&opened.repository.to_thread_local(), &reading))
+            .await;
+        let target = match target {
+            Ok(Ok(Some(target))) => target,
+            Ok(Ok(None)) => return Some(Told::new("git.no-remote")),
+            Ok(Err(error)) => return Some(self.failed(&unreadable(error.0), operation)),
+            Err(worker::Gone) => {
+                return Some(self.failed(&unreadable("reading panicked".into()), operation));
+            }
+        };
+        let mut arguments = vec!["push".to_owned(), "--porcelain".into(), "--progress".into()];
+        if target.is_new {
+            arguments.push("-u".into());
+        }
+        arguments.push(target.remote.clone());
+        arguments.push(format!("{LOCAL}{branch}:{}", target.branch));
+        let output = match self.run_git(operation, Access::Network, arguments).await {
+            Ok(output) => output,
+            Err(failure) => return Some(self.failed(&failure, operation)),
+        };
+        let pushed = report::push_report(&String::from_utf8_lossy(&output.stdout));
+        let pushed = pushed
+            .into_iter()
+            .find(|(reference, _)| *reference == target.branch);
+        let told = |id: &'static str| {
+            Told::new(id)
+                .with("branch", branch.clone())
+                .with("upstream", target.shown.clone())
+        };
+        Some(match pushed.map(|(_, pushed)| pushed) {
+            Some(Pushed::Created) => told("git.pushed-new"),
+            Some(Pushed::UpToDate) => told("git.push-up-to-date"),
+            Some(Pushed::FastForward { old, new }) => {
+                let count = self.count_commits(old, new).await;
+                told("git.pushed").with(
+                    "count",
+                    count.map_or_else(|| "?".into(), |count| count.to_string()),
+                )
+            }
+            // Forced, deleted, or a line that was not found: git said it worked.
+            _ => told("git.pushed").with("count", "?"),
+        })
+    }
+
+    /// The commits of `new` that `old` does not have, read with `gix`: what a push sent.
+    async fn count_commits(&self, old: String, new: String) -> Option<u32> {
+        let opened = self.state().repository.clone()?;
+        let counted = self
+            .read
+            .run(move |_| {
+                let repository = opened.repository.to_thread_local();
+                let id = |name: &str| repository.rev_parse_single(name).ok().map(|id| id.detach());
+                let (old, new) = (id(&old)?, id(&new)?);
+                let counts = repository.ahead_behind_counts(new, old).ok()?;
+                u32::try_from(counts.ahead).ok()
+            })
+            .await;
+        counted.ok().flatten()
+    }
+
+    /// The branches now, read on the thread of the plugin.
+    pub(crate) async fn read_branches(&self) -> Result<branches::Branches, Failure> {
+        let Some(opened) = self.state().repository.clone() else {
+            return Err(unreadable("the project is not in a repository".into()));
+        };
+        let read = self
+            .read
+            .run(move |_| branches::read(&opened.repository.to_thread_local()))
+            .await;
+        match read {
+            Ok(Ok(branches)) => Ok(branches),
+            Ok(Err(error)) => Err(unreadable(error.0)),
+            Err(worker::Gone) => Err(unreadable("reading the branches panicked".into())),
+        }
+    }
+
+    /// The state of the repository as it is now, without waiting for the task that reads it.
+    async fn read_snapshot_now(&self) -> Option<crate::repository::Snapshot> {
+        let opened = self.state().repository.clone()?;
+        let read = self
+            .read
+            .run(move |_| crate::repository::snapshot(&opened.repository.to_thread_local()))
+            .await;
+        read.ok()?.ok()
+    }
+
+    /// The notification of a failure, with what the user can do about it.
+    pub(crate) fn failed(&self, failure: &Failure, operation: &Operation) -> Told {
+        let id = match (&failure.reason, operation) {
+            (Reason::Conflict { .. }, Operation::Rebase { .. }) => "git.failed.conflict-rebase",
+            (Reason::Conflict { .. }, _) => "git.failed.conflict-merge",
+            (Reason::Cancelled, _) => "git.cancelled",
+            (reason, _) => failure_notification(reason),
+        };
+        let mut told = Told::new(id);
+        told.arguments = failure.message().arguments;
+        told.with("git", failure.text.trim())
+    }
+}
+
+/// `Already up to date.` of a merge.
+fn is_up_to_date(output: &Output) -> bool {
+    String::from_utf8_lossy(&output.stdout).contains("Already up to date")
+}
+
+fn unreadable(text: String) -> Failure {
+    Failure {
+        reason: Reason::Other,
+        text,
+        code: None,
+    }
+}
+
+/// The notification of a reason; a conflict is told by what stopped (`Git::failed`).
+pub(crate) fn failure_notification(reason: &Reason) -> &'static str {
+    match reason {
+        Reason::NoGit => "git.failed.no-git",
+        Reason::TooOld { .. } => "git.failed.too-old",
+        Reason::Untrusted => "git.failed.untrusted",
+        Reason::Locked { .. } => "git.failed.locked",
+        Reason::HookRejected => "git.failed.hook-rejected",
+        Reason::Conflict { .. } => "git.failed.conflict-merge",
+        Reason::LocalChanges { .. } => "git.failed.local-changes",
+        Reason::UntrackedFiles { .. } => "git.failed.untracked-files",
+        Reason::Unmerged => "git.failed.unmerged",
+        Reason::UnstagedChanges => "git.failed.unstaged-changes",
+        Reason::NotFullyMerged { .. } => "git.failed.not-fully-merged",
+        Reason::BranchInWorktree { .. } => "git.failed.branch-in-worktree",
+        Reason::AlreadyExists => "git.failed.already-exists",
+        Reason::Diverged => "git.failed.diverged",
+        Reason::FetchFirst => "git.failed.fetch-first",
+        Reason::NonFastForward => "git.failed.non-fast-forward",
+        Reason::RemoteRejected => "git.failed.remote-rejected",
+        Reason::NoAccess => "git.failed.no-access",
+        Reason::RepositoryNotFound => "git.failed.repository-not-found",
+        Reason::Unreachable => "git.failed.unreachable",
+        Reason::UnknownPath => "git.failed.unknown-path",
+        Reason::Cancelled => "git.cancelled",
+        // With the words that say which; the ones of a commit are not of these operations.
+        Reason::CannotStart
+        | Reason::TooMuchOutput
+        | Reason::NothingToCommit
+        | Reason::EmptyMessage
+        | Reason::Other => "git.failed.other",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::task::Context;
+
+    use super::*;
+
+    /// GIT-5: a cancel ends what waits for the run of git, which is dropped; nothing else is cancelled.
+    #[test]
+    fn git5_a_cancel_drops_the_run() {
+        let operations = Operations::default();
+        assert_eq!(operations.cancel(), Cancelled::NothingRuns);
+        assert!(operations.queue_up(Operation::Checkout {
+            branch: "refs/heads/a".into()
+        }));
+        assert!(
+            !operations.queue_up(Operation::Push),
+            "the task runs already"
+        );
+        let (checkout, _) = operations.next().unwrap();
+        assert!(matches!(checkout, Operation::Checkout { .. }));
+        assert_eq!(operations.cancel(), Cancelled::NotCancellable);
+        let (push, cancel) = operations.next().unwrap();
+        assert_eq!(push, Operation::Push);
+        let mut context = Context::from_waker(Waker::noop());
+        let mut waiting = Box::pin(cancel.unless(std::future::pending::<()>()));
+        assert!(waiting.as_mut().poll(&mut context).is_pending());
+        assert_eq!(operations.cancel(), Cancelled::Done);
+        assert_eq!(waiting.as_mut().poll(&mut context), Poll::Ready(None));
+        assert!(operations.next().is_none());
+        assert!(!operations.is_busy());
+        assert_eq!(operations.cancel(), Cancelled::NothingRuns);
+    }
+
+    /// GIT-4: the names of the branches as the user reads them.
+    #[test]
+    fn git4_a_branch_is_shown_by_its_short_name() {
+        assert_eq!(short("refs/heads/feature/a"), "feature/a");
+        assert_eq!(short("refs/remotes/origin/main"), "origin/main");
+        assert_eq!(short("main"), "main");
+    }
+}

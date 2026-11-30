@@ -379,6 +379,8 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
     let (tool_windows, tool_window_requests) = webcyclone_ui::tool_windows(registry.clone());
     let (native_views, native_view_requests) =
         webcyclone_ui::native_views::native_views(registry.clone());
+    // The lists of choices and the prompts of the plugins (step 7 of stage 3, docs/decisions/0057).
+    let (pick_lists, pick_requests) = webcyclone_core::pick_lists(registry.clone());
 
     // Programs, downloads and the trust of the project (step 6 of stage 2, docs/decisions/0025).
     let paths_of_project = project.paths().clone();
@@ -460,8 +462,8 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
             watcher: vcs_watcher,
             rest: Arc::new(services.vcs.clone()),
         }),
-        pick_lists: Arc::new(NotConnected),
-        dialogs: Arc::new(NotConnected),
+        pick_lists: Arc::new(pick_lists.clone()),
+        dialogs: Arc::new(pick_lists),
         terminals: Arc::new(NotConnected),
     };
     // Search Everywhere and Find in Files ask the sources and show the texts (docs/decisions/0028).
@@ -501,7 +503,7 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
 
     let window_services = MainWindowServices {
         registry: registry.clone(),
-        calls,
+        calls: calls.clone(),
         tool_windows: tool_window_requests,
         runner: runner.clone(),
         keymap: keymap.clone(),
@@ -556,6 +558,14 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
     window.update(cx, |_, window, cx| {
         let (views, requests) = (with_views.views, native_view_requests);
         webcyclone_ui::native_views::connect(&main_window, views, requests, window, cx);
+    })?;
+    window.update(cx, |_, window, cx| {
+        let services = webcyclone_ui::pick_lists::PickServices {
+            registry: registry.clone(),
+            calls: calls.clone(),
+            commands: Arc::new(runner.clone()),
+        };
+        webcyclone_ui::pick_lists::connect(&main_window, pick_requests, services, window, cx);
     })?;
     double_tap::init_in(here, settings.clone(), cx);
     navigation::follow_in(here, structure, cx);

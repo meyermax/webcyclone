@@ -516,32 +516,36 @@ impl Drop for WithoutWaiting {
     }
 }
 
-/// Waits until no tab of a difference reads: the plugin reads git on threads of its own, which the executor of
-/// the test does not wait for. Every way to run an action ends here, so they all see the same.
+/// Waits until no tab of a difference reads and no operation of git runs (its status item, step 7): the
+/// plugin works with git on threads of its own, which the executor of the test does not wait for. Every way to
+/// run an action ends here, so they all see the same.
 pub fn wait_for_the_differences(running: &Running) {
     if !WAITS.get() {
         return;
     }
-    let reading = |running: &Running| {
+    let busy = |running: &Running| {
         if !running.window_is_open() {
             return false;
         }
-        running.update(|window, cx| {
-            let tabs = webcyclone_ui::native_views::tabs(window, cx).into_iter();
-            let mut views = tabs.filter_map(|tab| {
-                tab.read(cx)
-                    .view()
-                    .view()
-                    .clone()
-                    .downcast::<DiffView>()
-                    .ok()
-            });
-            views.any(|view| view.read(cx).is_reading())
-        })
+        let items = running.app.services.status_items.items("en");
+        let operation = items.iter().any(|item| item.id == "git.operation");
+        operation
+            || running.update(|window, cx| {
+                let tabs = webcyclone_ui::native_views::tabs(window, cx).into_iter();
+                let mut views = tabs.filter_map(|tab| {
+                    tab.read(cx)
+                        .view()
+                        .view()
+                        .clone()
+                        .downcast::<DiffView>()
+                        .ok()
+                });
+                views.any(|view| view.read(cx).is_reading())
+            })
     };
     let deadline = Instant::now() + Duration::from_secs(20);
-    while reading(running) {
-        assert!(Instant::now() < deadline, "a difference reads for 20 s");
+    while busy(running) {
+        assert!(Instant::now() < deadline, "git works for 20 s");
         std::thread::sleep(Duration::from_millis(2));
         running.cx.borrow().run_until_parked();
     }

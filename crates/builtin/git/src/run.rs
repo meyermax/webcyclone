@@ -135,6 +135,8 @@ pub struct Queue {
     /// The `git` that was found, at the first run that found one.
     program: Mutex<Option<Program>>,
     writes: Arc<Writes>,
+    /// Variables every run gets before its own: for the tests, which give `git` a configuration of its own.
+    environment: Mutex<Vec<(String, String)>>,
 }
 
 impl Queue {
@@ -149,7 +151,13 @@ impl Queue {
             settings,
             program: Mutex::default(),
             writes: Arc::default(),
+            environment: Mutex::default(),
         }
+    }
+
+    /// Variables every run of the queue gets before its own, such as `HOME` and `GIT_CONFIG_GLOBAL` of a test.
+    pub fn set_environment(&self, environment: Vec<(String, String)>) {
+        *lock(&self.environment) = environment;
     }
 
     /// The `git` the runs use, found with its first run; `NoGit` when there is none. One that is found is kept
@@ -238,9 +246,11 @@ impl Queue {
             }
         };
         let arguments = arguments(run.access, reading, target, &run.arguments);
+        let mut extra = lock(&self.environment).clone();
+        extra.extend(run.environment);
         let command = ProcessCommand {
             directory: Some(target.directory.to_string_lossy().into_owned()),
-            environment: environment(run.access, trusted, &run.environment),
+            environment: environment(run.access, trusted, &extra),
             ..ProcessCommand::new(program.path, arguments.clone())
         };
         let number = self

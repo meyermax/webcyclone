@@ -16,7 +16,7 @@
 6. **Сценарный тест**: место `Place::Diff` (репозиторий в проекте, вкладка диффа с фокусом), `State::differences`, `Running::settle` ждёт, пока вкладки диффа дочитают; групп `ways!` — 30; пара `ALIKE` для вкладки.
 7. **Тесты приложения** под плагин с представлениями (он регистрируется путём `register_plugins_with_views`, а не `register_builtin_plugins`): `builtin/support.rs::register_built_in`, `registration.rs`, `startup::ar1_…` (без плагинов — и без плагинов с представлениями), порядок страниц настроек (git теперь после lsp), `lsp/window.rs` (свой набор плагинов теста — без плагинов с представлениями; `built_in` — все встроенные для `acceptance.rs` и `scenario.rs`), `keymap.rs` (пять действий без клавиш, причина).
 8. **Пример** `crates/app/examples/diff_view` — замеры в настоящем окне и снимки обеих тем, окно не берёт фокус (приложение не активируется, как `vcs_gutter` шага 4).
-9. `git merge main` (станция «Git в редакторе», `0054`): конфликты в `keymap.rs`, `scenario.rs`, `support.rs` — оставлено обоих; «Show Diff» панели фрагмента ядра теперь открывает эту вкладку (тест от щелчка по полосе).
+9. `git merge main` дважды. Первый раз — станция «Git в редакторе» (`0054`): конфликты в `keymap.rs`, `scenario.rs`, `support.rs` — оставлено обоих; «Show Diff» панели фрагмента ядра теперь открывает эту вкладку (тест от щелчка по полосе). Второй — станция «Ветки и сеть» (`0057`): конфликты в `lib.rs` и `locales/en.toml` плагина (одна таблица `[commands]`), `keymap.rs`, `scenario.rs`, `main.rs`, `git.rs` тестов. Обе станции сделали `CommandHandler` для `Git` — обработчик остался один (`actions.rs` шага 7), команды диффа он отдаёт `Git::diff_command`, прежде чем назвать команду неизвестной (три строки в `actions.rs`). В месте сценария `Diff` есть репозиторий: Fetch, Pull, Push шага 7 идут через потоки — `settle` ждёт их элемент строки состояния; проект места не доверен, и все три отказывают одним уведомлением — пары в `ALIKE`; групп `ways!` — 34.
 
 ## Пункт задания → чем проверено
 
@@ -140,4 +140,9 @@
 | CI после правки теста AR-4 | `sh scripts/ci.sh` | `ci.sh: all steps passed`, 1769 тестов прошли, «leaky» нет, 9 пропущены |
 | Последний прогон, перед коммитом отчёта (добавлен тест значка ↶) | `sh scripts/ci.sh` | `ci.sh: all steps passed`, 1770 тестов прошли, 9 пропущены |
 
-Нестабильных тестов из записи backlog (2026-11-30) в этих прогонах не было; загрузка машины 50–135. Своих процессов (`diff_view`, `webcyclone`) после работы не осталось (`ps`).
+| `git merge main` второй раз (станция «Ветки и сеть»), все тесты | `cargo nextest run --workspace --locked --no-fail-fast` | 1811 из 1811 (после правок: `diff_command`, ожидание операции git в `settle`, `ALIKE`, 34 группы) |
+| CI после второго слияния, 1-й прогон | `sh scripts/ci.sh` | упал `application project_switcher::ui9_the_rows_have_the_branches_of_their_repositories` («a directory that is gone is not chosen»: выбрана строка `feature`). Разбор: тест не касается диффа и плагина git (список проектов читает `.git/HEAD` ядром); один проходит 5 из 5 и `--stress-count 30` — 30 из 30; загрузка 45. Нестабилен под нагрузкой — строка в `docs/backlog.md` |
+| 2-й прогон | `sh scripts/ci.sh` | упал `lsp scenario::nav2_a_trusted_project_completes_imports_signs_hovers_and_saves_with_the_real_server` («the list has the name of the other module: not in 30 s», настоящий сервер TypeScript) — из записи backlog 2026-11-30; один — проходит |
+| 3-й прогон, перед коммитом второго слияния | `sh scripts/ci.sh` | `ci.sh: all steps passed`, 1811 тестов прошли, 9 пропущены |
+
+Других нестабильных тестов из записи backlog (2026-11-30) в этих прогонах не было; загрузка машины 50–135. Своих процессов (`diff_view`, `webcyclone`) после работы не осталось (`ps`).

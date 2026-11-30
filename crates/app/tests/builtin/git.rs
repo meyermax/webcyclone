@@ -2,7 +2,9 @@
 //! and the system `git` (step 3 of stage 3, docs/decisions/0053). Needs `git` 2.41 or newer in `PATH`.
 
 mod base;
+mod branching;
 mod diff;
+mod network;
 mod repository;
 mod run;
 mod scale;

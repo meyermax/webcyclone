@@ -12,7 +12,6 @@ use std::sync::atomic::Ordering;
 
 use webcyclone_plugin_api::{
     BoxFuture,
-    command_handler::CommandHandler,
     commands::{Argument, Command, Parameter},
     diagnostics::Severity,
     document_handler::DocumentHandler,
@@ -169,26 +168,24 @@ fn argument<'a>(args: &'a [Argument], name: &str) -> Option<&'a Value> {
         .map(|argument| &argument.value)
 }
 
-impl CommandHandler for Git {
-    fn run(&self, command: String, args: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
-        Box::pin(async move {
-            match command.as_str() {
-                SHOW_DIFF => self.show_diff(args).await,
-                // What a tab does, when another plugin runs it: the window of the tab does it.
-                NEXT_DIFFERENCE | PREVIOUS_DIFFERENCE | TOGGLE_DIFF_LAYOUT | REVERT_DIFFERENCE => {
-                    match &self.main_thread {
-                        Some(main_thread) => main_thread.run(command, args).await,
-                        None => Err(no_views(&command)),
-                    }
+impl Git {
+    /// Does a command of the differences; `None` for another command. The plugin has one handler of
+    /// commands (`actions.rs`, step 7), which asks this first.
+    pub(crate) async fn diff_command(
+        &self,
+        command: &str,
+        args: Vec<Argument>,
+    ) -> Option<Result<(), ApiError>> {
+        Some(match command {
+            SHOW_DIFF => self.show_diff(args).await,
+            // What a tab does, when another plugin runs it: the window of the tab does it.
+            NEXT_DIFFERENCE | PREVIOUS_DIFFERENCE | TOGGLE_DIFF_LAYOUT | REVERT_DIFFERENCE => {
+                match &self.main_thread {
+                    Some(main_thread) => main_thread.run(command.to_owned(), args).await,
+                    None => Err(no_views(command)),
                 }
-                _ => Err(ApiError {
-                    code: "git.unknown-command".into(),
-                    place: format!("command {command}"),
-                    message: "the plugin git has no such command".into(),
-                    expected: "a command of the manifest of the plugin git".into(),
-                    fix: "run a command that the plugin contributes".into(),
-                }),
             }
+            _ => return None,
         })
     }
 }
