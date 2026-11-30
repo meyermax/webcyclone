@@ -685,9 +685,10 @@ fn ar4_git1_a_big_text_is_compared_when_the_typing_pauses(cx: &mut TestAppContex
         change(0..1, Kind::Added),
         "compared in the pause"
     );
-    // Typing on in the next line: the comparison waits for a pause, but not longer than the longest wait.
+    // Typing on in the next line, a key every half of a pause: the comparison waits for a pause, but not
+    // longer than the longest wait.
     let mut typed = Duration::ZERO;
-    while typed < LONGEST_WAIT {
+    while typed < LONGEST_WAIT + TYPING_PAUSE {
         running.type_text("x");
         running.advance_by(TYPING_PAUSE / 2);
         typed += TYPING_PAUSE / 2;
@@ -696,11 +697,10 @@ fn ar4_git1_a_big_text_is_compared_when_the_typing_pauses(cx: &mut TestAppContex
             assert_eq!(first, change(0..1, Kind::Added), "not compared yet");
         }
     }
-    running.advance_by(TYPING_PAUSE / 2);
     assert_eq!(
         running.shown(NOTES)[0],
         change(0..3, Kind::Modified),
-        "compared while typing on: the typed line is a change"
+        "compared while typing on, without a pause: the typed line is a change"
     );
 }
 

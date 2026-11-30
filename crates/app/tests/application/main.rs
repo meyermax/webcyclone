@@ -12,6 +12,7 @@ mod interface;
 mod keyboard;
 mod keymap;
 mod menu;
+mod native_views;
 mod navigation;
 mod project_switcher;
 mod project_windows;
@@ -29,3 +30,7 @@ mod structure;
 mod support;
 mod trust;
 mod vcs;
+
+// The sample of a built-in plugin with native views: next to the other samples of the plugin API.
+#[path = "../plugin_api/pad/mod.rs"]
+mod pad;

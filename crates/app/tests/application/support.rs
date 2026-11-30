@@ -71,6 +71,7 @@ pub const HAS_TREE: bool = cfg!(feature = "builtin-project-tree");
 pub const HAS_THEMES: bool = cfg!(feature = "builtin-themes");
 pub const HAS_LSP: bool = cfg!(feature = "builtin-lsp");
 pub const HAS_SEARCH: bool = cfg!(feature = "builtin-search");
+pub const HAS_GIT: bool = cfg!(feature = "builtin-git");
 
 /// How many plugins have an action: `ui`, `app`, `editor` and the built-in ones.
 pub fn plugins_with_actions() -> usize {

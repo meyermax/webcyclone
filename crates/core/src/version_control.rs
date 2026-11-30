@@ -4,7 +4,7 @@
 //! are asked by whoever shows them (`Calls::vcs_base`, `Calls::vcs_annotations`).
 //!
 //! The directories that the provider watches are another part of the service (`vcs.watch`, step 3 of stage
-//! 3): [`VcsService`] puts the two together.
+//! 3): `WatchingVcs` puts the two together, the store is its `rest`.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -225,30 +225,20 @@ impl VcsStore {
     }
 }
 
-/// The service `vcs` of the host: the statuses and the bases are the store's, the watched directories are
-/// the ones of `watching` (step 3 of stage 3; until then it says that it is not connected).
-pub struct VcsService {
-    store: VcsStore,
-    watching: Arc<dyn Vcs>,
-}
-
-impl VcsService {
-    pub fn new(store: VcsStore, watching: Arc<dyn Vcs>) -> Self {
-        Self { store, watching }
-    }
-}
-
-impl Vcs for VcsService {
+/// The statuses and the bases of the service `vcs` of the host; the watched directories are the part of
+/// `WatchingVcs` (step 3 of stage 3, docs/decisions/0053), which gives the rest to the store.
+impl Vcs for VcsStore {
     fn set_statuses(&self, provider: String, statuses: Vec<FileStatus>) -> Result<(), ApiError> {
-        self.store.set_statuses(&provider, statuses)
+        VcsStore::set_statuses(self, &provider, statuses)
     }
 
     fn bases_changed(&self, provider: String, paths: Option<Vec<String>>) -> Result<(), ApiError> {
-        self.store.bases_changed(&provider, paths)
+        VcsStore::bases_changed(self, &provider, paths)
     }
 
+    /// Not here: a host without a watcher of the system says so.
     fn watch(&self, provider: String, directories: Vec<String>) -> Result<(), ApiError> {
-        self.watching.watch(provider, directories)
+        crate::services::NotConnected.watch(provider, directories)
     }
 }
 
@@ -262,8 +252,8 @@ mod tests {
     use crate::{
         api::Plugin,
         point::TrustLevel,
-        services::NotConnected,
         testing::{ManualRuntime, handlers, plugin, vcs_provider, wait},
+        vcs_watcher::{VcsWatcher, WatchingVcs},
     };
 
     struct Repository {
@@ -402,7 +392,8 @@ mod tests {
         let repository = Repository::new();
         repository.set(&[("a.ts", FileState::Modified)]);
         let store = &repository.store;
-        let error = store.set_statuses("b.git", Vec::new()).unwrap_err();
+        let error = store.set_statuses("b.git", Vec::new());
+        let error = error.expect_err("b.git is not registered: its statuses are refused");
         assert_eq!(error.code, "contribution.unknown", "{error}");
         assert_eq!(
             store.bases_changed("b.git", None).unwrap_err().code,
@@ -435,19 +426,32 @@ mod tests {
         assert_eq!(block_on(poll_once(updates.next())), None);
     }
 
-    /// The service of the host: statuses and bases here, the watched directories with step 3.
+    /// The service of the host: statuses and bases here, the watched directories in the watcher of step 3.
     #[test]
     fn git1_the_service_puts_the_store_and_the_watching_together() {
         let repository = Repository::new();
-        let service = VcsService::new(repository.store.clone(), Arc::new(NotConnected));
+        let calls =
+            crate::call::Calls::new(repository.registry.clone(), repository.runtime.clone());
+        let paths = Arc::new(ProjectPaths::new(Path::new("/project")).unwrap());
+        let watcher = VcsWatcher::without_system(paths, calls, repository.runtime.clone());
+        let service = WatchingVcs {
+            watcher,
+            rest: Arc::new(repository.store.clone()),
+        };
         let status = FileStatus {
             path: "a.ts".into(),
             state: FileState::Added,
         };
         service.set_statuses("a.git".into(), vec![status]).unwrap();
         assert_eq!(repository.of("a.ts"), Some(FileState::Added));
+        let mut updates = repository.store.subscribe();
         service.bases_changed("a.git".into(), None).unwrap();
-        let error = service.watch("a.git".into(), Vec::new()).unwrap_err();
-        assert_eq!(error.code, "host.not-connected");
+        assert_eq!(updates.try_next(), BTreeSet::from([VcsUpdate::Bases]));
+        service.watch("a.git".into(), vec![".git".into()]).unwrap();
+        let alone = repository
+            .store
+            .watch("a.git".into(), Vec::new())
+            .expect_err("the store alone does not watch: it says that it is not connected");
+        assert_eq!(alone.code, "host.not-connected");
     }
 }

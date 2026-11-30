@@ -761,14 +761,18 @@ fn ui1_an_edit_of_the_keymap_file_counts_without_a_restart(cx: &mut TestAppConte
 /// The pages of the window: the plugin `lsp` has one of its own (`lsp.node`).
 fn pages_with(pages: &[&str]) -> Vec<String> {
     let mut pages: Vec<String> = pages.iter().map(|page| (*page).to_owned()).collect();
-    if crate::support::HAS_LSP {
-        // After the plugins of the core and of the application.
-        let at = pages
-            .iter()
-            .position(|page| page == "Application")
-            .map_or(0, |at| at + 1);
-        pages.insert(at, "TypeScript Language Server".to_owned());
-    }
+    // After the plugins of the core and of the application, in the order of the build.
+    let at = pages
+        .iter()
+        .position(|page| page == "Application")
+        .map_or(0, |at| at + 1);
+    let built_in = [
+        (crate::support::HAS_GIT, "Git"),
+        (crate::support::HAS_LSP, "TypeScript Language Server"),
+    ];
+    let built_in = built_in.into_iter().filter(|(has, _)| *has);
+    let built_in = built_in.map(|(_, page)| page.to_owned());
+    pages.splice(at..at, built_in);
     pages
 }
 

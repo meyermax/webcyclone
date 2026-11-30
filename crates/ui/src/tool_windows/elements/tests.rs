@@ -421,6 +421,52 @@ fn ui2_keys_move_the_selection_over_what_is_shown() {
     assert_eq!(window.select("a/y"), None, "selected already");
 }
 
+/// Page Up, Page Down, Home and End (docs/decisions/0052): by some rows, as far as there are elements, and to
+/// the ends.
+#[test]
+fn ui2_pages_move_the_selection_by_rows_and_to_the_ends() {
+    let mut window = Window::new(&[(TOP, &["a/", "b", "c", "d", "e"]), ("a/", &["a/x", "a/y"])]);
+    let by = |rows| move |elements: &mut Elements| elements.select_by(rows);
+    assert_eq!(
+        window.act(by(3)),
+        selected("a/"),
+        "the first one without a selection"
+    );
+    window.toggle("a/");
+    assert_eq!(window.act(by(3)), selected("b"));
+    assert_eq!(window.act(by(3)), selected("e"));
+    assert_eq!(window.act(by(3)), None, "the last one");
+    assert_eq!(window.act(by(-4)), selected("a/y"));
+    assert_eq!(window.act(by(-4)), selected("a/"));
+    assert_eq!(window.act(by(-4)), None, "the first one");
+    assert_eq!(window.act(Elements::select_last), selected("e"));
+    assert_eq!(window.act(Elements::select_first), selected("a/"));
+    assert_eq!(
+        window.rows(),
+        ["-a/*", "  a/x", "  a/y", "b", "c", "d", "e"]
+    );
+}
+
+/// A row that is not an element yet, such as the one of a level that is loading, is passed by.
+#[test]
+fn ui2_a_page_passes_by_a_row_that_is_loading() {
+    let mut elements = Elements::new();
+    let top = elements.take_requests().remove(0);
+    elements.loaded(top, Ok(level(&["a/", "b"])));
+    elements.select(0);
+    elements.toggle(0);
+    // The children of `a/` are asked for and not there: a row says so.
+    assert_eq!(rows(&elements), ["-a/*", "  ...", "b"]);
+    assert_eq!(
+        elements.select_by(1),
+        None,
+        "the loading row is not selected"
+    );
+    assert_eq!(elements.select_by(2), selected("b"));
+    assert_eq!(elements.select_by(-1), None);
+    assert_eq!(elements.select_by(-2), selected("a/"));
+}
+
 #[test]
 fn ui2_right_expands_and_goes_in_left_collapses_and_goes_out() {
     let mut window = Window::new(&[(TOP, &["a/", "b"]), ("a/", &["a/x", "a/y"])]);

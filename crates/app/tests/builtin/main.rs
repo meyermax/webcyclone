@@ -12,6 +12,8 @@ mod gpui_runtime;
 #[path = "../plugin_api/host.rs"]
 mod host;
 
+#[cfg(feature = "builtin-git")]
+mod git;
 mod project;
 #[cfg(feature = "builtin-project-tree")]
 mod project_tree;

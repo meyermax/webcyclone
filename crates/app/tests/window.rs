@@ -32,6 +32,9 @@ struct Started {
 }
 
 fn start_app(project: &str, cx: &mut TestAppContext) -> Started {
+    // A project in the repository of WebCyclone, such as this crate: the plugin git reads it on threads of its
+    // own (docs/decisions/0053).
+    cx.executor().allow_parking();
     let config = tempfile::tempdir().unwrap();
     let startup = Startup {
         paths: Ok(Paths::new(config.path())),

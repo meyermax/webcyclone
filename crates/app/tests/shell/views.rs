@@ -4,7 +4,7 @@ use gpui_kit::{TestAppContext, test::TestWindowExt as _};
 use webcyclone_ui::tool_window_element_id;
 
 use crate::{
-    harness,
+    harness::{self, Shell},
     sample::{Answer, LIST, Sample, TEXT, TOP, list, text},
 };
 
@@ -107,4 +107,75 @@ fn ar4_only_the_visible_lines_of_a_big_text_are_drawn(cx: &mut TestAppContext) {
     let rows = shell.rows(TEXT, cx);
     assert_eq!(rows[..2], ["line 0", "line 1"]);
     assert!(rows.len() < 100, "{} lines are drawn", rows.len());
+}
+
+/// The selected row and where it is among the rows of the list.
+fn selected(shell: &Shell, labels: &[String], cx: &mut TestAppContext) -> (String, usize) {
+    let rows = shell.rows(LIST, cx);
+    let row = rows
+        .iter()
+        .find(|row| row.ends_with('*'))
+        .expect("a selected row in sight");
+    let label = row.trim_end_matches('*').to_owned();
+    let at = labels.iter().position(|shown| *shown == label).expect(row);
+    (label, at)
+}
+
+/// UI-2 (docs/decisions/0052): Page Down and Page Up move the selection of a list by the rows in sight, less
+/// the one that stays; Home and End go to its ends. The selected row stays in sight.
+#[gpui_kit::test]
+fn ui2_page_keys_move_through_a_long_list(cx: &mut TestAppContext) {
+    let ids: Vec<String> = (0..100)
+        .map(|number| format!("npm/task-{number:02}"))
+        .collect();
+    let labels: Vec<String> = (0..100).map(|number| format!("task-{number:02}")).collect();
+    let tasks = |sample: &Sample| sample.set(LIST, TOP, Answer::Content(ids.clone()));
+    let shell = harness::open(vec![list().into()], tasks, cx);
+    shell.focus(LIST, cx);
+    shell.press(&["down"], cx);
+    assert_eq!(selected(&shell, &labels, cx).1, 0);
+    shell.press(&["pagedown"], cx);
+    let (_, page) = selected(&shell, &labels, cx);
+    let shown = shell.rows(LIST, cx).len();
+    assert!(page >= 1 && page < shown, "{page} rows of {shown} in sight");
+    shell.press(&["pagedown"], cx);
+    assert_eq!(selected(&shell, &labels, cx).1, 2 * page);
+    shell.press(&["end"], cx);
+    assert_eq!(selected(&shell, &labels, cx).0, "task-99");
+    shell.press(&["pageup"], cx);
+    assert_eq!(selected(&shell, &labels, cx).1, 99 - page);
+    shell.press(&["home"], cx);
+    assert_eq!(selected(&shell, &labels, cx).0, "task-00");
+    shell.press(&["pageup"], cx);
+    assert_eq!(selected(&shell, &labels, cx).0, "task-00");
+    let log = shell.sample.take_log();
+    assert_eq!(
+        log.iter()
+            .filter(|event| event.starts_with("selected"))
+            .count(),
+        6
+    );
+}
+
+/// The same keys scroll a text, which has no selection.
+#[gpui_kit::test]
+fn ui2_page_keys_scroll_a_text(cx: &mut TestAppContext) {
+    let lines: Vec<String> = (0..300).map(|number| format!("line {number}")).collect();
+    let log = |sample: &Sample| sample.set(TEXT, TOP, Answer::Content(lines.clone()));
+    let shell = harness::open(vec![text().into()], log, cx);
+    shell.focus(TEXT, cx);
+    let first = |shell: &Shell, cx: &mut TestAppContext| shell.rows(TEXT, cx)[0].clone();
+    assert_eq!(first(&shell, cx), "line 0");
+    shell.press(&["end"], cx);
+    assert_eq!(
+        shell.rows(TEXT, cx).last().map(String::as_str),
+        Some("line 299")
+    );
+    shell.press(&["home"], cx);
+    assert_eq!(first(&shell, cx), "line 0");
+    shell.press(&["pagedown"], cx);
+    let after_a_page = first(&shell, cx);
+    assert_ne!(after_a_page, "line 0");
+    shell.press(&["pageup"], cx);
+    assert_eq!(first(&shell, cx), "line 0");
 }

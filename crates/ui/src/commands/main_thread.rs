@@ -10,7 +10,6 @@ use std::{
     rc::Rc,
 };
 
-use async_channel::{Receiver, Sender};
 use gpui_kit::{App, Global, SharedString, Window, WindowId};
 use webcyclone_core::{
     ContextKeys, ErrorCode,
@@ -19,6 +18,10 @@ use webcyclone_core::{
 
 use super::CommandRunner;
 use crate::per_window;
+
+// They live in `webcyclone-view-api`: the handler of a plugin with native views passes the commands of its
+// views to the window the same way (docs/decisions/0052).
+pub use webcyclone_view_api::{MainThreadCommands, MainThreadRequests, main_thread_commands};
 
 type Command = dyn Fn(Vec<Argument>, &mut Window, &mut App) -> Result<(), ApiError>;
 
@@ -231,58 +234,12 @@ fn find(id: &str, window: WindowId, cx: &mut App) -> Option<Rc<Command>> {
     main_thread.process.commands.get(id).cloned()
 }
 
-/// Asks the main thread to do the commands of a plugin of the core.
-pub struct MainThreadCommands(Sender<Request>);
-
-struct Request {
-    command: String,
-    args: Vec<Argument>,
-    answer: Sender<Result<(), ApiError>>,
-}
-
-/// What [`MainThreadCommands`] asks for, for [`serve`].
-pub struct MainThreadRequests(Receiver<Request>);
-
-/// For the handler of a plugin of the core, and for the window that does its commands.
-pub fn main_thread_commands() -> (MainThreadCommands, MainThreadRequests) {
-    let (sender, requests) = async_channel::unbounded();
-    (MainThreadCommands(sender), MainThreadRequests(requests))
-}
-
-impl MainThreadCommands {
-    /// Ends when the command is done.
-    pub async fn run(&self, command: String, args: Vec<Argument>) -> Result<(), ApiError> {
-        let (answer, answers) = async_channel::bounded(1);
-        let place = format!("command {command}");
-        let request = Request {
-            command,
-            args,
-            answer,
-        };
-        // A request that cannot be sent is dropped together with the sender of the answer.
-        let _ = self.0.try_send(request);
-        answers.recv().await.unwrap_or_else(|_| {
-            Err(ApiError {
-                code: "ui.no-window".into(),
-                place,
-                message: "there is no window to run the command in".into(),
-                expected: "an open window of the project".into(),
-                fix: "open the project first".into(),
-            })
-        })
-    }
-}
-
 /// Does the commands that are asked for in this window, as long as it is there.
 pub fn serve(requests: MainThreadRequests, window: &Window, cx: &App) {
     window
         .spawn(cx, async move |cx| {
-            while let Ok(request) = requests.0.recv().await {
-                let Request {
-                    command,
-                    args,
-                    answer,
-                } = request;
+            while let Some(request) = requests.next().await {
+                let (command, args, answer) = request.into_parts();
                 let done = cx.update(|window, cx| {
                     match find(&command, window.window_handle().window_id(), cx) {
                         // A panic must not end the application (REL-1).
@@ -296,8 +253,7 @@ pub fn serve(requests: MainThreadRequests, window: &Window, cx: &App) {
                 let Ok(done) = done else {
                     return; // the window is closed
                 };
-                // Nobody may be waiting.
-                let _ = answer.try_send(done);
+                answer.send(done);
             }
         })
         .detach();

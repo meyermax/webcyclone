@@ -37,7 +37,12 @@ use webcyclone_core::{
         editorconfig::{DEFAULT_INDENTATION, FILE_NAME},
     },
 };
-use webcyclone_ui::{MainWindow, commands, editor_area::CurrentTab, status_bar::DocumentStatus};
+use webcyclone_ui::{
+    MainWindow, commands,
+    editor_area::CurrentTab,
+    native_views::{self, NativeTab},
+    status_bar::DocumentStatus,
+};
 
 use crate::{
     disk_news::{self, News, Question},
@@ -522,17 +527,36 @@ impl EditorTabs {
             .then_some(active)
     }
 
-    /// The tab the argument `path` names, as the close button of a tab does, or the current one.
+    /// The tab the argument `path` names, as the close button of a tab does, or the current one. A tab of a
+    /// native view, such as a difference, closes the same way: it has a name that no document has
+    /// (docs/decisions/0052).
     fn close_tab(&mut self, args: Vec<Argument>, window: &mut Window, cx: &mut Context<Self>) {
-        let named = args.into_iter().find(|arg| arg.name == PATH);
-        let document = match named.map(|arg| arg.value) {
-            Some(webcyclone_core::api::values::Value::Text(name)) => {
-                self.by_name.get(&name).cloned()
-            }
-            _ => self.active(),
+        let Some(main_window) = self.main_window.upgrade() else {
+            return; // the window is closing
         };
-        if let Some(document) = document {
-            self.close(document, window, cx);
+        let named = args.into_iter().find(|arg| arg.name == PATH);
+        let name = match named.map(|arg| arg.value) {
+            Some(webcyclone_core::api::values::Value::Text(name)) => Some(name),
+            _ => None,
+        };
+        let document = match &name {
+            Some(name) => self.by_name.get(name).cloned(),
+            None => {
+                if let Some(tab) = current_native_tab(&main_window, cx) {
+                    native_views::close(&main_window, &tab, window, cx);
+                    return;
+                }
+                self.active()
+            }
+        };
+        match (document, name) {
+            (Some(document), _) => {
+                self.close(document, window, cx);
+            }
+            (None, Some(name)) => {
+                native_views::close_named(&main_window, &name, window, cx);
+            }
+            (None, None) => {}
         }
     }
 
@@ -546,6 +570,16 @@ impl EditorTabs {
         let Some((Some(current), in_split)) = area else {
             return;
         };
+        // The tabs of native views have nothing to save: they close at once.
+        let natives = in_split.iter().filter(|view| **view != current);
+        let natives: Vec<_> = natives
+            .filter_map(|view| view.clone().downcast::<NativeTab>().ok())
+            .collect();
+        if let Some(main_window) = self.main_window.upgrade() {
+            for tab in &natives {
+                native_views::close(&main_window, tab, window, cx);
+            }
+        }
         let others = in_split.into_iter().filter(|view| *view != current);
         let others: Vec<_> = others
             .filter_map(|view| {
@@ -1388,6 +1422,16 @@ fn left_as_they_are(left: &[String]) -> ApiError {
         expected: "files whose text is the one the change left".into(),
         fix: "take the change back in them by hand".into(),
     }
+}
+
+/// The current tab of the editor area, if it is the tab of a native view.
+fn current_native_tab(main_window: &Entity<MainWindow>, cx: &App) -> Option<Entity<NativeTab>> {
+    let current = main_window
+        .read(cx)
+        .editor_area()
+        .read(cx)
+        .current_view(cx)?;
+    current.downcast::<NativeTab>().ok()
 }
 
 #[cfg(test)]

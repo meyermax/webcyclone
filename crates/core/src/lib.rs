@@ -50,6 +50,7 @@ pub mod testing;
 mod trust;
 mod updates;
 mod vcs;
+mod vcs_watcher;
 mod version_control;
 mod watchdog;
 mod watcher;
@@ -91,7 +92,8 @@ pub use system::SystemService;
 pub use system_programs::{find_system_program, open_url_with_the_system, open_with_the_system};
 pub use trust::{ProjectTrust, TrustedProjects};
 pub use updates::Updates;
-pub use version_control::{Statuses, VcsService, VcsStore, VcsUpdate};
+pub use vcs_watcher::{VcsWatcher, WatchingVcs};
+pub use version_control::{Statuses, VcsStore, VcsUpdate};
 pub use watcher::{ChangedFile, ProjectChanges, ProjectWatcher, WatchedChanges};
 
 /// Identifier of the application in the operating system.

@@ -98,6 +98,26 @@ fn run3_a_link_of_the_terminal_opens_with_the_system(cx: &mut TestAppContext) {
     assert!(host.take_log().is_empty());
 }
 
+/// GIT-3 (docs/decisions/0052): the plugin opens the tab of a difference with the service `native-views`; the
+/// host of the tests writes it down, a view nobody contributed is an error.
+#[gpui_kit::test]
+fn git3_the_plugin_opens_the_tab_of_a_difference(cx: &mut TestAppContext) {
+    let host = host(cx);
+    let args = vec![Argument::new("path", "src/a.ts"), Argument::new("line", 3)];
+    run(&host, "minigit.show-diff", args, cx).unwrap();
+    assert_eq!(
+        host.take_log(),
+        ["open-view minigit.diff working:src/a.ts with focus"]
+    );
+    let core =
+        webcyclone_core::testing::TestHost::new(webcyclone_core::testing::ManualRuntime::new());
+    let error = core
+        .host()
+        .native_views
+        .open("minigit.diff".into(), "k".into(), true);
+    assert_eq!(error.unwrap_err().code, "native-views.unknown");
+}
+
 /// GIT-1, GIT-4, RUN-2: a service whose side of the core comes with a later step says so, and the plugin
 /// that calls it tells the user why (AG-6).
 #[gpui_kit::test]
@@ -107,11 +127,6 @@ fn git1_run2_a_service_of_a_later_step_says_that_it_is_not_connected(cx: &mut Te
         ("minigit.refresh", Vec::new(), "service vcs"),
         ("minigit.show-branches", Vec::new(), "service pick-lists"),
         ("minigit.ask-new-branch", Vec::new(), "service dialogs"),
-        (
-            "minigit.show-diff",
-            vec![Argument::new("path", "src/a.ts"), Argument::new("line", 3)],
-            "service native-views",
-        ),
         (
             "mininpm.run",
             vec![Argument::new("script", "test")],

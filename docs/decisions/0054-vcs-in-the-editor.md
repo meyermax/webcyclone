@@ -9,7 +9,7 @@
 | Часть | Где | Что делает |
 | --- | --- | --- |
 | Статусы и новости об основах | `core::VcsStore` (`crates/core/src/version_control.rs`), поле `CoreServices::vcs` | `set-statuses` — снимок: путь → состояние, плюс множество каталогов «с изменениями внутри»; `bases-changed` — подписчикам `VcsUpdate::Base(путь)` или `Bases`; снятый или добавленный вклад поставщика — `VcsUpdate::Provider`, снимок очищается |
-| Служба `vcs` хоста | `core::VcsService` | Статусы и основы — хранилищу, `watch` — второй части службы (шаг 3); до неё — `NotConnected` |
+| Служба `vcs` хоста | `core::WatchingVcs` шага 3 (`0053`) с `rest = VcsStore` (`impl Vcs for VcsStore`) | Каталоги git — наблюдателю шага 3, статусы и основы — хранилищу. Без наблюдателя (`TestHost`) `watch` хранилища отвечает `host.not-connected` |
 | Вопросы поставщику | `Calls::vcs_base`, `Calls::vcs_annotations` (`crates/core/src/call/bases.rs`) | Пределы контракта: 5 с и 30 с (`BASE_LIMIT`, `ANNOTATIONS_LIMIT`); брошенный запрос отменяется; без поставщика — `None` |
 | Группы изменений | `core::line_changes` | `compare` — Myers `gix-imara-diff` с эвристиками git (`postprocess_lines`); `shift` — сдвиг правкой по строкам; `base_line` — строка основы для строки документа; `decode_base`; `Base` — текст основы и начала строк |
 | Цвета дерева | `ui::show_file_statuses`, `crates/ui/src/file_statuses.rs`, `tool_windows/panel.rs` | Окно проекта держит хранилище (`per_window`); узел с `tree-node.path` любого окна берёт цвет состояния; изменение снимка перерисовывает окно |
@@ -52,4 +52,6 @@
 
 ## Слияние со станцией «Основа git»
 
-Служба `vcs` — одна запись `Host`: здесь `VcsService::new(services.vcs.clone(), Arc::new(NotConnected))`. Станции шага 3 при слиянии достаточно передать свою часть `watch` вторым аргументом (любой объект с `Vcs`, у которого работает `watch`), или звать `VcsStore::set_statuses` / `bases_changed` из своей реализации `Vcs`. Файлов `crates/core/src/vcs*` эта станция не меняла.
+Станция шага 3 слита в `main` раньше этой ветки (`0053`). Обе станции разделили службу `vcs` одинаково: у неё `WatchingVcs { watcher, rest }`, здесь был `VcsService { store, watching }`. При слиянии взят её тип, хранилище стало его частью `rest`, `VcsService` убран; файлов `crates/core/src/vcs*` эта станция не меняла. Роли темы к тому времени переехали в `webcyclone-view-api` (`0052`), поэтому `ui::vcs_color` — свободная функция над `ThemeRoles`.
+
+С настоящим плагином git сторона ядра заработала без правок: временный репозиторий, созданный системным `git` со своей конфигурацией, изменённая и добавленная строка файла — отметки на поле, статус вкладки и каталога, неотслеживаемый файл в дереве (`vcs_gutter real`, снимок `step-4-core-vcs-git-light.png`). Тесты и пример со своим поставщиком снимают вклад поставщика сборки (`registry.withdraw`): поставщик в реестре один.

@@ -5,11 +5,14 @@ use webcyclone_core::{
     Registry, TrustLevel,
     api::{Host, Plugin, errors::ApiError},
 };
+use webcyclone_view_api::NativeViews;
 
 /// The name of a plugin, which says who it is when it cannot say it itself, and its function `plugin`.
 type BuiltIn = (&'static str, fn(Host) -> Plugin);
 
 const PLUGINS: &[BuiltIn] = &[
+    #[cfg(feature = "builtin-git")]
+    ("git", webcyclone_builtin_git::plugin),
     #[cfg(feature = "builtin-lsp")]
     ("lsp", webcyclone_builtin_lsp::plugin),
     #[cfg(feature = "builtin-project-tree")]
@@ -29,6 +32,57 @@ pub fn register_builtin_plugins(registry: &Registry, host: &Host) -> Vec<ApiErro
         registry,
         plugins.map(|&(name, plugin)| (name, move || plugin(host.clone()))),
     )
+}
+
+/// A built-in plugin that draws views of its own (docs/decisions/0052): its name, and its function `plugin`,
+/// which gives its record together with the factories of its views.
+pub type PluginWithViews = (&'static str, fn(Host) -> (Plugin, NativeViews));
+
+/// The built-in plugins with native views of this build, each behind its own feature as the others. The
+/// plugins `git` (step 3 of stage 3) and `terminal` (step 9) come here.
+const WITH_VIEWS: &[PluginWithViews] = &[];
+
+/// What the built-in plugins with native views give the window of their project.
+#[derive(Default)]
+pub struct RegisteredViews {
+    pub views: Vec<NativeViews>,
+    /// Of the plugins that could not be registered, and of the views that do not fit their manifests.
+    pub errors: Vec<ApiError>,
+}
+
+/// Registers the built-in plugins of this build that draw views of their own; their views are for the window
+/// of the project, the errors for the user (REL-1).
+#[must_use = "the views are the window's, the errors the user's"]
+pub fn register_builtin_views(registry: &Registry, host: &Host) -> RegisteredViews {
+    register_views(registry, host, WITH_VIEWS.iter().copied())
+}
+
+/// Registers plugins with native views as the built-in ones are: for the tests too, which register their
+/// samples.
+pub fn register_views(
+    registry: &Registry,
+    host: &Host,
+    plugins: impl IntoIterator<Item = PluginWithViews>,
+) -> RegisteredViews {
+    let mut registered = RegisteredViews::default();
+    for (name, plugin) in plugins {
+        let mut views = None;
+        let create = || {
+            let (plugin, own) = plugin(host.clone());
+            views = Some(own);
+            plugin
+        };
+        match registry.register_created(name, create, TrustLevel::BuiltIn) {
+            Ok(id) => {
+                let views = views.unwrap_or_default();
+                let errors = webcyclone_ui::native_views::check(registry, id.as_str(), &views);
+                registered.errors.extend(errors);
+                registered.views.push(views);
+            }
+            Err(error) => registered.errors.push(error),
+        }
+    }
+    registered
 }
 
 /// The themes of the built-in plugins, for the window without a project (UI-8): there is no project to give
@@ -111,7 +165,8 @@ mod tests {
     /// The name is for the error of a plugin that could not say its id.
     #[test]
     fn ar1_the_names_are_the_directories_of_the_plugins() {
-        for (name, _) in PLUGINS {
+        let with_views = WITH_VIEWS.iter().map(|(name, _)| name);
+        for name in PLUGINS.iter().map(|(name, _)| name).chain(with_views) {
             let directory = format!("../builtin/{}", name.replace('-', "_"));
             let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(directory);
             assert!(directory.is_dir(), "{}", directory.display());

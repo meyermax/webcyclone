@@ -117,13 +117,19 @@ mod tests {
         runtime.advance(BASE_LIMIT - Duration::from_millis(1));
         assert_eq!(runtime.result(&mut base), None);
         runtime.advance(Duration::from_millis(1));
-        let error = runtime.result(&mut base).unwrap().unwrap_err();
+        let ended = runtime.result(&mut base);
+        let error = ended
+            .expect("the question of the base ends at 5 s")
+            .unwrap_err();
         assert_eq!(error.code, "call.timeout");
         assert_eq!(error.place, "plugin a, version control a.git, base");
         runtime.advance(ANNOTATIONS_LIMIT - BASE_LIMIT - Duration::from_millis(1));
         assert_eq!(runtime.result(&mut annotations), None);
         runtime.advance(Duration::from_millis(1));
-        let error = runtime.result(&mut annotations).unwrap().unwrap_err();
+        let ended = runtime.result(&mut annotations);
+        let error = ended
+            .expect("the question of the annotations ends at 30 s")
+            .unwrap_err();
         assert_eq!(error.code, "call.timeout");
     }
 

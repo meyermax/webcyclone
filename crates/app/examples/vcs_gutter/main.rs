@@ -7,6 +7,7 @@
 //!   cargo run --release -p webcyclone-app --example vcs_gutter -- measure <lines> <layer|plain> <config> <project>
 //!   cargo run --release -p webcyclone-app --example vcs_gutter -- tree <statuses> <config> <project>
 //!   cargo run --release -p webcyclone-app --example vcs_gutter -- pictures <light|dark> <config> <project> <pictures>
+//!   cargo run --release -p webcyclone-app --example vcs_gutter -- real <config> <repository> <pictures>
 //!
 //! `measure`: a TypeScript file of `<lines>` lines with changes against its base every 50 lines; `layer`
 //! registers the provider, `plain` does not (the same build without the layer). Typing of 300 keys in the
@@ -16,6 +17,9 @@
 //! 1 did; the window need not be in front.
 //!
 //! `tree`: the frame of the window with the project tree shown, before and after `<statuses>` statuses.
+//!
+//! `real`: the provider of the build (the plugin `git`) in a repository the caller made with its `src/big.ts`
+//! committed and changed: what it gives the core, the marks, a picture.
 //!
 //! `pictures`: the window with the colors of the statuses, the bar of the changes and the annotations; then
 //! with the panel of a change open. `<pictures>/vcs-gutter-<theme>.png`, `vcs-panel-<theme>.png`, by the id of
@@ -59,7 +63,7 @@ const PROVIDER: &str = "examplevcs.repository";
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let usage = "usage: vcs_gutter measure <lines> <layer|plain> <config> <project> | tree <statuses> <config> \
-                 <project> | pictures <light|dark> <config> <project> <pictures>";
+                 <project> | pictures <light|dark> <config> <project> <pictures> | real <config> <repository> <pictures>";
     let mode = args.first().cloned().unwrap_or_else(|| panic!("{usage}"));
     let arg = |index: usize| {
         args.get(index)
@@ -81,19 +85,28 @@ fn main() {
             let out = PathBuf::from(arg(4));
             (Task::Pictures { theme: arg(1), out }, 2)
         }
+        "real" => (
+            Task::Real {
+                out: PathBuf::from(arg(3)),
+            },
+            1,
+        ),
         _ => panic!("{usage}"),
     };
     let (config, project) = (PathBuf::from(arg(at)), PathBuf::from(arg(at + 1)));
     let lines = match &task {
         Task::Measure { lines, .. } => *lines,
         Task::Tree { .. } => 5_000,
-        Task::Pictures { .. } => 60,
+        Task::Pictures { .. } | Task::Real { .. } => 60,
     };
     let base = typescript(lines);
     let text = changed(&base);
     std::fs::create_dir_all(project.join("src")).expect("the project");
     std::fs::create_dir_all(&config).expect("the configuration");
-    std::fs::write(project.join(FILE), &text).expect("the file");
+    // A repository of the caller has its file already, committed and changed.
+    if !matches!(task, Task::Real { .. }) {
+        std::fs::write(project.join(FILE), &text).expect("the file");
+    }
     let theme = match &task {
         Task::Pictures { theme, .. } => format!("[ui]\ntheme = \"themes.{theme}\"\n"),
         _ => String::new(),
@@ -122,6 +135,7 @@ fn main() {
                 Task::Measure { lines, layer } => measure(&app, provider, lines, layer, cx).await,
                 Task::Tree { statuses } => tree(&app, provider, statuses, cx).await,
                 Task::Pictures { theme, out } => pictures(&app, provider, &theme, &out, cx).await,
+                Task::Real { out } => real(&app, &out, cx).await,
             }
             println!("DONE");
             cx.update(|cx| cx.quit());
@@ -131,9 +145,21 @@ fn main() {
 }
 
 enum Task {
-    Measure { lines: usize, layer: bool },
-    Tree { statuses: usize },
-    Pictures { theme: String, out: PathBuf },
+    Measure {
+        lines: usize,
+        layer: bool,
+    },
+    Tree {
+        statuses: usize,
+    },
+    Pictures {
+        theme: String,
+        out: PathBuf,
+    },
+    /// The provider of the build, `git`, in a repository the caller made.
+    Real {
+        out: PathBuf,
+    },
 }
 
 /// Functions of ten lines: what a big TypeScript file looks like to the editor.
@@ -195,6 +221,10 @@ impl Provider {
                 ..Handlers::default()
             },
         };
+        // One provider in a registry: this one in place of the one of the build, such as `git`.
+        for entry in app.registry.all::<VcsProvider>() {
+            app.registry.withdraw(entry.id).expect("withdrawn");
+        }
         app.registry
             .register(plugin, TrustLevel::BuiltIn)
             .expect("the provider registers");
@@ -505,6 +535,32 @@ async fn pictures(
         pause(cx, 300).await;
         picture(&out.join(format!("vcs-panel-{theme}.png")), window, cx).await;
     }
+}
+
+/// With the provider of the build: the statuses of the tree and the tab, the marks of the changes.
+async fn real(app: &Application, out: &Path, cx: &mut AsyncApp) {
+    let tab = open(app, true, cx).await;
+    let shown = cx.update(|cx| changes(&tab, cx).read(cx).shown());
+    let providers = cx.update(|_| app.registry.all::<VcsProvider>());
+    let provider = providers.first().map(|entry| entry.value.id.clone());
+    println!("provider: {provider:?}");
+    println!("changes: {shown:?}");
+    // The statuses come from a task of the provider.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while cx.update(|cx| tab.read(cx).vcs_state(cx)).is_none() && Instant::now() < deadline {
+        pause(cx, 50).await;
+    }
+    println!(
+        "state of the tab: {:?}",
+        cx.update(|cx| tab.read(cx).vcs_state(cx))
+    );
+    let statuses = app.services.vcs.statuses();
+    println!(
+        "statuses: {}, src: {:?}",
+        statuses.len(),
+        statuses.of("src")
+    );
+    picture(&out.join("vcs-git-light.png"), app.window, cx).await;
 }
 
 fn key(character: char) -> Keystroke {

@@ -460,6 +460,33 @@ impl Elements {
         self.select(row)
     }
 
+    /// Moves the selection by some rows, as far as there are elements; without one selects the first
+    /// element. A row that is not an element, such as one that is loading, is passed by.
+    pub(super) fn select_by(&mut self, rows: isize) -> Option<ToolWindowEvent> {
+        let Some(selected) = self.selected_row else {
+            return self.select_first();
+        };
+        let last = self.rows.len().checked_sub(1)?;
+        let target = selected.saturating_add_signed(rows).min(last);
+        let found = match rows >= 0 {
+            true => (selected..=target).rev().find(|&row| self.is_element(row)),
+            false => (target..=selected).find(|&row| self.is_element(row)),
+        };
+        self.select(found?)
+    }
+
+    pub(super) fn select_first(&mut self) -> Option<ToolWindowEvent> {
+        let row = (0..self.rows.len()).find(|&row| self.is_element(row))?;
+        self.select(row)
+    }
+
+    pub(super) fn select_last(&mut self) -> Option<ToolWindowEvent> {
+        let row = (0..self.rows.len())
+            .rev()
+            .find(|&row| self.is_element(row))?;
+        self.select(row)
+    }
+
     /// Expands the selected element; if it is expanded, selects its first child.
     pub(super) fn expand_selected(&mut self) -> Option<ToolWindowEvent> {
         let row = self.selected_row?;

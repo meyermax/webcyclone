@@ -160,6 +160,8 @@ fn manifest() -> Manifest {
     // What a document is for, where there is one: in an editor, or in a tool window next to them.
     let in_editor = Some(key_contexts::EDITOR);
     let with_documents = Some("editor || tool-window");
+    // Any tab of the editor area: a document, or a native view such as a difference (docs/decisions/0052).
+    let in_a_tab = Some("editor || view");
     Manifest {
         id: "editor".into(),
         name_key: "plugin.name".into(),
@@ -183,13 +185,13 @@ fn manifest() -> Manifest {
             command(
                 CLOSE_TAB,
                 "commands.close_tab",
-                in_editor,
+                in_a_tab,
                 vec![parameter(PATH, ValueKind::Text, false)],
             ),
             command(
                 CLOSE_OTHER_TABS,
                 "commands.close_other_tabs",
-                in_editor,
+                in_a_tab,
                 Vec::new(),
             ),
             command(KEEP_CHANGES, "commands.keep_changes", in_editor, Vec::new()),

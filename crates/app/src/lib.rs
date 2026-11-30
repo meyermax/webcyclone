@@ -24,7 +24,10 @@ pub use application::{
     start_without_project,
 };
 pub use benchmark::{KeystrokeTimes, Measurement, Scenario, benchmark};
-pub use builtin::register_builtin_plugins;
+pub use builtin::{
+    PluginWithViews, RegisteredViews, register_builtin_plugins, register_builtin_views,
+    register_views,
+};
 pub use menu::{Hide, HideOthers, Minimize, ShowAll, Unavailable, Zoom};
 pub use open::{open_directory, open_from_system};
 pub use plugin::{
