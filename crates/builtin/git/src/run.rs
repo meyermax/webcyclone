@@ -1,0 +1,685 @@
+//! The runs of the system `git` through the service `processes` (GIT-2, GIT-4…GIT-7): everything that writes
+//! the repository or talks to another one, and the reads that `gix` does not do, such as blame (docs/decisions/
+//! 0049, 0050). Steps 6–8 build Commit, the branches, push and pull, the log and the stash on this queue.
+//!
+//! - One run that writes at a time for a repository (its common directory), in the order they came; reads
+//!   run beside them and take no lock of the repository (`GIT_OPTIONAL_LOCKS=0`).
+//! - Every run gets the environment of table 1.5 of `docs/plans/stage-3/report-step-1-git.md`: no question
+//!   for a name, a password or a passphrase ever (docs/decisions/0049, variant (a)), no editor, no pager, the
+//!   messages in English; the `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE` of a hook the application may have
+//!   been started from are removed. Its input is closed.
+//! - Dropping the run cancels it: the core ends the process with its group, `ssh` and the hooks too.
+//! - The progress comes from the error output ([`crate::progress`]); a failure comes as its [`Reason`] with the
+//!   words of `git` ([`crate::failure`]).
+//! - SEC-2: writes and the network only in a trusted project; a read in a project that is not trusted runs no
+//!   program of the configuration of the repository.
+//!
+//! The list of what a read in an untrusted repository must not run, and the empty filters, are adapted from
+//! OpenIDEA (https://github.com/l0ng-ai/openidea, commit 5006e1934da26a991b6369120aef39681755a997),
+//! `crates/ide-vcs/src/cli.rs` (`RESTRICTED_CONFIG`, `VERIFIER_KEYS`, `restrict`, `filter_overrides_from`,
+//! `suppress_credential_prompts`, `command`), Copyright 2026 OpenIDEA contributors, licensed under the Apache
+//! License, Version 2.0. Changed: the hooks are sent to `/dev/null` instead of an empty `core.hooksPath`; the
+//! smudge filters are emptied too; the drivers of differences and `diff.external` get programs of the system
+//! that change nothing, for an empty one is a program `git` 2.50.1 cannot find, and the read fails; the names
+//! of the drivers come from `gix`; `SSH_ASKPASS_REQUIRE=force` instead of `never`, which leaves `ssh` the
+//! terminal (probe, 1.5); the process is started by the core; what is read depends on `repository::reading`.
+
+use std::{
+    collections::{BTreeMap, VecDeque},
+    future::Future,
+    path::{Path, PathBuf},
+    pin::Pin,
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    task::{Context, Poll, Waker},
+};
+
+use webcyclone_plugin_api::{
+    processes::{EnvironmentVariable, ProcessCommand, ProcessOutput, Processes},
+    project::Project,
+    settings::Settings,
+    values::Value,
+};
+
+use crate::{
+    failure::{Failure, Reason},
+    program::{self, Program},
+    progress::{Progress, Records},
+    repository::{self, Reading},
+};
+
+/// The contribution of the processes of `git`.
+pub const PROCESS: &str = "git.git";
+
+/// The setting with the path of `git`; empty means the known places and `PATH` (`program`).
+pub const PATH_SETTING: &str = "git.path";
+
+/// More output of one stream than this ends the run: a read for the plugin never writes so much.
+const MAX_OUTPUT: usize = 256 * 1024 * 1024;
+
+/// A path below which nothing can exist: a program or hooks named so never run.
+const NO_PROGRAM: &str = "/dev/null/no-program";
+
+/// The text of a file as it is: the driver of differences of a read of a project that is not trusted.
+const TEXT: &str = "/bin/cat";
+
+/// A difference without lines: the external one of a read of a project that is not trusted.
+const NOTHING: &str = "/usr/bin/true";
+
+/// What a run does to the repository.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Access {
+    /// Reads: beside anything else, without a lock of the repository.
+    Read,
+    /// Writes the repository: one at a time for a repository; a trusted project only.
+    Write,
+    /// Talks to another repository and writes this one (push, pull, fetch): as a write.
+    Network,
+}
+
+/// One run of `git`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GitRun {
+    pub access: Access,
+    /// After `git` and the options of every run: `["commit", "-F", "-", "--only", "--", "a.txt"]`.
+    pub arguments: Vec<String>,
+    /// The standard input, which is closed after it: the message of `commit -F -`, a patch.
+    pub input: Vec<u8>,
+    /// Variables besides the ones of every run, last: the temporary `GIT_INDEX_FILE` of a commit of a fragment.
+    pub environment: Vec<(String, String)>,
+}
+
+impl GitRun {
+    pub fn new(access: Access, arguments: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self {
+            access,
+            arguments: arguments.into_iter().map(Into::into).collect(),
+            input: Vec::new(),
+            environment: Vec::new(),
+        }
+    }
+
+    pub fn with_input(self, input: impl Into<Vec<u8>>) -> Self {
+        Self {
+            input: input.into(),
+            ..self
+        }
+    }
+}
+
+/// Where a run goes: the repository as [`crate::repository::Opened`] knows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Target {
+    /// Where `git` runs: the root of the working tree.
+    pub directory: PathBuf,
+    /// The common directory of git: one write at a time for it.
+    pub repository: PathBuf,
+    /// The filters that the configuration names: emptied for a read of a project that is not trusted.
+    pub filters: Vec<String>,
+    /// The drivers of differences that the configuration names: replaced for a read of a project that is not
+    /// trusted.
+    pub differs: Vec<String>,
+}
+
+/// What a run that succeeded wrote.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Output {
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+}
+
+/// The queue of the runs. One for the plugin.
+pub struct Queue {
+    processes: Arc<dyn Processes>,
+    project: Arc<dyn Project>,
+    settings: Arc<dyn Settings>,
+    /// The `git` that was found, at the first run that found one.
+    program: Mutex<Option<Program>>,
+    writes: Arc<Writes>,
+}
+
+impl Queue {
+    pub(crate) fn new(
+        processes: Arc<dyn Processes>,
+        project: Arc<dyn Project>,
+        settings: Arc<dyn Settings>,
+    ) -> Self {
+        Self {
+            processes,
+            project,
+            settings,
+            program: Mutex::default(),
+            writes: Arc::default(),
+        }
+    }
+
+    /// The `git` the runs use, found with its first run; `NoGit` when there is none. One that is found is kept
+    /// until the setting changes; none is looked for again with the next run: a start that the system refused
+    /// once (a security agent, `docs/decisions/0046`) is not "no git" for good.
+    pub async fn program(&self) -> Result<Program, Failure> {
+        if let Some(found) = lock(&self.program).clone() {
+            return Ok(found);
+        }
+        let setting = match self.settings.get(PATH_SETTING.into()) {
+            Ok(Value::Text(path)) => path,
+            _ => String::new(),
+        };
+        for candidate in program::candidates(&setting) {
+            if let Some(version) = self.version_of(&candidate).await {
+                let found = Program {
+                    path: candidate,
+                    version,
+                };
+                *lock(&self.program) = Some(found.clone());
+                return Ok(found);
+            }
+        }
+        Err(Failure::new(Reason::NoGit, ""))
+    }
+
+    /// The setting changed: the next run looks for `git` again.
+    pub(crate) fn forget_program(&self) {
+        *lock(&self.program) = None;
+    }
+
+    /// `<program> --version`; `None` when it does not start or is not `git`.
+    async fn version_of(&self, program: &str) -> Option<program::Version> {
+        let mut command = ProcessCommand::new(program, ["--version"]);
+        command.environment = environment(Access::Read, true, &[]);
+        let number = self.processes.start(PROCESS.into(), command).await.ok()?;
+        let mut guard = KillOnDrop::new(self.processes.clone(), number);
+        let _ = self.processes.close_input(number);
+        let mut stdout = Vec::new();
+        loop {
+            match self.processes.read(number).await.ok()? {
+                ProcessOutput::Standard(bytes) if stdout.len() < 4096 => stdout.extend(bytes),
+                ProcessOutput::Standard(_) | ProcessOutput::Error(_) => {}
+                ProcessOutput::Exited(code) => {
+                    guard.ended = true;
+                    if code != Some(0) {
+                        return None;
+                    }
+                    break;
+                }
+            }
+        }
+        program::Version::parse(&String::from_utf8_lossy(&stdout))
+    }
+
+    /// Runs `git` and waits for its end.
+    pub async fn run(&self, target: &Target, run: GitRun) -> Result<Output, Failure> {
+        self.run_with_progress(target, run, &mut |_| {}).await
+    }
+
+    /// The same, telling `progress` what `git --progress` writes as it comes.
+    pub async fn run_with_progress(
+        &self,
+        target: &Target,
+        run: GitRun,
+        progress: &mut (dyn FnMut(Progress) + Send),
+    ) -> Result<Output, Failure> {
+        let trusted = self.project.is_trusted();
+        let reading = repository::reading(trusted);
+        let refused = match run.access {
+            Access::Read => reading == Reading::Nothing,
+            Access::Write | Access::Network => !trusted,
+        };
+        if refused {
+            return Err(Failure::new(Reason::Untrusted, ""));
+        }
+        let program = self.program().await?;
+        if run.access != Access::Read && !program.version.is_enough() {
+            let version = program.version.to_string();
+            return Err(Failure::new(Reason::TooOld { version }, ""));
+        }
+        let _turn = match run.access {
+            Access::Read => None,
+            Access::Write | Access::Network => {
+                Some(Writes::turn(&self.writes, &target.repository).await)
+            }
+        };
+        let arguments = arguments(run.access, reading, target, &run.arguments);
+        let command = ProcessCommand {
+            directory: Some(target.directory.to_string_lossy().into_owned()),
+            environment: environment(run.access, trusted, &run.environment),
+            ..ProcessCommand::new(program.path, arguments.clone())
+        };
+        let number = self
+            .processes
+            .start(PROCESS.into(), command)
+            .await
+            .map_err(|error| Failure::new(Reason::CannotStart, error.message))?;
+        let mut guard = KillOnDrop::new(self.processes.clone(), number);
+        if !run.input.is_empty() {
+            self.processes
+                .write(number, run.input)
+                .map_err(|error| Failure::new(Reason::Other, error.message))?;
+        }
+        // A process that has ended already has nothing to close.
+        let _ = self.processes.close_input(number);
+        let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+        let mut records = Records::default();
+        let code = loop {
+            let output = self
+                .processes
+                .read(number)
+                .await
+                .map_err(|error| Failure::new(Reason::Other, error.message))?;
+            match output {
+                ProcessOutput::Standard(bytes) => stdout.extend(bytes),
+                ProcessOutput::Error(bytes) => {
+                    for record in records.take(&bytes) {
+                        if let Some(record) = Progress::parse(&record) {
+                            progress(record);
+                        }
+                    }
+                    stderr.extend(bytes);
+                }
+                ProcessOutput::Exited(code) => {
+                    guard.ended = true;
+                    break code;
+                }
+            }
+            if stdout.len() > MAX_OUTPUT || stderr.len() > MAX_OUTPUT {
+                return Err(Failure::new(Reason::TooMuchOutput, ""));
+            }
+        };
+        for record in records.finish() {
+            if let Some(record) = Progress::parse(&record) {
+                progress(record);
+            }
+        }
+        match code {
+            Some(0) => Ok(Output { stdout, stderr }),
+            code => Err(Failure::of_run(&arguments, code, &stdout, &stderr)),
+        }
+    }
+}
+
+/// The options before the arguments of the run.
+fn arguments(access: Access, reading: Reading, target: &Target, run: &[String]) -> Vec<String> {
+    let mut arguments: Vec<String> = Vec::new();
+    let mut set = |setting: String| {
+        arguments.push("-c".into());
+        arguments.push(setting);
+    };
+    set("color.ui=false".into());
+    set("core.quotepath=false".into());
+    if access == Access::Read && reading != Reading::Everything {
+        for setting in RESTRICTED {
+            set((*setting).into());
+        }
+        for key in VERIFIERS {
+            set(format!("{key}={NO_PROGRAM}"));
+        }
+        // An empty filter is none (probe, 2.4); an empty program of differences is a program `git` cannot find, so
+        // these are programs of the system that change nothing: `cat` as the text of a file, `true` as a difference
+        // without lines. By their paths: a name could be found in a directory of the project in `PATH`.
+        for name in &target.filters {
+            for program in ["clean", "smudge", "process"] {
+                set(format!("filter.{name}.{program}="));
+            }
+            set(format!("filter.{name}.required=false"));
+        }
+        for name in &target.differs {
+            set(format!("diff.{name}.textconv={TEXT}"));
+            set(format!("diff.{name}.command={NOTHING}"));
+        }
+    }
+    arguments.extend(run.iter().cloned());
+    arguments
+}
+
+/// What a read of a repository that is not trusted must not run: the program of `core.fsmonitor`, the hooks
+/// (also `post-index-change`, which a refresh of the index runs), the external diff, the attributes of the user
+/// that could name a filter, the submodules, the signatures.
+const RESTRICTED: &[&str] = &[
+    "core.fsmonitor=false",
+    "core.hooksPath=/dev/null",
+    "diff.autoRefreshIndex=false",
+    "hook.post-index-change.enabled=false",
+    // Empty is a program `git` does not find, and the read fails (git 2.50.1): the one of no lines instead.
+    "diff.external=/usr/bin/true",
+    "core.attributesFile=",
+    "submodule.recurse=false",
+    "log.showSignature=false",
+];
+
+/// The programs that check signatures; `gpg.openpgp.program` is another name of `gpg.program`.
+const VERIFIERS: &[&str] = &[
+    "gpg.program",
+    "gpg.openpgp.program",
+    "gpg.ssh.program",
+    "gpg.x509.program",
+];
+
+/// Variables that the environment of the application may have from a hook or a shell, which would send
+/// `git` to another repository, index or configuration.
+const FOREIGN: &[&str] = &[
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_NAMESPACE",
+    "GIT_PREFIX",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_COUNT",
+    "GIT_EXTERNAL_DIFF",
+    "GIT_QUARANTINE_PATH",
+];
+
+/// The environment of a run: the foreign variables removed, then the ones of table 1.5, then `extra`.
+fn environment(
+    access: Access,
+    trusted: bool,
+    extra: &[(String, String)],
+) -> Vec<EnvironmentVariable> {
+    let mut environment: Vec<EnvironmentVariable> = FOREIGN
+        .iter()
+        .map(|name| EnvironmentVariable::remove(*name))
+        .collect();
+    let fixed = [
+        // No question for a name or a password, also under a terminal.
+        ("GIT_TERMINAL_PROMPT", "0"),
+        ("GIT_ASKPASS", "/usr/bin/false"),
+        // `ssh` asks for no passphrase and no host key through the terminal: `force` takes the terminal away.
+        ("SSH_ASKPASS", "/usr/bin/false"),
+        ("SSH_ASKPASS_REQUIRE", "force"),
+        ("GCM_INTERACTIVE", "never"),
+        // `merge --continue`, `rebase --continue` and `pull` open no editor.
+        ("GIT_EDITOR", "true"),
+        ("GIT_SEQUENCE_EDITOR", "true"),
+        ("GIT_MERGE_AUTOEDIT", "no"),
+        ("GIT_PAGER", "cat"),
+        // The words of the refusals are the English ones `failure` knows.
+        ("LC_ALL", "C"),
+    ];
+    for (name, value) in fixed {
+        environment.push(EnvironmentVariable::set(name, value));
+    }
+    if access == Access::Read {
+        environment.push(EnvironmentVariable::set("GIT_OPTIONAL_LOCKS", "0"));
+    }
+    if !trusted {
+        environment.push(EnvironmentVariable::set("GIT_NO_LAZY_FETCH", "1"));
+    }
+    for (name, value) in extra {
+        environment.push(EnvironmentVariable::set(name, value));
+    }
+    environment
+}
+
+/// Kills the process of a run that is dropped before its end.
+struct KillOnDrop {
+    processes: Arc<dyn Processes>,
+    number: u32,
+    ended: bool,
+}
+
+impl KillOnDrop {
+    fn new(processes: Arc<dyn Processes>, number: u32) -> Self {
+        Self {
+            processes,
+            number,
+            ended: false,
+        }
+    }
+}
+
+impl Drop for KillOnDrop {
+    fn drop(&mut self) {
+        if !self.ended {
+            // The core ends the whole group: `ssh`, the hooks, the helpers.
+            let _ = self.processes.kill(self.number);
+        }
+    }
+}
+
+/// The turns of the writes, by repository: one at a time, in the order they came.
+#[derive(Default)]
+struct Writes(Mutex<BTreeMap<PathBuf, Turns>>);
+
+#[derive(Default)]
+struct Turns {
+    /// The write that runs.
+    holder: Option<u64>,
+    /// The ones that wait, in order.
+    waiting: VecDeque<(u64, Option<Waker>)>,
+    last: u64,
+}
+
+impl Writes {
+    fn turn(writes: &Arc<Self>, repository: &Path) -> Turn {
+        let mut all = lock(&writes.0);
+        let turns = all.entry(repository.to_path_buf()).or_default();
+        turns.last += 1;
+        let number = turns.last;
+        turns.waiting.push_back((number, None));
+        Turn {
+            writes: writes.clone(),
+            repository: repository.to_path_buf(),
+            number,
+            has_it: false,
+        }
+    }
+
+    /// The next one that waits may go.
+    fn wake_next(turns: &mut Turns) {
+        if let Some((_, Some(waker))) = turns.waiting.front_mut() {
+            waker.wake_by_ref();
+        }
+    }
+}
+
+/// Waits for the turn of a write; holds it until it is dropped.
+struct Turn {
+    writes: Arc<Writes>,
+    repository: PathBuf,
+    number: u64,
+    has_it: bool,
+}
+
+impl Future for Turn {
+    type Output = TurnHeld;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<TurnHeld> {
+        let mut all = lock(&self.writes.0);
+        let turns = all.entry(self.repository.clone()).or_default();
+        let is_first = turns
+            .waiting
+            .front()
+            .is_some_and(|(number, _)| *number == self.number);
+        if turns.holder.is_none() && is_first {
+            turns.waiting.pop_front();
+            turns.holder = Some(self.number);
+            drop(all);
+            self.has_it = true;
+            return Poll::Ready(TurnHeld {
+                writes: self.writes.clone(),
+                repository: self.repository.clone(),
+            });
+        }
+        let number = self.number;
+        if let Some((_, waker)) = turns.waiting.iter_mut().find(|(own, _)| *own == number) {
+            *waker = Some(cx.waker().clone());
+        }
+        Poll::Pending
+    }
+}
+
+impl Drop for Turn {
+    /// A write that is dropped while it waits gives its place up.
+    fn drop(&mut self) {
+        if self.has_it {
+            return;
+        }
+        let mut all = lock(&self.writes.0);
+        if let Some(turns) = all.get_mut(&self.repository) {
+            turns.waiting.retain(|(number, _)| *number != self.number);
+            if turns.holder.is_none() {
+                Writes::wake_next(turns);
+            }
+        }
+    }
+}
+
+/// The turn of the write that runs; dropping it lets the next one go.
+struct TurnHeld {
+    writes: Arc<Writes>,
+    repository: PathBuf,
+}
+
+impl Drop for TurnHeld {
+    fn drop(&mut self) {
+        let mut all = lock(&self.writes.0);
+        if let Some(turns) = all.get_mut(&self.repository) {
+            turns.holder = None;
+            Writes::wake_next(turns);
+        }
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::task::Wake;
+
+    use super::*;
+
+    fn names(environment: &[EnvironmentVariable]) -> Vec<String> {
+        environment
+            .iter()
+            .map(|variable| match &variable.value {
+                Some(value) => format!("{}={value}", variable.name),
+                None => format!("-{}", variable.name),
+            })
+            .collect()
+    }
+
+    /// GIT-5, SEC-2: no question ever, the variables of a hook removed, no lock for a read.
+    #[test]
+    fn git5_every_run_has_the_environment_of_the_probe() {
+        let read = names(&environment(Access::Read, true, &[]));
+        for expected in [
+            "-GIT_DIR",
+            "-GIT_WORK_TREE",
+            "-GIT_INDEX_FILE",
+            "GIT_TERMINAL_PROMPT=0",
+            "SSH_ASKPASS_REQUIRE=force",
+            "GIT_EDITOR=true",
+            "LC_ALL=C",
+            "GIT_OPTIONAL_LOCKS=0",
+        ] {
+            assert!(
+                read.iter().any(|name| name == expected),
+                "{expected} in {read:?}"
+            );
+        }
+        let extra = [("GIT_INDEX_FILE".to_owned(), "/tmp/index".to_owned())];
+        let write = names(&environment(Access::Write, true, &extra));
+        assert!(
+            !write.iter().any(|name| name == "GIT_OPTIONAL_LOCKS=0"),
+            "a write locks"
+        );
+        let removed = write.iter().position(|name| name == "-GIT_INDEX_FILE");
+        let set = write
+            .iter()
+            .position(|name| name == "GIT_INDEX_FILE=/tmp/index");
+        assert!(
+            removed < set,
+            "the own index comes after the foreign one is removed"
+        );
+    }
+
+    /// SEC-2: a read of a project that is not trusted runs no program of the configuration; a trusted one has
+    /// only the options of every run.
+    #[test]
+    fn sec2_a_read_of_an_untrusted_project_runs_no_program_of_it() {
+        let target = Target {
+            directory: "/w".into(),
+            repository: "/w/.git".into(),
+            filters: vec!["lfs".to_owned()],
+            differs: vec!["word".to_owned()],
+        };
+        let run = ["status".to_owned()];
+        let trusted = arguments(Access::Read, Reading::Everything, &target, &run);
+        assert_eq!(
+            trusted,
+            [
+                "-c",
+                "color.ui=false",
+                "-c",
+                "core.quotepath=false",
+                "status"
+            ]
+        );
+        let untrusted = arguments(Access::Read, Reading::WithoutPrograms, &target, &run);
+        for setting in [
+            "core.fsmonitor=false",
+            "core.hooksPath=/dev/null",
+            "diff.external=/usr/bin/true",
+            "diff.word.textconv=/bin/cat",
+            "diff.word.command=/usr/bin/true",
+            "gpg.program=/dev/null/no-program",
+            "filter.lfs.clean=",
+            "filter.lfs.smudge=",
+            "filter.lfs.process=",
+            "filter.lfs.required=false",
+        ] {
+            let at = untrusted.iter().position(|argument| argument == setting);
+            let at = at.unwrap_or_else(|| panic!("{setting} in {untrusted:?}"));
+            assert_eq!(untrusted[at - 1], "-c");
+        }
+        assert_eq!(untrusted.last().map(String::as_str), Some("status"));
+        let environment = names(&environment(Access::Read, false, &[]));
+        assert!(environment.iter().any(|name| name == "GIT_NO_LAZY_FETCH=1"));
+    }
+
+    struct Woken(Mutex<usize>);
+
+    impl Wake for Woken {
+        fn wake(self: Arc<Self>) {
+            *self.0.lock().unwrap() += 1;
+        }
+    }
+
+    fn poll<F: Future + Unpin>(future: &mut F, waker: &Waker) -> Poll<F::Output> {
+        Pin::new(future).poll(&mut Context::from_waker(waker))
+    }
+
+    /// GIT-2: one write at a time for a repository, in order; another repository does not wait; a write that is
+    /// dropped while it waits gives its place up.
+    #[test]
+    fn git2_one_write_at_a_time_for_a_repository() {
+        let writes = Arc::new(Writes::default());
+        let woken = Arc::new(Woken(Mutex::new(0)));
+        let waker = Waker::from(woken.clone());
+        let here = PathBuf::from("/a/.git");
+        let mut first = Writes::turn(&writes, &here);
+        let mut second = Writes::turn(&writes, &here);
+        let mut third = Writes::turn(&writes, &here);
+        let mut elsewhere = Writes::turn(&writes, Path::new("/b/.git"));
+        let Poll::Ready(held) = poll(&mut first, &waker) else {
+            panic!("the first one goes");
+        };
+        assert!(poll(&mut third, &waker).is_pending());
+        assert!(poll(&mut second, &waker).is_pending(), "in order");
+        assert!(
+            poll(&mut elsewhere, &waker).is_ready(),
+            "another repository"
+        );
+        drop(second);
+        assert!(
+            poll(&mut third, &waker).is_pending(),
+            "the first one still runs"
+        );
+        let before = *woken.0.lock().unwrap();
+        drop(held);
+        assert!(*woken.0.lock().unwrap() > before, "the next one is woken");
+        assert!(poll(&mut third, &waker).is_ready());
+    }
+}

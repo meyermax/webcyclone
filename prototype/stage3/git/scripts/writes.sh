@@ -191,7 +191,7 @@ cd "$root"
 echo
 echo "## Push, fetch, pull на локальном голом репозитории"
 git init -q --bare -b main origin.git
-python3 "$here/make-big-repo.py" seed --commits 300 --files 400 > /dev/null
+python3 "$here/../../../../scripts/make-big-repository.py" seed --commits 300 --files 400 > /dev/null
 (cd seed && git push -q "$root/origin.git" main)
 git clone -q origin.git mine
 git clone -q origin.git theirs

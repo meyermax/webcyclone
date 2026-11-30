@@ -1,6 +1,6 @@
 //! The core side of the point "version control" (`vcs.wit`): what a provider says about the paths of the
 //! directories it watches. The services themselves come with steps 3, 4 and 8 of stage 3
-//! (docs/decisions/0051).
+//! (docs/decisions/0051); the watcher of step 3 is [`crate::VcsWatcher`].
 
 /// Whether `pattern` is one of `vcs-provider.ignored`: `name/`, `*.lock`, `logs/refs/stash`, with `!` before
 /// it to take a path back.
@@ -20,13 +20,6 @@ pub(crate) fn is_pattern(pattern: &str) -> bool {
 
 /// Whether the provider is not told about `path`, relative to a watched directory with `/` between the
 /// names: the last pattern that covers it decides.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the watcher of step 3 of stage 3 tells the provider through it"
-    )
-)]
 pub(crate) fn is_ignored(patterns: &[String], path: &str) -> bool {
     let mut ignored = false;
     for pattern in patterns {

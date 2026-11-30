@@ -9,6 +9,7 @@ use crate::api::{
     documents::{Document, DocumentChange, DocumentEvent},
     project::{FileChange, ProjectEvent},
     text::TextEdit,
+    vcs::{DirectoryChange, VcsEvent},
 };
 
 /// More edits than this, or more text, are not listed: the plugin takes the whole text.
@@ -22,10 +23,17 @@ const MAX_FILES: usize = 50_000;
 /// How many places to look at again there may be.
 const MAX_PLACES: usize = 100;
 
+/// More changed paths than this in the watched directories of a provider of version control are not listed:
+/// it looks at the directories again (GIT-1). A `git gc` or a rebase changes tens; a checkout of a branch
+/// with many references, hundreds.
+const MAX_VCS_PATHS: usize = 10_000;
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Notice {
     Document(DocumentEvent),
     Project(ProjectEvent),
+    /// For the provider of version control with this id (`vcs-handler.event`).
+    Vcs(String, VcsEvent),
 }
 
 impl Notice {
@@ -46,21 +54,38 @@ impl Notice {
         })
     }
 
+    pub(super) fn vcs(provider: String, event: VcsEvent) -> Self {
+        let event = match event {
+            VcsEvent::Changed(changes) => bound_directories(changes),
+            VcsEvent::Rescan(directories) => VcsEvent::Rescan(directories),
+        };
+        Self::Vcs(provider, event)
+    }
+
     /// Whether this says now what the later one does too. What the later one has is taken then.
     pub(super) fn join(&mut self, later: &mut Self) -> bool {
         match (self, later) {
             (Self::Document(earlier), Self::Document(later)) => join_documents(earlier, later),
             (Self::Project(earlier), Self::Project(later)) => join_projects(earlier, later),
-            (Self::Document(_), Self::Project(_)) | (Self::Project(_), Self::Document(_)) => false,
+            (Self::Vcs(provider, earlier), Self::Vcs(of_later, later)) if provider == of_later => {
+                join_vcs(earlier, later);
+                true
+            }
+            _ => false,
         }
     }
 
     /// What says that this one is lost.
     pub(super) fn loss(&self) -> Option<Self> {
         match self {
-            Self::Document(DocumentEvent::Lost) | Self::Project(ProjectEvent::Rescan(_)) => None,
+            Self::Document(DocumentEvent::Lost)
+            | Self::Project(ProjectEvent::Rescan(_))
+            | Self::Vcs(_, VcsEvent::Rescan(_)) => None,
             Self::Document(_) => Some(Self::Document(DocumentEvent::Lost)),
             Self::Project(_) => Some(Self::Project(ProjectEvent::Rescan(Vec::new()))),
+            Self::Vcs(provider, _) => {
+                Some(Self::Vcs(provider.clone(), VcsEvent::Rescan(Vec::new())))
+            }
         }
     }
 
@@ -90,7 +115,83 @@ impl Notice {
                 };
                 format!("project event, {what}")
             }
+            Self::Vcs(provider, event) => {
+                let what = match event {
+                    VcsEvent::Changed(changes) => {
+                        let paths: usize = changes.iter().map(|change| change.paths.len()).sum();
+                        format!("{paths} paths changed")
+                    }
+                    VcsEvent::Rescan(directories) => {
+                        format!("rescan of {} directories", directories.len())
+                    }
+                };
+                format!("version control event of {provider}, {what}")
+            }
         }
+    }
+}
+
+/// Takes the later event of the directories of version control into the earlier one (GIT-1): the paths of
+/// a directory together, in the order they came; a `rescan` covers the changes of its directories, an empty
+/// one everything.
+fn join_vcs(earlier: &mut VcsEvent, later: &mut VcsEvent) {
+    let later = std::mem::replace(later, VcsEvent::Rescan(Vec::new()));
+    let earlier_one = std::mem::replace(earlier, VcsEvent::Rescan(Vec::new()));
+    *earlier = match (earlier_one, later) {
+        (VcsEvent::Changed(mut changes), VcsEvent::Changed(more)) => {
+            for change in more {
+                match changes
+                    .iter_mut()
+                    .find(|own| own.directory == change.directory)
+                {
+                    Some(own) => {
+                        for path in change.paths {
+                            if !own.paths.contains(&path) {
+                                own.paths.push(path);
+                            }
+                        }
+                    }
+                    None => changes.push(change),
+                }
+            }
+            bound_directories(changes)
+        }
+        (VcsEvent::Rescan(again), VcsEvent::Rescan(more)) => {
+            match again.is_empty() || more.is_empty() {
+                true => VcsEvent::Rescan(Vec::new()),
+                false => VcsEvent::Rescan(with_directories(again, more)),
+            }
+        }
+        (VcsEvent::Rescan(again), VcsEvent::Changed(changes))
+        | (VcsEvent::Changed(changes), VcsEvent::Rescan(again)) => match again.is_empty() {
+            true => VcsEvent::Rescan(Vec::new()),
+            false => {
+                let more = changes.into_iter().map(|change| change.directory);
+                VcsEvent::Rescan(with_directories(again, more))
+            }
+        },
+    };
+}
+
+/// `again` and the ones of `more` that are not in it.
+fn with_directories(mut again: Vec<String>, more: impl IntoIterator<Item = String>) -> Vec<String> {
+    for directory in more {
+        if !again.contains(&directory) {
+            again.push(directory);
+        }
+    }
+    again
+}
+
+/// Too many paths are a `rescan` of their directories.
+fn bound_directories(changes: Vec<DirectoryChange>) -> VcsEvent {
+    let paths: usize = changes.iter().map(|change| change.paths.len()).sum();
+    match paths > MAX_VCS_PATHS {
+        true => {
+            let directories = changes.into_iter().map(|change| change.directory);
+            VcsEvent::Rescan(with_directories(Vec::new(), directories))
+        }
+        false => VcsEvent::Changed(changes),
     }
 }
 
@@ -445,6 +546,120 @@ mod tests {
         assert_eq!(joined(trust(true), trust(false)), Some(trust(false)));
         assert_eq!(joined(trust(true), files(&["a"])), None);
         assert_eq!(joined(files(&["a"]), trust(true)), None);
+    }
+
+    fn vcs(provider: &str, changes: &[(&str, &[&str])]) -> Notice {
+        let changes = changes.iter().map(|(directory, paths)| DirectoryChange {
+            directory: (*directory).into(),
+            paths: paths.iter().map(|path| (*path).to_owned()).collect(),
+        });
+        Notice::vcs(provider.into(), VcsEvent::Changed(changes.collect()))
+    }
+
+    fn vcs_rescan(provider: &str, directories: &[&str]) -> Notice {
+        let directories = directories.iter().map(|directory| (*directory).to_owned());
+        Notice::vcs(provider.into(), VcsEvent::Rescan(directories.collect()))
+    }
+
+    /// GIT-1: what changed in the directories of one provider while the plugin was busy is one event, the
+    /// paths of a directory together.
+    #[test]
+    fn git1_changes_of_the_directories_of_a_provider_are_joined() {
+        let both = joined(
+            vcs("a.git", &[(".git", &["HEAD", "index"])]),
+            vcs(
+                "a.git",
+                &[
+                    ("/main/.git", &["packed-refs"]),
+                    (".git", &["index", "ORIG_HEAD"]),
+                ],
+            ),
+        );
+        assert_eq!(
+            both,
+            Some(vcs(
+                "a.git",
+                &[
+                    (".git", &["HEAD", "index", "ORIG_HEAD"]),
+                    ("/main/.git", &["packed-refs"])
+                ]
+            ))
+        );
+        assert_eq!(
+            joined(
+                vcs("a.git", &[(".git", &["HEAD"])]),
+                vcs("b.git", &[(".git", &["HEAD"])])
+            ),
+            None,
+            "another provider"
+        );
+        assert_eq!(
+            joined(vcs("a.git", &[(".git", &["HEAD"])]), files(&[".git"])),
+            None
+        );
+        assert_eq!(
+            joined(files(&["a"]), vcs("a.git", &[(".git", &["HEAD"])])),
+            None
+        );
+    }
+
+    /// GIT-1, REL-1: looking at a directory again covers what changed in it; looking at all of them, the rest.
+    #[test]
+    fn rel1_a_rescan_of_the_directories_covers_their_changes() {
+        let changed = || vcs("a.git", &[(".git", &["HEAD"]), ("/main/.git", &["config"])]);
+        assert_eq!(
+            joined(vcs_rescan("a.git", &[".git"]), changed()),
+            Some(vcs_rescan("a.git", &[".git", "/main/.git"]))
+        );
+        assert_eq!(
+            joined(changed(), vcs_rescan("a.git", &["/other"])),
+            Some(vcs_rescan("a.git", &["/other", ".git", "/main/.git"]))
+        );
+        assert_eq!(
+            joined(vcs_rescan("a.git", &[]), changed()),
+            Some(vcs_rescan("a.git", &[]))
+        );
+        assert_eq!(
+            joined(changed(), vcs_rescan("a.git", &[])),
+            Some(vcs_rescan("a.git", &[]))
+        );
+        assert_eq!(
+            joined(
+                vcs_rescan("a.git", &[".git"]),
+                vcs_rescan("a.git", &[".git", "/x"])
+            ),
+            Some(vcs_rescan("a.git", &[".git", "/x"]))
+        );
+        assert_eq!(
+            joined(vcs_rescan("a.git", &[".git"]), vcs_rescan("a.git", &[])),
+            Some(vcs_rescan("a.git", &[]))
+        );
+        assert_eq!(changed().loss(), Some(vcs_rescan("a.git", &[])));
+        assert_eq!(vcs_rescan("a.git", &[".git"]).loss(), None);
+    }
+
+    /// AR-4: a `git gc` of a big repository or a checkout with thousands of references is not listed path by
+    /// path: the provider looks at the directories again.
+    #[test]
+    fn ar4_too_many_paths_of_version_control_are_a_rescan() {
+        let many: Vec<String> = (0..=MAX_VCS_PATHS)
+            .map(|number| format!("refs/tags/{number}"))
+            .collect();
+        let many: Vec<&str> = many.iter().map(String::as_str).collect();
+        assert_eq!(
+            vcs("a.git", &[(".git", &many)]),
+            vcs_rescan("a.git", &[".git"])
+        );
+        let half = &many[..MAX_VCS_PATHS];
+        assert!(matches!(
+            vcs("a.git", &[(".git", half)]),
+            Notice::Vcs(_, VcsEvent::Changed(_))
+        ));
+        let both = joined(
+            vcs("a.git", &[(".git", half)]),
+            vcs("a.git", &[("/main/.git", &["x"])]),
+        );
+        assert_eq!(both, Some(vcs_rescan("a.git", &[".git", "/main/.git"])));
     }
 
     #[test]

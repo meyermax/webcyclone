@@ -455,6 +455,9 @@ impl Event for WaitingNotice {
             Notice::Project(event) => {
                 Box::new(move |handlers| Some(handlers.project_handler.as_ref()?.event(event)))
             }
+            Notice::Vcs(provider, event) => Box::new(move |handlers| {
+                Some(handlers.vcs_handler.as_ref()?.event(provider, event))
+            }),
         };
         self.call.start_event(handle, turn, loss);
     }

@@ -15,7 +15,7 @@ use webcyclone_core::{
     Calls, CoreServices, Curl, ErrorCode, Fetch, KeymapStore, LocalProject, NetworkDownloads,
     NotConnected, Paths, ProjectPaths, ProjectTrust, ProjectWatcher, Registry, Runtime,
     SettingsFiles, SettingsSeverity, SettingsStore, SystemProcesses, SystemService, TrustLevel,
-    TrustedProjects, WATCH_INTERVAL,
+    TrustedProjects, VcsWatcher, WATCH_INTERVAL, WatchingVcs,
     api::{Host, downloads::Downloads, errors::ApiError},
     current_platform,
     documents::DocumentService,
@@ -431,6 +431,11 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
     for plugin in [ui, editor.plugin, app] {
         problems.extend(registry.register(plugin, TrustLevel::BuiltIn).err());
     }
+    // The directories of git for the provider of version control (step 3 of stage 3, docs/decisions/0053).
+    let vcs_watcher = match watch_the_disk {
+        true => VcsWatcher::start(project_paths.clone(), calls.clone(), runtime.clone()),
+        false => VcsWatcher::without_system(project_paths.clone(), calls.clone(), runtime.clone()),
+    };
     let host = Host {
         commands: Arc::new(runner.clone()),
         settings: Arc::new(settings.clone()),
@@ -448,7 +453,10 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
         // The core sides of these come with the steps of stage 3 that need them (docs/decisions/0051,
         // `crates/plugin_api/GUIDE.md`): each replaces one line.
         native_views,
-        vcs: Arc::new(NotConnected),
+        vcs: Arc::new(WatchingVcs {
+            watcher: vcs_watcher,
+            rest: Arc::new(NotConnected),
+        }),
         pick_lists: Arc::new(NotConnected),
         dialogs: Arc::new(NotConnected),
         terminals: Arc::new(NotConnected),

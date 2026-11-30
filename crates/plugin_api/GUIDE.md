@@ -1308,7 +1308,7 @@ pub fn views(pad: Arc<Pad>, host: Host) -> NativeViews {
     }
 ```
 
-Стороны ядра: события каталогов (`watch`, `event`) — шаг 3 (правило шаблонов уже есть: `core::vcs`), статусы и основы — шаг 4, аннотации — шаг 8. До них служба отвечает `host.not-connected`.
+Стороны ядра: события каталогов (`watch`, `event`) — готово на шаге 3 (`core::VcsWatcher`, `docs/decisions/0053`): каталог, которого нет, наблюдается от ближайшего существующего выше, его появление и исчезновение — `rescan` этого каталога; потеря событий — `rescan` всех; неизвестный поставщик — `contribution.unknown`. Статусы и основы — шаг 4, аннотации — шаг 8; до них `set-statuses`, `bases-changed` отвечают `host.not-connected`, и встроенный плагин `git` переносит это без шума.
 
 ## Список выбора и ввод строки: `pick-lists`, `pick-list-handler`, `dialogs`
 
@@ -1495,7 +1495,7 @@ impl TerminalHandler for MiniTerm {
 | `processes`: группа, снятие переменных, `argv0` | `core::SystemProcesses` | Готово (шаг 2) | — |
 | `processes`: `terminal`, `resize`, `foreground` | `core::SystemProcesses` | Шаг 9 | `host.not-connected` у `start`, `processes.not-a-terminal` |
 | `native-views`; окно `native`, вкладка `editor-view`, ключи `view` и окна; Page Up/Down, Home, End в окнах | `webcyclone-view-api`, `ui::native_views` | Готово (станция нативных представлений, `0052`) | — |
-| `vcs.watch`, `vcs-handler.event` | `core` (наблюдатель каталогов) | Шаг 3 | `host.not-connected` |
+| `vcs.watch`, `vcs-handler.event` | `core::VcsWatcher`, `core::WatchingVcs` | Готово (шаг 3) | — |
 | `vcs.set-statuses`, `vcs.bases-changed`, `vcs-handler.base`; цвета в дереве и на вкладках, отметки на поле | `core`, `ui`, `editor` | Шаг 4 | `host.not-connected` |
 | `vcs-handler.annotations`, колонка аннотаций | `editor` | Шаг 8 | Не спрашивается |
 | `pick-lists`, `dialogs` | `ui` | Шаг 7 | `host.not-connected` |

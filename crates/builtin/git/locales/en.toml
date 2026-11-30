@@ -1,0 +1,39 @@
+[plugin]
+name = "Git"
+
+[settings]
+path = "The program git that commits, switches branches, pushes and pulls: a path or a name in PATH. Empty means the one of Homebrew, then the one in PATH"
+
+[notifications]
+missing = "Git is not found, so commits, branches, push and pull are not available. Install git, or set its path in the setting git.path. The changes of the files are shown anyway."
+too-old = "Git %{version} is too old for commits, branches, push and pull: %{minimum} or newer is needed. Install a newer git, or set its path in the setting git.path. The changes of the files are shown anyway."
+
+# Why git did not do what it was asked (`failure::Reason`). The words of git are shown below the text.
+[failures]
+no-git = "Git is not found. Install git, or set its path in the setting git.path"
+too-old = "Git %{version} is too old: %{minimum} or newer is needed"
+untrusted = "The project is not trusted, so git does not change it and does not talk to other repositories: its hooks would run"
+locked = "Another git process is working in this repository (%{lock}). Try again when it ends; if no git runs, delete the file"
+nothing-to-commit = "There is nothing to commit"
+empty-message = "The commit message is empty"
+hook-rejected = "A hook of the repository rejected it"
+conflict = "Conflicts in %{files}: resolve them, then continue or abort"
+local-changes = "Your local changes would be overwritten: %{files}. Commit or stash them first"
+untracked-files = "Untracked files would be overwritten or removed: %{files}. Move or remove them first"
+unmerged = "There are unresolved conflicts. Resolve them first"
+unstaged-changes = "There are uncommitted changes. Commit or stash them first"
+not-fully-merged = "The branch %{branch} is not fully merged"
+branch-in-worktree = "The branch %{branch} is checked out in %{worktree}"
+already-exists = "It exists already"
+diverged = "The branch and its upstream have diverged. Merge or rebase them"
+fetch-first = "The remote has changes that you do not have. Update the project first"
+non-fast-forward = "The push was rejected: the branch is behind the remote one. Update the project first"
+remote-rejected = "The remote repository rejected the push"
+no-access = "No access to the remote repository. Check that git can reach it in a terminal without questions, with an SSH agent or a credential helper"
+repository-not-found = "The remote repository is not found"
+unreachable = "The remote host cannot be reached"
+unknown-path = "Git does not know this path or revision"
+cancelled = "Cancelled"
+cannot-start = "Git cannot be started"
+too-much-output = "Git wrote more than can be read"
+other = "Git failed"

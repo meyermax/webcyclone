@@ -27,6 +27,7 @@ rust-version = "1.100"
 [workspace.dependencies]
 # Our crates. The allowed directions are checked by crates/app/tests/policy/architecture.rs (AR-1, AR-3).
 # The versions keep `cargo deny` happy: a path without a version is a wildcard.
+webcyclone-builtin-git = { version = "0.1.0", path = "crates/builtin/git" }
 webcyclone-builtin-lsp = { version = "0.1.0", path = "crates/builtin/lsp" }
 webcyclone-builtin-project-tree = { version = "0.1.0", path = "crates/builtin/project_tree" }
 webcyclone-builtin-search = { version = "0.1.0", path = "crates/builtin/search" }
@@ -69,6 +70,17 @@ tar = { version = "0.4.46", default-features = false }
 # `.gitignore` read from texts. The versions the GPUI tree already has.
 ignore = "0.4.35"
 regex = "1.13.2"
+
+# The built-in plugin `git` reads the repository in the process (docs/decisions/0049, 0050): exact pin, without
+# the default features — no network, no credentials, no handlers of signals, no `fsmonitor`, no `blame` (the
+# system git blames, 0050).
+gix = { version = "=0.91.0", default-features = false, features = [
+    "sha1",
+    "status",
+    "revision",
+    "mailmap",
+    "parallel",
+] }
 
 # The editor (docs/decisions/0029): `regex` above searches in a file too; the grammar of SCSS that reads Sass
 # maps (ED-1), an exact pin: it is young and has one author.

@@ -1,0 +1,10 @@
+//! The built-in plugin `git` on real repositories in temporary directories, with the real services of the core
+//! and the system `git` (step 3 of stage 3, docs/decisions/0053). Needs `git` 2.41 or newer in `PATH`.
+
+mod base;
+mod repository;
+mod run;
+mod scale;
+mod status;
+mod support;
+mod trust;

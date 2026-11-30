@@ -91,3 +91,16 @@ Copyright 2026 OpenIDEA contributors, licensed under the Apache License,
 Version 2.0 (see LICENSE). Changes: only the actions that WebCyclone has were
 taken, their identifiers are the ones of WebCyclone, the data were converted to
 TOML and the modifiers to the names that WebCyclone uses.
+
+-------------------------------------------------------------------------------
+The built-in plugin git (crates/builtin/git)
+
+Parts of crates/builtin/git/src/run.rs, failure.rs and progress.rs are adapted
+from OpenIDEA (https://github.com/l0ng-ai/openidea, files
+crates/ide-vcs/src/cli.rs and crates/ide-vcs/src/write.rs, commit
+5006e1934da26a991b6369120aef39681755a997), Copyright 2026 OpenIDEA
+contributors, licensed under the Apache License, Version 2.0 (see LICENSE):
+what a read of a repository that is not trusted must not run, the environment
+that asks for no password, the splitting of the progress of git, the files
+that git lists in its refusals. The first comment of each of these files says
+what was taken and what was changed.

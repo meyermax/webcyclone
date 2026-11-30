@@ -9,8 +9,8 @@ use webcyclone_core::{
 use webcyclone_ui::{FIND_ACTION, THEME_SETTING, tool_window_element_id};
 
 use crate::support::{
-    FILE, HAS_LSP, HAS_SEARCH, HAS_THEMES, HAS_TREE, Log, Profile, TOGGLE_THEME, TOGGLE_TREE, TREE,
-    binding, command, test_plugin, user_binding,
+    FILE, HAS_GIT, HAS_LSP, HAS_SEARCH, HAS_THEMES, HAS_TREE, Log, Profile, TOGGLE_THEME,
+    TOGGLE_TREE, TREE, binding, command, test_plugin, user_binding,
 };
 
 const NOTHING: [&str; 0] = [];
@@ -60,6 +60,7 @@ fn ar1_the_plugins_of_the_core_and_of_the_build_are_registered(cx: &mut TestAppC
         })
         .collect();
     let mut expected = vec!["app", "editor", "navigation", "ui"];
+    expected.extend(HAS_GIT.then_some("git"));
     expected.extend(HAS_LSP.then_some("lsp"));
     expected.extend(HAS_TREE.then_some("project-tree"));
     expected.extend(HAS_SEARCH.then_some("search"));
@@ -486,6 +487,9 @@ fn rel1_without_a_path_of_the_project_the_start_is_an_error(cx: &mut TestAppCont
 /// A path as it is given on the command line.
 #[gpui_kit::test]
 fn ui2_a_relative_project_is_found_from_the_current_directory(cx: &mut TestAppContext) {
+    // The current directory is in the repository of WebCyclone: the plugin git reads it on threads of its own
+    // (docs/decisions/0053).
+    cx.executor().allow_parking();
     let profile = Profile::new();
     let startup = Startup {
         project: ".".into(),

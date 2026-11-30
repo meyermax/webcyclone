@@ -1,5 +1,5 @@
 #!/bin/sh
-# Question 3: gix against the system git on the big repository (scripts/make-big-repo.py), and the cost of a
+# Question 3: gix against the system git on the big repository (scripts/make-big-repository.py of the root), and the cost of a
 # process on this machine. Prints a Markdown report to stdout.
 #
 #   sh scripts/bench.sh <scratch dir> [times]
@@ -19,7 +19,7 @@ long=src/core/long-history.ts
 
 [ -x "$probe" ] || (cd "$here" && cargo build --release --quiet)
 if [ ! -d "$repo" ]; then
-    $iso python3 "$here/scripts/make-big-repo.py" "$repo" --commits 50000 --files 20000 --node-modules 30000
+    $iso python3 "$here/../../../scripts/make-big-repository.py" "$repo" --commits 50000 --files 20000 --node-modules 30000
 fi
 
 # A known state.
