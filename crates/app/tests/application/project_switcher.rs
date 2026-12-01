@@ -328,11 +328,18 @@ fn ui9_typing_finds_names_before_paths_the_last_opened_first(cx: &mut TestAppCon
 /// UI-9: every row has the branch of the repository of its directory: a branch, a branch with `/`, a detached
 /// head, a working tree of `git worktree`; none without `.git`. The directory that is gone is marked and not
 /// chosen.
+///
+/// The query `gone` finds a project by its path too. It found the other projects whenever the temporary
+/// directory of the test had the letters o and n after the g of `…0000gp/T/` (`.tmpo3Xn2k/feature`): about one
+/// run in seventy, and then `feature` was highlighted — rightly — where the test wanted nothing (the flaky
+/// test of stage 3, docs/plans/stage-3/report-step-12-fixes-b.md). Now the other projects are always under
+/// `gone-paths`: the query finds them every time, and the gone one is still never chosen.
 #[gpui_kit::test]
 fn ui9_the_rows_have_the_branches_of_their_repositories(cx: &mut TestAppContext) {
     let work = Work::new();
-    let [main, feature, detached, tree, plain, gone] =
-        ["main", "feature", "detached", "tree", "plain", "gone"].map(|name| work.project(name));
+    let [main, feature, detached, tree, plain] = ["main", "feature", "detached", "tree", "plain"]
+        .map(|name| work.project(&format!("gone-paths/{name}")));
+    let gone = work.project("gone");
     let head = |root: &Path, text: &str| {
         std::fs::create_dir_all(root.join(".git")).unwrap();
         std::fs::write(root.join(".git/HEAD"), text).unwrap();
@@ -352,32 +359,110 @@ fn ui9_the_rows_have_the_branches_of_their_repositories(cx: &mut TestAppContext)
         let other = open_in(&profile, root, &running);
         other.switch(CLOSE_PROJECT);
     }
-    std::fs::rename(&gone, work.dir.path().join("gone-away")).unwrap();
+    std::fs::rename(&gone, work.dir.path().join("away")).unwrap();
     running.switch(RECENT_PROJECTS);
     assert_eq!(
         running.list(&work).unwrap(),
         [
             "Open…",
             "# Open Projects",
-            "main — …/main — main (this window)",
+            "main — …/gone-paths/main — main (this window)",
             "# Recent Projects",
-            "feature — …/feature — feature/ui-9",
-            "detached — …/detached — 8ac4ff7",
-            "tree — …/tree — other",
-            "plain — …/plain",
+            "feature — …/gone-paths/feature — feature/ui-9",
+            "detached — …/gone-paths/detached — 8ac4ff7",
+            "tree — …/gone-paths/tree — other",
+            "plain — …/gone-paths/plain",
             "gone — …/gone (not on the disk)"
         ]
     );
     running.input_at_once("gone");
+    let found = running.list(&work).unwrap();
     assert_eq!(
-        running.chosen(&work),
-        None,
-        "a directory that is gone is not chosen"
+        found.first().map(String::as_str),
+        Some("gone — …/gone (not on the disk)"),
+        "the name first, then the paths: {found:?}"
+    );
+    assert_eq!(
+        running.chosen(&work).as_deref(),
+        Some("feature — …/gone-paths/feature — feature/ui-9"),
+        "a directory that is gone is not chosen: the first project found by its path is"
     );
     running.press("enter");
+    let open = running.cx.borrow().update(webcyclone_app::projects);
+    let roots: Vec<PathBuf> = open
+        .iter()
+        .map(|project| project.paths.root().to_owned())
+        .collect();
+    assert!(
+        !roots.contains(&gone),
+        "the directory that is gone opened: {roots:?}"
+    );
+    assert_eq!(open.len(), 2, "feature opens");
+}
+
+/// UI-9 (the hypothesis of step 11 on the flaky test): the disk answers after the user typed a query and before
+/// the list was drawn with it. The highlight the answer keeps is the one of the rows the user saw; a query that
+/// changed the rows since highlights by its own rule — not the row that has the old place in the new rows.
+#[gpui_kit::test]
+fn ui9_an_answer_of_the_disk_between_a_query_and_its_frame_keeps_the_highlight_of_the_query(
+    cx: &mut TestAppContext,
+) {
+    let work = Work::new();
+    // `proj` finds the project of the window by its name, the other one by its path: the one of the window
+    // comes first, and the rule highlights the other one.
+    let (one, two) = (work.project("proj-one"), work.project("proj-dir/other"));
+    let profile = Profile::new();
+    let running = start_in(&profile, &one, cx);
+    open_in(&profile, &two, &running).switch(CLOSE_PROJECT);
+    // The disk of `proj-two` answers when the test says so.
+    let (answer, answered) = async_channel::unbounded::<Look>();
+    let late = two.clone();
+    running.cx.borrow().update(|cx| {
+        look_at_the_disk_with(
+            Rc::new(move |root, cx: &App| {
+                let answered = answered.clone();
+                match root == late {
+                    true => cx
+                        .background_spawn(async move { answered.recv().await.unwrap_or_default() }),
+                    false => cx.background_spawn(async move { read_the_disk(&root) }),
+                }
+            }),
+            cx,
+        );
+    });
+    running.switch(RECENT_PROJECTS);
     assert_eq!(
-        running.cx.borrow().update(webcyclone_app::projects).len(),
-        1
+        running.chosen(&work).as_deref(),
+        Some("other — …/proj-dir/other")
+    );
+    // The query and its rows, without a frame: the window draws them later.
+    running.update(|window, cx| {
+        window.render_frame(cx);
+        let key = gpui_kit::Keystroke::parse_with_os("p", cx.platform_info().os).unwrap();
+        let key = gpui_kit::Keystroke {
+            key_char: Some("proj".into()),
+            ..key
+        };
+        window.dispatch_keystroke(key, cx);
+    });
+    let look = Look {
+        is_there: true,
+        branch: None,
+    };
+    answer.try_send(look).unwrap();
+    running.cx.borrow().run_until_parked();
+    running.settle();
+    assert_eq!(
+        running.list(&work).unwrap(),
+        [
+            "proj-one — …/proj-one (this window)",
+            "other — …/proj-dir/other"
+        ]
+    );
+    assert_eq!(
+        running.chosen(&work).as_deref(),
+        Some("other — …/proj-dir/other"),
+        "the answer of the disk put the highlight on the row that had the old place"
     );
 }
 
