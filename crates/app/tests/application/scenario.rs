@@ -29,7 +29,7 @@ use std::{
 };
 
 use gpui_kit::TestAppContext;
-use webcyclone_core::{Binding, Condition, ContextKeys, Source, api::commands::Command};
+use webcyclone_core::{Binding, Condition, ContextKeys, Keys, Source, api::commands::Command};
 
 use crate::support::{
     FILE, HAS_THEMES, HAS_TREE, Place, Profile, Running, State, plugins_with_actions, user_binding,
@@ -129,7 +129,7 @@ fn may_change_nothing(action: &str) -> bool {
 
 /// Actions that do in a place what another one does there, by what they are, and why: the test does not
 /// tell them apart there. They differ in the other places.
-const ALIKE: [(Place, &str, &str, &str); 4] = [
+const ALIKE: [(Place, &str, &str, &str); 5] = [
     (
         Place::Window,
         "ui.jump-to-last-tool-window",
@@ -154,7 +154,35 @@ const ALIKE: [(Place, &str, &str, &str); 4] = [
         "ui.next-split",
         "with two splits the one before is the one after",
     ),
+    (
+        Place::Terminal,
+        "ui.hide-active-tool-window",
+        "terminal.toggle",
+        "the terminal has the focus: both hide it",
+    ),
 ];
+
+/// Whether a condition names the key context of the terminal (`terminal`, as a key, not as a value).
+fn names_terminal(condition: &Condition) -> bool {
+    match condition {
+        Condition::Key(key) | Condition::Equal { key, .. } => key == "terminal",
+        Condition::Not(inner) => names_terminal(inner),
+        Condition::All(all) | Condition::Any(all) => all.iter().any(names_terminal),
+    }
+}
+
+/// Whether keys reach the bindings where the focus is in the terminal (docs/decisions/0052, 0055): its shell
+/// takes the others. The IDE keeps the ones with Cmd, a double tap of a modifier, and the keys of a binding
+/// whose condition — its own and the one of its command — names `terminal`.
+fn reach_the_ide_in_the_terminal(keys: &Keys, bindings: &[Binding]) -> bool {
+    let first = &keys.keystrokes()[0];
+    let same = bindings.iter().filter(|binding| binding.keys == *keys);
+    first.modifiers.cmd
+        || keys.doubled_modifier().is_some()
+        || same
+            .into_iter()
+            .any(|binding| binding.when.as_ref().is_some_and(names_terminal))
+}
 
 fn alike(place: Place, action: &str, other: &str) -> bool {
     let mut alike = ALIKE.iter();
@@ -369,6 +397,13 @@ ways!(
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_25,
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_26,
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_27,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_28,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_29,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_30,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_31,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_32,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_33,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_34,
 );
 
 /// In every place where an action is available, it is found by its title and runs from the palette, by
@@ -418,13 +453,21 @@ fn every_way(group: usize, cx: &TestAppContext) {
         assert_eq!(running.state(), expected, "{what} from the palette");
         assert_eq!(running.messages(), [""; 0], "{what}");
 
-        let running = place.start(&with_file(), cx);
-        running.press(&keys[index]);
-        assert_eq!(running.state(), expected, "{} of {what}", keys[index]);
+        // In the terminal the keys of the user, without Cmd, are the shell's, unless the action is one of
+        // the terminal (the condition of its command names it).
+        let of_the_terminal = action.condition.as_ref().is_some_and(names_terminal);
+        if place != Place::Terminal || of_the_terminal {
+            let running = place.start(&with_file(), cx);
+            running.press(&keys[index]);
+            assert_eq!(running.state(), expected, "{} of {what}", keys[index]);
+        }
 
         let defaults = bindings
             .iter()
             .filter(|binding| binding.command == action.id);
+        let defaults = defaults.filter(|binding| {
+            place != Place::Terminal || reach_the_ide_in_the_terminal(&binding.keys, &bindings)
+        });
         for binding in defaults.filter(|binding| places.holds(place, binding.when.as_ref())) {
             let running = place.start(&with_file(), cx);
             running.press_keys(&binding.keys);

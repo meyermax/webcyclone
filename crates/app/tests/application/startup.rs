@@ -1,7 +1,7 @@
 //! Startup: what the application does before the user, and what it starts without (REL-1).
 
 use gpui_kit::{AppContext as _, TestAppContext, test::TestWindowExt as _};
-use webcyclone_app::{Startup, register_builtin_plugins, start};
+use webcyclone_app::{RegisteredViews, Startup, register_builtin_plugins, start};
 use webcyclone_core::{
     ErrorCode, Registry, TrustLevel,
     api::{Host, commands::Command, errors::ApiError, values::Value},
@@ -9,8 +9,8 @@ use webcyclone_core::{
 use webcyclone_ui::{FIND_ACTION, THEME_SETTING, tool_window_element_id};
 
 use crate::support::{
-    FILE, HAS_GIT, HAS_LSP, HAS_SEARCH, HAS_THEMES, HAS_TREE, Log, Profile, TOGGLE_THEME,
-    TOGGLE_TREE, TREE, binding, command, test_plugin, user_binding,
+    FILE, HAS_GIT, HAS_LSP, HAS_SEARCH, HAS_TERMINAL, HAS_THEMES, HAS_TREE, Log, Profile,
+    TOGGLE_THEME, TOGGLE_TREE, TREE, binding, command, test_plugin, user_binding,
 };
 
 const NOTHING: [&str; 0] = [];
@@ -64,6 +64,7 @@ fn ar1_the_plugins_of_the_core_and_of_the_build_are_registered(cx: &mut TestAppC
     expected.extend(HAS_LSP.then_some("lsp"));
     expected.extend(HAS_TREE.then_some("project-tree"));
     expected.extend(HAS_SEARCH.then_some("search"));
+    expected.extend(HAS_TERMINAL.then_some("terminal"));
     expected.extend(HAS_THEMES.then_some("themes"));
     expected.sort_unstable();
     assert_eq!(plugins, expected);
@@ -82,6 +83,7 @@ fn ar1_the_application_starts_without_built_in_plugins(cx: &mut TestAppContext) 
     let profile = Profile::new();
     let startup = Startup {
         register_plugins: |_, _| Vec::new(),
+        register_plugins_with_views: |_, _| RegisteredViews::default(),
         ..profile.startup()
     };
     let running = profile.start_with(startup, cx);

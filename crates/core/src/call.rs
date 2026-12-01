@@ -37,9 +37,11 @@ use crate::{
         errors::ApiError,
         listeners::{DocumentListener, ProjectListener},
         pick_lists::{PickItem, PickLabel, PickList},
+        processes::ProcessCommand,
         project::ProjectEvent,
         search::{SearchQuery, SearchSource},
         settings::Setting,
+        terminals::TerminalProvider,
         tool_windows::{ContentKind, ListItem, ToolWindow, ToolWindowEvent, TreeNode},
         values::Value,
         vcs::{VcsEvent, VcsProvider},
@@ -492,6 +494,35 @@ impl Calls {
             Box::new(move |handlers| Some(handlers.background_handler.as_ref()?.run(id))),
         );
         started.request()
+    }
+
+    /// Asks the provider of the terminal to run a program in a new tab (`terminal-handler.run`): the limit of
+    /// a command. The core has checked the trust.
+    pub(crate) fn terminal_run(
+        &self,
+        provider: Found<TerminalProvider>,
+        run: u32,
+        title: String,
+        command: ProcessCommand,
+    ) -> Call<()> {
+        let Found { entry, record } = provider;
+        let id = entry.value.id.clone();
+        let place = format!("plugin {}, terminal provider {id}", entry.plugin);
+        let handle: Handle<()> = Box::new(move |handlers| {
+            let handler = handlers.terminal_handler.as_ref()?;
+            Some(handler.run(id, run, title, command))
+        });
+        self.start(record, place, handle)
+    }
+
+    /// Asks the provider of the terminal to end the program of a run (`terminal-handler.stop`).
+    pub(crate) fn terminal_stop(&self, provider: Found<TerminalProvider>, run: u32) -> Call<()> {
+        let Found { entry, record } = provider;
+        let id = entry.value.id.clone();
+        let place = format!("plugin {}, terminal provider {id}", entry.plugin);
+        let handle: Handle<()> =
+            Box::new(move |handlers| Some(handlers.terminal_handler.as_ref()?.stop(id, run)));
+        self.start(record, place, handle)
     }
 
     /// The plugin that has the window, and the place for errors.

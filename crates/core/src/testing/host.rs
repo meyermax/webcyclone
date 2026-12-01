@@ -29,8 +29,9 @@ use crate::{
     project_paths::ProjectPaths,
     registry::Registry,
     runtime::Runtime,
-    services::{CoreServices, NotConnected},
+    services::CoreServices,
     system::SystemService,
+    terminals::TerminalService,
     trust::ProjectTrust,
 };
 
@@ -55,6 +56,8 @@ pub struct TestHost {
     pub processes: MemoryProcesses,
     pub downloads: MemoryDownloads,
     pub settings: MemorySettings,
+    /// The real service: it calls the provider of the terminal (docs/decisions/0055).
+    pub terminals: TerminalService,
     /// What plugins did with tool windows, and the files they opened.
     pub log: Log,
     /// The lists and the prompts that plugins showed: [`TestHost::take_log`] has them as
@@ -94,6 +97,7 @@ impl TestHost {
                 calls: calls.clone(),
                 values: Arc::default(),
             },
+            terminals: TerminalService::new(calls.clone(), trust.clone(), &*runtime),
             log: Log::default(),
             registry,
             calls,
@@ -133,7 +137,7 @@ impl TestHost {
             vcs: Arc::new(self.services.vcs.clone()),
             pick_lists: Arc::new(self.pick_lists.clone()),
             dialogs: Arc::new(self.pick_lists.clone()),
-            terminals: Arc::new(NotConnected),
+            terminals: Arc::new(self.terminals.clone()),
             system: Arc::new(self.system()),
         }
     }

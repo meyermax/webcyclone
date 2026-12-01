@@ -3,7 +3,8 @@
 //! Every process has threads of its own: one starts it, waits for its end and kills it, one writes its
 //! input, two read its outputs. The functions of the service only put bytes into queues and take them out
 //! under short locks, so nobody who calls them waits for a process or for the system (AR-4). Why this
-//! way: `docs/decisions/0025`.
+//! way: `docs/decisions/0025`. A process with a pseudoterminal — a shell, a program that draws on the screen
+//! — has the same threads around its master (`terminal`, docs/decisions/0055).
 
 use std::{
     collections::BTreeMap,
@@ -35,8 +36,33 @@ use crate::{
 };
 
 mod child;
+#[cfg(unix)]
+mod terminal;
 #[cfg(test)]
 mod tests;
+#[cfg(all(test, unix))]
+mod tests_terminal;
+
+/// Windows: no pseudoterminal yet (ConPTY, docs/decisions/0050); `start` refuses a `terminal`, so there is
+/// never one of these.
+#[cfg(not(unix))]
+mod terminal {
+    use std::io;
+
+    use crate::api::processes::{ForegroundGroup, TerminalSize};
+
+    pub(super) enum Terminal {}
+
+    impl Terminal {
+        pub(super) fn resize(&self, _: TerminalSize) -> io::Result<()> {
+            match *self {}
+        }
+
+        pub(super) fn foreground(&self) -> Option<ForegroundGroup> {
+            match *self {}
+        }
+    }
+}
 
 use child::{Child, Slot};
 
@@ -89,6 +115,8 @@ struct Plan {
     /// Set or, without a value, removed, in this order.
     environment: Vec<(String, Option<String>)>,
     argv0: Option<String>,
+    /// The size of the pseudoterminal of a program that has one.
+    terminal: Option<TerminalSize>,
 }
 
 enum Program {
@@ -183,15 +211,6 @@ impl Inner {
             terminal,
         } = command;
         let place = format!("process {process}, program {program}");
-        if terminal.is_some() {
-            // The pseudoterminal comes with step 9 of stage 3 (docs/decisions/0051).
-            return Err(ErrorCode::HostNotConnected.error(
-                format!("service processes, {place}"),
-                "this build of the application has no pseudoterminals",
-                "a build that has them",
-                "use a newer version of the application",
-            ));
-        }
         let entry = self.registry.find::<Process>(process).ok_or_else(|| {
             ErrorCode::ProcessesUnknown.error(
                 place.clone(),
@@ -233,6 +252,7 @@ impl Inner {
             directory,
             environment: environment.collect(),
             argv0,
+            terminal,
         })
     }
 
@@ -432,28 +452,58 @@ impl Processes for SystemProcesses {
         }
     }
 
-    fn resize(&self, process: u32, _size: TerminalSize) -> Result<(), ApiError> {
-        Err(self.not_a_terminal(process))
+    fn resize(&self, process: u32, size: TerminalSize) -> Result<(), ApiError> {
+        let child = self.terminal_child(process)?;
+        let terminal = child
+            .terminal
+            .as_ref()
+            .ok_or_else(|| not_a_terminal(process))?;
+        if child.has_ended() {
+            return Err(Missing::Ended.not_running(process));
+        }
+        terminal.resize(size).map_err(|error| {
+            not_running(
+                process,
+                &format!("the system did not resize the pseudoterminal: {error}"),
+                "a process whose pseudoterminal is open",
+                "start the program again",
+            )
+        })
     }
 
     fn foreground(&self, process: u32) -> Result<Option<ForegroundGroup>, ApiError> {
-        Err(self.not_a_terminal(process))
+        let child = match self.inner.child(process) {
+            Ok(child) => child,
+            // After its end nothing runs in it.
+            Err(Missing::Ended) => return Ok(None),
+            Err(missing) => return Err(missing.not_running(process)),
+        };
+        let terminal = child
+            .terminal
+            .as_ref()
+            .ok_or_else(|| not_a_terminal(process))?;
+        if child.has_ended() {
+            return Ok(None);
+        }
+        Ok(terminal.foreground())
     }
 }
 
 impl SystemProcesses {
-    /// No process has a pseudoterminal before step 9 of stage 3: `start` refuses one.
-    fn not_a_terminal(&self, process: u32) -> ApiError {
-        if let Err(missing) = self.inner.child(process) {
-            return missing.not_running(process);
-        }
-        ErrorCode::ProcessesNotATerminal.error(
-            format!("process {process}"),
-            "the process has no pseudoterminal",
-            "a process that was started with a `terminal`",
-            "start the program with a `terminal` to resize it or to ask what runs in it",
-        )
+    fn terminal_child(&self, process: u32) -> Result<Arc<child::Child>, ApiError> {
+        self.inner
+            .child(process)
+            .map_err(|missing| missing.not_running(process))
     }
+}
+
+fn not_a_terminal(process: u32) -> ApiError {
+    ErrorCode::ProcessesNotATerminal.error(
+        format!("process {process}"),
+        "the process has no pseudoterminal",
+        "a process that was started with a `terminal`",
+        "start the program with a `terminal` to resize it or to ask what runs in it",
+    )
 }
 
 fn cannot_start(place: &str, message: String) -> ApiError {

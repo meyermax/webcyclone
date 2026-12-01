@@ -1,0 +1,224 @@
+//! The shells of the terminal in the tests of the application: played by the test, not started. A real
+//! shell is read by a thread of the system, which would make the order of the tasks of the executor of GPUI
+//! differ from run to run (memory of the stage 2 tests: a system thread breaks the test scheduler). The real
+//! shell is tested in `terminal.rs` with parking allowed, and in `crates/core` (`processes::tests_terminal`).
+//!
+//! A played shell says `$ ` when it starts and echoes what is typed, `\r` as `\r\n`, as a terminal in its
+//! cooked mode does; Ctrl+D (`close-input`) ends it with 0, `kill` without a code.
+
+// A build without the terminal plays no shell: the tests that look at the shells are its (AR-1).
+#![cfg_attr(not(feature = "builtin-terminal"), allow(dead_code))]
+
+use std::{
+    collections::{BTreeMap, VecDeque},
+    future::poll_fn,
+    sync::{Arc, Mutex},
+    task::{Poll, Waker},
+};
+
+use webcyclone_app::{RegisteredViews, register_builtin_views};
+use webcyclone_core::{
+    Registry,
+    api::{
+        BoxFuture, Host,
+        errors::ApiError,
+        processes::{ForegroundGroup, ProcessCommand, ProcessOutput, Processes, TerminalSize},
+    },
+};
+
+/// What a played shell says first.
+pub const PROMPT: &str = "$ ";
+
+#[derive(Clone, Default)]
+pub struct PlayedShells(Arc<Mutex<Shells>>);
+
+#[derive(Default)]
+struct Shells {
+    last: u32,
+    running: BTreeMap<u32, Shell>,
+}
+
+#[derive(Default)]
+struct Shell {
+    /// Everything that was typed into it.
+    typed: Vec<u8>,
+    output: VecDeque<u8>,
+    exit: Option<Option<i32>>,
+    reader: Option<Waker>,
+    /// What it was started with, for the tests: the program and its size.
+    command: Option<ProcessCommand>,
+    size: Option<TerminalSize>,
+}
+
+impl Shell {
+    fn say(&mut self, bytes: &[u8]) {
+        self.output.extend(bytes);
+        if let Some(reader) = self.reader.take() {
+            reader.wake();
+        }
+    }
+}
+
+thread_local! {
+    /// The shells of the applications of a thread of the tests: one test at a time runs in a thread.
+    static PLAYED: PlayedShells = PlayedShells::default();
+}
+
+/// The shells played in this thread.
+pub fn played() -> PlayedShells {
+    PLAYED.with(Clone::clone)
+}
+
+/// The built-in plugins with views of this build, the shells of the terminal played (the default of
+/// `Profile::startup`).
+pub fn views_with_played_shells(registry: &Registry, host: &Host) -> RegisteredViews {
+    let host = Host {
+        processes: Arc::new(played()),
+        ..host.clone()
+    };
+    register_builtin_views(registry, &host)
+}
+
+impl PlayedShells {
+    /// The shells that run: what they were started with and their size now.
+    pub fn running(&self) -> Vec<(ProcessCommand, Option<TerminalSize>)> {
+        let shells = self.0.lock().unwrap();
+        let running = shells.running.values();
+        running
+            .filter_map(|shell| Some((shell.command.clone()?, shell.size)))
+            .collect()
+    }
+
+    /// What was typed into the shell that was started last.
+    pub fn typed(&self) -> String {
+        let shells = self.0.lock().unwrap();
+        let typed = shells
+            .running
+            .values()
+            .last()
+            .map(|shell| shell.typed.clone());
+        String::from_utf8_lossy(&typed.unwrap_or_default()).into_owned()
+    }
+
+    /// Says something in the shell that was started last, as its program does.
+    pub fn say(&self, text: &str) {
+        let mut shells = self.0.lock().unwrap();
+        if let Some(shell) = shells.running.values_mut().last() {
+            shell.say(text.as_bytes());
+        }
+    }
+
+    /// Ends the shell that was started last, as its program does.
+    pub fn exit(&self, code: Option<i32>) {
+        let mut shells = self.0.lock().unwrap();
+        if let Some(shell) = shells.running.values_mut().last() {
+            shell.exit.get_or_insert(code);
+            shell.say(b"");
+        }
+    }
+}
+
+fn not_running(process: u32) -> ApiError {
+    ApiError {
+        code: "processes.not-running".into(),
+        place: format!("process {process}"),
+        message: "the played shell has ended".into(),
+        expected: "a shell that runs".into(),
+        fix: "start it again".into(),
+    }
+}
+
+impl Processes for PlayedShells {
+    fn start(&self, _: String, command: ProcessCommand) -> BoxFuture<'_, Result<u32, ApiError>> {
+        Box::pin(async move {
+            let mut shells = self.0.lock().unwrap();
+            shells.last += 1;
+            let number = shells.last;
+            let mut shell = Shell {
+                size: command.terminal,
+                command: Some(command),
+                ..Shell::default()
+            };
+            shell.say(PROMPT.as_bytes());
+            shells.running.insert(number, shell);
+            Ok(number)
+        })
+    }
+
+    fn write(&self, process: u32, data: Vec<u8>) -> Result<(), ApiError> {
+        let mut shells = self.0.lock().unwrap();
+        let shell = shells
+            .running
+            .get_mut(&process)
+            .ok_or_else(|| not_running(process))?;
+        shell.typed.extend(&data);
+        let echo: Vec<u8> = data
+            .iter()
+            .flat_map(|&byte| match byte {
+                b'\r' => vec![b'\r', b'\n'],
+                byte => vec![byte],
+            })
+            .collect();
+        shell.say(&echo);
+        Ok(())
+    }
+
+    fn close_input(&self, process: u32) -> Result<(), ApiError> {
+        let mut shells = self.0.lock().unwrap();
+        let shell = shells
+            .running
+            .get_mut(&process)
+            .ok_or_else(|| not_running(process))?;
+        shell.exit.get_or_insert(Some(0));
+        shell.say(b"");
+        Ok(())
+    }
+
+    fn read(&self, process: u32) -> BoxFuture<'_, Result<ProcessOutput, ApiError>> {
+        Box::pin(poll_fn(move |cx| {
+            let mut shells = self.0.lock().unwrap();
+            let Some(shell) = shells.running.get_mut(&process) else {
+                return Poll::Ready(Err(not_running(process)));
+            };
+            if !shell.output.is_empty() {
+                let bytes = shell.output.drain(..).collect();
+                return Poll::Ready(Ok(ProcessOutput::Standard(bytes)));
+            }
+            if let Some(code) = shell.exit {
+                shells.running.remove(&process);
+                return Poll::Ready(Ok(ProcessOutput::Exited(code)));
+            }
+            shell.reader = Some(cx.waker().clone());
+            Poll::Pending
+        }))
+    }
+
+    fn kill(&self, process: u32) -> Result<(), ApiError> {
+        let mut shells = self.0.lock().unwrap();
+        if let Some(shell) = shells.running.get_mut(&process) {
+            shell.output.clear();
+            shell.exit.get_or_insert(None);
+            shell.say(b"");
+        }
+        Ok(())
+    }
+
+    fn resize(&self, process: u32, size: TerminalSize) -> Result<(), ApiError> {
+        let mut shells = self.0.lock().unwrap();
+        let shell = shells
+            .running
+            .get_mut(&process)
+            .ok_or_else(|| not_running(process))?;
+        shell.size = Some(size);
+        Ok(())
+    }
+
+    fn foreground(&self, process: u32) -> Result<Option<ForegroundGroup>, ApiError> {
+        let shells = self.0.lock().unwrap();
+        Ok(shells.running.get(&process).map(|_| ForegroundGroup {
+            program: "zsh".into(),
+            directory: None,
+            leader: true,
+        }))
+    }
+}

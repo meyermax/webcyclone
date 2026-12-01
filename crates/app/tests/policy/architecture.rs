@@ -42,6 +42,12 @@ const ALLOWED_TO_PLUGINS: &[(&str, &str)] = &[
     // Reads the repository of the project: no state of the process with the features it has (docs/decisions/0050,
     // 0051, 0053).
     ("webcyclone-builtin-git", "gix"),
+    // The model of the screen of the terminal (docs/decisions/0050, 0051, 0055).
+    ("webcyclone-builtin-terminal", "alacritty_terminal"),
+    // The views the plugin draws itself, in its module `views` (docs/decisions/0050, 0051, 0052).
+    ("webcyclone-builtin-terminal", "gpui-kit"),
+    // Paths and links in the text of the screen (RUN-3, docs/decisions/0055).
+    ("webcyclone-builtin-terminal", "regex"),
 ];
 
 /// The thin fork of the editor (docs/decisions/0020): the only packages on this disk that are not ours, with

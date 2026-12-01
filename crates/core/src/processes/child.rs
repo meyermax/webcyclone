@@ -13,7 +13,7 @@ use std::{
 
 use async_channel::{Receiver, Sender};
 
-use super::{GRACE, Inner, KEPT, MAX_WAITING, PART, PIPE_GRACE, Plan, cannot_start};
+use super::{GRACE, Inner, KEPT, MAX_WAITING, PART, PIPE_GRACE, Plan, cannot_start, terminal};
 use crate::{
     api::{errors::ApiError, processes::ProcessOutput},
     error::ErrorCode,
@@ -47,6 +47,8 @@ const QUIT_SILENCE: Duration = Duration::from_millis(150);
 pub(super) struct Child {
     pub(super) number: u32,
     pub(super) contribution: ContributionId,
+    /// The pseudoterminal of a process that has one (`process-command.terminal`).
+    pub(super) terminal: Option<terminal::Terminal>,
     started: Instant,
     shared: Mutex<Shared>,
     /// Wakes the thread that waits for the end: a signal is asked for, an output has ended.
@@ -86,8 +88,15 @@ struct Shared {
     is_quitting: bool,
     /// The system accepted the signal.
     killed: bool,
+    /// A terminal that was hung up: its groups, which get `SIGKILL` at `kill_at` unless that was sent.
+    hung_up: Option<HungUp>,
     /// The one `read` that waits.
     reader: Option<Waker>,
+}
+
+struct HungUp {
+    groups: Vec<u32>,
+    killed: bool,
 }
 
 #[derive(Default)]
@@ -110,10 +119,16 @@ impl Shared {
 }
 
 impl Child {
-    fn new(number: u32, contribution: ContributionId, started: Instant) -> Self {
+    fn new(
+        number: u32,
+        contribution: ContributionId,
+        terminal: Option<terminal::Terminal>,
+        started: Instant,
+    ) -> Self {
         Self {
             number,
             contribution,
+            terminal,
             started,
             shared: Mutex::default(),
             waiter: Condvar::new(),
@@ -242,8 +257,9 @@ impl Child {
         Poll::Pending
     }
 
-    /// The input, written by a thread of its own.
-    fn write_input(&self, mut pipe: impl Write) {
+    /// The input, written by a thread of its own. A pseudoterminal is not closed by the end of the input:
+    /// its program gets `end_of_input` instead, as when the user presses Ctrl+D.
+    fn write_input(&self, mut pipe: impl Write, end_of_input: Option<u8>) {
         loop {
             let data = {
                 let mut shared = self.shared();
@@ -256,6 +272,10 @@ impl Child {
                     }
                     if shared.input_closing {
                         shared.input_gone = true;
+                        drop(shared);
+                        if let Some(end) = end_of_input {
+                            let _ = pipe.write_all(&[end]).and_then(|()| pipe.flush());
+                        }
                         // Dropping the pipe closes it.
                         return;
                     }
@@ -322,11 +342,16 @@ impl Child {
     fn wait_for_end(&self, process: &mut std::process::Child) {
         let mut pause = Duration::from_millis(1);
         let code = loop {
-            match process.try_wait() {
-                Ok(Some(status)) => break status.code(),
-                Ok(None) => {}
-                // It cannot be waited for: whatever it does, it is not ours any more.
-                Err(_) => break None,
+            if self.has_exited(process) {
+                // The groups of a terminal that was hung up get the rest before its number is free: a job that
+                // ignores `SIGHUP` does not outlive it.
+                self.finish_hang_up();
+                match process.try_wait() {
+                    Ok(Some(status)) => break status.code(),
+                    Ok(None) => {}
+                    // It cannot be waited for: whatever it does, it is not ours any more.
+                    Err(_) => break None,
+                }
             }
             let shared = self.shared();
             let now = Instant::now();
@@ -341,6 +366,10 @@ impl Child {
                 let due = signal_at(at, self.started, shared.spoke_at, silence);
                 if now >= due {
                     drop(shared);
+                    if self.terminal.is_some() {
+                        self.hang_up();
+                        continue;
+                    }
                     let sent = kill_group(process);
                     let mut shared = self.shared();
                     match sent {
@@ -351,6 +380,19 @@ impl Child {
                     continue;
                 }
                 until = until.min(due);
+            } else if let Some(at) = shared.kill_at
+                && shared
+                    .hung_up
+                    .as_ref()
+                    .is_some_and(|hung_up| !hung_up.killed)
+            {
+                // The second signal of a terminal: `SIGKILL` after `SIGHUP`.
+                if now >= at {
+                    drop(shared);
+                    self.finish_hang_up();
+                    continue;
+                }
+                until = until.min(at);
             }
             let timeout = until.saturating_duration_since(now);
             let (_shared, waited) = self
@@ -387,6 +429,62 @@ impl Child {
             shared.wake_reader();
         }
         self.ended.0.close();
+    }
+}
+
+impl Child {
+    /// Whether the process has ended. A terminal is not waited for here: its number and the number of its
+    /// group stay its own until the groups got their signals ([`terminal::has_exited`]).
+    fn has_exited(&self, process: &mut std::process::Child) -> bool {
+        #[cfg(unix)]
+        if self.terminal.is_some() {
+            return terminal::has_exited(process);
+        }
+        !matches!(process.try_wait(), Ok(None))
+    }
+
+    /// The end of a terminal: `SIGHUP` to its groups now, `SIGKILL` to the same [`terminal::HANG_UP`] later.
+    fn hang_up(&self) {
+        let Some(terminal) = &self.terminal else {
+            return;
+        };
+        #[cfg(unix)]
+        {
+            let groups = terminal.groups();
+            // A group that refuses it gets `SIGKILL` with the others: the second signal comes anyway.
+            let _ = terminal::signal_groups(&groups, rustix::process::Signal::HUP);
+            let mut shared = self.shared();
+            shared.killed = true;
+            let grace = match shared.is_quitting {
+                true => terminal::QUIT_HANG_UP,
+                false => terminal::HANG_UP,
+            };
+            shared.kill_at = Some(Instant::now() + grace);
+            shared.hung_up = Some(HungUp {
+                groups,
+                killed: false,
+            });
+        }
+        #[cfg(not(unix))]
+        let _ = terminal;
+    }
+
+    /// `SIGKILL` to the groups of a terminal that was hung up, once.
+    fn finish_hang_up(&self) {
+        let mut shared = self.shared();
+        let Some(hung_up) = shared.hung_up.as_mut() else {
+            return;
+        };
+        if hung_up.killed {
+            return;
+        }
+        hung_up.killed = true;
+        let groups = hung_up.groups.clone();
+        drop(shared);
+        #[cfg(unix)]
+        let _ = terminal::signal_groups(&groups, rustix::process::Signal::KILL);
+        #[cfg(not(unix))]
+        let _ = groups;
     }
 }
 
@@ -533,6 +631,9 @@ fn run(inner: &Arc<Inner>, plan: Plan, slot: &Slot) {
         let message = format!("there is no directory {}", plan.directory.display());
         return slot.deliver(inner, Err(cannot_start(&plan.place, message)));
     }
+    if let Some(size) = plan.terminal {
+        return run_in_terminal(inner, &plan, slot, &program, size);
+    }
     let mut command = Command::new(&program);
     command
         .args(&plan.arguments)
@@ -567,7 +668,7 @@ fn run(inner: &Arc<Inner>, plan: Plan, slot: &Slot) {
         process.stderr.take(),
     );
     let contribution = plan.contribution;
-    let child = inner.register(|number| Arc::new(Child::new(number, contribution, started)));
+    let child = inner.register(|number| Arc::new(Child::new(number, contribution, None, started)));
     let (Some(stdin), Some(stdout), Some(stderr)) = pipes else {
         child.kill();
         let message = "the process has no pipes".to_owned();
@@ -577,7 +678,7 @@ fn run(inner: &Arc<Inner>, plan: Plan, slot: &Slot) {
     };
     let threads = [
         spawn_with(&child, "process-stdin", move |child| {
-            child.write_input(stdin);
+            child.write_input(stdin, None);
         }),
         spawn_with(&child, "process-stdout", move |child| {
             child.read_output(0, stdout);
@@ -595,6 +696,68 @@ fn run(inner: &Arc<Inner>, plan: Plan, slot: &Slot) {
         slot.deliver(inner, Ok(child.number));
     }
     child.wait_for_end(&mut process);
+}
+
+/// A program in a pseudoterminal: one output, the input is typing, the end is a hang-up.
+#[cfg(unix)]
+fn run_in_terminal(
+    inner: &Arc<Inner>,
+    plan: &Plan,
+    slot: &Slot,
+    program: &Path,
+    size: crate::api::processes::TerminalSize,
+) {
+    let spawned = terminal::spawn(
+        program,
+        &plan.arguments,
+        &plan.directory,
+        &plan.environment,
+        plan.argv0.as_deref(),
+        size,
+    );
+    let (terminal, ends, mut process) = match spawned {
+        Ok(spawned) => spawned,
+        Err(error) => return slot.deliver(inner, Err(spawn_error(&plan.place, program, &error))),
+    };
+    let started = Instant::now();
+    let end_of_input = terminal.end_of_input();
+    let contribution = plan.contribution;
+    let child = inner
+        .register(|number| Arc::new(Child::new(number, contribution, Some(terminal), started)));
+    // Both outputs of the program are on the screen: the error output of the service is never used.
+    child.shared().outputs[1].ended = true;
+    let terminal::Ends { reading, writing } = ends;
+    let threads = [
+        spawn_with(&child, "process-pty-write", move |child| {
+            child.write_input(&*writing, Some(end_of_input));
+        }),
+        spawn_with(&child, "process-pty-read", move |child| {
+            child.read_output(0, &*reading);
+        }),
+    ];
+    if let Some(Err(error)) = threads.into_iter().find(Result::is_err) {
+        child.kill();
+        let message = format!("no thread for it: {error}");
+        slot.deliver(inner, Err(cannot_start(&plan.place, message)));
+        inner.forget(child.number);
+    } else {
+        slot.deliver(inner, Ok(child.number));
+    }
+    child.wait_for_end(&mut process);
+}
+
+/// Windows: the pseudoterminal of the system (ConPTY) is not there yet (docs/decisions/0050).
+#[cfg(not(unix))]
+fn run_in_terminal(
+    inner: &Arc<Inner>,
+    plan: &Plan,
+    slot: &Slot,
+    _program: &Path,
+    _size: crate::api::processes::TerminalSize,
+) {
+    let message =
+        "this build has no pseudoterminals on this system: a terminal needs macOS or Linux";
+    slot.deliver(inner, Err(cannot_start(&plan.place, message.to_owned())));
 }
 
 fn spawn_with(

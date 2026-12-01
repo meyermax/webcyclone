@@ -39,8 +39,11 @@ pub fn register_builtin_plugins(registry: &Registry, host: &Host) -> Vec<ApiErro
 pub type PluginWithViews = (&'static str, fn(Host) -> (Plugin, NativeViews));
 
 /// The built-in plugins with native views of this build, each behind its own feature as the others. The
-/// plugins `git` (step 3 of stage 3) and `terminal` (step 9) come here.
-const WITH_VIEWS: &[PluginWithViews] = &[];
+/// plugin `git` (step 3 of stage 3) comes here too.
+const WITH_VIEWS: &[PluginWithViews] = &[
+    #[cfg(feature = "builtin-terminal")]
+    ("terminal", webcyclone_builtin_terminal::plugin),
+];
 
 /// What the built-in plugins with native views give the window of their project.
 #[derive(Default)]

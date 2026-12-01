@@ -18,6 +18,7 @@ mod menu;
 mod native_views;
 mod navigation;
 mod pick_lists;
+mod played_shells;
 mod project_switcher;
 mod project_windows;
 mod projects;
@@ -32,6 +33,8 @@ mod startup;
 mod startup_report;
 mod structure;
 mod support;
+#[cfg(feature = "builtin-terminal")]
+mod terminal;
 mod trust;
 mod vcs;
 

@@ -1,0 +1,969 @@
+//! One tab of the terminal without GPUI: the model of the screen (`alacritty_terminal`), the task that parses
+//! what the program writes, and what the view asks of the model.
+//!
+//! The frame never waits for the model (AR-4, report of the probe of the terminal, item 3): the view takes the
+//! model with `try_lock`; when the task that parses has it, the view draws the last copy of the screen and
+//! asks for a new one, which the task makes between two parts of the output. What the view changes in the
+//! model — the scrolling, the selection, the size — is done at once when the model is free, else by the task
+//! after its part ([`Session::change`]).
+
+use std::{
+    collections::VecDeque,
+    future::poll_fn,
+    path::PathBuf,
+    sync::{
+        Arc, Mutex, MutexGuard, OnceLock, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
+
+use alacritty_terminal::{
+    event::{Event, EventListener, WindowSize},
+    grid::{Dimensions, Scroll},
+    index::{Column, Line, Point, Side},
+    selection::{Selection, SelectionType},
+    sync::FairMutex,
+    term::{
+        Config, Term, TermMode,
+        cell::{Flags, Hyperlink},
+        color::Colors,
+        viewport_to_point,
+    },
+    vte::ansi::{self, CursorShape, Rgb, StdSyncHandler},
+};
+use webcyclone_plugin_api::{
+    errors::ApiError,
+    processes::{ProcessOutput, Processes, TerminalSize},
+    terminals::Terminals,
+};
+
+use crate::{
+    PROVIDER, Signal,
+    links::{self, Found, Target},
+};
+
+/// The lines a tab keeps above the screen: about 50 MiB for 200 columns (report of the probe, item 4).
+pub const SCROLLBACK: usize = 10_000;
+
+/// How often a stream wakes the view at most: about a frame of 120 Hz. The last part of a stream wakes it at
+/// once, when there is nothing more to read.
+const WAKE_INTERVAL: Duration = Duration::from_millis(8);
+
+/// How often the task that parses asks the system what runs in the foreground and where (RUN-3).
+const DIRECTORY_INTERVAL: Duration = Duration::from_millis(200);
+
+/// How many changes of the directory a tab remembers for its lines.
+const DIRECTORIES: usize = 256;
+
+/// The size of the grid in cells.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GridSize {
+    pub columns: usize,
+    pub lines: usize,
+}
+
+impl Dimensions for GridSize {
+    fn total_lines(&self) -> usize {
+        self.lines
+    }
+
+    fn screen_lines(&self) -> usize {
+        self.lines
+    }
+
+    fn columns(&self) -> usize {
+        self.columns
+    }
+}
+
+impl GridSize {
+    pub fn of_terminal(size: TerminalSize) -> Self {
+        Self {
+            columns: usize::from(size.columns),
+            lines: usize::from(size.rows),
+        }
+    }
+
+    pub fn terminal(self) -> TerminalSize {
+        let clamp = |value: usize| u16::try_from(value).unwrap_or(u16::MAX).max(1);
+        TerminalSize {
+            columns: clamp(self.columns),
+            rows: clamp(self.lines),
+        }
+    }
+}
+
+/// What the model tells the view.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Told {
+    /// The program named itself (OSC 0/2); `None` takes the name back.
+    Title(Option<String>),
+    /// The program put a text on the clipboard (OSC 52).
+    Clipboard(String),
+    /// The text of the selection that [`Change::Copy`] asked for.
+    Copied(String),
+    /// The program ended: its code, none when it was killed or could not start.
+    Ended(Option<i32>),
+    /// The program could not start: why.
+    Failed(String),
+}
+
+/// What the view changes in the model.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Change {
+    /// Back to the bottom: the user types.
+    ScrollToBottom,
+    /// Lines up (positive) or down (negative) through the scrollback.
+    Scroll(i32),
+    /// A page up or down.
+    Page(bool),
+    /// To the first or the last line of the scrollback.
+    End(bool),
+    Select(SelectionType, Point, Side),
+    ExtendSelection(Point, Side),
+    ClearSelection,
+    Resize(GridSize),
+    /// The text of the selection, as [`Told::Copied`].
+    Copy,
+}
+
+/// A cell as the frame draws it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Cell {
+    pub c: char,
+    /// Combining marks of the cell.
+    pub zerowidth: Option<Vec<char>>,
+    pub fg: ansi::Color,
+    pub bg: ansi::Color,
+    pub flags: Flags,
+    pub selected: bool,
+}
+
+impl Cell {
+    /// An empty cell in the colors of the terminal.
+    pub fn blank() -> Self {
+        Self {
+            c: ' ',
+            zerowidth: None,
+            fg: ansi::Color::Named(ansi::NamedColor::Foreground),
+            bg: ansi::Color::Named(ansi::NamedColor::Background),
+            flags: Flags::empty(),
+            selected: false,
+        }
+    }
+}
+
+/// A copy of what the screen shows.
+#[derive(Clone)]
+pub struct Snapshot {
+    /// The rows of the screen, top first.
+    pub rows: Vec<Vec<Cell>>,
+    /// The line of the screen and the column of the cursor; the line is negative when it is above the screen.
+    pub cursor: (i32, usize),
+    pub cursor_shape: CursorShape,
+    pub mode: TermMode,
+    /// The colors the program set (OSC 4, 10, 11).
+    pub colors: Colors,
+    /// How far the screen is scrolled back.
+    pub display_offset: usize,
+    pub history: usize,
+    pub made: Instant,
+}
+
+impl Snapshot {
+    fn empty(size: GridSize) -> Self {
+        Self {
+            rows: vec![Vec::new(); size.lines],
+            cursor: (0, 0),
+            cursor_shape: CursorShape::Hidden,
+            mode: TermMode::default(),
+            colors: Colors::default(),
+            display_offset: 0,
+            history: 0,
+            made: Instant::now(),
+        }
+    }
+
+    /// The text of the screen, rows joined with `\n`, the spaces at their ends cut: for the tests and for
+    /// what the screen says to the accessibility of the system.
+    pub fn text(&self) -> String {
+        let rows = self.rows.iter().map(|row| {
+            let cells = row.iter().filter(|cell| {
+                !cell
+                    .flags
+                    .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
+            });
+            let text: String = cells.map(|cell| cell.c).collect();
+            text.trim_end().to_owned()
+        });
+        let text = rows.collect::<Vec<_>>().join("\n");
+        text.trim_end().to_owned()
+    }
+}
+
+/// A link under the pointer: per line of the screen the columns `[start, end)` that are underlined — a
+/// wrapped one has several — and what it opens.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Link {
+    pub cells: Vec<(usize, usize, usize)>,
+    pub target: Target,
+    /// Where a relative path of the line is looked for, in this order (RUN-3).
+    pub directories: Vec<PathBuf>,
+}
+
+/// One tab: the model and the program in its pseudoterminal.
+pub struct Session {
+    pub model: Arc<FairMutex<Term<Listener>>>,
+    shared: Arc<SessionShared>,
+}
+
+/// What the model, the task that parses and the view share.
+pub struct SessionShared {
+    processes: Arc<dyn Processes>,
+    /// The number of the process, once the core started it.
+    process: OnceLock<u32>,
+    /// What was typed before the process started: it gets it then.
+    early: Mutex<Vec<u8>>,
+    /// The program is to end, also when it has not started yet (`terminals.stop` of a run that just began).
+    stop_asked: AtomicBool,
+    told: Mutex<VecDeque<Told>>,
+    /// Wakes the view: there is something to draw or to read.
+    pub signal: Signal,
+    snapshot_wanted: AtomicBool,
+    snapshot: Mutex<Option<Snapshot>>,
+    changes: Mutex<Vec<Change>>,
+    /// The colors and the size of the view, for the answers to the program (OSC 10/11, CSI 14 t).
+    palette: Mutex<Vec<Rgb>>,
+    window: Mutex<WindowSize>,
+    places: Mutex<Places>,
+}
+
+/// Where the lines of the output were written (RUN-3): the directory of the group in the foreground at the
+/// time, by the absolute row of the cursor after the part, and the directory of the shell.
+#[derive(Default)]
+struct Places {
+    rows: VecDeque<(usize, PathBuf)>,
+    shell: Option<PathBuf>,
+    asked: Option<Instant>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// What the model says while it parses: answers to the program go back at once, the rest to the view.
+#[derive(Clone)]
+pub struct Listener(Arc<SessionShared>);
+
+impl EventListener for Listener {
+    fn send_event(&self, event: Event) {
+        let shared = &self.0;
+        match event {
+            // Answers to the questions of the program (the attributes of the device, the place of the cursor):
+            // back from the task that parses, without the view.
+            Event::PtyWrite(text) => shared.write(text.into_bytes()),
+            Event::ColorRequest(index, answer) => {
+                let color = lock(&shared.palette).get(index).copied();
+                if let Some(color) = color {
+                    shared.write(answer(color).into_bytes());
+                }
+            }
+            Event::TextAreaSizeRequest(answer) => {
+                let size = *lock(&shared.window);
+                shared.write(answer(size).into_bytes());
+            }
+            Event::Title(title) => shared.tell(Told::Title(Some(title))),
+            Event::ResetTitle => shared.tell(Told::Title(None)),
+            Event::ClipboardStore(_, text) => shared.tell(Told::Clipboard(text)),
+            // The program does not read the clipboard of the user (OSC 52): a program of the project could take
+            // what the user copied elsewhere.
+            Event::ClipboardLoad(..) => {}
+            _ => {}
+        }
+    }
+}
+
+impl SessionShared {
+    fn write(&self, bytes: Vec<u8>) {
+        let process = {
+            let mut early = lock(&self.early);
+            match self.process.get() {
+                Some(&process) => process,
+                None => return early.extend(bytes),
+            }
+        };
+        // A program that has ended or does not read loses it: it asked and left.
+        let _ = self.processes.write(process, bytes);
+    }
+
+    /// The process started: it gets what was typed before, or its end when that was asked for meanwhile.
+    fn started(&self, process: u32) {
+        let early = {
+            let mut early = lock(&self.early);
+            let _ = self.process.set(process);
+            std::mem::take(&mut *early)
+        };
+        if self.stop_asked.load(Ordering::Acquire) {
+            let _ = self.processes.kill(process);
+        } else if !early.is_empty() {
+            let _ = self.processes.write(process, early);
+        }
+    }
+
+    /// Ends the program: now when it runs, as soon as it starts otherwise.
+    fn stop(&self) {
+        let process = {
+            let _early = lock(&self.early);
+            self.stop_asked.store(true, Ordering::Release);
+            self.process.get().copied()
+        };
+        if let Some(process) = process {
+            let _ = self.processes.kill(process);
+        }
+    }
+
+    fn tell(&self, told: Told) {
+        lock(&self.told).push_back(told);
+        self.signal.notify();
+    }
+}
+
+impl Session {
+    pub fn new(processes: Arc<dyn Processes>, size: GridSize) -> Self {
+        let shared = Arc::new(SessionShared {
+            processes,
+            process: OnceLock::new(),
+            early: Mutex::default(),
+            stop_asked: AtomicBool::new(false),
+            told: Mutex::default(),
+            signal: Signal::default(),
+            snapshot_wanted: AtomicBool::new(false),
+            snapshot: Mutex::default(),
+            changes: Mutex::default(),
+            palette: Mutex::default(),
+            window: Mutex::new(WindowSize {
+                num_lines: size.terminal().rows,
+                num_cols: size.terminal().columns,
+                cell_width: 8,
+                cell_height: 16,
+            }),
+            places: Mutex::default(),
+        });
+        let config = Config {
+            scrolling_history: SCROLLBACK,
+            ..Config::default()
+        };
+        let term = Term::new(config, &size, Listener(shared.clone()));
+        Self {
+            model: Arc::new(FairMutex::new(term)),
+            shared,
+        }
+    }
+
+    pub fn shared(&self) -> &Arc<SessionShared> {
+        &self.shared
+    }
+
+    /// The number of the process, once it started.
+    pub fn process(&self) -> Option<u32> {
+        self.shared.process.get().copied()
+    }
+
+    /// Ends the program of the tab, also one that is still starting (`terminals.stop`).
+    pub fn stop(&self) {
+        self.shared.stop();
+    }
+
+    /// Typing and pastes: into the queue of the input of the process, at once.
+    pub fn write(&self, bytes: Vec<u8>) {
+        if !bytes.is_empty() {
+            self.shared.write(bytes);
+        }
+    }
+
+    /// Parses bytes into the model as if the program wrote them: for the measures of the frame and for what
+    /// has no program. Waits for the model.
+    pub fn feed(&self, bytes: &[u8]) {
+        let mut parser: ansi::Processor<StdSyncHandler> = ansi::Processor::new();
+        let mut term = self.model.lock();
+        parser.advance(&mut *term, bytes);
+        drop(term);
+        self.shared.signal.notify();
+    }
+
+    /// What the model told since the last time.
+    pub fn take_told(&self) -> Vec<Told> {
+        lock(&self.shared.told).drain(..).collect()
+    }
+
+    /// For the answers to the program: the colors of the view, 0–255 and the foreground, the background and
+    /// the cursor at their places of `alacritty_terminal` (256, 257, 258).
+    pub fn set_palette(&self, palette: Vec<Rgb>) {
+        *lock(&self.shared.palette) = palette;
+    }
+
+    pub fn set_cell(&self, width: u16, height: u16) {
+        let mut window = lock(&self.shared.window);
+        window.cell_width = width;
+        window.cell_height = height;
+    }
+
+    /// Changes the model now if it is free, else after the part the task parses. Returns what [`Change::Copy`]
+    /// copied when it was done now.
+    pub fn change(&self, change: Change) -> Option<String> {
+        match self.model.try_lock_unfair() {
+            Some(mut term) => {
+                let copied = apply(&mut term, &self.shared, change);
+                drop(term);
+                copied
+            }
+            None => {
+                lock(&self.shared.changes).push(change);
+                None
+            }
+        }
+    }
+
+    /// The copy of the screen for a frame: a new one when the model is free, else the last one the task made,
+    /// with a new one asked for. `None` when there is no new copy: draw the last one.
+    pub fn snapshot(&self) -> Option<Snapshot> {
+        match self.model.try_lock_unfair() {
+            Some(term) => Some(snapshot(&term)),
+            None => {
+                self.shared.snapshot_wanted.store(true, Ordering::Release);
+                lock(&self.shared.snapshot).take()
+            }
+        }
+    }
+
+    /// An empty screen of the size, before the first copy.
+    pub fn empty(size: GridSize) -> Snapshot {
+        Snapshot::empty(size)
+    }
+
+    /// The link at a cell of the screen, when the model is free: OSC 8 first, then what [`links::find`] finds
+    /// in the logical line (rows joined by their wrapping); a row of ESLint takes the path above it.
+    pub fn link_at(&self, line: usize, column: usize) -> Option<Link> {
+        let term = self.model.try_lock_unfair()?;
+        let found = link_in(&term, line, column)?;
+        let places = lock(&self.shared.places);
+        let row = term.grid().history_size() + line;
+        let row = row.saturating_sub(term.grid().display_offset());
+        let mut directories: Vec<PathBuf> = Vec::new();
+        let printed = places.rows.iter().find(|(after, _)| *after >= row);
+        directories.extend(printed.map(|(_, directory)| directory.clone()));
+        directories.extend(places.shell.clone());
+        directories.dedup();
+        Some(Link {
+            directories,
+            ..found
+        })
+    }
+
+    /// Starts the program: the core gives it its pseudoterminal. The task that parses its output runs until it
+    /// ends; a run of another plugin says its end to the core.
+    pub async fn run(
+        shared: Arc<SessionShared>,
+        model: Arc<FairMutex<Term<Listener>>>,
+        started: Result<u32, ApiError>,
+        run: Option<(Arc<dyn Terminals>, u32)>,
+    ) {
+        let code = match started {
+            Ok(process) => {
+                shared.started(process);
+                // The panel may have been laid out while the program started: it gets the size of now.
+                let size = {
+                    let term = model.lock();
+                    GridSize {
+                        columns: term.columns(),
+                        lines: term.screen_lines(),
+                    }
+                };
+                let _ = shared.processes.resize(process, size.terminal());
+                parse(&shared, &model, process).await
+            }
+            Err(error) => {
+                shared.tell(Told::Failed(error.message));
+                None
+            }
+        };
+        shared.tell(Told::Ended(code));
+        if let Some((terminals, run)) = run {
+            // The core forgets a run of a provider that is gone: nothing to tell then.
+            let _ = terminals.ended(PROVIDER.into(), run, code);
+        }
+    }
+}
+
+/// Reads the output of the process and parses it into the model until the process ends: its code.
+async fn parse(
+    shared: &SessionShared,
+    model: &FairMutex<Term<Listener>>,
+    process: u32,
+) -> Option<i32> {
+    let mut parser: ansi::Processor<StdSyncHandler> = ansi::Processor::new();
+    // A stream wakes the main thread about once a frame, not once a part (AR-4): a part that was not told
+    // yet is told when the output stops, before the task waits for more.
+    let mut woken = Instant::now();
+    let mut untold = false;
+    loop {
+        let mut reading = std::pin::pin!(shared.processes.read(process));
+        let read = poll_fn(|cx| {
+            let poll = reading.as_mut().poll(cx);
+            if poll.is_pending() && untold {
+                untold = false;
+                shared.signal.notify();
+            }
+            poll
+        })
+        .await;
+        let bytes = match read {
+            Ok(ProcessOutput::Standard(bytes) | ProcessOutput::Error(bytes)) => bytes,
+            Ok(ProcessOutput::Exited(code)) => return code,
+            Err(_) => return None,
+        };
+        let mut term = model.lock();
+        if parser
+            .sync_timeout()
+            .sync_timeout()
+            .is_some_and(|at| at <= Instant::now())
+        {
+            parser.stop_sync(&mut *term);
+        }
+        parser.advance(&mut *term, &bytes);
+        let changes: Vec<Change> = lock(&shared.changes).drain(..).collect();
+        for change in changes {
+            if let Some(copied) = apply(&mut term, shared, change) {
+                shared.tell(Told::Copied(copied));
+            }
+        }
+        if shared.snapshot_wanted.swap(false, Ordering::AcqRel) {
+            *lock(&shared.snapshot) = Some(snapshot(&term));
+        }
+        let row = term.grid().history_size()
+            + usize::try_from(term.grid().cursor.point.line.0).unwrap_or(0);
+        drop(term);
+        remember_place(shared, process, row);
+        // A program that is in the middle of a synchronized update is drawn when it ends.
+        if parser.sync_bytes_count() < bytes.len() {
+            if woken.elapsed() >= WAKE_INTERVAL {
+                woken = Instant::now();
+                untold = false;
+                shared.signal.notify();
+            } else {
+                untold = true;
+            }
+        }
+    }
+}
+
+/// Every [`DIRECTORY_INTERVAL`]: the directory of the group in the foreground for the rows written since, and
+/// of the shell when it is in the foreground. Two calls to the system (`processes.foreground`).
+fn remember_place(shared: &SessionShared, process: u32, row: usize) {
+    let mut places = lock(&shared.places);
+    if places
+        .asked
+        .is_some_and(|asked| asked.elapsed() < DIRECTORY_INTERVAL)
+    {
+        if let Some(last) = places.rows.back_mut() {
+            last.0 = last.0.max(row);
+        }
+        return;
+    }
+    places.asked = Some(Instant::now());
+    let Ok(Some(foreground)) = shared.processes.foreground(process) else {
+        return;
+    };
+    let Some(directory) = foreground.directory.map(PathBuf::from) else {
+        return;
+    };
+    if foreground.leader {
+        places.shell = Some(directory.clone());
+    }
+    match places.rows.back_mut() {
+        Some(last) if last.1 == directory => last.0 = last.0.max(row),
+        _ => places.rows.push_back((row, directory)),
+    }
+    if places.rows.len() > DIRECTORIES {
+        places.rows.pop_front();
+    }
+}
+
+fn apply(term: &mut Term<Listener>, shared: &SessionShared, change: Change) -> Option<String> {
+    match change {
+        Change::ScrollToBottom => term.scroll_display(Scroll::Bottom),
+        Change::Scroll(lines) => term.scroll_display(Scroll::Delta(lines)),
+        Change::Page(up) => term.scroll_display(match up {
+            true => Scroll::PageUp,
+            false => Scroll::PageDown,
+        }),
+        Change::End(top) => term.scroll_display(match top {
+            true => Scroll::Top,
+            false => Scroll::Bottom,
+        }),
+        Change::Select(kind, point, side) => {
+            term.selection = Some(Selection::new(kind, point, side))
+        }
+        Change::ExtendSelection(point, side) => {
+            if let Some(selection) = term.selection.as_mut() {
+                selection.update(point, side);
+            }
+        }
+        Change::ClearSelection => term.selection = None,
+        Change::Resize(size) => {
+            term.resize(size);
+            let mut window = lock(&shared.window);
+            window.num_cols = size.terminal().columns;
+            window.num_lines = size.terminal().rows;
+        }
+        Change::Copy => return term.selection_to_string(),
+    }
+    None
+}
+
+/// The point of the model at a cell of the screen.
+pub fn point_at(display_offset: usize, line: usize, column: usize) -> Point {
+    viewport_to_point(display_offset, Point::new(line, Column(column)))
+}
+
+/// A copy of the screen with the selection resolved.
+pub fn snapshot<T: EventListener>(term: &Term<T>) -> Snapshot {
+    let lines = term.screen_lines();
+    let content = term.renderable_content();
+    let selection = content.selection;
+    let offset = content.display_offset;
+    let mut rows: Vec<Vec<Cell>> = vec![Vec::with_capacity(term.columns()); lines];
+    for indexed in content.display_iter {
+        let row = usize::try_from(indexed.point.line.0 + offset as i32).ok();
+        let Some(row) = row.and_then(|line| rows.get_mut(line)) else {
+            continue;
+        };
+        let cell = indexed.cell;
+        row.push(Cell {
+            c: cell.c,
+            zerowidth: cell.zerowidth().map(<[char]>::to_vec),
+            fg: cell.fg,
+            bg: cell.bg,
+            flags: cell.flags,
+            selected: selection.is_some_and(|range| range.contains(indexed.point)),
+        });
+    }
+    let cursor = content.cursor;
+    Snapshot {
+        rows,
+        cursor: (cursor.point.line.0 + offset as i32, cursor.point.column.0),
+        cursor_shape: cursor.shape,
+        mode: content.mode,
+        colors: *content.colors,
+        display_offset: offset,
+        history: term.grid().history_size(),
+        made: Instant::now(),
+    }
+}
+
+fn link_in<T>(term: &Term<T>, line: usize, column: usize) -> Option<Link> {
+    let offset = term.grid().display_offset();
+    let point = point_at(offset, line, column);
+    if let Some(hyperlink) = term.grid()[point].hyperlink() {
+        return Some(osc8(term, &hyperlink, line, column));
+    }
+    let logical = Logical::of(term, point.line);
+    let byte = logical.byte_of(point.line, column)?;
+    let mut found = links::find(&logical.text);
+    if found.is_empty() {
+        // A row of ESLint: the nearest logical line above that is only an absolute path.
+        let mut above = logical.first - 1usize;
+        for _ in 0..200 {
+            if above.0 < -(term.grid().history_size() as i32) {
+                break;
+            }
+            let previous = Logical::of(term, above);
+            let trimmed = previous.text.trim();
+            if trimmed.is_empty() {
+                break;
+            }
+            if trimmed.starts_with('/') && !trimmed.contains(' ') {
+                found.extend(links::eslint_row(&logical.text, trimmed));
+                break;
+            }
+            above = previous.first - 1usize;
+        }
+    }
+    let Found { start, end, target } = found
+        .into_iter()
+        .find(|found| found.start <= byte && byte < found.end)?;
+    let mut cells: Vec<(usize, usize, usize)> = Vec::new();
+    for &(grid_line, column) in &logical.map[start..end] {
+        let Ok(view_line) = usize::try_from(grid_line.0 + offset as i32) else {
+            continue;
+        };
+        match cells.last_mut() {
+            Some(last) if last.0 == view_line => last.2 = column + 1,
+            _ => cells.push((view_line, column, column + 1)),
+        }
+    }
+    Some(Link {
+        cells,
+        target,
+        directories: Vec::new(),
+    })
+}
+
+/// The extent of an OSC 8 link on its row: the neighbours with the same one.
+fn osc8<T>(term: &Term<T>, hyperlink: &Hyperlink, line: usize, column: usize) -> Link {
+    let offset = term.grid().display_offset();
+    let row = &term.grid()[point_at(offset, line, column).line];
+    let same = |c: usize| row[Column(c)].hyperlink().as_ref() == Some(hyperlink);
+    let start = (0..=column).rev().take_while(|&c| same(c)).last();
+    let end = (column..term.columns()).take_while(|&c| same(c)).last();
+    Link {
+        cells: vec![(line, start.unwrap_or(column), end.unwrap_or(column) + 1)],
+        target: links::osc8(hyperlink.uri()),
+        directories: Vec::new(),
+    }
+}
+
+/// A logical line: the rows a long line was wrapped into, as one text, and the cell of each byte.
+struct Logical {
+    first: Line,
+    text: String,
+    map: Vec<(Line, usize)>,
+}
+
+impl Logical {
+    /// At most 50 rows: a longer line is searched in that part only.
+    fn of<T>(term: &Term<T>, line: Line) -> Self {
+        let grid = term.grid();
+        let columns = term.columns();
+        let wraps = |l: Line| grid[l][Column(columns - 1)].flags.contains(Flags::WRAPLINE);
+        let top = Line(-(grid.history_size() as i32));
+        let bottom = Line(term.screen_lines() as i32 - 1);
+        let mut first = line;
+        while first > top && (first - line).0 > -50 && wraps(first - 1usize) {
+            first -= 1usize;
+        }
+        let mut last = line;
+        while last < bottom && (last - line).0 < 50 && wraps(last) {
+            last += 1usize;
+        }
+        let mut text = String::new();
+        let mut map = Vec::new();
+        let mut current = first;
+        while current <= last {
+            let row = &grid[current];
+            for c in 0..columns {
+                let cell = &row[Column(c)];
+                if cell
+                    .flags
+                    .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
+                {
+                    continue;
+                }
+                text.push(cell.c);
+                map.extend(std::iter::repeat_n((current, c), cell.c.len_utf8()));
+            }
+            current += 1usize;
+        }
+        Self { first, text, map }
+    }
+
+    fn byte_of(&self, line: Line, column: usize) -> Option<usize> {
+        self.map.iter().position(|&(l, c)| l == line && c >= column)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        future::Future,
+        pin::pin,
+        task::{Context, Poll, Waker},
+    };
+
+    use webcyclone_plugin_api::{
+        BoxFuture,
+        processes::{ForegroundGroup, ProcessCommand},
+    };
+
+    use super::*;
+
+    /// A process that wrote everything already: its output, what it was given, how often it was killed.
+    struct Written(Mutex<VecDeque<ProcessOutput>>, Mutex<Vec<u8>>, Mutex<usize>);
+
+    impl Processes for Written {
+        fn start(&self, _: String, _: ProcessCommand) -> BoxFuture<'_, Result<u32, ApiError>> {
+            Box::pin(async { Ok(1) })
+        }
+
+        fn write(&self, _: u32, data: Vec<u8>) -> Result<(), ApiError> {
+            lock(&self.1).extend(data);
+            Ok(())
+        }
+
+        fn close_input(&self, _: u32) -> Result<(), ApiError> {
+            Ok(())
+        }
+
+        fn read(&self, _: u32) -> BoxFuture<'_, Result<ProcessOutput, ApiError>> {
+            let next = lock(&self.0).pop_front();
+            Box::pin(async move { Ok(next.unwrap_or(ProcessOutput::Exited(Some(0)))) })
+        }
+
+        fn kill(&self, _: u32) -> Result<(), ApiError> {
+            *lock(&self.2) += 1;
+            Ok(())
+        }
+
+        fn resize(&self, _: u32, _: TerminalSize) -> Result<(), ApiError> {
+            Ok(())
+        }
+
+        fn foreground(&self, _: u32) -> Result<Option<ForegroundGroup>, ApiError> {
+            Ok(Some(ForegroundGroup {
+                program: "zsh".into(),
+                directory: Some("/project/sub".into()),
+                leader: true,
+            }))
+        }
+    }
+
+    fn run_to_end(future: impl Future<Output = ()>) {
+        let mut future = pin!(future);
+        let mut cx = Context::from_waker(Waker::noop());
+        assert_eq!(future.as_mut().poll(&mut cx), Poll::Ready(()));
+    }
+
+    fn session(output: &[&[u8]]) -> (Session, Arc<Written>) {
+        let parts = output
+            .iter()
+            .map(|part| ProcessOutput::Standard(part.to_vec()));
+        let written = Arc::new(Written(
+            Mutex::new(parts.collect()),
+            Mutex::default(),
+            Mutex::default(),
+        ));
+        let size = GridSize {
+            columns: 20,
+            lines: 4,
+        };
+        let session = Session::new(written.clone(), size);
+        let (shared, model) = (session.shared().clone(), session.model.clone());
+        run_to_end(Session::run(shared, model, Ok(1), None));
+        (session, written)
+    }
+
+    /// RUN-1: the output becomes the screen, the program gets its answers at once, and its end is told.
+    #[test]
+    fn run1_the_output_is_parsed_into_the_screen_and_the_end_is_told() {
+        // `ESC [ c`: what is this terminal? `ESC ] 0 ;`: the title.
+        let (session, written) =
+            session(&[b"hello \x1b[1mworld\x1b[0m\r\n\x1b]0;vim\x07", b"\x1b[c"]);
+        let snapshot = session.snapshot().unwrap();
+        assert_eq!(snapshot.text(), "hello world");
+        assert!(snapshot.rows[0][6].flags.contains(Flags::BOLD));
+        assert_eq!(snapshot.cursor, (1, 0));
+        assert!(!lock(&written.1).is_empty(), "the answer to ESC [ c");
+        assert_eq!(
+            session.take_told(),
+            [Told::Title(Some("vim".into())), Told::Ended(Some(0))]
+        );
+    }
+
+    /// RUN-1: a selection by words and the copy of its text; the scrollback.
+    #[test]
+    fn run1_a_selection_is_copied_and_the_scrollback_scrolls() {
+        let lines: Vec<String> = (1..=10).map(|n| format!("line {n}\r\n")).collect();
+        let parts: Vec<&[u8]> = lines.iter().map(String::as_bytes).collect();
+        let (session, _) = session(&parts);
+        let at = point_at(0, 2, 1);
+        session.change(Change::Select(SelectionType::Semantic, at, Side::Left));
+        assert_eq!(session.change(Change::Copy).as_deref(), Some("line"));
+        session.change(Change::ClearSelection);
+        assert_eq!(session.change(Change::Copy), None);
+        session.change(Change::Scroll(3));
+        let snapshot = session.snapshot().unwrap();
+        assert_eq!(snapshot.display_offset, 3);
+        assert!(snapshot.text().starts_with("line 5"), "{}", snapshot.text());
+        session.change(Change::ScrollToBottom);
+        assert_eq!(session.snapshot().unwrap().display_offset, 0);
+    }
+
+    /// AR-4: while the task that parses has the model, a change waits for the end of its part and the frame
+    /// gets the copy the task made, not the lock.
+    #[test]
+    fn ar4_the_frame_and_the_changes_never_wait_for_the_model() {
+        let (session, _) = session(&[b"text"]);
+        let held = session.model.lock();
+        assert!(
+            session.snapshot().is_none(),
+            "the model is busy: no new copy"
+        );
+        assert_eq!(session.change(Change::Copy), None);
+        assert_eq!(lock(&session.shared.changes).len(), 1);
+        assert!(session.shared.snapshot_wanted.load(Ordering::Acquire));
+        drop(held);
+    }
+
+    /// RUN-1: what is typed before the shell started is not lost: the shell gets it when it is there.
+    #[test]
+    fn run1_typing_before_the_start_reaches_the_program() {
+        let written = Arc::new(Written(
+            Mutex::default(),
+            Mutex::default(),
+            Mutex::default(),
+        ));
+        let size = GridSize {
+            columns: 20,
+            lines: 4,
+        };
+        let session = Session::new(written.clone(), size);
+        session.write(b"ls\r".to_vec());
+        assert!(lock(&written.1).is_empty(), "no process yet");
+        let (shared, model) = (session.shared().clone(), session.model.clone());
+        run_to_end(Session::run(shared, model, Ok(1), None));
+        assert_eq!(lock(&written.1).as_slice(), b"ls\r");
+    }
+
+    /// RUN-2: a run that is stopped before its program started ends it as soon as it starts.
+    #[test]
+    fn run2_a_stop_before_the_start_ends_the_program_at_its_start() {
+        let written = Arc::new(Written(
+            Mutex::default(),
+            Mutex::default(),
+            Mutex::default(),
+        ));
+        let size = GridSize {
+            columns: 20,
+            lines: 4,
+        };
+        let session = Session::new(written.clone(), size);
+        session.stop();
+        session.write(b"ls\r".to_vec());
+        let (shared, model) = (session.shared().clone(), session.model.clone());
+        run_to_end(Session::run(shared, model, Ok(1), None));
+        assert_eq!(*lock(&written.2), 1, "killed once, at its start");
+        assert!(
+            lock(&written.1).is_empty(),
+            "a stopped program gets nothing typed"
+        );
+    }
+
+    /// RUN-3: the directory where a line was written goes with its links, then the one of the shell.
+    #[test]
+    fn run3_a_link_knows_the_directory_its_line_was_written_in() {
+        let (session, _) = session(&[b"src/app.ts:3:5 error\r\n"]);
+        let link = session.link_at(0, 2).unwrap();
+        assert_eq!(
+            link.target,
+            Target::File {
+                path: "src/app.ts".into(),
+                line: Some(3),
+                column: Some(5),
+            }
+        );
+        assert_eq!(link.cells, [(0, 0, 14)]);
+        assert_eq!(link.directories, [PathBuf::from("/project/sub")]);
+        assert_eq!(session.link_at(0, 16), None, "the word error is not a link");
+    }
+}

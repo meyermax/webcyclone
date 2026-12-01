@@ -897,7 +897,7 @@ impl Drop for Request<'_> {
 | Группа процессов | Процесс — лидер своей группы; `kill`, снятый вклад и выход приложения завершают группу: `ssh`, которого запустил `git`, и сервер сценария уходят вместе с ним. Программа, ушедшая из группы сама (демон), остаётся. Сторона ядра готова (`core::SystemProcesses`) |
 | Окружение | `environment` — изменения по порядку: `EnvironmentVariable::set(имя, значение)` и `EnvironmentVariable::remove(имя)` (например, `GIT_DIR` хука, из которого запущено приложение). Снятый `PATH` — программы по имени не найти. Готово |
 | `argv0` | Первое слово командной строки вместо пути (`-zsh` — оболочка входа). Готово |
-| `terminal` | Псевдотерминал размера `terminal-size`: свой сеанс, управляющий терминал, `read` отдаёт только `standard`, `write` — набор. `kill` и конец вклада — SIGHUP группе сеанса, через 500 мс SIGKILL. `resize`, `foreground` (программа переднего плана, её каталог, `leader` — ждёт ли оболочка команды). Сторона ядра — шаг 9; до него `start` с `terminal` — `host.not-connected`, `resize` и `foreground` — `processes.not-a-terminal` |
+| `terminal` | Псевдотерминал размера `terminal-size`: свой сеанс, управляющий терминал, `read` отдаёт только `standard` (оба вывода), `write` — набор, `close-input` — Ctrl+D (`VEOF`). `kill`, конец вклада и выход приложения — SIGHUP группам всего сеанса (оболочка, передний план, фоновые задания), через 500 мс (при выходе — 30 мс) SIGKILL тем же группам; программа, ушедшая из сеанса (`setsid`, демон), остаётся. `resize`, `foreground` (программа переднего плана, её каталог, `leader` — ждёт ли оболочка команды; после конца — `none`). Ядро готовит окружение: `TERM=xterm-256color`, `COLORTERM=truecolor`, без переменных чужих терминалов, `LANG` в UTF-8, если его нет; изменения плагина — после. Ошибки старта — `processes.cannot-start`; на Windows псевдотерминала пока нет (то же). Готово (шаг 9, `docs/decisions/0055`); `resize` и `foreground` процесса без него — `processes.not-a-terminal` |
 | Запрос | `ProcessCommand::new(программа, аргументы)` — без каталога, окружения, `argv0` и терминала |
 
 Псевдотерминал приложения, запущенного из терминала, не наследуется: у процесса своя группа, чтение `/dev/tty` из фоновой группы останавливает его (SIGTTIN) — `kill` его всё равно завершает.
@@ -1463,7 +1463,7 @@ impl TerminalHandler for MiniTerm {
             // A task of the plugin reads the process and says `ended` when it has exited.
 ```
 
-Сторона ядра (`run`, `wait`, `stop`, `ended`, проверка доверия, поиск поставщика) и поставщик — шаг 9; до него — `host.not-connected`.
+Сторона ядра — `core::TerminalService`, поставщик — встроенный плагин `terminal` (шаг 9, `docs/decisions/0055`): запуск — новая вкладка с заголовком `title`, программа прямо в её псевдотерминале, вкладка остаётся с кодом; закрытая пользователем вкладка заканчивает запуск без кода. Номер, которого служба не давала, или `ended` от чужого поставщика — `terminals.unknown-run`; снят вклад поставщика — его запуски заканчиваются без кода.
 
 ## Открыть ссылку: `system`
 
@@ -1505,13 +1505,13 @@ impl TerminalHandler for MiniTerm {
 | --- | --- | --- | --- |
 | `system` | `core::SystemService` | Готово (шаг 2 этапа 3) | — |
 | `processes`: группа, снятие переменных, `argv0` | `core::SystemProcesses` | Готово (шаг 2) | — |
-| `processes`: `terminal`, `resize`, `foreground` | `core::SystemProcesses` | Шаг 9 | `host.not-connected` у `start`, `processes.not-a-terminal` |
+| `processes`: `terminal`, `resize`, `foreground` | `core::SystemProcesses` (`processes/terminal.rs`) | Готово (шаг 9, `0055`) | — |
 | `native-views`; окно `native`, вкладка `editor-view`, ключи `view` и окна; Page Up/Down, Home, End в окнах | `webcyclone-view-api`, `ui::native_views` | Готово (станция нативных представлений, `0052`) | — |
 | `vcs.watch`, `vcs-handler.event` | `core::VcsWatcher`, `core::WatchingVcs` | Готово (шаг 3) | — |
 | `vcs.set-statuses`, `vcs.bases-changed`, `vcs-handler.base`; цвета в дереве и на вкладках, отметки на поле | `core`, `ui`, `editor` | Шаг 4 | `host.not-connected` |
 | `vcs-handler.annotations`, колонка аннотаций | `editor` | Шаг 8 | Не спрашивается |
 | `pick-lists`, `dialogs` | `core::PickListService`, `ui::pick_lists` | Готово (шаг 7, `0057`) | — |
-| `terminals`, `terminal-handler` | `core` | Шаг 9 (поставщик и сторона ядра) | `host.not-connected` |
+| `terminals`, `terminal-handler` | `core::TerminalService`; поставщик — `builtin/terminal` | Готово (шаг 9, `0055`) | — |
 | `tool-window.actions`, `tree-node.busy`, `element` по клавише и кнопке | `ui` | Шаг 10 (окно npm; шаг 8 пользуется) | Не показываются |
 | `status.icon` | `core::ShownStatusItem.icon`, `ui::status_bar` | Готово (шаг 7) | — |
 | Роли `vcs-*` в дереве и на вкладках | `ui` | Шаг 4 | Не показываются |
@@ -1538,4 +1538,4 @@ impl TerminalHandler for MiniTerm {
 - `TestHost::new(runtime)` — реестр, `Calls`, настоящие службы ядра и подставные: `documents` (`open`, `edit`, `type_after`, `save`, `close`, `select`, `undo`, `set_indentation`, `rename_file`, `delete_file`; `hold_apply` останавливает `apply` между диском и редакторами, `set_composing` — метод ввода), `processes` (`add_program`, `started` → `MemoryProcess`: `read_input`, `write`, `write_error`, `exit`), `downloads` (`offer`), `settings` (`set`), `log` окон и открытых файлов. Команды ядра `editor.open-file` и `app.trust-project` там есть.
 - `ManualRuntime` — задачи и время по слову теста; на исполнителе GPUI — `GpuiRuntime` из `crates/app/tests/plugin_api`, с `iterations`, чтобы порядок задач был разным.
 - Процесс, который «не читает», — `MemoryProcess`, у которого не зовут `read_input`.
-- 0.3: `TestHost` даёт `system`, который пишет `open-url <адрес>` в журнал, `native-views`, который пишет `open-view <вид> <ключ>` (` with focus`) и `close-view <вид> <ключ>` и отвечает `native-views.unknown` на вид без вклада, `pick-lists` и `dialogs`, которые пишут `show-list …` и `ask-text …` (раздел «Список выбора и ввод строки»), и `NotConnected` для служб, чья сторона ядра ещё не готова; помощники вкладов — `editor_view`, `vcs_provider`, `pick_list`, `text_prompt`, `text_command`, `terminal_provider`. Образцы 0.3 и их тесты — `crates/app/tests/plugin_api/stage3.rs`, `stage3_tests.rs`.
+- 0.3: `TestHost` даёт настоящую службу `terminals` (поставщик — плагин теста с `terminal-provider`, процессы — `MemoryProcesses`), `system`, который пишет `open-url <адрес>` в журнал, `native-views`, который пишет `open-view <вид> <ключ>` (` with focus`) и `close-view <вид> <ключ>` и отвечает `native-views.unknown` на вид без вклада, `pick-lists` и `dialogs`, которые пишут `show-list …` и `ask-text …` (раздел «Список выбора и ввод строки»), и `NotConnected` для служб, чья сторона ядра ещё не готова; помощники вкладов — `editor_view`, `vcs_provider`, `pick_list`, `text_prompt`, `text_command`, `terminal_provider`. Образцы 0.3 и их тесты — `crates/app/tests/plugin_api/stage3.rs`, `stage3_tests.rs`.

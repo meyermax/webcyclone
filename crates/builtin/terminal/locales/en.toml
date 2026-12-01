@@ -1,0 +1,27 @@
+[plugin]
+name = "Terminal"
+
+[tool_windows]
+terminal = "Terminal"
+
+[commands]
+toggle = "Terminal"
+new_tab = "New Terminal Tab"
+close_tab = "Close Terminal Tab"
+next_tab = "Next Terminal Tab"
+previous_tab = "Previous Terminal Tab"
+copy = "Copy from the Terminal"
+paste = "Paste into the Terminal"
+
+[window]
+tabs = "Terminal tabs"
+new_tab = "New Tab"
+close_tab = "Close Tab"
+screen = "The screen of %{title}"
+
+[tab]
+local = "Local"
+local_numbered = "Local (%{number})"
+ended = "Process finished with exit code %{code}"
+killed = "Process finished"
+failed = "The shell could not start: %{reason}"
