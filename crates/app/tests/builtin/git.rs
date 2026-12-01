@@ -9,6 +9,7 @@ mod commit_view;
 mod diff;
 mod log;
 mod log_view;
+mod look_c;
 mod network;
 mod repository;
 mod review;

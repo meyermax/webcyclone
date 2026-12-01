@@ -216,6 +216,12 @@ impl Operations {
         !std::mem::replace(&mut state.is_working, true)
     }
 
+    /// An operation before the ones that wait, from the task that runs them (the repair of the index after a
+    /// stopped commit).
+    pub(crate) fn queue_first(&self, operation: Operation) {
+        self.state().waiting.push_front(operation);
+    }
+
     /// The task could not be started: nothing runs the queue.
     pub(crate) fn not_started(&self) {
         let mut state = self.state();
@@ -375,10 +381,20 @@ impl Git {
             let told = match cancel.unless(self.operate(&operation)).await {
                 Some(told) => told,
                 // Dropped: the core ended `git` with its group.
-                None => Some(Told::new(match cancel.forced.load(Ordering::SeqCst) {
-                    true => "git.stopped",
-                    false => "git.cancelled",
-                })),
+                None => {
+                    // A commit of the window stopped after `git commit` and before the real index was set left its
+                    // mark: the index is set now, before the operations that wait, not at the next opening, when a
+                    // commit in a terminal could have undone this one already (the look of step 12 at the review C).
+                    if let Operation::Commit(_) = operation {
+                        self.branching
+                            .operations
+                            .queue_first(Operation::RepairIndex);
+                    }
+                    Some(Told::new(match cancel.forced.load(Ordering::SeqCst) {
+                        true => "git.stopped",
+                        false => "git.cancelled",
+                    }))
+                }
             };
             self.operation_over(&operation);
             if let Some(told) = told {
