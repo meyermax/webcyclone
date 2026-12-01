@@ -57,6 +57,13 @@ name = "terminal"
 path = "examples/terminal/main.rs"
 required-features = ["builtin-terminal"]
 
+# The acceptance of stage 3 in a real window: the scenario of criterion 2 with the keys of the user, the window
+# Git, a script of npm in the terminal; pictures in both themes (docs/plans/stage-3/report-step-12-acceptance.md).
+[[example]]
+name = "acceptance_3"
+path = "examples/acceptance_3/main.rs"
+required-features = ["builtin-git", "builtin-npm", "builtin-search", "builtin-terminal"]
+
 [[example]]
 name = "npm"
 path = "examples/npm/main.rs"

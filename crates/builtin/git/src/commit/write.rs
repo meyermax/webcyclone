@@ -399,7 +399,9 @@ impl Git {
             return Err(Failure::new(Reason::HeadMoved, ""));
         }
         // Cut after `git commit` and before the real index is set, the commit would leave the index of before it:
-        // the mark says so to the next opening of the repository (review C, finding 1; `crate::repair`).
+        // the mark says so to the next opening of the repository (review C, finding 1; `crate::repair`). A mark of
+        // an earlier commit whose index was not set is not replaced before that index is set.
+        self.repair_before_a_commit(turn, target).await?;
         self.mark_commit(turn, target, parent).await?;
         let commit =
             GitRun::new(Access::Write, ["commit", "-F", "-"]).with_input(plan.message.clone());
@@ -414,6 +416,7 @@ impl Git {
             }
             return Err(failure);
         }
+        self.mark_committed(turn, target).await;
         Ok(paths)
     }
 

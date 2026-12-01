@@ -26,6 +26,12 @@ use crate::{
 /// show.
 pub const MARKER: &str = "WEBCYCLONE_COMMIT_HEAD";
 
+/// The commit the window made, once `git commit` made it: the repair takes it, not a guess. Without it — cut
+/// between `git commit` and this mark — the commit of the window is the first one after [`MARKER`] on the line of
+/// first parents of HEAD, which a commit of another branch that starts at the same commit may also be (the look
+/// of step 12 at the review C).
+pub const COMMITTED: &str = "WEBCYCLONE_COMMITTED_HEAD";
+
 /// An entry of a tree or of the index: its mode and its object.
 type Entry = (String, String);
 
@@ -49,14 +55,26 @@ impl Git {
                 text(&output)
             }
         };
+        // A commit of an earlier mark that was taken away by hand is not this one.
+        let earlier = GitRun::new(Access::Write, ["update-ref", "-d", COMMITTED]);
+        let _ = self.queue.run_in_turn(turn, target, earlier).await;
         let mark = GitRun::new(Access::Write, ["update-ref", MARKER, at.as_str()]);
         self.queue.run_in_turn(turn, target, mark).await.map(drop)
     }
 
-    /// The real index is set, or the commit was not made: the mark goes.
+    /// After `git commit` made the commit of the window: which commit it is, for the repair. Not written, the
+    /// repair finds it as before.
+    pub(crate) async fn mark_committed(&self, turn: &WriteTurn, target: &Target) {
+        let mark = GitRun::new(Access::Write, ["update-ref", COMMITTED, "HEAD"]);
+        let _ = self.queue.run_in_turn(turn, target, mark).await;
+    }
+
+    /// The real index is set, or the commit was not made: the marks go.
     pub(crate) async fn unmark_commit(&self, turn: &WriteTurn, target: &Target) {
-        let unmark = GitRun::new(Access::Write, ["update-ref", "-d", MARKER]);
-        let _ = self.queue.run_in_turn(turn, target, unmark).await;
+        for mark in [COMMITTED, MARKER] {
+            let unmark = GitRun::new(Access::Write, ["update-ref", "-d", mark]);
+            let _ = self.queue.run_in_turn(turn, target, unmark).await;
+        }
     }
 
     /// Whether a commit of the window left its mark: read when the repository is opened.
@@ -78,6 +96,21 @@ impl Git {
             Ok(told) => told,
             Err(failure) => Some(self.failed(&failure, operation)),
         }
+    }
+
+    /// Before a commit of the window sets its own mark: a mark that is there already is of a commit of the window
+    /// whose real index was not set in this session — the index was held, or the user stopped the commit after
+    /// `git commit` — so that index is set first. Replaced by the new mark, it would be forgotten and stay as it
+    /// was before that commit (the look of step 12 at the review C).
+    pub(crate) async fn repair_before_a_commit(
+        &self,
+        turn: &WriteTurn,
+        target: &Target,
+    ) -> Result<(), Failure> {
+        if let Some(told) = self.repair_in_turn(turn, target).await? {
+            self.tell(told);
+        }
+        Ok(())
     }
 
     async fn repair_in_turn(
@@ -103,7 +136,17 @@ impl Git {
             self.unmark_commit(turn, target).await;
             return Ok(None);
         }
-        // The commit of the window: the first one after the mark on the line of first parents of HEAD.
+        // The commit of the window: the one it marked; it is under HEAD, or the branch changed since.
+        let committed = self
+            .object(target, &format!("{COMMITTED}^{{commit}}"))
+            .await?;
+        if let Some(committed) = &committed
+            && !self.is_under_head(target, committed).await?
+        {
+            self.unmark_commit(turn, target).await;
+            return Ok(Some(Told::new("git.index-not-checked")));
+        }
+        // Cut before it was marked: the first one after the mark on the line of first parents of HEAD.
         let line = match before_the_first {
             true => strings(&["rev-list", "--first-parent", "HEAD"]),
             false => strings(&[
@@ -115,7 +158,7 @@ impl Git {
         };
         let listed = self.queue.run(target, read(line)).await;
         let commits = listed.map(|output| text(&output)).unwrap_or_default();
-        let Some(window) = commits.lines().last().map(str::to_owned) else {
+        let Some(window) = committed.or_else(|| commits.lines().last().map(str::to_owned)) else {
             // The commit of the mark is not below HEAD any more (another branch, a rebase): nothing to compare.
             self.unmark_commit(turn, target).await;
             return Ok(Some(Told::new("git.index-not-checked")));
@@ -189,6 +232,20 @@ impl Git {
                 .with("commit", short)
                 .with("files", stale.join(", "))
         }))
+    }
+
+    /// Whether `commit` is HEAD or under it.
+    async fn is_under_head(&self, target: &Target, commit: &str) -> Result<bool, Failure> {
+        let run = GitRun::new(
+            Access::Read,
+            ["merge-base", "--is-ancestor", commit, "HEAD"],
+        );
+        match self.queue.run(target, run).await {
+            Ok(_) => Ok(true),
+            // `--is-ancestor` says 1 when it is not.
+            Err(failure) if failure.code == Some(1) => Ok(false),
+            Err(failure) => Err(failure),
+        }
     }
 
     /// The full id `revision` names now; `None` when it names nothing.

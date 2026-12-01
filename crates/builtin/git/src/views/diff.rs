@@ -10,6 +10,8 @@
 //! The view of gpui-kit puts itself at the top when it gets new files (`set_files`). So the view remembers
 //! the line at the top of the last frame — markers on the unchanged lines around it say where they were drawn
 //! — and goes back to it (`scroll_to_line`, the workaround of the probe of step 1).
+//!
+//! In a tab of a commit Space puts the current group in the commit or leaves it out, as its flag does.
 
 use std::{
     cell::{Cell, RefCell},
@@ -20,8 +22,8 @@ use std::{
 
 use gpui_kit::{
     App, AppContext as _, Bounds, Context, Entity, FocusHandle, Focusable, InteractiveElement as _,
-    IntoElement, ParentElement as _, Pixels, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Task, TestSupportExt as _, Window, canvas,
+    IntoElement, KeyDownEvent, ParentElement as _, Pixels, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Task, TestSupportExt as _, Window, canvas,
     component::{
         ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _,
         button::{Button, ButtonVariants as _},
@@ -36,7 +38,7 @@ use gpui_kit::{
     px,
 };
 use webcyclone_plugin_api::texts::Message;
-use webcyclone_view_api::{ViewHost, guarded};
+use webcyclone_view_api::{ViewHost, guarded, guarded_listener};
 
 use crate::{
     commit::{Commit, GroupKey, group_keys},
@@ -317,6 +319,26 @@ impl DiffView {
         cx.notify();
     }
 
+    /// Space in a tab of a commit: the current group (Next and Previous Difference go to it; the first one
+    /// without one) in the commit or out of it, as a click on its flag does — the keyboard reaches what the
+    /// pointer does (UI-4; the acceptance of stage 3). `false` when the tab has no flags.
+    pub fn toggle_current_group(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(chosen) = self.chosen_groups() else {
+            return false;
+        };
+        let can_choose = self
+            .commit
+            .as_ref()
+            .is_some_and(|commit| commit.groups_can_be_chosen());
+        if !can_choose || chosen.is_empty() {
+            return false;
+        }
+        let group = self.current.unwrap_or(0).min(chosen.len() - 1);
+        self.current = Some(group);
+        self.choose_group(group, !chosen[group], cx);
+        true
+    }
+
     fn groups(&self) -> &[Group] {
         match &self.shown {
             Shown::Difference(compared) => compared.difference.groups(),
@@ -489,6 +511,21 @@ impl DiffView {
         (markers, kinds)
     }
 
+    /// What the toolbar says of the groups: "Change 2 of 3", or "3 changes" ("1 change") when none is the
+    /// current one; nothing without a group.
+    pub fn position(&self) -> String {
+        let message = match (self.current, self.groups().len()) {
+            (_, 0) => return String::new(),
+            // Found by the acceptance of stage 3: the toolbar said "1 changes".
+            (None, 1) => Message::new("diff.count_one"),
+            (None, groups) => Message::new("diff.count").with("count", groups.to_string()),
+            (Some(current), groups) => Message::new("diff.position")
+                .with("current", (current + 1).to_string())
+                .with("count", groups.to_string()),
+        };
+        self.view_host.message(&message).into()
+    }
+
     fn toolbar(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let text = |key: &str| self.view_host.text(key);
         let groups = self.groups().len();
@@ -500,19 +537,7 @@ impl DiffView {
                 host.run(command, window, cx)
             }
         };
-        let position = match (self.current, groups) {
-            (_, 0) => String::new(),
-            (None, groups) => self
-                .view_host
-                .message(&Message::new("diff.count").with("count", groups.to_string()))
-                .into(),
-            (Some(current), groups) => {
-                let message = Message::new("diff.position")
-                    .with("current", (current + 1).to_string())
-                    .with("count", groups.to_string());
-                self.view_host.message(&message).into()
-            }
-        };
+        let position = self.position();
         let can_revert = self.key.is_working() && !self.key.for_commit && groups > 0;
         let _ = window;
         h_flex()
@@ -925,6 +950,19 @@ impl Render for DiffView {
             .id("git-diff")
             .size_full()
             .bg(cx.theme().background)
+            .on_key_down(guarded_listener(
+                cx,
+                "views/diff.rs listener",
+                |this, event: &KeyDownEvent, _, cx| {
+                    let keystroke = &event.keystroke;
+                    if keystroke.key == "space"
+                        && !keystroke.modifiers.modified()
+                        && this.toggle_current_group(cx)
+                    {
+                        cx.stop_propagation();
+                    }
+                },
+            ))
             .child(self.toolbar(window, cx))
             .child(div().flex_1().min_h_0().child(self.body(window, cx)))
     }
