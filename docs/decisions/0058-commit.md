@@ -80,7 +80,7 @@
 | `git.exclude-all-from-commit` | Exclude All Changes from Commit | `git.no-repository-exclude-all` |
 | `git.show-commit-diff` | Show Diff of Commit Change | `git.no-repository-commit-diff` |
 
-Условий нет: действия работают и без окна (Include/Exclude All показывают окно без фокуса). Привязок нет: в данных эталона (`crates/core/keymaps`, `docs/plans/stage-2/keymap-pending.toml`) этих действий нет, по памяти не привязывается — `WITHOUT_SHORTCUT` теста раскладки, backlog (шаг 11). Сценарный тест: в месте `Diff` проект не доверен — Commit и Commit and Push одинаково отказывают в окне (пара `ALIKE`); пар «место — действие» 313, групп `ways!` 45. `State` сценария видит сводку окна Commit.
+Условий нет: действия работают и без окна (Include/Exclude All показывают окно без фокуса). Привязок нет: в данных эталона (`crates/core/keymaps`, `docs/plans/stage-2/keymap-pending.toml`) этих действий нет, по памяти не привязывается — `WITHOUT_SHORTCUT` теста раскладки, backlog (шаг 11). Сценарный тест: в месте `Diff` проект не доверен — Commit и Commit and Push одинаково отказывают в окне (пара `ALIKE`); пар «место — действие» 313, групп `ways!` 45 (после слияния со станцией npm — 369 и 53). `State` сценария видит сводку окна Commit.
 
 ## Отвергнуто
 
