@@ -144,6 +144,56 @@ fn rel1_a_task_ends_with_its_contribution() {
     assert_eq!(tasks.take(), ["background a.task"]);
 }
 
+/// REL-1 (review C of stage 3, finding 1): a running task that says it changes the files is listed with what it
+/// does until it takes it back or ends — the future of `finishing` completes then; a task that does not run is
+/// never listed, and an unknown one is an error.
+#[test]
+fn rel1_a_task_that_changes_the_files_is_waited_for_until_it_says_so_or_ends() {
+    use crate::api::texts::Message;
+
+    let tasks = Tasks::new();
+    tasks.register("a", vec![background_task("a.task", false).into()]);
+    let doing = Message::new("progress.commit");
+    Background::finish_before_leaving(&tasks.tasks, "a.task".into(), Some(doing.clone())).unwrap();
+    assert!(
+        tasks.tasks.finishing().0.is_empty(),
+        "a task that does not run"
+    );
+    tasks.start();
+    let _ = tasks.take();
+    Background::finish_before_leaving(&tasks.tasks, "a.task".into(), Some(doing.clone())).unwrap();
+    let (finishing, ended) = tasks.tasks.finishing();
+    assert_eq!(
+        finishing,
+        [crate::processes::Finishing {
+            plugin: "a".into(),
+            doing: doing.clone(),
+        }]
+    );
+    let mut ended = Box::pin(ended);
+    let waker = std::task::Waker::noop();
+    let mut cx = std::task::Context::from_waker(waker);
+    assert!(ended.as_mut().poll(&mut cx).is_pending(), "it runs");
+    // Another text of the same work: still the same wait.
+    let more = Message::new("progress.writing");
+    Background::finish_before_leaving(&tasks.tasks, "a.task".into(), Some(more.clone())).unwrap();
+    assert!(ended.as_mut().poll(&mut cx).is_pending(), "the same work");
+    assert_eq!(tasks.tasks.finishing().0[0].doing, more);
+    Background::finish_before_leaving(&tasks.tasks, "a.task".into(), None).unwrap();
+    assert!(ended.as_mut().poll(&mut cx).is_ready(), "taken back");
+    assert!(tasks.tasks.finishing().0.is_empty());
+    // The end of the task ends the wait too.
+    Background::finish_before_leaving(&tasks.tasks, "a.task".into(), Some(doing)).unwrap();
+    let mut ended = Box::pin(tasks.tasks.finishing().1);
+    assert!(ended.as_mut().poll(&mut cx).is_pending());
+    tasks.end_one();
+    let _ = tasks.take();
+    assert!(ended.as_mut().poll(&mut cx).is_ready(), "the task ended");
+    let error =
+        Background::finish_before_leaving(&tasks.tasks, "a.other".into(), None).unwrap_err();
+    assert_eq!(error.code, "background.unknown");
+}
+
 /// The contribution was found, removed, and the core has heard of that: nobody would end the task.
 #[test]
 fn rel1_a_task_that_is_removed_while_it_is_started_does_not_run() {

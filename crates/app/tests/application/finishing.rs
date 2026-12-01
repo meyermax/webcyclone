@@ -150,3 +150,91 @@ fn rel1_ui8_close_project_waits_for_a_write_and_says_so(cx: &mut TestAppContext)
     assert!(ended.exists(), "it was not cut in the middle");
     let _ = Rc::clone(&profile);
 }
+
+/// The task of a plugin that changes the files until its channel says it is over, as the operations of the
+/// plugin `git` do for a commit of several processes.
+static WRITING: OnceLock<(async_channel::Sender<()>, async_channel::Receiver<()>)> =
+    OnceLock::new();
+
+fn with_a_writer(registry: &Registry, host: &Host) -> Vec<webcyclone_core::api::errors::ApiError> {
+    use webcyclone_core::{
+        TrustLevel,
+        api::manifest::StringResource,
+        testing::{background_task, handlers, plugin},
+    };
+    let mut writer = plugin("writer", vec![background_task("writer.work", false).into()]);
+    writer.manifest.strings = vec![StringResource {
+        locale: "en".into(),
+        toml: "title = \"Writer\"\nwriting = \"Writing the files of the project…\"".into(),
+    }];
+    writer.handlers = handlers(|_| async {
+        let (_, over) = WRITING.get_or_init(async_channel::unbounded);
+        let _ = over.recv().await;
+        Ok(())
+    });
+    let mut errors = webcyclone_app::register_builtin_plugins(registry, host);
+    errors.extend(registry.register(writer, TrustLevel::BuiltIn).err());
+    errors
+}
+
+/// REL-1, UI-8 (finding 1 of the review C, docs/decisions/0064): a task of a plugin that says it changes the files
+/// (`background.finish-before-leaving`) — a work of several processes and of the reads between them, such as a
+/// commit of the window Commit that sets the index after `git commit` — is waited for before the project closes,
+/// with its text in the dialog, until it takes it back, not only while one of its processes runs.
+#[gpui_kit::test]
+fn rel1_ui8_close_project_waits_for_a_task_that_changes_the_files(cx: &mut TestAppContext) {
+    use webcyclone_core::api::{
+        background::Background as _, commands::Commands as _, texts::Message,
+    };
+    let profile = Profile::new();
+    let startup = Startup {
+        register_plugins: with_a_writer,
+        ..profile.startup()
+    };
+    let running = profile.start_with(startup, cx);
+    let background = running.app.services.background.clone();
+    background.start("writer.work".into()).unwrap();
+    running.settle();
+    background
+        .finish_before_leaving("writer.work".into(), Some(Message::new("writing")))
+        .unwrap();
+    running
+        .app
+        .runner
+        .execute("app.close-project".into(), Vec::new())
+        .unwrap();
+    running.settle();
+    assert!(
+        running.window_is_open(),
+        "the project closed at once: it did not wait for the task that changes the files"
+    );
+    let shown = running
+        .update(|window, _| {
+            let text = window.try_find(FINISHING_ID)?;
+            Some(text.label().unwrap_or_default().to_owned())
+        })
+        .expect("the dialog says what it waits for");
+    assert!(
+        shown.contains("Writing the files of the project…"),
+        "{shown}"
+    );
+    // Between two of its processes nothing of it runs: still waited for.
+    running
+        .cx
+        .borrow()
+        .executor()
+        .advance_clock(Duration::from_secs(5));
+    running.settle();
+    assert!(running.window_is_open(), "the project waits for the task");
+    background
+        .finish_before_leaving("writer.work".into(), None)
+        .unwrap();
+    running.settle();
+    assert!(
+        !running.window_is_open(),
+        "the project closes when the task says its work is over"
+    );
+    let (writing, _) = WRITING.get().unwrap();
+    let _ = writing.try_send(());
+    let _ = Rc::clone(&profile);
+}

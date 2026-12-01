@@ -38,7 +38,7 @@ use gpui_kit::{
     px,
 };
 use webcyclone_plugin_api::texts::Message;
-use webcyclone_view_api::ViewHost;
+use webcyclone_view_api::{ViewHost, guarded, guarded_listener};
 
 use crate::{
     commit::{Commit, GroupKey, group_keys},
@@ -557,7 +557,7 @@ impl DiffView {
                     .tab_stop(false)
                     .disabled(groups == 0)
                     .tooltip(text("commands.previous-difference"))
-                    .on_click(run(PREVIOUS_DIFFERENCE)),
+                    .on_click(guarded("views/diff.rs on_click", run(PREVIOUS_DIFFERENCE))),
             )
             .child(
                 Button::new("diff-next")
@@ -567,7 +567,7 @@ impl DiffView {
                     .tab_stop(false)
                     .disabled(groups == 0)
                     .tooltip(text("commands.next-difference"))
-                    .on_click(run(NEXT_DIFFERENCE)),
+                    .on_click(guarded("views/diff.rs on_click", run(NEXT_DIFFERENCE))),
             )
             .child(
                 div()
@@ -584,7 +584,9 @@ impl DiffView {
                     .tab_stop(false)
                     .selected(split)
                     // The layout that is shown is only marked; the other one switches to itself.
-                    .when(!split, |button| button.on_click(run(TOGGLE_DIFF_LAYOUT))),
+                    .when(!split, |button| {
+                        button.on_click(guarded("views/diff.rs on_click", run(TOGGLE_DIFF_LAYOUT)))
+                    }),
             )
             .child(
                 Button::new("diff-unified")
@@ -593,7 +595,9 @@ impl DiffView {
                     .xsmall()
                     .tab_stop(false)
                     .selected(!split)
-                    .when(split, |button| button.on_click(run(TOGGLE_DIFF_LAYOUT))),
+                    .when(split, |button| {
+                        button.on_click(guarded("views/diff.rs on_click", run(TOGGLE_DIFF_LAYOUT)))
+                    }),
             )
             .when(can_revert, |bar| {
                 bar.child(
@@ -603,7 +607,7 @@ impl DiffView {
                         .xsmall()
                         .tab_stop(false)
                         .tooltip(text("commands.revert-difference"))
-                        .on_click(run(REVERT_DIFFERENCE)),
+                        .on_click(guarded("views/diff.rs on_click", run(REVERT_DIFFERENCE))),
                 )
             })
             .child(div().flex_1())
@@ -772,12 +776,15 @@ impl DiffView {
                                 }),
                         )
                         .when(can_choose, |this| {
-                            this.cursor_pointer().on_click(move |_, _, cx| {
-                                let _ = view.update(cx, |view, cx| {
-                                    view.current = Some(group);
-                                    view.choose_group(group, !is_chosen, cx);
-                                });
-                            })
+                            this.cursor_pointer().on_click(guarded(
+                                "views/diff.rs on_click",
+                                move |_, _, cx| {
+                                    let _ = view.update(cx, |view, cx| {
+                                        view.current = Some(group);
+                                        view.choose_group(group, !is_chosen, cx);
+                                    });
+                                },
+                            ))
                         })
                         .child(drawn)
                         .into_any_element()
@@ -803,15 +810,18 @@ impl DiffView {
                         .when(can_revert, |this| {
                             this.cursor_pointer()
                                 .hover(|this| this.bg(cx.theme().list_hover))
-                                .on_click(move |_, window, cx| {
-                                    // The group is the current one, then the button runs the command, as Find
-                                    // Action does (UI-4).
-                                    let _ = view.update(cx, |view, cx| {
-                                        view.current = Some(group);
-                                        cx.notify();
-                                    });
-                                    host.run(REVERT_DIFFERENCE, window, cx);
-                                })
+                                .on_click(guarded(
+                                    "views/diff.rs on_click",
+                                    move |_, window, cx| {
+                                        // The group is the current one, then the button runs the command, as Find
+                                        // Action does (UI-4).
+                                        let _ = view.update(cx, |view, cx| {
+                                            view.current = Some(group);
+                                            cx.notify();
+                                        });
+                                        host.run(REVERT_DIFFERENCE, window, cx);
+                                    },
+                                ))
                                 .child(Icon::new(IconName::Undo).xsmall())
                         })
                         .when(!can_revert && is_current, |this| this.child("▸"))
@@ -940,15 +950,19 @@ impl Render for DiffView {
             .id("git-diff")
             .size_full()
             .bg(cx.theme().background)
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
-                let keystroke = &event.keystroke;
-                if keystroke.key == "space"
-                    && !keystroke.modifiers.modified()
-                    && this.toggle_current_group(cx)
-                {
-                    cx.stop_propagation();
-                }
-            }))
+            .on_key_down(guarded_listener(
+                cx,
+                "views/diff.rs listener",
+                |this, event: &KeyDownEvent, _, cx| {
+                    let keystroke = &event.keystroke;
+                    if keystroke.key == "space"
+                        && !keystroke.modifiers.modified()
+                        && this.toggle_current_group(cx)
+                    {
+                        cx.stop_propagation();
+                    }
+                },
+            ))
             .child(self.toolbar(window, cx))
             .child(div().flex_1().min_h_0().child(self.body(window, cx)))
     }

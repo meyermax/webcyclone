@@ -1,6 +1,7 @@
 //! Before a project closes and before the application quits by its command (UI-8, ED-5): the processes that a
-//! plugin asked to let finish (`processes.finish-before-leaving`, such as a `git checkout` or a commit) are
-//! waited for, [`LIMIT`] at most, with a dialog that says what runs and a button that does not wait. Cut in the
+//! plugin asked to let finish (`processes.finish-before-leaving`, such as a `git checkout`) and the tasks that
+//! said they change the files (`background.finish-before-leaving`, such as a commit of several processes and its
+//! index, review C of stage 3, finding 1) are waited for, [`LIMIT`] at most, with a dialog that says what runs and a button that does not wait. Cut in the
 //! middle they would leave the files of the user half-changed (review A, findings 3, 4 and 13;
 //! `docs/decisions/0062-review-a-fixes.md`). Escape keeps the project open: the work goes on.
 //!
@@ -41,17 +42,24 @@ pub(crate) fn first(
         let mut doing = Vec::new();
         let mut ends = Vec::new();
         for app in &apps {
-            let (finishing, ended) = app.processes.finishing();
-            if finishing.is_empty() {
+            // A work of several processes, which the task of a plugin marks whole (review C of stage 3, finding 1),
+            // and the processes marked one by one.
+            let (tasks, tasks_end) = app.services.background.finishing();
+            let (processes, processes_end) = app.processes.finishing();
+            if tasks.is_empty() && processes.is_empty() {
                 continue;
             }
-            for process in finishing {
-                doing.push(
-                    app.registry
-                        .message(&process.plugin, &process.doing, &locale),
-                );
+            for marked in tasks.into_iter().chain(processes) {
+                let text = app.registry.message(&marked.plugin, &marked.doing, &locale);
+                if !doing.contains(&text) {
+                    doing.push(text);
+                }
             }
-            ends.push(ended);
+            ends.push(Box::pin(async move {
+                tasks_end.await;
+                processes_end.await;
+            })
+                as std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>);
         }
         if doing.is_empty() {
             return then(cx);

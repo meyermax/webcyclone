@@ -183,6 +183,27 @@ fn is_alive(pid: &str) -> bool {
     probe.is_ok_and(|output| output.status.success())
 }
 
+/// Waits until a process runs the program: a job of `nohup` ignores `SIGHUP` only once `nohup` has become
+/// the program it starts, and a tab closed before that ends the job as it would end `nohup` itself.
+fn runs(pid: &str, program: &str) {
+    let began = Instant::now();
+    loop {
+        let name = std::process::Command::new("/bin/ps")
+            .args(["-o", "comm=", "-p", pid])
+            .output()
+            .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+            .unwrap_or_default();
+        if name.rsplit('/').next() == Some(program) {
+            return;
+        }
+        assert!(
+            began.elapsed() < Duration::from_secs(10),
+            "{pid} runs {name:?}, not {program}"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 /// What outlives the end of a terminal: a process that is still there after 5 s.
 fn assert_gone(pid: &str, how: &str) {
     let began = Instant::now();
@@ -513,6 +534,7 @@ fn run1_rel1_the_jobs_the_user_let_go_of_outlive_the_tab() {
     );
     let numbers = f.read_numbers(number, 2);
     let (nohup, plain) = (numbers[0].clone(), numbers[1].clone());
+    runs(&nohup, "sleep");
     f.processes.kill(number).unwrap();
     assert_eq!(f.read_to_end(number).1, None);
     assert_gone(&plain, "a plain job of sh");

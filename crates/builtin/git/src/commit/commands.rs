@@ -25,7 +25,7 @@ use super::Plan;
 use crate::{
     Git,
     diff::DiffKey,
-    failure::Failure,
+    failure::{Failure, Reason},
     operations::{Operation, Told},
 };
 
@@ -186,10 +186,23 @@ impl Git {
                     .inspect_err(|_| self.commit.set_busy(false))
             }
             Err(failure) => {
-                self.commit.refused(failure);
-                self.show_window();
+                self.commit_refused(failure);
                 Ok(())
             }
+        }
+    }
+
+    /// Why the commit did not happen, in the window, shown; where the groups of a file are to be chosen again, its
+    /// difference with the flags of the groups opens too (review C, finding 9).
+    fn commit_refused(&self, failure: Failure) {
+        let first = match &failure.reason {
+            Reason::GroupsChanged { files } => files.first().cloned(),
+            _ => None,
+        };
+        self.commit.refused(failure);
+        self.show_window();
+        if let Some(file) = first {
+            let _ = self.open_diff(&DiffKey::for_commit(file), true);
         }
     }
 
@@ -211,17 +224,21 @@ impl Git {
     /// The commit, as an operation of the queue: the window says why not; what was made is told.
     pub(crate) async fn commit_operation(&self, plan: &Plan) -> Option<Told> {
         let committed = self.commit_plan(plan).await;
+        // Also when the commit is stopped and this is never reached: `Git::operation_over`.
         self.commit.set_busy(false);
         let committed = match committed {
             Ok(committed) => committed,
             Err(failure) => {
-                self.commit.refused(failure);
-                self.show_window();
+                self.commit_refused(failure);
                 return None;
             }
         };
-        self.commit
-            .committed(plan, committed.commit.clone(), committed.subject.clone());
+        self.commit.committed(
+            plan,
+            committed.commit.clone(),
+            committed.subject.clone(),
+            &committed.left,
+        );
         if let Some(failure) = &committed.index_not_updated {
             let files = plan
                 .files

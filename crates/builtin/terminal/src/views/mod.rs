@@ -47,15 +47,15 @@ use webcyclone_plugin_api::{
     Host, commands::Argument, errors::ApiError, processes::ProcessCommand, project::EntryKind,
     texts::Message,
 };
-use webcyclone_view_api::{NativeView, NativeViews, ThemeRoles, ViewHost};
+use webcyclone_view_api::{NativeView, NativeViews, ThemeRoles, ViewHost, guarded_listener};
 
 pub use grid::FrameTime;
 use grid::{Glyphs, Grid, Metrics};
 use palette::Palette;
 
 use crate::{
-    CLOSE_TAB, COPY, NEW_TAB, NEXT_TAB, PASTE, PREVIOUS_TAB, PROVIDER, Request, SHELL, Shared,
-    WINDOW,
+    CLEAR, CLOSE_TAB, COPY, NEW_TAB, NEXT_TAB, PASTE, PREVIOUS_TAB, PROVIDER, Request, SHELL,
+    Shared, WINDOW,
     links::{self, Target},
     session::{Change, GridSize, Link, Session, Snapshot, Told, point_at},
     settings::Settings,
@@ -119,6 +119,10 @@ pub fn views(shared: Arc<Shared>, host: Host) -> NativeViews {
             })
             .command(PASTE, &terminal, |view, _, _, cx| {
                 view.paste(cx);
+                Ok(())
+            })
+            .command(CLEAR, &terminal, |view, _, _, cx| {
+                view.clear(cx);
                 Ok(())
             })
             .keys(&terminal, TerminalWindow::key)
@@ -499,6 +503,16 @@ impl TerminalWindow {
             self.active = index;
             cx.notify();
         }
+    }
+
+    /// Clears the screen and the scrollback of the active tab, as Cmd+K does in the terminals of macOS; the line
+    /// of the cursor stays as the first one (review C of stage 3, finding 3).
+    pub fn clear(&mut self, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        tab.session.change(Change::Clear);
+        cx.notify();
     }
 
     /// The selection of the active tab to the clipboard; while the model is busy, after its part.
@@ -1225,12 +1239,16 @@ impl TerminalWindow {
                 .ghost()
                 .tab_stop(false)
                 .tooltip(self.view_host.text("window.close_tab"))
-                .on_click(cx.listener(move |view, _, window, cx| {
-                    cx.stop_propagation();
-                    view.select(index, cx);
-                    window.focus(&view.focus, cx);
-                    view.view_host.run(CLOSE_TAB, window, cx);
-                }));
+                .on_click(guarded_listener(
+                    cx,
+                    "views/mod.rs listener",
+                    move |view, _, window, cx| {
+                        cx.stop_propagation();
+                        view.select(index, cx);
+                        window.focus(&view.focus, cx);
+                        view.view_host.run(CLOSE_TAB, window, cx);
+                    },
+                ));
             h_flex()
                 .id(("tab", tab.id))
                 .role(Role::Tab)
@@ -1243,10 +1261,14 @@ impl TerminalWindow {
                 .border_color(border)
                 .when(is_active, |tab| tab.bg(active_bg))
                 .when(tab.ended.is_some(), |tab| tab.text_color(muted))
-                .on_click(cx.listener(move |view, _, window, cx| {
-                    view.select(index, cx);
-                    window.focus(&view.focus, cx);
-                }))
+                .on_click(guarded_listener(
+                    cx,
+                    "views/mod.rs listener",
+                    move |view, _, window, cx| {
+                        view.select(index, cx);
+                        window.focus(&view.focus, cx);
+                    },
+                ))
                 .child(div().text_sm().child(title))
                 .child(close)
         });
@@ -1256,10 +1278,14 @@ impl TerminalWindow {
             .ghost()
             .tab_stop(false)
             .tooltip(self.view_host.text("window.new_tab"))
-            .on_click(cx.listener(|view, _, window, cx| {
-                window.focus(&view.focus, cx);
-                view.view_host.run(NEW_TAB, window, cx);
-            }));
+            .on_click(guarded_listener(
+                cx,
+                "views/mod.rs listener",
+                |view, _, window, cx| {
+                    window.focus(&view.focus, cx);
+                    view.view_host.run(NEW_TAB, window, cx);
+                },
+            ));
         h_flex()
             .id("terminal-tabs")
             .role(Role::TabList)
@@ -1327,17 +1353,20 @@ impl EntityInputHandler for TerminalWindow {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.marked = None;
-        if let Some(tab) = self.tabs.get(self.active)
-            && tab.ended.is_none()
-            && !text.is_empty()
-        {
-            tab.session.change(Change::ScrollToBottom);
-            tab.session.change(Change::ClearSelection);
-            let _ = tab.session.write(text.as_bytes().to_vec());
-            self.cursor_on = true;
-        }
-        cx.notify();
+        // The system calls it from a function that may not unwind (review C of stage 3, finding 12).
+        self.guarded((), cx, |view, cx| {
+            view.marked = None;
+            if let Some(tab) = view.tabs.get(view.active)
+                && tab.ended.is_none()
+                && !text.is_empty()
+            {
+                tab.session.change(Change::ScrollToBottom);
+                tab.session.change(Change::ClearSelection);
+                let _ = tab.session.write(text.as_bytes().to_vec());
+                view.cursor_on = true;
+            }
+            cx.notify();
+        });
     }
 
     fn replace_and_mark_text_in_range(
@@ -1450,12 +1479,32 @@ impl Render for TerminalWindow {
             .min_h_0()
             .w_full()
             .bg(background)
-            .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
-            .on_mouse_down(MouseButton::Middle, cx.listener(Self::on_mouse_down))
-            .on_mouse_down(MouseButton::Right, cx.listener(Self::on_mouse_down))
-            .on_mouse_move(cx.listener(Self::on_mouse_move))
-            .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
-            .on_scroll(cx.listener(Self::on_scroll))
+            .on_mouse_down(
+                MouseButton::Left,
+                guarded_listener(cx, "views/mod.rs listener", Self::on_mouse_down),
+            )
+            .on_mouse_down(
+                MouseButton::Middle,
+                guarded_listener(cx, "views/mod.rs listener", Self::on_mouse_down),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                guarded_listener(cx, "views/mod.rs listener", Self::on_mouse_down),
+            )
+            .on_mouse_move(guarded_listener(
+                cx,
+                "views/mod.rs listener",
+                Self::on_mouse_move,
+            ))
+            .on_mouse_up(
+                MouseButton::Left,
+                guarded_listener(cx, "views/mod.rs listener", Self::on_mouse_up),
+            )
+            .on_scroll(guarded_listener(
+                cx,
+                "views/mod.rs listener",
+                Self::on_scroll,
+            ))
             .child(Grid { view: cx.entity() });
         v_flex()
             .id("terminal")

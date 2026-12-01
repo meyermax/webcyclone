@@ -36,7 +36,9 @@ use gpui_kit::{
     px, uniform_list,
 };
 use webcyclone_plugin_api::texts::Message;
-use webcyclone_view_api::{NativeView, NativeViews, ThemeRoles, ViewHost};
+use webcyclone_view_api::{
+    NativeView, NativeViews, ThemeRoles, ViewHost, guarded, guarded_listener, guarded_subscribe,
+};
 
 use crate::{
     commit::{
@@ -99,12 +101,17 @@ impl CommitView {
                 .rows(4)
                 .default_value(text)
         });
-        let typing = cx.subscribe(&message, |view, field, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) {
-                let text = field.read(cx).value().to_string();
-                view.commit.set_message(text);
-            }
-        });
+        let typing = guarded_subscribe(
+            cx,
+            &message,
+            "views/commit.rs the message",
+            |view, field, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    let text = field.read(cx).value().to_string();
+                    view.commit.set_message(text);
+                }
+            },
+        );
         let following = follow(commit.clone(), window, cx);
         Self {
             commit,
@@ -361,10 +368,10 @@ impl CommitView {
                 .id("chevron")
                 .test_support()
                 .child(Icon::new(icon).xsmall())
-                .on_click(move |_, _, cx| {
+                .on_click(guarded("views/commit.rs on_click", move |_, _, cx| {
                     cx.stop_propagation();
                     commit.set_expanded(&id, !expanded);
-                })
+                }))
         });
         let toggled = match row.check {
             Check::Checked => Toggled::True,
@@ -426,15 +433,18 @@ impl CommitView {
                 let hover = theme.list_hover;
                 this.hover(move |this| this.bg(hover))
             })
-            .on_click(move |event: &ClickEvent, window, cx| {
-                commit.set_cursor(Some(click_id.clone()));
-                if event.click_count() == 2 {
-                    match is_file {
-                        true => host.run(SHOW_COMMIT_DIFF, window, cx),
-                        false => commit.set_expanded(&click_id, !expanded),
+            .on_click(guarded(
+                "views/commit.rs on_click",
+                move |event: &ClickEvent, window, cx| {
+                    commit.set_cursor(Some(click_id.clone()));
+                    if event.click_count() == 2 {
+                        match is_file {
+                            true => host.run(SHOW_COMMIT_DIFF, window, cx),
+                            false => commit.set_expanded(&click_id, !expanded),
+                        }
                     }
-                }
-            })
+                },
+            ))
             .child(div().w(CHEVRON).flex_none().children(chevron))
             .child(checkbox)
             .child(
@@ -561,7 +571,10 @@ impl CommitView {
                                     .label(self.text("commit.trust"))
                                     .small()
                                     .tab_stop(false)
-                                    .on_click(move |_, window, cx| host.run(TRUST, window, cx)),
+                                    .on_click(guarded(
+                                        "views/commit.rs on_click",
+                                        move |_, window, cx| host.run(TRUST, window, cx),
+                                    )),
                             )
                         })
                         .into_any_element(),
@@ -621,7 +634,8 @@ fn checkbox(
         .aria_label(label)
         .aria_toggled(toggled)
         .when_some(toggle, |this, toggle| {
-            this.cursor_pointer().on_click(toggle)
+            this.cursor_pointer()
+                .on_click(guarded("views/commit.rs on_click", toggle))
         })
         .children(icon.map(|icon| Icon::new(icon).xsmall()))
         .into_any_element()
@@ -690,29 +704,63 @@ impl Render for CommitView {
                     .flex_1()
                     .min_h_0()
                     .track_focus(&self.focus)
-                    .on_action(cx.listener(|this, _: &SelectUp, _, cx| this.step(-1, cx)))
-                    .on_action(cx.listener(|this, _: &SelectDown, _, cx| this.step(1, cx)))
-                    .on_action(cx.listener(|this, _: &SelectLeft, _, cx| this.left(cx)))
-                    .on_action(cx.listener(|this, _: &SelectRight, _, cx| this.right(cx)))
-                    .on_action(
-                        cx.listener(|this, _: &Confirm, window, cx| this.confirm(window, cx)),
-                    )
-                    .on_action(cx.listener(|this, _: &SelectPageUp, _, cx| this.page(false, cx)))
-                    .on_action(cx.listener(|this, _: &SelectPageDown, _, cx| this.page(true, cx)))
-                    .on_action(
-                        cx.listener(|this, _: &SelectFirst, _, cx| this.go_to_an_end(false, cx)),
-                    )
-                    .on_action(
-                        cx.listener(|this, _: &SelectLast, _, cx| this.go_to_an_end(true, cx)),
-                    )
-                    .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
-                        let keystroke = &event.keystroke;
-                        let plain = !keystroke.modifiers.modified();
-                        if keystroke.key == "space" && plain {
-                            cx.stop_propagation();
-                            this.toggle_cursor(cx);
-                        }
-                    }))
+                    .on_action(guarded_listener(
+                        cx,
+                        "views/commit.rs listener",
+                        |this, _: &SelectUp, _, cx| this.step(-1, cx),
+                    ))
+                    .on_action(guarded_listener(
+                        cx,
+                        "views/commit.rs listener",
+                        |this, _: &SelectDown, _, cx| this.step(1, cx),
+                    ))
+                    .on_action(guarded_listener(
+                        cx,
+                        "views/commit.rs listener",
+                        |this, _: &SelectLeft, _, cx| this.left(cx),
+                    ))
+                    .on_action(guarded_listener(
+                        cx,
+                        "views/commit.rs listener",
+                        |this, _: &SelectRight, _, cx| this.right(cx),
+                    ))
+                    .on_action(guarded_listener(
+                        cx,
+                        "views/commit.rs listener",
+                        |this, _: &Confirm, window, cx| this.confirm(window, cx),
+                    ))
+                    .on_action(guarded_listener(
+                        cx,
+                        "views/commit.rs listener",
+                        |this, _: &SelectPageUp, _, cx| this.page(false, cx),
+                    ))
+                    .on_action(guarded_listener(
+                        cx,
+                        "views/commit.rs listener",
+                        |this, _: &SelectPageDown, _, cx| this.page(true, cx),
+                    ))
+                    .on_action(guarded_listener(
+                        cx,
+                        "views/commit.rs listener",
+                        |this, _: &SelectFirst, _, cx| this.go_to_an_end(false, cx),
+                    ))
+                    .on_action(guarded_listener(
+                        cx,
+                        "views/commit.rs listener",
+                        |this, _: &SelectLast, _, cx| this.go_to_an_end(true, cx),
+                    ))
+                    .on_key_down(guarded_listener(
+                        cx,
+                        "views/commit.rs listener",
+                        |this, event: &KeyDownEvent, _, cx| {
+                            let keystroke = &event.keystroke;
+                            let plain = !keystroke.modifiers.modified();
+                            if keystroke.key == "space" && plain {
+                                cx.stop_propagation();
+                                this.toggle_cursor(cx);
+                            }
+                        },
+                    ))
                     .child(self.render_body(cx)),
             )
             .when(locked, |this| {
@@ -764,14 +812,14 @@ impl Render for CommitView {
                             .small()
                             .disabled(busy)
                             .loading(busy)
-                            .on_click(run(COMMIT)),
+                            .on_click(guarded("views/commit.rs on_click", run(COMMIT))),
                     )
                     .child(
                         Button::new("commit-and-push")
                             .label(self.text("commit.commit-and-push"))
                             .small()
                             .disabled(busy)
-                            .on_click(run(COMMIT_AND_PUSH)),
+                            .on_click(guarded("views/commit.rs on_click", run(COMMIT_AND_PUSH))),
                     ),
             )
             .children(self.render_said(said, cx))

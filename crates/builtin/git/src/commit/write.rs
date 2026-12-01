@@ -29,7 +29,7 @@ use std::{collections::BTreeSet, ops::Range};
 
 use webcyclone_plugin_api::texts::Message;
 
-use super::{Change, Kind, Plan, Planned, group_keys, left_out};
+use super::{Change, GroupKey, Kind, Plan, Planned, Resolved, after_commit, group_keys, resolve};
 use crate::{
     Git,
     diff::{DiffKey, Difference, Side},
@@ -53,6 +53,9 @@ pub(crate) struct Committed {
     /// The short id of a commit that came between the last check of HEAD and the commit, which is its parent
     /// then instead of the HEAD the commit was prepared on (review A, finding 8).
     pub over_another: Option<String>,
+    /// For a file committed in part, by its path in the project: the keys of its groups that were left out, in
+    /// the difference against the new HEAD (review C, finding 2).
+    pub left: std::collections::BTreeMap<String, Vec<GroupKey>>,
 }
 
 /// A chosen file with some of its groups, and which, in the order of its groups as the tab read them.
@@ -61,6 +64,8 @@ struct Partly {
     /// The groups of the difference in the form of the document: the lines on each side.
     groups: Vec<(Range<usize>, Range<usize>)>,
     chosen: Vec<bool>,
+    /// Their keys, for the choice of the groups left after the commit (`after_commit`).
+    keys: Vec<GroupKey>,
 }
 
 fn other(text: impl Into<String>) -> Failure {
@@ -157,16 +162,29 @@ impl Git {
                     paths.extend(changed);
                 }
                 let paths: Vec<String> = paths.into_iter().collect();
-                self.reset_index(&turn, &target, &paths).await.err()
+                let reset = self.reset_index(&turn, &target, &paths).await;
+                // Set: the mark goes; not set: it stays, and the next opening tries again.
+                if reset.is_ok() {
+                    self.unmark_commit(&turn, &target).await;
+                }
+                reset.err()
             }
             _ => None,
         };
         drop(turn);
+        let left = partly
+            .iter()
+            .map(|partly| {
+                let left = after_commit(&partly.keys, &partly.groups, &partly.chosen);
+                (partly.change.in_project.clone(), left)
+            })
+            .collect();
         Ok(Committed {
             commit,
             subject: subject(&plan.message),
             index_not_updated,
             over_another,
+            left,
         })
     }
 
@@ -284,8 +302,13 @@ impl Git {
     async fn partly(&self, plan: &Plan) -> Result<(Vec<Planned>, Vec<Partly>), Failure> {
         let mut whole = Vec::new();
         let mut partly = Vec::new();
+        let mut undecided = Vec::new();
         for planned in &plan.files {
-            if planned.excluded_groups.is_empty() || !planned.change.has_groups() {
+            let has_choice = planned
+                .before
+                .iter()
+                .any(|(_, state)| *state != Resolved::In);
+            if !has_choice || !planned.change.has_groups() {
                 whole.push(planned.clone());
                 continue;
             }
@@ -297,9 +320,18 @@ impl Git {
                 ))
             })?;
             let difference = Difference::new(sides.old, sides.new);
-            // A group left out and edited since is still out (review A, finding 7).
-            let out = left_out(&planned.excluded_groups, &group_keys(&difference));
-            let chosen: Vec<bool> = out.into_iter().map(|out| !out).collect();
+            // A group left out and edited since is still out (review A, finding 7), one that moved too (review C,
+            // finding 2); one of a left-out group and a chosen one is not decided here (finding 9).
+            let keys = group_keys(&difference);
+            let resolved = resolve(&planned.before, &keys);
+            if resolved.contains(&Resolved::Undecided) {
+                undecided.push(planned.change.in_project.clone());
+                continue;
+            }
+            let chosen: Vec<bool> = resolved
+                .iter()
+                .map(|state| *state == Resolved::In)
+                .collect();
             if chosen.iter().all(|chosen| *chosen) {
                 whole.push(planned.clone());
             } else if chosen.iter().any(|chosen| *chosen) {
@@ -310,8 +342,12 @@ impl Git {
                         .map(|group| (group.old.clone(), group.new.clone()))
                         .collect(),
                     chosen,
+                    keys,
                 });
             }
+        }
+        if !undecided.is_empty() {
+            return Err(Failure::new(Reason::GroupsChanged { files: undecided }, ""));
         }
         Ok((whole, partly))
     }
@@ -362,11 +398,22 @@ impl Git {
         if self.head_now(target, "HEAD").await? != *parent {
             return Err(Failure::new(Reason::HeadMoved, ""));
         }
+        // Cut after `git commit` and before the real index is set, the commit would leave the index of before it:
+        // the mark says so to the next opening of the repository (review C, finding 1; `crate::repair`).
+        self.mark_commit(turn, target, parent).await?;
         let commit =
             GitRun::new(Access::Write, ["commit", "-F", "-"]).with_input(plan.message.clone());
-        self.queue
+        if let Err(failure) = self
+            .queue
             .run_in_turn(turn, target, temporary(commit))
-            .await?;
+            .await
+        {
+            // A hook that failed after the commit was made still leaves a commit whose index is to be set.
+            if self.head_now(target, "HEAD").await.ok().as_ref() == Some(parent) {
+                self.unmark_commit(turn, target).await;
+            }
+            return Err(failure);
+        }
         Ok(paths)
     }
 

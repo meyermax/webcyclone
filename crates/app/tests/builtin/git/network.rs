@@ -224,14 +224,14 @@ fn git5_update_project_with_branches_that_diverged() {
         "git.pull-up-to-date: The project is up to date with origin/main"
     );
 
-    // A branch without an upstream.
+    // A branch without an upstream, not on the remote yet: Push makes one (review C, finding 11).
     fixture.git(&work, &["switch", "-q", "-c", "alone"]);
     running.settled();
     running.command("git.pull", Vec::new()).unwrap();
     assert!(
         running
             .the_told()
-            .starts_with("git.no-upstream: The branch alone has no upstream")
+            .starts_with("git.not-pushed-yet: The branch alone is not on origin yet")
     );
 }
 

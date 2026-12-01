@@ -59,13 +59,39 @@ enum Number {
 
 /// Cuts the OSC sequences of a stream at their limits, at the start of a character, and lets everything
 /// else through as it is. The end of a cut sequence (BEL, ESC, CAN, SUB) still reaches the parser, so it
-/// ends the sequence as the program meant.
-#[derive(Debug, Default)]
+/// ends the sequence as the program meant. Where a sequence starts and ends is the automaton of `vte` 0.15:
+/// in every state ESC leads to its state Escape, CAN and SUB to the ground, and only `]` in Escape starts an
+/// OSC; in Escape the parser stays over the C0 controls, DEL and the bytes 0x80–0xFF (review C of stage 3,
+/// finding 5: `ESC 0x80 ]` started an OSC that the filter did not see). The fuzz test of this module checks it
+/// against the parser itself.
+#[derive(Debug)]
 pub struct OutputFilter {
     state: State,
+    osc_limit: usize,
+    title_limit: usize,
+}
+
+impl Default for OutputFilter {
+    fn default() -> Self {
+        Self {
+            state: State::default(),
+            osc_limit: OSC_LIMIT,
+            title_limit: TITLE_LIMIT,
+        }
+    }
 }
 
 impl OutputFilter {
+    /// The same with other limits: for the tests, which cannot write megabytes per case.
+    #[cfg(test)]
+    fn with_limits(osc_limit: usize, title_limit: usize) -> Self {
+        Self {
+            state: State::default(),
+            osc_limit,
+            title_limit,
+        }
+    }
+
     /// The part as the parser gets it: borrowed when nothing was cut.
     pub fn filter<'a>(&mut self, bytes: &'a [u8]) -> Cow<'a, [u8]> {
         let mut cut: Option<Vec<u8>> = None;
@@ -100,9 +126,10 @@ impl OutputFilter {
                         number: Number::Reading(0),
                         dropping: false,
                     },
-                    // CAN and SUB end the escape; another ESC or a C0 control keeps it, as in `vte`.
+                    // CAN and SUB end the escape; another ESC, a C0 control, DEL and a byte that is not
+                    // ASCII keep it, as in `vte` (`advance_esc`: they do nothing there).
                     0x18 | 0x1a => State::Outside,
-                    0x00..=0x1f | 0x7f => State::Escape,
+                    0x00..=0x1f | 0x7f..=0xff => State::Escape,
                     _ => State::Outside,
                 };
                 true
@@ -137,8 +164,8 @@ impl OutputFilter {
                     known => known,
                 };
                 let limit = match number {
-                    Number::Title => TITLE_LIMIT,
-                    Number::Reading(_) | Number::Other => OSC_LIMIT,
+                    Number::Title => self.title_limit,
+                    Number::Reading(_) | Number::Other => self.osc_limit,
                 };
                 // A character is not cut in two: the cut comes before the first byte of one that may not fit.
                 let starts_a_character = !(0x80..0xc0).contains(&byte);
@@ -229,5 +256,166 @@ mod tests {
         let mut not = b"\x1b(]0;".to_vec();
         not.extend(vec![b'a'; TITLE_LIMIT * 2]);
         assert_eq!(filtered(&[&not]).len(), not.len());
+    }
+
+    /// What `vte` did with a stream: every event but the contents of the OSC sequences, and the lengths of the
+    /// OSC sequences it ended (all of their parameters, and the first two of a title).
+    #[derive(Default)]
+    struct Events {
+        other: Vec<String>,
+        oscs: Vec<(usize, bool)>,
+    }
+
+    impl alacritty_terminal::vte::Perform for Events {
+        fn print(&mut self, c: char) {
+            self.other.push(format!("print {c:?}"));
+        }
+
+        fn execute(&mut self, byte: u8) {
+            self.other.push(format!("execute {byte:#x}"));
+        }
+
+        fn hook(
+            &mut self,
+            params: &alacritty_terminal::vte::Params,
+            intermediates: &[u8],
+            ignore: bool,
+            action: char,
+        ) {
+            self.other.push(format!(
+                "hook {params:?} {intermediates:?} {ignore} {action:?}"
+            ));
+        }
+
+        fn put(&mut self, byte: u8) {
+            self.other.push(format!("put {byte:#x}"));
+        }
+
+        fn unhook(&mut self) {
+            self.other.push("unhook".into());
+        }
+
+        fn osc_dispatch(&mut self, params: &[&[u8]], _bell_terminated: bool) {
+            let length = params.iter().map(|param| param.len() + 1).sum::<usize>();
+            let is_title = matches!(params.first(), Some(&(b"0" | b"1" | b"2")));
+            self.oscs.push((length.saturating_sub(1), is_title));
+            self.other.push("osc".into());
+        }
+
+        fn csi_dispatch(
+            &mut self,
+            params: &alacritty_terminal::vte::Params,
+            intermediates: &[u8],
+            ignore: bool,
+            action: char,
+        ) {
+            self.other.push(format!(
+                "csi {params:?} {intermediates:?} {ignore} {action:?}"
+            ));
+        }
+
+        fn esc_dispatch(&mut self, intermediates: &[u8], ignore: bool, byte: u8) {
+            self.other
+                .push(format!("esc {intermediates:?} {ignore} {byte:#x}"));
+        }
+    }
+
+    /// The events of `vte` for the stream in its parts, through the filter or not.
+    fn parsed(parts: &[Vec<u8>], filter: Option<&mut OutputFilter>) -> Events {
+        let mut parser = alacritty_terminal::vte::Parser::new();
+        let mut events = Events::default();
+        match filter {
+            Some(filter) => {
+                for part in parts {
+                    parser.advance(&mut events, &filter.filter(part));
+                }
+            }
+            None => {
+                for part in parts {
+                    parser.advance(&mut events, part);
+                }
+            }
+        }
+        events
+    }
+
+    /// A stream of the bytes that matter to the automaton — ESC, `]`, the ends, the starts of the other
+    /// sequences, digits and `;`, bytes 0x80–0xFF and the ones of UTF-8 — and runs of text, in parts that
+    /// cut it anywhere.
+    fn stream(seed: &mut u64) -> Vec<Vec<u8>> {
+        let mut next = || {
+            *seed ^= *seed << 13;
+            *seed ^= *seed >> 7;
+            *seed ^= *seed << 17;
+            *seed
+        };
+        const BYTES: &[u8] = &[
+            0x1b, b']', b']', b'0', b'2', b'7', b'8', b';', b';', 0x07, 0x18, 0x1a, b'[', b'P',
+            b'X', b'^', b'_', b'\\', b'(', b' ', 0x7f, 0x80, 0x9c, 0x9d, 0xc2, 0xd0, 0xb8, 0xe2,
+            0xff, b'\n', b'a', b'm', b'H',
+        ];
+        let length = 1 + (next() % 160) as usize;
+        let mut bytes = Vec::with_capacity(length);
+        while bytes.len() < length {
+            match next() % 6 {
+                0 => bytes.extend(std::iter::repeat_n(b'x', (next() % 90) as usize)),
+                1 => bytes.extend_from_slice("я".repeat((next() % 30) as usize).as_bytes()),
+                _ => bytes.push(BYTES[(next() % BYTES.len() as u64) as usize]),
+            }
+        }
+        let mut parts = Vec::new();
+        let mut rest = bytes.as_slice();
+        while !rest.is_empty() {
+            let cut = 1 + (next() % rest.len() as u64) as usize;
+            parts.push(rest[..cut].to_vec());
+            rest = &rest[cut..];
+        }
+        parts
+    }
+
+    /// REL-1, AR-4 (review C of stage 3, finding 5): the filter agrees with `vte` itself on where an OSC sequence
+    /// is. On random streams cut into random parts, with limits small enough to be reached: every OSC the parser
+    /// ends after the filter is within its limit, and everything that is not the inside of an OSC — the text,
+    /// the controls, the other sequences, the number of OSC sequences — is what the parser makes of the stream
+    /// without the filter.
+    #[test]
+    fn rel1_the_filter_cuts_the_osc_sequences_that_vte_sees_and_nothing_else() {
+        let (osc_limit, title_limit) = (48, 12);
+        let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+        for case in 0..40_000 {
+            let parts = stream(&mut seed);
+            let mut filter = OutputFilter::with_limits(osc_limit, title_limit);
+            let filtered = parsed(&parts, Some(&mut filter));
+            let plain = parsed(&parts, None);
+            let bytes: Vec<u8> = parts.concat();
+            for &(length, is_title) in &filtered.oscs {
+                let limit = if is_title { title_limit } else { osc_limit };
+                assert!(
+                    length <= limit,
+                    "case {case}: the parser ended an OSC of {length} bytes over the limit {limit} after the filter: {bytes:?}"
+                );
+            }
+            assert_eq!(
+                filtered.other, plain.other,
+                "case {case}: the filter changed what is not inside an OSC: {bytes:?}"
+            );
+        }
+    }
+
+    /// The same with the bytes of the finding: ESC, a byte of 0x80 or more, `]`.
+    #[test]
+    fn rel1_an_osc_after_esc_and_a_byte_that_is_not_ascii_is_cut_too() {
+        for start in [&b"\x1b\x80]0;"[..], b"\x1b\xff]2;", b"\x1b\x7f]8;;"] {
+            let mut long = start.to_vec();
+            long.extend(vec![b'a'; OSC_LIMIT * 2]);
+            long.push(0x07);
+            let out = filtered(&[&long]);
+            assert!(
+                out.len() <= OSC_LIMIT + start.len() + 1,
+                "{start:?}: the parser got {} bytes of an OSC of {}",
+                out.len(),
+                long.len()
+            );
+        }
     }
 }

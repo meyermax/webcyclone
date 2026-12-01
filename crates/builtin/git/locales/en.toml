@@ -47,6 +47,7 @@ unresolved = "There are markers of a conflict in %{files}. Resolve the conflicts
 partial-not-possible = "The chosen changes of %{files} cannot be committed alone: in git the file differs from the editor by its line breaks or filters. Choose all of its changes, or commit it in a terminal"
 not-saved = "A document of a chosen file is not saved, so it is not committed. Save it and see what the editor says"
 head-moved = "Another commit came while this one was prepared, so nothing was committed. Look at the changes again and commit"
+groups-changed = "In %{files} a change you left out and a change you chose became one by an edit, so nothing was committed. Choose the changes of its difference again, then commit"
 other = "Git failed"
 
 # The branches and the network (step 7 of stage 3, docs/decisions/0057).
@@ -153,6 +154,7 @@ fetch = "Fetching…"
 pull = "Updating the project…"
 push = "Pushing…"
 commit = "Committing…"
+repair-index = "Setting the index to the last commit…"
 fetch-phase = "Fetch: %{phase} %{done}"
 pull-phase = "Update: %{phase} %{done}"
 push-phase = "Push: %{phase} %{done}"
@@ -191,7 +193,10 @@ no-repository-diff = "There is no difference to show: the project is not in a Gi
 no-repository-fetch = "There is nothing to fetch: the project is not in a Git repository"
 no-repository-pull = "There is nothing to update: the project is not in a Git repository"
 no-repository-push = "There is nothing to push: the project is not in a Git repository"
-no-upstream = "The branch %{branch} has no upstream, so there is nothing to update it from. Push it first, or set one in a terminal: git branch --set-upstream-to=origin/%{branch}"
+no-upstream = "The branch %{branch} has no upstream, so there is nothing to update it from. Push it first, or set one in a terminal: git branch --set-upstream-to=%{remote}/%{branch}"
+index-repaired = "The commit %{commit} of the window Commit was made while the project closed, before the index was set to it. The index of %{files} is set to the commit now, so that the next commit in a terminal does not undo it"
+index-not-checked = "A commit of the window Commit was cut when the project closed, and the branch has changed since. Look at git status before the next commit in a terminal: the index may have the files as they were before that commit"
+not-pushed-yet = "The branch %{branch} is not on %{remote} yet, so there is nothing to update it from: Push it first, and %{remote}/%{branch} becomes its upstream"
 no-remote = "The repository has no remote repository. Add one in a terminal: git remote add origin <address>"
 detached = "HEAD is not on a branch, so there is nothing to push or to update. Create a branch first"
 # The stash and the conflicts (step 8 of stage 3, docs/decisions/0059).

@@ -18,7 +18,7 @@ use crate::support::{
 const PLATFORMS: [Platform; 3] = [Platform::Macos, Platform::Windows, Platform::Linux];
 
 /// Actions without a shortcut by default, and why.
-const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 44] = [
+const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 45] = [
     // The actions of stage 3 that the keymap data of OpenIDEA (commit 5006e1934da26a991b6369120aef39681755a997,
     // src/platform/keymaps, see NOTICE) has no keys for (step 11 of stage 3, docs/decisions/0061); the others
     // are bound by their plugins (crates/builtin/git/src/keys.rs, the terminal) and the core.
@@ -73,6 +73,12 @@ const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 44] = [
         "git.cancel",
         &PLATFORMS,
         "the data has no such action; the status item of the operation cancels it",
+    ),
+    // Review C of stage 3, finding 3 (docs/decisions/0064): Cmd+K on macOS, as its terminals.
+    (
+        "terminal.clear",
+        &[Platform::Windows, Platform::Linux],
+        "the terminals of Windows and Linux have no common keys for it; Ctrl+L of the shell clears the screen",
     ),
     // The projects (step 2 of stage 2a, docs/decisions/0040).
     (
@@ -469,6 +475,64 @@ fn ui1_every_action_of_the_registry_has_a_shortcut_on_every_platform(cx: &mut Te
     for (command, _, _) in WITHOUT_SHORTCUT {
         assert!(ids.contains(command), "{command} is not an action any more");
     }
+}
+
+/// UI-1, RUN-1 (review C of stage 3, finding 3, docs/decisions/0064; question 10 of docs/decisions/0050): while
+/// the focus is in the terminal no binding runs an action that writes to the repository, to the files or to the
+/// network (`webcyclone_builtin_git::keys::WRITES`, one list), nor any other action of git: the keys with Cmd
+/// mean there what they mean in the terminals of the system. Cmd+K there clears the terminal.
+#[cfg(all(feature = "builtin-git", feature = "builtin-terminal"))]
+#[gpui_kit::test]
+fn ui1_run1_no_binding_writes_from_the_terminal(cx: &mut TestAppContext) {
+    let registry = registry(cx);
+    let mut terminal = webcyclone_core::ContextKeys::new();
+    terminal.add("main-window");
+    terminal.add("terminal");
+    terminal.set("tool-window", "terminal.window");
+    terminal.set("tool-window-content", "native");
+    let writes = webcyclone_builtin_git::keys::WRITES;
+    for write in writes {
+        assert!(
+            registry.find::<Command>(write).is_some(),
+            "{write} is not a command any more"
+        );
+    }
+    for platform in PLATFORMS {
+        let keymap = keymap_on(platform, &registry, cx);
+        for binding in keymap.bindings() {
+            let runs_there = binding
+                .when
+                .as_ref()
+                .is_none_or(|when| when.holds(&terminal));
+            let is_write = writes.contains(&binding.command.as_str());
+            assert!(
+                !(runs_there && is_write),
+                "{platform:?}: {} on {} writes from the terminal",
+                binding.command,
+                binding.keys
+            );
+            assert!(
+                !(runs_there && binding.command.starts_with("git.")),
+                "{platform:?}: {} on {} is an action of git in the terminal",
+                binding.command,
+                binding.keys
+            );
+        }
+    }
+    let macos = keymap_on(Platform::Macos, &registry, cx);
+    let cmd_k: Vec<&str> = macos
+        .bindings()
+        .iter()
+        .filter(|binding| binding.keys.to_string() == "cmd-k")
+        .filter(|binding| {
+            binding
+                .when
+                .as_ref()
+                .is_none_or(|when| when.holds(&terminal))
+        })
+        .map(|binding| binding.command.as_str())
+        .collect();
+    assert_eq!(cmd_k, ["terminal.clear"], "Cmd+K in the terminal");
 }
 
 /// UI-1: macOS reports Shift with a key that is not a letter as the character it types (`cmd-}` for Cmd+Shift+],

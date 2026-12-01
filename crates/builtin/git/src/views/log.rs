@@ -43,7 +43,7 @@ use gpui_kit::{
     px, size, uniform_list,
 };
 use webcyclone_plugin_api::texts::Message;
-use webcyclone_view_api::{ThemeRoles, ViewHost};
+use webcyclone_view_api::{ThemeRoles, ViewHost, guarded, guarded_listener};
 
 use crate::log::{
     ChangeKind, ChangedFile, Choice, Commit, Details, Fed, Filter, Label, LabelKind, LogSource,
@@ -944,13 +944,17 @@ impl LogView {
                         .text_color(theme.muted_foreground)
                         .child(date),
                 )
-                .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                    window.focus(&this.focus, cx);
-                    this.choose_row(row, ScrollStrategy::Nearest, cx);
-                    if event.click_count() == 2 {
-                        this.focus_place(Place::Files, window, cx);
-                    }
-                }))
+                .on_click(guarded_listener(
+                    cx,
+                    "views/log.rs listener",
+                    move |this, event: &ClickEvent, window, cx| {
+                        window.focus(&this.focus, cx);
+                        this.choose_row(row, ScrollStrategy::Nearest, cx);
+                        if event.click_count() == 2 {
+                            this.focus_place(Place::Files, window, cx);
+                        }
+                    },
+                ))
                 .into_any_element(),
         )
     }
@@ -1008,14 +1012,18 @@ impl LogView {
                         .text_color(theme.muted_foreground)
                         .child(renamed)
                 }))
-                .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                    window.focus(&this.files_focus, cx);
-                    this.file = row;
-                    cx.notify();
-                    if event.click_count() == 2 {
-                        this.open_file();
-                    }
-                }))
+                .on_click(guarded_listener(
+                    cx,
+                    "views/log.rs listener",
+                    move |this, event: &ClickEvent, window, cx| {
+                        window.focus(&this.files_focus, cx);
+                        this.file = row;
+                        cx.notify();
+                        if event.click_count() == 2 {
+                            this.open_file();
+                        }
+                    },
+                ))
                 .into_any_element(),
         )
     }
@@ -1113,9 +1121,13 @@ impl LogView {
                                     .label(host.text("log.copy-id"))
                                     .ghost()
                                     .xsmall()
-                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                                        this.copy_id(cx);
-                                    })),
+                                    .on_click(guarded_listener(
+                                        cx,
+                                        "views/log.rs listener",
+                                        |this, _: &ClickEvent, _, cx| {
+                                            this.copy_id(cx);
+                                        },
+                                    )),
                             ),
                     );
                 let files = cx.processor(|this, rows: Range<usize>, _, cx| {
@@ -1144,28 +1156,56 @@ impl LogView {
                             .track_focus(&self.files_focus)
                             .role(Role::Tree)
                             .aria_label(host.text("log.files-label"))
-                            .on_action(
-                                cx.listener(|this, _: &SelectUp, _, cx| this.move_file(-1, cx)),
-                            )
-                            .on_action(
-                                cx.listener(|this, _: &SelectDown, _, cx| this.move_file(1, cx)),
-                            )
-                            .on_action(cx.listener(|this, _: &SelectPageUp, _, cx| {
-                                this.move_file(-(PAGE as isize), cx);
-                            }))
-                            .on_action(cx.listener(|this, _: &SelectPageDown, _, cx| {
-                                this.move_file(PAGE as isize, cx);
-                            }))
-                            .on_action(cx.listener(|this, _: &SelectFirst, _, cx| {
-                                this.move_file(-(isize::MAX / 2), cx);
-                            }))
-                            .on_action(cx.listener(|this, _: &SelectLast, _, cx| {
-                                this.move_file(isize::MAX / 2, cx);
-                            }))
-                            .on_action(cx.listener(|this, _: &SelectLeft, window, cx| {
-                                this.focus_place(Place::Log, window, cx);
-                            }))
-                            .on_action(cx.listener(|this, _: &Confirm, _, _| this.open_file()))
+                            .on_action(guarded_listener(
+                                cx,
+                                "views/log.rs listener",
+                                |this, _: &SelectUp, _, cx| this.move_file(-1, cx),
+                            ))
+                            .on_action(guarded_listener(
+                                cx,
+                                "views/log.rs listener",
+                                |this, _: &SelectDown, _, cx| this.move_file(1, cx),
+                            ))
+                            .on_action(guarded_listener(
+                                cx,
+                                "views/log.rs listener",
+                                |this, _: &SelectPageUp, _, cx| {
+                                    this.move_file(-(PAGE as isize), cx);
+                                },
+                            ))
+                            .on_action(guarded_listener(
+                                cx,
+                                "views/log.rs listener",
+                                |this, _: &SelectPageDown, _, cx| {
+                                    this.move_file(PAGE as isize, cx);
+                                },
+                            ))
+                            .on_action(guarded_listener(
+                                cx,
+                                "views/log.rs listener",
+                                |this, _: &SelectFirst, _, cx| {
+                                    this.move_file(-(isize::MAX / 2), cx);
+                                },
+                            ))
+                            .on_action(guarded_listener(
+                                cx,
+                                "views/log.rs listener",
+                                |this, _: &SelectLast, _, cx| {
+                                    this.move_file(isize::MAX / 2, cx);
+                                },
+                            ))
+                            .on_action(guarded_listener(
+                                cx,
+                                "views/log.rs listener",
+                                |this, _: &SelectLeft, window, cx| {
+                                    this.focus_place(Place::Log, window, cx);
+                                },
+                            ))
+                            .on_action(guarded_listener(
+                                cx,
+                                "views/log.rs listener",
+                                |this, _: &Confirm, _, _| this.open_file(),
+                            ))
                             .child(
                                 uniform_list("commit-file-rows", rows, files)
                                     .track_scroll(&self.files_scroll)
@@ -1258,14 +1298,20 @@ impl Render for LogView {
                     .label(branch)
                     .ghost()
                     .small()
-                    .on_click(move |_: &ClickEvent, _, _| source.choose(Choice::Branch)),
+                    .on_click(guarded(
+                        "views/log.rs on_click",
+                        move |_: &ClickEvent, _, _| source.choose(Choice::Branch),
+                    )),
             )
             .child(
                 Button::new("log-author")
                     .label(author)
                     .ghost()
                     .small()
-                    .on_click(move |_: &ClickEvent, _, _| other.choose(Choice::Author)),
+                    .on_click(guarded(
+                        "views/log.rs on_click",
+                        move |_: &ClickEvent, _, _| other.choose(Choice::Author),
+                    )),
             )
             .child(
                 div()
@@ -1287,28 +1333,60 @@ impl Render for LogView {
             .track_focus(&self.focus)
             .role(Role::List)
             .aria_label(host.text("log.list-label"))
-            .on_action(cx.listener(|this, _: &SelectUp, _, cx| this.move_by(-1, cx)))
-            .on_action(cx.listener(|this, _: &SelectDown, _, cx| this.move_by(1, cx)))
-            .on_action(cx.listener(|this, _: &SelectPageUp, _, cx| {
-                let page = this.page() as isize;
-                this.move_by(-page, cx);
-            }))
-            .on_action(cx.listener(|this, _: &SelectPageDown, _, cx| {
-                let page = this.page() as isize;
-                this.move_by(page, cx);
-            }))
-            .on_action(cx.listener(|this, _: &SelectFirst, _, cx| {
-                this.choose_row(0, ScrollStrategy::Top, cx);
-            }))
-            .on_action(cx.listener(|this, _: &SelectLast, _, cx| {
-                this.choose_row(usize::MAX, ScrollStrategy::Bottom, cx);
-            }))
-            .on_action(cx.listener(|this, _: &SelectRight, window, cx| {
-                this.focus_place(Place::Files, window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &Confirm, window, cx| {
-                this.focus_place(Place::Files, window, cx);
-            }))
+            .on_action(guarded_listener(
+                cx,
+                "views/log.rs listener",
+                |this, _: &SelectUp, _, cx| this.move_by(-1, cx),
+            ))
+            .on_action(guarded_listener(
+                cx,
+                "views/log.rs listener",
+                |this, _: &SelectDown, _, cx| this.move_by(1, cx),
+            ))
+            .on_action(guarded_listener(
+                cx,
+                "views/log.rs listener",
+                |this, _: &SelectPageUp, _, cx| {
+                    let page = this.page() as isize;
+                    this.move_by(-page, cx);
+                },
+            ))
+            .on_action(guarded_listener(
+                cx,
+                "views/log.rs listener",
+                |this, _: &SelectPageDown, _, cx| {
+                    let page = this.page() as isize;
+                    this.move_by(page, cx);
+                },
+            ))
+            .on_action(guarded_listener(
+                cx,
+                "views/log.rs listener",
+                |this, _: &SelectFirst, _, cx| {
+                    this.choose_row(0, ScrollStrategy::Top, cx);
+                },
+            ))
+            .on_action(guarded_listener(
+                cx,
+                "views/log.rs listener",
+                |this, _: &SelectLast, _, cx| {
+                    this.choose_row(usize::MAX, ScrollStrategy::Bottom, cx);
+                },
+            ))
+            .on_action(guarded_listener(
+                cx,
+                "views/log.rs listener",
+                |this, _: &SelectRight, window, cx| {
+                    this.focus_place(Place::Files, window, cx);
+                },
+            ))
+            .on_action(guarded_listener(
+                cx,
+                "views/log.rs listener",
+                |this, _: &Confirm, window, cx| {
+                    this.focus_place(Place::Files, window, cx);
+                },
+            ))
             .map(|list| match &self.problem {
                 Some(_) => list.child(
                     div()

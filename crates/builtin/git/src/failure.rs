@@ -88,6 +88,9 @@ pub enum Reason {
     /// HEAD moved while the commit was prepared, as by a commit in a terminal: nothing was committed, so the
     /// commit does not undo that one (review A, finding 8).
     HeadMoved,
+    /// A group the user left out and a group he chose of these files became one group by an edit: the window does
+    /// not decide for him, the user chooses the groups again (review C, finding 9).
+    GroupsChanged { files: Vec<String> },
     /// Anything else: the text says what.
     Other,
 }
@@ -138,6 +141,7 @@ impl Reason {
             Self::PartialNotPossible { .. } => "failures.partial-not-possible",
             Self::NotSaved => "failures.not-saved",
             Self::HeadMoved => "failures.head-moved",
+            Self::GroupsChanged { .. } => "failures.groups-changed",
             Self::Other => "failures.other",
         }
     }
@@ -145,7 +149,7 @@ impl Reason {
 
 /// The keys of [`Reason::key`], for the tests of the resources.
 #[cfg(test)]
-pub(crate) const ALL_KEYS: [&str; 33] = [
+pub(crate) const ALL_KEYS: [&str; 34] = [
     "failures.no-git",
     "failures.too-old",
     "failures.untrusted",
@@ -178,6 +182,7 @@ pub(crate) const ALL_KEYS: [&str; 33] = [
     "failures.partial-not-possible",
     "failures.not-saved",
     "failures.head-moved",
+    "failures.groups-changed",
     "failures.other",
 ];
 
@@ -201,6 +206,7 @@ impl Failure {
             Reason::UntrackedFiles { files: untracked } => vec![files(untracked)],
             Reason::Unresolved { files: unresolved } => vec![files(unresolved)],
             Reason::PartialNotPossible { files: whole } => vec![files(whole)],
+            Reason::GroupsChanged { files: changed } => vec![files(changed)],
             Reason::NotFullyMerged { branch } => vec![argument("branch", branch.clone())],
             Reason::BranchInWorktree { branch, worktree } => vec![
                 argument("branch", branch.clone()),

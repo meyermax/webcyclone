@@ -12,6 +12,7 @@ mod log_view;
 mod network;
 mod repository;
 mod review;
+mod review_c;
 mod run;
 mod scale;
 mod stash;
