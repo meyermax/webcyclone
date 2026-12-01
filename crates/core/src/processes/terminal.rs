@@ -10,9 +10,11 @@
 //!
 //! What the threads of [`super::child`] do with it: one reads the master (both outputs of the program are
 //! there, as on a screen), one writes it (typing), one waits for the end and is the only one that signals.
-//! The end of a terminal is a hang-up: `SIGHUP` to the group of the session and to the group in the
-//! foreground, and [`HANG_UP`] later `SIGKILL` to the same groups; the program is not waited for before
-//! that, so the number of its group is still its own.
+//! The end of a terminal is a hang-up, as when the window of any terminal closes: `SIGHUP` to the group of
+//! the program (the shell) and to the group in the foreground — the shell passes it to its jobs, the ones the
+//! user let go of (`nohup`, `disown`, `&!`) live on — and [`HANG_UP`] later `SIGKILL` to those of the two
+//! groups that are still in the session (docs/decisions/0063, which changes 0055). The program is not waited
+//! for before that, so the number of its session is still its own.
 
 use std::{
     env, io,
@@ -112,21 +114,35 @@ impl Terminal {
         self.end_of_input
     }
 
-    /// Who gets `SIGHUP`, then `SIGKILL`: the group of the program, the group in the foreground and every
-    /// other group of its session — the jobs of a shell with job control are groups of their own, and a job
-    /// that ignores `SIGHUP` would outlive the tab, the project and the application otherwise. A program that
-    /// left the session (`setsid`, a daemon) is not in it. Called before the program is waited for: the
-    /// number of the session is still its own.
+    /// Who gets `SIGHUP`, then `SIGKILL`: the group of the program and the group in the foreground — what the
+    /// system hangs up when the window of a terminal closes. The other jobs of a shell are its to end: it
+    /// passes `SIGHUP` on to them, except to the ones the user let go of with `nohup`, `disown` or `&!`, which
+    /// outlive the tab as they outlive any terminal (finding 5 of the review B; 0055 sent both signals to
+    /// every group of the session).
     pub(super) fn groups(&self) -> Vec<u32> {
         let mut groups = vec![self.leader];
-        let foreground = self.foreground_group();
-        for group in foreground.into_iter().chain(session_groups(self.leader)) {
-            if !groups.contains(&group) {
-                groups.push(group);
-            }
+        if let Some(foreground) = self.foreground_group()
+            && foreground != self.leader
+        {
+            groups.push(foreground);
         }
         groups
     }
+
+    /// Of the groups that got `SIGHUP`, the ones that still belong to the session of the program now, just
+    /// before `SIGKILL`: a group that ended meanwhile may have given its number to a group of another
+    /// session — another tab, another project, a helper of the core (finding 15 of the review B). Called
+    /// before the program is waited for, so the number of the session is still its own.
+    pub(super) fn still_in_session(&self, groups: &[u32]) -> Vec<u32> {
+        in_session(self.leader, groups)
+    }
+}
+
+/// The groups of the list that have a process in the session of `leader` now.
+pub(super) fn in_session(leader: u32, groups: &[u32]) -> Vec<u32> {
+    let present = session_groups(leader);
+    let kept = groups.iter().filter(|group| present.contains(group));
+    kept.copied().collect()
 }
 
 /// The groups of the processes of a session, by the number of its leader.

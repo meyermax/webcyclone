@@ -770,6 +770,8 @@ fn pages_with(pages: &[&str]) -> Vec<String> {
     let built_in = [
         (crate::support::HAS_LSP, "TypeScript Language Server"),
         (crate::support::HAS_GIT, "Git"),
+        // The setting of OSC 52 (finding 3 of the review B of stage 3).
+        (crate::support::HAS_TERMINAL, "Terminal"),
     ];
     let built_in = built_in.into_iter().filter(|(has, _)| *has);
     let built_in = built_in.map(|(_, page)| page.to_owned());

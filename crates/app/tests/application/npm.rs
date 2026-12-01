@@ -445,3 +445,21 @@ fn ui2_ui8_each_of_two_windows_runs_the_script_selected_in_it(cx: &mut TestAppCo
     let context: ContextKeys = second.context();
     assert_eq!(context.element(), Some("package.json::beta"));
 }
+
+/// RUN-2 (finding 6 of the review B): two Enters on a script before the first run started run it once, and
+/// Stop ends what runs: no second program runs out of the reach of the window.
+#[gpui_kit::test]
+fn run2_two_enters_on_a_script_run_it_once(cx: &mut TestAppContext) {
+    let (_profile, running) = start(PROJECT, true, cx);
+    running.click_row(WINDOW, "dev", 1);
+    running.press("enter enter");
+    let runs = played().running().len();
+    assert_eq!(runs, 1, "{runs} programs run for one script");
+    assert_eq!(running.terminal_tabs(), ["dev*"]);
+    running.click_button(STOP);
+    assert!(
+        played().running().is_empty(),
+        "a run goes on after Stop: {:?}",
+        played().running().len()
+    );
+}

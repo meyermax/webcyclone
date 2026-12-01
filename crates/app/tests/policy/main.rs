@@ -2,6 +2,7 @@
 
 mod architecture;
 mod disk;
+mod gpui_fence;
 mod licenses;
 mod strings;
 mod third_party;

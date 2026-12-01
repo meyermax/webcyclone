@@ -8,6 +8,12 @@ use crate::{
 /// The name of the file of a package.
 pub const PACKAGE_JSON: &str = "package.json";
 
+/// The largest `package.json` the plugin reads, in bytes. The `package.json` of a large monorepo — hundreds
+/// of dependencies and scripts — is tens of kilobytes; a file larger than this is not a manifest that a
+/// person writes, and a file of a project that is not trusted may be made to cost the scan (finding 9 of the
+/// review B, docs/decisions/0063).
+pub const PACKAGE_LIMIT: usize = 1024 * 1024;
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Package {
     /// The field `name`.
@@ -28,6 +34,10 @@ pub struct Script {
 impl Package {
     /// The package of the text of a `package.json`.
     pub fn read(text: &str) -> Self {
+        if text.len() > PACKAGE_LIMIT {
+            let size = format!("{:.1} MB", text.len() as f64 / 1_000_000.);
+            return Self::broken(texts::message("tree.too-large", &[("size", &size)]));
+        }
         let value = match json::parse(text) {
             Ok(value) => value,
             Err(error) => return Self::broken(parse_error(&error)),
@@ -122,6 +132,26 @@ mod tests {
             name: name.into(),
             command: command.into(),
         }
+    }
+
+    /// RUN-2 (finding 9 of the review B): a file over the limit is a package with a problem, not read.
+    #[test]
+    fn run2_a_package_json_over_the_limit_is_not_read() {
+        let text = format!(
+            "{{\"name\": \"big\", \"scripts\": {{\"x\": \"y\"}}, \"pad\": \"{}\"}}",
+            " ".repeat(PACKAGE_LIMIT)
+        );
+        let package = Package::read(&text);
+        assert!(
+            package.scripts.is_empty(),
+            "a file of {} bytes was read",
+            text.len()
+        );
+        let problem = package.problem.unwrap_or_default();
+        assert!(
+            problem.contains("more than a package.json has"),
+            "{problem}"
+        );
     }
 
     #[test]

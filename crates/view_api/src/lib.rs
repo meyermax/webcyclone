@@ -30,4 +30,4 @@ pub use main_thread::{
     Answer, MainThreadCommands, MainThreadRequest, MainThreadRequests, main_thread_commands,
 };
 pub use theme::{TerminalColors, ThemeRoles, VcsColors};
-pub use views::{Factory, KeyHandler, NOT_OPEN, NativeView, NativeViews, ViewCommand};
+pub use views::{FAILED, Factory, KeyHandler, NOT_OPEN, NativeView, NativeViews, ViewCommand};

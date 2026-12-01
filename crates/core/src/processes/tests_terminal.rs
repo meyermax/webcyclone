@@ -3,6 +3,7 @@
 
 use std::{
     fs,
+    os::unix::process::CommandExt as _,
     path::PathBuf,
     sync::Arc,
     time::{Duration, Instant},
@@ -419,20 +420,62 @@ fn sec2_a_terminal_does_not_run_a_program_of_a_project_that_is_not_trusted() {
     assert!(f.read_to_end(number).0.contains("tool"));
 }
 
-/// REL-1, RUN-1: closing a tab, removing the contribution and quitting the application leave nothing of a
-/// shell that ignores `SIGHUP`: `SIGKILL` follows, to its group and to the job in the foreground.
+/// The numbers a script printed as `pid-<number>-end`, in order; the echo of the typed line has `pid-$!-end`.
+fn printed_numbers(screen: &str) -> Vec<String> {
+    let numbers = screen.match_indices("pid-").filter_map(|(at, _)| {
+        let rest = &screen[at + 4..];
+        let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        let ends = rest[digits.len()..].starts_with("-end");
+        (!digits.is_empty() && ends).then_some(digits)
+    });
+    numbers.collect()
+}
+
+impl Fixture {
+    /// Reads until the script printed `count` numbers ([`printed_numbers`]).
+    fn read_numbers(&self, number: u32, count: usize) -> Vec<String> {
+        let began = Instant::now();
+        let mut screen = String::new();
+        loop {
+            let numbers = printed_numbers(&screen);
+            if numbers.len() >= count {
+                return numbers;
+            }
+            assert!(began.elapsed() < Duration::from_secs(10), "{screen:?}");
+            match wait_for(self.processes.read(number), Duration::from_secs(10)) {
+                Some(Ok(ProcessOutput::Standard(part))) => {
+                    screen.push_str(&String::from_utf8_lossy(&part));
+                }
+                other => panic!("{other:?} before {count} numbers: {screen:?}"),
+            }
+        }
+    }
+}
+
+/// Ends a process the test started and the tab let live, so that it does not outlive the test.
+fn end_by_number(pid: &str) {
+    let _ = std::process::Command::new("/bin/kill")
+        .args(["-9", pid])
+        .output();
+}
+
+/// REL-1, RUN-1: closing a tab, removing the contribution and quitting the application end a shell that
+/// ignores `SIGHUP` and the program in its foreground: `SIGKILL` follows to their groups. A job in the
+/// background that ignores it too is the user's, as `nohup` is, and lives on (docs/decisions/0063).
 #[test]
-fn rel1_a_shell_that_ignores_the_hang_up_and_its_children_do_not_outlive_the_end() {
+fn rel1_a_shell_that_ignores_the_hang_up_and_its_foreground_end_with_the_tab() {
     for how in ["kill", "removal", "quit"] {
         let f = Fixture::new(&format!("hang-up-{how}"));
         let number = f.shell();
         f.type_text(
             number,
-            "set +H\ntrap '' HUP TERM; sleep 30 & echo \"pid-$!-end\"; sleep 40\n",
+            "set +H\ntrap '' HUP TERM; sleep 30 & echo \"pid-$!-end\"; \
+             /bin/sh -c 'echo \"pid-$$-end\"; exec sleep 40'\n",
         );
-        let grandchild = f.read_number(number);
+        let numbers = f.read_numbers(number, 2);
+        let (background, foreground) = (numbers[0].clone(), numbers[1].clone());
         f.foreground_is(number, "sleep");
-        assert!(is_alive(&grandchild), "{how}: {grandchild}");
+        assert!(is_alive(&foreground), "{how}: {foreground}");
         let began = Instant::now();
         match how {
             "kill" => f.processes.kill(number).unwrap(),
@@ -440,36 +483,94 @@ fn rel1_a_shell_that_ignores_the_hang_up_and_its_children_do_not_outlive_the_end
             _ => wait(f.processes.quit()),
         }
         assert_eq!(f.read_to_end(number).1, None, "{how}");
-        assert_gone(&grandchild, how);
+        assert_gone(&foreground, how);
         let limit = match how {
             "quit" => Duration::from_millis(1000),
             _ => terminal::HANG_UP + Duration::from_millis(1000),
         };
         assert!(began.elapsed() < limit, "{how}: {:?}", began.elapsed());
+        assert!(
+            is_alive(&background),
+            "{how}: a job in the background that ignores SIGHUP was killed"
+        );
+        end_by_number(&background);
     }
 }
 
-/// REL-1: a shell that ends on `SIGHUP` takes along a child of its group that ignores it: the group gets
-/// `SIGKILL` before the number of the shell is free.
+/// RUN-1, REL-1 (finding 5 of the review B): the jobs the user let go of outlive the tab, as in any
+/// terminal — `nohup` in `sh`, `&!` and `disown` in `zsh` — while a plain job gets `SIGHUP` from its shell
+/// and ends with the tab.
 #[test]
-fn rel1_a_child_that_ignores_the_hang_up_goes_with_its_shell() {
-    let f = Fixture::new("hang-up-child");
+fn run1_rel1_the_jobs_the_user_let_go_of_outlive_the_tab() {
+    let f = Fixture::new("let-go-sh");
     let number = f.shell();
     f.type_text(
         number,
-        "set +H\n(trap '' HUP; exec sleep 30) & echo \"pid-$!-end\"\n",
+        "set +H\nnohup sleep 30 >/dev/null 2>&1 & echo \"pid-$!-end\"; sleep 31 & echo \"pid-$!-end\"\n",
     );
-    let child = f.read_number(number);
-    assert!(is_alive(&child));
-    let began = Instant::now();
+    let numbers = f.read_numbers(number, 2);
+    let (nohup, plain) = (numbers[0].clone(), numbers[1].clone());
     f.processes.kill(number).unwrap();
     assert_eq!(f.read_to_end(number).1, None);
-    assert_gone(&child, "kill");
-    assert!(
-        began.elapsed() < terminal::HANG_UP,
-        "the shell ended on SIGHUP, so its group did not wait for the second signal: {:?}",
-        began.elapsed()
+    assert_gone(&plain, "a plain job of sh");
+    std::thread::sleep(terminal::HANG_UP + Duration::from_millis(300));
+    let survived = is_alive(&nohup);
+    end_by_number(&nohup);
+    assert!(survived, "the job of nohup ended with the tab");
+
+    let f = Fixture::new("let-go-zsh");
+    let number = f.start(f.command("/bin/zsh", &["-f", "-i"])).unwrap();
+    f.type_text(
+        number,
+        "setopt NO_BANG_HIST\nsleep 31 &\necho \"pid-$!-end\"\nsleep 30 &!\necho \"pid-$!-end\"\n\
+         sleep 32 &\ndisown\necho \"pid-$!-end\"\n",
     );
+    // zsh passes SIGHUP to its running jobs except the last one it started (`$!`, `killrunjobs` of zsh): the
+    // plain job comes first.
+    let numbers = f.read_numbers(number, 3);
+    f.processes.kill(number).unwrap();
+    assert_eq!(f.read_to_end(number).1, None);
+    assert_gone(&numbers[0], "a plain job of zsh");
+    std::thread::sleep(terminal::HANG_UP + Duration::from_millis(300));
+    let survived: Vec<bool> = numbers[1..].iter().map(|pid| is_alive(pid)).collect();
+    for pid in &numbers[1..] {
+        end_by_number(pid);
+    }
+    assert_eq!(
+        survived,
+        [true, true],
+        "the jobs of &! and disown ended with the tab"
+    );
+}
+
+/// REL-1 (finding 15 of the review B): `SIGKILL` after the hang-up goes only to the groups that are still in
+/// the session of the terminal; a group number that is not there — as when a group ended and its number went
+/// to a group of another session — is left alone.
+#[test]
+fn rel1_the_second_signal_goes_only_to_groups_still_in_the_session() {
+    let f = Fixture::new("in-session");
+    let number = f.shell();
+    f.type_text(number, "set +H\necho \"pid-$$-end\"\n");
+    let shell = f.read_number(number);
+    let mut outside = std::process::Command::new("/bin/sleep")
+        .arg("30")
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let outside_group = outside.id();
+    let shell_group: u32 = shell.parse().unwrap();
+    let kept = terminal::in_session(shell_group, &[shell_group, outside_group]);
+    let _ = std::process::Command::new("/bin/kill")
+        .args(["-9", &outside_group.to_string()])
+        .output();
+    let _ = outside.wait();
+    assert_eq!(
+        kept,
+        [shell_group],
+        "a group of another session would get SIGKILL"
+    );
+    f.processes.kill(number).unwrap();
+    assert_eq!(f.read_to_end(number).1, None);
 }
 
 /// AR-4: typing into a program that does not read waits for nobody, and a full pseudoterminal does not keep

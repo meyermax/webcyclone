@@ -18,7 +18,10 @@ use gpui_kit::{
 };
 
 use super::TerminalWindow;
-use crate::session::{Cell, GridSize, Snapshot};
+use crate::{
+    limits::{GLYPH_CACHE, NEW_CLUSTERS_PER_FRAME},
+    session::{Cell, GridSize, Snapshot},
+};
 
 /// A glyph of a cluster, with the font the system fell back to for it.
 #[derive(Clone, Copy, Debug)]
@@ -31,11 +34,31 @@ struct CachedGlyph {
 
 type GlyphKey = (String, bool, bool);
 
-/// The glyphs of the clusters seen so far, for one font and size.
+/// The glyphs of the clusters drawn lately, for one font and size. Two generations (finding 10 of the review
+/// B): a cluster drawn again moves to the new one; when the new one has more than [`GLYPH_CACHE`] clusters
+/// at the start of a frame, the old one goes. A frame shapes at most [`NEW_CLUSTERS_PER_FRAME`] clusters it
+/// has not seen; the others are drawn by the next frames.
 #[derive(Default)]
 pub struct Glyphs {
     font: Option<(Font, Pixels)>,
     shaped: HashMap<GlyphKey, Rc<[CachedGlyph]>>,
+    older: HashMap<GlyphKey, Rc<[CachedGlyph]>>,
+    /// New clusters this frame may still shape.
+    budget: usize,
+}
+
+impl Glyphs {
+    /// How many clusters the cache keeps now, for the tests and the measures.
+    pub(crate) fn len(&self) -> usize {
+        self.shaped.len() + self.older.len()
+    }
+
+    fn start_frame(&mut self) {
+        if self.shaped.len() > GLYPH_CACHE {
+            self.older = std::mem::take(&mut self.shaped);
+        }
+        self.budget = NEW_CLUSTERS_PER_FRAME;
+    }
 }
 
 /// How long the last frames took to prepare and paint, for the measures of AR-4.
@@ -108,6 +131,26 @@ pub struct Prepared {
     started: Instant,
 }
 
+impl Prepared {
+    /// A frame of a view that failed: nothing to paint.
+    fn nothing(started: Instant, cell_height: Pixels, font_size: Pixels) -> Self {
+        Self {
+            age: Duration::ZERO,
+            composing: None,
+            glyphs: Vec::new(),
+            lines: Vec::new(),
+            rects: Vec::new(),
+            cursor: None,
+            link: Vec::new(),
+            cell_height,
+            font_size,
+            cursor_color: Hsla::default(),
+            link_color: Hsla::default(),
+            started,
+        }
+    }
+}
+
 impl Element for Grid {
     type RequestLayoutState = ();
     type PrepaintState = Prepared;
@@ -149,9 +192,14 @@ impl Element for Grid {
         let (cell_width, cell_height) = metrics.cell;
         // The size follows the panel; the copy of the screen comes without waiting for the model.
         let frame = self.view.update(cx, |view, cx| {
-            view.lay_out(bounds, metrics, cx);
-            view.frame(window, cx)
+            view.guarded(None, cx, |view, cx| {
+                view.lay_out(bounds, metrics, cx);
+                Some(view.frame(window, cx))
+            })
         });
+        let Some(frame) = frame else {
+            return Prepared::nothing(started, cell_height, font_size);
+        };
         let super::Frame {
             age,
             marked,
@@ -171,9 +219,11 @@ impl Element for Grid {
         if cache.font.as_ref() != Some(&(base.clone(), font_size)) {
             *cache = Glyphs {
                 font: Some((base.clone(), font_size)),
-                shaped: HashMap::new(),
+                ..Glyphs::default()
             };
         }
+        cache.start_frame();
+        let mut starved = false;
         let colors = &snapshot.colors;
         let resolved = |cell: &Cell| {
             let mut fg = palette.resolve(cell.fg, cell.flags, colors, true);
@@ -235,7 +285,10 @@ impl Element for Grid {
                 if cell.c == ' ' && cell.zerowidth.is_none() {
                     continue;
                 }
-                let shaped = shaped(&mut cache.shaped, &base, font_size, cell, window);
+                let Some(shaped) = shaped(&mut cache, &base, font_size, cell, window) else {
+                    starved = true;
+                    continue;
+                };
                 for glyph in shaped.iter() {
                     glyph_ops.push(GlyphOp {
                         origin: point(x + glyph.x, baseline),
@@ -246,6 +299,10 @@ impl Element for Grid {
             }
         }
         drop(cache);
+        if starved {
+            // Clusters this frame had no time to shape: the next frame draws them.
+            window.request_animation_frame();
+        }
         // The cursor: a block with the character in the color of the background over it; an empty block
         // without the focus.
         let (cursor_line, cursor_column) = snapshot.cursor;
@@ -408,13 +465,15 @@ impl Element for Grid {
 
 /// The glyphs of a cell: shaped once for its cluster, bold and italic, with the font the system falls back
 /// to (emoji, CJK).
+/// The glyphs of the cluster of a cell: from the cache, or shaped now while the frame has budget for new
+/// clusters; `None` when it has none left.
 fn shaped(
-    cache: &mut HashMap<GlyphKey, Rc<[CachedGlyph]>>,
+    cache: &mut Glyphs,
     base: &Font,
     font_size: Pixels,
     cell: &Cell,
     window: &Window,
-) -> Rc<[CachedGlyph]> {
+) -> Option<Rc<[CachedGlyph]>> {
     let mut cluster = String::new();
     cluster.push(cell.c);
     if let Some(marks) = &cell.zerowidth {
@@ -425,9 +484,17 @@ fn shaped(
         cell.flags.contains(Flags::BOLD),
         cell.flags.contains(Flags::ITALIC),
     );
-    if let Some(cached) = cache.get(&key) {
-        return cached.clone();
+    if let Some(cached) = cache.shaped.get(&key) {
+        return Some(cached.clone());
     }
+    if let Some(cached) = cache.older.remove(&key) {
+        cache.shaped.insert(key, cached.clone());
+        return Some(cached);
+    }
+    if cache.budget == 0 {
+        return None;
+    }
+    cache.budget -= 1;
     let run = text_run(base, cell, key.0.len(), Hsla::default());
     let layout = window
         .text_system()
@@ -444,8 +511,8 @@ fn shaped(
             })
         })
         .collect();
-    cache.insert(key, glyphs.clone());
-    glyphs
+    cache.shaped.insert(key, glyphs.clone());
+    Some(glyphs)
 }
 
 fn text_run(base: &Font, cell: &Cell, len: usize, color: Hsla) -> TextRun {

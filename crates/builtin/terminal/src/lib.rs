@@ -18,6 +18,7 @@
 // cannot be undone by an `allow` below it (crates/app/tests/policy/disk.rs).
 #![forbid(unsafe_code, clippy::disallowed_methods, clippy::disallowed_types)]
 
+pub mod limits;
 pub mod links;
 pub mod session;
 pub mod shell;
@@ -38,9 +39,11 @@ use webcyclone_plugin_api::{
     keymap::{KeyBinding, Platform},
     manifest::{Contribution, Manifest, StringResource},
     processes::{Process, ProcessCommand},
+    settings::Setting,
     terminal_handler::TerminalHandler,
     terminals::TerminalProvider,
     tool_windows::{ContentKind, Location, NativeContent, ToolWindow},
+    values::{Value, ValueKind},
 };
 use webcyclone_view_api::{MainThreadCommands, NativeViews};
 
@@ -59,6 +62,12 @@ pub const PREVIOUS_TAB: &str = "terminal.previous-tab";
 pub const COPY: &str = "terminal.copy";
 /// Pastes the clipboard as the program asked for it (bracketed paste).
 pub const PASTE: &str = "terminal.paste";
+
+/// Whether a program in the terminal may put a text on the clipboard of the user (OSC 52): off by default,
+/// because any output — a file shown with `cat`, a log, a script of a project that is not trusted — could
+/// replace what the user copied (finding 3 of the review B, docs/decisions/0063). Reading the clipboard is
+/// never allowed.
+pub const CLIPBOARD_SETTING: &str = "terminal.programs-write-the-clipboard";
 
 /// The process of every tab: the shell of the user and the programs other plugins run.
 pub const SHELL: &str = "terminal.shell";
@@ -271,6 +280,14 @@ fn contributions() -> Vec<Contribution> {
         }
         .into(),
         Process { id: SHELL.into() }.into(),
+        Setting {
+            key: CLIPBOARD_SETTING.into(),
+            kind: ValueKind::Boolean,
+            default: Value::Boolean(false),
+            description_key: "settings.programs_write_the_clipboard".into(),
+            choices: Vec::new(),
+        }
+        .into(),
         TerminalProvider {
             id: PROVIDER.into(),
         }

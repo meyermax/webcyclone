@@ -36,6 +36,10 @@ pub struct PlayedShells(Arc<Mutex<Shells>>);
 struct Shells {
     last: u32,
     running: BTreeMap<u32, Shell>,
+    /// The program in the foreground of every shell, when it is not the shell itself.
+    foreground: Option<String>,
+    /// A write longer than this is refused, as the core refuses one to a program that does not read.
+    refuse_over: Option<usize>,
 }
 
 #[derive(Default)]
@@ -108,6 +112,16 @@ impl PlayedShells {
         }
     }
 
+    /// A program runs in the foreground of every shell (`None`: the shell waits for a command).
+    pub fn set_foreground(&self, program: Option<&str>) {
+        self.0.lock().unwrap().foreground = program.map(str::to_owned);
+    }
+
+    /// Writes longer than `limit` are refused with `processes.queue-full`.
+    pub fn refuse_writes_over(&self, limit: usize) {
+        self.0.lock().unwrap().refuse_over = Some(limit);
+    }
+
     /// Ends the shell that was started last, as its program does.
     pub fn exit(&self, code: Option<i32>) {
         let mut shells = self.0.lock().unwrap();
@@ -147,6 +161,15 @@ impl Processes for PlayedShells {
 
     fn write(&self, process: u32, data: Vec<u8>) -> Result<(), ApiError> {
         let mut shells = self.0.lock().unwrap();
+        if shells.refuse_over.is_some_and(|limit| data.len() > limit) {
+            return Err(ApiError {
+                code: "processes.queue-full".into(),
+                place: format!("process {process}"),
+                message: format!("{} bytes wait to be written", data.len()),
+                expected: "a process that reads its input".into(),
+                fix: "kill the process and start it again".into(),
+            });
+        }
         let shell = shells
             .running
             .get_mut(&process)
@@ -215,10 +238,11 @@ impl Processes for PlayedShells {
 
     fn foreground(&self, process: u32) -> Result<Option<ForegroundGroup>, ApiError> {
         let shells = self.0.lock().unwrap();
+        let foreground = shells.foreground.clone();
         Ok(shells.running.get(&process).map(|_| ForegroundGroup {
-            program: "zsh".into(),
+            program: foreground.clone().unwrap_or_else(|| "zsh".into()),
             directory: None,
-            leader: true,
+            leader: foreground.is_none(),
         }))
     }
 }
