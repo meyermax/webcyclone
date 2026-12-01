@@ -27,12 +27,41 @@ const STACK: usize = 256 * 1024;
 /// How long a refused signal waits for the next try.
 const KILL_RETRY: Duration = Duration::from_millis(10);
 
-/// How long a process that is not a terminal has after `SIGTERM` before `SIGKILL`: `git` removes its locks
-/// (`index.lock`) and ends at once (review A, findings 3 and 4; docs/decisions/0062).
-const TERM_GRACE: Duration = Duration::from_millis(300);
+/// How long a process that is not a terminal has after `SIGTERM` before `SIGKILL`: a program that ends at once
+/// on it ends (review A, findings 3 and 4; docs/decisions/0062).
+pub(super) const TERM_GRACE: Duration = Duration::from_millis(300);
 
 /// The same when the application quits, within the time GPUI gives its end.
-const QUIT_TERM_GRACE: Duration = Duration::from_millis(30);
+pub(super) const QUIT_TERM_GRACE: Duration = Duration::from_millis(30);
+
+/// The same for a process a plugin asked to let finish (`processes.finish-before-leaving`, every write of `git`),
+/// also when the application quits: `git` removes its `index.lock` on `SIGTERM`, but on a busy machine (a build,
+/// the agents of security) it may not run for hundreds of milliseconds, and `SIGKILL` then left the lock behind
+/// (review C of stage 3, the race of `index.lock`; docs/decisions/0064). Nobody waits for this time: the signal
+/// goes at once, the user works on; the operation that ran the process is over when the process is. When the
+/// application quits before this time, the process finishes alone.
+pub(super) const WRITE_TERM_GRACE: Duration = Duration::from_secs(5);
+
+/// The times between the soft signal and the hard one, which a process takes when it is made: the ones above, or
+/// others in the tests of the core.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Timing {
+    pub(super) term_grace: Duration,
+    pub(super) quit_term_grace: Duration,
+    pub(super) write_term_grace: Duration,
+    pub(super) hang_up: Duration,
+    pub(super) quit_hang_up: Duration,
+}
+
+impl Timing {
+    pub(super) const PRODUCT: Self = Self {
+        term_grace: TERM_GRACE,
+        quit_term_grace: QUIT_TERM_GRACE,
+        write_term_grace: WRITE_TERM_GRACE,
+        hang_up: terminal::HANG_UP,
+        quit_hang_up: terminal::QUIT_HANG_UP,
+    };
+}
 
 /// How often the end of a process is looked for when nothing else says that it may have come.
 const LONGEST_PAUSE: Duration = Duration::from_millis(50);
@@ -57,6 +86,7 @@ pub(super) struct Child {
     /// The pseudoterminal of a process that has one (`process-command.terminal`).
     pub(super) terminal: Option<terminal::Terminal>,
     started: Instant,
+    timing: Timing,
     shared: Mutex<Shared>,
     /// Wakes the thread that waits for the end: a signal is asked for, an output has ended.
     waiter: Condvar,
@@ -135,12 +165,14 @@ impl Child {
         contribution: ContributionId,
         terminal: Option<terminal::Terminal>,
         started: Instant,
+        timing: Timing,
     ) -> Self {
         Self {
             number,
             contribution,
             terminal,
             started,
+            timing,
             shared: Mutex::default(),
             waiter: Condvar::new(),
             writer: Condvar::new(),
@@ -215,9 +247,13 @@ impl Child {
     }
 
     /// The contribution is gone: the input is closed, 50 ms later the signal, or later for a process that is
-    /// still starting ([`SILENCE`]).
+    /// still starting ([`SILENCE`]). A terminal is hung up without the end of its input: Ctrl+D would end a shell
+    /// that does not pass `SIGHUP` on to its jobs, and a project that closes would leave them running where a tab
+    /// that closes ends them (review C of stage 3; docs/decisions/0064).
     pub(super) fn end(&self) {
-        self.close_input();
+        if self.terminal.is_none() {
+            self.close_input();
+        }
         self.kill_after(GRACE);
     }
 
@@ -372,7 +408,7 @@ impl Child {
                 self.wait_for_the_group();
                 // The groups of a terminal that was hung up get the rest before its number is free: a job that
                 // ignores `SIGHUP` does not outlive it.
-                self.finish_hang_up();
+                self.finish_hang_up(process);
                 match process.try_wait() {
                     Ok(Some(status)) => break status.code(),
                     Ok(None) => {}
@@ -410,7 +446,7 @@ impl Child {
                 // The second signal: `SIGKILL` after `SIGHUP` of a terminal or `SIGTERM` of another process.
                 if now >= at {
                     drop(shared);
-                    self.finish_hang_up();
+                    self.finish_hang_up(process);
                     continue;
                 }
                 until = until.min(at);
@@ -493,7 +529,8 @@ impl Child {
     }
 
     /// The end of a process that is not a terminal: `SIGTERM` to its group now, so that a program such as `git`
-    /// removes its locks and ends; `SIGKILL` to the group [`TERM_GRACE`] later, or when the process has ended,
+    /// removes its locks and ends; `SIGKILL` to the group [`TERM_GRACE`] later ([`WRITE_TERM_GRACE`] for a process to
+    /// finish before leaving), or when the process has ended,
     /// so that nothing it started outlives it (review A, findings 3 and 4).
     fn terminate(&self, process: &mut std::process::Child) {
         #[cfg(unix)]
@@ -507,9 +544,10 @@ impl Child {
                 return;
             }
             shared.killed = true;
-            let grace = match shared.is_quitting {
-                true => QUIT_TERM_GRACE,
-                false => TERM_GRACE,
+            let grace = match (shared.finishing.is_some(), shared.is_quitting) {
+                (true, _) => self.timing.write_term_grace,
+                (false, true) => self.timing.quit_term_grace,
+                (false, false) => self.timing.term_grace,
             };
             shared.kill_at = Some(Instant::now() + grace);
             shared.hung_up = Some(HungUp {
@@ -541,8 +579,8 @@ impl Child {
             let mut shared = self.shared();
             shared.killed = true;
             let grace = match shared.is_quitting {
-                true => terminal::QUIT_HANG_UP,
-                false => terminal::HANG_UP,
+                true => self.timing.quit_hang_up,
+                false => self.timing.hang_up,
             };
             shared.kill_at = Some(Instant::now() + grace);
             shared.hung_up = Some(HungUp {
@@ -555,8 +593,15 @@ impl Child {
     }
 
     /// `SIGKILL` to the groups of a terminal that was hung up, once: to the ones that are still in its
-    /// session (`terminal::Terminal::still_in_session`); to the group of another process that got `SIGTERM`.
-    fn finish_hang_up(&self) {
+    /// session (`terminal::Terminal::session_groups`: a number that ended may belong to another session by now,
+    /// finding 15 of the review B); to the group of another process that got `SIGTERM`.
+    ///
+    /// A shell that left by itself passed `SIGHUP` on to its jobs, except the ones the user let go of
+    /// (docs/decisions/0063). One that did not leave in time — busy, a trap that takes long, the short time of the
+    /// quit — may not have: then the other groups of its session get `SIGHUP` from the core, so that its plain jobs
+    /// end with the tab whatever the shell did; a job of `disown` or `&!` gets it too then, one of `nohup` ignores
+    /// it (review C of stage 3, the race of the hang-up; docs/decisions/0064).
+    fn finish_hang_up(&self, process: &std::process::Child) {
         let mut shared = self.shared();
         let Some(hung_up) = shared.hung_up.as_mut() else {
             return;
@@ -570,14 +615,23 @@ impl Child {
         #[cfg(unix)]
         let _ = match &self.terminal {
             Some(terminal) => {
-                let groups = terminal.still_in_session(&groups);
+                let present = terminal.session_groups();
+                if !terminal::has_exited(process) {
+                    let others: Vec<u32> = present
+                        .iter()
+                        .copied()
+                        .filter(|group| !groups.contains(group))
+                        .collect();
+                    let _ = terminal::signal_groups(&others, rustix::process::Signal::HUP);
+                }
+                let groups = terminal::kept(&present, &groups);
                 terminal::signal_groups(&groups, rustix::process::Signal::KILL)
             }
             // A process that is not a terminal got `SIGTERM` for its own group, which it leads (review A).
             None => terminal::signal_groups(&groups, rustix::process::Signal::KILL),
         };
         #[cfg(not(unix))]
-        let _ = groups;
+        let _ = (groups, process);
     }
 }
 
@@ -747,7 +801,9 @@ fn run(inner: &Arc<Inner>, plan: Plan, slot: &Slot) {
         process.stderr.take(),
     );
     let contribution = plan.contribution;
-    let child = inner.register(|number| Arc::new(Child::new(number, contribution, None, started)));
+    let timing = inner.timing();
+    let child =
+        inner.register(|number| Arc::new(Child::new(number, contribution, None, started, timing)));
     let (Some(stdin), Some(stdout), Some(stderr)) = pipes else {
         child.kill();
         let message = "the process has no pipes".to_owned();
@@ -801,8 +857,16 @@ fn run_in_terminal(
     let started = Instant::now();
     let end_of_input = terminal.end_of_input();
     let contribution = plan.contribution;
-    let child = inner
-        .register(|number| Arc::new(Child::new(number, contribution, Some(terminal), started)));
+    let child = inner.register(|number| {
+        let timing = inner.timing();
+        Arc::new(Child::new(
+            number,
+            contribution,
+            Some(terminal),
+            started,
+            timing,
+        ))
+    });
     // Both outputs of the program are on the screen: the error output of the service is never used.
     child.shared().outputs[1].ended = true;
     let terminal::Ends { reading, writing } = ends;

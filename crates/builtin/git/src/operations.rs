@@ -380,8 +380,10 @@ impl Git {
             }
             let told = match cancel.unless(self.operate(&operation)).await {
                 Some(told) => told,
-                // Dropped: the core ended `git` with its group.
+                // Dropped: the core ends `git` with its group; the operation is over when `git` is (it removes its
+                // locks after `SIGTERM`, review C of stage 3), and the repair below does not meet them.
                 None => {
+                    self.queue.wait_for_the_dying().await;
                     // A commit of the window stopped after `git commit` and before the real index was set left its
                     // mark: the index is set now, before the operations that wait, not at the next opening, when a
                     // commit in a terminal could have undone this one already (the look of step 12 at the review C).

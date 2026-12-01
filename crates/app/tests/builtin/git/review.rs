@@ -940,7 +940,7 @@ fn git5_a_pull_stopped_in_its_merge_leaves_no_lock() {
         running.the_told().starts_with("git.stopped:"),
         "the user is told what stays"
     );
-    std::thread::sleep(Duration::from_millis(500));
+    // The stopped operation is over when its `git` is: no wait for the lock to go (review C of stage 3).
     assert_eq!(locks(&work), Vec::<String>::new(), "git removed its lock");
     running
         .command("git.create-branch", vec![Argument::new("text", "after")])
@@ -1052,7 +1052,9 @@ fn git4_a_checkout_ended_by_force_leaves_no_lock() {
     wait(checkout).unwrap();
     wait_for(&smudged, "the checkout did not start");
     running.host.registry.unregister("git").unwrap();
-    let deadline = Instant::now() + Duration::from_secs(10);
+    // `git` that writes has 5 s after `SIGTERM` (docs/decisions/0064), and a signal that meets a filter in its
+    // `exec` may hang for 12 s on this kind of machine (backlog, 2026-11-24): the point here is the lock, not the time.
+    let deadline = Instant::now() + Duration::from_secs(30);
     while running.processes.running_count() > 0 {
         assert!(Instant::now() < deadline, "git did not end");
         std::thread::sleep(Duration::from_millis(20));
@@ -1120,8 +1122,10 @@ fn git4_a_hook_that_does_not_end_is_stopped_after_a_question() {
         told.iter().any(|told| told.starts_with("git.stopped:")),
         "{told:?}"
     );
+    // Not the 60 s of the hook. The stopped operation is over when its `git` is (docs/decisions/0064), and a signal
+    // that meets the `exec` of the hook's `sleep` may hang for 12 s on this kind of machine (backlog, 2026-11-24).
     assert!(
-        began.elapsed() < Duration::from_secs(10),
+        began.elapsed() < Duration::from_secs(30),
         "stopped, not waited for: {:?}",
         began.elapsed()
     );

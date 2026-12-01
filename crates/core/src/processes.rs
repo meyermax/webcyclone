@@ -95,6 +95,8 @@ struct Inner {
     paths: Arc<ProjectPaths>,
     trust: ProjectTrust,
     state: Mutex<State>,
+    /// The times between the soft signal and the hard one (`child::Timing`); other ones only in the tests.
+    timing: Mutex<child::Timing>,
 }
 
 #[derive(Default)]
@@ -139,6 +141,7 @@ impl SystemProcesses {
             paths,
             trust,
             state: Mutex::default(),
+            timing: Mutex::new(child::Timing::PRODUCT),
         });
         let watched: Weak<Inner> = Arc::downgrade(&inner);
         let mut changes = registry.subscribe();
@@ -222,6 +225,13 @@ impl SystemProcesses {
         (finishing, all)
     }
 
+    /// Other times between the soft signal and the hard one for the processes started from now on: for the tests
+    /// of the core, which must not depend on how busy the machine is.
+    #[cfg(test)]
+    fn set_timing(&self, change: impl FnOnce(&mut child::Timing)) {
+        change(&mut lock(&self.inner.timing));
+    }
+
     /// The processes that have not ended yet: for the tests of the application.
     pub fn running_count(&self) -> usize {
         let running = self.inner.running();
@@ -230,6 +240,10 @@ impl SystemProcesses {
 }
 
 impl Inner {
+    fn timing(&self) -> child::Timing {
+        *lock(&self.timing)
+    }
+
     fn running(&self) -> Vec<Arc<Child>> {
         lock(&self.state).children.values().cloned().collect()
     }

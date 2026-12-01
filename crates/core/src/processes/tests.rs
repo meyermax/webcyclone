@@ -572,6 +572,12 @@ fn run1_a_program_gets_the_first_word_it_is_given() {
 fn rel1_a_process_gets_sigterm_first_and_cleans_up() {
     for how in ["kill", "removal", "quit"] {
         let f = Fixture::new(&format!("term-{how}"));
+        // The order of the signals is the point here, not their times: a busy machine does not run the trap in
+        // 30 ms (`rel1_git5_a_process_to_finish_has_the_time_to_clean_up_after_sigterm` has the times).
+        f.processes.set_timing(|timing| {
+            timing.term_grace = Duration::from_secs(10);
+            timing.quit_term_grace = Duration::from_secs(10);
+        });
         let cleaned = f.dir.join("cleaned");
         let script = format!(
             "trap 'touch {}; exit 0' TERM; echo started; while :; do sleep 0.05; done",
@@ -626,4 +632,57 @@ fn rel1_a_process_to_finish_is_listed_until_it_ends() {
             .code,
         "processes.not-running"
     );
+}
+
+/// REL-1, GIT-5 (review C of stage 3, the race of `index.lock`; docs/decisions/0064): a process that a plugin asked
+/// to let finish — every write of `git` — gets the time to clean up after `SIGTERM` before `SIGKILL`, also on a busy
+/// machine and when the application quits: a program that removes its lock a second after `SIGTERM` (as `git`
+/// under load, its filters, its hooks) leaves none behind, and ends by itself. Nobody waits for that time: the
+/// signal goes at once and the caller goes on.
+///
+/// The program has only commands of the shell: a program it started could wait seconds for its `exec` on this kind
+/// of machine. `read -t 1` from a pipe nobody writes to is its second.
+#[test]
+fn rel1_git5_a_process_to_finish_has_the_time_to_clean_up_after_sigterm() {
+    use crate::api::texts::Message;
+    for how in ["kill", "removal", "quit"] {
+        let f = Fixture::new(&format!("cleans-{how}"));
+        let cleaned = f.dir.join("cleaned");
+        let pipe = f.dir.join("pipe");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&pipe)
+            .status()
+            .unwrap();
+        assert!(made.success(), "mkfifo");
+        let script = format!(
+            "trap 'read -t 1 second <> \"{pipe}\"; : > \"{cleaned}\"; exit 0' TERM; echo started; \
+             while :; do read -t 1 second <> \"{pipe}\"; done",
+            pipe = pipe.display(),
+            cleaned = cleaned.display()
+        );
+        let number = f.shell(&script);
+        assert_eq!(
+            f.read(number).unwrap(),
+            ProcessOutput::Standard(b"started\n".to_vec())
+        );
+        f.processes
+            .finish_before_leaving(number, Message::new("progress.writing"))
+            .unwrap();
+        let began = Instant::now();
+        match how {
+            "kill" => f.processes.kill(number).unwrap(),
+            "removal" => f.registry.withdraw_all("a").unwrap(),
+            _ => drop(f.processes.quit()),
+        }
+        assert!(
+            began.elapsed() < Duration::from_millis(100),
+            "{how}: the caller waited for the end: {:?}",
+            began.elapsed()
+        );
+        let _ = f.read_all(number);
+        assert!(
+            cleaned.exists(),
+            "{how}: SIGKILL came before the process removed its lock a second after SIGTERM"
+        );
+    }
 }

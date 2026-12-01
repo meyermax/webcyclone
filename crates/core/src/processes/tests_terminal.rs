@@ -184,7 +184,9 @@ fn is_alive(pid: &str) -> bool {
 }
 
 /// Waits until a process runs the program: a job of `nohup` ignores `SIGHUP` only once `nohup` has become
-/// the program it starts, and a tab closed before that ends the job as it would end `nohup` itself.
+/// the program it starts, and a tab closed before that ends the job as it would end `nohup` itself; a plain job
+/// that is still the fork of its shell (`$!` is printed before the job runs its program) may lose the hang-up its
+/// shell passes on and outlive the tab (seen under load, review C of stage 3).
 fn runs(pid: &str, program: &str) {
     let began = Instant::now();
     loop {
@@ -523,10 +525,14 @@ fn rel1_a_shell_that_ignores_the_hang_up_and_its_foreground_end_with_the_tab() {
 
 /// RUN-1, REL-1 (finding 5 of the review B): the jobs the user let go of outlive the tab, as in any
 /// terminal — `nohup` in `sh`, `&!` and `disown` in `zsh` — while a plain job gets `SIGHUP` from its shell
-/// and ends with the tab.
+/// and ends with the tab. The shell has 30 s to leave here, so that it always leaves by itself, however busy the
+/// machine: one that does not leave in time is the case of `rel1_a_plain_job_ends_with_the_tab_when_its_shell_is_slow`
+/// (review C of stage 3), where a job of `disown` gets `SIGHUP` from the core too.
 #[test]
 fn run1_rel1_the_jobs_the_user_let_go_of_outlive_the_tab() {
     let f = Fixture::new("let-go-sh");
+    f.processes
+        .set_timing(|timing| timing.hang_up = Duration::from_secs(30));
     let number = f.shell();
     f.type_text(
         number,
@@ -534,16 +540,21 @@ fn run1_rel1_the_jobs_the_user_let_go_of_outlive_the_tab() {
     );
     let numbers = f.read_numbers(number, 2);
     let (nohup, plain) = (numbers[0].clone(), numbers[1].clone());
-    runs(&nohup, "sleep");
+    for job in &numbers {
+        runs(job, "sleep");
+    }
     f.processes.kill(number).unwrap();
     assert_eq!(f.read_to_end(number).1, None);
     assert_gone(&plain, "a plain job of sh");
-    std::thread::sleep(terminal::HANG_UP + Duration::from_millis(300));
+    // Every signal went before the end was read; a job that got one ends within this.
+    std::thread::sleep(Duration::from_millis(300));
     let survived = is_alive(&nohup);
     end_by_number(&nohup);
     assert!(survived, "the job of nohup ended with the tab");
 
     let f = Fixture::new("let-go-zsh");
+    f.processes
+        .set_timing(|timing| timing.hang_up = Duration::from_secs(30));
     let number = f.start(f.command("/bin/zsh", &["-f", "-i"])).unwrap();
     f.type_text(
         number,
@@ -553,10 +564,14 @@ fn run1_rel1_the_jobs_the_user_let_go_of_outlive_the_tab() {
     // zsh passes SIGHUP to its running jobs except the last one it started (`$!`, `killrunjobs` of zsh): the
     // plain job comes first.
     let numbers = f.read_numbers(number, 3);
+    // `$!` is printed right after the fork, before the job is `sleep`; a hang-up in between is lost (`runs`).
+    for job in &numbers {
+        runs(job, "sleep");
+    }
     f.processes.kill(number).unwrap();
     assert_eq!(f.read_to_end(number).1, None);
     assert_gone(&numbers[0], "a plain job of zsh");
-    std::thread::sleep(terminal::HANG_UP + Duration::from_millis(300));
+    std::thread::sleep(Duration::from_millis(300));
     let survived: Vec<bool> = numbers[1..].iter().map(|pid| is_alive(pid)).collect();
     for pid in &numbers[1..] {
         end_by_number(pid);
@@ -657,4 +672,47 @@ fn rel1_a_shell_that_crashes_ends_without_a_code() {
     let next = f.shell();
     f.type_text(next, "exit 5\n");
     assert_eq!(f.read_to_end(next).1, Some(5));
+}
+
+/// RUN-1, REL-1 (review C of stage 3, the race of the hang-up; docs/decisions/0064): a plain job of a shell ends with
+/// the tab also when the shell does not pass `SIGHUP` on in time — busy, or with a trap that takes long — and when
+/// the application quits, with its short time: the core hangs up the groups of the session that are left. A job of
+/// `nohup` ignores it and lives on.
+#[test]
+fn rel1_a_plain_job_ends_with_the_tab_when_its_shell_is_slow() {
+    for how in ["kill", "removal", "quit"] {
+        let f = Fixture::new(&format!("slow-shell-{how}"));
+        let number = f.shell();
+        f.type_text(
+            number,
+            "set +H\nnohup sleep 30 >/dev/null 2>&1 & echo \"pid-$!-end\"; sleep 31 & echo \"pid-$!-end\"; \
+             trap 'sleep 30' HUP; echo \"pid-$$-end\"\n",
+        );
+        let numbers = f.read_numbers(number, 3);
+        let (nohup, plain) = (numbers[0].clone(), numbers[1].clone());
+        runs(&nohup, "sleep");
+        runs(&plain, "sleep");
+        match how {
+            "kill" => f.processes.kill(number).unwrap(),
+            "removal" => f.registry.withdraw_all("a").unwrap(),
+            _ => wait(f.processes.quit()),
+        }
+        assert_eq!(f.read_to_end(number).1, None, "{how}");
+        let plain_ended = {
+            let began = Instant::now();
+            while is_alive(&plain) && began.elapsed() < Duration::from_secs(5) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            !is_alive(&plain)
+        };
+        end_by_number(&plain);
+        std::thread::sleep(Duration::from_millis(300));
+        let survived = is_alive(&nohup);
+        end_by_number(&nohup);
+        assert!(
+            plain_ended,
+            "{how}: a plain job of a shell that did not pass SIGHUP in time outlived the terminal"
+        );
+        assert!(survived, "{how}: the job of nohup ended with the tab");
+    }
 }

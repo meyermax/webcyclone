@@ -946,3 +946,70 @@ fn rel1_the_push_after_a_commit_is_not_waited_for() {
     );
     running.operated();
 }
+
+/// GIT-4, REL-1 (review C of stage 3, the race of `index.lock`; docs/decisions/0064): an operation stopped after the
+/// question is over when its `git` is, not when the signal went: a hook that cleans up a second after `SIGTERM` (as
+/// `git` on a busy machine removes its `index.lock`) has done it when the queue is free, and has the time to do it.
+///
+/// The hook has only commands of the shell: it does not end by itself (a `sleep 60 & wait` ends with its `sleep`, which
+/// the same signal kills, before the shell runs its trap), and its trap starts no program (a program that starts may
+/// wait seconds for its `exec` on this kind of machine). `read -t 1` from a pipe nobody writes to is its second.
+#[test]
+fn git4_rel1_a_stopped_operation_is_over_when_its_git_is() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("over");
+    fixture.git(&root, &["branch", "topic"]);
+    let started = fixture.path("hook-started");
+    let cleaned = fixture.path("hook-cleaned");
+    let pipe = fixture.path("hook-pipe");
+    let made = std::process::Command::new("mkfifo")
+        .arg(&pipe)
+        .status()
+        .unwrap();
+    assert!(made.success(), "mkfifo");
+    fixture.hook(
+        &root,
+        "post-checkout",
+        &format!(
+            "trap 'read -t 1 second <> \"{pipe}\"; : > \"{cleaned}\"; exit 1' TERM\n: > \"{started}\"\nwhile :; do read -t 1 second <> \"{pipe}\"; done",
+            pipe = pipe.display(),
+            cleaned = cleaned.display(),
+            started = started.display()
+        ),
+    );
+    let running = start_in(&fixture, &root, Start::default());
+    let checkout = running
+        .host
+        .calls
+        .run_command(
+            "git.checkout",
+            vec![Argument::new("branch", "refs/heads/topic")],
+        )
+        .unwrap();
+    wait(checkout).unwrap();
+    wait_for(&started, "the hook did not start");
+    let cancel = running
+        .host
+        .calls
+        .run_command("git.cancel", Vec::new())
+        .unwrap();
+    wait(cancel).unwrap();
+    let stop = running
+        .host
+        .calls
+        .run_command("git.stop-confirmed", vec![Argument::new("operation", "1")])
+        .unwrap();
+    wait(stop).unwrap();
+    running.operated();
+    assert!(
+        cleaned.exists(),
+        "the queue was free while the stopped git still cleaned up: the next operation would meet its lock"
+    );
+    assert!(
+        running
+            .told()
+            .iter()
+            .any(|told| told.starts_with("git.stopped:")),
+        "the user is told"
+    );
+}
