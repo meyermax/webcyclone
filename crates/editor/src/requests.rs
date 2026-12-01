@@ -28,6 +28,11 @@ pub(crate) enum EditorRequest {
         on_disk: Vec<DiskChange>,
         answer: Sender<Result<(), ApiError>>,
     },
+    /// The documents of `documents.save`: the answer comes when they are written.
+    Save {
+        names: Vec<String>,
+        answer: Sender<Result<(), ApiError>>,
+    },
 }
 
 /// The requests, for [`EditorTabs::serve`](crate::EditorTabs::serve).
@@ -73,6 +78,16 @@ impl Editors for WindowEditors {
             answer,
         };
         let _ = self.0.0.try_send(request);
+        Box::pin(async move {
+            let answer = answers.recv().await;
+            answer.unwrap_or_else(|_| Err(no_window("service documents")))
+        })
+    }
+
+    fn save(&self, names: Vec<String>) -> BoxFuture<'static, Result<(), ApiError>> {
+        let (answer, answers) = async_channel::bounded(1);
+        // Sent now: the documents are saved whether the result is awaited or not.
+        let _ = self.0.0.try_send(EditorRequest::Save { names, answer });
         Box::pin(async move {
             let answer = answers.recv().await;
             answer.unwrap_or_else(|_| Err(no_window("service documents")))

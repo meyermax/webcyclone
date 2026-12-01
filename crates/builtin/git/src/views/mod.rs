@@ -2,7 +2,8 @@
 //! `crates/app/tests/policy/views.rs`). It sees `webcyclone-view-api`, gpui-kit and the rest of its plugin,
 //! nothing of the crates of the core.
 //!
-//! - [`diff`]: the tab of a difference (GIT-3, step 5), the editor view `git.diff`.
+//! - [`diff`]: the tab of a difference (GIT-3, step 5), the editor view `git.diff`;
+//! - [`commit`]: the window Commit (GIT-2, step 6), the tool window `git.commit-window`;
 //! - [`log`]: the tool window Git with the log and the panel of a commit (GIT-6, step 8), `git.log`.
 
 use std::sync::Arc;
@@ -22,13 +23,19 @@ use crate::{
 };
 
 pub mod diff;
+// The window Commit (step 6 of stage 3, docs/decisions/0058).
+pub mod commit;
+// The window Git (step 8 of stage 3, docs/decisions/0059).
 pub mod log;
 
+pub use commit::CommitView;
 pub use diff::DiffView;
 pub use log::LogView;
 
 /// The factories of the views of the plugin, which read git and the documents through the plugin.
 pub(crate) fn add(views: &mut NativeViews, git: Arc<Git>) {
+    // The window Commit (step 6 of stage 3).
+    commit::add(views, git.commit().clone());
     add_with(views, Arc::new(GitSource(git.clone())));
     // The window Git (step 8 of stage 3, docs/decisions/0059).
     add_log_with(views, Arc::new(crate::log::source::GitLog(git)));

@@ -225,6 +225,35 @@ impl Queue {
         run: GitRun,
         progress: &mut (dyn FnMut(Progress) + Send),
     ) -> Result<Output, Failure> {
+        self.run_as(target, run, progress, true).await
+    }
+
+    /// Takes the turn of the writes of the repository and holds it until the turn is dropped: several runs
+    /// that no other write of the plugin may come between, such as a commit through a temporary index
+    /// (step 6, `crate::commit`).
+    pub async fn write_turn(&self, target: &Target) -> WriteTurn {
+        WriteTurn {
+            _held: Writes::turn(&self.writes, &target.repository).await,
+        }
+    }
+
+    /// A run of `git` in a turn that is held: a write does not wait for another turn.
+    pub async fn run_in_turn(
+        &self,
+        _turn: &WriteTurn,
+        target: &Target,
+        run: GitRun,
+    ) -> Result<Output, Failure> {
+        self.run_as(target, run, &mut |_| {}, false).await
+    }
+
+    async fn run_as(
+        &self,
+        target: &Target,
+        run: GitRun,
+        progress: &mut (dyn FnMut(Progress) + Send),
+        takes_a_turn: bool,
+    ) -> Result<Output, Failure> {
         let trusted = self.project.is_trusted();
         let reading = repository::reading(trusted);
         let refused = match run.access {
@@ -240,10 +269,10 @@ impl Queue {
             return Err(Failure::new(Reason::TooOld { version }, ""));
         }
         let _turn = match run.access {
-            Access::Read => None,
-            Access::Write | Access::Network => {
+            Access::Write | Access::Network if takes_a_turn => {
                 Some(Writes::turn(&self.writes, &target.repository).await)
             }
+            Access::Read | Access::Write | Access::Network => None,
         };
         let arguments = arguments(run.access, reading, target, &run.arguments);
         let mut extra = lock(&self.environment).clone();
@@ -532,6 +561,11 @@ impl Drop for Turn {
             }
         }
     }
+}
+
+/// The turn of the writes of a repository that a caller holds over several runs ([`Queue::write_turn`]).
+pub struct WriteTurn {
+    _held: TurnHeld,
 }
 
 /// The turn of the write that runs; dropping it lets the next one go.

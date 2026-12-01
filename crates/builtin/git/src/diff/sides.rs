@@ -64,6 +64,10 @@ impl DiffSource for GitSource {
             .split
             .store(split, std::sync::atomic::Ordering::SeqCst);
     }
+
+    fn commit(&self) -> Option<Arc<crate::commit::Commit>> {
+        Some(self.0.commit.clone())
+    }
 }
 
 /// The edit of a revert: whole lines, so the columns are 0; a line past the last one is the end of the text

@@ -73,6 +73,8 @@ pub enum Operation {
     /// Update Project: a merge or a rebase of the upstream, as the configuration of the user says.
     Pull,
     Push,
+    /// A commit of the window Commit (step 6, `crate::commit`): what it takes, as it was asked for.
+    Commit(Box<crate::commit::Plan>),
     /// The stash and the operation that waits after a conflict (step 8, docs/decisions/0059).
     Stash(crate::stash::StashOperation),
     Conflict(crate::conflicts::Step),
@@ -96,6 +98,7 @@ impl Operation {
             Self::Fetch => Message::new("progress.fetch"),
             Self::Pull => Message::new("progress.pull"),
             Self::Push => Message::new("progress.push"),
+            Self::Commit(_) => Message::new("progress.commit"),
             Self::Stash(stash) => stash.message(),
             Self::Conflict(step) => step.message(),
         }
@@ -362,6 +365,10 @@ impl Git {
     }
 
     async fn operate(&self, operation: &Operation) -> Option<Told> {
+        // The window says why a commit did not happen (step 6).
+        if let Operation::Commit(plan) = operation {
+            return self.commit_operation(plan).await;
+        }
         // SEC-2: before anything else, as the queue would say it at the first run.
         if !self.host.project.is_trusted() {
             return Some(self.failed(&Failure::untrusted(), operation));
@@ -429,6 +436,7 @@ impl Git {
             Operation::Fetch => self.fetch(operation).await,
             Operation::Pull => self.pull(operation, before.as_ref()).await,
             Operation::Push => self.push(operation, current).await,
+            Operation::Commit(plan) => self.commit_operation(plan).await,
             Operation::Stash(stash) => self.stash_operate(operation, stash).await,
             Operation::Conflict(step) => self.conflict_operate(operation, *step).await,
         }
@@ -686,6 +694,12 @@ pub(crate) fn failure_notification(reason: &Reason) -> &'static str {
         | Reason::NothingToCommit
         | Reason::EmptyMessage
         | Reason::Other => "git.failed.other",
+        // The refusals of a commit are shown in the window Commit (step 6).
+        Reason::NoIdentity
+        | Reason::NothingChosen
+        | Reason::Unresolved { .. }
+        | Reason::PartialNotPossible { .. }
+        | Reason::NotSaved => "git.failed.other",
     }
 }
 

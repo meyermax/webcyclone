@@ -501,6 +501,10 @@ impl Documents for HeldDocuments {
     fn apply(&self, edits: Vec<DocumentEdits>) -> BoxFuture<'_, Result<(), ApiError>> {
         self.inner.apply(edits)
     }
+
+    fn save(&self, paths: Vec<String>) -> BoxFuture<'_, Result<(), ApiError>> {
+        self.inner.save(paths)
+    }
 }
 
 /// Paths whose reading waits until the test lets it go.

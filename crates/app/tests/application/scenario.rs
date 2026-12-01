@@ -129,7 +129,7 @@ fn may_change_nothing(action: &str) -> bool {
 
 /// Actions that do in a place what another one does there, by what they are, and why: the test does not
 /// tell them apart there. They differ in the other places.
-const ALIKE: [(Place, &str, &str, &str); 17] = [
+const ALIKE: [(Place, &str, &str, &str); 18] = [
     (
         Place::Window,
         "ui.jump-to-last-tool-window",
@@ -158,6 +158,14 @@ const ALIKE: [(Place, &str, &str, &str); 17] = [
     ),
     (Place::Diff, "git.fetch", "git.push", "the same"),
     (Place::Diff, "git.pull", "git.push", "the same"),
+    // The window Commit (step 6 of stage 3, docs/decisions/0058): the project of the place is not trusted, so
+    // both are refused in the window with the same words.
+    (
+        Place::Diff,
+        "git.commit",
+        "git.commit-and-push",
+        "the project is not trusted: the window Commit says so for both",
+    ),
     // The stash is refused there alike too (SEC-2, docs/decisions/0059).
     (
         Place::Diff,
@@ -319,9 +327,18 @@ fn ui4_different_actions_are_seen_to_do_different_things(cx: &mut TestAppContext
     }
 }
 
-/// `ctrl-alt-f1`, …, `ctrl-alt-f35`, `ctrl-alt-shift-f1`, …: keys of the user for the actions, one each.
+/// `ctrl-alt-f1`, …, `ctrl-alt-f35`, `ctrl-alt-shift-f1`, …, `ctrl-shift-cmd-f35`: keys of the user for the
+/// actions, one each.
 fn keys_of_the_user() -> Vec<String> {
-    let modifiers = ["ctrl-alt", "ctrl-alt-shift", "ctrl-shift", "ctrl-alt-cmd"].into_iter();
+    // A fifth set since step 8 of stage 3: the actions of the stage are more than 140.
+    let modifiers = [
+        "ctrl-alt",
+        "ctrl-alt-shift",
+        "ctrl-shift",
+        "ctrl-alt-cmd",
+        "ctrl-shift-cmd",
+    ]
+    .into_iter();
     let keys = modifiers.flat_map(|modifiers| (1..=35).map(move |n| format!("{modifiers}-f{n}")));
     keys.collect()
 }
@@ -453,12 +470,17 @@ ways!(
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_46,
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_47,
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_48,
-    // The window Git, the stash and the conflicts (step 8 of stage 3) in every place, the one of npm too.
+    // The window Commit (step 6 of stage 3) and the window Git, the stash and the conflicts (step 8).
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_49,
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_50,
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_51,
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_52,
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_53,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_54,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_55,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_56,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_57,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_58,
 );
 
 /// In every place where an action is available, it is found by its title and runs from the palette, by

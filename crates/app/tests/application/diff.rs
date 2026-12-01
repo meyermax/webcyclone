@@ -554,6 +554,8 @@ pub fn wait_for_the_differences(running: &Running) {
         });
         operation
             || log
+            // The window Commit reads the changes (step 6).
+            || crate::commit::is_loading(running)
             || running.update(|window, cx| {
                 let tabs = webcyclone_ui::native_views::tabs(window, cx).into_iter();
                 let mut views = tabs.filter_map(|tab| {

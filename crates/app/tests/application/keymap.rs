@@ -16,7 +16,7 @@ use crate::support::{HAS_THEMES, HAS_TREE, Profile, TOGGLE_THEME, TOGGLE_TREE};
 const PLATFORMS: [Platform; 3] = [Platform::Macos, Platform::Windows, Platform::Linux];
 
 /// Actions without a shortcut by default, and why.
-const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 49] = [
+const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 55] = [
     // The scripts of package.json (step 10 of stage 3, docs/decisions/0060): the keymap data of the reference
     // here has none of them; step 11.
     (
@@ -254,6 +254,35 @@ const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 49] = [
         "git.revert-difference",
         &PLATFORMS,
         "the same as Next Difference; every group has its button too",
+    ),
+    // The window Commit (step 6 of stage 3, docs/decisions/0058): the data of the reference here
+    // (crates/core/keymaps, docs/plans/stage-2/keymap-pending.toml) has none of these actions, and the task binds
+    // nothing from memory; Find Action, the button of the window and its buttons run them (step 11).
+    (
+        "git.toggle-commit-window",
+        &PLATFORMS,
+        "no keys in the data of the reference; the button of the window shows it",
+    ),
+    (
+        "git.commit",
+        &PLATFORMS,
+        "no keys in the data of the reference; the window has a button",
+    ),
+    ("git.commit-and-push", &PLATFORMS, "the same as Commit"),
+    (
+        "git.include-all-in-commit",
+        &PLATFORMS,
+        "no keys in the data of the reference; Space checks a row of the window",
+    ),
+    (
+        "git.exclude-all-from-commit",
+        &PLATFORMS,
+        "the same as Include All Changes in Commit",
+    ),
+    (
+        "git.show-commit-diff",
+        &PLATFORMS,
+        "no keys in the data of the reference; Enter on a row of the window shows it",
     ),
 ];
 

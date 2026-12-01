@@ -1,0 +1,527 @@
+//! The commit of what is chosen (GIT-2), the one place where it is made: through a temporary index, so that
+//! what the user put into the index in a terminal is neither lost nor committed without being chosen
+//! (question 2 of docs/decisions/0050, as recommended there; the probe of step 1, way C, 1.5 of
+//! `docs/plans/stage-3/report-step-1-git.md`). Why each step: `docs/decisions/0058-commit.md`.
+//!
+//! 1. The documents of the chosen files are saved (`documents.save`): git reads the disk, the user sees the
+//!    documents.
+//! 2. `user.name` and `user.email` are set: else git makes them up from the account and the host.
+//! 3. The groups chosen of a file are read again in the form of the documents, as the tab showed them.
+//! 4. In one turn of the writes of the repository, no other write of the plugin between:
+//!    - `git update-index --force-write-index`: the real index is written as it is, which another `git` that
+//!      holds `index.lock` refuses — then nothing is committed, as the last step would fail;
+//!    - `GIT_INDEX_FILE=<git dir>/webcyclone-commit.index git read-tree HEAD` (`--empty` before the first
+//!      commit);
+//!    - `git add -A` of the chosen files in it: the filters, the line breaks and the bit of a program as git
+//!      has them, a deletion and the old name of a rename too;
+//!    - a file with some of its groups: its text in HEAD and on the disk in the form of git, the same groups
+//!      there as in the tab, or the commit is refused for it; HEAD with the chosen groups is written as an
+//!      object (`hash-object --no-filters`) and put into the temporary index (`update-index --index-info`);
+//!    - `git commit -F -` with the temporary index: the hooks run as in a terminal;
+//!    - `git reset -q` of the committed paths in the real index: it gets what the new HEAD has there, so
+//!      `git status` shows no change backwards; what the user put there of other files stays.
+//! 5. While a merge, a rebase, a cherry-pick or a revert waits, git commits all of its index: the real index
+//!    then, every change of the repository with the chosen untracked files, which ends the merge.
+//!
+//! A file still with the markers of a conflict is not committed in either case.
+
+use std::{collections::BTreeSet, ops::Range};
+
+use webcyclone_plugin_api::texts::Message;
+
+use super::{Change, Kind, Plan, Planned, group_keys};
+use crate::{
+    Git,
+    diff::{DiffKey, Difference, Side},
+    failure::{Failure, Reason},
+    repository::Head,
+    run::{Access, GitRun, Output, Target, WriteTurn},
+};
+
+/// The temporary index of a commit, in the directory of git of the working tree: on the disk of the
+/// repository, next to the index of git; the next commit writes it over.
+pub const TEMPORARY_INDEX: &str = "webcyclone-commit.index";
+
+/// What a commit made.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Committed {
+    /// The short id of the commit.
+    pub commit: String,
+    /// The first line of the message.
+    pub subject: String,
+    /// The real index could not be set to the new HEAD for the committed files: why.
+    pub index_not_updated: Option<Failure>,
+}
+
+/// A chosen file with some of its groups, and which, in the order of its groups as the tab read them.
+struct Partly {
+    change: Change,
+    /// The groups of the difference in the form of the document: the lines on each side.
+    groups: Vec<(Range<usize>, Range<usize>)>,
+    chosen: Vec<bool>,
+}
+
+fn other(text: impl Into<String>) -> Failure {
+    Failure::new(Reason::Other, text)
+}
+
+fn nul_separated(paths: &[String]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for path in paths {
+        bytes.extend_from_slice(path.as_bytes());
+        bytes.push(0);
+    }
+    bytes
+}
+
+/// The first line of a message that is not empty.
+pub(crate) fn subject(message: &str) -> String {
+    let line = message.lines().map(str::trim).find(|line| !line.is_empty());
+    line.unwrap_or_default().to_owned()
+}
+
+impl Git {
+    /// Makes the commit of the plan; the window says why not.
+    pub(crate) async fn commit_plan(&self, plan: &Plan) -> Result<Committed, Failure> {
+        let target = self
+            .target()
+            .ok_or_else(|| other("the project is not in a repository"))?;
+        let location = self
+            .location()
+            .ok_or_else(|| other("the project is not in a repository"))?;
+        if !self.host.project.is_trusted() {
+            return Err(Failure::untrusted());
+        }
+        let program = self.queue.program().await?;
+        if !program.version.is_enough() {
+            let version = program.version.to_string();
+            return Err(Failure::new(Reason::TooOld { version }, ""));
+        }
+        self.save_chosen(plan).await?;
+        self.check_identity(&target).await?;
+        self.check_resolved(plan).await?;
+        let (whole, partly) = match plan.operation {
+            Some(_) => (plan.files.clone(), Vec::new()),
+            None => self.partly(plan).await?,
+        };
+        if whole.is_empty() && partly.is_empty() {
+            return Err(Failure::new(Reason::NothingChosen, ""));
+        }
+        let turn = self.queue.write_turn(&target).await;
+        let in_index = location.git_dir.join(TEMPORARY_INDEX);
+        let in_index = in_index.to_string_lossy().into_owned();
+        let paths = match plan.operation {
+            Some(_) => {
+                self.commit_in_operation(&turn, &target, plan, &whole)
+                    .await?
+            }
+            None => {
+                self.commit_through(&turn, &target, &in_index, plan, &whole, &partly)
+                    .await?
+            }
+        };
+        let head = self
+            .queue
+            .run(
+                &target,
+                GitRun::new(Access::Read, ["rev-parse", "--short", "HEAD"]),
+            )
+            .await;
+        let commit = head
+            .map(|head| String::from_utf8_lossy(&head.stdout).trim().to_owned())
+            .unwrap_or_default();
+        // The real index gets what HEAD has now for the committed files; without the temporary index there is
+        // nothing to set.
+        let index_not_updated = match (plan.operation, paths.is_empty()) {
+            (None, false) => self.reset_index(&turn, &target, &paths).await.err(),
+            _ => None,
+        };
+        drop(turn);
+        Ok(Committed {
+            commit,
+            subject: subject(&plan.message),
+            index_not_updated,
+        })
+    }
+
+    /// Saves the open documents of the chosen files, and of the files in a chosen directory of untracked files.
+    async fn save_chosen(&self, plan: &Plan) -> Result<(), Failure> {
+        let mut paths = Vec::new();
+        let open = self.host.documents.open_documents();
+        for planned in &plan.files {
+            let path = &planned.change.in_project;
+            match path.ends_with('/') {
+                true => paths.extend(
+                    open.iter()
+                        .filter(|document| document.path.starts_with(path.as_str()))
+                        .map(|document| document.path.clone()),
+                ),
+                false => paths.push(path.clone()),
+            }
+        }
+        self.host
+            .documents
+            .save(paths)
+            .await
+            .map_err(|error| Failure::new(Reason::NotSaved, error.message))
+    }
+
+    /// `user.name` and `user.email` of the configuration: git would make them up from the account and the
+    /// name of the host (`Your name and email address were configured automatically`).
+    async fn check_identity(&self, target: &Target) -> Result<(), Failure> {
+        let run = GitRun::new(
+            Access::Read,
+            ["config", "--get-regexp", r"^user\.(name|email)$"],
+        );
+        let output = match self.queue.run(target, run).await {
+            Ok(output) => output,
+            // `git config` says 1 when nothing matches.
+            Err(failure) if failure.code == Some(1) => Output::default(),
+            Err(failure) => return Err(failure),
+        };
+        let text = String::from_utf8_lossy(&output.stdout);
+        let has = |key: &str| {
+            text.lines().any(|line| {
+                line.split_once(' ')
+                    .is_some_and(|(name, value)| name == key && !value.trim().is_empty())
+            })
+        };
+        match has("user.name") && has("user.email") {
+            true => Ok(()),
+            false => Err(Failure::new(Reason::NoIdentity, "")),
+        }
+    }
+
+    /// A chosen file in a conflict is committed only without its markers.
+    async fn check_resolved(&self, plan: &Plan) -> Result<(), Failure> {
+        let mut unresolved = Vec::new();
+        for planned in &plan.files {
+            let change = &planned.change;
+            if change.kind != Kind::Conflicted {
+                continue;
+            }
+            // A file that is gone or is not text has no markers to look for.
+            let Ok(text) = self.host.documents.read(change.in_project.clone()).await else {
+                continue;
+            };
+            if has_markers(&text) {
+                unresolved.push(change.in_project.clone());
+            }
+        }
+        match unresolved.is_empty() {
+            true => Ok(()),
+            false => Err(Failure::new(Reason::Unresolved { files: unresolved }, "")),
+        }
+    }
+
+    /// The files with some of their groups left out, read again now; the others are whole. A file whose
+    /// groups are all left out is not committed.
+    async fn partly(&self, plan: &Plan) -> Result<(Vec<Planned>, Vec<Partly>), Failure> {
+        let mut whole = Vec::new();
+        let mut partly = Vec::new();
+        for planned in &plan.files {
+            if planned.excluded_groups.is_empty() || !planned.change.has_groups() {
+                whole.push(planned.clone());
+                continue;
+            }
+            let key = DiffKey::for_commit(planned.change.in_project.clone());
+            let sides = self.sides(&key).await.map_err(|problem| {
+                other(format!(
+                    "the difference of {} cannot be read: {problem:?}",
+                    planned.change.in_project
+                ))
+            })?;
+            let difference = Difference::new(sides.old, sides.new);
+            let chosen: Vec<bool> = group_keys(&difference)
+                .iter()
+                .map(|key| !planned.excluded_groups.contains(key))
+                .collect();
+            if chosen.iter().all(|chosen| *chosen) {
+                whole.push(planned.clone());
+            } else if chosen.iter().any(|chosen| *chosen) {
+                let groups = difference.groups().iter();
+                partly.push(Partly {
+                    change: planned.change.clone(),
+                    groups: groups
+                        .map(|group| (group.old.clone(), group.new.clone()))
+                        .collect(),
+                    chosen,
+                });
+            }
+        }
+        Ok((whole, partly))
+    }
+
+    /// The commit through the temporary index; the paths it took, for the real index.
+    async fn commit_through(
+        &self,
+        turn: &WriteTurn,
+        target: &Target,
+        in_index: &str,
+        plan: &Plan,
+        whole: &[Planned],
+        partly: &[Partly],
+    ) -> Result<Vec<String>, Failure> {
+        let unborn = matches!(
+            self.snapshot().map(|snapshot| snapshot.head),
+            Some(Head::Unborn { .. })
+        );
+        let temporary = |run: GitRun| GitRun {
+            environment: vec![
+                ("GIT_INDEX_FILE".into(), in_index.to_owned()),
+                ("GIT_LITERAL_PATHSPECS".into(), "1".into()),
+            ],
+            ..run
+        };
+        // Another git holds the real index: the commit would be made, and the index not set to it after.
+        let free = GitRun::new(Access::Write, ["update-index", "--force-write-index"]);
+        self.queue.run_in_turn(turn, target, free).await?;
+        let read_tree = match unborn {
+            true => vec!["read-tree", "--empty"],
+            false => vec!["read-tree", "HEAD"],
+        };
+        let run = temporary(GitRun::new(Access::Write, read_tree));
+        self.queue.run_in_turn(turn, target, run).await?;
+        let mut paths: Vec<String> = whole
+            .iter()
+            .flat_map(|planned| planned.change.paths())
+            .collect();
+        paths.extend(partly.iter().flat_map(|partly| partly.change.paths()));
+        let add = ["add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"];
+        let run = temporary(GitRun::new(Access::Write, add).with_input(nul_separated(&paths)));
+        self.queue.run_in_turn(turn, target, run).await?;
+        if !partly.is_empty() {
+            self.put_partly(turn, target, &temporary, partly, unborn)
+                .await?;
+        }
+        let commit =
+            GitRun::new(Access::Write, ["commit", "-F", "-"]).with_input(plan.message.clone());
+        self.queue
+            .run_in_turn(turn, target, temporary(commit))
+            .await?;
+        Ok(paths)
+    }
+
+    /// HEAD with the chosen groups of each file, into the temporary index, in the form of git.
+    async fn put_partly(
+        &self,
+        turn: &WriteTurn,
+        target: &Target,
+        temporary: &(dyn Fn(GitRun) -> GitRun + Sync),
+        partly: &[Partly],
+        unborn: bool,
+    ) -> Result<(), Failure> {
+        let new_paths: Vec<String> = partly
+            .iter()
+            .map(|partly| partly.change.path.clone())
+            .collect();
+        let mut listing = vec!["ls-files".to_owned(), "-s".into(), "-z".into(), "--".into()];
+        listing.extend(new_paths.iter().cloned());
+        let run = temporary(GitRun::new(Access::Read, listing));
+        let listed = self.queue.run(target, run).await?;
+        // `<mode> <id> <stage>\t<path>`.
+        let new: Vec<(String, String, String)> = records(&listed.stdout)
+            .filter_map(|record| {
+                let (head, path) = record.split_once('\t')?;
+                let mut head = head.split(' ');
+                let (mode, id) = (head.next()?.to_owned(), head.next()?.to_owned());
+                Some((path.to_owned(), mode, id))
+            })
+            .collect();
+        let old_paths: Vec<String> = partly
+            .iter()
+            .map(|partly| match &partly.change.kind {
+                Kind::Renamed { from } => from.clone(),
+                _ => partly.change.path.clone(),
+            })
+            .collect();
+        // `<mode> <type> <id>\t<path>`.
+        let old: Vec<(String, String)> = match unborn {
+            true => Vec::new(),
+            false => {
+                let mut listing = vec![
+                    "ls-tree".to_owned(),
+                    "-z".into(),
+                    "HEAD".into(),
+                    "--".into(),
+                ];
+                listing.extend(old_paths.iter().cloned());
+                let run = GitRun {
+                    environment: vec![("GIT_LITERAL_PATHSPECS".into(), "1".into())],
+                    ..GitRun::new(Access::Read, listing)
+                };
+                let listed = self.queue.run(target, run).await?;
+                records(&listed.stdout)
+                    .filter_map(|record| {
+                        let (head, path) = record.split_once('\t')?;
+                        Some((path.to_owned(), head.split(' ').nth(2)?.to_owned()))
+                    })
+                    .collect()
+            }
+        };
+        let mut entries = Vec::new();
+        let mut not_alone = Vec::new();
+        for ((partly, new_path), old_path) in partly.iter().zip(&new_paths).zip(&old_paths) {
+            let Some((_, mode, new_id)) = new.iter().find(|(path, ..)| path == new_path) else {
+                return Err(other(format!("{new_path} is not in the temporary index")));
+            };
+            let old_id = old
+                .iter()
+                .find(|(path, _)| path == old_path)
+                .map(|(_, id)| id);
+            let old_bytes = match old_id {
+                Some(id) => self.blob(target, id).await?,
+                None => Vec::new(),
+            };
+            let new_bytes = self.blob(target, new_id).await?;
+            let label = || Message::new("diff.side.head");
+            let in_git = Difference::new(
+                Side::bytes(old_path.clone(), label(), &old_bytes),
+                Side::bytes(new_path.clone(), label(), &new_bytes),
+            );
+            let same_groups = in_git
+                .groups()
+                .iter()
+                .map(|group| (group.old.clone(), group.new.clone()))
+                .eq(partly.groups.iter().cloned());
+            if !same_groups || in_git.is_binary() {
+                not_alone.push(partly.change.in_project.clone());
+                continue;
+            }
+            let bytes = in_git.partial(&partly.chosen);
+            let hash = GitRun::new(
+                Access::Write,
+                ["hash-object", "-w", "--no-filters", "--stdin"],
+            )
+            .with_input(bytes);
+            let hashed = self.queue.run_in_turn(turn, target, hash).await?;
+            let id = String::from_utf8_lossy(&hashed.stdout).trim().to_owned();
+            entries.extend_from_slice(format!("{mode} {id}\t{new_path}").as_bytes());
+            entries.push(0);
+        }
+        if !not_alone.is_empty() {
+            return Err(Failure::new(
+                Reason::PartialNotPossible { files: not_alone },
+                "",
+            ));
+        }
+        let update =
+            GitRun::new(Access::Write, ["update-index", "-z", "--index-info"]).with_input(entries);
+        self.queue
+            .run_in_turn(turn, target, temporary(update))
+            .await?;
+        Ok(())
+    }
+
+    /// The bytes of an object of the repository, as git stores them.
+    async fn blob(&self, target: &Target, id: &str) -> Result<Vec<u8>, Failure> {
+        let run = GitRun::new(Access::Read, ["cat-file", "blob", id]);
+        Ok(self.queue.run(target, run).await?.stdout)
+    }
+
+    /// While an operation waits: every change of the repository and the chosen untracked files into the real
+    /// index, and the commit of all of it, which ends a merge, a cherry-pick or a revert.
+    async fn commit_in_operation(
+        &self,
+        turn: &WriteTurn,
+        target: &Target,
+        plan: &Plan,
+        whole: &[Planned],
+    ) -> Result<Vec<String>, Failure> {
+        let mut paths: BTreeSet<String> = plan
+            .changes
+            .iter()
+            .filter(|change| change.kind != Kind::Untracked)
+            .flat_map(Change::paths)
+            .collect();
+        paths.extend(whole.iter().flat_map(|planned| planned.change.paths()));
+        let paths: Vec<String> = paths.into_iter().collect();
+        let add = GitRun {
+            environment: vec![("GIT_LITERAL_PATHSPECS".into(), "1".into())],
+            ..GitRun::new(
+                Access::Write,
+                ["add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"],
+            )
+            .with_input(nul_separated(&paths))
+        };
+        self.queue.run_in_turn(turn, target, add).await?;
+        let commit =
+            GitRun::new(Access::Write, ["commit", "-F", "-"]).with_input(plan.message.clone());
+        self.queue.run_in_turn(turn, target, commit).await?;
+        Ok(Vec::new())
+    }
+
+    /// The real index gets the entries of HEAD for the committed paths. Tried three times: another `git` may
+    /// hold the index for a moment.
+    async fn reset_index(
+        &self,
+        turn: &WriteTurn,
+        target: &Target,
+        paths: &[String],
+    ) -> Result<(), Failure> {
+        let mut last = None;
+        for attempt in 0..3 {
+            if attempt > 0 {
+                self.host.background.sleep(200).await;
+            }
+            let reset = GitRun {
+                environment: vec![("GIT_LITERAL_PATHSPECS".into(), "1".into())],
+                ..GitRun::new(
+                    Access::Write,
+                    [
+                        "reset",
+                        "-q",
+                        "--pathspec-from-file=-",
+                        "--pathspec-file-nul",
+                    ],
+                )
+                .with_input(nul_separated(paths))
+            };
+            match self.queue.run_in_turn(turn, target, reset).await {
+                Ok(_) => return Ok(()),
+                Err(failure) => last = Some(failure),
+            }
+        }
+        Err(last.unwrap_or_else(|| other("the index was not updated")))
+    }
+}
+
+/// The records of an output of `-z`.
+fn records(bytes: &[u8]) -> impl Iterator<Item = String> + '_ {
+    bytes
+        .split(|byte| *byte == 0)
+        .filter(|record| !record.is_empty())
+        .map(|record| String::from_utf8_lossy(record).into_owned())
+}
+
+/// Whether a text has the markers git leaves in a file with a conflict: lines that begin with `<<<<<<< ` or
+/// `>>>>>>> `, or are `=======`.
+pub(crate) fn has_markers(text: &str) -> bool {
+    text.lines().any(|line| {
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        line.starts_with("<<<<<<< ") || line.starts_with(">>>>>>> ") || line == "======="
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// GIT-7: the markers of a conflict are found at the beginnings of lines only.
+    #[test]
+    fn git7_the_markers_of_a_conflict_are_found() {
+        assert!(has_markers(
+            "a\n<<<<<<< HEAD\nb\n=======\nc\n>>>>>>> topic\n"
+        ));
+        assert!(has_markers("a\r\n=======\r\n"));
+        assert!(!has_markers("a\n b <<<<<<< c\n=========\n"));
+        assert!(!has_markers(""));
+    }
+
+    /// GIT-2: the subject of a commit is its first line that is not empty.
+    #[test]
+    fn git2_the_subject_is_the_first_line() {
+        assert_eq!(subject("\n  Fix the parser \n\nwhy\n"), "Fix the parser");
+        assert_eq!(subject(""), "");
+    }
+}

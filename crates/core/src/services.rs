@@ -129,6 +129,10 @@ impl Documents for NotConnected {
     fn apply(&self, _edits: Vec<DocumentEdits>) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async { Self::error("documents") })
     }
+
+    fn save(&self, _paths: Vec<String>) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async { Self::error("documents") })
+    }
 }
 
 impl Processes for NotConnected {

@@ -38,10 +38,13 @@ use gpui_kit::{
 use webcyclone_plugin_api::texts::Message;
 use webcyclone_view_api::ViewHost;
 
-use crate::diff::{
-    Change, DiffKey, DiffSource, Difference, Either, Group, Problem, Revision, Sides,
-    commands::{NEXT_DIFFERENCE, PREVIOUS_DIFFERENCE, REVERT_DIFFERENCE, TOGGLE_DIFF_LAYOUT},
-    first_of,
+use crate::{
+    commit::{Commit, GroupKey, group_keys},
+    diff::{
+        Change, DiffKey, DiffSource, Difference, Either, Group, Problem, Revision, Sides,
+        commands::{NEXT_DIFFERENCE, PREVIOUS_DIFFERENCE, REVERT_DIFFERENCE, TOGGLE_DIFF_LAYOUT},
+        first_of,
+    },
 };
 
 /// The unchanged lines before and after the one at the top that have a marker which says where it was drawn:
@@ -146,6 +149,10 @@ pub struct DiffView {
     /// A reading runs: its sides or its comparison are not there yet.
     busy: Rc<Cell<bool>>,
     _reading: Task<()>,
+    /// A tab of a commit (step 6): the keys of its groups, and what is chosen, which the view follows.
+    keys: Rc<Vec<GroupKey>>,
+    commit: Option<Arc<Commit>>,
+    _choosing: Option<Task<()>>,
 }
 
 impl DiffView {
@@ -160,6 +167,19 @@ impl DiffView {
         let state = cx.new(|cx| DiffState::new(Vec::new(), cx).with_mode(mode));
         let busy = Rc::new(Cell::new(true));
         let reading = read(key.clone(), source.clone(), busy.clone(), cx);
+        // The flags of the groups of a tab of a commit follow what the window Commit and the commands choose.
+        let commit = source.commit().filter(|_| key.for_commit);
+        let choosing = commit.clone().map(|commit| {
+            cx.spawn(async move |view, cx| {
+                let mut seen = commit.signal().seen();
+                loop {
+                    seen = commit.signal().after(seen).await;
+                    if view.update(cx, |_, cx| cx.notify()).is_err() {
+                        return;
+                    }
+                }
+            })
+        });
         Self {
             key,
             source,
@@ -173,6 +193,9 @@ impl DiffView {
             applied: 0,
             busy,
             _reading: reading,
+            keys: Rc::default(),
+            commit,
+            _choosing: choosing,
         }
     }
 
@@ -261,10 +284,37 @@ impl DiffView {
                 let current = self
                     .current
                     .map_or("-".to_owned(), |current| (current + 1).to_string());
-                format!("{:?} {current}/{groups}", compared.difference.change())
+                let chosen = self.chosen_groups().map_or(String::new(), |chosen| {
+                    let chosen = chosen.iter().filter(|chosen| **chosen).count();
+                    format!(" chosen {chosen}")
+                });
+                format!(
+                    "{:?} {current}/{groups}{chosen}",
+                    compared.difference.change()
+                )
             }
         };
         format!("{} {mode} {what}", self.key.encode())
+    }
+
+    /// Whether each group is chosen for the commit, in a tab of a commit (step 6).
+    pub fn chosen_groups(&self) -> Option<Vec<bool>> {
+        let commit = self.commit.as_ref()?;
+        let chosen = self.keys.iter().map(|key| {
+            let chosen = commit.group_chosen(&self.key.path, *key);
+            // A file that the statuses do not know yet is all in.
+            chosen.unwrap_or(true)
+        });
+        Some(chosen.collect())
+    }
+
+    /// Puts a group in the commit or leaves it out, in a tab of a commit (step 6).
+    pub fn choose_group(&mut self, group: usize, chosen: bool, cx: &mut Context<Self>) {
+        let (Some(commit), Some(key)) = (&self.commit, self.keys.get(group)) else {
+            return;
+        };
+        commit.set_group(&self.key.path, &self.keys, *key, chosen);
+        cx.notify();
     }
 
     fn groups(&self) -> &[Group] {
@@ -387,6 +437,11 @@ impl DiffView {
             }
         });
         self.current = self.current.filter(|current| *current < groups);
+        // A tab of a commit: the groups now, by their lines; a choice of one that is gone is forgotten.
+        if let Some(commit) = &self.commit {
+            self.keys = Rc::new(group_keys(&compared.difference));
+            commit.seen_groups(&self.key.path, &self.keys);
+        }
         self.shown = Shown::Difference(Box::new(compared));
         self.applied += 1;
     }
@@ -613,6 +668,16 @@ impl DiffView {
         let can_revert = self.key.is_working() && !self.key.for_commit;
         let current = self.current;
         let view = cx.entity().downgrade();
+        // A tab of a commit: a flag for each group, in the lane of the markers (answer 2 of the probe of step 1).
+        let chosen = self.chosen_groups();
+        let can_choose = self
+            .commit
+            .as_ref()
+            .is_some_and(|commit| commit.groups_can_be_chosen());
+        let (include, partly) = (
+            self.view_host.text("commit.include-change"),
+            self.view_host.text("commit.unchecked"),
+        );
         let (painted, host) = (self.painted.clone(), self.view_host.clone());
         let marker = move |marker: &DiffGutterMarker, _: &mut Window, cx: &mut App| {
             let kind = kinds
@@ -636,6 +701,62 @@ impl DiffView {
             .size_full();
             match kind {
                 Marker::Probe => div().relative().size_full().child(drawn).into_any_element(),
+                Marker::Group(group) if chosen.is_some() => {
+                    let is_chosen = chosen
+                        .as_ref()
+                        .and_then(|chosen| chosen.get(group).copied())
+                        .unwrap_or(true);
+                    let view = view.clone();
+                    let theme = cx.theme();
+                    let label = match is_chosen {
+                        true => include.clone(),
+                        false => partly.clone(),
+                    };
+                    div()
+                        .id(("diff-choose", group))
+                        .test_support()
+                        .role(gpui_kit::Role::CheckBox)
+                        .aria_label(label)
+                        .aria_toggled(match is_chosen {
+                            true => gpui_kit::Toggled::True,
+                            false => gpui_kit::Toggled::False,
+                        })
+                        .relative()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            div()
+                                .size(px(12.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded_sm()
+                                .border_1()
+                                .border_color(match is_chosen {
+                                    true => theme.primary,
+                                    false => theme.input,
+                                })
+                                .when(is_chosen, |this| {
+                                    this.bg(theme.primary).text_color(theme.primary_foreground)
+                                })
+                                .when(!can_choose, |this| this.opacity(0.5))
+                                .when(is_chosen, |this| {
+                                    this.child(Icon::new(IconName::Check).xsmall())
+                                }),
+                        )
+                        .when(can_choose, |this| {
+                            this.cursor_pointer().on_click(move |_, _, cx| {
+                                let _ = view.update(cx, |view, cx| {
+                                    view.current = Some(group);
+                                    view.choose_group(group, !is_chosen, cx);
+                                });
+                            })
+                        })
+                        .child(drawn)
+                        .into_any_element()
+                }
                 Marker::Group(group) => {
                     let is_current = current == Some(group);
                     let (view, host) = (view.clone(), host.clone());

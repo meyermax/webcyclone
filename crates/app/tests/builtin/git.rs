@@ -4,6 +4,8 @@
 mod base;
 mod blame;
 mod branching;
+mod commit;
+mod commit_view;
 mod diff;
 mod log;
 mod log_view;

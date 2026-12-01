@@ -1,0 +1,18 @@
+# The window Commit with 5000 changed files in 100 directories (step 6 of stage 3, docs/decisions/0058).
+# cargo build --release -p webcyclone-app --example commit_view
+# target/release/examples/commit_view measure 5000 <config> <project> -NSAppSleepDisabled YES
+# 2026-12-01, load average 60 (other stations), Apple M4 Pro. A frame is drawn on purpose (Window::draw).
+
+run 1
+files 5000: the tree with all of them 3468 ms from the start
+the first frame of the window: 6.06 ms
+Down ×200, frame ms p50/p95/p99/max: 1.70 / 2.51 / 3.90 / 5.76
+Space ×20 (the rows made again), frame ms p50/p95/p99/max: 1.86 / 3.98 / 10.02 / 10.02
+40 rows ×50, frame ms p50/p95/p99/max: 2.55 / 5.52 / 6.00 / 6.00
+
+run 2
+files 5000: the tree with all of them 2852 ms from the start
+the first frame of the window: 4.81 ms
+Down ×200, frame ms p50/p95/p99/max: 1.70 / 2.40 / 5.24 / 7.07
+Space ×20 (the rows made again), frame ms p50/p95/p99/max: 1.82 / 1.99 / 2.03 / 2.03
+40 rows ×50, frame ms p50/p95/p99/max: 2.48 / 7.03 / 8.18 / 8.18
