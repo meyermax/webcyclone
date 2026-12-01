@@ -15,7 +15,7 @@
 4. **Уведомления**: `information` без кнопок скрывается через 10 с, наведение — пауза, повтор — отсчёт заново; предупреждения, ошибки и с кнопками остаются; ядро хранит историю (100). **Show Diff без репозитория** — предупреждение без вкладки.
 5. **Замеры приёмки** в `scripts/benchmark.sh`: набор в репозитории 50 тысяч коммитов (лог открыт, файл репозитория меняется дважды в секунду), набор при `yes` и при `cat` 100 МБ по кругу, старт в репозитории, память с логом и терминалом; пороги решения 2 этапа 2 (`0061`, раздел 7); 27 новых столбцов тренда, заголовок `trend.tsv` обновлён.
 6. **Нестабильные тесты**: `lsp acceptance::*` в свежем `target` — причина найдена в ядре и исправлена (раздел ниже); три других не воспроизвелись.
-7. **Хвосты**: Escape закрывает панель изменения на поле. Первый кадр окна терминала — не делал (не хватило времени).
+7. **Хвосты**: Escape закрывает панель изменения на поле. Первый кадр окна терминала — не делал.
 8. Справочник, журнал, ресурсы (QA-4), backlog (закрытые строки отмечены, три новые в конце).
 
 Попутно: тесты `double_tap` и `interface` шли через место Diff без репозитория и держались на старой вкладке «not in a git repository» — теперь место готовит репозиторий (`Place::prepare`).
@@ -43,11 +43,29 @@
 | 6 | `downloads::tests::rel1_two_services_on_one_directory_download_a_package_once` | прошёл; без блокировки — «one download: left 2» |
 | 6 | `--stress-count 20` трёх тестов (`ui9_…branches…`, `ar4_show_diff…`, `nav1_…restarts…`) при загрузке 47–61 | 60 из 60 прошли — не воспроизвелись |
 | 7 | `vcs::git1_the_panel_without_a_command_of_the_difference` (Escape) | прошёл |
-| Всё | `sh scripts/ci.sh` | см. «CI» ниже |
+| Всё | `sh scripts/ci.sh` (после всех правок, `main` не сдвинулся — слияние не нужно) | `ci.sh: all steps passed` с первого прогона: 2002 теста прошли, 10 пропущены; `cargo deny`, лицензии, сборки и Clippy без каждого встроенного плагина (AR-1) |
+
+Прогоны `scripts/ci.sh` по порядку: №1 — Clippy (`type_complexity` таблицы клавиш, исправлено); №2 — три теста, которые ходили в место Diff без репозитория (моя правка Show Diff; исправлено `Place::prepare`); №3 — шесть `lsp acceptance::*` с `curl: (56)` в свежем `target` (нестабильный из задания; бинарники собраны до правки загрузок — исправлено в ядре); №4 — все шаги прошли.
 
 ## Проверка возвратом ошибки
 
-См. раздел «Мутации» в конце (допишется после прогона).
+Тринадцать мутаций разом (независимые места), одна сборка, целевые тесты, затем файлы возвращены из копий с новым временем изменения (`git status` чист). Упали все 15 тестов, каждый по своей причине:
+
+| Мутация | Тест и его сообщение |
+| --- | --- |
+| Вкладка терминала снова `cmd-shift-]` | `keymap::ui1_no_binding_on_macos_…`: «terminal.next-tab on cmd-shift-]: macOS reports Shift with `]` as the character it types» |
+| Commit на `cmd-j` | `keymap::ui1_every_action_…`: «git.commit left: ["cmd-j"]» |
+| Checkout не сохраняет документы | `operations::…saves_the_documents_first`: «Checkout { branch: … }»; `branches::git4_a_checkout_saves…`: «git refuses did not happen» |
+| Сведения не скрываются | ядро `pl9_…stays_in_the_history`: «[false, false, false]»; оболочка `pl9_…pointer_is_over_it`: «hidden by itself» |
+| Show Diff без проверки репозитория | `diff::git3_show_diff_without_a_repository…`: вкладка «… NoRepository» вместо уведомления |
+| Option как Meta не читается | `settings::run1_…defaults`; `terminal::run1_the_settings…`: «Meta now» |
+| Путь оболочки из настройки не берётся | `shell::run1_the_shell_of_the_settings…`: «/bin/zsh» |
+| Нет `TERM_PROGRAM` | `run1_the_environment_of_a_terminal`: `Some(None)` |
+| Escape не закрывает панель | `vcs::git1_the_panel_without…`: «Escape closes it» |
+| У окна Commit нет значка | `ui5_the_windows_commit_and_git_have_their_icons`: `[None]` |
+| Cmd+D окна Commit в другом окне | `commit::git2_ui1_the_keys_of_show_diff…`: «the difference of the change did not happen» |
+| Сценарий репозитория без `git:` | `qa1_the_scenarios_of_stage_3…`: первый сценарий `typing:5:…` |
+| Загрузка без блокировки (отдельно) | `rel1_two_services_on_one_directory…`: «one download, left: 2» |
 
 ## Нестабильные тесты
 
@@ -82,7 +100,7 @@ sh scripts/benchmark.sh           # около 22–25 минут: этап 2 (~
 
 ## Новые зависимости
 
-Нет. `rustix` уже был в ядре (признак `fs` включён в корне). `cargo deny` — в CI.
+Нет. `rustix` уже был в ядре (признак `fs` включён в корне). `cargo deny --locked check` в `ci.sh` — прошёл.
 
 ## Вопросы владельцу
 
