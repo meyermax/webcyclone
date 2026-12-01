@@ -7,7 +7,7 @@ use std::{fs, io::Write as _, path::Path};
 
 use crate::{
     conditions::Conditions,
-    measurement::{Numbers, Searching, TYPING, Typing},
+    measurement::{Numbers, STAGE_3_TYPING, Searching, Stage3, TYPING, Typing},
     numbers::{Percentiles, Summary},
 };
 
@@ -94,16 +94,34 @@ const DECISION_2_COLUMNS: [&str; 28] = [
     "busy machine",
 ];
 
+/// Stage 3 (docs/decisions/0061), after the groups of [`TYPING_COLUMNS`] of [`STAGE_3_TYPING`].
+const STAGE_3_COLUMNS: [&str; 9] = [
+    "repository of 50k commits: startup, ms",
+    "repository of 50k commits: startup min",
+    "repository of 50k commits: startup max",
+    "with the log and a terminal: memory, MiB",
+    "with the log and a terminal: memory min",
+    "with the log and a terminal: memory max",
+    "with the log and a terminal: without graphics, MiB",
+    "with the log and a terminal: without graphics min",
+    "with the log and a terminal: without graphics max",
+];
+
+/// The fields of the tool of step 12 of stage 2.
+const STAGE_2_FIELDS: usize = FIRST_COLUMNS.len()
+    + OPEN_COLUMNS.len()
+    + TYPING.len() * TYPING_COLUMNS.len()
+    + 3 * SERVER_TYPING_COLUMNS.len()
+    + DECISION_2_COLUMNS.len();
+
 /// How many fields the rows of each tool so far have: stage 1, step 5 of stage 2 (with three scenarios of
-/// typing), step 12 of stage 2 (all the columns). A row of another length is not of this trend.
-pub const GENERATIONS: [usize; 3] = [
+/// typing), step 12 of stage 2, step 11 of stage 3 (all the columns). A row of another length is not of this
+/// trend.
+pub const GENERATIONS: [usize; 4] = [
     FIRST_COLUMNS.len(),
     FIRST_COLUMNS.len() + OPEN_COLUMNS.len() + 3 * TYPING_COLUMNS.len(),
-    FIRST_COLUMNS.len()
-        + OPEN_COLUMNS.len()
-        + TYPING.len() * TYPING_COLUMNS.len()
-        + 3 * SERVER_TYPING_COLUMNS.len()
-        + DECISION_2_COLUMNS.len(),
+    STAGE_2_FIELDS,
+    STAGE_2_FIELDS + STAGE_3_TYPING.len() * TYPING_COLUMNS.len() + STAGE_3_COLUMNS.len(),
 ];
 
 fn columns() -> Vec<String> {
@@ -119,10 +137,17 @@ fn columns() -> Vec<String> {
         columns.map(|column| format!("typing {}: {column}", scenario.name))
     });
     let decision_2 = DECISION_2_COLUMNS.iter().map(|column| (*column).to_owned());
+    let stage_3_typing = STAGE_3_TYPING.iter().flat_map(|scenario| {
+        let columns = TYPING_COLUMNS.iter();
+        columns.map(|column| format!("typing {}: {column}", scenario.name))
+    });
+    let stage_3 = STAGE_3_COLUMNS.iter().map(|column| (*column).to_owned());
     first
         .chain(typing)
         .chain(server)
         .chain(decision_2)
+        .chain(stage_3_typing)
+        .chain(stage_3)
         .collect()
 }
 
@@ -220,6 +245,20 @@ fn fields(conditions: &Conditions, numbers: &Numbers) -> Vec<String> {
     } else {
         busy.join("; ")
     });
+    let Stage3 {
+        typing,
+        startup,
+        memory,
+        without_graphics,
+    } = &numbers.stage_3;
+    for Typing { latency, shown, .. } in typing {
+        let times = [latency.p50, latency.p95, latency.p99, latency.max];
+        fields.extend(times.map(|time| format!("{time:.2}")));
+        fields.extend([shown.p50, shown.p99].map(number));
+    }
+    for summary_of in [startup, memory, without_graphics] {
+        fields.extend(summary(summary_of));
+    }
     fields
 }
 
@@ -295,7 +334,16 @@ mod tests {
     }
 
     fn typing() -> Vec<Typing> {
-        let scenarios = TYPING.into_iter().zip([1.25, 10., 20., 2., 3., 4.]);
+        typing_of(
+            TYPING
+                .into_iter()
+                .zip([1.25, 10., 20., 2., 3., 4.])
+                .collect(),
+        )
+    }
+
+    fn typing_of(scenarios: Vec<(crate::TypingScenario, f64)>) -> Vec<Typing> {
+        let scenarios = scenarios.into_iter();
         let typing = scenarios.map(|(scenario, latency)| Typing {
             scenario,
             latency: percentiles(latency),
@@ -350,6 +398,12 @@ mod tests {
                 list: summary(120.),
                 first_results: percentiles(11.5),
             },
+            stage_3: Stage3 {
+                typing: typing_of(STAGE_3_TYPING.into_iter().zip([5., 6., 7.]).collect()),
+                startup: summary(350.),
+                memory: summary(250.),
+                without_graphics: summary(70.),
+            },
         }
     }
 
@@ -369,14 +423,18 @@ mod tests {
                        400.0\t399.0\t401.0\t200.0\t199.0\t201.0\t\
                        170.0\t169.0\t171.0\t2500.0\t\
                        11.50\t12.50\t13.50\t14.50\t120.0\t119.0\t121.0\t\
-                       no\n";
+                       no\t\
+                       5.00\t6.00\t7.00\t8.00\t10.0\t12.0\t\
+                       6.00\t7.00\t8.00\t9.00\t12.0\t14.0\t\
+                       7.00\t8.00\t9.00\t10.00\t14.0\t16.0\t\
+                       350.0\t349.0\t351.0\t250.0\t249.0\t251.0\t70.0\t69.0\t71.0\n";
 
     #[test]
     fn qa1_every_run_adds_a_row_and_keeps_the_rows_before() {
         let directory = tempfile::tempdir().unwrap();
         let file = directory.path().join("trend.tsv");
-        // The rows of stage 1 and of step 5 are shorter and stay as they are.
-        let older = GENERATIONS[..2]
+        // The rows of stage 1, of step 5 and of stage 2 are shorter and stay as they are.
+        let older = GENERATIONS[..3]
             .iter()
             .map(|fields| vec!["1"; *fields].join("\t") + "\n");
         let header = columns().join("\t") + "\n" + &older.collect::<String>();
@@ -391,7 +449,7 @@ mod tests {
         let text = fs::read_to_string(&file).unwrap();
         let second = ROW
             .replace("Mac16,8, Apple M4 Pro", "a b c")
-            .replace("\tno\n", "\ton battery; idle 40 %\n");
+            .replace("\tno\t", "\ton battery; idle 40 %\t");
         assert_eq!(text, format!("{header}{ROW}{second}"));
     }
 
@@ -454,7 +512,9 @@ mod tests {
     fn qa1_a_person_reads_every_number_with_its_name() {
         let text = describe(&conditions(), &numbers());
         assert_eq!(text.lines().count(), columns().len());
-        let width = "typing empty file with the server: keystrokes with the list  ".len();
+        // The longest name: one of stage 3.
+        let longest = "typing 5k lines in a repository of 50k commits: to the screen p50";
+        let width = longest.len() + 2;
         let line = |name: &str, value: &str| format!("{name:<width$}{value}\n");
         for line in [
             line("startup, ms", "270.0"),
@@ -465,6 +525,9 @@ mod tests {
             line("search 100k files: first results p99", "13.50"),
             line("busy machine", "no"),
             line("typing 100k lines with the server: server CPU, s", "12.3"),
+            line("typing 5k lines with cat in the terminal: p99", "9.00"),
+            line("repository of 50k commits: startup, ms", "350.0"),
+            line("with the log and a terminal: memory max", "251.0"),
         ] {
             assert!(text.contains(&line), "{text}");
         }

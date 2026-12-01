@@ -8,6 +8,7 @@ use std::{
     io::{self, Write as _},
     rc::Rc,
     str::FromStr,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -21,7 +22,11 @@ use gpui_kit::{
 };
 use webcyclone_core::{
     ProjectTrust, SearchResults, StatusItems,
-    api::commands::{Argument, Commands as _},
+    api::{
+        commands::{Argument, Commands as _},
+        processes::ProcessCommand,
+        terminals::Terminals,
+    },
 };
 use webcyclone_editor::{Assist, EditorTabs, OPEN_FILE};
 use webcyclone_ui::{MainWindow, commands::CommandRunner};
@@ -46,12 +51,52 @@ pub enum Scenario {
     /// `server:` before `typing:…` or `open:PATH`: the same once the language server of the file answered
     /// with a list of completions, as it does for the user who works in the project.
     WithServer(Box<Scenario>),
+    /// `git:` before another scenario: first the repository of the project is read — its branch is in the
+    /// status bar — and the window Git shows its log (stage 3, docs/decisions/0061).
+    WithGit(Box<Scenario>),
+    /// `terminal:` before another scenario: first the window Terminal shows a tab with the shell of the user.
+    WithTerminal(Box<Scenario>),
+    /// `stream:yes:` or `stream:cat:PATH:` before another scenario: the same with a program in a tab of the
+    /// terminal that writes without end — `yes`, or `cat` of PATH (relative to the project) again and again —
+    /// while the scenario runs. Only in a trusted project, as a script of `package.json`.
+    WithStream {
+        stream: Stream,
+        inner: Box<Scenario>,
+    },
+}
+
+/// What writes into the terminal while a scenario runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Stream {
+    Yes,
+    Cat(String),
 }
 
 impl FromStr for Scenario {
     type Err = ();
 
     fn from_str(text: &str) -> Result<Self, ()> {
+        if let Some(rest) = text.strip_prefix("git:") {
+            return Ok(Self::WithGit(Box::new(rest.parse()?)));
+        }
+        if let Some(rest) = text.strip_prefix("terminal:") {
+            return Ok(Self::WithTerminal(Box::new(rest.parse()?)));
+        }
+        if let Some(rest) = text.strip_prefix("stream:") {
+            let (stream, inner) = match rest.strip_prefix("yes:") {
+                Some(inner) => (Stream::Yes, inner),
+                None => {
+                    let rest = rest.strip_prefix("cat:").ok_or(())?;
+                    let (path, inner) = rest.split_once(':').ok_or(())?;
+                    if path.is_empty() {
+                        return Err(());
+                    }
+                    (Stream::Cat(path.to_owned()), inner)
+                }
+            };
+            let inner = Box::new(inner.parse()?);
+            return Ok(Self::WithStream { stream, inner });
+        }
         if let Some(rest) = text.strip_prefix("server:") {
             return match rest.parse()? {
                 inner @ (Self::Typing { .. } | Self::Open { .. }) => {
@@ -175,6 +220,12 @@ const LINES: [&str; 3] = [
 /// After the file is shown and highlighted: whatever goes on around it is over.
 const QUIET: Duration = Duration::from_secs(1);
 
+/// How long the repository may take to be read before a scenario with `git:`.
+const REPOSITORY_LIMIT: Duration = Duration::from_secs(30);
+
+/// The status item of the branch of the plugin git: the repository is read when it is there.
+const BRANCH_ITEM: &str = "git.branch";
+
 /// Runs the scenario when the project is shown. `milestone` and `measurement` are told what
 /// `--report-startup` and what this module say.
 pub fn benchmark(
@@ -202,6 +253,7 @@ pub fn benchmark(
         main_window: app.main_window.clone(),
         trust: app.trust.clone(),
         status_items: app.services.status_items.clone(),
+        terminals: app.terminals.clone(),
         say: measurement.clone(),
     };
     cx.spawn(async move |cx| {
@@ -227,6 +279,7 @@ struct Run {
     main_window: Entity<MainWindow>,
     trust: ProjectTrust,
     status_items: StatusItems,
+    terminals: Arc<dyn Terminals>,
     /// What must be said right away, before the measurement goes on.
     say: Rc<dyn Fn(Measurement)>,
 }
@@ -263,6 +316,21 @@ impl Run {
                 Ok(keystrokes)
             }
             Scenario::Search { query } => self.search(&query, cx).await,
+            Scenario::WithGit(inner) => {
+                self.show_the_log(cx).await?;
+                Box::pin(self.scenario(*inner, cx)).await
+            }
+            Scenario::WithTerminal(inner) => {
+                self.show_the_terminal(cx).await?;
+                Box::pin(self.scenario(*inner, cx)).await
+            }
+            Scenario::WithStream { stream, inner } => {
+                self.show_the_terminal(cx).await?;
+                let run = self.start_the_stream(stream, cx).await?;
+                let measured = Box::pin(self.scenario(*inner, cx)).await;
+                let _ = self.terminals.stop(run);
+                measured
+            }
             Scenario::WithServer(inner) => match *inner {
                 Scenario::Open { path } => {
                     self.open(path.clone(), cx).await?;
@@ -294,6 +362,62 @@ impl Run {
                 )),
             },
         }
+    }
+
+    fn execute(&self, command: &str) -> Result<(), Stopped> {
+        let ran = self.runner.execute(command.into(), Vec::new());
+        ran.map_err(|error| Measurement::Failed(error.message))
+    }
+
+    /// Waits for the repository of the project to be read — the branch is in the status bar — and shows the
+    /// window Git: the plugin reads its log while the scenario runs.
+    async fn show_the_log(&self, cx: &mut AsyncApp) -> Result<(), Stopped> {
+        let began = Instant::now();
+        let has_branch = || {
+            let items = self.status_items.items("en");
+            items.iter().any(|item| item.id == BRANCH_ITEM)
+        };
+        while !has_branch() {
+            if began.elapsed() > REPOSITORY_LIMIT {
+                return Err(failed(
+                    "the repository was not read: no branch in the status bar",
+                ));
+            }
+            cx.background_executor()
+                .timer(Duration::from_millis(50))
+                .await;
+        }
+        self.execute("git.toggle-log")?;
+        cx.background_executor().timer(QUIET).await;
+        Ok(())
+    }
+
+    /// Shows the window Terminal with the shell of the user in a tab.
+    async fn show_the_terminal(&self, cx: &mut AsyncApp) -> Result<(), Stopped> {
+        self.execute("terminal.toggle")?;
+        cx.background_executor().timer(QUIET).await;
+        Ok(())
+    }
+
+    /// Starts a program that writes into a tab of the terminal without end; the number of its run.
+    async fn start_the_stream(&self, stream: Stream, cx: &mut AsyncApp) -> Result<u32, Stopped> {
+        if !self.trust.is_trusted() {
+            return Err(failed("a stream runs in a trusted project only"));
+        }
+        let command = match stream {
+            Stream::Yes => ProcessCommand::new("/usr/bin/yes", Vec::<String>::new()),
+            Stream::Cat(path) => ProcessCommand::new(
+                "/bin/sh",
+                ["-c", "while :; do cat \"$1\"; done", "sh", path.as_str()],
+            ),
+        };
+        let terminals = self.terminals.clone();
+        let started = cx
+            .background_spawn(async move { terminals.run("benchmark".into(), command).await })
+            .await;
+        let run = started.map_err(|error| Measurement::Failed(error.message))?;
+        cx.background_executor().timer(QUIET).await;
+        Ok(run)
     }
 
     fn editor(&self, path: &str, cx: &AsyncApp) -> Option<Entity<EditorState>> {

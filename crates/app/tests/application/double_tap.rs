@@ -62,6 +62,10 @@ const WITHOUT_SEARCH_EVERYWHERE: &str =
 fn start(keymap: &str, cx: &TestAppContext) -> (Running, Log) {
     let profile = Profile::new();
     std::fs::write(profile.keymap(), keymap).unwrap();
+    // One application goes to every place.
+    for place in Place::all() {
+        place.prepare(&profile, cx);
+    }
     let running = profile.start(cx);
     let log = running.register(vec![
         command("test.one", None),

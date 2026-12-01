@@ -56,6 +56,7 @@ use crate::{
     WINDOW,
     links::{self, Target},
     session::{Change, GridSize, Link, Session, Snapshot, Told, point_at},
+    settings::Settings,
     shell,
 };
 
@@ -72,15 +73,16 @@ const LINK_CHECK: Duration = Duration::from_secs(2);
 /// The cursor blinks while the window has the focus.
 const BLINK: Duration = Duration::from_millis(500);
 
-/// Alt is Meta for the shell on Linux and Windows; on macOS Option makes the characters of the layout
-/// (`å`, `ä`, the dead keys), as in Terminal.app, and only the keys without a character — the arrows,
-/// Backspace, Enter — go with Esc. One place: the setting of step 11 comes here.
-const OPTION_AS_META: bool = !cfg!(target_os = "macos");
-
-/// The font of the terminal: the monospace font of the editor. One place: the setting of step 11 comes here.
-pub fn font(cx: &App) -> (SharedString, Pixels) {
+/// The font of the terminal: the one of the settings (`terminal.font-family`, `terminal.font-size`), else the
+/// monospace font of the editor and its size.
+pub fn font(settings: &Settings, cx: &App) -> (SharedString, Pixels) {
     let theme = cx.theme();
-    (theme.mono_font_family.clone(), theme.mono_font_size)
+    let family = settings.font_family.clone().map(SharedString::from);
+    let size = settings.font_size.map(px);
+    (
+        family.unwrap_or_else(|| theme.mono_font_family.clone()),
+        size.unwrap_or(theme.mono_font_size),
+    )
 }
 
 /// The factory of the window.
@@ -211,6 +213,8 @@ impl TerminalWindow {
         view_host: Rc<dyn ViewHost>,
         cx: &mut Context<Self>,
     ) -> Self {
+        // The settings as they are now, before the first tab.
+        shared.read_settings(&host);
         let requests = shared.clone();
         let listening = cx.spawn(async move |this, cx| {
             while requests.signal.wait().await {
@@ -283,7 +287,8 @@ impl TerminalWindow {
                 self.view_host.message(&message)
             }
         };
-        self.open(name, shell::command(self.size.terminal()), None, cx);
+        let command = shell::command(&self.shared.settings(), self.size.terminal());
+        self.open(name, command, None, cx);
     }
 
     /// Opens a tab and starts its program; it becomes the active one.
@@ -402,11 +407,13 @@ impl TerminalWindow {
                     command,
                 } => {
                     // Through the shell of the user, with its PATH (docs/decisions/0060).
+                    let settings = self.shared.settings();
                     let not_found = Message::new("tab.not_found")
                         .with("program", command.program.clone())
-                        .with("shell", shell::program());
+                        .with("shell", shell::program(&settings));
                     let not_found = self.view_host.message(&not_found);
-                    let command = shell::run_command(command, self.size.terminal(), &not_found);
+                    let size = self.size.terminal();
+                    let command = shell::run_command(&settings, command, size, &not_found);
                     self.open(title.into(), command, Some(run), cx);
                 }
                 // The window is shown again after its last tab was closed: a new shell.
@@ -420,6 +427,8 @@ impl TerminalWindow {
                         tab.session.stop();
                     }
                 }
+                // The font is read by the next frame, the keys and the shell when they are needed.
+                Request::Settings => cx.notify(),
             }
         }
     }
@@ -547,7 +556,8 @@ impl TerminalWindow {
                 return true;
             }
         }
-        let Some(bytes) = keys::to_bytes(keystroke, mode, OPTION_AS_META) else {
+        let option_as_meta = self.shared.settings().is_option_meta();
+        let Some(bytes) = keys::to_bytes(keystroke, mode, option_as_meta) else {
             return false;
         };
         tab.session.change(Change::ScrollToBottom);

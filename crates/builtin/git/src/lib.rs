@@ -63,6 +63,7 @@ pub mod confirm;
 pub mod conflicts;
 pub mod diff;
 pub mod failure;
+mod keys;
 pub mod log;
 mod markers;
 mod names;
@@ -236,7 +237,10 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(log::commands::contributions());
     contributions.extend(stash::contributions());
     contributions.extend(conflicts::contributions());
+    // The questions before what cannot be taken back (review A, docs/decisions/0062).
     contributions.extend(confirm::contributions());
+    // The shortcuts of the reference (step 11 of stage 3, docs/decisions/0061).
+    contributions.extend(keys::contributions());
     contributions
 }
 
@@ -902,6 +906,61 @@ mod tests {
         let own = |path| wanted_by_path(path, true, false);
         assert_eq!(own("HEAD"), Wanted::SNAPSHOT.with(Wanted::STATUSES));
         assert!(own("refs/heads/main").is_nothing());
+    }
+
+    /// UI-2, UI-5: the buttons of the windows Commit and Git have their icons, not the first letters of their
+    /// titles (step 11 of stage 3, docs/decisions/0061).
+    #[test]
+    fn ui5_the_windows_commit_and_git_have_their_icons() {
+        use webcyclone_plugin_api::icons::{ActionIcon, Icon};
+        let icon_of = |id: &str| {
+            let windows =
+                contributions()
+                    .into_iter()
+                    .filter_map(|contribution| match contribution {
+                        Contribution::ToolWindow(window) if window.id == id => Some(window.icon),
+                        _ => None,
+                    });
+            windows.collect::<Vec<_>>()
+        };
+        let commit = Some(Icon::Action(ActionIcon::Commit));
+        assert_eq!(icon_of(commit::commands::WINDOW), [commit]);
+        let history = Some(Icon::Action(ActionIcon::History));
+        assert_eq!(icon_of(log::commands::WINDOW), [history]);
+    }
+
+    /// UI-1: every key binding of the plugin runs a command of the plugin that takes no parameter it must have
+    /// (step 11 of stage 3, docs/decisions/0061).
+    #[test]
+    fn ui1_every_binding_of_the_plugin_runs_an_action_of_it() {
+        let contributions = contributions();
+        let actions: Vec<&str> = contributions
+            .iter()
+            .filter_map(|contribution| match contribution {
+                Contribution::Command(command)
+                    if command
+                        .parameters
+                        .iter()
+                        .all(|parameter| !parameter.required) =>
+                {
+                    Some(command.id.as_str())
+                }
+                _ => None,
+            })
+            .collect();
+        let mut bound = 0;
+        for contribution in &contributions {
+            if let Contribution::KeyBinding(binding) = contribution {
+                assert!(
+                    actions.contains(&binding.command.as_str()),
+                    "{}",
+                    binding.command
+                );
+                assert!(!binding.platforms.is_empty(), "{}", binding.command);
+                bound += 1;
+            }
+        }
+        assert_eq!(bound, 27);
     }
 
     /// QA-4: every text the plugin shows is in its resources, in English.

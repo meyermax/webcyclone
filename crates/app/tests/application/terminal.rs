@@ -126,6 +126,43 @@ fn run1_the_first_tab_runs_the_shell_and_the_shell_gets_the_keys(cx: &mut TestAp
     );
 }
 
+/// RUN-1 (step 11 of stage 3, docs/decisions/0061): the settings of the terminal work without a restart — the size
+/// of the font in the next frame, Option as Meta at the next key, the shell and its arguments in the next tab.
+#[gpui_kit::test]
+fn run1_the_settings_of_the_terminal_work_without_a_restart(cx: &mut TestAppContext) {
+    let profile = Profile::new();
+    let running = profile.start(cx);
+    running.press("alt-f12");
+    let before = running.read_terminal(|terminal| terminal.size.terminal());
+    running.press("alt-b");
+    let typed = played().typed();
+    assert_eq!(
+        typed.ends_with("\x1bb"),
+        !cfg!(target_os = "macos"),
+        "{typed:?}: Option types on macOS"
+    );
+    std::fs::write(
+        profile.settings(),
+        "[terminal]\nfont-size = 8\noption-as-meta = true\nshell-path = \"/bin/sh\"\n\
+         shell-arguments = [\"-x\"]\n",
+    )
+    .unwrap();
+    running.read_files_again();
+    let after = running.read_terminal(|terminal| terminal.size.terminal());
+    assert!(
+        after.columns > before.columns && after.rows > before.rows,
+        "a smaller font: {before:?} -> {after:?}"
+    );
+    running.press("alt-b");
+    assert!(played().typed().ends_with("\x1bb"), "Meta now");
+    running.press("cmd-t");
+    let shells = played().running();
+    let (command, _) = shells.last().unwrap();
+    assert_eq!(command.program, "/bin/sh");
+    assert_eq!(command.arguments, ["-x"]);
+    assert_eq!(command.argv0.as_deref(), Some("-sh"), "a login shell");
+}
+
 /// RUN-1, REL-1: tabs are made, closed and gone through with the commands of the terminal; a shell that
 /// ended says so with its code and stays, and gets no keys; the last tab closed hides the window, and the
 /// next show opens a shell.
@@ -136,16 +173,16 @@ fn run1_rel1_tabs_and_a_shell_that_ended(cx: &mut TestAppContext) {
     running.press("cmd-t");
     running.press("cmd-t");
     assert_eq!(running.tabs(), ["Local", "Local (2)", "Local (3)*"]);
-    running.press("cmd-shift-[");
+    running.press("cmd-{");
     assert_eq!(running.tabs(), ["Local", "Local (2)*", "Local (3)"]);
-    running.press("cmd-shift-]");
-    running.press("cmd-shift-]");
+    running.press("cmd-}");
+    running.press("cmd-}");
     assert_eq!(
         running.tabs(),
         ["Local*", "Local (2)", "Local (3)"],
         "round"
     );
-    running.press("cmd-shift-[");
+    running.press("cmd-{");
 
     // The shell of the third tab ends with 3.
     played().exit(Some(3));

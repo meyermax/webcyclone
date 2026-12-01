@@ -67,6 +67,16 @@ impl Fixture {
             Some(_) => "config-with-server",
             None => "config-without-server",
         };
+        self.trusting_config_named(name, project, downloads)
+    }
+
+    /// The same in a directory of the name (stage 3: the repository, the project of stage 1).
+    pub fn trusting_config_named(
+        &self,
+        name: &str,
+        project: &Path,
+        downloads: Option<&Path>,
+    ) -> io::Result<PathBuf> {
         let config = self.root.join(name);
         fs::create_dir_all(&config)?;
         fs::write(config.join("settings.toml"), SETTINGS)?;
@@ -85,6 +95,15 @@ impl Fixture {
             std::os::unix::fs::symlink(fs::canonicalize(downloads)?, config.join("downloads"))?;
         }
         Ok(config)
+    }
+
+    /// The file that `cat` writes into the terminal again and again (`measurement::STREAM_FILE`, beside the
+    /// project): 100 MB of lines with colours, as the probe of the terminal had (docs/plans/stage-3/report-step-9.md).
+    pub fn stream_file(&self) -> io::Result<PathBuf> {
+        let line = "0123456789 \x1b[31mred\x1b[0m the quick brown fox jumps over the lazy dog, again and again\n";
+        let file = self.root.join("stream.txt");
+        fs::write(&file, line.repeat(100 * 1024 * 1024 / line.len()))?;
+        Ok(file)
     }
 
     /// The project of 100 thousand files (`large_project`), or of its first `files` for a quick run.

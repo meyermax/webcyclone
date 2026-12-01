@@ -72,6 +72,11 @@ pub enum StashOperation {
 }
 
 impl StashOperation {
+    /// Whether git changes the files of the working tree: all but the drop of an entry.
+    pub(crate) fn changes_the_work_tree(&self) -> bool {
+        !matches!(self, Self::Drop { .. })
+    }
+
     /// What the status item says while it runs.
     pub(crate) fn message(&self) -> Message {
         Message::new(match self {

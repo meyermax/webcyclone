@@ -74,7 +74,7 @@ pub use keymap::{
     double_tap_interval, system_shortcuts, typing_context_keys,
 };
 pub use languages::{LANGUAGES, language_of};
-pub use notifications::{NotificationStore, ShownAction, ShownNotification};
+pub use notifications::{HIDES_AFTER, HISTORY, NotificationStore, ShownAction, ShownNotification};
 pub use paths::{CONFIG_DIR_VARIABLE, Paths, lock_for_writing, write_whole};
 pub use pick_lists::{PickListService, PickRequest, PickRequests, pick_lists};
 pub use point::{ExtensionPoint, TrustLevel};

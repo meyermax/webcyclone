@@ -216,6 +216,39 @@ fn git2_the_documents_of_the_chosen_files_are_saved_before_the_commit(cx: &mut T
     );
 }
 
+/// GIT-2, UI-1: the keys of Show Diff of the reference (Cmd+D, `vcs.showDiff` of the data of OpenIDEA) show the
+/// difference of the change under the cursor while the window Commit has the focus; elsewhere they are the ones
+/// of `git.show-diff` (docs/decisions/0061). The scenario test has no place with that focus
+/// (`PRESSED_ELSEWHERE`).
+#[gpui_kit::test]
+fn git2_ui1_the_keys_of_show_diff_in_the_window_commit_show_its_change(cx: &mut TestAppContext) {
+    let (profile, running, _home) = repository(HEAD, cx);
+    let root = profile.project().to_owned();
+    std::fs::write(root.join(FILE), HEAD.replace("let a;", "let A;")).unwrap();
+    running.app.watcher.saw(&root.join(FILE), false);
+    running.wait_for_the_plugin("the changes are known", |running| {
+        running.known_changes().first().map(String::as_str) == Some("src/main.ts Modified")
+    });
+    running.press_shortcut("git.toggle-commit-window");
+    running.wait_for_the_plugin("the window shows the changes", |running| {
+        summary(running).is_some_and(|summary| summary.starts_with("1 of"))
+    });
+    // Section, directory, file.
+    running.press("down down down");
+    assert_eq!(
+        plugin().commit().lock().cursor.as_deref(),
+        Some("file:src/main.ts")
+    );
+    assert!(crate::diff::summaries(&running).is_empty());
+    running.press("cmd-d");
+    running.wait_for_the_plugin("the difference of the change", |running| {
+        let summaries = crate::diff::summaries(running);
+        summaries
+            .iter()
+            .any(|summary| summary.starts_with("commit "))
+    });
+}
+
 /// The text of [`FILE`] in HEAD: two groups apart when the first and the last lines change.
 const HEAD: &str = "let a;\nlet b;\nlet c;\nlet d;\nlet e;\nlet f;\nlet g;\nlet h;\n";
 

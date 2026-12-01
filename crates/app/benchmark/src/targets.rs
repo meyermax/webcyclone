@@ -4,7 +4,7 @@
 
 use std::fmt;
 
-use crate::measurement::{Numbers, TYPING};
+use crate::measurement::{Numbers, STAGE_3_TYPING, TYPING};
 
 /// A number of the run and its limit: the number must not be above it.
 #[derive(Clone, Copy, Debug)]
@@ -21,9 +21,16 @@ fn typing<const SCENARIO: usize>(numbers: &Numbers) -> Option<f64> {
     (typing.scenario == TYPING[SCENARIO]).then_some(typing.latency.p99)
 }
 
+/// The same for a scenario of stage 3, by its index in [`STAGE_3_TYPING`].
+fn stage_3_typing<const SCENARIO: usize>(numbers: &Numbers) -> Option<f64> {
+    let typing = numbers.stage_3.typing.get(SCENARIO)?;
+    (typing.scenario == STAGE_3_TYPING[SCENARIO]).then_some(typing.latency.p99)
+}
+
 /// Memory in MiB: the unit of the trend and of Activity Monitor, and the one the targets of stage 0 were
-/// compared in (docs/decisions/0003).
-pub const TARGETS: [Target; 11] = [
+/// compared in (docs/decisions/0003). The targets of stage 3 (docs/decisions/0061) are the ones of decision 2 for
+/// the same kind of number: the startup on a project, the memory with a file of 5 thousand lines, typing.
+pub const TARGETS: [Target; 16] = [
     Target {
         what: "startup on the reference project, median of 20",
         limit: 500.,
@@ -89,6 +96,36 @@ pub const TARGETS: [Target; 11] = [
         limit: 100.,
         unit: "ms",
         value: |numbers| Some(numbers.search.first_results.p99),
+    },
+    Target {
+        what: "typing, 5k lines in a repository of 50k commits, p99",
+        limit: 8.,
+        unit: "ms",
+        value: stage_3_typing::<0>,
+    },
+    Target {
+        what: "typing, 5k lines with yes in the terminal, p99",
+        limit: 8.,
+        unit: "ms",
+        value: stage_3_typing::<1>,
+    },
+    Target {
+        what: "typing, 5k lines with cat in the terminal, p99",
+        limit: 8.,
+        unit: "ms",
+        value: stage_3_typing::<2>,
+    },
+    Target {
+        what: "startup in a repository of 50k commits, median of 20",
+        limit: 500.,
+        unit: "ms",
+        value: |numbers| Some(numbers.stage_3.startup.median),
+    },
+    Target {
+        what: "memory with the log of the repository and a terminal, with graphics, median",
+        limit: 300.,
+        unit: "MiB",
+        value: |numbers| Some(numbers.stage_3.memory.median),
     },
 ];
 
@@ -170,6 +207,16 @@ mod tests {
 
     /// Every number just at its target.
     fn at_the_targets() -> Numbers {
+        let typing_of = |scenario: &crate::TypingScenario| Typing {
+            scenario: *scenario,
+            latency: percentiles(8.),
+            shown: percentiles(20.),
+            queued: percentiles(0.),
+            handled: percentiles(0.),
+            drawn: percentiles(0.),
+            with_list: None,
+            server_work: None,
+        };
         let typing = TYPING.iter().map(|scenario| Typing {
             scenario: *scenario,
             latency: percentiles(8.),
@@ -203,6 +250,12 @@ mod tests {
                 list: summary(10_000.),
                 first_results: percentiles(100.),
             },
+            stage_3: crate::Stage3 {
+                typing: STAGE_3_TYPING.iter().map(typing_of).collect(),
+                startup: summary(500.),
+                memory: summary(300.),
+                without_graphics: summary(1000.),
+            },
         }
     }
 
@@ -231,6 +284,11 @@ mod tests {
             |numbers| numbers.typing[5].latency.p99 = 8.01,
             |numbers| numbers.open_text.median = 300.1,
             |numbers| numbers.search.first_results.p99 = 100.1,
+            |numbers| numbers.stage_3.typing[0].latency.p99 = 8.01,
+            |numbers| numbers.stage_3.typing[1].latency.p99 = 8.01,
+            |numbers| numbers.stage_3.typing[2].latency.p99 = 8.01,
+            |numbers| numbers.stage_3.startup.median = 500.1,
+            |numbers| numbers.stage_3.memory.median = 300.1,
         ]);
         assert_eq!(overs.len(), TARGETS.len());
         for (index, over) in overs.into_iter().enumerate() {
@@ -290,6 +348,9 @@ mod tests {
         assert_eq!(failed, 2);
         // The names of the targets of typing are the names of the scenarios.
         for (target, scenario) in TARGETS[3..9].iter().zip(TYPING) {
+            assert_eq!(target.what, format!("typing, {}, p99", scenario.name));
+        }
+        for (target, scenario) in TARGETS[11..14].iter().zip(STAGE_3_TYPING) {
             assert_eq!(target.what, format!("typing, {}, p99", scenario.name));
         }
     }

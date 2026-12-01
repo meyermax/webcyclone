@@ -234,13 +234,16 @@ fn run1_a_shell_runs_in_a_pseudoterminal_of_its_size() {
     let number = f.shell();
     f.type_text(
         number,
-        "stty size; [ -t 0 ] && [ -t 1 ] && [ -t 2 ] && echo is-a-tty; echo \"<$TERM|$COLORTERM>\"; \
+        "stty size; [ -t 0 ] && [ -t 1 ] && [ -t 2 ] && echo is-a-tty; echo \"<$TERM|$COLORTERM|$TERM_PROGRAM>\"; \
          echo to-the-error >&2; echo do\"\"ne\n",
     );
     let screen = f.read_until(number, "done\r\n");
     assert!(screen.contains("30 100\r\n"), "{screen:?}");
     assert!(screen.contains("is-a-tty"), "{screen:?}");
-    assert!(screen.contains("<xterm-256color|truecolor>"), "{screen:?}");
+    assert!(
+        screen.contains("<xterm-256color|truecolor|WebCyclone>"),
+        "{screen:?}"
+    );
     assert!(screen.contains("to-the-error\r\n"), "{screen:?}");
 
     let foreground = f.foreground_is(number, "$");

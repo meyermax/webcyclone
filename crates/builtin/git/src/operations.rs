@@ -91,6 +91,23 @@ impl Operation {
         matches!(self, Self::Fetch | Self::Pull | Self::Push)
     }
 
+    /// Whether git may change the files of the working tree: the open documents are saved first, as the
+    /// reference does (question 17 of docs/decisions/0050, step 11 of stage 3, docs/decisions/0061). A commit
+    /// saves the documents of its files itself (step 6).
+    pub(crate) fn changes_the_work_tree(&self) -> bool {
+        match self {
+            Self::Checkout { .. }
+            | Self::Merge { .. }
+            | Self::Rebase { .. }
+            | Self::Pull
+            | Self::Conflict(_) => true,
+            // A new branch from another commit is checked out with its files.
+            Self::Create { from, .. } => from.is_some(),
+            Self::Stash(stash) => stash.changes_the_work_tree(),
+            Self::Delete { .. } | Self::Fetch | Self::Push | Self::Commit(_) => false,
+        }
+    }
+
     /// What the status item says while it runs.
     fn message(&self) -> Message {
         let with_branch = |key: &str, branch: &str| Message::new(key).with("branch", short(branch));
@@ -435,6 +452,11 @@ impl Git {
         if !self.host.project.is_trusted() {
             return Some(self.failed(&Failure::untrusted(), operation));
         }
+        if operation.changes_the_work_tree()
+            && let Err(told) = self.save_open_documents().await
+        {
+            return Some(told);
+        }
         let before = self.snapshot();
         let current = match before.as_ref().map(|snapshot| &snapshot.head) {
             Some(Head::Branch { name, .. } | Head::Unborn { name }) => Some(name.clone()),
@@ -537,6 +559,22 @@ impl Git {
             Ok(Some(found)) if found == wanted => short_name,
             _ => full.to_owned(),
         }
+    }
+
+    /// Saves every open document that has changes, and waits for the writes: git reads and changes the files on
+    /// the disk, and the user sees the documents. One that is not written stops the operation before git runs:
+    /// the user is told which and why, and nothing is changed.
+    async fn save_open_documents(&self) -> Result<(), Told> {
+        let open = self.host.documents.open_documents().into_iter();
+        let paths: Vec<String> = open.map(|document| document.path).collect();
+        if paths.is_empty() {
+            return Ok(());
+        }
+        self.host.documents.save(paths).await.map_err(|error| {
+            Told::new("git.failed.not-saved")
+                .with("document", error.place)
+                .with("reason", error.message)
+        })
     }
 
     /// A local branch is checked out; a branch of a remote as the local branch of its name, which is made
@@ -863,6 +901,45 @@ mod tests {
     use std::task::Context;
 
     use super::*;
+
+    /// GIT-4, GIT-5, GIT-7: what saves the open documents before git runs (question 17 of
+    /// docs/decisions/0050, docs/decisions/0061): what changes the files of the working tree.
+    #[test]
+    fn git4_git7_what_changes_the_working_tree_saves_the_documents_first() {
+        use crate::{conflicts::Step, stash::StashOperation};
+        let branch = || "refs/heads/a".to_owned();
+        for changes in [
+            Operation::Checkout { branch: branch() },
+            Operation::Merge { branch: branch() },
+            Operation::Rebase { branch: branch() },
+            Operation::Pull,
+            Operation::Create {
+                name: "b".into(),
+                from: Some(branch()),
+            },
+            Operation::Stash(StashOperation::Push {
+                message: String::new(),
+            }),
+            Operation::Stash(StashOperation::Apply { id: "0".into() }),
+            Operation::Stash(StashOperation::Pop { id: "0".into() }),
+            Operation::Conflict(Step::Continue),
+            Operation::Conflict(Step::Abort),
+        ] {
+            assert!(changes.changes_the_work_tree(), "{changes:?}");
+        }
+        for keeps in [
+            Operation::Create {
+                name: "b".into(),
+                from: None,
+            },
+            Operation::Delete { branch: branch() },
+            Operation::Fetch,
+            Operation::Push,
+            Operation::Stash(StashOperation::Drop { id: "0".into() }),
+        ] {
+            assert!(!keeps.changes_the_work_tree(), "{keeps:?}");
+        }
+    }
 
     /// GIT-5: a cancel ends what waits for the run of git, which is dropped; nothing else is cancelled.
     #[test]

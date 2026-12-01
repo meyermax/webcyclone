@@ -169,7 +169,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
 }
 
 /// The notifications of the operations: what was done, why not, and what the action needs.
-const NOTIFICATIONS: [(&str, &str, Severity); 46] = [
+const NOTIFICATIONS: [(&str, &str, Severity); 47] = [
     ("git.pushed", "outcomes.pushed", Severity::Information),
     (
         "git.pushed-new",
@@ -253,6 +253,7 @@ const NOTIFICATIONS: [(&str, &str, Severity); 46] = [
         Severity::Warning,
     ),
     ("git.failed.locked", "failed.locked", Severity::Error),
+    ("git.failed.not-saved", "failed.not-saved", Severity::Error),
     (
         "git.failed.hook-rejected",
         "failed.hook-rejected",

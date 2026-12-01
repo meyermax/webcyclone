@@ -1,9 +1,16 @@
 //! Messages that the user can act on: the service `notifications` of the host and what the interface
 //! reads (PL-9).
+//!
+//! The rule of the core for how long one stays (question 19 of docs/decisions/0050, step 11 of stage 3,
+//! docs/decisions/0061): what only informs — the severity `information` and no buttons, such as "Pushed" —
+//! hides by itself [`HIDES_AFTER`] after it was shown; the interface counts that time only while the pointer
+//! is not over its card. A warning, an error and a notification with buttons stay until they are closed or
+//! hidden. Whatever was shown stays in [`NotificationStore::history`].
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, VecDeque},
     sync::{Arc, Mutex},
+    time::Duration,
 };
 
 use crate::{
@@ -20,6 +27,12 @@ use crate::{
     updates::{Subscribers, Updates},
 };
 
+/// How long a notification that only informs stays on the screen while the pointer is not over it.
+pub const HIDES_AFTER: Duration = Duration::from_secs(10);
+
+/// How many notifications the history keeps, the oldest go first.
+pub const HISTORY: usize = 100;
+
 /// The notifications that are shown. A clone is the same store.
 #[derive(Clone)]
 pub struct NotificationStore {
@@ -31,6 +44,9 @@ pub struct NotificationStore {
 struct State {
     shown: BTreeMap<ContributionId, Shown>,
     last: u64,
+    /// Counts every call of `show`, also of one with the same arguments.
+    shows: u64,
+    history: VecDeque<(ContributionId, Vec<MessageArgument>)>,
     subscribers: Subscribers<String>,
 }
 
@@ -39,6 +55,8 @@ struct Shown {
     /// The one that was shown later has the bigger number.
     number: u64,
     arguments: Vec<MessageArgument>,
+    /// Which call of `show` it is from: the time to hide counts from it.
+    show: u64,
 }
 
 /// A notification to draw.
@@ -48,6 +66,10 @@ pub struct ShownNotification {
     pub severity: Severity,
     pub text: String,
     pub actions: Vec<ShownAction>,
+    /// It only informs, so it hides by itself after [`HIDES_AFTER`] ([`NotificationStore::hide_shown`]).
+    pub hides_by_itself: bool,
+    /// Which call of `show` it is from: one more with the same text counts the time again.
+    pub show: u64,
 }
 
 /// A button of a notification. Pressing it runs the command and hides the notification.
@@ -71,25 +93,66 @@ impl NotificationStore {
         let state = lock(&self.state);
         let mut shown: Vec<_> = state.shown.iter().collect();
         shown.sort_by_key(|(_, shown)| shown.number);
-        let shown = shown.into_iter().filter_map(|(id, shown)| {
-            let entry = self.registry.get::<Notification>(*id)?;
-            let plugin = entry.plugin.as_str();
-            let text = Message {
-                key: entry.value.text_key.clone(),
-                arguments: shown.arguments.clone(),
-            };
-            let actions = entry.value.actions.iter().map(|action| ShownAction {
-                title: self.registry.text(plugin, &action.title_key, locale),
-                command: action.command.clone(),
-            });
-            Some(ShownNotification {
-                id: entry.value.id.clone(),
-                severity: entry.value.severity,
-                text: self.registry.message(plugin, &text, locale),
-                actions: actions.collect(),
-            })
-        });
+        let shown = shown
+            .into_iter()
+            .filter_map(|(id, shown)| self.to_draw(*id, &shown.arguments, shown.show, locale));
         shown.collect()
+    }
+
+    /// What was shown, also what is hidden now, the latest first: at most [`HISTORY`]. A notification of a
+    /// plugin that is removed is not there.
+    pub fn history(&self, locale: &str) -> Vec<ShownNotification> {
+        let state = lock(&self.state);
+        let past = state.history.iter().rev();
+        let past = past.filter_map(|(id, arguments)| self.to_draw(*id, arguments, 0, locale));
+        past.collect()
+    }
+
+    /// Hides a notification that hides by itself, if it is still the one of that call of `show`: the interface
+    /// calls it when [`HIDES_AFTER`] went by. Another one, or one shown again meanwhile, stays.
+    pub fn hide_shown(&self, notification: &str, show: u64) {
+        let Ok(entry) = self.entry(notification) else {
+            return;
+        };
+        if !hides_by_itself(&entry.value) {
+            return;
+        }
+        let mut state = lock(&self.state);
+        let is_that_one = state
+            .shown
+            .get(&entry.id)
+            .is_some_and(|shown| shown.show == show);
+        if is_that_one {
+            state.shown.remove(&entry.id);
+            state.subscribers.notify([notification.to_owned()]);
+        }
+    }
+
+    fn to_draw(
+        &self,
+        id: ContributionId,
+        arguments: &[MessageArgument],
+        show: u64,
+        locale: &str,
+    ) -> Option<ShownNotification> {
+        let entry = self.registry.get::<Notification>(id)?;
+        let plugin = entry.plugin.as_str();
+        let text = Message {
+            key: entry.value.text_key.clone(),
+            arguments: arguments.to_vec(),
+        };
+        let actions = entry.value.actions.iter().map(|action| ShownAction {
+            title: self.registry.text(plugin, &action.title_key, locale),
+            command: action.command.clone(),
+        });
+        Some(ShownNotification {
+            id: entry.value.id.clone(),
+            severity: entry.value.severity,
+            text: self.registry.message(plugin, &text, locale),
+            actions: actions.collect(),
+            hides_by_itself: hides_by_itself(&entry.value),
+            show,
+        })
     }
 
     /// The ids of the notifications that change from now on.
@@ -120,8 +183,19 @@ impl Notifications for NotificationStore {
         state
             .shown
             .retain(|id, _| entries.iter().any(|entry| entry.id == *id));
-        let number = match state.shown.get(&entry.id) {
-            Some(shown) if shown.arguments == arguments => return Ok(()),
+        state.shows += 1;
+        let show = state.shows;
+        let number = match state.shown.get_mut(&entry.id) {
+            // The same again: nothing changes, but what hides by itself counts its time again.
+            Some(shown) if shown.arguments == arguments => {
+                if !hides_by_itself(&entry.value) {
+                    return Ok(());
+                }
+                shown.show = show;
+                remember(&mut state.history, entry.id, arguments);
+                state.subscribers.notify([notification]);
+                return Ok(());
+            }
             // It stays where it is.
             Some(shown) => shown.number,
             None => {
@@ -129,7 +203,13 @@ impl Notifications for NotificationStore {
                 state.last
             }
         };
-        state.shown.insert(entry.id, Shown { number, arguments });
+        remember(&mut state.history, entry.id, arguments.clone());
+        let shown = Shown {
+            number,
+            arguments,
+            show,
+        };
+        state.shown.insert(entry.id, shown);
         state.subscribers.notify([notification]);
         Ok(())
     }
@@ -142,6 +222,23 @@ impl Notifications for NotificationStore {
         }
         Ok(())
     }
+}
+
+/// Puts what was shown into the history, the oldest out when it is full.
+fn remember(
+    history: &mut VecDeque<(ContributionId, Vec<MessageArgument>)>,
+    id: ContributionId,
+    arguments: Vec<MessageArgument>,
+) {
+    if history.len() == HISTORY {
+        history.pop_front();
+    }
+    history.push_back((id, arguments));
+}
+
+/// The rule of the core: what only informs hides by itself.
+fn hides_by_itself(notification: &Notification) -> bool {
+    notification.severity == Severity::Information && notification.actions.is_empty()
 }
 
 #[cfg(test)]

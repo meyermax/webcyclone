@@ -26,3 +26,11 @@ ended = "Process finished with exit code %{code}"
 killed = "Process finished"
 failed = "The shell could not start: %{reason}"
 not_found = "%{program} is not found in the PATH of %{shell}. Install it, or add its directory to PATH in the files of the shell."
+
+# The settings (step 11 of stage 3, docs/decisions/0061).
+[settings]
+shell-path = "Terminal: the program of the shell of a new tab. Empty: the shell of the user (SHELL)"
+shell-arguments = "Terminal: the arguments of the shell of a new tab, separated by commas. It starts as a login shell either way"
+font-family = "Terminal: the font. Empty: the monospace font of the editor"
+font-size = "Terminal: the size of the font, from 6 to 72. 0: the size of the font of the editor"
+option-as-meta = "Terminal: Option is Meta on macOS: Option+B and Option+F move by words in the shell, and Option types no characters of the keyboard layout"

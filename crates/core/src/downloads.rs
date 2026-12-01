@@ -243,6 +243,16 @@ impl Job {
         }
         let disk = |error: io::Error| self.failed(format!("the disk: {error}"));
         fs::create_dir_all(&self.directory).map_err(disk)?;
+        // One download at a time, also between processes: another one of the same file waits and takes what the
+        // first one made. Without it a second process removed the partial download of the first one as a
+        // leftover, and its `curl` failed writing (the tests of the language server in a new `target`).
+        let _locked = self.lock().map_err(disk)?;
+        if complete.is_dir() {
+            return Ok(complete);
+        }
+        if self.cancelled.load(Ordering::SeqCst) {
+            return Err(self.failed("the download was cancelled".into()));
+        }
         self.remove_leftovers();
         let partial = self
             .directory
@@ -287,7 +297,33 @@ impl Job {
         }
     }
 
-    /// What a download that did not end left behind.
+    /// Waits until no other download into the directory runs, in this process or another, and holds the lock
+    /// until it is dropped. The lock is the one of the system on the directory itself (`flock`): no file is left,
+    /// and it goes with a process that ends. Downloads are rare, so one at a time is no loss.
+    #[cfg(unix)]
+    fn lock(&self) -> io::Result<fs::File> {
+        use rustix::fs::{FlockOperation, flock};
+
+        let file = fs::File::open(&self.directory)?;
+        loop {
+            match flock(&file, FlockOperation::NonBlockingLockExclusive) {
+                Ok(()) => return Ok(file),
+                Err(rustix::io::Errno::WOULDBLOCK) if !self.cancelled.load(Ordering::SeqCst) => {
+                    thread::sleep(LOCK_POLL);
+                }
+                // Cancelled while it waits: the one that runs goes on.
+                Err(rustix::io::Errno::WOULDBLOCK) => return Ok(file),
+                Err(error) => return Err(error.into()),
+            }
+        }
+    }
+
+    #[cfg(not(unix))]
+    fn lock(&self) -> io::Result<()> {
+        Ok(())
+    }
+
+    /// What a download that did not end left behind: under the lock, nobody downloads this name now.
     fn remove_leftovers(&self) {
         let prefix = format!(".partial-{}-", self.name);
         let Ok(entries) = fs::read_dir(&self.directory) else {
@@ -317,6 +353,9 @@ fn failed(id: &str, download: &Download, reason: String) -> ApiError {
         "check the network and the disk, then repeat",
     )
 }
+
+/// How often a download that waits for another process looks whether it may go on.
+const LOCK_POLL: Duration = Duration::from_millis(100);
 
 /// Removes a directory with everything in it, unless it was renamed.
 struct RemoveOnDrop(PathBuf);

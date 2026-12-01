@@ -15,6 +15,7 @@ use webcyclone_plugin_api::{
     commands::{Argument, Command},
     diagnostics::Severity,
     errors::ApiError,
+    icons::{ActionIcon, Icon},
     manifest::Contribution,
     notifications::Notification,
     tool_windows::{ContentKind, Location, NativeContent, ToolWindow},
@@ -107,7 +108,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             id: WINDOW.into(),
             title_key: "commit.title".into(),
             location: Location::Left,
-            icon: None,
+            icon: Some(Icon::Action(ActionIcon::Commit)),
             toggle_command: TOGGLE_WINDOW.into(),
             // Drawn by the plugin; the keys go to the bindings first, as in any tool window.
             content: ContentKind::Native(NativeContent { key_context: None }),

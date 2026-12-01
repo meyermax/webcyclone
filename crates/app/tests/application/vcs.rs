@@ -368,6 +368,17 @@ fn git1_the_panel_without_a_command_of_the_difference(cx: &mut TestAppContext) {
     // A click elsewhere closes it.
     running.click_point(gpui_kit::point(gpui_kit::px(600.), gpui_kit::px(400.)));
     assert!(!running.is_shown(CHANGE_PANEL_ID));
+    // So does Escape (step 11 of stage 3), and only it: the text and its caret stay.
+    let drawn = running.drawn(NOTES);
+    running.click_point(drawn.bars[2].bounds.center());
+    assert!(running.is_shown(CHANGE_PANEL_ID));
+    let (text, caret) = (running.text(NOTES), running.caret_line(NOTES));
+    running.press("escape");
+    assert!(!running.is_shown(CHANGE_PANEL_ID), "Escape closes it");
+    assert_eq!(
+        (running.text(NOTES), running.caret_line(NOTES)),
+        (text, caret)
+    );
 }
 
 /// GIT-1, UI-1: Next Change and Previous Change go round the changes; Revert Change takes back the one at

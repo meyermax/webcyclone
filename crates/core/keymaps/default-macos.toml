@@ -490,8 +490,8 @@ keys = "cmd-6"
 command = "editor.toggle-find"
 keys = "cmd-3"
 
-# The changes against the base of version control (GIT-1, docs/decisions/0054). The keys of the reference, from
-# memory: not checked against the data of OpenIDEA, which this step could not read.
+# The changes against the base of version control (GIT-1, docs/decisions/0054). OpenIDEA, vcs.nextChange and
+# vcs.prevChange (see NOTICE), checked against its data by step 11 of stage 3 (docs/decisions/0061).
 [[bindings]]
 command = "editor.next-change"
 keys = "ctrl-alt-shift-down"
@@ -502,6 +502,7 @@ command = "editor.previous-change"
 keys = "ctrl-alt-shift-up"
 context = "editor"
 
+# OpenIDEA, vcs.rollback (see NOTICE): in the editor the reference reverts the changed lines with it.
 [[bindings]]
 command = "editor.revert-change"
 keys = "alt-cmd-z"

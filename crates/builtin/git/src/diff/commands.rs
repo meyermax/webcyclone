@@ -36,6 +36,9 @@ pub const TOGGLE_DIFF_LAYOUT: &str = "git.toggle-diff-layout";
 pub const REVERT_DIFFERENCE: &str = "git.revert-difference";
 /// `git.show-diff` without a file and without an editor: told once.
 const NO_FILE: &str = "git.no-file-to-diff";
+/// `git.show-diff` in a project without a repository: told, and no tab opens (question 28 of
+/// docs/decisions/0050, docs/decisions/0061).
+const NO_REPOSITORY: &str = "git.no-repository-diff";
 
 /// The condition of the commands of a tab of a difference.
 const IN_A_DIFF: &str = "view == git.diff";
@@ -98,6 +101,14 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             actions: Vec::new(),
         }
         .into(),
+        // As the other actions of git say it without a repository.
+        Notification {
+            id: NO_REPOSITORY.into(),
+            severity: Severity::Warning,
+            text_key: "outcomes.no-repository-diff".into(),
+            actions: Vec::new(),
+        }
+        .into(),
     ]
 }
 
@@ -125,6 +136,9 @@ impl Git {
     }
 
     async fn show_diff(&self, args: Vec<Argument>) -> Result<(), ApiError> {
+        if !self.repository_now().await {
+            return self.say(NO_REPOSITORY);
+        }
         let path = match argument(&args, PATH) {
             Some(Value::Text(path)) => Some(self.in_project(path).await),
             _ => self.host.documents.active().map(|active| active.path),

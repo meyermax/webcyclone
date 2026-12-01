@@ -1,6 +1,7 @@
-//! The shell of a new tab: the one place for it, where the setting of step 11 of stage 3 comes.
+//! The shell of a new tab: the one place for it.
 //!
-//! The shell of the user (`SHELL`, else the shell of the system) as a login shell — `-zsh` is the first word
+//! The shell of the settings (`terminal.shell-path` and `terminal.shell-arguments`, step 11 of stage 3,
+//! docs/decisions/0061), else the shell of the user (`SHELL`, else the shell of the system), as a login shell — `-zsh` is the first word
 //! of its command line, as Terminal.app does without `/usr/bin/login` (docs/decisions/0050) — in the root of
 //! the project. It runs in a project that is not trusted too: what runs there the user types (decision of the
 //! plan of stage 3, docs/decisions/0049).
@@ -12,28 +13,33 @@
 
 use webcyclone_plugin_api::processes::{ProcessCommand, TerminalSize};
 
+use crate::settings::Settings;
+
 /// The shell when the environment of the application does not name one: the shell of macOS since 10.15.
 #[cfg(target_os = "macos")]
 const SYSTEM_SHELL: &str = "/bin/zsh";
 #[cfg(not(target_os = "macos"))]
 const SYSTEM_SHELL: &str = "/bin/sh";
 
-/// The program of the shell of the user.
-pub fn program() -> String {
+/// The program of the shell: the one of the settings, else the one of the user.
+pub fn program(settings: &Settings) -> String {
+    if let Some(path) = &settings.shell_path {
+        return path.clone();
+    }
     std::env::var("SHELL")
         .ok()
         .filter(|shell| shell.starts_with('/'))
         .unwrap_or_else(|| SYSTEM_SHELL.to_owned())
 }
 
-/// What a new tab runs: the login shell of the user in the root of the project, in a pseudoterminal of
-/// `size`.
-pub fn command(size: TerminalSize) -> ProcessCommand {
-    let program = program();
+/// What a new tab runs: the login shell in the root of the project with the arguments of the settings, in a
+/// pseudoterminal of `size`. A program that is not there is the error of the tab, as for any shell.
+pub fn command(settings: &Settings, size: TerminalSize) -> ProcessCommand {
+    let program = program(settings);
     ProcessCommand {
         argv0: Some(login_name(&program)),
         terminal: Some(size),
-        ..ProcessCommand::new(program, Vec::<String>::new())
+        ..ProcessCommand::new(program, settings.shell_arguments.clone())
     }
 }
 
@@ -45,9 +51,15 @@ pub fn command(size: TerminalSize) -> ProcessCommand {
 ///
 /// The program and its arguments go to the shell as words of its command line, after the script (`"$@"`):
 /// the shell never reads them as code, so spaces, quotes, `$` and any letters need no escaping. A shell that is
-/// neither of the family of `sh` nor `fish` runs it with `/bin/sh`.
-pub fn run_command(command: ProcessCommand, size: TerminalSize, not_found: &str) -> ProcessCommand {
-    let shell = program();
+/// neither of the family of `sh` nor `fish` runs it with `/bin/sh`. The arguments of the settings are for the
+/// shell of a tab, not for this one.
+pub fn run_command(
+    settings: &Settings,
+    command: ProcessCommand,
+    size: TerminalSize,
+    not_found: &str,
+) -> ProcessCommand {
+    let shell = program(settings);
     let name = shell.rsplit('/').next().unwrap_or(&shell);
     let (shell, script) = match name {
         "fish" => (shell.clone(), FISH),
@@ -99,7 +111,7 @@ mod tests {
             columns: 80,
             rows: 24,
         };
-        let command = command(size);
+        let command = command(&Settings::default(), size);
         assert!(command.program.starts_with('/'), "{}", command.program);
         let name = command.program.rsplit('/').next().unwrap();
         assert_eq!(command.argv0, Some(format!("-{name}")));
@@ -107,6 +119,34 @@ mod tests {
         assert_eq!(command.terminal, Some(size));
         assert!(command.arguments.is_empty());
         assert_eq!(login_name("/usr/local/bin/fish"), "-fish");
+    }
+
+    /// RUN-1 (step 11 of stage 3, docs/decisions/0061): the shell and the arguments of the settings, a login shell
+    /// still; a run of another plugin takes the shell of the settings without the arguments of a tab.
+    #[test]
+    fn run1_the_shell_of_the_settings_and_its_arguments() {
+        let size = TerminalSize {
+            columns: 80,
+            rows: 24,
+        };
+        let settings = Settings {
+            shell_path: Some("/opt/shells/bin/bash".into()),
+            shell_arguments: vec!["--noprofile".into(), "-o".into(), "vi".into()],
+            ..Settings::default()
+        };
+        let command = command(&settings, size);
+        assert_eq!(command.program, "/opt/shells/bin/bash");
+        assert_eq!(command.argv0.as_deref(), Some("-bash"));
+        assert_eq!(command.arguments, ["--noprofile", "-o", "vi"]);
+        let run = run_command(
+            &settings,
+            ProcessCommand::new("npm", ["test"]),
+            size,
+            "npm is not found",
+        );
+        assert_eq!(run.program, "/opt/shells/bin/bash");
+        assert_eq!(run.arguments[..2], ["-i", "-c"]);
+        assert!(!run.arguments.iter().any(|word| word == "--noprofile"));
     }
 
     /// RUN-2: a run of another plugin goes through the login shell, interactive; the program and its
@@ -125,8 +165,9 @@ mod tests {
             )],
             ..ProcessCommand::new("pnpm", ["run", script])
         };
-        let run = run_command(command.clone(), size, "pnpm is not found");
-        let shell = program();
+        let settings = Settings::default();
+        let run = run_command(&settings, command.clone(), size, "pnpm is not found");
+        let shell = program(&settings);
         let name = shell.rsplit('/').next().unwrap();
         let known = ["sh", "bash", "zsh", "dash", "ksh", "mksh", "yash", "fish"].contains(&name);
         let expected_shell = if known {
