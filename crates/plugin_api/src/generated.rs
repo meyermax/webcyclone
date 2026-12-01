@@ -1206,13 +1206,18 @@ pub mod pick_lists {
 /// Extension point "processes": other programs. Built-in plugins only.
 ///
 /// A process belongs to a contribution. When that is removed and when the application quits, the core
-/// closes the input of the process and 50 ms later ends it.
+/// closes the input of the process and 50 ms later ends it; a process with a pseudoterminal is ended without the
+/// end of its input, which would end a shell that does not pass its hang-up on to its jobs.
 ///
 /// A process leads a process group of its own, and the core ends the whole group: what the program started
 /// does not outlive it, such as the `ssh` of a `git` that is killed. A program that leaves its group on
 /// purpose, such as a daemon, does. The end of a process without a pseudoterminal is `SIGTERM` to its group,
 /// so that the program cleans up after itself (`git` removes its `index.lock`), and `SIGKILL` 300 ms later
-/// (30 ms when the application quits) or when it has ended.
+/// (30 ms when the application quits; 5 s for a process to finish before leaving, also when the application
+/// quits, so that it cleans up on a busy machine) or when it has ended. Nobody waits for that time. The end of
+/// a process with a pseudoterminal is `SIGHUP` to its program and to the group in the foreground, and 2 s later
+/// (30 ms when the application quits), if the program has not left, `SIGKILL` to them and `SIGHUP` to the other
+/// groups of its session, whose jobs the program could not end.
 ///
 /// PL-14: the list of commands the plugin may run goes to the contribution (stage 4).
 pub mod processes {

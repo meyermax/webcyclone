@@ -35,8 +35,10 @@ use rustix::{
 
 use crate::api::processes::{ForegroundGroup, TerminalSize};
 
-/// From `SIGHUP` to `SIGKILL` when a terminal is ended (docs/decisions/0050).
-pub(super) const HANG_UP: Duration = Duration::from_millis(500);
+/// From `SIGHUP` to `SIGKILL` when a terminal is ended (docs/decisions/0050): the time the shell has to pass
+/// `SIGHUP` on to its jobs and leave by itself; a shell that has not gets `SIGKILL`, and the other groups of its
+/// session `SIGHUP` from the core (review C of stage 3; docs/decisions/0064). Nobody waits for it: the tab is closed.
+pub(super) const HANG_UP: Duration = Duration::from_secs(2);
 
 /// The same when the application quits: GPUI gives the end of the application 200 ms.
 pub(super) const QUIT_HANG_UP: Duration = Duration::from_millis(30);
@@ -133,18 +135,22 @@ impl Terminal {
         groups
     }
 
-    /// Of the groups that got `SIGHUP`, the ones that still belong to the session of the program now, just
-    /// before `SIGKILL`: a group that ended meanwhile may have given its number to a group of another
-    /// session — another tab, another project, a helper of the core (finding 15 of the review B). Called
-    /// before the program is waited for, so the number of the session is still its own.
-    pub(super) fn still_in_session(&self, groups: &[u32]) -> Vec<u32> {
-        in_session(self.leader, groups)
+    /// Every group of the session of the program now. Called before the program is waited for, so the number of
+    /// the session is still its own.
+    pub(super) fn session_groups(&self) -> Vec<u32> {
+        session_groups(self.leader)
     }
 }
 
 /// The groups of the list that have a process in the session of `leader` now.
+#[cfg(test)]
 pub(super) fn in_session(leader: u32, groups: &[u32]) -> Vec<u32> {
-    let present = session_groups(leader);
+    kept(&session_groups(leader), groups)
+}
+
+/// The groups of the list that are among the groups of a session now (`Terminal::session_groups`): a number that
+/// ended may belong to another session by now (finding 15 of the review B).
+pub(super) fn kept(present: &[u32], groups: &[u32]) -> Vec<u32> {
     let kept = groups.iter().filter(|group| present.contains(group));
     kept.copied().collect()
 }

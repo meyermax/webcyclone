@@ -149,6 +149,9 @@ pub struct Queue {
     /// What the operation that runs does, as the application says it while it waits for a write before it
     /// leaves the project (`processes.finish-before-leaving`, review A, finding 4).
     doing: Mutex<Option<Message>>,
+    /// The processes of runs that were dropped and killed, until their end is read: a stopped `git` cleans up
+    /// after `SIGTERM` (its `index.lock`) for a while yet (review C of stage 3; docs/decisions/0064).
+    dying: Arc<Mutex<Vec<u32>>>,
 }
 
 impl Queue {
@@ -165,6 +168,22 @@ impl Queue {
             writes: Arc::default(),
             environment: Mutex::default(),
             doing: Mutex::default(),
+            dying: Arc::default(),
+        }
+    }
+
+    /// Waits until the processes of the runs that were dropped have ended, reading their ends (the core forgets a
+    /// process then): an operation that was stopped or cancelled is over when its `git` is, not when the signal
+    /// went — the next one does not meet its `index.lock`. The signals go at once; `SIGKILL` follows a process that
+    /// changes the files 5 s after `SIGTERM` at the latest (`processes`).
+    pub(crate) async fn wait_for_the_dying(&self) {
+        let dying = std::mem::take(&mut *lock(&self.dying));
+        for number in dying {
+            while let Ok(output) = self.processes.read(number).await {
+                if let ProcessOutput::Exited(_) = output {
+                    break;
+                }
+            }
         }
     }
 
@@ -212,7 +231,7 @@ impl Queue {
         let mut command = ProcessCommand::new(program, ["--version"]);
         command.environment = environment(Access::Read, true, &[]);
         let number = self.processes.start(PROCESS.into(), command).await.ok()?;
-        let mut guard = KillOnDrop::new(self.processes.clone(), number);
+        let mut guard = KillOnDrop::new(self.processes.clone(), number, self.dying.clone());
         let _ = self.processes.close_input(number);
         let mut stdout = Vec::new();
         loop {
@@ -309,7 +328,7 @@ impl Queue {
             .start(PROCESS.into(), command)
             .await
             .map_err(|error| Failure::new(Reason::CannotStart, error.message))?;
-        let mut guard = KillOnDrop::new(self.processes.clone(), number);
+        let mut guard = KillOnDrop::new(self.processes.clone(), number, self.dying.clone());
         // A write changes the files: the application lets it end before it leaves the project, rather than
         // cut it in the middle (review A, finding 4).
         if run.access == Access::Write {
@@ -478,19 +497,22 @@ fn environment(
     environment
 }
 
-/// Kills the process of a run that is dropped before its end.
+/// Kills the process of a run that is dropped before its end, and leaves its end to be read
+/// ([`Queue::wait_for_the_dying`]).
 struct KillOnDrop {
     processes: Arc<dyn Processes>,
     number: u32,
     ended: bool,
+    dying: Arc<Mutex<Vec<u32>>>,
 }
 
 impl KillOnDrop {
-    fn new(processes: Arc<dyn Processes>, number: u32) -> Self {
+    fn new(processes: Arc<dyn Processes>, number: u32, dying: Arc<Mutex<Vec<u32>>>) -> Self {
         Self {
             processes,
             number,
             ended: false,
+            dying,
         }
     }
 }
@@ -500,6 +522,7 @@ impl Drop for KillOnDrop {
         if !self.ended {
             // The core ends the whole group: `ssh`, the hooks, the helpers.
             let _ = self.processes.kill(self.number);
+            lock(&self.dying).push(self.number);
         }
     }
 }
