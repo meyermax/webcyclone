@@ -154,7 +154,7 @@ impl Git {
     }
 
     /// The repository of the project and its root, once the plugin has looked for it.
-    async fn known_repository(&self) -> Option<(Arc<Opened>, PathBuf)> {
+    pub(crate) async fn known_repository(&self) -> Option<(Arc<Opened>, PathBuf)> {
         let watch = self.changes.watch(Vec::new());
         loop {
             // Before the look at the state: a look that ends right after it is a change after `seen`.

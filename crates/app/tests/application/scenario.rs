@@ -129,7 +129,7 @@ fn may_change_nothing(action: &str) -> bool {
 
 /// Actions that do in a place what another one does there, by what they are, and why: the test does not
 /// tell them apart there. They differ in the other places.
-const ALIKE: [(Place, &str, &str, &str); 9] = [
+const ALIKE: [(Place, &str, &str, &str); 16] = [
     (
         Place::Window,
         "ui.jump-to-last-tool-window",
@@ -158,6 +158,19 @@ const ALIKE: [(Place, &str, &str, &str); 9] = [
     ),
     (Place::Diff, "git.fetch", "git.push", "the same"),
     (Place::Diff, "git.pull", "git.push", "the same"),
+    // The stash is refused there alike too (SEC-2, docs/decisions/0059).
+    (
+        Place::Diff,
+        "git.stash",
+        "git.fetch",
+        "the project is not trusted: the stash is refused with the same notice",
+    ),
+    (Place::Diff, "git.stash", "git.pull", "the same"),
+    (Place::Diff, "git.stash", "git.push", "the same"),
+    (Place::Diff, "git.unstash", "git.fetch", "the same"),
+    (Place::Diff, "git.unstash", "git.pull", "the same"),
+    (Place::Diff, "git.unstash", "git.push", "the same"),
+    (Place::Diff, "git.stash", "git.unstash", "the same"),
     (
         Place::ToolWindow,
         "ui.hide-active-tool-window",
@@ -427,6 +440,11 @@ ways!(
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_39,
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_40,
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_41,
+    // The window Git, the stash and the conflicts (step 8 of stage 3).
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_42,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_43,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_44,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_45,
 );
 
 /// In every place where an action is available, it is found by its title and runs from the palette, by

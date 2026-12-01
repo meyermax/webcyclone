@@ -13,6 +13,8 @@ mod double_tap;
 mod editor_actions;
 mod editor_splits;
 mod find_action;
+#[cfg(feature = "builtin-git")]
+mod git_log;
 mod interface;
 mod keyboard;
 mod keymap;

@@ -14,7 +14,8 @@ use gpui_kit::{Entity, TestAppContext};
 use tempfile::TempDir;
 use webcyclone_builtin_git::{
     diff::commands::{REVERT_DIFFERENCE, SHOW_DIFF},
-    views::DiffView,
+    log::commands::WINDOW as LOG_WINDOW,
+    views::{DiffView, LogView},
 };
 use webcyclone_core::api::commands::Argument;
 
@@ -516,9 +517,23 @@ impl Drop for WithoutWaiting {
     }
 }
 
-/// Waits until no tab of a difference reads and no operation of git runs (its status item, step 7): the
-/// plugin works with git on threads of its own, which the executor of the test does not wait for. Every way to
-/// run an action ends here, so they all see the same.
+/// What the window Git reads, if it is shown.
+fn log_busy(running: &Running) -> Option<Vec<&'static str>> {
+    running.cx.borrow().read(|cx| {
+        let panel = running
+            .app
+            .main_window
+            .read(cx)
+            .tool_window(LOG_WINDOW, cx)?;
+        let view = panel.read(cx).native_view()?.view().clone();
+        let view = view.downcast::<LogView>().ok()?;
+        Some(view.read(cx).busy())
+    })
+}
+
+/// Waits until no tab of a difference reads, the window Git does not read (step 8), and no operation of git runs
+/// (its status item, step 7): the plugin works with git on threads of its own, which the executor of the test
+/// does not wait for. Every way to run an action ends here, so they all see the same.
 pub fn wait_for_the_differences(running: &Running) {
     if !WAITS.get() {
         return;
@@ -529,7 +544,16 @@ pub fn wait_for_the_differences(running: &Running) {
         }
         let items = running.app.services.status_items.items("en");
         let operation = items.iter().any(|item| item.id == "git.operation");
+        // The window Git, while it reads the log or a commit (step 8).
+        let log = running.cx.borrow().read(|cx| {
+            let panel = running.app.main_window.read(cx).tool_window(LOG_WINDOW, cx);
+            let view = panel
+                .and_then(|panel| panel.read(cx).native_view().map(|view| view.view().clone()));
+            let view = view.and_then(|view| view.downcast::<LogView>().ok());
+            view.is_some_and(|view| view.read(cx).is_reading())
+        });
         operation
+            || log
             || running.update(|window, cx| {
                 let tabs = webcyclone_ui::native_views::tabs(window, cx).into_iter();
                 let mut views = tabs.filter_map(|tab| {
@@ -545,7 +569,11 @@ pub fn wait_for_the_differences(running: &Running) {
     };
     let deadline = Instant::now() + Duration::from_secs(20);
     while busy(running) {
-        assert!(Instant::now() < deadline, "git works for 20 s");
+        assert!(
+            Instant::now() < deadline,
+            "git works for 20 s; the window Git reads {:?}",
+            log_busy(running)
+        );
         std::thread::sleep(Duration::from_millis(2));
         running.cx.borrow().run_until_parked();
     }

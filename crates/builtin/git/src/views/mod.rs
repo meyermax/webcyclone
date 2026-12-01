@@ -3,6 +3,7 @@
 //! nothing of the crates of the core.
 //!
 //! - [`diff`]: the tab of a difference (GIT-3, step 5), the editor view `git.diff`.
+//! - [`log`]: the tool window Git with the log and the panel of a commit (GIT-6, step 8), `git.log`.
 
 use std::sync::Arc;
 
@@ -21,12 +22,29 @@ use crate::{
 };
 
 pub mod diff;
+pub mod log;
 
 pub use diff::DiffView;
+pub use log::LogView;
 
 /// The factories of the views of the plugin, which read git and the documents through the plugin.
 pub(crate) fn add(views: &mut NativeViews, git: Arc<Git>) {
-    add_with(views, Arc::new(GitSource(git)));
+    add_with(views, Arc::new(GitSource(git.clone())));
+    // The window Git (step 8 of stage 3, docs/decisions/0059).
+    add_log_with(views, Arc::new(crate::log::source::GitLog(git)));
+}
+
+/// The factory of the window Git with a source of its own: the plugin's one, or the one of a test.
+pub fn add_log_with(views: &mut NativeViews, source: Arc<dyn crate::log::LogSource>) {
+    NativeViews::add(
+        views,
+        crate::log::commands::WINDOW,
+        move |_, view_host, window, cx| {
+            let source = source.clone();
+            let view = cx.new(|cx| LogView::new(source, view_host.clone(), window, cx));
+            NativeView::new(&view, cx)
+        },
+    );
 }
 
 /// The factory of the tab of a difference with a source of its own: the plugin's one, or the one of a test.

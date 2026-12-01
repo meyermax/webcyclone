@@ -9,6 +9,9 @@ missing = "Git is not found, so commits, branches, push and pull are not availab
 too-old = "Git %{version} is too old for commits, branches, push and pull: %{minimum} or newer is needed. Install a newer git, or set its path in the setting git.path. The changes of the files are shown anyway."
 no-file-to-diff = "Open a file to see its changes against HEAD."
 trust = "Trust Project"
+# The log, the stash and the conflicts (step 8 of stage 3, docs/decisions/0059).
+stashes = "Stashes…"
+abort = "Abort"
 
 # Why git did not do what it was asked (`failure::Reason`). The words of git are shown below the text.
 [failures]
@@ -60,6 +63,22 @@ next-difference = "Next Difference"
 previous-difference = "Previous Difference"
 toggle-diff-layout = "Side-by-Side or Unified Diff"
 revert-difference = "Revert Difference"
+# The window Git, the stash and the conflicts (step 8 of stage 3, docs/decisions/0059).
+toggle-log = "Git"
+refresh-log = "Refresh Git Log"
+show-commit = "Show Commit in Git Log"
+log-branch = "Filter Git Log by Branch"
+log-author = "Filter Git Log by Author"
+stash = "Stash Changes…"
+unstash = "Unstash Changes…"
+stash-create = "Create Stash"
+stash-actions = "Stash Actions"
+stash-apply = "Apply Stash"
+stash-pop = "Apply and Drop Stash"
+stash-drop = "Drop Stash…"
+stash-drop-confirmed = "Drop Stash"
+continue = "Continue Merge or Rebase"
+abort = "Abort Merge or Rebase"
 
 [branches]
 title = "Git Branches"
@@ -78,6 +97,10 @@ new-from = "New Branch from %{branch}…"
 merge = "Merge %{branch} into %{current}"
 rebase = "Rebase %{current} onto %{branch}"
 delete = "Delete"
+# While an operation waits after a conflict (step 8).
+continue = "Continue: the conflicts are resolved"
+abort = "Abort and go back"
+conflicts = "Conflicts"
 
 [branches.errors]
 empty = "Type a name for the branch"
@@ -100,9 +123,9 @@ applying = "Applying patches to %{branch}"
 tooltip = "Git branch %{branch}, without an upstream. Click to see the branches"
 tooltip-upstream = "Git branch %{branch}, upstream %{upstream}: %{ahead} commits to push, %{behind} to pull. Click to see the branches"
 tooltip-detached = "HEAD is not on a branch: it is the commit %{commit}. Click to see the branches"
-tooltip-merging = "A merge into %{branch} waits: resolve the conflicts, then in a terminal git add the files and git merge --continue, or git merge --abort to go back"
-tooltip-rebasing = "A rebase of %{branch} waits: resolve the conflicts, then in a terminal git add the files and git rebase --continue, or git rebase --abort to go back"
-tooltip-operation = "An operation of git on %{branch} waits to be finished or aborted in a terminal"
+tooltip-merging = "A merge into %{branch} waits: resolve the conflicts, then Continue Merge or Rebase, or Abort Merge or Rebase to go back. Click to see the files with conflicts"
+tooltip-rebasing = "A rebase of %{branch} waits: resolve the conflicts, then Continue Merge or Rebase, or Abort Merge or Rebase to go back. Click to see the files with conflicts"
+tooltip-operation = "An operation of git on %{branch} waits: Continue Merge or Rebase finishes it, Abort Merge or Rebase goes back. Click to see the files with conflicts"
 
 # The status item of the operation that runs.
 [progress]
@@ -118,6 +141,13 @@ fetch-phase = "Fetch: %{phase} %{done}"
 pull-phase = "Update: %{phase} %{done}"
 push-phase = "Push: %{phase} %{done}"
 cancel-tooltip = "Click to cancel"
+# The stash and the conflicts (step 8).
+stash = "Stashing the changes…"
+stash-apply = "Applying the stash…"
+stash-pop = "Applying the stash…"
+stash-drop = "Dropping the stash…"
+continue = "Continuing…"
+abort = "Aborting…"
 
 # What came of an operation.
 [outcomes]
@@ -143,6 +173,23 @@ no-repository-push = "There is nothing to push: the project is not in a Git repo
 no-upstream = "The branch %{branch} has no upstream, so there is nothing to update it from. Push it first, or set one in a terminal: git branch --set-upstream-to=origin/%{branch}"
 no-remote = "The repository has no remote repository. Add one in a terminal: git remote add origin <address>"
 detached = "HEAD is not on a branch, so there is nothing to push or to update. Create a branch first"
+# The stash and the conflicts (step 8 of stage 3, docs/decisions/0059).
+stashed = "Stashed the changes: %{stash}. Unstash Changes… brings them back"
+stash-nothing = "There are no changes of tracked files to stash"
+stash-applied = "Applied %{stash}; it stays in the stash"
+stash-popped = "Applied and dropped %{stash}"
+stash-dropped = "Dropped %{stash}"
+stash-conflict = "Applying %{stash} met conflicts in %{files}. The files have conflict markers to resolve; the stash is kept"
+stash-conflict-kept = "Applying %{stash} met conflicts in %{files}, so it was not dropped. The files have conflict markers to resolve"
+stash-gone = "The stash is not there any more: it was dropped or applied meanwhile"
+no-stashes = "There are no stashes"
+no-repository-stash = "There is nothing to stash: the project is not in a Git repository"
+no-repository-unstash = "There are no stashes: the project is not in a Git repository"
+continued = "Git finished the operation that waited for the conflicts"
+aborted = "Git aborted the operation that waited: the branch is as it was before it"
+nothing-to-continue = "No merge, rebase, cherry-pick or revert waits to be continued"
+nothing-to-abort = "No merge, rebase, cherry-pick or revert waits to be aborted"
+unresolved = "These files still have conflict markers: %{files}. Resolve them and save, then continue"
 
 # Why an operation did not work: the words of git are below the text.
 [failed]
@@ -151,8 +198,8 @@ too-old = "Git %{version} is too old: %{minimum} or newer is needed. Install a n
 untrusted = "The project is not trusted, so git does not change it and does not talk to other repositories: its hooks would run"
 locked = "Another git process is working in this repository (%{lock}). Try again when it ends; if no git runs, delete that file\n%{git}"
 hook-rejected = "A hook of the repository stopped it:\n%{git}"
-conflict-merge = "The merge stopped with conflicts in %{files}. Resolve them, then finish in a terminal: git add the files and git merge --continue, or git merge --abort to go back"
-conflict-rebase = "The rebase stopped with conflicts in %{files}. Resolve them, then finish in a terminal: git add the files and git rebase --continue, or git rebase --abort to go back"
+conflict-merge = "The merge stopped with conflicts in %{files}. Resolve them, then Continue Merge or Rebase; Abort Merge or Rebase goes back"
+conflict-rebase = "The rebase stopped with conflicts in %{files}. Resolve them, then Continue Merge or Rebase; Abort Merge or Rebase goes back"
 local-changes = "Your local changes would be overwritten: %{files}. Commit or stash them first"
 untracked-files = "Untracked files would be overwritten or removed: %{files}. Move or remove them first"
 unmerged = "There are unresolved conflicts. Resolve them, and finish the merge or the rebase in a terminal first"
@@ -211,3 +258,66 @@ no-repository = "The project is not in a git repository."
 outside = "The file is outside of the git repository."
 unknown-revision = "The repository has no such revision."
 unreadable = "The file cannot be compared: %{reason}"
+
+# The tool window Git (step 8 of stage 3, docs/decisions/0059).
+[tool_windows]
+git = "Git"
+
+[log]
+no-repository = "The project is not in a Git repository"
+failed = "The log could not be read: %{reason}"
+not-found = "The commit %{commit} is not in the log of any branch"
+count = "%{count} commits"
+loading = "%{count} commits, reading…"
+empty = "There are no commits yet"
+list-label = "Commits"
+panel-label = "The selected commit"
+files-label = "The changed files"
+row = "%{subject}, %{author}, %{date}"
+no-selection = "Select a commit to see its changes"
+loading-commit = "Reading the commit…"
+commit-failed = "The commit could not be read: %{reason}"
+author = "%{author} <%{email}>, %{date}"
+committer = "Committed by %{committer}"
+merge = "A merge of %{count} parents: the files are against the first one"
+copy-id = "Copy"
+files = "Files changed: %{count}"
+renamed-from = "from %{path}"
+# The date of a commit in the time zone of the user: in the list, and in the panel of the commit.
+date = "%{year}-%{month}-%{day} %{hour}:%{minute}"
+date-long = "%{year}-%{month}-%{day} %{hour}:%{minute}"
+
+[log.filter]
+branch-all = "Branch: All"
+branch = "Branch: %{name}"
+author-all = "User: All"
+author = "User: %{name}"
+branch-title = "Show the Commits of a Branch"
+branch-placeholder = "Filter branches"
+author-title = "Show the Commits of an Author"
+author-placeholder = "Filter authors"
+all-branches = "All Branches"
+all-authors = "All Authors"
+chosen = "%{name} (shown)"
+
+# What a reader of the screen hears of a changed file.
+[log.change]
+added = "%{name}, added"
+modified = "%{name}, modified"
+deleted = "%{name}, deleted"
+renamed = "%{name}, renamed"
+copied = "%{name}, copied"
+directory = "%{name}, directory"
+
+# The stash (step 8 of stage 3, docs/decisions/0059).
+[stash]
+message-title = "Stash Changes"
+message-placeholder = "A message for the stash, or nothing"
+title = "Stashes"
+filter = "Filter stashes"
+drop-title = "Drop the Stash?"
+apply = "Apply %{stash}"
+pop = "Apply and Drop %{stash}"
+drop = "Drop %{stash}…"
+drop-for-good = "Drop %{stash}: this cannot be undone"
+keep = "Keep it"

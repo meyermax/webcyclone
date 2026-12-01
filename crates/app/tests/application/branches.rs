@@ -17,10 +17,14 @@ use crate::support::{FILE, OTHER_FILE, Profile, Running};
 /// The configuration of the `git` of the test, for the runs of the plugin too.
 static ENVIRONMENT: OnceLock<Vec<(String, String)>> = OnceLock::new();
 
+/// The plugin of the test, for what it does now.
+static PLUGIN: OnceLock<std::sync::Arc<webcyclone_builtin_git::Git>> = OnceLock::new();
+
 fn with_git(registry: &Registry, host: &Host) -> Vec<ApiError> {
     let (plugin, git) = webcyclone_builtin_git::with_handle(host.clone());
     git.queue()
         .set_environment(ENVIRONMENT.get().cloned().unwrap_or_default());
+    let _ = PLUGIN.set(git.clone());
     registry
         .register(plugin, TrustLevel::BuiltIn)
         .err()
@@ -143,4 +147,78 @@ fn git4_a_checkout_keeps_the_edits_of_an_open_document_that_are_not_saved(cx: &m
         !modified && !conflict,
         "a document without edits shows the new text"
     );
+}
+
+/// GIT-4 (found by step 8, docs/plans/stage-3/report-step-8.md): a command that comes while the plugin reads the
+/// statuses runs. It waited for the plugin to have nothing to do with a timer of 20 ms, again and again; the timer
+/// of a test of GPUI runs only when the test moves the clock, so the command waited for ever, and the test above
+/// failed under load, when the statuses were slower than the steps before the checkout. Here a filter of the
+/// repository makes the status take two seconds once the project is trusted, and the checkout comes meanwhile.
+#[gpui_kit::test]
+fn git4_a_command_while_the_plugin_reads_the_statuses_is_not_held(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let profile = Profile::new();
+    let home = tempfile::tempdir().unwrap();
+    let config = home.path().join("gitconfig");
+    std::fs::write(
+        &config,
+        "[user]\n\tname = Tester\n\temail = tester@example.org\n[init]\n\tdefaultBranch = main\n",
+    )
+    .unwrap();
+    let home_path = home.path().to_str().unwrap().to_owned();
+    let _ = ENVIRONMENT.set(vec![
+        ("HOME".into(), home_path.clone()),
+        ("XDG_CONFIG_HOME".into(), home_path),
+        ("GIT_CONFIG_NOSYSTEM".into(), "1".into()),
+        ("GIT_CONFIG_GLOBAL".into(), config.to_str().unwrap().into()),
+    ]);
+    let root = profile.project().to_owned();
+    std::fs::write(profile.settings(), "[editor]\nautosave = false\n").unwrap();
+    std::fs::write(root.join(".gitattributes"), "slow.txt filter=slow\n").unwrap();
+    std::fs::write(root.join("slow.txt"), "slow\n").unwrap();
+    git(&root, &["init", "-q", "-b", "main"]);
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-q", "-m", "first"]);
+    git(&root, &["switch", "-q", "-c", "other"]);
+    std::fs::write(root.join(FILE), "let other;\n").unwrap();
+    git(&root, &["commit", "-q", "-a", "-m", "other"]);
+    git(&root, &["switch", "-q", "main"]);
+    // A program of its own, as `gix` runs a filter without a shell.
+    let filter = home.path().join("slow.sh");
+    std::fs::write(&filter, "#!/bin/sh\nsleep 2\ncat\n").unwrap();
+    let mut permissions = std::fs::metadata(&filter).unwrap().permissions();
+    std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o755);
+    std::fs::set_permissions(&filter, permissions).unwrap();
+    git(
+        &root,
+        &["config", "filter.slow.clean", filter.to_str().unwrap()],
+    );
+    // Changed: the status cleans it through the filter.
+    std::fs::write(root.join("slow.txt"), "slow, changed\n").unwrap();
+
+    let startup = Startup {
+        register_plugins: with_git,
+        ..profile.startup()
+    };
+    let running = profile.start_with(startup, cx);
+    running.wait_for_git("the branch is shown", |running| {
+        let items = running.app.services.status_items.items("en");
+        items
+            .iter()
+            .any(|item| item.id == "git.branch" && item.text == "main")
+    });
+    let plugin = PLUGIN.get().expect("the plugin").clone();
+    // Trusted: the repository is read again, with the programs of its configuration.
+    running.app.trust.set(true);
+    running.wait_for_git("the plugin reads", |_| !plugin.is_idle());
+    running.execute(
+        "git.checkout",
+        vec![Argument::new("branch", "refs/heads/other")],
+    );
+    running.wait_for_git("the branch is checked out", |running| {
+        let items = running.app.services.status_items.items("en");
+        items
+            .iter()
+            .any(|item| item.id == "git.branch" && item.text == "other")
+    });
 }

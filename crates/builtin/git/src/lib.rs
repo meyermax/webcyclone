@@ -54,15 +54,19 @@ use webcyclone_view_api::{MainThreadCommands, NativeViews};
 
 mod actions;
 mod base;
+pub mod blame;
 pub mod branches;
+pub mod conflicts;
 pub mod diff;
 pub mod failure;
+pub mod log;
 mod operations;
 pub mod program;
 pub mod progress;
 pub mod report;
 pub mod repository;
 pub mod run;
+pub mod stash;
 mod status;
 pub mod views;
 mod worker;
@@ -134,6 +138,8 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
         diff_lines: Mutex::default(),
         split: AtomicBool::new(true),
         main_thread,
+        log: log::LogState::new(),
+        log_worker: Worker::new("git.log"),
     });
     let plugin = Plugin {
         manifest: Manifest {
@@ -175,8 +181,8 @@ fn contributions() -> Vec<Contribution> {
     let mut contributions = vec![
         VcsProvider {
             id: PROVIDER.into(),
-            // The column of the annotations is step 8.
-            annotation_command: None,
+            // The commit of an annotation in the log (step 8).
+            annotation_command: Some(log::commands::SHOW_COMMIT.into()),
             diff_command: Some(diff::commands::SHOW_DIFF.into()),
             ignored: NOISE.map(str::to_owned).to_vec(),
         }
@@ -206,6 +212,10 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(actions::contributions());
     // The differences (step 5 of stage 3, docs/decisions/0056).
     contributions.extend(diff::commands::contributions());
+    // The window Git with the log, the stash, the conflicts (step 8 of stage 3, docs/decisions/0059).
+    contributions.extend(log::commands::contributions());
+    contributions.extend(stash::contributions());
+    contributions.extend(conflicts::contributions());
     contributions
 }
 
@@ -228,6 +238,10 @@ pub struct Git {
     split: AtomicBool,
     /// Where the commands of the views go when another thread runs them; none without the views.
     main_thread: Option<MainThreadCommands>,
+    /// What the commands tell the view of the log (step 8).
+    log: Arc<log::LogState>,
+    /// The thread that reads the history for the log: a long reading does not hold the other reads.
+    log_worker: Worker,
 }
 
 /// What the handlers share. The lock is never held across an `await`.
@@ -376,6 +390,11 @@ impl Git {
         self.state().status_took
     }
 
+    /// What the commands tell the view of the log (step 8): for the tests.
+    pub fn log_state(&self) -> &Arc<log::LogState> {
+        &self.log
+    }
+
     /// Whether an operation of the user runs or waits (step 7): for the tests.
     pub fn is_operating(&self) -> bool {
         self.branching.operations.is_busy()
@@ -421,6 +440,8 @@ impl Git {
                 self.state().discovered = true;
                 // The differences read their sides again: another repository, or the first one.
                 self.changes.everything();
+                // And the log (step 8).
+                self.log.repository_changed();
                 self.show_branch().await;
                 // What the repository is now is read in the next round, with what came meanwhile.
                 continue;
@@ -504,6 +525,8 @@ impl Git {
                 return self.state().last_error = Some("reading the state panicked".into());
             }
         };
+        // The references or HEAD changed: the log looks whether it did too (step 8).
+        self.log.repository_changed();
         let commit_changed = {
             let mut state = self.state();
             let before = state.snapshot.replace(snapshot.clone());
@@ -770,15 +793,8 @@ impl VcsHandler for Git {
         _provider: String,
         path: String,
     ) -> BoxFuture<'_, Result<Vec<Annotation>, ApiError>> {
-        Box::pin(async move {
-            Err(ApiError {
-                code: "git.no-annotations".into(),
-                place: format!("plugin git, annotations of {path}"),
-                message: "the annotations of the lines come with step 8 of stage 3".into(),
-                expected: "a build that has the annotations".into(),
-                fix: "use a newer version of the application".into(),
-            })
-        })
+        // Who last changed each line, by `git blame` (step 8).
+        Box::pin(async move { self.blame(&path).await })
     }
 
     fn event(&self, _provider: String, event: VcsEvent) -> BoxFuture<'_, Result<(), ApiError>> {

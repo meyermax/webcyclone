@@ -73,6 +73,9 @@ pub enum Operation {
     /// Update Project: a merge or a rebase of the upstream, as the configuration of the user says.
     Pull,
     Push,
+    /// The stash and the operation that waits after a conflict (step 8, docs/decisions/0059).
+    Stash(crate::stash::StashOperation),
+    Conflict(crate::conflicts::Step),
 }
 
 impl Operation {
@@ -93,6 +96,8 @@ impl Operation {
             Self::Fetch => Message::new("progress.fetch"),
             Self::Pull => Message::new("progress.pull"),
             Self::Push => Message::new("progress.push"),
+            Self::Stash(stash) => stash.message(),
+            Self::Conflict(step) => step.message(),
         }
     }
 
@@ -250,14 +255,14 @@ pub(crate) struct Told {
 }
 
 impl Told {
-    fn new(notification: &'static str) -> Self {
+    pub(crate) fn new(notification: &'static str) -> Self {
         Self {
             notification,
             arguments: Vec::new(),
         }
     }
 
-    fn with(mut self, name: &str, value: impl Into<String>) -> Self {
+    pub(crate) fn with(mut self, name: &str, value: impl Into<String>) -> Self {
         self.arguments.push(MessageArgument {
             name: name.into(),
             value: value.into(),
@@ -326,7 +331,7 @@ impl Git {
     }
 
     /// Runs `git` for the operation; `None` when there is nothing to tell.
-    async fn run_git(
+    pub(crate) async fn run_git(
         &self,
         operation: &Operation,
         access: Access,
@@ -424,6 +429,8 @@ impl Git {
             Operation::Fetch => self.fetch(operation).await,
             Operation::Pull => self.pull(operation, before.as_ref()).await,
             Operation::Push => self.push(operation, current).await,
+            Operation::Stash(stash) => self.stash_operate(operation, stash).await,
+            Operation::Conflict(step) => self.conflict_operate(operation, *step).await,
         }
     }
 
@@ -612,7 +619,7 @@ impl Git {
     }
 
     /// The state of the repository as it is now, without waiting for the task that reads it.
-    async fn read_snapshot_now(&self) -> Option<crate::repository::Snapshot> {
+    pub(crate) async fn read_snapshot_now(&self) -> Option<crate::repository::Snapshot> {
         let opened = self.state().repository.clone()?;
         let read = self
             .read

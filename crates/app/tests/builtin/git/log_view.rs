@@ -1,0 +1,583 @@
+//! The window Git (GIT-6, step 8 of stage 3) without the application (docs/decisions/0052, "how to test a view"):
+//! a source of the test instead of git, a host of views of the test, the view in a window of the test. The test
+//! gives the parts of a reading itself, so it sees what the view does while the rest is not read yet (AR-4).
+
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    rc::Rc,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+
+use gpui_kit::{
+    AnyView, Context, Entity, IntoElement, KeyBinding, Render, TestAppContext, VisualTestContext,
+    Window,
+    base::actions::{
+        Confirm, SelectDown, SelectFirst, SelectLast, SelectLeft, SelectPageDown, SelectPageUp,
+        SelectRight, SelectUp,
+    },
+    px, size,
+    test::TestWindowExt as _,
+};
+use webcyclone_builtin_git::{
+    log::{
+        ChangeKind, ChangedFile, Choice, Commit, Details, Fed, Feed, Filter, Label, LabelKind,
+        LogSource, LogState, ObjectId, Part, Reading, References, Zone, commands::WINDOW,
+        graph::Layout,
+    },
+    views::{LogView, add_log_with, log::Place},
+};
+use webcyclone_core::api::BoxFuture;
+use webcyclone_view_api::{NativeViews, ViewHost, testing::TestViewHost};
+
+fn id(number: u32) -> ObjectId {
+    let mut bytes = [0u8; 20];
+    bytes[..4].copy_from_slice(&number.to_be_bytes());
+    bytes[19] = 1;
+    ObjectId::from_bytes_or_panic(&bytes)
+}
+
+/// A reading of the test: the view's end of it is dropped when the view stops reading.
+struct Given {
+    filter: Filter,
+    feed: Arc<Feed>,
+    stopped: Arc<AtomicBool>,
+}
+
+struct Stops(Arc<AtomicBool>);
+
+impl Drop for Stops {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
+
+/// The source of the test: the readings the view started, the references the test sets, the details of any
+/// commit at once, what the view opened and chose.
+struct Fake {
+    state: Arc<LogState>,
+    readings: Mutex<Vec<Given>>,
+    refs: Mutex<Arc<References>>,
+    opened: Mutex<Vec<String>>,
+    chosen: Mutex<Vec<Choice>>,
+}
+
+impl Fake {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            state: LogState::new(),
+            readings: Mutex::default(),
+            refs: Mutex::default(),
+            opened: Mutex::default(),
+            chosen: Mutex::default(),
+        })
+    }
+
+    fn readings(&self) -> usize {
+        self.readings.lock().unwrap().len()
+    }
+
+    /// The feed of the reading the view started last.
+    fn feed(&self) -> Arc<Feed> {
+        self.readings.lock().unwrap().last().unwrap().feed.clone()
+    }
+
+    fn give(&self, fed: Fed) {
+        self.feed().send(fed);
+    }
+}
+
+impl LogSource for Fake {
+    fn read(&self, filter: &Filter) -> Reading {
+        let feed = Arc::new(Feed::default());
+        let stopped = Arc::new(AtomicBool::new(false));
+        self.readings.lock().unwrap().push(Given {
+            filter: filter.clone(),
+            feed: feed.clone(),
+            stopped: stopped.clone(),
+        });
+        Reading::new(feed, Box::new(Stops(stopped)))
+    }
+
+    fn refs(&self) -> BoxFuture<'static, Option<Arc<References>>> {
+        let refs = self.refs.lock().unwrap().clone();
+        Box::pin(async move { Some(refs) })
+    }
+
+    fn details(&self, commit: ObjectId) -> BoxFuture<'static, Result<Details, String>> {
+        let file = |kind, path: &str, old_path: Option<&str>| ChangedFile {
+            kind,
+            path: path.into(),
+            old_path: old_path.map(str::to_owned),
+        };
+        Box::pin(async move {
+            Ok(Details {
+                id: commit,
+                parents: Vec::new(),
+                author: "Анна".into(),
+                email: "anna@example.org".into(),
+                time: 1_700_000_000,
+                committer: None,
+                message: format!("Message of {}\n\nMore", commit.to_hex_with_len(6)),
+                files: vec![
+                    file(ChangeKind::Modified, "src/a.ts", None),
+                    file(ChangeKind::Added, "src/views/b.ts", None),
+                    file(ChangeKind::Renamed, "c.ts", Some("old/c.ts")),
+                ],
+            })
+        })
+    }
+
+    fn state(&self) -> &Arc<LogState> {
+        &self.state
+    }
+
+    fn open_diff(&self, commit: ObjectId, file: &ChangedFile) {
+        let opened = format!("{} {}", commit.to_hex_with_len(6), file.path);
+        self.opened.lock().unwrap().push(opened);
+    }
+
+    fn choose(&self, what: Choice) {
+        self.chosen.lock().unwrap().push(what);
+    }
+}
+
+/// The references of the test: `main` on the first commit.
+fn refs(first: u32) -> Arc<References> {
+    let mut labels = HashMap::new();
+    labels.insert(
+        id(first),
+        vec![Label {
+            kind: LabelKind::Current,
+            name: "main".into(),
+        }],
+    );
+    Arc::new(References {
+        labels,
+        names: vec![("refs/heads/main".into(), id(first))],
+        head: Some(id(first)),
+    })
+}
+
+/// Commits `from..to` of a linear history by parts of `size`, with their graph; commit `n` is `id(n)`, its
+/// parent `id(n + 1)`.
+fn parts(from: u32, to: u32, size: usize) -> Vec<Part> {
+    let mut layout = Layout::default();
+    let mut parts = Vec::new();
+    let mut commits = Vec::new();
+    for number in from..to {
+        let parents: Vec<u32> = if number + 1 < to {
+            vec![number + 1]
+        } else {
+            vec![]
+        };
+        layout.push(number, &parents);
+        commits.push(Commit {
+            id: id(number),
+            subject: format!("commit {number}").into(),
+            author: 0,
+            time: 1_700_000_000 + i64::from(number),
+        });
+        if commits.len() == size || number + 1 == to {
+            let authors = match parts.is_empty() {
+                true => vec!["Анна".to_owned()],
+                false => Vec::new(),
+            };
+            parts.push(Part {
+                commits: std::mem::take(&mut commits),
+                graph: Some(layout.take()),
+                authors,
+            });
+        }
+    }
+    parts
+}
+
+fn start(source: &Fake, first: u32) {
+    source.give(Fed::Start {
+        refs: refs(first),
+        tips: vec![id(first)],
+        zone: Zone::UTC,
+    });
+}
+
+struct Holder(AnyView);
+
+impl Render for Holder {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        self.0.clone()
+    }
+}
+
+fn host() -> Rc<TestViewHost> {
+    let mut table = String::new();
+    let mut texts = Vec::new();
+    for line in include_str!("../../../../builtin/git/locales/en.toml").lines() {
+        if let Some(name) = line
+            .strip_prefix('[')
+            .and_then(|line| line.strip_suffix(']'))
+        {
+            table = name.to_owned();
+        } else if let Some((name, text)) = line.split_once(" = \"") {
+            let text = text.strip_suffix('"').unwrap_or(text).replace("\\\"", "\"");
+            texts.push((format!("{table}.{name}"), text));
+        }
+    }
+    let texts: Vec<(&str, &str)> = texts
+        .iter()
+        .map(|(key, text)| (key.as_str(), text.as_str()))
+        .collect();
+    TestViewHost::new(&texts)
+}
+
+/// The window Git in a window of the test, with the keys of the lists the core binds for tool windows.
+fn open(source: Arc<Fake>, cx: &mut TestAppContext) -> (Entity<LogView>, &mut VisualTestContext) {
+    cx.update(gpui_kit::init);
+    cx.update(|cx| {
+        cx.bind_keys([
+            KeyBinding::new("up", SelectUp, None),
+            KeyBinding::new("down", SelectDown, None),
+            KeyBinding::new("left", SelectLeft, None),
+            KeyBinding::new("right", SelectRight, None),
+            KeyBinding::new("enter", Confirm { secondary: false }, None),
+            KeyBinding::new("pageup", SelectPageUp, None),
+            KeyBinding::new("pagedown", SelectPageDown, None),
+            KeyBinding::new("home", SelectFirst, None),
+            KeyBinding::new("end", SelectLast, None),
+        ]);
+    });
+    let mut views = NativeViews::new();
+    add_log_with(&mut views, source);
+    let factory = views.factory(WINDOW).unwrap().clone();
+    let made = Rc::new(RefCell::new(None));
+    let keep = made.clone();
+    let host: Rc<dyn ViewHost> = host();
+    let (_, window) = cx.add_window_view(|window, cx| {
+        let view = factory("", &host, window, cx);
+        let shown = view.view().clone();
+        window.focus(view.focus_handle(), cx);
+        *keep.borrow_mut() = Some(view);
+        Holder(shown)
+    });
+    window.simulate_resize(size(px(1200.), px(500.)));
+    let view = made.borrow_mut().take().unwrap();
+    let entity: Entity<LogView> = view.view().clone().downcast().unwrap();
+    window.run_until_parked();
+    (entity, window)
+}
+
+fn frame(window: &mut VisualTestContext) {
+    window.update(|window, cx| window.render_frame(cx));
+    window.run_until_parked();
+}
+
+fn read<R>(
+    view: &Entity<LogView>,
+    window: &mut VisualTestContext,
+    read: impl FnOnce(&LogView) -> R,
+) -> R {
+    window.update(|_, cx| read(view.read(cx)))
+}
+
+fn press(window: &mut VisualTestContext, keys: &str) {
+    for key in keys.split(' ') {
+        window.update(|window, cx| window.press(key, cx));
+        window.run_until_parked();
+    }
+}
+
+/// AR-4, GIT-6: the window is there at once and draws frames while nothing is read; the first part shows with
+/// the first row selected and its commit in the panel while the rest is read; the status says how far it is.
+#[gpui_kit::test]
+fn ar4_git6_the_first_rows_show_while_the_rest_is_read(cx: &mut TestAppContext) {
+    let source = Fake::new();
+    let (view, window) = open(source.clone(), cx);
+    assert_eq!(source.readings(), 1, "reading at once");
+    for _ in 0..3 {
+        frame(window);
+    }
+    assert_eq!(
+        read(&view, window, |view| (view.len(), view.is_reading())),
+        (0, true)
+    );
+    let mut given = parts(0, 2_100, 100).into_iter();
+    start(&source, 0);
+    source.give(Fed::Part(given.next().unwrap()));
+    window.run_until_parked();
+    frame(window);
+    read(&view, window, |view| {
+        assert_eq!(view.len(), 100);
+        assert_eq!(view.selected(), Some(0));
+        assert_eq!(view.status(), "100 commits, reading…");
+        assert_eq!(view.row_text(0), "* [main] commit 0 — Анна");
+        assert!(
+            view.panel_text().contains("Message of"),
+            "{}",
+            view.panel_text()
+        );
+        assert!(
+            view.panel_text().contains("    A b.ts"),
+            "{}",
+            view.panel_text()
+        );
+    });
+    for part in given {
+        source.give(Fed::Part(part));
+    }
+    source.give(Fed::Done {
+        took: std::time::Duration::from_millis(1),
+    });
+    source.feed().close();
+    window.run_until_parked();
+    frame(window);
+    read(&view, window, |view| {
+        assert_eq!(view.len(), 2_100);
+        assert_eq!(view.status(), "2100 commits");
+        assert!(view.is_done() && !view.is_reading());
+    });
+}
+
+/// GIT-6: the keys move in the log and in the files of the commit: the arrows, Page Down, End, Home; Enter and
+/// Right go to the files, Enter on a file opens its difference against the first parent, Left goes back.
+#[gpui_kit::test]
+fn git6_the_keys_move_in_the_log_and_in_the_files(cx: &mut TestAppContext) {
+    let source = Fake::new();
+    let (view, window) = open(source.clone(), cx);
+    start(&source, 0);
+    for part in parts(0, 500, 500) {
+        source.give(Fed::Part(part));
+    }
+    source.give(Fed::Done {
+        took: std::time::Duration::ZERO,
+    });
+    source.feed().close();
+    window.run_until_parked();
+    frame(window);
+    press(window, "down down down");
+    assert_eq!(read(&view, window, LogView::selected), Some(3));
+    press(window, "up");
+    assert_eq!(read(&view, window, LogView::selected), Some(2));
+    press(window, "pagedown");
+    let paged = read(&view, window, LogView::selected).unwrap();
+    assert!(paged > 10, "a page down: {paged}");
+    press(window, "end");
+    assert_eq!(read(&view, window, LogView::selected), Some(499));
+    press(window, "home");
+    assert_eq!(read(&view, window, LogView::selected), Some(0));
+    frame(window);
+    press(window, "enter");
+    let place = window.update(|window, cx| view.read(cx).place(window));
+    assert_eq!(place, Some(Place::Files));
+    // The files are a tree: `c.ts`, then `src` with `a.ts` and `views/b.ts`; Enter opens the selected one.
+    press(window, "down");
+    press(window, "enter");
+    assert_eq!(
+        *source.opened.lock().unwrap(),
+        [format!("{} src/a.ts", id(0).to_hex_with_len(6))]
+    );
+    press(window, "left");
+    let place = window.update(|window, cx| view.read(cx).place(window));
+    assert_eq!(place, Some(Place::Log));
+    press(window, "right");
+    let place = window.update(|window, cx| view.read(cx).place(window));
+    assert_eq!(place, Some(Place::Files));
+}
+
+/// GIT-6, AR-4: when the references move, the log is read again into the side; the shown rows stay until the
+/// new reading has the selected commit and the one at the top, then the selection and the place are the same
+/// commits; the older reading is stopped. A label that moves without a new commit is taken without a reading.
+#[gpui_kit::test]
+fn git6_a_new_reading_keeps_the_place_and_the_selection(cx: &mut TestAppContext) {
+    let source = Fake::new();
+    *source.refs.lock().unwrap() = refs(1);
+    let (view, window) = open(source.clone(), cx);
+    start(&source, 1);
+    for part in parts(1, 3_001, 2_000) {
+        source.give(Fed::Part(part));
+    }
+    source.give(Fed::Done {
+        took: std::time::Duration::ZERO,
+    });
+    source.feed().close();
+    window.run_until_parked();
+    frame(window);
+    window.update(|_, cx| view.update(cx, |view, cx| view.move_by(1_200, cx)));
+    frame(window);
+    let selected = read(&view, window, LogView::selected_commit).unwrap();
+    assert_eq!(selected, id(1_201));
+
+    // A label only: no reading.
+    let mut moved = (*refs(1)).clone();
+    moved.labels.entry(id(5)).or_default().push(Label {
+        kind: LabelKind::Local,
+        name: "topic".into(),
+    });
+    *source.refs.lock().unwrap() = Arc::new(moved);
+    source.state.repository_changed();
+    window.run_until_parked();
+    assert_eq!(source.readings(), 1);
+    assert_eq!(
+        read(&view, window, |view| view.row_text(4)),
+        "* [topic] commit 5 — Анна"
+    );
+
+    // A new commit on top.
+    *source.refs.lock().unwrap() = refs(0);
+    source.state.repository_changed();
+    window.run_until_parked();
+    assert_eq!(source.readings(), 2, "read again");
+    start(&source, 0);
+    let mut given = parts(0, 3_001, 100).into_iter();
+    source.give(Fed::Part(given.next().unwrap()));
+    window.run_until_parked();
+    frame(window);
+    read(&view, window, |view| {
+        assert_eq!(
+            view.len(),
+            3_000,
+            "the old rows until the new ones have the place"
+        );
+        assert_eq!(view.selected_commit(), Some(selected));
+    });
+    for part in given.by_ref().take(12) {
+        source.give(Fed::Part(part));
+    }
+    window.run_until_parked();
+    frame(window);
+    read(&view, window, |view| {
+        assert!(view.len() > 1_201 && view.len() < 3_001, "{}", view.len());
+        assert_eq!(view.selected_commit(), Some(selected));
+        assert_eq!(view.selected(), Some(1_201));
+        assert!(!view.is_done());
+    });
+    // Another change while it reads: the reading is stopped, a newer one starts.
+    source.state.reload();
+    window.run_until_parked();
+    assert_eq!(source.readings(), 3);
+    assert!(
+        source.readings.lock().unwrap()[1]
+            .stopped
+            .load(Ordering::SeqCst),
+        "stopped"
+    );
+    assert!(
+        !source.readings.lock().unwrap()[2]
+            .stopped
+            .load(Ordering::SeqCst)
+    );
+}
+
+/// GIT-6: the filters come from the commands of the lists: another branch is read with its filter and shown from
+/// its first row; the commits of an author are a flat list; the buttons show the lists of the core.
+#[gpui_kit::test]
+fn git6_the_filters_come_from_the_commands(cx: &mut TestAppContext) {
+    let source = Fake::new();
+    let (view, window) = open(source.clone(), cx);
+    start(&source, 0);
+    for part in parts(0, 50, 50) {
+        source.give(Fed::Part(part));
+    }
+    window.run_until_parked();
+    source.state.set_branch(Some("refs/heads/topic".into()));
+    window.run_until_parked();
+    {
+        let readings = source.readings.lock().unwrap();
+        assert_eq!(readings.len(), 2);
+        assert_eq!(
+            readings[1].filter.branch.as_deref(),
+            Some("refs/heads/topic")
+        );
+        assert!(readings[0].stopped.load(Ordering::SeqCst));
+    }
+    frame(window);
+    assert_eq!(read(&view, window, LogView::len), 0, "another list");
+    source.state.set_author(Some("Анна".into()));
+    window.run_until_parked();
+    start(&source, 0);
+    let mut flat = parts(10, 20, 10).remove(0);
+    flat.graph = None;
+    source.give(Fed::Part(flat));
+    window.run_until_parked();
+    frame(window);
+    read(&view, window, |view| {
+        assert_eq!(view.filter().author.as_deref(), Some("Анна"));
+        assert_eq!(view.row_text(0), "commit 10 — Анна", "no graph");
+        assert_eq!(view.selected(), Some(0));
+    });
+    window.update(|window, cx| {
+        window.click("log-branch", cx);
+        window.click("log-author", cx);
+    });
+    window.run_until_parked();
+    assert_eq!(
+        *source.chosen.lock().unwrap(),
+        [Choice::Branch, Choice::Author]
+    );
+}
+
+/// GIT-6: an annotation of the editor asks for a commit that is not read yet: it is selected when it comes; one
+/// that the filter does not have makes the log show every branch.
+#[gpui_kit::test]
+fn git6_an_annotation_selects_its_commit_once_it_is_read(cx: &mut TestAppContext) {
+    let source = Fake::new();
+    let (view, window) = open(source.clone(), cx);
+    start(&source, 0);
+    let mut given = parts(0, 3_000, 1_000).into_iter();
+    source.give(Fed::Part(given.next().unwrap()));
+    window.run_until_parked();
+    source.state.select(id(2_500).to_string());
+    window.run_until_parked();
+    assert_eq!(read(&view, window, LogView::selected), Some(0));
+    for part in given {
+        source.give(Fed::Part(part));
+    }
+    window.run_until_parked();
+    assert_eq!(
+        read(&view, window, LogView::selected_commit),
+        Some(id(2_500))
+    );
+
+    // Not in the commits of the branch shown: every branch is read.
+    source.state.set_branch(Some("refs/heads/topic".into()));
+    window.run_until_parked();
+    start(&source, 0);
+    for part in parts(0, 10, 10) {
+        source.give(Fed::Part(part));
+    }
+    source.give(Fed::Done {
+        took: std::time::Duration::ZERO,
+    });
+    window.run_until_parked();
+    source.state.select(id(2_000).to_string());
+    window.run_until_parked();
+    assert_eq!(source.state.filter(), Filter::default(), "every branch");
+    start(&source, 0);
+    for part in parts(0, 3_000, 3_000) {
+        source.give(Fed::Part(part));
+    }
+    window.run_until_parked();
+    assert_eq!(
+        read(&view, window, LogView::selected_commit),
+        Some(id(2_000))
+    );
+}
+
+/// GIT-6: the id of the commit is copied by its button.
+#[gpui_kit::test]
+fn git6_the_id_of_the_commit_is_copied(cx: &mut TestAppContext) {
+    let source = Fake::new();
+    let (_, window) = open(source.clone(), cx);
+    start(&source, 7);
+    for part in parts(7, 9, 2) {
+        source.give(Fed::Part(part));
+    }
+    window.run_until_parked();
+    frame(window);
+    window.update(|window, cx| window.click("copy-id", cx));
+    window.run_until_parked();
+    let copied = window.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()));
+    assert_eq!(copied, Some(id(7).to_string()));
+}

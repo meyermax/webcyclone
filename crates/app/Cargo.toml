@@ -38,6 +38,13 @@ harness = false
 name = "diff_view"
 required-features = ["builtin-git"]
 
+# The measures and the pictures of the window Git in a real window (docs/decisions/0059): a build without the
+# plugin git has none.
+[[example]]
+name = "git_log"
+path = "examples/git_log/main.rs"
+required-features = ["builtin-git"]
+
 # The measures and the pictures of the terminal in a real window (docs/decisions/0055): with the terminal only.
 [[example]]
 name = "terminal"
