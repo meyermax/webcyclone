@@ -396,7 +396,41 @@ impl EditorTabs {
             } => {
                 let _ = answer.try_send(self.edit(edits, on_disk, window, cx));
             }
+            EditorRequest::Save { names, answer } => self.save_for(names, answer, window, cx),
         }
+    }
+
+    /// Saves the documents of `documents.save` as Save does, formatted first when the user wants it, and
+    /// answers when all of them are written or why one is not (step 6 of stage 3: a commit reads the files).
+    fn save_for(
+        &mut self,
+        names: Vec<String>,
+        answer: async_channel::Sender<Result<(), webcyclone_core::api::errors::ApiError>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let savings: Vec<_> = names
+            .into_iter()
+            .filter_map(|name| {
+                let document = self.by_name.get(&name)?;
+                Some((name, crate::language::save(document, window, cx)))
+            })
+            .collect();
+        cx.spawn(async move |_, _| {
+            let mut answered = Ok(());
+            for (name, saving) in savings {
+                let why = match saving.await {
+                    Ok(()) => continue,
+                    Err(NotSaved::Unseen) => "the file changed on the disk meanwhile".to_owned(),
+                    Err(NotSaved::Refused(why)) => why,
+                };
+                if answered.is_ok() {
+                    answered = Err(webcyclone_core::documents::not_saved(&name, &why));
+                }
+            }
+            let _ = answer.try_send(answered);
+        })
+        .detach();
     }
 
     /// The commands of the editor in its window, with the documents of its project (UI-8).

@@ -1169,7 +1169,16 @@ impl Running {
             vcs: self.vcs(),
             differences: self.differences(),
             terminal: self.terminal(),
+            commit: self.commit_window(),
         }
+    }
+
+    /// What the window Commit shows, while it is shown (GIT-2).
+    pub fn commit_window(&self) -> Option<String> {
+        #[cfg(feature = "builtin-git")]
+        return crate::commit::summary(self);
+        #[cfg(not(feature = "builtin-git"))]
+        None
     }
 
     /// What the strip of the margin of the editor in front shows of version control.
@@ -1300,6 +1309,8 @@ pub struct State {
     differences: Vec<String>,
     /// The tabs of the terminal and the screen of the active one, while its window is shown.
     terminal: Option<String>,
+    /// What the window Commit shows, while it is shown (GIT-2).
+    commit: Option<String>,
 }
 
 // A plugin of the test.

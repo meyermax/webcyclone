@@ -27,6 +27,7 @@
 | `Host` получил шесть служб: `native_views`, `vcs`, `pick_lists`, `dialogs`, `terminals`, `system` | Плагину ничего. Тест собирает `Host` через `core::testing::TestHost` или ставит `core::NotConnected` |
 | Ключ контекста `view`; у `tool-window-content` значение `native` | Плагину ничего; привязка с условием по ним — новая возможность |
 | Окно `tool-window-handler` для окна `native` не нужно; `refresh` и `select` такого окна — `tool-windows.wrong-content` | Плагину с одними нативными окнами обработчик окон не нужен |
+| `documents`: функция `save` (2026-12-01, шаг 6 этапа 3, до выпуска 0.3.0) | Плагину ничего. Реализация службы добавляет функцию |
 
 ### Добавлено
 
@@ -43,6 +44,7 @@
 - Правило для встроенного плагина: блокирующая работа — на своих потоках, ожидание — у `await` (`world.wit`, `GUIDE.md`, «Блокирующая работа»).
 - Коды ошибок: `contribution.only-one`, `tool-windows.invalid-key-context`, `vcs.invalid-provider`, `dialogs.invalid-prompt`, `terminals.no-provider`, `terminals.untrusted`, `processes.not-a-terminal`, `system.unsupported-url`, `system.cannot-open`.
 - Код ошибки `terminals.unknown-run` (шаг 9, без правки WIT): номер запуска, которого служба не давала, или `terminals.ended` от чужого поставщика.
+- **Сохранить документы** (`documents.save`, шаг 6, окно Commit, `docs/decisions/0058`): открытые документы названных файлов с несохранёнными правками сохраняются, как Save (с форматированием, если пользователь его включил), и вызов возвращается, когда они записаны, — `git commit` читает то, что человек видит. Неоткрытый файл и документ без правок — ничего; незаписанный документ — новый код `documents.not-saved` с его путём, остальные записываются. Не «сохранить всё перед любой операцией» (вопрос 17 `0050` открыт).
 
 ## 0.2.0 — 2026-11-25
 

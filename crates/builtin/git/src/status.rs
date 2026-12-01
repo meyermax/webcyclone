@@ -1,6 +1,7 @@
 //! The statuses of the files of the project for the core (GIT-1): what `gix status` says, in the seven
 //! states of `vcs.file-state`. Runs on the thread `git.status`; a newer status stops an older one
-//! (`crate::Git::want_statuses`).
+//! (`crate::Git::want_statuses`). The same walk gives the window Commit its changes (GIT-2, step 6):
+//! what a commit of each file would do against HEAD, with the name a rename came from.
 
 use std::{
     collections::BTreeMap,
@@ -19,7 +20,10 @@ use gix::{
 };
 use webcyclone_plugin_api::vcs::{FileState, FileStatus};
 
-use crate::repository::{Location, Read, ReadError, Reading};
+use crate::{
+    commit::{Change as Changed, Kind},
+    repository::{Location, Read, ReadError, Reading},
+};
 
 /// How many threads of its own the status of `gix` takes for the files that changed on the disk, besides the
 /// walk of the directories and the comparison of HEAD and the index: the default of `gix` on macOS, on every
@@ -35,6 +39,8 @@ struct Columns {
     conflict: bool,
     untracked: bool,
     ignored: bool,
+    /// A directory of the walk, collapsed: all that is in it has the status.
+    directory: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,15 +79,49 @@ impl Columns {
     }
 }
 
+/// What one status walk found: for the core and for the window Commit.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Statuses {
+    pub(crate) files: Vec<FileStatus>,
+    pub(crate) changes: Vec<Changed>,
+}
+
+impl Columns {
+    /// What a commit of the file would do against HEAD (step 6); `None` for nothing, such as an ignored file
+    /// or one added to the index and deleted from the disk again.
+    fn kind(self, renamed_from: Option<&String>) -> Option<Kind> {
+        if self.conflict {
+            return Some(Kind::Conflicted);
+        }
+        match (self.index, self.worktree) {
+            // In the index only: HEAD has it not, nor does the disk.
+            (Some(Staged::Added), Some(Unstaged::Deleted)) => None,
+            (_, Some(Unstaged::Deleted)) => Some(Kind::Deleted),
+            // `git rm --cached`: there on the disk and untracked again.
+            (Some(Staged::Deleted), _) if self.untracked => Some(Kind::Untracked),
+            (Some(Staged::Deleted), _) => Some(Kind::Deleted),
+            (Some(Staged::Renamed), _) => match renamed_from {
+                Some(from) => Some(Kind::Renamed { from: from.clone() }),
+                None => Some(Kind::Added),
+            },
+            (Some(Staged::Added), _) | (None, Some(Unstaged::Added)) => Some(Kind::Added),
+            (Some(Staged::Modified), _) | (_, Some(Unstaged::Modified)) => Some(Kind::Modified),
+            (None, None) if self.untracked => Some(Kind::Untracked),
+            (None, None) => None,
+        }
+    }
+}
+
 /// The statuses of the files of the project, sorted by path; `None` when `stop` was set meanwhile: `gix` gives
 /// what it had by then without an error, which is not every file (`docs/plans/stage-3/report-step-1-git.md`).
 pub(crate) fn statuses(
     opened: &crate::repository::Opened,
     stop: &Arc<AtomicBool>,
-) -> Read<Option<Vec<FileStatus>>> {
+) -> Read<Option<Statuses>> {
     let repository = opened.repository.to_thread_local();
     let location = &opened.location;
     let mut columns: BTreeMap<String, Columns> = BTreeMap::new();
+    let mut renames: BTreeMap<String, String> = BTreeMap::new();
     let submodules = match opened.reading {
         Reading::Everything => gix::status::Submodule::AsConfigured { check_dirty: true },
         // The status of a submodule runs the filters of its own configuration: only its commit then.
@@ -116,15 +156,47 @@ pub(crate) fn statuses(
             Err(_) if stop.load(Ordering::SeqCst) => return Ok(None),
             Err(error) => return Err(ReadError::of(error)),
         };
-        take(&mut columns, item);
+        take(&mut columns, &mut renames, item);
     }
     if stop.load(Ordering::SeqCst) {
         return Ok(None);
     }
-    Ok(Some(in_project(location, columns)))
+    let changes = changes(location, &columns, &renames);
+    Ok(Some(Statuses {
+        files: in_project(location, columns),
+        changes,
+    }))
 }
 
-fn take(columns: &mut BTreeMap<String, Columns>, item: gix::status::Item) {
+/// The changes of the files of the project for the window Commit, by path.
+fn changes(
+    location: &Location,
+    columns: &BTreeMap<String, Columns>,
+    renames: &BTreeMap<String, String>,
+) -> Vec<Changed> {
+    let changes = columns.iter().filter_map(|(path, columns)| {
+        let kind = columns.kind(renames.get(path))?;
+        // A collapsed directory of untracked files ends with `/`: the commit adds all that is in it.
+        let bare = path.strip_suffix('/').unwrap_or(path);
+        let in_project = location.in_project(bare)?;
+        let (path, in_project) = match columns.directory || path.ends_with('/') {
+            true => (format!("{bare}/"), format!("{in_project}/")),
+            false => (path.clone(), in_project),
+        };
+        Some(Changed {
+            path,
+            in_project,
+            kind,
+        })
+    });
+    changes.collect()
+}
+
+fn take(
+    columns: &mut BTreeMap<String, Columns>,
+    renames: &mut BTreeMap<String, String>,
+    item: gix::status::Item,
+) {
     use gix::diff::index::ChangeRef;
 
     match item {
@@ -144,9 +216,18 @@ fn take(columns: &mut BTreeMap<String, Columns>, item: gix::status::Item) {
                     file.index = Some(Staged::Modified);
                 }
             }
-            ChangeRef::Rewrite { location, copy, .. } => {
+            ChangeRef::Rewrite {
+                location,
+                source_location,
+                copy,
+                ..
+            } => {
                 if let Some(file) = slot(columns, location.as_ref()) {
                     file.index = Some(if copy { Staged::Added } else { Staged::Renamed });
+                }
+                if !copy && let Ok(from) = source_location.as_ref().to_str() {
+                    let to = location.as_ref().to_str().unwrap_or_default();
+                    renames.insert(to.to_owned(), from.to_owned());
                 }
             }
         },
@@ -178,6 +259,7 @@ fn take(columns: &mut BTreeMap<String, Columns>, item: gix::status::Item) {
                 let Some(file) = slot(columns, entry.rela_path.as_ref()) else {
                     return;
                 };
+                file.directory |= entry.disk_kind == Some(gix::dir::entry::Kind::Directory);
                 match entry.status {
                     gix::dir::entry::Status::Untracked => file.untracked = true,
                     gix::dir::entry::Status::Ignored(_) => file.ignored = true,

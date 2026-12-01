@@ -530,6 +530,8 @@ pub fn wait_for_the_differences(running: &Running) {
         let items = running.app.services.status_items.items("en");
         let operation = items.iter().any(|item| item.id == "git.operation");
         operation
+            // The window Commit reads the changes (step 6).
+            || crate::commit::is_loading(running)
             || running.update(|window, cx| {
                 let tabs = webcyclone_ui::native_views::tabs(window, cx).into_iter();
                 let mut views = tabs.filter_map(|tab| {

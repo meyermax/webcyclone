@@ -73,6 +73,18 @@ pub enum Reason {
     CannotStart,
     /// More output than the plugin keeps.
     TooMuchOutput,
+    // The refusals of a commit of the window Commit (step 6 of stage 3, docs/decisions/0058).
+    /// `user.name` or `user.email` is not set: git would not say who made the commit.
+    NoIdentity,
+    /// Nothing is chosen for the commit.
+    NothingChosen,
+    /// These files still have the markers of a conflict.
+    Unresolved { files: Vec<String> },
+    /// The chosen groups of these files cannot be committed alone: in git the file is not what the editor
+    /// shows, by its line breaks or its filters.
+    PartialNotPossible { files: Vec<String> },
+    /// A document of a chosen file could not be saved before the commit.
+    NotSaved,
     /// Anything else: the text says what.
     Other,
 }
@@ -117,6 +129,11 @@ impl Reason {
             Self::Cancelled => "failures.cancelled",
             Self::CannotStart => "failures.cannot-start",
             Self::TooMuchOutput => "failures.too-much-output",
+            Self::NoIdentity => "failures.no-identity",
+            Self::NothingChosen => "failures.nothing-chosen",
+            Self::Unresolved { .. } => "failures.unresolved",
+            Self::PartialNotPossible { .. } => "failures.partial-not-possible",
+            Self::NotSaved => "failures.not-saved",
             Self::Other => "failures.other",
         }
     }
@@ -124,7 +141,7 @@ impl Reason {
 
 /// The keys of [`Reason::key`], for the tests of the resources.
 #[cfg(test)]
-pub(crate) const ALL_KEYS: [&str; 27] = [
+pub(crate) const ALL_KEYS: [&str; 32] = [
     "failures.no-git",
     "failures.too-old",
     "failures.untrusted",
@@ -151,6 +168,11 @@ pub(crate) const ALL_KEYS: [&str; 27] = [
     "failures.cancelled",
     "failures.cannot-start",
     "failures.too-much-output",
+    "failures.no-identity",
+    "failures.nothing-chosen",
+    "failures.unresolved",
+    "failures.partial-not-possible",
+    "failures.not-saved",
     "failures.other",
 ];
 
@@ -172,6 +194,8 @@ impl Failure {
             Reason::Conflict { files: conflicted } => vec![files(conflicted)],
             Reason::LocalChanges { files: changed } => vec![files(changed)],
             Reason::UntrackedFiles { files: untracked } => vec![files(untracked)],
+            Reason::Unresolved { files: unresolved } => vec![files(unresolved)],
+            Reason::PartialNotPossible { files: whole } => vec![files(whole)],
             Reason::NotFullyMerged { branch } => vec![argument("branch", branch.clone())],
             Reason::BranchInWorktree { branch, worktree } => vec![
                 argument("branch", branch.clone()),
@@ -286,6 +310,16 @@ fn reason(subcommand: &str, stdout: &str, stderr: &str) -> Reason {
     }
     if has("Aborting commit due to empty commit message") {
         return Reason::EmptyMessage;
+    }
+    // A commit of a user who did not say who they are (step 6).
+    if has("Author identity unknown")
+        || has("Committer identity unknown")
+        || has("unable to auto-detect email address")
+        || has("empty ident name")
+        || has("no email was given and auto-detection is disabled")
+        || has("no name was given and auto-detection is disabled")
+    {
+        return Reason::NoIdentity;
     }
     if both().any(|line| {
         line.starts_with("nothing to commit")
