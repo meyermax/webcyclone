@@ -4,9 +4,9 @@
 #   scripts/install-macos.sh              into /Applications
 #   scripts/install-macos.sh DIRECTORY    into another directory, e.g. ~/Applications
 #
-# It is a local build, not a distribution: the bundle is signed ad hoc, is not notarized and has no icon
-# of its own. Do not hand the bundle to other people before the license texts of the dependencies and
-# the NOTICE travel with it (docs/decisions/0018).
+# It is a local build, not a distribution: the bundle is signed ad hoc and is not notarized. Its icon is made
+# of crates/app/assets/app-icon.png. Do not hand the bundle to other people before the license texts of the
+# dependencies and the NOTICE travel with it (docs/decisions/0018).
 #
 # The executable of the bundle is the binary itself (UI-8, docs/decisions/0040). Started from Finder or the
 # Dock without a directory, it shows the window without a project, with Open Project… and Recent Projects.
@@ -48,6 +48,18 @@ mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
 cp "$binary" "$bundle/Contents/MacOS/webcyclone-bin"
 chmod 755 "$bundle/Contents/MacOS/webcyclone-bin"
 
+# The icon: every size macOS asks for, made of the one picture of 1024 (crates/app/assets/README.md).
+iconset=$staging/WebCyclone.iconset
+mkdir "$iconset"
+for size in 16 32 128 256 512; do
+    /usr/bin/sips -z "$size" "$size" crates/app/assets/app-icon.png \
+        --out "$iconset/icon_${size}x${size}.png" >/dev/null
+    double=$((size * 2))
+    /usr/bin/sips -z "$double" "$double" crates/app/assets/app-icon.png \
+        --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+done
+/usr/bin/iconutil --convert icns --output "$bundle/Contents/Resources/WebCyclone.icns" "$iconset"
+
 cat >"$bundle/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -61,6 +73,8 @@ cat >"$bundle/Contents/Info.plist" <<PLIST
     <string>$identifier</string>
     <key>CFBundleExecutable</key>
     <string>webcyclone-bin</string>
+    <key>CFBundleIconFile</key>
+    <string>WebCyclone</string>
     <key>CFBundleDocumentTypes</key>
     <array>
         <dict>
