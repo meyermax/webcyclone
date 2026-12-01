@@ -14,8 +14,10 @@ use gpui_kit::{
         SelectRight, SelectUp,
     },
     component::{
-        ActiveTheme as _, Icon, IconName, Sizable as _,
+        ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _,
+        button::{Button, ButtonVariants as _},
         dock::{BasePanel, Panel, PanelEvent},
+        h_flex,
         scroll::ScrollableElement as _,
     },
     div,
@@ -24,11 +26,13 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 use webcyclone_core::{
-    Call, Calls, Entry, ErrorCode,
+    Call, Calls, CommandCatalog, ContextKeys, Entry, ErrorCode,
     api::{
+        commands::Command,
         errors::ApiError,
         tool_windows::{ContentKind, NativeContent, ToolWindow, ToolWindowEvent},
     },
+    takes_element,
 };
 use webcyclone_view_api::NativeView;
 
@@ -38,7 +42,7 @@ use super::{
     service::Refresh,
 };
 use crate::{
-    icons, key_contexts,
+    commands, icons, key_contexts,
     native_views::{self, Made},
 };
 
@@ -53,6 +57,17 @@ const SELECTED_STRIPE: Pixels = px(2.);
 pub fn tool_window_element_id(id: &str) -> ElementId {
     ElementId::Name(format!("tool-window:{id}").into())
 }
+
+/// Element id of the buttons in the title of a tool window (`tool-window.actions`).
+pub const ACTIONS_ID: &str = "tool-window-actions";
+
+/// Element id of a button in the title of a tool window: the id of its command.
+pub fn tool_window_action_id(command: &str) -> ElementId {
+    ElementId::Name(format!("tool-window-action:{command}").into())
+}
+
+/// Element id of the mark of a node that is busy, in place of its icon (`tree-node.busy`).
+pub const BUSY_ID: &str = "busy";
 
 /// How many rows Page Up and Page Down go before the list is laid out.
 const PAGE_BEFORE_LAYOUT: usize = 10;
@@ -469,6 +484,80 @@ impl ToolWindowPanel {
         shown.unwrap_or(PAGE_BEFORE_LAYOUT).saturating_sub(1).max(1)
     }
 
+    /// The id of the selected node or list item that is shown: a command with the parameter `element` gets it,
+    /// run by its keys, by a button of the window or from Find Action (`menus.wit`).
+    pub fn selected_element(&self) -> Option<SharedString> {
+        match &self.content {
+            Content::Elements(elements) => elements.selected_element().cloned(),
+            Content::Text(_) | Content::Native(_) => None,
+        }
+    }
+
+    /// What the conditions of commands see in the window as if the focus was in it: a button of its title
+    /// runs its command so, wherever the focus is.
+    pub fn context_keys(&self) -> ContextKeys {
+        let element = self.selected_element();
+        let window = key_contexts::tool_window_with(&self.entry.value, element.as_deref());
+        let mut main_window = gpui_kit::KeyContext::default();
+        main_window.add(key_contexts::MAIN_WINDOW);
+        commands::context_of(&[main_window, window])
+    }
+
+    /// The buttons of the title (`tool-window.actions`), drawn by the core (AR-5). A command that is not in the
+    /// registry has none; one that is not available in the window, or that takes the selected element when
+    /// nothing is selected, is inactive. A click runs it as its keys do there, and the focus goes to the window.
+    fn render_actions(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let actions = &self.entry.value.actions;
+        if actions.is_empty() {
+            return None;
+        }
+        let registry = self.calls.registry();
+        let catalog = CommandCatalog::new(self.calls.clone());
+        let context = self.context_keys();
+        let locale = rust_i18n::locale();
+        let buttons = actions.iter().filter_map(|action| {
+            let command = registry.find::<Command>(&action.command)?;
+            let title = registry.text(command.plugin.as_str(), &command.value.title_key, &locale);
+            let lacks_element = takes_element(&command.value) && context.element().is_none();
+            let available = catalog.check(&action.command, &context).is_ok() && !lacks_element;
+            let id = action.command.clone();
+            let panel = cx.entity().downgrade();
+            let button = Button::new(tool_window_action_id(&id))
+                .ghost()
+                .xsmall()
+                .tab_stop(false)
+                .icon(icons::icon(&action.icon, cx))
+                .accessibility_label(title.clone())
+                .tooltip(title)
+                .disabled(!available)
+                .on_click(move |_, window, cx| {
+                    let Some(panel) = panel.upgrade() else {
+                        return;
+                    };
+                    let (context, focus) = {
+                        let panel = panel.read(cx);
+                        (panel.context_keys(), panel.focus_handle(cx))
+                    };
+                    window.focus(&focus, cx);
+                    commands::run(&id, &context, window, cx);
+                });
+            Some(button)
+        });
+        let _ = window;
+        Some(
+            h_flex()
+                .id(ACTIONS_ID)
+                .test_support()
+                .role(Role::Toolbar)
+                .aria_label(self.title.clone())
+                .h_full()
+                .px_1()
+                .gap_0p5()
+                .children(buttons)
+                .into_any_element(),
+        )
+    }
+
     fn render_elements(&self, elements: &Elements, cx: &mut Context<Self>) -> AnyElement {
         match (elements.row_count(), elements.row(0)) {
             (1, Some(RowView::Loading { .. })) => return loading(cx),
@@ -553,9 +642,9 @@ impl ToolWindowPanel {
                             Role::ListItem
                         })
                         .aria_label(element.label.clone())
-                        // What the color says, for whoever does not see it (GIT-1).
-                        .when_some(state, |row, state| {
-                            row.aria_description(crate::file_statuses::name(state))
+                        // What the color and the mark say, for whoever does not see them (GIT-1).
+                        .when_some(description(state, element.busy), |row, description| {
+                            row.aria_description(description)
                         })
                         .aria_selected(selected)
                         .when(element.expandable, |row| row.aria_expanded(expanded))
@@ -574,13 +663,30 @@ impl ToolWindowPanel {
                             let place = div().w(CHEVRON).flex_none().children(chevron);
                             row.child(place)
                         })
-                        .children(element.icon.as_ref().map(|icon| {
-                            let icon = icons::icon(icon, cx).small();
-                            div().flex_none().mr_1p5().child(icon)
-                        }))
+                        // Busy: the mark in place of the icon (`tree-node.busy`).
+                        .when(element.busy, |row| {
+                            let mark = icons::busy().element(cx).small();
+                            row.child(
+                                div()
+                                    .id(BUSY_ID)
+                                    .test_support()
+                                    .flex_none()
+                                    .mr_1p5()
+                                    .child(mark),
+                            )
+                        })
+                        .when(!element.busy, |row| {
+                            row.children(element.icon.as_ref().map(|icon| {
+                                let icon = icons::icon(icon, cx).small();
+                                div().flex_none().mr_1p5().child(icon)
+                            }))
+                        })
+                        // The label keeps its width up to the whole row, the gray text gets what is left
+                        // (the name of a package before its path).
                         .child(
                             div()
-                                .min_w_0()
+                                .flex_shrink_0()
+                                .max_w_full()
                                 .truncate()
                                 // The color of its status in version control (GIT-1).
                                 .when_some(state, |label, state| {
@@ -593,7 +699,7 @@ impl ToolWindowPanel {
                                 .id(DETAIL_ID)
                                 .test_support()
                                 .aria_label(detail.clone())
-                                .flex_none()
+                                .min_w_0()
                                 .max_w(px(320.))
                                 .ml_2()
                                 .truncate()
@@ -671,6 +777,17 @@ impl ToolWindowPanel {
 
 /// Element id of the gray text after the label of a tree node.
 pub const DETAIL_ID: &str = "detail";
+
+/// What a screen reader says after the label of a row: its status in version control, that it is busy.
+fn description(
+    state: Option<webcyclone_core::api::vcs::FileState>,
+    busy: bool,
+) -> Option<SharedString> {
+    let status = state.map(|state| crate::file_statuses::name(state).to_string());
+    let busy = busy.then(|| t!("tool_windows.busy").to_string());
+    let parts: Vec<String> = status.into_iter().chain(busy).collect();
+    (!parts.is_empty()).then(|| parts.join(", ").into())
+}
 
 /// The label of an element with its matches in bold, in the color of links.
 fn label(element: &Element, cx: &App) -> StyledText {
@@ -759,6 +876,15 @@ impl Panel for ToolWindowPanel {
         self.title.clone()
     }
 
+    /// The buttons of the window, at the end of the bar of its place while it is in front.
+    fn title_suffix(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement> {
+        self.render_actions(window, cx)
+    }
+
     fn inner_padding(&self, _: &App) -> bool {
         false
     }
@@ -781,7 +907,10 @@ impl Render for ToolWindowPanel {
             .test_support()
             .role(Role::Region)
             .aria_label(self.title.clone())
-            .key_context(key_contexts::tool_window(&self.entry.value))
+            .key_context(key_contexts::tool_window_with(
+                &self.entry.value,
+                self.selected_element().as_deref(),
+            ))
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &SelectUp, _, cx| {
                 this.act(cx, Elements::select_previous);

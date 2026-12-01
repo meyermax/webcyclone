@@ -3,6 +3,8 @@
 use gpui_kit::{KeyBindingContextPredicate as Predicate, KeyContext, Window};
 use webcyclone_core::{Condition, ContextKeys};
 
+use crate::key_contexts;
+
 /// The context keys where the focus is: what the focused element and the elements around it set with
 /// `key_context`. Without focus there are none.
 ///
@@ -12,12 +14,16 @@ pub fn context_keys(window: &Window) -> ContextKeys {
     flat(&window.context_stack())
 }
 
-/// All the keys of a stack of key contexts.
-pub(super) fn flat(stack: &[KeyContext]) -> ContextKeys {
+/// All the keys of a stack of key contexts, and the element selected in the tool window of the deepest one
+/// that has it ([`key_contexts::ELEMENT`]).
+pub(crate) fn flat(stack: &[KeyContext]) -> ContextKeys {
     let mut keys = ContextKeys::new();
     for context in stack {
         for entry in context.primary().into_iter().chain(context.secondary()) {
             match &entry.value {
+                Some(value) if entry.key.as_ref() == key_contexts::ELEMENT => {
+                    keys.set_element(value.as_ref());
+                }
                 Some(value) => keys.set(entry.key.as_ref(), value.as_ref()),
                 None => keys.add(entry.key.as_ref()),
             }

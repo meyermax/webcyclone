@@ -1,0 +1,29 @@
+[plugin]
+name = "npm"
+
+[tool_windows]
+scripts = "npm"
+
+[commands]
+toggle = "npm"
+run = "Run Script"
+stop = "Stop Script"
+refresh = "Reload Scripts"
+
+[notifications]
+trust = "Trust Project…"
+untrusted = "%{script} did not run: the scripts of package.json run only in a trusted project, for a script is a program of the project."
+no-terminal = "%{script} did not run: this build has no terminal, and a script of package.json runs in one."
+
+# What the window of scripts shows besides the names of the packages and the scripts (docs/decisions/0060).
+[tree]
+empty = "No package.json in the project"
+empty-detail = "The scripts of the package.json files of the project are shown here"
+more = "Only the first %{limit} packages are shown"
+more-detail = "The project has more package.json files than the window lists"
+unexpected = "Not JSON: “%{character}” at line %{line}, column %{column}"
+end = "Not JSON: the text ends at line %{line}, column %{column}"
+deep = "Not JSON as npm reads it: values more than 128 levels deep at line %{line}, column %{column}"
+not-an-object = "Not a package: the JSON is not an object"
+scripts = "The field “scripts” is not an object of texts"
+unreadable = "Cannot be read: %{reason}"

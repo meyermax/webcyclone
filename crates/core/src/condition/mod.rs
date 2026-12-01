@@ -32,30 +32,56 @@ pub(crate) const CORE_CONTEXT_KEYS: [&str; 6] = [
 /// The interface sets the keys, the core does not know their names. A key has at most one value at
 /// a place of the interface; when elements inside each other set the same key to different values,
 /// all of them count.
+///
+/// Besides the keys it carries the node or the list item that is selected in the tool window where the
+/// focus is: no condition sees it, a command with the parameter `element` gets it (`menus.wit`,
+/// [`crate::ELEMENT`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ContextKeys(BTreeMap<String, BTreeSet<String>>);
+pub struct ContextKeys {
+    keys: BTreeMap<String, BTreeSet<String>>,
+    element: Option<String>,
+}
 
 impl ContextKeys {
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// The id of the node or the list item that is selected where the focus is.
+    pub fn set_element(&mut self, element: impl Into<String>) {
+        self.element = Some(element.into());
+    }
+
+    pub fn element(&self) -> Option<&str> {
+        self.element.as_deref()
+    }
+
+    /// The values of a key, such as the id of the tool window that has the focus.
+    pub fn values(&self, key: &str) -> impl Iterator<Item = &str> {
+        self.keys.get(key).into_iter().flatten().map(String::as_str)
+    }
+
     /// Adds a key without a value: the condition `key` holds.
     pub fn add(&mut self, key: impl Into<String>) {
-        self.0.entry(key.into()).or_default();
+        self.keys.entry(key.into()).or_default();
     }
 
     /// Adds a key with a value: the conditions `key` and `key == value` hold.
     pub fn set(&mut self, key: impl Into<String>, value: impl Into<String>) {
-        self.0.entry(key.into()).or_default().insert(value.into());
+        self.keys
+            .entry(key.into())
+            .or_default()
+            .insert(value.into());
     }
 
     pub fn contains(&self, key: &str) -> bool {
-        self.0.contains_key(key)
+        self.keys.contains_key(key)
     }
 
     pub fn has_value(&self, key: &str, value: &str) -> bool {
-        self.0.get(key).is_some_and(|values| values.contains(value))
+        self.keys
+            .get(key)
+            .is_some_and(|values| values.contains(value))
     }
 }
 

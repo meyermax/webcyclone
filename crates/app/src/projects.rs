@@ -771,6 +771,11 @@ pub(crate) fn close_button(window: &mut Window, cx: &mut App) {
 /// on macOS does not let it refuse, so there is no question then. The documents that save themselves were
 /// saved when the window lost the focus.
 fn quit_all(window: &mut Window, cx: &mut App) {
+    // The application quits already: a second Quit that came after the first was done, its writes too, quits
+    // once (ED-5).
+    if cx.global::<Projects>().quitting {
+        return;
+    }
     let quit = process(cx).quit;
     let tabs: Vec<_> = projects_in_open_order(cx)
         .into_iter()

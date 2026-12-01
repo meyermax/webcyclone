@@ -14,6 +14,8 @@ mod host;
 
 #[cfg(feature = "builtin-git")]
 mod git;
+#[cfg(feature = "builtin-npm")]
+mod npm;
 mod project;
 #[cfg(feature = "builtin-project-tree")]
 mod project_tree;

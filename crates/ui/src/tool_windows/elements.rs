@@ -38,6 +38,8 @@ pub(super) struct Element {
     pub(super) starts_expanded: bool,
     /// The file or the directory of a tree node: its status in version control colors it (GIT-1).
     pub(super) path: Option<SharedString>,
+    /// Something goes on, such as a script that runs: the core shows it instead of the icon.
+    pub(super) busy: bool,
 }
 
 /// What a plugin answered for one level. Preparing and freeing a big one takes a while, so it is done
@@ -81,6 +83,7 @@ impl Level {
                 expandable: node.expandable,
                 starts_expanded: node.expanded,
                 path: node.path.map(SharedString::from),
+                busy: node.busy,
             }
         });
         elements.collect()
@@ -309,6 +312,12 @@ impl Elements {
 
     pub(super) fn selected_row(&self) -> Option<usize> {
         self.selected_row
+    }
+
+    /// The id of the selected element that is shown: what a command with the parameter `element` gets.
+    pub(super) fn selected_element(&self) -> Option<&SharedString> {
+        let element = self.element_at(self.selected_row?)?;
+        Some(&element.id)
     }
 
     /// The levels to ask the plugin for now.

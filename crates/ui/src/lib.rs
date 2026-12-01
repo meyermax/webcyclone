@@ -51,7 +51,8 @@ pub use themes::{
     follow_theme_in, vcs_color,
 };
 pub use tool_windows::{
-    DETAIL_ID, ToolWindowPanel, ToolWindowRequests, tool_window_element_id, tool_windows,
+    ACTIONS_ID, BUSY_ID, DETAIL_ID, ToolWindowPanel, ToolWindowRequests, tool_window_action_id,
+    tool_window_element_id, tool_windows,
 };
 pub use write_refusal::{WRITE_REFUSAL_ID, follow_write_refusal};
 
