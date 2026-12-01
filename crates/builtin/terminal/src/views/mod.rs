@@ -14,6 +14,7 @@ mod palette;
 use std::{
     cell::RefCell,
     future::{Future, poll_fn},
+    panic::{AssertUnwindSafe, catch_unwind},
     path::PathBuf,
     pin::pin,
     rc::Rc,
@@ -31,8 +32,8 @@ use gpui_kit::{
     App, AppContext as _, Bounds, ClipboardItem, Context, EntityInputHandler, FocusHandle,
     Focusable, InteractiveElement as _, IntoElement, Keystroke, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Render, Role, ScrollDelta,
-    ScrollEvent, SharedString, StatefulInteractiveElement as _, Styled as _, Task, UTF16Selection,
-    Window,
+    ScrollEvent, SharedString, StatefulInteractiveElement as _, Styled as _, Task,
+    TestSupportExt as _, UTF16Selection, Window,
     component::{
         ActiveTheme as _, IconName, Sizable as _,
         button::{Button, ButtonVariants as _},
@@ -43,7 +44,8 @@ use gpui_kit::{
     px,
 };
 use webcyclone_plugin_api::{
-    Host, commands::Argument, processes::ProcessCommand, project::EntryKind, texts::Message,
+    Host, commands::Argument, errors::ApiError, processes::ProcessCommand, project::EntryKind,
+    texts::Message,
 };
 use webcyclone_view_api::{NativeView, NativeViews, ThemeRoles, ViewHost};
 
@@ -59,6 +61,9 @@ use crate::{
     settings::Settings,
     shell,
 };
+
+/// The line under the screen ([`TerminalWindow::status_line`]), for the tests.
+pub const STATUS_ID: &str = "terminal-status";
 
 /// The size of a tab before the window was laid out once.
 const FIRST_SIZE: GridSize = GridSize {
@@ -128,6 +133,8 @@ pub enum Ended {
     Code(Option<i32>),
     /// The program could not start: why.
     Failed(String),
+    /// The model of its screen failed and the program was ended (REL-1): why.
+    Broken(String),
 }
 
 /// One tab: its session and what the view knows of it.
@@ -145,8 +152,15 @@ pub struct Tab {
     last: Rc<Snapshot>,
     /// What a frame finds under the pointer with Cmd: the cells to underline.
     hovered: Option<Vec<(usize, usize, usize)>>,
-    /// The program and its parsing; dropped with the tab.
-    _tasks: [Task<()>; 2],
+    /// What the link under the pointer opens, shown under the screen: the text of a link of OSC 8 need not be
+    /// its address (finding 16 of the review B).
+    pub target: Option<String>,
+    /// The tab of a project that is not trusted, made when the window came back by itself at the start: its
+    /// shell waits for a key or a click of the user (finding 14 of the review B).
+    pub waiting: bool,
+    /// The task that starts the program and parses its output, and the one that wakes the view. Closing the
+    /// tab lets the first one read the end of the program, so that the core forgets it (finding 4).
+    tasks: Option<[Task<()>; 2]>,
 }
 
 impl Tab {
@@ -202,6 +216,12 @@ pub struct TerminalWindow {
     /// What the input method composes now: a dead key, a syllable of an IME. It goes to the program when it
     /// is done (`replace_text_in_range`).
     pub marked: Option<String>,
+    /// The tab whose close waits for the user: a program runs in it (finding 13 of the review B).
+    pub confirming: Option<usize>,
+    /// What the window tells the user until the next key, such as a paste the program did not take.
+    pub notice: Option<SharedString>,
+    /// The code of the view panicked: its programs were ended and it shows why (REL-1).
+    pub failed: bool,
     /// The tasks of the window: the requests of other plugins, the root, the blinking.
     _tasks: Vec<Task<()>>,
 }
@@ -263,12 +283,20 @@ impl TerminalWindow {
             checked: None,
             frames: Vec::new(),
             marked: None,
+            confirming: None,
+            notice: None,
+            failed: false,
             _tasks: vec![listening, rooting, blinking],
         };
-        // The runs that other plugins asked for before the window was shown, then the shell.
-        view.take_requests(cx);
+        // The runs that other plugins asked for before the window was shown, then the shell. The user shows
+        // the window (its command, its button: `Request::Shown`); a window that came back by itself at the
+        // start of a project that is not trusted waits for the user before it runs anything (finding 14).
+        let asked = view.take_requests(cx);
         if view.tabs.is_empty() {
-            view.new_tab(cx);
+            match asked || view.host.project.is_trusted() {
+                true => view.new_tab(cx),
+                false => view.waiting_tab(cx),
+            }
         }
         view
     }
@@ -277,18 +305,66 @@ impl TerminalWindow {
         self.tabs.get(self.active)
     }
 
+    /// How many clusters the glyph cache of the window keeps (finding 10 of the review B).
+    pub fn cached_clusters(&self) -> usize {
+        self.glyphs.borrow().len()
+    }
+
     /// A new tab with the shell of the user.
     pub fn new_tab(&mut self, cx: &mut Context<Self>) {
+        let name = self.shell_name();
+        let command = shell::command(&self.shared.settings(), self.size.terminal());
+        self.open(name, command, None, cx);
+    }
+
+    /// The name of the next shell: "Local", "Local (2)"…
+    fn shell_name(&mut self) -> SharedString {
         self.shells += 1;
-        let name = match self.shells {
+        match self.shells {
             1 => self.view_host.text("tab.local"),
             number => {
                 let message = Message::new("tab.local_numbered").with("number", number.to_string());
                 self.view_host.message(&message)
             }
+        }
+    }
+
+    /// A tab of the shell that waits for the user (finding 14): no program until a key or a click.
+    fn waiting_tab(&mut self, cx: &mut Context<Self>) {
+        let name = self.shell_name();
+        let session = Arc::new(Session::new(self.host.processes.clone(), self.size));
+        let id = self.next_id;
+        self.next_id += 1;
+        self.tabs.push(Tab {
+            id,
+            session,
+            name,
+            title: None,
+            run: None,
+            ended: None,
+            last: grid::empty(self.size),
+            hovered: None,
+            target: None,
+            waiting: true,
+            tasks: None,
+        });
+        self.active = self.tabs.len() - 1;
+        cx.notify();
+    }
+
+    /// The user acted in a waiting tab: its shell starts now.
+    fn start_waiting(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(index).filter(|tab| tab.waiting) else {
+            return;
         };
+        let id = tab.id;
         let command = shell::command(&self.shared.settings(), self.size.terminal());
-        self.open(name, command, None, cx);
+        let (session, tasks) = self.start_session(id, command, None, cx);
+        let tab = &mut self.tabs[index];
+        tab.session = session;
+        tab.tasks = Some(tasks);
+        tab.waiting = false;
+        cx.notify();
     }
 
     /// Opens a tab and starts its program; it becomes the active one.
@@ -299,12 +375,39 @@ impl TerminalWindow {
         run: Option<u32>,
         cx: &mut Context<Self>,
     ) {
+        let id = self.next_id;
+        self.next_id += 1;
+        let (session, tasks) = self.start_session(id, command, run, cx);
+        self.tabs.push(Tab {
+            id,
+            session,
+            name,
+            title: None,
+            run,
+            ended: None,
+            last: grid::empty(self.size),
+            hovered: None,
+            target: None,
+            waiting: false,
+            tasks: Some(tasks),
+        });
+        self.active = self.tabs.len() - 1;
+        self.cursor_on = true;
+        cx.notify();
+    }
+
+    /// The session of a tab and its two tasks: the program and its parsing, and the wake-ups of the view.
+    fn start_session(
+        &mut self,
+        id: usize,
+        command: ProcessCommand,
+        run: Option<u32>,
+        cx: &mut Context<Self>,
+    ) -> (Arc<Session>, [Task<()>; 2]) {
         let session = Arc::new(Session::new(self.host.processes.clone(), self.size));
         if let Some(palette) = &self.palette {
             session.set_palette(palette.table());
         }
-        let id = self.next_id;
-        self.next_id += 1;
         let processes = self.host.processes.clone();
         let terminals = run.map(|run| (self.host.terminals.clone(), run));
         let (shared, model) = (session.shared().clone(), session.model.clone());
@@ -320,30 +423,32 @@ impl TerminalWindow {
                 }
             }
         });
-        self.tabs.push(Tab {
-            id,
-            session,
-            name,
-            title: None,
-            run,
-            ended: None,
-            last: grid::empty(self.size),
-            hovered: None,
-            _tasks: [parsing, hearing],
-        });
-        self.active = self.tabs.len() - 1;
-        self.cursor_on = true;
-        cx.notify();
+        (session, [parsing, hearing])
     }
 
     /// Ends the program of a tab and closes it. The last tab hides the window: the next show opens a shell
-    /// (`Request::Shown`).
+    /// (`Request::Shown`). A tab where a program runs (not the shell waiting for a command) asks first; the
+    /// same command again, Enter or the button Close answers yes (finding 13 of the review B).
     pub fn close_tab(&mut self, index: usize, cx: &mut Context<Self>) {
-        if index >= self.tabs.len() {
+        let Some(tab) = self.tabs.get(index) else {
+            return;
+        };
+        let id = tab.id;
+        let asked = self.confirming == Some(id);
+        if !asked && let Some(program) = self.running_program(tab) {
+            self.select(index, cx);
+            self.confirming = Some(id);
+            self.notice = Some(
+                self.view_host
+                    .message(&Message::new("window.close_running").with("program", program)),
+            );
+            cx.notify();
             return;
         }
+        self.confirming = None;
+        self.notice = None;
         let tab = self.tabs.remove(index);
-        end(&self.host, &tab);
+        close(&self.host, tab);
         if self.active > index || self.active >= self.tabs.len() {
             self.active = self.active.saturating_sub(1);
         }
@@ -353,12 +458,35 @@ impl TerminalWindow {
         cx.notify();
     }
 
+    /// The question of a close is answered no.
+    pub fn keep_tab(&mut self, cx: &mut Context<Self>) {
+        if self.confirming.take().is_some() {
+            self.notice = None;
+            cx.notify();
+        }
+    }
+
+    /// What runs in a tab that closing it would end: the program in the foreground, when it is not the shell
+    /// waiting for a command, or the run of another plugin. Asked of the core once, at the close.
+    fn running_program(&self, tab: &Tab) -> Option<String> {
+        if tab.ended.is_some() || tab.waiting {
+            return None;
+        }
+        let process = tab.session.process()?;
+        if tab.run.is_some() {
+            return Some(tab.name.to_string());
+        }
+        let foreground = self.host.processes.foreground(process).ok()??;
+        (!foreground.leader).then_some(foreground.program)
+    }
+
     /// The next (`1`) or the previous (`-1`) tab, round.
     pub fn step(&mut self, by: isize, cx: &mut Context<Self>) {
         let count = self.tabs.len();
         if count < 2 {
             return;
         }
+        self.keep_tab(cx);
         let at = self.active as isize + by;
         self.active = at.rem_euclid(count as isize) as usize;
         self.cursor_on = true;
@@ -367,6 +495,7 @@ impl TerminalWindow {
 
     pub fn select(&mut self, index: usize, cx: &mut Context<Self>) {
         if index < self.tabs.len() && index != self.active {
+            self.keep_tab(cx);
             self.active = index;
             cx.notify();
         }
@@ -392,14 +521,31 @@ impl TerminalWindow {
         if let Some(text) = text
             && tab.ended.is_none()
         {
-            tab.session.write(keys::paste(&text, tab.last.mode));
+            let written = tab.session.write(keys::paste(&text, tab.last.mode));
             tab.session.change(Change::ScrollToBottom);
+            // The core keeps 16 MiB for a program that does not read: a paste over that is not sent, and the
+            // user hears it (finding 17 of the review B).
+            if let Err(error) = written {
+                self.refused_paste(text.len(), &error, cx);
+            }
         }
     }
 
-    /// What the other plugins asked for: a run in a new tab, the end of one.
-    fn take_requests(&mut self, cx: &mut Context<Self>) {
+    fn refused_paste(&mut self, bytes: usize, error: &ApiError, cx: &mut Context<Self>) {
+        let size = format!("{:.1} MB", bytes as f64 / 1_000_000.);
+        let message = Message::new("window.paste_refused")
+            .with("size", size)
+            .with("reason", error.message.clone());
+        self.notice = Some(self.view_host.message(&message));
+        cx.notify();
+    }
+
+    /// What the other plugins asked for: a run in a new tab, the end of one. Whether the user showed the
+    /// window (`Request::Shown`) or another plugin ran something.
+    fn take_requests(&mut self, cx: &mut Context<Self>) -> bool {
+        let mut asked = false;
         for request in self.shared.take_requests() {
+            asked |= matches!(request, Request::Run { .. } | Request::Shown);
             match request {
                 Request::Run {
                     run,
@@ -416,10 +562,17 @@ impl TerminalWindow {
                     let command = shell::run_command(&settings, command, size, &not_found);
                     self.open(title.into(), command, Some(run), cx);
                 }
-                // The window is shown again after its last tab was closed: a new shell.
+                // The window is shown again after its last tab was closed: a new shell. Shown by the user, a
+                // waiting tab starts.
                 Request::Shown => {
+                    if self.failed {
+                        self.failed = false;
+                        self.notice = None;
+                    }
                     if self.tabs.is_empty() {
                         self.new_tab(cx);
+                    } else if self.active_tab().is_some_and(|tab| tab.waiting) {
+                        self.start_waiting(self.active, cx);
                     }
                 }
                 Request::Stop(run) => {
@@ -431,6 +584,13 @@ impl TerminalWindow {
                 Request::Settings => cx.notify(),
             }
         }
+        asked
+    }
+
+    /// Whether programs may put a text on the clipboard of the user (OSC 52): off unless the setting says so
+    /// (finding 3 of the review B). Reading the clipboard is never allowed (`session::Listener`).
+    fn programs_write_the_clipboard(&self) -> bool {
+        self.shared.settings().programs_write_the_clipboard
     }
 
     /// The session of a tab has something: what the model told, a new screen.
@@ -444,10 +604,14 @@ impl TerminalWindow {
         for told in told {
             match told {
                 Told::Title(title) => self.tabs[index].title = title,
-                Told::Clipboard(text) | Told::Copied(text) => {
-                    cx.write_to_clipboard(ClipboardItem::new_string(text));
+                Told::Clipboard(text) => {
+                    if self.programs_write_the_clipboard() {
+                        cx.write_to_clipboard(ClipboardItem::new_string(text));
+                    }
                 }
+                Told::Copied(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
                 Told::Failed(reason) => self.tabs[index].ended = Some(Ended::Failed(reason)),
+                Told::Broken(reason) => self.tabs[index].ended = Some(Ended::Broken(reason)),
                 Told::Ended(code) => {
                     let tab = &mut self.tabs[index];
                     if tab.ended.is_none() {
@@ -471,7 +635,8 @@ impl TerminalWindow {
         }
         self.size = size;
         for tab in &self.tabs {
-            tab.session.change(Change::Resize(size));
+            // The reflow of the scrollback is the task's, off the frame (finding 11 of the review B).
+            tab.session.resize(size);
             if let Some(process) = tab.session.process()
                 && tab.ended.is_none()
             {
@@ -530,9 +695,64 @@ impl TerminalWindow {
         self.frames.push(time);
     }
 
+    /// Code of the view that a callback of GPUI runs: a panic in it ends the programs of the window and shows
+    /// why, instead of ending the application with every project (REL-1, finding 1 of the review B). GPUI calls
+    /// the view from functions that may not unwind: the panic is stopped here, inside the update of the view.
+    fn guarded<R>(
+        &mut self,
+        default: R,
+        cx: &mut Context<Self>,
+        work: impl FnOnce(&mut Self, &mut Context<Self>) -> R,
+    ) -> R {
+        if self.failed {
+            return default;
+        }
+        match catch_unwind(AssertUnwindSafe(|| work(self, cx))) {
+            Ok(value) => value,
+            Err(_) => {
+                self.fail(cx);
+                default
+            }
+        }
+    }
+
+    /// The view failed: its programs end, the window says so.
+    fn fail(&mut self, cx: &mut Context<Self>) {
+        self.failed = true;
+        for tab in self.tabs.drain(..) {
+            close(&self.host, tab);
+        }
+        cx.notify();
+    }
+
     /// Every keystroke the core gives the window while it has the focus: as the bytes of xterm into the
     /// program of the active tab. Shift with Page Up, Page Down, Home and End scrolls back on the main screen.
+    /// While a close asks, Enter closes and any other key keeps the tab; a waiting tab starts on any key.
     pub fn key(&mut self, keystroke: &Keystroke, _: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.guarded(false, cx, |view, cx| view.take_key(keystroke, cx))
+    }
+
+    fn take_key(&mut self, keystroke: &Keystroke, cx: &mut Context<Self>) -> bool {
+        if let Some(confirming) = self.confirming {
+            let is_plain = !keystroke.modifiers.modified();
+            if is_plain && keystroke.key == "enter" {
+                let index = self.tabs.iter().position(|tab| tab.id == confirming);
+                if let Some(index) = index {
+                    self.close_tab(index, cx);
+                }
+                return true;
+            }
+            self.keep_tab(cx);
+            if is_plain && keystroke.key == "escape" {
+                return true;
+            }
+        } else if self.notice.take().is_some() {
+            cx.notify();
+        }
+        if self.active_tab().is_some_and(|tab| tab.waiting) {
+            self.start_waiting(self.active, cx);
+            return true;
+        }
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return false;
         };
@@ -562,8 +782,10 @@ impl TerminalWindow {
         };
         tab.session.change(Change::ScrollToBottom);
         tab.session.change(Change::ClearSelection);
-        tab.session.write(bytes);
+        // A program that does not read loses what is typed over 16 MiB; nobody types that much.
+        let _ = tab.session.write(bytes);
         tab.hovered = None;
+        tab.target = None;
         self.cursor_on = true;
         cx.notify();
         true
@@ -598,7 +820,27 @@ impl TerminalWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.guarded((), cx, |view, cx| view.mouse_down(event, window, cx));
+    }
+
+    fn on_mouse_move(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
+        self.guarded((), cx, |view, cx| view.mouse_move(event, cx));
+    }
+
+    fn on_mouse_up(&mut self, event: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+        self.guarded((), cx, |view, cx| view.mouse_up(event, cx));
+    }
+
+    fn on_scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
+        self.guarded((), cx, |view, cx| view.scroll(event, cx));
+    }
+
+    fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
+        if event.button == MouseButton::Left && self.active_tab().is_some_and(|tab| tab.waiting) {
+            self.start_waiting(self.active, cx);
+            return;
+        }
         let (point, side, column, line) = self.cell_at(event.position);
         if let Some(mode) = self.mouse_mode(event.modifiers.shift) {
             let button = match event.button {
@@ -609,7 +851,7 @@ impl TerminalWindow {
             let report =
                 keys::mouse_report(button, true, false, column, line, &event.modifiers, mode);
             if let (Some(bytes), Some(tab)) = (report, self.active_tab()) {
-                tab.session.write(bytes);
+                let _ = tab.session.write(bytes);
             }
             return;
         }
@@ -634,7 +876,7 @@ impl TerminalWindow {
         cx.notify();
     }
 
-    fn on_mouse_move(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn mouse_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
         let (point, side, column, line) = self.cell_at(event.position);
         if self.selecting && event.pressed_button == Some(MouseButton::Left) {
             if let Some(tab) = self.active_tab() {
@@ -657,7 +899,7 @@ impl TerminalWindow {
                 mode,
             );
             if let (Some(bytes), Some(tab)) = (report, self.active_tab()) {
-                tab.session.write(bytes);
+                let _ = tab.session.write(bytes);
             }
         }
         let link = match event.modifiers.platform {
@@ -669,7 +911,7 @@ impl TerminalWindow {
         self.hover(link, cx);
     }
 
-    fn on_mouse_up(&mut self, event: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn mouse_up(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>) {
         let (_, _, column, line) = self.cell_at(event.position);
         if let Some(mode) = self.mouse_mode(event.modifiers.shift) {
             let report = keys::mouse_report(
@@ -682,7 +924,7 @@ impl TerminalWindow {
                 mode,
             );
             if let (Some(bytes), Some(tab)) = (report, self.active_tab()) {
-                tab.session.write(bytes);
+                let _ = tab.session.write(bytes);
             }
         }
         self.selecting = false;
@@ -691,7 +933,7 @@ impl TerminalWindow {
 
     /// The wheel: to the program that asked for the mouse, as arrows on the second screen (less, vim without
     /// the mouse), else through the scrollback.
-    fn on_scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn scroll(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) {
         let lines = match event.delta {
             ScrollDelta::Lines(delta) => delta.y.round() as i32,
             ScrollDelta::Pixels(delta) => (delta.y / self.cell.1).round() as i32,
@@ -713,12 +955,13 @@ impl TerminalWindow {
                 let report =
                     keys::mouse_report(button, true, false, column, line, &event.modifiers, mode);
                 if let Some(bytes) = report {
-                    tab.session.write(bytes);
+                    let _ = tab.session.write(bytes);
                 }
             }
         } else if mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) {
             let key = if lines > 0 { "\x1bOA" } else { "\x1bOB" };
-            tab.session
+            let _ = tab
+                .session
                 .write(key.repeat(lines.unsigned_abs() as usize).into_bytes());
         } else {
             tab.session.change(Change::Scroll(lines));
@@ -729,20 +972,20 @@ impl TerminalWindow {
     /// Underlines the link under the pointer: a URL at once, a path after the core said that its file is in
     /// the project.
     fn hover(&mut self, link: Option<Link>, cx: &mut Context<Self>) {
-        let cells = match link {
+        let shown = match link {
             None => None,
             Some(Link {
                 cells,
                 target: Target::Url(url),
                 ..
-            }) => links::is_opened_by_the_system(&url).then_some(cells),
+            }) => links::is_opened_by_the_system(&url).then_some((cells, url)),
             Some(Link {
                 cells,
                 target,
                 directories,
             }) => match &self.checked {
                 Some((checked, from, file)) if *checked == target && *from == directories => {
-                    file.is_some().then_some(cells)
+                    file.as_ref().map(|file| (cells, place_text(file, &target)))
                 }
                 _ => {
                     self.check(target, directories, Some(cells), cx);
@@ -750,11 +993,13 @@ impl TerminalWindow {
                 }
             },
         };
+        let (cells, target) = shown.unzip();
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
-        if tab.hovered != cells {
+        if tab.hovered != cells || tab.target != target {
             tab.hovered = cells;
+            tab.target = target;
             cx.notify();
         }
     }
@@ -799,14 +1044,16 @@ impl TerminalWindow {
         cx.spawn(async move |this, cx| {
             let found = first(finding, limit).await.flatten();
             let _ = this.update(cx, |view, cx| {
-                view.checked = Some((target, directories, found.clone()));
+                view.checked = Some((target.clone(), directories, found.clone()));
                 let Some(file) = found else {
                     return;
                 };
                 match underline {
                     Some(cells) => {
+                        let shown = place_text(&file, &target);
                         if let Some(tab) = view.tabs.get_mut(view.active) {
                             tab.hovered = Some(cells);
+                            tab.target = Some(shown);
                             cx.notify();
                         }
                     }
@@ -886,8 +1133,29 @@ impl TerminalWindow {
             Ended::Code(Some(code)) => Message::new("tab.ended").with("code", code.to_string()),
             Ended::Code(None) => Message::new("tab.killed"),
             Ended::Failed(reason) => Message::new("tab.failed").with("reason", reason.clone()),
+            Ended::Broken(reason) => Message::new("tab.broken").with("reason", reason.clone()),
         };
         self.view_host.message(&message)
+    }
+
+    /// The line under the screen: the question of a close or another notice, the address of the link under
+    /// the pointer, a tab that waits for the user, the end of the program.
+    pub fn status_line(&self) -> Option<SharedString> {
+        if self.failed {
+            return Some(self.view_host.text("window.failed"));
+        }
+        if let Some(notice) = &self.notice {
+            return Some(notice.clone());
+        }
+        let tab = self.active_tab()?;
+        if let Some(target) = &tab.target {
+            let message = Message::new("window.link").with("target", target.clone());
+            return Some(self.view_host.message(&message));
+        }
+        if tab.waiting {
+            return Some(self.view_host.text("tab.waiting"));
+        }
+        tab.ended.as_ref().map(|ended| self.ended_text(ended))
     }
 
     /// Selects the cells from one to another (line and column of the screen), as a drag of the mouse does:
@@ -922,6 +1190,8 @@ impl TerminalWindow {
                 let ended = match &tab.ended {
                     Some(Ended::Code(code)) => format!(" ended {code:?}"),
                     Some(Ended::Failed(reason)) => format!(" failed {reason}"),
+                    Some(Ended::Broken(reason)) => format!(" broken {reason}"),
+                    None if tab.waiting => " waiting".to_owned(),
                     None => String::new(),
                 };
                 format!("[{}{active}{ended}]", tab.title())
@@ -1055,7 +1325,7 @@ impl EntityInputHandler for TerminalWindow {
         {
             tab.session.change(Change::ScrollToBottom);
             tab.session.change(Change::ClearSelection);
-            tab.session.write(text.as_bytes().to_vec());
+            let _ = tab.session.write(text.as_bytes().to_vec());
             self.cursor_on = true;
         }
         cx.notify();
@@ -1107,25 +1377,44 @@ impl EntityInputHandler for TerminalWindow {
     }
 }
 
-/// The end of a tab: its program is hung up by the core; a run of another plugin is said to have ended, so
-/// that nobody waits for it.
-fn end(host: &Host, tab: &Tab) {
-    if let Some(process) = tab.session.process() {
-        let _ = host.processes.kill(process);
-    }
+/// The end of a tab: its program is hung up by the core, also one that is still starting; a run of another
+/// plugin is said to have ended, so that nobody waits for it. The task that parses goes on alone until it has
+/// read the end of the program: the core forgets a process once its end is read, and a tab that dropped the
+/// task kept a pseudoterminal and its descriptor until the project closed (finding 4 of the review B).
+fn close(host: &Host, tab: Tab) {
+    tab.session.stop();
+    tab.session.close();
     if let Some(run) = tab.run
         && tab.ended.is_none()
     {
         let _ = host.terminals.ended(PROVIDER.into(), run, None);
+    }
+    if let Some([parsing, _hearing]) = tab.tasks {
+        parsing.detach();
     }
 }
 
 /// The window of the project closes, or the plugin goes: the programs of the tabs go with it.
 impl Drop for TerminalWindow {
     fn drop(&mut self) {
-        for tab in &self.tabs {
-            end(&self.host, tab);
+        for tab in self.tabs.drain(..) {
+            close(&self.host, tab);
         }
+    }
+}
+
+/// What a link to a file of the project shows under the screen: its path from the root and the place.
+fn place_text(file: &str, target: &Target) -> String {
+    match target {
+        Target::File {
+            line: Some(line),
+            column: Some(column),
+            ..
+        } => format!("{file}:{line}:{column}"),
+        Target::File {
+            line: Some(line), ..
+        } => format!("{file}:{line}"),
+        _ => file.to_owned(),
     }
 }
 
@@ -1139,10 +1428,7 @@ impl Render for TerminalWindow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let background = Palette::of(&ThemeRoles::global(cx).terminal).background;
         let muted = cx.theme().muted_foreground;
-        let ended = self
-            .active_tab()
-            .and_then(|tab| tab.ended.as_ref())
-            .map(|ended| self.ended_text(ended));
+        let status = self.status_line();
         let label = self.active_tab().map(|tab| {
             let message = Message::new("window.screen").with("title", tab.title().to_string());
             self.view_host.message(&message)
@@ -1169,8 +1455,20 @@ impl Render for TerminalWindow {
             .bg(background)
             .child(self.tab_strip(cx))
             .child(screen)
-            .when_some(ended, |window, ended| {
-                window.child(div().px_2().py_1().text_sm().text_color(muted).child(ended))
+            .when_some(status, |window, status| {
+                window.child(
+                    div()
+                        .id(STATUS_ID)
+                        .role(Role::Status)
+                        .aria_label(status.clone())
+                        .test_support()
+                        .px_2()
+                        .py_1()
+                        .text_sm()
+                        .text_color(muted)
+                        .truncate()
+                        .child(status),
+                )
             })
     }
 }

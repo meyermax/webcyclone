@@ -469,7 +469,8 @@ impl Child {
         let _ = terminal;
     }
 
-    /// `SIGKILL` to the groups of a terminal that was hung up, once.
+    /// `SIGKILL` to the groups of a terminal that was hung up, once: to the ones that are still in its
+    /// session (`terminal::Terminal::still_in_session`).
     fn finish_hang_up(&self) {
         let mut shared = self.shared();
         let Some(hung_up) = shared.hung_up.as_mut() else {
@@ -482,7 +483,10 @@ impl Child {
         let groups = hung_up.groups.clone();
         drop(shared);
         #[cfg(unix)]
-        let _ = terminal::signal_groups(&groups, rustix::process::Signal::KILL);
+        if let Some(terminal) = &self.terminal {
+            let groups = terminal.still_in_session(&groups);
+            let _ = terminal::signal_groups(&groups, rustix::process::Signal::KILL);
+        }
         #[cfg(not(unix))]
         let _ = groups;
     }

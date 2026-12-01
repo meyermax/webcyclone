@@ -18,6 +18,10 @@ tabs = "Terminal tabs"
 new_tab = "New Tab"
 close_tab = "Close Tab"
 screen = "The screen of %{title}"
+close_running = "%{program} is running in this tab. Press Enter or Close Terminal Tab again to close the tab and end it; any other key keeps it."
+paste_refused = "The paste of %{size} was not sent: %{reason}."
+link = "Opens %{target}"
+failed = "The terminal failed, and its programs were ended. Hide the window and show it again for a new shell."
 
 [tab]
 local = "Local"
@@ -26,6 +30,8 @@ ended = "Process finished with exit code %{code}"
 killed = "Process finished"
 failed = "The shell could not start: %{reason}"
 not_found = "%{program} is not found in the PATH of %{shell}. Install it, or add its directory to PATH in the files of the shell."
+broken = "The screen of this tab failed, and its program was ended: %{reason}"
+waiting = "This project is not trusted, so the shell has not started by itself. Press a key or click here to start it."
 
 # The settings (step 11 of stage 3, docs/decisions/0061).
 [settings]
@@ -34,3 +40,4 @@ shell-arguments = "Terminal: the arguments of the shell of a new tab, separated 
 font-family = "Terminal: the font. Empty: the monospace font of the editor"
 font-size = "Terminal: the size of the font, from 6 to 72. 0: the size of the font of the editor"
 option-as-meta = "Terminal: Option is Meta on macOS: Option+B and Option+F move by words in the shell, and Option types no characters of the keyboard layout"
+programs-write-the-clipboard = "Terminal: programs may put text on the clipboard (OSC 52). Off: any output, such as a file shown with cat, could replace what you copied. Programs never read the clipboard"

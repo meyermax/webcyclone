@@ -3,6 +3,8 @@
 //! is: a file that Node.js refuses is a broken package for npm too. What is wrong is said with its line and
 //! column, which the user looks for in the editor.
 
+use std::collections::HashMap;
+
 /// A value of JSON. Numbers are not needed, so their value is not kept.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Value {
@@ -151,6 +153,9 @@ impl Parser<'_> {
     fn object(&mut self, depth: usize) -> Result<Value, ParseError> {
         self.expect('{')?;
         let mut members: Vec<(String, Value)> = Vec::new();
+        // Where each name is in `members`: a name that comes again is found at once, not by a search of all
+        // the names before it, which made a file of 80 000 names cost 14 s (finding 9 of the review B).
+        let mut places: HashMap<String, usize> = HashMap::new();
         self.whitespace();
         if self.peek()? == '}' {
             self.next()?;
@@ -167,9 +172,12 @@ impl Parser<'_> {
             self.expect(':')?;
             self.whitespace();
             let value = self.value(depth + 1)?;
-            match members.iter_mut().find(|(member, _)| *member == name) {
-                Some((_, earlier)) => *earlier = value,
-                None => members.push((name, value)),
+            match places.get(&name) {
+                Some(&place) => members[place].1 = value,
+                None => {
+                    places.insert(name.clone(), members.len());
+                    members.push((name, value));
+                }
             }
             self.whitespace();
             match self.next()? {
@@ -337,6 +345,34 @@ mod tests {
     }
 
     fn text(text: &str) -> Value {
+        Value::String(text.into())
+    }
+
+    /// RUN-2, REL-1 (finding 9 of the review B): an object of very many names is read in time that grows
+    /// with its size, not with its square; a name that comes again keeps its first place and its last value.
+    #[test]
+    fn rel1_an_object_of_many_names_takes_no_square_time() {
+        let count = 100_000;
+        let mut text = String::from("{\"a\": 1, ");
+        for index in 0..count {
+            text.push_str(&format!("\"key-{index:08}\": 0, "));
+        }
+        text.push_str("\"a\": \"last\"}");
+        let began = std::time::Instant::now();
+        let value = parse(&text).unwrap();
+        let took = began.elapsed();
+        assert!(
+            took < std::time::Duration::from_secs(10),
+            "{count} names took {took:?}: the search for a name that came before is quadratic"
+        );
+        let Value::Object(members) = &value else {
+            panic!("an object");
+        };
+        assert_eq!(members.len(), count + 1);
+        assert_eq!(members[0], ("a".into(), text_value("last")));
+    }
+
+    fn text_value(text: &str) -> Value {
         Value::String(text.into())
     }
 

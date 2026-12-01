@@ -29,6 +29,7 @@ use webcyclone_plugin_api::{
     listeners::ProjectListener,
     manifest::{Contribution, Manifest, StringResource},
     notifications::{Notification, NotificationAction},
+    processes::ProcessCommand,
     project::ProjectEvent,
     project_handler::ProjectHandler,
     search::{SearchKind, SearchQuery, SearchSource},
@@ -234,14 +235,31 @@ impl Npm {
         }
         let directory = directory_of(&package);
         let manager = Manager::of_directory(directory, &snapshot.locks);
-        if let Some(running) = self.runs.run_of(&element) {
-            self.host.terminals.stop(running)?;
-            self.runs.forget(&element);
-        }
+        // A second Enter while the first run is starting starts nothing: the check and the mark come before
+        // the wait for the terminal (finding 6 of the review B).
+        let Some(replaced) = self.runs.begin(&element) else {
+            return Ok(());
+        };
         let command = manager.command(directory, &name);
+        let started = self.start(&element, name, replaced, command).await;
+        self.runs.done(&element);
+        started
+    }
+
+    async fn start(
+        &self,
+        element: &str,
+        name: String,
+        replaced: Option<u32>,
+        command: ProcessCommand,
+    ) -> Result<(), ApiError> {
+        if let Some(running) = replaced {
+            self.host.terminals.stop(running)?;
+            self.runs.forget(element);
+        }
         match self.host.terminals.run(name.clone(), command).await {
             Ok(run) => {
-                if self.runs.started(element, run) {
+                if self.runs.started(element.to_owned(), run) {
                     self.host.background.start(WAIT.into())?;
                 }
                 self.host.tool_windows.refresh(WINDOW.into(), None)

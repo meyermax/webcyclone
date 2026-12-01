@@ -27,3 +27,4 @@ deep = "Not JSON as npm reads it: values more than 128 levels deep at line %{lin
 not-an-object = "Not a package: the JSON is not an object"
 scripts = "The field “scripts” is not an object of texts"
 unreadable = "Cannot be read: %{reason}"
+too-large = "Not read: the file has %{size}, more than a package.json has (1 MB)"
