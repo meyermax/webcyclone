@@ -1,6 +1,7 @@
 //! The shell of the interface with a sample plugin, in a headless window: tool windows, editor tabs and
 //! themes.
 
+mod actions;
 mod contexts;
 mod harness;
 mod main_thread;

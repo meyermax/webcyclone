@@ -9,7 +9,7 @@ use webcyclone_core::{
 use webcyclone_ui::{FIND_ACTION, THEME_SETTING, tool_window_element_id};
 
 use crate::support::{
-    FILE, HAS_GIT, HAS_LSP, HAS_SEARCH, HAS_TERMINAL, HAS_THEMES, HAS_TREE, Log, Profile,
+    FILE, HAS_GIT, HAS_LSP, HAS_NPM, HAS_SEARCH, HAS_TERMINAL, HAS_THEMES, HAS_TREE, Log, Profile,
     TOGGLE_THEME, TOGGLE_TREE, TREE, binding, command, test_plugin, user_binding,
 };
 
@@ -62,6 +62,7 @@ fn ar1_the_plugins_of_the_core_and_of_the_build_are_registered(cx: &mut TestAppC
     let mut expected = vec!["app", "editor", "navigation", "ui"];
     expected.extend(HAS_GIT.then_some("git"));
     expected.extend(HAS_LSP.then_some("lsp"));
+    expected.extend(HAS_NPM.then_some("npm"));
     expected.extend(HAS_TREE.then_some("project-tree"));
     expected.extend(HAS_SEARCH.then_some("search"));
     expected.extend(HAS_TERMINAL.then_some("terminal"));

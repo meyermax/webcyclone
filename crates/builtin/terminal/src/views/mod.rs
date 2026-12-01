@@ -401,10 +401,12 @@ impl TerminalWindow {
                     title,
                     command,
                 } => {
-                    let command = ProcessCommand {
-                        terminal: Some(self.size.terminal()),
-                        ..command
-                    };
+                    // Through the shell of the user, with its PATH (docs/decisions/0060).
+                    let not_found = Message::new("tab.not_found")
+                        .with("program", command.program.clone())
+                        .with("shell", shell::program());
+                    let not_found = self.view_host.message(&not_found);
+                    let command = shell::run_command(command, self.size.terminal(), &not_found);
                     self.open(title.into(), command, Some(run), cx);
                 }
                 // The window is shown again after its last tab was closed: a new shell.

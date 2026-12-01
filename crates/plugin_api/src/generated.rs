@@ -473,6 +473,8 @@ pub mod icons {
         Package,
         /// A script, such as one of `package.json`.
         Script,
+        /// A terminal, where the user types commands and programs run.
+        Terminal,
     }
 
     /// What an icon stands for. Which picture it is, the core decides (UI-5).

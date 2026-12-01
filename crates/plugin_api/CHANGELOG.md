@@ -20,7 +20,7 @@
 | `processes.environment-variable.value` — `option<string>` | `EnvironmentVariable::set(name, value)`; `EnvironmentVariable::remove(name)` снимает переменную |
 | `processes`: функции `resize` и `foreground` | Плагину ничего. Реализация службы добавляет их |
 | `processes.kill`, конец вклада и выход приложения завершают группу процессов, а не один процесс | Плагину ничего: то, что запустила программа (`ssh` у `git`, сервер у сценария), уходит вместе с ней. Программа, которая сама ушла из группы (демон), остаётся |
-| `icons.action-icon`: семь случаев | `match` добавляет их или `_` |
+| `icons.action-icon`: восемь случаев (`terminal` — шаг 10) | `match` добавляет их или `_` |
 | `themes.color-role`: 36 ролей | `match` по ролям добавляет их. Тема без них получает цвета других своих ролей или ядра (`themes.wit`); встроенные темы дают цвета всем ролям |
 | `manifest.contribution`: пять случаев | `match` по вкладу добавляет их или `_` |
 | `Handlers` получил три поля: `vcs_handler`, `pick_list_handler`, `terminal_handler` | `..Handlers::default()` |
@@ -43,6 +43,8 @@
 - Правило для встроенного плагина: блокирующая работа — на своих потоках, ожидание — у `await` (`world.wit`, `GUIDE.md`, «Блокирующая работа»).
 - Коды ошибок: `contribution.only-one`, `tool-windows.invalid-key-context`, `vcs.invalid-provider`, `dialogs.invalid-prompt`, `terminals.no-provider`, `terminals.untrusted`, `processes.not-a-terminal`, `system.unsupported-url`, `system.cannot-open`.
 - Код ошибки `terminals.unknown-run` (шаг 9, без правки WIT): номер запуска, которого служба не давала, или `terminals.ended` от чужого поставщика.
+- Значок действия `terminal` (шаг 10, правка `icons.wit` до выпуска 0.3.0, вопрос 24 `docs/decisions/0050`): окно Terminal получило значок вместо буквы «T». Рисунок свой (`crates/ui/assets/icons/tool-terminal.svg`); значок `package` тоже стал своим рисунком (`package.svg`), смысл тот же.
+- Сторона ядра `tool-window.actions`, `tree-node.busy` и параметра `element` готова (шаг 10, без правки WIT, `docs/decisions/0060`): кнопки в заголовке места окна, знак занятости вместо значка узла, выделенный узел — команде по клавише, кнопке и из Find Action. Запуск `terminals.run` у поставщика `builtin/terminal` идёт через оболочку пользователя (входа, интерактивную) — форма контракта та же.
 
 ## 0.2.0 — 2026-11-25
 

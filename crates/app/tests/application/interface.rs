@@ -72,10 +72,29 @@ fn start(place: Place, profile: &Rc<Profile>, cx: &TestAppContext) -> Running {
     running
 }
 
+/// Every place starts again for each of its buttons: the places are checked in three tests, every third one
+/// each, that nextest runs side by side (the places of the terminal, the difference and npm made one test
+/// pass its limit on a busy machine).
+const MENU_GROUPS: usize = 3;
+
 #[gpui_kit::test]
-fn ui4_no_menu_has_an_item_that_is_not_an_action(cx: &mut TestAppContext) {
+fn ui4_no_menu_has_an_item_that_is_not_an_action_1(cx: &mut TestAppContext) {
+    no_menu_has_an_item_that_is_not_an_action(0, cx);
+}
+
+#[gpui_kit::test]
+fn ui4_no_menu_has_an_item_that_is_not_an_action_2(cx: &mut TestAppContext) {
+    no_menu_has_an_item_that_is_not_an_action(1, cx);
+}
+
+#[gpui_kit::test]
+fn ui4_no_menu_has_an_item_that_is_not_an_action_3(cx: &mut TestAppContext) {
+    no_menu_has_an_item_that_is_not_an_action(2, cx);
+}
+
+fn no_menu_has_an_item_that_is_not_an_action(group: usize, cx: &mut TestAppContext) {
     let profile = profile();
-    for place in Place::all() {
+    for place in Place::all().skip(group).step_by(MENU_GROUPS) {
         for with_palette in [false, true] {
             let what = format!("{place:?}, palette: {with_palette}");
             let start = || {

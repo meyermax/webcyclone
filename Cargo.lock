@@ -9087,6 +9087,7 @@ dependencies = [
  "unicode-segmentation",
  "webcyclone-builtin-git",
  "webcyclone-builtin-lsp",
+ "webcyclone-builtin-npm",
  "webcyclone-builtin-project-tree",
  "webcyclone-builtin-search",
  "webcyclone-builtin-terminal",
@@ -9123,6 +9124,13 @@ name = "webcyclone-builtin-lsp"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "webcyclone-plugin-api",
+]
+
+[[package]]
+name = "webcyclone-builtin-npm"
+version = "0.1.0"
+dependencies = [
  "webcyclone-plugin-api",
 ]
 
