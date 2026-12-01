@@ -144,6 +144,13 @@ impl Processes for IsolatedShells {
     fn kill(&self, process: u32) -> Result<(), ApiError> {
         self.0.kill(process)
     }
+    fn finish_before_leaving(
+        &self,
+        process: u32,
+        doing: webcyclone_core::api::texts::Message,
+    ) -> Result<(), ApiError> {
+        self.0.finish_before_leaving(process, doing)
+    }
     fn resize(&self, process: u32, size: TerminalSize) -> Result<(), ApiError> {
         self.0.resize(process, size)
     }

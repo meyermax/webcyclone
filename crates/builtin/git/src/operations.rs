@@ -5,9 +5,13 @@
 //! `git.operations` runs them one after another through the queue of the runs of `git` ([`crate::run`]), so a
 //! hook or a network that takes a minute does not end in the limit of a command, which would kill `git` in the
 //! middle (`call.timeout` drops the run). While one runs, the status item `git.operation` says what runs, busy,
-//! with the progress of the network; a fetch, a pull and a push are cancelled by pressing it, or by the action
-//! Cancel Git Operation: the run is dropped, and the core ends `git` with its group (`ssh`, the hooks). A local
-//! operation is not cancelled: stopped in the middle, it would leave the files half-changed.
+//! with the progress of the network; a fetch, a push and the download of a pull are cancelled by pressing it, or
+//! by the action Cancel Git Operation: the run is dropped, and the core ends `git` with its group (`ssh`, the
+//! hooks) — `SIGTERM` first, so `git` removes its locks. An operation that changes the files (a checkout, a
+//! merge, a rebase, the merge of a pull, a commit, the stash), stopped in the middle, would leave them
+//! half-changed: it is stopped only after a question that says so (`crate::confirm`), as when a hook of it does
+//! not end (review A, findings 3 and 13, docs/decisions/0062). Its runs are processes the application waits for
+//! before the project closes or it quits (`processes.finish-before-leaving`).
 //!
 //! What came of it is told with a notification of its own: what was done, or why not, in the words of the
 //! resources with the words of `git` under them (QA-4); a conflict says how to go on in a terminal until the
@@ -81,7 +85,8 @@ pub enum Operation {
 }
 
 impl Operation {
-    /// The network ones may be cancelled; the ones that only change the files may not.
+    /// The network ones are cancelled at once; the ones that change the files after a question. A pull is
+    /// cancelled at once while it downloads (`Operations::set_cancellable`).
     fn is_cancellable(&self) -> bool {
         matches!(self, Self::Fetch | Self::Pull | Self::Push)
     }
@@ -144,13 +149,18 @@ struct State {
     waiting: VecDeque<Operation>,
     /// The task runs or is about to.
     is_working: bool,
-    /// The cancel of the one that runs, if it may be cancelled.
+    /// The cancel of the one that runs.
     running: Option<Running>,
+    /// The number of the last operation that ran.
+    last: u64,
 }
 
 struct Running {
+    /// Cancelled at once; else after a question.
     cancellable: bool,
     cancel: Arc<Cancel>,
+    /// Which operation: a question answered later stops this one only.
+    number: u64,
 }
 
 /// What [`Operations::cancel`] found.
@@ -158,7 +168,8 @@ struct Running {
 pub(crate) enum Cancelled {
     Done,
     NothingRuns,
-    NotCancellable,
+    /// It changes the files: stopped after a question, by [`Operations::stop`] with its number.
+    NotCancellable(u64),
 }
 
 impl Operations {
@@ -184,12 +195,39 @@ impl Operations {
         let state = self.state();
         match &state.running {
             None => Cancelled::NothingRuns,
-            Some(running) if !running.cancellable => Cancelled::NotCancellable,
+            Some(running) if !running.cancellable => Cancelled::NotCancellable(running.number),
             Some(running) => {
                 running.cancel.set();
                 Cancelled::Done
             }
         }
+    }
+
+    /// Stops the operation `number`, after the user said so; `false` when it does not run any more.
+    pub(crate) fn stop(&self, number: u64) -> bool {
+        let state = self.state();
+        match &state.running {
+            Some(running) if running.number == number => {
+                running.cancel.forced.store(true, Ordering::SeqCst);
+                running.cancel.set();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether the one that runs is cancelled at once now: a pull after its download is not.
+    pub(crate) fn set_cancellable(&self, cancellable: bool) {
+        if let Some(running) = self.state().running.as_mut() {
+            running.cancellable = cancellable;
+        }
+    }
+
+    fn is_cancellable_now(&self) -> bool {
+        self.state()
+            .running
+            .as_ref()
+            .is_some_and(|running| running.cancellable)
     }
 
     /// Whether an operation runs or waits: for the tests.
@@ -206,9 +244,11 @@ impl Operations {
             return None;
         };
         let cancel = Arc::new(Cancel::default());
+        state.last += 1;
         state.running = Some(Running {
             cancellable: operation.is_cancellable(),
             cancel: cancel.clone(),
+            number: state.last,
         });
         Some((operation, cancel))
     }
@@ -218,6 +258,8 @@ impl Operations {
 #[derive(Default)]
 pub(crate) struct Cancel {
     is_set: AtomicBool,
+    /// Stopped after a question: it changed files.
+    forced: AtomicBool,
     waker: Mutex<Option<Waker>>,
 }
 
@@ -292,11 +334,17 @@ impl Git {
     pub(crate) async fn run_operations(&self) {
         while let Some((operation, cancel)) = self.branching.operations.next() {
             self.show_progress(&operation, operation.message());
+            // What the application says while it waits for a write before it leaves the project.
+            self.queue.set_doing(Some(operation.message()));
             let told = match cancel.unless(self.operate(&operation)).await {
                 Some(told) => told,
                 // Dropped: the core ended `git` with its group.
-                None => Some(Told::new("git.cancelled")),
+                None => Some(Told::new(match cancel.forced.load(Ordering::SeqCst) {
+                    true => "git.stopped",
+                    false => "git.cancelled",
+                })),
             };
+            self.queue.set_doing(None);
             self.hide_progress();
             if let Some(told) = told {
                 self.tell(told);
@@ -308,12 +356,17 @@ impl Git {
     }
 
     fn show_progress(&self, operation: &Operation, text: Message) {
-        let cancellable = operation.is_cancellable();
+        let _ = operation;
+        // Every operation may be stopped: one that changes the files after a question (review A, finding 13).
+        let tooltip = match self.branching.operations.is_cancellable_now() {
+            true => "progress.cancel-tooltip",
+            false => "progress.stop-tooltip",
+        };
         let status = Status {
             text,
-            tooltip: cancellable.then(|| Message::new("progress.cancel-tooltip")),
+            tooltip: Some(Message::new(tooltip)),
             level: StatusLevel::Busy,
-            command: cancellable.then(|| CANCEL.to_owned()),
+            command: Some(CANCEL.to_owned()),
             icon: None,
         };
         let _ = self
@@ -340,6 +393,16 @@ impl Git {
         access: Access,
         arguments: Vec<String>,
     ) -> Result<Output, Failure> {
+        self.run_git_as(operation, GitRun::new(access, arguments))
+            .await
+    }
+
+    /// The same with a run of its own, such as one with variables of its own.
+    pub(crate) async fn run_git_as(
+        &self,
+        operation: &Operation,
+        run: GitRun,
+    ) -> Result<Output, Failure> {
         let Some(target) = self.target() else {
             return Err(Failure {
                 reason: Reason::Other,
@@ -358,7 +421,6 @@ impl Git {
                 self.show_progress(operation, text);
             }
         };
-        let run = GitRun::new(access, arguments);
         self.queue
             .run_with_progress(&target, run, &mut progress)
             .await
@@ -384,7 +446,17 @@ impl Git {
         match operation {
             Operation::Create { name, from } => {
                 let mut arguments = strings(&["switch", "-c", name]);
-                arguments.extend(from.as_deref().map(|from| short(from).to_owned()));
+                if let Some(from) = from.as_deref() {
+                    // A branch of a remote with another name is not the upstream of the new one: its push
+                    // would go there (review A, finding 1). With the same name it is, as a checkout makes it.
+                    if let Some(remote) = from.strip_prefix(REMOTE) {
+                        let same = remote
+                            .split_once('/')
+                            .is_some_and(|(_, branch)| branch == name);
+                        arguments.push(if same { "--track" } else { "--no-track" }.into());
+                    }
+                    arguments.push(self.name_for_git(from).await);
+                }
                 let ran = self.run_git(operation, Access::Write, arguments).await;
                 ran.err().map(|failure| self.failed(&failure, operation))
             }
@@ -404,7 +476,8 @@ impl Git {
                 }
             }
             Operation::Merge { branch } => {
-                let arguments = strings(&["merge", "--no-edit", short(branch)]);
+                let mut arguments = strings(&["merge", "--no-edit"]);
+                arguments.push(self.name_for_git(branch).await);
                 let current = current.unwrap_or_else(|| "HEAD".into());
                 match self.run_git(operation, Access::Write, arguments).await {
                     Ok(output) => {
@@ -422,7 +495,8 @@ impl Git {
                 }
             }
             Operation::Rebase { branch } => {
-                let arguments = strings(&["rebase", short(branch)]);
+                let mut arguments = strings(&["rebase"]);
+                arguments.push(self.name_for_git(branch).await);
                 let current = current.unwrap_or_else(|| "HEAD".into());
                 match self.run_git(operation, Access::Write, arguments).await {
                     Ok(_) => Some(
@@ -439,6 +513,29 @@ impl Git {
             Operation::Commit(plan) => self.commit_operation(plan).await,
             Operation::Stash(stash) => self.stash_operate(operation, stash).await,
             Operation::Conflict(step) => self.conflict_operate(operation, *step).await,
+        }
+    }
+
+    /// The name of a branch (`refs/heads/a`, `refs/remotes/origin/a`) to give `git`: the short one, which
+    /// `git` puts into the message of a merge, when it names this branch; else the full one — a tag or another
+    /// reference of the short name comes first for `git` (review A, finding 16).
+    async fn name_for_git(&self, full: &str) -> String {
+        let short_name = short(full).to_owned();
+        let Some(opened) = self.state().repository.clone() else {
+            return full.to_owned();
+        };
+        let (wanted, asked) = (full.to_owned(), short_name.clone());
+        let found = self
+            .read
+            .run(move |_| {
+                let repository = opened.repository.to_thread_local();
+                let found = repository.find_reference(asked.as_str()).ok();
+                found.map(|reference| reference.name().as_bstr().to_string())
+            })
+            .await;
+        match found {
+            Ok(Some(found)) if found == wanted => short_name,
+            _ => full.to_owned(),
         }
     }
 
@@ -507,10 +604,36 @@ impl Git {
         let Some(upstream) = &before.upstream else {
             return Some(Told::new("git.no-upstream").with("branch", branch));
         };
-        let arguments = ["pull", "--no-edit", "--progress"]
-            .map(str::to_owned)
-            .to_vec();
-        let ran = self.run_git(operation, Access::Network, arguments).await;
+        // The download first, which is cancelled at once; then the merge or the rebase, as the configuration says,
+        // which changes the files: from the branch the download updated, as `git pull` does (review A,
+        // finding 3). An upstream without a branch that tracks it, such as an address, is pulled in one run.
+        let tracked = self.upstream_of(&branch).await;
+        let ran = match tracked {
+            Some((remote, tracking)) => {
+                if remote != "." {
+                    let fetch = ["fetch", "--progress", remote.as_str()].map(str::to_owned);
+                    if let Err(failure) = self
+                        .run_git(operation, Access::Network, fetch.to_vec())
+                        .await
+                    {
+                        return Some(self.failed(&failure, operation));
+                    }
+                }
+                self.branching.operations.set_cancellable(false);
+                self.show_progress(operation, operation.message());
+                let arguments = ["pull", "--no-edit", "--progress", ".", tracking.as_str()];
+                let arguments = arguments.map(str::to_owned).to_vec();
+                self.run_git(operation, Access::Write, arguments).await
+            }
+            None => {
+                self.branching.operations.set_cancellable(false);
+                self.show_progress(operation, operation.message());
+                let arguments = ["pull", "--no-edit", "--progress"]
+                    .map(str::to_owned)
+                    .to_vec();
+                self.run_git(operation, Access::Network, arguments).await
+            }
+        };
         let after = self.read_snapshot_now().await;
         match ran {
             Ok(_) => {
@@ -561,7 +684,7 @@ impl Git {
             }
         };
         let mut arguments = vec!["push".to_owned(), "--porcelain".into(), "--progress".into()];
-        if target.is_new {
+        if target.set_upstream {
             arguments.push("-u".into());
         }
         arguments.push(target.remote.clone());
@@ -579,12 +702,19 @@ impl Git {
                 .with("branch", branch.clone())
                 .with("upstream", target.shown.clone())
         };
+        // The notification names where it went, and whether that is the upstream now (review A, finding 1).
+        let upstream_now = target.set_upstream;
         Some(match pushed.map(|(_, pushed)| pushed) {
-            Some(Pushed::Created) => told("git.pushed-new"),
+            Some(Pushed::Created) if upstream_now => told("git.pushed-new"),
+            Some(Pushed::Created) => told("git.pushed-created"),
             Some(Pushed::UpToDate) => told("git.push-up-to-date"),
             Some(Pushed::FastForward { old, new }) => {
                 let count = self.count_commits(old, new).await;
-                told("git.pushed").with(
+                let id = match upstream_now {
+                    true => "git.pushed-upstream",
+                    false => "git.pushed",
+                };
+                told(id).with(
                     "count",
                     count.map_or_else(|| "?".into(), |count| count.to_string()),
                 )
@@ -592,6 +722,30 @@ impl Git {
             // Forced, deleted, or a line that was not found: git said it worked.
             _ => told("git.pushed").with("count", "?"),
         })
+    }
+
+    /// The remote of the upstream of `branch` and the branch that tracks the upstream there, full:
+    /// (`origin`, `refs/remotes/origin/main`); `None` without one.
+    async fn upstream_of(&self, branch: &str) -> Option<(String, String)> {
+        let opened = self.state().repository.clone()?;
+        let branch = branch.to_owned();
+        let read = self
+            .read
+            .run(move |_| {
+                let repository = opened.repository.to_thread_local();
+                let local = repository
+                    .find_reference(format!("{LOCAL}{branch}").as_str())
+                    .ok()?;
+                let remote = repository
+                    .branch_remote_name(branch.as_str(), gix::remote::Direction::Fetch)?;
+                let remote = remote.as_symbol()?.to_owned();
+                let tracking = repository
+                    .branch_remote_tracking_ref_name(local.name(), gix::remote::Direction::Fetch)?
+                    .ok()?;
+                Some((remote, tracking.as_bstr().to_string()))
+            })
+            .await;
+        read.ok().flatten()
     }
 
     /// The commits of `new` that `old` does not have, read with `gix`: what a push sent.
@@ -699,7 +853,8 @@ pub(crate) fn failure_notification(reason: &Reason) -> &'static str {
         | Reason::NothingChosen
         | Reason::Unresolved { .. }
         | Reason::PartialNotPossible { .. }
-        | Reason::NotSaved => "git.failed.other",
+        | Reason::NotSaved
+        | Reason::HeadMoved => "git.failed.other",
     }
 }
 
@@ -723,7 +878,7 @@ mod tests {
         );
         let (checkout, _) = operations.next().unwrap();
         assert!(matches!(checkout, Operation::Checkout { .. }));
-        assert_eq!(operations.cancel(), Cancelled::NotCancellable);
+        assert_eq!(operations.cancel(), Cancelled::NotCancellable(1));
         let (push, cancel) = operations.next().unwrap();
         assert_eq!(push, Operation::Push);
         let mut context = Context::from_waker(Waker::noop());

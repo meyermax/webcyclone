@@ -9,8 +9,9 @@
 //!   the entry and "cannot be undone" in the item that drops it, and an item that keeps it.
 //! - Every write is an operation of the queue of step 7 ([`crate::operations`]): one at a time, its status
 //!   item, the outcome told; a conflict of an apply says which files. An entry is named by the id of its
-//!   commit, and its place (`stash@{n}`) is looked up when the operation runs: a stash pushed meanwhile moves
-//!   the places.
+//!   commit: `git stash apply <id>`; `git stash drop` takes only a place (`stash@{n}`), which a stash pushed
+//!   meanwhile in a terminal moves, so what it says it dropped is checked, and an entry dropped instead goes
+//!   back (`git stash store`, review A, finding 6). Apply and Drop is an apply by the id and that drop.
 //! - SEC-2: in a project that is not trusted both actions say so with the button to trust it.
 
 use webcyclone_plugin_api::{
@@ -485,7 +486,7 @@ impl Git {
         let strings = |items: &[&str]| -> Vec<String> {
             items.iter().map(|item| (*item).to_owned()).collect()
         };
-        let (verb, id) = match stash {
+        let id = match stash {
             StashOperation::Push { message } => {
                 let mut arguments = strings(&["stash", "push"]);
                 if !message.is_empty() {
@@ -510,10 +511,12 @@ impl Git {
                     },
                 );
             }
-            StashOperation::Apply { id } => ("apply", id),
-            StashOperation::Pop { id } => ("pop", id),
-            StashOperation::Drop { id } => ("drop", id),
+            StashOperation::Apply { id }
+            | StashOperation::Pop { id }
+            | StashOperation::Drop { id } => id,
         };
+        // The entry by the id of its commit, not by a place that a stash pushed meanwhile moves (review A,
+        // finding 6): `apply` takes the id; `drop` takes a place only, so what it dropped is checked.
         let entries = match self.read_stashes().await {
             Ok(entries) => entries,
             Err(failure) => return Some(self.failed(&failure, operation)),
@@ -522,30 +525,98 @@ impl Git {
             return Some(Told::new("git.stash-gone"));
         };
         let shown = entries[place].shown(place);
-        let arguments = vec!["stash".into(), verb.into(), format!("stash@{{{place}}}")];
-        Some(
-            match self.run_git(operation, Access::Write, arguments).await {
-                Ok(_) => Told::new(match stash {
-                    StashOperation::Apply { .. } => "git.stash-applied",
-                    StashOperation::Pop { .. } => "git.stash-popped",
-                    _ => "git.stash-dropped",
-                })
-                .with("stash", shown),
-                Err(Failure {
-                    reason: Reason::Conflict { files },
-                    ..
-                }) => {
-                    let id = match stash {
-                        // `git stash pop` keeps an entry that met conflicts.
-                        StashOperation::Pop { .. } => "git.stash-conflict-kept",
-                        _ => "git.stash-conflict",
-                    };
-                    Told::new(id)
-                        .with("stash", shown)
-                        .with("files", files.join(", "))
-                }
-                Err(failure) => self.failed(&failure, operation),
-            },
-        )
+        if !matches!(stash, StashOperation::Drop { .. }) {
+            let arguments = vec!["stash".into(), "apply".into(), id.clone()];
+            if let Err(failure) = self.run_git(operation, Access::Write, arguments).await {
+                return Some(match failure.reason {
+                    Reason::Conflict { files } => {
+                        let told = match stash {
+                            // An entry that met conflicts stays, as `git stash pop` leaves it.
+                            StashOperation::Pop { .. } => "git.stash-conflict-kept",
+                            _ => "git.stash-conflict",
+                        };
+                        Told::new(told)
+                            .with("stash", shown)
+                            .with("files", files.join(", "))
+                    }
+                    _ => self.failed(&failure, operation),
+                });
+            }
+            if matches!(stash, StashOperation::Apply { .. }) {
+                return Some(Told::new("git.stash-applied").with("stash", shown));
+            }
+        }
+        Some(match self.drop_stash(operation, id).await {
+            Ok(()) => Told::new(match stash {
+                StashOperation::Pop { .. } => "git.stash-popped",
+                _ => "git.stash-dropped",
+            })
+            .with("stash", shown),
+            Err(failure) => self.failed(&failure, operation),
+        })
     }
+
+    /// Drops the entry with the commit `id`. `git stash drop` takes a place, which a stash pushed meanwhile in
+    /// a terminal moves; it says what it dropped, and an entry that was dropped instead is stored back with its
+    /// message (`git stash store`) before the place is looked up again.
+    async fn drop_stash(&self, operation: &Operation, id: &str) -> Result<(), Failure> {
+        for _ in 0..DROP_TRIES {
+            let entries = self.read_stashes().await?;
+            let Some(place) = entries.iter().position(|entry| entry.id == id) else {
+                return Err(Failure::new(
+                    Reason::Other,
+                    "the stash entry is not there any more",
+                ));
+            };
+            let arguments = vec!["stash".into(), "drop".into(), format!("stash@{{{place}}}")];
+            let output = self.run_git(operation, Access::Write, arguments).await?;
+            let Some(dropped) = dropped_id(&String::from_utf8_lossy(&output.stdout)) else {
+                return Err(Failure::new(
+                    Reason::Other,
+                    "git stash drop did not say which entry it dropped",
+                ));
+            };
+            if dropped == id {
+                return Ok(());
+            }
+            // Another entry: back into the stash with its message.
+            let message = self
+                .run_git(
+                    operation,
+                    Access::Read,
+                    vec![
+                        "log".into(),
+                        "-1".into(),
+                        "--format=%B".into(),
+                        dropped.clone(),
+                    ],
+                )
+                .await?;
+            let message = String::from_utf8_lossy(&message.stdout)
+                .trim_end()
+                .to_owned();
+            let store = vec![
+                "stash".into(),
+                "store".into(),
+                "-m".into(),
+                message,
+                dropped,
+            ];
+            self.run_git(operation, Access::Write, store).await?;
+        }
+        Err(Failure::new(
+            Reason::Other,
+            "the stash kept changing while the entry was dropped",
+        ))
+    }
+}
+
+/// How many times Drop looks for its entry again when another one was dropped instead.
+const DROP_TRIES: usize = 3;
+
+/// The id that `git stash drop` says it dropped: `Dropped stash@{0} (<id>)`.
+fn dropped_id(output: &str) -> Option<String> {
+    let line = output.lines().find(|line| line.starts_with("Dropped "))?;
+    let id = line.rsplit_once('(')?.1.strip_suffix(')')?;
+    Some(id.trim().to_owned())
 }

@@ -299,6 +299,7 @@ fn git3_the_commands_of_the_tab(cx: &mut TestAppContext) {
     let expected = Revert {
         lines: 4..5,
         text: "5\n".into(),
+        on: Some("1\nTWO\n3\n4\nFIVE\n6\n7\n8\nNINE\n".as_bytes().into()),
     };
     assert_eq!(reverts, [(PATH.to_owned(), Some(3), expected)]);
 }

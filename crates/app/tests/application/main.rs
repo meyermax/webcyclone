@@ -15,6 +15,9 @@ mod double_tap;
 mod editor_actions;
 mod editor_splits;
 mod find_action;
+// The waiting is shown with a write of the plugin git (review A).
+#[cfg(feature = "builtin-git")]
+mod finishing;
 #[cfg(feature = "builtin-git")]
 mod git_log;
 mod interface;

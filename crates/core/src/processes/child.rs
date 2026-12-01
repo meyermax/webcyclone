@@ -27,6 +27,13 @@ const STACK: usize = 256 * 1024;
 /// How long a refused signal waits for the next try.
 const KILL_RETRY: Duration = Duration::from_millis(10);
 
+/// How long a process that is not a terminal has after `SIGTERM` before `SIGKILL`: `git` removes its locks
+/// (`index.lock`) and ends at once (review A, findings 3 and 4; docs/decisions/0062).
+const TERM_GRACE: Duration = Duration::from_millis(300);
+
+/// The same when the application quits, within the time GPUI gives its end.
+const QUIT_TERM_GRACE: Duration = Duration::from_millis(30);
+
 /// How often the end of a process is looked for when nothing else says that it may have come.
 const LONGEST_PAUSE: Duration = Duration::from_millis(50);
 
@@ -88,10 +95,14 @@ struct Shared {
     is_quitting: bool,
     /// The system accepted the signal.
     killed: bool,
-    /// A terminal that was hung up: its groups, which get `SIGKILL` at `kill_at` unless that was sent.
+    /// A terminal that was hung up, or another process that got `SIGTERM`: its groups, which get `SIGKILL` at
+    /// `kill_at` unless that was sent.
     hung_up: Option<HungUp>,
     /// The one `read` that waits.
     reader: Option<Waker>,
+    /// What the plugin said the process does, which is waited for before the project closes or the
+    /// application quits (`processes.finish-before-leaving`).
+    finishing: Option<crate::api::texts::Message>,
 }
 
 struct HungUp {
@@ -154,6 +165,19 @@ impl Child {
 
     pub(super) fn ended(&self) -> Receiver<()> {
         self.ended.1.clone()
+    }
+
+    /// The process is to finish before the project closes or the application quits; a terminal is not.
+    pub(super) fn finish_before_leaving(&self, doing: crate::api::texts::Message) {
+        if self.terminal.is_none() {
+            self.shared().finishing = Some(doing);
+        }
+    }
+
+    /// What the process does, while it runs and is to finish before leaving.
+    pub(super) fn finishing(&self) -> Option<crate::api::texts::Message> {
+        let doing = self.shared().finishing.clone()?;
+        (!self.has_ended()).then_some(doing)
     }
 
     pub(super) fn write(&self, data: Vec<u8>) -> Result<(), ApiError> {
@@ -343,6 +367,9 @@ impl Child {
         let mut pause = Duration::from_millis(1);
         let code = loop {
             if self.has_exited(process) {
+                // What a process that got `SIGTERM` started cleans up too, such as the `git merge` of a
+                // `git pull` that removes its `index.lock`: the rest of the grace, while the group is there.
+                self.wait_for_the_group();
                 // The groups of a terminal that was hung up get the rest before its number is free: a job that
                 // ignores `SIGHUP` does not outlive it.
                 self.finish_hang_up();
@@ -370,13 +397,7 @@ impl Child {
                         self.hang_up();
                         continue;
                     }
-                    let sent = kill_group(process);
-                    let mut shared = self.shared();
-                    match sent {
-                        Ok(()) => shared.killed = true,
-                        // Refused: another try soon.
-                        Err(_) => shared.kill_at = Some(Instant::now() + KILL_RETRY),
-                    }
+                    self.terminate(process);
                     continue;
                 }
                 until = until.min(due);
@@ -386,7 +407,7 @@ impl Child {
                     .as_ref()
                     .is_some_and(|hung_up| !hung_up.killed)
             {
-                // The second signal of a terminal: `SIGKILL` after `SIGHUP`.
+                // The second signal: `SIGKILL` after `SIGHUP` of a terminal or `SIGTERM` of another process.
                 if now >= at {
                     drop(shared);
                     self.finish_hang_up();
@@ -433,14 +454,78 @@ impl Child {
 }
 
 impl Child {
-    /// Whether the process has ended. A terminal is not waited for here: its number and the number of its
-    /// group stay its own until the groups got their signals ([`terminal::has_exited`]).
+    /// Whether the process has ended. A terminal, and a process that got `SIGTERM`, is not waited for here: its
+    /// number and the number of its group stay its own until the groups got their signals
+    /// ([`terminal::has_exited`]).
     fn has_exited(&self, process: &mut std::process::Child) -> bool {
         #[cfg(unix)]
-        if self.terminal.is_some() {
+        if self.terminal.is_some() || self.shared().hung_up.is_some() {
             return terminal::has_exited(process);
         }
         !matches!(process.try_wait(), Ok(None))
+    }
+
+    /// After the end of a process that is not a terminal and got `SIGTERM`: waits until its group is gone or
+    /// its `SIGKILL` is due, so that the rest of the group cleans up too.
+    fn wait_for_the_group(&self) {
+        #[cfg(unix)]
+        {
+            if self.terminal.is_some() {
+                return;
+            }
+            let (groups, due) = {
+                let shared = self.shared();
+                match (&shared.hung_up, shared.kill_at) {
+                    (Some(hung_up), Some(due)) if !hung_up.killed => (hung_up.groups.clone(), due),
+                    _ => return,
+                }
+            };
+            let is_there = |group: u32| {
+                i32::try_from(group)
+                    .ok()
+                    .and_then(rustix::process::Pid::from_raw)
+                    .is_some_and(|group| rustix::process::test_kill_process_group(group).is_ok())
+            };
+            while Instant::now() < due && groups.iter().any(|group| is_there(*group)) {
+                thread::sleep(Duration::from_millis(2));
+            }
+        }
+    }
+
+    /// The end of a process that is not a terminal: `SIGTERM` to its group now, so that a program such as `git`
+    /// removes its locks and ends; `SIGKILL` to the group [`TERM_GRACE`] later, or when the process has ended,
+    /// so that nothing it started outlives it (review A, findings 3 and 4).
+    fn terminate(&self, process: &mut std::process::Child) {
+        #[cfg(unix)]
+        {
+            let groups = vec![process.id()];
+            let sent = terminal::signal_groups(&groups, rustix::process::Signal::TERM);
+            let mut shared = self.shared();
+            if sent.is_err() {
+                // Refused: another try soon.
+                shared.kill_at = Some(Instant::now() + KILL_RETRY);
+                return;
+            }
+            shared.killed = true;
+            let grace = match shared.is_quitting {
+                true => QUIT_TERM_GRACE,
+                false => TERM_GRACE,
+            };
+            shared.kill_at = Some(Instant::now() + grace);
+            shared.hung_up = Some(HungUp {
+                groups,
+                killed: false,
+            });
+        }
+        #[cfg(not(unix))]
+        {
+            let sent = kill_group(process);
+            let mut shared = self.shared();
+            match sent {
+                Ok(()) => shared.killed = true,
+                Err(_) => shared.kill_at = Some(Instant::now() + KILL_RETRY),
+            }
+        }
     }
 
     /// The end of a terminal: `SIGHUP` to its groups now, `SIGKILL` to the same [`terminal::HANG_UP`] later.
@@ -488,23 +573,9 @@ impl Child {
     }
 }
 
-/// Kills the process and the processes of its group, such as the `ssh` of a `git` (docs/decisions/0051). The
-/// process has not been waited for, so its number is still its own and the one of its group, even if it
-/// has just ended. Where there are no groups, the process alone.
+/// Kills the process where there are no groups: the systems of Unix end the group with [`Child::terminate`].
+#[cfg(not(unix))]
 fn kill_group(process: &mut std::process::Child) -> io::Result<()> {
-    #[cfg(unix)]
-    {
-        use rustix::process::{Pid, Signal, kill_process_group};
-        let group = i32::try_from(process.id()).ok().and_then(Pid::from_raw);
-        if let Some(group) = group {
-            return match kill_process_group(group, Signal::KILL) {
-                Ok(()) => Ok(()),
-                // The group is gone, all of it: the process is a zombie that nobody waited for yet.
-                Err(rustix::io::Errno::SRCH) => Ok(()),
-                Err(error) => Err(error.into()),
-            };
-        }
-    }
     process.kill()
 }
 

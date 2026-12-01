@@ -37,6 +37,7 @@ use webcyclone_plugin_api::{
     processes::{EnvironmentVariable, ProcessCommand, ProcessOutput, Processes},
     project::Project,
     settings::Settings,
+    texts::Message,
     values::Value,
 };
 
@@ -55,6 +56,11 @@ pub const PATH_SETTING: &str = "git.path";
 
 /// More output of one stream than this ends the run: a read for the plugin never writes so much.
 const MAX_OUTPUT: usize = 256 * 1024 * 1024;
+
+/// Why a read of a project that is not trusted is refused when a program cannot be replaced.
+const UNNAMED_PROGRAMS: &str = "the configuration of the repository names a filter or a driver of differences \
+     whose name is not Unicode; its program could run, so the repository is read by git only once the project \
+     is trusted";
 
 /// A path below which nothing can exist: a program or hooks named so never run.
 const NO_PROGRAM: &str = "/dev/null/no-program";
@@ -118,6 +124,9 @@ pub struct Target {
     /// The drivers of differences that the configuration names: replaced for a read of a project that is not
     /// trusted.
     pub differs: Vec<String>,
+    /// A filter or a driver of differences of the configuration has a name that is not Unicode: an argument
+    /// cannot replace its program, so a project that is not trusted is not read by the system `git` at all.
+    pub unnamed_programs: bool,
 }
 
 /// What a run that succeeded wrote.
@@ -137,6 +146,9 @@ pub struct Queue {
     writes: Arc<Writes>,
     /// Variables every run gets before its own: for the tests, which give `git` a configuration of its own.
     environment: Mutex<Vec<(String, String)>>,
+    /// What the operation that runs does, as the application says it while it waits for a write before it
+    /// leaves the project (`processes.finish-before-leaving`, review A, finding 4).
+    doing: Mutex<Option<Message>>,
 }
 
 impl Queue {
@@ -152,7 +164,13 @@ impl Queue {
             program: Mutex::default(),
             writes: Arc::default(),
             environment: Mutex::default(),
+            doing: Mutex::default(),
         }
+    }
+
+    /// What the runs that write do now, such as "Checking out topic…"; `None` after the operation.
+    pub(crate) fn set_doing(&self, doing: Option<Message>) {
+        *lock(&self.doing) = doing;
     }
 
     /// Variables every run of the queue gets before its own, such as `HOME` and `GIT_CONFIG_GLOBAL` of a test.
@@ -263,6 +281,10 @@ impl Queue {
         if refused {
             return Err(Failure::new(Reason::Untrusted, ""));
         }
+        // SEC-2: a program whose name no `-c` can give would run (review A, finding 2).
+        if run.access == Access::Read && reading != Reading::Everything && target.unnamed_programs {
+            return Err(Failure::new(Reason::Untrusted, UNNAMED_PROGRAMS));
+        }
         let program = self.program().await?;
         if run.access != Access::Read && !program.version.is_enough() {
             let version = program.version.to_string();
@@ -288,6 +310,13 @@ impl Queue {
             .await
             .map_err(|error| Failure::new(Reason::CannotStart, error.message))?;
         let mut guard = KillOnDrop::new(self.processes.clone(), number);
+        // A write changes the files: the application lets it end before it leaves the project, rather than
+        // cut it in the middle (review A, finding 4).
+        if run.access == Access::Write {
+            let doing = lock(&self.doing).clone();
+            let doing = doing.unwrap_or_else(|| Message::new("progress.writing"));
+            let _ = self.processes.finish_before_leaving(number, doing);
+        }
         if !run.input.is_empty() {
             self.processes
                 .write(number, run.input)
@@ -648,6 +677,7 @@ mod tests {
             repository: "/w/.git".into(),
             filters: vec!["lfs".to_owned()],
             differs: vec!["word".to_owned()],
+            unnamed_programs: false,
         };
         let run = ["status".to_owned()];
         let trusted = arguments(Access::Read, Reading::Everything, &target, &run);

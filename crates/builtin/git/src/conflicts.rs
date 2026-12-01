@@ -122,12 +122,6 @@ pub fn conflicted(repository: &gix::Repository) -> Read<Vec<String>> {
     Ok(paths)
 }
 
-/// Whether a text has a line that starts a conflict or ends one.
-fn has_markers(text: &str) -> bool {
-    text.lines()
-        .any(|line| line.starts_with("<<<<<<<") || line.starts_with(">>>>>>>"))
-}
-
 impl Git {
     /// Runs Continue or Abort; `None` when the command is not one of them.
     pub(crate) async fn conflict_command(&self, command: &str) -> Option<Result<(), ApiError>> {
@@ -159,6 +153,10 @@ impl Git {
             let told = self.failed(&Failure::untrusted(), &Operation::Conflict(step));
             self.tell(told);
             return Some(Ok(()));
+        }
+        // Abort takes back the resolved conflicts: asked first (review A, finding 14).
+        if let (Step::Abort, Some(waits)) = (step, waits) {
+            return Some(self.ask_to_abort(waits));
         }
         Some(self.enqueue(Operation::Conflict(step)))
     }
@@ -226,41 +224,6 @@ impl Git {
         items
     }
 
-    /// The files that still have conflict markers: in the file `git` would take, or in the open document.
-    async fn unresolved(&self, conflicted: &[String]) -> Result<Vec<String>, Failure> {
-        let Some(target) = self.target() else {
-            return Ok(conflicted.to_vec());
-        };
-        let mut arguments: Vec<String> =
-            ["grep", "-l", "-I", "-e", "^<<<<<<<", "-e", "^>>>>>>>", "--"]
-                .map(str::to_owned)
-                .to_vec();
-        arguments.extend(conflicted.iter().cloned());
-        let found = match self
-            .queue
-            .run(&target, GitRun::new(Access::Read, arguments))
-            .await
-        {
-            Ok(output) => String::from_utf8_lossy(&output.stdout).into_owned(),
-            // `git grep` found nothing.
-            Err(failure) if failure.code == Some(1) => String::new(),
-            Err(failure) => return Err(failure),
-        };
-        let mut unresolved: Vec<String> = found.lines().map(str::to_owned).collect();
-        let location = self.location();
-        for path in conflicted {
-            let in_project = location
-                .as_ref()
-                .and_then(|location| location.in_project(path));
-            let open = in_project.and_then(|path| self.host.documents.text(path));
-            if open.is_some_and(|open| has_markers(&open.text)) && !unresolved.contains(path) {
-                unresolved.push(path.clone());
-            }
-        }
-        unresolved.sort();
-        Ok(unresolved)
-    }
-
     /// Runs Continue or Abort for the operation that waits.
     pub(crate) async fn conflict_operate(&self, operation: &Operation, step: Step) -> Option<Told> {
         let nothing = match step {
@@ -292,17 +255,23 @@ impl Git {
         }
         let conflicted = self.read_conflicted().await;
         if !conflicted.is_empty() {
-            let unresolved = match self.unresolved(&conflicted).await {
+            // The rule of the window Commit too (review A, findings 9 and 17).
+            let unresolved = match self.with_markers(&conflicted).await {
                 Ok(unresolved) => unresolved,
                 Err(failure) => return Some(self.failed(&failure, operation)),
             };
             if !unresolved.is_empty() {
                 return Some(Told::new("git.unresolved").with("files", unresolved.join(", ")));
             }
-            // Resolved: `git add` marks them so; a file the user deleted is a deletion.
+            // Resolved: `git add` marks them so; a file the user deleted is a deletion. The paths are paths, not
+            // patterns: `pages/[id].tsx` is not `pages/i.tsx` (review A, finding 10).
             let mut arguments: Vec<String> = ["add", "-A", "--"].map(str::to_owned).to_vec();
             arguments.extend(conflicted);
-            if let Err(failure) = self.run_git(operation, Access::Write, arguments).await {
+            let run = GitRun {
+                environment: vec![("GIT_LITERAL_PATHSPECS".into(), "1".into())],
+                ..GitRun::new(Access::Write, arguments)
+            };
+            if let Err(failure) = self.run_git_as(operation, run).await {
                 return Some(self.failed(&failure, operation));
             }
         }
@@ -322,21 +291,5 @@ impl Git {
                 }
             },
         )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// GIT-7: a conflict marker starts a line; the same characters inside a line are text.
-    #[test]
-    fn git7_conflict_markers_start_their_lines() {
-        assert!(has_markers(
-            "a\n<<<<<<< HEAD\nb\n=======\nc\n>>>>>>> topic\n"
-        ));
-        assert!(has_markers(">>>>>>> topic"));
-        assert!(!has_markers("a\nb <<<<<<< c\n=======\n"));
-        assert!(!has_markers(""));
     }
 }

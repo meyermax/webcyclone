@@ -89,6 +89,10 @@ pub struct LineEdit {
 /// Moves the groups by an edit at once, before the text is compared again: the ones below go with their
 /// lines, a group the edit touches covers the lines of the edit too. The next comparison says what really
 /// changed. The groups stay in order and apart.
+///
+/// The unchanged lines that the edit took above the first group it touches and below the last one are lines of
+/// the base, one for one: the old side of the group covers them too, so that a revert before the next
+/// comparison puts them back with the group (review A, finding 19).
 pub fn shift(groups: &mut Vec<Group>, edit: LineEdit) {
     let LineEdit {
         start,
@@ -96,6 +100,18 @@ pub fn shift(groups: &mut Vec<Group>, edit: LineEdit) {
         new_end,
     } = edit;
     let delta = new_end as isize - old_end as isize;
+    let is_touched = |group: &Group| {
+        group.new.start <= old_end
+            && (group.new.end > start || (group.new.is_empty() && group.new.start == start))
+    };
+    let first = groups.iter().position(is_touched);
+    let last = groups.iter().rposition(is_touched);
+    if let (Some(first), Some(last)) = (first, last) {
+        let above = groups[first].new.start.saturating_sub(start);
+        groups[first].old.start = groups[first].old.start.saturating_sub(above);
+        let below = (old_end + 1).saturating_sub(groups[last].new.end);
+        groups[last].old.end += below;
+    }
     let mut touched = false;
     for group in groups.iter_mut() {
         if group.new.start > old_end {
@@ -275,7 +291,9 @@ mod tests {
             },
         );
         assert_eq!(groups[0], group(2..3, 3..4));
-        // A deletion of lines 8..=10 joins the line before the added one with the line after it.
+        // A deletion of lines 8..=10 joins the line before the added one with the line after it. The two
+        // unchanged lines it took, 8 and 10, are lines of the base around the added one: the old side covers
+        // them, a revert puts them back (review A, finding 19).
         shift(
             &mut groups,
             LineEdit {
@@ -286,9 +304,10 @@ mod tests {
         );
         assert_eq!(
             groups,
-            [group(2..3, 3..4), group(6..6, 8..9), group(9..10, 11..11)]
+            [group(2..3, 3..4), group(5..7, 8..9), group(9..10, 11..11)]
         );
-        // The deletion right at the line of a deleted group covers the new line.
+        // An edit right at the line of a deleted group (a line break in it) covers the new line, and the old
+        // side the unchanged line it split.
         shift(
             &mut groups,
             LineEdit {
@@ -297,7 +316,7 @@ mod tests {
                 new_end: 12,
             },
         );
-        assert_eq!(groups[2], group(9..10, 11..13));
+        assert_eq!(groups[2], group(9..11, 11..13));
         // An edit over two groups joins them.
         shift(
             &mut groups,
@@ -307,7 +326,7 @@ mod tests {
                 new_end: 3,
             },
         );
-        assert_eq!(groups, [group(2..6, 3..4), group(9..10, 6..8)]);
+        assert_eq!(groups, [group(2..7, 3..4), group(9..11, 6..8)]);
     }
 
     /// GIT-1: the moved groups of a late comparison are the groups of the text it did not see.

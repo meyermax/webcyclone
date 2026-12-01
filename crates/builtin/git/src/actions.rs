@@ -169,11 +169,21 @@ pub(crate) fn contributions() -> Vec<Contribution> {
 }
 
 /// The notifications of the operations: what was done, why not, and what the action needs.
-const NOTIFICATIONS: [(&str, &str, Severity); 45] = [
+const NOTIFICATIONS: [(&str, &str, Severity); 46] = [
     ("git.pushed", "outcomes.pushed", Severity::Information),
     (
         "git.pushed-new",
         "outcomes.pushed-new",
+        Severity::Information,
+    ),
+    (
+        "git.pushed-created",
+        "outcomes.pushed-created",
+        Severity::Information,
+    ),
+    (
+        "git.pushed-upstream",
+        "outcomes.pushed-upstream",
         Severity::Information,
     ),
     (
@@ -206,11 +216,6 @@ const NOTIFICATIONS: [(&str, &str, Severity); 45] = [
         "git.nothing-to-cancel",
         "outcomes.nothing-to-cancel",
         Severity::Information,
-    ),
-    (
-        "git.cannot-cancel",
-        "outcomes.cannot-cancel",
-        Severity::Warning,
     ),
     (
         "git.no-repository-branches",
@@ -688,12 +693,12 @@ impl CommandHandler for Git {
                 PULL => "git.no-repository-pull",
                 PUSH => "git.no-repository-push",
                 CANCEL => {
-                    let told = match self.branching.operations.cancel() {
-                        Cancelled::Done => return Ok(()),
-                        Cancelled::NothingRuns => "git.nothing-to-cancel",
-                        Cancelled::NotCancellable => "git.cannot-cancel",
+                    return match self.branching.operations.cancel() {
+                        Cancelled::Done => Ok(()),
+                        Cancelled::NothingRuns => self.say("git.nothing-to-cancel"),
+                        // It changes the files: asked first (review A, finding 13).
+                        Cancelled::NotCancellable(number) => self.ask_to_stop(number),
                     };
-                    return self.say(told);
                 }
                 CREATE_BRANCH => return self.create_branch(&args).await,
                 BRANCH_ACTIONS | CHECKOUT | DELETE_BRANCH | MERGE | REBASE => {
@@ -705,6 +710,9 @@ impl CommandHandler for Git {
                         return done;
                     }
                     if let Some(done) = self.stash_command(&command, &args).await {
+                        return done;
+                    }
+                    if let Some(done) = self.confirm_command(&command, &args).await {
                         return done;
                     }
                     if let Some(done) = self.conflict_command(&command).await {
@@ -762,6 +770,9 @@ impl PickListHandler for Git {
                 // The filters of the log and the stash (step 8 of stage 3, docs/decisions/0059).
                 _ => {
                     if let Some(items) = self.log_items(&list).await {
+                        return items;
+                    }
+                    if let Some(items) = self.confirm_items(&list, context.clone()) {
                         return items;
                     }
                     if let Some(items) = self.stash_items(&list, context).await {

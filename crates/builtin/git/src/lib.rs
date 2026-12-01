@@ -59,10 +59,13 @@ mod base;
 pub mod blame;
 pub mod branches;
 pub mod commit;
+pub mod confirm;
 pub mod conflicts;
 pub mod diff;
 pub mod failure;
 pub mod log;
+mod markers;
+mod names;
 mod operations;
 pub mod program;
 pub mod progress;
@@ -80,6 +83,17 @@ use worker::Worker;
 
 /// The provider of version control for the core.
 pub const PROVIDER: &str = "git.repository";
+
+/// Whether `git commit` takes the whole index while `operation` waits, so the window Commit commits every
+/// change: a merge, a rebase, a cherry-pick, a revert. During a bisect or `git am` it commits as at any other
+/// time, what is chosen (review A, finding 11).
+fn commits_all(operation: repository::Operation) -> bool {
+    use repository::Operation as Waits;
+    match operation {
+        Waits::Merge | Waits::Rebase | Waits::CherryPick | Waits::Revert => true,
+        Waits::Bisect | Waits::ApplyMailbox => false,
+    }
+}
 /// Finds the repository and keeps its state and the statuses up to date.
 const REFRESH: &str = "git.refresh";
 /// There is no `git`: told once.
@@ -222,6 +236,7 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(log::commands::contributions());
     contributions.extend(stash::contributions());
     contributions.extend(conflicts::contributions());
+    contributions.extend(confirm::contributions());
     contributions
 }
 
@@ -374,6 +389,7 @@ impl Git {
             repository: opened.location.common_dir.clone(),
             filters: opened.filters.clone(),
             differs: opened.differs.clone(),
+            unnamed_programs: opened.unnamed_programs,
         })
     }
 
@@ -539,7 +555,11 @@ impl Git {
                 return self.state().last_error = Some("reading the state panicked".into());
             }
         };
-        self.commit.set_operation(snapshot.operation);
+        self.commit.set_operation(
+            snapshot
+                .operation
+                .filter(|operation| commits_all(*operation)),
+        );
         // The references or HEAD changed: the log looks whether it did too (step 8).
         self.log.repository_changed();
         let commit_changed = {
@@ -594,9 +614,26 @@ impl Git {
                 }
             }
         };
+        let statuses = self.names_of_the_disk(statuses).await;
         self.set_statuses(statuses.files);
         // The same walk for the window Commit (step 6).
         self.commit.set_changes(statuses.changes);
+    }
+
+    /// The paths of the project of a status with the names of the disk, which the tree and the tabs have
+    /// (`crate::names`, review A, findings 15 and 18).
+    async fn names_of_the_disk(&self, mut statuses: status::Statuses) -> status::Statuses {
+        let mut disk = names::OnDisk::new(&*self.host.project, statuses.names);
+        for file in &mut statuses.files {
+            file.path = disk.name(&file.path).await;
+        }
+        for change in &mut statuses.changes {
+            change.in_project = disk.name(&change.in_project).await;
+        }
+        statuses
+            .files
+            .sort_by(|one, other| one.path.cmp(&other.path));
+        statuses
     }
 
     /// Tells the user once that there is no `git` to write with, or that it is too old; reading goes on with

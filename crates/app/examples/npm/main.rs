@@ -147,6 +147,14 @@ impl Processes for Isolated {
         self.real.kill(process)
     }
 
+    fn finish_before_leaving(
+        &self,
+        process: u32,
+        doing: webcyclone_core::api::texts::Message,
+    ) -> Result<(), ApiError> {
+        self.real.finish_before_leaving(process, doing)
+    }
+
     fn resize(&self, process: u32, size: TerminalSize) -> Result<(), ApiError> {
         self.real.resize(process, size)
     }

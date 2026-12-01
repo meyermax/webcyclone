@@ -157,3 +157,12 @@ fix_other = "check the disk and the directory of the data of WebCyclone"
 recent = "the projects that are opened cannot be remembered among the recent ones: %{reason}; the list of this run has them"
 recent_place = "the list of recent projects"
 expected = "a directory of data that WebCyclone may write to, with room on its disk"
+
+# Before a project closes or the application quits: the work that changes files ends first (review A,
+# docs/decisions/0062).
+[finishing]
+close_title = "Waiting before the project closes"
+quit_title = "Waiting before the application quits"
+waiting = "This changes the files of the project and would leave them half-changed if it were stopped now:\n%{doing}\nIt goes on when it ends, %{seconds} s at most."
+close_now = "Close Now"
+quit_now = "Quit Now"
