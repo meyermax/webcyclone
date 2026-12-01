@@ -11,77 +11,68 @@ use webcyclone_core::{
 };
 use webcyclone_ui::GpuiRuntime;
 
-use crate::support::{HAS_THEMES, HAS_TREE, Profile, TOGGLE_THEME, TOGGLE_TREE};
+use crate::support::{
+    HAS_GIT, HAS_TERMINAL, HAS_THEMES, HAS_TREE, Profile, TOGGLE_THEME, TOGGLE_TREE,
+};
 
 const PLATFORMS: [Platform; 3] = [Platform::Macos, Platform::Windows, Platform::Linux];
 
 /// Actions without a shortcut by default, and why.
-const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 55] = [
-    // The scripts of package.json (step 10 of stage 3, docs/decisions/0060): the keymap data of the reference
-    // here has none of them; step 11.
+const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 44] = [
+    // The actions of stage 3 that the keymap data of OpenIDEA (commit 5006e1934da26a991b6369120aef39681755a997,
+    // src/platform/keymaps, see NOTICE) has no keys for (step 11 of stage 3, docs/decisions/0061); the others
+    // are bound by their plugins (crates/builtin/git/src/keys.rs, the terminal) and the core.
     (
         "npm.toggle",
         &PLATFORMS,
-        "no data of the reference; the button of the window shows it",
+        "the data has no window of npm; the button of the window shows it",
     ),
     (
         "npm.run",
         &PLATFORMS,
-        "no data of the reference; Enter and a double click run a script",
+        "the data has no action of npm; Enter and a double click run a script",
     ),
     (
         "npm.stop",
         &PLATFORMS,
-        "no data of the reference; the button of the window",
+        "the data has no action of npm; the button of the window",
     ),
     (
         "npm.refresh",
         &PLATFORMS,
-        "no data of the reference; the button of the window",
-    ),
-    // The window Git, the stash and the conflicts (step 8 of stage 3, docs/decisions/0059): the keymap data of the
-    // reference here has none of them; step 11.
-    (
-        "git.toggle-log",
-        &PLATFORMS,
-        "no data of the reference; the button of the window shows it",
+        "the data has no action of npm; the button of the window",
     ),
     (
         "git.refresh-log",
         &PLATFORMS,
-        "no data of the reference; the button in the title of the window Git",
+        "the data has no keys for the refresh of the log; the button in the title of the window Git",
     ),
-    ("git.stash", &PLATFORMS, "no data of the reference"),
-    ("git.unstash", &PLATFORMS, "no data of the reference"),
+    (
+        "git.stash",
+        &PLATFORMS,
+        "the data has no action for the stash (vcs.shelveSilently is a shelf, which WebCyclone has not)",
+    ),
+    ("git.unstash", &PLATFORMS, "the same as Stash Changes"),
     (
         "git.continue",
         &PLATFORMS,
-        "no data of the reference; the list of branches has it while an operation waits",
+        "the data has no keys to continue an operation; the list of branches has it while one waits",
     ),
-    (
-        "git.abort",
-        &PLATFORMS,
-        "no data of the reference; the list of branches has it while an operation waits",
-    ),
-    // The branches and the network (step 7 of stage 3, docs/decisions/0057): the keymap data of the reference
-    // here (crates/core/keymaps, docs/plans/stage-2/keymap-pending.toml) has none of them; step 11.
+    ("git.abort", &PLATFORMS, "the same as Continue"),
     (
         "git.branches",
-        &PLATFORMS,
-        "no data of the reference; the status item of the branch opens the list",
+        &[Platform::Macos],
+        "the data has vcs.branches without keys on macOS; the status item of the branch opens the list",
     ),
     (
-        "git.new-branch",
+        "git.fetch",
         &PLATFORMS,
-        "no data of the reference; the list of branches has it",
+        "the data has vcs.fetch without keys",
     ),
-    ("git.fetch", &PLATFORMS, "no data of the reference"),
-    ("git.pull", &PLATFORMS, "no data of the reference"),
-    ("git.push", &PLATFORMS, "no data of the reference"),
     (
         "git.cancel",
         &PLATFORMS,
-        "no data of the reference; the status item of the operation cancels it",
+        "the data has no such action; the status item of the operation cancels it",
     ),
     // The projects (step 2 of stage 2a, docs/decisions/0040).
     (
@@ -221,68 +212,31 @@ const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 55] = [
         &PLATFORMS,
         "Shift+Tab unindents as typing does, the same as above",
     ),
-    // Version control (step 4 of stage 3, docs/decisions/0054).
+    // Version control (steps 4–6 of stage 3, docs/decisions/0054, 0056, 0058).
     (
         "editor.toggle-annotations",
         &PLATFORMS,
-        "the reference has no keys for Annotate, from memory; Find Action runs it",
-    ),
-    // The tab of a difference (step 5 of stage 3, docs/decisions/0056): the data of the reference here
-    // (crates/core/keymaps, docs/plans/stage-2/keymap-pending.toml) has none of these actions, and the task
-    // binds nothing from memory; Find Action and the buttons of the tab run them (step 11).
-    (
-        "git.show-diff",
-        &PLATFORMS,
-        "no keys in the data of the reference; the panel of a change on the margin has a button",
-    ),
-    (
-        "git.next-difference",
-        &PLATFORMS,
-        "no keys in the data of the reference; the bar of the tab has a button",
-    ),
-    (
-        "git.previous-difference",
-        &PLATFORMS,
-        "the same as Next Difference",
+        "the data has vcs.annotate without keys; Find Action runs it",
     ),
     (
         "git.toggle-diff-layout",
         &PLATFORMS,
-        "the same as Next Difference",
+        "the data has no keys to switch the layout of a difference; the bar of the tab has a button",
     ),
     (
         "git.revert-difference",
         &PLATFORMS,
-        "the same as Next Difference; every group has its button too",
+        "the button Revert Change of a difference has no keys in the data; every group has its button too",
     ),
-    // The window Commit (step 6 of stage 3, docs/decisions/0058): the data of the reference here
-    // (crates/core/keymaps, docs/plans/stage-2/keymap-pending.toml) has none of these actions, and the task binds
-    // nothing from memory; Find Action, the button of the window and its buttons run them (step 11).
-    (
-        "git.toggle-commit-window",
-        &PLATFORMS,
-        "no keys in the data of the reference; the button of the window shows it",
-    ),
-    (
-        "git.commit",
-        &PLATFORMS,
-        "no keys in the data of the reference; the window has a button",
-    ),
-    ("git.commit-and-push", &PLATFORMS, "the same as Commit"),
     (
         "git.include-all-in-commit",
         &PLATFORMS,
-        "no keys in the data of the reference; Space checks a row of the window",
+        "the data has no such action; Space checks a row of the window Commit",
     ),
     (
         "git.exclude-all-from-commit",
         &PLATFORMS,
         "the same as Include All Changes in Commit",
-    ),
-    (
-        "git.show-commit-diff",
-        &PLATFORMS,
-        "no keys in the data of the reference; Enter on a row of the window shows it",
     ),
 ];
 
@@ -473,8 +427,77 @@ fn ui1_every_action_of_the_registry_has_a_shortcut_on_every_platform(cx: &mut Te
             .collect();
         assert_eq!(keys, ["ctrl-`"]);
     }
+    // Stage 3 (docs/decisions/0061): the keys of the data of OpenIDEA.
+    let on = |keymap: &webcyclone_core::Keymap, command: &str| -> Vec<String> {
+        let shortcuts = keymap.shortcuts(command);
+        shortcuts.iter().map(Keys::to_string).collect()
+    };
+    let linux = keymap_on(Platform::Linux, &registry, cx);
+    assert_eq!(on(&macos, "editor.next-change"), ["ctrl-alt-shift-down"]);
+    assert_eq!(on(&macos, "editor.revert-change"), ["alt-cmd-z"]);
+    assert_eq!(on(&linux, "editor.revert-change"), ["ctrl-alt-z"]);
+    if HAS_GIT {
+        let table = [
+            ("git.toggle-commit-window", "cmd-0", "alt-0"),
+            ("git.toggle-log", "cmd-9", "alt-9"),
+            ("git.commit", "cmd-k", "ctrl-k"),
+            ("git.commit-and-push", "alt-cmd-k", "ctrl-alt-k"),
+            ("git.push", "cmd-shift-k", "ctrl-shift-k"),
+            ("git.pull", "cmd-t", "ctrl-t"),
+            ("git.new-branch", "alt-cmd-n", "ctrl-alt-n"),
+            ("git.show-diff", "cmd-d", "ctrl-d"),
+            ("git.show-commit-diff", "cmd-d", "ctrl-d"),
+        ];
+        for (command, on_macos, on_linux) in table {
+            assert_eq!(on(&macos, command), [on_macos], "{command}");
+            assert_eq!(on(&linux, command), [on_linux], "{command}");
+        }
+        assert_eq!(on(&linux, "git.branches"), ["ctrl-shift-`"]);
+        let next = ["f7", "ctrl-alt-shift-down"];
+        assert_eq!(on(&macos, "git.next-difference"), next);
+        assert_eq!(on(&linux, "git.next-difference"), next);
+        let previous = ["shift-f7", "ctrl-alt-shift-up"];
+        assert_eq!(on(&macos, "git.previous-difference"), previous);
+    }
+    if HAS_TERMINAL {
+        assert_eq!(on(&macos, "terminal.toggle"), ["alt-f12"]);
+        assert_eq!(on(&macos, "terminal.new-tab"), ["cmd-t"]);
+        assert_eq!(on(&linux, "terminal.new-tab"), ["ctrl-shift-t"]);
+        assert_eq!(on(&macos, "terminal.next-tab"), ["cmd-}"]);
+        assert_eq!(on(&linux, "terminal.close-tab"), ["ctrl-f4"]);
+    }
     for (command, _, _) in WITHOUT_SHORTCUT {
         assert!(ids.contains(command), "{command} is not an action any more");
+    }
+}
+
+/// UI-1: macOS reports Shift with a key that is not a letter as the character it types (`cmd-}` for Cmd+Shift+],
+/// `third_party/gpui-pre-macos/src/events.rs`), so a binding of `shift` with such a key never runs there. No
+/// default binding of the core and of the built-in plugins is written so on macOS.
+#[gpui_kit::test]
+fn ui1_no_binding_on_macos_has_shift_with_a_key_that_is_not_a_letter(cx: &mut TestAppContext) {
+    let registry = registry(cx);
+    let keymap = keymap_on(Platform::Macos, &registry, cx);
+    let bindings = keymap.bindings();
+    assert!(bindings.len() > 100, "{}", bindings.len());
+    for binding in bindings.iter() {
+        for keystroke in binding.keys.to_string().split(' ') {
+            let parts: Vec<&str> = keystroke.split('-').collect();
+            // `cmd--` is Cmd with `-`: the last part is the key, an empty one means `-`.
+            let key = match parts.last() {
+                Some(&"") => "-",
+                Some(key) => key,
+                None => continue,
+            };
+            let has_shift = parts[..parts.len() - 1].contains(&"shift");
+            let is_one_character = key.chars().count() == 1;
+            let is_letter = key.chars().all(|c| c.is_ascii_lowercase());
+            assert!(
+                !(has_shift && is_one_character && !is_letter),
+                "{} on {keystroke}: macOS reports Shift with `{key}` as the character it types",
+                binding.command
+            );
+        }
     }
 }
 

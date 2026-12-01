@@ -42,5 +42,9 @@ interface icons {
     script,
     /// A terminal, where the user types commands and programs run.
     terminal,
+    /// A commit of a version control system, and the window where one is made.
+    commit,
+    /// The history of a version control system: its commits, as a log shows them.
+    history,
   }
 }

@@ -373,6 +373,12 @@ fn ui1_ui4_every_action_has_a_title_of_its_own_and_may_have_a_shortcut(cx: &mut 
     }
     // `when` holds where the binding works and its action is available.
     for binding in keymap.bindings() {
+        if PRESSED_ELSEWHERE
+            .iter()
+            .any(|(command, _)| *command == binding.command)
+        {
+            continue;
+        }
         let what = format!("{} of {}", binding.keys, binding.command);
         places.of(&what, binding.when.as_ref());
     }
@@ -400,6 +406,14 @@ fn ui1_ui4_every_action_has_a_title_of_its_own_and_may_have_a_shortcut(cx: &mut 
     assert_eq!(keymap.problems(), []);
     assert_eq!(keymap.conflicts(), []);
 }
+
+/// The bindings whose condition holds in none of the places, with the test that presses them instead: a place
+/// more would be paid by every action (the header).
+const PRESSED_ELSEWHERE: [(&str, &str); 1] = [(
+    // Cmd+D with the focus in the window Commit (docs/decisions/0061).
+    "git.show-commit-diff",
+    "commit::git2_ui1_the_keys_of_show_diff_in_the_window_commit_show_its_change",
+)];
 
 /// The pairs of a place and an action that one test checks at most: ~0.5 s a pair, four starts of the place
 /// and more with more default shortcuts.

@@ -2,7 +2,9 @@
 //! buttons at the edges, the status bar and the notifications of plugins (UI-2, UI-3, UI-7).
 
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
+    rc::Rc,
     sync::Arc,
 };
 
@@ -10,8 +12,8 @@ use gpui_kit::{
     AnyView, AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity, EntityId, FocusHandle,
     Focusable, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
     ParentElement as _, Pixels, Render, Result, Size, Styled as _, Subscription,
-    SystemWindowTabController, TestSupportExt as _, Window, WindowBounds, WindowId, WindowOptions,
-    canvas,
+    SystemWindowTabController, Task, TestSupportExt as _, Window, WindowBounds, WindowId,
+    WindowOptions, canvas,
     component::{
         ActiveTheme as _, Placement, WindowExt as _,
         dialog::DialogEntrance,
@@ -25,8 +27,8 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 use webcyclone_core::{
-    Calls, Change, Changes, ContributionId, ExtensionPoint, KeymapStore, NotificationStore,
-    Registry, ShownNotification, ShownStatusItem, StatusItems, Updates,
+    Calls, Change, Changes, ContributionId, ExtensionPoint, HIDES_AFTER, KeymapStore,
+    NotificationStore, Registry, ShownNotification, ShownStatusItem, StatusItems, Updates,
     api::tool_windows::{Location, ToolWindow},
 };
 
@@ -111,6 +113,11 @@ pub struct MainWindow {
     document_status: Option<DocumentStatusSource>,
     notifications: NotificationStore,
     shown_notifications: Vec<ShownNotification>,
+    /// The time of each shown notification that hides by itself, by its id: the call of `show` it counts for,
+    /// and the timer, which is dropped to stop it.
+    notification_timers: HashMap<String, (u64, Task<()>)>,
+    /// The card under the pointer: its time does not go.
+    hovered_notification: Option<String>,
     /// The id of the tool window that had the focus last.
     last_tool_window: Option<String>,
     /// The places that Hide All Tool Windows hid, to show them again.
@@ -219,6 +226,8 @@ impl MainWindow {
             document_status: None,
             notifications,
             shown_notifications: Vec::new(),
+            notification_timers: HashMap::new(),
+            hovered_notification: None,
             last_tool_window: None,
             hidden_by_all: Vec::new(),
             title: None,
@@ -409,7 +418,43 @@ impl MainWindow {
 
     fn read_notifications(&mut self, cx: &mut Context<Self>) {
         self.shown_notifications = self.notifications.shown(&rust_i18n::locale());
+        self.time_notifications(cx);
         cx.notify();
+    }
+
+    /// Starts the time of each shown notification that hides by itself (the rule of the core, question 19 of
+    /// docs/decisions/0050), unless the pointer is over its card; a notification shown again counts it again.
+    fn time_notifications(&mut self, cx: &mut Context<Self>) {
+        let shown = &self.shown_notifications;
+        self.notification_timers.retain(|id, (show, _)| {
+            let mut same = shown.iter();
+            same.any(|notification| notification.id == *id && notification.show == *show)
+        });
+        for notification in shown.iter().filter(|shown| shown.hides_by_itself) {
+            let id = &notification.id;
+            let is_hovered = self.hovered_notification.as_ref() == Some(id);
+            if is_hovered || self.notification_timers.contains_key(id) {
+                continue;
+            }
+            let (store, hidden, show) = (self.notifications.clone(), id.clone(), notification.show);
+            let timer = cx.background_executor().timer(HIDES_AFTER);
+            let task = cx.spawn(async move |_, _| {
+                timer.await;
+                store.hide_shown(&hidden, show);
+            });
+            self.notification_timers.insert(id.clone(), (show, task));
+        }
+    }
+
+    /// The pointer came over the card of a notification or left it: its time stops, and starts again in full.
+    fn hover_notification(&mut self, id: &str, hovered: bool, cx: &mut Context<Self>) {
+        if hovered {
+            self.hovered_notification = Some(id.to_owned());
+            self.notification_timers.remove(id);
+        } else if self.hovered_notification.as_deref() == Some(id) {
+            self.hovered_notification = None;
+            self.time_notifications(cx);
+        }
     }
 
     fn follow_requests(mut requests: ToolWindowRequests, window: &Window, cx: &mut Context<Self>) {
@@ -1086,8 +1131,14 @@ impl Render for MainWindow {
             }
         });
         let status_bar = status_bar::render(&self.shown_status, document, popup, window, cx);
+        let hover: notification_cards::Hover = {
+            let this = cx.entity().downgrade();
+            Rc::new(move |id: &str, hovered: bool, cx: &mut App| {
+                let _ = this.update(cx, |this, cx| this.hover_notification(id, hovered, cx));
+            })
+        };
         let notifications =
-            notification_cards::render(&self.shown_notifications, &self.notifications, cx);
+            notification_cards::render(&self.shown_notifications, &self.notifications, hover, cx);
         div()
             .id(MAIN_WINDOW_ID)
             .test_support()

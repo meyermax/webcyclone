@@ -58,7 +58,8 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             id: WINDOW.into(),
             title_key: "tool_windows.git".into(),
             location: Location::Bottom,
-            icon: Some(Icon::Action(ActionIcon::Branch)),
+            // Its own picture (step 11 of stage 3): the branch is the one of the status item and the lists.
+            icon: Some(Icon::Action(ActionIcon::History)),
             toggle_command: TOGGLE.into(),
             // The plugin draws it; the keys of the lists are the ones of every tool window.
             content: ContentKind::Native(NativeContent { key_context: None }),

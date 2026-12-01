@@ -360,6 +360,29 @@ fn git3_the_lines_of_the_tab_are_copied(cx: &mut TestAppContext) {
 /// AR-4: Show Diff does not hold the main thread while git reads: with a filter of the repository that takes
 /// 2 s (a trusted project), the tab is there at once and says that it compares, the editor takes keys, and the
 /// difference comes later.
+/// GIT-3, question 28 of docs/decisions/0050 (docs/decisions/0061): Show Diff in a project that is not in a
+/// repository says so with a notification, as the other actions of git do, and opens no tab.
+#[gpui_kit::test]
+fn git3_show_diff_without_a_repository_is_a_notification_and_no_tab(cx: &mut TestAppContext) {
+    let profile = Profile::new();
+    let running = start(&profile, cx);
+    running.open_file(FILE);
+    running.execute(SHOW_DIFF, Vec::new());
+    let told = |running: &Running| {
+        let shown = running.app.services.notifications.shown("en").into_iter();
+        let mut found = shown.filter(|shown| shown.id == "git.no-repository-diff");
+        found.next().map(|shown| shown.text)
+    };
+    wait_until(&running, "the notification", |running| {
+        told(running).is_some()
+    });
+    assert_eq!(
+        told(&running).as_deref(),
+        Some("There is no difference to show: the project is not in a Git repository")
+    );
+    assert_eq!(summary(&running), None, "no tab");
+}
+
 #[gpui_kit::test]
 fn ar4_show_diff_does_not_wait_for_git(cx: &mut TestAppContext) {
     let git = Git::new();

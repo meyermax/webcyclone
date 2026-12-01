@@ -296,9 +296,18 @@ fn ui7_the_items_of_plugins_are_shown_on_their_side_by_order(cx: &mut TestAppCon
 }
 
 fn notification(id: &str, text_key: &str, actions: &[(&str, &str)]) -> Contribution {
+    with_severity(id, text_key, actions, Severity::Warning)
+}
+
+fn with_severity(
+    id: &str,
+    text_key: &str,
+    actions: &[(&str, &str)],
+    severity: Severity,
+) -> Contribution {
     Notification {
         id: id.into(),
-        severity: Severity::Warning,
+        severity,
         text_key: text_key.into(),
         actions: actions
             .iter()
@@ -411,4 +420,84 @@ fn pl9_notifications_are_shown_with_buttons_that_run_commands(cx: &mut TestAppCo
     shell.registry.unregister("sample").unwrap();
     shell.settle(cx);
     assert!(shell.element(notification_id("sample.other"), cx).is_none());
+}
+
+/// Question 19 of docs/decisions/0050 (docs/decisions/0061): a notification that only informs — `information`,
+/// no buttons — hides by itself after `HIDES_AFTER`; its time does not go while the pointer is over its card, and
+/// starts again in full when it leaves; shown again, it counts again. A warning, and an information with a
+/// button, stay. The history keeps what hid.
+#[gpui_kit::test]
+fn pl9_what_only_informs_hides_by_itself_unless_the_pointer_is_over_it(cx: &mut TestAppContext) {
+    use webcyclone_core::HIDES_AFTER;
+    let contributions = vec![
+        with_severity("sample.done", "notices.other", &[], Severity::Information),
+        with_severity(
+            "sample.offer",
+            "notices.missing",
+            &[("notices.install", "sample.install")],
+            Severity::Information,
+        ),
+        notification("sample.warned", "notices.other", &[]),
+        sample::command("sample.install".into()),
+    ];
+    let shell = harness::open(contributions, |_| {}, cx);
+    for id in ["sample.done", "sample.offer", "sample.warned"] {
+        shell.notifications.show(id.into(), language("Go")).unwrap();
+    }
+    shell.settle(cx);
+    let second = std::time::Duration::from_secs(1);
+    let is_shown =
+        |id: &str, cx: &mut TestAppContext| shell.element(notification_id(id), cx).is_some();
+    let wait = |time: std::time::Duration, cx: &mut TestAppContext| {
+        cx.executor().advance_clock(time);
+        shell.settle(cx);
+    };
+    wait(HIDES_AFTER - second, cx);
+    assert!(is_shown("sample.done", cx), "not yet");
+    // Shown again: the time counts again.
+    shell
+        .notifications
+        .show("sample.done".into(), language("Go"))
+        .unwrap();
+    wait(2 * second, cx);
+    assert!(is_shown("sample.done", cx), "counts from the second time");
+    wait(HIDES_AFTER, cx);
+    assert!(!is_shown("sample.done", cx), "hidden by itself");
+    assert!(is_shown("sample.offer", cx), "it has a button");
+    assert!(is_shown("sample.warned", cx), "a warning stays");
+
+    // The pointer over the card: the time stops.
+    shell
+        .notifications
+        .show("sample.done".into(), Vec::new())
+        .unwrap();
+    shell.settle(cx);
+    let card = shell.element(notification_id("sample.done"), cx).unwrap();
+    shell.update(cx, |window, cx| {
+        window.simulate_mouse_move(card.bounds().center(), cx)
+    });
+    wait(3 * HIDES_AFTER, cx);
+    assert!(is_shown("sample.done", cx), "the pointer is over it");
+    shell.update(cx, |window, cx| {
+        window.simulate_mouse_move(gpui_kit::point(gpui_kit::px(5.), gpui_kit::px(5.)), cx)
+    });
+    shell.settle(cx);
+    wait(HIDES_AFTER - second, cx);
+    assert!(is_shown("sample.done", cx), "again in full");
+    wait(2 * second, cx);
+    assert!(!is_shown("sample.done", cx));
+    assert!(is_shown("sample.warned", cx));
+
+    let history = shell.notifications.history("en").into_iter();
+    let history: Vec<_> = history.map(|shown| shown.id).collect();
+    assert_eq!(
+        history,
+        [
+            "sample.done",
+            "sample.done",
+            "sample.warned",
+            "sample.offer",
+            "sample.done"
+        ]
+    );
 }

@@ -2,7 +2,8 @@
 //! status bar: one card each, in the order they were shown, the later ones lower.
 //!
 //! A button runs its command and hides the notification; the cross only hides it. Both are what the
-//! service does for a plugin, so the card goes away the same way.
+//! service does for a plugin, so the card goes away the same way. One that only informs hides by itself
+//! (`webcyclone_core::HIDES_AFTER`); the main window counts its time while the pointer is not over the card.
 
 use gpui_kit::{
     Action as _, AnyElement, App, InteractiveElement as _, IntoElement as _, ParentElement as _,
@@ -23,6 +24,9 @@ use webcyclone_core::{
 };
 
 use crate::{commands::RunCommand, icons};
+
+/// Told when the pointer comes over the card of a notification (`true`) and leaves it.
+pub(crate) type Hover = std::rc::Rc<dyn Fn(&str, bool, &mut App)>;
 
 /// Element id of the card of a notification.
 pub fn notification_id(id: &str) -> SharedString {
@@ -45,6 +49,7 @@ const WIDTH: f32 = 380.;
 pub(crate) fn render(
     shown: &[ShownNotification],
     store: &NotificationStore,
+    hover: Hover,
     cx: &App,
 ) -> Option<AnyElement> {
     if shown.is_empty() {
@@ -52,7 +57,7 @@ pub(crate) fn render(
     }
     let cards = shown
         .iter()
-        .map(|notification| card(notification, store, cx));
+        .map(|notification| card(notification, store, hover.clone(), cx));
     let cards: Vec<_> = cards.collect();
     let stack = v_flex()
         .absolute()
@@ -63,7 +68,12 @@ pub(crate) fn render(
     Some(stack.into_any_element())
 }
 
-fn card(notification: &ShownNotification, store: &NotificationStore, cx: &App) -> AnyElement {
+fn card(
+    notification: &ShownNotification,
+    store: &NotificationStore,
+    hover: Hover,
+    cx: &App,
+) -> AnyElement {
     let theme = cx.theme();
     let id = notification.id.clone();
     let icon = icons::icon(&Icon::Severity(notification.severity), cx).small();
@@ -101,8 +111,10 @@ fn card(notification: &ShownNotification, store: &NotificationStore, cx: &App) -
         });
     let actions: Vec<_> = actions.collect();
     let text = SharedString::from(notification.text.clone());
+    let hovered = id.clone();
     v_flex()
         .id(notification_id(&id))
+        .on_hover(move |is_hovered, _, cx| hover(&hovered, *is_hovered, cx))
         .test_support()
         .role(Role::Alert)
         .aria_label(text.clone())
