@@ -5,7 +5,7 @@
 use std::{
     future::poll_fn,
     sync::{Mutex, MutexGuard, PoisonError},
-    task::{Poll, Waker},
+    task::{Context, Poll, Waker},
 };
 
 #[derive(Default)]
@@ -51,19 +51,21 @@ impl Signal {
     /// Completes after the next [`Signal::notify`], or at once if there was one since the last wait: `true`;
     /// `false` once the signal is closed.
     pub async fn wait(&self) -> bool {
-        poll_fn(|cx| {
-            let mut state = self.state();
-            if state.notified {
-                state.notified = false;
-                return Poll::Ready(true);
-            }
-            if state.closed {
-                return Poll::Ready(false);
-            }
-            state.waiter = Some(cx.waker().clone());
-            Poll::Pending
-        })
-        .await
+        poll_fn(|cx| self.poll_wait(cx)).await
+    }
+
+    /// [`Signal::wait`] for a task that waits for something else at the same time.
+    pub fn poll_wait(&self, cx: &mut Context<'_>) -> Poll<bool> {
+        let mut state = self.state();
+        if state.notified {
+            state.notified = false;
+            return Poll::Ready(true);
+        }
+        if state.closed {
+            return Poll::Ready(false);
+        }
+        state.waiter = Some(cx.waker().clone());
+        Poll::Pending
     }
 }
 

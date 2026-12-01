@@ -20,6 +20,11 @@ pub const FONT_SIZE: &str = "terminal.font-size";
 /// macOS: Option is Meta for the shell (Esc before the key), and no character of the layout comes with it.
 pub const OPTION_AS_META: &str = "terminal.option-as-meta";
 
+/// Whether a program may put a text on the clipboard of the user (OSC 52): off by default, because any output —
+/// a file shown with `cat`, a log, a script of a project that is not trusted — could replace what the user
+/// copied (finding 3 of the review B, docs/decisions/0063). Reading the clipboard is never allowed.
+pub const PROGRAMS_WRITE_THE_CLIPBOARD: &str = "terminal.programs-write-the-clipboard";
+
 /// The sizes of the font that are used; another one is the size of the editor.
 pub const FONT_SIZES: std::ops::RangeInclusive<f64> = 6.0..=72.0;
 
@@ -32,6 +37,7 @@ pub struct Settings {
     pub font_size: Option<f32>,
     /// What the setting says; on Linux and Windows Alt is Meta anyway ([`Settings::is_option_meta`]).
     pub option_as_meta: bool,
+    pub programs_write_the_clipboard: bool,
 }
 
 impl Settings {
@@ -57,6 +63,10 @@ impl Settings {
             font_family: text(FONT_FAMILY),
             font_size,
             option_as_meta: matches!(get(OPTION_AS_META), Some(Value::Boolean(true))),
+            programs_write_the_clipboard: matches!(
+                get(PROGRAMS_WRITE_THE_CLIPBOARD),
+                Some(Value::Boolean(true))
+            ),
         }
     }
 
@@ -110,6 +120,12 @@ impl Settings {
                 Value::Boolean(false),
                 "settings.option-as-meta",
             ),
+            setting(
+                PROGRAMS_WRITE_THE_CLIPBOARD,
+                ValueKind::Boolean,
+                Value::Boolean(false),
+                "settings.programs-write-the-clipboard",
+            ),
         ]
     }
 }
@@ -153,6 +169,7 @@ mod tests {
             (FONT_FAMILY, Value::Text("Menlo".into())),
             (FONT_SIZE, Value::Number(11.5)),
             (OPTION_AS_META, Value::Boolean(true)),
+            (PROGRAMS_WRITE_THE_CLIPBOARD, Value::Boolean(true)),
         ]));
         let read = Settings::read(&given);
         assert_eq!(
@@ -163,6 +180,7 @@ mod tests {
                 font_family: Some("Menlo".into()),
                 font_size: Some(11.5),
                 option_as_meta: true,
+                programs_write_the_clipboard: true,
             }
         );
         assert!(read.is_option_meta());
@@ -195,7 +213,8 @@ mod tests {
                 SHELL_ARGUMENTS,
                 FONT_FAMILY,
                 FONT_SIZE,
-                OPTION_AS_META
+                OPTION_AS_META,
+                PROGRAMS_WRITE_THE_CLIPBOARD
             ]
         );
     }

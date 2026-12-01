@@ -19,6 +19,7 @@
 // cannot be undone by an `allow` below it (crates/app/tests/policy/disk.rs).
 #![forbid(unsafe_code, clippy::disallowed_methods, clippy::disallowed_types)]
 
+pub mod limits;
 pub mod links;
 pub mod session;
 pub mod settings;
@@ -63,6 +64,9 @@ pub const PREVIOUS_TAB: &str = "terminal.previous-tab";
 pub const COPY: &str = "terminal.copy";
 /// Pastes the clipboard as the program asked for it (bracketed paste).
 pub const PASTE: &str = "terminal.paste";
+
+/// Whether a program may put a text on the clipboard (OSC 52): [`settings::PROGRAMS_WRITE_THE_CLIPBOARD`].
+pub const CLIPBOARD_SETTING: &str = settings::PROGRAMS_WRITE_THE_CLIPBOARD;
 
 /// The process of every tab: the shell of the user and the programs other plugins run.
 pub const SHELL: &str = "terminal.shell";

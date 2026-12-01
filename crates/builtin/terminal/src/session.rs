@@ -5,16 +5,22 @@
 //! model with `try_lock`; when the task that parses has it, the view draws the last copy of the screen and
 //! asks for a new one, which the task makes between two parts of the output. What the view changes in the
 //! model — the scrolling, the selection, the size — is done at once when the model is free, else by the task
-//! after its part ([`Session::change`]).
+//! after its part ([`Session::change`]), or at once when it waits for the output ([`Session::resize`]).
+//!
+//! What the program writes may not make the tab keep or draw without a limit ([`crate::limits`]), and a panic
+//! of the model breaks the tab, not the application (REL-1; docs/decisions/0063).
 
 use std::{
+    any::Any,
     collections::VecDeque,
     future::poll_fn,
+    panic::{AssertUnwindSafe, catch_unwind},
     path::PathBuf,
     sync::{
         Arc, Mutex, MutexGuard, OnceLock, PoisonError,
         atomic::{AtomicBool, Ordering},
     },
+    task::Poll,
     time::{Duration, Instant},
 };
 
@@ -40,6 +46,7 @@ use webcyclone_plugin_api::{
 
 use crate::{
     PROVIDER, Signal,
+    limits::{MARKS_LIMIT, OutputFilter},
     links::{self, Found, Target},
 };
 
@@ -107,6 +114,9 @@ pub enum Told {
     Ended(Option<i32>),
     /// The program could not start: why.
     Failed(String),
+    /// The model of the screen failed (a panic of `alacritty_terminal`): the tab shows nothing more and its
+    /// program is ended; the application goes on (REL-1).
+    Broken(String),
 }
 
 /// What the view changes in the model.
@@ -233,6 +243,12 @@ pub struct SessionShared {
     snapshot_wanted: AtomicBool,
     snapshot: Mutex<Option<Snapshot>>,
     changes: Mutex<Vec<Change>>,
+    /// Wakes the task that parses: the view queued changes while the model was busy, and they are made
+    /// without waiting for the next output (finding 1 of the review B). Closed with the tab: the task ends
+    /// once it has read the end of its program.
+    changed: Signal,
+    /// The model panicked: nothing touches it any more.
+    broken: AtomicBool,
     /// The colors and the size of the view, for the answers to the program (OSC 10/11, CSI 14 t).
     palette: Mutex<Vec<Rgb>>,
     window: Mutex<WindowSize>,
@@ -297,6 +313,21 @@ impl SessionShared {
         let _ = self.processes.write(process, bytes);
     }
 
+    /// The same for what the user gives at once (a paste): the error of the core comes back.
+    fn write_checked(&self, bytes: Vec<u8>) -> Result<(), ApiError> {
+        let process = {
+            let mut early = lock(&self.early);
+            match self.process.get() {
+                Some(&process) => process,
+                None => {
+                    early.extend(bytes);
+                    return Ok(());
+                }
+            }
+        };
+        self.processes.write(process, bytes)
+    }
+
     /// The process started: it gets what was typed before, or its end when that was asked for meanwhile.
     fn started(&self, process: u32) {
         let early = {
@@ -327,6 +358,38 @@ impl SessionShared {
         lock(&self.told).push_back(told);
         self.signal.notify();
     }
+
+    fn is_broken(&self) -> bool {
+        self.broken.load(Ordering::Acquire)
+    }
+
+    /// The model panicked: the tab says why and its program ends; the model is not touched again.
+    fn break_down(&self, panic: &(dyn Any + Send)) {
+        if self.broken.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let reason = panic
+            .downcast_ref::<&str>()
+            .map(|text| (*text).to_owned())
+            .or_else(|| panic.downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "a panic without a message".to_owned());
+        self.tell(Told::Broken(reason));
+        self.stop();
+    }
+
+    /// Work on the model that may panic in `alacritty_terminal`: the panic breaks this tab only.
+    fn contained<R>(&self, work: impl FnOnce() -> R) -> Option<R> {
+        if self.is_broken() {
+            return None;
+        }
+        match catch_unwind(AssertUnwindSafe(work)) {
+            Ok(value) => Some(value),
+            Err(panic) => {
+                self.break_down(&*panic);
+                None
+            }
+        }
+    }
 }
 
 impl Session {
@@ -341,6 +404,8 @@ impl Session {
             snapshot_wanted: AtomicBool::new(false),
             snapshot: Mutex::default(),
             changes: Mutex::default(),
+            changed: Signal::default(),
+            broken: AtomicBool::new(false),
             palette: Mutex::default(),
             window: Mutex::new(WindowSize {
                 num_lines: size.terminal().rows,
@@ -375,20 +440,36 @@ impl Session {
         self.shared.stop();
     }
 
-    /// Typing and pastes: into the queue of the input of the process, at once.
-    pub fn write(&self, bytes: Vec<u8>) {
-        if !bytes.is_empty() {
-            self.shared.write(bytes);
+    /// Typing and pastes: into the queue of the input of the process, at once. The error says that the core
+    /// did not take it (its queue for a program that does not read is full): the view tells the user.
+    pub fn write(&self, bytes: Vec<u8>) -> Result<(), ApiError> {
+        if bytes.is_empty() {
+            return Ok(());
         }
+        self.shared.write_checked(bytes)
+    }
+
+    /// The tab is closed: the task that parses reads the end of its program (so that the core forgets it) and
+    /// ends.
+    pub fn close(&self) {
+        self.shared.changed.close();
+    }
+
+    /// Whether the model failed ([`Told::Broken`]).
+    pub fn is_broken(&self) -> bool {
+        self.shared.is_broken()
     }
 
     /// Parses bytes into the model as if the program wrote them: for the measures of the frame and for what
     /// has no program. Waits for the model.
     pub fn feed(&self, bytes: &[u8]) {
         let mut parser: ansi::Processor<StdSyncHandler> = ansi::Processor::new();
-        let mut term = self.model.lock();
-        parser.advance(&mut *term, bytes);
-        drop(term);
+        let bytes = OutputFilter::default().filter(bytes).into_owned();
+        let model = &self.model;
+        self.shared.contained(|| {
+            let mut term = model.lock();
+            parser.advance(&mut *term, &bytes);
+        });
         self.shared.signal.notify();
     }
 
@@ -412,24 +493,41 @@ impl Session {
     /// Changes the model now if it is free, else after the part the task parses. Returns what [`Change::Copy`]
     /// copied when it was done now.
     pub fn change(&self, change: Change) -> Option<String> {
+        if self.shared.is_broken() {
+            return None;
+        }
         match self.model.try_lock_unfair() {
-            Some(mut term) => {
-                let copied = apply(&mut term, &self.shared, change);
-                drop(term);
-                copied
-            }
+            Some(mut term) => self
+                .shared
+                .contained(|| apply(&mut term, &self.shared, change))
+                .flatten(),
             None => {
                 lock(&self.shared.changes).push(change);
+                self.shared.changed.notify();
                 None
             }
         }
     }
 
+    /// A new size of the grid: the task that parses reflows the model (the whole scrollback) off the main
+    /// thread, at once when it waits for the output and after its part otherwise; sizes that came before it
+    /// got to them are one (finding 11 of the review B). The frame meanwhile draws the last copy.
+    pub fn resize(&self, size: GridSize) {
+        let mut changes = lock(&self.shared.changes);
+        changes.retain(|change| !matches!(change, Change::Resize(_)));
+        changes.push(Change::Resize(size));
+        drop(changes);
+        self.shared.changed.notify();
+    }
+
     /// The copy of the screen for a frame: a new one when the model is free, else the last one the task made,
     /// with a new one asked for. `None` when there is no new copy: draw the last one.
     pub fn snapshot(&self) -> Option<Snapshot> {
+        if self.shared.is_broken() {
+            return None;
+        }
         match self.model.try_lock_unfair() {
-            Some(term) => Some(snapshot(&term)),
+            Some(term) => self.shared.contained(|| snapshot(&term)),
             None => {
                 self.shared.snapshot_wanted.store(true, Ordering::Release);
                 lock(&self.shared.snapshot).take()
@@ -445,8 +543,19 @@ impl Session {
     /// The link at a cell of the screen, when the model is free: OSC 8 first, then what [`links::find`] finds
     /// in the logical line (rows joined by their wrapping); a row of ESLint takes the path above it.
     pub fn link_at(&self, line: usize, column: usize) -> Option<Link> {
+        if self.shared.is_broken() {
+            return None;
+        }
         let term = self.model.try_lock_unfair()?;
-        let found = link_in(&term, line, column)?;
+        // The view may already have a size the model gets later (finding 1 of the review B): a cell the model
+        // does not have is no link.
+        if line >= term.screen_lines() || column >= term.columns() {
+            return None;
+        }
+        let found = self
+            .shared
+            .contained(|| link_in(&term, line, column))
+            .flatten()?;
         let places = lock(&self.shared.places);
         let row = term.grid().history_size() + line;
         let row = row.saturating_sub(term.grid().display_offset());
@@ -473,14 +582,17 @@ impl Session {
             Ok(process) => {
                 shared.started(process);
                 // The panel may have been laid out while the program started: it gets the size of now.
-                let size = {
+                serve(&shared, &model);
+                let size = shared.contained(|| {
                     let term = model.lock();
                     GridSize {
                         columns: term.columns(),
                         lines: term.screen_lines(),
                     }
-                };
-                let _ = shared.processes.resize(process, size.terminal());
+                });
+                if let Some(size) = size {
+                    let _ = shared.processes.resize(process, size.terminal());
+                }
                 parse(&shared, &model, process).await
             }
             Err(error) => {
@@ -493,6 +605,11 @@ impl Session {
             // The core forgets a run of a provider that is gone: nothing to tell then.
             let _ = terminals.ended(PROVIDER.into(), run, code);
         }
+        // The screen of an ended program stays: its size, scrolling and selection still change, off the main
+        // thread, until the tab is closed.
+        while shared.changed.wait().await {
+            serve(&shared, &model);
+        }
     }
 }
 
@@ -503,6 +620,7 @@ async fn parse(
     process: u32,
 ) -> Option<i32> {
     let mut parser: ansi::Processor<StdSyncHandler> = ansi::Processor::new();
+    let mut filter = OutputFilter::default();
     // A stream wakes the main thread about once a frame, not once a part (AR-4): a part that was not told
     // yet is told when the output stops, before the task waits for more.
     let mut woken = Instant::now();
@@ -510,6 +628,11 @@ async fn parse(
     loop {
         let mut reading = std::pin::pin!(shared.processes.read(process));
         let read = poll_fn(|cx| {
+            // What the view queued while this task had the model: now, not with the next output, which a
+            // silent program may never write (finding 1 of the review B).
+            while let Poll::Ready(true) = shared.changed.poll_wait(cx) {
+                serve(shared, model);
+            }
             let poll = reading.as_mut().poll(cx);
             if poll.is_pending() && untold {
                 untold = false;
@@ -523,27 +646,25 @@ async fn parse(
             Ok(ProcessOutput::Exited(code)) => return code,
             Err(_) => return None,
         };
-        let mut term = model.lock();
-        if parser
-            .sync_timeout()
-            .sync_timeout()
-            .is_some_and(|at| at <= Instant::now())
-        {
-            parser.stop_sync(&mut *term);
-        }
-        parser.advance(&mut *term, &bytes);
-        let changes: Vec<Change> = lock(&shared.changes).drain(..).collect();
-        for change in changes {
-            if let Some(copied) = apply(&mut term, shared, change) {
-                shared.tell(Told::Copied(copied));
+        // A broken model reads to the end of its program, which the core then forgets, and parses nothing.
+        let bytes = filter.filter(&bytes);
+        let parsed = shared.contained(|| {
+            let mut term = model.lock();
+            if parser
+                .sync_timeout()
+                .sync_timeout()
+                .is_some_and(|at| at <= Instant::now())
+            {
+                parser.stop_sync(&mut *term);
             }
-        }
-        if shared.snapshot_wanted.swap(false, Ordering::AcqRel) {
-            *lock(&shared.snapshot) = Some(snapshot(&term));
-        }
-        let row = term.grid().history_size()
-            + usize::try_from(term.grid().cursor.point.line.0).unwrap_or(0);
-        drop(term);
+            parser.advance(&mut *term, &bytes);
+            apply_queued(&mut term, shared);
+            term.grid().history_size()
+                + usize::try_from(term.grid().cursor.point.line.0).unwrap_or(0)
+        });
+        let Some(row) = parsed else {
+            continue;
+        };
         remember_place(shared, process, row);
         // A program that is in the middle of a synchronized update is drawn when it ends.
         if parser.sync_bytes_count() < bytes.len() {
@@ -555,6 +676,31 @@ async fn parse(
                 untold = true;
             }
         }
+    }
+}
+
+/// The changes the view queued, and the copy of the screen it asked for, under the lock of the model.
+fn apply_queued(term: &mut Term<Listener>, shared: &SessionShared) {
+    let changes: Vec<Change> = lock(&shared.changes).drain(..).collect();
+    for change in changes {
+        if let Some(copied) = apply(term, shared, change) {
+            shared.tell(Told::Copied(copied));
+        }
+    }
+    if shared.snapshot_wanted.swap(false, Ordering::AcqRel) {
+        *lock(&shared.snapshot) = Some(snapshot(term));
+    }
+}
+
+/// Makes what the view queued while the model was busy, between two parts of the output or while there is
+/// none, and wakes the view to draw it.
+fn serve(shared: &SessionShared, model: &FairMutex<Term<Listener>>) {
+    let served = shared.contained(|| {
+        let mut term = model.lock();
+        apply_queued(&mut term, shared);
+    });
+    if served.is_some() {
+        shared.signal.notify();
     }
 }
 
@@ -603,9 +749,10 @@ fn apply(term: &mut Term<Listener>, shared: &SessionShared, change: Change) -> O
             false => Scroll::Bottom,
         }),
         Change::Select(kind, point, side) => {
-            term.selection = Some(Selection::new(kind, point, side))
+            term.selection = Some(Selection::new(kind, within(term, point), side))
         }
         Change::ExtendSelection(point, side) => {
+            let point = within(term, point);
             if let Some(selection) = term.selection.as_mut() {
                 selection.update(point, side);
             }
@@ -620,6 +767,16 @@ fn apply(term: &mut Term<Listener>, shared: &SessionShared, change: Change) -> O
         Change::Copy => return term.selection_to_string(),
     }
     None
+}
+
+/// A point the view made with its size, inside the grid of the model, which may still have the size before
+/// (finding 1 of the review B).
+fn within<T>(term: &Term<T>, point: Point) -> Point {
+    let top = -(term.grid().history_size() as i32);
+    let bottom = term.screen_lines() as i32 - 1;
+    let line = Line(point.line.0.clamp(top, bottom));
+    let column = Column(point.column.0.min(term.columns().saturating_sub(1)));
+    Point::new(line, column)
 }
 
 /// The point of the model at a cell of the screen.
@@ -642,7 +799,11 @@ pub fn snapshot<T: EventListener>(term: &Term<T>) -> Snapshot {
         let cell = indexed.cell;
         row.push(Cell {
             c: cell.c,
-            zerowidth: cell.zerowidth().map(<[char]>::to_vec),
+            // Never more than [`MARKS_LIMIT`]: a million marks on a letter made every frame half a second
+            // (finding 2 of the review B).
+            zerowidth: cell
+                .zerowidth()
+                .map(|marks| marks[..marks.len().min(MARKS_LIMIT)].to_vec()),
             fg: cell.fg,
             bg: cell.bg,
             flags: cell.flags,
@@ -857,6 +1018,8 @@ mod tests {
         };
         let session = Session::new(written.clone(), size);
         let (shared, model) = (session.shared().clone(), session.model.clone());
+        // Closed: the task ends once its program has, as for a closed tab.
+        session.close();
         run_to_end(Session::run(shared, model, Ok(1), None));
         (session, written)
     }
@@ -926,9 +1089,11 @@ mod tests {
             lines: 4,
         };
         let session = Session::new(written.clone(), size);
-        session.write(b"ls\r".to_vec());
+        let _ = session.write(b"ls\r".to_vec());
         assert!(lock(&written.1).is_empty(), "no process yet");
         let (shared, model) = (session.shared().clone(), session.model.clone());
+        // Closed: the task ends once its program has, as for a closed tab.
+        session.close();
         run_to_end(Session::run(shared, model, Ok(1), None));
         assert_eq!(lock(&written.1).as_slice(), b"ls\r");
     }
@@ -947,14 +1112,161 @@ mod tests {
         };
         let session = Session::new(written.clone(), size);
         session.stop();
-        session.write(b"ls\r".to_vec());
+        let _ = session.write(b"ls\r".to_vec());
         let (shared, model) = (session.shared().clone(), session.model.clone());
+        // Closed: the task ends once its program has, as for a closed tab.
+        session.close();
         run_to_end(Session::run(shared, model, Ok(1), None));
         assert_eq!(*lock(&written.2), 1, "killed once, at its start");
         assert!(
             lock(&written.1).is_empty(),
             "a stopped program gets nothing typed"
         );
+    }
+
+    /// A program that says nothing: its output never comes.
+    struct Silent(Mutex<usize>);
+
+    impl Processes for Silent {
+        fn start(&self, _: String, _: ProcessCommand) -> BoxFuture<'_, Result<u32, ApiError>> {
+            Box::pin(async { Ok(1) })
+        }
+
+        fn write(&self, _: u32, _: Vec<u8>) -> Result<(), ApiError> {
+            Ok(())
+        }
+
+        fn close_input(&self, _: u32) -> Result<(), ApiError> {
+            Ok(())
+        }
+
+        fn read(&self, _: u32) -> BoxFuture<'_, Result<ProcessOutput, ApiError>> {
+            Box::pin(std::future::pending())
+        }
+
+        fn kill(&self, _: u32) -> Result<(), ApiError> {
+            *lock(&self.0) += 1;
+            Ok(())
+        }
+
+        fn finish_before_leaving(
+            &self,
+            _: u32,
+            _: webcyclone_plugin_api::texts::Message,
+        ) -> Result<(), ApiError> {
+            Ok(())
+        }
+
+        fn resize(&self, _: u32, _: TerminalSize) -> Result<(), ApiError> {
+            Ok(())
+        }
+
+        fn foreground(&self, _: u32) -> Result<Option<ForegroundGroup>, ApiError> {
+            Ok(None)
+        }
+    }
+
+    fn lines_of(session: &Session) -> usize {
+        session.model.lock().screen_lines()
+    }
+
+    /// REL-1 (finding 1 of the review B): the view has a size the model does not have yet; a cell of it is
+    /// no link, not a panic of the main thread.
+    #[test]
+    fn rel1_a_cell_the_model_does_not_have_is_no_link() {
+        let (session, _) = session(&[b"https://example.org\r\n"]);
+        let at = GridSize {
+            columns: 20,
+            lines: 4,
+        };
+        assert!(session.link_at(0, 3).is_some());
+        for (line, column) in [
+            (at.lines, 0),
+            (0, at.columns),
+            (at.lines + 20, at.columns + 99),
+        ] {
+            assert_eq!(session.link_at(line, column), None, "{line}:{column}");
+            assert!(
+                !session.is_broken(),
+                "the model panicked at a cell it does not have ({line}:{column}): the main thread would end"
+            );
+        }
+    }
+
+    /// REL-1, AR-4 (findings 1 and 11): a new size never reflows the model on the caller's thread; the task of
+    /// the tab makes it at once, also while its program says nothing.
+    #[test]
+    fn rel1_ar4_a_new_size_is_made_by_the_task_without_waiting_for_output() {
+        let silent = Arc::new(Silent(Mutex::default()));
+        let session = Session::new(
+            silent.clone(),
+            GridSize {
+                columns: 20,
+                lines: 4,
+            },
+        );
+        let (shared, model) = (session.shared().clone(), session.model.clone());
+        let mut running = pin!(Session::run(shared, model, Ok(1), None));
+        let mut cx = Context::from_waker(Waker::noop());
+        assert_eq!(running.as_mut().poll(&mut cx), Poll::Pending);
+        session.resize(GridSize {
+            columns: 30,
+            lines: 9,
+        });
+        assert_eq!(
+            lines_of(&session),
+            4,
+            "the caller's thread reflowed the model"
+        );
+        assert_eq!(running.as_mut().poll(&mut cx), Poll::Pending);
+        assert_eq!(
+            lines_of(&session),
+            9,
+            "the size waited for output, which a silent program never writes"
+        );
+        session.close();
+    }
+
+    /// REL-1: a panic of the model (here: a wide letter in a grid of one column, which the view never makes)
+    /// breaks the tab: it says why, its program is ended, it is not touched again — and nothing leaves.
+    #[test]
+    fn rel1_a_panic_of_the_model_breaks_the_tab_not_the_application() {
+        let written = Arc::new(Written(
+            Mutex::new(VecDeque::from([
+                ProcessOutput::Standard("中".as_bytes().to_vec()),
+                ProcessOutput::Standard(b"more".to_vec()),
+            ])),
+            Mutex::default(),
+            Mutex::default(),
+        ));
+        let session = Session::new(
+            written.clone(),
+            GridSize {
+                columns: 1,
+                lines: 2,
+            },
+        );
+        let (shared, model) = (session.shared().clone(), session.model.clone());
+        session.close();
+        let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            run_to_end(Session::run(shared, model, Ok(1), None));
+        }));
+        assert!(
+            ran.is_ok(),
+            "a panic of the model left the task of the tab: in the application it ends every project"
+        );
+        let told = session.take_told();
+        assert!(
+            matches!(told.first(), Some(Told::Broken(_))),
+            "the tab did not say that it broke: {told:?}"
+        );
+        assert_eq!(*lock(&written.2), 1, "its program was ended");
+        assert!(session.is_broken());
+        assert!(
+            session.snapshot().is_none(),
+            "a broken model is not touched"
+        );
+        assert_eq!(session.link_at(0, 0), None);
     }
 
     /// RUN-3: the directory where a line was written goes with its links, then the one of the shell.

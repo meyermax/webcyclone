@@ -1,6 +1,11 @@
 //! The factories of a plugin and what they make.
 
-use std::{collections::BTreeMap, rc::Rc};
+use std::{
+    any::Any,
+    collections::BTreeMap,
+    panic::{AssertUnwindSafe, catch_unwind},
+    rc::Rc,
+};
 
 use gpui_kit::{
     AnyView, App, Context, Entity, FocusHandle, Focusable, Keystroke, Render, SharedString, Window,
@@ -27,6 +32,12 @@ pub type Factory = Rc<dyn Fn(&str, &Rc<dyn ViewHost>, &mut Window, &mut App) -> 
 
 /// The code of the error of a command whose view is not open (`ErrorCode::NativeViewsNotOpen` of the core).
 pub const NOT_OPEN: &str = "native-views.not-open";
+
+/// The code of the error of a command whose view panicked: the panic stops in the view (REL-1,
+/// docs/decisions/0063). GPUI calls the views from functions of the system that may not unwind, so a panic
+/// that left the update of the view would end the application with every project; stopped outside the update,
+/// it would leave the view leased for ever.
+pub const FAILED: &str = "native-views.failed";
 
 /// The factories of one plugin by the ids of its contributions: a tool window whose content is `native` and
 /// an `editor-view`. The plugin makes them together with its record, so that they share its state:
@@ -153,7 +164,10 @@ impl NativeView {
         let id = id.into();
         let (view, command) = (view.downgrade(), id.clone());
         let code: ViewCommand = Rc::new(move |args, window, cx| {
-            let done = view.update(cx, |view, cx| act(view, args, window, cx));
+            let done = view.update(cx, |view, cx| {
+                catch_unwind(AssertUnwindSafe(|| act(view, args, window, cx)))
+                    .unwrap_or_else(|panic| Err(failed(&command, &*panic)))
+            });
             done.unwrap_or_else(|_| Err(not_open(&command)))
         });
         self.commands.push((id, code));
@@ -181,7 +195,11 @@ impl NativeView {
     ) -> Self {
         let view = view.downgrade();
         self.keys = Some(Rc::new(move |keystroke, window, cx| {
-            let taken = view.update(cx, |view, cx| take(view, keystroke, window, cx));
+            // A panic gives the keystroke back to the bindings: the view did not take it.
+            let taken = view.update(cx, |view, cx| {
+                catch_unwind(AssertUnwindSafe(|| take(view, keystroke, window, cx)))
+                    .unwrap_or(false)
+            });
             taken.unwrap_or(false)
         }));
         self
@@ -209,6 +227,21 @@ impl NativeView {
 
     pub fn key_handler(&self) -> Option<&KeyHandler> {
         self.keys.as_ref()
+    }
+}
+
+fn failed(command: &str, panic: &(dyn Any + Send)) -> ApiError {
+    let why = panic
+        .downcast_ref::<&str>()
+        .map(|text| (*text).to_owned())
+        .or_else(|| panic.downcast_ref::<String>().cloned())
+        .unwrap_or_default();
+    ApiError {
+        code: FAILED.into(),
+        place: format!("command {command}"),
+        message: format!("the view of the command panicked: {why}"),
+        expected: "a view that does its command".into(),
+        fix: "close the view and open it again; report the error of its plugin".into(),
     }
 }
 
@@ -280,6 +313,45 @@ mod tests {
             .unwrap_err();
         assert_eq!(error.code, NOT_OPEN);
         assert_eq!(error.place, "command sample.count");
+    }
+
+    /// REL-1 (finding 1 of the review B): a command or a keystroke whose view panics is an error and a key
+    /// not taken; the view is not left leased, so the next command and the next key reach it again.
+    #[gpui_kit::test]
+    fn rel1_a_panic_of_a_view_stays_in_the_view(cx: &mut TestAppContext) {
+        let window = cx.add_empty_window();
+        window.update(|window, cx| {
+            let counter = cx.new(|cx| Counter {
+                focus: cx.focus_handle(),
+                count: 0,
+            });
+            let view = NativeView::new(&counter, cx)
+                .command("sample.count", &counter, |counter, _, _, _| {
+                    counter.count += 1;
+                    assert!(counter.count != 1, "the first count panics");
+                    Ok(())
+                })
+                .keys(&counter, |counter, keystroke, _, _| {
+                    counter.count += 1;
+                    assert!(keystroke.key != "x", "x panics");
+                    true
+                });
+            let (_, command) = view.commands()[0].clone();
+            let done = catch_unwind(AssertUnwindSafe(|| command(Vec::new(), window, cx)));
+            let error = done
+                .expect("a panic of the view left its command: in the application it ends every project")
+                .unwrap_err();
+            assert_eq!(error.code, FAILED, "{error:?}");
+            assert!(error.message.contains("the first count panics"), "{error:?}");
+            command(Vec::new(), window, cx).expect("the view is there for the next command");
+            let keys = view.key_handler().unwrap().clone();
+            let x = Keystroke::parse("x").unwrap();
+            let taken = catch_unwind(AssertUnwindSafe(|| keys(&x, window, cx)));
+            assert_eq!(taken.ok(), Some(false), "a panic of the view left its key handler");
+            let y = Keystroke::parse("y").unwrap();
+            assert!(keys(&y, window, cx), "the next key reaches the view");
+            assert_eq!(counter.read(cx).count, 4);
+        });
     }
 
     /// The factories are found by the ids of the contributions, and the requests of the main thread are

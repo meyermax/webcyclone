@@ -351,6 +351,8 @@ fn ui6_run1_git1_the_settings_of_the_terminal_and_of_git_are_on_their_pages(
         "terminal.font-family",
         "terminal.font-size",
         "terminal.option-as-meta",
+        // Finding 3 of the review B of stage 3 (docs/decisions/0063).
+        "terminal.programs-write-the-clipboard",
     ];
     assert_eq!(running.shown_settings(), terminal);
     let row = running.row("terminal.option-as-meta");
@@ -361,7 +363,8 @@ fn ui6_run1_git1_the_settings_of_the_terminal_and_of_git_are_on_their_pages(
     for (query, found) in [
         ("shell of a new tab", &terminal[..2]),
         ("font terminal", &terminal[2..4]),
-        ("meta", &terminal[4..]),
+        ("meta", &terminal[4..5]),
+        ("osc 52", &terminal[5..]),
         ("git.path", &["git.path"][..]),
     ] {
         running.search(query);

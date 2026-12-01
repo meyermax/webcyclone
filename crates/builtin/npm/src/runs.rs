@@ -24,6 +24,9 @@ pub struct Runs {
 struct State {
     /// The run of each script that runs, by the id of its node.
     running: BTreeMap<String, u32>,
+    /// Scripts whose run was asked of the terminal and has no number yet: a second Enter meanwhile does not
+    /// start a second run (finding 6 of the review B).
+    starting: BTreeSet<String>,
     /// The task waits for the ends.
     working: bool,
 }
@@ -38,6 +41,21 @@ impl Runs {
 
     pub fn run_of(&self, script: &str) -> Option<u32> {
         lock(&self.state).running.get(script).copied()
+    }
+
+    /// Marks the script as starting, with the run it replaces: `None` when a start of it is under way already,
+    /// so the caller does nothing. Checked and marked under one lock, before any wait.
+    pub fn begin(&self, script: &str) -> Option<Option<u32>> {
+        let mut state = lock(&self.state);
+        if !state.starting.insert(script.to_owned()) {
+            return None;
+        }
+        Some(state.running.get(script).copied())
+    }
+
+    /// The start of the script is over, with a run or without one.
+    pub fn done(&self, script: &str) {
+        lock(&self.state).starting.remove(script);
     }
 
     /// The runs of the scripts whose ids start with `prefix`: the ones of a package.

@@ -569,7 +569,7 @@ async fn take_picture(app: &Application, file: &Path, cx: &mut AsyncApp) {
                  echo 'src/main.ts(2,5): error TS2322: Type string is not assignable'; echo 'see https://example.org/docs'; ls\r";
     cx.update(|cx| {
         if let Some(tab) = view.read(cx).active_tab() {
-            tab.session.write(typed.as_bytes().to_vec());
+            let _ = tab.session.write(typed.as_bytes().to_vec());
         }
     });
     let screen = wait_for_screen(app, "src\n", cx).await;
