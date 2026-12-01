@@ -26,6 +26,7 @@ timeout = "The plugin did not answer in time"
 failed = "Cannot show the content: %{reason}"
 no_view = "This build has no view for the window"
 structure = "Structure"
+busy = "In progress"
 
 [native_views]
 failed = "The view could not be made: its plugin failed"

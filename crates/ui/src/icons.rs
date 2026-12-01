@@ -20,7 +20,7 @@ use webcyclone_core::api::{
 };
 
 /// The pictures of our own, by the path the asset source serves them at.
-const OWN: [(&str, &[u8]); 21] = [
+const OWN: [(&str, &[u8]); 23] = [
     (
         TYPESCRIPT,
         include_bytes!("../assets/icons/file-typescript.svg"),
@@ -72,6 +72,11 @@ const OWN: [(&str, &[u8]); 21] = [
         include_bytes!("../assets/icons/project-arrow.svg"),
     ),
     (BRANCH, include_bytes!("../assets/icons/branch.svg")),
+    (PACKAGE, include_bytes!("../assets/icons/package.svg")),
+    (
+        TERMINAL,
+        include_bytes!("../assets/icons/tool-terminal.svg"),
+    ),
 ];
 
 const TYPESCRIPT: &str = "webcyclone/icons/file-typescript.svg";
@@ -95,6 +100,8 @@ const IMPLEMENTS: &str = "webcyclone/icons/mark-implements.svg";
 const OVERRIDES: &str = "webcyclone/icons/mark-overrides.svg";
 const PROJECT_ARROW: &str = "webcyclone/icons/project-arrow.svg";
 const BRANCH: &str = "webcyclone/icons/branch.svg";
+const PACKAGE: &str = "webcyclone/icons/package.svg";
+const TERMINAL: &str = "webcyclone/icons/tool-terminal.svg";
 
 // The icons of Lucide that are not among the ones gpui-kit embeds for its components.
 gpui_kit::assets::icon_assets!(
@@ -319,8 +326,9 @@ fn action_picture(action: ActionIcon) -> Picture {
         ActionIcon::Branch => return Picture::own(BRANCH, Tone::Plain),
         ActionIcon::Tag => IconName::Tag,
         ActionIcon::Stash => IconName::Archive,
-        ActionIcon::Package => IconName::Package,
+        ActionIcon::Package => return Picture::own(PACKAGE, Tone::Plain),
         ActionIcon::Script => IconName::ScrollText,
+        ActionIcon::Terminal => return Picture::own(TERMINAL, Tone::Plain),
     };
     Picture::lucide(name, Tone::Plain)
 }

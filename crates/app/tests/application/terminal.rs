@@ -251,7 +251,7 @@ fn npm(registry: &Registry, host: &Host) -> Vec<ApiError> {
                     .run("build".into(), ProcessCommand::new("npm", ["run", "build"]))
                     .await?;
                 SEEN.lock().unwrap().push(format!("run {run}"));
-                if command == "npm.stop" {
+                if command == "runner.stop" {
                     terminals.stop(run)?;
                 }
                 let code = terminals.wait(run).await?;
@@ -272,14 +272,15 @@ fn npm(registry: &Registry, host: &Host) -> Vec<ApiError> {
     };
     let plugin = Plugin {
         manifest: Manifest {
-            id: "npm".into(),
+            // Not `npm`: the built-in plugin has that id.
+            id: "runner".into(),
             name_key: "title".into(),
             version: "0.1.0".into(),
             api_version: webcyclone_core::api::VERSION.into(),
-            contributions: vec![command("npm.build"), command("npm.stop")],
+            contributions: vec![command("runner.build"), command("runner.stop")],
             strings: vec![StringResource {
                 locale: "en".into(),
-                toml: "title = \"Npm\"".into(),
+                toml: "title = \"Runner\"".into(),
             }],
         },
         handlers: Handlers {
@@ -305,7 +306,7 @@ fn run2_sec2_a_run_of_another_plugin_has_a_tab_of_its_own(cx: &mut TestAppContex
         ..profile.startup()
     };
     let running = profile.start_with(startup, cx);
-    running.execute("npm.build", Vec::new());
+    running.execute("runner.build", Vec::new());
     assert!(
         running.terminal_view().is_none(),
         "untrusted: no window, no tab"
@@ -319,15 +320,17 @@ fn run2_sec2_a_run_of_another_plugin_has_a_tab_of_its_own(cx: &mut TestAppContex
     );
 
     running.app.trust.set(true);
-    running.execute("npm.build", Vec::new());
+    running.execute("runner.build", Vec::new());
     assert!(running.is_terminal_shown());
     assert_eq!(running.tabs(), ["build*"], "a run without a shell first");
     let shells = played().running();
     let (command, size) = shells.last().unwrap();
-    assert_eq!(
-        (command.program.as_str(), command.arguments.as_slice()),
-        ("npm", &["run".to_owned(), "build".to_owned()][..])
-    );
+    // Through the login shell of the user, interactive, the program and its words after the script
+    // (docs/decisions/0060).
+    let name = command.program.rsplit('/').next().unwrap();
+    assert_eq!(command.argv0, Some(format!("-{name}")), "a login shell");
+    assert_eq!(command.arguments[..2], ["-i", "-c"]);
+    assert_eq!(command.arguments[5..], ["npm", "run", "build"]);
     assert!(size.is_some(), "in a pseudoterminal");
     played().exit(Some(0));
     running.settle();
@@ -338,7 +341,7 @@ fn run2_sec2_a_run_of_another_plugin_has_a_tab_of_its_own(cx: &mut TestAppContex
             .contains("[build* ended Some(0)]")
     );
 
-    running.execute("npm.stop", Vec::new());
+    running.execute("runner.stop", Vec::new());
     running.settle();
     assert_eq!(SEEN.lock().unwrap()[2..], ["run 2", "ended None"]);
     assert_eq!(

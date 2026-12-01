@@ -73,6 +73,7 @@ pub const HAS_LSP: bool = cfg!(feature = "builtin-lsp");
 pub const HAS_SEARCH: bool = cfg!(feature = "builtin-search");
 pub const HAS_GIT: bool = cfg!(feature = "builtin-git");
 pub const HAS_TERMINAL: bool = cfg!(feature = "builtin-terminal");
+pub const HAS_NPM: bool = cfg!(feature = "builtin-npm");
 
 /// How many plugins have an action: `ui`, `app`, `editor` and the built-in ones.
 pub fn plugins_with_actions() -> usize {
@@ -81,6 +82,7 @@ pub fn plugins_with_actions() -> usize {
         + usize::from(HAS_LSP)
         + usize::from(HAS_GIT)
         + usize::from(HAS_TERMINAL)
+        + usize::from(HAS_NPM)
 }
 
 /// The tool window of the terminal and the command that shows it (`builtin/terminal`).
@@ -113,6 +115,8 @@ pub enum Place {
     Diff,
     /// The focus in the terminal: its shell takes the keys without Cmd (docs/decisions/0055).
     Terminal,
+    /// The focus in the window of scripts of package.json (docs/decisions/0060).
+    Npm,
 }
 
 impl Place {
@@ -125,11 +129,13 @@ impl Place {
             Self::Editor,
             Self::Diff,
             Self::Terminal,
+            Self::Npm,
         ];
         all.into_iter()
             .filter(|place| HAS_TREE || !matches!(place, Self::ToolWindow))
             .filter(|place| HAS_GIT || !matches!(place, Self::Diff))
             .filter(|place| HAS_TERMINAL || !matches!(place, Self::Terminal))
+            .filter(|place| HAS_NPM && HAS_TERMINAL || !matches!(place, Self::Npm))
     }
 
     /// Starts an application and goes there. Where there are tabs, two documents have changes that are not
@@ -155,6 +161,9 @@ impl Place {
         std::fs::write(profile.project().join(FILE), PROGRAM).unwrap();
         for file in [BEFORE_FILE, AFTER_FILE, CLOSED_FILE] {
             std::fs::write(profile.project().join(file), "let x;\n").unwrap();
+        }
+        if self == Self::Npm {
+            std::fs::write(profile.project().join(PACKAGE_JSON), SCRIPTS_BEFORE).unwrap();
         }
         #[cfg(feature = "builtin-git")]
         if self == Self::Diff {
@@ -208,6 +217,10 @@ impl Place {
             }
             self.go(&running);
         });
+        if self == Self::Npm {
+            // With frames: the row is clicked.
+            running.prepare_the_scripts();
+        }
         running
     }
 
@@ -222,9 +235,20 @@ impl Place {
                 crate::diff::show_the_difference(running, OTHER_FILE);
             }
             Self::Terminal => running.focus_tool_window(TERMINAL),
+            Self::Npm => running.focus_tool_window(SCRIPTS),
         }
     }
 }
+
+/// The window of scripts of package.json and the command that shows it (`builtin/npm`).
+pub const SCRIPTS: &str = "npm.scripts";
+pub const TOGGLE_SCRIPTS: &str = "npm.toggle";
+pub const PACKAGE_JSON: &str = "package.json";
+/// The `package.json` of [`Place::Npm`], and what it has on the disk when the place is there.
+const SCRIPTS_BEFORE: &str =
+    r#"{"name": "shop", "scripts": {"build": "tsc -b", "test": "vitest"}}"#;
+const SCRIPTS_AFTER: &str =
+    r#"{"name": "shop", "scripts": {"build": "tsc -b", "test": "vitest", "lint": "eslint ."}}"#;
 
 /// The text of [`FILE`] in the places with tabs: functions in a function, a statement before them, classes,
 /// and a name three times.
@@ -732,6 +756,22 @@ impl Running {
         self.settle();
     }
 
+    /// The window of scripts of [`Place::Npm`]: the script `build` selected and running in a tab of the terminal,
+    /// started while the project was trusted, which it is not any more; its `package.json` changed on the disk
+    /// without an event. So Run says that it does not run here (SEC-2), Stop ends it, Reload Scripts finds a
+    /// script more, the window hides, and Trust Project asks.
+    fn prepare_the_scripts(&self) {
+        self.app.trust.set(true);
+        self.execute(TOGGLE_SCRIPTS, Vec::new());
+        self.focus_tool_window(SCRIPTS);
+        self.click_row(SCRIPTS, "build", 1);
+        self.press("enter");
+        self.app.trust.set(false);
+        let file = self.profile.project().join(PACKAGE_JSON);
+        std::fs::write(file, SCRIPTS_AFTER).unwrap();
+        self.focus_tool_window(SCRIPTS);
+    }
+
     /// The view of the window of the terminal, once it was shown.
     #[cfg(feature = "builtin-terminal")]
     pub fn terminal_view(
@@ -1170,6 +1210,7 @@ impl Running {
             differences: self.differences(),
             terminal: self.terminal(),
             commit: self.commit_window(),
+            scripts: self.row_descriptions(SCRIPTS),
         }
     }
 
@@ -1311,6 +1352,9 @@ pub struct State {
     terminal: Option<String>,
     /// What the window Commit shows, while it is shown (GIT-2).
     commit: Option<String>,
+    /// The rows of the window of scripts and what a reader of the screen hears after them, such as that a
+    /// script runs, while it is shown (docs/decisions/0060).
+    scripts: Option<Vec<(String, Option<String>)>>,
 }
 
 // A plugin of the test.

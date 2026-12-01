@@ -21,6 +21,10 @@ mod keymap;
 mod menu;
 mod native_views;
 mod navigation;
+#[cfg(all(feature = "builtin-npm", feature = "builtin-terminal"))]
+mod npm;
+#[cfg(all(feature = "builtin-npm", feature = "builtin-terminal"))]
+mod npm_real;
 mod pick_lists;
 mod played_shells;
 mod project_switcher;

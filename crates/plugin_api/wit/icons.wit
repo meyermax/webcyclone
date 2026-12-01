@@ -40,5 +40,7 @@ interface icons {
     %package,
     /// A script, such as one of `package.json`.
     script,
+    /// A terminal, where the user types commands and programs run.
+    terminal,
   }
 }

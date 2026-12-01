@@ -129,7 +129,7 @@ fn may_change_nothing(action: &str) -> bool {
 
 /// Actions that do in a place what another one does there, by what they are, and why: the test does not
 /// tell them apart there. They differ in the other places.
-const ALIKE: [(Place, &str, &str, &str); 10] = [
+const ALIKE: [(Place, &str, &str, &str); 11] = [
     (
         Place::Window,
         "ui.jump-to-last-tool-window",
@@ -183,6 +183,12 @@ const ALIKE: [(Place, &str, &str, &str); 10] = [
         "ui.hide-active-tool-window",
         "terminal.toggle",
         "the terminal has the focus: both hide it",
+    ),
+    (
+        Place::Npm,
+        "ui.hide-active-tool-window",
+        "npm.toggle",
+        "the window of scripts has the focus: both hide it",
     ),
 ];
 
@@ -435,11 +441,19 @@ ways!(
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_39,
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_40,
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_41,
-    // The window Commit (step 6 of stage 3).
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_42,
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_43,
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_44,
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_45,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_46,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_47,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_48,
+    // The window Commit (step 6 of stage 3).
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_49,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_50,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_51,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_52,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_53,
 );
 
 /// In every place where an action is available, it is found by its title and runs from the palette, by
