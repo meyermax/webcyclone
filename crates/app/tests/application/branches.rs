@@ -1,18 +1,24 @@
-//! GIT-4, ED-5 (step 7 of stage 3, item 6, docs/decisions/0057): a checkout that changes the file of an open
-//! document on the disk does not lose the edits of the user that are not saved: the document keeps them and
-//! says that the file changed on the disk (Keep Changes, Reload from Disk); a document without edits shows the
-//! text of the new branch. With the built-in plugin `git` and the system `git` of the test.
+//! GIT-4, ED-5: the open documents and a checkout (step 7 of stage 3, item 6, docs/decisions/0057; step 11,
+//! question 17 of docs/decisions/0050, docs/decisions/0061). Before an operation that changes the files of the
+//! working tree, the plugin saves every open document with changes, as the reference does: git then refuses what
+//! it would overwrite, and nothing typed is lost; a document that cannot be saved stops the operation before git
+//! runs. A document without edits shows the text of the new branch. With the built-in plugin `git` and the system
+//! `git` of the test.
 
-use std::{path::Path, process::Command, sync::OnceLock, time::Duration};
+use std::{path::Path, process::Command, rc::Rc, sync::OnceLock, time::Duration};
 
 use gpui_kit::TestAppContext;
 use webcyclone_app::Startup;
 use webcyclone_core::{
     Registry, TrustLevel,
     api::{Host, commands::Argument, errors::ApiError},
+    writes,
 };
 
-use crate::support::{FILE, OTHER_FILE, Profile, Running};
+use crate::support::{FILE, NOTES_FILE, OTHER_FILE, Profile, Running};
+
+/// `errno` of "Operation not permitted", which the security agents of macOS give (docs/decisions/0047).
+const EPERM: i32 = 1;
 
 /// The configuration of the `git` of the test, for the runs of the plugin too.
 static ENVIRONMENT: OnceLock<Vec<(String, String)>> = OnceLock::new();
@@ -67,8 +73,9 @@ impl Running {
     }
 }
 
-#[gpui_kit::test]
-fn git4_a_checkout_keeps_the_edits_of_an_open_document_that_are_not_saved(cx: &mut TestAppContext) {
+/// A project whose branch `other` has other texts of [`FILE`] and [`OTHER_FILE`] than `main`, which is checked out;
+/// [`NOTES_FILE`] is the same in both. The plugin shows the branch.
+fn two_branches(cx: &mut TestAppContext) -> (Rc<Profile>, Running, tempfile::TempDir) {
     // The processes of git and the threads of the plugin wake the tasks of the test.
     cx.executor().allow_parking();
     let profile = Profile::new();
@@ -103,50 +110,123 @@ fn git4_a_checkout_keeps_the_edits_of_an_open_document_that_are_not_saved(cx: &m
     };
     let running = profile.start_with(startup, cx);
     running.app.trust.set(true);
-    running.wait_for_git("the branch is shown", |running| {
-        let items = running.app.services.status_items.items("en");
-        items
-            .iter()
-            .any(|item| item.id == "git.branch" && item.text == "main")
-    });
+    running.wait_for_git("the branch is shown", |running| running.branch() == "main");
+    (profile, running, home)
+}
+
+impl Running {
+    fn branch(&self) -> String {
+        let items = self.app.services.status_items.items("en").into_iter();
+        let mut branch = items.filter(|item| item.id == "git.branch");
+        branch.next().map(|item| item.text).unwrap_or_default()
+    }
+
+    fn notified(&self, id: &str) -> Option<String> {
+        let shown = self.app.services.notifications.shown("en").into_iter();
+        let mut found = shown.filter(|shown| shown.id == id);
+        found.next().map(|shown| shown.text)
+    }
+
+    fn check_out_other(&self) {
+        self.execute(
+            "git.checkout",
+            vec![Argument::new("branch", "refs/heads/other")],
+        );
+    }
+}
+
+/// The edit of a file that the other branch changes is saved first; then git refuses to overwrite it, and the
+/// user is told so. Nothing typed is lost, and the branch stays.
+#[gpui_kit::test]
+fn git4_a_checkout_saves_the_open_documents_first_and_git_keeps_what_it_would_overwrite(
+    cx: &mut TestAppContext,
+) {
+    let (profile, running, _home) = two_branches(cx);
+    let root = profile.project().to_owned();
     running.open_file(OTHER_FILE);
     running.open_file(FILE);
     running.type_text("// mine\n");
     assert!(running.document_named(FILE).1, "an edit that is not saved");
 
-    running.execute(
-        "git.checkout",
-        vec![Argument::new("branch", "refs/heads/other")],
-    );
-    running.wait_for_git("the branch is checked out", |running| {
-        let items = running.app.services.status_items.items("en");
-        items
-            .iter()
-            .any(|item| item.id == "git.branch" && item.text == "other")
+    running.check_out_other();
+    running.wait_for_git("git refuses", |running| {
+        running.notified("git.failed.local-changes").is_some()
     });
+    let told = running.notified("git.failed.local-changes").unwrap();
+    assert!(told.contains(FILE), "{told}");
+    let (text, modified, conflict) = running.document_named(FILE);
+    assert_eq!(text, "// mine\nlet a;\n", "the edit is kept");
+    assert!(!modified && !conflict, "saved, and the disk has it");
+    assert_eq!(
+        std::fs::read_to_string(root.join(FILE)).unwrap(),
+        "// mine\nlet a;\n"
+    );
+    assert_eq!(running.branch(), "main");
+    assert_eq!(running.notified("git.failed.not-saved"), None);
+}
+
+/// The edit of a file that both branches have alike is saved first and goes to the other branch with the
+/// working tree, as with git in a terminal; a document without edits shows the text of the new branch.
+#[gpui_kit::test]
+fn git4_a_checkout_carries_a_saved_edit_of_a_file_both_branches_have_alike(
+    cx: &mut TestAppContext,
+) {
+    let (profile, running, _home) = two_branches(cx);
+    let root = profile.project().to_owned();
+    running.open_file(OTHER_FILE);
+    running.open_file(NOTES_FILE);
+    running.type_text("mine ");
+    assert!(running.document_named(NOTES_FILE).1);
+
+    running.check_out_other();
+    running.wait_for_git("the branch is checked out", |running| {
+        running.branch() == "other"
+    });
+    let notes = std::fs::read_to_string(root.join(NOTES_FILE)).unwrap();
+    assert!(notes.starts_with("mine "), "{notes:?}");
     // What the watcher of the disk tells the editor in the application.
-    for file in [FILE, OTHER_FILE] {
+    for file in [FILE, OTHER_FILE, NOTES_FILE] {
         running.app.watcher.saw(&root.join(file), false);
     }
     running.wait_for_git("the editor read the disk", |running| {
-        running.document_named(OTHER_FILE).0 == "let changed;\n" && running.document_named(FILE).2
+        running.document_named(OTHER_FILE).0 == "let changed;\n"
     });
-    let (text, modified, conflict) = running.document_named(FILE);
-    assert_eq!(text, "// mine\nlet a;\n", "the edit is kept");
-    assert!(
-        modified && conflict,
-        "and the document says that the disk changed"
-    );
-    assert_eq!(
-        std::fs::read_to_string(root.join(FILE)).unwrap(),
-        "let other;\n",
-        "the disk has the branch"
-    );
     let (_, modified, conflict) = running.document_named(OTHER_FILE);
     assert!(
         !modified && !conflict,
         "a document without edits shows the new text"
     );
+    let (text, modified, conflict) = running.document_named(NOTES_FILE);
+    assert_eq!(text, notes);
+    assert!(!modified && !conflict, "saved");
+}
+
+/// A document that the system does not let be written stops the checkout before git runs: the user is told which
+/// and why, the branch stays, and the document keeps its edit unsaved.
+#[gpui_kit::test]
+fn git4_a_document_that_is_not_saved_stops_the_checkout(cx: &mut TestAppContext) {
+    let (profile, running, _home) = two_branches(cx);
+    let root = profile.project().to_owned();
+    running.open_file(FILE);
+    running.type_text("// mine\n");
+    let refusal = writes::refuse(profile.project(), EPERM);
+
+    running.check_out_other();
+    running.wait_for_git("the user is told", |running| {
+        running.notified("git.failed.not-saved").is_some()
+    });
+    let told = running.notified("git.failed.not-saved").unwrap();
+    assert!(told.contains(FILE), "{told}");
+    assert!(told.starts_with("Git did not start"), "{told}");
+    assert_eq!(running.branch(), "main");
+    let (text, modified, _) = running.document_named(FILE);
+    assert_eq!(text, "// mine\nlet a;\n");
+    assert!(modified, "not saved");
+    assert_eq!(
+        std::fs::read_to_string(root.join(FILE)).unwrap(),
+        "let a;\n"
+    );
+    drop(refusal);
 }
 
 /// GIT-4 (found by step 8, docs/plans/stage-3/report-step-8.md): a command that comes while the plugin reads the

@@ -156,6 +156,21 @@ impl Place {
     ///
     /// The scenario starts a place for every check of every action: each step here costs as many times
     /// (`scenario.rs`), so the steps draw no frames of their own ([`Running::without_frames`]).
+    /// What the project needs before the start for [`Place::go`] to get there: the place `Diff` a repository
+    /// (Show Diff without one is a notification and no tab, docs/decisions/0061).
+    pub fn prepare(self, profile: &Profile, cx: &TestAppContext) {
+        #[cfg(feature = "builtin-git")]
+        if self == Self::Diff {
+            // Once for a profile that starts again and again: the objects of git are read-only.
+            if !profile.project().join(".git").exists() {
+                crate::diff::make_the_repository_of_the_place(profile);
+            }
+            // The plugin git reads the repository on threads of its own (docs/decisions/0053).
+            cx.executor().allow_parking();
+        }
+        let _ = (profile, cx);
+    }
+
     pub fn start(self, profile: &Rc<Profile>, cx: &TestAppContext) -> Running {
         std::fs::write(profile.settings(), "[editor]\nautosave = false\n").unwrap();
         std::fs::write(profile.project().join(FILE), PROGRAM).unwrap();
@@ -165,12 +180,7 @@ impl Place {
         if self == Self::Npm {
             std::fs::write(profile.project().join(PACKAGE_JSON), SCRIPTS_BEFORE).unwrap();
         }
-        #[cfg(feature = "builtin-git")]
-        if self == Self::Diff {
-            crate::diff::make_the_repository_of_the_place(profile);
-            // The plugin git reads the repository on threads of its own (docs/decisions/0053).
-            cx.executor().allow_parking();
-        }
+        self.prepare(profile, cx);
         let running = profile.start(cx);
         running.without_frames(|| {
             // Version control (GIT-1, GIT-6): the text in front differs from its base at the line of the caret

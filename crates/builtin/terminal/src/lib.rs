@@ -12,6 +12,7 @@
 //! - [`session`]: one tab — the model, the task that parses, the copy of the screen for the frame;
 //! - [`links`]: paths and links in the text of the screen;
 //! - [`shell`]: what the shell of a new tab is;
+//! - [`settings`]: the shell, the font and Option as Meta of the settings (step 11 of stage 3);
 //! - [`views`]: the window, its tabs, the grid, the keys and the mouse — the only module with GPUI.
 
 // AR-3: no `unsafe`, so no `extern "C"`, and no path that crates/builtin/clippy.toml forbids; `forbid`
@@ -20,6 +21,7 @@
 
 pub mod links;
 pub mod session;
+pub mod settings;
 pub mod shell;
 mod signal;
 pub mod views;
@@ -38,9 +40,11 @@ use webcyclone_plugin_api::{
     keymap::{KeyBinding, Platform},
     manifest::{Contribution, Manifest, StringResource},
     processes::{Process, ProcessCommand},
+    settings_handler::SettingsHandler,
     terminal_handler::TerminalHandler,
     terminals::TerminalProvider,
     tool_windows::{ContentKind, Location, NativeContent, ToolWindow},
+    values::Value,
 };
 use webcyclone_view_api::{MainThreadCommands, NativeViews};
 
@@ -87,15 +91,22 @@ pub const KEPT_BY_THE_IDE: [(&str, &str); 4] = [
     ("navigation.switcher", "ctrl-shift-tab"),
 ];
 
-/// The keys of the commands of the view: on macOS with Cmd, which the shell never gets; elsewhere with
-/// Ctrl+Shift, as the terminals there do. Cmd+C, Cmd+V and Cmd+W are the editor's too: the condition of
-/// these bindings ([`VIEW_CONTEXT`]) says that they are not where the editor is, so the keymap sees that the
-/// two never meet (`keymap.conflicts`), as GPUI does, which takes the binding of the deeper context.
-const VIEW_KEYS: [(&str, &str, &str); 6] = [
+/// The keys of the commands of the view, from the keymap data of OpenIDEA (commit
+/// 5006e1934da26a991b6369120aef39681755a997, `src/platform/keymaps`, see NOTICE; step 11 of stage 3,
+/// docs/decisions/0061): `terminal.new` for a new tab, and for the others the actions of tabs that the reference
+/// gives the tabs of the terminal too — `editor.closeTab`, `editor.nextTab`, `editor.prevTab`. On macOS only the
+/// keys with Cmd of them, which the shell never gets (Ctrl+Left and Ctrl+Right go to the shell); macOS writes
+/// Shift with `]` as `}`, as the system reports it. Copy and Paste: the convention of the systems, and on Windows
+/// and Linux the one of the terminals, where Ctrl+C and Ctrl+V are the shell's.
+///
+/// Cmd+C, Cmd+V and Cmd+W are the editor's too: the condition of these bindings ([`VIEW_CONTEXT`]) says that
+/// they are not where the editor is, so the keymap sees that the two never meet (`keymap.conflicts`), as GPUI
+/// does, which takes the binding of the deeper context.
+pub const VIEW_KEYS: [(&str, &str, &str); 6] = [
     (NEW_TAB, "cmd-t", "ctrl-shift-t"),
-    (CLOSE_TAB, "cmd-w", "ctrl-shift-w"),
-    (NEXT_TAB, "cmd-shift-]", "ctrl-pagedown"),
-    (PREVIOUS_TAB, "cmd-shift-[", "ctrl-pageup"),
+    (CLOSE_TAB, "cmd-w", "ctrl-f4"),
+    (NEXT_TAB, "cmd-}", "alt-right"),
+    (PREVIOUS_TAB, "cmd-{", "alt-left"),
     (COPY, "cmd-c", "ctrl-shift-c"),
     (PASTE, "cmd-v", "ctrl-shift-v"),
 ];
@@ -106,6 +117,8 @@ pub struct Shared {
     requests: Mutex<VecDeque<Request>>,
     /// Wakes the view: there are requests.
     pub signal: Signal,
+    /// What the settings say, as the plugin read them last.
+    settings: Mutex<settings::Settings>,
 }
 
 /// What the provider of the terminal is asked (`terminal-handler`).
@@ -121,6 +134,8 @@ pub enum Request {
     Stop(u32),
     /// The window is shown: a window without tabs opens a shell.
     Shown,
+    /// A setting changed: the view draws again with it.
+    Settings,
 }
 
 impl Shared {
@@ -137,6 +152,25 @@ impl Shared {
     pub fn take_requests(&self) -> Vec<Request> {
         self.requests().drain(..).collect()
     }
+
+    /// What the settings say now.
+    pub fn settings(&self) -> settings::Settings {
+        self.settings
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Reads the settings again; the view hears of it when they changed.
+    pub fn read_settings(&self, host: &Host) {
+        let now = settings::Settings::read(host.settings.as_ref());
+        let mut settings = self.settings.lock().unwrap_or_else(PoisonError::into_inner);
+        if *settings != now {
+            *settings = now;
+            drop(settings);
+            self.ask(Request::Settings);
+        }
+    }
 }
 
 pub fn plugin(host: Host) -> (Plugin, NativeViews) {
@@ -151,6 +185,7 @@ pub fn plugin(host: Host) -> (Plugin, NativeViews) {
         manifest: manifest(),
         handlers: Handlers {
             command_handler: Some(handler.clone()),
+            settings_handler: Some(handler.clone()),
             terminal_handler: Some(handler),
             ..Handlers::default()
         },
@@ -178,6 +213,16 @@ impl CommandHandler for Handler {
                 }
                 _ => Err(unexpected(&command)),
             }
+        })
+    }
+}
+
+/// A setting of the terminal changed: it works from now on, without a restart (docs/decisions/0061).
+impl SettingsHandler for Handler {
+    fn changed(&self, _key: String, _value: Value) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async move {
+            self.shared.read_settings(&self.host);
+            Ok(())
         })
     }
 }
@@ -276,7 +321,8 @@ fn contributions() -> Vec<Contribution> {
         }
         .into(),
         command(TOGGLE, "commands.toggle", None),
-        // Alt+F12 shows the window everywhere and hides it from inside (KEPT_BY_THE_IDE).
+        // OpenIDEA, toolwindow.terminal (see NOTICE): Alt+F12 shows the window everywhere and hides it from
+        // inside (KEPT_BY_THE_IDE).
         KeyBinding {
             command: TOGGLE.into(),
             keys: "alt-f12".into(),
@@ -304,6 +350,7 @@ fn contributions() -> Vec<Contribution> {
     for (id, kept) in KEPT_BY_THE_IDE {
         contributions.push(keys(id, kept, Vec::new(), KEYS));
     }
+    contributions.extend(settings::Settings::contributions());
     contributions
 }
 

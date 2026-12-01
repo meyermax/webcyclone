@@ -631,3 +631,52 @@ fn sec3_the_name_of_a_download_is_safe_for_every_file_system() {
         assert_eq!(file_name(url), name, "{url}");
     }
 }
+
+/// Writes the file in two halves with a pause between, as `curl` does, and fails as `curl` does when the file
+/// is gone in the middle; counts the downloads.
+struct Slow {
+    bytes: Vec<u8>,
+    asked: AtomicUsize,
+}
+
+impl Fetch for Slow {
+    fn fetch(&self, _url: &str, file: &Path, _cancelled: &dyn Fn() -> bool) -> Result<(), String> {
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        let (first, second) = self.bytes.split_at(self.bytes.len() / 2);
+        fs::write(file, first).map_err(|error| error.to_string())?;
+        std::thread::sleep(Duration::from_millis(300));
+        let mut written = fs::OpenOptions::new()
+            .append(true)
+            .open(file)
+            .map_err(|_| "curl: (56) Failure writing output to destination".to_owned())?;
+        std::io::Write::write_all(&mut written, second).map_err(|error| error.to_string())
+    }
+}
+
+/// Two services on one directory of downloads — two processes of the application, or the tests of the language
+/// server side by side in a new `target` — fetch the same package at once: one downloads, the other waits for it
+/// and takes what it made. The second one removed the partial download of the first one as a leftover before.
+#[test]
+fn rel1_two_services_on_one_directory_download_a_package_once() {
+    let fixture = Fixture::new("two-services");
+    let bytes = archive(&[("package/bin/server", b"#!/bin/sh\n", 0o755)]);
+    fixture.contribute("lsp.server", DownloadContent::TarGz, &checksum(&bytes));
+    let slow = Arc::new(Slow {
+        bytes,
+        asked: AtomicUsize::new(0),
+    });
+    let threads: Vec<_> = (0..2)
+        .map(|_| {
+            let service = fixture.service(slow.clone());
+            std::thread::spawn(move || wait(service.fetch("lsp.server".into())))
+        })
+        .collect();
+    let fetched: Vec<String> = threads
+        .into_iter()
+        .map(|thread| thread.join().unwrap().unwrap())
+        .collect();
+    assert_eq!(fetched[0], fetched[1]);
+    assert!(Path::new(&fetched[0]).join("package/bin/server").is_file());
+    assert_eq!(slow.asked.load(Ordering::SeqCst), 1, "one download");
+    assert_eq!(fixture.leftovers(), [""; 0]);
+}

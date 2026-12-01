@@ -16,7 +16,7 @@ use webcyclone_core::{
     Paths, ProjectPaths, ProjectTrust, ProjectWatcher, Registry, Runtime, SettingsFiles,
     SettingsSeverity, SettingsStore, SystemProcesses, SystemService, TerminalService, TrustLevel,
     TrustedProjects, VcsWatcher, WATCH_INTERVAL, WatchingVcs,
-    api::{Host, downloads::Downloads, errors::ApiError},
+    api::{Host, downloads::Downloads, errors::ApiError, terminals::Terminals},
     current_platform,
     documents::DocumentService,
 };
@@ -141,6 +141,8 @@ pub struct Application {
     pub trust: ProjectTrust,
     /// The programs that plugins run; ended when the project is closed and when the application quits.
     pub processes: SystemProcesses,
+    /// The service `terminals` of the plugins: a program in a tab of the terminal (the measures of stage 3).
+    pub terminals: Arc<dyn Terminals>,
     /// The service `documents` (PL-7).
     pub documents: DocumentService,
     /// The service `downloads`: into the directory of the user, one download of a file at a time in the
@@ -621,6 +623,7 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
         services,
         trust,
         processes,
+        terminals: host.terminals.clone(),
         documents,
         downloads,
         watcher,

@@ -24,8 +24,8 @@ pub mod trend;
 pub use application::{Application, Keystroke, Measured, Outcome, Shown, children_of, work_of};
 pub use fixture::Fixture;
 pub use measurement::{
-    Launcher, Memories, Method, Numbers, Opening, Places, Searching, Startup, TYPING, Typing,
-    TypingScenario, measure,
+    Around, Launcher, Memories, Method, Numbers, Opening, Places, REPOSITORY_CHURN, STAGE_3_TYPING,
+    STREAM_FILE, Searching, Stage3, Startup, TYPING, Typing, TypingScenario, measure,
 };
 pub use memory::{Memory, parse_footprint};
 pub use numbers::{Percentiles, Summary};
