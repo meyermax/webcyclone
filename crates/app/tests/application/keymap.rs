@@ -16,7 +16,7 @@ use crate::support::{HAS_THEMES, HAS_TREE, Profile, TOGGLE_THEME, TOGGLE_TREE};
 const PLATFORMS: [Platform; 3] = [Platform::Macos, Platform::Windows, Platform::Linux];
 
 /// Actions without a shortcut by default, and why.
-const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 49] = [
+const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 55] = [
     // The scripts of package.json (step 10 of stage 3, docs/decisions/0060): the keymap data of the reference
     // here has none of them; step 11.
     (
@@ -38,6 +38,30 @@ const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 49] = [
         "npm.refresh",
         &PLATFORMS,
         "no data of the reference; the button of the window",
+    ),
+    // The window Git, the stash and the conflicts (step 8 of stage 3, docs/decisions/0059): the keymap data of the
+    // reference here has none of them; step 11.
+    (
+        "git.toggle-log",
+        &PLATFORMS,
+        "no data of the reference; the button of the window shows it",
+    ),
+    (
+        "git.refresh-log",
+        &PLATFORMS,
+        "no data of the reference; the button in the title of the window Git",
+    ),
+    ("git.stash", &PLATFORMS, "no data of the reference"),
+    ("git.unstash", &PLATFORMS, "no data of the reference"),
+    (
+        "git.continue",
+        &PLATFORMS,
+        "no data of the reference; the list of branches has it while an operation waits",
+    ),
+    (
+        "git.abort",
+        &PLATFORMS,
+        "no data of the reference; the list of branches has it while an operation waits",
     ),
     // The branches and the network (step 7 of stage 3, docs/decisions/0057): the keymap data of the reference
     // here (crates/core/keymaps, docs/plans/stage-2/keymap-pending.toml) has none of them; step 11.

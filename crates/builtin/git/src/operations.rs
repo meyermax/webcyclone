@@ -75,6 +75,9 @@ pub enum Operation {
     Push,
     /// A commit of the window Commit (step 6, `crate::commit`): what it takes, as it was asked for.
     Commit(Box<crate::commit::Plan>),
+    /// The stash and the operation that waits after a conflict (step 8, docs/decisions/0059).
+    Stash(crate::stash::StashOperation),
+    Conflict(crate::conflicts::Step),
 }
 
 impl Operation {
@@ -96,6 +99,8 @@ impl Operation {
             Self::Pull => Message::new("progress.pull"),
             Self::Push => Message::new("progress.push"),
             Self::Commit(_) => Message::new("progress.commit"),
+            Self::Stash(stash) => stash.message(),
+            Self::Conflict(step) => step.message(),
         }
     }
 
@@ -329,7 +334,7 @@ impl Git {
     }
 
     /// Runs `git` for the operation; `None` when there is nothing to tell.
-    async fn run_git(
+    pub(crate) async fn run_git(
         &self,
         operation: &Operation,
         access: Access,
@@ -432,6 +437,8 @@ impl Git {
             Operation::Pull => self.pull(operation, before.as_ref()).await,
             Operation::Push => self.push(operation, current).await,
             Operation::Commit(plan) => self.commit_operation(plan).await,
+            Operation::Stash(stash) => self.stash_operate(operation, stash).await,
+            Operation::Conflict(step) => self.conflict_operate(operation, *step).await,
         }
     }
 
@@ -620,7 +627,7 @@ impl Git {
     }
 
     /// The state of the repository as it is now, without waiting for the task that reads it.
-    async fn read_snapshot_now(&self) -> Option<crate::repository::Snapshot> {
+    pub(crate) async fn read_snapshot_now(&self) -> Option<crate::repository::Snapshot> {
         let opened = self.state().repository.clone()?;
         let read = self
             .read

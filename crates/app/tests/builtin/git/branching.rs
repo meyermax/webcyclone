@@ -482,13 +482,14 @@ fn git4_git7_merge_and_rebase_and_their_conflicts() {
         .unwrap();
     assert_eq!(
         running.the_told(),
-        "git.failed.conflict-merge: The merge stopped with conflicts in a.txt. Resolve them, then finish in a \
-         terminal: git add the files and git merge --continue, or git merge --abort to go back"
+        "git.failed.conflict-merge: The merge stopped with conflicts in a.txt. Resolve them, then Continue Merge or \
+         Rebase; Abort Merge or Rebase goes back"
     );
     let item = running.status_item("git.branch").unwrap();
     assert_eq!(item.text, "Merging topic");
     assert_eq!(item.level, StatusLevel::Warning);
-    assert!(item.tooltip.unwrap().contains("git merge --abort"));
+    // The way on is the commands of step 8, not a terminal.
+    assert!(item.tooltip.unwrap().contains("Abort Merge or Rebase"));
     fixture.git(&root, &["merge", "--abort"]);
     running.settled();
     running
@@ -496,8 +497,8 @@ fn git4_git7_merge_and_rebase_and_their_conflicts() {
         .unwrap();
     assert_eq!(
         running.the_told(),
-        "git.failed.conflict-rebase: The rebase stopped with conflicts in a.txt. Resolve them, then finish in a \
-         terminal: git add the files and git rebase --continue, or git rebase --abort to go back"
+        "git.failed.conflict-rebase: The rebase stopped with conflicts in a.txt. Resolve them, then Continue Merge \
+         or Rebase; Abort Merge or Rebase goes back"
     );
     // HEAD is on no branch during a rebase: the branch it rebases is named.
     assert_eq!(running.branch_item().as_deref(), Some("Rebasing topic"));

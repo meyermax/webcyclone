@@ -1511,7 +1511,7 @@ impl TerminalHandler for MiniTerm {
 | `native-views`; окно `native`, вкладка `editor-view`, ключи `view` и окна; Page Up/Down, Home, End в окнах | `webcyclone-view-api`, `ui::native_views` | Готово (станция нативных представлений, `0052`) | — |
 | `vcs.watch`, `vcs-handler.event` | `core::VcsWatcher`, `core::WatchingVcs` | Готово (шаг 3) | — |
 | `vcs.set-statuses`, `vcs.bases-changed`, `vcs-handler.base`; цвета в дереве и на вкладках, отметки на поле | `core`, `ui`, `editor` | Шаг 4 | `host.not-connected` |
-| `vcs-handler.annotations`, колонка аннотаций | `editor` | Шаг 8 | Не спрашивается |
+| `vcs-handler.annotations`, колонка аннотаций | `editor`; ответ — встроенный `git` (`git blame`) | Готово (колонка — шаг 4, `0054`; ответ плагина — шаг 8, `0059`) | — |
 | `pick-lists`, `dialogs` | `core::PickListService`, `ui::pick_lists` | Готово (шаг 7, `0057`) | — |
 | `terminals`, `terminal-handler` | `core::TerminalService`; поставщик — `builtin/terminal` | Готово (шаг 9, `0055`) | — |
 | `tool-window.actions`, `tree-node.busy`, `element` по клавише, кнопке и из Find Action | `ui` (`tool_windows::panel`, `dock`), `core::CommandCatalog` | Готово (шаг 10, `0060`) | — |

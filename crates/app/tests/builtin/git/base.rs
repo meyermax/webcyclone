@@ -105,21 +105,3 @@ fn git1_the_bases_change_when_head_moves() {
     running.settled();
     assert_eq!(changed(), before);
 }
-
-/// GIT-6: the annotations of the lines come with step 8; until then a clear error.
-#[test]
-fn git6_the_annotations_are_a_later_step() {
-    use webcyclone_core::{api::vcs_handler::VcsHandler, testing::wait};
-
-    let fixture = Fixture::new();
-    let root = fixture.repository("annotations");
-    let running = start(&root, Start::default());
-    let error = wait(
-        running
-            .git
-            .annotations(webcyclone_builtin_git::PROVIDER.into(), "a.txt".into()),
-    )
-    .unwrap_err();
-    assert_eq!(error.code, "git.no-annotations", "{error:?}");
-    assert!(error.message.contains("step 8"), "{error:?}");
-}

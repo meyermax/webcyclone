@@ -44,6 +44,9 @@ const ALLOWED_TO_PLUGINS: &[(&str, &str)] = &[
     ("webcyclone-builtin-git", "gix"),
     // The views the plugin draws itself, in its module `views` (docs/decisions/0050, 0051, 0052).
     ("webcyclone-builtin-git", "gpui-kit"),
+    // The dates of the log in the time zone of the user (docs/decisions/0059): the version of the editor, in the
+    // graph of the plugin through `gix` already.
+    ("webcyclone-builtin-git", "jiff"),
     // The model of the screen of the terminal (docs/decisions/0050, 0051, 0055).
     ("webcyclone-builtin-terminal", "alacritty_terminal"),
     // The views the plugin draws itself, in its module `views` (docs/decisions/0050, 0051, 0052).

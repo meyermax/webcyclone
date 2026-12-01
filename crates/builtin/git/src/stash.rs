@@ -1,0 +1,551 @@
+//! The stash (GIT-7), step 8 of stage 3, docs/decisions/0059.
+//!
+//! - Stash Changes… asks for a message (`dialogs.ask-text`) and puts the changes of the tracked files away,
+//!   staged ones too; untracked files stay where they are, as `git stash` leaves them (the decision, with the
+//!   reasons, is in 0059).
+//! - Unstash Changes… shows the stashes in a list of the core, the newest first (docs/decisions/0049: the list
+//!   of the stash is declarative); an entry leads to its actions in the same list: apply, apply and drop,
+//!   drop. Dropping cannot be undone, and the contract has no dialog to confirm with: a second list asks, with
+//!   the entry and "cannot be undone" in the item that drops it, and an item that keeps it.
+//! - Every write is an operation of the queue of step 7 ([`crate::operations`]): one at a time, its status
+//!   item, the outcome told; a conflict of an apply says which files. An entry is named by the id of its
+//!   commit, and its place (`stash@{n}`) is looked up when the operation runs: a stash pushed meanwhile moves
+//!   the places.
+//! - SEC-2: in a project that is not trusted both actions say so with the button to trust it.
+
+use webcyclone_plugin_api::{
+    commands::{Argument, Command, Parameter},
+    diagnostics::Severity,
+    dialogs::TextPrompt,
+    errors::ApiError,
+    icons::{ActionIcon, Icon},
+    manifest::Contribution,
+    notifications::{Notification, NotificationAction},
+    pick_lists::{PickAnchor, PickItem, PickLabel, PickList},
+    search::CommandTarget,
+    texts::Message,
+    values::{Value, ValueKind},
+};
+
+use crate::{
+    Git,
+    failure::{Failure, Reason},
+    operations::{Operation, Told},
+    repository::{Read, ReadError},
+    run::Access,
+    worker,
+};
+
+/// Actions.
+pub const STASH: &str = "git.stash";
+pub const UNSTASH: &str = "git.unstash";
+/// The commands of the prompt and of the lists, with the entry by the id of its commit.
+pub const CREATE: &str = "git.stash-create";
+pub const ENTRY_ACTIONS: &str = "git.stash-actions";
+pub const APPLY: &str = "git.stash-apply";
+pub const POP: &str = "git.stash-pop";
+pub const DROP: &str = "git.stash-drop";
+pub const DROP_CONFIRMED: &str = "git.stash-drop-confirmed";
+/// The prompt of the message and the lists.
+pub const MESSAGE: &str = "git.stash-message";
+pub const STASHES: &str = "git.stashes";
+pub const CONFIRM_DROP: &str = "git.stash-confirm-drop";
+
+/// What the user asked to do with the stash.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StashOperation {
+    /// `git stash push`, with the message when there is one.
+    Push {
+        message: String,
+    },
+    Apply {
+        id: String,
+    },
+    /// Apply, then drop when it applied without conflicts.
+    Pop {
+        id: String,
+    },
+    Drop {
+        id: String,
+    },
+}
+
+impl StashOperation {
+    /// What the status item says while it runs.
+    pub(crate) fn message(&self) -> Message {
+        Message::new(match self {
+            Self::Push { .. } => "progress.stash",
+            Self::Apply { .. } => "progress.stash-apply",
+            Self::Pop { .. } => "progress.stash-pop",
+            Self::Drop { .. } => "progress.stash-drop",
+        })
+    }
+}
+
+/// An entry of the stash.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Entry {
+    /// The full id of its commit.
+    pub id: String,
+    /// As `git stash list` shows it: `On main: message`, `WIP on main: <id> <subject>`.
+    pub message: String,
+}
+
+impl Entry {
+    /// `stash@{2}: On main: message`.
+    fn shown(&self, place: usize) -> String {
+        format!("stash@{{{place}}}: {}", self.message)
+    }
+}
+
+/// The entries of the stash, the newest first: their places are `stash@{0}`, `stash@{1}`…
+pub fn list(repository: &gix::Repository) -> Read<Vec<Entry>> {
+    let Some(reference) = repository
+        .try_find_reference("refs/stash")
+        .map_err(ReadError::of)?
+    else {
+        return Ok(Vec::new());
+    };
+    let mut platform = reference.log_iter();
+    let Some(lines) = platform.rev().map_err(ReadError::of)? else {
+        return Ok(Vec::new());
+    };
+    let mut entries = Vec::new();
+    for line in lines {
+        let line = line.map_err(ReadError::of)?;
+        entries.push(Entry {
+            id: line.new_oid.to_string(),
+            message: line.message.to_string(),
+        });
+    }
+    Ok(entries)
+}
+
+/// The contributions of the stash, a block of their own in the manifest.
+pub(crate) fn contributions() -> Vec<Contribution> {
+    let command = |id: &str, title: &str, parameter: Option<&str>| -> Contribution {
+        Command {
+            id: id.into(),
+            title_key: title.into(),
+            condition: None,
+            parameters: parameter
+                .map(|name| Parameter {
+                    name: name.into(),
+                    kind: ValueKind::Text,
+                    required: true,
+                })
+                .into_iter()
+                .collect(),
+        }
+        .into()
+    };
+    let mut contributions = vec![
+        command(STASH, "commands.stash", None),
+        command(UNSTASH, "commands.unstash", None),
+        command(CREATE, "commands.stash-create", Some("text")),
+        command(ENTRY_ACTIONS, "commands.stash-actions", Some("stash")),
+        command(APPLY, "commands.stash-apply", Some("stash")),
+        command(POP, "commands.stash-pop", Some("stash")),
+        command(DROP, "commands.stash-drop", Some("stash")),
+        command(
+            DROP_CONFIRMED,
+            "commands.stash-drop-confirmed",
+            Some("stash"),
+        ),
+        TextPrompt {
+            id: MESSAGE.into(),
+            title_key: "stash.message-title".into(),
+            placeholder_key: Some("stash.message-placeholder".into()),
+            command: CREATE.into(),
+        }
+        .into(),
+        PickList {
+            id: STASHES.into(),
+            title_key: "stash.title".into(),
+            placeholder_key: Some("stash.filter".into()),
+        }
+        .into(),
+        PickList {
+            id: CONFIRM_DROP.into(),
+            title_key: "stash.drop-title".into(),
+            placeholder_key: None,
+        }
+        .into(),
+    ];
+    for (id, text_key, severity) in NOTIFICATIONS {
+        let actions = match id {
+            // The changes are in the files with markers now: the list of the stash is where to go on.
+            "git.stash-conflict" | "git.stash-conflict-kept" => vec![NotificationAction {
+                title_key: "notifications.stashes".into(),
+                command: UNSTASH.into(),
+            }],
+            _ => Vec::new(),
+        };
+        contributions.push(
+            Notification {
+                id: id.into(),
+                severity,
+                text_key: text_key.into(),
+                actions,
+            }
+            .into(),
+        );
+    }
+    contributions
+}
+
+const NOTIFICATIONS: [(&str, &str, Severity); 11] = [
+    ("git.stashed", "outcomes.stashed", Severity::Information),
+    (
+        "git.stash-nothing",
+        "outcomes.stash-nothing",
+        Severity::Information,
+    ),
+    (
+        "git.stash-applied",
+        "outcomes.stash-applied",
+        Severity::Information,
+    ),
+    (
+        "git.stash-popped",
+        "outcomes.stash-popped",
+        Severity::Information,
+    ),
+    (
+        "git.stash-dropped",
+        "outcomes.stash-dropped",
+        Severity::Information,
+    ),
+    (
+        "git.stash-conflict",
+        "outcomes.stash-conflict",
+        Severity::Warning,
+    ),
+    (
+        "git.stash-conflict-kept",
+        "outcomes.stash-conflict-kept",
+        Severity::Warning,
+    ),
+    ("git.stash-gone", "outcomes.stash-gone", Severity::Warning),
+    (
+        "git.no-stashes",
+        "outcomes.no-stashes",
+        Severity::Information,
+    ),
+    (
+        "git.no-repository-stash",
+        "outcomes.no-repository-stash",
+        Severity::Warning,
+    ),
+    (
+        "git.no-repository-unstash",
+        "outcomes.no-repository-unstash",
+        Severity::Warning,
+    ),
+];
+
+/// The notification ids of the stash, for the test of the resources.
+pub const NOTIFICATION_TEXTS: [&str; 11] = [
+    "outcomes.stashed",
+    "outcomes.stash-nothing",
+    "outcomes.stash-applied",
+    "outcomes.stash-popped",
+    "outcomes.stash-dropped",
+    "outcomes.stash-conflict",
+    "outcomes.stash-conflict-kept",
+    "outcomes.stash-gone",
+    "outcomes.no-stashes",
+    "outcomes.no-repository-stash",
+    "outcomes.no-repository-unstash",
+];
+
+fn text(arguments: &[Argument], name: &str) -> Option<String> {
+    let argument = arguments.iter().find(|argument| argument.name == name)?;
+    match &argument.value {
+        Value::Text(text) => Some(text.clone()),
+        _ => None,
+    }
+}
+
+fn target(command: &str, stash: &str) -> CommandTarget {
+    CommandTarget {
+        command: command.into(),
+        arguments: vec![Argument::new("stash", stash)],
+    }
+}
+
+fn item(label: PickLabel, command: CommandTarget) -> PickItem {
+    PickItem {
+        label,
+        detail: None,
+        icon: None,
+        group_key: None,
+        pinned: false,
+        command,
+    }
+}
+
+impl Git {
+    /// Runs a command of the stash; `None` when it is not one.
+    pub(crate) async fn stash_command(
+        &self,
+        command: &str,
+        arguments: &[Argument],
+    ) -> Option<Result<(), ApiError>> {
+        let stash = text(arguments, "stash").unwrap_or_default();
+        Some(match command {
+            STASH => self.ask_stash_message().await,
+            UNSTASH => self.show_stashes().await,
+            CREATE => {
+                let message = text(arguments, "text")
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                self.enqueue(Operation::Stash(StashOperation::Push { message }))
+            }
+            ENTRY_ACTIONS => self.show_stash_list(STASHES, Some(stash)),
+            DROP => self.show_stash_list(CONFIRM_DROP, Some(stash)),
+            APPLY => self.enqueue(Operation::Stash(StashOperation::Apply { id: stash })),
+            POP => self.enqueue(Operation::Stash(StashOperation::Pop { id: stash })),
+            DROP_CONFIRMED => self.enqueue(Operation::Stash(StashOperation::Drop { id: stash })),
+            _ => return None,
+        })
+    }
+
+    fn show_stash_list(&self, list: &str, context: Option<String>) -> Result<(), ApiError> {
+        self.host
+            .pick_lists
+            .show(list.into(), context, PickAnchor::Center)
+    }
+
+    /// Stash Changes…: the message is asked when there is something to put away.
+    async fn ask_stash_message(&self) -> Result<(), ApiError> {
+        if !self.repository_now().await {
+            return self.say("git.no-repository-stash");
+        }
+        if !self.host.project.is_trusted() {
+            let told = self.failed(
+                &Failure::untrusted(),
+                &Operation::Stash(StashOperation::Push {
+                    message: String::new(),
+                }),
+            );
+            self.tell(told);
+            return Ok(());
+        }
+        let Some(opened) = self.state().repository.clone() else {
+            return self.say("git.no-repository-stash");
+        };
+        let dirty = self
+            .read
+            .run(move |_| {
+                opened
+                    .repository
+                    .to_thread_local()
+                    .is_dirty()
+                    .map_err(ReadError::of)
+            })
+            .await;
+        if let Ok(Ok(false)) = dirty {
+            return self.say("git.stash-nothing");
+        }
+        self.host
+            .dialogs
+            .ask_text(MESSAGE.into(), String::new(), None, Vec::new())
+    }
+
+    /// Unstash Changes…: the list of the stashes, or why there is none.
+    async fn show_stashes(&self) -> Result<(), ApiError> {
+        if !self.repository_now().await {
+            return self.say("git.no-repository-unstash");
+        }
+        if !self.host.project.is_trusted() {
+            let told = self.failed(
+                &Failure::untrusted(),
+                &Operation::Stash(StashOperation::Apply { id: String::new() }),
+            );
+            self.tell(told);
+            return Ok(());
+        }
+        match self.read_stashes().await {
+            Ok(entries) if entries.is_empty() => self.say("git.no-stashes"),
+            Ok(_) => self.show_stash_list(STASHES, None),
+            Err(failure) => {
+                let told = self.failed(
+                    &failure,
+                    &Operation::Stash(StashOperation::Apply { id: String::new() }),
+                );
+                self.tell(told);
+                Ok(())
+            }
+        }
+    }
+
+    /// The entries now, read on the thread of the plugin.
+    pub(crate) async fn read_stashes(&self) -> Result<Vec<Entry>, Failure> {
+        let Some(opened) = self.state().repository.clone() else {
+            return Err(Failure {
+                reason: Reason::Other,
+                text: "the project is not in a repository".into(),
+                code: None,
+            });
+        };
+        let read = self
+            .read
+            .run(move |_| list(&opened.repository.to_thread_local()))
+            .await;
+        let text = match read {
+            Ok(Ok(entries)) => return Ok(entries),
+            Ok(Err(error)) => error.0,
+            Err(worker::Gone) => "reading the stash panicked".into(),
+        };
+        Err(Failure {
+            reason: Reason::Other,
+            text,
+            code: None,
+        })
+    }
+
+    /// The items of a list of the stash; `None` when it is not one.
+    pub(crate) async fn stash_items(
+        &self,
+        list: &str,
+        context: Option<String>,
+    ) -> Option<Result<Vec<PickItem>, ApiError>> {
+        if list != STASHES && list != CONFIRM_DROP {
+            return None;
+        }
+        let entries = match self.read_stashes().await {
+            Ok(entries) => entries,
+            Err(failure) => {
+                return Some(Err(ApiError {
+                    code: "git.unreadable".into(),
+                    place: "plugin git, the list of the stash".into(),
+                    message: failure.text,
+                    expected: "a repository that git can read".into(),
+                    fix: "check the repository with `git stash list` in a terminal".into(),
+                }));
+            }
+        };
+        let found = context.as_ref().and_then(|id| {
+            let place = entries.iter().position(|entry| entry.id == *id)?;
+            Some((place, &entries[place]))
+        });
+        Some(Ok(match (list, context.as_ref(), found) {
+            // Every entry; one leads to its actions.
+            (STASHES, None, _) => entries
+                .iter()
+                .enumerate()
+                .map(|(place, entry)| PickItem {
+                    icon: Some(Icon::Action(ActionIcon::Stash)),
+                    ..item(
+                        PickLabel::Data(entry.shown(place)),
+                        target(ENTRY_ACTIONS, &entry.id),
+                    )
+                })
+                .collect(),
+            // The actions of an entry.
+            (STASHES, Some(id), Some((place, entry))) => {
+                let with = |key: &str| {
+                    PickLabel::Message(Message::new(key).with("stash", entry.shown(place)))
+                };
+                vec![
+                    item(with("stash.apply"), target(APPLY, id)),
+                    item(with("stash.pop"), target(POP, id)),
+                    item(with("stash.drop"), target(DROP, id)),
+                ]
+            }
+            // Dropping cannot be undone: asked once more.
+            (CONFIRM_DROP, Some(id), Some((place, entry))) => vec![
+                item(
+                    PickLabel::Message(
+                        Message::new("stash.drop-for-good").with("stash", entry.shown(place)),
+                    ),
+                    target(DROP_CONFIRMED, id),
+                ),
+                item(
+                    PickLabel::Message(Message::new("stash.keep")),
+                    CommandTarget {
+                        command: UNSTASH.into(),
+                        arguments: Vec::new(),
+                    },
+                ),
+            ],
+            // The entry is gone: nothing to do with it.
+            _ => Vec::new(),
+        }))
+    }
+
+    /// Runs an operation of the stash.
+    pub(crate) async fn stash_operate(
+        &self,
+        operation: &Operation,
+        stash: &StashOperation,
+    ) -> Option<Told> {
+        let strings = |items: &[&str]| -> Vec<String> {
+            items.iter().map(|item| (*item).to_owned()).collect()
+        };
+        let (verb, id) = match stash {
+            StashOperation::Push { message } => {
+                let mut arguments = strings(&["stash", "push"]);
+                if !message.is_empty() {
+                    arguments.extend(strings(&["-m", message]));
+                }
+                return Some(
+                    match self.run_git(operation, Access::Write, arguments).await {
+                        Ok(output)
+                            if String::from_utf8_lossy(&output.stdout)
+                                .contains("No local changes") =>
+                        {
+                            Told::new("git.stash-nothing")
+                        }
+                        Ok(_) => {
+                            let shown = match self.read_stashes().await {
+                                Ok(entries) => entries.first().map(|entry| entry.shown(0)),
+                                Err(_) => None,
+                            };
+                            Told::new("git.stashed").with("stash", shown.unwrap_or_default())
+                        }
+                        Err(failure) => self.failed(&failure, operation),
+                    },
+                );
+            }
+            StashOperation::Apply { id } => ("apply", id),
+            StashOperation::Pop { id } => ("pop", id),
+            StashOperation::Drop { id } => ("drop", id),
+        };
+        let entries = match self.read_stashes().await {
+            Ok(entries) => entries,
+            Err(failure) => return Some(self.failed(&failure, operation)),
+        };
+        let Some(place) = entries.iter().position(|entry| entry.id == *id) else {
+            return Some(Told::new("git.stash-gone"));
+        };
+        let shown = entries[place].shown(place);
+        let arguments = vec!["stash".into(), verb.into(), format!("stash@{{{place}}}")];
+        Some(
+            match self.run_git(operation, Access::Write, arguments).await {
+                Ok(_) => Told::new(match stash {
+                    StashOperation::Apply { .. } => "git.stash-applied",
+                    StashOperation::Pop { .. } => "git.stash-popped",
+                    _ => "git.stash-dropped",
+                })
+                .with("stash", shown),
+                Err(Failure {
+                    reason: Reason::Conflict { files },
+                    ..
+                }) => {
+                    let id = match stash {
+                        // `git stash pop` keeps an entry that met conflicts.
+                        StashOperation::Pop { .. } => "git.stash-conflict-kept",
+                        _ => "git.stash-conflict",
+                    };
+                    Told::new(id)
+                        .with("stash", shown)
+                        .with("files", files.join(", "))
+                }
+                Err(failure) => self.failed(&failure, operation),
+            },
+        )
+    }
+}

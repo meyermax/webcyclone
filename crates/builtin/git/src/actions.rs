@@ -146,6 +146,13 @@ pub(crate) fn contributions() -> Vec<Contribution> {
                 title_key: "notifications.trust".into(),
                 command: "app.trust-project".into(),
             }],
+            // The operation waits: going back is one press away (step 8, docs/decisions/0059).
+            "git.failed.conflict-merge" | "git.failed.conflict-rebase" => {
+                vec![NotificationAction {
+                    title_key: "notifications.abort".into(),
+                    command: crate::conflicts::ABORT.into(),
+                }]
+            }
             _ => Vec::new(),
         };
         contributions.push(
@@ -470,14 +477,20 @@ impl Git {
 
     /// The repository, once the task has looked for it: an action right after the start waits a little for
     /// it, instead of saying that there is none.
+    ///
+    /// It waits for the news that the repository was looked for, not for the task to have nothing to do: the
+    /// statuses that the task reads after it are not needed here. It waited for an idle task by polling with a
+    /// timer of 20 ms before (step 7); the timer of a test of GPUI runs only when the test moves its clock, so a
+    /// command that came while the statuses were read waited for ever (docs/plans/stage-3/report-step-8.md,
+    /// `application branches::git4_a_command_while_the_plugin_reads_the_statuses_is_not_held`). The timer is
+    /// only the limit now.
     pub(crate) async fn repository_now(&self) -> bool {
-        for _ in 0..100 {
-            if self.is_idle() {
-                break;
-            }
-            self.host.background.sleep(20).await;
+        let looked =
+            crate::blame::first(self.known_repository(), self.host.background.sleep(2_000));
+        match looked.await {
+            Some(found) => found.is_some(),
+            None => self.target().is_some(),
         }
-        self.target().is_some()
     }
 
     /// Tells the user something that is not an outcome of an operation, such as that there is no repository.
@@ -561,7 +574,15 @@ impl Git {
         };
         Ok(match context {
             Some(branch) => branch_actions(&branch, current.as_deref()),
-            None => all_items(&branches, current.as_deref()),
+            None => {
+                // An operation waits after a conflict: Continue, Abort and the files first (step 8).
+                let mut items = match snapshot.and_then(|snapshot| snapshot.operation) {
+                    Some(_) => self.conflict_items().await,
+                    None => Vec::new(),
+                };
+                items.extend(all_items(&branches, current.as_deref()));
+                items
+            }
         })
     }
 }
@@ -679,6 +700,16 @@ impl CommandHandler for Git {
                     "git.no-repository-branches"
                 }
                 _ => {
+                    // The log, the stash, the conflicts (step 8 of stage 3, docs/decisions/0059).
+                    if let Some(done) = self.log_command(&command, &args).await {
+                        return done;
+                    }
+                    if let Some(done) = self.stash_command(&command, &args).await {
+                        return done;
+                    }
+                    if let Some(done) = self.conflict_command(&command).await {
+                        return done;
+                    }
                     // The window Commit (step 6 of stage 3, docs/decisions/0058).
                     if let Some(done) = self.commit_command(&command, args.clone()).await {
                         return done;
@@ -728,7 +759,16 @@ impl PickListHandler for Git {
         Box::pin(async move {
             match list.as_str() {
                 BRANCHES => Git::items(self, context).await,
-                _ => Err(unexpected(&format!("pick list {list}"))),
+                // The filters of the log and the stash (step 8 of stage 3, docs/decisions/0059).
+                _ => {
+                    if let Some(items) = self.log_items(&list).await {
+                        return items;
+                    }
+                    if let Some(items) = self.stash_items(&list, context).await {
+                        return items;
+                    }
+                    Err(unexpected(&format!("pick list {list}")))
+                }
             }
         })
     }

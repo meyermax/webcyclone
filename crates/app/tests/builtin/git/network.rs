@@ -189,8 +189,8 @@ fn git5_update_project_with_branches_that_diverged() {
     running.command("git.pull", Vec::new()).unwrap();
     assert_eq!(
         running.the_told(),
-        "git.failed.conflict-merge: The merge stopped with conflicts in a.txt. Resolve them, then finish in a \
-         terminal: git add the files and git merge --continue, or git merge --abort to go back"
+        "git.failed.conflict-merge: The merge stopped with conflicts in a.txt. Resolve them, then Continue Merge or \
+         Rebase; Abort Merge or Rebase goes back"
     );
     assert_eq!(running.branch_item().as_deref(), Some("Merging main"));
     fixture.git(&work, &["merge", "--abort"]);
