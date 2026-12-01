@@ -305,7 +305,8 @@ fn ui6_the_search_finds_settings_by_description_key_and_plugin(cx: &mut TestAppC
     for (query, found) in [
         ("letters", &[SIZE][..]),
         ("LETTERS editor", &[SIZE]),
-        ("font-size", &[SIZE]),
+        // The terminal has a `font-size` too.
+        ("font-size acme", &[SIZE]),
         ("acme.wrap", &[WRAP]),
         (
             "acme tools",
@@ -329,6 +330,46 @@ fn ui6_the_search_finds_settings_by_description_key_and_plugin(cx: &mut TestAppC
     );
     running.search("");
     assert_eq!(running.shown_settings(), ["ui.theme", INTERVAL]);
+}
+
+/// UI-6 (step 11 of stage 3, docs/decisions/0061): the settings of the terminal and the path of `git` are on the
+/// pages of their plugins and found by the search; a change works without a restart (`terminal.rs`,
+/// `builtin/git/run.rs`).
+#[gpui_kit::test]
+fn ui6_run1_git1_the_settings_of_the_terminal_and_of_git_are_on_their_pages(
+    cx: &mut TestAppContext,
+) {
+    if !crate::support::HAS_TERMINAL || !crate::support::HAS_GIT {
+        return;
+    }
+    let running = Profile::new().start(cx);
+    running.open_settings();
+    running.click_page("Terminal");
+    let terminal = [
+        "terminal.shell-path",
+        "terminal.shell-arguments",
+        "terminal.font-family",
+        "terminal.font-size",
+        "terminal.option-as-meta",
+        // Finding 3 of the review B of stage 3 (docs/decisions/0063).
+        "terminal.programs-write-the-clipboard",
+    ];
+    assert_eq!(running.shown_settings(), terminal);
+    let row = running.row("terminal.option-as-meta");
+    let description = row.description().unwrap();
+    assert!(description.contains("Option is Meta"), "{description}");
+    running.click_page("Git");
+    assert_eq!(running.shown_settings(), ["git.path"]);
+    for (query, found) in [
+        ("shell of a new tab", &terminal[..2]),
+        ("font terminal", &terminal[2..4]),
+        ("meta", &terminal[4..5]),
+        ("osc 52", &terminal[5..]),
+        ("git.path", &["git.path"][..]),
+    ] {
+        running.search(query);
+        assert_eq!(running.shown_settings(), found, "{query}");
+    }
 }
 
 /// UI-6: a change in the window is written into the file as text: comments and order stay.
@@ -770,7 +811,6 @@ fn pages_with(pages: &[&str]) -> Vec<String> {
     let built_in = [
         (crate::support::HAS_LSP, "TypeScript Language Server"),
         (crate::support::HAS_GIT, "Git"),
-        // The setting of OSC 52 (finding 3 of the review B of stage 3).
         (crate::support::HAS_TERMINAL, "Terminal"),
     ];
     let built_in = built_in.into_iter().filter(|(has, _)| *has);

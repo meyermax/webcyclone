@@ -20,7 +20,7 @@ use webcyclone_core::api::{
 };
 
 /// The pictures of our own, by the path the asset source serves them at.
-const OWN: [(&str, &[u8]); 23] = [
+const OWN: [(&str, &[u8]); 25] = [
     (
         TYPESCRIPT,
         include_bytes!("../assets/icons/file-typescript.svg"),
@@ -77,6 +77,8 @@ const OWN: [(&str, &[u8]); 23] = [
         TERMINAL,
         include_bytes!("../assets/icons/tool-terminal.svg"),
     ),
+    (COMMIT, include_bytes!("../assets/icons/tool-commit.svg")),
+    (HISTORY, include_bytes!("../assets/icons/tool-history.svg")),
 ];
 
 const TYPESCRIPT: &str = "webcyclone/icons/file-typescript.svg";
@@ -102,6 +104,8 @@ const PROJECT_ARROW: &str = "webcyclone/icons/project-arrow.svg";
 const BRANCH: &str = "webcyclone/icons/branch.svg";
 const PACKAGE: &str = "webcyclone/icons/package.svg";
 const TERMINAL: &str = "webcyclone/icons/tool-terminal.svg";
+const COMMIT: &str = "webcyclone/icons/tool-commit.svg";
+const HISTORY: &str = "webcyclone/icons/tool-history.svg";
 
 // The icons of Lucide that are not among the ones gpui-kit embeds for its components.
 gpui_kit::assets::icon_assets!(
@@ -329,6 +333,8 @@ fn action_picture(action: ActionIcon) -> Picture {
         ActionIcon::Package => return Picture::own(PACKAGE, Tone::Plain),
         ActionIcon::Script => IconName::ScrollText,
         ActionIcon::Terminal => return Picture::own(TERMINAL, Tone::Plain),
+        ActionIcon::Commit => return Picture::own(COMMIT, Tone::Plain),
+        ActionIcon::History => return Picture::own(HISTORY, Tone::Plain),
     };
     Picture::lucide(name, Tone::Plain)
 }

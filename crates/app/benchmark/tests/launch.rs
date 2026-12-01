@@ -59,6 +59,9 @@ findings() {
     echo benchmark keystroke 100 200 3000 9000; echo benchmark keystroke 0 2000 4000 8000;
     echo benchmark completion-list 1;;
   search:*) echo benchmark list 120000; for i in 1 2 3 4 5 6 7 8 9 10; do echo benchmark search 11000; done;;
+  git:typing:2:*|stream:*:typing:2:*)
+    echo benchmark keystroke 100 200 3000 9000; echo benchmark keystroke 0 2000 4000 8000;;
+  terminal:git:open:*) echo benchmark text 48000; echo benchmark highlighting 300000;;
   esac
   echo benchmark done
 }";
@@ -111,6 +114,8 @@ impl Fake {
             reference: self.application("/the/reference", "/the/config-without-server"),
             with_server: self.with_server(),
             large: self.application("/the/large", "/the/config"),
+            repository: self.application("/the/repository", "/the/config-repository"),
+            trusted: self.application("/the/project", "/the/config-trusted"),
         };
         let mut said = Vec::new();
         let mut before = |what: &str| said.push(format!("before {what}"));
@@ -190,6 +195,7 @@ fn qa1_an_application_that_works_is_measured() {
     assert!(numbers.startup.min >= numbers.main.min);
     assert!(numbers.reference_startup.min > 0.);
     let typed = |index: usize| numbers.typing[index].describe();
+    let stage_3 = |index: usize| numbers.stage_3.typing[index].describe();
     let expected = [
         "before the startup",
         "before the memory",
@@ -205,6 +211,11 @@ fn qa1_an_application_that_works_is_measured() {
         "before typing, 5k lines with the server",
         "before typing, 100k lines with the server",
         "before the search",
+        "before typing, 5k lines in a repository of 50k commits",
+        "before typing, 5k lines with yes in the terminal",
+        "before typing, 5k lines with cat in the terminal",
+        "before the startup in a repository of 50k commits",
+        "before the memory with the plugins of stage 3",
         "1 warm-up launches",
         "3 launches for the startup",
         "1 launches for the memory",
@@ -227,6 +238,15 @@ fn qa1_an_application_that_works_is_measured() {
         "2 keystrokes, 100k lines with the server",
         &typed(5),
         "1 launches that search for `UserProfileCard`",
+        "2 keystrokes, 5k lines in a repository of 50k commits",
+        &stage_3(0),
+        "2 keystrokes, 5k lines with yes in the terminal",
+        &stage_3(1),
+        "2 keystrokes, 5k lines with cat in the terminal",
+        &stage_3(2),
+        "1 warm-up launches in a repository of 50k commits",
+        "3 launches for the startup in a repository of 50k commits",
+        "1 launches for the memory with the log of the repository and a terminal",
     ];
     assert_eq!(said, expected);
 
@@ -266,6 +286,25 @@ fn qa1_an_application_that_works_is_measured() {
     expected.push(format!(
         "{} /the/large /the/config",
         benchmark("search:UserProfileCard")
+    ));
+    let repository = "/the/repository /the/config-repository";
+    expected.push(format!(
+        "{} {repository}",
+        benchmark("git:typing:2:package-00/medium.ts")
+    ));
+    for scenario in [
+        "stream:yes:typing:2:package-00/medium.ts",
+        "stream:cat:../stream.txt:typing:2:package-00/medium.ts",
+    ] {
+        expected.push(format!(
+            "{} /the/project /the/config-trusted",
+            benchmark(scenario)
+        ));
+    }
+    expected.extend(vec![format!("{startup} {repository}"); 4]);
+    expected.push(format!(
+        "{} {repository}",
+        benchmark("terminal:git:open:package-00/medium.ts")
     ));
     let launches = fake.launches();
     let launches: Vec<&str> = launches

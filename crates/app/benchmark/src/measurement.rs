@@ -23,38 +23,85 @@ pub struct TypingScenario {
     /// In the reference project, once its language server answers; otherwise in the project of stage 1,
     /// where no server runs.
     pub with_server: bool,
+    /// What else goes on meanwhile (stage 3).
+    pub around: Around,
 }
+
+/// What goes on around the editor while it is typed into (the measures of stage 3, docs/decisions/0061).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Around {
+    Nothing,
+    /// In the repository of 50 thousand commits: the window Git shows its log, and a file of the repository
+    /// changes on the disk again and again, so the status is read again while the keys are typed.
+    Repository,
+    /// `yes` writes into a tab of the terminal, which is shown under the editor.
+    Yes,
+    /// `cat` of [`STREAM_FILE`] again and again, the same way.
+    Cat,
+}
+
+/// The file of `Around::Cat`, relative to the project: beside it, not one of its files.
+pub const STREAM_FILE: &str = "../stream.txt";
+
+/// The scenarios of stage 3 (docs/decisions/0061): typing in a file of 5 thousand lines with a large repository
+/// read meanwhile and with a stream in the terminal. Columns of their own at the end of the trend.
+pub const STAGE_3_TYPING: [TypingScenario; 3] = [
+    TypingScenario {
+        name: "5k lines in a repository of 50k commits",
+        file: source::MEDIUM,
+        with_server: false,
+        around: Around::Repository,
+    },
+    TypingScenario {
+        name: "5k lines with yes in the terminal",
+        file: source::MEDIUM,
+        with_server: false,
+        around: Around::Yes,
+    },
+    TypingScenario {
+        name: "5k lines with cat in the terminal",
+        file: source::MEDIUM,
+        with_server: false,
+        around: Around::Cat,
+    },
+];
 
 pub const TYPING: [TypingScenario; 6] = [
     TypingScenario {
         name: "empty file",
         file: source::EMPTY,
         with_server: false,
+        around: Around::Nothing,
     },
     TypingScenario {
         name: "5k lines",
         file: source::MEDIUM,
         with_server: false,
+        around: Around::Nothing,
     },
     TypingScenario {
         name: "100k lines",
         file: source::LARGE,
         with_server: false,
+        around: Around::Nothing,
     },
     TypingScenario {
         name: "empty file with the server",
         file: source::EMPTY,
         with_server: true,
+        around: Around::Nothing,
     },
     TypingScenario {
         name: "5k lines with the server",
         file: source::MEDIUM,
         with_server: true,
+        around: Around::Nothing,
     },
     TypingScenario {
         name: "100k lines with the server",
         file: source::LARGE,
         with_server: true,
+        around: Around::Nothing,
     },
 ];
 
@@ -63,9 +110,14 @@ impl TypingScenario {
     pub fn scenario(&self, keystrokes: usize) -> String {
         if self.with_server {
             let path = reference::path_of(self.file);
-            format!("server:typing:{keystrokes}:{path}")
-        } else {
-            format!("typing:{keystrokes}:{}", self.file.path)
+            return format!("server:typing:{keystrokes}:{path}");
+        }
+        let typing = format!("typing:{keystrokes}:{}", self.file.path);
+        match self.around {
+            Around::Nothing => typing,
+            Around::Repository => format!("git:{typing}"),
+            Around::Yes => format!("stream:yes:{typing}"),
+            Around::Cat => format!("stream:cat:{STREAM_FILE}:{typing}"),
         }
     }
 }
@@ -157,7 +209,15 @@ pub struct Places<'a> {
     pub with_server: Application<'a>,
     /// The project of 100 thousand files.
     pub large: Application<'a>,
+    /// The repository of 50 thousand commits (`scripts/make-big-repository.py`), trusted, with the file of 5
+    /// thousand lines; whoever runs the place changes [`REPOSITORY_CHURN`] in it again and again meanwhile.
+    pub repository: Application<'a>,
+    /// The project of stage 1, trusted: a program of the terminal runs there.
+    pub trusted: Application<'a>,
 }
+
+/// The file of the repository that changes on the disk while the keys are typed: the status is read again.
+pub const REPOSITORY_CHURN: &str = "src/core/long-history.ts";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Numbers {
@@ -194,6 +254,20 @@ pub struct Numbers {
     /// Milliseconds from the frame with the text of that file to the first list of completions.
     pub server_answer: Summary,
     pub search: Searching,
+    pub stage_3: Stage3,
+}
+
+/// The numbers of stage 3 (docs/decisions/0061): with the plugins of git and of the terminal at work.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stage3 {
+    /// In the order of [`STAGE_3_TYPING`].
+    pub typing: Vec<Typing>,
+    /// Milliseconds to the frame with the repository of 50 thousand commits.
+    pub startup: Summary,
+    /// MiB with that repository, the file of 5 thousand lines, the window Git with the log and a terminal with
+    /// the shell of the user; the shell is not counted.
+    pub memory: Summary,
+    pub without_graphics: Summary,
 }
 
 /// Milliseconds of keystrokes.
@@ -349,6 +423,23 @@ pub fn measure(
     before("the search");
     let search = launcher.search(&places.large)?;
 
+    let mut stage_3 = Vec::new();
+    for scenario in STAGE_3_TYPING {
+        before(&format!("typing, {}", scenario.name));
+        let place = match scenario.around {
+            Around::Repository => &places.repository,
+            _ => &places.trusted,
+        };
+        stage_3.push(launcher.typing(place, scenario)?);
+    }
+    before("the startup in a repository of 50k commits");
+    let where_ = " in a repository of 50k commits";
+    let repository_startup = launcher.startup(&places.repository, where_)?;
+    before("the memory with the plugins of stage 3");
+    let open = format!("terminal:git:open:{}", source::MEDIUM.path);
+    let what = " with the log of the repository and a terminal";
+    let with_stage_3 = launcher.memory(&places.repository, Some(&open), what)?;
+
     let no_server = || "the language server was not measured".to_owned();
     Ok(Numbers {
         first: startup.first,
@@ -370,6 +461,12 @@ pub fn measure(
         server_memory: with_server.server.ok_or_else(no_server)?,
         server_answer: with_server.server_answer.ok_or_else(no_server)?,
         search,
+        stage_3: Stage3 {
+            typing: stage_3,
+            startup: repository_startup.content,
+            memory: with_stage_3.total,
+            without_graphics: with_stage_3.without_graphics,
+        },
     })
 }
 
@@ -381,13 +478,19 @@ struct Looked {
     server: Option<u64>,
 }
 
-/// `None` if the window went out of sight. With `server`, a language server must run next to the
-/// application, otherwise nothing may.
-fn memory_of(
-    running: &mut Running,
-    method: &Method,
-    server: bool,
-) -> Result<Option<Looked>, String> {
+/// What may run next to the application while its memory is looked at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Next {
+    Nothing,
+    /// A language server, whose memory is looked at too.
+    Server,
+    /// The shell of a terminal and what it runs: not counted.
+    Shell,
+}
+
+/// `None` if the window went out of sight. With [`Next::Server`], a language server must run next to the
+/// application; with [`Next::Nothing`] nothing may.
+fn memory_of(running: &mut Running, method: &Method, next: Next) -> Result<Option<Looked>, String> {
     thread::sleep(method.settle);
     let mut looks = Vec::new();
     for look in 0..LOOKS_AT_MEMORY {
@@ -396,16 +499,18 @@ fn memory_of(
         }
         let memory = Memory::of(running.id());
         let children = running.children()?;
-        let of_server = match (server, children.as_slice()) {
-            (false, []) => None,
-            (false, children) => {
+        let of_server = match (next, children.as_slice()) {
+            (Next::Nothing | Next::Shell, []) | (Next::Shell, _) => None,
+            (Next::Nothing, children) => {
                 return Err(format!(
                     "the application runs a program next to it ({children:?}): its memory would be \
                      the one with a language server"
                 ));
             }
-            (true, []) => return Err("the application runs no language server next to it".into()),
-            (true, children) => {
+            (Next::Server, []) => {
+                return Err("the application runs no language server next to it".into());
+            }
+            (Next::Server, children) => {
                 let sizes = children.iter().map(|child| Memory::of(*child));
                 Some(
                     sizes
@@ -487,10 +592,14 @@ impl<'a> Launcher<'a> {
         let method = self.method;
         let launches = method.memory_launches;
         (self.say)(&format!("{launches} launches for the memory{what}"));
-        let server = scenario.is_some_and(|scenario| scenario.starts_with("server:"));
+        let next = match scenario {
+            Some(scenario) if scenario.starts_with("server:") => Next::Server,
+            Some(scenario) if scenario.starts_with("terminal:") => Next::Shell,
+            _ => Next::Nothing,
+        };
         let looked = match scenario {
             None => self.run(application, launches, |running, _| {
-                Ok(memory_of(running, method, false)?.map(|looked| (looked, None)))
+                Ok(memory_of(running, method, next)?.map(|looked| (looked, None)))
             })?,
             Some(scenario) => {
                 let limit = self.limit_of(scenario);
@@ -503,7 +612,7 @@ impl<'a> Launcher<'a> {
                         let Some(measured) = running.wait_for_findings(limit)? else {
                             return Ok(None);
                         };
-                        let looked = memory_of(running, method, server)?;
+                        let looked = memory_of(running, method, next)?;
                         Ok(looked.map(|looked| (looked, measured.server)))
                     },
                 )?
@@ -755,5 +864,20 @@ mod tests {
         );
         let names: std::collections::BTreeSet<_> = TYPING.iter().map(|it| it.name).collect();
         assert_eq!(names.len(), TYPING.len());
+    }
+
+    /// QA-1, stage 3 (docs/decisions/0061): what the application is asked to do around the typing.
+    #[test]
+    fn qa1_the_scenarios_of_stage_3_say_what_goes_on_around_the_editor() {
+        let scenarios: Vec<String> = STAGE_3_TYPING.iter().map(|it| it.scenario(5)).collect();
+        assert_eq!(
+            scenarios,
+            [
+                "git:typing:5:package-00/medium.ts",
+                "stream:yes:typing:5:package-00/medium.ts",
+                "stream:cat:../stream.txt:typing:5:package-00/medium.ts",
+            ]
+        );
+        assert!(TYPING.iter().all(|it| it.around == Around::Nothing));
     }
 }

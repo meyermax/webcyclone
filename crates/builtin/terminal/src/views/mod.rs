@@ -45,7 +45,7 @@ use gpui_kit::{
 };
 use webcyclone_plugin_api::{
     Host, commands::Argument, errors::ApiError, processes::ProcessCommand, project::EntryKind,
-    texts::Message, values::Value,
+    texts::Message,
 };
 use webcyclone_view_api::{NativeView, NativeViews, ThemeRoles, ViewHost};
 
@@ -54,10 +54,11 @@ use grid::{Glyphs, Grid, Metrics};
 use palette::Palette;
 
 use crate::{
-    CLIPBOARD_SETTING, CLOSE_TAB, COPY, NEW_TAB, NEXT_TAB, PASTE, PREVIOUS_TAB, PROVIDER, Request,
-    SHELL, Shared, WINDOW,
+    CLOSE_TAB, COPY, NEW_TAB, NEXT_TAB, PASTE, PREVIOUS_TAB, PROVIDER, Request, SHELL, Shared,
+    WINDOW,
     links::{self, Target},
     session::{Change, GridSize, Link, Session, Snapshot, Told, point_at},
+    settings::Settings,
     shell,
 };
 
@@ -77,15 +78,16 @@ const LINK_CHECK: Duration = Duration::from_secs(2);
 /// The cursor blinks while the window has the focus.
 const BLINK: Duration = Duration::from_millis(500);
 
-/// Alt is Meta for the shell on Linux and Windows; on macOS Option makes the characters of the layout
-/// (`å`, `ä`, the dead keys), as in Terminal.app, and only the keys without a character — the arrows,
-/// Backspace, Enter — go with Esc. One place: the setting of step 11 comes here.
-const OPTION_AS_META: bool = !cfg!(target_os = "macos");
-
-/// The font of the terminal: the monospace font of the editor. One place: the setting of step 11 comes here.
-pub fn font(cx: &App) -> (SharedString, Pixels) {
+/// The font of the terminal: the one of the settings (`terminal.font-family`, `terminal.font-size`), else the
+/// monospace font of the editor and its size.
+pub fn font(settings: &Settings, cx: &App) -> (SharedString, Pixels) {
     let theme = cx.theme();
-    (theme.mono_font_family.clone(), theme.mono_font_size)
+    let family = settings.font_family.clone().map(SharedString::from);
+    let size = settings.font_size.map(px);
+    (
+        family.unwrap_or_else(|| theme.mono_font_family.clone()),
+        size.unwrap_or(theme.mono_font_size),
+    )
 }
 
 /// The factory of the window.
@@ -231,6 +233,8 @@ impl TerminalWindow {
         view_host: Rc<dyn ViewHost>,
         cx: &mut Context<Self>,
     ) -> Self {
+        // The settings as they are now, before the first tab.
+        shared.read_settings(&host);
         let requests = shared.clone();
         let listening = cx.spawn(async move |this, cx| {
             while requests.signal.wait().await {
@@ -309,7 +313,8 @@ impl TerminalWindow {
     /// A new tab with the shell of the user.
     pub fn new_tab(&mut self, cx: &mut Context<Self>) {
         let name = self.shell_name();
-        self.open(name, shell::command(self.size.terminal()), None, cx);
+        let command = shell::command(&self.shared.settings(), self.size.terminal());
+        self.open(name, command, None, cx);
     }
 
     /// The name of the next shell: "Local", "Local (2)"…
@@ -353,8 +358,8 @@ impl TerminalWindow {
             return;
         };
         let id = tab.id;
-        let (session, tasks) =
-            self.start_session(id, shell::command(self.size.terminal()), None, cx);
+        let command = shell::command(&self.shared.settings(), self.size.terminal());
+        let (session, tasks) = self.start_session(id, command, None, cx);
         let tab = &mut self.tabs[index];
         tab.session = session;
         tab.tasks = Some(tasks);
@@ -548,11 +553,13 @@ impl TerminalWindow {
                     command,
                 } => {
                     // Through the shell of the user, with its PATH (docs/decisions/0060).
+                    let settings = self.shared.settings();
                     let not_found = Message::new("tab.not_found")
                         .with("program", command.program.clone())
-                        .with("shell", shell::program());
+                        .with("shell", shell::program(&settings));
                     let not_found = self.view_host.message(&not_found);
-                    let command = shell::run_command(command, self.size.terminal(), &not_found);
+                    let size = self.size.terminal();
+                    let command = shell::run_command(&settings, command, size, &not_found);
                     self.open(title.into(), command, Some(run), cx);
                 }
                 // The window is shown again after its last tab was closed: a new shell. Shown by the user, a
@@ -573,6 +580,8 @@ impl TerminalWindow {
                         tab.session.stop();
                     }
                 }
+                // The font is read by the next frame, the keys and the shell when they are needed.
+                Request::Settings => cx.notify(),
             }
         }
         asked
@@ -581,10 +590,7 @@ impl TerminalWindow {
     /// Whether programs may put a text on the clipboard of the user (OSC 52): off unless the setting says so
     /// (finding 3 of the review B). Reading the clipboard is never allowed (`session::Listener`).
     fn programs_write_the_clipboard(&self) -> bool {
-        matches!(
-            self.host.settings.get(CLIPBOARD_SETTING.into()),
-            Ok(Value::Boolean(true))
-        )
+        self.shared.settings().programs_write_the_clipboard
     }
 
     /// The session of a tab has something: what the model told, a new screen.
@@ -770,7 +776,8 @@ impl TerminalWindow {
                 return true;
             }
         }
-        let Some(bytes) = keys::to_bytes(keystroke, mode, OPTION_AS_META) else {
+        let option_as_meta = self.shared.settings().is_option_meta();
+        let Some(bytes) = keys::to_bytes(keystroke, mode, option_as_meta) else {
             return false;
         };
         tab.session.change(Change::ScrollToBottom);

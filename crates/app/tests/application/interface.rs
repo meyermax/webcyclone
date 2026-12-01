@@ -63,6 +63,7 @@ fn profile() -> Rc<Profile> {
 }
 
 fn start(place: Place, profile: &Rc<Profile>, cx: &TestAppContext) -> Running {
+    place.prepare(profile, cx);
     let running = profile.start(cx);
     if place != Place::Window {
         running.open_file(FILE);

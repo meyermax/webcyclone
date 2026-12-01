@@ -110,6 +110,14 @@ pub fn usage_error(error: &ParseError) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::benchmark::Stream;
+
+    fn typing_with_server_inner() -> Scenario {
+        Scenario::Typing {
+            keystrokes: 2000,
+            path: "src/a:b.ts".into(),
+        }
+    }
 
     fn parse_strs(args: &[&str]) -> Result<Parsed, ParseError> {
         parse(args.iter().map(OsString::from))
@@ -188,7 +196,33 @@ mod tests {
             ("open:файл 1.ts", open),
             ("search:главная:12", search),
             ("server:typing:2000:src/a:b.ts", typing_with_server),
-            ("server:open:файл 1.ts", open_with_server),
+            ("server:open:файл 1.ts", open_with_server.clone()),
+            (
+                "git:typing:2000:src/a:b.ts",
+                Scenario::WithGit(Box::new(typing_with_server_inner())),
+            ),
+            (
+                "terminal:git:open:файл 1.ts",
+                Scenario::WithTerminal(Box::new(Scenario::WithGit(Box::new(Scenario::Open {
+                    path: "файл 1.ts".into(),
+                })))),
+            ),
+            (
+                "stream:yes:typing:2000:src/a:b.ts",
+                Scenario::WithStream {
+                    stream: Stream::Yes,
+                    inner: Box::new(typing_with_server_inner()),
+                },
+            ),
+            (
+                "stream:cat:../big file.txt:open:файл 1.ts",
+                Scenario::WithStream {
+                    stream: Stream::Cat("../big file.txt".into()),
+                    inner: Box::new(Scenario::Open {
+                        path: "файл 1.ts".into(),
+                    }),
+                },
+            ),
         ] {
             for args in [
                 ["--benchmark", argument, "/work/app"],
@@ -217,6 +251,13 @@ mod tests {
             "server:search:a",
             "server:server:open:a.ts",
             "server:open:",
+            "git:",
+            "git:typing",
+            "terminal:",
+            "stream:",
+            "stream:no:typing:5:a.ts",
+            "stream:cat::typing:5:a.ts",
+            "stream:cat:a.txt",
         ] {
             let error = ParseError::UnknownScenario(wrong.into());
             assert_eq!(parse_strs(&["--benchmark", wrong]), Err(error), "{wrong}");
@@ -282,8 +323,8 @@ mod tests {
         let error = ParseError::UnknownScenario("close:a.ts".into()).to_string();
         assert_eq!(
             error,
-            "`close:a.ts` is not typing:KEYSTROKES:PATH, open:PATH, search:QUERY or one of the first \
-             two after server:"
+            "`close:a.ts` is not typing:KEYSTROKES:PATH, open:PATH, search:QUERY, one of the first \
+             two after server:, or another one after git:, terminal:, stream:yes: or stream:cat:PATH:"
         );
     }
 }

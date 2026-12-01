@@ -186,7 +186,8 @@ impl Element for Grid {
         cx: &mut App,
     ) -> Prepared {
         let started = Instant::now();
-        let (family, font_size) = super::font(cx);
+        let settings = self.view.read(cx).shared.settings();
+        let (family, font_size) = super::font(&settings, cx);
         let base = font(family);
         let metrics = Metrics::of(&base, font_size, window);
         let (cell_width, cell_height) = metrics.cell;

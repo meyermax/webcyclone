@@ -102,3 +102,65 @@ fn rel1_the_notification_of_a_removed_plugin_is_not_shown() {
     store.show("a.missing".into(), Vec::new()).unwrap();
     assert_eq!(lock(&store.state).shown.len(), 1, "the old one is gone");
 }
+
+/// Question 19 of docs/decisions/0050 (docs/decisions/0061): what only informs hides by itself, unless it was
+/// shown again meanwhile; a warning or a notification with buttons does not; the history keeps what was shown,
+/// at most `HISTORY`, the latest first.
+#[test]
+fn pl9_what_only_informs_hides_by_itself_and_stays_in_the_history() {
+    let registry = registry();
+    let informs = Notification {
+        severity: Severity::Information,
+        actions: Vec::new(),
+        ..notification("b.done", "b.x")
+    };
+    let offers = Notification {
+        severity: Severity::Information,
+        ..notification("b.offer", "b.x")
+    };
+    let b = plugin(
+        "b",
+        vec![command("b.x").into(), informs.into(), offers.into()],
+    );
+    let b = crate::api::Plugin {
+        handlers: crate::testing::handlers(|_| std::future::ready(Ok(()))),
+        ..b
+    };
+    registry.register(b, TrustLevel::BuiltIn).unwrap();
+    let store = NotificationStore::new(registry);
+    store.show("b.done".into(), Vec::new()).unwrap();
+    store.show("b.offer".into(), Vec::new()).unwrap();
+    store.show("a.missing".into(), version("7")).unwrap();
+    let hides: Vec<_> = store
+        .shown("en")
+        .iter()
+        .map(|shown| shown.hides_by_itself)
+        .collect();
+    assert_eq!(hides, [true, false, false]);
+    let first = store.shown("en")[0].show;
+    let mut updates = store.subscribe();
+    // The same again counts its time again.
+    store.show("b.done".into(), Vec::new()).unwrap();
+    assert!(updates.try_next().contains("b.done"));
+    store.hide_shown("b.done", first);
+    assert_eq!(shown(&store).len(), 3, "shown again meanwhile");
+    let again = store.shown("en")[0].show;
+    assert!(again > first);
+    store.hide_shown("b.done", again);
+    store.hide_shown("b.offer", store.shown("en")[0].show);
+    store.hide_shown("a.missing", store.shown("en")[1].show);
+    let ids: Vec<_> = shown(&store).into_iter().map(|(id, _)| id).collect();
+    assert_eq!(ids, ["b.offer", "a.missing"], "only the one that informs");
+
+    let history = store.history("en").into_iter();
+    let history: Vec<_> = history.map(|shown| shown.id).collect();
+    assert_eq!(history, ["b.done", "a.missing", "b.offer", "b.done"]);
+    for number in 0..HISTORY {
+        store
+            .show("a.missing".into(), version(&number.to_string()))
+            .unwrap();
+    }
+    let history = store.history("en");
+    assert_eq!(history.len(), HISTORY);
+    assert_eq!(history[0].text, format!("TypeScript {}", HISTORY - 1));
+}

@@ -19,7 +19,7 @@ use gpui_kit::{
         dock::{BasePanel, Panel, PanelEvent},
         h_flex,
         highlighter::{SyntaxHighlighter, read_syntax_highlighter},
-        input::{Editor, EditorState, Rope, RopeExt as _, Undo},
+        input::{Editor, EditorState, Escape, Rope, RopeExt as _, Undo},
         menu::PopupMenu,
     },
     deferred, div,
@@ -1113,6 +1113,15 @@ impl Render for EditorTab {
             .test_support()
             .aria_label(name)
             .key_context(context)
+            // GIT-1: Escape closes the panel of a change on the margin first, as in the reference; the text keeps
+            // the focus (step 11 of stage 3, docs/backlog.md 2026-12-01).
+            .capture_action(cx.listener(|this, _: &Escape, _, cx| {
+                if this.changes.read(cx).open_panel().is_some() {
+                    this.changes
+                        .update(cx, |changes, cx| changes.close_panel(cx));
+                    cx.stop_propagation();
+                }
+            }))
             .size_full()
             .flex()
             .flex_col()

@@ -7,7 +7,7 @@
 - **Контракт (WIT) не менялся**, `third_party` не менялся.
 - **Ядро, `crates/core/src/processes/terminal.rs` и `child.rs`** — узко, только конец сеанса терминала: `Terminal::groups` (теперь группа программы и группа переднего плана), новые `Terminal::still_in_session` и `in_session`, в `Child::finish_hang_up` — сверка с сеансом перед `SIGKILL`. Обычные процессы (`kill_group`, `kill_after`, `SILENCE`, `GRACE`) не тронуты: их мягкое завершение (SIGTERM, пауза, SIGKILL) делает ветка `s3-review-a`; при слиянии конфликт возможен только в `finish_hang_up` (10 строк). Тесты ядра: `processes::tests_terminal` — два прежних теста о «всём сеансе» переписаны под новое правило (`rel1_a_shell_that_ignores_the_hang_up_and_its_foreground_end_with_the_tab`; тест `rel1_a_child_that_ignores_the_hang_up_goes_with_its_shell` удалён — он утверждал прежнее решение `0055`), добавлены два.
 - **`webcyclone-view-api`** (`views.rs`): паника команды или обработчика клавиш вида ловится внутри обновления вида; новый код `native-views.failed` (`view_api::FAILED`, в `core::ErrorCode` не вносился — ядро его не пишет). Строка в `GUIDE.md`.
-- **Настройка терминала** `terminal.programs-write-the-clipboard` (страница Terminal в Settings) — станция шага 11 (`s3-keys`) добавляет туда же оболочку, шрифт, Option как Meta, `TERM_PROGRAM`: при слиянии вклады `Setting` и раздел `[settings]` в `crates/builtin/terminal/locales/en.toml` складываются, ничьих имён я не менял. Тесты `settings_window::ui6_…` ждут страницу «Terminal» (`HAS_TERMINAL`).
+- **Настройка терминала** `terminal.programs-write-the-clipboard` (страница Terminal в Settings). После слияния `main` (шаг 11, `0061`) она лежит рядом с настройками шага 11 в `crates/builtin/terminal/src/settings.rs`: константа `PROGRAMS_WRITE_THE_CLIPBOARD`, поле `Settings::programs_write_the_clipboard`, вклад последним в `Settings::contributions`, строка `settings.programs-write-the-clipboard` в разделе `[settings]` `en.toml`; вид читает её из `Shared::settings()`, как остальные. Ничьих имён не менял; тесты шага 11 (`settings::tests::run1_the_settings_and_their_defaults`, `settings_window::ui6_run1_git1_…`) дополнены одной строкой ожидания и поиском «osc 52».
 - `crates/builtin/clippy.toml` (+56 методов `gpui::App`, всего 69), `crates/app/tests/policy/main.rs` (+1 строка), `docs/backlog.md` (+3 строки в конце), `crates/app/tests/application/main.rs` (+2 строки), `played_shells.rs` (передний план и отказ записи для тестов).
 
 ## Находка → правка → тест → что говорит тест без правки
@@ -44,7 +44,7 @@
 
 ## Замеры до и после (находки 2, 10, 11)
 
-Тем же способом, что в пробе: режим `review` программы `crates/app/examples/terminal` (временная копия — в scratchpad, не в репозитории), настоящее окно без фокуса, `-NSAppSleepDisabled YES`, процесс по PID, отладочная сборка с `opt-level = 3` у `alacritty_terminal`, `vte` и плагина терминала (`cargo --config 'profile.dev.package.<крейт>.opt-level=3'`), GPUI оптимизирован всегда. Числа — время `Window::draw` всего окна, мс; машина загружена соседними станциями (load average 5–15 при «после», 20–60 при «до»).
+Тем же способом, что в пробе: режим `review` программы `crates/app/examples/terminal` (временная копия — в scratchpad, не в репозитории), настоящее окно без фокуса, `-NSAppSleepDisabled YES`, процесс по PID, отладочная сборка с `opt-level = 3` у `alacritty_terminal`, `vte` и плагина терминала (`cargo --config 'profile.dev.package.<крейт>.opt-level=3'`), GPUI оптимизирован всегда. Числа — время `Window::draw` всего окна, мс; машина загружена соседними станциями: при замерах «после» load average 5–15, при замерах «до» нагрузку не записывал.
 
 | Находка | Нагрузка | До | После |
 | --- | --- | --- | --- |
@@ -86,4 +86,15 @@
 
 До слияния с `main` (`87fb4e5`): `sh scripts/ci.sh` №1 — упали 7 тестов `lsp acceptance::*` на загрузке пакета TypeScript в свежий `target` (`curl: (56) Failure writing output…`, «the program curl is not installed» у первого — гонка параллельных загрузок; ловушка памяти «fresh-target lsp downloads fail once»), nextest остановился на 606 из 2009; №2 — `ci.sh: all steps passed`, 2009 тестов прошли, 10 пропущены.
 
-MERGE_CI
+Слияние `main` (`51833dd`, шаг 11 — клавиши, настройки, замеры): конфликты в `crates/builtin/terminal/src/lib.rs` (импорты), `views/mod.rs` (`start_waiting` — оболочка теперь по настройкам шага 11, `shell::command(&settings, size)`), `locales/en.toml` (раздел `[settings]` шага 11 и мои строки `[tab]`), `settings_window.rs` (страница Terminal была у обоих). `cargo clippy --workspace --all-targets --locked -- -D warnings` — чисто; наборы `terminal`, `core`, `view-api`, `npm` — 534 из 534; `application` и `policy` — все, кроме ожидания страницы настроек терминала, которое дополнено.
+
+После слияния: `sh scripts/ci.sh` №3 и №4 — упал только `application project_switcher::ui9_the_rows_have_the_branches_of_their_repositories` («a directory that is gone is not chosen», выбрана строка `feature`), он записан нестабильным под нагрузкой в `docs/backlog.md` (2026-11-30 и 2026-12-01); отдельно — проходит; load average 24–41; №5 — `ci.sh: all steps passed`, 2025 тестов прошли, 10 пропущены. Логи — `…/scratchpad/s3/review-b/probes/ci-1.log` … `ci-5.log`.
+
+## Новые зависимости
+
+Нет. `cargo deny --locked check` — в составе `ci.sh` (шаг «dependency policy»), прошёл.
+
+## Что нужно следующим шагам
+
+- Слияние с веткой `s3-review-a`: она меняет завершение обычных процессов в `crates/core/src/processes/child.rs`; моя правка там — только `finish_hang_up` (сверка групп терминала перед `SIGKILL`). Кто сливается вторым — сохраняет обе.
+- Приёмка шага 12: ручная проверка владельцем — Cmd+W при `vim` в терминале (вопрос), строка адреса ссылки под экраном, ожидающая вкладка недоверенного проекта после перезапуска, `nohup sleep 300 &` переживает закрытие вкладки.

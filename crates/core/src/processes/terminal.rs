@@ -56,6 +56,10 @@ const FOREIGN: [&str; 6] = [
     "VTE_VERSION",
 ];
 
+/// What a program of a terminal sees in `TERM_PROGRAM` and `TERM_PROGRAM_VERSION`, as other terminals of macOS say
+/// who they are (question 22 of docs/decisions/0050, docs/decisions/0061): the product and its version.
+pub(super) const TERM_PROGRAM: (&str, &str) = ("WebCyclone", env!("CARGO_PKG_VERSION"));
+
 /// The same by the start of their names.
 const FOREIGN_PREFIXES: [&str; 6] = [
     "ITERM_",
@@ -287,6 +291,10 @@ pub(super) fn environment(plugin: &[(String, Option<String>)]) -> Vec<(String, O
     changes.push(("TERM".into(), Some(TERM.into())));
     // `xterm-256color` does not say that it has full color; programs ask this variable.
     changes.push(("COLORTERM".into(), Some("truecolor".into())));
+    // After the ones of the terminal the application was started from went.
+    let (program, version) = TERM_PROGRAM;
+    changes.push(("TERM_PROGRAM".into(), Some(program.into())));
+    changes.push(("TERM_PROGRAM_VERSION".into(), Some(version.into())));
     let has_locale = |name: &str| {
         let set_by_plugin = plugin.iter().rev().find(|(changed, _)| changed == name);
         match set_by_plugin {
@@ -403,8 +411,9 @@ mod tests {
         assert_eq!(language_and_region("Russian_Russia"), None);
     }
 
-    /// RUN-1: the variables of other terminals go, `TERM` and `COLORTERM` say what this one is, and the
-    /// locale of the plugin wins over the one of the terminal.
+    /// RUN-1: the variables of other terminals go, `TERM`, `COLORTERM` and `TERM_PROGRAM` with its version say what
+    /// this one is (question 22 of docs/decisions/0050), and the locale of the plugin wins over the one of the
+    /// terminal.
     #[test]
     fn run1_the_environment_of_a_terminal() {
         let changes = environment(&[]);
@@ -414,8 +423,15 @@ mod tests {
         };
         assert_eq!(value("TERM"), Some(Some("xterm-256color".into())));
         assert_eq!(value("COLORTERM"), Some(Some("truecolor".into())));
+        assert_eq!(value("TERM_PROGRAM"), Some(Some("WebCyclone".into())));
+        let version = value("TERM_PROGRAM_VERSION").flatten().unwrap();
+        assert_eq!(version, env!("CARGO_PKG_VERSION"));
+        assert!(
+            version.split('.').all(|part| part.parse::<u32>().is_ok()),
+            "{version}"
+        );
         for (name, _) in env::vars() {
-            if name == "TERM_PROGRAM" || name.starts_with("ITERM_") {
+            if name == "TERM_SESSION_ID" || name.starts_with("ITERM_") {
                 assert_eq!(value(&name), Some(None), "{name}");
             }
         }

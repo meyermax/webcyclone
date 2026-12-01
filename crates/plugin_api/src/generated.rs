@@ -485,6 +485,10 @@ pub mod icons {
         Script,
         /// A terminal, where the user types commands and programs run.
         Terminal,
+        /// A commit of a version control system, and the window where one is made.
+        Commit,
+        /// The history of a version control system: its commits, as a log shows them.
+        History,
     }
 
     /// What an icon stands for. Which picture it is, the core decides (UI-5).
