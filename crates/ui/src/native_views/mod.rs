@@ -43,6 +43,21 @@ mod service;
 mod tab;
 
 pub(crate) use keys::install as install_keys;
+
+/// Once for the process: the error of a listener of a view that panicked (`webcyclone_view_api::guarded`, review C of
+/// stage 3, finding 12) is shown in the window of the view as a command that failed.
+pub(crate) fn install_failures(cx: &mut App) {
+    cx.set_global(webcyclone_view_api::ViewFailures::new(
+        |error, window, cx| {
+            let here = window.window_handle().window_id();
+            let messages =
+                per_window::get::<WindowViews>(here, cx).and_then(|views| views.messages.clone());
+            if let Some(messages) = messages {
+                messages.command_failed(error);
+            }
+        },
+    ));
+}
 pub use service::{NativeViewRequests, close, close_named, native_views, tabs};
 pub use tab::{NativeTab, native_tab_id};
 
@@ -53,6 +68,7 @@ pub fn connect(
     main_window: &Entity<MainWindow>,
     views: Vec<NativeViews>,
     requests: NativeViewRequests,
+    messages: crate::messages::Messages,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -67,6 +83,7 @@ pub fn connect(
     }
     let state = WindowViews {
         factories,
+        messages: Some(messages),
         ..WindowViews::default()
     };
     per_window::insert(here, state, cx);
@@ -114,6 +131,8 @@ pub fn check(registry: &Registry, plugin: &str, views: &NativeViews) -> Vec<ApiE
 struct WindowViews {
     /// The factories of all its plugins, by the ids of the contributions.
     factories: HashMap<SharedString, Factory>,
+    /// Where the error of a listener of a view that panicked is shown ([`install_failures`]).
+    messages: Option<crate::messages::Messages>,
     /// What the views that are made do for each command.
     commands: HashMap<SharedString, Vec<Instance>>,
     /// The views of the tool windows that take the keys.

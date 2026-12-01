@@ -64,6 +64,8 @@ pub const PREVIOUS_TAB: &str = "terminal.previous-tab";
 pub const COPY: &str = "terminal.copy";
 /// Pastes the clipboard as the program asked for it (bracketed paste).
 pub const PASTE: &str = "terminal.paste";
+/// Clears the screen and the scrollback, as Cmd+K of the terminals of macOS (review C of stage 3, finding 3).
+pub const CLEAR: &str = "terminal.clear";
 
 /// Whether a program may put a text on the clipboard (OSC 52): [`settings::PROGRAMS_WRITE_THE_CLIPBOARD`].
 pub const CLIPBOARD_SETTING: &str = settings::PROGRAMS_WRITE_THE_CLIPBOARD;
@@ -106,13 +108,18 @@ pub const KEPT_BY_THE_IDE: [(&str, &str); 4] = [
 /// Cmd+C, Cmd+V and Cmd+W are the editor's too: the condition of these bindings ([`VIEW_CONTEXT`]) says that
 /// they are not where the editor is, so the keymap sees that the two never meet (`keymap.conflicts`), as GPUI
 /// does, which takes the binding of the deeper context.
-pub const VIEW_KEYS: [(&str, &str, &str); 6] = [
+///
+/// Clear is Cmd+K, as in Terminal.app, iTerm2 and the terminal of VS Code (review C of stage 3, finding 3,
+/// docs/decisions/0064): the same keys commit outside the terminal. The terminals of Windows and Linux have no
+/// common keys for it (Ctrl+L of the shell clears the screen): none there, as the empty keys say.
+pub const VIEW_KEYS: [(&str, &str, &str); 7] = [
     (NEW_TAB, "cmd-t", "ctrl-shift-t"),
     (CLOSE_TAB, "cmd-w", "ctrl-f4"),
     (NEXT_TAB, "cmd-}", "alt-right"),
     (PREVIOUS_TAB, "cmd-{", "alt-left"),
     (COPY, "cmd-c", "ctrl-shift-c"),
     (PASTE, "cmd-v", "ctrl-shift-v"),
+    (CLEAR, "cmd-k", ""),
 ];
 
 /// What the plugin and its view share: the runs that other plugins ask for, until the view takes them.
@@ -212,7 +219,7 @@ impl CommandHandler for Handler {
                     self.host.tool_windows.toggle(WINDOW.into())
                 }
                 // What the view does, when another plugin runs it: the window of the view does it.
-                NEW_TAB | CLOSE_TAB | NEXT_TAB | PREVIOUS_TAB | COPY | PASTE => {
+                NEW_TAB | CLOSE_TAB | NEXT_TAB | PREVIOUS_TAB | COPY | PASTE | CLEAR => {
                     self.main_thread.run(command, args).await
                 }
                 _ => Err(unexpected(&command)),
@@ -343,13 +350,16 @@ fn contributions() -> Vec<Contribution> {
         (PREVIOUS_TAB, "commands.previous_tab"),
         (COPY, "commands.copy"),
         (PASTE, "commands.paste"),
+        (CLEAR, "commands.clear"),
     ] {
         contributions.push(command(id, title, condition));
     }
     for (id, macos, others) in VIEW_KEYS {
         contributions.push(keys(id, macos, vec![Platform::Macos], VIEW_CONTEXT));
-        let others_platforms = vec![Platform::Windows, Platform::Linux];
-        contributions.push(keys(id, others, others_platforms, VIEW_CONTEXT));
+        if !others.is_empty() {
+            let others_platforms = vec![Platform::Windows, Platform::Linux];
+            contributions.push(keys(id, others, others_platforms, VIEW_CONTEXT));
+        }
     }
     for (id, kept) in KEPT_BY_THE_IDE {
         contributions.push(keys(id, kept, Vec::new(), KEYS));

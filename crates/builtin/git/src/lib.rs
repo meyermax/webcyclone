@@ -63,13 +63,14 @@ pub mod confirm;
 pub mod conflicts;
 pub mod diff;
 pub mod failure;
-mod keys;
+pub mod keys;
 pub mod log;
 mod markers;
 mod names;
 mod operations;
 pub mod program;
 pub mod progress;
+pub mod repair;
 pub mod report;
 pub mod repository;
 pub mod run;
@@ -515,6 +516,13 @@ impl Git {
             }
         };
         self.watch(opened.location.watched());
+        // A commit of the window cut before it set the index (review C, finding 1): set it now.
+        let reading = opened.clone();
+        let marked = self
+            .read
+            .run(move |_| Self::has_commit_mark(&reading.repository.to_thread_local()))
+            .await
+            .unwrap_or(false);
         {
             let mut state = self.state();
             state.repository = Some(opened);
@@ -523,6 +531,9 @@ impl Git {
         // Another repository, or the filters of another trust: every base may be another one.
         self.bases_changed();
         self.check_git().await;
+        if marked && trusted {
+            let _ = self.enqueue(operations::Operation::RepairIndex);
+        }
     }
 
     /// The project has no repository (any more): no statuses, no bases, and the directory of git of the root is

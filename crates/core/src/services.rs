@@ -308,6 +308,14 @@ impl Background for NotConnected {
     fn sleep(&self, _milliseconds: u32) -> BoxFuture<'_, ()> {
         Box::pin(std::future::ready(()))
     }
+
+    fn finish_before_leaving(
+        &self,
+        _task: String,
+        _doing: Option<crate::api::texts::Message>,
+    ) -> Result<(), ApiError> {
+        Self::error("background")
+    }
 }
 
 #[cfg(test)]

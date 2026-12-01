@@ -122,6 +122,7 @@ pub fn install(cx: &mut App) {
     run_commands(cx);
     // After the keys of the project of the window are bound: a view that takes the keys looks at them.
     crate::native_views::install_keys(cx);
+    crate::native_views::install_failures(cx);
     cx.on_window_closed(|cx, window| {
         // The keymap of another window, if there is one, so that GPUI does not keep the keys of a project
         // that is gone.

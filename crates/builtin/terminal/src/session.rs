@@ -136,6 +136,10 @@ pub enum Change {
     Resize(GridSize),
     /// The text of the selection, as [`Told::Copied`].
     Copy,
+    /// Clear (Cmd+K, as the terminals of macOS do): the scrollback goes and the line of the cursor becomes the
+    /// first one of the screen, the lines below it are emptied; the program gets nothing. On the second screen
+    /// of a program such as `vim` only the scrollback of the main screen goes (review C of stage 3, finding 3).
+    Clear,
 }
 
 /// A cell as the frame draws it.
@@ -765,8 +769,32 @@ fn apply(term: &mut Term<Listener>, shared: &SessionShared, change: Change) -> O
             window.num_lines = size.terminal().rows;
         }
         Change::Copy => return term.selection_to_string(),
+        Change::Clear => clear(term),
     }
     None
+}
+
+/// [`Change::Clear`].
+fn clear(term: &mut Term<Listener>) {
+    use alacritty_terminal::vte::ansi::{ClearMode, Handler as _};
+
+    term.selection = None;
+    term.scroll_display(Scroll::Bottom);
+    if !term.mode().contains(TermMode::ALT_SCREEN) {
+        let lines = term.screen_lines();
+        let cursor = usize::try_from(term.grid().cursor.point.line.0).unwrap_or(0);
+        if cursor > 0 {
+            let region = Line(0)..Line(i32::try_from(lines).unwrap_or(i32::MAX));
+            term.grid_mut().scroll_up(&region, cursor);
+            term.grid_mut().cursor.point.line = Line(0);
+        }
+        let blank = alacritty_terminal::term::cell::Cell::default();
+        for line in 1..lines {
+            let line = Line(i32::try_from(line).unwrap_or(i32::MAX));
+            term.grid_mut()[line].reset(&blank);
+        }
+    }
+    term.clear_screen(ClearMode::Saved);
 }
 
 /// A point the view made with its size, inside the grid of the model, which may still have the size before
@@ -1022,6 +1050,41 @@ mod tests {
         session.close();
         run_to_end(Session::run(shared, model, Ok(1), None));
         (session, written)
+    }
+
+    /// RUN-1, UI-1 (review C of stage 3, finding 3): Clear, Cmd+K of the terminals of macOS, takes the scrollback
+    /// and the screen above the line of the cursor, which becomes the first line; the program gets nothing. On
+    /// the second screen (`vim`) the screen of the program stays, the scrollback of the main screen goes.
+    #[test]
+    fn run1_ui1_clear_empties_the_scrollback_and_keeps_the_line_of_the_cursor() {
+        let (session, written) = session(&[b"one\r\ntwo\r\nthree\r\nfour\r\nfive\r\n$ ls"]);
+        assert_eq!(
+            session.snapshot().unwrap().text(),
+            "three\nfour\nfive\n$ ls"
+        );
+        assert!(session.model.lock().grid().history_size() > 0);
+        session.change(Change::Clear);
+        assert_eq!(
+            session.snapshot().unwrap().text(),
+            "$ ls",
+            "Clear leaves the line of the cursor as the first one and nothing else"
+        );
+        assert_eq!(
+            session.model.lock().grid().history_size(),
+            0,
+            "Clear empties the scrollback"
+        );
+        assert_eq!(session.model.lock().grid().cursor.point.line, Line(0));
+        assert!(lock(&written.1).is_empty(), "the program gets nothing");
+
+        let (second, _) =
+            self::session(&[b"one\r\ntwo\r\nthree\r\nfour\r\nfive\r\n\x1b[?1049h\x1b[Hvim"]);
+        second.change(Change::Clear);
+        assert_eq!(
+            second.snapshot().unwrap().text(),
+            "vim",
+            "the second screen stays"
+        );
     }
 
     /// RUN-1: the output becomes the screen, the program gets its answers at once, and its end is told.

@@ -18,6 +18,7 @@
 #![forbid(unsafe_code)]
 
 mod host;
+mod listeners;
 mod main_thread;
 pub mod theme;
 mod views;
@@ -26,6 +27,7 @@ mod views;
 pub mod testing;
 
 pub use host::ViewHost;
+pub use listeners::{ViewFailures, guarded, guarded_listener, guarded_subscribe};
 pub use main_thread::{
     Answer, MainThreadCommands, MainThreadRequest, MainThreadRequests, main_thread_commands,
 };

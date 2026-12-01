@@ -264,7 +264,12 @@ fn git2_the_window_says_why_not_and_follows_the_message(cx: &mut TestAppContext)
     window.run_until_parked();
     assert_eq!(commit.lock().message, "Fix it");
     let plan = commit.plan(false).unwrap();
-    commit.committed(&plan, "1234567".into(), "Fix it".into());
+    commit.committed(
+        &plan,
+        "1234567".into(),
+        "Fix it".into(),
+        &Default::default(),
+    );
     window.run_until_parked();
     window.update(|_, cx| assert_eq!(field.read(cx).value(), ""));
 }

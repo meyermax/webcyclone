@@ -82,6 +82,9 @@ pub enum Operation {
     /// The stash and the operation that waits after a conflict (step 8, docs/decisions/0059).
     Stash(crate::stash::StashOperation),
     Conflict(crate::conflicts::Step),
+    /// The real index after a commit of the window that was cut before it was set (review C, finding 1,
+    /// `crate::repair`).
+    RepairIndex,
 }
 
 impl Operation {
@@ -89,6 +92,13 @@ impl Operation {
     /// cancelled at once while it downloads (`Operations::set_cancellable`).
     fn is_cancellable(&self) -> bool {
         matches!(self, Self::Fetch | Self::Pull | Self::Push)
+    }
+
+    /// Whether the operation writes to the repository or to the files: then the task of the operations says so
+    /// to the core for all of it, and a project that closes waits for its end (review C, finding 1). Fetch and Push
+    /// only download and send; a pull says it when its download is over.
+    fn writes(&self) -> bool {
+        !matches!(self, Self::Fetch | Self::Push | Self::Pull)
     }
 
     /// Whether git may change the files of the working tree: the open documents are saved first, as the
@@ -104,7 +114,11 @@ impl Operation {
             // A new branch from another commit is checked out with its files.
             Self::Create { from, .. } => from.is_some(),
             Self::Stash(stash) => stash.changes_the_work_tree(),
-            Self::Delete { .. } | Self::Fetch | Self::Push | Self::Commit(_) => false,
+            Self::Delete { .. }
+            | Self::Fetch
+            | Self::Push
+            | Self::Commit(_)
+            | Self::RepairIndex => false,
         }
     }
 
@@ -123,6 +137,7 @@ impl Operation {
             Self::Commit(_) => Message::new("progress.commit"),
             Self::Stash(stash) => stash.message(),
             Self::Conflict(step) => step.message(),
+            Self::RepairIndex => Message::new("progress.repair-index"),
         }
     }
 
@@ -351,8 +366,12 @@ impl Git {
     pub(crate) async fn run_operations(&self) {
         while let Some((operation, cancel)) = self.branching.operations.next() {
             self.show_progress(&operation, operation.message());
-            // What the application says while it waits for a write before it leaves the project.
+            // What the application says while it waits for a write before it leaves the project: for all of the
+            // operation, the reads between its processes too (review C, finding 1).
             self.queue.set_doing(Some(operation.message()));
+            if operation.writes() {
+                self.finishing(Some(operation.message()));
+            }
             let told = match cancel.unless(self.operate(&operation)).await {
                 Some(told) => told,
                 // Dropped: the core ended `git` with its group.
@@ -361,8 +380,7 @@ impl Git {
                     false => "git.cancelled",
                 })),
             };
-            self.queue.set_doing(None);
-            self.hide_progress();
+            self.operation_over(&operation);
             if let Some(told) = told {
                 self.tell(told);
             }
@@ -370,6 +388,27 @@ impl Git {
             // watcher of the disk.
             let _ = self.want(Wanted::SNAPSHOT.with(Wanted::STATUSES));
         }
+    }
+
+    /// What an operation marked while it ran goes when it is over, however it ended: by itself, cancelled, or
+    /// stopped after a question, when its work was dropped in the middle (review C of stage 3, finding 6: a
+    /// stopped commit left the window Commit busy for good).
+    fn operation_over(&self, operation: &Operation) {
+        self.finishing(None);
+        self.queue.set_doing(None);
+        self.hide_progress();
+        if let Operation::Commit(_) = operation {
+            self.commit.set_busy(false);
+        }
+    }
+
+    /// The task of the operations changes the files now, as `doing` says, or no longer
+    /// (`background.finish-before-leaving`).
+    pub(crate) fn finishing(&self, doing: Option<Message>) {
+        let _ = self
+            .host
+            .background
+            .finish_before_leaving(TASK.into(), doing);
     }
 
     fn show_progress(&self, operation: &Operation, text: Message) {
@@ -535,6 +574,7 @@ impl Git {
             Operation::Commit(plan) => self.commit_operation(plan).await,
             Operation::Stash(stash) => self.stash_operate(operation, stash).await,
             Operation::Conflict(step) => self.conflict_operate(operation, *step).await,
+            Operation::RepairIndex => self.repair_index(operation).await,
         }
     }
 
@@ -640,7 +680,7 @@ impl Git {
             Head::Detached { .. } => return Some(Told::new("git.detached")),
         };
         let Some(upstream) = &before.upstream else {
-            return Some(Told::new("git.no-upstream").with("branch", branch));
+            return Some(self.no_upstream(branch).await);
         };
         // The download first, which is cancelled at once; then the merge or the rebase, as the configuration says,
         // which changes the files: from the branch the download updated, as `git pull` does (review A,
@@ -658,13 +698,31 @@ impl Git {
                     }
                 }
                 self.branching.operations.set_cancellable(false);
+                self.finishing(Some(operation.message()));
                 self.show_progress(operation, operation.message());
-                let arguments = ["pull", "--no-edit", "--progress", ".", tracking.as_str()];
-                let arguments = arguments.map(str::to_owned).to_vec();
+                let arguments = match self.rebase_mode(&branch).await {
+                    // What `git pull --rebase` runs: onto the upstream, from the fork point that the journal of the
+                    // tracking branch knows, so that the commits the upstream dropped by a force push stay out
+                    // (review C of stage 3, finding 4). `git pull . <tracking>` does not look for it, and
+                    // `git rebase --fork-point` with `--rebase-merges` rebases onto another commit.
+                    Some(mode) => {
+                        let head = before.head.commit().map(str::to_owned);
+                        let fork = self.fork_point(operation, &tracking, head.as_deref()).await;
+                        let mut arguments = vec!["rebase".to_owned()];
+                        arguments.extend(mode.options().iter().map(|option| (*option).to_owned()));
+                        arguments.extend(["--onto".to_owned(), tracking.clone(), fork]);
+                        arguments
+                    }
+                    // A merge, a fast-forward or the refusal of diverged branches, as `git pull` decides.
+                    None => ["pull", "--no-edit", "--progress", ".", tracking.as_str()]
+                        .map(str::to_owned)
+                        .to_vec(),
+                };
                 self.run_git(operation, Access::Write, arguments).await
             }
             None => {
                 self.branching.operations.set_cancellable(false);
+                self.finishing(Some(operation.message()));
                 self.show_progress(operation, operation.message());
                 let arguments = ["pull", "--no-edit", "--progress"]
                     .map(str::to_owned)
@@ -701,6 +759,83 @@ impl Git {
         }
     }
 
+    /// Where `git pull --rebase` starts the commits of the branch: the fork point of HEAD and the journal of the
+    /// tracking branch (`git merge-base --fork-point`), the tracking branch itself when there is none or it is
+    /// HEAD, as `git pull` does.
+    async fn fork_point(
+        &self,
+        operation: &Operation,
+        tracking: &str,
+        head: Option<&str>,
+    ) -> String {
+        let arguments = ["merge-base", "--fork-point", tracking, "HEAD"].map(str::to_owned);
+        let found = self
+            .run_git(operation, Access::Read, arguments.to_vec())
+            .await;
+        let found = found.map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned());
+        match found {
+            Ok(fork) if !fork.is_empty() && Some(fork.as_str()) != head => fork,
+            _ => tracking.to_owned(),
+        }
+    }
+
+    /// How `git pull` of `branch` rebases, as its configuration says: `branch.<b>.rebase`, else `pull.rebase`;
+    /// `None` for a merge, also when neither is set or the value is one `git pull` refuses (it says so then).
+    async fn rebase_mode(&self, branch: &str) -> Option<RebaseMode> {
+        let opened = self.state().repository.clone()?;
+        let branch = branch.to_owned();
+        let read = self
+            .read
+            .run(move |_| {
+                let repository = opened.repository.to_thread_local();
+                let config = repository.config_snapshot();
+                let own = config.string_by("branch", Some(branch.as_str().into()), "rebase");
+                let value = own.or_else(|| config.string("pull.rebase"))?;
+                RebaseMode::of(&value.to_string())
+            })
+            .await;
+        read.ok().flatten()
+    }
+
+    /// Why a branch without an upstream is not updated: one that is not on its remote yet is pushed first, and
+    /// then has one; for one that is, the user may set it (review C of stage 3, finding 11).
+    async fn no_upstream(&self, branch: String) -> Told {
+        let opened = self.state().repository.clone();
+        let reading = branch.clone();
+        let target = match opened {
+            Some(opened) => self
+                .read
+                .run(move |_| {
+                    let repository = opened.repository.to_thread_local();
+                    let target = branches::push_target(&repository, &reading)
+                        .ok()
+                        .flatten()?;
+                    let tracking = format!("{REMOTE}{}/{reading}", target.remote);
+                    let pushed = repository
+                        .try_find_reference(tracking.as_str())
+                        .ok()
+                        .flatten()
+                        .is_some();
+                    Some((target.remote, pushed))
+                })
+                .await
+                .ok()
+                .flatten(),
+            None => None,
+        };
+        match target {
+            Some((remote, false)) => Told::new("git.not-pushed-yet")
+                .with("branch", branch)
+                .with("remote", remote),
+            Some((remote, true)) => Told::new("git.no-upstream")
+                .with("branch", branch)
+                .with("remote", remote),
+            None => Told::new("git.no-upstream")
+                .with("branch", branch)
+                .with("remote", "origin"),
+        }
+    }
+
     async fn push(&self, operation: &Operation, current: Option<String>) -> Option<Told> {
         let Some(branch) = current else {
             return Some(Told::new("git.detached"));
@@ -722,16 +857,27 @@ impl Git {
             }
         };
         let mut arguments = vec!["push".to_owned(), "--porcelain".into(), "--progress".into()];
-        if target.set_upstream {
-            arguments.push("-u".into());
+        if !target.as_configured {
+            if target.set_upstream {
+                arguments.push("-u".into());
+            }
+            arguments.push(target.remote.clone());
+            arguments.push(format!("{LOCAL}{branch}:{}", target.branch));
         }
-        arguments.push(target.remote.clone());
-        arguments.push(format!("{LOCAL}{branch}:{}", target.branch));
         let output = match self.run_git(operation, Access::Network, arguments).await {
             Ok(output) => output,
             Err(failure) => return Some(self.failed(&failure, operation)),
         };
         let pushed = report::push_report(&String::from_utf8_lossy(&output.stdout));
+        let mut target = target;
+        if target.as_configured {
+            // Where git pushed: the first reference it names, as the user reads it.
+            if let Some((reference, _)) = pushed.first() {
+                target.branch = reference.clone();
+                let short = reference.strip_prefix(LOCAL).unwrap_or(reference);
+                target.shown = format!("{}/{short}", target.remote);
+            }
+        }
         let pushed = pushed
             .into_iter()
             .find(|(reference, _)| *reference == target.branch);
@@ -892,7 +1038,8 @@ pub(crate) fn failure_notification(reason: &Reason) -> &'static str {
         | Reason::Unresolved { .. }
         | Reason::PartialNotPossible { .. }
         | Reason::NotSaved
-        | Reason::HeadMoved => "git.failed.other",
+        | Reason::HeadMoved
+        | Reason::GroupsChanged { .. } => "git.failed.other",
     }
 }
 
@@ -974,5 +1121,36 @@ mod tests {
         assert_eq!(short("refs/heads/feature/a"), "feature/a");
         assert_eq!(short("refs/remotes/origin/main"), "origin/main");
         assert_eq!(short("main"), "main");
+    }
+}
+
+/// How `git pull` rebases (`pull.rebase`, `branch.<b>.rebase`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RebaseMode {
+    Rebase,
+    /// `merges`: the merges of the branch are rebased too.
+    Merges,
+    /// `interactive`: the list of the rebase is the one git proposes (`GIT_SEQUENCE_EDITOR=true`).
+    Interactive,
+}
+
+impl RebaseMode {
+    /// The value of the configuration as `git pull` reads it; `None` for a merge and for what it refuses.
+    pub(crate) fn of(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "true" | "yes" | "on" | "1" => Some(Self::Rebase),
+            "merges" | "m" => Some(Self::Merges),
+            "interactive" | "i" => Some(Self::Interactive),
+            _ => None,
+        }
+    }
+
+    /// The options `git pull` gives `git rebase` for it.
+    fn options(self) -> &'static [&'static str] {
+        match self {
+            Self::Rebase => &[],
+            Self::Merges => &["--rebase-merges"],
+            Self::Interactive => &["--interactive"],
+        }
     }
 }

@@ -6,5 +6,6 @@ mod gpui_fence;
 mod licenses;
 mod strings;
 mod third_party;
+mod view_listeners;
 mod views;
 mod workspace;

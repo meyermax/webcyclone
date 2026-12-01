@@ -48,6 +48,8 @@ mod structure;
 mod support;
 #[cfg(feature = "builtin-terminal")]
 mod terminal;
+#[cfg(all(feature = "builtin-git", feature = "builtin-terminal"))]
+mod terminal_keys;
 #[cfg(feature = "builtin-terminal")]
 mod terminal_safety;
 mod trust;

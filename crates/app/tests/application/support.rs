@@ -746,16 +746,15 @@ impl Running {
         self.settle();
     }
 
-    /// The terminal of [`Place::Terminal`]: shown with three tabs, the second one in front with a selection on
-    /// its screen, a text on the clipboard. So every command of the terminal changes something of its own: a
-    /// new tab, one less, the third one, the first one, the clipboard, the screen.
+    /// The terminal of [`Place::Terminal`]: shown with three tabs, the second one in front with output above its
+    /// prompt and a selection on its screen, a text on the clipboard. So every command of the terminal changes
+    /// something of its own: a new tab, one less, the third one, the first one, the clipboard, the screen, the
+    /// output that Clear takes.
     fn prepare_the_terminal(&self) {
         self.execute(TOGGLE_TERMINAL, Vec::new());
-        for command in [
-            "terminal.new-tab",
-            "terminal.new-tab",
-            "terminal.previous-tab",
-        ] {
+        self.execute("terminal.new-tab", Vec::new());
+        crate::played_shells::played().say("make\r\nok\r\n$ ");
+        for command in ["terminal.new-tab", "terminal.previous-tab"] {
             self.execute(command, Vec::new());
         }
         #[cfg(feature = "builtin-terminal")]
