@@ -1,0 +1,342 @@
+//! Built-in plugin: the terminal (RUN-1, RUN-3) — the tool window Terminal at the bottom with its tabs, the
+//! shell of the user in the directory of the project, and the provider of the terminal for the other plugins
+//! (`terminals`, the scripts of npm).
+//!
+//! Who does what (docs/decisions/0050, 0051, 0055): the core holds the pseudoterminal and the shell
+//! (`processes` with a `terminal`): it starts it, resizes it, says what runs in its foreground and ends it with
+//! the tab, the project and the application. The plugin has the model of the screen (`alacritty_terminal`),
+//! parses what the shell writes in the background, draws the screen in its view and turns the keys and the
+//! mouse into what a terminal sends. The core gives the view the keys before its bindings
+//! (`native-content.key-context`); the ones the IDE keeps over the terminal are data: [`KEPT_BY_THE_IDE`].
+//!
+//! - [`session`]: one tab — the model, the task that parses, the copy of the screen for the frame;
+//! - [`links`]: paths and links in the text of the screen;
+//! - [`shell`]: what the shell of a new tab is;
+//! - [`views`]: the window, its tabs, the grid, the keys and the mouse — the only module with GPUI.
+
+// AR-3: no `unsafe`, so no `extern "C"`, and no path that crates/builtin/clippy.toml forbids; `forbid`
+// cannot be undone by an `allow` below it (crates/app/tests/policy/disk.rs).
+#![forbid(unsafe_code, clippy::disallowed_methods, clippy::disallowed_types)]
+
+pub mod links;
+pub mod session;
+pub mod shell;
+mod signal;
+pub mod views;
+
+use std::{
+    collections::VecDeque,
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+};
+
+use webcyclone_plugin_api::{
+    BoxFuture, Handlers, Host, Plugin, VERSION,
+    command_handler::CommandHandler,
+    commands::{Argument, Command},
+    errors::ApiError,
+    keymap::{KeyBinding, Platform},
+    manifest::{Contribution, Manifest, StringResource},
+    processes::{Process, ProcessCommand},
+    terminal_handler::TerminalHandler,
+    terminals::TerminalProvider,
+    tool_windows::{ContentKind, Location, NativeContent, ToolWindow},
+};
+use webcyclone_view_api::{MainThreadCommands, NativeViews};
+
+pub use signal::Signal;
+
+/// The tool window and the id of the factory of its view.
+pub const WINDOW: &str = "terminal.window";
+/// Shows and hides the window.
+pub const TOGGLE: &str = "terminal.toggle";
+/// The commands of the view: they work where the focus is in the terminal.
+pub const NEW_TAB: &str = "terminal.new-tab";
+pub const CLOSE_TAB: &str = "terminal.close-tab";
+pub const NEXT_TAB: &str = "terminal.next-tab";
+pub const PREVIOUS_TAB: &str = "terminal.previous-tab";
+/// Copies the selection; with Cmd+C, which no terminal sends to a program on macOS.
+pub const COPY: &str = "terminal.copy";
+/// Pastes the clipboard as the program asked for it (bracketed paste).
+pub const PASTE: &str = "terminal.paste";
+
+/// The process of every tab: the shell of the user and the programs other plugins run.
+pub const SHELL: &str = "terminal.shell";
+/// The provider of the terminal for the other plugins (`terminals`).
+pub const PROVIDER: &str = "terminal.provider";
+
+/// The key context of the window: while the focus is in it, the view gets the keys before the bindings,
+/// except the ones with Cmd and the ones of the bindings whose condition names this key.
+pub const KEYS: &str = "terminal";
+
+/// The condition of the bindings of the commands of the view: the terminal, which is never an editor or a
+/// tab of a view.
+const VIEW_CONTEXT: &str = "terminal && !editor && !view";
+
+/// What the IDE keeps over the terminal: the bindings of these commands in the context of the terminal, on
+/// every platform. Everything else without Cmd goes to the shell — Escape, Ctrl+M, the arrows, F1 and F12
+/// (report of the probe of the terminal, "Правило клавиш"). The double Shift of Search Everywhere is the
+/// IDE's anyway. Owner's question 10 of docs/decisions/0050 is open: this is its recommendation, and the
+/// set changes with this table alone.
+pub const KEPT_BY_THE_IDE: [(&str, &str); 4] = [
+    // Hides the window and gives the focus back to the editor.
+    (TOGGLE, "alt-f12"),
+    ("ui.hide-active-tool-window", "shift-escape"),
+    // The Switcher of the open files.
+    ("navigation.switcher", "ctrl-tab"),
+    ("navigation.switcher", "ctrl-shift-tab"),
+];
+
+/// The keys of the commands of the view: on macOS with Cmd, which the shell never gets; elsewhere with
+/// Ctrl+Shift, as the terminals there do. Cmd+C, Cmd+V and Cmd+W are the editor's too: the condition of
+/// these bindings ([`VIEW_CONTEXT`]) says that they are not where the editor is, so the keymap sees that the
+/// two never meet (`keymap.conflicts`), as GPUI does, which takes the binding of the deeper context.
+const VIEW_KEYS: [(&str, &str, &str); 6] = [
+    (NEW_TAB, "cmd-t", "ctrl-shift-t"),
+    (CLOSE_TAB, "cmd-w", "ctrl-shift-w"),
+    (NEXT_TAB, "cmd-shift-]", "ctrl-pagedown"),
+    (PREVIOUS_TAB, "cmd-shift-[", "ctrl-pageup"),
+    (COPY, "cmd-c", "ctrl-shift-c"),
+    (PASTE, "cmd-v", "ctrl-shift-v"),
+];
+
+/// What the plugin and its view share: the runs that other plugins ask for, until the view takes them.
+#[derive(Default)]
+pub struct Shared {
+    requests: Mutex<VecDeque<Request>>,
+    /// Wakes the view: there are requests.
+    pub signal: Signal,
+}
+
+/// What the provider of the terminal is asked (`terminal-handler`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Request {
+    /// A program of another plugin in a new tab.
+    Run {
+        run: u32,
+        title: String,
+        command: ProcessCommand,
+    },
+    /// Ends the program of a run; the tab stays.
+    Stop(u32),
+    /// The window is shown: a window without tabs opens a shell.
+    Shown,
+}
+
+impl Shared {
+    fn requests(&self) -> MutexGuard<'_, VecDeque<Request>> {
+        self.requests.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn ask(&self, request: Request) {
+        self.requests().push_back(request);
+        self.signal.notify();
+    }
+
+    /// For the view: what was asked since the last time.
+    pub fn take_requests(&self) -> Vec<Request> {
+        self.requests().drain(..).collect()
+    }
+}
+
+pub fn plugin(host: Host) -> (Plugin, NativeViews) {
+    let shared = Arc::new(Shared::default());
+    let views = views::views(shared.clone(), host.clone());
+    let handler = Arc::new(Handler {
+        host,
+        shared,
+        main_thread: views.main_thread(),
+    });
+    let plugin = Plugin {
+        manifest: manifest(),
+        handlers: Handlers {
+            command_handler: Some(handler.clone()),
+            terminal_handler: Some(handler),
+            ..Handlers::default()
+        },
+    };
+    (plugin, views)
+}
+
+struct Handler {
+    host: Host,
+    shared: Arc<Shared>,
+    main_thread: MainThreadCommands,
+}
+
+impl CommandHandler for Handler {
+    fn run(&self, command: String, args: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async move {
+            match command.as_str() {
+                TOGGLE => {
+                    self.shared.ask(Request::Shown);
+                    self.host.tool_windows.toggle(WINDOW.into())
+                }
+                // What the view does, when another plugin runs it: the window of the view does it.
+                NEW_TAB | CLOSE_TAB | NEXT_TAB | PREVIOUS_TAB | COPY | PASTE => {
+                    self.main_thread.run(command, args).await
+                }
+                _ => Err(unexpected(&command)),
+            }
+        })
+    }
+}
+
+/// The provider of the terminal: the view opens the tab, the core has checked the trust.
+impl TerminalHandler for Handler {
+    fn run(
+        &self,
+        _provider: String,
+        run: u32,
+        title: String,
+        command: ProcessCommand,
+    ) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async move {
+            self.shared.ask(Request::Run {
+                run,
+                title,
+                command,
+            });
+            // The view is made when the window is shown: it takes the run then.
+            self.host.tool_windows.show(WINDOW.into(), false)
+        })
+    }
+
+    fn stop(&self, _provider: String, run: u32) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async move {
+            self.shared.ask(Request::Stop(run));
+            Ok(())
+        })
+    }
+}
+
+fn unexpected(command: &str) -> ApiError {
+    ApiError {
+        code: "terminal.unexpected-call".into(),
+        place: format!("command {command}"),
+        message: "the plugin has no such command".into(),
+        expected: "a command of the manifest".into(),
+        fix: "call it as the manifest says".into(),
+    }
+}
+
+fn manifest() -> Manifest {
+    Manifest {
+        id: "terminal".into(),
+        name_key: "plugin.name".into(),
+        version: "0.1.0".into(),
+        api_version: VERSION.into(),
+        contributions: contributions(),
+        strings: vec![StringResource {
+            locale: "en".into(),
+            toml: include_str!("../locales/en.toml").into(),
+        }],
+    }
+}
+
+fn command(id: &str, title_key: &str, condition: Option<&str>) -> Contribution {
+    Command {
+        id: id.into(),
+        title_key: title_key.into(),
+        condition: condition.map(Into::into),
+        parameters: Vec::new(),
+    }
+    .into()
+}
+
+fn keys(command: &str, keys: &str, platforms: Vec<Platform>, context: &str) -> Contribution {
+    KeyBinding {
+        command: command.into(),
+        keys: keys.into(),
+        platforms,
+        context: Some(context.into()),
+    }
+    .into()
+}
+
+fn contributions() -> Vec<Contribution> {
+    let mut contributions = vec![
+        ToolWindow {
+            id: WINDOW.into(),
+            title_key: "tool_windows.terminal".into(),
+            location: Location::Bottom,
+            icon: None,
+            toggle_command: TOGGLE.into(),
+            // The plugin draws it, and the shell gets the keys.
+            content: ContentKind::Native(NativeContent {
+                key_context: Some(KEYS.into()),
+            }),
+            open_at_start: false,
+            actions: Vec::new(),
+        }
+        .into(),
+        Process { id: SHELL.into() }.into(),
+        TerminalProvider {
+            id: PROVIDER.into(),
+        }
+        .into(),
+        command(TOGGLE, "commands.toggle", None),
+        // Alt+F12 shows the window everywhere and hides it from inside (KEPT_BY_THE_IDE).
+        KeyBinding {
+            command: TOGGLE.into(),
+            keys: "alt-f12".into(),
+            platforms: Vec::new(),
+            context: None,
+        }
+        .into(),
+    ];
+    let condition = Some(KEYS);
+    for (id, title) in [
+        (NEW_TAB, "commands.new_tab"),
+        (CLOSE_TAB, "commands.close_tab"),
+        (NEXT_TAB, "commands.next_tab"),
+        (PREVIOUS_TAB, "commands.previous_tab"),
+        (COPY, "commands.copy"),
+        (PASTE, "commands.paste"),
+    ] {
+        contributions.push(command(id, title, condition));
+    }
+    for (id, macos, others) in VIEW_KEYS {
+        contributions.push(keys(id, macos, vec![Platform::Macos], VIEW_CONTEXT));
+        let others_platforms = vec![Platform::Windows, Platform::Linux];
+        contributions.push(keys(id, others, others_platforms, VIEW_CONTEXT));
+    }
+    for (id, kept) in KEPT_BY_THE_IDE {
+        contributions.push(keys(id, kept, Vec::new(), KEYS));
+    }
+    contributions
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// RUN-1: the set of what the IDE keeps over the terminal is the bindings of one table, in the context of
+    /// the terminal; the commands of the view need the focus in the terminal.
+    #[test]
+    fn run1_the_keys_the_ide_keeps_are_bindings_in_the_context_of_the_terminal() {
+        let contributions = contributions();
+        let bindings: Vec<_> = contributions
+            .iter()
+            .filter_map(|contribution| match contribution {
+                Contribution::KeyBinding(binding) => Some(binding),
+                _ => None,
+            })
+            .collect();
+        for (command, keys) in KEPT_BY_THE_IDE {
+            let found = bindings.iter().any(|binding| {
+                binding.command == command
+                    && binding.keys == keys
+                    && binding.context.as_deref() == Some(KEYS)
+                    && binding.platforms.is_empty()
+            });
+            assert!(found, "{command} on {keys}");
+        }
+        for contribution in &contributions {
+            if let Contribution::Command(command) = contribution
+                && command.id != TOGGLE
+            {
+                assert_eq!(command.condition.as_deref(), Some(KEYS), "{}", command.id);
+            }
+        }
+    }
+}

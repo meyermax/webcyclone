@@ -96,10 +96,11 @@ pub enum ErrorCode {
     SystemCannotOpen,
     NativeViewsUnknown,
     NativeViewsNotOpen,
+    TerminalsUnknownRun,
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 91] = [
+    pub const ALL: [Self; 92] = [
         Self::PluginInvalidId,
         Self::PluginInvalidVersion,
         Self::PluginIncompatibleApi,
@@ -191,6 +192,7 @@ impl ErrorCode {
         Self::SystemCannotOpen,
         Self::NativeViewsUnknown,
         Self::NativeViewsNotOpen,
+        Self::TerminalsUnknownRun,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -286,6 +288,7 @@ impl ErrorCode {
             Self::SystemCannotOpen => "system.cannot-open",
             Self::NativeViewsUnknown => "native-views.unknown",
             Self::NativeViewsNotOpen => "native-views.not-open",
+            Self::TerminalsUnknownRun => "terminals.unknown-run",
         }
     }
 

@@ -42,6 +42,7 @@
 - Роли темы: `muted-background`, статусы файлов `vcs-*`, линии графа `graph1`…`graph8`, терминал `terminal-*` и 16 цветов `ansi-*`.
 - Правило для встроенного плагина: блокирующая работа — на своих потоках, ожидание — у `await` (`world.wit`, `GUIDE.md`, «Блокирующая работа»).
 - Коды ошибок: `contribution.only-one`, `tool-windows.invalid-key-context`, `vcs.invalid-provider`, `dialogs.invalid-prompt`, `terminals.no-provider`, `terminals.untrusted`, `processes.not-a-terminal`, `system.unsupported-url`, `system.cannot-open`.
+- Код ошибки `terminals.unknown-run` (шаг 9, без правки WIT): номер запуска, которого служба не давала, или `terminals.ended` от чужого поставщика.
 
 ## 0.2.0 — 2026-11-25
 

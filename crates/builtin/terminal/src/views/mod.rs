@@ -1,0 +1,1180 @@
+//! The module `views` of the plugin `terminal`: the only one with GPUI (docs/decisions/0052). It sees
+//! `webcyclone-view-api`, gpui-kit and the state of its own plugin; nothing of the crates of the core.
+//!
+//! The window Terminal has tabs; each tab is a [`Session`]: the process of the core and the model of its
+//! screen. The first tab opens when the window is shown the first time; a tab whose program ended says so
+//! with the code and stays; closing a tab, the window of the project or the application ends its programs
+//! (the core hangs them up). The buttons of the tabs are in the view itself (the actions in the title of a
+//! tool window are the core's of step 10).
+
+mod grid;
+pub mod keys;
+mod palette;
+
+use std::{
+    cell::RefCell,
+    future::{Future, poll_fn},
+    path::PathBuf,
+    pin::pin,
+    rc::Rc,
+    sync::Arc,
+    task::Poll,
+    time::Duration,
+};
+
+use alacritty_terminal::{
+    index::{Point as GridPoint, Side},
+    selection::SelectionType,
+    term::TermMode,
+};
+use gpui_kit::{
+    App, AppContext as _, Bounds, ClipboardItem, Context, EntityInputHandler, FocusHandle,
+    Focusable, InteractiveElement as _, IntoElement, Keystroke, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Render, Role, ScrollDelta,
+    ScrollEvent, SharedString, StatefulInteractiveElement as _, Styled as _, Task, UTF16Selection,
+    Window,
+    component::{
+        ActiveTheme as _, IconName, Sizable as _,
+        button::{Button, ButtonVariants as _},
+        h_flex, v_flex,
+    },
+    div,
+    prelude::FluentBuilder as _,
+    px,
+};
+use webcyclone_plugin_api::{
+    Host, commands::Argument, processes::ProcessCommand, project::EntryKind, texts::Message,
+};
+use webcyclone_view_api::{NativeView, NativeViews, ThemeRoles, ViewHost};
+
+pub use grid::FrameTime;
+use grid::{Glyphs, Grid, Metrics};
+use palette::Palette;
+
+use crate::{
+    CLOSE_TAB, COPY, NEW_TAB, NEXT_TAB, PASTE, PREVIOUS_TAB, PROVIDER, Request, SHELL, Shared,
+    WINDOW,
+    links::{self, Target},
+    session::{Change, GridSize, Link, Session, Snapshot, Told, point_at},
+    shell,
+};
+
+/// The size of a tab before the window was laid out once.
+const FIRST_SIZE: GridSize = GridSize {
+    columns: 80,
+    lines: 24,
+};
+
+/// How long the core may take to say whether the file of a path exists (AR-4): without an answer it is no
+/// link.
+const LINK_CHECK: Duration = Duration::from_secs(2);
+
+/// The cursor blinks while the window has the focus.
+const BLINK: Duration = Duration::from_millis(500);
+
+/// Alt is Meta for the shell on Linux and Windows; on macOS Option makes the characters of the layout
+/// (`å`, `ä`, the dead keys), as in Terminal.app, and only the keys without a character — the arrows,
+/// Backspace, Enter — go with Esc. One place: the setting of step 11 comes here.
+const OPTION_AS_META: bool = !cfg!(target_os = "macos");
+
+/// The font of the terminal: the monospace font of the editor. One place: the setting of step 11 comes here.
+pub fn font(cx: &App) -> (SharedString, Pixels) {
+    let theme = cx.theme();
+    (theme.mono_font_family.clone(), theme.mono_font_size)
+}
+
+/// The factory of the window.
+pub fn views(shared: Arc<Shared>, host: Host) -> NativeViews {
+    let mut views = NativeViews::new();
+    NativeViews::add(&mut views, WINDOW, move |_, view_host, _, cx| {
+        let (shared, host, view_host) = (shared.clone(), host.clone(), view_host.clone());
+        let terminal = cx.new(|cx| TerminalWindow::new(shared, host, view_host, cx));
+        NativeView::new(&terminal, cx)
+            .command(NEW_TAB, &terminal, |view, _, _, cx| {
+                view.new_tab(cx);
+                Ok(())
+            })
+            .command(CLOSE_TAB, &terminal, |view, _, _, cx| {
+                view.close_tab(view.active, cx);
+                Ok(())
+            })
+            .command(NEXT_TAB, &terminal, |view, _, _, cx| {
+                view.step(1, cx);
+                Ok(())
+            })
+            .command(PREVIOUS_TAB, &terminal, |view, _, _, cx| {
+                view.step(-1, cx);
+                Ok(())
+            })
+            .command(COPY, &terminal, |view, _, _, cx| {
+                view.copy(cx);
+                Ok(())
+            })
+            .command(PASTE, &terminal, |view, _, _, cx| {
+                view.paste(cx);
+                Ok(())
+            })
+            .keys(&terminal, TerminalWindow::key)
+    });
+    views
+}
+
+/// How a tab ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Ended {
+    /// The code of the program; none when it was killed.
+    Code(Option<i32>),
+    /// The program could not start: why.
+    Failed(String),
+}
+
+/// One tab: its session and what the view knows of it.
+pub struct Tab {
+    pub id: usize,
+    pub session: Arc<Session>,
+    /// "Local", "Local (2)", or the title another plugin gave its run.
+    pub name: SharedString,
+    /// The title the program set (OSC 0/2).
+    pub title: Option<String>,
+    /// The run of another plugin (`terminals.run`).
+    pub run: Option<u32>,
+    pub ended: Option<Ended>,
+    /// The last copy of the screen, drawn while the model is busy.
+    last: Rc<Snapshot>,
+    /// What a frame finds under the pointer with Cmd: the cells to underline.
+    hovered: Option<Vec<(usize, usize, usize)>>,
+    /// The program and its parsing; dropped with the tab.
+    _tasks: [Task<()>; 2],
+}
+
+impl Tab {
+    /// The title of the tab: the one of the program, else its name.
+    pub fn title(&self) -> SharedString {
+        match &self.title {
+            Some(title) if !title.trim().is_empty() => title.clone().into(),
+            _ => self.name.clone(),
+        }
+    }
+}
+
+/// What a frame draws of the active tab.
+struct Frame {
+    marked: Option<String>,
+    snapshot: Rc<Snapshot>,
+    palette: Palette,
+    cursor_on: bool,
+    focused: bool,
+    link: Option<Vec<(usize, usize, usize)>>,
+    glyphs: Rc<RefCell<Glyphs>>,
+    is_stale: bool,
+    /// How old the copy is when the model was busy.
+    age: Duration,
+}
+
+/// The window Terminal.
+pub struct TerminalWindow {
+    focus: FocusHandle,
+    host: Host,
+    view_host: Rc<dyn ViewHost>,
+    shared: Arc<Shared>,
+    pub tabs: Vec<Tab>,
+    pub active: usize,
+    next_id: usize,
+    /// How many shells were opened: "Local (n)".
+    shells: usize,
+    /// The grid of the window, the same for all tabs.
+    pub size: GridSize,
+    origin: gpui_kit::Point<Pixels>,
+    cell: (Pixels, Pixels),
+    palette: Option<Palette>,
+    glyphs: Rc<RefCell<Glyphs>>,
+    cursor_on: bool,
+    focused: bool,
+    selecting: bool,
+    /// The root of the project, for the paths of the links (RUN-3).
+    root: Option<PathBuf>,
+    /// The last link the core was asked about, and the file it found.
+    checked: Option<(Target, Vec<PathBuf>, Option<String>)>,
+    /// The frames of the last seconds, for the measures (AR-4).
+    pub frames: Vec<FrameTime>,
+    /// What the input method composes now: a dead key, a syllable of an IME. It goes to the program when it
+    /// is done (`replace_text_in_range`).
+    pub marked: Option<String>,
+    /// The tasks of the window: the requests of other plugins, the root, the blinking.
+    _tasks: Vec<Task<()>>,
+}
+
+impl TerminalWindow {
+    fn new(
+        shared: Arc<Shared>,
+        host: Host,
+        view_host: Rc<dyn ViewHost>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let requests = shared.clone();
+        let listening = cx.spawn(async move |this, cx| {
+            while requests.signal.wait().await {
+                if this.update(cx, |view, cx| view.take_requests(cx)).is_err() {
+                    return;
+                }
+            }
+        });
+        let project = host.project.clone();
+        let rooting = cx.spawn(async move |this, cx| {
+            let root = project.root().await;
+            let _ = this.update(cx, |view, _| view.root = Some(PathBuf::from(root)));
+        });
+        let blinking = cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(BLINK).await;
+                let alive = this.update(cx, |view, cx| {
+                    if view.focused {
+                        view.cursor_on = !view.cursor_on;
+                        cx.notify();
+                    }
+                });
+                if alive.is_err() {
+                    return;
+                }
+            }
+        });
+        let mut view = Self {
+            focus: cx.focus_handle(),
+            host,
+            view_host,
+            shared,
+            tabs: Vec::new(),
+            active: 0,
+            next_id: 0,
+            shells: 0,
+            size: FIRST_SIZE,
+            origin: gpui_kit::Point::default(),
+            cell: (px(8.), px(16.)),
+            palette: None,
+            glyphs: Rc::default(),
+            cursor_on: true,
+            focused: false,
+            selecting: false,
+            root: None,
+            checked: None,
+            frames: Vec::new(),
+            marked: None,
+            _tasks: vec![listening, rooting, blinking],
+        };
+        // The runs that other plugins asked for before the window was shown, then the shell.
+        view.take_requests(cx);
+        if view.tabs.is_empty() {
+            view.new_tab(cx);
+        }
+        view
+    }
+
+    pub fn active_tab(&self) -> Option<&Tab> {
+        self.tabs.get(self.active)
+    }
+
+    /// A new tab with the shell of the user.
+    pub fn new_tab(&mut self, cx: &mut Context<Self>) {
+        self.shells += 1;
+        let name = match self.shells {
+            1 => self.view_host.text("tab.local"),
+            number => {
+                let message = Message::new("tab.local_numbered").with("number", number.to_string());
+                self.view_host.message(&message)
+            }
+        };
+        self.open(name, shell::command(self.size.terminal()), None, cx);
+    }
+
+    /// Opens a tab and starts its program; it becomes the active one.
+    fn open(
+        &mut self,
+        name: SharedString,
+        command: ProcessCommand,
+        run: Option<u32>,
+        cx: &mut Context<Self>,
+    ) {
+        let session = Arc::new(Session::new(self.host.processes.clone(), self.size));
+        if let Some(palette) = &self.palette {
+            session.set_palette(palette.table());
+        }
+        let id = self.next_id;
+        self.next_id += 1;
+        let processes = self.host.processes.clone();
+        let terminals = run.map(|run| (self.host.terminals.clone(), run));
+        let (shared, model) = (session.shared().clone(), session.model.clone());
+        let parsing = cx.background_spawn(async move {
+            let started = processes.start(SHELL.into(), command).await;
+            Session::run(shared, model, started, terminals).await;
+        });
+        let signal = session.shared().clone();
+        let hearing = cx.spawn(async move |this, cx| {
+            while signal.signal.wait().await {
+                if this.update(cx, |view, cx| view.heard(id, cx)).is_err() {
+                    return;
+                }
+            }
+        });
+        self.tabs.push(Tab {
+            id,
+            session,
+            name,
+            title: None,
+            run,
+            ended: None,
+            last: grid::empty(self.size),
+            hovered: None,
+            _tasks: [parsing, hearing],
+        });
+        self.active = self.tabs.len() - 1;
+        self.cursor_on = true;
+        cx.notify();
+    }
+
+    /// Ends the program of a tab and closes it. The last tab hides the window: the next show opens a shell
+    /// (`Request::Shown`).
+    pub fn close_tab(&mut self, index: usize, cx: &mut Context<Self>) {
+        if index >= self.tabs.len() {
+            return;
+        }
+        let tab = self.tabs.remove(index);
+        end(&self.host, &tab);
+        if self.active > index || self.active >= self.tabs.len() {
+            self.active = self.active.saturating_sub(1);
+        }
+        if self.tabs.is_empty() {
+            let _ = self.host.tool_windows.toggle(WINDOW.into());
+        }
+        cx.notify();
+    }
+
+    /// The next (`1`) or the previous (`-1`) tab, round.
+    pub fn step(&mut self, by: isize, cx: &mut Context<Self>) {
+        let count = self.tabs.len();
+        if count < 2 {
+            return;
+        }
+        let at = self.active as isize + by;
+        self.active = at.rem_euclid(count as isize) as usize;
+        self.cursor_on = true;
+        cx.notify();
+    }
+
+    pub fn select(&mut self, index: usize, cx: &mut Context<Self>) {
+        if index < self.tabs.len() && index != self.active {
+            self.active = index;
+            cx.notify();
+        }
+    }
+
+    /// The selection of the active tab to the clipboard; while the model is busy, after its part.
+    pub fn copy(&mut self, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        if let Some(text) = tab.session.change(Change::Copy) {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
+    }
+
+    /// The text of the clipboard into the active tab, as the program asked for it: a bracketed paste cannot
+    /// run a line before the user presses Enter.
+    pub fn paste(&mut self, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        let text = cx.read_from_clipboard().and_then(|item| item.text());
+        if let Some(text) = text
+            && tab.ended.is_none()
+        {
+            tab.session.write(keys::paste(&text, tab.last.mode));
+            tab.session.change(Change::ScrollToBottom);
+        }
+    }
+
+    /// What the other plugins asked for: a run in a new tab, the end of one.
+    fn take_requests(&mut self, cx: &mut Context<Self>) {
+        for request in self.shared.take_requests() {
+            match request {
+                Request::Run {
+                    run,
+                    title,
+                    command,
+                } => {
+                    let command = ProcessCommand {
+                        terminal: Some(self.size.terminal()),
+                        ..command
+                    };
+                    self.open(title.into(), command, Some(run), cx);
+                }
+                // The window is shown again after its last tab was closed: a new shell.
+                Request::Shown => {
+                    if self.tabs.is_empty() {
+                        self.new_tab(cx);
+                    }
+                }
+                Request::Stop(run) => {
+                    if let Some(tab) = self.tabs.iter().find(|tab| tab.run == Some(run)) {
+                        tab.session.stop();
+                    }
+                }
+            }
+        }
+    }
+
+    /// The session of a tab has something: what the model told, a new screen.
+    fn heard(&mut self, id: usize, cx: &mut Context<Self>) {
+        let Some(index) = self.tabs.iter().position(|tab| tab.id == id) else {
+            return;
+        };
+        let told = self.tabs[index].session.take_told();
+        // A tab behind the one in front draws nothing: only what it told shows (its title, its end).
+        let is_seen = index == self.active || !told.is_empty();
+        for told in told {
+            match told {
+                Told::Title(title) => self.tabs[index].title = title,
+                Told::Clipboard(text) | Told::Copied(text) => {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text));
+                }
+                Told::Failed(reason) => self.tabs[index].ended = Some(Ended::Failed(reason)),
+                Told::Ended(code) => {
+                    let tab = &mut self.tabs[index];
+                    if tab.ended.is_none() {
+                        tab.ended = Some(Ended::Code(code));
+                    }
+                }
+            }
+        }
+        if is_seen {
+            cx.notify();
+        }
+    }
+
+    /// The size follows the panel: the model and the pseudoterminals of every tab get it.
+    fn lay_out(&mut self, bounds: Bounds<Pixels>, metrics: Metrics, _: &mut Context<Self>) {
+        self.origin = bounds.origin;
+        self.cell = metrics.cell;
+        let size = metrics.grid(bounds);
+        if size == self.size {
+            return;
+        }
+        self.size = size;
+        for tab in &self.tabs {
+            tab.session.change(Change::Resize(size));
+            if let Some(process) = tab.session.process()
+                && tab.ended.is_none()
+            {
+                let _ = self.host.processes.resize(process, size.terminal());
+            }
+        }
+        let (width, height) = (f32::from(metrics.cell.0), f32::from(metrics.cell.1));
+        for tab in &self.tabs {
+            tab.session.set_cell(width as u16, height as u16);
+        }
+    }
+
+    /// What the frame draws: the copy of the screen of the active tab, never waiting for the model.
+    fn frame(&mut self, window: &Window, cx: &mut Context<Self>) -> Frame {
+        let palette = Palette::of(&ThemeRoles::global(cx).terminal);
+        if self.palette.as_ref() != Some(&palette) {
+            for tab in &self.tabs {
+                tab.session.set_palette(palette.table());
+            }
+            self.palette = Some(palette.clone());
+        }
+        self.focused = self.focus.contains_focused(window, cx);
+        let size = self.size;
+        let (snapshot, is_stale, link) = match self.tabs.get_mut(self.active) {
+            Some(tab) => {
+                let fresh = tab.session.snapshot();
+                let is_stale = fresh.is_none();
+                if let Some(fresh) = fresh {
+                    tab.last = Rc::new(fresh);
+                }
+                (tab.last.clone(), is_stale, tab.hovered.clone())
+            }
+            None => (grid::empty(size), false, None),
+        };
+        let age = match is_stale {
+            true => snapshot.made.elapsed(),
+            false => Duration::ZERO,
+        };
+        Frame {
+            age,
+            marked: self.marked.clone(),
+            snapshot,
+            palette,
+            cursor_on: self.cursor_on || !self.focused,
+            focused: self.focused,
+            link,
+            glyphs: self.glyphs.clone(),
+            is_stale,
+        }
+    }
+
+    fn painted(&mut self, time: FrameTime) {
+        if self.frames.len() >= 1000 {
+            self.frames.remove(0);
+        }
+        self.frames.push(time);
+    }
+
+    /// Every keystroke the core gives the window while it has the focus: as the bytes of xterm into the
+    /// program of the active tab. Shift with Page Up, Page Down, Home and End scrolls back on the main screen.
+    pub fn key(&mut self, keystroke: &Keystroke, _: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return false;
+        };
+        if tab.ended.is_some() {
+            return false;
+        }
+        let mode = tab.last.mode;
+        let modifiers = keystroke.modifiers;
+        let on_the_main_screen = !mode.contains(TermMode::ALT_SCREEN);
+        if modifiers.shift && !modifiers.control && !modifiers.alt && on_the_main_screen {
+            let scrolled = match keystroke.key.as_str() {
+                "pageup" => Some(Change::Page(true)),
+                "pagedown" => Some(Change::Page(false)),
+                "home" => Some(Change::End(true)),
+                "end" => Some(Change::End(false)),
+                _ => None,
+            };
+            if let Some(change) = scrolled {
+                tab.session.change(change);
+                cx.notify();
+                return true;
+            }
+        }
+        let Some(bytes) = keys::to_bytes(keystroke, mode, OPTION_AS_META) else {
+            return false;
+        };
+        tab.session.change(Change::ScrollToBottom);
+        tab.session.change(Change::ClearSelection);
+        tab.session.write(bytes);
+        tab.hovered = None;
+        self.cursor_on = true;
+        cx.notify();
+        true
+    }
+
+    /// The cell under a point of the window: the point of the model, the side of the cell, the column and the
+    /// line of the screen.
+    fn cell_at(&self, position: gpui_kit::Point<Pixels>) -> (GridPoint, Side, usize, usize) {
+        let x = (position.x - self.origin.x).max(px(0.));
+        let y = (position.y - self.origin.y).max(px(0.));
+        let column = ((x / self.cell.0) as usize).min(self.size.columns.saturating_sub(1));
+        let line = ((y / self.cell.1) as usize).min(self.size.lines.saturating_sub(1));
+        let fraction = (x / self.cell.0) - column as f32;
+        let side = if fraction < 0.5 {
+            Side::Left
+        } else {
+            Side::Right
+        };
+        let offset = self.active_tab().map_or(0, |tab| tab.last.display_offset);
+        (point_at(offset, line, column), side, column, line)
+    }
+
+    /// The mode of the mouse of the program, unless Shift asks for the selection of the terminal.
+    fn mouse_mode(&self, shift: bool) -> Option<TermMode> {
+        let mode = self.active_tab()?.last.mode;
+        (mode.intersects(TermMode::MOUSE_MODE) && !shift).then_some(mode)
+    }
+
+    fn on_mouse_down(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        window.focus(&self.focus, cx);
+        let (point, side, column, line) = self.cell_at(event.position);
+        if let Some(mode) = self.mouse_mode(event.modifiers.shift) {
+            let button = match event.button {
+                MouseButton::Left => keys::MouseButton::Left,
+                MouseButton::Middle => keys::MouseButton::Middle,
+                _ => keys::MouseButton::Right,
+            };
+            let report =
+                keys::mouse_report(button, true, false, column, line, &event.modifiers, mode);
+            if let (Some(bytes), Some(tab)) = (report, self.active_tab()) {
+                tab.session.write(bytes);
+            }
+            return;
+        }
+        if event.button != MouseButton::Left {
+            return;
+        }
+        if event.modifiers.platform {
+            self.open_link_at(line, column, cx);
+            return;
+        }
+        let kind = match (event.click_count, event.modifiers.alt) {
+            (2, _) => SelectionType::Semantic,
+            (3, _) => SelectionType::Lines,
+            // A rectangle, as the model gives it.
+            (_, true) => SelectionType::Block,
+            _ => SelectionType::Simple,
+        };
+        if let Some(tab) = self.active_tab() {
+            tab.session.change(Change::Select(kind, point, side));
+        }
+        self.selecting = true;
+        cx.notify();
+    }
+
+    fn on_mouse_move(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let (point, side, column, line) = self.cell_at(event.position);
+        if self.selecting && event.pressed_button == Some(MouseButton::Left) {
+            if let Some(tab) = self.active_tab() {
+                tab.session.change(Change::ExtendSelection(point, side));
+            }
+            cx.notify();
+            return;
+        }
+        if let Some(mode) = self.mouse_mode(event.modifiers.shift)
+            && event.pressed_button.is_some()
+            && mode.intersects(TermMode::MOUSE_DRAG | TermMode::MOUSE_MOTION)
+        {
+            let report = keys::mouse_report(
+                keys::MouseButton::Left,
+                true,
+                true,
+                column,
+                line,
+                &event.modifiers,
+                mode,
+            );
+            if let (Some(bytes), Some(tab)) = (report, self.active_tab()) {
+                tab.session.write(bytes);
+            }
+        }
+        let link = match event.modifiers.platform {
+            true => self
+                .active_tab()
+                .and_then(|tab| tab.session.link_at(line, column)),
+            false => None,
+        };
+        self.hover(link, cx);
+    }
+
+    fn on_mouse_up(&mut self, event: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let (_, _, column, line) = self.cell_at(event.position);
+        if let Some(mode) = self.mouse_mode(event.modifiers.shift) {
+            let report = keys::mouse_report(
+                keys::MouseButton::Left,
+                false,
+                false,
+                column,
+                line,
+                &event.modifiers,
+                mode,
+            );
+            if let (Some(bytes), Some(tab)) = (report, self.active_tab()) {
+                tab.session.write(bytes);
+            }
+        }
+        self.selecting = false;
+        cx.notify();
+    }
+
+    /// The wheel: to the program that asked for the mouse, as arrows on the second screen (less, vim without
+    /// the mouse), else through the scrollback.
+    fn on_scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let lines = match event.delta {
+            ScrollDelta::Lines(delta) => delta.y.round() as i32,
+            ScrollDelta::Pixels(delta) => (delta.y / self.cell.1).round() as i32,
+        };
+        let (_, _, column, line) = self.cell_at(event.position);
+        let Some(tab) = self.active_tab() else {
+            return;
+        };
+        if lines == 0 {
+            return;
+        }
+        let mode = tab.last.mode;
+        if mode.intersects(TermMode::MOUSE_MODE) && !event.modifiers.shift {
+            let button = match lines > 0 {
+                true => keys::MouseButton::WheelUp,
+                false => keys::MouseButton::WheelDown,
+            };
+            for _ in 0..lines.unsigned_abs() {
+                let report =
+                    keys::mouse_report(button, true, false, column, line, &event.modifiers, mode);
+                if let Some(bytes) = report {
+                    tab.session.write(bytes);
+                }
+            }
+        } else if mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) {
+            let key = if lines > 0 { "\x1bOA" } else { "\x1bOB" };
+            tab.session
+                .write(key.repeat(lines.unsigned_abs() as usize).into_bytes());
+        } else {
+            tab.session.change(Change::Scroll(lines));
+            cx.notify();
+        }
+    }
+
+    /// Underlines the link under the pointer: a URL at once, a path after the core said that its file is in
+    /// the project.
+    fn hover(&mut self, link: Option<Link>, cx: &mut Context<Self>) {
+        let cells = match link {
+            None => None,
+            Some(Link {
+                cells,
+                target: Target::Url(url),
+                ..
+            }) => links::is_opened_by_the_system(&url).then_some(cells),
+            Some(Link {
+                cells,
+                target,
+                directories,
+            }) => match &self.checked {
+                Some((checked, from, file)) if *checked == target && *from == directories => {
+                    file.is_some().then_some(cells)
+                }
+                _ => {
+                    self.check(target, directories, Some(cells), cx);
+                    None
+                }
+            },
+        };
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        if tab.hovered != cells {
+            tab.hovered = cells;
+            cx.notify();
+        }
+    }
+
+    /// Asks the core in the background which file of the project a path names, with a limit (AR-4); then
+    /// underlines it, if the pointer is still there, or opens it.
+    fn check(
+        &mut self,
+        target: Target,
+        directories: Vec<PathBuf>,
+        underline: Option<Vec<(usize, usize, usize)>>,
+        cx: &mut Context<Self>,
+    ) {
+        let Target::File { path, line, column } = target.clone() else {
+            return;
+        };
+        let Some(root) = self.root.clone() else {
+            return;
+        };
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let candidates = links::candidates(&path, &directories, &root, home.as_deref());
+        let project = self.host.project.clone();
+        let finding = async move {
+            for name in candidates {
+                let (directory, file) = match name.rsplit_once('/') {
+                    Some((directory, file)) => (directory.to_owned(), file.to_owned()),
+                    None => (String::new(), name.clone()),
+                };
+                let Ok(entries) = project.read_directory(directory).await else {
+                    continue;
+                };
+                let is_there = entries
+                    .iter()
+                    .any(|entry| entry.name == file && entry.kind == EntryKind::File);
+                if is_there {
+                    return Some(name);
+                }
+            }
+            None
+        };
+        let limit = cx.background_executor().timer(LINK_CHECK);
+        cx.spawn(async move |this, cx| {
+            let found = first(finding, limit).await.flatten();
+            let _ = this.update(cx, |view, cx| {
+                view.checked = Some((target, directories, found.clone()));
+                let Some(file) = found else {
+                    return;
+                };
+                match underline {
+                    Some(cells) => {
+                        if let Some(tab) = view.tabs.get_mut(view.active) {
+                            tab.hovered = Some(cells);
+                            cx.notify();
+                        }
+                    }
+                    None => view.open_file(file, line, column),
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// The pointer with Cmd over a cell of the screen (line and column): the link there is underlined, a path
+    /// once the core said that its file is in the project.
+    pub fn point_with_cmd(&mut self, line: usize, column: usize, cx: &mut Context<Self>) {
+        let link = self
+            .active_tab()
+            .and_then(|tab| tab.session.link_at(line, column));
+        self.hover(link, cx);
+    }
+
+    /// The cells of the link that is underlined now: line, first column, column after the last.
+    pub fn underlined(&self) -> Option<&[(usize, usize, usize)]> {
+        self.active_tab()?.hovered.as_deref()
+    }
+
+    /// Cmd+click: a URL with the system, a file of the project in the editor at its place.
+    pub fn open_link_at(&mut self, line: usize, column: usize, cx: &mut Context<Self>) {
+        let Some(link) = self
+            .active_tab()
+            .and_then(|tab| tab.session.link_at(line, column))
+        else {
+            return;
+        };
+        match link.target {
+            Target::Url(url) => {
+                if !links::is_opened_by_the_system(&url) {
+                    return;
+                }
+                let system = self.host.system.clone();
+                // The system takes its time; a link it refuses was not one.
+                cx.background_spawn(async move {
+                    let _ = system.open_url(url).await;
+                })
+                .detach();
+            }
+            Target::File { line, column, .. } => {
+                let known = self.checked.as_ref().filter(|(checked, from, _)| {
+                    *checked == link.target && *from == link.directories
+                });
+                match known {
+                    Some((_, _, Some(file))) => self.open_file(file.clone(), line, column),
+                    Some((_, _, None)) => {}
+                    None => self.check(link.target.clone(), link.directories, None, cx),
+                }
+            }
+        }
+    }
+
+    fn open_file(&self, file: String, line: Option<u32>, column: Option<u32>) {
+        let place = links::place(file, line, column);
+        let mut arguments = vec![Argument::new("path", place.path)];
+        if let Some(line) = place.line {
+            arguments.push(Argument::new("line", i64::from(line)));
+        }
+        if let Some(character) = place.character {
+            arguments.push(Argument::new("character", i64::from(character)));
+        }
+        // A command of the core: it opens the file in the editor, the error is the user's to see.
+        let _ = self
+            .host
+            .commands
+            .execute("editor.open-file".into(), arguments);
+    }
+
+    /// What a tab says at its end.
+    fn ended_text(&self, ended: &Ended) -> SharedString {
+        let message = match ended {
+            Ended::Code(Some(code)) => Message::new("tab.ended").with("code", code.to_string()),
+            Ended::Code(None) => Message::new("tab.killed"),
+            Ended::Failed(reason) => Message::new("tab.failed").with("reason", reason.clone()),
+        };
+        self.view_host.message(&message)
+    }
+
+    /// Selects the cells from one to another (line and column of the screen), as a drag of the mouse does:
+    /// for what has no layout to drag in, such as the tests without frames.
+    pub fn select_cells(
+        &mut self,
+        from: (usize, usize),
+        to: (usize, usize),
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        let offset = tab.last.display_offset;
+        let start = point_at(offset, from.0, from.1);
+        tab.session
+            .change(Change::Select(SelectionType::Simple, start, Side::Left));
+        let end = point_at(offset, to.0, to.1);
+        tab.session
+            .change(Change::ExtendSelection(end, Side::Right));
+        cx.notify();
+    }
+
+    /// For the tests and the measures: the titles of the tabs, the active one, the text of its screen.
+    pub fn describe(&self) -> String {
+        let tabs: Vec<String> = self
+            .tabs
+            .iter()
+            .enumerate()
+            .map(|(index, tab)| {
+                let active = if index == self.active { "*" } else { "" };
+                let ended = match &tab.ended {
+                    Some(Ended::Code(code)) => format!(" ended {code:?}"),
+                    Some(Ended::Failed(reason)) => format!(" failed {reason}"),
+                    None => String::new(),
+                };
+                format!("[{}{active}{ended}]", tab.title())
+            })
+            .collect();
+        let screen = self
+            .active_tab()
+            .map(|tab| tab.last.text())
+            .unwrap_or_default();
+        format!("{}\n{screen}", tabs.join(" "))
+    }
+
+    fn tab_strip(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let (active_bg, border, muted) = (theme.tab_active, theme.border, theme.muted_foreground);
+        let tabs = self.tabs.iter().enumerate().map(|(index, tab)| {
+            let is_active = index == self.active;
+            let title = tab.title();
+            let close = Button::new(("close-tab", tab.id))
+                .icon(IconName::Close)
+                .xsmall()
+                .ghost()
+                .tab_stop(false)
+                .tooltip(self.view_host.text("window.close_tab"))
+                .on_click(cx.listener(move |view, _, window, cx| {
+                    cx.stop_propagation();
+                    view.select(index, cx);
+                    window.focus(&view.focus, cx);
+                    view.view_host.run(CLOSE_TAB, window, cx);
+                }));
+            h_flex()
+                .id(("tab", tab.id))
+                .role(Role::Tab)
+                .aria_label(title.clone())
+                .aria_selected(is_active)
+                .gap_1()
+                .pl_2()
+                .h_full()
+                .border_r_1()
+                .border_color(border)
+                .when(is_active, |tab| tab.bg(active_bg))
+                .when(tab.ended.is_some(), |tab| tab.text_color(muted))
+                .on_click(cx.listener(move |view, _, window, cx| {
+                    view.select(index, cx);
+                    window.focus(&view.focus, cx);
+                }))
+                .child(div().text_sm().child(title))
+                .child(close)
+        });
+        let new_tab = Button::new("new-tab")
+            .icon(IconName::Plus)
+            .xsmall()
+            .ghost()
+            .tab_stop(false)
+            .tooltip(self.view_host.text("window.new_tab"))
+            .on_click(cx.listener(|view, _, window, cx| {
+                window.focus(&view.focus, cx);
+                view.view_host.run(NEW_TAB, window, cx);
+            }));
+        h_flex()
+            .id("terminal-tabs")
+            .role(Role::TabList)
+            .aria_label(self.view_host.text("window.tabs"))
+            .h(px(26.))
+            .flex_none()
+            .border_b_1()
+            .border_color(border)
+            .children(tabs)
+            .child(div().px_1().child(new_tab))
+    }
+}
+
+/// The input method of the system (IME, dead keys, Option on macOS): GPUI gives the view the keys it does not
+/// compose, and the text it composed here (docs/decisions/0055). The terminal has no text of its own to edit:
+/// what is composed is shown at the cursor and goes to the program when it is done.
+impl EntityInputHandler for TerminalWindow {
+    fn text_for_range(
+        &mut self,
+        range: std::ops::Range<usize>,
+        adjusted: &mut Option<std::ops::Range<usize>>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<String> {
+        let marked: Vec<u16> = self.marked.as_deref()?.encode_utf16().collect();
+        let range = range.start.min(marked.len())..range.end.min(marked.len());
+        *adjusted = Some(range.clone());
+        Some(String::from_utf16_lossy(&marked[range]))
+    }
+
+    fn selected_text_range(
+        &mut self,
+        _: bool,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<UTF16Selection> {
+        let end = self
+            .marked
+            .as_deref()
+            .map_or(0, |text| text.encode_utf16().count());
+        Some(UTF16Selection {
+            range: end..end,
+            reversed: false,
+        })
+    }
+
+    fn marked_text_range(
+        &self,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<std::ops::Range<usize>> {
+        let marked = self.marked.as_deref()?;
+        Some(0..marked.encode_utf16().count())
+    }
+
+    fn unmark_text(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        self.marked = None;
+        cx.notify();
+    }
+
+    fn replace_text_in_range(
+        &mut self,
+        _: Option<std::ops::Range<usize>>,
+        text: &str,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.marked = None;
+        if let Some(tab) = self.tabs.get(self.active)
+            && tab.ended.is_none()
+            && !text.is_empty()
+        {
+            tab.session.change(Change::ScrollToBottom);
+            tab.session.change(Change::ClearSelection);
+            tab.session.write(text.as_bytes().to_vec());
+            self.cursor_on = true;
+        }
+        cx.notify();
+    }
+
+    fn replace_and_mark_text_in_range(
+        &mut self,
+        _: Option<std::ops::Range<usize>>,
+        text: &str,
+        _: Option<std::ops::Range<usize>>,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.marked = (!text.is_empty()).then(|| text.to_owned());
+        cx.notify();
+    }
+
+    /// The cell of the cursor: where the system puts the window of the candidates.
+    fn bounds_for_range(
+        &mut self,
+        _: std::ops::Range<usize>,
+        _: Bounds<Pixels>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<Bounds<Pixels>> {
+        let (line, column) = self.active_tab()?.last.cursor;
+        let line = usize::try_from(line).ok()?;
+        let origin = gpui_kit::point(
+            self.origin.x + self.cell.0 * column as f32,
+            self.origin.y + self.cell.1 * line as f32,
+        );
+        Some(Bounds::new(
+            origin,
+            gpui_kit::size(self.cell.0, self.cell.1),
+        ))
+    }
+
+    fn character_index_for_point(
+        &mut self,
+        _: gpui_kit::Point<Pixels>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<usize> {
+        None
+    }
+
+    fn accepts_text_input(&self, _: &mut Window, _: &mut Context<Self>) -> bool {
+        self.active_tab().is_some_and(|tab| tab.ended.is_none())
+    }
+}
+
+/// The end of a tab: its program is hung up by the core; a run of another plugin is said to have ended, so
+/// that nobody waits for it.
+fn end(host: &Host, tab: &Tab) {
+    if let Some(process) = tab.session.process() {
+        let _ = host.processes.kill(process);
+    }
+    if let Some(run) = tab.run
+        && tab.ended.is_none()
+    {
+        let _ = host.terminals.ended(PROVIDER.into(), run, None);
+    }
+}
+
+/// The window of the project closes, or the plugin goes: the programs of the tabs go with it.
+impl Drop for TerminalWindow {
+    fn drop(&mut self) {
+        for tab in &self.tabs {
+            end(&self.host, tab);
+        }
+    }
+}
+
+impl Focusable for TerminalWindow {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Render for TerminalWindow {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let background = Palette::of(&ThemeRoles::global(cx).terminal).background;
+        let muted = cx.theme().muted_foreground;
+        let ended = self
+            .active_tab()
+            .and_then(|tab| tab.ended.as_ref())
+            .map(|ended| self.ended_text(ended));
+        let label = self.active_tab().map(|tab| {
+            let message = Message::new("window.screen").with("title", tab.title().to_string());
+            self.view_host.message(&message)
+        });
+        let screen = div()
+            .id("terminal-screen")
+            .role(Role::Terminal)
+            .when_some(label, |screen, label| screen.aria_label(label))
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .bg(background)
+            .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
+            .on_mouse_down(MouseButton::Middle, cx.listener(Self::on_mouse_down))
+            .on_mouse_down(MouseButton::Right, cx.listener(Self::on_mouse_down))
+            .on_mouse_move(cx.listener(Self::on_mouse_move))
+            .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
+            .on_scroll(cx.listener(Self::on_scroll))
+            .child(Grid { view: cx.entity() });
+        v_flex()
+            .id("terminal")
+            .track_focus(&self.focus)
+            .size_full()
+            .bg(background)
+            .child(self.tab_strip(cx))
+            .child(screen)
+            .when_some(ended, |window, ended| {
+                window.child(div().px_2().py_1().text_sm().text_color(muted).child(ended))
+            })
+    }
+}
+
+/// The first of two futures to end, `None` when it is the second: a question to the core with its limit.
+async fn first<T>(work: impl Future<Output = T>, limit: impl Future<Output = ()>) -> Option<T> {
+    let mut work = pin!(work);
+    let mut limit = pin!(limit);
+    poll_fn(|cx| {
+        if let Poll::Ready(value) = work.as_mut().poll(cx) {
+            return Poll::Ready(Some(value));
+        }
+        match limit.as_mut().poll(cx) {
+            Poll::Ready(()) => Poll::Ready(None),
+            Poll::Pending => Poll::Pending,
+        }
+    })
+    .await
+}

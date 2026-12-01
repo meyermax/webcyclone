@@ -28,6 +28,9 @@ fn built_in() -> Vec<&'static str> {
     if cfg!(feature = "builtin-search") {
         plugins.push("search");
     }
+    if cfg!(feature = "builtin-terminal") {
+        plugins.push("terminal");
+    }
     if cfg!(feature = "builtin-themes") {
         plugins.push("themes");
     }
