@@ -21,3 +21,7 @@ missing = "The server for %{language} is missing"
 install = "Install"
 trust = "Trust the Project"
 other = "Something else"
+
+[commands]
+run = "Run the Sample Node"
+reload = "Reload the Sample"

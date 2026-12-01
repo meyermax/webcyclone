@@ -4,6 +4,11 @@
 //! of its command line, as Terminal.app does without `/usr/bin/login` (docs/decisions/0050) — in the root of
 //! the project. It runs in a project that is not trusted too: what runs there the user types (decision of the
 //! plan of stage 3, docs/decisions/0049).
+//!
+//! A program that another plugin runs (`terminals.run`, a script of `package.json`) starts through the same
+//! shell, login and interactive, so it finds what the files of the shell put into `PATH` — `nvm`, `fnm`,
+//! `volta`; an application started from the Dock has the `PATH` of the system (question 8 of
+//! docs/decisions/0050, docs/decisions/0060). [`run_command`] is that one place.
 
 use webcyclone_plugin_api::processes::{ProcessCommand, TerminalSize};
 
@@ -32,6 +37,50 @@ pub fn command(size: TerminalSize) -> ProcessCommand {
     }
 }
 
+/// What a run of another plugin starts (`terminals.run`): `command` through the login shell of the user,
+/// interactive, so its files set `PATH` as in a tab; its directory, its environment and its pseudoterminal of
+/// `size` stay. The shell checks that the program is there and says `not_found` if it is not, with the code
+/// 127; otherwise it is replaced by the program (`exec`), whose exit code, signals and Ctrl+C are the ones of
+/// a program started directly.
+///
+/// The program and its arguments go to the shell as words of its command line, after the script (`"$@"`):
+/// the shell never reads them as code, so spaces, quotes, `$` and any letters need no escaping. A shell that is
+/// neither of the family of `sh` nor `fish` runs it with `/bin/sh`.
+pub fn run_command(command: ProcessCommand, size: TerminalSize, not_found: &str) -> ProcessCommand {
+    let shell = program();
+    let name = shell.rsplit('/').next().unwrap_or(&shell);
+    let (shell, script) = match name {
+        "fish" => (shell.clone(), FISH),
+        "sh" | "bash" | "zsh" | "dash" | "ksh" | "mksh" | "yash" => (shell.clone(), POSIX),
+        _ => ("/bin/sh".to_owned(), POSIX),
+    };
+    let mut arguments = vec![
+        "-i".to_owned(),
+        "-c".to_owned(),
+        script.to_owned(),
+        // `$0` of the script.
+        "webcyclone".to_owned(),
+        not_found.to_owned(),
+        command.program,
+    ];
+    arguments.extend(command.arguments);
+    ProcessCommand {
+        program: shell.clone(),
+        arguments,
+        directory: command.directory,
+        environment: command.environment,
+        argv0: Some(login_name(&shell)),
+        terminal: Some(size),
+    }
+}
+
+/// The script of a shell of the family of `sh`: `$1` is what to say when the program is not found, `$2` the
+/// program, the rest its arguments.
+const POSIX: &str = "m=$1; shift; command -v \"$1\" >/dev/null 2>&1 || { printf '%s\\n' \"$m\"; exit 127; }; exec \"$@\"";
+
+/// The same for `fish`, whose arguments are `$argv`.
+const FISH: &str = "set -l m $argv[1]; set -e argv[1]; if not command -q $argv[1]; printf '%s\\n' $m; exit 127; end; exec $argv";
+
 /// `-zsh` of `/bin/zsh`: a login shell reads the files of the login of the user (`.zprofile`), as in any
 /// terminal of macOS.
 fn login_name(program: &str) -> String {
@@ -58,5 +107,53 @@ mod tests {
         assert_eq!(command.terminal, Some(size));
         assert!(command.arguments.is_empty());
         assert_eq!(login_name("/usr/local/bin/fish"), "-fish");
+    }
+
+    /// RUN-2: a run of another plugin goes through the login shell, interactive; the program and its
+    /// arguments are words of their own after the script, whatever is in them; the rest of the command stays.
+    #[test]
+    fn run2_a_run_goes_through_the_login_shell_with_its_words_as_they_are() {
+        let size = TerminalSize {
+            columns: 100,
+            rows: 30,
+        };
+        let script = "сборка 'it' \"now\" $HOME;`x`";
+        let command = ProcessCommand {
+            directory: Some("packages/веб сайт".into()),
+            environment: vec![webcyclone_plugin_api::processes::EnvironmentVariable::set(
+                "A", "1",
+            )],
+            ..ProcessCommand::new("pnpm", ["run", script])
+        };
+        let run = run_command(command.clone(), size, "pnpm is not found");
+        let shell = program();
+        let name = shell.rsplit('/').next().unwrap();
+        let known = ["sh", "bash", "zsh", "dash", "ksh", "mksh", "yash", "fish"].contains(&name);
+        let expected_shell = if known {
+            shell.clone()
+        } else {
+            "/bin/sh".into()
+        };
+        assert_eq!(run.program, expected_shell);
+        assert_eq!(run.argv0, Some(login_name(&expected_shell)));
+        assert_eq!(run.arguments[..2], ["-i", "-c"]);
+        assert_eq!(
+            run.arguments[3..],
+            ["webcyclone", "pnpm is not found", "pnpm", "run", script]
+        );
+        assert_eq!(run.directory, command.directory);
+        assert_eq!(run.environment, command.environment);
+        assert_eq!(run.terminal, Some(size));
+        // The script names its words, never their text.
+        for script in [POSIX, FISH] {
+            assert!(
+                !script.contains("pnpm") && !script.contains("сборка"),
+                "{script}"
+            );
+            assert!(
+                script.contains("exec") && script.contains("127"),
+                "{script}"
+            );
+        }
     }
 }

@@ -17,6 +17,9 @@ const PLUGINS: &[BuiltIn] = &[
     ("lsp", webcyclone_builtin_lsp::plugin),
     #[cfg(feature = "builtin-project-tree")]
     ("project-tree", webcyclone_builtin_project_tree::plugin),
+    // After the tree: the first window of a place is the one in front, and npm is on the left too.
+    #[cfg(feature = "builtin-npm")]
+    ("npm", webcyclone_builtin_npm::plugin),
     #[cfg(feature = "builtin-search")]
     ("search", webcyclone_builtin_search::plugin),
     #[cfg(feature = "builtin-themes")]

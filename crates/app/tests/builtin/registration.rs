@@ -23,6 +23,9 @@ fn built_in() -> Vec<&'static str> {
     if cfg!(feature = "builtin-lsp") {
         plugins.push("lsp");
     }
+    if cfg!(feature = "builtin-npm") {
+        plugins.push("npm");
+    }
     if cfg!(feature = "builtin-project-tree") {
         plugins.push("project-tree");
     }

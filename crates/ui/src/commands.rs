@@ -24,6 +24,7 @@ mod main_thread;
 mod runner;
 
 pub use context::context_keys;
+pub(crate) use context::flat as context_of;
 pub use main_thread::{
     MainThreadCommands, MainThreadRequests, add_command_without_window, add_main_thread_command,
     add_window_command, handles_key, main_thread_commands, on_run, pass_key, run, serve,

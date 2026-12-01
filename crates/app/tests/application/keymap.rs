@@ -16,7 +16,29 @@ use crate::support::{HAS_THEMES, HAS_TREE, Profile, TOGGLE_THEME, TOGGLE_TREE};
 const PLATFORMS: [Platform; 3] = [Platform::Macos, Platform::Windows, Platform::Linux];
 
 /// Actions without a shortcut by default, and why.
-const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 34] = [
+const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 38] = [
+    // The scripts of package.json (step 10 of stage 3, docs/decisions/0060): the keymap data of the reference
+    // here has none of them; step 11.
+    (
+        "npm.toggle",
+        &PLATFORMS,
+        "no data of the reference; the button of the window shows it",
+    ),
+    (
+        "npm.run",
+        &PLATFORMS,
+        "no data of the reference; Enter and a double click run a script",
+    ),
+    (
+        "npm.stop",
+        &PLATFORMS,
+        "no data of the reference; the button of the window",
+    ),
+    (
+        "npm.refresh",
+        &PLATFORMS,
+        "no data of the reference; the button of the window",
+    ),
     // The branches and the network (step 7 of stage 3, docs/decisions/0057): the keymap data of the reference
     // here (crates/core/keymaps, docs/plans/stage-2/keymap-pending.toml) has none of them; step 11.
     (

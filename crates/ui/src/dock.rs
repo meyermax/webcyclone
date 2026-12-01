@@ -21,7 +21,9 @@ use gpui_kit::{
         },
         tab::{Tab, TabBar},
     },
-    div, px,
+    div,
+    prelude::FluentBuilder as _,
+    px,
 };
 
 use crate::editor_area::EDITOR_AREA;
@@ -140,9 +142,13 @@ impl TabGroupRenderer for TabGroup {
                 .on_click(move |_, window, cx| group.select_tab(index, window, cx))
         });
         let tabs: Vec<_> = tabs.collect();
+        // The buttons of the window in front (`tool-window.actions`).
+        let actions = group.active_panel();
+        let actions = actions.and_then(|panel| PanelHandle::of(panel)?.title_suffix(window, cx));
         TabBar::new("tab-bar")
             .track_scroll(&self.scroll)
             .children(tabs)
+            .when_some(actions, |bar, actions| bar.suffix(actions))
             .last_empty_space(div().h_full().flex_grow_1().min_w_16())
             // The line before the first tab is at the edge.
             .ml(px(-1.))

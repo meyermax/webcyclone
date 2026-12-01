@@ -129,7 +129,7 @@ fn may_change_nothing(action: &str) -> bool {
 
 /// Actions that do in a place what another one does there, by what they are, and why: the test does not
 /// tell them apart there. They differ in the other places.
-const ALIKE: [(Place, &str, &str, &str); 5] = [
+const ALIKE: [(Place, &str, &str, &str); 6] = [
     (
         Place::Window,
         "ui.jump-to-last-tool-window",
@@ -159,6 +159,12 @@ const ALIKE: [(Place, &str, &str, &str); 5] = [
         "ui.hide-active-tool-window",
         "terminal.toggle",
         "the terminal has the focus: both hide it",
+    ),
+    (
+        Place::Npm,
+        "ui.hide-active-tool-window",
+        "npm.toggle",
+        "the window of scripts has the focus: both hide it",
     ),
 ];
 
@@ -404,6 +410,13 @@ ways!(
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_32,
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_33,
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_34,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_35,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_36,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_37,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_38,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_39,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_40,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_41,
 );
 
 /// In every place where an action is available, it is found by its title and runs from the palette, by

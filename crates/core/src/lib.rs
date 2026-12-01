@@ -60,7 +60,7 @@ pub mod writes;
 
 pub use background::BackgroundTasks;
 pub use call::{ANNOTATIONS_LIMIT, Answer, BASE_LIMIT, Call, Calls, Limits, Request};
-pub use commands::{CommandCatalog, CommandInfo, ELEMENT, MenuEntry, is_action};
+pub use commands::{CommandCatalog, CommandInfo, ELEMENT, MenuEntry, is_action, takes_element};
 pub use condition::{Condition, ContextKeys};
 pub use diagnostics::{DiagnosticsStore, Published};
 pub use downloads::{Curl, Fetch, NetworkDownloads};

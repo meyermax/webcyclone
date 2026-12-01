@@ -34,6 +34,7 @@ use webcyclone_plugin_api::{
     command_handler::CommandHandler,
     commands::{Argument, Command},
     errors::ApiError,
+    icons::{ActionIcon, Icon},
     keymap::{KeyBinding, Platform},
     manifest::{Contribution, Manifest, StringResource},
     processes::{Process, ProcessCommand},
@@ -259,7 +260,7 @@ fn contributions() -> Vec<Contribution> {
             id: WINDOW.into(),
             title_key: "tool_windows.terminal".into(),
             location: Location::Bottom,
-            icon: None,
+            icon: Some(Icon::Action(ActionIcon::Terminal)),
             toggle_command: TOGGLE.into(),
             // The plugin draws it, and the shell gets the keys.
             content: ContentKind::Native(NativeContent {

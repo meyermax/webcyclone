@@ -38,10 +38,16 @@ name = "terminal"
 path = "examples/terminal/main.rs"
 required-features = ["builtin-terminal"]
 
+[[example]]
+name = "npm"
+path = "examples/npm/main.rs"
+required-features = ["builtin-npm", "builtin-terminal"]
+
 [features]
 default = [
     "builtin-git",
     "builtin-lsp",
+    "builtin-npm",
     "builtin-project-tree",
     "builtin-search",
     "builtin-terminal",
@@ -49,6 +55,7 @@ default = [
 ]
 builtin-git = ["dep:webcyclone-builtin-git"]
 builtin-lsp = ["dep:webcyclone-builtin-lsp"]
+builtin-npm = ["dep:webcyclone-builtin-npm"]
 builtin-project-tree = ["dep:webcyclone-builtin-project-tree"]
 builtin-search = ["dep:webcyclone-builtin-search"]
 builtin-terminal = ["dep:webcyclone-builtin-terminal"]
@@ -64,6 +71,7 @@ toml.workspace = true
 unicode-segmentation.workspace = true
 webcyclone-builtin-git = { workspace = true, optional = true }
 webcyclone-builtin-lsp = { workspace = true, optional = true }
+webcyclone-builtin-npm = { workspace = true, optional = true }
 webcyclone-builtin-project-tree = { workspace = true, optional = true }
 webcyclone-builtin-search = { workspace = true, optional = true }
 webcyclone-builtin-terminal = { workspace = true, optional = true }

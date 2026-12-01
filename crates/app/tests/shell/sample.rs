@@ -197,8 +197,16 @@ pub fn plugin(sample: Arc<Sample>, mut contributions: Vec<Contribution>) -> Plug
 struct Commands(Arc<Sample>);
 
 impl CommandHandler for Commands {
-    fn run(&self, command: String, _: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
-        self.0.commands.lock().unwrap().push(command.clone());
+    /// Written down with the node it got, if any: `sample.run b` (docs/decisions/0060).
+    fn run(&self, command: String, args: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
+        let element = args.iter().find(|arg| arg.name == webcyclone_core::ELEMENT);
+        let entry = match element.map(|arg| &arg.value) {
+            Some(webcyclone_core::api::values::Value::Text(element)) => {
+                format!("{command} {element}")
+            }
+            _ => command.clone(),
+        };
+        self.0.commands.lock().unwrap().push(entry);
         let window = command.strip_prefix(&format!("{TOGGLE}-"));
         let service = self.0.service.lock().unwrap().clone();
         let done = match (window, service) {

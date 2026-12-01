@@ -36,6 +36,20 @@ pub(crate) fn view(id: &str) -> KeyContext {
     context
 }
 
+/// Where a tool window puts the id of its selected node or list item: not a key of a condition (the name
+/// has a `:`, which no condition can write), but [`ContextKeys::element`](webcyclone_core::ContextKeys) for
+/// a command with the parameter `element` (`menus.wit`).
+pub(crate) const ELEMENT: &str = "webcyclone:element";
+
+/// The context of a tool window with its selected element, if it has one.
+pub(crate) fn tool_window_with(tool_window: &ToolWindow, element: Option<&str>) -> KeyContext {
+    let mut context = self::tool_window(tool_window);
+    if let Some(element) = element {
+        context.set(ELEMENT, element.to_owned());
+    }
+    context
+}
+
 /// GPUI cannot parse a value with a dot, so it is not written as a text.
 pub(crate) fn tool_window(tool_window: &ToolWindow) -> KeyContext {
     let content = match tool_window.content {

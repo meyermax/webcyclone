@@ -132,7 +132,8 @@ impl CommandCatalog {
     }
 
     /// Runs a command that is available in this context. The error means that it was not started;
-    /// how it ended is in the [`Call`].
+    /// how it ended is in the [`Call`]. A command with the parameter [`ELEMENT`] gets the element of the
+    /// context, unless `args` has one ([`takes_element`]).
     pub fn run(
         &self,
         command: &str,
@@ -141,6 +142,7 @@ impl CommandCatalog {
     ) -> Result<Call<()>, ApiError> {
         let command = self.calls.command(command)?;
         check(&command.entry, context)?;
+        let args = with_element(&command.entry, args, context);
         self.calls.run(command, args)
     }
 
@@ -156,6 +158,7 @@ impl CommandCatalog {
     ) -> Result<Result<(), ApiError>, ApiError> {
         let command = self.calls.command(command)?;
         check(&command.entry, context)?;
+        let args = with_element(&command.entry, args, context);
         self.calls.run_here(command, args, code)
     }
 
@@ -167,6 +170,30 @@ impl CommandCatalog {
             .filter_map(|entry| condition(&entry).err())
             .collect()
     }
+}
+
+/// Whether a command gets the node or the list item selected in a tool window: it has the parameter
+/// [`ELEMENT`] of the kind `text` (`menus.wit`). Run by its keys, by a button of the window or from Find
+/// Action while the focus is in the window, it gets the one of [`ContextKeys::element`].
+pub fn takes_element(command: &Command) -> bool {
+    let mut parameters = command.parameters.iter();
+    parameters.any(|parameter| parameter.name == ELEMENT && parameter.kind == ValueKind::Text)
+}
+
+/// The arguments with the element of the context, for a command that takes one and was not given one.
+fn with_element(
+    entry: &Entry<Command>,
+    mut args: Vec<Argument>,
+    context: &ContextKeys,
+) -> Vec<Argument> {
+    let given = args.iter().any(|argument| argument.name == ELEMENT);
+    if let Some(element) = context.element()
+        && !given
+        && takes_element(&entry.value)
+    {
+        args.push(Argument::new(ELEMENT, element));
+    }
+    args
 }
 
 fn check(entry: &Entry<Command>, context: &ContextKeys) -> Result<(), ApiError> {

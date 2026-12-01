@@ -342,3 +342,60 @@ fn ar4_a_command_that_is_run_here_is_checked_and_counted() {
     assert_eq!((stats().calls, stats().errors), (3, 2));
     assert_eq!(stats().last_error, Some(failed));
 }
+
+/// UI-2, RUN-2: a command with the parameter `element` gets the node selected in the tool window of the
+/// context, whoever runs it with the context (its keys, a button of the window, Find Action); one that was
+/// given an element keeps it, a command without the parameter, or with another kind, gets none. No condition
+/// sees the element.
+#[test]
+fn ui2_a_command_with_the_parameter_element_gets_the_selected_node_of_the_context() {
+    let mut run = command("a.run", Some("tool-window == a.scripts"));
+    run.parameters = vec![parameter(ELEMENT, false)];
+    let mut number = command("a.number", None);
+    number.parameters = vec![Parameter {
+        name: ELEMENT.into(),
+        kind: ValueKind::Integer,
+        required: false,
+    }];
+    let fixture = Fixture::new(vec![run, command("a.other", None), number]);
+    let mut selected = ContextKeys::new();
+    selected.set("tool-window", "a.scripts");
+    selected.set_element("package.json::build");
+    assert_eq!(selected.element(), Some("package.json::build"));
+    assert!(!selected.contains(ELEMENT));
+    for id in ["a.run", "a.other", "a.number"] {
+        fixture
+            .catalog
+            .run(id, Vec::new(), &selected)
+            .unwrap()
+            .detach();
+    }
+    assert_eq!(
+        fixture.calls(),
+        ["run a.run element", "run a.other", "run a.number"]
+    );
+
+    let mut nothing = ContextKeys::new();
+    nothing.set("tool-window", "a.scripts");
+    let got = std::cell::RefCell::new(Vec::new());
+    let run_here = |args: Vec<Argument>, context: &ContextKeys| {
+        let done = fixture.catalog.run_here("a.run", args, context, |args| {
+            got.borrow_mut().push(args);
+            Ok(())
+        });
+        assert_eq!(done, Ok(Ok(())));
+    };
+    run_here(Vec::new(), &selected);
+    run_here(vec![Argument::new(ELEMENT, "given")], &selected);
+    run_here(Vec::new(), &nothing);
+    let expected = [
+        vec![Argument::new(ELEMENT, "package.json::build")],
+        vec![Argument::new(ELEMENT, "given")],
+        Vec::new(),
+    ];
+    assert_eq!(*got.borrow(), expected);
+    assert_eq!(
+        selected.values("tool-window").collect::<Vec<_>>(),
+        ["a.scripts"]
+    );
+}
