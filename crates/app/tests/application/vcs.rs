@@ -734,3 +734,41 @@ fn ar4_git1_the_marks_of_the_scroll_bar_are_few() {
     let near = [group(10..11, 10..10), group(20..21, 19..20)];
     assert_eq!(ruler_runs(&near, 10_000), [(10..21, Kind::Modified)]);
 }
+
+/// Selects `range` (offsets of the text) of the document at `path`.
+fn select_in(running: &Running, path: &str, range: std::ops::Range<usize>) {
+    let tab = running.editor_tab(path);
+    running.update(|_, cx| {
+        let editor = tab.read(cx).editor().clone();
+        editor.update(cx, |editor, cx| editor.set_selected_range(range, cx));
+    });
+    running.settle();
+}
+
+/// GIT-1 (review A, finding 19): an edit that takes the unchanged line above a change and the one below it, and
+/// Revert Change of the change before the text is compared again: the lines of the base that the edit took come
+/// back with the change, nothing of the base is lost.
+#[gpui_kit::test]
+fn git1_a_revert_before_the_comparison_brings_back_the_lines_an_edit_took(cx: &mut TestAppContext) {
+    let (running, _vcs) = started(cx);
+    running.open_file(NOTES);
+    let changes = running.changes(NOTES);
+    running.update(|_, cx| changes.update(cx, |changes, _| changes.compare_as_a_big_text()));
+    // `let b = 2;` (unchanged), `let c = 30;` (the change) and `let d = 4;` (unchanged) become one line.
+    let start = TEXT.find("let b").unwrap();
+    let end = TEXT.find("let d = 4;").unwrap() + "let d = 4;".len();
+    select_in(&running, NOTES, start..end);
+    running.input_at_once("Y");
+    assert_eq!(
+        running.text(NOTES),
+        "let a = 1;\nlet added = 0;\nY\n",
+        "the edit, not compared yet"
+    );
+    running.put_caret(NOTES, 2);
+    running.execute(REVERT_CHANGE, Vec::new());
+    assert_eq!(
+        running.text(NOTES),
+        "let a = 1;\nlet added = 0;\nlet b = 2;\nlet c = 3;\nlet d = 4;\n",
+        "the change goes back with the unchanged lines the edit took"
+    );
+}

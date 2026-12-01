@@ -305,7 +305,7 @@ fn git7_continue_and_abort_a_merge() {
         )
         .unwrap();
     running.told();
-    running.command(conflicts::ABORT, Vec::new()).unwrap();
+    abort(&running, "merge");
     assert_eq!(
         running.the_told(),
         "git.aborted: Git aborted the operation that waited: the branch is as it was before it"
@@ -314,6 +314,22 @@ fn git7_continue_and_abort_a_merge() {
     assert_eq!(fixture.git(&root, &["status", "--porcelain"]), "");
     running.command(conflicts::ABORT, Vec::new()).unwrap();
     assert!(running.the_told().starts_with("git.nothing-to-abort:"));
+}
+
+/// Abort of the operation that waits: the question (review A, finding 14), then its answer.
+fn abort(running: &Running, operation: &str) {
+    running.command(conflicts::ABORT, Vec::new()).unwrap();
+    assert_eq!(
+        running.host.take_log(),
+        [format!("show-list git.confirm-abort {operation} center")],
+        "Abort asks first"
+    );
+    running
+        .command(
+            "git.abort-confirmed",
+            vec![Argument::new("operation", operation)],
+        )
+        .unwrap();
 }
 
 /// GIT-7: a rebase that stopped: Continue after the conflicts are resolved finishes it; Abort of another one
@@ -337,7 +353,7 @@ fn git7_continue_and_abort_a_rebase() {
         .unwrap();
     running.told();
     assert_eq!(running.branch_item().as_deref(), Some("Rebasing topic"));
-    running.command(conflicts::ABORT, Vec::new()).unwrap();
+    abort(&running, "rebase");
     assert!(running.the_told().starts_with("git.aborted:"));
     assert_eq!(fixture.git(&root, &["rev-parse", "HEAD"]), topic);
     assert_eq!(running.branch_item().as_deref(), Some("topic"));

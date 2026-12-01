@@ -188,6 +188,40 @@ impl SystemProcesses {
         }
     }
 
+    /// The processes that a plugin asked to let finish (`processes.finish-before-leaving`) and that run now:
+    /// what each does, by its plugin; and a future that completes when all of them have ended. The application
+    /// waits for it before a project closes and before it quits by its command (review A, findings 3 and 4,
+    /// docs/decisions/0062).
+    pub fn finishing(
+        &self,
+    ) -> (
+        Vec<Finishing>,
+        impl Future<Output = ()> + Send + 'static + use<>,
+    ) {
+        let mut finishing = Vec::new();
+        let mut ended = Vec::new();
+        for child in self.inner.running() {
+            let Some(doing) = child.finishing() else {
+                continue;
+            };
+            let plugin = self
+                .inner
+                .registry
+                .get::<Process>(child.contribution)
+                .map(|entry| entry.plugin.as_str().to_owned())
+                .unwrap_or_default();
+            finishing.push(Finishing { plugin, doing });
+            ended.push(child.ended());
+        }
+        let all = async move {
+            for ended in ended {
+                // Nothing is ever sent: the channel is closed when the process is gone.
+                let _ = ended.recv().await;
+            }
+        };
+        (finishing, all)
+    }
+
     /// The processes that have not ended yet: for the tests of the application.
     pub fn running_count(&self) -> usize {
         let running = self.inner.running();
@@ -382,6 +416,15 @@ fn find_in_path(name: &str, path: &OsString) -> Option<PathBuf> {
 }
 
 /// The service of the host.
+/// A process the application waits for before it leaves a project (`SystemProcesses::finishing`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Finishing {
+    /// The plugin, whose resources have the text of `doing`.
+    pub plugin: String,
+    /// What it does, such as "Checking out topic…".
+    pub doing: crate::api::texts::Message,
+}
+
 impl Processes for SystemProcesses {
     fn start(
         &self,
@@ -438,6 +481,22 @@ impl Processes for SystemProcesses {
                 None => Err(ended(process)),
             }
         })
+    }
+
+    fn finish_before_leaving(
+        &self,
+        process: u32,
+        doing: crate::api::texts::Message,
+    ) -> Result<(), ApiError> {
+        match self.inner.child(process) {
+            Ok(child) => {
+                child.finish_before_leaving(doing);
+                Ok(())
+            }
+            // Does nothing to a process that has ended.
+            Err(Missing::Ended) => Ok(()),
+            Err(missing) => Err(missing.not_running(process)),
+        }
     }
 
     fn kill(&self, process: u32) -> Result<(), ApiError> {

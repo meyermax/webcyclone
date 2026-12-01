@@ -5,6 +5,7 @@ mod benchmark;
 mod builtin;
 pub mod cli;
 mod downloads;
+mod finishing;
 mod menu;
 mod open;
 mod plugin;
@@ -28,6 +29,7 @@ pub use builtin::{
     PluginWithViews, RegisteredViews, register_builtin_plugins, register_builtin_views,
     register_views,
 };
+pub use finishing::{NOW_ID as FINISHING_NOW_ID, WAITING_ID as FINISHING_ID};
 pub use menu::{Hide, HideOthers, Minimize, ShowAll, Unavailable, Zoom};
 pub use open::{open_directory, open_from_system};
 pub use plugin::{

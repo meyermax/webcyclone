@@ -1195,11 +1195,13 @@ pub mod pick_lists {
 /// Extension point "processes": other programs. Built-in plugins only.
 ///
 /// A process belongs to a contribution. When that is removed and when the application quits, the core
-/// closes the input of the process and 50 ms later kills it.
+/// closes the input of the process and 50 ms later ends it.
 ///
 /// A process leads a process group of its own, and the core ends the whole group: what the program started
 /// does not outlive it, such as the `ssh` of a `git` that is killed. A program that leaves its group on
-/// purpose, such as a daemon, does.
+/// purpose, such as a daemon, does. The end of a process without a pseudoterminal is `SIGTERM` to its group,
+/// so that the program cleans up after itself (`git` removes its `index.lock`), and `SIGKILL` 300 ms later
+/// (30 ms when the application quits) or when it has ended.
 ///
 /// PL-14: the list of commands the plugin may run goes to the contribution (stage 4).
 pub mod processes {
@@ -1289,10 +1291,20 @@ pub mod processes {
             &self,
             process: u32,
         ) -> crate::BoxFuture<'_, Result<ProcessOutput, super::errors::ApiError>>;
-        /// Ends the process and its group by force. Returns at once; `read` gives `exited` when it is gone.
+        /// Ends the process and its group: `SIGTERM`, then `SIGKILL` (see above). Returns at once; `read` gives
+        /// `exited` when it is gone.
         /// The rest of the output need not be read: the core forgets the process when it is gone. Does nothing
         /// to a process that has ended.
         fn kill(&self, process: u32) -> Result<(), super::errors::ApiError>;
+        /// The process changes the files of the user and is not to be cut in the middle, such as a `git checkout`:
+        /// before its project closes and before the application quits by its command, the core waits for its end,
+        /// 30 s at most, and says `doing` meanwhile; the user may stop waiting. Then it is ended as any other. A
+        /// process with a pseudoterminal, and one that has ended, is not waited for; the call does nothing to it.
+        fn finish_before_leaving(
+            &self,
+            process: u32,
+            doing: super::texts::Message,
+        ) -> Result<(), super::errors::ApiError>;
         /// Changes the size of the pseudoterminal of the process; the program is told (`SIGWINCH`). Only a
         /// process with a `terminal` has one (`processes.not-a-terminal`). Returns at once.
         fn resize(&self, process: u32, size: TerminalSize) -> Result<(), super::errors::ApiError>;

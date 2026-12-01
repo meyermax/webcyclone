@@ -564,3 +564,66 @@ fn run1_a_program_gets_the_first_word_it_is_given() {
     assert_eq!(String::from_utf8(standard).unwrap(), "webcyclone-shell");
     assert_eq!(code, Some(0));
 }
+
+/// REL-1, GIT-5 (review A, findings 3 and 4): the end of a process that is not a terminal is `SIGTERM` to its
+/// group first, so that a program such as `git` removes its locks, and `SIGKILL` after: by `kill`, by the
+/// removal of the contribution and when the application quits.
+#[test]
+fn rel1_a_process_gets_sigterm_first_and_cleans_up() {
+    for how in ["kill", "removal", "quit"] {
+        let f = Fixture::new(&format!("term-{how}"));
+        let cleaned = f.dir.join("cleaned");
+        let script = format!(
+            "trap 'touch {}; exit 0' TERM; echo started; while :; do sleep 0.05; done",
+            cleaned.display()
+        );
+        let number = f.shell(&script);
+        assert_eq!(
+            f.read(number).unwrap(),
+            ProcessOutput::Standard(b"started\n".to_vec())
+        );
+        match how {
+            "kill" => f.processes.kill(number).unwrap(),
+            "removal" => f.registry.withdraw_all("a").unwrap(),
+            _ => wait(f.processes.quit()),
+        }
+        assert_eq!(f.read_all(number).2, None, "{how}: ended by a signal");
+        assert!(
+            cleaned.exists(),
+            "{how}: the process got SIGTERM and cleaned up before it ended"
+        );
+    }
+}
+
+/// REL-1, GIT-5 (review A, finding 4): a process a plugin asked to let finish is listed with what it does until
+/// it ends, and the future of `finishing` completes then; a terminal is never listed.
+#[test]
+fn rel1_a_process_to_finish_is_listed_until_it_ends() {
+    use crate::api::texts::Message;
+    let f = Fixture::new("finishing");
+    let number = f.shell("read line; echo done");
+    let other = f.shell("read line");
+    f.processes
+        .finish_before_leaving(number, Message::new("progress.checkout"))
+        .unwrap();
+    let (finishing, ended) = f.processes.finishing();
+    assert_eq!(
+        finishing,
+        [Finishing {
+            plugin: "a".into(),
+            doing: Message::new("progress.checkout"),
+        }],
+        "only the one that was asked for"
+    );
+    f.processes.write(number, b"go\n".to_vec()).unwrap();
+    wait(ended);
+    assert!(f.processes.finishing().0.is_empty(), "it has ended");
+    f.processes.kill(other).unwrap();
+    assert_eq!(
+        f.processes
+            .finish_before_leaving(99, Message::new("x"))
+            .unwrap_err()
+            .code,
+        "processes.not-running"
+    );
+}

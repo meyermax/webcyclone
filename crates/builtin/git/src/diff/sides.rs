@@ -47,8 +47,21 @@ impl DiffSource for GitSource {
         revert: Revert,
     ) -> BoxFuture<'static, Result<(), ApiError>> {
         let documents = self.0.host.documents.clone();
-        let edits = vec![edits_of(path, version, revert)];
-        Box::pin(async move { documents.apply(edits).await })
+        let path = path.to_owned();
+        Box::pin(async move {
+            // A file that is not open has no version: its text now is compared with the one the lines were
+            // counted in, else the edit would land on other lines (review A, finding 5). An open document is
+            // compared by the core with its version.
+            if version.is_none() {
+                let now = documents.read(path.clone()).await.ok();
+                if now.as_deref().map(str::as_bytes) != revert.on.as_deref() {
+                    return Err(changed_meanwhile(&path));
+                }
+            }
+            documents
+                .apply(vec![edits_of(&path, version, revert)])
+                .await
+        })
     }
 
     fn take_line(&self, key: &DiffKey) -> Option<usize> {
@@ -67,6 +80,17 @@ impl DiffSource for GitSource {
 
     fn commit(&self) -> Option<Arc<crate::commit::Commit>> {
         Some(self.0.commit.clone())
+    }
+}
+
+/// The file of a revert changed after the tab read it.
+fn changed_meanwhile(path: &str) -> ApiError {
+    ApiError {
+        code: "git.changed-meanwhile".into(),
+        place: format!("plugin git, revert of a difference of {path}"),
+        message: "the file changed after the tab read it; nothing was reverted".into(),
+        expected: "the text the tab shows".into(),
+        fix: "look at the difference again and revert then".into(),
     }
 }
 
@@ -128,6 +152,16 @@ impl Git {
         let job = {
             let (key, path) = (key.clone(), path.clone());
             move |_: &Arc<std::sync::atomic::AtomicBool>| {
+                // Against the working file the names are of the disk, which may not be the ones git keeps
+                // (review A, findings 15 and 18).
+                let (path, old_path) = match key.is_working() {
+                    true => {
+                        let repository = opened.repository.to_thread_local();
+                        let name = |path: &str| crate::names::in_index(&repository, path);
+                        (name(&path), name(&old_path))
+                    }
+                    false => (path, old_path),
+                };
                 read_revisions(&opened, &key, &path, &old_path)
             }
         };
@@ -464,6 +498,7 @@ mod tests {
         let revert = Revert {
             lines: 2..4,
             text: "old\n".into(),
+            on: None,
         };
         let edits = edits_of("src/a.ts", Some(7), revert);
         assert_eq!(edits.path, "src/a.ts");

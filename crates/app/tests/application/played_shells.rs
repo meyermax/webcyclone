@@ -216,6 +216,14 @@ impl Processes for PlayedShells {
         }))
     }
 
+    fn finish_before_leaving(
+        &self,
+        _process: u32,
+        _doing: webcyclone_core::api::texts::Message,
+    ) -> Result<(), ApiError> {
+        Ok(())
+    }
+
     fn kill(&self, process: u32) -> Result<(), ApiError> {
         let mut shells = self.0.lock().unwrap();
         if let Some(shell) = shells.running.get_mut(&process) {

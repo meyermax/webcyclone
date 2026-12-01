@@ -408,6 +408,7 @@ fn qa4_every_reason_has_a_text_with_its_data() {
             files: vec!["a".into()],
         },
         Reason::NotSaved,
+        Reason::HeadMoved,
         Reason::Other,
     ];
     let keys: Vec<&str> = reasons.iter().map(Reason::key).collect();

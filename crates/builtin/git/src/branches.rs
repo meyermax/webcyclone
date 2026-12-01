@@ -152,51 +152,95 @@ fn upstream(
 /// Where the push of a branch goes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PushTarget {
-    /// The remote: `origin`.
+    /// The remote: `origin`, or the address a configuration names instead.
     pub remote: String,
     /// The branch of the remote, full: `refs/heads/feature`.
     pub branch: String,
-    /// The branch has no upstream yet: the push makes this one its upstream (`-u`).
-    pub is_new: bool,
+    /// The push makes this branch of the remote the upstream of the local one (`-u`).
+    pub set_upstream: bool,
     /// What the user reads: `origin/feature`.
     pub shown: String,
 }
 
-/// Where the current branch, `branch` (short), is pushed: to its upstream; without one to a branch of the same
-/// name on `origin`, or on the only remote. `None` when the repository has no remote.
+/// Where `git push` of the current branch, `branch` (short), would go with the configuration of the user, and
+/// never quietly a branch of another name (review A, finding 1, docs/decisions/0062):
+///
+/// - the remote: `branch.<b>.pushRemote`, `remote.pushDefault`, `branch.<b>.remote`, else `origin` or the only
+///   remote; `None` when there is none;
+/// - the branch there, by `push.default` (`simple` when it is not set): `upstream` — the upstream, which the
+///   user chose to push to; `simple` — the upstream when it has the name of the branch; `current`, `matching`,
+///   and a remote that is not the one of the upstream — the branch of the same name;
+/// - where `git push` refuses — `simple` and an upstream of another name, such as `origin/main` of a branch
+///   made from it — the branch goes to the branch of its own name, which becomes its upstream; a branch without
+///   an upstream gets the one it is pushed to;
+/// - `nothing`: `git push` pushes nothing without a branch named, and neither does the application.
+///
+/// The refspecs `remote.<name>.push` are not read: the branch goes as `push.default` says.
 pub(crate) fn push_target(repository: &gix::Repository, branch: &str) -> Read<Option<PushTarget>> {
+    use gix::remote::Direction;
+
     let head = repository.head_name().map_err(ReadError::of)?;
     let full = head.filter(|full| full.shorten() == branch);
     let full = full.ok_or_else(|| ReadError(format!("{branch} is not the current branch")))?;
-    let configured = repository.branch_remote_name(branch, gix::remote::Direction::Fetch);
-    let merge = repository.branch_remote_ref_name(full.as_ref(), gix::remote::Direction::Fetch);
-    if let (Some(remote), Some(Ok(merge))) = (configured, merge)
-        && let Some(remote) = remote.as_symbol()
-    {
-        let merge = merge.as_bstr().to_str().map_err(ReadError::of)?.to_owned();
-        let short = merge.strip_prefix(LOCAL).unwrap_or(&merge).to_owned();
-        return Ok(Some(PushTarget {
-            remote: remote.to_owned(),
-            shown: format!("{remote}/{short}"),
-            branch: merge,
-            is_new: false,
-        }));
-    }
-    let names: Vec<String> = repository
-        .remote_names()
-        .into_iter()
-        .filter_map(|name| name.to_str().ok().map(str::to_owned))
-        .collect();
-    let remote = match names.iter().find(|name| *name == "origin") {
-        Some(origin) => origin.clone(),
-        None if names.len() == 1 => names[0].clone(),
-        None => return Ok(None),
+    let name_of = |name: gix::remote::Name<'_>| match name {
+        gix::remote::Name::Symbol(symbol) => symbol.into_owned(),
+        gix::remote::Name::Url(url) => url.to_string(),
     };
+    let fetch_remote = repository
+        .branch_remote_name(branch, Direction::Fetch)
+        .map(name_of);
+    let upstream = repository
+        .branch_remote_ref_name(full.as_ref(), Direction::Fetch)
+        .and_then(Result::ok)
+        .and_then(|merge| merge.as_bstr().to_str().ok().map(str::to_owned));
+    let push_remote = repository
+        .branch_remote_name(branch, Direction::Push)
+        .map(name_of)
+        .or_else(|| {
+            let names: Vec<String> = repository
+                .remote_names()
+                .into_iter()
+                .filter_map(|name| name.to_str().ok().map(str::to_owned))
+                .collect();
+            match names.iter().find(|name| *name == "origin") {
+                Some(origin) => Some(origin.clone()),
+                None if names.len() == 1 => Some(names[0].clone()),
+                None => None,
+            }
+        });
+    let Some(remote) = push_remote else {
+        return Ok(None);
+    };
+    let mode = repository
+        .config_snapshot()
+        .string("push.default")
+        .map(|mode| mode.to_str_lossy().to_ascii_lowercase())
+        .unwrap_or_else(|| "simple".into());
+    let own = format!("{LOCAL}{branch}");
+    // The remote of the upstream is the one pushed to: not a triangle of a fork.
+    let upstream_here = match fetch_remote.as_deref() == Some(remote.as_str()) {
+        true => upstream.clone(),
+        false => None,
+    };
+    let has_upstream = fetch_remote.is_some() && upstream.is_some();
+    let (target, set_upstream) = match (mode.as_str(), upstream_here) {
+        ("nothing", _) => {
+            return Err(ReadError(
+                "push.default is nothing: git pushes nothing without the name of a branch".into(),
+            ));
+        }
+        ("upstream" | "tracking", Some(upstream)) => (upstream, false),
+        ("simple", Some(upstream)) if upstream == own => (own, false),
+        // `git push` would refuse: an upstream of another name.
+        ("simple", Some(_)) => (own, true),
+        _ => (own, !has_upstream),
+    };
+    let short = target.strip_prefix(LOCAL).unwrap_or(&target).to_owned();
     Ok(Some(PushTarget {
-        shown: format!("{remote}/{branch}"),
+        shown: format!("{remote}/{short}"),
         remote,
-        branch: format!("{LOCAL}{branch}"),
-        is_new: true,
+        branch: target,
+        set_upstream,
     }))
 }
 

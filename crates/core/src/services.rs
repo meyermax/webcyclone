@@ -160,6 +160,10 @@ impl Processes for NotConnected {
         Self::error("processes")
     }
 
+    fn finish_before_leaving(&self, _process: u32, _doing: Message) -> Result<(), ApiError> {
+        Self::error("processes")
+    }
+
     fn resize(&self, _process: u32, _size: TerminalSize) -> Result<(), ApiError> {
         Self::error("processes")
     }

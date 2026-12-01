@@ -130,6 +130,9 @@ pub enum Change {
 pub struct Revert {
     pub lines: Range<usize>,
     pub text: String,
+    /// The text of the new side that the lines were counted in: a file that has another text now is not
+    /// edited (review A, finding 5). `None` when the new side had no text.
+    pub on: Option<Arc<[u8]>>,
 }
 
 /// What a view of a difference reads its sides through, and what it changes: the plugin reads git and the
@@ -302,9 +305,14 @@ impl Difference {
     pub fn revert(&self, group: usize) -> Option<Revert> {
         let group = self.groups.get(group)?;
         let text = String::from_utf8_lossy(self.bytes_of(true, group.old.clone()));
+        let on = match &self.new.content {
+            Content::Bytes(bytes) => Some(bytes.clone()),
+            Content::Absent | Content::Binary => None,
+        };
         Some(Revert {
             lines: group.new.clone(),
             text: text.into_owned(),
+            on,
         })
     }
 
@@ -478,26 +486,14 @@ mod tests {
             [(0..0, 0..1), (1..2, 2..3), (3..5, 4..5)]
         );
         let reverts: Vec<_> = (0..3).map(|ix| difference.revert(ix).unwrap()).collect();
+        let shown = |revert: &Revert| (revert.lines.clone(), revert.text.clone());
+        assert_eq!(shown(&reverts[0]), (0..1, String::new()));
+        assert_eq!(shown(&reverts[1]), (2..3, "тwo\n".into()));
+        assert_eq!(shown(&reverts[2]), (4..5, "four\nlast".into()));
         assert_eq!(
-            reverts[0],
-            Revert {
-                lines: 0..1,
-                text: String::new()
-            }
-        );
-        assert_eq!(
-            reverts[1],
-            Revert {
-                lines: 2..3,
-                text: "тwo\n".into()
-            }
-        );
-        assert_eq!(
-            reverts[2],
-            Revert {
-                lines: 4..5,
-                text: "four\nlast".into()
-            }
+            reverts[0].on.as_deref(),
+            Some(new.as_bytes()),
+            "the text the lines were counted in"
         );
         assert_eq!(difference.revert(3), None);
         // Applied from the last, each one to the text the one after left.

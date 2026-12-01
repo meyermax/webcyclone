@@ -84,6 +84,8 @@ impl Columns {
 pub(crate) struct Statuses {
     pub(crate) files: Vec<FileStatus>,
     pub(crate) changes: Vec<Changed>,
+    /// How the repository tells names apart: the names of git are put to the ones of the disk with it.
+    pub(crate) names: crate::names::Names,
 }
 
 impl Columns {
@@ -165,6 +167,7 @@ pub(crate) fn statuses(
     Ok(Some(Statuses {
         files: in_project(location, columns),
         changes,
+        names: crate::names::Names::of(&repository),
     }))
 }
 

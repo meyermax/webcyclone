@@ -29,7 +29,7 @@ pub(crate) mod commands;
 pub mod tree;
 pub(crate) mod write;
 
-pub use choice::{Check, Choice, GroupKey, group_keys};
+pub use choice::{Check, Choice, GroupKey, group_keys, left_out};
 pub use commands::{
     COMMIT, COMMIT_AND_PUSH, EXCLUDE_ALL, INCLUDE_ALL, SHOW_COMMIT_DIFF, TOGGLE_WINDOW, WINDOW,
 };

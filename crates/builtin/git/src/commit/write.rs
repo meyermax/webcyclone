@@ -29,12 +29,11 @@ use std::{collections::BTreeSet, ops::Range};
 
 use webcyclone_plugin_api::texts::Message;
 
-use super::{Change, Kind, Plan, Planned, group_keys};
+use super::{Change, Kind, Plan, Planned, group_keys, left_out};
 use crate::{
     Git,
     diff::{DiffKey, Difference, Side},
     failure::{Failure, Reason},
-    repository::Head,
     run::{Access, GitRun, Output, Target, WriteTurn},
 };
 
@@ -51,6 +50,9 @@ pub(crate) struct Committed {
     pub subject: String,
     /// The real index could not be set to the new HEAD for the committed files: why.
     pub index_not_updated: Option<Failure>,
+    /// The short id of a commit that came between the last check of HEAD and the commit, which is its parent
+    /// then instead of the HEAD the commit was prepared on (review A, finding 8).
+    pub over_another: Option<String>,
 }
 
 /// A chosen file with some of its groups, and which, in the order of its groups as the tab read them.
@@ -110,14 +112,20 @@ impl Git {
         let turn = self.queue.write_turn(&target).await;
         let in_index = location.git_dir.join(TEMPORARY_INDEX);
         let in_index = in_index.to_string_lossy().into_owned();
-        let paths = match plan.operation {
+        let (paths, parent) = match plan.operation {
             Some(_) => {
-                self.commit_in_operation(&turn, &target, plan, &whole)
-                    .await?
+                let paths = self
+                    .commit_in_operation(&turn, &target, plan, &whole)
+                    .await?;
+                (paths, None)
             }
             None => {
-                self.commit_through(&turn, &target, &in_index, plan, &whole, &partly)
-                    .await?
+                // The commit is prepared on this HEAD, and made only on it (review A, finding 8).
+                let parent = self.head_now(&target, "HEAD").await?;
+                let paths = self
+                    .commit_through(&turn, &target, &in_index, plan, &whole, &partly, &parent)
+                    .await?;
+                (paths, Some(parent))
             }
         };
         let head = self
@@ -130,10 +138,27 @@ impl Git {
         let commit = head
             .map(|head| String::from_utf8_lossy(&head.stdout).trim().to_owned())
             .unwrap_or_default();
-        // The real index gets what HEAD has now for the committed files; without the temporary index there is
-        // nothing to set.
+        let over_another = match &parent {
+            Some(parent) => {
+                let now = self.head_now(&target, "HEAD^").await.ok().flatten();
+                match now != *parent {
+                    true => Some(short_id(now.as_deref().unwrap_or("none"))),
+                    false => None,
+                }
+            }
+            None => None,
+        };
+        // The real index gets what HEAD has now for the committed files and for every file the commit changed,
+        // such as one a hook added (review A, finding 12); without the temporary index there is nothing to set.
         let index_not_updated = match (plan.operation, paths.is_empty()) {
-            (None, false) => self.reset_index(&turn, &target, &paths).await.err(),
+            (None, false) => {
+                let mut paths: BTreeSet<String> = paths.into_iter().collect();
+                if let Ok(changed) = self.changed_by_head(&target).await {
+                    paths.extend(changed);
+                }
+                let paths: Vec<String> = paths.into_iter().collect();
+                self.reset_index(&turn, &target, &paths).await.err()
+            }
             _ => None,
         };
         drop(turn);
@@ -141,7 +166,44 @@ impl Git {
             commit,
             subject: subject(&plan.message),
             index_not_updated,
+            over_another,
         })
+    }
+
+    /// The commit `revision` names now (`HEAD`, `HEAD^`); `None` when it names none, as before the first commit.
+    async fn head_now(&self, target: &Target, revision: &str) -> Result<Option<String>, Failure> {
+        let verify = format!("{revision}^{{commit}}");
+        let run = GitRun::new(
+            Access::Read,
+            ["rev-parse", "--verify", "-q", verify.as_str()],
+        );
+        match self.queue.run(target, run).await {
+            Ok(output) => Ok(Some(
+                String::from_utf8_lossy(&output.stdout).trim().to_owned(),
+            )),
+            // `--verify -q` says 1 and nothing when there is no such commit.
+            Err(failure) if failure.code == Some(1) => Ok(None),
+            Err(failure) => Err(failure),
+        }
+    }
+
+    /// The paths the commit of HEAD changed against its first parent, every one of the first commit.
+    async fn changed_by_head(&self, target: &Target) -> Result<Vec<String>, Failure> {
+        let arguments = [
+            "diff-tree",
+            "-r",
+            "-z",
+            "--name-only",
+            "--no-renames",
+            "--no-commit-id",
+            "--root",
+            "HEAD",
+        ];
+        let output = self
+            .queue
+            .run(target, GitRun::new(Access::Read, arguments))
+            .await?;
+        Ok(records(&output.stdout).collect())
     }
 
     /// Saves the open documents of the chosen files, and of the files in a chosen directory of untracked files.
@@ -192,22 +254,25 @@ impl Git {
         }
     }
 
-    /// A chosen file in a conflict is committed only without its markers.
+    /// A chosen file in a conflict is committed only without its markers, by the rule of Continue too
+    /// (`crate::markers`, review A, findings 9 and 17).
     async fn check_resolved(&self, plan: &Plan) -> Result<(), Failure> {
-        let mut unresolved = Vec::new();
-        for planned in &plan.files {
-            let change = &planned.change;
-            if change.kind != Kind::Conflicted {
-                continue;
-            }
-            // A file that is gone or is not text has no markers to look for.
-            let Ok(text) = self.host.documents.read(change.in_project.clone()).await else {
-                continue;
-            };
-            if has_markers(&text) {
-                unresolved.push(change.in_project.clone());
-            }
-        }
+        let conflicted: Vec<&Change> = plan
+            .files
+            .iter()
+            .map(|planned| &planned.change)
+            .filter(|change| change.kind == Kind::Conflicted)
+            .collect();
+        let paths: Vec<String> = conflicted
+            .iter()
+            .map(|change| change.path.clone())
+            .collect();
+        let with_markers = self.with_markers(&paths).await?;
+        let unresolved: Vec<String> = conflicted
+            .iter()
+            .filter(|change| with_markers.contains(&change.path))
+            .map(|change| change.in_project.clone())
+            .collect();
         match unresolved.is_empty() {
             true => Ok(()),
             false => Err(Failure::new(Reason::Unresolved { files: unresolved }, "")),
@@ -232,10 +297,9 @@ impl Git {
                 ))
             })?;
             let difference = Difference::new(sides.old, sides.new);
-            let chosen: Vec<bool> = group_keys(&difference)
-                .iter()
-                .map(|key| !planned.excluded_groups.contains(key))
-                .collect();
+            // A group left out and edited since is still out (review A, finding 7).
+            let out = left_out(&planned.excluded_groups, &group_keys(&difference));
+            let chosen: Vec<bool> = out.into_iter().map(|out| !out).collect();
             if chosen.iter().all(|chosen| *chosen) {
                 whole.push(planned.clone());
             } else if chosen.iter().any(|chosen| *chosen) {
@@ -252,7 +316,9 @@ impl Git {
         Ok((whole, partly))
     }
 
-    /// The commit through the temporary index; the paths it took, for the real index.
+    /// The commit through the temporary index, on `parent`, the commit HEAD named when the turn began (`None`
+    /// before the first commit); the paths it took, for the real index.
+    #[allow(clippy::too_many_arguments)]
     async fn commit_through(
         &self,
         turn: &WriteTurn,
@@ -261,11 +327,8 @@ impl Git {
         plan: &Plan,
         whole: &[Planned],
         partly: &[Partly],
+        parent: &Option<String>,
     ) -> Result<Vec<String>, Failure> {
-        let unborn = matches!(
-            self.snapshot().map(|snapshot| snapshot.head),
-            Some(Head::Unborn { .. })
-        );
         let temporary = |run: GitRun| GitRun {
             environment: vec![
                 ("GIT_INDEX_FILE".into(), in_index.to_owned()),
@@ -276,9 +339,9 @@ impl Git {
         // Another git holds the real index: the commit would be made, and the index not set to it after.
         let free = GitRun::new(Access::Write, ["update-index", "--force-write-index"]);
         self.queue.run_in_turn(turn, target, free).await?;
-        let read_tree = match unborn {
-            true => vec!["read-tree", "--empty"],
-            false => vec!["read-tree", "HEAD"],
+        let read_tree = match parent {
+            None => vec!["read-tree", "--empty"],
+            Some(parent) => vec!["read-tree", parent.as_str()],
         };
         let run = temporary(GitRun::new(Access::Write, read_tree));
         self.queue.run_in_turn(turn, target, run).await?;
@@ -291,8 +354,13 @@ impl Git {
         let run = temporary(GitRun::new(Access::Write, add).with_input(nul_separated(&paths)));
         self.queue.run_in_turn(turn, target, run).await?;
         if !partly.is_empty() {
-            self.put_partly(turn, target, &temporary, partly, unborn)
+            self.put_partly(turn, target, &temporary, partly, parent)
                 .await?;
+        }
+        // A commit made meanwhile, as in a terminal, would be undone by this one, whose files are of `parent`.
+        // `git commit` itself refuses when HEAD moves after it read it.
+        if self.head_now(target, "HEAD").await? != *parent {
+            return Err(Failure::new(Reason::HeadMoved, ""));
         }
         let commit =
             GitRun::new(Access::Write, ["commit", "-F", "-"]).with_input(plan.message.clone());
@@ -309,7 +377,7 @@ impl Git {
         target: &Target,
         temporary: &(dyn Fn(GitRun) -> GitRun + Sync),
         partly: &[Partly],
-        unborn: bool,
+        parent: &Option<String>,
     ) -> Result<(), Failure> {
         let new_paths: Vec<String> = partly
             .iter()
@@ -336,13 +404,13 @@ impl Git {
             })
             .collect();
         // `<mode> <type> <id>\t<path>`.
-        let old: Vec<(String, String)> = match unborn {
-            true => Vec::new(),
-            false => {
+        let old: Vec<(String, String)> = match parent {
+            None => Vec::new(),
+            Some(parent) => {
                 let mut listing = vec![
                     "ls-tree".to_owned(),
                     "-z".into(),
-                    "HEAD".into(),
+                    parent.clone(),
                     "--".into(),
                 ];
                 listing.extend(old_paths.iter().cloned());
@@ -486,6 +554,11 @@ impl Git {
     }
 }
 
+/// The short form of a full id, as `git rev-parse --short` writes it at least.
+fn short_id(id: &str) -> String {
+    id.chars().take(7).collect()
+}
+
 /// The records of an output of `-z`.
 fn records(bytes: &[u8]) -> impl Iterator<Item = String> + '_ {
     bytes
@@ -494,29 +567,9 @@ fn records(bytes: &[u8]) -> impl Iterator<Item = String> + '_ {
         .map(|record| String::from_utf8_lossy(record).into_owned())
 }
 
-/// Whether a text has the markers git leaves in a file with a conflict: lines that begin with `<<<<<<< ` or
-/// `>>>>>>> `, or are `=======`.
-pub(crate) fn has_markers(text: &str) -> bool {
-    text.lines().any(|line| {
-        let line = line.strip_suffix('\r').unwrap_or(line);
-        line.starts_with("<<<<<<< ") || line.starts_with(">>>>>>> ") || line == "======="
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// GIT-7: the markers of a conflict are found at the beginnings of lines only.
-    #[test]
-    fn git7_the_markers_of_a_conflict_are_found() {
-        assert!(has_markers(
-            "a\n<<<<<<< HEAD\nb\n=======\nc\n>>>>>>> topic\n"
-        ));
-        assert!(has_markers("a\r\n=======\r\n"));
-        assert!(!has_markers("a\n b <<<<<<< c\n=========\n"));
-        assert!(!has_markers(""));
-    }
 
     /// GIT-2: the subject of a commit is its first line that is not empty.
     #[test]
