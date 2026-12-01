@@ -283,6 +283,14 @@ impl Processes for MemoryProcesses {
         Ok(())
     }
 
+    fn finish_before_leaving(
+        &self,
+        process: u32,
+        _doing: crate::api::texts::Message,
+    ) -> Result<(), ApiError> {
+        self.process(process).map(|_| ())
+    }
+
     fn resize(&self, process: u32, _size: TerminalSize) -> Result<(), ApiError> {
         Err(self.not_a_terminal(process))
     }

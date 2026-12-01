@@ -744,6 +744,13 @@ pub fn close_project(window: &mut Window, cx: &mut App) {
         cx.spawn(async move |cx| cx.update(|cx| teardown(here, cx)))
             .detach();
     });
+    // What changes the files ends first (review A, docs/decisions/0062).
+    let close = crate::finishing::first(
+        vec![app.clone()],
+        Leaving::CloseProject,
+        window.window_handle(),
+        close,
+    );
     ask_before_leaving(&[app.tabs], Leaving::CloseProject, close, window, cx);
     show_question(window, cx);
 }
@@ -787,6 +794,13 @@ fn quit_all(window: &mut Window, cx: &mut App) {
         let _ = session::quitting(cx);
         quit(cx);
     });
+    // What changes the files ends first (review A, docs/decisions/0062).
+    let quit = crate::finishing::first(
+        projects_in_open_order(cx),
+        Leaving::Quit,
+        window.window_handle(),
+        quit,
+    );
     // Without the documents there is nothing to save.
     if tabs.is_empty() {
         return quit(cx);

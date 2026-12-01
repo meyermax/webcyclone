@@ -78,7 +78,7 @@ pub use notifications::{HIDES_AFTER, HISTORY, NotificationStore, ShownAction, Sh
 pub use paths::{CONFIG_DIR_VARIABLE, Paths, lock_for_writing, write_whole};
 pub use pick_lists::{PickListService, PickRequest, PickRequests, pick_lists};
 pub use point::{ExtensionPoint, TrustLevel};
-pub use processes::SystemProcesses;
+pub use processes::{Finishing, SystemProcesses};
 pub use project::LocalProject;
 pub use project_paths::ProjectPaths;
 pub use registry::{Change, Changes, Contributed, Entry, PluginInfo, PluginStats, Registry};

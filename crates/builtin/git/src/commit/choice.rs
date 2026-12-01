@@ -15,11 +15,33 @@ use super::{Change, Kind};
 use crate::diff::Difference;
 
 /// A group of a difference, by its lines. Two groups with the same lines in a file are told apart by how many
-/// such are before them.
+/// such are before them. Where the group is in HEAD (its old lines, which do not move while the user edits)
+/// says which group took the place of one that is gone, as when the user edits a group he left out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct GroupKey {
     lines: u64,
     nth: u32,
+    /// The lines of the old side, the end not included.
+    old_start: u32,
+    old_end: u32,
+}
+
+impl GroupKey {
+    /// Whether two groups are at the same place of the old side: their old lines overlap or touch. Two groups
+    /// of one difference never do, an unchanged line is between them.
+    fn meets(&self, other: &Self) -> bool {
+        self.old_start <= other.old_end && other.old_start <= self.old_end
+    }
+}
+
+/// Which of the groups of a file, `keys` in their order, are left out when the user left out `excluded`: a
+/// group with a key that was left out, and a group at the place of the old side of one that is gone — the user
+/// edited the lines of a group he left out, and it is still out (review A, finding 7).
+pub fn left_out(excluded: &BTreeSet<GroupKey>, keys: &[GroupKey]) -> Vec<bool> {
+    let gone: Vec<&GroupKey> = excluded.iter().filter(|key| !keys.contains(key)).collect();
+    keys.iter()
+        .map(|key| excluded.contains(key) || gone.iter().any(|old| old.meets(key)))
+        .collect()
 }
 
 /// The keys of the groups of a difference, in their order.
@@ -33,7 +55,13 @@ pub fn group_keys(difference: &Difference) -> Vec<GroupKey> {
         difference.lines(false, group.new.clone()).hash(&mut hasher);
         let lines = hasher.finish();
         let nth = seen.entry(lines).or_default();
-        let key = GroupKey { lines, nth: *nth };
+        let line = |line: usize| u32::try_from(line).unwrap_or(u32::MAX);
+        let key = GroupKey {
+            lines,
+            nth: *nth,
+            old_start: line(group.old.start),
+            old_end: line(group.old.end),
+        };
         *nth += 1;
         key
     });
@@ -114,11 +142,16 @@ impl Choice {
         }
     }
 
-    /// The groups the difference of a file has now: a group that is not there any more is not left out any
-    /// more either.
+    /// The groups the difference of a file has now: a group that took the place of one that was left out is
+    /// left out ([`left_out`]); one that is gone with nothing in its place is forgotten.
     pub fn seen_groups(&mut self, path: &str, keys: &[GroupKey]) {
         if let Some(excluded) = self.excluded_groups.get_mut(path) {
-            excluded.retain(|key| keys.contains(key));
+            let out = left_out(excluded, keys);
+            *excluded = keys
+                .iter()
+                .zip(out)
+                .filter_map(|(key, out)| out.then_some(*key))
+                .collect();
             if excluded.is_empty() {
                 self.excluded_groups.remove(path);
             }
@@ -258,6 +291,38 @@ mod tests {
         let twice = group_keys(&difference("x\ny\nx\n", "z\ny\nz\n"));
         assert_eq!(twice.len(), 2);
         assert_ne!(twice[0], twice[1]);
+    }
+
+    /// GIT-2 (review A, finding 7): a group the user left out and then edited — another insertion, a changed
+    /// line — is still left out, in the window and in the commit; a group elsewhere is not.
+    #[test]
+    fn git2_a_group_left_out_stays_out_when_it_is_edited() {
+        let base = "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n";
+        let before = difference(base, "1\ndebug\n2\n3\n4\n5\n6\n7\nFIX\n9\n10\n");
+        let keys = group_keys(&before);
+        assert_eq!(keys.len(), 2);
+        let mut choice = Choice::default();
+        let file = change("a.txt", Kind::Modified);
+        choice.set_group(&file, &keys, keys[0], false);
+        let edited = difference(
+            base,
+            "1\ndebug(value)\nmore\n2\n3\n4\n5\n6\n7\nFIX\n9\n10\n",
+        );
+        let now = group_keys(&edited);
+        assert_ne!(now[0], keys[0], "the edited group has new lines");
+        let excluded = choice.excluded_groups("a.txt");
+        assert_eq!(
+            left_out(&excluded, &now),
+            [true, false],
+            "the edited debug lines are still out of the commit, the fix is in"
+        );
+        choice.seen_groups("a.txt", &now);
+        assert!(
+            !choice.group_chosen(&file, now[0], false),
+            "out in the window"
+        );
+        assert!(choice.group_chosen(&file, now[1], false));
+        assert_eq!(choice.check(&file, false), Check::Partial);
     }
 
     /// GIT-2: the file follows its groups: all left out — the file is; one put in — the file is partly.

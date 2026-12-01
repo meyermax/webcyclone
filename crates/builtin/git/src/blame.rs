@@ -58,7 +58,7 @@ impl Git {
                 "open a project that is in a Git repository",
             ));
         };
-        let Some(in_repository) = opened.location.in_repository(path, &root) else {
+        let Some(mut in_repository) = opened.location.in_repository(path, &root) else {
             return Err(problem(
                 path,
                 "git.outside",
@@ -69,8 +69,21 @@ impl Git {
         let looking = in_repository.clone();
         let read = self
             .read
-            .run(move |_| in_head(&opened.repository.to_thread_local(), &looking))
+            .run(move |_| {
+                let repository = opened.repository.to_thread_local();
+                // The name of the disk may not be the one git keeps (review A, findings 15 and 18).
+                let name = crate::names::in_index(&repository, &looking);
+                in_head(&repository, &name).map(|found| (found, name))
+            })
             .await;
+        let read = match read {
+            Ok(Ok((found, name))) => {
+                in_repository = name;
+                Ok(Ok(found))
+            }
+            Ok(Err(error)) => Ok(Err(error)),
+            Err(gone) => Err(gone),
+        };
         match read {
             Ok(Ok(InHead::Text)) => {}
             Ok(Ok(InHead::Binary)) => {

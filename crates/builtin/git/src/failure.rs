@@ -85,6 +85,9 @@ pub enum Reason {
     PartialNotPossible { files: Vec<String> },
     /// A document of a chosen file could not be saved before the commit.
     NotSaved,
+    /// HEAD moved while the commit was prepared, as by a commit in a terminal: nothing was committed, so the
+    /// commit does not undo that one (review A, finding 8).
+    HeadMoved,
     /// Anything else: the text says what.
     Other,
 }
@@ -134,6 +137,7 @@ impl Reason {
             Self::Unresolved { .. } => "failures.unresolved",
             Self::PartialNotPossible { .. } => "failures.partial-not-possible",
             Self::NotSaved => "failures.not-saved",
+            Self::HeadMoved => "failures.head-moved",
             Self::Other => "failures.other",
         }
     }
@@ -141,7 +145,7 @@ impl Reason {
 
 /// The keys of [`Reason::key`], for the tests of the resources.
 #[cfg(test)]
-pub(crate) const ALL_KEYS: [&str; 32] = [
+pub(crate) const ALL_KEYS: [&str; 33] = [
     "failures.no-git",
     "failures.too-old",
     "failures.untrusted",
@@ -173,6 +177,7 @@ pub(crate) const ALL_KEYS: [&str; 32] = [
     "failures.unresolved",
     "failures.partial-not-possible",
     "failures.not-saved",
+    "failures.head-moved",
     "failures.other",
 ];
 

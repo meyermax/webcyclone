@@ -39,7 +39,7 @@ pub const EXCLUDE_ALL: &str = "git.exclude-all-from-commit";
 pub const SHOW_COMMIT_DIFF: &str = "git.show-commit-diff";
 
 /// The notifications of a commit: what was made, and what each action says without a repository.
-const NOTIFICATIONS: [(&str, &str, Severity); 9] = [
+const NOTIFICATIONS: [(&str, &str, Severity); 10] = [
     (
         "git.committed",
         "commit.outcomes.committed",
@@ -53,6 +53,11 @@ const NOTIFICATIONS: [(&str, &str, Severity); 9] = [
     (
         "git.commit-index-not-updated",
         "commit.outcomes.index-not-updated",
+        Severity::Warning,
+    ),
+    (
+        "git.commit-over-another",
+        "commit.outcomes.over-another",
         Severity::Warning,
     ),
     (
@@ -227,6 +232,14 @@ impl Git {
                     .with("commit", committed.commit.clone())
                     .with("files", files.collect::<Vec<_>>().join(", "))
                     .with("git", failure.text.trim()),
+            );
+        }
+        if let Some(other) = &committed.over_another {
+            // The commit came after the last check of HEAD and before git read it (review A, finding 8).
+            self.tell(
+                Told::new("git.commit-over-another")
+                    .with("commit", committed.commit.clone())
+                    .with("other", other.clone()),
             );
         }
         let notification = match plan.push {

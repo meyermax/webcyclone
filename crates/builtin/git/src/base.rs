@@ -17,6 +17,9 @@ const BINARY_PROBE: usize = 8000;
 /// the file is not in the repository (untracked or ignored), it is binary, a link or a submodule.
 pub(crate) fn base(opened: &Opened, path: &str) -> Read<Option<FileBase>> {
     let repository = opened.repository.to_thread_local();
+    // The name of the disk may not be the one git keeps (review A, findings 15 and 18).
+    let path = crate::names::in_index(&repository, path);
+    let path = path.as_str();
     let head = match repository.head_commit() {
         Ok(commit) => Some(commit),
         // Before the first commit.

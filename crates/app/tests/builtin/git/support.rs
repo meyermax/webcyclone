@@ -246,6 +246,8 @@ pub struct Running {
     pub vcs: Arc<Recorder>,
     pub told: Arc<Told>,
     pub store: NotificationStore,
+    /// The processes of the plugin: what is waited for before the project closes (review A).
+    pub processes: SystemProcesses,
     _watcher: Option<ProjectWatcher>,
 }
 
@@ -281,6 +283,7 @@ pub fn start(root: &Path, how: Start) -> Running {
         store: store.clone(),
         shown: Mutex::default(),
     });
+    let system_processes = processes.clone();
     let mut services = Host {
         project,
         processes: Arc::new(processes),
@@ -315,6 +318,7 @@ pub fn start(root: &Path, how: Start) -> Running {
         vcs,
         told,
         store,
+        processes: system_processes,
         _watcher: project_watcher,
     }
 }

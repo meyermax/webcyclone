@@ -976,6 +976,14 @@ mod tests {
             Ok(())
         }
 
+        fn finish_before_leaving(
+            &self,
+            _: u32,
+            _: webcyclone_plugin_api::texts::Message,
+        ) -> Result<(), ApiError> {
+            Ok(())
+        }
+
         fn resize(&self, _: u32, _: TerminalSize) -> Result<(), ApiError> {
             Ok(())
         }
@@ -1138,6 +1146,14 @@ mod tests {
 
         fn kill(&self, _: u32) -> Result<(), ApiError> {
             *lock(&self.0) += 1;
+            Ok(())
+        }
+
+        fn finish_before_leaving(
+            &self,
+            _: u32,
+            _: webcyclone_plugin_api::texts::Message,
+        ) -> Result<(), ApiError> {
             Ok(())
         }
 

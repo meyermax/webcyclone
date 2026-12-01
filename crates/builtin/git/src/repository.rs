@@ -80,8 +80,8 @@ pub(crate) fn open(root: &Path, trusted: bool) -> Read<Opened> {
     .map_err(ReadError::of)?;
     let mut repository = repository.to_thread_local();
     // Before they are forgotten: a read of the system `git` replaces each (`run`).
-    let filters = driver_names(&repository, "filter");
-    let differs = driver_names(&repository, "diff");
+    let (filters, unnamed_filters) = driver_names(&repository, "filter");
+    let (differs, unnamed_differs) = driver_names(&repository, "diff");
     let reading = reading(trusted);
     match reading {
         Reading::Everything => {}
@@ -97,6 +97,7 @@ pub(crate) fn open(root: &Path, trusted: bool) -> Read<Opened> {
         location,
         filters,
         differs,
+        unnamed_programs: unnamed_filters || unnamed_differs,
         reading,
     })
 }
@@ -141,18 +142,23 @@ fn no_probe_of_links(repository: &mut gix::Repository) -> Read<()> {
 
 /// The names of the filters (`section` is `filter`) or of the drivers of differences (`diff`) that the
 /// configuration of the repository has, from every source `gix` reads: a read of the system `git` in a project
-/// that is not trusted replaces the programs of each (`run`, docs/decisions/0053).
-fn driver_names(repository: &gix::Repository, section: &str) -> Vec<String> {
+/// that is not trusted replaces the programs of each (`run`, docs/decisions/0053). The second value: a name
+/// that is not Unicode is there, which an argument of `git` cannot name, so its program cannot be replaced
+/// (docs/decisions/0062, finding 2 of the review A).
+fn driver_names(repository: &gix::Repository, section: &str) -> (Vec<String>, bool) {
     let config = repository.config_snapshot();
     let sections = config.plumbing().sections_by_name(section);
+    let mut unnamed = false;
     let names = sections.into_iter().flatten().filter_map(|section| {
         let name = section.header().subsection_name()?;
-        name.to_str().ok().map(str::to_owned)
+        let name = name.to_str().ok().map(str::to_owned);
+        unnamed |= name.is_none();
+        name
     });
     let mut names: Vec<String> = names.collect();
     names.sort();
     names.dedup();
-    names
+    (names, unnamed)
 }
 
 /// The repository, opened for a trust of the project.
@@ -163,6 +169,8 @@ pub struct Opened {
     pub(crate) filters: Vec<String>,
     /// The names of the drivers of differences of the configuration, of every source.
     pub(crate) differs: Vec<String>,
+    /// A filter or a driver of differences has a name that is not Unicode: see [`driver_names`].
+    pub(crate) unnamed_programs: bool,
     pub(crate) reading: Reading,
 }
 
