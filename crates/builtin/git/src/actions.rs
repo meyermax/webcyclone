@@ -470,7 +470,7 @@ impl Git {
 
     /// The repository, once the task has looked for it: an action right after the start waits a little for
     /// it, instead of saying that there is none.
-    async fn repository_now(&self) -> bool {
+    pub(crate) async fn repository_now(&self) -> bool {
         for _ in 0..100 {
             if self.is_idle() {
                 break;
@@ -481,7 +481,7 @@ impl Git {
     }
 
     /// Tells the user something that is not an outcome of an operation, such as that there is no repository.
-    fn say(&self, notification: &'static str) -> Result<(), ApiError> {
+    pub(crate) fn say(&self, notification: &'static str) -> Result<(), ApiError> {
         self.tell(operations::Told {
             notification,
             arguments: Vec::new(),
@@ -679,6 +679,10 @@ impl CommandHandler for Git {
                     "git.no-repository-branches"
                 }
                 _ => {
+                    // The window Commit (step 6 of stage 3, docs/decisions/0058).
+                    if let Some(done) = self.commit_command(&command, args.clone()).await {
+                        return done;
+                    }
                     // The differences (step 5 of stage 3, docs/decisions/0056).
                     if let Some(done) = self.diff_command(&command, args).await {
                         return done;

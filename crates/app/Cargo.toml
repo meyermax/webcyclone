@@ -38,6 +38,12 @@ harness = false
 name = "diff_view"
 required-features = ["builtin-git"]
 
+# The window Commit in a real window: pictures and measures (docs/decisions/0058).
+[[example]]
+name = "commit_view"
+path = "examples/commit_view/main.rs"
+required-features = ["builtin-git"]
+
 # The measures and the pictures of the terminal in a real window (docs/decisions/0055): with the terminal only.
 [[example]]
 name = "terminal"

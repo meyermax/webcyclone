@@ -3,6 +3,8 @@
 
 mod base;
 mod branching;
+mod commit;
+mod commit_view;
 mod diff;
 mod network;
 mod repository;

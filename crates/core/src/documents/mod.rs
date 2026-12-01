@@ -9,5 +9,7 @@ mod store;
 pub mod text_file;
 
 pub use disk::{FileId, Now, ReadFile, Stamp, Unreadable};
-pub use service::{DiskChange, DocumentService, EditorEdits, Editors, busy, changed_meanwhile};
+pub use service::{
+    DiskChange, DocumentService, EditorEdits, Editors, busy, changed_meanwhile, not_saved,
+};
 pub use store::{DocumentStore, OpenDocument, TextSnapshot};

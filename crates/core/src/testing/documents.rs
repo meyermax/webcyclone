@@ -466,6 +466,24 @@ impl Documents for MemoryDocuments {
         }));
         Box::pin(async move { receiver.recv().await.expect("the task ends") })
     }
+
+    /// Writes the open documents of the paths whose texts are not the ones of their files.
+    fn save(&self, paths: Vec<String>) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async move {
+            for path in paths {
+                let path = self.paths.name(&path)?;
+                let modified = {
+                    let state = lock(&self.state);
+                    let open = state.open.get(&path).map(|open| &open.text);
+                    open.is_some_and(|text| state.files.get(&path) != Some(text))
+                };
+                if modified {
+                    self.save(&path);
+                }
+            }
+            Ok(())
+        })
+    }
 }
 
 fn stale(path: &str, message: &str) -> ApiError {

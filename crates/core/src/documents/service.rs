@@ -40,6 +40,12 @@ pub trait Editors: Send + Sync + 'static {
         edits: Vec<EditorEdits>,
         on_disk: Vec<DiskChange>,
     ) -> BoxFuture<'static, Result<(), ApiError>>;
+
+    /// Saves open documents by their names as Save does, formatted first when the user wants it; ends when
+    /// they are written. A document that is not written is [`not_saved`]; the others are written anyway.
+    ///
+    /// The future does not have to be polled for the documents to be saved.
+    fn save(&self, names: Vec<String>) -> BoxFuture<'static, Result<(), ApiError>>;
 }
 
 /// The edits of one open document.
@@ -155,6 +161,11 @@ impl Documents for DocumentService {
         let shared = self.0.clone();
         self.in_task(async move { shared.apply(edits).await })
     }
+
+    fn save(&self, paths: Vec<String>) -> BoxFuture<'_, Result<(), ApiError>> {
+        let shared = self.0.clone();
+        self.in_task(async move { shared.save(paths).await })
+    }
 }
 
 impl Shared {
@@ -221,6 +232,23 @@ impl Shared {
             self.calls.project_event(changes);
         }
         Ok(())
+    }
+
+    /// The names are checked first; only the open documents with changes go to the editors (step 6 of stage 3,
+    /// a commit reads the files with git).
+    async fn save(&self, paths: Vec<String>) -> Result<(), ApiError> {
+        let mut names: Vec<String> = Vec::new();
+        for path in paths {
+            let name = self.paths.name(&path)?;
+            let modified = self.store.get(&name).is_some_and(|open| open.is_modified);
+            if modified && !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        if names.is_empty() {
+            return Ok(());
+        }
+        self.editors.save(names).await
     }
 
     fn on_disk(&self, name: String, edits: Vec<TextEdit>) -> Result<DiskChange, ApiError> {
@@ -314,6 +342,16 @@ pub fn busy(path: &str) -> ApiError {
     )
 }
 
+/// A document that `documents.save` did not write: `why` says what the disk did.
+pub fn not_saved(path: &str, why: &str) -> ApiError {
+    ErrorCode::DocumentsNotSaved.error(
+        place(path),
+        format!("the document is not saved: {why}"),
+        "a file that can be written with the text of its document",
+        "save the document in the editor and see what it says",
+    )
+}
+
 /// The document is not open any more or has another version.
 pub fn changed_meanwhile(path: &str) -> ApiError {
     stale(path, "its text changed while the edits were being made")
@@ -340,6 +378,8 @@ mod tests {
         /// What another program does while the editors are asked.
         meanwhile: Mutex<Option<Box<dyn FnOnce() + Send>>>,
         done: Mutex<Vec<(Vec<EditorEdits>, Vec<DiskChange>)>>,
+        /// The names the editors were asked to save.
+        saved: Mutex<Vec<Vec<String>>>,
     }
 
     impl Editors for FakeEditors {
@@ -365,6 +405,19 @@ mod tests {
                 self.store.put(changed);
             }
             lock(&self.done).push((edits, on_disk));
+            Box::pin(std::future::ready(Ok(())))
+        }
+
+        fn save(&self, names: Vec<String>) -> BoxFuture<'static, Result<(), ApiError>> {
+            lock(&self.saved).push(names.clone());
+            if let Some(refusal) = lock(&self.refusal).take() {
+                return Box::pin(std::future::ready(Err(refusal)));
+            }
+            for name in names {
+                let mut saved = self.store.get(&name).unwrap();
+                saved.is_modified = false;
+                self.store.put(saved);
+            }
             Box::pin(std::future::ready(Ok(())))
         }
     }
@@ -637,5 +690,41 @@ mod tests {
         assert_eq!(text.unwrap().version, 3);
         assert_eq!(fixture.service.text("b.ts".into()), None);
         assert_eq!(fixture.service.open_documents().len(), 1);
+    }
+
+    /// GIT-2 (step 6 of stage 3): `save` asks the editors for the open documents with changes only, each once,
+    /// by the name of the project, and says what they could not write.
+    #[test]
+    fn git2_save_writes_the_open_documents_with_changes_only() {
+        let runtime = ManualRuntime::new();
+        let fixture = Fixture::new(runtime.clone());
+        let modified = |path: &str, version: u32| OpenDocument {
+            is_modified: true,
+            ..open(path, version, "text")
+        };
+        fixture.store.put(modified("a.ts", 3));
+        fixture.store.put(open("b.ts", 4, "saved"));
+        fixture.store.put(modified("c.ts", 5));
+        let absolute = fixture.dir.path().join("a.ts");
+        let absolute = absolute.to_string_lossy();
+        let paths = [absolute.as_ref(), "a.ts", "b.ts", "d.ts"];
+        let mut saving = fixture.service.save(paths.map(str::to_owned).to_vec());
+        assert_eq!(runtime.result(&mut saving).unwrap(), Ok(()));
+        assert_eq!(*lock(&fixture.editors.saved), [vec!["a.ts".to_owned()]]);
+        assert!(!fixture.store.get("a.ts").unwrap().is_modified);
+        assert!(fixture.store.get("c.ts").unwrap().is_modified, "not asked");
+        // Nothing to save: the editors are not asked.
+        let mut saving = fixture.service.save(vec!["a.ts".into(), "b.ts".into()]);
+        assert_eq!(runtime.result(&mut saving).unwrap(), Ok(()));
+        assert_eq!(lock(&fixture.editors.saved).len(), 1);
+        // What the editors could not write is the answer.
+        *lock(&fixture.editors.refusal) = Some(not_saved("c.ts", "the disk refused it"));
+        let mut saving = fixture.service.save(vec!["c.ts".into()]);
+        let error = runtime.result(&mut saving).unwrap().unwrap_err();
+        assert_eq!(error.code, "documents.not-saved");
+        let mut saving = fixture.service.save(vec!["../outside.ts".into()]);
+        runtime.run();
+        let error = runtime.result(&mut saving).unwrap().unwrap_err();
+        assert_eq!(error.code, "project.outside-root");
     }
 }

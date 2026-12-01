@@ -60,6 +60,10 @@ impl Editors for NoEditors {
     ) -> BoxFuture<'static, Result<(), ApiError>> {
         unreachable!("the search edits nothing")
     }
+
+    fn save(&self, _: Vec<String>) -> BoxFuture<'static, Result<(), ApiError>> {
+        unreachable!("the search saves nothing")
+    }
 }
 
 /// The plugin asks for nothing else.

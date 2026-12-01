@@ -73,6 +73,8 @@ pub enum Operation {
     /// Update Project: a merge or a rebase of the upstream, as the configuration of the user says.
     Pull,
     Push,
+    /// A commit of the window Commit (step 6, `crate::commit`): what it takes, as it was asked for.
+    Commit(Box<crate::commit::Plan>),
 }
 
 impl Operation {
@@ -93,6 +95,7 @@ impl Operation {
             Self::Fetch => Message::new("progress.fetch"),
             Self::Pull => Message::new("progress.pull"),
             Self::Push => Message::new("progress.push"),
+            Self::Commit(_) => Message::new("progress.commit"),
         }
     }
 
@@ -250,14 +253,14 @@ pub(crate) struct Told {
 }
 
 impl Told {
-    fn new(notification: &'static str) -> Self {
+    pub(crate) fn new(notification: &'static str) -> Self {
         Self {
             notification,
             arguments: Vec::new(),
         }
     }
 
-    fn with(mut self, name: &str, value: impl Into<String>) -> Self {
+    pub(crate) fn with(mut self, name: &str, value: impl Into<String>) -> Self {
         self.arguments.push(MessageArgument {
             name: name.into(),
             value: value.into(),
@@ -357,6 +360,10 @@ impl Git {
     }
 
     async fn operate(&self, operation: &Operation) -> Option<Told> {
+        // The window says why a commit did not happen (step 6).
+        if let Operation::Commit(plan) = operation {
+            return self.commit_operation(plan).await;
+        }
         // SEC-2: before anything else, as the queue would say it at the first run.
         if !self.host.project.is_trusted() {
             return Some(self.failed(&Failure::untrusted(), operation));
@@ -424,6 +431,7 @@ impl Git {
             Operation::Fetch => self.fetch(operation).await,
             Operation::Pull => self.pull(operation, before.as_ref()).await,
             Operation::Push => self.push(operation, current).await,
+            Operation::Commit(plan) => self.commit_operation(plan).await,
         }
     }
 
@@ -679,6 +687,12 @@ pub(crate) fn failure_notification(reason: &Reason) -> &'static str {
         | Reason::NothingToCommit
         | Reason::EmptyMessage
         | Reason::Other => "git.failed.other",
+        // The refusals of a commit are shown in the window Commit (step 6).
+        Reason::NoIdentity
+        | Reason::NothingChosen
+        | Reason::Unresolved { .. }
+        | Reason::PartialNotPossible { .. }
+        | Reason::NotSaved => "git.failed.other",
     }
 }
 

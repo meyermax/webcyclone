@@ -33,6 +33,23 @@ fn git2_the_refusals_of_a_commit_are_told_apart() {
         ),
         Reason::EmptyMessage
     );
+    // Who makes the commit: git with `user.useConfigOnly`, or without an account to make it up from.
+    let unknown = "Author identity unknown\n\n*** Please tell me who you are.\n\nRun\n\n  \
+        git config --global user.email \"you@example.com\"\n\n\
+        fatal: no email was given and auto-detection is disabled\n";
+    assert_eq!(
+        reason_of("commit -F -", 128, "", unknown),
+        Reason::NoIdentity
+    );
+    assert_eq!(
+        reason_of(
+            "commit -F -",
+            128,
+            "",
+            "fatal: empty ident name (for <t@e.org>) not allowed\n"
+        ),
+        Reason::NoIdentity
+    );
     let hook = failure("commit -F -", 1, "", "lint: 2 errors in a.txt\n");
     assert_eq!(hook.reason, Reason::HookRejected);
     assert_eq!(
@@ -382,6 +399,15 @@ fn qa4_every_reason_has_a_text_with_its_data() {
         Reason::Cancelled,
         Reason::CannotStart,
         Reason::TooMuchOutput,
+        Reason::NoIdentity,
+        Reason::NothingChosen,
+        Reason::Unresolved {
+            files: vec!["a".into()],
+        },
+        Reason::PartialNotPossible {
+            files: vec!["a".into()],
+        },
+        Reason::NotSaved,
         Reason::Other,
     ];
     let keys: Vec<&str> = reasons.iter().map(Reason::key).collect();

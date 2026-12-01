@@ -7,6 +7,8 @@ mod benchmark;
 #[cfg(feature = "builtin-git")]
 mod branches;
 #[cfg(feature = "builtin-git")]
+mod commit;
+#[cfg(feature = "builtin-git")]
 mod diff;
 mod documents;
 mod double_tap;

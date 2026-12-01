@@ -10,7 +10,9 @@
 //! - [`run`]: the queue of the runs of the system `git`, with [`progress`] and [`failure`];
 //! - [`program`]: which `git`, and whether it is new enough;
 //! - [`diff`]: the difference of a file (GIT-3, step 5): its sides, its groups, its patch, its commands, and
-//!   [`views`], the tab that shows it (the only module with GPUI, docs/decisions/0052, 0056).
+//!   [`views`], the tab that shows it (the only module with GPUI, docs/decisions/0052, 0056);
+//! - [`commit`]: the window Commit (GIT-2, step 6): the changes to choose, the message, the commit through a
+//!   temporary index (docs/decisions/0058).
 //!
 //! The plugin tells the core the statuses and the bases (`vcs`) and watches the directory of git through it.
 //! A task (`git.refresh`) finds the repository, reads its state and the statuses when the directory of git,
@@ -55,6 +57,7 @@ use webcyclone_view_api::{MainThreadCommands, NativeViews};
 mod actions;
 mod base;
 pub mod branches;
+pub mod commit;
 pub mod diff;
 pub mod failure;
 mod operations;
@@ -131,6 +134,7 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
         state: Mutex::new(State::default()),
         branching: actions::Branching::default(),
         changes: diff::Changes::new(),
+        commit: commit::Commit::new(),
         diff_lines: Mutex::default(),
         split: AtomicBool::new(true),
         main_thread,
@@ -206,6 +210,8 @@ fn contributions() -> Vec<Contribution> {
     contributions.extend(actions::contributions());
     // The differences (step 5 of stage 3, docs/decisions/0056).
     contributions.extend(diff::commands::contributions());
+    // The window Commit (step 6 of stage 3, docs/decisions/0058).
+    contributions.extend(commit::commands::contributions());
     contributions
 }
 
@@ -222,6 +228,8 @@ pub struct Git {
     branching: actions::Branching,
     /// What tells the open differences that a side of theirs changed (step 5).
     changes: Arc<diff::Changes>,
+    /// The window Commit: the changes, what is chosen, the message (step 6).
+    commit: Arc<commit::Commit>,
     /// The lines that `git.show-diff` asked the tabs to show, by their keys.
     diff_lines: Mutex<HashMap<String, usize>>,
     /// The differences are side by side, else in one column: what the last switch chose.
@@ -376,6 +384,11 @@ impl Git {
         self.state().status_took
     }
 
+    /// The state of the window Commit (step 6): for its view and the tests.
+    pub fn commit(&self) -> &Arc<commit::Commit> {
+        &self.commit
+    }
+
     /// Whether an operation of the user runs or waits (step 7): for the tests.
     pub fn is_operating(&self) -> bool {
         self.branching.operations.is_busy()
@@ -483,6 +496,7 @@ impl Git {
         if had_statuses {
             self.set_statuses(Vec::new());
         }
+        self.commit.no_repository();
         if had_repository {
             self.bases_changed();
         }
@@ -504,6 +518,7 @@ impl Git {
                 return self.state().last_error = Some("reading the state panicked".into());
             }
         };
+        self.commit.set_operation(snapshot.operation);
         let commit_changed = {
             let mut state = self.state();
             let before = state.snapshot.replace(snapshot.clone());
@@ -540,7 +555,7 @@ impl Git {
             match read {
                 Ok(Ok(Some(statuses))) => {
                     state.stopped_in_a_row = 0;
-                    state.has_statuses = !statuses.is_empty();
+                    state.has_statuses = !statuses.files.is_empty();
                     statuses
                 }
                 // Stopped by a newer one, which comes in the next round.
@@ -556,7 +571,9 @@ impl Git {
                 }
             }
         };
-        self.set_statuses(statuses);
+        self.set_statuses(statuses.files);
+        // The same walk for the window Commit (step 6).
+        self.commit.set_changes(statuses.changes);
     }
 
     /// Tells the user once that there is no `git` to write with, or that it is too old; reading goes on with

@@ -158,6 +158,12 @@ pub trait DiffSource: Send + Sync + 'static {
     fn split(&self) -> bool;
 
     fn set_split(&self, split: bool);
+
+    /// What is chosen for the next commit (step 6): a tab of [`DiffKey::for_commit`] shows a flag for each group
+    /// and changes it there. `None`: a source without commits, such as the one of a test of step 5.
+    fn commit(&self) -> Option<Arc<crate::commit::Commit>> {
+        None
+    }
 }
 
 /// The source of the differences of the plugin: its repository and the documents of the core. For the next

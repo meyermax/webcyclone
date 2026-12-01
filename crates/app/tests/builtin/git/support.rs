@@ -23,13 +23,14 @@ use webcyclone_core::{
     Calls, Limits, LocalProject, NotConnected, NotificationStore, ProjectTrust, ProjectWatcher,
     Registry, Runtime, SystemProcesses, TrustLevel, VcsWatcher,
     api::{
-        Host,
+        BoxFuture, Host,
         errors::ApiError,
         notifications::Notifications,
         texts::MessageArgument,
         vcs::{FileBase, FileState, FileStatus, Vcs},
         vcs_handler::VcsHandler,
     },
+    documents::{DiskChange, DocumentService, DocumentStore, EditorEdits, Editors},
     testing::{Pool, TestHost, wait},
 };
 
@@ -135,6 +136,23 @@ pub fn executable(path: &Path, text: &str) {
     fs::set_permissions(path, permissions).unwrap();
 }
 
+/// No document is open: the service of the documents reads the disk.
+struct NoEditors;
+
+impl Editors for NoEditors {
+    fn edit(
+        &self,
+        _: Vec<EditorEdits>,
+        _: Vec<DiskChange>,
+    ) -> BoxFuture<'static, Result<(), ApiError>> {
+        unreachable!("no document is open")
+    }
+
+    fn save(&self, _: Vec<String>) -> BoxFuture<'static, Result<(), ApiError>> {
+        unreachable!("no document is open")
+    }
+}
+
 /// What the plugin told the service `vcs`.
 pub struct Recorder {
     watcher: VcsWatcher,
@@ -202,6 +220,9 @@ pub struct Start {
     pub git_path: Option<String>,
     /// Whether the core has the statuses and the bases (step 4).
     pub connected: bool,
+    /// The documents of the core read the disk, as in the application, instead of a memory of the test: the
+    /// commits of step 6 read the files with git and the differences with the documents.
+    pub disk_documents: bool,
 }
 
 impl Default for Start {
@@ -212,6 +233,7 @@ impl Default for Start {
             limits: Limits::default(),
             git_path: None,
             connected: true,
+            disk_documents: false,
         }
     }
 }
@@ -259,13 +281,23 @@ pub fn start(root: &Path, how: Start) -> Running {
         store: store.clone(),
         shown: Mutex::default(),
     });
-    let services = Host {
+    let mut services = Host {
         project,
         processes: Arc::new(processes),
         vcs: vcs.clone(),
         notifications: told.clone(),
         ..host.host()
     };
+    if how.disk_documents {
+        let documents = DocumentService::new(
+            DocumentStore::new(),
+            paths.clone(),
+            calls.clone(),
+            runtime.clone(),
+            Arc::new(NoEditors),
+        );
+        services.documents = Arc::new(documents);
+    }
     let (plugin, git) = webcyclone_builtin_git::with_handle(services);
     host.registry.register(plugin, TrustLevel::BuiltIn).unwrap();
     if let Some(path) = how.git_path {

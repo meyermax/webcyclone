@@ -382,6 +382,16 @@ pub mod documents {
             &self,
             edits: Vec<DocumentEdits>,
         ) -> crate::BoxFuture<'_, Result<(), super::errors::ApiError>>;
+        /// Saves the open documents of these files that have changes that are not saved, as Save does: formatted
+        /// first when the user wants it. Returns when they are written, so that a program that reads the files
+        /// next, such as git for a commit, reads what the user sees. A file that is not open or has nothing to save
+        /// is nothing to do. A document that is not written — the file changed on the disk meanwhile, the system
+        /// refused the write — is `documents.not-saved` with its path; the others are written anyway. It goes on
+        /// when the call is dropped. Added in 0.3.0 by step 6 of stage 3 (the window Commit).
+        fn save(
+            &self,
+            paths: Vec<String>,
+        ) -> crate::BoxFuture<'_, Result<(), super::errors::ApiError>>;
     }
 }
 
