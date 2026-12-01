@@ -70,6 +70,17 @@ pub mod background {
         /// ends, however many times it was started meanwhile.
         fn start(&self, task: String) -> Result<(), super::errors::ApiError>;
         fn sleep(&self, milliseconds: u32) -> crate::BoxFuture<'_, ()>;
+        /// The running task `task` of the plugin changes the files of the user now, as `doing` says (`some`), or no
+        /// longer (`none`): a work of several processes and the reads between them, such as a commit that sets the
+        /// index after `git commit`, which must not be cut between two of them. Before its project closes and before
+        /// the application quits by its command, the core waits until the task takes it back or ends, 30 s at most,
+        /// in the same dialog as for `processes.finish-before-leaving`, which waits for one process; the user may
+        /// stop waiting. A task that does not run: nothing; an unknown task: `background.unknown`.
+        fn finish_before_leaving(
+            &self,
+            task: String,
+            doing: Option<super::texts::Message>,
+        ) -> Result<(), super::errors::ApiError>;
     }
 }
 

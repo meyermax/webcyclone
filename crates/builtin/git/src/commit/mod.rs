@@ -14,7 +14,7 @@
 //! - `commands`: the contributions and the commands.
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     future::Future,
     pin::Pin,
     sync::{
@@ -29,7 +29,7 @@ pub(crate) mod commands;
 pub mod tree;
 pub(crate) mod write;
 
-pub use choice::{Check, Choice, GroupKey, group_keys, left_out};
+pub use choice::{Check, Choice, GroupKey, Resolved, after_commit, group_keys, resolve};
 pub use commands::{
     COMMIT, COMMIT_AND_PUSH, EXCLUDE_ALL, INCLUDE_ALL, SHOW_COMMIT_DIFF, TOGGLE_WINDOW, WINDOW,
 };
@@ -96,6 +96,9 @@ pub struct Plan {
 pub struct Planned {
     pub change: Change,
     pub excluded_groups: BTreeSet<GroupKey>,
+    /// The groups of the file as the window knew them, and what each is in the commit: the commit reads the
+    /// difference again and resolves its groups by them (`choice::resolve`).
+    pub before: Vec<(GroupKey, Resolved)>,
 }
 
 /// What the window says next to its buttons.
@@ -360,10 +363,24 @@ impl Commit {
                     true => BTreeSet::new(),
                     false => state.choice.excluded_groups(&change.in_project),
                 },
+                before: match locked {
+                    true => Vec::new(),
+                    false => state.choice.before(&change.in_project),
+                },
             })
             .collect();
         if files.is_empty() {
             return Err(Failure::new(Reason::NothingChosen, ""));
+        }
+        // The window does not decide for the user where a left-out group and a chosen one became one (review C,
+        // finding 9): the commit waits until he chose its groups again.
+        let undecided: Vec<String> = files
+            .iter()
+            .map(|planned| planned.change.in_project.clone())
+            .filter(|path| !state.choice.undecided_groups(path).is_empty())
+            .collect();
+        if !undecided.is_empty() {
+            return Err(Failure::new(Reason::GroupsChanged { files: undecided }, ""));
         }
         let plan = Plan {
             message,
@@ -392,7 +409,13 @@ impl Commit {
 
     /// The commit happened: the message is cleared if the user did not change it meanwhile, and the choice of
     /// the committed files is forgotten.
-    pub fn committed(&self, plan: &Plan, commit: String, subject: String) {
+    pub fn committed(
+        &self,
+        plan: &Plan,
+        commit: String,
+        subject: String,
+        left: &BTreeMap<String, Vec<GroupKey>>,
+    ) {
         let mut state = self.lock();
         if state.message == plan.message {
             state.message.clear();
@@ -403,7 +426,7 @@ impl Commit {
             .iter()
             .map(|planned| planned.change.in_project.clone())
             .collect();
-        state.choice.committed(&paths);
+        state.choice.committed(&paths, left);
         state.said = Some(Said::Committed { commit, subject });
         self.changed(state);
     }
@@ -512,7 +535,7 @@ mod tests {
         let plan = commit.plan(false).unwrap();
         assert_eq!(plan.files.len(), 3);
         // The message is cleared after the commit, unless the user typed another one meanwhile.
-        commit.committed(&plan, "1234567".into(), "Fix".into());
+        commit.committed(&plan, "1234567".into(), "Fix".into(), &BTreeMap::new());
         assert_eq!(commit.lock().message, "");
         assert_eq!(commit.lock().message_version, 1);
     }

@@ -11,7 +11,10 @@ use webcyclone_plugin_api::{
     manifest::Contribution,
 };
 
-use crate::{actions, commit::commands as commit, diff::commands as diff, log::commands as log};
+use crate::{
+    actions, commit::commands as commit, confirm, conflicts, diff::commands as diff,
+    log::commands as log, stash,
+};
 
 /// Show Diff where no editor, tab of a view or window of git is in focus: in the editor Cmd+D duplicates the
 /// line, and in the window Commit the same keys show the difference of the selected change, as the data
@@ -22,8 +25,39 @@ const SHOW_DIFF_WHERE: &str =
 /// The window Commit, where Cmd+D shows the difference of its selected change.
 const IN_THE_COMMIT_WINDOW: &str = "tool-window == git.commit-window && !editor";
 
-/// Not in the terminal, where the same keys open a tab (`terminal.new` of the data).
-const NOT_IN_THE_TERMINAL: &str = "!terminal";
+/// Never while the focus is in the terminal (review C of stage 3, finding 3, docs/decisions/0064): there the keys
+/// with Cmd mean what they mean in the terminals of the system — Cmd+K clears the screen, Cmd+T opens a tab,
+/// Cmd+D splits — and a keystroke meant for the terminal must not commit, push or switch a branch. Every
+/// binding of the plugin gets it; the test of the keymap of the application checks the actions of [`WRITES`]
+/// against the context of the terminal for the bindings of every plugin and of the user's defaults.
+pub const NOT_IN_THE_TERMINAL: &str = "!terminal";
+
+/// The actions of the plugin that write to the repository, to the files of the project or to the network: one
+/// list, which the test of the keymap reads (`ui1_run1_no_binding_writes_from_the_terminal`).
+pub const WRITES: [&str; 22] = [
+    commit::COMMIT,
+    commit::COMMIT_AND_PUSH,
+    actions::PUSH,
+    actions::PULL,
+    actions::FETCH,
+    actions::NEW_BRANCH,
+    actions::CREATE_BRANCH,
+    actions::CHECKOUT,
+    actions::DELETE_BRANCH,
+    actions::MERGE,
+    actions::REBASE,
+    stash::STASH,
+    stash::UNSTASH,
+    stash::CREATE,
+    stash::APPLY,
+    stash::POP,
+    stash::DROP_CONFIRMED,
+    conflicts::CONTINUE,
+    conflicts::ABORT,
+    confirm::ABORT_CONFIRMED,
+    confirm::STOP_CONFIRMED,
+    diff::REVERT_DIFFERENCE,
+];
 
 /// A difference, where the keys of Next Change go to its next group; in the editor they are the ones of the core,
 /// in a tool window on Windows and Linux they change its size.
@@ -81,14 +115,8 @@ pub(crate) const KEYS: [Keys; 12] = [
         &["ctrl-shift-k"],
         None,
     ),
-    // Update Project.
-    keys(
-        actions::PULL,
-        "vcs.update",
-        &["cmd-t"],
-        &["ctrl-t"],
-        Some(NOT_IN_THE_TERMINAL),
-    ),
+    // Update Project; in the terminal the same keys open a tab (`terminal.new` of the data).
+    keys(actions::PULL, "vcs.update", &["cmd-t"], &["ctrl-t"], None),
     // The data has none on macOS.
     keys(
         actions::SHOW_BRANCHES,
@@ -137,11 +165,19 @@ pub(crate) const KEYS: [Keys; 12] = [
     ),
 ];
 
+/// The condition of a binding of the plugin: its own, and never in the terminal ([`NOT_IN_THE_TERMINAL`]).
+fn condition(own: Option<&str>) -> String {
+    match own {
+        Some(own) => format!("({own}) && {NOT_IN_THE_TERMINAL}"),
+        None => NOT_IN_THE_TERMINAL.to_owned(),
+    }
+}
+
 /// The key bindings of [`KEYS`]: the one that comes later has the higher priority.
 pub(crate) fn contributions() -> Vec<Contribution> {
     let mut contributions = Vec::new();
     for entry in KEYS {
-        let (command, context) = (entry.command, entry.condition);
+        let (command, context) = (entry.command, condition(entry.condition));
         let platforms = [
             (entry.macos, vec![Platform::Macos]),
             (
@@ -156,7 +192,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
                         command: command.into(),
                         keys: (*keys).into(),
                         platforms: platforms.clone(),
-                        context: context.map(Into::into),
+                        context: Some(context.clone()),
                     }
                     .into(),
                 );

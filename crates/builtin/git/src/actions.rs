@@ -169,7 +169,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
 }
 
 /// The notifications of the operations: what was done, why not, and what the action needs.
-const NOTIFICATIONS: [(&str, &str, Severity); 47] = [
+const NOTIFICATIONS: [(&str, &str, Severity); 50] = [
     ("git.pushed", "outcomes.pushed", Severity::Information),
     (
         "git.pushed-new",
@@ -243,6 +243,21 @@ const NOTIFICATIONS: [(&str, &str, Severity); 47] = [
         Severity::Warning,
     ),
     ("git.no-upstream", "outcomes.no-upstream", Severity::Warning),
+    (
+        "git.not-pushed-yet",
+        "outcomes.not-pushed-yet",
+        Severity::Warning,
+    ),
+    (
+        "git.index-repaired",
+        "outcomes.index-repaired",
+        Severity::Warning,
+    ),
+    (
+        "git.index-not-checked",
+        "outcomes.index-not-checked",
+        Severity::Warning,
+    ),
     ("git.no-remote", "outcomes.no-remote", Severity::Warning),
     ("git.detached", "outcomes.detached", Severity::Warning),
     ("git.failed.no-git", "failed.no-git", Severity::Error),

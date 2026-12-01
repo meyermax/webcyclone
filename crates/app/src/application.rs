@@ -564,7 +564,8 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
     // The views that the built-in plugins draw themselves live and go with the window (docs/decisions/0052).
     window.update(cx, |_, window, cx| {
         let (views, requests) = (with_views.views, native_view_requests);
-        webcyclone_ui::native_views::connect(&main_window, views, requests, window, cx);
+        let messages = messages.clone();
+        webcyclone_ui::native_views::connect(&main_window, views, requests, messages, window, cx);
     })?;
     window.update(cx, |_, window, cx| {
         let services = webcyclone_ui::pick_lists::PickServices {

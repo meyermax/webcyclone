@@ -12,6 +12,7 @@ next_tab = "Next Terminal Tab"
 previous_tab = "Previous Terminal Tab"
 copy = "Copy from the Terminal"
 paste = "Paste into the Terminal"
+clear = "Clear the Terminal"
 
 [window]
 tabs = "Terminal tabs"

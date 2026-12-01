@@ -160,6 +160,10 @@ pub struct PushTarget {
     pub set_upstream: bool,
     /// What the user reads: `origin/feature`.
     pub shown: String,
+    /// The application does not name the target: `git push` without a remote and a refspec goes where the
+    /// configuration of the user says, or refuses in its own words (review C of stage 3, findings 8 and 10). Then
+    /// the target is read from what it says it pushed.
+    pub as_configured: bool,
 }
 
 /// Where `git push` of the current branch, `branch` (short), would go with the configuration of the user, and
@@ -175,7 +179,10 @@ pub struct PushTarget {
 ///   an upstream gets the one it is pushed to;
 /// - `nothing`: `git push` pushes nothing without a branch named, and neither does the application.
 ///
-/// The refspecs `remote.<name>.push` are not read: the branch goes as `push.default` says.
+/// Where the rule above would make up a target, `git push` itself decides ([`PushTarget::as_configured`]): the
+/// remote has refspecs of its own (`remote.<name>.push`, such as `HEAD:refs/for/main` of a review server),
+/// `push.default` is `nothing`, or `upstream` with the upstream on another remote than the one pushed to (a
+/// triangle, which `git push` refuses).
 pub(crate) fn push_target(repository: &gix::Repository, branch: &str) -> Read<Option<PushTarget>> {
     use gix::remote::Direction;
 
@@ -211,6 +218,20 @@ pub(crate) fn push_target(repository: &gix::Repository, branch: &str) -> Read<Op
     let Some(remote) = push_remote else {
         return Ok(None);
     };
+    let as_git_push = |remote: &str| PushTarget {
+        remote: remote.to_owned(),
+        branch: String::new(),
+        set_upstream: false,
+        shown: remote.to_owned(),
+        as_configured: true,
+    };
+    let has_refspecs = repository
+        .find_remote(remote.as_str())
+        .ok()
+        .is_some_and(|found| !found.refspecs(Direction::Push).is_empty());
+    if has_refspecs {
+        return Ok(Some(as_git_push(&remote)));
+    }
     let mode = repository
         .config_snapshot()
         .string("push.default")
@@ -224,11 +245,9 @@ pub(crate) fn push_target(repository: &gix::Repository, branch: &str) -> Read<Op
     };
     let has_upstream = fetch_remote.is_some() && upstream.is_some();
     let (target, set_upstream) = match (mode.as_str(), upstream_here) {
-        ("nothing", _) => {
-            return Err(ReadError(
-                "push.default is nothing: git pushes nothing without the name of a branch".into(),
-            ));
-        }
+        // `git push` refuses: without a branch named, and to a remote that is not the one of the upstream.
+        ("nothing", _) => return Ok(Some(as_git_push(&remote))),
+        ("upstream" | "tracking", None) if has_upstream => return Ok(Some(as_git_push(&remote))),
         ("upstream" | "tracking", Some(upstream)) => (upstream, false),
         ("simple", Some(upstream)) if upstream == own => (own, false),
         // `git push` would refuse: an upstream of another name.
@@ -241,6 +260,7 @@ pub(crate) fn push_target(repository: &gix::Repository, branch: &str) -> Read<Op
         remote,
         branch: target,
         set_upstream,
+        as_configured: false,
     }))
 }
 
