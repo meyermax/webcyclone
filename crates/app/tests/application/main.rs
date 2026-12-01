@@ -1,6 +1,8 @@
 //! The application put together: startup, the seams between its parts, Find Action, the acceptance
 //! scenario of stage 1.
 
+#[cfg(all(feature = "builtin-git", feature = "builtin-search"))]
+mod acceptance_3;
 mod after_quit;
 mod benchmark;
 // Needs the crate of the built-in plugin git: not in a build without it (AR-1).

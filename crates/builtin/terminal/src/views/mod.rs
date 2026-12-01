@@ -1073,6 +1073,15 @@ impl TerminalWindow {
         self.hover(link, cx);
     }
 
+    /// For the tests and the pictures: the point of the window in the middle of a cell of the screen (line and
+    /// column), as it was drawn last, for the events of the mouse there.
+    pub fn point_of_cell(&self, line: usize, column: usize) -> gpui_kit::Point<Pixels> {
+        gpui_kit::point(
+            self.origin.x + self.cell.0 * (column as f32 + 0.5),
+            self.origin.y + self.cell.1 * (line as f32 + 0.5),
+        )
+    }
+
     /// The cells of the link that is underlined now: line, first column, column after the last.
     pub fn underlined(&self) -> Option<&[(usize, usize, usize)]> {
         self.active_tab()?.hovered.as_deref()

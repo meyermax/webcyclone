@@ -152,6 +152,9 @@ fn git3_show_diff_compares_the_document_with_head(cx: &mut TestAppContext) {
     let view = view(&running).unwrap();
     let title = running.update(|_, cx| view.read(cx).title(cx));
     assert_eq!(title, "main.ts: HEAD vs Working Tree");
+    // One change, none of them the current one (found by the acceptance of stage 3: it said "1 changes").
+    let position = running.update(|_, cx| view.read(cx).position());
+    assert_eq!(position, "1 change");
 
     // Typing in the editor: the tab reads the document again.
     running.open_file(FILE);

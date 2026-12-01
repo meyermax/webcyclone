@@ -590,15 +590,22 @@ impl Git {
             let began = std::time::Instant::now();
             (status::statuses(&opened, stop), began.elapsed())
         });
-        self.state().status_stop = Some(pending.stop_flag());
+        let stop = pending.stop_flag();
+        self.state().status_stop = Some(stop.clone());
         let read = pending.await;
         let statuses = {
             let mut state = self.state();
             state.status_stop = None;
-            let read = read.map(|(read, took)| {
-                state.status_took = Some(took);
-                read
-            });
+            let read = match read {
+                // Stopped before it began on its thread, the job gives no result at all: a stopped status too, not
+                // one that panicked, and no time of a status (found by the acceptance of stage 3: it was told as a
+                // panic and not counted as stopped).
+                Err(worker::Gone) if stop.load(Ordering::SeqCst) => Ok(Ok(None)),
+                read => read.map(|(read, took)| {
+                    state.status_took = Some(took);
+                    read
+                }),
+            };
             match read {
                 Ok(Ok(Some(statuses))) => {
                     state.stopped_in_a_row = 0;

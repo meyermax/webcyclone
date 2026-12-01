@@ -10,7 +10,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use gpui_kit::{TestAppContext, test::TestWindowExt as _};
+use gpui_kit::{
+    InputEvent as _, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    TestAppContext, test::TestWindowExt as _,
+};
 use webcyclone_app::{RegisteredViews, Startup, register_builtin_views};
 use webcyclone_builtin_npm::{STOP, TOGGLE, WINDOW};
 use webcyclone_core::{
@@ -35,6 +38,7 @@ printf 'cwd=%s\\n' \"$(pwd -P)\"
 for word in \"$@\"; do printf 'word=[%s]\\n' \"$word\"; done
 case \"$2\" in
   sleep) printf 'sleeping\\n'; exec sleep 30;;
+  check) printf 'src/линия.ts:2:5 - error TS2322: the type is wrong\\n'; exec sleep 30;;
   fail) exit 3;;
 esac
 exit 0
@@ -249,4 +253,171 @@ fn run2_a_manager_that_is_not_there_says_so_in_the_tab(cx: &mut TestAppContext) 
         "{screen}"
     );
     running.wait_until_busy(false);
+}
+
+/// The rows of the window of the scripts, the selected one, once it is `label`, by Down.
+fn select_by_keys(running: &Running, label: &str) {
+    for _ in 0..10 {
+        if running.selected_row(WINDOW).as_deref() == Some(label) {
+            return;
+        }
+        running.press("down");
+    }
+    panic!(
+        "no row {label:?} by Down: {:?} selected of {:?}",
+        running.selected_row(WINDOW),
+        running.rows(WINDOW)
+    );
+}
+
+/// The line and the column of the first cell of `what` on the screen of the tab in front.
+fn cell_of(running: &Running, what: &str) -> (usize, usize) {
+    let screen = running.front_screen();
+    // The first line names the tabs.
+    let lines = screen.lines().skip(1);
+    for (line, text) in lines.enumerate() {
+        if let Some(at) = text.find(what) {
+            return (line, text[..at].chars().count());
+        }
+    }
+    panic!("no {what:?} on the screen: {screen}");
+}
+
+/// RUN-1, RUN-2, RUN-3: the acceptance of the terminal and npm of stage 3 with the keys and the commands of the
+/// user — the window of the scripts (its command), a script by Down and Enter, the tab of its name with its
+/// output, Cmd+click on the path with its place in it opens the file there, Stop ends the script, a new tab of
+/// the shell (Cmd+T) runs what is typed. The shell of the user is real, with a home of the test; the manager of
+/// the packages is the one of the test (`PNPM`).
+#[gpui_kit::test]
+fn run1_run2_run3_acceptance_a_script_a_path_in_its_output_stop_and_a_shell(
+    cx: &mut TestAppContext,
+) {
+    let profile = Profile::new();
+    let file = format!("{PACKAGE}/src/линия.ts");
+    crate::npm::write(
+        &profile,
+        &[
+            ("pnpm-lock.yaml", ""),
+            (
+                &format!("{PACKAGE}/package.json"),
+                r#"{"name": "веб", "scripts": {"check": "tsc --noEmit"}}"#,
+            ),
+            (&file, "let a;\nlet bb: number = \"x\";\nlet c;\n"),
+        ],
+    );
+    let startup = Startup {
+        register_plugins_with_views: with_isolated,
+        ..profile.startup()
+    };
+    let running = profile.start_with(startup, cx);
+    running.cx.borrow().executor().allow_parking();
+    running.app.trust.set(true);
+
+    // The window of the scripts and the script `check`: Down to it, Enter.
+    running.execute(TOGGLE, Vec::new());
+    running.focus_tool_window(WINDOW);
+    select_by_keys(&running, "check");
+    running.press("enter");
+    let screen = running.wait_for_the_screen("src/линия.ts:2:5");
+    assert!(
+        screen.starts_with("[check*]"),
+        "a tab of the name of the script, in front: {screen}"
+    );
+    running.wait_until_busy(true);
+
+    // The pointer with Cmd over the path underlines it once the core says that the file is there; Cmd+click
+    // opens it at line 2, column 5. Events of the mouse to the window, where the cell was drawn.
+    let (line, column) = cell_of(&running, "src/линия.ts:2:5");
+    let view = running.terminal_view().expect("the terminal is shown");
+    let at = running
+        .cx
+        .borrow()
+        .read(|cx| view.read(cx).point_of_cell(line, column + 2));
+    let cmd = Modifiers {
+        platform: true,
+        ..Modifiers::default()
+    };
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        running.update(|window, cx| {
+            let event = MouseMoveEvent {
+                position: at,
+                pressed_button: None,
+                modifiers: cmd,
+            };
+            window.dispatch_event(event.to_platform_input(), cx);
+        });
+        running.settle();
+        let underlined = running
+            .cx
+            .borrow()
+            .read(|cx| view.read(cx).underlined().map(<[_]>::to_vec));
+        if let Some(underlined) = underlined {
+            let path = "src/линия.ts:2:5".chars().count();
+            assert_eq!(underlined, vec![(line, column, column + path)]);
+            break;
+        }
+        assert!(Instant::now() < deadline, "the path is not a link");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    running.update(|window, cx| {
+        let down = MouseDownEvent {
+            button: MouseButton::Left,
+            position: at,
+            modifiers: cmd,
+            click_count: 1,
+            first_mouse: false,
+        };
+        window.dispatch_event(down.to_platform_input(), cx);
+        let up = MouseUpEvent {
+            button: MouseButton::Left,
+            position: at,
+            modifiers: cmd,
+            click_count: 1,
+        };
+        window.dispatch_event(up.to_platform_input(), cx);
+    });
+    let deadline = Instant::now() + Duration::from_secs(20);
+    // Line 2, column 5: the offset 11 of the text.
+    while running.place() != Some((file.clone(), 11)) {
+        assert!(
+            Instant::now() < deadline,
+            "the file is not open at its place: {:?}",
+            running.place()
+        );
+        running.settle();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    // Back to the window of the scripts (its command gives the shown window the focus), Stop as Find Action
+    // runs it there: the script of the selected row ends.
+    running.execute(TOGGLE, Vec::new());
+    assert_eq!(
+        running.context().element(),
+        Some("пакеты/веб сайт/package.json::check"),
+        "the window of the scripts has the focus, its row of the script is selected"
+    );
+    running.press_shortcut(webcyclone_ui::FIND_ACTION);
+    running.input_at_once("Stop Script");
+    assert_eq!(
+        running.found().first().map(String::as_str),
+        Some("Stop Script"),
+        "Find Action has Stop of the window first"
+    );
+    running.press("enter");
+    running.wait_until_busy(false);
+    running.wait_for_the_screen("[check* ended None]");
+
+    // A new tab of the shell (Alt+F12 to the terminal, Cmd+T), a command, its output.
+    running.press("alt-f12");
+    running.press_shortcut(webcyclone_builtin_terminal::NEW_TAB);
+    running.wait_for_the_screen("[check ended None] [");
+    running.input_at_once("echo приёмка-$((40+2))");
+    running.press("enter");
+    let screen = running.wait_for_the_screen("приёмка-42");
+    let tabs = screen.lines().next().unwrap_or_default().to_owned();
+    assert!(
+        tabs.starts_with("[check ended None] [") && tabs.ends_with("*]"),
+        "the tab of the script and the new tab of the shell, in front: {tabs}"
+    );
 }

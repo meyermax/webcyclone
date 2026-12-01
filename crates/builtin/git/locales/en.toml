@@ -248,6 +248,7 @@ binary = "A binary file: its contents are not compared."
 revert-marker = "Revert this change"
 revert-failed = "Not reverted: %{reason}"
 count = "%{count} changes"
+count_one = "1 change"
 position = "Change %{current} of %{count}"
 sides = "%{old} vs %{new}"
 
