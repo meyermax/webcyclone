@@ -47,6 +47,13 @@ thread_local! {
     static PLUGINS: RefCell<Option<Register>> = RefCell::default();
 }
 
+/// Every built-in plugin of the build, the ones with views of their own too; the views are not used here.
+pub fn built_in(registry: &Registry, host: &Host) -> Vec<ApiError> {
+    let mut errors = webcyclone_app::register_builtin_plugins(registry, host);
+    errors.extend(webcyclone_app::register_builtin_views(registry, host).errors);
+    errors
+}
+
 fn registered(registry: &Registry, host: &Host) -> Vec<ApiError> {
     let register = PLUGINS.with(|plugins| plugins.borrow_mut().take());
     register
@@ -100,6 +107,8 @@ impl Running {
             watch_the_disk: false,
             open_file: Rc::new(|_, _, _| {}),
             register_plugins: registered,
+            // The ones with views of their own too (`git`, docs/decisions/0052): `register` has them or not.
+            register_plugins_with_views: |_, _| webcyclone_app::RegisteredViews::default(),
             ..Startup::new(root.clone())
         };
         let cx = cx.new_app();

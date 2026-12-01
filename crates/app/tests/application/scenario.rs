@@ -129,7 +129,7 @@ fn may_change_nothing(action: &str) -> bool {
 
 /// Actions that do in a place what another one does there, by what they are, and why: the test does not
 /// tell them apart there. They differ in the other places.
-const ALIKE: [(Place, &str, &str, &str); 5] = [
+const ALIKE: [(Place, &str, &str, &str); 9] = [
     (
         Place::Window,
         "ui.jump-to-last-tool-window",
@@ -142,6 +142,22 @@ const ALIKE: [(Place, &str, &str, &str); 5] = [
         "editor.toggle-problems",
         "the same as in the window",
     ),
+    (
+        Place::Diff,
+        "ui.jump-to-last-tool-window",
+        "editor.toggle-problems",
+        "the same as in the window",
+    ),
+    // The project of the place is a repository and is not trusted: the network is refused alike (SEC-2,
+    // docs/decisions/0053, 0057).
+    (
+        Place::Diff,
+        "git.fetch",
+        "git.pull",
+        "the project is not trusted: both are refused with the same notice",
+    ),
+    (Place::Diff, "git.fetch", "git.push", "the same"),
+    (Place::Diff, "git.pull", "git.push", "the same"),
     (
         Place::ToolWindow,
         "ui.hide-active-tool-window",
@@ -404,6 +420,13 @@ ways!(
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_32,
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_33,
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_34,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_35,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_36,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_37,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_38,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_39,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_40,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_41,
 );
 
 /// In every place where an action is available, it is found by its title and runs from the palette, by

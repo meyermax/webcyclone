@@ -59,8 +59,9 @@ fn is_binary(bytes: &[u8]) -> bool {
 }
 
 /// The bytes as the working tree has them: the line breaks of `core.autocrlf` and `eol`, the encoding, `ident`
-/// and the filters (none in a project that is not trusted, `repository::open`).
-fn to_worktree(repository: &gix::Repository, blob: &[u8], path: &str) -> Read<Vec<u8>> {
+/// and the filters (none in a project that is not trusted, `repository::open`). The differences of the
+/// working file take their old side this way too (`diff::sides`).
+pub(crate) fn to_worktree(repository: &gix::Repository, blob: &[u8], path: &str) -> Read<Vec<u8>> {
     use gix::filter::plumbing::{
         driver::apply::{Delay, MaybeDelayed},
         pipeline::convert::{ToWorktreeOutcome, to_worktree},

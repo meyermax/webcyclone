@@ -3,7 +3,6 @@
 use std::{path::Path, sync::Arc};
 
 use gpui_kit::TestAppContext;
-use webcyclone_app::register_builtin_plugins;
 use webcyclone_core::{
     Registry, TrustLevel,
     api::{
@@ -12,7 +11,7 @@ use webcyclone_core::{
     },
 };
 
-use crate::support::{Application, core};
+use crate::support::{Application, core, register_built_in};
 
 /// The plugins of this build, by id.
 fn built_in() -> Vec<&'static str> {
@@ -28,6 +27,9 @@ fn built_in() -> Vec<&'static str> {
     }
     if cfg!(feature = "builtin-search") {
         plugins.push("search");
+    }
+    if cfg!(feature = "builtin-terminal") {
+        plugins.push("terminal");
     }
     if cfg!(feature = "builtin-themes") {
         plugins.push("themes");
@@ -64,7 +66,7 @@ fn owners(app: &Application) -> [usize; 4] {
 #[gpui_kit::test]
 fn ar1_the_plugins_of_the_build_are_registered_as_built_in(cx: &mut TestAppContext) {
     let app = core(Path::new("/work"), cx);
-    assert_eq!(register_builtin_plugins(&app.registry, &app.host), []);
+    assert_eq!(register_built_in(&app.registry, &app.host), []);
     assert_eq!(registered(&app.registry), built_in());
     for plugin in app.registry.plugins() {
         assert_eq!(plugin.trust, TrustLevel::BuiltIn);
@@ -81,7 +83,7 @@ fn ar1_nothing_stays_of_a_plugin_that_was_removed(cx: &mut TestAppContext) {
     assert_eq!(empty, ([0; 5], [1; 4]));
 
     for _ in 0..2 {
-        assert_eq!(register_builtin_plugins(&app.registry, &app.host), []);
+        assert_eq!(register_built_in(&app.registry, &app.host), []);
         for plugin in built_in() {
             app.registry.unregister(plugin).unwrap();
             assert!(app.registry.contributions(plugin).is_empty(), "{plugin}");
@@ -99,10 +101,10 @@ fn ar1_nothing_stays_of_a_plugin_that_was_removed(cx: &mut TestAppContext) {
 fn rel1_one_plugin_that_fails_does_not_stop_the_others(cx: &mut TestAppContext) {
     for missing in built_in() {
         let app = core(Path::new("/work"), cx);
-        assert_eq!(register_builtin_plugins(&app.registry, &app.host), []);
+        assert_eq!(register_built_in(&app.registry, &app.host), []);
         app.registry.unregister(missing).unwrap();
 
-        let errors = register_builtin_plugins(&app.registry, &app.host);
+        let errors = register_built_in(&app.registry, &app.host);
         let codes: Vec<_> = errors.iter().map(|error| error.code.as_str()).collect();
         assert_eq!(codes, vec!["plugin.duplicate"; built_in().len() - 1]);
         assert_eq!(registered(&app.registry), built_in());

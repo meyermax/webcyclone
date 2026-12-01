@@ -32,6 +32,12 @@ name = "system_keys"
 path = "tests/system_keys/main.rs"
 harness = false
 
+# The tab of a difference of the plugin git in a real window (step 5 of stage 3): a build without the plugin
+# has none.
+[[example]]
+name = "diff_view"
+required-features = ["builtin-git"]
+
 # The measures and the pictures of the terminal in a real window (docs/decisions/0055): with the terminal only.
 [[example]]
 name = "terminal"

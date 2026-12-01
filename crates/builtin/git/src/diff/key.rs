@@ -1,0 +1,236 @@
+//! What a tab of a difference compares: the key of `native-views.open` (docs/decisions/0052, 0056). One
+//! tab for a key: "Show Diff" of the same file again brings its tab to the front.
+//!
+//! The three cases of stage 3, each a constructor:
+//!
+//! | Case | Step | Key |
+//! | --- | --- | --- |
+//! | The working file against HEAD, reverts | 5 | [`DiffKey::working`] |
+//! | The index against HEAD | 6 | [`DiffKey::staged`] |
+//! | The working file against HEAD, the groups chosen for a commit | 6 | [`DiffKey::for_commit`] |
+//! | A file of a commit against the first parent | 8 | [`DiffKey::in_commit`] |
+
+use std::fmt::Write as _;
+
+/// A version of a file, one side of a difference.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Revision {
+    Head,
+    Index,
+    /// The text of the open document with the changes that are not saved, else the file on the disk.
+    WorkingTree,
+    /// A commit by its full id.
+    Commit(String),
+    /// The first parent of a commit by its full id; a commit without parents has none: the file is new.
+    ParentOf(String),
+}
+
+/// What a tab of a difference compares.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct DiffKey {
+    pub old: Revision,
+    pub new: Revision,
+    /// The file of the new side: of the project, as the documents name it, when the new side is the working
+    /// tree; else of the repository.
+    pub path: String,
+    /// The file of the old side, when it had another name in it; for the working tree the plugin finds a
+    /// rename in the index itself.
+    pub old_path: Option<String>,
+    /// The tab chooses the groups for a commit (step 6) instead of reverting them.
+    pub for_commit: bool,
+}
+
+impl DiffKey {
+    /// The working file against HEAD (GIT-3).
+    pub fn working(path: impl Into<String>) -> Self {
+        Self::new(Revision::Head, Revision::WorkingTree, path)
+    }
+
+    /// The index against HEAD: what is staged (step 6).
+    pub fn staged(path: impl Into<String>) -> Self {
+        Self::new(Revision::Head, Revision::Index, path)
+    }
+
+    /// The working file against HEAD with a flag for each group, for a commit of the chosen ones (step 6).
+    pub fn for_commit(path: impl Into<String>) -> Self {
+        Self {
+            for_commit: true,
+            ..Self::working(path)
+        }
+    }
+
+    /// A file of a commit against the first parent (step 8); `old_path` when the commit renamed it.
+    pub fn in_commit(commit: &str, path: impl Into<String>, old_path: Option<String>) -> Self {
+        Self {
+            old_path,
+            ..Self::new(
+                Revision::ParentOf(commit.into()),
+                Revision::Commit(commit.into()),
+                path,
+            )
+        }
+    }
+
+    fn new(old: Revision, new: Revision, path: impl Into<String>) -> Self {
+        Self {
+            old,
+            new,
+            path: path.into(),
+            old_path: None,
+            for_commit: false,
+        }
+    }
+
+    /// Whether the new side is the file the user edits: its groups can be reverted.
+    pub fn is_working(&self) -> bool {
+        self.new == Revision::WorkingTree
+    }
+
+    /// The file of the old side.
+    pub fn old_path(&self) -> &str {
+        self.old_path.as_deref().unwrap_or(&self.path)
+    }
+
+    /// The text of the key: `<old> <new> <path>`, then ` <old path>` when there is one, and `commit ` in front
+    /// for [`Self::for_commit`]. A revision is `HEAD`, `INDEX`, `WORKING`, a commit id or an id with `^`; in a
+    /// path `%` is `%25` and a space `%20`, so that the spaces between the parts are the only ones.
+    pub fn encode(&self) -> String {
+        let mut key = String::new();
+        if self.for_commit {
+            key.push_str("commit ");
+        }
+        let _ = write!(
+            key,
+            "{} {} {}",
+            revision(&self.old),
+            revision(&self.new),
+            escaped(&self.path)
+        );
+        if let Some(old_path) = &self.old_path {
+            let _ = write!(key, " {}", escaped(old_path));
+        }
+        key
+    }
+
+    /// The key of [`Self::encode`]; `None` for a text that is not one.
+    pub fn decode(key: &str) -> Option<Self> {
+        let (for_commit, key) = match key.strip_prefix("commit ") {
+            Some(rest) => (true, rest),
+            None => (false, key),
+        };
+        let mut parts = key.split(' ');
+        let old = parse_revision(parts.next()?)?;
+        let new = parse_revision(parts.next()?)?;
+        let path = unescaped(parts.next()?)?;
+        let old_path = match parts.next() {
+            Some(text) => Some(unescaped(text)?),
+            None => None,
+        };
+        if parts.next().is_some() || path.is_empty() {
+            return None;
+        }
+        Some(Self {
+            old,
+            new,
+            path,
+            old_path,
+            for_commit,
+        })
+    }
+}
+
+fn revision(revision: &Revision) -> String {
+    match revision {
+        Revision::Head => "HEAD".into(),
+        Revision::Index => "INDEX".into(),
+        Revision::WorkingTree => "WORKING".into(),
+        Revision::Commit(id) => id.clone(),
+        Revision::ParentOf(id) => format!("{id}^"),
+    }
+}
+
+fn parse_revision(text: &str) -> Option<Revision> {
+    let is_id = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_hexdigit());
+    Some(match text {
+        "HEAD" => Revision::Head,
+        "INDEX" => Revision::Index,
+        "WORKING" => Revision::WorkingTree,
+        id if is_id(id) => Revision::Commit(id.into()),
+        parent => match parent.strip_suffix('^') {
+            Some(id) if is_id(id) => Revision::ParentOf(id.into()),
+            _ => return None,
+        },
+    })
+}
+
+fn escaped(path: &str) -> String {
+    path.replace('%', "%25").replace(' ', "%20")
+}
+
+fn unescaped(text: &str) -> Option<String> {
+    let mut path = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find('%') {
+        path.push_str(&rest[..at]);
+        match rest.get(at..at + 3)? {
+            "%25" => path.push('%'),
+            "%20" => path.push(' '),
+            _ => return None,
+        }
+        rest = &rest[at + 3..];
+    }
+    path.push_str(rest);
+    Some(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// GIT-3: the key of each case of the stage comes back as it was, with any path.
+    #[test]
+    fn git3_a_key_comes_back_from_its_text() {
+        let id = "0123456789abcdef0123456789abcdef01234567";
+        let keys = [
+            DiffKey::working("src/main.ts"),
+            DiffKey::working("src/с пробелом и 100%.ts"),
+            DiffKey::staged("README.md"),
+            DiffKey::for_commit("src/a b.ts"),
+            DiffKey::in_commit(id, "src/new.ts", Some("src/old name.ts".into())),
+            DiffKey::in_commit(id, "src/x:y.ts", None),
+        ];
+        for key in keys {
+            let text = key.encode();
+            assert_eq!(DiffKey::decode(&text).as_ref(), Some(&key), "{text}");
+        }
+        assert_eq!(
+            DiffKey::working("src/main.ts").encode(),
+            "HEAD WORKING src/main.ts"
+        );
+        assert_eq!(
+            DiffKey::in_commit("abc", "a.ts", None).encode(),
+            "abc^ abc a.ts"
+        );
+        assert_eq!(
+            DiffKey::for_commit("a.ts").encode(),
+            "commit HEAD WORKING a.ts"
+        );
+    }
+
+    /// A text that is not a key is none.
+    #[test]
+    fn git3_a_text_that_is_not_a_key() {
+        for text in [
+            "",
+            "HEAD",
+            "HEAD WORKING",
+            "HEAD WORKING ",
+            "HEAD nothex a.ts",
+            "HEAD WORKING a.ts b.ts c.ts",
+            "HEAD WORKING 100%.ts",
+            "^ WORKING a.ts",
+        ] {
+            assert_eq!(DiffKey::decode(text), None, "{text}");
+        }
+    }
+}

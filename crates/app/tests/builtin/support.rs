@@ -10,7 +10,7 @@ use std::{
 // Explicit imports: a glob of `gpui_kit` would shadow Rust's `#[test]`.
 use gpui_kit::TestAppContext;
 use tempfile::TempDir;
-use webcyclone_app::register_builtin_plugins;
+use webcyclone_app::{register_builtin_plugins, register_builtin_views};
 use webcyclone_core::{
     Call, Calls, LocalProject, Registry, Runtime, TrustLevel,
     api::{
@@ -43,8 +43,16 @@ pub fn application(project: &Path, cx: &mut TestAppContext) -> Application {
     let app = core(project, cx);
     host::register_editor(&app.registry, &app.log);
     register_ui(&app);
-    assert_eq!(register_builtin_plugins(&app.registry, &app.host), []);
+    assert_eq!(register_built_in(&app.registry, &app.host), []);
     app
+}
+
+/// Every built-in plugin of the build: the ones with native views too (`git`, docs/decisions/0052); their
+/// views are not used here.
+pub fn register_built_in(registry: &Registry, host: &Host) -> Vec<ApiError> {
+    let mut errors = register_builtin_plugins(registry, host);
+    errors.extend(register_builtin_views(registry, host).errors);
+    errors
 }
 
 /// The core without any plugin.

@@ -1,0 +1,492 @@
+//! The sides of a difference as the plugin reads them (GIT-3): a revision of the repository through `gix` on
+//! the thread `git.read`, the working file through the service `documents` of the core — the text of the open
+//! document with the changes that are not saved, else the file on the disk (AR-3, AR-4).
+//!
+//! Against the working file, the old side is in the form of the working tree (the filters and the line
+//! breaks of git, as `base.rs` has it), then in the form of a document: without a byte order mark and with
+//! `\n` for every line break, as the core gives the text of a document (`documents.wit`) and as the marks on
+//! the margin compare it (docs/decisions/0054). So a file with CRLF is no change, and a change of the line
+//! breaks alone is not seen there: the core gives no bytes of a file. Two revisions are compared as git has
+//! them, line breaks and all.
+
+use std::{ops::ControlFlow, path::PathBuf, sync::Arc};
+
+use gix::bstr::ByteSlice as _;
+use webcyclone_plugin_api::{
+    BoxFuture,
+    documents::DocumentEdits,
+    errors::ApiError,
+    text::{Position, Range, TextEdit},
+    texts::Message,
+};
+
+use super::{Changes, Content, DiffKey, DiffSource, Problem, Revert, Revision, Side, Sides};
+use crate::{
+    Git, base,
+    repository::{Opened, Read, ReadError},
+    worker,
+};
+
+/// What the plugin reads the differences through: its repository and the documents of the core.
+pub(crate) struct GitSource(pub(crate) Arc<Git>);
+
+impl DiffSource for GitSource {
+    fn read(&self, key: &DiffKey) -> BoxFuture<'static, Result<Sides, Problem>> {
+        let (git, key) = (self.0.clone(), key.clone());
+        Box::pin(async move { git.sides(&key).await })
+    }
+
+    fn changes(&self) -> &Arc<Changes> {
+        &self.0.changes
+    }
+
+    fn revert(
+        &self,
+        path: &str,
+        version: Option<u32>,
+        revert: Revert,
+    ) -> BoxFuture<'static, Result<(), ApiError>> {
+        let documents = self.0.host.documents.clone();
+        let edits = vec![edits_of(path, version, revert)];
+        Box::pin(async move { documents.apply(edits).await })
+    }
+
+    fn take_line(&self, key: &DiffKey) -> Option<usize> {
+        self.0.take_diff_line(key)
+    }
+
+    fn split(&self) -> bool {
+        self.0.diffs_are_split()
+    }
+
+    fn set_split(&self, split: bool) {
+        self.0
+            .split
+            .store(split, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// The edit of a revert: whole lines, so the columns are 0; a line past the last one is the end of the text
+/// (`text.wit`), and the core gives the new text the line breaks of the file.
+fn edits_of(path: &str, version: Option<u32>, revert: Revert) -> DocumentEdits {
+    let line = |line: usize| Position::new(u32::try_from(line).unwrap_or(u32::MAX), 0);
+    let range = Range::new(line(revert.lines.start), line(revert.lines.end));
+    DocumentEdits {
+        path: path.into(),
+        version,
+        edits: vec![TextEdit::new(range, revert.text)],
+    }
+}
+
+/// What the thread reads of a revision at a path.
+#[derive(Debug)]
+enum Found {
+    Absent,
+    Bytes(Vec<u8>),
+    /// The revision is not in the repository.
+    Unknown,
+}
+
+/// What the thread reads for a key.
+struct Read2 {
+    old: Found,
+    /// When the new side is a revision too.
+    new: Option<Found>,
+    /// The path of the old side in the repository: another one for a rename.
+    old_path: String,
+    old_label: Message,
+    new_label: Option<Message>,
+    /// Not in HEAD and not in the index.
+    untracked: bool,
+}
+
+impl Git {
+    /// The two sides of `key` as they are now (GIT-3). Waits for the first look for the repository, so that
+    /// a difference opened right at the start does not say that there is none.
+    pub(crate) async fn sides(&self, key: &DiffKey) -> Result<Sides, Problem> {
+        let (opened, root) = self.known_repository().await.ok_or(Problem::NoRepository)?;
+        let path = match key.is_working() {
+            true => opened.location.in_repository(&key.path, &root),
+            false => Some(key.path.clone()),
+        };
+        let path = path.ok_or(Problem::OutsideOfTheRepository)?;
+        let old_path = match (&key.old_path, key.is_working()) {
+            (Some(old), true) => opened.location.in_repository(old, &root),
+            (Some(old), false) => Some(old.clone()),
+            (None, _) => Some(path.clone()),
+        };
+        let old_path = old_path.ok_or(Problem::OutsideOfTheRepository)?;
+        // The document first: the old side is read for the text that is shown with it.
+        let working = match key.is_working() {
+            true => Some(self.working_side(&key.path).await?),
+            false => None,
+        };
+        let job = {
+            let (key, path) = (key.clone(), path.clone());
+            move |_: &Arc<std::sync::atomic::AtomicBool>| {
+                read_revisions(&opened, &key, &path, &old_path)
+            }
+        };
+        let read = match self.read.run(job).await {
+            Ok(Ok(read)) => read,
+            Ok(Err(error)) => return Err(Problem::Unreadable(error.0)),
+            Err(worker::Gone) => return Err(Problem::Unreadable("reading git panicked".into())),
+        };
+        let old = side(&read.old_path, read.old_label, read.old)?;
+        let (new, version, language) = match (working, read.new, read.new_label) {
+            (Some((content, version, language)), _, _) => {
+                let label = Message::new("diff.side.working");
+                (Side::new(path, label, content), version, language)
+            }
+            (None, Some(found), Some(label)) => {
+                let language = language_of(&path).to_owned();
+                (side(&path, label, found)?, None, language)
+            }
+            (None, _, _) => return Err(Problem::Unreadable("no new side".into())),
+        };
+        Ok(Sides {
+            old,
+            new,
+            version,
+            language,
+            untracked: read.untracked,
+        })
+    }
+
+    /// The repository of the project and its root, once the plugin has looked for it.
+    async fn known_repository(&self) -> Option<(Arc<Opened>, PathBuf)> {
+        let watch = self.changes.watch(Vec::new());
+        loop {
+            // Before the look at the state: a look that ends right after it is a change after `seen`.
+            let seen = watch.seen();
+            {
+                let state = self.state();
+                if state.discovered {
+                    return state.repository.clone().zip(state.root.clone());
+                }
+            }
+            watch.after(seen).await;
+        }
+    }
+
+    /// The working file: the text of its open document, else the one on the disk.
+    async fn working_side(&self, path: &str) -> Result<(Content, Option<u32>, String), Problem> {
+        let documents = &self.host.documents;
+        if let Some(text) = documents.text(path.into()) {
+            let open = documents.open_documents().into_iter();
+            let mut language = open
+                .filter(|document| document.path == path)
+                .map(|document| document.language);
+            let language = language
+                .next_back()
+                .unwrap_or_else(|| language_of(path).to_owned());
+            let content = Content::Bytes(text.text.into_bytes().into());
+            return Ok((content, Some(text.version), language));
+        }
+        let language = language_of(path).to_owned();
+        match documents.read(path.into()).await {
+            Ok(text) => Ok((Content::Bytes(text.into_bytes().into()), None, language)),
+            Err(error) if error.code == "documents.not-found" => {
+                Ok((Content::Absent, None, language))
+            }
+            Err(error) if error.code == "documents.not-text" => {
+                Ok((Content::Binary, None, language))
+            }
+            Err(error) => Err(Problem::Unreadable(error.message)),
+        }
+    }
+}
+
+fn side(path: &str, label: Message, found: Found) -> Result<Side, Problem> {
+    let content = match found {
+        Found::Absent => Content::Absent,
+        Found::Bytes(bytes) => Content::Bytes(bytes.into()),
+        Found::Unknown => return Err(Problem::UnknownRevision),
+    };
+    Ok(Side::new(path, label, content))
+}
+
+/// On the thread `git.read`: the revisions of the key. Against the working file, the old side is in the form
+/// of the working tree and then of a document, and a file that is new in the index may be a rename.
+fn read_revisions(opened: &Opened, key: &DiffKey, path: &str, old_path: &str) -> Read<Read2> {
+    let repository = opened.repository.to_thread_local();
+    let mut old_path = old_path.to_owned();
+    let mut old = blob_at(&repository, &key.old, &old_path)?;
+    let mut untracked = false;
+    if key.is_working()
+        && key.old_path.is_none()
+        && matches!(old, Found::Absent)
+        && key.old == Revision::Head
+    {
+        match renamed_from(&repository, path)? {
+            Renamed::From(source) => {
+                old = blob_at(&repository, &key.old, &source)?;
+                old_path = source;
+            }
+            Renamed::No => {}
+            Renamed::NotInTheIndex => untracked = true,
+        }
+    }
+    if key.is_working()
+        && let Found::Bytes(bytes) = old
+    {
+        let bytes = match crate::diff::is_binary(&bytes) {
+            true => bytes,
+            false => as_document(base::to_worktree(&repository, &bytes, &old_path)?),
+        };
+        old = Found::Bytes(bytes);
+    }
+    let new = match key.is_working() {
+        true => None,
+        false => Some(blob_at(&repository, &key.new, path)?),
+    };
+    Ok(Read2 {
+        old,
+        new,
+        old_label: label(&repository, &key.old),
+        new_label: (!key.is_working()).then(|| label(&repository, &key.new)),
+        old_path,
+        untracked,
+    })
+}
+
+/// The bytes of the file at `path` in a revision.
+fn blob_at(repository: &gix::Repository, revision: &Revision, path: &str) -> Read<Found> {
+    let commit = match revision {
+        Revision::Head => match repository.head_commit() {
+            Ok(commit) => Some(commit),
+            // Before the first commit.
+            Err(_) if repository.head().is_ok_and(|head| head.is_unborn()) => None,
+            Err(error) => return Err(ReadError::of(error)),
+        },
+        Revision::Index => {
+            let index = repository.index_or_empty().map_err(ReadError::of)?;
+            let Some(entry) = index.entry_by_path(path.as_bytes().as_bstr()) else {
+                return Ok(Found::Absent);
+            };
+            // A submodule is its commit, not a file.
+            if entry.mode.contains(gix::index::entry::Mode::COMMIT) {
+                return Ok(Found::Absent);
+            }
+            let object = repository.find_object(entry.id).map_err(ReadError::of)?;
+            return Ok(Found::Bytes(object.detach().data));
+        }
+        Revision::Commit(id) => match commit_of(repository, id) {
+            Some(commit) => Some(commit),
+            None => return Ok(Found::Unknown),
+        },
+        Revision::ParentOf(id) => {
+            let Some(commit) = commit_of(repository, id) else {
+                return Ok(Found::Unknown);
+            };
+            let parent = commit.parent_ids().next().map(|parent| parent.detach());
+            match parent {
+                Some(parent) => Some(repository.find_commit(parent).map_err(ReadError::of)?),
+                // The first commit: the file is new in it.
+                None => None,
+            }
+        }
+        Revision::WorkingTree => {
+            return Err(ReadError(
+                "the working tree is not in the repository".into(),
+            ));
+        }
+    };
+    let Some(commit) = commit else {
+        return Ok(Found::Absent);
+    };
+    let tree = commit.tree().map_err(ReadError::of)?;
+    let Some(entry) = tree.lookup_entry_by_path(path).map_err(ReadError::of)? else {
+        return Ok(Found::Absent);
+    };
+    if !entry.mode().is_blob_or_symlink() {
+        return Ok(Found::Absent); // a directory, a submodule
+    }
+    Ok(Found::Bytes(
+        entry.object().map_err(ReadError::of)?.detach().data,
+    ))
+}
+
+fn commit_of<'repo>(repository: &'repo gix::Repository, id: &str) -> Option<gix::Commit<'repo>> {
+    let id = gix::ObjectId::from_hex(id.as_bytes()).ok()?;
+    repository.find_commit(id).ok()
+}
+
+/// What a file that is not in HEAD is.
+enum Renamed {
+    /// Renamed in the index from this path of HEAD.
+    From(String),
+    /// New in the index.
+    No,
+    /// Untracked.
+    NotInTheIndex,
+}
+
+/// The path in HEAD that `path`, new in the index, was renamed from, as `git status` finds it.
+fn renamed_from(repository: &gix::Repository, path: &str) -> Read<Renamed> {
+    let index = repository.index_or_empty().map_err(ReadError::of)?;
+    if index.entry_by_path(path.as_bytes().as_bstr()).is_none() {
+        return Ok(Renamed::NotInTheIndex);
+    }
+    let tree = match repository.head_commit() {
+        Ok(commit) => commit.tree_id().map_err(ReadError::of)?.detach(),
+        Err(_) => return Ok(Renamed::No),
+    };
+    let mut source = None;
+    let track = gix::status::tree_index::TrackRenames::AsConfigured;
+    repository
+        .tree_index_status(&tree, &index, None, track, |change, _, _| {
+            if let gix::diff::index::ChangeRef::Rewrite {
+                source_location,
+                location,
+                copy: false,
+                ..
+            } = change
+                && location.as_ref() == path.as_bytes().as_bstr()
+            {
+                source = Some(source_location.to_str_lossy().into_owned());
+                return Ok(ControlFlow::Break(()));
+            }
+            Ok(ControlFlow::Continue(()))
+        })
+        .map_err(ReadError::of)?;
+    Ok(source.map_or(Renamed::No, Renamed::From))
+}
+
+/// What the user reads about a revision.
+fn label(repository: &gix::Repository, revision: &Revision) -> Message {
+    let short = |id: &str| id.chars().take(7).collect::<String>();
+    match revision {
+        Revision::Head => match repository.head_id() {
+            Ok(id) => {
+                Message::new("diff.side.head").with("revision", id.to_hex_with_len(7).to_string())
+            }
+            Err(_) => Message::new("diff.side.unborn"),
+        },
+        Revision::Index => Message::new("diff.side.index"),
+        Revision::WorkingTree => Message::new("diff.side.working"),
+        Revision::Commit(id) => Message::new("diff.side.commit").with("revision", short(id)),
+        Revision::ParentOf(id) => Message::new("diff.side.parent").with("revision", short(id)),
+    }
+}
+
+/// The bytes of a text as the core has a document: without a byte order mark, UTF-16 as UTF-8, `\n` for
+/// every line break (`\r\n` and a `\r` alone, `text.wit`). Other bytes stay as they are.
+pub(crate) fn as_document(bytes: Vec<u8>) -> Vec<u8> {
+    let utf16 = |rest: &[u8], of: fn([u8; 2]) -> u16| {
+        let units = rest.as_chunks::<2>().0.iter().map(|pair| of(*pair));
+        char::decode_utf16(units)
+            .map(|character| character.unwrap_or(char::REPLACEMENT_CHARACTER))
+            .collect::<String>()
+            .into_bytes()
+    };
+    let text = if let Some(rest) = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
+        rest.to_vec()
+    } else if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
+        utf16(rest, u16::from_le_bytes)
+    } else if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
+        utf16(rest, u16::from_be_bytes)
+    } else {
+        bytes
+    };
+    let mut lines = Vec::with_capacity(text.len());
+    let mut bytes = text.iter().peekable();
+    while let Some(&byte) = bytes.next() {
+        match byte {
+            b'\r' => {
+                bytes.next_if_eq(&&b'\n');
+                lines.push(b'\n');
+            }
+            other => lines.push(other),
+        }
+    }
+    lines
+}
+
+/// The language of a file by its name, as the core says it (`documents.wit`), for the highlighting of a file
+/// that is not open. The same table as `webcyclone_core::language_of`, which a plugin does not see (AR-3).
+pub fn language_of(path: &str) -> &'static str {
+    let name = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
+    let (stem, extension) = match name.rsplit_once('.') {
+        Some((stem, extension)) if !stem.is_empty() => (stem.to_owned(), extension.to_owned()),
+        _ => (name.clone(), String::new()),
+    };
+    match extension.as_str() {
+        "ts" | "mts" | "cts" => "typescript",
+        "tsx" => "typescriptreact",
+        "js" | "mjs" | "cjs" => "javascript",
+        "jsx" => "javascriptreact",
+        "json" => {
+            let is = |config: &str| stem == config || stem.starts_with(&format!("{config}."));
+            match ["tsconfig", "jsconfig"].into_iter().any(is) {
+                true => "jsonc",
+                false => "json",
+            }
+        }
+        "jsonc" => "jsonc",
+        "css" => "css",
+        "scss" => "scss",
+        "html" | "htm" => "html",
+        "md" | "markdown" => "markdown",
+        _ => "plaintext",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// GIT-3: the old side against a document has what the core gives of a document: no byte order mark,
+    /// `\n` for CRLF and a `\r` alone, UTF-16 as UTF-8; Cyrillic stays.
+    #[test]
+    fn git3_the_old_side_is_in_the_form_of_a_document() {
+        assert_eq!(as_document(b"a\r\nb\rc\n".to_vec()), b"a\nb\nc\n");
+        assert_eq!(
+            as_document("\u{feff}привет\r\n".as_bytes().to_vec()),
+            "привет\n".as_bytes()
+        );
+        let utf16: Vec<u8> = [0xFF, 0xFE]
+            .into_iter()
+            .chain("ы\r\n".encode_utf16().flat_map(u16::to_le_bytes))
+            .collect();
+        assert_eq!(as_document(utf16), "ы\n".as_bytes());
+        assert_eq!(as_document(b"no break".to_vec()), b"no break");
+        assert_eq!(as_document(b"end\r".to_vec()), b"end\n");
+    }
+
+    /// GIT-3: the edit of a revert is whole lines; the end past the last line is the end of the text.
+    #[test]
+    fn git3_a_revert_is_an_edit_of_whole_lines() {
+        let revert = Revert {
+            lines: 2..4,
+            text: "old\n".into(),
+        };
+        let edits = edits_of("src/a.ts", Some(7), revert);
+        assert_eq!(edits.path, "src/a.ts");
+        assert_eq!(edits.version, Some(7));
+        assert_eq!(
+            edits.edits[0].range,
+            Range::new(Position::new(2, 0), Position::new(4, 0))
+        );
+        assert_eq!(edits.edits[0].new_text, "old\n");
+    }
+
+    /// The language of a file is the one the core gives it.
+    #[test]
+    fn git3_the_language_of_a_file_by_its_name() {
+        for (path, language) in [
+            ("src/main.ts", "typescript"),
+            ("src/App.TSX", "typescriptreact"),
+            ("a.cjs", "javascript"),
+            ("tsconfig.json", "jsonc"),
+            ("tsconfig.base.json", "jsonc"),
+            ("package.json", "json"),
+            ("styles/a.scss", "scss"),
+            ("README.md", "markdown"),
+            (".gitignore", "plaintext"),
+            ("Makefile", "plaintext"),
+        ] {
+            assert_eq!(language_of(path), language, "{path}");
+        }
+    }
+}

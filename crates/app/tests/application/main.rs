@@ -6,6 +6,8 @@ mod benchmark;
 // Needs the crate of the built-in plugin git: not in a build without it (AR-1).
 #[cfg(feature = "builtin-git")]
 mod branches;
+#[cfg(feature = "builtin-git")]
+mod diff;
 mod documents;
 mod double_tap;
 mod editor_actions;

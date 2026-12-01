@@ -1,0 +1,60 @@
+//! The module `views` of the plugin git: the only one with GPUI (docs/decisions/0052,
+//! `crates/app/tests/policy/views.rs`). It sees `webcyclone-view-api`, gpui-kit and the rest of its plugin,
+//! nothing of the crates of the core.
+//!
+//! - [`diff`]: the tab of a difference (GIT-3, step 5), the editor view `git.diff`.
+
+use std::sync::Arc;
+
+use gpui_kit::AppContext as _;
+use webcyclone_view_api::{NativeView, NativeViews};
+
+use crate::{
+    Git,
+    diff::{
+        DiffKey, DiffSource,
+        commands::{
+            DIFF, NEXT_DIFFERENCE, PREVIOUS_DIFFERENCE, REVERT_DIFFERENCE, TOGGLE_DIFF_LAYOUT,
+        },
+        sides::GitSource,
+    },
+};
+
+pub mod diff;
+
+pub use diff::DiffView;
+
+/// The factories of the views of the plugin, which read git and the documents through the plugin.
+pub(crate) fn add(views: &mut NativeViews, git: Arc<Git>) {
+    add_with(views, Arc::new(GitSource(git)));
+}
+
+/// The factory of the tab of a difference with a source of its own: the plugin's one, or the one of a test.
+/// The key is the text of a [`DiffKey`]; any other text is taken as the path of a working file.
+pub fn add_with(views: &mut NativeViews, source: Arc<dyn DiffSource>) {
+    // Not `views.add(…)`: the policy of the disk reads that spelling as `GitignoreBuilder::add`, which reads a
+    // file (crates/app/tests/policy/disk.rs).
+    NativeViews::add(views, DIFF, move |key, view_host, window, cx| {
+        let key = DiffKey::decode(key).unwrap_or_else(|| DiffKey::working(key));
+        let source = source.clone();
+        let view = cx.new(|cx| DiffView::new(key, source, view_host.clone(), window, cx));
+        NativeView::new(&view, cx)
+            .title_with(&view, DiffView::title)
+            .command(NEXT_DIFFERENCE, &view, |view, _, _, cx| {
+                view.step(true, cx);
+                Ok(())
+            })
+            .command(PREVIOUS_DIFFERENCE, &view, |view, _, _, cx| {
+                view.step(false, cx);
+                Ok(())
+            })
+            .command(TOGGLE_DIFF_LAYOUT, &view, |view, _, _, cx| {
+                view.toggle_layout(cx);
+                Ok(())
+            })
+            .command(REVERT_DIFFERENCE, &view, |view, _, _, cx| {
+                view.revert_current(cx);
+                Ok(())
+            })
+    });
+}

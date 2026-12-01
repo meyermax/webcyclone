@@ -678,7 +678,13 @@ impl CommandHandler for Git {
                 BRANCH_ACTIONS | CHECKOUT | DELETE_BRANCH | MERGE | REBASE => {
                     "git.no-repository-branches"
                 }
-                _ => return Err(unexpected(&format!("command {command}"))),
+                _ => {
+                    // The differences (step 5 of stage 3, docs/decisions/0056).
+                    if let Some(done) = self.diff_command(&command, args).await {
+                        return done;
+                    }
+                    return Err(unexpected(&format!("command {command}")));
+                }
             };
             if !self.repository_now().await {
                 return self.say(without);

@@ -15,3 +15,6 @@ workspace = true
 # 0050, 0053). The features are in the root.
 gix.workspace = true
 webcyclone-plugin-api.workspace = true
+# The tab of a difference, a native view in the module `views` only (docs/decisions/0052, 0056).
+gpui-kit.workspace = true
+webcyclone-view-api.workspace = true

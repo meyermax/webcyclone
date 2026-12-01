@@ -108,17 +108,27 @@ pub enum Place {
     Window,
     ToolWindow,
     Editor,
+    /// A tab of the difference of [`OTHER_FILE`] against HEAD, with the focus; [`FILE`] in the editor beside
+    /// it (GIT-3, step 5 of stage 3).
+    Diff,
     /// The focus in the terminal: its shell takes the keys without Cmd (docs/decisions/0055).
     Terminal,
 }
 
 impl Place {
-    /// The tree is the only tool window, so a build without it has no such place; a build without the
-    /// terminal has no terminal.
+    /// The tree is the only tool window, so a build without it has no such place; without `git` there is no
+    /// difference, without the terminal no terminal.
     pub fn all() -> impl Iterator<Item = Self> {
-        let all = [Self::Window, Self::ToolWindow, Self::Editor, Self::Terminal];
+        let all = [
+            Self::Window,
+            Self::ToolWindow,
+            Self::Editor,
+            Self::Diff,
+            Self::Terminal,
+        ];
         all.into_iter()
             .filter(|place| HAS_TREE || !matches!(place, Self::ToolWindow))
+            .filter(|place| HAS_GIT || !matches!(place, Self::Diff))
             .filter(|place| HAS_TERMINAL || !matches!(place, Self::Terminal))
     }
 
@@ -146,6 +156,12 @@ impl Place {
         for file in [BEFORE_FILE, AFTER_FILE, CLOSED_FILE] {
             std::fs::write(profile.project().join(file), "let x;\n").unwrap();
         }
+        #[cfg(feature = "builtin-git")]
+        if self == Self::Diff {
+            crate::diff::make_the_repository_of_the_place(profile);
+            // The plugin git reads the repository on threads of its own (docs/decisions/0053).
+            cx.executor().allow_parking();
+        }
         let running = profile.start(cx);
         running.without_frames(|| {
             // Version control (GIT-1, GIT-6): the text in front differs from its base at the line of the caret
@@ -157,7 +173,8 @@ impl Place {
             running.open_file(CLOSED_FILE);
             let closed = vec![Argument::new("path", CLOSED_FILE)];
             running.execute(webcyclone_editor::CLOSE_TAB, closed);
-            if self != Self::Window {
+            // The place of a difference has its own documents (`go`).
+            if !matches!(self, Self::Window | Self::Diff) {
                 running.open_file(NOTES_FILE);
                 running.input_at_once("// other\n");
                 running.open_file(BEFORE_FILE);
@@ -199,6 +216,11 @@ impl Place {
             Self::Window => {}
             Self::ToolWindow => running.focus_tool_window(TREE),
             Self::Editor => running.open_file(FILE),
+            Self::Diff => {
+                running.open_file(FILE);
+                #[cfg(feature = "builtin-git")]
+                crate::diff::show_the_difference(running, OTHER_FILE);
+            }
             Self::Terminal => running.focus_tool_window(TERMINAL),
         }
     }
@@ -462,6 +484,8 @@ impl Running {
     pub fn settle(&self) {
         if self.without_frames.get() {
             self.cx.borrow().run_until_parked();
+            #[cfg(feature = "builtin-git")]
+            crate::diff::wait_for_the_differences(self);
             return;
         }
         for _ in 0..2 {
@@ -470,6 +494,8 @@ impl Running {
             if !self.window_is_open() {
                 return;
             }
+            #[cfg(feature = "builtin-git")]
+            crate::diff::wait_for_the_differences(self);
             self.update(|window, cx| window.render_frame(cx));
         }
     }
@@ -1141,6 +1167,7 @@ impl Running {
             navigation: self.navigation_palette(),
             tools,
             vcs: self.vcs(),
+            differences: self.differences(),
             terminal: self.terminal(),
         }
     }
@@ -1161,6 +1188,14 @@ impl Running {
             };
             Some((changes.shown(), panel, annotated))
         })
+    }
+
+    /// What the tabs of differences show (GIT-3).
+    pub fn differences(&self) -> Vec<String> {
+        #[cfg(feature = "builtin-git")]
+        return crate::diff::summaries(self);
+        #[cfg(not(feature = "builtin-git"))]
+        Vec::new()
     }
 
     /// What the tools of the language show at the caret of the open documents (step 7): what they said,
@@ -1261,6 +1296,8 @@ pub struct State {
     /// The changes against the base of the editor in front, the line of its open panel and the rows of its
     /// annotations (GIT-1, GIT-6).
     vcs: Option<(Vec<ShownChange>, Option<usize>, Vec<usize>)>,
+    /// The tabs of differences: the sides, the layout, the current group (GIT-3).
+    differences: Vec<String>,
     /// The tabs of the terminal and the screen of the active one, while its window is shown.
     terminal: Option<String>,
 }

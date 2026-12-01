@@ -286,6 +286,61 @@ fn ui5_text_stands_out_from_what_is_behind_it(cx: &mut TestAppContext) {
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
+/// `front` with `alpha` over the opaque `behind`, as a color of gpui-kit with an opacity is drawn.
+fn over(front: &Color, alpha: f64, behind: &Color) -> Color {
+    let mix = |front: u8, behind: u8| {
+        let mixed = alpha * f64::from(front) + (1. - alpha) * f64::from(behind);
+        mixed.round().clamp(0., 255.) as u8
+    };
+    Color {
+        red: mix(front.red, behind.red),
+        green: mix(front.green, behind.green),
+        blue: mix(front.blue, behind.blue),
+        alpha: 0xff,
+    }
+}
+
+/// GIT-3, UI-5: the difference of gpui-kit (`third_party/gpui-component/src/diff`) in the colors of the
+/// themes of the product: an added line on `success` at 0.12 over the background, a removed one on `error`,
+/// the words that changed at 0.3 over that, the folded lines on `muted-background` at 0.35; the code is
+/// `foreground`, the numbers of the lines and the folds `muted-foreground` (WCAG 2.2 AA, 4.5).
+#[gpui_kit::test]
+fn git3_ui5_the_lines_of_a_difference_can_be_read_in_both_themes(cx: &mut TestAppContext) {
+    use ColorRole::*;
+    let registry = application(Path::new("/work"), cx).registry;
+    let mut problems = Vec::new();
+    for id in THEMES {
+        let colors = colors(&theme(&registry, id));
+        let background = &colors[&Background];
+        let mut behind = Vec::new();
+        for status in [Success, Error] {
+            let line = over(&colors[&status], 0.12, background);
+            let word = over(&colors[&status], 0.3, &line);
+            behind.push((
+                format!("a line on {status:?}"),
+                line,
+                [Foreground, MutedForeground],
+            ));
+            behind.push((
+                format!("a word on {status:?}"),
+                word,
+                [Foreground, Foreground],
+            ));
+        }
+        let fold = over(&colors[&MutedBackground], 0.35, background);
+        behind.push(("a fold".to_owned(), fold, [Foreground, MutedForeground]));
+        for (what, behind, texts) in behind {
+            for text in texts {
+                let ratio = contrast(&colors[&text], &behind);
+                if ratio < 4.5 {
+                    problems.push(format!("{id}: {text:?} on {what}: {ratio:.2}"));
+                }
+            }
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
 #[test]
 fn ui5_the_contrast_is_the_one_of_wcag() {
     let black = Color::rgb(0x000000);

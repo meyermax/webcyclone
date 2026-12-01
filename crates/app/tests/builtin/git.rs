@@ -3,6 +3,7 @@
 
 mod base;
 mod branching;
+mod diff;
 mod network;
 mod repository;
 mod run;
@@ -10,3 +11,4 @@ mod scale;
 mod status;
 mod support;
 mod trust;
+mod view;
