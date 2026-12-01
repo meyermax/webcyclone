@@ -32,6 +32,12 @@ name = "system_keys"
 path = "tests/system_keys/main.rs"
 harness = false
 
+# The tab of a difference of the plugin git in a real window (step 5 of stage 3): a build without the plugin
+# has none.
+[[example]]
+name = "diff_view"
+required-features = ["builtin-git"]
+
 # The measures and the pictures of the terminal in a real window (docs/decisions/0055): with the terminal only.
 [[example]]
 name = "terminal"
@@ -92,6 +98,9 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 # The places of Cmd+click as the editor of gpui-kit gives them (crates/app/tests/lsp/tools.rs); the version
 # gpui-base has.
 lsp-types = "0.97"
+# The time of the processor of the main thread in the measures of the terminal (examples/terminal), without
+# unsafe code: whether a stall was our work or a thread the system did not run.
+rustix = { workspace = true, features = ["time"] }
 serde_json.workspace = true
 tempfile.workspace = true
 webcyclone-core = { workspace = true, features = ["testing"] }

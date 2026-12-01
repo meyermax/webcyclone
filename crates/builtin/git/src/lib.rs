@@ -8,7 +8,9 @@
 //! - `status`: the statuses of the files for the core, on a thread of the plugin;
 //! - `base`: the text of a file in HEAD, which the marks on the margin are against;
 //! - [`run`]: the queue of the runs of the system `git`, with [`progress`] and [`failure`];
-//! - [`program`]: which `git`, and whether it is new enough.
+//! - [`program`]: which `git`, and whether it is new enough;
+//! - [`diff`]: the difference of a file (GIT-3, step 5): its sides, its groups, its patch, its commands, and
+//!   [`views`], the tab that shows it (the only module with GPUI, docs/decisions/0052, 0056).
 //!
 //! The plugin tells the core the statuses and the bases (`vcs`) and watches the directory of git through it.
 //! A task (`git.refresh`) finds the repository, reads its state and the statuses when the directory of git,
@@ -21,6 +23,7 @@
 #![forbid(unsafe_code, clippy::disallowed_methods, clippy::disallowed_types)]
 
 use std::{
+    collections::HashMap,
     path::PathBuf,
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
@@ -47,10 +50,12 @@ use webcyclone_plugin_api::{
     vcs::{Annotation, DirectoryChange, FileBase, FileStatus, VcsEvent, VcsProvider},
     vcs_handler::VcsHandler,
 };
+use webcyclone_view_api::{MainThreadCommands, NativeViews};
 
 mod actions;
 mod base;
 pub mod branches;
+pub mod diff;
 pub mod failure;
 mod operations;
 pub mod program;
@@ -59,6 +64,7 @@ pub mod report;
 pub mod repository;
 pub mod run;
 mod status;
+pub mod views;
 mod worker;
 
 use repository::{Location, Opened, Snapshot};
@@ -90,13 +96,28 @@ const NOISE: [&str; 6] = [
     "!logs/refs/stash",
 ];
 
-pub fn plugin(host: Host) -> Plugin {
-    with_handle(host).0
+/// The plugin and the views it draws: the tab of a difference (docs/decisions/0052, 0056).
+pub fn plugin(host: Host) -> (Plugin, NativeViews) {
+    let (plugin, _, views) = with_views(host);
+    (plugin, views)
 }
 
 /// The plugin and the handle the next steps of the stage and the tests read it through: the state of the
-/// repository and the queue of the runs.
+/// repository and the queue of the runs. Without the views: their commands are refused.
 pub fn with_handle(host: Host) -> (Plugin, Arc<Git>) {
+    let (plugin, git) = made(host, None);
+    (plugin, git)
+}
+
+/// The plugin, its handle and its views.
+pub fn with_views(host: Host) -> (Plugin, Arc<Git>, NativeViews) {
+    let mut views = NativeViews::new();
+    let (plugin, git) = made(host, Some(views.main_thread()));
+    views::add(&mut views, git.clone());
+    (plugin, git, views)
+}
+
+fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git>) {
     let queue = Queue::new(
         host.processes.clone(),
         host.project.clone(),
@@ -109,6 +130,10 @@ pub fn with_handle(host: Host) -> (Plugin, Arc<Git>) {
         read: Worker::new("git.read"),
         state: Mutex::new(State::default()),
         branching: actions::Branching::default(),
+        changes: diff::Changes::new(),
+        diff_lines: Mutex::default(),
+        split: AtomicBool::new(true),
+        main_thread,
     });
     let plugin = Plugin {
         manifest: Manifest {
@@ -127,6 +152,7 @@ pub fn with_handle(host: Host) -> (Plugin, Arc<Git>) {
             // The branches and the network (step 7).
             command_handler: Some(git.clone()),
             pick_list_handler: Some(git.clone()),
+            document_handler: Some(git.clone()),
             project_handler: Some(git.clone()),
             settings_handler: Some(git.clone()),
             vcs_handler: Some(git.clone()),
@@ -149,9 +175,9 @@ fn contributions() -> Vec<Contribution> {
     let mut contributions = vec![
         VcsProvider {
             id: PROVIDER.into(),
-            // The column of the annotations is step 8, the difference of a change step 5.
+            // The column of the annotations is step 8.
             annotation_command: None,
-            diff_command: None,
+            diff_command: Some(diff::commands::SHOW_DIFF.into()),
             ignored: NOISE.map(str::to_owned).to_vec(),
         }
         .into(),
@@ -178,6 +204,8 @@ fn contributions() -> Vec<Contribution> {
     ];
     // The branches and the network (step 7 of stage 3, docs/decisions/0057).
     contributions.extend(actions::contributions());
+    // The differences (step 5 of stage 3, docs/decisions/0056).
+    contributions.extend(diff::commands::contributions());
     contributions
 }
 
@@ -192,6 +220,14 @@ pub struct Git {
     state: Mutex<State>,
     /// The status item of the branch and the operations of the user (step 7).
     branching: actions::Branching,
+    /// What tells the open differences that a side of theirs changed (step 5).
+    changes: Arc<diff::Changes>,
+    /// The lines that `git.show-diff` asked the tabs to show, by their keys.
+    diff_lines: Mutex<HashMap<String, usize>>,
+    /// The differences are side by side, else in one column: what the last switch chose.
+    split: AtomicBool,
+    /// Where the commands of the views go when another thread runs them; none without the views.
+    main_thread: Option<MainThreadCommands>,
 }
 
 /// What the handlers share. The lock is never held across an `await`.
@@ -220,6 +256,8 @@ struct State {
     told_about_git: Option<(String, Vec<MessageArgument>)>,
     /// The last thing that went wrong while reading, for the tests and the status of step 4.
     last_error: Option<String>,
+    /// The repository was looked for once: a difference waits for that before it says there is none.
+    discovered: bool,
 }
 
 impl Default for State {
@@ -242,6 +280,7 @@ impl Default for State {
             watched: Vec::new(),
             told_about_git: None,
             last_error: None,
+            discovered: false,
         }
     }
 }
@@ -379,6 +418,9 @@ impl Git {
             };
             if wanted.discover {
                 self.discover().await;
+                self.state().discovered = true;
+                // The differences read their sides again: another repository, or the first one.
+                self.changes.everything();
                 self.show_branch().await;
                 // What the repository is now is read in the next round, with what came meanwhile.
                 continue;
@@ -564,6 +606,8 @@ impl Git {
 
     fn bases_changed(&self) {
         quietly(self.host.vcs.bases_changed(PROVIDER.into(), None));
+        // And the old sides of the differences.
+        self.changes.everything();
     }
 
     /// What a change in the directories of git means for the plugin.
@@ -647,6 +691,16 @@ impl BackgroundHandler for Git {
 impl ProjectHandler for Git {
     fn event(&self, event: ProjectEvent) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
+            // The files of the open differences (step 5).
+            match &event {
+                ProjectEvent::FilesChanged(changes) => {
+                    changes
+                        .iter()
+                        .for_each(|change| self.changes.file(&change.path));
+                }
+                ProjectEvent::Rescan(_) => self.changes.everything(),
+                ProjectEvent::TrustChanged(_) => {}
+            }
             let wanted = match event {
                 // Opened again: with or without the programs of its configuration (SEC-2).
                 ProjectEvent::TrustChanged(_) => Wanted::DISCOVER,

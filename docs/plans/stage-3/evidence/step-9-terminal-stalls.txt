@@ -1,0 +1,244 @@
+# Stalls of typing in the editor during a stream in the terminal: crates/app/examples/terminal measure
+# MEASURE_PHASES=<phases>, the same build, the window not active; '-NSAppSleepDisabled YES' turns App Nap off.
+# 'stalls over 50 ms': handling and frame of one keystroke over 50 ms on the wall, and the time the main thread ran on a processor then (CLOCK_THREAD_CPUTIME_ID).
+
+## run base
+window Size { 1440px × 932px }, load { 103.98 81.16 55.29 }
+PHASE none 64793
+typing with none: load { 85.36 78.16 54.67 }
+  keystroke: wait + handle + draw: n 250, p50 3.39 ms, p99 7.26 ms, max 65.71 ms
+    wait for the main thread: n 250, p50 0.02 ms, p99 0.17 ms, max 0.92 ms
+    handle: n 250, p50 0.13 ms, p99 0.34 ms, max 1.20 ms
+    draw: n 250, p50 3.25 ms, p99 7.11 ms, max 65.57 ms
+  frames whose copy was the last one: 0 of 26
+PHASE yes 64793
+typing with yes: load { 70.63 75.26 54.05 }
+  keystroke: wait + handle + draw: n 250, p50 3.76 ms, p99 5.62 ms, max 9.47 ms
+    wait for the main thread: n 250, p50 0.01 ms, p99 0.29 ms, max 0.55 ms
+    handle: n 250, p50 0.13 ms, p99 0.43 ms, max 1.25 ms
+    draw: n 250, p50 3.60 ms, p99 5.41 ms, max 9.35 ms
+  frames whose copy was the last one: 1 of 250
+  age of that copy: n 1, p50 361.75 ms, p99 361.75 ms, max 361.75 ms
+PHASE yes-hidden 64793
+typing with yes-hidden: load { 53.99 70.23 53.16 }
+  keystroke: wait + handle + draw: n 250, p50 10.26 ms, p99 1391.64 ms, max 1574.02 ms
+    wait for the main thread: n 250, p50 0.03 ms, p99 25.26 ms, max 416.10 ms
+    handle: n 250, p50 0.24 ms, p99 8.85 ms, max 86.48 ms
+    draw: n 250, p50 9.72 ms, p99 1391.26 ms, max 1573.69 ms
+  frames whose copy was the last one: 0 of 0
+DONE
+
+## run nap
+window Size { 1440px × 932px }, load { 22.66 48.68 47.05 }
+PHASE yes 95722
+typing with yes: load { 21.35 47.11 46.52 }
+  keystroke: wait + handle + draw: n 250, p50 3.50 ms, p99 7.16 ms, max 64.05 ms
+    wait for the main thread: n 250, p50 0.01 ms, p99 0.22 ms, max 0.45 ms
+    handle: n 250, p50 0.10 ms, p99 0.36 ms, max 0.60 ms
+    draw: n 250, p50 3.38 ms, p99 6.83 ms, max 63.92 ms
+  stalls over 50 ms: on the wall: n 1, p50 64.03 ms, p99 64.03 ms, max 64.03 ms
+    the same: the main thread on a processor: n 1, p50 61.09 ms, p99 61.09 ms, max 61.09 ms
+  frames whose copy was the last one: 1 of 250
+  age of that copy: n 1, p50 414.01 ms, p99 414.01 ms, max 414.01 ms
+PHASE yes-hidden 95722
+typing with yes-hidden: load { 24.30 46.56 46.33 }
+  keystroke: wait + handle + draw: n 250, p50 3.87 ms, p99 7.39 ms, max 10.74 ms
+    wait for the main thread: n 250, p50 0.01 ms, p99 0.29 ms, max 0.36 ms
+    handle: n 250, p50 0.13 ms, p99 0.33 ms, max 0.43 ms
+    draw: n 250, p50 3.73 ms, p99 7.02 ms, max 10.62 ms
+  stalls over 50 ms: on the wall: n 0, p50 0.00 ms, p99 0.00 ms, max 0.00 ms
+    the same: the main thread on a processor: n 0, p50 0.00 ms, p99 0.00 ms, max 0.00 ms
+  frames whose copy was the last one: 0 of 0
+PHASE none-hidden 95722
+typing with none-hidden: load { 21.83 44.93 45.75 }
+  keystroke: wait + handle + draw: n 250, p50 7.91 ms, p99 197.70 ms, max 413.91 ms
+    wait for the main thread: n 250, p50 0.03 ms, p99 4.26 ms, max 6.83 ms
+    handle: n 250, p50 0.19 ms, p99 4.90 ms, max 12.56 ms
+    draw: n 250, p50 7.60 ms, p99 195.30 ms, max 408.93 ms
+  stalls over 50 ms: on the wall: n 6, p50 197.67 ms, p99 413.84 ms, max 413.84 ms
+    the same: the main thread on a processor: n 6, p50 7.98 ms, p99 12.22 ms, max 12.22 ms
+  frames whose copy was the last one: 0 of 0
+PHASE load-hidden 95722
+typing with load-hidden: load { 22.56 43.96 45.40 }
+  keystroke: wait + handle + draw: n 250, p50 9.95 ms, p99 48.08 ms, max 192.04 ms
+    wait for the main thread: n 250, p50 0.03 ms, p99 0.60 ms, max 1.39 ms
+    handle: n 250, p50 0.25 ms, p99 1.23 ms, max 1.63 ms
+    draw: n 250, p50 9.64 ms, p99 47.73 ms, max 191.67 ms
+  stalls over 50 ms: on the wall: n 2, p50 192.01 ms, p99 192.01 ms, max 192.01 ms
+    the same: the main thread on a processor: n 2, p50 9.00 ms, p99 9.00 ms, max 9.00 ms
+  frames whose copy was the last one: 0 of 0
+DONE
+
+## run nonap
+window Size { 1440px × 932px }, load { 21.15 43.32 45.16 }
+PHASE yes 6989
+typing with yes: load { 33.16 44.83 45.66 }
+  keystroke: wait + handle + draw: n 250, p50 4.85 ms, p99 12.22 ms, max 88.96 ms
+    wait for the main thread: n 250, p50 0.02 ms, p99 0.26 ms, max 0.70 ms
+    handle: n 250, p50 0.16 ms, p99 0.52 ms, max 0.82 ms
+    draw: n 250, p50 4.66 ms, p99 12.06 ms, max 88.87 ms
+  stalls over 50 ms: on the wall: n 1, p50 88.95 ms, p99 88.95 ms, max 88.95 ms
+    the same: the main thread on a processor: n 1, p50 85.95 ms, p99 85.95 ms, max 85.95 ms
+  frames whose copy was the last one: 1 of 249
+  age of that copy: n 1, p50 443.14 ms, p99 443.14 ms, max 443.14 ms
+PHASE yes-hidden 6989
+typing with yes-hidden: load { 30.99 43.77 45.27 }
+  keystroke: wait + handle + draw: n 250, p50 4.19 ms, p99 7.41 ms, max 12.25 ms
+    wait for the main thread: n 250, p50 0.01 ms, p99 0.33 ms, max 0.35 ms
+    handle: n 250, p50 0.14 ms, p99 0.39 ms, max 1.57 ms
+    draw: n 250, p50 4.03 ms, p99 7.25 ms, max 12.07 ms
+  stalls over 50 ms: on the wall: n 0, p50 0.00 ms, p99 0.00 ms, max 0.00 ms
+    the same: the main thread on a processor: n 0, p50 0.00 ms, p99 0.00 ms, max 0.00 ms
+  frames whose copy was the last one: 0 of 0
+PHASE none-hidden 6989
+typing with none-hidden: load { 39.11 44.96 45.67 }
+  keystroke: wait + handle + draw: n 250, p50 4.67 ms, p99 10.79 ms, max 16.10 ms
+    wait for the main thread: n 250, p50 0.03 ms, p99 0.17 ms, max 0.27 ms
+    handle: n 250, p50 0.16 ms, p99 0.43 ms, max 0.50 ms
+    draw: n 250, p50 4.47 ms, p99 10.60 ms, max 15.89 ms
+  stalls over 50 ms: on the wall: n 0, p50 0.00 ms, p99 0.00 ms, max 0.00 ms
+    the same: the main thread on a processor: n 0, p50 0.00 ms, p99 0.00 ms, max 0.00 ms
+  frames whose copy was the last one: 0 of 0
+PHASE load-hidden 6989
+typing with load-hidden: load { 35.70 44.03 45.33 }
+  keystroke: wait + handle + draw: n 250, p50 3.56 ms, p99 5.54 ms, max 17.04 ms
+    wait for the main thread: n 250, p50 0.02 ms, p99 0.22 ms, max 0.26 ms
+    handle: n 250, p50 0.13 ms, p99 0.36 ms, max 1.14 ms
+    draw: n 250, p50 3.38 ms, p99 5.29 ms, max 16.89 ms
+  stalls over 50 ms: on the wall: n 0, p50 0.00 ms, p99 0.00 ms, max 0.00 ms
+    the same: the main thread on a processor: n 0, p50 0.00 ms, p99 0.00 ms, max 0.00 ms
+  frames whose copy was the last one: 0 of 0
+DONE
+
+## run nap2
+window Size { 1440px × 932px }, load { 29.58 41.39 44.30 }
+PHASE none 23800
+typing with none: load { 36.65 42.28 44.56 }
+  keystroke: wait + handle + draw: n 250, p50 4.62 ms, p99 10.14 ms, max 99.83 ms
+    wait for the main thread: n 250, p50 0.03 ms, p99 0.24 ms, max 0.59 ms
+    handle: n 250, p50 0.17 ms, p99 0.93 ms, max 2.51 ms
+    draw: n 250, p50 4.42 ms, p99 9.95 ms, max 99.64 ms
+  stalls over 50 ms: on the wall: n 1, p50 99.80 ms, p99 99.80 ms, max 99.80 ms
+    the same: the main thread on a processor: n 1, p50 81.99 ms, p99 81.99 ms, max 81.99 ms
+  frames whose copy was the last one: 0 of 27
+PHASE yes 23800
+typing with yes: load { 35.28 41.72 44.32 }
+  keystroke: wait + handle + draw: n 250, p50 4.79 ms, p99 9.71 ms, max 11.36 ms
+    wait for the main thread: n 250, p50 0.02 ms, p99 0.44 ms, max 0.56 ms
+    handle: n 250, p50 0.17 ms, p99 0.65 ms, max 1.02 ms
+    draw: n 250, p50 4.61 ms, p99 9.53 ms, max 11.19 ms
+  stalls over 50 ms: on the wall: n 0, p50 0.00 ms, p99 0.00 ms, max 0.00 ms
+    the same: the main thread on a processor: n 0, p50 0.00 ms, p99 0.00 ms, max 0.00 ms
+  frames whose copy was the last one: 1 of 250
+  age of that copy: n 1, p50 371.54 ms, p99 371.54 ms, max 371.54 ms
+PHASE yes-hidden 23800
+typing with yes-hidden: load { 32.66 40.83 43.96 }
+  keystroke: wait + handle + draw: n 250, p50 8.16 ms, p99 57.63 ms, max 100.83 ms
+    wait for the main thread: n 250, p50 0.03 ms, p99 1.17 ms, max 1.63 ms
+    handle: n 250, p50 0.19 ms, p99 1.43 ms, max 5.95 ms
+    draw: n 250, p50 7.96 ms, p99 57.32 ms, max 99.88 ms
+  stalls over 50 ms: on the wall: n 4, p50 63.29 ms, p99 100.58 ms, max 100.58 ms
+    the same: the main thread on a processor: n 4, p50 8.99 ms, p99 14.02 ms, max 14.02 ms
+  frames whose copy was the last one: 0 of 0
+PHASE cat 23800
+typing with cat: load { 27.34 39.26 43.34 }
+  keystroke: wait + handle + draw: n 250, p50 9.83 ms, p99 29.43 ms, max 35.71 ms
+    wait for the main thread: n 250, p50 0.03 ms, p99 0.21 ms, max 0.23 ms
+    handle: n 250, p50 0.25 ms, p99 1.23 ms, max 1.47 ms
+    draw: n 250, p50 9.53 ms, p99 29.13 ms, max 34.50 ms
+  stalls over 50 ms: on the wall: n 0, p50 0.00 ms, p99 0.00 ms, max 0.00 ms
+    the same: the main thread on a processor: n 0, p50 0.00 ms, p99 0.00 ms, max 0.00 ms
+  frames whose copy was the last one: 1 of 58
+  age of that copy: n 1, p50 360.36 ms, p99 360.36 ms, max 360.36 ms
+PHASE none-hidden 23800
+typing with none-hidden: load { 23.01 37.71 42.72 }
+  keystroke: wait + handle + draw: n 250, p50 10.60 ms, p99 31.40 ms, max 139.90 ms
+    wait for the main thread: n 250, p50 0.03 ms, p99 0.43 ms, max 2.55 ms
+    handle: n 250, p50 0.26 ms, p99 1.94 ms, max 15.56 ms
+    draw: n 250, p50 10.24 ms, p99 30.61 ms, max 139.65 ms
+  stalls over 50 ms: on the wall: n 1, p50 139.87 ms, p99 139.87 ms, max 139.87 ms
+    the same: the main thread on a processor: n 1, p50 6.81 ms, p99 6.81 ms, max 6.81 ms
+  frames whose copy was the last one: 0 of 0
+PHASE load-hidden 23800
+typing with load-hidden: load { 71.00 50.68 47.18 }
+  keystroke: wait + handle + draw: n 250, p50 8.58 ms, p99 2201.36 ms, max 58618.31 ms
+    wait for the main thread: n 250, p50 0.03 ms, p99 25.99 ms, max 37.78 ms
+    handle: n 250, p50 0.21 ms, p99 6.50 ms, max 11.88 ms
+    draw: n 250, p50 8.15 ms, p99 2201.14 ms, max 58618.06 ms
+  stalls over 50 ms: on the wall: n 14, p50 350.08 ms, p99 58618.27 ms, max 58618.27 ms
+    the same: the main thread on a processor: n 14, p50 6.06 ms, p99 11.83 ms, max 11.83 ms
+  frames whose copy was the last one: 0 of 0
+DONE
+
+## run nonap2
+window Size { 1440px × 932px }, load { 71.00 50.68 47.18 }
+PHASE none 47540
+typing with none: load { 57.47 48.66 46.52 }
+  keystroke: wait + handle + draw: n 250, p50 4.32 ms, p99 8.53 ms, max 54.40 ms
+    wait for the main thread: n 250, p50 0.02 ms, p99 0.46 ms, max 3.94 ms
+    handle: n 250, p50 0.13 ms, p99 0.19 ms, max 0.21 ms
+    draw: n 250, p50 4.13 ms, p99 8.40 ms, max 54.30 ms
+  stalls over 50 ms: on the wall: n 1, p50 54.37 ms, p99 54.37 ms, max 54.37 ms
+    the same: the main thread on a processor: n 1, p50 54.08 ms, p99 54.08 ms, max 54.08 ms
+  frames whose copy was the last one: 0 of 26
+PHASE yes 47540
+typing with yes: load { 46.22 46.60 45.82 }
+  keystroke: wait + handle + draw: n 250, p50 4.04 ms, p99 8.61 ms, max 24.38 ms
+    wait for the main thread: n 250, p50 0.01 ms, p99 0.25 ms, max 18.07 ms
+    handle: n 250, p50 0.14 ms, p99 0.26 ms, max 0.59 ms
+    draw: n 250, p50 3.87 ms, p99 8.20 ms, max 24.23 ms
+  stalls over 50 ms: on the wall: n 0, p50 0.00 ms, p99 0.00 ms, max 0.00 ms
+    the same: the main thread on a processor: n 0, p50 0.00 ms, p99 0.00 ms, max 0.00 ms
+  frames whose copy was the last one: 1 of 250
+  age of that copy: n 1, p50 54.54 ms, p99 54.54 ms, max 54.54 ms
+PHASE yes-hidden 47540
+typing with yes-hidden: load { 37.16 44.58 45.11 }
+  keystroke: wait + handle + draw: n 250, p50 3.46 ms, p99 6.13 ms, max 6.51 ms
+    wait for the main thread: n 250, p50 0.01 ms, p99 0.30 ms, max 1.12 ms
+    handle: n 250, p50 0.13 ms, p99 0.27 ms, max 0.53 ms
+    draw: n 250, p50 3.31 ms, p99 5.95 ms, max 6.35 ms
+  stalls over 50 ms: on the wall: n 0, p50 0.00 ms, p99 0.00 ms, max 0.00 ms
+    the same: the main thread on a processor: n 0, p50 0.00 ms, p99 0.00 ms, max 0.00 ms
+  frames whose copy was the last one: 0 of 0
+PHASE cat 47540
+typing with cat: load { 30.10 42.65 44.42 }
+  keystroke: wait + handle + draw: n 250, p50 3.21 ms, p99 6.34 ms, max 10.13 ms
+    wait for the main thread: n 250, p50 0.02 ms, p99 0.22 ms, max 0.31 ms
+    handle: n 250, p50 0.13 ms, p99 0.27 ms, max 0.63 ms
+    draw: n 250, p50 3.06 ms, p99 6.10 ms, max 9.97 ms
+  stalls over 50 ms: on the wall: n 0, p50 0.00 ms, p99 0.00 ms, max 0.00 ms
+    the same: the main thread on a processor: n 0, p50 0.00 ms, p99 0.00 ms, max 0.00 ms
+  frames whose copy was the last one: 1 of 38
+  age of that copy: n 1, p50 371.41 ms, p99 371.41 ms, max 371.41 ms
+PHASE none-hidden 47540
+typing with none-hidden: load { 29.07 42.01 44.17 }
+  keystroke: wait + handle + draw: n 250, p50 4.66 ms, p99 8.45 ms, max 9.72 ms
+    wait for the main thread: n 250, p50 0.03 ms, p99 0.20 ms, max 0.47 ms
+    handle: n 250, p50 0.16 ms, p99 0.44 ms, max 0.97 ms
+    draw: n 250, p50 4.46 ms, p99 8.23 ms, max 9.48 ms
+  stalls over 50 ms: on the wall: n 0, p50 0.00 ms, p99 0.00 ms, max 0.00 ms
+    the same: the main thread on a processor: n 0, p50 0.00 ms, p99 0.00 ms, max 0.00 ms
+  frames whose copy was the last one: 0 of 0
+PHASE load-hidden 47540
+typing with load-hidden: load { 27.02 40.92 43.74 }
+  keystroke: wait + handle + draw: n 250, p50 3.18 ms, p99 8.72 ms, max 12.92 ms
+    wait for the main thread: n 250, p50 0.02 ms, p99 0.17 ms, max 0.27 ms
+    handle: n 250, p50 0.13 ms, p99 0.37 ms, max 0.50 ms
+    draw: n 250, p50 3.02 ms, p99 8.53 ms, max 12.74 ms
+  stalls over 50 ms: on the wall: n 0, p50 0.00 ms, p99 0.00 ms, max 0.00 ms
+    the same: the main thread on a processor: n 0, p50 0.00 ms, p99 0.00 ms, max 0.00 ms
+  frames whose copy was the last one: 0 of 0
+DONE
+
+## main thread in /usr/bin/sample, 4 s at 1 ms during each phase: samples whose top is not a wait (busy) of all
+base sample-none: 203 busy of 3135 samples
+base sample-yes-hidden: 991 busy of 3093 samples
+base sample-yes: 299 busy of 2816 samples
+nap sample-load-hidden: 652 busy of 2879 samples
+nap sample-none-hidden: 393 busy of 2908 samples
+nap sample-yes-hidden: 
+nap sample-yes: 226 busy of 2815 samples
+nonap sample-load-hidden: 187 busy of 3011 samples
+nonap sample-none-hidden: 283 busy of 2932 samples
+nonap sample-yes-hidden: 277 busy of 2739 samples
+nonap sample-yes: 345 busy of 2649 samples

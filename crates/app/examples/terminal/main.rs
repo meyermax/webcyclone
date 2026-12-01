@@ -9,6 +9,13 @@
 //! as `webcyclone` does: it does not make itself the active application, so the window does not take the focus
 //! of the user. The frames are drawn by `Window::draw` here, not by the screen: they need no focus either.
 //!
+//! A process of an application that is not active is put to sleep by the system (App Nap): its main thread
+//! does not run for hundreds of milliseconds, seconds under load, also without any stream. The measures of
+//! typing are taken with it off: `… measure <work> -NSAppSleepDisabled YES` (an argument of the defaults of
+//! the process, no code). `MEASURE_PHASES=yes,cat` runs some phases only; each says `PHASE <name> <pid>` for
+//! `/usr/bin/sample`, and every keystroke over 50 ms is told with the time its main thread ran on a processor
+//! (docs/plans/stage-3/report-step-9.md, «Простои при потоке: причина»).
+//!
 //! The shell is the one of the user (`SHELL`) with the home and `ZDOTDIR` of `<work>`: it reads and writes no
 //! file of the user (`~/.zshrc`, `~/.zsh_history`). A stream comes from a run of the terminal for other plugins
 //! (`terminals.run`), `yes` or `cat` of a file of 100 MB, with no shell at all.
@@ -288,9 +295,17 @@ async fn measure(app: &Application, work: &Path, cx: &mut AsyncApp) {
     });
     println!("window {size:?}, load {}", load());
 
+    // `MEASURE_PHASES=yes,none` runs these only: the frames are `frames`. Each phase of typing says
+    // `PHASE <name> <pid>` first, so that `/usr/bin/sample` can look at this process while it types.
+    let phases = std::env::var("MEASURE_PHASES").ok();
+    let wanted = |phase: &str| {
+        phases
+            .as_deref()
+            .is_none_or(|phases| phases.split(',').any(|wanted| wanted == phase))
+    };
     // The frame of the grid: every frame a new screen with a color in every cell.
-    for (columns, lines, font_size, stretch) in [(200usize, 50usize, 9f32, 30), (300, 100, 5.5, 30)]
-    {
+    let sizes = [(200usize, 50usize, 9f32, 30), (300, 100, 5.5, 30)];
+    for (columns, lines, font_size, stretch) in sizes.into_iter().filter(|_| wanted("frames")) {
         set_font(font_size, cx);
         execute(app, "terminal.toggle", Vec::new());
         pause(cx, 1000).await;
@@ -346,7 +361,18 @@ async fn measure(app: &Application, work: &Path, cx: &mut AsyncApp) {
     let big: String = line.repeat(100 * 1024 * 1024 / line.len());
     std::fs::write(&file, big).expect("the file of the stream");
     let host = HOST.get().expect("the host").clone();
-    for stream in ["none", "yes", "yes-hidden", "cat"] {
+    // `…-hidden`: the window of the terminal hidden while the editor is typed into, so the editor has the
+    // whole height; `load-hidden`: no stream, three `yes > /dev/null` outside of the application instead.
+    let streams = [
+        "none",
+        "yes",
+        "yes-hidden",
+        "cat",
+        "none-hidden",
+        "load-hidden",
+        "none-again",
+    ];
+    for stream in streams.into_iter().filter(|stream| wanted(stream)) {
         execute(app, "terminal.toggle", Vec::new());
         pause(cx, 500).await;
         let run = match stream {
@@ -366,10 +392,26 @@ async fn measure(app: &Application, work: &Path, cx: &mut AsyncApp) {
             number = started.ok();
             pause(cx, 300).await;
         }
-        if stream == "yes-hidden" {
+        if stream.ends_with("-hidden") {
             // The stream goes on in a tab of a window that is not drawn.
             execute(app, "terminal.toggle", Vec::new());
             pause(cx, 300).await;
+        }
+        let hogs: Vec<std::process::Child> = match stream {
+            "load-hidden" => (0..3)
+                .filter_map(|_| {
+                    Command::new("/usr/bin/yes")
+                        .stdout(std::process::Stdio::null())
+                        .spawn()
+                        .ok()
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        {
+            use std::io::Write as _;
+            println!("PHASE {stream} {}", std::process::id());
+            let _ = std::io::stdout().flush();
         }
         let typed = type_in_the_editor(app, 250, cx).await;
         let ages = terminal(app, cx).map(|view| {
@@ -396,11 +438,21 @@ async fn measure(app: &Application, work: &Path, cx: &mut AsyncApp) {
         if let Some(number) = number {
             let _ = host.terminals.stop(number);
         }
+        for mut child in hogs {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
         execute(app, "editor.focus-editor", Vec::new());
         execute(app, "ui.focus-editor", Vec::new());
         pause(cx, 500).await;
     }
     let _ = std::fs::remove_file(&file);
+}
+
+/// The time the calling thread ran on a processor.
+fn thread_cpu() -> Duration {
+    let time = rustix::time::clock_gettime(rustix::time::ClockId::ThreadCPUTime);
+    Duration::new(time.tv_sec as u64, time.tv_nsec as u32)
 }
 
 fn set_font(size: f32, cx: &mut AsyncApp) {
@@ -429,6 +481,9 @@ async fn type_in_the_editor(app: &Application, count: usize, cx: &mut AsyncApp) 
     }
     let (mut waits, mut handles, mut draws, mut sums) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    // Of the keystrokes whose handling and frame took more than 50 ms: the time on the wall and the time the
+    // main thread ran on a processor.
+    let (mut stalled_wall, mut stalled_cpu) = (Vec::new(), Vec::new());
     let text: Vec<char> = "const value = compute(input, 'строка');\n"
         .chars()
         .collect();
@@ -446,16 +501,22 @@ async fn type_in_the_editor(app: &Application, count: usize, cx: &mut AsyncApp) 
         let measured = cx.update(|cx| {
             cx.update_window(window, |_, window, cx| {
                 let began = Instant::now();
+                let cpu = thread_cpu();
                 editor.update(cx, |editor, cx| {
                     editor.replace_text_in_range(None, &character, window, cx);
                 });
                 let handled = began.elapsed();
                 let drawing = Instant::now();
                 window.draw(cx).clear(cx);
-                (began.duration_since(sent), handled, drawing.elapsed())
+                let ran = thread_cpu().saturating_sub(cpu);
+                (began.duration_since(sent), handled, drawing.elapsed(), ran)
             })
         });
-        if let Ok((wait, handle, draw)) = measured {
+        if let Ok((wait, handle, draw, ran)) = measured {
+            if handle + draw > Duration::from_millis(50) {
+                stalled_wall.push(handle + draw);
+                stalled_cpu.push(ran);
+            }
             waits.push(wait);
             handles.push(handle);
             draws.push(draw);
@@ -467,6 +528,8 @@ async fn type_in_the_editor(app: &Application, count: usize, cx: &mut AsyncApp) 
         ("  wait for the main thread", waits),
         ("  handle", handles),
         ("  draw", draws),
+        ("stalls over 50 ms: on the wall", stalled_wall),
+        ("  the same: the main thread on a processor", stalled_cpu),
     ]
 }
 

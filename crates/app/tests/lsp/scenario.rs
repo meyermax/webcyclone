@@ -85,7 +85,7 @@ fn nav2_a_trusted_project_completes_imports_signs_hovers_and_saves_with_the_real
         let text = format!("projects = [{:?}]\n", root.to_str().unwrap());
         std::fs::write(config.join("trusted-projects.toml"), text).unwrap();
     };
-    let running = Running::start(&files, before, webcyclone_app::register_builtin_plugins, cx);
+    let running = Running::start(&files, before, crate::window::built_in, cx);
     running.cx.borrow().executor().allow_parking();
     running.wait_until("the trust is read", |running| {
         running.app.trust.is_trusted()

@@ -9080,6 +9080,7 @@ dependencies = [
  "lsp-types",
  "objc2 0.6.5",
  "rust-i18n",
+ "rustix",
  "serde_json",
  "tempfile",
  "toml 1.2.2+spec-1.1.0",
@@ -9112,7 +9113,9 @@ name = "webcyclone-builtin-git"
 version = "0.1.0"
 dependencies = [
  "gix",
+ "gpui-kit",
  "webcyclone-plugin-api",
+ "webcyclone-view-api",
 ]
 
 [[package]]
