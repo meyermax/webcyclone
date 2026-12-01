@@ -90,6 +90,9 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 # The places of Cmd+click as the editor of gpui-kit gives them (crates/app/tests/lsp/tools.rs); the version
 # gpui-base has.
 lsp-types = "0.97"
+# The time of the processor of the main thread in the measures of the terminal (examples/terminal), without
+# unsafe code: whether a stall was our work or a thread the system did not run.
+rustix = { workspace = true, features = ["time"] }
 serde_json.workspace = true
 tempfile.workspace = true
 webcyclone-core = { workspace = true, features = ["testing"] }
