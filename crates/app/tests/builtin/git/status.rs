@@ -158,3 +158,49 @@ fn git1_a_core_without_the_statuses_is_no_error() {
     assert_eq!(running.vcs.bases_changed.load(Ordering::SeqCst), 0);
     assert!(running.vcs.statuses.lock().unwrap().is_empty());
 }
+
+/// AR-4, GIT-1, found on the machine of the owner (docs/decisions/0066): a program of data protection wrote
+/// its extended attribute on a file each time the status read it; the system told that the file changed, and
+/// the plugin read the status again — 18 times a second for as long as the project was open. An attribute is
+/// no change of a file (`webcyclone_core`, `seen`): the round ends at once.
+#[cfg(target_os = "macos")]
+#[test]
+fn ar4_git1_an_attribute_written_when_the_status_reads_a_file_starts_no_round_of_statuses() {
+    use std::time::{Duration, Instant};
+
+    let fixture = Fixture::new();
+    let root = fixture.repository("attribute");
+    write(&root.join("empty.ts"), "");
+    fixture.git(&root, &["add", "."]);
+    fixture.git(&root, &["commit", "-q", "-m", "an empty file"]);
+    let running = start(&root, Start::default());
+    running.settled();
+
+    let attribute = |value: usize| {
+        let written = std::process::Command::new("/usr/bin/xattr")
+            .args(["-w", "dev.webcyclone.test", &value.to_string()])
+            .arg(root.join("empty.ts"))
+            .status()
+            .unwrap();
+        assert!(written.success());
+    };
+    let read = || running.vcs.statuses.lock().unwrap().len();
+    let began = read();
+    // The program of protection: an attribute after every status the core is told, as after every read.
+    attribute(0);
+    let mut answered = began;
+    let until = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < until {
+        let now = read();
+        if now != answered {
+            answered = now;
+            attribute(now);
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let rounds = read() - began;
+    assert!(rounds <= 2, "{rounds} statuses after one attribute");
+    // What changed is still told.
+    write(&root.join("empty.ts"), "export {};\n");
+    running.statuses_become(&["empty.ts modified"]);
+}

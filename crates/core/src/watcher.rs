@@ -28,6 +28,7 @@ use crate::{
     lock,
     project_paths::ProjectPaths,
     runtime::Runtime,
+    seen::Seen,
 };
 
 /// How long the watcher waits for more after the first change.
@@ -79,6 +80,10 @@ struct Shared {
     subscribers: Mutex<Vec<Sender<Arc<ProjectChanges>>>>,
     /// The watcher of the system, while it watches.
     watcher: Mutex<Option<notify::RecommendedWatcher>>,
+    /// What the files the system told about were: the system tells about a file whose extended attribute
+    /// changed too, and telling the others about it starts a round that never ends (`crate::seen`). `None` for
+    /// the watcher without the system, which is told only what the others are to hear.
+    seen: Option<Mutex<Seen>>,
 }
 
 #[derive(Default)]
@@ -134,6 +139,7 @@ impl ProjectWatcher {
             signal,
             subscribers: Mutex::default(),
             watcher: Mutex::default(),
+            seen: pause.is_some().then(Mutex::default),
         });
         let weak = Arc::downgrade(&shared);
         let timer = runtime.clone();
@@ -284,7 +290,14 @@ impl Shared {
             let Some(name) = self.name(&path).filter(|name| !name.is_empty()) else {
                 continue;
             };
-            let (kind, id) = match fs::symlink_metadata(&path) {
+            let metadata = fs::symlink_metadata(&path);
+            // Only what nobody reads changed, such as an extended attribute: nobody is told.
+            if let Some(seen) = &self.seen
+                && !lock(seen).is_news(&path, metadata.as_ref().ok())
+            {
+                continue;
+            }
+            let (kind, id) = match metadata {
                 Err(_) => (ChangeKind::Deleted, None),
                 Ok(_) => {
                     let id = disk::stamp(&path).ok().and_then(|stamp| stamp.id);
@@ -512,6 +525,64 @@ mod tests {
             events <= most,
             "{events} events for {files} files in {took:?}: at most {most}"
         );
+    }
+
+    /// Writes an extended attribute of a file, as a program of data protection does when the file is read.
+    #[cfg(target_os = "macos")]
+    fn write_attribute(path: &Path, value: &str) {
+        let written = std::process::Command::new("/usr/bin/xattr")
+            .args(["-w", "dev.webcyclone.test", value])
+            .arg(path)
+            .status()
+            .unwrap();
+        assert!(written.success());
+    }
+
+    /// AR-4, found on the machine of the owner: a program of data protection wrote its extended attribute
+    /// on two empty files each time the status of git read them; the system told that the files changed, the
+    /// plugin read the status again, 18 times a second for as long as the project was open. A file of which
+    /// only an attribute changed is not told about; its content and its mode are.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn ar4_a_file_of_which_only_an_extended_attribute_changed_is_not_told_about() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let project = Project::new(true);
+        fs::write(project.path("empty.ts"), "").unwrap();
+        fs::write(project.path("full.ts"), "let a;").unwrap();
+        project.heard_of(&["empty.ts", "full.ts"]);
+        let mention = |name: &str, first: &str| {
+            fs::write(project.path(first), "first").unwrap();
+            project.heard_of(&[first]);
+            lock(&project.heard).clear();
+            for value in 0..20 {
+                write_attribute(&project.path(name), &value.to_string());
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            // The system told about the attributes before it tells about this file.
+            let last = format!("after-{first}");
+            fs::write(project.path(&last), "last").unwrap();
+            let heard = project.heard_of(&[&last]);
+            heard.iter().filter(|file| file.path == name).count()
+        };
+        assert_eq!(mention("empty.ts", "one.ts"), 0, "an attribute of a file");
+        // The system keeps saying «modified» about a file that was written lately, with every attribute.
+        fs::write(project.path("full.ts"), "let b;").unwrap();
+        project.heard_of(&["full.ts"]);
+        assert_eq!(
+            mention("full.ts", "two.ts"),
+            0,
+            "an attribute of a file written lately"
+        );
+
+        // What somebody reads is told: the content, and the mode git keeps.
+        lock(&project.heard).clear();
+        fs::write(project.path("empty.ts"), "let c;").unwrap();
+        project.heard_of(&["empty.ts"]);
+        lock(&project.heard).clear();
+        let run = fs::Permissions::from_mode(0o755);
+        fs::set_permissions(project.path("full.ts"), run).unwrap();
+        project.heard_of(&["full.ts"]);
     }
 
     #[test]

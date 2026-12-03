@@ -38,6 +38,7 @@ use crate::{
     project_paths::ProjectPaths,
     registry::Change,
     runtime::Runtime,
+    seen::Seen,
     vcs,
 };
 
@@ -63,6 +64,9 @@ struct Shared {
     watching: Mutex<Watching>,
     /// Holds one signal at most.
     signal: Sender<()>,
+    /// What the files the system told about were, as the watcher of the project remembers them
+    /// (`crate::seen`): a file of which only an extended attribute changed is not told about.
+    seen: Mutex<Seen>,
 }
 
 #[derive(Default)]
@@ -136,6 +140,7 @@ impl VcsWatcher {
             pending: Mutex::default(),
             watching: Mutex::default(),
             signal,
+            seen: Mutex::default(),
         });
         let weak = Arc::downgrade(&shared);
         let timer = runtime.clone();
@@ -258,7 +263,13 @@ impl Shared {
 
     /// Looks at what was written down and at the disk, and tells the providers.
     fn tell(self: &Arc<Self>) {
-        let pending = std::mem::take(&mut *lock(&self.pending));
+        let mut pending = std::mem::take(&mut *lock(&self.pending));
+        if self.with_system {
+            let mut seen = lock(&self.seen);
+            pending
+                .paths
+                .retain(|path| seen.is_news(path, std::fs::symlink_metadata(path).ok().as_ref()));
+        }
         let asked = {
             let mut asked = lock(&self.asked);
             // A provider that is gone watches nothing, also when one with its id comes again.

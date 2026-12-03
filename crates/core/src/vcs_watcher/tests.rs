@@ -186,6 +186,35 @@ fn git1_what_changes_in_a_watched_directory_is_told_relative_to_it() {
     // The watcher of the project tells nothing of this: crate::watcher, `pl6_git_and_the_temporary_files…`.
 }
 
+/// AR-4: a file of the directory of git of which only an extended attribute changed, as a program of data
+/// protection writes it on a file that is read, is not told about (`crate::seen`): the status it would start
+/// reads the index again. A file that is written is told about.
+#[cfg(target_os = "macos")]
+#[test]
+fn ar4_a_file_of_which_only_an_extended_attribute_changed_is_not_told_about() {
+    let watched = Watched::new(true);
+    fs::create_dir_all(watched.path(".git/refs/heads")).unwrap();
+    watched.watcher.watch("a.git", vec![".git".into()]).unwrap();
+    watched.watching(&[(watched.root.clone(), false), (watched.path(".git"), true)]);
+    watched.write(".git/index");
+    watched.heard_of(".git", &["index"]);
+    for value in 0..20 {
+        let written = std::process::Command::new("/usr/bin/xattr")
+            .args(["-w", "dev.webcyclone.test", &value.to_string()])
+            .arg(watched.path(".git/index"))
+            .status()
+            .unwrap();
+        assert!(written.success());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // The system told about the attributes before it tells about this file.
+    watched.write(".git/HEAD");
+    let heard = watched.heard_of(".git", &["HEAD"]);
+    assert!(!told(&heard, ".git").contains("index"), "{heard:?}");
+    fs::write(watched.path(".git/index"), "another index").unwrap();
+    watched.heard_of(".git", &["index"]);
+}
+
 /// GIT-1: the common directory of a `git worktree` is outside of the project; the provider names it by its
 /// absolute path and hears it by that name.
 #[test]

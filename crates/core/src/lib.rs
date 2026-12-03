@@ -39,6 +39,7 @@ mod project_paths;
 mod registry;
 mod runtime;
 mod search;
+mod seen;
 mod services;
 mod settings;
 mod status_items;
