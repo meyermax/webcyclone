@@ -39,6 +39,44 @@ fn label(sides: &Sides) -> (String, String) {
     (argument(&sides.old.label), argument(&sides.new.label))
 }
 
+/// GIT-3, PL-11, AR-3: the language of a side is the one the core gives the name of the file (`documents.language-of`):
+/// the language of a plugin too, of the file that is not open, of the open document and of the staged one. The
+/// plugin keeps no copy of the table.
+#[test]
+fn git3_pl11_a_side_is_in_the_language_that_the_core_gives() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("languages");
+    write(&root.join("Cargo.toml"), "[package]\n");
+    fixture.git(&root, &["add", "Cargo.toml"]);
+    fixture.git(&root, &["commit", "-q", "-m", "toml"]);
+    write(&root.join("Cargo.toml"), "[package]\nname = \"a\"\n");
+    let running = start(&root, Start::default());
+    running.settled();
+    let documents = &running.host.documents;
+    documents.add_file("Cargo.toml", "[package]\nname = \"a\"\n");
+    let language = |key: &DiffKey| read(&running, key).unwrap().language;
+    assert_eq!(language(&DiffKey::working("Cargo.toml")), "plaintext");
+
+    let plugin = webcyclone_core::testing::plugin(
+        "acme.toml",
+        vec![webcyclone_core::testing::language("toml").into()],
+    );
+    let registry = &running.host.registry;
+    registry
+        .register(plugin, webcyclone_core::TrustLevel::ThirdParty)
+        .unwrap();
+    assert_eq!(
+        language(&DiffKey::working("Cargo.toml")),
+        "toml",
+        "not open"
+    );
+    fixture.git(&root, &["add", "Cargo.toml"]);
+    assert_eq!(language(&DiffKey::staged("Cargo.toml")), "toml", "staged");
+    documents.open("Cargo.toml");
+    assert_eq!(language(&DiffKey::working("Cargo.toml")), "toml", "open");
+    assert_eq!(language(&DiffKey::working("a.txt")), "plaintext");
+}
+
 /// GIT-3: the working file against HEAD: the file as the core reads it, then the text of its open document
 /// with the changes that are not saved and its version; HEAD as it was committed, with its short id.
 #[test]

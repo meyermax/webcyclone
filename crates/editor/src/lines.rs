@@ -20,11 +20,11 @@ pub(crate) struct Change {
     pub selections: Option<Vec<Selected>>,
 }
 
-/// How comments are written in a language.
+/// How comments are written in a language: a built-in one, or one of a plugin (PL-11).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Comments {
-    pub line: Option<&'static str>,
-    pub block: Option<(&'static str, &'static str)>,
+pub(crate) struct Comments<'a> {
+    pub line: Option<&'a str>,
+    pub block: Option<(&'a str, &'a str)>,
 }
 
 const C_STYLE: Comments = Comments {
@@ -39,14 +39,14 @@ const MARKUP: Comments = Comments {
     line: None,
     block: Some(("<!--", "-->")),
 };
-const NONE: Comments = Comments {
+pub(crate) const NONE: Comments = Comments {
     line: None,
     block: None,
 };
 
-/// The comments of a language of the contract (`documents.wit`). JSON has none; JSON with comments has
-/// those of JavaScript.
-pub(crate) fn comments_of(language: &str) -> Comments {
+/// The comments of a built-in language of the contract (`documents.wit`). JSON has none; JSON with comments
+/// has those of JavaScript. A language of a plugin says its own (`languages.language`).
+pub(crate) fn comments_of(language: &str) -> Comments<'static> {
     match language {
         "typescript" | "typescriptreact" | "javascript" | "javascriptreact" | "jsonc" | "scss" => {
             C_STYLE
@@ -58,12 +58,12 @@ pub(crate) fn comments_of(language: &str) -> Comments {
 }
 
 /// The comments where `offset` is: of a language embedded there, such as a script or a style in HTML, or
-/// else of the document.
-pub(crate) fn comments_at(
+/// else the ones of the document.
+pub(crate) fn comments_at<'a>(
     highlighter: Option<&SyntaxHighlighter>,
-    document: &str,
+    document: Comments<'a>,
     offset: usize,
-) -> Comments {
+) -> Comments<'a> {
     let embedded = highlighter.and_then(|highlighter| {
         let trees: Vec<_> = highlighter.trees_at(offset).collect();
         (trees.len() > 1).then(|| trees[trees.len() - 1].root_node().kind().to_owned())
@@ -72,7 +72,7 @@ pub(crate) fn comments_at(
         Some("program") => C_STYLE,
         Some("stylesheet") => CSS,
         Some("document" | "fragment") => MARKUP,
-        _ => comments_of(document),
+        _ => document,
     }
 }
 
@@ -456,10 +456,10 @@ pub(crate) fn toggle_case(text: &Rope, selections: &[Selected]) -> Change {
 
 /// Comment with Line Comment: the lines are commented, or uncommented when all of them are. A language
 /// without line comments gets a block comment on every line. A single caret goes to the next line.
-pub(crate) fn comment_lines(
+pub(crate) fn comment_lines<'a>(
     text: &Rope,
     selections: &[Selected],
-    comments_at: impl Fn(usize) -> Comments,
+    comments_at: impl Fn(usize) -> Comments<'a>,
 ) -> Change {
     let mut edits = Vec::new();
     for rows in blocks(text, selections) {
@@ -546,11 +546,11 @@ pub(crate) fn comment_lines(
 
 /// Comment with Block Comment: a selection is put into a block comment, or taken out of the one it is; an
 /// empty selection inside a block comment takes it out, elsewhere gets an empty comment with the caret in it.
-pub(crate) fn comment_block(
+pub(crate) fn comment_block<'a>(
     highlighter: Option<&SyntaxHighlighter>,
     text: &Rope,
     selections: &[Selected],
-    comments_at: impl Fn(usize) -> Comments,
+    comments_at: impl Fn(usize) -> Comments<'a>,
 ) -> Change {
     let mut edits = Vec::new();
     let mut carets = Vec::new();

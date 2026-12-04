@@ -6,6 +6,7 @@ mod builtin;
 pub mod cli;
 mod downloads;
 mod finishing;
+pub mod language_servers;
 mod menu;
 mod open;
 mod plugin;

@@ -178,7 +178,7 @@ impl Git {
                 (Side::new(path, label, content), version, language)
             }
             (None, Some(found), Some(label)) => {
-                let language = language_of(&path).to_owned();
+                let language = self.host.documents.language_of(path.clone());
                 (side(&path, label, found)?, None, language)
             }
             (None, _, _) => return Err(Problem::Unreadable("no new side".into())),
@@ -218,11 +218,12 @@ impl Git {
                 .map(|document| document.language);
             let language = language
                 .next_back()
-                .unwrap_or_else(|| language_of(path).to_owned());
+                .unwrap_or_else(|| documents.language_of(path.into()));
             let content = Content::Bytes(text.text.into_bytes().into());
             return Ok((content, Some(text.version), language));
         }
-        let language = language_of(path).to_owned();
+        // The core says it, with the languages of plugins (PL-11): a plugin keeps no copy of the table.
+        let language = documents.language_of(path.into());
         match documents.read(path.into()).await {
             Ok(text) => Ok((Content::Bytes(text.into_bytes().into()), None, language)),
             Err(error) if error.code == "documents.not-found" => {
@@ -442,35 +443,6 @@ pub(crate) fn as_document(bytes: Vec<u8>) -> Vec<u8> {
     lines
 }
 
-/// The language of a file by its name, as the core says it (`documents.wit`), for the highlighting of a file
-/// that is not open. The same table as `webcyclone_core::language_of`, which a plugin does not see (AR-3).
-pub fn language_of(path: &str) -> &'static str {
-    let name = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
-    let (stem, extension) = match name.rsplit_once('.') {
-        Some((stem, extension)) if !stem.is_empty() => (stem.to_owned(), extension.to_owned()),
-        _ => (name.clone(), String::new()),
-    };
-    match extension.as_str() {
-        "ts" | "mts" | "cts" => "typescript",
-        "tsx" => "typescriptreact",
-        "js" | "mjs" | "cjs" => "javascript",
-        "jsx" => "javascriptreact",
-        "json" => {
-            let is = |config: &str| stem == config || stem.starts_with(&format!("{config}."));
-            match ["tsconfig", "jsconfig"].into_iter().any(is) {
-                true => "jsonc",
-                false => "json",
-            }
-        }
-        "jsonc" => "jsonc",
-        "css" => "css",
-        "scss" => "scss",
-        "html" | "htm" => "html",
-        "md" | "markdown" => "markdown",
-        _ => "plaintext",
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -509,24 +481,5 @@ mod tests {
             Range::new(Position::new(2, 0), Position::new(4, 0))
         );
         assert_eq!(edits.edits[0].new_text, "old\n");
-    }
-
-    /// The language of a file is the one the core gives it.
-    #[test]
-    fn git3_the_language_of_a_file_by_its_name() {
-        for (path, language) in [
-            ("src/main.ts", "typescript"),
-            ("src/App.TSX", "typescriptreact"),
-            ("a.cjs", "javascript"),
-            ("tsconfig.json", "jsonc"),
-            ("tsconfig.base.json", "jsonc"),
-            ("package.json", "json"),
-            ("styles/a.scss", "scss"),
-            ("README.md", "markdown"),
-            (".gitignore", "plaintext"),
-            ("Makefile", "plaintext"),
-        ] {
-            assert_eq!(language_of(path), language, "{path}");
-        }
     }
 }

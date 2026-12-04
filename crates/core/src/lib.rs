@@ -79,7 +79,7 @@ pub use keymap::{
     Keystroke, Modifiers, Reason, Reload, Reserved, Source, SystemShortcut, current_platform,
     double_tap_interval, system_shortcuts, typing_context_keys,
 };
-pub use languages::{LANGUAGES, language_of};
+pub use languages::{LANGUAGES, check_grammar_files, language_of};
 pub use notifications::{HIDES_AFTER, HISTORY, NotificationStore, ShownAction, ShownNotification};
 pub use paths::{CONFIG_DIR_VARIABLE, Paths, lock_for_writing, write_whole};
 pub use permissions::{Need, RULES as PERMISSION_RULES, SHOWING_COMMANDS, need_of};

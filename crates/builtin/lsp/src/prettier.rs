@@ -13,7 +13,7 @@ use webcyclone_plugin_api::{
     values::Value as SettingValue,
 };
 
-use crate::{Lsp, stale};
+use crate::Lsp;
 
 /// The contribution of the process.
 pub(crate) const PRETTIER_PROCESS: &str = "lsp.prettier";
@@ -43,7 +43,7 @@ impl Lsp {
         };
         let text = self.host.documents.text(document.path.clone());
         let text = text.filter(|text| text.version == document.version);
-        let text = text.ok_or_else(|| stale(&document.path))?.text;
+        let text = text.ok_or_else(|| self.stale(&document.path))?.text;
         let root = self.host.project.root().await;
         let absolute = |path: &str| match path.starts_with('/') {
             true => path.to_owned(),

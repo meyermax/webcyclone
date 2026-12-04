@@ -24,7 +24,7 @@ use gpui_kit::{
 };
 use rust_i18n::t;
 use webcyclone_core::{
-    ProjectWatcher,
+    Change, ExtensionPoint, ProjectWatcher,
     api::{
         commands::Argument,
         documents::DocumentEvent,
@@ -242,6 +242,28 @@ impl EditorTabs {
         if let Some(watcher) = watcher {
             Self::follow_disk(&tabs, watcher, window, cx);
         }
+        // PL-11: the languages of plugins come and go with them.
+        let mut changes = services.calls.registry().subscribe();
+        let kept = tabs.downgrade();
+        window
+            .spawn(cx, async move |cx| {
+                while let Some(change) = changes.next().await {
+                    let (Change::Added { point, .. } | Change::Removed { point, .. }) = change
+                    else {
+                        continue;
+                    };
+                    if point != ExtensionPoint::Languages {
+                        continue;
+                    }
+                    if kept
+                        .update(cx, |tabs, cx| tabs.follow_languages(cx))
+                        .is_err()
+                    {
+                        return; // the window is closed or the tabs are gone
+                    }
+                }
+            })
+            .detach();
         Self::add_commands(&tabs, cx);
         crate::actions::add_commands(&tabs, cx);
         crate::history::serve(&services, &tabs, main_window, window, cx);
@@ -506,14 +528,14 @@ impl EditorTabs {
             (
                 document.name().to_owned(),
                 document.record(),
-                document.language(),
+                document.language_id(),
             )
         };
         self.subscriptions
             .insert(document.entity_id(), subscriptions);
         self.tabs.insert(document.entity_id(), tab);
         self.by_name.insert(name, document.clone());
-        self.services.tell(language, DocumentEvent::Opened(record));
+        self.services.tell(&language, DocumentEvent::Opened(record));
         document.update(cx, |document, cx| document.activate(cx));
         if let Some(place) = place {
             Self::select_place(&document, place, cx);
@@ -833,14 +855,14 @@ impl EditorTabs {
         self.services.written(id);
         let (name, language) = {
             let document = document.read(cx);
-            (document.name().to_owned(), document.language())
+            (document.name().to_owned(), document.language_id())
         };
         self.by_name.remove(&name);
         let _ = self.main_window.update(cx, |main_window, cx| {
             main_window.close_tab(tab, window, cx);
         });
         self.services.store.remove(&name);
-        self.services.tell(language, DocumentEvent::Closed(name));
+        self.services.tell(&language, DocumentEvent::Closed(name));
     }
 
     // Saving.
@@ -1119,9 +1141,11 @@ impl EditorTabs {
         cx: &mut Context<Self>,
     ) {
         let reloaded = document.update(cx, |document, cx| document.reload(read, edits, window, cx));
-        let language = document.read(cx).language();
+        let language = document.read(cx).language_id();
         match reloaded {
-            Ok(Some(change)) => self.services.tell(language, DocumentEvent::Changed(change)),
+            Ok(Some(change)) => self
+                .services
+                .tell(&language, DocumentEvent::Changed(change)),
             Ok(None) => {}
             // An input method composes text: the next look decides.
             Err(_) => self.check_later(document.clone(), window, cx),
@@ -1150,14 +1174,36 @@ impl EditorTabs {
         let language = document.update(cx, |document, cx| document.rename(name.clone(), file, cx));
         self.by_name.remove(&old);
         self.by_name.insert(name, document.clone());
-        self.services.tell(language, DocumentEvent::Closed(old));
+        self.services.tell(&language, DocumentEvent::Closed(old));
         let (language, record) = {
             let document = document.read(cx);
-            (document.language(), document.record())
+            (document.language_id(), document.record())
         };
-        self.services.tell(language, DocumentEvent::Opened(record));
+        self.services.tell(&language, DocumentEvent::Opened(record));
         if self.services.is_active(document.entity_id()) {
             document.update(cx, |document, cx| document.activate(cx));
+        }
+    }
+
+    /// A plugin of a language came or went (PL-11): every document whose file is in another language now takes
+    /// it, and the plugins hear that it was closed in the one it had and opened in the new one, as after a
+    /// rename.
+    fn follow_languages(&mut self, cx: &mut Context<Self>) {
+        let documents: Vec<Entity<Document>> = self.by_name.values().cloned().collect();
+        for document in documents {
+            let Some(had) = document.update(cx, |document, cx| document.follow_language(cx)) else {
+                continue;
+            };
+            let (name, language, record) = {
+                let document = document.read(cx);
+                let name = document.name().to_owned();
+                (name, document.language_id(), document.record())
+            };
+            self.services.tell(&had, DocumentEvent::Closed(name));
+            self.services.tell(&language, DocumentEvent::Opened(record));
+            if self.services.is_active(document.entity_id()) {
+                document.update(cx, |document, cx| document.activate(cx));
+            }
         }
     }
 
@@ -1281,7 +1327,7 @@ impl EditorTabs {
             };
             let after = document.read(cx).text().clone();
             if let Some(change) = change {
-                changes.push((document.read(cx).language(), change));
+                changes.push((document.read(cx).language_id(), change));
             }
             members.push(Member {
                 document: document.downgrade(),
@@ -1304,12 +1350,13 @@ impl EditorTabs {
     fn tell_all(
         &self,
         changes: Vec<(
-            &'static str,
+            SharedString,
             webcyclone_core::api::documents::DocumentChange,
         )>,
     ) {
         for (language, change) in changes {
-            self.services.tell(language, DocumentEvent::Changed(change));
+            self.services
+                .tell(&language, DocumentEvent::Changed(change));
         }
     }
 
@@ -1361,7 +1408,7 @@ impl EditorTabs {
             let change = is_untouched
                 .then(|| other.update(cx, |other, cx| other.edit(member.back, None, window, cx)));
             match change {
-                Some(Ok(Some(change))) => changes.push((other.read(cx).language(), change)),
+                Some(Ok(Some(change))) => changes.push((other.read(cx).language_id(), change)),
                 Some(Ok(None)) => {}
                 Some(Err(_)) | None => left.push(other.read(cx).name().to_owned()),
             }

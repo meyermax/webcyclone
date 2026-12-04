@@ -12,7 +12,7 @@ use webcyclone_plugin_api::{
     text::{Position, Range, TextEdit},
 };
 
-use crate::{LANGUAGES, Lsp, Outgoing, State, locate::Origin};
+use crate::{Lsp, Outgoing, State, locate::Origin};
 
 impl Lsp {
     pub(crate) fn opened(&self, document: &Document) {
@@ -107,7 +107,7 @@ impl Lsp {
         }
         let mut had = std::mem::take(&mut state.sent);
         let open = self.host.documents.open_documents().into_iter();
-        for document in open.filter(|document| LANGUAGES.contains(&document.language.as_str())) {
+        for document in open.filter(|document| self.serves(&document.language)) {
             let Some(text) = self.host.documents.text(document.path.clone()) else {
                 continue;
             };
@@ -180,6 +180,8 @@ impl Lsp {
             ready.map(|ready| ready.origin.clone())
         };
         match origin {
+            // A described server of the system or of a download is not of the project.
+            Some(Origin::Downloaded(_) | Origin::System(_)) if self.described().is_some() => Ok(()),
             // The one of the project may run now.
             Some(Origin::Downloaded(_)) if is_trusted => self.restart(),
             // It may not run any more.
@@ -194,8 +196,7 @@ impl Lsp {
     /// Whether a document of the server is open.
     pub(crate) fn wants_server(&self) -> bool {
         let open = self.host.documents.open_documents();
-        open.iter()
-            .any(|document| LANGUAGES.contains(&document.language.as_str()))
+        open.iter().any(|document| self.serves(&document.language))
     }
 }
 

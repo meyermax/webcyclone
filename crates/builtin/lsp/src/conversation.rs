@@ -21,7 +21,7 @@ use webcyclone_plugin_api::{
 };
 
 use crate::{
-    LANGUAGES, Lsp, Outgoing, PACKAGE, Ready, Root, SERVER, State, Watcher,
+    Lsp, Outgoing, Ready, Root, State, Watcher,
     framing::{self, Decoder},
     glob::Glob,
     locate::Program,
@@ -52,6 +52,8 @@ enum Ended {
     Failed {
         ran_long: bool,
     },
+    /// The program of a described server cannot start: it is not there, or not a program.
+    CannotStart(ApiError),
 }
 
 enum Next {
@@ -88,8 +90,10 @@ impl Lsp {
             let ended = self.run(program).await;
             let waiting = forget(&mut self.state());
             wake(waiting);
-            let Ended::Failed { ran_long } = ended else {
-                continue;
+            let ran_long = match ended {
+                Ended::Wanted => continue,
+                Ended::Failed { ran_long } => ran_long,
+                Ended::CannotStart(error) => return self.tell_cannot_start(&error),
             };
             let failures = {
                 let mut state = self.state();
@@ -119,9 +123,17 @@ impl Lsp {
                 .to_owned(),
             path: root,
         };
-        let command = ProcessCommand::new(program.path.clone(), ["--lsp", "--stdio"]);
-        let process = match self.host.processes.start(SERVER.into(), command).await {
+        let mut command = ProcessCommand::new(program.path.clone(), program.arguments.clone());
+        if let Some(server) = self.described() {
+            command.environment = server.environment.clone();
+        }
+        let started = self.host.processes.start(self.ids.server.clone(), command);
+        let process = match started.await {
             Ok(process) => process,
+            // A described program that is not there does not come by itself: the user is told at once.
+            Err(error) if self.described().is_some() && error.code == "processes.cannot-start" => {
+                return Ended::CannotStart(error);
+            }
             Err(error) => {
                 self.note(format!("{}: {}", error.code, error.message));
                 return Ended::Failed { ran_long: false };
@@ -133,7 +145,11 @@ impl Lsp {
             state.last_id += 1;
             let id = state.last_id;
             state.hello = Some(id);
-            let body = request(id, "initialize", &initialize(&root));
+            let mut hello = initialize(&root);
+            if let Some(server) = self.described() {
+                server.introduce(&mut hello);
+            }
+            let body = request(id, "initialize", &hello);
             state.root = Some(root);
             state.pending = Some(program);
             state.push(Outgoing::Body(body));
@@ -255,7 +271,7 @@ impl Lsp {
             return; // not one of ours
         };
         let answer = match message.get("error") {
-            Some(error) => Err(server_error(error)),
+            Some(error) => Err(self.server_error(error)),
             None => Ok(message.get("result").cloned().unwrap_or(Value::Null)),
         };
         let mut state = self.state();
@@ -287,6 +303,8 @@ impl Lsp {
         let save = sync
             .get("save")
             .is_some_and(|save| save.as_bool() != Some(false));
+        // TypeScript 7 is asked; a described server only if it says it can be.
+        let pull = self.described().is_none() || has(&capabilities["diagnosticProvider"]);
         {
             let mut state = self.state();
             let Some(program) = state.pending.take() else {
@@ -297,10 +315,17 @@ impl Lsp {
                 version: info.as_str().unwrap_or(&program.version).to_owned(),
                 origin: program.origin,
                 save,
+                pull,
+                capabilities: capabilities.clone(),
                 since: Instant::now(),
             });
             state.hello = None;
             state.notify("initialized", json!({}));
+            // The settings of the description, as the server reads them besides `workspace/configuration`.
+            if let Some(settings) = self.described().and_then(|server| server.settings.as_ref()) {
+                let settings = json!({"settings": settings});
+                state.notify("workspace/didChangeConfiguration", settings);
+            }
             self.send_everything(&mut state);
             wake(std::mem::take(&mut state.ready_wakers));
         }
@@ -354,7 +379,11 @@ impl Lsp {
                 self.note(params["message"].as_str().unwrap_or_default().to_owned());
             }
             "$/progress" => self.progress(params),
-            // Diagnostics are step 7; the rest is not for the user.
+            // TypeScript 7 is asked (`textDocument/diagnostic`); a described server says them when it wants.
+            "textDocument/publishDiagnostics" if self.described().is_some() => {
+                self.pushed_diagnostics(params);
+            }
+            // The rest is not for the user.
             _ => {}
         }
     }
@@ -385,13 +414,19 @@ impl Lsp {
 
     /// The settings of the server; the indentation is the one of the document it was asked about last.
     fn configuration(&self, params: &Value) -> Value {
-        let indentation = self.current_indentation();
-        self.state().told = Some(indentation);
-        let settings = settings(indentation);
         let items = params["items"]
             .as_array()
             .map(Vec::as_slice)
             .unwrap_or_default();
+        if let Some(server) = self.described() {
+            let sections = items
+                .iter()
+                .map(|item| server.section(item["section"].as_str()));
+            return Value::Array(sections.collect());
+        }
+        let indentation = self.current_indentation();
+        self.state().told = Some(indentation);
+        let settings = settings(indentation);
         let sections = items.iter().map(|item| {
             let section = item["section"].as_str().unwrap_or_default();
             settings.get(section).cloned().unwrap_or(Value::Null)
@@ -408,7 +443,7 @@ impl Lsp {
         let active = self.host.documents.active().map(|active| active.path);
         let ours = open
             .iter()
-            .filter(|document| LANGUAGES.contains(&document.language.as_str()));
+            .filter(|document| self.serves(&document.language));
         let mut ours: Vec<_> = ours.collect();
         ours.sort_by_key(|document| Some(&document.path) != active.as_ref());
         let first = ours.first().map(|document| document.indentation);
@@ -578,9 +613,15 @@ impl Lsp {
 
     /// The command «download»: the pinned version, then a conversation with it.
     pub(crate) async fn install(&self) -> Result<(), ApiError> {
+        // Step 5 of stage 4 asks for the permission of the address here (docs/decisions/0077).
+        if let Some(server) = self.described()
+            && let Err(error) = server.ask_download()
+        {
+            return self.tell_refused(&error);
+        }
         self.hide_missing()?;
         self.show(Shown::Downloading)?;
-        match self.host.downloads.fetch(PACKAGE.into()).await {
+        match self.host.downloads.fetch(self.ids.package.clone()).await {
             Ok(_) => {
                 self.state().failures = 0;
                 self.restart()
@@ -664,18 +705,28 @@ pub(crate) fn request(id: i64, method: &str, params: &Value) -> Vec<u8> {
     body.to_string().into_bytes()
 }
 
-pub(crate) fn server_error(error: &Value) -> ApiError {
-    let message = error["message"]
-        .as_str()
-        .unwrap_or("the server answered with an error");
-    ApiError {
-        code: "lsp.server-error".into(),
-        place: "plugin lsp".into(),
-        message: format!("{message} ({})", error["code"]),
-        expected: "an answer of the TypeScript language server".into(),
-        fix: "ask again; if it repeats, restart the server with `lsp.restart`".into(),
-        source: None,
+impl Lsp {
+    pub(crate) fn server_error(&self, error: &Value) -> ApiError {
+        let message = error["message"]
+            .as_str()
+            .unwrap_or("the server answered with an error");
+        ApiError {
+            code: "lsp.server-error".into(),
+            place: format!("plugin {}", self.ids.plugin),
+            message: format!("{message} ({})", error["code"]),
+            expected: format!("an answer of {}", self.server_name()),
+            fix: format!(
+                "ask again; if it repeats, restart the server with `{}`",
+                self.ids.restart
+            ),
+            source: None,
+        }
     }
+}
+
+/// Whether a capability of `initialize` is there: an object or `true`.
+pub(crate) fn has(capability: &Value) -> bool {
+    !matches!(capability, Value::Null | Value::Bool(false))
 }
 
 fn watcher(watcher: &Value) -> Option<Watcher> {

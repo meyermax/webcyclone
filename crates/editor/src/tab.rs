@@ -477,20 +477,21 @@ impl EditorTab {
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
-        change: impl FnOnce(Option<&SyntaxHighlighter>, &Rope, &[Selected], &str) -> Change,
+        change: impl FnOnce(Option<&SyntaxHighlighter>, &Rope, &[Selected], lines::Comments) -> Change,
     ) {
-        let language = self.document.read(cx).language();
+        let document = self.document.read(cx);
+        let comments = document.comments();
         let editor = self.editor.read(cx);
         let selections = editor.selected_ranges();
         let text = editor.text().clone();
         let mut change = Some(change);
         let with_tree = read_syntax_highlighter(editor, |highlighter| {
             let change = change.take().expect("called once");
-            change(Some(highlighter), &text, &selections, language)
+            change(Some(highlighter), &text, &selections, comments)
         });
         let made = match (with_tree, change) {
             (Some(made), _) => made,
-            (None, Some(change)) => change(None, &text, &selections, language),
+            (None, Some(change)) => change(None, &text, &selections, comments),
             (None, None) => return,
         };
         self.apply(made, window, cx);
@@ -798,17 +799,17 @@ impl EditorTab {
     }
 
     pub(crate) fn comment_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.change(window, cx, |highlighter, text, selections, language| {
+        self.change(window, cx, |highlighter, text, selections, comments| {
             lines::comment_lines(text, selections, |offset| {
-                lines::comments_at(highlighter, language, offset)
+                lines::comments_at(highlighter, comments, offset)
             })
         });
     }
 
     pub(crate) fn comment_block(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.change(window, cx, |highlighter, text, selections, language| {
+        self.change(window, cx, |highlighter, text, selections, comments| {
             lines::comment_block(highlighter, text, selections, |offset| {
-                lines::comments_at(highlighter, language, offset)
+                lines::comments_at(highlighter, comments, offset)
             })
         });
     }
@@ -1060,7 +1061,7 @@ impl Render for EditorTab {
         let document = self.document.read(cx);
         let mut context = KeyContext::default();
         context.add(key_contexts::EDITOR);
-        context.set(key_contexts::EDITOR_LANGUAGE, document.language());
+        context.set(key_contexts::EDITOR_LANGUAGE, document.language_id());
         let editor = document.editor().clone();
         let undone = self.document.downgrade();
         let text_focus = editor.read(cx).focus_handle(cx);

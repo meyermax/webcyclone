@@ -1,0 +1,41 @@
+# The texts of the client of a language server that a plugin describes (PL-11, docs/decisions/0077). `%{name}` is
+# the name of the server in the resources of that plugin: it is put in when the client is made, so that the
+# commands of two servers have names of their own. The other arguments are given when a text is shown.
+[plugin]
+name = "Language Server: %{name}"
+
+[commands]
+restart = "Restart Language Server: %{name}"
+download = "Download Language Server: %{name}"
+
+[status]
+starting = "%{name}: starting"
+running = "%{name}"
+ready = "%{name} %{version}"
+from-project = "The language server of the project: %{path}"
+downloaded = "The downloaded language server: %{path}"
+system = "The language server: %{path}"
+busy = "%{name}: %{title}"
+not-responding = "%{name}: not responding"
+not-responding-tooltip = "The language server does not answer. Typing goes on; press to restart it"
+restarting = "%{name}: restarting"
+restarting-tooltip = "The language server stopped: %{reason}"
+stopped = "%{name}: stopped"
+stopped-tooltip = "The language server stopped: %{reason}. Press to start it again"
+missing = "%{name}: no language server"
+downloading = "%{name}: downloading"
+
+[notifications]
+missing = "The language server %{name} is not downloaded. Download it from %{host}?"
+untrusted = "The language server %{name} is a program of the project, and the programs of a project run only when it is trusted."
+cannot-start = "The language server %{name} cannot be started: %{reason}"
+refused = "The language server %{name} may not run: %{reason}"
+crashed = "The language server %{name} stopped %{count} times and is not started again: %{reason}"
+download-failed = "The language server %{name} cannot be downloaded: %{reason}"
+message = "%{name}: %{message}"
+
+[actions]
+download = "Download"
+trust = "Trust Project"
+start = "Start Again"
+retry = "Try Again"

@@ -2,7 +2,10 @@
 
 use std::path::Path;
 
-use crate::api::languages::Language;
+use crate::{
+    api::{errors::ApiError, languages::Language},
+    error::ErrorCode,
+};
 
 /// All of them.
 pub const LANGUAGES: [&str; 11] = [
@@ -47,6 +50,51 @@ pub(crate) fn language_of_plugins<'a>(
     by_name
         .or_else(by_extension)
         .map(|language| language.id.as_str())
+}
+
+/// The files of the grammar of a language of a plugin are in the folder of the plugin, and are files
+/// (PL-11, docs/decisions/0077). The registry checks the form of the paths only: it answers at once and reads no
+/// disk (AR-4). The reader of `plugin.toml` asks this for every language with a grammar before it registers the
+/// plugin, on its own thread. A symbolic link that leads out of the folder is not in it.
+pub fn check_grammar_files(
+    folder: &Path,
+    plugin: &str,
+    language: &Language,
+) -> Result<(), ApiError> {
+    let Some(grammar) = &language.grammar else {
+        return Ok(());
+    };
+    let place = format!("plugin {plugin}, language {}", language.id);
+    let not_there = |file: &str, why: String| {
+        Err(ErrorCode::LanguagesInvalidGrammar.error(
+            &place,
+            format!("`{file}` is not a file in the folder of the plugin: {why}"),
+            "the module of the grammar and its queries in the folder of the plugin",
+            "build the grammar with the SDK into the folder, or correct the path in the manifest",
+        ))
+    };
+    let root = match folder.canonicalize() {
+        Ok(root) => root,
+        Err(error) => return not_there(&grammar.module, format!("the folder: {error}")),
+    };
+    let files = [
+        Some(&grammar.module),
+        Some(&grammar.highlights),
+        grammar.folds.as_ref(),
+    ];
+    for file in files.into_iter().flatten() {
+        let real = match root.join(file).canonicalize() {
+            Ok(real) => real,
+            Err(error) => return not_there(file, error.to_string()),
+        };
+        if !real.starts_with(&root) {
+            return not_there(file, "it leads out of the folder".to_owned());
+        }
+        if !real.is_file() {
+            return not_there(file, "it is not a file".to_owned());
+        }
+    }
+    Ok(())
 }
 
 /// The language a file is written in, by its name, among the built-in ones: [`Registry::language_of`] knows
@@ -116,6 +164,78 @@ mod tests {
     fn pl6_the_language_follows_from_the_name_of_the_file() {
         for (path, language) in FILES {
             assert_eq!(language_of(path), language, "{path}");
+        }
+    }
+
+    /// PL-11: the module and the queries of a grammar are files in the folder of the plugin; a missing one, a
+    /// directory and a link out of the folder are refused with the file named.
+    #[test]
+    fn pl11_the_files_of_a_grammar_are_in_the_folder_of_the_plugin() {
+        use crate::api::languages::Grammar;
+
+        let folder = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        std::fs::create_dir_all(root.join("grammar/queries")).unwrap();
+        std::fs::write(root.join("grammar/toml.wasm"), b"\0asm").unwrap();
+        std::fs::write(
+            root.join("grammar/queries/highlights.scm"),
+            "(comment) @comment",
+        )
+        .unwrap();
+        std::fs::write(outside.path().join("folds.scm"), "").unwrap();
+        let language = |module: &str, highlights: &str, folds: Option<&str>| Language {
+            grammar: Some(Grammar {
+                module: module.into(),
+                highlights: highlights.into(),
+                folds: folds.map(str::to_owned),
+            }),
+            ..crate::testing::language("toml")
+        };
+        let check = |language: &Language| check_grammar_files(root, "acme.toml", language);
+
+        check(&language(
+            "grammar/toml.wasm",
+            "grammar/queries/highlights.scm",
+            None,
+        ))
+        .unwrap();
+        check(&crate::testing::language("toml")).expect("no grammar, nothing to read");
+        let refused = |language: Language, file: &str| {
+            let error = check(&language).expect_err(file);
+            assert_eq!(error.code, "languages.invalid-grammar", "{file}");
+            assert_eq!(error.place, "plugin acme.toml, language toml");
+            assert!(
+                error
+                    .message
+                    .starts_with(&format!("`{file}` is not a file")),
+                "{error}"
+            );
+        };
+        refused(
+            language(
+                "grammar/missing.wasm",
+                "grammar/queries/highlights.scm",
+                None,
+            ),
+            "grammar/missing.wasm",
+        );
+        refused(
+            language("grammar/toml.wasm", "grammar/queries", None),
+            "grammar/queries",
+        );
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(outside.path().join("folds.scm"), root.join("folds.scm"))
+                .unwrap();
+            refused(
+                language(
+                    "grammar/toml.wasm",
+                    "grammar/queries/highlights.scm",
+                    Some("folds.scm"),
+                ),
+                "folds.scm",
+            );
         }
     }
 
