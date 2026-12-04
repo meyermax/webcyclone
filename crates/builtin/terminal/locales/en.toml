@@ -34,6 +34,10 @@ not_found = "%{program} is not found in the PATH of %{shell}. Install it, or add
 broken = "The screen of this tab failed, and its program was ended: %{reason}"
 waiting = "This project is not trusted, so the shell has not started by itself. Press a key or click here to start it."
 
+# What closing the project or quitting would end, in the question then (docs/decisions/0073).
+[leaving]
+running = "%{programs} running in a tab"
+
 # The settings (step 11 of stage 3, docs/decisions/0061).
 [settings]
 shell-path = "Terminal: the program of the shell of a new tab. Empty: the shell of the user (SHELL)"

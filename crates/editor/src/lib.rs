@@ -66,9 +66,9 @@ pub use tab::{
 };
 pub use tabs::{
     CLOSE_ADVICE_ID, CLOSE_QUESTION_ID, CLOSE_REASON_ID, DISCARD_CHANGES_ID, EditorTabs,
-    KEEP_OPEN_ID, KEEP_WORKING_ID, Leaving, QUIT_ADVICE_ID, QUIT_QUESTION_ID,
-    QUIT_QUESTION_TITLE_ID, QUIT_WITHOUT_SAVING_ID, Quit, SAVE_AND_QUIT_ID, SAVE_CHANGES_ID,
-    TabPlace, TabPlaces, ask_before_leaving,
+    KEEP_OPEN_ID, KEEP_WORKING_ID, LEAVE_ANYWAY_ID, Leaving, QUIT_ADVICE_ID, QUIT_MARKS_ID,
+    QUIT_QUESTION_ID, QUIT_QUESTION_TITLE_ID, QUIT_WITHOUT_SAVING_ID, Quit, SAVE_AND_QUIT_ID,
+    SAVE_CHANGES_ID, TabPlace, TabPlaces, ask_before_leaving,
 };
 
 // String resources of this crate (QA-4, docs/decisions/0005).

@@ -46,6 +46,7 @@ mod clients {
     use webcyclone_core::{
         Change, ContributionId, ExtensionPoint, PluginId, Registry, Runtime, TrustLevel,
         api::{Host, errors::ApiError, language_servers::LanguageServer},
+        clean_environment,
     };
 
     use super::{FolderOf, Problems};
@@ -108,6 +109,10 @@ mod clients {
             };
             let owner = entry.plugin.clone();
             let server = entry.value.clone();
+            let is_third_party = self
+                .registry
+                .plugin(owner.as_str())
+                .is_some_and(|info| info.trust == TrustLevel::ThirdParty);
             let plugin = plugin_id(&server.id);
             let title = self.registry.text(owner.as_str(), &server.title_key, "en");
             let folder = (self.folder_of)(owner.as_str());
@@ -119,11 +124,15 @@ mod clients {
                 server,
                 folder: folder.map(|folder| folder.to_string_lossy().into_owned()),
                 permit: Arc::new(move |asked| permitted(&registry, &permit_owner, asked)),
-                // The clean environment of the processes of third-party plugins comes with step 6 of stage 4
-                // (branch `s4-services`, `processes::clean_environment`): it goes here for a third-party owner.
-                environment: Vec::new(),
+                // PL-12, PL-14: the server of a third-party plugin is a process of it: a clean environment, as
+                // the core gives its other processes (docs/decisions/0073).
+                environment: match is_third_party {
+                    true => clean_environment(Vec::new(), &[]),
+                    false => Vec::new(),
+                },
             };
-            let host = self.host.clone();
+            // The services that know the client calls them, as every built-in plugin gets them.
+            let host = self.registry.host_of(&self.host, &plugin);
             let made = match described(host, described_server) {
                 Ok(client) => {
                     self.registry

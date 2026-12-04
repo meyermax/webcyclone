@@ -84,6 +84,12 @@ pub const QUIT_ADVICE_ID: &str = "quit-advice";
 pub const SAVE_AND_QUIT_ID: &str = "save-and-quit";
 pub const QUIT_WITHOUT_SAVING_ID: &str = "quit-without-saving";
 pub const KEEP_WORKING_ID: &str = "keep-working";
+/// The lines of that question with what the plugins would lose (`leaving`, docs/decisions/0073); the label
+/// is the lines.
+pub const QUIT_MARKS_ID: &str = "quit-marks";
+/// The button of that question that quits, or closes the project, when only the plugins would lose
+/// something.
+pub const LEAVE_ANYWAY_ID: &str = "leave-anyway";
 
 /// How many changes of several files at once can be taken back as one.
 const UNDO_GROUPS: usize = 16;
@@ -909,7 +915,7 @@ impl EditorTabs {
     pub fn quit(&mut self, quit: Quit, window: &mut Window, cx: &mut Context<Self>) {
         let this = cx.entity();
         window.defer(cx, move |window, cx| {
-            ask_before_leaving(&[this], Leaving::Quit, quit, window, cx);
+            ask_before_leaving(&[this], Vec::new(), Leaving::Quit, quit, window, cx);
         });
     }
 

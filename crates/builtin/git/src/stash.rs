@@ -5,8 +5,8 @@
 //!   reasons, is in 0059).
 //! - Unstash Changes… shows the stashes in a list of the core, the newest first (docs/decisions/0049: the list
 //!   of the stash is declarative); an entry leads to its actions in the same list: apply, apply and drop,
-//!   drop. Dropping cannot be undone, and the contract has no dialog to confirm with: a second list asks, with
-//!   the entry and "cannot be undone" in the item that drops it, and an item that keeps it.
+//!   drop. Dropping cannot be undone: a confirmation of the core asks, with the entry and "cannot be undone"
+//!   (`dialogs.confirm`, docs/decisions/0073); Cancel keeps it.
 //! - Every write is an operation of the queue of step 7 ([`crate::operations`]): one at a time, its status
 //!   item, the outcome told; a conflict of an apply says which files. An entry is named by the id of its
 //!   commit: `git stash apply <id>`; `git stash drop` takes only a place (`stash@{n}`), which a stash pushed
@@ -17,14 +17,14 @@
 use webcyclone_plugin_api::{
     commands::{Argument, Command, Parameter},
     diagnostics::Severity,
-    dialogs::TextPrompt,
+    dialogs::{Confirmation, TextPrompt},
     errors::ApiError,
     icons::{ActionIcon, Icon},
     manifest::Contribution,
     notifications::{Notification, NotificationAction},
     pick_lists::{PickAnchor, PickItem, PickList},
     search::CommandTarget,
-    texts::{Label, Message},
+    texts::{Label, Message, MessageArgument},
     values::{Value, ValueKind},
 };
 
@@ -47,7 +47,7 @@ pub const APPLY: &str = "git.stash-apply";
 pub const POP: &str = "git.stash-pop";
 pub const DROP: &str = "git.stash-drop";
 pub const DROP_CONFIRMED: &str = "git.stash-drop-confirmed";
-/// The prompt of the message and the lists.
+/// The prompt of the message, the list and the question before a drop.
 pub const MESSAGE: &str = "git.stash-message";
 pub const STASHES: &str = "git.stashes";
 pub const CONFIRM_DROP: &str = "git.stash-confirm-drop";
@@ -171,10 +171,12 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             placeholder_key: Some("stash.filter".into()),
         }
         .into(),
-        PickList {
+        Confirmation {
             id: CONFIRM_DROP.into(),
             title_key: "stash.drop-title".into(),
-            placeholder_key: None,
+            text_key: "stash.drop-question".into(),
+            confirm_key: "stash.drop-button".into(),
+            command: DROP_CONFIRMED.into(),
         }
         .into(),
     ];
@@ -310,12 +312,29 @@ impl Git {
                 self.enqueue(Operation::Stash(StashOperation::Push { message }))
             }
             ENTRY_ACTIONS => self.show_stash_list(STASHES, Some(stash)),
-            DROP => self.show_stash_list(CONFIRM_DROP, Some(stash)),
+            DROP => self.ask_to_drop(stash).await,
             APPLY => self.enqueue(Operation::Stash(StashOperation::Apply { id: stash })),
             POP => self.enqueue(Operation::Stash(StashOperation::Pop { id: stash })),
             DROP_CONFIRMED => self.enqueue(Operation::Stash(StashOperation::Drop { id: stash })),
             _ => return None,
         })
+    }
+
+    /// Dropping cannot be undone: the question names the entry, its button drops it by the id of its commit.
+    async fn ask_to_drop(&self, stash: String) -> Result<(), ApiError> {
+        let entries = self.read_stashes().await.unwrap_or_default();
+        let Some(place) = entries.iter().position(|entry| entry.id == stash) else {
+            // Dropped or moved meanwhile: there is nothing to ask about; the list shows what is there.
+            return self.show_stash_list(STASHES, None);
+        };
+        let texts = vec![MessageArgument {
+            name: "stash".into(),
+            value: entries[place].shown(place),
+        }];
+        let arguments = vec![Argument::new("stash", stash)];
+        self.host
+            .dialogs
+            .confirm(CONFIRM_DROP.into(), texts, arguments)
     }
 
     fn show_stash_list(&self, list: &str, context: Option<String>) -> Result<(), ApiError> {
@@ -418,7 +437,7 @@ impl Git {
         list: &str,
         context: Option<String>,
     ) -> Option<Result<Vec<PickItem>, ApiError>> {
-        if list != STASHES && list != CONFIRM_DROP {
+        if list != STASHES {
             return None;
         }
         let entries = match self.read_stashes().await {
@@ -461,22 +480,6 @@ impl Git {
                     item(with("stash.drop"), target(DROP, id)),
                 ]
             }
-            // Dropping cannot be undone: asked once more.
-            (CONFIRM_DROP, Some(id), Some((place, entry))) => vec![
-                item(
-                    Label::Message(
-                        Message::new("stash.drop-for-good").with("stash", entry.shown(place)),
-                    ),
-                    target(DROP_CONFIRMED, id),
-                ),
-                item(
-                    Label::Message(Message::new("stash.keep")),
-                    CommandTarget {
-                        command: UNSTASH.into(),
-                        arguments: Vec::new(),
-                    },
-                ),
-            ],
             // The entry is gone: nothing to do with it.
             _ => Vec::new(),
         }))

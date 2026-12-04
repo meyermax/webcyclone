@@ -143,20 +143,16 @@ fn git7_stash_apply_pop_and_drop() {
     fixture.git(&root, &["checkout", "--", "a.txt"]);
     running.settled();
 
-    // Drop is asked once more; Keep goes back to the list.
+    // Drop is asked once more: a confirmation of the core names the entry, its button drops it by the id
+    // (docs/decisions/0073).
     running
         .command(stash::DROP, stash_argument(&older))
         .unwrap();
     assert_eq!(
         running.host.take_log(),
-        [format!("show-list git.stash-confirm-drop {older} center")]
-    );
-    assert_eq!(
-        running.list(stash::CONFIRM_DROP, Some(&older)),
-        [
-            "Drop stash@{1}: On main: Первая заначка: this cannot be undone -> git.stash-drop-confirmed",
-            "Keep it -> git.unstash",
-        ]
+        [format!(
+            "confirm git.stash-confirm-drop stash=stash@{{1}}: On main: Первая заначка -> git.stash-drop-confirmed stash={older}"
+        )]
     );
     running
         .command(stash::DROP_CONFIRMED, stash_argument(&older))
@@ -321,7 +317,9 @@ fn abort(running: &Running, operation: &str) {
     running.command(conflicts::ABORT, Vec::new()).unwrap();
     assert_eq!(
         running.host.take_log(),
-        [format!("show-list git.confirm-abort {operation} center")],
+        [format!(
+            "confirm git.confirm-abort operation={operation} -> git.abort-confirmed operation={operation}"
+        )],
         "Abort asks first"
     );
     running

@@ -208,6 +208,12 @@ pub(crate) fn list(cx: &App) -> (Vec<PathBuf>, Option<String>) {
 
 #[cfg(test)]
 mod tests {
+    /// docs/decisions/0073: the list moves from the directory of the settings by this name.
+    #[test]
+    fn sec2_the_list_is_among_the_files_that_move() {
+        assert!(webcyclone_core::MOVED_DATA.contains(&super::FILE));
+    }
+
     use super::*;
 
     fn in_dir(dir: &Path) -> RecentFile {

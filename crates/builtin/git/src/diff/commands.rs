@@ -21,11 +21,17 @@ use webcyclone_plugin_api::{
     manifest::Contribution,
     native_views::EditorView,
     notifications::Notification,
+    storage::Store,
     values::{Value, ValueKind},
 };
 
 use super::DiffKey;
 use crate::Git;
+
+/// The key of the layout of the differences in the global store of the plugin, and its values.
+pub const DIFF_LAYOUT: &str = "diff.layout";
+const SPLIT: &str = "split";
+const UNIFIED: &str = "unified";
 
 /// The tab of a difference: the `editor-view` and its factory.
 pub const DIFF: &str = "git.diff";
@@ -131,9 +137,29 @@ impl Git {
         lines.remove(&key.encode())
     }
 
-    /// Whether the differences are side by side: what the last switch chose, for the tabs that open next.
+    /// Whether the differences are side by side: what the last switch chose, for the tabs that open next, also
+    /// in an earlier run (question 25 of docs/decisions/0050): the store of the plugin keeps it. While the
+    /// store is still read, what this run chose.
     pub fn diffs_are_split(&self) -> bool {
-        self.split.load(Ordering::SeqCst)
+        match self.host.storage.get(Store::Global, DIFF_LAYOUT.into()) {
+            Ok(Some(layout)) => layout != UNIFIED,
+            Ok(None) => true,
+            Err(_) => self.split.load(Ordering::SeqCst),
+        }
+    }
+
+    /// The switch chose: for this run and the next ones.
+    pub fn set_diffs_split(&self, split: bool) {
+        self.split.store(split, Ordering::SeqCst);
+        let layout = match split {
+            true => SPLIT,
+            false => UNIFIED,
+        };
+        // A store that cannot keep it leaves the choice of this run.
+        let _ = self
+            .host
+            .storage
+            .set(Store::Global, DIFF_LAYOUT.into(), Some(layout.into()));
     }
 
     async fn show_diff(&self, args: Vec<Argument>) -> Result<(), ApiError> {

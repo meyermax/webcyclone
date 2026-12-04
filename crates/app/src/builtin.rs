@@ -29,9 +29,10 @@ const PLUGINS: &[BuiltIn] = &[
 #[must_use = "the application has to say which plugins it runs without"]
 pub fn register_builtin_plugins(registry: &Registry, host: &Host) -> Vec<ApiError> {
     let plugins = PLUGINS.iter();
+    // Each one with the services that know it calls them: its data, its secrets, its mark (docs/decisions/0073).
     register(
         registry,
-        plugins.map(|&(name, plugin)| (name, move || plugin(host.clone()))),
+        plugins.map(|&(name, plugin)| (name, move || plugin(registry.host_of(host, name)))),
     )
 }
 
@@ -75,7 +76,7 @@ pub fn register_views(
     for (name, plugin) in plugins {
         let mut views = None;
         let create = || {
-            let (plugin, own) = plugin(host.clone());
+            let (plugin, own) = plugin(registry.host_of(host, name));
             views = Some(own);
             plugin
         };

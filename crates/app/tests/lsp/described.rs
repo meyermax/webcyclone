@@ -264,6 +264,23 @@ fn pl11_a_server_of_a_plugin_starts_with_its_first_document_and_says_its_diagnos
     };
     assert_eq!(process.command.program, "taplo");
     assert_eq!(process.command.arguments, ["lsp", "stdio"]);
+    // PL-12, PL-14: a process of a third-party plugin, with a clean environment.
+    let removed = process.command.environment.iter();
+    let removed: Vec<&str> = removed
+        .filter(|variable| variable.value.is_none())
+        .map(|variable| variable.name.as_str())
+        .collect();
+    let of_the_application = std::env::vars().map(|(name, _)| name);
+    let mut of_the_application =
+        of_the_application.filter(|name| !webcyclone_core::KEPT_VARIABLES.contains(&name.as_str()));
+    let some = of_the_application
+        .next()
+        .expect("the tests run with variables of their own");
+    assert!(
+        removed.contains(&some.as_str()),
+        "{some} is removed: {removed:?}"
+    );
+    assert!(!removed.contains(&"PATH"), "PATH stays");
     assert_eq!(
         plugged.status(TAPLO),
         Some(("Taplo: starting".into(), StatusLevel::Busy))

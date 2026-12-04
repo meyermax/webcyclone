@@ -12,10 +12,11 @@ use async_channel::Receiver;
 use gpui_kit::{AnyWindowHandle, App, AppContext as _, Entity, QuitMode, Result, application};
 use rust_i18n::t;
 use webcyclone_core::{
-    Calls, CoreServices, Curl, ErrorCode, Fetch, KeymapStore, LocalProject, NetworkDownloads,
-    NotConnected, Paths, ProjectPaths, ProjectTrust, ProjectWatcher, Registry, Runtime,
-    SettingsFiles, SettingsSeverity, SettingsStore, SystemProcesses, SystemService,
-    TerminalService, TrustLevel, TrustedProjects, VcsWatcher, WATCH_INTERVAL, WatchingVcs,
+    Calls, CoreServices, Curl, ErrorCode, Fetch, KeymapStore, LeavingMarks, LocalProject,
+    NetworkDownloads, NoCaller, OwnServices, Paths, ProjectPaths, ProjectTrust, ProjectWatcher,
+    Registry, Runtime, SecretService, SettingsFiles, SettingsSeverity, SettingsStore,
+    StorageService, SystemProcesses, SystemService, TerminalService, TrustLevel, TrustedProjects,
+    VcsWatcher, WATCH_INTERVAL, WatchingVcs,
     api::{Host, downloads::Downloads, errors::ApiError, terminals::Terminals},
     current_platform,
     documents::DocumentService,
@@ -65,6 +66,9 @@ pub struct Startup {
     pub watch_the_disk: bool,
     /// Opens a file of the user, such as the keymap file, for editing.
     pub open_file: OpenFile,
+    /// Where the plugins keep their secrets (PL-14): the keychain of the system, a store in memory in the
+    /// tests. A build for the tests never reaches the keychain of the user (docs/decisions/0073).
+    pub secrets: SecretService,
 }
 
 impl Startup {
@@ -80,6 +84,7 @@ impl Startup {
             register_plugins: register_builtin_plugins,
             register_plugins_with_views: register_builtin_views,
             watch_the_disk: true,
+            secrets: SecretService::of_the_system(),
         }
     }
 
@@ -95,6 +100,7 @@ impl Startup {
             fetch: self.fetch.clone(),
             watch_the_disk: self.watch_the_disk,
             open_file: self.open_file.clone(),
+            secrets: self.secrets.clone(),
         }
     }
 }
@@ -159,6 +165,9 @@ pub struct Application {
     pub project_checked: Receiver<Result<(), ApiError>>,
     /// What the user is told in the window of the project.
     pub messages: Messages,
+    /// The services that act for one plugin (docs/decisions/0073): the registry gives them to the plugins and
+    /// keeps them weakly, the project holds them.
+    pub own: Arc<OwnServices>,
 }
 
 /// What the application says on its standard output.
@@ -184,14 +193,28 @@ pub fn run(project: Option<PathBuf>, reports: Reports) {
     application.run(move |cx| {
         // The directories that started the application come before it finishes launching.
         let at_start = std::iter::from_fn(|| from_the_system.try_recv().ok());
-        let launching = Launching {
-            project,
-            from_the_system: at_start.flatten().collect(),
-            opening: Rc::new(Startup::new),
-            paths: Paths::of_user(),
-        };
-        launch_any(launching, reports, App::quit, cx);
+        let at_start: Vec<String> = at_start.flatten().collect();
+        let paths = Paths::of_user();
+        // What an older build kept with the settings moves to the directory of the data before anything reads
+        // it there (docs/decisions/0073): on a thread that may wait for the disk, before the first window.
+        let moving_paths = paths.clone();
+        let moving = cx.background_spawn(async move {
+            moving_paths
+                .map(|paths| paths.move_old_data())
+                .unwrap_or_default()
+        });
         cx.spawn(async move |cx| {
+            let not_moved = moving.await;
+            cx.update(|cx| {
+                session::tell_later(not_moved, cx);
+                let launching = Launching {
+                    project,
+                    from_the_system: at_start,
+                    opening: Rc::new(Startup::new),
+                    paths,
+                };
+                launch_any(launching, reports, App::quit, cx);
+            });
             while let Ok(urls) = from_the_system.recv().await {
                 cx.update(|cx| crate::open_from_system(urls, cx));
             }
@@ -353,6 +376,7 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
         fetch,
         watch_the_disk,
         open_file,
+        secrets,
     } = startup;
     let process = projects::process(cx);
 
@@ -444,6 +468,21 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
         true => VcsWatcher::start(project_paths.clone(), calls.clone(), runtime.clone()),
         false => VcsWatcher::without_system(project_paths.clone(), calls.clone(), runtime.clone()),
     };
+    // The terminal for other plugins: the core checks the trust and calls the provider (step 9).
+    let terminals = TerminalService::new(calls.clone(), trust.clone(), &*runtime);
+    // The services that act for one plugin: each one gets them made for its id from the registry, before it
+    // is created (docs/decisions/0073).
+    let own = Arc::new(OwnServices {
+        storage: StorageService::new(process.data.clone(), project_paths.clone()),
+        secrets,
+        leaving: LeavingMarks::new(registry.clone()),
+        terminals: terminals.clone(),
+        runtime: runtime.clone(),
+    });
+    registry.set_own_services(&own);
+    // The clipboard of the system, read and written by the main thread (docs/decisions/0073).
+    let (clipboard, clipboard_requests) = webcyclone_core::clipboard();
+    webcyclone_ui::serve_clipboard(clipboard_requests, cx);
     let host = Host {
         commands: Arc::new(runner.clone()),
         settings: Arc::new(settings.clone()),
@@ -468,18 +507,14 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
         }),
         pick_lists: Arc::new(pick_lists.clone()),
         dialogs: Arc::new(pick_lists),
-        // The terminal for other plugins: the core checks the trust and calls the provider (step 9).
-        terminals: Arc::new(TerminalService::new(
-            calls.clone(),
-            trust.clone(),
-            &*runtime,
-        )),
-        // The services of stage 4 (docs/decisions/0070): the store and the clipboard, the secrets and the
-        // mark come with step 6; each replaces one line. The decorations: step 8, docs/decisions/0075.
-        storage: Arc::new(NotConnected),
-        clipboard: Arc::new(NotConnected),
-        secrets: Arc::new(NotConnected),
-        leaving: Arc::new(NotConnected),
+        terminals: Arc::new(terminals),
+        // The services of stage 4 (docs/decisions/0070, 0073, 0075). The store, the secrets and the mark belong to
+        // one plugin: `registry.host_of` puts in the ones made for it, this host is of no plugin. The decorations
+        // are the store of the core (step 8).
+        storage: Arc::new(NoCaller),
+        clipboard: Arc::new(clipboard),
+        secrets: Arc::new(NoCaller),
+        leaving: Arc::new(NoCaller),
         decorations: Arc::new(services.decorations.clone()),
     };
     // Search Everywhere and Find in Files ask the sources and show the texts (docs/decisions/0028).
@@ -646,6 +681,7 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
         configuration_read,
         project_checked,
         messages,
+        own,
     };
     // The watcher has no other owner, and nothing here should depend on who else has one.
     projects::add(app.clone(), project_runtime, remember, cx);

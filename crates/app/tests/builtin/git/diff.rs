@@ -268,3 +268,53 @@ fn git3_the_differences_hear_that_head_moved() {
     let sides = read(&running, &DiffKey::working("a.txt")).unwrap();
     assert_eq!(text(&sides.old.content), "one\ntwo\nthree\nfour\n");
 }
+
+/// PL-13, question 25 of docs/decisions/0050: the layout of the differences, two columns or one, is what the
+/// last switch chose, also in the next run of the application: the plugin keeps it in its global store.
+#[test]
+fn pl13_the_layout_of_the_differences_is_kept_between_the_runs() {
+    use std::sync::Arc;
+
+    use webcyclone_core::{
+        DataStores, ProjectPaths, StorageService,
+        api::{Host, storage::Store},
+        testing::{TestHost, ThreadRuntime},
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let project = Arc::new(ProjectPaths::new(dir.path()).unwrap());
+    let data = dir.path().join("data/plugin-data");
+    // One run of the application: its stores, and the plugin with the host the registry would make for it.
+    let run = || {
+        let stores = DataStores::with_delay(
+            Some(data.clone()),
+            Arc::new(|_| {}),
+            Arc::new(ThreadRuntime),
+            Duration::from_secs(3600),
+        );
+        let storage = StorageService::new(stores, project.clone()).of("git");
+        wait(storage.read());
+        let test = TestHost::new(Arc::new(ThreadRuntime));
+        let host = Host {
+            storage: Arc::new(storage),
+            ..test.host()
+        };
+        let (_, git) = webcyclone_builtin_git::with_handle(host.clone());
+        (git, host)
+    };
+    let (git, host) = run();
+    assert!(git.diffs_are_split(), "two columns at first");
+    git.set_diffs_split(false);
+    assert!(!git.diffs_are_split());
+    wait(host.storage.flush(Store::Global)).unwrap();
+    let text = std::fs::read_to_string(data.join("git/global.toml")).unwrap();
+    assert!(text.contains("\"diff.layout\" = \"unified\""), "{text}");
+
+    let (git, _) = run();
+    assert!(
+        !git.diffs_are_split(),
+        "the next run has the layout the last switch chose"
+    );
+    git.set_diffs_split(true);
+    assert!(git.diffs_are_split());
+}

@@ -792,9 +792,6 @@ impl PickListHandler for Git {
                     if let Some(items) = self.log_items(&list).await {
                         return items;
                     }
-                    if let Some(items) = self.confirm_items(&list, context.clone()) {
-                        return items;
-                    }
                     if let Some(items) = self.stash_items(&list, context).await {
                         return items;
                     }

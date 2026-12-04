@@ -123,3 +123,28 @@ fn git4_the_items_of_a_list_come_from_its_handler() {
     let error = calls.pick_list_items("a.tags", None).err().unwrap();
     assert_eq!(error.code, "contribution.unknown", "{error}");
 }
+
+/// PL-9, questions 41 and 59 of 0050: a question whether to do something goes to the window with the texts of
+/// its text and the arguments of its command; a confirmation that is not there is an error.
+#[test]
+fn pl9_a_confirmation_goes_to_the_window_with_its_texts_and_arguments() {
+    let registry = registry();
+    let confirmation = crate::testing::confirmation("a.drop", "a.create-branch");
+    registry.contribute("a", confirmation).unwrap();
+    let (service, requests) = pick_lists(registry);
+    let texts = vec![MessageArgument {
+        name: "stash".into(),
+        value: "stash@{1}".into(),
+    }];
+    let arguments = vec![Argument::new("text", "abc")];
+    service.confirm("a.drop".into(), texts, arguments).unwrap();
+    assert_eq!(
+        described(&requests),
+        ["confirm a.drop stash=stash@{1} -> a.create-branch text=abc"]
+    );
+    let error = service
+        .confirm("a.keep".into(), Vec::new(), Vec::new())
+        .unwrap_err();
+    assert_eq!(error.code, "contribution.unknown", "{error}");
+    assert!(described(&requests).is_empty(), "nothing is shown");
+}

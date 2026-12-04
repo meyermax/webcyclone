@@ -16,6 +16,7 @@ pub use webcyclone_plugin_api as api;
 
 mod background;
 mod call;
+mod clipboard;
 mod commands;
 mod condition;
 pub mod decorations;
@@ -29,8 +30,10 @@ mod id;
 mod keymap;
 mod labels;
 mod languages;
+mod leaving;
 pub mod line_changes;
 mod notifications;
+mod own;
 mod paths;
 mod permissions;
 mod pick_lists;
@@ -41,10 +44,12 @@ mod project_paths;
 mod registry;
 mod runtime;
 mod search;
+mod secrets;
 mod seen;
 mod services;
 mod settings;
 mod status_items;
+mod storage;
 mod strings;
 mod syntax;
 mod system;
@@ -65,6 +70,10 @@ pub use background::BackgroundTasks;
 pub use call::{
     ACTIONS_PATIENCE, ANNOTATIONS_LIMIT, Answer, BASE_LIMIT, Call, Calls, Limits, Request,
 };
+pub use clipboard::{
+    ClipboardRequest, ClipboardRequests, ClipboardService, TEXT_LIMIT as CLIPBOARD_TEXT_LIMIT,
+    clipboard,
+};
 pub use commands::{CommandCatalog, CommandInfo, ELEMENT, MenuEntry, is_action, takes_element};
 pub use condition::{Condition, ContextKeys};
 pub use decorations::{DecorationsStore, SourceDecorations};
@@ -80,12 +89,14 @@ pub use keymap::{
     double_tap_interval, system_shortcuts, typing_context_keys,
 };
 pub use languages::{LANGUAGES, check_grammar_files, language_of};
+pub use leaving::{LeavingMarks, PluginLeaving, ShownMark};
 pub use notifications::{HIDES_AFTER, HISTORY, NotificationStore, ShownAction, ShownNotification};
-pub use paths::{CONFIG_DIR_VARIABLE, Paths, lock_for_writing, write_whole};
+pub use own::{NoCaller, OwnServices};
+pub use paths::{CONFIG_DIR_VARIABLE, MOVED_DATA, Paths, lock_for_writing, write_whole};
 pub use permissions::{Need, RULES as PERMISSION_RULES, SHOWING_COMMANDS, need_of};
 pub use pick_lists::{PickListService, PickRequest, PickRequests, pick_lists};
 pub use point::{ExtensionPoint, TrustLevel, contribution_trust};
-pub use processes::{Finishing, SystemProcesses};
+pub use processes::{Finishing, KEPT_VARIABLES, SystemProcesses, clean_environment};
 pub use project::LocalProject;
 pub use project_paths::ProjectPaths;
 pub use registry::{
@@ -93,12 +104,19 @@ pub use registry::{
 };
 pub use runtime::Runtime;
 pub use search::{SearchResults, SearchRun, SearchUpdate};
+pub use secrets::{
+    CALL_LIMIT as SECRETS_CALL_LIMIT, PluginSecrets, SecretService, keychain_service,
+};
 pub use services::{CoreServices, NotConnected};
 pub use settings::{
     FileChanges, SettingChange, SettingChanges, SettingsDiagnostic, SettingsFiles, SettingsLayer,
     SettingsSeverity, SettingsStore, WATCH_INTERVAL,
 };
 pub use status_items::{ShownStatusItem, StatusItems};
+pub use storage::{
+    DataStores, KEY_LIMIT as STORAGE_KEY_LIMIT, PluginStorage, STORE_LIMIT, StorageService,
+    VALUE_LIMIT as STORAGE_VALUE_LIMIT, WRITE_DELAY,
+};
 pub use syntax::SyntaxError;
 pub use system::SystemService;
 pub use system_programs::{find_system_program, open_url_with_the_system, open_with_the_system};

@@ -53,6 +53,12 @@ loading = "Loading…"
 failed = "The list cannot be shown: %{reason}"
 empty = "Nothing to choose"
 nothing = "Nothing matches"
+# What a third-party plugin shows names it: it does not pass for the application (docs/decisions/0073).
+asked_by = "Asked by the plugin %{name} (%{id})"
+
+# A question of a plugin whether to do something (`dialogs.confirm`, docs/decisions/0073).
+[confirm]
+cancel = "Cancel"
 
 [messages]
 command_refused = "The action cannot be run"
