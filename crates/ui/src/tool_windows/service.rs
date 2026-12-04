@@ -93,7 +93,7 @@ impl ToolWindows for Service {
 
     fn select(&self, window: String, node: String) -> Result<(), ApiError> {
         let entry = self.window(&window)?;
-        // A row of a table by its id too (`tool-windows.wit`); the table itself is drawn by step 7 of stage 4.
+        // A row of a table by its id too (`tool-windows.wit`): selected when its page comes.
         let content = match entry.value.content {
             ContentKind::Tree | ContentKind::List | ContentKind::Table(_) => None,
             ContentKind::Text => Some("Text"),

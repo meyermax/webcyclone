@@ -12,17 +12,26 @@ use webcyclone_core::{
         command_handler::CommandHandler,
         commands::{Argument, Command},
         errors::ApiError,
+        icons::{ActionIcon, Icon},
         manifest::{Contribution, Manifest, StringResource},
+        texts::{Label, Message},
         tool_window_handler::ToolWindowHandler,
         tool_windows::{
-            ContentKind, Dock, ListItem, ToolWindow, ToolWindowEvent, ToolWindows, TreeNode,
+            CellIcon, CellKind, ContentKind, Dock, FormContent, ListItem, TableCell, TableColumn,
+            TableContent, TablePage, TableRow, TableSort, ToolWindow, ToolWindowEvent, ToolWindows,
+            TreeNode,
         },
+        values::Value,
     },
 };
 
 pub const TREE: &str = "sample.tree";
 pub const LIST: &str = "sample.list";
 pub const TEXT: &str = "sample.text";
+pub const TABLE: &str = "sample.table";
+pub const FORM: &str = "sample.form";
+/// The command of the button of the form.
+pub const APPLY: &str = "sample.apply";
 
 /// The command the windows name.
 pub const TOGGLE: &str = "sample.toggle";
@@ -64,6 +73,71 @@ pub fn text() -> ToolWindow {
     tool_window(TEXT, Dock::Bottom, ContentKind::Text)
 }
 
+/// The name of a row, its size, a check box and its state; the name and the size sort.
+pub fn table() -> ToolWindow {
+    let column = |id: &str, kind, sortable| TableColumn {
+        id: id.into(),
+        title_key: format!("columns.{id}"),
+        kind,
+        width: None,
+        sortable,
+    };
+    let content = ContentKind::Table(TableContent {
+        columns: vec![
+            column("name", CellKind::Text, true),
+            column("size", CellKind::Number, true),
+            column("done", CellKind::Check, false),
+            column("state", CellKind::Icon, false),
+        ],
+    });
+    tool_window(TABLE, Dock::Bottom, content)
+}
+
+pub fn form() -> ToolWindow {
+    tool_window(FORM, Dock::Right, ContentKind::Form)
+}
+
+/// How the handler of a table answers.
+#[derive(Clone, Debug)]
+pub enum Rows {
+    /// So many rows `row-<n>`: the name `row <n>`, the size `n * 1000`, checked when `n` is even, the state a
+    /// text of the resources.
+    Count(u32),
+    /// The first page, then nothing.
+    FirstOnly(u32),
+    /// Never.
+    Hang,
+    Error(&'static str),
+    /// A page that starts elsewhere than asked.
+    Garbage,
+}
+
+/// The rows from `first` on, in the order of `sort`: by the name or the size, which is the same order.
+pub fn rows(total: u32, sort: Option<&TableSort>, first: u32, count: u32) -> TablePage {
+    let descending = sort.is_some_and(|sort| sort.descending);
+    let end = first.saturating_add(count).min(total);
+    let rows = (first..end).map(|index| {
+        let number = if descending { total - 1 - index } else { index };
+        TableRow {
+            id: format!("row-{number}"),
+            cells: vec![
+                TableCell::Label(Label::Data(format!("row {number}"))),
+                TableCell::Number(f64::from(number) * 1000.),
+                TableCell::Check(number % 2 == 0),
+                TableCell::Icon(CellIcon {
+                    icon: Icon::Action(ActionIcon::Run),
+                    label: Label::Message(Message::new("states.running")),
+                }),
+            ],
+        }
+    });
+    TablePage {
+        total,
+        first,
+        rows: rows.collect(),
+    }
+}
+
 /// How a handler behaves.
 #[derive(Clone, Debug)]
 pub enum Answer {
@@ -86,14 +160,7 @@ impl Answer {
         match self {
             Self::Content(lines) => Ok(lines),
             Self::Nodes(nodes) => Ok(nodes.into_iter().map(|node| node.id).collect()),
-            Self::Error(message) => Err(ApiError {
-                code: "sample.failed".into(),
-                place: "plugin sample".into(),
-                message: message.into(),
-                expected: "a plugin that works".into(),
-                fix: "write another answer".into(),
-                source: None,
-            }),
+            Self::Error(message) => Err(failed(message)),
             Self::Panic => panic!("the sample panics"),
             Self::Hang => std::future::pending().await,
         }
@@ -106,6 +173,10 @@ pub struct Sample {
     answers: Mutex<HashMap<(String, String), Answer>>,
     /// How events are handled when not at once.
     pub events: Mutex<Option<Answer>>,
+    /// How the rows of a table are given.
+    pub rows: Mutex<Option<Rows>>,
+    /// The form the plugin gives, or why it does not.
+    pub form: Mutex<Option<Result<FormContent, &'static str>>>,
     log: Mutex<Vec<String>>,
     /// The commands that were run.
     commands: Mutex<Vec<String>>,
@@ -206,8 +277,22 @@ impl CommandHandler for Commands {
     fn run(&self, command: String, args: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
         let element = args.iter().find(|arg| arg.name == webcyclone_core::ELEMENT);
         let entry = match element.map(|arg| &arg.value) {
-            Some(webcyclone_core::api::values::Value::Text(element)) => {
+            Some(Value::Text(element)) => {
                 format!("{command} {element}")
+            }
+            // The button of a form: its arguments, `sample.apply pattern=TODO limit=200`.
+            _ if command == APPLY => {
+                let arguments = args.iter().map(|arg| {
+                    let value = match &arg.value {
+                        Value::Text(text) => text.clone(),
+                        Value::Integer(number) => number.to_string(),
+                        Value::Number(number) => format!("{number:?}"),
+                        Value::Boolean(value) => value.to_string(),
+                        Value::Texts(texts) => texts.join(","),
+                    };
+                    format!(" {}={value}", arg.name)
+                });
+                format!("{command}{}", arguments.collect::<String>())
             }
             _ => command.clone(),
         };
@@ -247,7 +332,16 @@ impl ToolWindowHandler for Sample {
     fn list_items(&self, window: String) -> BoxFuture<'_, Result<Vec<ListItem>, ApiError>> {
         Box::pin(async move {
             self.log("list".to_owned());
-            let items = self.answer(window, TOP).give().await?;
+            let answer = self.answer(window, TOP);
+            // The label and the check box of a node, as an item.
+            if let Answer::Nodes(nodes) = answer {
+                let items = nodes.into_iter().map(|node| ListItem {
+                    check: node.check,
+                    ..ListItem::new(node.id, node.label)
+                });
+                return Ok(items.collect());
+            }
+            let items = answer.give().await?;
             let items = items
                 .into_iter()
                 .map(|id| ListItem::new(id.clone(), label(&id)));
@@ -264,34 +358,40 @@ impl ToolWindowHandler for Sample {
 
     fn table_rows(
         &self,
-        window: String,
-        _sort: Option<webcyclone_core::api::tool_windows::TableSort>,
-        _first: u32,
-        _count: u32,
-    ) -> BoxFuture<'_, Result<webcyclone_core::api::tool_windows::TablePage, ApiError>> {
+        _window: String,
+        sort: Option<TableSort>,
+        first: u32,
+        count: u32,
+    ) -> BoxFuture<'_, Result<TablePage, ApiError>> {
+        let by = match &sort {
+            Some(sort) if sort.descending => format!(" by {} descending", sort.by),
+            Some(sort) => format!(" by {}", sort.by),
+            None => String::new(),
+        };
+        self.log(format!("rows {first} {count}{by}"));
+        let answer = self.rows.lock().unwrap().clone();
         Box::pin(async move {
-            Err(ApiError::new(
-                "tool-windows.wrong-content",
-                format!("tool window {window}"),
-                "the window is not a table or a form",
-                "a request of its kind of content",
-                "ask for what the window has",
-            ))
+            match answer.unwrap_or(Rows::Count(0)) {
+                Rows::Count(total) => Ok(rows(total, sort.as_ref(), first, count)),
+                Rows::FirstOnly(total) if first == 0 => {
+                    Ok(rows(total, sort.as_ref(), first, count))
+                }
+                Rows::FirstOnly(_) | Rows::Hang => std::future::pending().await,
+                Rows::Error(message) => Err(failed(message)),
+                Rows::Garbage => Ok(rows(1_000, sort.as_ref(), first + 1, count)),
+            }
         })
     }
 
-    fn form(
-        &self,
-        window: String,
-    ) -> BoxFuture<'_, Result<webcyclone_core::api::tool_windows::FormContent, ApiError>> {
+    fn form(&self, _window: String) -> BoxFuture<'_, Result<FormContent, ApiError>> {
+        self.log("form".to_owned());
+        let answer = self.form.lock().unwrap().clone();
         Box::pin(async move {
-            Err(ApiError::new(
-                "tool-windows.wrong-content",
-                format!("tool window {window}"),
-                "the window is not a table or a form",
-                "a request of its kind of content",
-                "ask for what the window has",
-            ))
+            match answer {
+                Some(Ok(form)) => Ok(form),
+                Some(Err(message)) => Err(failed(message)),
+                None => std::future::pending().await,
+            }
         })
     }
 
@@ -305,7 +405,10 @@ impl ToolWindowHandler for Sample {
                 ToolWindowEvent::Expanded(id) => format!("expanded {id}"),
                 ToolWindowEvent::Selected(id) => format!("selected {id}"),
                 ToolWindowEvent::Activated(id) => format!("activated {id}"),
-                ToolWindowEvent::Checked(change) => format!("checked {}", change.element),
+                ToolWindowEvent::Checked(change) => {
+                    let cell = change.cell.map_or(String::new(), |cell| format!(" {cell}"));
+                    format!("checked {}{cell} {}", change.element, change.checked)
+                }
             });
             let answer = self.events.lock().unwrap().clone();
             if let Some(answer) = answer {
@@ -313,6 +416,18 @@ impl ToolWindowHandler for Sample {
             }
             Ok(())
         })
+    }
+}
+
+/// What the sample says when it does not work.
+fn failed(message: &str) -> ApiError {
+    ApiError {
+        code: "sample.failed".into(),
+        place: "plugin sample".into(),
+        message: message.into(),
+        expected: "a plugin that works".into(),
+        fix: "write another answer".into(),
+        source: None,
     }
 }
 

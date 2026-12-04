@@ -2468,6 +2468,8 @@ pub mod tool_windows {
         Number,
         /// A check box: the user checks it at once, and the plugin is told (`tool-window-event.checked`).
         Check,
+        /// An icon, such as the state of something. Added in 0.4 with step 7 of stage 4.
+        Icon,
     }
 
     #[derive(Clone, Debug, PartialEq, Eq)]
@@ -2535,12 +2537,21 @@ pub mod tool_windows {
         pub actions: Vec<WindowAction>,
     }
 
+    /// An icon in a cell and what it means: the tooltip of the icon and what a screen reader says.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct CellIcon {
+        pub icon: super::icons::Icon,
+        pub label: super::texts::Label,
+    }
+
     #[derive(Clone, Debug, PartialEq)]
     pub enum TableCell {
         Label(super::texts::Label),
         /// Written by the core in the language of the interface.
         Number(f64),
         Check(bool),
+        /// See `cell-kind.icon`.
+        Icon(CellIcon),
     }
 
     #[derive(Clone, Debug, PartialEq)]

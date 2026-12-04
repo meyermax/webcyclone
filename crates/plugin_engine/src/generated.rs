@@ -933,6 +933,7 @@ impl<'js> IntoJs<'js> for wit::tool_windows::CellKind {
             Self::Text => "text",
             Self::Number => "number",
             Self::Check => "check",
+            Self::Icon => "icon",
         };
         case.into_js(ctx)
     }
@@ -1002,12 +1003,22 @@ impl<'js> IntoJs<'js> for wit::tool_windows::ToolWindow {
     }
 }
 
+impl<'js> IntoJs<'js> for wit::tool_windows::CellIcon {
+    fn into_js(self, ctx: &Ctx<'js>) -> rquickjs::Result<Value<'js>> {
+        let object = Object::new(ctx.clone())?;
+        object.set("icon", self.icon.into_js(ctx)?)?;
+        object.set("label", self.label.into_js(ctx)?)?;
+        Ok(object.into_value())
+    }
+}
+
 impl<'js> IntoJs<'js> for wit::tool_windows::TableCell {
     fn into_js(self, ctx: &Ctx<'js>) -> rquickjs::Result<Value<'js>> {
         match self {
             Self::Label(value) => cv::case(ctx, "label", Some(value.into_js(ctx)?)),
             Self::Number(value) => cv::case(ctx, "number", Some(value.into_js(ctx)?)),
             Self::Check(value) => cv::case(ctx, "check", Some(value.into_js(ctx)?)),
+            Self::Icon(value) => cv::case(ctx, "icon", Some(value.into_js(ctx)?)),
         }
     }
 }
@@ -3277,7 +3288,12 @@ pub mod from_js {
             "text" => Ok(wit::tool_windows::CellKind::Text),
             "number" => Ok(wit::tool_windows::CellKind::Number),
             "check" => Ok(wit::tool_windows::CellKind::Check),
-            other => Err(cv::unknown_case("", other, &["text", "number", "check"])),
+            "icon" => Ok(wit::tool_windows::CellKind::Icon),
+            other => Err(cv::unknown_case(
+                "",
+                other,
+                &["text", "number", "check", "icon"],
+            )),
         }
     }
 
@@ -3381,6 +3397,22 @@ pub mod from_js {
         })
     }
 
+    /// An icon in a cell and what it means: the tooltip of the icon and what a screen reader says.
+    pub fn tool_windows_cell_icon<'js>(
+        ctx: &Ctx<'js>,
+        value: Value<'js>,
+    ) -> Conv<wit::tool_windows::CellIcon> {
+        let object = cv::object(ctx, value)?;
+        Ok(wit::tool_windows::CellIcon {
+            icon: cv::field(ctx, &object, "icon", |ctx, value| {
+                from_js::icons_icon(ctx, value)
+            })?,
+            label: cv::field(ctx, &object, "label", |ctx, value| {
+                from_js::texts_label(ctx, value)
+            })?,
+        })
+    }
+
     pub fn tool_windows_table_cell<'js>(
         ctx: &Ctx<'js>,
         value: Value<'js>,
@@ -3402,10 +3434,15 @@ pub mod from_js {
                 value,
                 |ctx, value| cv::to_bool(ctx, value),
             )?)),
+            "icon" => Ok(wit::tool_windows::TableCell::Icon(cv::payload(
+                ctx,
+                value,
+                |ctx, value| from_js::tool_windows_cell_icon(ctx, value),
+            )?)),
             other => Err(cv::unknown_case(
                 "tag",
                 other,
-                &["label", "number", "check"],
+                &["label", "number", "check", "icon"],
             )),
         }
     }

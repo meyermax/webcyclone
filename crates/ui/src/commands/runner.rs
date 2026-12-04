@@ -46,6 +46,15 @@ impl CommandRunner {
         }
     }
 
+    /// Runs a command with arguments, whatever its condition is: the button of a form runs the command of its
+    /// plugin as the plugin would.
+    pub(super) fn run_with(&self, command: &str, args: Vec<Argument>) {
+        match self.calls.run_command(command, args) {
+            Ok(call) => self.watch(call),
+            Err(error) => self.messages.command_refused(error),
+        }
+    }
+
     /// The same for a command that the core does itself in the main thread: `code` is called before this
     /// returns.
     pub(super) fn run_here(
