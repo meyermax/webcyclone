@@ -1,0 +1,19 @@
+# A sketch: the format of plugin.toml is the work of the probe "surface"; here only what the code needs.
+id = "acme.todo"
+version = "0.1.0"
+api-version = "0.3.0"
+entry = "src/main.ts"
+
+[[commands]]
+id = "acme.todo.toggle"
+title-key = "commands.toggle"
+
+[[tool-windows]]
+id = "acme.todo.list"
+title-key = "windows.list"
+location = "bottom"
+toggle-command = "acme.todo.toggle"
+content = "list"
+
+[[document-listeners]]
+languages = []

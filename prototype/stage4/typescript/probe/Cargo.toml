@@ -1,0 +1,71 @@
+[package]
+name = "webcyclone-stage4-typescript-probe"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Throwaway probe of stage 4, step 1: TypeScript to JavaScript for plugins (PL-1, PL-2, PL-21, AG-6, QA-3)"
+
+# Reference code with its own Cargo.lock, not a member of the workspace in the root.
+[workspace]
+
+[lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[features]
+default = ["oxc", "swc", "quickjs", "watch"]
+# Only the parser: enough to list imports and to erase types with blanks (path (a)).
+oxc-parser = [
+    "dep:oxc_allocator",
+    "dep:oxc_ast",
+    "dep:oxc_ast_visit",
+    "dep:oxc_diagnostics",
+    "dep:oxc_parser",
+    "dep:oxc_span",
+]
+# T1 as the plan names it: transform and print anew with a source map (path (b)).
+oxc = [
+    "oxc-parser",
+    "dep:oxc_codegen",
+    "dep:oxc_semantic",
+    "dep:oxc_sourcemap",
+    "dep:oxc_transformer",
+]
+swc = ["dep:swc_ts_fast_strip", "dep:swc_common", "dep:serde_json"]
+# Runs the JavaScript the variants make in QuickJS on the machine (not in WASM): what the engine accepts.
+quickjs = ["dep:rquickjs"]
+# How soon the system tells about a written file: the version of the core.
+watch = ["dep:notify"]
+
+[dependencies]
+# Variant T1 (docs/plans/stage-4.md, decision 2), pinned exactly.
+oxc_allocator = { version = "=0.161.0", optional = true }
+oxc_ast = { version = "=0.161.0", optional = true }
+oxc_ast_visit = { version = "=0.161.0", optional = true }
+oxc_codegen = { version = "=0.161.0", optional = true, features = ["sourcemap"] }
+oxc_diagnostics = { version = "=0.161.0", optional = true }
+oxc_parser = { version = "=0.161.0", optional = true }
+oxc_semantic = { version = "=0.161.0", optional = true }
+oxc_span = { version = "=0.161.0", optional = true }
+# Reads the maps back in the host (path (b)); the version oxc_codegen 0.161.0 uses.
+oxc_sourcemap = { version = "=10.0.1", optional = true }
+oxc_transformer = { version = "=0.161.0", optional = true }
+# For comparison with T1: the type stripper Node.js uses (through amaro).
+swc_ts_fast_strip = { version = "=61.0.0", optional = true }
+# The version swc_ts_fast_strip 61.0.0 uses; for its error handler.
+swc_common = { version = "=28.0.0", optional = true }
+serde_json = { version = "1", optional = true }
+# The QuickJS the engine of stage 4 is to carry.
+rquickjs = { version = "=0.15.0", optional = true, features = ["loader"] }
+notify = { version = "=8.2.2", optional = true }
+
+# As in the root: line tables for the probe, no debug information for the dependencies.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+debug = false

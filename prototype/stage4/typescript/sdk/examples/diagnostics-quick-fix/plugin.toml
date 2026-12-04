@@ -1,0 +1,14 @@
+# A sketch: the format of plugin.toml is the work of the probe "surface"; here only what the code needs.
+# The language provider is a point for built-in plugins in 0.3; PL-8 opens diagnostics and quick fixes.
+id = "acme.no-console"
+version = "0.1.0"
+api-version = "0.3.0"
+entry = "src/main.ts"
+
+[[document-listeners]]
+languages = ["typescript", "javascript"]
+
+[[language-providers]]
+id = "acme.no-console.provider"
+languages = ["typescript", "javascript"]
+features = ["code-actions"]

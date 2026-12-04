@@ -1,0 +1,27 @@
+[package]
+name = "webcyclone-stage4-typescript-jco-types"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Throwaway probe of stage 4, step 1: the TypeScript declarations js-component-bindgen (jco) makes from our WIT, to compare with our own generator"
+
+# Reference code with its own Cargo.lock, not a member of the workspace in the root.
+[workspace]
+
+[lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[dependencies]
+# The generator of types of jco; its parser of WIT comes with it (wit-parser 0.259).
+js-component-bindgen = { version = "=2.20.2", default-features = false, features = ["wit-parser-259"] }
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+debug = false
