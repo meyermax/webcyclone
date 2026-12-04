@@ -1,9 +1,16 @@
 #!/bin/sh
-# Regenerates crates/plugin_api/src/generated.rs from the WIT files (AR-2).
+# Regenerates what comes from the WIT files of the plugin API (AR-2, docs/decisions/0007, 0071):
 #
-# The check that the file is up to date is an ordinary test, scripts/ci.sh runs it.
+# - crates/plugin_api/src/generated.rs: the Rust types and traits of the API;
+# - crates/plugin_engine/src/generated.rs: the bindings of JavaScript of the engine module;
+# - crates/plugin_host/src/generated.rs: the bridge between the types of wasmtime and the ones of the API;
+# - plugin-sdk/webcyclone.d.ts: the declarations of TypeScript of the SDK;
+# - the version of the contract in crates/plugin_engine/wit/engine.wit.
+#
+# The checks that they are up to date are ordinary tests, scripts/ci.sh runs them. After a change of the engine,
+# rebuild its module: sh scripts/build-plugin-engine.sh.
 set -eu
 cd "$(dirname "$0")/.."
 
 WEBCYCLONE_UPDATE_PLUGIN_API=1 cargo test --locked --quiet \
-    -p webcyclone-plugin-api-bindgen --test bindings ar2_the_rust_types_match_the_wit_files
+    -p webcyclone-plugin-api-bindgen --test bindings match_the_wit_files

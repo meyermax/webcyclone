@@ -1,0 +1,103 @@
+/// The world of the engine module of third-party plugins (docs/decisions/0069, 0071): QuickJS inside one
+/// WASM component. The host compiles the module once; every plugin is an instance of it that gets the
+/// JavaScript of the plugin (`engine.load-source`) or its bytecode (`engine.load-bytecode`).
+///
+/// The world is the contract as it is (`webcyclone:plugin`, `crates/plugin_api/wit`), the only description of
+/// the API (AR-2): its imports are the services of the host, which the plugin reaches through the module
+/// `webcyclone:plugin`; its exports are the handlers, which call what the entry module of the plugin exports.
+/// On top of it the engine imports `engine-host` and exports `engine`.
+///
+/// Everything through which JavaScript of the plugin runs is an `async func`: a plain `func` of a component
+/// may not wait for an `async func` of the host (wasmtime traps with `CannotBlockSyncTask`), and the code
+/// of a plugin may call a service at any time, at the top level of its modules too.
+package webcyclone:engine@0.1.0;
+
+/// What the engine needs from the host, whatever the plugin is.
+interface engine-host {
+  /// The level of a line of `console`: `debug` for `console.debug`, `info` for `console.log` and
+  /// `console.info`, `warn`, `error`.
+  enum level {
+    debug,
+    info,
+    warn,
+    error,
+  }
+
+  /// An exception that the plugin did not catch. Positions are those of QuickJS: lines from 1, columns
+  /// from 1 in bytes of UTF-8 of the line; 0 when unknown.
+  record js-exception {
+    /// `TypeError: cannot read property 'x' of undefined`.
+    message: string,
+    /// The module where it was thrown: its path in the plugin, `lib/text.js`. Empty when unknown.
+    file: string,
+    line: u32,
+    column: u32,
+    /// The stack as QuickJS writes it, a frame a line.
+    stack: string,
+  }
+
+  /// A line of `console.log` and the like.
+  log: func(level: level, message: string);
+
+  /// Which call of the host is starting: the first thing every export does that runs JavaScript. The host
+  /// starts the calls of an instance one at a time, so the call it started last is the one that asks. The
+  /// number names the call in `interrupted` and `exception`.
+  started: func() -> u64;
+
+  /// Whether the call has to stop because its time is over. The interrupt handler of QuickJS asks it while
+  /// JavaScript runs, and the engine asks it before JavaScript of the call runs again after an `await`.
+  /// After `true` the engine throws an exception that the plugin cannot catch, and the call ends with the
+  /// error `call.timeout`.
+  interrupted: func(call: u64) -> bool;
+
+  /// Where the exception that ends the call is from; the call then ends with the error `plugin.exception`.
+  exception: func(call: u64, exception: js-exception);
+}
+
+/// What the engine does for the host.
+interface engine {
+  use webcyclone:plugin/errors@0.4.0.{api-error};
+
+  /// A file of the plugin, JavaScript.
+  record source-file {
+    /// Relative to the folder of the plugin, with `/`: `main.js`, `lib/text.js`.
+    path: string,
+    text: string,
+  }
+
+  /// The limits of the instance, given before anything is loaded.
+  record limits {
+    /// The memory the allocator of QuickJS may take; 0: only the limit of the memory of the instance.
+    heap-bytes: u64,
+    /// The stack of QuickJS: deeper recursion throws `RangeError`, which the plugin may catch.
+    stack-bytes: u32,
+    /// The size of what a handler returns or a service is given, counted before it is copied: strings in
+    /// UTF-8, other values a few bytes each. More is the error `call.too-big`.
+    response-bytes: u32,
+  }
+
+  /// The build of the engine and the format of its bytecode: bytecode is bound to them.
+  version: func() -> string;
+
+  /// Sets the limits. Before `load-source` and `load-bytecode`.
+  configure: func(limits: limits);
+
+  /// Runs the module `main` of the plugin and keeps what it exports by default: the handlers. The other files
+  /// are reached by relative `import`; `webcyclone:plugin` is the module of the services.
+  load-source: async func(files: list<source-file>, main: string) -> result<_, api-error>;
+
+  /// Compiles the plugin to bytecode without running it: every module that `main` imports, with the
+  /// places of its lines for the stacks. The container starts with `WCBC` and the version of its format.
+  compile: async func(files: list<source-file>, main: string) -> result<list<u8>, api-error>;
+
+  /// Runs a plugin from what `compile` gave, like `load-source`.
+  load-bytecode: async func(bytecode: list<u8>) -> result<_, api-error>;
+}
+
+/// The engine module: the contract as it is, `engine-host` and `engine`.
+world plugin-engine {
+  include webcyclone:plugin/plugin@0.4.0;
+
+  import engine-host;
+  export engine;
+}
