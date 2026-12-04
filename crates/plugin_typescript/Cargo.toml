@@ -1,0 +1,28 @@
+[package]
+name = "webcyclone-plugin-typescript"
+description = "The converter of TypeScript of third-party plugins: a WASM module built from guest/ and its sandbox (docs/decisions/0072)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# The answer of the thread of the background to an async caller, without an executor (AR-4).
+async-channel.workspace = true
+# The fingerprint of the sources of a plugin (PL-21) and the check of the inputs of the module.
+sha2.workspace = true
+# Runs the module: a new instance for every file, with limits of time, memory and stack (PL-16, SEC-1).
+wasmtime.workspace = true
+# The error of the contract (AG-6) and the positions of its texts.
+webcyclone-plugin-api.workspace = true
+
+[dev-dependencies]
+futures-lite.workspace = true
+tempfile.workspace = true
+swc_ts_fast_strip = "=61.0.0"
+swc_common = "=28.0.0"
+serde_json.workspace = true
