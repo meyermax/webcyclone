@@ -204,3 +204,55 @@ fn pl16_an_exception_ends_the_call_with_its_place() {
     );
     assert_eq!(plugin.instances(), 1);
 }
+
+/// PL-1, docs/decisions/0076: the links of the converter of TypeScript are how the modules find each other —
+/// `./lib` is `lib/index.js` — and only they lead elsewhere than the path written; the engine says the methods of
+/// the handlers once the plugin is loaded, and its memory is counted (PL-18).
+#[test]
+fn pl1_the_links_of_the_converter_lead_the_imports_and_the_methods_are_read() {
+    let host = new_host();
+    let files = vec![
+        SourceFile {
+            path: "main.js".into(),
+            text: "import { greet } from \"./lib\";\nconsole.log(greet());\n\
+                   export default { commandHandler: { run() {} }, toolWindowHandler: { text: () => greet() } };\n"
+                .into(),
+        },
+        SourceFile {
+            path: "lib/index.js".into(),
+            text: "export const greet = () => \"linked\";\n".into(),
+        },
+    ];
+    let (_test, services) = core();
+    let unlinked = Code::Source {
+        files: files.clone(),
+        main: "main.js".into(),
+        links: Vec::new(),
+    };
+    let plugin = host.plugin("acme.unlinked", unlinked, services);
+    let error = activate(&plugin).expect_err("`./lib` is not a file");
+    assert_eq!(error.code, "plugin.missing-file", "{error}");
+    assert_eq!(plugin.methods(), None, "not loaded");
+
+    let (_test, services) = core();
+    let linked = Code::Source {
+        files,
+        main: "main.js".into(),
+        links: vec![webcyclone_plugin_host::Link {
+            module: "main.js".into(),
+            specifier: "./lib".into(),
+            target: "lib/index.js".into(),
+        }],
+    };
+    let plugin = host.plugin("acme.linked", linked, services);
+    activate(&plugin).expect("linked");
+    assert_eq!(log(&plugin), ["Info: linked"]);
+    assert_eq!(
+        plugin.methods(),
+        Some(vec![
+            "commandHandler.run".to_owned(),
+            "toolWindowHandler.text".to_owned()
+        ])
+    );
+    assert!(plugin.memory_bytes() > 0);
+}

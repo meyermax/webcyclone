@@ -30,6 +30,8 @@ const SETTINGS: &str = "settings.toml";
 const KEYMAP: &str = "keymap.toml";
 const DOWNLOADS: &str = "downloads";
 const TRUSTED_PROJECTS: &str = "trusted-projects.toml";
+const PLUGINS: &str = "plugins";
+const PLUGIN_CACHE: &str = "plugin-cache";
 /// The data of the plugins (PL-13, `storage`).
 const PLUGIN_DATA: &str = "plugin-data";
 
@@ -129,6 +131,16 @@ impl Paths {
         project.join(PROJECT_DIRECTORY).join(SETTINGS)
     }
 
+    /// The third-party plugins of the user, a folder each (PL-20): configured like the settings.
+    pub fn plugins(&self) -> PathBuf {
+        self.config_dir.join(PLUGINS)
+    }
+
+    /// The third-party plugins of a project, inside its directory (PL-20): they run while it is trusted only.
+    pub fn project_plugins(project: &Path) -> PathBuf {
+        project.join(PROJECT_DIRECTORY).join(PLUGINS)
+    }
+
     /// The directory with what the application keeps for itself: downloads, the trusted projects.
     pub fn data_dir(&self) -> &Path {
         &self.data_dir
@@ -144,6 +156,11 @@ impl Paths {
         self.data_dir.join(TRUSTED_PROJECTS)
     }
 
+    /// What the host of plugins compiles once and keeps between the runs: the engine module and the converter
+    /// of TypeScript compiled by wasmtime (docs/decisions/0071, 0076).
+    pub fn plugin_cache(&self) -> PathBuf {
+        self.data_dir.join(PLUGIN_CACHE)
+    }
     /// The stores of the data of the plugins (PL-13): outside of the folders of the plugins and of the projects.
     pub fn plugin_data(&self) -> PathBuf {
         self.data_dir.join(PLUGIN_DATA)
@@ -718,6 +735,21 @@ mod tests {
             Paths::project_settings(Path::new("/work/app")),
             Path::new("/work/app/.webcyclone/settings.toml")
         );
+    }
+
+    /// PL-20, docs/decisions/0073: the global plugins are configured by the user like the settings, the ones of a
+    /// project are in it, what the host compiles is kept with the data, which is apart from the settings on macOS.
+    #[test]
+    fn pl20_the_folders_of_the_plugins_and_their_cache() {
+        let paths = Paths::with_data("/config", "/data", None);
+        assert_eq!(paths.plugins(), Path::new("/config/plugins"));
+        assert_eq!(
+            Paths::project_plugins(Path::new("/work/app")),
+            Path::new("/work/app/.webcyclone/plugins")
+        );
+        assert_eq!(paths.plugin_cache(), Path::new("/data/plugin-cache"));
+        let one = Paths::new("/config");
+        assert_eq!(one.plugin_cache(), Path::new("/config/plugin-cache"));
     }
 
     /// The environment of the test process has a home directory.

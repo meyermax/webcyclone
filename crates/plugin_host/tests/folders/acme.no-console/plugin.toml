@@ -1,0 +1,28 @@
+# Example 3 of the specification of stage 4: a diagnostic with a quick fix.
+id = "acme.no-console"
+name-key = "name"
+version = "1.0.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[permissions]
+files = { read = ["project"], write = ["project"] }
+
+[[document-listener]]
+languages = ["typescript", "typescriptreact", "javascript", "javascriptreact"]
+
+[[language-provider]]
+id = "acme.no-console.checks"
+languages = ["typescript", "typescriptreact", "javascript", "javascriptreact"]
+features = ["code-actions"]
+
+[[setting]]
+key = "acme.no-console.severity"
+kind = "text"
+default = "warning"
+description-key = "settings.severity"
+choices = [
+  { value = "warning", title-key = "settings.warning" },
+  { value = "error", title-key = "settings.error" },
+]

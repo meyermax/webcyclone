@@ -1,0 +1,9 @@
+name = "No console.log"
+
+[settings]
+severity = "How a console.log left in the code is shown"
+warning = "Warning"
+error = "Error"
+
+[actions]
+remove = "Remove console.log"

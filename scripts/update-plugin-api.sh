@@ -4,6 +4,7 @@
 # - crates/plugin_api/src/generated.rs: the Rust types and traits of the API;
 # - crates/plugin_engine/src/generated.rs: the bindings of JavaScript of the engine module;
 # - crates/plugin_host/src/generated.rs: the bridge between the types of wasmtime and the ones of the API;
+# - crates/plugin_host/src/manifest/generated.rs: the reader of plugin.toml;
 # - plugin-sdk/webcyclone.d.ts: the declarations of TypeScript of the SDK;
 # - the version of the contract in crates/plugin_engine/wit/engine.wit.
 #

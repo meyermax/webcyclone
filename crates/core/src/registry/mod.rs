@@ -386,6 +386,12 @@ impl Registry {
     }
 }
 
+/// How the errors of the registry name a contribution of a plugin: `plugin acme.todo, command acme.todo.toggle`.
+/// The errors about a part of it go on after a comma.
+pub fn contribution_place(plugin: &str, contribution: &Contribution) -> String {
+    check::place(&PluginId::new(plugin), contribution)
+}
+
 /// A contribution and its plugin, taken at once: a moment later there may be another plugin with the
 /// same id.
 pub(crate) struct Found<T> {

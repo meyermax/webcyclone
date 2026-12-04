@@ -1,0 +1,281 @@
+//! The life of third-party plugins on real folders with TypeScript (docs/decisions/0076): the folder of the global
+//! plugins and the one of a project in temporary directories, the watchers of the system, the converter of
+//! TypeScript and the engine. The services are the ones of the core for tests (`TestHost`); what a plugin does
+//! is seen in its log of tool windows (`refresh <window>`).
+//!
+//! No test has a threshold of time: they check the order of what happened. A trace of the top level of a module
+//! is how a test sees that code of a plugin ran.
+
+use std::{
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+use tempfile::TempDir;
+use webcyclone_core::{
+    ProjectPaths, ProjectWatcher, Runtime, StatusItems,
+    api::errors::ApiError,
+    testing::{TestHost, ThreadRuntime, eventually, wait},
+};
+use webcyclone_plugin_host::{
+    Limits, Settings,
+    lifecycle::{
+        AskedForNothing, GrantAsked, LoadDecision, Origin, PluginState, PluginStatus,
+        ProcessPlugins, ProcessSettings, ProjectParts, ProjectPlugins,
+    },
+};
+
+mod activation;
+mod folders;
+mod limits;
+mod reload;
+
+/// What the tests share: the compiled engine and converter are kept between them, each test is a process.
+fn cache() -> PathBuf {
+    PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("plugin-lifecycle-cache")
+}
+
+/// A process with the folders of a user and a project, and the core of one project.
+struct World {
+    config: TempDir,
+    project: TempDir,
+    _process: ProcessPlugins,
+    test: TestHost,
+    plugins: ProjectPlugins,
+    told: Arc<Mutex<Vec<ApiError>>>,
+    _watcher: ProjectWatcher,
+}
+
+/// What a test writes into the folders of the global plugins and of the project before the project starts.
+type Before = Box<dyn FnOnce(&Path, &Path)>;
+
+struct Options {
+    safe_mode: bool,
+    decision: Arc<dyn LoadDecision>,
+    limits: Limits,
+    trusted: bool,
+    /// Called with the folders before the project starts.
+    before: Before,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            safe_mode: false,
+            decision: Arc::new(GrantAsked),
+            limits: Limits::default(),
+            trusted: true,
+            before: Box::new(|_, _| {}),
+        }
+    }
+}
+
+impl World {
+    fn new() -> Self {
+        Self::with(Options::default())
+    }
+
+    fn with(options: Options) -> Self {
+        let config = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        (options.before)(&config.path().join("plugins"), &plugins_of(project.path()));
+        let process = ProcessPlugins::new(ProcessSettings {
+            global: Some(config.path().join("plugins")),
+            cache: Some(cache()),
+            safe_mode: options.safe_mode,
+            watch_the_disk: true,
+            host: Settings {
+                cache: None,
+                threads: 2,
+                limits: options.limits,
+            },
+        });
+        if !options.safe_mode {
+            // Compiled once for all the tests of a run, minutes when they all compile at once in a debug build:
+            // the limit is the one of nextest.
+            futures_lite::future::block_on(process.prepare())
+                .expect("the engine and the converter start");
+        }
+        let runtime: Arc<dyn Runtime> = Arc::new(ThreadRuntime);
+        let test = TestHost::new(runtime.clone());
+        test.trust.set(options.trusted);
+        let paths = Arc::new(ProjectPaths::new(project.path()).unwrap());
+        let (watcher, started) = ProjectWatcher::start(paths, test.calls.clone(), runtime.clone());
+        wait(started.recv()).unwrap().unwrap();
+        let told = Arc::<Mutex<Vec<ApiError>>>::default();
+        let telling = told.clone();
+        let parts = ProjectParts {
+            registry: test.registry.clone(),
+            services: test.host(),
+            runtime,
+            root: project.path().to_owned(),
+            trust: test.trust.clone(),
+            changes: Some(watcher.subscribe()),
+            decision: options.decision,
+            tell: Arc::new(move |errors| telling.lock().unwrap().extend(errors)),
+        };
+        let plugins = ProjectPlugins::start(&process, parts);
+        Self {
+            config,
+            project,
+            _process: process,
+            test,
+            plugins,
+            told,
+            _watcher: watcher,
+        }
+    }
+
+    fn global(&self) -> PathBuf {
+        self.config.path().join("plugins")
+    }
+
+    fn of_project(&self) -> PathBuf {
+        plugins_of(self.project.path())
+    }
+
+    fn status(&self, id: &str, origin: Origin) -> Option<PluginStatus> {
+        let mut statuses = self.plugins.statuses().into_iter();
+        statuses.rfind(|status| status.id == id && status.origin == origin)
+    }
+
+    /// Waits until the plugin has this state.
+    fn wait_for(
+        &self,
+        id: &str,
+        origin: Origin,
+        expected: impl Fn(&PluginState) -> bool,
+    ) -> PluginStatus {
+        eventually(|| {
+            self.status(id, origin)
+                .is_some_and(|status| expected(&status.state))
+        });
+        self.status(id, origin).unwrap()
+    }
+
+    fn registered(&self, id: &str) -> bool {
+        self.test.registry.plugin(id).is_some()
+    }
+
+    fn run(&self, command: &str) -> Result<(), ApiError> {
+        let call = self.test.calls.run_command(command, Vec::new())?;
+        wait(call)
+    }
+
+    /// What the plugins did, and empties it.
+    fn log(&self) -> Vec<String> {
+        self.test.take_log()
+    }
+
+    fn told(&self) -> Vec<ApiError> {
+        std::mem::take(&mut self.told.lock().unwrap())
+    }
+
+    fn told_codes(&self) -> Vec<String> {
+        self.told().into_iter().map(|error| error.code).collect()
+    }
+}
+
+fn plugins_of(project: &Path) -> PathBuf {
+    project.join(".webcyclone").join("plugins")
+}
+
+/// The folder `<folder>/<id>` with `plugin.toml` (the manifest after its first lines), `strings/en.toml` and
+/// `src/main.ts`. The plugin has the command `<id>.go` and the tool window `<id>.list`.
+fn write_plugin(folder: &Path, id: &str, manifest: &str, main: &str) -> PathBuf {
+    let plugin = folder.join(id);
+    std::fs::create_dir_all(plugin.join("src")).unwrap();
+    std::fs::create_dir_all(plugin.join("strings")).unwrap();
+    let toml = format!(
+        "id = \"{id}\"\nname-key = \"name\"\nversion = \"0.1.0\"\napi-version = \"0.4.0\"\n\
+         implementation = \"ts\"\n{manifest}"
+    );
+    write(&plugin.join("plugin.toml"), &toml);
+    write(
+        &plugin.join("strings/en.toml"),
+        "name = \"Test\"\ngo = \"Go\"\nlist = \"List\"\nidle = \"Idle\"\n",
+    );
+    write(&plugin.join("src/main.ts"), main);
+    plugin
+}
+
+/// The command `<id>.go`.
+fn command(id: &str) -> String {
+    format!("[[command]]\nid = \"{id}.go\"\ntitle-key = \"go\"\n")
+}
+
+/// A plugin whose top level leaves a trace and whose command says `ran <marker>`; it has a list and listens to
+/// the project too.
+fn tracing(id: &str, marker: &str) -> String {
+    format!(
+        "import {{ toolWindows, type Plugin }} from \"webcyclone:plugin\";\n\
+         toolWindows.refresh(\"top {id}\", undefined);\n\
+         export default {{\n  commandHandler: {{\n    run(command: string): void {{\n      \
+         toolWindows.refresh(`ran ${{command}} {marker}`, undefined);\n    }},\n  }},\n  \
+         toolWindowHandler: {{ listItems: () => [] }},\n  projectHandler: {{ event(): void {{}} }},\n\
+         }} satisfies Plugin;\n"
+    )
+}
+
+/// Writes a file whole; a program of data protection may refuse the first write into a new file once.
+fn write(path: &Path, text: &str) {
+    for attempt in 0..3 {
+        match std::fs::write(path, text) {
+            Ok(()) => return,
+            Err(error) if attempt < 2 => {
+                eprintln!("{}: {error}, again", path.display());
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(error) => panic!("{}: {error}", path.display()),
+        }
+    }
+}
+
+/// PL-3: the items of the status bar that a sleeping plugin shows come from its manifest.
+fn status_items(world: &World) -> Vec<String> {
+    let items = StatusItems::new(world.test.registry.clone());
+    // The store of the services is the one the plugins update; the initial texts need no update.
+    items
+        .items("en")
+        .into_iter()
+        .map(|item| item.text)
+        .collect()
+}
+
+#[test]
+fn pl15_the_product_loads_only_a_plugin_that_asks_for_nothing() {
+    let world = World::with(Options {
+        decision: Arc::new(AskedForNothing),
+        before: Box::new(|global, _| {
+            write_plugin(
+                global,
+                "acme.free",
+                &command("acme.free"),
+                &tracing("acme.free", "1"),
+            );
+            let asks = format!("[permissions]\nsecrets = true\n{}", command("acme.asks"));
+            write_plugin(global, "acme.asks", &asks, &tracing("acme.asks", "1"));
+        }),
+        ..Options::default()
+    });
+    world.wait_for("acme.free", Origin::Global, |state| {
+        *state == PluginState::Registered
+    });
+    world.wait_for("acme.asks", Origin::Global, |state| {
+        *state == PluginState::WaitsForPermissions
+    });
+    assert!(world.registered("acme.free"));
+    assert!(
+        !world.registered("acme.asks"),
+        "not in the registry until a person answers"
+    );
+    world.plugins.first_frame();
+    let error = world.run("acme.asks.go").unwrap_err();
+    assert_eq!(error.code, "commands.unknown", "{error}");
+    world.run("acme.free.go").unwrap();
+    assert_eq!(
+        world.log(),
+        ["refresh top acme.free", "refresh ran acme.free.go 1"]
+    );
+}

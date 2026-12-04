@@ -12,6 +12,14 @@ workspace = true
 
 [dependencies]
 webcyclone-plugin-api.workspace = true
+# The life of a plugin in a project (docs/decisions/0076): the registry, the trust, the watcher of the project,
+# the paths of the user, the codes of the errors.
+webcyclone-core.workspace = true
+# The drafts: TypeScript of a plugin to JavaScript, in WASM too (docs/decisions/0072).
+webcyclone-plugin-typescript.workspace = true
+# `plugin.toml` with the places of its values (PL-2), and the watcher of the folder of the global plugins.
+toml.workspace = true
+notify.workspace = true
 # The runtime of WASM (docs/decisions/0069, 0071) and WASI 0.2 for the imports that the standard library of Rust
 # puts into the engine module. Nothing of WASI is granted: no directories, no environment, no network.
 wasmtime.workspace = true

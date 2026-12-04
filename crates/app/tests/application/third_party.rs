@@ -1,0 +1,261 @@
+//! Third-party plugins in the application (docs/decisions/0076): a folder of the user with `plugin.toml` and
+//! TypeScript is a plugin of every project; the ones of a project run while it is trusted; `--safe-mode` runs
+//! none and says so. Their code runs on the threads of the host of plugins, so these tests let the executor
+//! wait for them (`allow_parking`) and look again until it is done.
+
+use std::{path::Path, time::Duration};
+
+use gpui_kit::TestAppContext;
+use webcyclone_core::api::commands::Argument;
+use webcyclone_plugin_host::lifecycle::{GrantAsked, Origin, PluginState};
+
+use crate::support::{FILE, Profile, Running};
+
+/// The engine and the converter compiled once for the tests of a run.
+fn cache() -> std::path::PathBuf {
+    std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("plugin-lifecycle-cache")
+}
+
+/// `<folder>/<id>`: a command `<id>.go`, an item of the status bar with its text before the plugin runs, and
+/// TypeScript whose top level and command show notifications.
+fn write_plugin(folder: &Path, id: &str, main: &str) {
+    let plugin = folder.join(id);
+    std::fs::create_dir_all(plugin.join("src")).unwrap();
+    std::fs::create_dir_all(plugin.join("strings")).unwrap();
+    let manifest = format!(
+        "id = \"{id}\"\nname-key = \"name\"\nversion = \"0.1.0\"\napi-version = \"0.4.0\"\nimplementation = \"ts\"\n\n\
+         [[command]]\nid = \"{id}.go\"\ntitle-key = \"go\"\n\n\
+         [[notification]]\nid = \"{id}.said\"\nseverity = \"information\"\ntext-key = \"said\"\n\n\
+         [[notification]]\nid = \"{id}.top\"\nseverity = \"information\"\ntext-key = \"said\"\n\n\
+         [[status-item]]\nid = \"{id}.state\"\nside = \"right\"\norder = 50\n\
+         initial = {{ text = {{ key = \"idle\" }}, level = \"normal\", command = \"{id}.go\" }}\n"
+    );
+    std::fs::write(plugin.join("plugin.toml"), manifest).unwrap();
+    let strings =
+        "name = \"Third\"\ngo = \"Say It Now\"\nsaid = \"Said: %{what}\"\nidle = \"Not woken\"\n";
+    std::fs::write(plugin.join("strings/en.toml"), strings).unwrap();
+    std::fs::write(plugin.join("src/main.ts"), main).unwrap();
+}
+
+/// Top level and command say something with a notification of the plugin.
+fn saying(id: &str) -> String {
+    format!(
+        "import {{ notifications, type Plugin }} from \"webcyclone:plugin\";\n\
+         notifications.show(\"{id}.top\", [{{ name: \"what\", value: \"top\" }}]);\n\
+         export default {{ commandHandler: {{ run(): void {{\n  \
+         notifications.show(\"{id}.said\", [{{ name: \"what\", value: \"command\" }}]);\n}} }} }} satisfies Plugin;\n"
+    )
+}
+
+fn notifications(running: &Running) -> Vec<String> {
+    let shown = running.app.services.notifications.shown("en").into_iter();
+    shown.map(|shown| shown.text).collect()
+}
+
+fn state(running: &Running, id: &str) -> Option<PluginState> {
+    let statuses = running.app.plugins.statuses().into_iter();
+    statuses
+        .filter(|status| status.id == id)
+        .map(|status| status.state)
+        .next_back()
+}
+
+/// What the display does first: the callbacks of the frame. Before it nothing of a plugin runs (PL-3).
+fn first_frame(running: &Running) {
+    running.update(|window, cx| window.simulate_next_frame(cx));
+    running.settle();
+}
+
+/// Settles until `done`, with the threads of the host working meanwhile.
+fn settle_until(running: &Running, done: impl Fn(&Running) -> bool) {
+    for _ in 0..2000 {
+        if done(running) {
+            return;
+        }
+        running.settle();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let statuses = running.app.plugins.statuses();
+    panic!(
+        "not done in time: {statuses:?}; notifications {:?}",
+        notifications(running)
+    );
+}
+
+/// PL-3, PL-20: a global plugin of the user is in the project before any of its code runs — its command is in
+/// the catalog of Find Action, its item in the status bar has its first text — and the command runs it: the top
+/// level, then the command, each telling it with a notification of the plugin.
+#[gpui_kit::test]
+fn pl3_pl20_a_global_plugin_is_in_the_window_before_its_code_runs(cx: &mut TestAppContext) {
+    let profile = Profile::new();
+    write_plugin(&profile.plugins(), "acme.third", &saying("acme.third"));
+    let mut startup = profile.startup();
+    startup.plugins.cache = Some(cache());
+    let running = profile.start_with(startup, cx);
+    running.cx.borrow().executor().allow_parking();
+    settle_until(&running, |running| {
+        state(running, "acme.third") == Some(PluginState::Registered)
+    });
+    let catalog = running.app.runner.catalog();
+    let actions = catalog.actions(&running.context(), "en");
+    let found = actions.iter().find(|action| action.id == "acme.third.go");
+    assert_eq!(
+        found.map(|action| action.title.as_str()),
+        Some("Say It Now"),
+        "in Find Action"
+    );
+    let items = running.app.services.status_items.items("en");
+    assert!(
+        items.iter().any(|item| item.text == "Not woken"),
+        "{items:?}"
+    );
+    assert_eq!(
+        notifications(&running),
+        [""; 0],
+        "no line of the plugin ran"
+    );
+    first_frame(&running);
+    std::thread::sleep(Duration::from_millis(100));
+    running.settle();
+    assert_eq!(
+        notifications(&running),
+        [""; 0],
+        "the first frame does not wake it"
+    );
+
+    running.execute("acme.third.go", Vec::<Argument>::new());
+    settle_until(&running, |running| notifications(running).len() == 2);
+    assert_eq!(notifications(&running), ["Said: top", "Said: command"]);
+    assert_eq!(state(&running, "acme.third"), Some(PluginState::Running));
+}
+
+/// PL-19: `--safe-mode` — no third-party plugin is read or run, and the window says so.
+#[gpui_kit::test]
+fn pl19_safe_mode_runs_no_plugin_and_the_window_says_so(cx: &mut TestAppContext) {
+    let profile = Profile::new();
+    write_plugin(&profile.plugins(), "acme.third", &saying("acme.third"));
+    let mut startup = profile.startup();
+    startup.plugins.safe_mode = true;
+    let running = profile.start_with(startup, cx);
+    running.settle();
+    assert_eq!(state(&running, "acme.third"), Some(PluginState::SafeMode));
+    assert!(running.app.registry.plugin("acme.third").is_none());
+    let message = running.the_message();
+    assert!(message.contains("safe mode"), "{message}");
+}
+
+/// PL-20, SEC-2: a plugin of a project that is not trusted runs no line; trusted, it is registered without a
+/// restart.
+#[gpui_kit::test]
+fn pl20_sec2_a_plugin_of_the_project_runs_after_the_project_is_trusted(cx: &mut TestAppContext) {
+    let profile = Profile::new();
+    let of_project = profile.project().join(".webcyclone/plugins");
+    write_plugin(&of_project, "acme.local", &saying("acme.local"));
+    let mut startup = profile.startup();
+    startup.plugins.cache = Some(cache());
+    let running = profile.start_with(startup, cx);
+    running.cx.borrow().executor().allow_parking();
+    settle_until(&running, |running| {
+        state(running, "acme.local") == Some(PluginState::UntrustedProject)
+    });
+    first_frame(&running);
+    assert!(running.app.registry.plugin("acme.local").is_none());
+    running.app.trust.set(true);
+    settle_until(&running, |running| {
+        state(running, "acme.local") == Some(PluginState::Registered)
+    });
+    running.execute("acme.local.go", Vec::<Argument>::new());
+    settle_until(&running, |running| notifications(running).len() == 2);
+    let origin = running.app.plugins.statuses()[0].origin;
+    assert_eq!(origin, Origin::Project);
+}
+
+/// PL-16, AR-4: a plugin whose top level loops is stopped by the limit of loading; meanwhile the editor takes
+/// what is typed, and the command that woke it ends with the error, which the window shows.
+#[gpui_kit::test]
+fn pl16_ar4_an_endless_loop_at_the_top_level_does_not_keep_the_input(cx: &mut TestAppContext) {
+    let profile = Profile::new();
+    let looping = "import type { Plugin } from \"webcyclone:plugin\";\nwhile (true) {}\n\
+                   export default { commandHandler: { run(): void {} } } satisfies Plugin;\n";
+    write_plugin(&profile.plugins(), "acme.loop", looping);
+    let mut startup = profile.startup();
+    startup.plugins.cache = Some(cache());
+    startup.plugins.decision = std::sync::Arc::new(GrantAsked);
+    startup.plugins.limits.load = Duration::from_secs(2);
+    let running = profile.start_with(startup, cx);
+    running.cx.borrow().executor().allow_parking();
+    settle_until(&running, |running| {
+        state(running, "acme.loop") == Some(PluginState::Registered)
+    });
+    first_frame(&running);
+    running.open_file(FILE);
+    running.execute("acme.loop.go", Vec::<Argument>::new());
+    // While the plugin loops on the threads of the host.
+    running.type_text("abc");
+    let documents = running.documents();
+    assert!(documents[0].1.starts_with("abc"), "{documents:?}");
+    assert!(
+        !matches!(state(&running, "acme.loop"), Some(PluginState::Failed(_))),
+        "typed while it loops"
+    );
+    settle_until(&running, |running| {
+        matches!(state(running, "acme.loop"), Some(PluginState::Failed(_)))
+    });
+    settle_until(&running, |running| !running.messages().is_empty());
+    let messages = running.messages().join("\n");
+    // The command that failed and what is wrong with the plugin, with its name.
+    assert!(messages.contains("plugin acme.loop"), "{messages}");
+    assert!(messages.contains("past the limit"), "{messages}");
+}
+
+/// AR-4: quitting does not wait for the code of a plugin: while its command loops on a thread of the host, the
+/// application quits at once, before the limit of the command ends it.
+#[gpui_kit::test]
+fn ar4_quitting_does_not_wait_for_the_code_of_a_plugin(cx: &mut TestAppContext) {
+    let profile = Profile::new();
+    let looping = "import type { Plugin } from \"webcyclone:plugin\";\n\
+                   export default { commandHandler: { run(): void { while (true) {} } } } satisfies Plugin;\n";
+    write_plugin(&profile.plugins(), "acme.busy", looping);
+    let mut startup = profile.startup();
+    startup.plugins.cache = Some(cache());
+    let running = profile.start_with(startup, cx);
+    running.cx.borrow().executor().allow_parking();
+    settle_until(&running, |running| {
+        state(running, "acme.busy") == Some(PluginState::Registered)
+    });
+    first_frame(&running);
+    running.execute("acme.busy.go", Vec::<Argument>::new());
+    settle_until(&running, |running| {
+        state(running, "acme.busy") == Some(PluginState::Running)
+    });
+    running.execute(webcyclone_app::QUIT, Vec::<Argument>::new());
+    running.settle();
+    assert_eq!(running.quits.get(), 1, "quit at once");
+    let calls = running.app.plugins.statuses()[0].account.calls;
+    assert_eq!(calls, 0, "the command of the plugin still runs");
+}
+
+/// PL-13, docs/decisions/0073: a third-party plugin gets the services that act for it — its own store of data —
+/// as a built-in one does, not the services of the project, which know no plugin.
+#[gpui_kit::test]
+fn pl13_a_third_party_plugin_keeps_its_own_data(cx: &mut TestAppContext) {
+    let profile = Profile::new();
+    let keeping = "import { notifications, storage, type Plugin } from \"webcyclone:plugin\";\n\
+                   export default { commandHandler: { run(): void {\n  \
+                   storage.set(\"global\", \"count\", \"7\");\n  \
+                   const count = storage.get(\"global\", \"count\") ?? \"none\";\n  \
+                   notifications.show(\"acme.keeps.said\", [{ name: \"what\", value: count }]);\n\
+                   } } } satisfies Plugin;\n";
+    write_plugin(&profile.plugins(), "acme.keeps", keeping);
+    let mut startup = profile.startup();
+    startup.plugins.cache = Some(cache());
+    let running = profile.start_with(startup, cx);
+    running.cx.borrow().executor().allow_parking();
+    settle_until(&running, |running| {
+        state(running, "acme.keeps") == Some(PluginState::Registered)
+    });
+    first_frame(&running);
+    running.execute("acme.keeps.go", Vec::<Argument>::new());
+    settle_until(&running, |running| !notifications(running).is_empty());
+    assert_eq!(notifications(&running), ["Said: 7"]);
+}

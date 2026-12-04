@@ -15,7 +15,7 @@ fn main() -> ExitCode {
             if reports.startup || reports.benchmark.is_some() {
                 Milestone::Main.print();
             }
-            webcyclone_app::run(options.project, reports);
+            webcyclone_app::run(options.project, reports, options.safe_mode);
         }
         Ok(Parsed::Help) => println!("{}", cli::help()),
         Ok(Parsed::Version) => println!("{}", cli::version()),

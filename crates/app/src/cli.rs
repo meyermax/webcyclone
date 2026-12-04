@@ -14,6 +14,8 @@ pub struct Options {
     pub report_startup: bool,
     /// What to measure, see [`crate::Measurement`]. Reports the startup too.
     pub benchmark: Option<Scenario>,
+    /// No third-party plugin is looked for or run (PL-19).
+    pub safe_mode: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,6 +52,7 @@ impl std::error::Error for ParseError {}
 pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Parsed, ParseError> {
     let mut positional = Vec::new();
     let mut report_startup = false;
+    let mut safe_mode = false;
     let mut benchmark = None;
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
@@ -59,6 +62,10 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Parsed, ParseEr
             "-V" | "--version" => return Ok(Parsed::Version),
             "--report-startup" => {
                 report_startup = true;
+                continue;
+            }
+            "--safe-mode" => {
+                safe_mode = true;
                 continue;
             }
             "--benchmark" => {
@@ -89,6 +96,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Parsed, ParseEr
         project,
         report_startup,
         benchmark,
+        safe_mode,
     }))
 }
 
@@ -128,6 +136,7 @@ mod tests {
             project: Some(PathBuf::from(project)),
             report_startup: false,
             benchmark: None,
+            safe_mode: false,
         }))
     }
 
@@ -138,6 +147,7 @@ mod tests {
             project: None,
             report_startup: false,
             benchmark: None,
+            safe_mode: false,
         }));
         assert_eq!(parse_strs(&[]), none);
         assert_eq!(parse_strs(&["/work/app"]), run("/work/app"));
@@ -156,6 +166,7 @@ mod tests {
                 project: Some(PathBuf::from(dir)),
                 report_startup: false,
                 benchmark: None,
+                safe_mode: false,
             }))
         );
     }
@@ -170,11 +181,32 @@ mod tests {
                 project: Some(PathBuf::from("/work/app")),
                 report_startup: true,
                 benchmark: None,
+                safe_mode: false,
             };
             assert_eq!(parse_strs(args), Ok(Parsed::Run(expected)));
         }
         assert_eq!(parse_strs(&["/work/app"]), run("/work/app"));
         assert!(parse_strs(&["--report-startup=1"]).is_err());
+    }
+
+    /// PL-19: the user starts the application without third-party plugins; the help says how.
+    #[test]
+    fn pl19_cli_starts_in_safe_mode_when_it_is_asked_to() {
+        for args in [
+            &["--safe-mode", "/work/app"][..],
+            &["/work/app", "--safe-mode"],
+        ] {
+            let expected = Options {
+                project: Some(PathBuf::from("/work/app")),
+                report_startup: false,
+                benchmark: None,
+                safe_mode: true,
+            };
+            assert_eq!(parse_strs(args), Ok(Parsed::Run(expected)));
+        }
+        assert_eq!(parse_strs(&["/work/app"]), run("/work/app"));
+        assert!(parse_strs(&["--safe-mode=yes"]).is_err());
+        assert!(help().contains("--safe-mode"), "{}", help());
     }
 
     #[test]
@@ -232,6 +264,7 @@ mod tests {
                     project: Some(PathBuf::from("/work/app")),
                     report_startup: false,
                     benchmark: Some(scenario.clone()),
+                    safe_mode: false,
                 };
                 assert_eq!(parse_strs(&args), Ok(Parsed::Run(expected)));
             }

@@ -19,9 +19,10 @@ use crate::documents::disk::Stamp;
 /// More files than this are forgotten all at once: each of them is told about once more, and no more.
 const MOST: usize = 50_000;
 
-/// See the module.
+/// See the module. The watcher of the folder of the global plugins outside of every project uses it too
+/// (docs/decisions/0076).
 #[derive(Default)]
-pub(crate) struct Seen {
+pub struct Seen {
     /// By the path the system named; `None` for what was not there.
     files: HashMap<PathBuf, Option<Look>>,
 }
@@ -62,7 +63,7 @@ impl Seen {
     /// Whether the file is not what it was when the system told about it the last time, and remembers what it is
     /// now. `metadata` is of the file itself, not of what a symbolic link leads to; `None` when nothing is there.
     /// A file the system tells about for the first time is news.
-    pub(crate) fn is_news(&mut self, path: &Path, metadata: Option<&fs::Metadata>) -> bool {
+    pub fn is_news(&mut self, path: &Path, metadata: Option<&fs::Metadata>) -> bool {
         let look = metadata.map(Look::of);
         if let Some(before) = self.files.get_mut(path) {
             return std::mem::replace(before, look) != look;

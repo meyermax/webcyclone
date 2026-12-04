@@ -1,0 +1,3 @@
+# The texts of the built-in plugin of the host that listens to the documents whose languages wake third-party
+# plugins (docs/decisions/0076). The same format as `strings/<locale>.toml` of a plugin.
+name = "Activation of third-party plugins"

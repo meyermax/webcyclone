@@ -10,6 +10,7 @@ use wit_parser::{Resolve, Type, TypeDefKind, WorldItem};
 mod bridge;
 mod engine;
 mod generator;
+mod manifest;
 mod typescript;
 mod world;
 
@@ -57,6 +58,15 @@ fn ar2_pl1_the_sdk_declarations_match_the_wit_files() {
     let (resolve, package) = generator::read_package(&plugin_api().join("wit"));
     let expected = typescript::generate(&world::World::new(&resolve, package));
     check_or_update("plugin-sdk/webcyclone.d.ts", &expected);
+}
+
+/// PL-2: the reader of `plugin.toml` knows every field and every contribution of the record `manifest`
+/// (docs/decisions/0070, 0076).
+#[test]
+fn ar2_pl2_plugin_toml_and_its_reader_match_the_wit_files() {
+    let (resolve, package) = generator::read_package(&plugin_api().join("wit"));
+    let expected = manifest::generate(&resolve, package);
+    check_or_update("crates/plugin_host/src/manifest/generated.rs", &expected);
 }
 
 /// The world of the engine includes the contract of the version in `crates/plugin_api/wit`: WIT has no reference

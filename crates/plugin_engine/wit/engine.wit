@@ -76,15 +76,35 @@ interface engine {
     response-bytes: u32,
   }
 
+  /// How a module of the plugin names another one, as the converter of TypeScript resolved it
+  /// (docs/decisions/0072, 0076): `import "./scan"` in `src/main.ts` is the module `src/scan.ts`.
+  record link {
+    /// The module that imports: its path in the plugin.
+    module: string,
+    /// What it imports, as written.
+    specifier: string,
+    /// The path of the module it gets, or `webcyclone:plugin`.
+    target: string,
+  }
+
   /// The build of the engine and the format of its bytecode: bytecode is bound to them.
   version: func() -> string;
 
   /// Sets the limits. Before `load-source` and `load-bytecode`.
   configure: func(limits: limits);
 
+  /// The links of the modules for the next `load-source` and `compile`: an `import` they name gets its target;
+  /// any other one is the path it names. Empty: none.
+  links: func(links: list<link>);
+
   /// Runs the module `main` of the plugin and keeps what it exports by default: the handlers. The other files
   /// are reached by relative `import`; `webcyclone:plugin` is the module of the services.
   load-source: async func(files: list<source-file>, main: string) -> result<_, api-error>;
+
+  /// The methods of the handlers the loaded plugin exports by default, as `commandHandler.run`, for the host to
+  /// compare with what the contributions need (`plugin.missing-handler`). Reading them may run code of the
+  /// plugin, such as a getter: it has the limit of a call.
+  handlers: async func() -> result<list<string>, api-error>;
 
   /// Compiles the plugin to bytecode without running it: every module that `main` imports, with the
   /// places of its lines for the stacks. The container starts with `WCBC` and the version of its format.

@@ -359,6 +359,11 @@ impl Profile {
         self.project.path()
     }
 
+    /// The folder of the global third-party plugins of the user (PL-20).
+    pub fn plugins(&self) -> PathBuf {
+        Paths::new(self.config.path()).plugins()
+    }
+
     pub fn settings(&self) -> PathBuf {
         Paths::new(self.config.path()).settings()
     }

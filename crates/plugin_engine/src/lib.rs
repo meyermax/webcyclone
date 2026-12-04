@@ -45,7 +45,7 @@ mod export {
 }
 
 use bindings::{
-    exports::webcyclone::engine::engine::{Guest, Limits, SourceFile},
+    exports::webcyclone::engine::engine::{Guest, Limits, Link, SourceFile},
     webcyclone::plugin::errors::ApiError,
 };
 
@@ -58,8 +58,16 @@ impl Guest for Engine {
         plugin::configure(limits)
     }
 
+    fn links(links: Vec<Link>) {
+        plugin::set_links(links)
+    }
+
     async fn load_source(files: Vec<SourceFile>, main: String) -> Result<(), ApiError> {
         plugin::load_source(files, main).await
+    }
+
+    async fn handlers() -> Result<Vec<String>, ApiError> {
+        calls::methods().await
     }
 
     async fn compile(files: Vec<SourceFile>, main: String) -> Result<Vec<u8>, ApiError> {

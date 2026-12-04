@@ -1,0 +1,37 @@
+# Example 2 of the specification of stage 4: a tool window with a list.
+id = "acme.todo"
+name-key = "name"
+version = "0.2.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[permissions]
+files = { read = ["project"] }
+
+[[command]]
+id = "acme.todo.toggle"
+title-key = "commands.toggle"
+
+[[command]]
+id = "acme.todo.refresh"
+title-key = "commands.refresh"
+
+[[tool-window]]
+id = "acme.todo.list"
+title-key = "windows.list"
+location = "bottom"
+icon = { action = "find" }
+toggle-command = "acme.todo.toggle"
+content = "list"
+open-at-start = false
+actions = [{ command = "acme.todo.refresh", icon = { action = "refresh" } }]
+
+[[project-listener]]
+file-changes = true
+
+[[setting]]
+key = "acme.todo.pattern"
+kind = "text"
+default = "TODO|FIXME"
+description-key = "settings.pattern"

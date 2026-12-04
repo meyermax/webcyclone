@@ -101,12 +101,14 @@ pub use project::LocalProject;
 pub use project_paths::ProjectPaths;
 pub use registry::{
     Change, Changes, Contributed, Entry, PluginCode, PluginInfo, PluginStats, Registry,
+    contribution_place,
 };
 pub use runtime::Runtime;
 pub use search::{SearchResults, SearchRun, SearchUpdate};
 pub use secrets::{
     CALL_LIMIT as SECRETS_CALL_LIMIT, PluginSecrets, SecretService, keychain_service,
 };
+pub use seen::Seen;
 pub use services::{CoreServices, NotConnected};
 pub use settings::{
     FileChanges, SettingChange, SettingChanges, SettingsDiagnostic, SettingsFiles, SettingsLayer,

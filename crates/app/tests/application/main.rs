@@ -56,6 +56,7 @@ mod terminal;
 mod terminal_keys;
 #[cfg(feature = "builtin-terminal")]
 mod terminal_safety;
+mod third_party;
 mod trust;
 mod vcs;
 
