@@ -10,16 +10,16 @@ Other third-party materials are described in `NOTICE`.
 
 | License | Crates |
 | --- | --- |
-| Apache License 2.0 (`Apache-2.0`) | 514 |
-| MIT License (`MIT`) | 159 |
+| Apache License 2.0 (`Apache-2.0`) | 560 |
+| MIT License (`MIT`) | 160 |
 | Unicode License v3 (`Unicode-3.0`) | 25 |
-| BSD 3-Clause "New" or "Revised" License (`BSD-3-Clause`) | 9 |
+| BSD 3-Clause "New" or "Revised" License (`BSD-3-Clause`) | 14 |
 | ISC License (`ISC`) | 4 |
 | zlib License (`Zlib`) | 3 |
 | BSD Zero Clause License (`0BSD`) | 2 |
+| BSD 2-Clause "Simplified" License (`BSD-2-Clause`) | 2 |
 | Creative Commons Zero v1.0 Universal (`CC0-1.0`) | 2 |
 | Mozilla Public License 2.0 (`MPL-2.0`) | 2 |
-| BSD 2-Clause "Simplified" License (`BSD-2-Clause`) | 1 |
 
 ## License texts
 
@@ -1117,9 +1117,30 @@ PERFORMANCE OF THIS SOFTWARE.
 
 ### Apache License 2.0 (`Apache-2.0`)
 
+- [cranelift-bforest 0.138.0](https://github.com/bytecodealliance/wasmtime) by The Cranelift Project Developers
+- [cranelift-codegen-shared 0.138.0](https://github.com/bytecodealliance/wasmtime) by The Cranelift Project Developers
+- [cranelift-codegen 0.138.0](https://github.com/bytecodealliance/wasmtime) by The Cranelift Project Developers
+- [cranelift-control 0.138.0](https://github.com/bytecodealliance/wasmtime) by The Cranelift Project Developers
+- [cranelift-entity 0.138.0](https://github.com/bytecodealliance/wasmtime) by The Cranelift Project Developers
+- [cranelift-frontend 0.138.0](https://github.com/bytecodealliance/wasmtime) by The Cranelift Project Developers
+- [cranelift-native 0.138.0](https://github.com/bytecodealliance/wasmtime) by The Cranelift Project Developers
 - [linux-raw-sys 0.12.1](https://github.com/sunfishcode/linux-raw-sys) by Dan Gohman <dev@sunfishcode.online>
+- [regalloc2 0.15.4](https://github.com/bytecodealliance/regalloc2) by Chris Fallin <chris@cfallin.org>, Mozilla SpiderMonkey Developers
 - [rustix-openpty 0.2.0](https://github.com/sunfishcode/rustix-openpty) by Dan Gohman <dev@sunfishcode.online>
 - [rustix 1.1.6](https://github.com/bytecodealliance/rustix) by Dan Gohman <dev@sunfishcode.online>, Jakub Konka <kubkon@jakubkonka.com>
+- [target-lexicon 0.13.6](https://github.com/bytecodealliance/target-lexicon) by Dan Gohman <sunfish@mozilla.com>
+- [wasm-encoder 0.263.0](https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wasm-encoder) by Nick Fitzgerald <fitzgen@gmail.com>
+- [wasm-metadata 0.263.0](https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wasm-metadata)
+- [wasmparser 0.263.0](https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wasmparser) by Yury Delendik <ydelendik@mozilla.com>
+- [wasmprinter 0.263.0](https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wasmprinter) by Alex Crichton <alex@alexcrichton.com>
+- [wasmtime-environ 51.0.0](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
+- [wasmtime-internal-cache 51.0.0](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
+- [wasmtime-internal-cranelift 51.0.0](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
+- [wasmtime-internal-fiber 51.0.0](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
+- [wasmtime-internal-unwinder 51.0.0](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
+- [wasmtime 51.0.0](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
+- [wit-component 0.263.0](https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wit-component) by Peter Huene <peter@huene.dev>
+- [wit-parser 0.263.0](https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wit-parser) by Alex Crichton <alex@alexcrichton.com>
 
 ````text
 
@@ -2413,6 +2434,7 @@ Software.
 ### Apache License 2.0 (`Apache-2.0`)
 
 - [codespan-reporting 0.13.1](https://github.com/brendanzab/codespan) by Brendan Zabarauskas <bjzaba@yahoo.com.au>
+- [memfd 0.6.6](https://github.com/lucab/memfd-rs) by Luca Bruno <lucab@lucabruno.net>, Simonas Kazlauskas <memfd@kazlauskas.me>
 - [self_cell 1.3.0](https://github.com/Voultapher/self_cell) by Lukas Bergdoll <lukas.bergdoll@gmail.com>
 - [sys-locale 0.3.2](https://github.com/1Password/sys-locale) by 1Password
 - [unicode-linebreak 0.1.5](https://github.com/axelf4/unicode-linebreak) by Axel Forsman <axelsfor@gmail.com>
@@ -3473,6 +3495,7 @@ Software.
 ### Apache License 2.0 (`Apache-2.0`)
 
 - [anstyle 1.0.14](https://github.com/rust-cli/anstyle.git)
+- [cobs 0.3.0](https://github.com/jamesmunns/cobs.rs) by Allen Welkie <>, James Munns <james@onevariable.com>
 - [crc32fast 1.5.5](https://github.com/srijs/rust-crc32fast) by Sam Rijs <srijs@airpost.net>, Alex Crichton <alex@alexcrichton.com>
 - [float-ord 0.3.2](https://github.com/notriddle/rust-float-ord) by Michael Howell <michael@notriddle.com>
 - [foreign-types-macros 0.2.4](https://github.com/sfackler/foreign-types) by Steven Fackler <sfackler@gmail.com>
@@ -5995,6 +6018,7 @@ limitations under the License.
 
 - [addr2line 0.27.1](https://github.com/gimli-rs/addr2line)
 - [ahash 0.8.12](https://github.com/tkaitchuck/ahash) by Tom Kaitchuck <Tom.Kaitchuck@gmail.com>
+- [arbitrary 1.5.0](https://github.com/rust-fuzz/arbitrary/) by The Rust-Fuzz Project Developers, Nick Fitzgerald <fitzgen@gmail.com>, Manish Goregaokar <manishsmail@gmail.com>, Simonas Kazlauskas <arbitrary@kazlauskas.me>, Brian L. Troutwine <brian@troutwine.us>, Corey Farwell <coreyf@rwell.org>
 - [arc-swap 1.9.5](https://github.com/vorner/arc-swap) by Michal 'vorner' Vaner <vorner@vorner.cz>
 - [arrayvec 0.7.8](https://github.com/bluss/arrayvec) by bluss
 - [async-channel 2.5.0](https://github.com/smol-rs/async-channel) by Stjepan Glavina <stjepang@gmail.com>
@@ -6014,6 +6038,7 @@ limitations under the License.
 - [bitflags 2.13.2](https://github.com/bitflags/bitflags) by The Rust Project Developers
 - [blocking 1.7.0](https://github.com/smol-rs/blocking)
 - [bstr 1.14.0](https://github.com/BurntSushi/bstr) by Andrew Gallant <jamslam@gmail.com>
+- [bumpalo 3.20.4](https://github.com/fitzgen/bumpalo) by Nick Fitzgerald <fitzgen@gmail.com>
 - [cfg-if 1.0.5](https://github.com/rust-lang/cfg-if) by Alex Crichton <alex@alexcrichton.com>
 - [concurrent-queue 2.5.0](https://github.com/smol-rs/concurrent-queue) by Stjepan Glavina <stjepang@gmail.com>, Taiki Endo <te316e89@gmail.com>, John Nunley <dev@notgull.net>
 - [const-random-macro 0.1.16](https://github.com/tkaitchuck/constrandom) by Tom Kaitchuck <Tom.Kaitchuck@gmail.com>
@@ -6044,6 +6069,7 @@ limitations under the License.
 - [futf 0.1.5](https://github.com/servo/futf) by Keegan McAllister <kmcallister@mozilla.com>
 - [futures-lite 2.6.1](https://github.com/smol-rs/futures-lite) by Stjepan Glavina <stjepang@gmail.com>, Contributors to futures-rs
 - [gethostname 1.1.0](https://codeberg.org/swsnr/gethostname.rs.git) by Sebastian Wiesner <sebastian@swsnr.de>
+- [gimli 0.33.0](https://github.com/gimli-rs/gimli)
 - [gimli 0.34.0](https://github.com/gimli-rs/gimli)
 - [gix-imara-diff 0.3.4](https://github.com/GitoxideLabs/gitoxide) by pascalkuthe <pascalkuthe@pm.me>, Sebastian Thiel <sebastian.thiel@icloud.com>
 - [glob 0.3.4](https://github.com/rust-lang/glob) by The Rust Project Developers
@@ -6054,6 +6080,7 @@ limitations under the License.
 - [heapless 0.9.4](https://github.com/rust-embedded/heapless) by Jorge Aparicio <jorge@japaric.io>, Per Lindgren <per.lindgren@ltu.se>, Emil Fresk <emil.fresk@gmail.com>
 - [heck 0.5.0](https://github.com/withoutboats/heck)
 - [html5ever 0.27.0](https://github.com/servo/html5ever) by The html5ever Project Developers
+- [id-arena 2.3.0](https://github.com/fitzgen/id-arena) by Nick Fitzgerald <fitzgen@gmail.com>, Aleksey Kladov <aleksey.kladov@gmail.com>
 - [idna 1.1.0](https://github.com/servo/rust-url/) by The rust-url developers
 - [idna_adapter 1.2.2](https://github.com/hsivonen/idna_adapter) by The rust-url developers
 - [indexmap 2.14.2](https://github.com/indexmap-rs/indexmap)
@@ -6062,6 +6089,7 @@ limitations under the License.
 - [itertools 0.14.0](https://github.com/rust-itertools/itertools) by bluss
 - [khronos-egl 6.0.0](https://github.com/timothee-haudebourg/khronos-egl) by Timothée Haudebourg <author@haudebourg.net>, Sean Kerr <sean@metatomic.io>
 - [lazy_static 1.5.1](https://github.com/rust-lang-nursery/lazy-static.rs) by Marvin Löbel <loebel.marvin@gmail.com>
+- [leb128fmt 0.1.0](https://github.com/bluk/leb128fmt) by Bryant Luk <code@bryantluk.com>
 - [linux-raw-sys 0.12.1](https://github.com/sunfishcode/linux-raw-sys) by Dan Gohman <dev@sunfishcode.online>
 - [lock_api 0.4.14](https://github.com/Amanieu/parking_lot) by Amanieu d'Antras <amanieu@gmail.com>
 - [lock_api 0.5.0](https://github.com/Amanieu/parking_lot) by Amanieu d'Antras <amanieu@gmail.com>
@@ -6092,6 +6120,7 @@ limitations under the License.
 - [png 0.18.1](https://github.com/image-rs/image-png) by The image-rs Developers
 - [polling 3.11.0](https://github.com/smol-rs/polling) by Stjepan Glavina <stjepang@gmail.com>, John Nunley <dev@notgull.net>
 - [pollster 0.4.0](https://github.com/zesterer/pollster) by Joshua Barretto <joshua.s.barretto@gmail.com>
+- [postcard 1.2.0](https://github.com/jamesmunns/postcard) by James Munns <james@onevariable.com>
 - [rayon-core 1.13.0](https://github.com/rayon-rs/rayon)
 - [rayon 1.12.0](https://github.com/rayon-rs/rayon)
 - [regex-automata 0.4.19](https://github.com/rust-lang/regex) by The Rust Project Developers, Andrew Gallant <jamslam@gmail.com>
@@ -6137,6 +6166,12 @@ limitations under the License.
 - [url 2.5.9](https://github.com/servo/rust-url) by The rust-url developers
 - [uuid 1.29.3](https://github.com/uuid-rs/uuid)
 - [waker-fn 1.2.0](https://github.com/smol-rs/waker-fn) by Stjepan Glavina <stjepang@gmail.com>
+- [wasm-encoder 0.263.0](https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wasm-encoder) by Nick Fitzgerald <fitzgen@gmail.com>
+- [wasm-metadata 0.263.0](https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wasm-metadata)
+- [wasmparser 0.263.0](https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wasmparser) by Yury Delendik <ydelendik@mozilla.com>
+- [wasmprinter 0.263.0](https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wasmprinter) by Alex Crichton <alex@alexcrichton.com>
+- [wit-component 0.263.0](https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wit-component) by Peter Huene <peter@huene.dev>
+- [wit-parser 0.263.0](https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wit-parser) by Alex Crichton <alex@alexcrichton.com>
 - [xml5ever 0.18.1](https://github.com/servo/html5ever) by The xml5ever project developers
 - [zed-font-kit 0.14.1-zed](https://github.com/servo/font-kit) by Patrick Walton <pcwalton@mimiga.net>
 
@@ -10171,6 +10206,9 @@ limitations under the License.
 - [anyhow 1.0.105](https://github.com/dtolnay/anyhow) by David Tolnay <dtolnay@gmail.com>
 - [arraydeque 0.5.1](https://github.com/andylokandy/arraydeque) by andylokandy
 - [async-trait 0.1.92](https://github.com/dtolnay/async-trait) by David Tolnay <dtolnay@gmail.com>
+- [cranelift-assembler-x64 0.138.0](https://crates.io/crates/cranelift-assembler-x64)
+- [cranelift-bitset 0.138.0](https://github.com/bytecodealliance/wasmtime) by The Cranelift Project Developers
+- [directories 6.0.0](https://github.com/soc/directories-rs) by Simon Ochsenreither <simon@ochsenreither.de>
 - [dirs-sys 0.4.1](https://github.com/dirs-dev/dirs-sys-rs) by Simon Ochsenreither <simon@ochsenreither.de>
 - [dirs-sys 0.5.0](https://github.com/dirs-dev/dirs-sys-rs) by Simon Ochsenreither <simon@ochsenreither.de>
 - [dirs 5.0.1](https://github.com/soc/dirs-rs) by Simon Ochsenreither <simon@ochsenreither.de>
@@ -10279,6 +10317,8 @@ limitations under the License.
 - [proc-macro2 1.0.107](https://github.com/dtolnay/proc-macro2) by David Tolnay <dtolnay@gmail.com>, Alex Crichton <alex@alexcrichton.com>
 - [profiling-procmacros 1.0.18](https://github.com/aclysma/profiling) by Philip Degarmo <aclysma@gmail.com>
 - [profiling 1.0.18](https://github.com/aclysma/profiling) by Philip Degarmo <aclysma@gmail.com>
+- [pulley-interpreter 51.0.0](https://github.com/bytecodealliance/wasmtime/tree/main/pulley) by The Pulley Project Developers
+- [pulley-macros 51.0.0](https://github.com/bytecodealliance/wasmtime/tree/main/pulley/macros)
 - [quote 1.0.47](https://github.com/dtolnay/quote) by David Tolnay <dtolnay@gmail.com>
 - [rand 0.9.5](https://github.com/rust-random/rand) by The Rand Project Developers, The Rust Project Developers
 - [rand_chacha 0.9.0](https://github.com/rust-random/rand) by The Rand Project Developers, The Rust Project Developers, The CryptoCorrosion Contributors
@@ -10318,6 +10358,12 @@ limitations under the License.
 - [usvg 0.46.0](https://github.com/linebender/resvg)
 - [utf-8 0.7.6](https://github.com/SimonSapin/rust-utf8) by Simon Sapin <simon.sapin@exyr.org>
 - [vte 0.15.0](https://github.com/alacritty/vte) by Joe Wilm <joe@jwilm.com>, Christian Duerr <contact@christianduerr.com>
+- [wasmtime-internal-component-macro 51.0.0](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
+- [wasmtime-internal-component-util 51.0.0](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
+- [wasmtime-internal-core 51.0.0](https://crates.io/crates/wasmtime-internal-core) by The Wasmtime Project Developers
+- [wasmtime-internal-jit-icache-coherence 51.0.0](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
+- [wasmtime-internal-versioned-export-macros 51.0.0](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
+- [wasmtime-internal-wit-bindgen 51.0.0](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
 - [wgpu-core-deps-apple 30.0.2](https://github.com/gfx-rs/wgpu) by gfx-rs developers
 - [wgpu-core-deps-windows-linux-android 30.0.2](https://github.com/gfx-rs/wgpu) by gfx-rs developers
 - [wgpu-core 30.0.2](https://github.com/gfx-rs/wgpu) by gfx-rs developers
@@ -11136,6 +11182,43 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ````
 
+### BSD 2-Clause "Simplified" License (`BSD-2-Clause`)
+
+- [zstd-sys 2.2.0+zstd.1.6.0](https://github.com/gyscos/zstd-rs) by Alexandre Bury <alexandre.bury@gmail.com>
+
+````text
+The decoders for legacy formats, in zstd/lib/legacy/, include code under the
+2-clause BSD license:
+
+BSD 2-Clause License
+
+Copyright (C) 2013-2016, Yann Collet.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+    * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+````
+
 ### BSD 3-Clause "New" or "Revised" License (`BSD-3-Clause`)
 
 - [encoding_rs 0.8.44](https://github.com/hsivonen/encoding_rs) by Henri Sivonen <hsivonen@hsivonen.fi>
@@ -11195,6 +11278,82 @@ pub(crate) static GB18030_2022_OVERRIDE_BYTES: [[u8; 2]; 18] = [
     [0xFE, 0x90],
     [0xFE, 0xA0],
 ];
+
+````
+
+### BSD 3-Clause "New" or "Revised" License (`BSD-3-Clause`)
+
+- [zstd-safe 8.4.0](https://github.com/gyscos/zstd-rs) by Alexandre Bury <alexandre.bury@gmail.com>
+- [zstd-sys 2.2.0+zstd.1.6.0](https://github.com/gyscos/zstd-rs) by Alexandre Bury <alexandre.bury@gmail.com>
+- [zstd 0.14.5](https://github.com/gyscos/zstd-rs) by Alexandre Bury <alexandre.bury@gmail.com>
+
+````text
+BSD 3-Clause License
+
+Copyright (c) 2026, Alexandre Bury
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+````
+
+### BSD 3-Clause "New" or "Revised" License (`BSD-3-Clause`)
+
+- [zstd-sys 2.2.0+zstd.1.6.0](https://github.com/gyscos/zstd-rs) by Alexandre Bury <alexandre.bury@gmail.com>
+
+````text
+BSD License
+
+For Zstandard software
+
+Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+ * Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+ * Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+ * Neither the name Facebook, nor Meta, nor the names of its contributors may
+   be used to endorse or promote products derived from this software without
+   specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ````
 
@@ -11394,6 +11553,46 @@ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
 CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+````
+
+### BSD 3-Clause "New" or "Revised" License (`BSD-3-Clause`)
+
+- [zstd-sys 2.2.0+zstd.1.6.0](https://github.com/gyscos/zstd-rs) by Alexandre Bury <alexandre.bury@gmail.com>
+
+````text
+The auto-generated bindings are under the 3-clause BSD license:
+
+BSD License
+
+For Zstandard software
+
+Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+ * Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+ * Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+ * Neither the name Facebook, nor Meta, nor the names of its contributors may
+   be used to endorse or promote products derived from this software without
+   specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ````
 
@@ -13960,6 +14159,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 - [jiff-tzdb 1.0.0](https://github.com/BurntSushi/jiff) by Andrew Gallant <jamslam@gmail.com>
 - [jiff 1.0.2](https://github.com/BurntSushi/jiff) by Andrew Gallant <jamslam@gmail.com>
 - [memchr 2.8.3](https://github.com/BurntSushi/memchr) by Andrew Gallant <jamslam@gmail.com>, bluss
+- [termcolor 1.4.1](https://github.com/BurntSushi/termcolor) by Andrew Gallant <jamslam@gmail.com>
 - [walkdir 2.5.1](https://github.com/BurntSushi/walkdir) by Andrew Gallant <jamslam@gmail.com>
 
 ````text

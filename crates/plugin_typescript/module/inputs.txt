@@ -1,0 +1,13 @@
+# The SHA-256 of every input of typescript.wasm, then of the module itself. Written by
+# scripts/build-plugin-typescript.sh; the test pl1_the_module_is_built_from_the_sources_of_the_repository
+# compares it with the files. Do not edit.
+88f42c3facb47993e3974e99cac4359d5260efeb9aefe55dae1b9b2f9eefce4e  crates/plugin_typescript/guest/Cargo.lock
+7225f1a4070e8eddb08b61801810ddce3f0f8034c68eb6429d7ae697346a3976  crates/plugin_typescript/guest/Cargo.toml
+a8ef0326ea120746305c6992ed3d71a1d4f6c5d6dcd059d6f70906ad091fa894  crates/plugin_typescript/guest/src/check.rs
+c5d2b0bf96742521c92c438ea0d33be5640b372f46d9d21c119ae8f0539feab6  crates/plugin_typescript/guest/src/convert.rs
+0712185b890e1b7e09094c179ee48148b57eb4a9e96f22614f2ddfc040be6e80  crates/plugin_typescript/guest/src/erase.rs
+a6119d3f95cd5e1588679a7ead9a9ff0d6f017d7832e70baaf17ce1070fad119  crates/plugin_typescript/guest/src/main.rs
+50174f2ba4d60d5feb7887084202f0de3fa819ae524781df1bf4ee2972f97e39  crates/plugin_typescript/guest/src/output.rs
+a921a3e0e157bbc4e9d73cd384c6fd00250409b08edb739626416140ba2e1463  rust-toolchain.toml
+071bf4663658464358c30007eb8dcaeb6ae4570cd9d599086c0f3a9e5b9155a7  scripts/build-plugin-typescript.sh
+49543afdb4575cb7301d186dc919adc703621f048fabffaa2a40ce2bc6a035ab  crates/plugin_typescript/module/typescript.wasm
