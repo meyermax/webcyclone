@@ -2134,7 +2134,7 @@ fn todo_manifest() -> Manifest {
 | `manifest.invalid-path`, `.invalid-activation`, `.unsupported-implementation`, `.main-without-implementation`, `.activation-without-implementation`, `.missing-main`, `.built-in-fields` | Реестр (готово) и читатель |
 | `plugin.short-id`, `.reserved-id` | Реестр (готово) |
 | `plugin.folder-mismatch` (имя папки — не идентификатор), `.duplicate` (тот же идентификатор глобально и в проекте), `.untrusted-project`, `.safe-mode` | Поиск плагинов (шаг 4) |
-| `typescript.syntax`, `plugin.unsupported-syntax`, `.npm-import`, `.missing-file`, `.outside` | Преобразователь TypeScript и разрешение `import` (шаги 3, 4), с местом в исходнике; все ошибки всех файлов разом |
+| `typescript.syntax`, `plugin.unsupported-syntax`, `.npm-import`, `.missing-file`, `.outside`, `.not-text`, `.too-big`, `.too-deep`, `.too-slow`, `.unreadable-file`, `.converter-failed` | Преобразователь TypeScript в WASM (`crates/plugin_typescript`, `plugin_typescript::Code`, `docs/decisions/0072`), с местом в исходнике (`source` заполняет `Problem::api_error`); все ошибки всех файлов разом |
 | `plugin.exception` | Исключение обработчика; место — верхний кадр стека в коде плагина (шаг 3) |
 | `plugin.missing-handler` | Реестр — у встроенного; у стороннего — вызов обработчика, которого нет в его коде (шаг 3) |
 | `permissions.invalid-path`, `.invalid-host`, `.invalid-program`, `.invalid-command` | Реестр (готово): разрешение записано не в своей форме |

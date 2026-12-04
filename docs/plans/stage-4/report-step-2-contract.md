@@ -18,6 +18,8 @@
 
 **Интерфейс, редактор, плагины:** `ui` показывает подпись-сообщение узла и строки текстом ресурсов на языке интерфейса (`Level::of_nodes/of_items` с функцией текстов), `Dock`, ключи `table`/`form`, окно таблицы или формы до шага 7 пустое; `PickLabel` → `Label` в `ui`, `git` и тестах; окно npm — заметки «No package.json…» и «Only the first…» текстами ресурсов (вопрос 31); все встроенные плагины и образцы — `api_version: "0.4.0"`, новые поля в литералах; `editor` — подписи `Label`, новые обработчики.
 
+**Крейт преобразователя TypeScript** (пришёл из `main` при слиянии, станция `s4-typescript`): `Problem::api_error` в `crates/plugin_typescript/src/problem.rs` заполняет новое поле `api-error.source` из своего `Place` (файл и начало диапазона; файл без диапазона — его начало; плагин целиком — без места), как и предусматривал комментарий крейта; без этого он не собирался с контрактом 0.4.0. Тест крейта `ag6_the_place_is_a_file_of_the_plugin_with_a_line_and_a_column_from_one` дополнен тремя проверками `source`; порча (`source` всегда пусто) даёт «left: None, right: Some(SourcePlace { path: "src/parse.ts", … })». Его коды (`plugin.not-text`, `.too-big`, `.too-deep`, `.too-slow`, `.unreadable-file`, `.converter-failed`) добавлены в перечень кодов справочника.
+
 **Общие файлы (построчно):** `Cargo.toml` корня — одна строка `result_large_err = "allow"` в `[workspace.lints.clippy]` с комментарием (вопрос владельцу 1); `Cargo.lock` — ребро `wit-parser` для dev-зависимости ядра, новых пакетов нет; `crates/app/src/application.rs` — пять строк `NotConnected` для новых служб; `docs/backlog.md` — три строки в конце. `scripts/ci.sh`, `deny.toml`, `crates/app/Cargo.toml`, `architecture.rs` не менялись; `third_party` не трогался.
 
 ## 2. Пункт задания → чем проверено
@@ -86,7 +88,7 @@
 
 ## 7. CI
 
-`git merge main`: `main` не двигался с начала шага (`3c65d5d`), слияние ничего не меняет. `sh scripts/ci.sh` из корня:
+`sh scripts/ci.sh` из корня до слияния (`main` тогда не двигался с `3c65d5d`):
 
 | Прогон | Загрузка (`uptime`) | Итог |
 | --- | --- | --- |
@@ -94,6 +96,8 @@
 | 2 (после правки `world.wit` и теста выделения) | 46 | 1982 из 2116: `core processes::tests_terminal::rel1_a_shell_that_ignores_the_hang_up_and_its_foreground_end_with_the_tab` — `kill` 11,9 с (запись backlog 2026-11-24 о `kill` в первые миллисекунды); отдельно прошёл |
 | 3 | 27–34 | 230 из 2116: `application diff::ar4_show_diff_does_not_wait_for_git` — «git works for 20 s» (запись backlog 2026-12-01 о нестабильности под нагрузкой); отдельно 3 из 3 прошли |
 | 4 | 14–32 | `2116 tests run: 2116 passed, 10 skipped`, все шаги AR-1, `ci.sh: all steps passed` |
+
+После сообщения оркестратора — `git merge main` (`92c9657`, станция «Преобразователь TypeScript»: крейт `crates/plugin_typescript`, `wasmtime` в `Cargo.toml` корня, шаг в `scripts/ci.sh`), без конфликтов, слияние — `f2ccfbd`; затем правка крейта преобразователя (выше) и прогон 5 на слитом коде при загрузке 10–24: `2147 tests run: 2147 passed, 10 skipped`, `advisories ok, bans ok, licenses ok, sources ok`, `ci.sh: all steps passed`.
 
 Тесты прогона 1 в backlog как нестабильные записаны не были — строка добавлена (2026-12-04); код, который они проверяют, этот шаг не менял, кроме имени `Label` в импортах `git`. Код между прогонами 2, 3 и 4 не менялся. Коммит работы — `6792076`. Своих процессов после прогонов нет (`ps`). Шаги `--benchmark` и тесты в настоящих окнах не запускались (правила этапа).
 

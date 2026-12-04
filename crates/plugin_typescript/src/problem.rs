@@ -1,13 +1,15 @@
 //! The errors of a conversion, each with its place in the folder of the plugin (AG-6).
 //!
-//! The contract 0.3.0 has the place of an `api-error` only as a text (`place`). [`Problem`] keeps it as a
-//! structure — a file from the folder of the plugin and a range in UTF-16 — and [`Problem::api_error`] makes
-//! the text the same way for every error. When the contract has a structured place (0.4.0), `api_error`
-//! fills it from [`Place`] (docs/decisions/0072).
+//! [`Problem`] keeps the place as a structure — a file from the folder of the plugin and a range in UTF-16 —
+//! and [`Problem::api_error`] makes the text of `api-error.place` the same way for every error and fills the
+//! structured place of the contract 0.4.0, `api-error.source`, from [`Place`] (docs/decisions/0070, 0072).
 
 use std::fmt;
 
-use webcyclone_plugin_api::{errors::ApiError, text::Range};
+use webcyclone_plugin_api::{
+    errors::{ApiError, SourcePlace},
+    text::{Position, Range},
+};
 
 /// The stable codes of the errors of a conversion, `<area>.<reason>`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -170,6 +172,15 @@ impl Problem {
             message: self.message.clone(),
             expected: self.expected.clone(),
             fix: self.fix.clone(),
+            // A whole file is its start; the plugin as a whole has no place in a file.
+            source: self
+                .place
+                .as_ref()
+                .filter(|place| !place.file.is_empty())
+                .map(|place| {
+                    let at = place.range.map_or(Position::new(0, 0), |range| range.start);
+                    SourcePlace::new(place.file.clone(), at)
+                }),
         }
     }
 }
@@ -229,6 +240,18 @@ mod tests {
         let error = problem.api_error("acme.sample");
         assert_eq!(error.code, "typescript.syntax");
         assert_eq!(error.place, "plugin acme.sample, file src/parse.ts:5:40");
+        // The place of the contract 0.4.0, as a structure (docs/decisions/0070).
+        let source = SourcePlace::new("src/parse.ts", Position::new(4, 39));
+        assert_eq!(error.source, Some(source));
+        let file = Problem::new(
+            Code::NotText,
+            Some(Place::file("a.ts")),
+            "NUL",
+            "text",
+            "fix",
+        );
+        let at_start = SourcePlace::new("a.ts", Position::new(0, 0));
+        assert_eq!(file.api_error("acme.sample").source, Some(at_start));
         assert_eq!(error.expected, "TypeScript that parses");
         assert_eq!(
             problem.to_string(),
@@ -242,5 +265,6 @@ mod tests {
             "split it",
         );
         assert_eq!(whole.api_error("acme.sample").place, "plugin acme.sample");
+        assert_eq!(whole.api_error("acme.sample").source, None);
     }
 }
