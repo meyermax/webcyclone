@@ -7,7 +7,11 @@ use std::{
 
 use wit_parser::{Resolve, Type, TypeDefKind, WorldItem};
 
+mod bridge;
+mod engine;
 mod generator;
+mod typescript;
+mod world;
 
 /// Set to `1` by `scripts/update-plugin-api.sh`: write the generated file instead of checking it.
 const UPDATE: &str = "WEBCYCLONE_UPDATE_PLUGIN_API";
@@ -28,8 +32,71 @@ fn ar2_the_rust_types_match_the_wit_files() {
     let (resolve, package) = generator::read_package(&plugin_api().join("wit"));
     let expected =
         generator::generate(&resolve, package).unwrap_or_else(|problem| panic!("{problem}"));
+    check_or_update("crates/plugin_api/src/generated.rs", &expected);
+}
 
-    let path = plugin_api().join("src/generated.rs");
+/// PL-1, PL-17: the values of JavaScript of the engine module, its services and handlers (docs/decisions/0071).
+#[test]
+fn ar2_pl1_the_bindings_of_the_engine_match_the_wit_files() {
+    let (resolve, package) = generator::read_package(&plugin_api().join("wit"));
+    let expected = engine::generate(&world::World::new(&resolve, package));
+    check_or_update("crates/plugin_engine/src/generated.rs", &expected);
+}
+
+/// PL-1: the bridge between the types of `bindgen!` of wasmtime and the types of the API.
+#[test]
+fn ar2_pl1_the_conversions_of_the_host_match_the_wit_files() {
+    let (resolve, package) = generator::read_package(&plugin_api().join("wit"));
+    let expected = bridge::generate(&world::World::new(&resolve, package));
+    check_or_update("crates/plugin_host/src/generated.rs", &expected);
+}
+
+/// PL-1: the declarations of TypeScript of the SDK.
+#[test]
+fn ar2_pl1_the_sdk_declarations_match_the_wit_files() {
+    let (resolve, package) = generator::read_package(&plugin_api().join("wit"));
+    let expected = typescript::generate(&world::World::new(&resolve, package));
+    check_or_update("plugin-sdk/webcyclone.d.ts", &expected);
+}
+
+/// The world of the engine includes the contract of the version in `crates/plugin_api/wit`: WIT has no reference
+/// to a package without its version.
+#[test]
+fn ar2_pl1_the_versions_in_the_engine_world_match_the_wit_files() {
+    let (resolve, package) = generator::read_package(&plugin_api().join("wit"));
+    let version = world::World::new(&resolve, package).version();
+    let path = "crates/plugin_engine/wit/engine.wit";
+    let text = std::fs::read_to_string(repository().join(path)).expect("the world of the engine");
+    let mut expected = String::new();
+    let mut references = 0;
+    for (index, part) in text.split("webcyclone:plugin/").enumerate() {
+        if index == 0 {
+            expected.push_str(part);
+            continue;
+        }
+        expected.push_str("webcyclone:plugin/");
+        // `errors@0.3.0.{api-error}` or `plugin@0.3.0;`: the version ends at `.{` or `;`.
+        let Some((name, rest)) = part.split_once('@') else {
+            expected.push_str(part);
+            continue;
+        };
+        let end = rest
+            .find(".{")
+            .or_else(|| rest.find(';'))
+            .expect("a version ends");
+        expected.push_str(&format!("{name}@{version}{}", &rest[end..]));
+        references += 1;
+    }
+    assert!(
+        references >= 2,
+        "{path} includes the world and uses `api-error`"
+    );
+    check_or_update(path, &expected);
+}
+
+/// Compares a generated file with the one in the repository, or writes it when the update is asked for.
+fn check_or_update(path: &str, expected: &str) {
+    let path = repository().join(path);
     if is_update(std::env::var_os(UPDATE).as_deref()) {
         std::fs::write(&path, expected).expect("the generated file is writable");
         return;
@@ -42,12 +109,27 @@ fn ar2_the_rust_types_match_the_wit_files() {
         .find(|(_, (expected, actual))| expected != actual);
     if let Some((line, (expected, actual))) = difference {
         panic!(
-            "crates/plugin_api/src/generated.rs does not match the WIT files, \
-             run `sh scripts/update-plugin-api.sh`\nline {}:\n  expected: {expected}\n  found:    {actual}",
+            "{} does not match the WIT files, run `sh scripts/update-plugin-api.sh`\nline {}:\n  \
+             expected: {expected}\n  found:    {actual}",
+            path.display(),
             line + 1
         );
     }
-    assert_eq!(expected, actual, "only the ends of the files differ");
+    assert_eq!(
+        expected,
+        actual,
+        "{}: only the ends of the files differ",
+        path.display()
+    );
+}
+
+/// The root of the repository.
+fn repository() -> PathBuf {
+    let crates = plugin_api()
+        .parent()
+        .expect("crates/plugin_api is in crates")
+        .to_owned();
+    crates.parent().expect("crates is in the root").to_owned()
 }
 
 #[test]

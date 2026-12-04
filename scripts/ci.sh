@@ -115,6 +115,19 @@ step "tests of the documentation" cargo test --workspace --doc --locked
 step "dependency policy (QA-3)" cargo deny --locked check
 step "advisories of the third-party copies (QA-3)" no_advisories
 step "third-party licenses (QA-3)" sh scripts/update-licenses.sh --check
+# The engine module of third-party plugins is built from its sources (docs/decisions/0071). A test of
+# webcyclone-plugin-host compares the fingerprints of its inputs on every machine; where wasi-sdk and the target
+# wasm32-wasip2 are, the module is built again here and its bytes compared.
+engine_module() {
+    sysroot=$(rustc --print sysroot)
+    if [ -x "${WASI_SDK:-/Users/max/personal/webcyclone.tools/wasi-sdk-34.0-arm64-macos}/bin/clang" ] &&
+        [ -d "$sysroot/lib/rustlib/wasm32-wasip2" ]; then
+        sh scripts/build-plugin-engine.sh --check
+    else
+        echo "no wasi-sdk or no target wasm32-wasip2: the module is not built again, the test of its inputs ran"
+    fi
+}
+step "engine module of the plugins (PL-17, QA-3)" engine_module
 
 # AR-1: the application builds without each built-in plugin, one by one, and without all of them. The
 # plugin in crates/builtin/<name> is behind the feature builtin-<name>, with `-` for `_`;

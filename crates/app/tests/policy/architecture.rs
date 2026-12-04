@@ -81,8 +81,11 @@ fn allowed(krate: &Crate) -> Option<Allowed> {
         VIEW_API => Allowed::Only(&[PLUGIN_API]),
         UI => Allowed::Only(&[CORE, VIEW_API]),
         EDITOR => Allowed::Only(&[CORE, UI]),
-        // Placeholders until stages 4 and 5.
-        PLUGIN_HOST | CONTROL_API => Allowed::Only(&[]),
+        // The host of third-party plugins (docs/decisions/0071): the API it bridges to WASM; the core for its tests
+        // (a plugin of the host in the registry), and for the lifecycle of stage 4. The core does not depend on it.
+        PLUGIN_HOST => Allowed::Only(&[PLUGIN_API, CORE]),
+        // A placeholder until stage 5.
+        CONTROL_API => Allowed::Only(&[]),
         // The error of the contract and its positions; the core does not see it (AR-1).
         PLUGIN_TYPESCRIPT => Allowed::Only(&[PLUGIN_API]),
         APP => Allowed::Everything,
@@ -617,6 +620,26 @@ mod detection {
                 )]
             );
         }
+    }
+
+    /// AR-1, AR-5 (docs/decisions/0071): the host of plugins sees the plugin API and the core, nothing that draws;
+    /// the core does not see the host.
+    #[test]
+    fn ar1_the_core_does_not_see_the_host_of_plugins() {
+        let host = |own: &[&str]| krate(PLUGIN_HOST, "crates/plugin_host", own);
+        assert!(direction_violations(&[host(&[PLUGIN_API, CORE])]).is_empty());
+        assert_eq!(
+            direction_violations(&[host(&[PLUGIN_API, UI])]),
+            [format!(
+                "{PLUGIN_HOST} must not depend on {UI}; allowed: {PLUGIN_API}, {CORE}"
+            )]
+        );
+        assert_eq!(
+            direction_violations(&[krate(CORE, "crates/core", &[PLUGIN_API, PLUGIN_HOST])]),
+            [format!(
+                "{CORE} must not depend on {PLUGIN_HOST}; allowed: {PLUGIN_API}"
+            )]
+        );
     }
 
     /// AR-1 (docs/decisions/0072): the converter of TypeScript sees the plugin API only, and the core does not see

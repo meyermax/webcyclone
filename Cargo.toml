@@ -120,6 +120,7 @@ wasmtime = { version = "=51.0.0", default-features = false, features = [
     "async",
     "cache",
 ] }
+wasmtime-wasi = { version = "=51.0.0", default-features = false, features = ["p2"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"
