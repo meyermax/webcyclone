@@ -73,9 +73,7 @@ impl DiffSource for GitSource {
     }
 
     fn set_split(&self, split: bool) {
-        self.0
-            .split
-            .store(split, std::sync::atomic::Ordering::SeqCst);
+        self.0.set_diffs_split(split);
     }
 
     fn commit(&self) -> Option<Arc<crate::commit::Commit>> {

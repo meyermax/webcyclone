@@ -441,6 +441,12 @@ fn path_value(path: &Path) -> Option<Value> {
 
 #[cfg(test)]
 mod tests {
+    /// docs/decisions/0073: the set moves from the directory of the settings by this name.
+    #[test]
+    fn sec2_the_set_is_among_the_files_that_move() {
+        assert!(webcyclone_core::MOVED_DATA.contains(&super::FILE));
+    }
+
     use super::*;
 
     fn state(root: &str) -> ProjectState {

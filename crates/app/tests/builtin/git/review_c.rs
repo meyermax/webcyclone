@@ -136,7 +136,7 @@ fn git2_rel1_a_stopped_commit_leaves_the_window_commit_free() {
     wait(cancel).unwrap();
     assert_eq!(
         running.host.take_log(),
-        ["show-list git.confirm-stop 1 center"]
+        ["confirm git.confirm-stop -> git.stop-confirmed operation=1"]
     );
     std::fs::remove_file(root.join(".git/hooks/pre-commit")).unwrap();
     running

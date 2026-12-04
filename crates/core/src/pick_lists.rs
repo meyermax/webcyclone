@@ -1,6 +1,6 @@
-//! The services `pick-lists` and `dialogs` of the host (GIT-4, docs/decisions/0051, 0057): a plugin shows a
-//! list of choices or asks for a line of text from any thread; the window of the project shows it in the main
-//! thread. Here is what does not need the window: the checks, and the queue of what was asked, which the
+//! The services `pick-lists` and `dialogs` of the host (GIT-4, docs/decisions/0051, 0057, 0073): a plugin shows a
+//! list of choices, asks for a line of text or whether to do something that cannot be undone, from any thread;
+//! the window of the project shows it in the main thread. Here is what does not need the window: the checks, and the queue of what was asked, which the
 //! window takes ([`PickRequests`]). The interface draws by these data (AR-5): `crates/ui/src/pick_lists`.
 
 use std::sync::{Arc, Mutex};
@@ -10,7 +10,7 @@ use async_channel::{Receiver, Sender};
 use crate::{
     api::{
         commands::Argument,
-        dialogs::{Dialogs, TextPrompt},
+        dialogs::{Confirmation, Dialogs, TextPrompt},
         errors::ApiError,
         pick_lists::{PickAnchor, PickList, PickLists},
         status_bar::StatusItem,
@@ -42,11 +42,21 @@ pub enum PickRequest {
         error: Option<Message>,
         arguments: Vec<Argument>,
     },
+    /// A question whether to do something (`dialogs.confirm`): the button of the plugin runs its command with
+    /// `arguments`, Cancel nothing.
+    Confirm {
+        plugin: PluginId,
+        confirmation: Confirmation,
+        /// What replaces `%{name}` in the text.
+        texts: Vec<MessageArgument>,
+        arguments: Vec<Argument>,
+    },
 }
 
 impl PickRequest {
     /// A line for the logs of the tests: `show-list git.branches - status-item git.branch`,
-    /// `ask-text git.new-branch "feature" error branches.taken`.
+    /// `ask-text git.new-branch "feature" error branches.taken`,
+    /// `confirm git.confirm-abort operation=merge -> git.abort-confirmed operation=merge`.
     pub fn described(&self) -> String {
         match self {
             Self::Show {
@@ -74,7 +84,35 @@ impl PickRequest {
                 }
                 line
             }
+            Self::Confirm {
+                confirmation,
+                texts,
+                arguments,
+                ..
+            } => {
+                let mut line = format!("confirm {}", confirmation.id);
+                for text in texts {
+                    line.push_str(&format!(" {}={}", text.name, text.value));
+                }
+                line.push_str(&format!(" -> {}", confirmation.command));
+                for argument in arguments {
+                    line.push_str(&format!(" {}={}", argument.name, shown(&argument.value)));
+                }
+                line
+            }
         }
+    }
+}
+
+/// A value of an argument as the logs of the tests write it.
+fn shown(value: &crate::api::values::Value) -> String {
+    use crate::api::values::Value;
+    match value {
+        Value::Boolean(value) => value.to_string(),
+        Value::Integer(value) => value.to_string(),
+        Value::Number(value) => value.to_string(),
+        Value::Text(value) => value.clone(),
+        Value::Texts(values) => values.join(","),
     }
 }
 
@@ -225,14 +263,30 @@ impl Dialogs for PickListService {
         Ok(())
     }
 
-    /// The question is drawn by step 6 of stage 4 (docs/decisions/0070); until then it is not connected.
     fn confirm(
         &self,
-        _confirmation: String,
-        _texts: Vec<MessageArgument>,
-        _arguments: Vec<Argument>,
+        confirmation: String,
+        texts: Vec<MessageArgument>,
+        arguments: Vec<Argument>,
     ) -> Result<(), ApiError> {
-        crate::NotConnected.confirm(_confirmation, _texts, _arguments)
+        let entry = self
+            .registry
+            .find::<Confirmation>(&confirmation)
+            .ok_or_else(|| {
+                ErrorCode::ContributionUnknown.error(
+                    format!("confirmation {confirmation}"),
+                    "there is no such confirmation",
+                    "the id of a registered `confirmation`",
+                    "correct the id or contribute the confirmation",
+                )
+            })?;
+        self.request(PickRequest::Confirm {
+            plugin: entry.plugin.clone(),
+            confirmation: entry.value.clone(),
+            texts,
+            arguments,
+        });
+        Ok(())
     }
 }
 

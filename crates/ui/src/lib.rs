@@ -1,6 +1,7 @@
 //! Windows, dock, tool windows and palettes on GPUI.
 
 pub mod alive;
+mod clipboard;
 pub mod commands;
 mod dock;
 pub mod double_tap;
@@ -27,6 +28,7 @@ pub mod title_bar;
 mod tool_windows;
 mod write_refusal;
 
+pub use clipboard::serve_clipboard;
 pub use file_statuses::show_file_statuses;
 pub use find_action::{ACTION_SHORTCUT_ID, FIND_ACTION_ID};
 pub use main_window::{

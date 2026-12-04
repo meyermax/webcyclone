@@ -78,6 +78,10 @@ const LINK_CHECK: Duration = Duration::from_secs(2);
 /// The cursor blinks while the window has the focus.
 const BLINK: Duration = Duration::from_millis(500);
 
+/// How often the window looks at what runs in the foreground of its tabs, for the question before the project
+/// closes or the application quits (`leaving`, docs/decisions/0073).
+pub const LEAVING_INTERVAL: Duration = Duration::from_millis(500);
+
 /// The font of the terminal: the one of the settings (`terminal.font-family`, `terminal.font-size`), else the
 /// monospace font of the editor and its size.
 pub fn font(settings: &Settings, cx: &App) -> (SharedString, Pixels) {
@@ -266,6 +270,7 @@ impl TerminalWindow {
                 }
             }
         });
+        let leaving = Self::follow_what_runs(&host, cx);
         let mut view = Self {
             focus: cx.focus_handle(),
             host,
@@ -290,7 +295,7 @@ impl TerminalWindow {
             confirming: None,
             notice: None,
             failed: false,
-            _tasks: vec![listening, rooting, blinking],
+            _tasks: vec![listening, rooting, blinking, leaving],
         };
         // The runs that other plugins asked for before the window was shown, then the shell. The user shows
         // the window (its command, its button: `Request::Shown`); a window that came back by itself at the
@@ -468,6 +473,56 @@ impl TerminalWindow {
             self.notice = None;
             cx.notify();
         }
+    }
+
+    /// Marks that closing the project or quitting would end a program (`leaving`, question 51 of 0050): the core
+    /// asks the user then, with the documents, and calls no plugin. The window looks every [`LEAVING_INTERVAL`]:
+    /// what runs is asked of the core on a thread that may wait, the mark changes when what runs does.
+    fn follow_what_runs(host: &Host, cx: &mut Context<Self>) -> Task<()> {
+        let (processes, leaving) = (host.processes.clone(), host.leaving.clone());
+        cx.spawn(async move |this, cx| {
+            let mut marked: Vec<String> = Vec::new();
+            loop {
+                cx.background_executor().timer(LEAVING_INTERVAL).await;
+                let Ok(watched) = this.update(cx, |view, _| view.watched()) else {
+                    return;
+                };
+                let processes = processes.clone();
+                let running: Vec<String> = cx
+                    .background_spawn(async move {
+                        let running = watched.into_iter().map(|(run, process)| match run {
+                            Some(name) => Some(name),
+                            None => {
+                                let foreground = processes.foreground(process?).ok()??;
+                                (!foreground.leader).then_some(foreground.program)
+                            }
+                        });
+                        running.flatten().collect()
+                    })
+                    .await;
+                if running == marked {
+                    continue;
+                }
+                let doing = (!running.is_empty())
+                    .then(|| Message::new("leaving.running").with("programs", running.join(", ")));
+                // A mark that is refused leaves the last one; the next look tries again.
+                if leaving.mark(doing).is_ok() {
+                    marked = running;
+                }
+            }
+        })
+    }
+
+    /// For each tab where a program may run: the name of the run of another plugin, else the number of its
+    /// process.
+    fn watched(&self) -> Vec<(Option<String>, Option<u32>)> {
+        let tabs = self
+            .tabs
+            .iter()
+            .filter(|tab| tab.ended.is_none() && !tab.waiting);
+        let watched =
+            tabs.map(|tab| (tab.run.map(|_| tab.name.to_string()), tab.session.process()));
+        watched.collect()
     }
 
     /// What runs in a tab that closing it would end: the program in the foreground, when it is not the shell
