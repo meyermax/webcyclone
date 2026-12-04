@@ -172,6 +172,10 @@ fn made(host: Host, main_thread: Option<MainThreadCommands>) -> (Plugin, Arc<Git
                 locale: "en".into(),
                 toml: include_str!("../locales/en.toml").into(),
             }],
+            implementation: None,
+            main: None,
+            activation: Vec::new(),
+            permissions: None,
         },
         handlers: Handlers {
             background_handler: Some(git.clone()),
@@ -769,6 +773,7 @@ fn error(code: &str, place: &str, message: impl Into<String>) -> ApiError {
         message: message.into(),
         expected: "a repository that git can read".into(),
         fix: "check the repository with `git status` in a terminal".into(),
+        source: None,
     }
 }
 

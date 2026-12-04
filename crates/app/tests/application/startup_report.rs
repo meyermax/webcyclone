@@ -14,7 +14,7 @@ use webcyclone_core::{
         errors::ApiError,
         manifest::{Manifest, StringResource},
         tool_window_handler::ToolWindowHandler,
-        tool_windows::{ContentKind, ListItem, Location, ToolWindow, ToolWindowEvent, TreeNode},
+        tool_windows::{ContentKind, Dock, ListItem, ToolWindow, ToolWindowEvent, TreeNode},
     },
 };
 
@@ -93,6 +93,41 @@ fn plugin(answers: async_channel::Receiver<Answer>) -> Plugin {
             Box::pin(async move { self.0.recv().await.expect("the test answers") })
         }
 
+        fn table_rows(
+            &self,
+            window: String,
+            _sort: Option<webcyclone_core::api::tool_windows::TableSort>,
+            _first: u32,
+            _count: u32,
+        ) -> BoxFuture<'_, Result<webcyclone_core::api::tool_windows::TablePage, ApiError>>
+        {
+            Box::pin(async move {
+                Err(ApiError::new(
+                    "tool-windows.wrong-content",
+                    format!("tool window {window}"),
+                    "the window is not a table or a form",
+                    "a request of its kind of content",
+                    "ask for what the window has",
+                ))
+            })
+        }
+
+        fn form(
+            &self,
+            window: String,
+        ) -> BoxFuture<'_, Result<webcyclone_core::api::tool_windows::FormContent, ApiError>>
+        {
+            Box::pin(async move {
+                Err(ApiError::new(
+                    "tool-windows.wrong-content",
+                    format!("tool window {window}"),
+                    "the window is not a table or a form",
+                    "a request of its kind of content",
+                    "ask for what the window has",
+                ))
+            })
+        }
+
         fn event(&self, _: String, _: ToolWindowEvent) -> BoxFuture<'_, Result<(), ApiError>> {
             unreachable!("the user does nothing")
         }
@@ -113,7 +148,7 @@ fn plugin(answers: async_channel::Receiver<Answer>) -> Plugin {
             title_key: "title".into(),
             // On the left the window Structure of the core is the first one: its place keeps being hidden,
             // because that window is not open at the start.
-            location: Location::Right,
+            location: Dock::Right,
             icon: None,
             toggle_command: TOGGLE.into(),
             content: ContentKind::Text,
@@ -134,12 +169,16 @@ fn plugin(answers: async_channel::Receiver<Answer>) -> Plugin {
             id: "test".into(),
             name_key: "title".into(),
             version: "0.1.0".into(),
-            api_version: "0.3.0".into(),
+            api_version: "0.4.0".into(),
             strings: vec![StringResource {
                 locale: "en".into(),
                 toml: "title = \"Window\"\n".into(),
             }],
             contributions: contributions.collect(),
+            implementation: None,
+            main: None,
+            activation: Vec::new(),
+            permissions: None,
         },
         handlers: Handlers {
             command_handler: Some(Arc::new(Nothing)),
@@ -161,7 +200,7 @@ fn waiting(cx: &TestAppContext) -> (Running, async_channel::Sender<Answer>) {
     let registered = running
         .app
         .registry
-        .register(plugin(answers), TrustLevel::ThirdParty);
+        .register(plugin(answers), TrustLevel::BuiltIn);
     registered.unwrap();
     running.settle();
     (running, answer)

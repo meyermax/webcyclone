@@ -19,9 +19,10 @@ pub use documents::MemoryDocuments;
 pub use downloads::MemoryDownloads;
 pub use host::{Log, MemoryProject, MemorySettings, TestHost, take};
 pub use plugins::{
-    Handler, background_task, command, download, editor_view, handlers, language_provider,
-    menu_item, notification, pick_list, plugin, process, search_source, setting, status_item,
-    terminal_provider, text_command, text_prompt, theme, tool_window, vcs_provider, with_toggle,
+    Handler, background_task, command, confirmation, decoration_source, download, editor_view,
+    handlers, language, language_provider, language_server, menu_item, notification, pick_list,
+    plugin, process, search_source, setting, status_item, terminal_provider, text_command,
+    text_prompt, theme, tool_window, vcs_provider, with_toggle,
 };
 pub use processes::{MemoryProcess, MemoryProcesses};
 pub use runtimes::{Gate, ManualRuntime, Pool, ThreadRuntime, eventually, wait};

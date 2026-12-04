@@ -208,12 +208,16 @@ impl Provider {
                 id: "examplevcs".into(),
                 name_key: "name".into(),
                 version: "0.1.0".into(),
-                api_version: "0.3.0".into(),
+                api_version: "0.4.0".into(),
                 contributions: vec![provider.into()],
                 strings: vec![StringResource {
                     locale: "en".into(),
                     toml: "name = \"Example VCS\"\n".into(),
                 }],
+                implementation: None,
+                main: None,
+                activation: Vec::new(),
+                permissions: None,
             },
             handlers: Handlers {
                 vcs_handler: Some(Arc::new(self.clone())),

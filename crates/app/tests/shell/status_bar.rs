@@ -176,6 +176,7 @@ fn status_item(id: &str, side: Side, order: i32) -> Contribution {
         id: id.into(),
         side,
         order,
+        initial: None,
     }
     .into()
 }

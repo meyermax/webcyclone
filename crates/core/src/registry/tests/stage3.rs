@@ -1,5 +1,6 @@
 //! The points of the contract 0.3.0 (docs/decisions/0051): each takes the right contribution, refuses a
-//! wrong one with a code that says why, and the ones for built-in plugins refuse a third-party plugin.
+//! wrong one with a code that says why, and the ones for built-in plugins refuse a third-party plugin. Lists of
+//! choices and text prompts are open to third-party plugins since 0.4 (docs/decisions/0070).
 
 use super::*;
 use crate::{
@@ -20,12 +21,47 @@ fn built_in(
     registry.register(full_plugin(id, contributions), TrustLevel::BuiltIn)
 }
 
+/// The plugin `acme.<id>`: the id of a third-party plugin has an author (docs/decisions/0070), so the ids of the
+/// contributions that start with `<id>.` start with `acme.<id>.` there.
 fn third_party(
     registry: &Registry,
     id: &str,
     contributions: Vec<Contribution>,
 ) -> Result<PluginId, ApiError> {
-    registry.register(full_plugin(id, contributions), TrustLevel::ThirdParty)
+    let own = |name: &mut String| {
+        if name.starts_with(&format!("{id}.")) {
+            *name = format!("acme.{name}");
+        }
+    };
+    let mut contributions = contributions;
+    for contribution in &mut contributions {
+        match contribution {
+            Contribution::Command(command) => own(&mut command.id),
+            Contribution::ToolWindow(window) => {
+                own(&mut window.id);
+                own(&mut window.toggle_command);
+                window
+                    .actions
+                    .iter_mut()
+                    .for_each(|action| own(&mut action.command));
+            }
+            Contribution::EditorView(view) => own(&mut view.id),
+            Contribution::VcsProvider(provider) => {
+                own(&mut provider.id);
+                provider.annotation_command.iter_mut().for_each(own);
+                provider.diff_command.iter_mut().for_each(own);
+            }
+            Contribution::PickList(list) => own(&mut list.id),
+            Contribution::TextPrompt(prompt) => {
+                own(&mut prompt.id);
+                own(&mut prompt.command);
+            }
+            Contribution::TerminalProvider(provider) => own(&mut provider.id),
+            _ => {}
+        }
+    }
+    let id = format!("acme.{id}");
+    registry.register(full_plugin(&id, contributions), TrustLevel::ThirdParty)
 }
 
 fn native(id: &str, key_context: Option<&str>) -> ToolWindow {
@@ -79,7 +115,7 @@ fn ar5_a_tool_window_that_the_plugin_draws_is_for_built_in_plugins_only() {
         "contribution.trust",
         "a third-party plugin contributes a tool window that the plugin draws itself",
     );
-    assert_eq!(error.place, "plugin a, tool window a.terminal");
+    assert_eq!(error.place, "plugin acme.a, tool window acme.a.terminal");
     assert_eq!(error.expected, "a built-in plugin");
     // The same window with data is open to it.
     let tree = vec![
@@ -87,7 +123,7 @@ fn ar5_a_tool_window_that_the_plugin_draws_is_for_built_in_plugins_only() {
         tool_window("a.tree", ContentKind::Tree).into(),
     ];
     third_party(&registry, "a", tree).unwrap();
-    let error = registry.contribute("a", native("a.native", None));
+    let error = registry.contribute("acme.a", native("acme.a.native", None));
     let error = error.expect_err("a third-party plugin cannot add a window that it draws");
     assert_eq!(error.code, "contribution.trust");
 }
@@ -422,11 +458,8 @@ fn git4_a_pick_list_is_checked() {
     let error = Registry::new().register(without, TrustLevel::BuiltIn);
     let error = error.expect_err("a pick list without the pick-list-handler is refused");
     assert_eq!(error.message, "the plugin has no pick-list-handler");
-    assert_refused(
-        third_party(&Registry::new(), "a", vec![pick_list("a.branches").into()]),
-        "contribution.trust",
-        "to the point \"pick lists\"",
-    );
+    // Open to third-party plugins since 0.4: the core names the plugin over the list (docs/decisions/0070).
+    third_party(&Registry::new(), "a", vec![pick_list("a.branches").into()]).unwrap();
 }
 
 /// GIT-4: "New Branch…": the prompt names the command that gets the text, with the parameter `text`.
@@ -485,11 +518,8 @@ fn git4_a_text_prompt_names_the_command_that_gets_the_text() {
         "strings.missing-text",
         "there is no English text `name`",
     );
-    assert_refused(
-        third_party(&Registry::new(), "a", vec![command.into(), prompt().into()]),
-        "contribution.trust",
-        "to the point \"text prompts\"",
-    );
+    // Open to third-party plugins since 0.4: the core names the plugin in the dialog (docs/decisions/0070).
+    third_party(&Registry::new(), "a", vec![command.into(), prompt().into()]).unwrap();
 }
 
 /// RUN-2: the terminal for other plugins: its provider has the handler the core calls.

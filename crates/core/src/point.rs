@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use crate::api::{manifest::Contribution, tool_windows::ContentKind};
+use crate::api::{languages::Feature, manifest::Contribution, tool_windows::ContentKind};
 
 /// How much the core trusts a plugin. It is decided by the code that registers the plugin, the
 /// plugin cannot state it.
@@ -46,10 +46,14 @@ pub enum ExtensionPoint {
     PickLists,
     TextPrompts,
     TerminalProviders,
+    Confirmations,
+    Languages,
+    LanguageServers,
+    DecorationSources,
 }
 
 impl ExtensionPoint {
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 24] = [
         Self::Commands,
         Self::KeyBindings,
         Self::Settings,
@@ -70,6 +74,10 @@ impl ExtensionPoint {
         Self::PickLists,
         Self::TextPrompts,
         Self::TerminalProviders,
+        Self::Confirmations,
+        Self::Languages,
+        Self::LanguageServers,
+        Self::DecorationSources,
     ];
 
     /// The point a contribution goes to.
@@ -95,13 +103,19 @@ impl ExtensionPoint {
             Contribution::PickList(_) => Self::PickLists,
             Contribution::TextPrompt(_) => Self::TextPrompts,
             Contribution::TerminalProvider(_) => Self::TerminalProviders,
+            Contribution::Confirmation(_) => Self::Confirmations,
+            Contribution::Language(_) => Self::Languages,
+            Contribution::LanguageServer(_) => Self::LanguageServers,
+            Contribution::DecorationSource(_) => Self::DecorationSources,
         }
     }
 
     /// The trust level a plugin needs to contribute to the point. What is not in the list of the
     /// specification for third-party plugins (PL-5 to PL-13) is for built-in plugins only
-    /// (docs/decisions/0019, 0021); so are the points of stage 3, whatever stage 4 decides
-    /// (docs/decisions/0051).
+    /// (docs/decisions/0019, 0021, 0051). Stage 4 opens processes (PL-12), lists of choices, text prompts
+    /// and confirmations, which the core draws with the name of the plugin, the languages and their servers
+    /// (PL-11), decorations and the language providers of quick fixes (PL-8, `contribution_trust`):
+    /// docs/decisions/0069, 0070.
     pub fn required_trust(self) -> TrustLevel {
         match self {
             Self::Commands
@@ -112,17 +126,21 @@ impl ExtensionPoint {
             | Self::MenuItems
             | Self::DocumentListeners
             | Self::ProjectListeners
+            | Self::LanguageProviders
             | Self::SearchSources
             | Self::StatusItems
-            | Self::Notifications => TrustLevel::ThirdParty,
-            Self::LanguageProviders
-            | Self::BackgroundTasks
+            | Self::Notifications
             | Self::Processes
+            | Self::PickLists
+            | Self::TextPrompts
+            | Self::Confirmations
+            | Self::Languages
+            | Self::LanguageServers
+            | Self::DecorationSources => TrustLevel::ThirdParty,
+            Self::BackgroundTasks
             | Self::Downloads
             | Self::EditorViews
             | Self::VcsProviders
-            | Self::PickLists
-            | Self::TextPrompts
             | Self::TerminalProviders => TrustLevel::BuiltIn,
         }
     }
@@ -134,10 +152,20 @@ impl ExtensionPoint {
 }
 
 /// The trust level that a contribution needs whatever its point says: a tool window that a plugin draws
-/// itself is for built-in plugins only (AR-5, docs/decisions/0051).
+/// itself is for built-in plugins only (AR-5, docs/decisions/0051), and so is a language provider with a
+/// feature other than `code-actions`: a third-party plugin publishes diagnostics and gives the quick fixes of
+/// them (PL-8), the rest comes from language servers (docs/decisions/0069).
 pub fn contribution_trust(contribution: &Contribution) -> TrustLevel {
     match contribution {
         Contribution::ToolWindow(window) if matches!(window.content, ContentKind::Native(_)) => {
+            TrustLevel::BuiltIn
+        }
+        Contribution::LanguageProvider(provider)
+            if provider
+                .features
+                .iter()
+                .any(|feature| *feature != Feature::CodeActions) =>
+        {
             TrustLevel::BuiltIn
         }
         _ => TrustLevel::ThirdParty,
@@ -167,6 +195,10 @@ impl fmt::Display for ExtensionPoint {
             Self::PickLists => "pick lists",
             Self::TextPrompts => "text prompts",
             Self::TerminalProviders => "terminal providers",
+            Self::Confirmations => "confirmations",
+            Self::Languages => "languages",
+            Self::LanguageServers => "language servers",
+            Self::DecorationSources => "decoration sources",
         })
     }
 }

@@ -70,10 +70,8 @@ impl Found {
             },
             ..plugin(id, sources.collect())
         };
-        // PL-10: open to third-party plugins.
-        self.registry
-            .register(plugin, TrustLevel::ThirdParty)
-            .unwrap();
+        // PL-10: open to third-party plugins too (`registry::tests`, `ar5_…`).
+        self.registry.register(plugin, TrustLevel::BuiltIn).unwrap();
     }
 
     fn start(&self, kind: SearchKind, text: &str, limit: u32) -> SearchRun {

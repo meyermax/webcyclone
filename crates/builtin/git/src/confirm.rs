@@ -13,9 +13,9 @@ use webcyclone_plugin_api::{
     errors::ApiError,
     manifest::Contribution,
     notifications::Notification,
-    pick_lists::{PickAnchor, PickItem, PickLabel, PickList},
+    pick_lists::{PickAnchor, PickItem, PickList},
     search::CommandTarget,
-    texts::Message,
+    texts::{Label, Message},
     values::{Value, ValueKind},
 };
 
@@ -169,7 +169,7 @@ impl Git {
             return Some(Ok(Vec::new()));
         };
         Some(Ok(vec![PickItem {
-            label: PickLabel::Message(label),
+            label: Label::Message(label),
             detail: None,
             icon: None,
             group_key: None,

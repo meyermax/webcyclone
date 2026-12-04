@@ -1,0 +1,56 @@
+/// Extension point "decoration sources": how a plugin marks the text in the editor beyond diagnostics
+/// (PL-8), such as the lines a test covers or a value next to its name. The plugin gives the decorations of a
+/// file as data; the core draws them, in the colors of the roles of the current theme, so both themes keep
+/// their contrast. Open to third-party plugins.
+interface decorations {
+  use errors.{api-error};
+  use icons.{icon};
+  use search.{command-target};
+  use text.{range};
+  use texts.{message};
+  use themes.{color-role};
+
+  record decoration-source {
+    id: string,
+  }
+
+  record decoration {
+    range: range,
+    kind: decoration-kind,
+  }
+
+  variant decoration-kind {
+    underline(underline),
+    /// A line through the text.
+    strikethrough,
+    /// The text stands back, as code that is not used.
+    faded,
+    text-color(color-role),
+    /// Behind the text of the range, up to the end of the text of each line.
+    background(color-role),
+    /// An icon on the margin of the first line of the range.
+    gutter-icon(gutter-icon),
+    /// A mark on the scroll bar at the lines of the range.
+    ruler(color-role),
+  }
+
+  record underline {
+    /// Wavy, as under a diagnostic; otherwise straight.
+    wavy: bool,
+    color: color-role,
+  }
+
+  record gutter-icon {
+    icon: icon,
+    /// Shown when the pointer is over the icon.
+    tooltip: option<message>,
+    /// Run when the user clicks the icon.
+    command: option<command-target>,
+  }
+
+  /// Replaces everything that the source set for the file; an empty list takes it back. `source` is the id of
+  /// a decoration source of the plugin; when it is removed, so is what it set. `version` is the one of the
+  /// open document the ranges belong to; an older one than set before is ignored, and ranges move with the
+  /// edits made after it. Of more than 10 000 decorations of a file the first ones are kept. Returns at once.
+  set: func(source: string, path: string, version: option<u32>, decorations: list<decoration>) -> result<_, api-error>;
+}

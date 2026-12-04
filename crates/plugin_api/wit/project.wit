@@ -50,7 +50,8 @@ interface project {
   /// The entries of a directory of the project, without its subdirectories' content, in no particular
   /// order. The root is the empty path. Entries whose names are not Unicode are left out.
   ///
-  /// PL-14: the permission to read files is checked here (stage 4).
+  /// PL-14: a third-party plugin needs the permission to read the directory (`permissions.files`), by its
+  /// real path.
   read-directory: async func(path: string) -> result<list<directory-entry>, api-error>;
 
   /// Whether the user said that the project is trusted (SEC-2). A plugin runs nothing that the project

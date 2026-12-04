@@ -12,7 +12,11 @@ use semver::{Comparator, Op, Version, VersionReq};
 
 use super::SharedRuntime;
 use crate::{
-    api::{self, Handlers, errors::ApiError},
+    api::{
+        self, Handlers,
+        errors::ApiError,
+        manifest::{ActivationEvent, Implementation, Permissions},
+    },
     call::{Events, Threads},
     error::ErrorCode,
     guard::drop_quietly,
@@ -32,6 +36,22 @@ pub struct PluginInfo {
     /// The version of the API the plugin is written for.
     pub api_version: Version,
     pub trust: TrustLevel,
+    /// What the manifest of a third-party plugin says of its code; absent for a built-in plugin and for one
+    /// without code, such as one with themes only (`manifest.implementation`).
+    pub code: Option<PluginCode>,
+    /// What a third-party plugin asks to be allowed (PL-14); what a person allowed the host keeps. Nothing
+    /// for a built-in plugin.
+    pub permissions: Permissions,
+}
+
+/// The code of a third-party plugin: what the host loads and what wakes it (PL-2, PL-3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluginCode {
+    pub implementation: Implementation,
+    /// Relative to the folder of the plugin: `src/main.ts`.
+    pub main: String,
+    /// Besides what its contributions say.
+    pub activation: Vec<ActivationEvent>,
 }
 
 impl PluginInfo {
@@ -66,11 +86,25 @@ impl PluginInfo {
 
         let host = Version::parse(api::VERSION).expect("the version of the WIT package is semver");
         if !is_compatible(&api_version, &host) {
+            let newer = api_version > host;
             return Err(ErrorCode::PluginIncompatibleApi.error(
                 format!("{place}, api-version"),
-                format!("the plugin is written for the API {api_version}"),
-                format!("a version that the API {host} is compatible with"),
-                "update the plugin or the application so that their API versions agree",
+                format!(
+                    "the plugin is written for the API {api_version}, the application has the API {host}, \
+                     which {}",
+                    match newer {
+                        true => "is older",
+                        false => "breaks it: before 1.0 a minor version breaks the API",
+                    }
+                ),
+                format!("a version that the API {host} is compatible with: `^{api_version}` holds for it"),
+                match newer {
+                    true => "update the application".to_owned(),
+                    false => format!(
+                        "migrate the plugin to the API {host} as the changelog of the API says, then write \
+                         `api-version = \"{host}\"`"
+                    ),
+                },
             ));
         }
         Ok(Self {
@@ -79,6 +113,8 @@ impl PluginInfo {
             version,
             api_version,
             trust,
+            code: None,
+            permissions: Permissions::default(),
         })
     }
 }

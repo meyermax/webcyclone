@@ -1,8 +1,7 @@
-//! The texts of the plugin that the window shows inside a tree (QA-4): the empty project, a broken
-//! `package.json`. A `tree-node` has data, not keys of the resources, as a `pick-label` of a list has: so the
-//! plugin takes them from its own resources itself, the English ones of `locales/en.toml`, the language of
-//! the first release. When the interface speaks another language, the contract gives the node a text of the
-//! resources (`docs/backlog.md`, docs/decisions/0060).
+//! The texts of the plugin that the window shows inside a tree as data (QA-4): the details of the notes and
+//! of a broken `package.json`. The label of a node is a text of the resources since 0.4 (`texts.label`,
+//! docs/decisions/0070), the detail is data: so the plugin takes these from its own resources itself, the
+//! English ones of `locales/en.toml`, the language of the first release.
 //!
 //! The file is the one the manifest gives the core; this reads the part of TOML it is written in: tables,
 //! `key = "text"`, comments.

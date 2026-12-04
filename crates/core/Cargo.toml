@@ -38,3 +38,5 @@ sysinfo.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+# The test of the rules of permissions reads the WIT files (docs/decisions/0070).
+wit-parser.workspace = true

@@ -1,5 +1,6 @@
 /// Extension point "tool windows": panels around the editor. The plugin describes the content with
-/// data, the core draws it (AR-5). A built-in plugin may draw a window itself (`native`).
+/// data, the core draws it (AR-5): a tree, a list, a text, a table or a form. A built-in plugin may draw a
+/// window itself (`native`).
 ///
 /// The core asks for the content when it has to show it, and for a tree one level at a time, so a
 /// project with 100 thousand files costs as much as the part of it that is expanded. When the
@@ -8,13 +9,14 @@ interface tool-windows {
   use errors.{api-error};
   use icons.{icon};
   use text.{span};
+  use texts.{label};
 
   record tool-window {
     id: string,
     /// Key of the title in the string resources.
     title-key: string,
     /// Where the window is placed until the user moves it.
-    location: location,
+    location: dock,
     /// For the button of the window; absent means the title.
     icon: option<icon>,
     /// The command that shows and hides the window: the plugin contributes it too, without required
@@ -38,7 +40,8 @@ interface tool-windows {
     icon: icon,
   }
 
-  enum location {
+  /// A side of the main window. Called `location` until 0.4.
+  enum dock {
     left,
     right,
     bottom,
@@ -52,6 +55,10 @@ interface tool-windows {
     %list,
     /// `text`
     text,
+    /// `table-rows`. Added in 0.4.
+    table(table-content),
+    /// `form`. Added in 0.4.
+    form,
     /// None: a built-in plugin draws the window itself. It gives the core the view of the window with
     /// the id of the contribution, in Rust, not in this contract (`webcyclone-view-api`); the core shows
     /// it where the window is. `refresh` and `select` do not apply to it (`tool-windows.wrong-content`);
@@ -76,8 +83,8 @@ interface tool-windows {
     /// selected nodes by their ids.
     id: string,
     /// Of more than 500 UTF-16 code units a part is shown, with the first match in it.
-    label: string,
-    /// The parts of the label that stand out, in order.
+    label: label,
+    /// The parts of the label that stand out, in order: in the text that is shown.
     matches: list<span>,
     /// Shown after the label: a path, a count, a signature.
     detail: option<string>,
@@ -91,16 +98,155 @@ interface tool-windows {
     /// The file or the directory the node stands for, see `documents`: the core shows its status
     /// (`vcs`). A directory that it does not name, such as a group of results, has none.
     path: option<string>,
+    /// A check box before the label, checked or not; absent: none. The user checks it at once, and the plugin
+    /// is told (`tool-window-event.checked`). Added in 0.4.
+    check: option<bool>,
   }
 
   record list-item {
     /// Unique in the window and stable, see `tree-node.id`.
     id: string,
     /// See `tree-node.label`.
-    label: string,
+    label: label,
     matches: list<span>,
     detail: option<string>,
     icon: option<icon>,
+    /// See `tree-node.check`.
+    check: option<bool>,
+  }
+
+  /// The columns of a table. The rows come from `tool-window-handler.table-rows` in pages, so a table of
+  /// many thousands of rows costs a frame the rows in sight (AR-4).
+  record table-content {
+    /// At least one, the ids unique in the table (`tool-windows.invalid-table`).
+    columns: list<table-column>,
+  }
+
+  record table-column {
+    /// Unique in the table, such as `file`; `table-sort.by` and `check-change.cell` name it.
+    id: string,
+    /// Key of the title in the string resources.
+    title-key: string,
+    kind: cell-kind,
+    /// In logical pixels; absent: the core decides. The user changes it.
+    width: option<u32>,
+    /// A click on the title sorts the rows by the column: the core asks the plugin for the rows in that order.
+    sortable: bool,
+  }
+
+  /// What the cells of a column are. A cell of another kind is shown empty.
+  enum cell-kind {
+    text,
+    /// Aligned to the right.
+    number,
+    /// A check box: the user checks it at once, and the plugin is told (`tool-window-event.checked`).
+    check,
+  }
+
+  variant table-cell {
+    label(label),
+    /// Written by the core in the language of the interface.
+    number(f64),
+    check(bool),
+  }
+
+  record table-row {
+    /// Unique in the table and stable, see `tree-node.id`: the selection and the events name it.
+    id: string,
+    /// One for each column, in the order of the columns.
+    cells: list<table-cell>,
+  }
+
+  /// The order the user chose.
+  record table-sort {
+    /// The id of a sortable column.
+    by: string,
+    descending: bool,
+  }
+
+  /// Some rows of a table: the ones from `first` on, at most the number that was asked for.
+  record table-page {
+    /// How many rows the table has, in all.
+    total: u32,
+    /// The index of the first of `rows`, from zero.
+    first: u32,
+    rows: list<table-row>,
+  }
+
+  /// Fields that the user fills and a button that runs a command of the plugin with them (PL-9). The core
+  /// checks what is required, the numbers and their limits while the user types, and calls the plugin only
+  /// for the button.
+  record form-content {
+    /// The ids unique in the form (`tool-windows.invalid-form`).
+    fields: list<form-field>,
+    submit: form-submit,
+  }
+
+  record form-field {
+    /// Unique in the form: the name of the argument of the command.
+    id: string,
+    /// Key of the label in the string resources.
+    label-key: string,
+    /// Key of the text under the field.
+    description-key: option<string>,
+    /// The button is inactive while the field is empty.
+    required: bool,
+    kind: field-kind,
+    /// Why the plugin did not take the value, shown under the field in the color of errors: it gives it with
+    /// the answer to `form` after the command, which calls `refresh`.
+    error: option<label>,
+  }
+
+  /// A field and its value.
+  variant field-kind {
+    text(text-field),
+    number(number-field),
+    /// A check box, checked or not.
+    check(bool),
+    choice(choice-field),
+  }
+
+  record text-field {
+    value: string,
+    /// Key of the text in the empty field.
+    placeholder-key: option<string>,
+  }
+
+  record number-field {
+    value: option<f64>,
+    min: option<f64>,
+    max: option<f64>,
+    /// Only whole numbers.
+    integer: bool,
+  }
+
+  record choice-field {
+    /// The value of a choice; absent: none is chosen yet.
+    value: option<string>,
+    choices: list<field-choice>,
+  }
+
+  record field-choice {
+    value: string,
+    label: label,
+  }
+
+  record form-submit {
+    /// Key of the title of the button.
+    title-key: string,
+    /// A command of the plugin with a parameter for each field, named by its id: `text` for a text and a
+    /// choice, `number` or `integer` for a number, `boolean` for a check box. The button runs it with the
+    /// values, an empty field without its argument. The core checks the arguments as for any command.
+    command: string,
+  }
+
+  /// A check box that the user checked or cleared.
+  record check-change {
+    /// The id of the tree node, the list item or the row.
+    element: string,
+    /// The id of the column of a table; absent for a tree or a list.
+    cell: option<string>,
+    checked: bool,
   }
 
   /// What the user did in the window. The payload is the id of a tree node or a list item.
@@ -111,12 +257,15 @@ interface tool-windows {
     selected(string),
     /// Pressed Enter on an element or double-clicked it.
     activated(string),
+    /// Checked or cleared a check box. Added in 0.4.
+    checked(check-change),
   }
 
   /// Says that the content changed, so the core has to ask for it again. `parent` limits the change
-  /// to the children of one tree node; absent means the whole window. Returns without waiting. The
-  /// core joins repeated calls and asks for nothing while the window is hidden. Only a tree has parents,
-  /// and a `native` window has no content to ask for (`tool-windows.wrong-content`).
+  /// to the children of one tree node; absent means the whole window: the rows of a table in sight, the
+  /// fields of a form. Returns without waiting. The core joins repeated calls and asks for nothing while
+  /// the window is hidden. Only a tree has parents, and a `native` window has no content to ask for
+  /// (`tool-windows.wrong-content`).
   refresh: func(window: string, parent: option<string>) -> result<_, api-error>;
 
   /// Shows the window and, with `focus`, moves the focus to it. Returns without waiting.
@@ -130,8 +279,8 @@ interface tool-windows {
   /// expanded, as when the user moves the selection there; the focus stays where it is and the plugin
   /// is not told `selected`: it chose the node itself. A node that the core has not got yet, such as a
   /// child it is still asking for, is selected when it comes, unless the user selects another one
-  /// first. The last call wins. Returns without waiting. Only a tree or a list has nodes
-  /// (`tool-windows.wrong-content`).
+  /// first. The last call wins. Returns without waiting. Only a tree, a list or a table has nodes: a row of a
+  /// table is selected by its id (`tool-windows.wrong-content`).
   select: func(window: string, node: string) -> result<_, api-error>;
 }
 
@@ -140,7 +289,7 @@ interface tool-windows {
 /// needs none.
 interface tool-window-handler {
   use errors.{api-error};
-  use tool-windows.{list-item, tool-window-event, tree-node};
+  use tool-windows.{form-content, list-item, table-page, table-sort, tool-window-event, tree-node};
 
   /// The children of a tree node in the order they are shown; without `parent` the top level.
   /// The limit is 5 s.
@@ -151,6 +300,15 @@ interface tool-window-handler {
 
   /// The text of the window. The limit is 5 s.
   text: async func(window: string) -> result<string, api-error>;
+
+  /// At most `count` rows of a table from the row `first` on, counted from zero, in the order of `sort`, absent: the plugin's own. The
+  /// core asks for the pages around the rows in sight, again after `refresh` and when the user sorts, and
+  /// drops answers for an order that is not the current one. The limit is 5 s. Added in 0.4.
+  table-rows: async func(window: string, sort: option<table-sort>, first: u32, count: u32) -> result<table-page, api-error>;
+
+  /// The fields of a form, with their values. The core asks when the window is shown and after `refresh`;
+  /// what the user typed meanwhile stays where the field is the same. The limit is 5 s. Added in 0.4.
+  form: async func(window: string) -> result<form-content, api-error>;
 
   /// Event: the user did something in the window. The limit is 50 ms: start a command for anything
   /// longer.

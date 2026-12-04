@@ -1,4 +1,9 @@
-/// Extension point "processes": other programs. Built-in plugins only.
+/// Extension point "processes": other programs, such as a linter or a script that a task runs (PL-12). Open to
+/// third-party plugins since 0.4, with two rules (PL-14): the program of `start` is one that the permission
+/// `processes` names, compared as `process-command.program` writes it (`permissions.not-granted`), and the
+/// process gets a clean environment: of the application's variables only `PATH`, `HOME`, `USER`, `LOGNAME`,
+/// `SHELL`, `TMPDIR`, `LANG`, `LC_ALL`, `LC_CTYPE` and `TERM`, then the changes of the command. The
+/// contribution owns the process, the call names the program.
 ///
 /// A process belongs to a contribution. When that is removed and when the application quits, the core
 /// closes the input of the process and 50 ms later ends it; a process with a pseudoterminal is ended without the
@@ -13,8 +18,6 @@
 /// a process with a pseudoterminal is `SIGHUP` to its program and to the group in the foreground, and 2 s later
 /// (30 ms when the application quits), if the program has not left, `SIGKILL` to them and `SIGHUP` to the other
 /// groups of its session, whose jobs the program could not end.
-///
-/// PL-14: the list of commands the plugin may run goes to the contribution (stage 4).
 interface processes {
   use errors.{api-error};
   use texts.{message};

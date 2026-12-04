@@ -378,7 +378,9 @@ impl Calls {
         let mut providers = self.registry.look_up_all::<LanguageProvider>();
         providers.retain(|found| {
             let provider = &found.entry.value;
-            provider.languages.iter().any(|own| own == language)
+            let languages = &provider.languages;
+            // Empty: all of them, such as the quick fixes of a third-party plugin (PL-8).
+            (languages.is_empty() || languages.iter().any(|own| own == language))
                 && provider.features.contains(&feature)
         });
         providers

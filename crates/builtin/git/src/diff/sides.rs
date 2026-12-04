@@ -91,6 +91,7 @@ fn changed_meanwhile(path: &str) -> ApiError {
         message: "the file changed after the tab read it; nothing was reverted".into(),
         expected: "the text the tab shows".into(),
         fix: "look at the difference again and revert then".into(),
+        source: None,
     }
 }
 

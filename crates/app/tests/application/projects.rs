@@ -231,7 +231,7 @@ fn ui8_what_the_user_does_in_one_project_changes_nothing_in_another(cx: &mut Tes
     let speaking = notification_plugin();
     in_a.app
         .registry
-        .register(speaking, TrustLevel::ThirdParty)
+        .register(speaking, TrustLevel::BuiltIn)
         .unwrap();
     in_a.settle();
     in_b.settle();

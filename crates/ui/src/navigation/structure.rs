@@ -366,6 +366,8 @@ pub(crate) fn place_of(shown: &Shown, id: &str) -> Option<(String, Position)> {
 mod tests {
     use webcyclone_core::api::{languages::SymbolKind, text::Range};
 
+    use webcyclone_core::api::texts::Label;
+
     use super::*;
 
     fn tree() -> Arc<SymbolTree> {
@@ -400,8 +402,8 @@ mod tests {
             ..Shown::default()
         };
         let top = nodes(&shown, None);
-        let labels: Vec<_> = top.iter().map(|node| node.label.as_str()).collect();
-        assert_eq!(labels, ["Меню👋", "main"]);
+        let labels: Vec<_> = top.iter().map(|node| node.label.clone()).collect();
+        assert_eq!(labels, [Label::from("Меню👋"), Label::from("main")]);
         assert!(top[0].expandable && top[0].expanded);
         assert!(!top[1].expandable);
         assert_eq!(top[0].icon, Some(Icon::Symbol(SymbolKind::Class)));
@@ -423,7 +425,10 @@ mod tests {
         let shown = Shown::default();
         let note = nodes(&shown, None);
         assert_eq!(note.len(), 1);
-        assert_eq!(note[0].label, "Open a file to see its structure");
+        assert_eq!(
+            note[0].label,
+            Label::from("Open a file to see its structure")
+        );
         assert_eq!(nodes(&shown, Some("Class:Menu")), []);
         assert_eq!(place_of(&shown, NOTE), None);
     }

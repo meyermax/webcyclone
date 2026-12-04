@@ -50,6 +50,7 @@ impl MainThreadCommands {
                 message: "there is no window to run the command in".into(),
                 expected: "an open window of the project".into(),
                 fix: "open the project first".into(),
+                source: None,
             })
         })
     }

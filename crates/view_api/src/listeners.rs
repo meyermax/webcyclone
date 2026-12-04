@@ -92,6 +92,7 @@ fn failed(place: &str, panic: &(dyn Any + Send)) -> ApiError {
         message: format!("the view panicked: {why}"),
         expected: "a view that handles its events".into(),
         fix: "close the view and open it again; report the error of its plugin".into(),
+        source: None,
     }
 }
 

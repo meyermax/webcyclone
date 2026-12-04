@@ -69,7 +69,8 @@ fn start(is_bench: bool, cx: &mut App) -> Result<()> {
     );
     registry.register(editor.plugin, TrustLevel::BuiltIn)?;
     let sample = Arc::new(sample::Sample::new(Arc::new(runner.clone())));
-    registry.register(sample::plugin(sample.clone()), TrustLevel::ThirdParty)?;
+    // A third-party plugin has an author in its id since 0.4 (`acme.sample`); the sample is linked in.
+    registry.register(sample::plugin(sample.clone()), TrustLevel::BuiltIn)?;
 
     let keymap = KeymapStore::new(registry.clone(), runtime, current_platform(), None);
     commands::init(runner.clone(), keymap.clone(), cx);

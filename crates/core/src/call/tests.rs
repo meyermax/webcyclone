@@ -96,6 +96,7 @@ fn failure() -> ApiError {
         message: "it broke".into(),
         expected: "it works".into(),
         fix: "repair it".into(),
+        source: None,
     }
 }
 
@@ -118,12 +119,15 @@ fn ar4_the_labels_of_a_tree_are_bounded() {
     let (calls, _) = logging_calls();
     let children = calls.tree_children("a.tree", Some("long")).unwrap();
     let node = wait(children).unwrap().remove(0);
-    assert!(node.label.chars().count() < 600, "{}", node.label);
+    let crate::api::texts::Label::Data(label) = &node.label else {
+        panic!("{:?}", node.label);
+    };
+    assert!(label.chars().count() < 600, "{label}");
     let [matched] = node.matches.as_slice() else {
         panic!("{:?}", node.matches);
     };
     let matched = matched.start as usize..matched.end as usize;
-    let units: Vec<_> = node.label.encode_utf16().collect();
+    let units: Vec<_> = label.encode_utf16().collect();
     assert_eq!(String::from_utf16(&units[matched]).unwrap(), "Node");
     let detail = node.detail.unwrap();
     assert!(detail.starts_with("---") && detail.chars().count() < 600);

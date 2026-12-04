@@ -219,6 +219,10 @@ fn manifest() -> Manifest {
             locale: "en".into(),
             toml: include_str!("../locales/en.toml").into(),
         }],
+        implementation: None,
+        main: None,
+        activation: Vec::new(),
+        permissions: None,
     }
 }
 
@@ -310,5 +314,6 @@ fn unexpected(command: &str) -> ApiError {
         message: "the plugin has no such command or the arguments do not fit".into(),
         expected: "a command of the manifest with its arguments".into(),
         fix: "make the manifest and the handler agree".into(),
+        source: None,
     }
 }

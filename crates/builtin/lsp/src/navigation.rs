@@ -648,6 +648,7 @@ fn answer_error(what: &str, reason: &str) -> ApiError {
         message: reason.to_owned(),
         expected: "edits of the files of the project".into(),
         fix: "ask again".into(),
+        source: None,
     }
 }
 

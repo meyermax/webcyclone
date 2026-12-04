@@ -26,7 +26,7 @@ use webcyclone_core::{
         manifest::{Contribution, Manifest, StringResource},
         settings::Setting,
         tool_window_handler::ToolWindowHandler,
-        tool_windows::{ContentKind, ListItem, Location, ToolWindow, ToolWindowEvent, TreeNode},
+        tool_windows::{ContentKind, Dock, ListItem, ToolWindow, ToolWindowEvent, TreeNode},
         values::ValueKind,
     },
 };
@@ -119,6 +119,35 @@ impl ToolWindowHandler for Blocks {
         Box::pin(ready(Ok(String::new())))
     }
 
+    fn table_rows(
+        &self,
+        window: String,
+        _sort: Option<webcyclone_core::api::tool_windows::TableSort>,
+        _first: u32,
+        _count: u32,
+    ) -> BoxFuture<'_, Result<webcyclone_core::api::tool_windows::TablePage, ApiError>> {
+        Box::pin(ready(Err(ApiError::new(
+            "tool-windows.wrong-content",
+            format!("tool window {window}"),
+            "the window is not a table or a form",
+            "a request of its kind of content",
+            "ask for what the window has",
+        ))))
+    }
+
+    fn form(
+        &self,
+        window: String,
+    ) -> BoxFuture<'_, Result<webcyclone_core::api::tool_windows::FormContent, ApiError>> {
+        Box::pin(ready(Err(ApiError::new(
+            "tool-windows.wrong-content",
+            format!("tool window {window}"),
+            "the window is not a table or a form",
+            "a request of its kind of content",
+            "ask for what the window has",
+        ))))
+    }
+
     fn event(&self, _: String, _: ToolWindowEvent) -> BoxFuture<'_, Result<(), ApiError>> {
         self.block();
         Box::pin(ready(Ok(())))
@@ -156,7 +185,7 @@ fn register(registry: &Registry, id: &str, handlers: Handlers) {
         let window = ToolWindow {
             id: format!("{id}.tree"),
             title_key: title_key(),
-            location: Location::Left,
+            location: Dock::Left,
             icon: None,
             toggle_command: format!("{id}.command"),
             content: ContentKind::Tree,
@@ -175,6 +204,10 @@ fn register(registry: &Registry, id: &str, handlers: Handlers) {
             locale: "en".into(),
             toml: "title = \"Title\"".into(),
         }],
+        implementation: None,
+        main: None,
+        activation: Vec::new(),
+        permissions: None,
     };
     let plugin = Plugin { manifest, handlers };
     registry.register(plugin, TrustLevel::BuiltIn).unwrap();

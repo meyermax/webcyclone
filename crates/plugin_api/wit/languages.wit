@@ -1,5 +1,8 @@
 /// Extension point "language providers": what a plugin knows about the code in some languages. The core
-/// asks, draws the answers and applies the edits. Built-in plugins only.
+/// asks, draws the answers and applies the edits. Built-in plugins only, but for a provider whose features
+/// are `code-actions` or none: such a provider is open to third-party plugins, for the diagnostics it
+/// publishes and the quick fixes of them (PL-8). Extension point "languages": a language of documents that
+/// the core does not have (PL-11), open to third-party plugins.
 ///
 /// For a document the core asks the providers of its language that have the feature, in the order they
 /// were registered, until one has something to say: an empty list or an absent value means that it has
@@ -19,13 +22,58 @@ interface languages {
 
   record language-provider {
     id: string,
-    /// See `documents`. At least one.
+    /// See `documents`; empty means all of them.
     languages: list<string>,
     features: list<feature>,
     /// Typing one of these characters asks for completions, as typing a name does; one character each.
     completion-triggers: list<string>,
     /// Typing one of these characters asks for the signature; one character each.
     signature-triggers: list<string>,
+  }
+
+  /// A language of documents that the core does not have, such as TOML (PL-11). A file gets it by its name,
+  /// see `documents.language-of`; the editor colors it with the grammar, the language servers of it and the
+  /// listeners to it are told about it.
+  record language {
+    /// How documents, listeners and conditions call it: one segment, lowercase letters, digits and single
+    /// dashes, not a built-in language nor one of another plugin (`languages.taken`): `toml`. It does not
+    /// start with the id of the plugin.
+    id: string,
+    /// Key of its name in the string resources.
+    name-key: string,
+    /// Without the dot, lowercase: `toml`. Not one of a built-in language nor of another plugin
+    /// (`languages.taken`).
+    extensions: list<string>,
+    /// Whole names of files that are in the language whatever their extension: `Cargo.lock`. The same rule.
+    file-names: list<string>,
+    /// What starts a comment that goes to the end of its line, for Comment Line: `#`.
+    comment: option<string>,
+    /// What starts and ends a comment, for Comment Block: `/*` and `*/`.
+    block-comment: option<delimiters>,
+    /// What the editor matches and highlights as brackets: `[` and `]`.
+    brackets: list<delimiters>,
+    /// What the editor closes when the user types the opening part: `"` and `"`.
+    auto-closing: list<delimiters>,
+    /// The colors and the folds of the text. Absent: the text has none, the rest works.
+    grammar: option<grammar>,
+  }
+
+  /// An opening and a closing part, each not empty.
+  record delimiters {
+    open: string,
+    close: string,
+  }
+
+  /// A grammar of tree-sitter and its queries in the folder of the plugin; paths relative to the folder, `/`
+  /// between the names, without `.` and `..` (`languages.invalid-grammar`). The host runs it in WASM with the
+  /// limits of a plugin: no code of a plugin runs natively (SEC-1).
+  record grammar {
+    /// The module: the runtime of tree-sitter with the grammar, built to WASM (`wasm32-wasip1`) by the SDK.
+    module: string,
+    /// The query of the highlights, `.scm`, with the captures of tree-sitter such as `@keyword`, `@string`.
+    highlights: string,
+    /// The query of what folds, `.scm`; absent: nothing folds.
+    folds: option<string>,
   }
 
   /// What a provider can be asked, a function of `language-handler` each.

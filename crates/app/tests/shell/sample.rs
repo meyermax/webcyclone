@@ -15,7 +15,7 @@ use webcyclone_core::{
         manifest::{Contribution, Manifest, StringResource},
         tool_window_handler::ToolWindowHandler,
         tool_windows::{
-            ContentKind, ListItem, Location, ToolWindow, ToolWindowEvent, ToolWindows, TreeNode,
+            ContentKind, Dock, ListItem, ToolWindow, ToolWindowEvent, ToolWindows, TreeNode,
         },
     },
 };
@@ -30,7 +30,7 @@ pub const TOGGLE: &str = "sample.toggle";
 /// The top level of a tree, where a parent is expected.
 pub const TOP: &str = "";
 
-pub fn tool_window(id: &str, location: Location, content: ContentKind) -> ToolWindow {
+pub fn tool_window(id: &str, location: Dock, content: ContentKind) -> ToolWindow {
     ToolWindow {
         id: id.into(),
         title_key: id.replace("sample.", "tool_windows."),
@@ -53,15 +53,15 @@ pub fn toggled(window: ToolWindow) -> ToolWindow {
 }
 
 pub fn tree() -> ToolWindow {
-    tool_window(TREE, Location::Left, ContentKind::Tree)
+    tool_window(TREE, Dock::Left, ContentKind::Tree)
 }
 
 pub fn list() -> ToolWindow {
-    tool_window(LIST, Location::Right, ContentKind::List)
+    tool_window(LIST, Dock::Right, ContentKind::List)
 }
 
 pub fn text() -> ToolWindow {
-    tool_window(TEXT, Location::Bottom, ContentKind::Text)
+    tool_window(TEXT, Dock::Bottom, ContentKind::Text)
 }
 
 /// How a handler behaves.
@@ -92,6 +92,7 @@ impl Answer {
                 message: message.into(),
                 expected: "a plugin that works".into(),
                 fix: "write another answer".into(),
+                source: None,
             }),
             Self::Panic => panic!("the sample panics"),
             Self::Hang => std::future::pending().await,
@@ -177,12 +178,16 @@ pub fn plugin(sample: Arc<Sample>, mut contributions: Vec<Contribution>) -> Plug
             id: "sample".into(),
             name_key: "plugin.name".into(),
             version: "0.1.0".into(),
-            api_version: "0.3.0".into(),
+            api_version: "0.4.0".into(),
             contributions,
             strings: vec![StringResource {
                 locale: "en".into(),
                 toml: include_str!("sample.en.toml").into(),
             }],
+            implementation: None,
+            main: None,
+            activation: Vec::new(),
+            permissions: None,
         },
         handlers: Handlers {
             command_handler: Some(Arc::new(Commands(sample.clone()))),
@@ -257,6 +262,39 @@ impl ToolWindowHandler for Sample {
         })
     }
 
+    fn table_rows(
+        &self,
+        window: String,
+        _sort: Option<webcyclone_core::api::tool_windows::TableSort>,
+        _first: u32,
+        _count: u32,
+    ) -> BoxFuture<'_, Result<webcyclone_core::api::tool_windows::TablePage, ApiError>> {
+        Box::pin(async move {
+            Err(ApiError::new(
+                "tool-windows.wrong-content",
+                format!("tool window {window}"),
+                "the window is not a table or a form",
+                "a request of its kind of content",
+                "ask for what the window has",
+            ))
+        })
+    }
+
+    fn form(
+        &self,
+        window: String,
+    ) -> BoxFuture<'_, Result<webcyclone_core::api::tool_windows::FormContent, ApiError>> {
+        Box::pin(async move {
+            Err(ApiError::new(
+                "tool-windows.wrong-content",
+                format!("tool window {window}"),
+                "the window is not a table or a form",
+                "a request of its kind of content",
+                "ask for what the window has",
+            ))
+        })
+    }
+
     fn event(
         &self,
         _window: String,
@@ -267,6 +305,7 @@ impl ToolWindowHandler for Sample {
                 ToolWindowEvent::Expanded(id) => format!("expanded {id}"),
                 ToolWindowEvent::Selected(id) => format!("selected {id}"),
                 ToolWindowEvent::Activated(id) => format!("activated {id}"),
+                ToolWindowEvent::Checked(change) => format!("checked {}", change.element),
             });
             let answer = self.events.lock().unwrap().clone();
             if let Some(answer) = answer {

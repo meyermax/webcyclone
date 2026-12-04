@@ -1,13 +1,15 @@
 /// What the core knows about a plugin before it runs any of its code (PL-2, PL-3). A built-in plugin
-/// fills the record in; for a third-party plugin the host reads it from `plugin.toml` (stage 4), so
-/// this interface is not a part of the world.
+/// fills the record in; for a third-party plugin the host reads it from `plugin.toml` in the folder of the
+/// plugin (the rule of the mapping is in the guide), so this interface is not a part of the world.
 interface manifest {
   use background.{background-task};
   use commands.{command};
-  use dialogs.{text-prompt};
+  use decorations.{decoration-source};
+  use dialogs.{confirmation, text-prompt};
   use downloads.{download};
   use keymap.{key-binding};
-  use languages.{language-provider};
+  use language-servers.{language-server};
+  use languages.{language, language-provider};
   use listeners.{document-listener, project-listener};
   use menus.{menu-item};
   use native-views.{editor-view};
@@ -29,18 +31,38 @@ interface manifest {
     /// Version of the plugin, semver.
     version: string,
     /// Version of this API the plugin is written for, semver. The core accepts the plugin when its
-    /// own version is compatible: `0.1.2` works with 0.1.2 and later 0.1.x, `1.2.0` with 1.2.0 and
-    /// later 1.x.
+    /// own version is compatible, the rule of Cargo's `^`: `0.4.0` works with 0.4.0 and later 0.4.x,
+    /// `1.2.0` with 1.2.0 and later 1.x. Before 1.0 a minor version breaks: a plugin for 0.3 is refused by
+    /// 0.4 (`plugin.incompatible-api`).
     api-version: string,
     contributions: list<contribution>,
     /// English is required. What the plugin shows is not blank in any language.
     strings: list<string-resource>,
+    /// What the code of a third-party plugin is written in. Absent: a plugin without code, such as one with
+    /// themes or a language and its server; it is never woken. A built-in plugin leaves it and the next three
+    /// fields empty (`manifest.built-in-fields`): its code is linked into the application.
+    implementation: option<implementation>,
+    /// The file the code starts from, relative to the folder of the plugin, `/` between the names, without
+    /// `.` and `..` (`manifest.invalid-path`): `src/main.ts`. Present exactly when `implementation` is
+    /// (`manifest.main-without-implementation`, `manifest.missing-main`); `plugin.toml` without it says
+    /// `src/main.ts`.
+    main: option<string>,
+    /// What wakes the plugin besides its contributions (PL-3), which say most of it: a command is run, a
+    /// window is shown, a document of a language of a listener opens, a search of a source begins. Nothing of
+    /// a third-party plugin runs at the start of the application. Only with `implementation`
+    /// (`manifest.activation-without-implementation`).
+    activation: list<activation-event>,
+    /// What the plugin may do beyond its contributions (PL-14); a person confirms it before the plugin is
+    /// loaded, and again when it asks for more (PL-15). Absent: nothing. A plugin without code asks for what
+    /// its contributions need, such as the program of its language server. What a person allowed is kept by
+    /// the core outside of the folder of the plugin: a change of the manifest allows nothing by itself.
+    permissions: option<permissions>,
   }
 
   /// What a plugin adds, one case per extension point. Which trust level a point needs is decided
-  /// by the core. For built-in plugins only are, in 0.3: language providers, background tasks, processes,
-  /// downloads, editor views, tool windows with `native` content, version control, pick lists, text
-  /// prompts and terminal providers.
+  /// by the core (`ExtensionPoint::required_trust`, `contribution_trust`). For built-in plugins only are, in
+  /// 0.4: background tasks, downloads, editor views, tool windows with `native` content, version control,
+  /// terminal providers, and language providers with a feature other than `code-actions`.
   variant contribution {
     command(command),
     key-binding(key-binding),
@@ -62,6 +84,11 @@ interface manifest {
     pick-list(pick-list),
     text-prompt(text-prompt),
     terminal-provider(terminal-provider),
+    /// Added in 0.4.
+    confirmation(confirmation),
+    language(language),
+    language-server(language-server),
+    decoration-source(decoration-source),
   }
 
   /// The texts of the plugin in one language.
@@ -70,5 +97,71 @@ interface manifest {
     locale: string,
     /// TOML: tables and strings. The key of a text is its path: `commands.greet`. A key is given once.
     toml: string,
+  }
+
+  /// What the code of a plugin is written in.
+  enum implementation {
+    /// TypeScript, run by the engine of the core in WASM. Only the syntax that a type checker can erase,
+    /// such as `erasableSyntaxOnly` of TypeScript allows, without decorators and `accessor`
+    /// (`plugin.unsupported-syntax`).
+    ts,
+    /// Rust built to a WASM component: stage 6. Until then it is refused
+    /// (`manifest.unsupported-implementation`).
+    rust,
+  }
+
+  /// What wakes a plugin that its contributions do not say.
+  variant activation-event {
+    /// A document of this language opens, see `documents`; one that is open when the plugin is found wakes
+    /// it after the first frame of the window. Unlike a `document-listener`, the plugin is not told about
+    /// documents.
+    language(string),
+    /// The project has a file or a directory at this path, relative to its root, `/` between the names,
+    /// without `.`, `..` and patterns: `package.json`, `.eslintrc.json`. Looked at after the first frame of
+    /// the window and when files change.
+    project-file(string),
+  }
+
+  /// What a plugin asks to be allowed (PL-14). Each kind is listed once; what is not listed is not allowed.
+  record permissions {
+    files: file-permissions,
+    /// Hosts that the plugin reaches: a host name, or `*.` and a domain for its subdomains, without a scheme,
+    /// a port and a path (`permissions.invalid-host`): `registry.npmjs.org`, `*.example.com`. Links that
+    /// `system.open-url` opens and downloads of a language server.
+    network: list<string>,
+    /// Programs that the plugin runs with `processes.start` and `terminals.run`, and its language servers,
+    /// as `process-command.program` names them, compared as written: a name looked for in `PATH` (`eslint`),
+    /// a path relative to the root of the project (`node_modules/.bin/eslint`) or an absolute path, without
+    /// `.` and `..` (`permissions.invalid-program`). A program of the project runs only while the project is
+    /// trusted (SEC-2).
+    processes: list<string>,
+    clipboard: list<clipboard-access>,
+    /// The plugin's own secrets in the keychain of the system (`secrets`).
+    secrets: bool,
+    /// Commands of other plugins and of the core that the plugin runs with `commands.execute`
+    /// (`permissions.invalid-command`). Its own commands, and the commands of the core that only show
+    /// something or ask the user (`editor.open-file`, `ui.select-theme`, `app.trust-project`), need none.
+    commands: list<string>,
+  }
+
+  /// Which files a plugin reads and changes, by their real paths: a symbolic link does not lead out of what
+  /// is allowed.
+  record file-permissions {
+    /// To change a file a plugin needs to write it; it may read what it may write.
+    read: list<file-scope>,
+    write: list<file-scope>,
+  }
+
+  variant file-scope {
+    /// The open project: its root and everything under it.
+    project,
+    /// A directory or a file outside of the project and everything under it: an absolute path or one that
+    /// starts with `~/`, without `.` and `..` (`permissions.invalid-path`).
+    path(string),
+  }
+
+  enum clipboard-access {
+    read,
+    write,
   }
 }

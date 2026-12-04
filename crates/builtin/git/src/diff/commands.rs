@@ -92,6 +92,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         // An open difference reads its document again when it changes: every language.
         DocumentListener {
             languages: Vec::new(),
+            selections: false,
         }
         .into(),
         Notification {
@@ -212,6 +213,7 @@ fn no_views(command: &str) -> ApiError {
         message: "the plugin was made without its views".into(),
         expected: "the plugin with its views (`webcyclone_builtin_git::plugin`)".into(),
         fix: "register the plugin with its views".into(),
+        source: None,
     }
 }
 
@@ -224,7 +226,9 @@ impl DocumentHandler for Git {
             DocumentEvent::Changed(change) => self.changes.file(&change.path),
             DocumentEvent::Lost => self.changes.everything(),
             // The text is the same; the disk tells the project.
-            DocumentEvent::Saved(_) | DocumentEvent::IndentationChanged(_) => {}
+            DocumentEvent::Saved(_)
+            | DocumentEvent::IndentationChanged(_)
+            | DocumentEvent::SelectionChanged(_) => {}
         }
         Box::pin(std::future::ready(Ok(())))
     }

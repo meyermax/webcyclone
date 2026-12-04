@@ -44,7 +44,7 @@ use webcyclone_plugin_api::{
     settings_handler::SettingsHandler,
     terminal_handler::TerminalHandler,
     terminals::TerminalProvider,
-    tool_windows::{ContentKind, Location, NativeContent, ToolWindow},
+    tool_windows::{ContentKind, Dock, NativeContent, ToolWindow},
     values::Value,
 };
 use webcyclone_view_api::{MainThreadCommands, NativeViews};
@@ -273,6 +273,7 @@ fn unexpected(command: &str) -> ApiError {
         message: "the plugin has no such command".into(),
         expected: "a command of the manifest".into(),
         fix: "call it as the manifest says".into(),
+        source: None,
     }
 }
 
@@ -287,6 +288,10 @@ fn manifest() -> Manifest {
             locale: "en".into(),
             toml: include_str!("../locales/en.toml").into(),
         }],
+        implementation: None,
+        main: None,
+        activation: Vec::new(),
+        permissions: None,
     }
 }
 
@@ -315,7 +320,7 @@ fn contributions() -> Vec<Contribution> {
         ToolWindow {
             id: WINDOW.into(),
             title_key: "tool_windows.terminal".into(),
-            location: Location::Bottom,
+            location: Dock::Bottom,
             icon: Some(Icon::Action(ActionIcon::Terminal)),
             toggle_command: TOGGLE.into(),
             // The plugin draws it, and the shell gets the keys.

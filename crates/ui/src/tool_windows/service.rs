@@ -93,16 +93,18 @@ impl ToolWindows for Service {
 
     fn select(&self, window: String, node: String) -> Result<(), ApiError> {
         let entry = self.window(&window)?;
+        // A row of a table by its id too (`tool-windows.wit`); the table itself is drawn by step 7 of stage 4.
         let content = match entry.value.content {
-            ContentKind::Tree | ContentKind::List => None,
+            ContentKind::Tree | ContentKind::List | ContentKind::Table(_) => None,
             ContentKind::Text => Some("Text"),
             ContentKind::Native(_) => Some("Native"),
+            ContentKind::Form => Some("Form"),
         };
         if let Some(content) = content {
             return Err(ErrorCode::ToolWindowsWrongContent.error(
                 format!("plugin {}, tool window {window}", entry.plugin),
                 format!("the content of the window is {content}"),
-                "a window whose content is Tree or List",
+                "a window whose content is Tree, List or Table",
                 "select nothing in a window without nodes",
             ));
         }

@@ -31,6 +31,7 @@ mod languages;
 pub mod line_changes;
 mod notifications;
 mod paths;
+mod permissions;
 mod pick_lists;
 mod point;
 mod processes;
@@ -67,7 +68,7 @@ pub use diagnostics::{DiagnosticsStore, Published};
 pub use downloads::{Curl, Fetch, NetworkDownloads};
 pub use error::ErrorCode;
 pub use fuzzy::fuzzy_score;
-pub use id::{ContributionId, PluginId};
+pub use id::{ContributionId, PluginId, RESERVED as RESERVED_IDS};
 pub use keymap::{
     Binding, Clash, Conflict, DOUBLE_TAP_INTERVAL_DEFAULT, DOUBLE_TAP_INTERVAL_SETTING,
     DOUBLE_TAP_INTERVALS, DOUBLE_TAP_MODIFIERS, Keymap, KeymapChanges, KeymapStore, Keys,
@@ -77,12 +78,15 @@ pub use keymap::{
 pub use languages::{LANGUAGES, language_of};
 pub use notifications::{HIDES_AFTER, HISTORY, NotificationStore, ShownAction, ShownNotification};
 pub use paths::{CONFIG_DIR_VARIABLE, Paths, lock_for_writing, write_whole};
+pub use permissions::{Need, RULES as PERMISSION_RULES, SHOWING_COMMANDS, need_of};
 pub use pick_lists::{PickListService, PickRequest, PickRequests, pick_lists};
-pub use point::{ExtensionPoint, TrustLevel};
+pub use point::{ExtensionPoint, TrustLevel, contribution_trust};
 pub use processes::{Finishing, SystemProcesses};
 pub use project::LocalProject;
 pub use project_paths::ProjectPaths;
-pub use registry::{Change, Changes, Contributed, Entry, PluginInfo, PluginStats, Registry};
+pub use registry::{
+    Change, Changes, Contributed, Entry, PluginCode, PluginInfo, PluginStats, Registry,
+};
 pub use runtime::Runtime;
 pub use search::{SearchResults, SearchRun, SearchUpdate};
 pub use services::{CoreServices, NotConnected};

@@ -1455,6 +1455,7 @@ fn left_as_they_are(left: &[String]) -> ApiError {
         ),
         expected: "files whose text is the one the change left".into(),
         fix: "take the change back in them by hand".into(),
+        source: None,
     }
 }
 

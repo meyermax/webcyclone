@@ -22,9 +22,9 @@ use webcyclone_plugin_api::{
     icons::{ActionIcon, Icon},
     manifest::Contribution,
     notifications::{Notification, NotificationAction},
-    pick_lists::{PickAnchor, PickItem, PickLabel, PickList},
+    pick_lists::{PickAnchor, PickItem, PickList},
     search::CommandTarget,
-    texts::Message,
+    texts::{Label, Message},
     values::{Value, ValueKind},
 };
 
@@ -280,7 +280,7 @@ fn target(command: &str, stash: &str) -> CommandTarget {
     }
 }
 
-fn item(label: PickLabel, command: CommandTarget) -> PickItem {
+fn item(label: Label, command: CommandTarget) -> PickItem {
     PickItem {
         label,
         detail: None,
@@ -430,6 +430,7 @@ impl Git {
                     message: failure.text,
                     expected: "a repository that git can read".into(),
                     fix: "check the repository with `git stash list` in a terminal".into(),
+                    source: None,
                 }));
             }
         };
@@ -445,16 +446,15 @@ impl Git {
                 .map(|(place, entry)| PickItem {
                     icon: Some(Icon::Action(ActionIcon::Stash)),
                     ..item(
-                        PickLabel::Data(entry.shown(place)),
+                        Label::Data(entry.shown(place)),
                         target(ENTRY_ACTIONS, &entry.id),
                     )
                 })
                 .collect(),
             // The actions of an entry.
             (STASHES, Some(id), Some((place, entry))) => {
-                let with = |key: &str| {
-                    PickLabel::Message(Message::new(key).with("stash", entry.shown(place)))
-                };
+                let with =
+                    |key: &str| Label::Message(Message::new(key).with("stash", entry.shown(place)));
                 vec![
                     item(with("stash.apply"), target(APPLY, id)),
                     item(with("stash.pop"), target(POP, id)),
@@ -464,13 +464,13 @@ impl Git {
             // Dropping cannot be undone: asked once more.
             (CONFIRM_DROP, Some(id), Some((place, entry))) => vec![
                 item(
-                    PickLabel::Message(
+                    Label::Message(
                         Message::new("stash.drop-for-good").with("stash", entry.shown(place)),
                     ),
                     target(DROP_CONFIRMED, id),
                 ),
                 item(
-                    PickLabel::Message(Message::new("stash.keep")),
+                    Label::Message(Message::new("stash.keep")),
                     CommandTarget {
                         command: UNSTASH.into(),
                         arguments: Vec::new(),

@@ -26,6 +26,7 @@ use webcyclone_core::{
         errors::ApiError,
         project::{DirectoryEntry, EntryKind, Project},
         settings::Settings as _,
+        texts::Label,
         tool_windows::ToolWindows,
         values::Value,
     },
@@ -125,7 +126,11 @@ impl Application {
     fn tree(&self) -> Vec<String> {
         let call = self.calls.tree_children("sample.files", None).unwrap();
         let nodes = self.result(call).unwrap();
-        nodes.into_iter().map(|node| node.label).collect()
+        let data = nodes.into_iter().map(|node| match node.label {
+            Label::Data(label) => label,
+            Label::Message(message) => message.key,
+        });
+        data.collect()
     }
 }
 

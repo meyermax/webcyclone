@@ -63,6 +63,7 @@ pub(crate) fn recent(file: Option<&Path>, error: &std::io::Error, cx: &mut App) 
         message: t!("unwritten.recent", reason = error.to_string()).into_owned(),
         expected: t!("unwritten.expected").into_owned(),
         fix: fix(failure),
+        source: None,
     };
     tell(error, failure, cx);
 }

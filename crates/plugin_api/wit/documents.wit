@@ -7,9 +7,11 @@
 ///
 /// The language of a document is one of `typescript`, `typescriptreact`, `javascript`,
 /// `javascriptreact`, `json`, `jsonc`, `css`, `scss`, `html`, `markdown` and `plaintext`, which is
-/// everything else.
+/// everything else, or the id of a language that a plugin contributes (`languages.language`).
 ///
-/// PL-14: the permission to read and to change files is checked here (stage 4).
+/// PL-14: a third-party plugin reads the documents and the texts of the files it may read, and changes the
+/// ones it may change (`permissions.files`), by their real paths. The list of open documents and the events
+/// of a listener are only about the files it may read.
 interface documents {
   use errors.{api-error};
   use text.{position, range, text-edit};
@@ -53,6 +55,10 @@ interface documents {
     /// Some events did not reach the plugin: too many were waiting or a handler did not end in time.
     /// What is open is in `open-documents`, the texts are in `text`.
     lost,
+    /// The caret or the selection of the editor that has the focus moved, or another editor got the focus:
+    /// for a listener with `selections`. While the plugin handles an earlier event, these are joined: the last
+    /// one stays. Added in 0.4.
+    selection-changed(active-editor),
   }
 
   /// The change of a text from one version to another. Changes are joined while the plugin handles an
@@ -96,6 +102,11 @@ interface documents {
 
   /// The editor that has the focus, or had it last.
   active: func() -> option<active-editor>;
+
+  /// The language of a file by its name, open or not: the built-in languages first, then the ones of the
+  /// plugins (`languages.language`); `plaintext` for anything else. From memory. Added in 0.4: a plugin does
+  /// not keep a copy of the table.
+  language-of: func(path: string) -> string;
 
   /// The current text of an open document, with changes that are not saved; absent if it is not open.
   /// It is never older than the last event that the plugin got about the document. Its line breaks may

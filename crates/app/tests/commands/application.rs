@@ -215,6 +215,7 @@ fn test_plugin(contributions: Vec<Contribution>, log: &Log) -> Plugin {
                     message: "it fails".into(),
                     expected: "nothing else".into(),
                     fix: "run another command".into(),
+                    source: None,
                 }))),
                 _ => Box::pin(std::future::ready(Ok(()))),
             }
@@ -226,12 +227,16 @@ fn test_plugin(contributions: Vec<Contribution>, log: &Log) -> Plugin {
             id: "test".into(),
             name_key: "title".into(),
             version: "0.1.0".into(),
-            api_version: "0.3.0".into(),
+            api_version: "0.4.0".into(),
             contributions,
             strings: vec![StringResource {
                 locale: "en".into(),
                 toml: "title = \"Title\"".into(),
             }],
+            implementation: None,
+            main: None,
+            activation: Vec::new(),
+            permissions: None,
         },
         handlers: Handlers {
             command_handler: Some(Arc::new(Handler(log.clone()))),

@@ -9,10 +9,12 @@ use crate::{
     api::{
         background::BackgroundTask,
         commands::Command,
-        dialogs::TextPrompt,
+        decorations::DecorationSource,
+        dialogs::{Confirmation, TextPrompt},
         downloads::Download,
         keymap::KeyBinding,
-        languages::LanguageProvider,
+        language_servers::LanguageServer,
+        languages::{Language, LanguageProvider},
         listeners::{DocumentListener, ProjectListener},
         manifest::Contribution,
         menus::MenuItem,
@@ -187,4 +189,9 @@ points! {
     PickList: PickLists in pick_lists, |list| Some(&list.id);
     TextPrompt: TextPrompts in text_prompts, |prompt| Some(&prompt.id);
     TerminalProvider: TerminalProviders in terminal_providers, |provider| Some(&provider.id);
+    Confirmation: Confirmations in confirmations, |confirmation| Some(&confirmation.id);
+    // Not in the namespace of the plugin: `toml` (check::language).
+    Language: Languages in languages, |language| Some(&language.id);
+    LanguageServer: LanguageServers in language_servers, |server| Some(&server.id);
+    DecorationSource: DecorationSources in decoration_sources, |source| Some(&source.id);
 }

@@ -160,6 +160,11 @@ impl OnDisk {
             dialogs: Arc::new(NotConnected),
             terminals: Arc::new(NotConnected),
             system: Arc::new(NotConnected),
+            storage: Arc::new(NotConnected),
+            clipboard: Arc::new(NotConnected),
+            secrets: Arc::new(NotConnected),
+            leaving: Arc::new(NotConnected),
+            decorations: Arc::new(NotConnected),
         };
         registry
             .register(language::plugin(host), TrustLevel::BuiltIn)

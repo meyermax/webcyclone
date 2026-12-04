@@ -427,6 +427,7 @@ fn invalid_expression(text: &str, error: &regex::Error) -> ApiError {
         message: format!("it is not a regular expression: {reason}"),
         expected: "a regular expression in the syntax of the crate regex".into(),
         fix: "correct the expression or look for the text as it is".into(),
+        source: None,
     }
 }
 

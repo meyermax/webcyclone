@@ -29,6 +29,7 @@ use webcyclone_core::{
         search::{Search as _, SearchKind, SearchOptions, SearchTarget},
         status_bar::StatusLevel,
         text::{Position, Range, Span, TextEdit},
+        texts::Label,
         tool_windows::{ToolWindowEvent, TreeNode},
     },
     testing::{MemoryDocuments, MemoryProcess, MemoryProcesses, TestHost},
@@ -765,8 +766,8 @@ fn nav3_usages_are_found_and_opened(cx: &mut TestAppContext) {
         contract.result(call, cx).unwrap()
     };
     let files = children(None, cx);
-    let names: Vec<_> = files.iter().map(|node| node.label.as_str()).collect();
-    assert_eq!(names, ["README.md", OTHER, MAIN]);
+    let names: Vec<_> = files.iter().map(|node| node.label.clone()).collect();
+    assert_eq!(names, ["README.md", OTHER, MAIN].map(Label::from));
     assert!(files.iter().all(|node| node.expandable && node.expanded));
     assert_eq!(files[1].detail.as_deref(), Some("2"));
     let first = children(Some(&files[0].id), cx);
@@ -775,8 +776,8 @@ fn nav3_usages_are_found_and_opened(cx: &mut TestAppContext) {
         "the first usage of the first file is selected"
     );
     let places = children(Some(OTHER), cx);
-    let labels: Vec<_> = places.iter().map(|node| node.label.as_str()).collect();
-    assert_eq!(labels, ["use(user);", "й user"]);
+    let labels: Vec<_> = places.iter().map(|node| node.label.clone()).collect();
+    assert_eq!(labels, ["use(user);", "й user"].map(Label::from));
     assert_eq!(places[1].matches, [Span { start: 2, end: 6 }]);
     assert_eq!(places[1].detail.as_deref(), Some("3"));
 
@@ -831,8 +832,8 @@ fn nav3_usages_are_looked_for_in_what_was_typed(cx: &mut TestAppContext) {
     assert!(change < look, "{heard:?}");
     let call = calls.tree_children("mini.usages", None).unwrap();
     let files = contract.result(call, cx).unwrap();
-    let labels: Vec<_> = files.iter().map(|node| node.label.as_str()).collect();
-    assert_eq!(labels, [MAIN], "`users` is only there");
+    let labels: Vec<_> = files.iter().map(|node| node.label.clone()).collect();
+    assert_eq!(labels, [Label::from(MAIN)], "`users` is only there");
 }
 
 /// PL-5: the command is in the menu of the editor, and the core knows nothing of the plugin.
@@ -1247,48 +1248,68 @@ fn with_command(contribution: Contribution, manifest: &Manifest) -> Vec<Contribu
     contributions
 }
 
-/// Sequence 8: what is for built-in plugins only.
+/// Sequence 8: what is for built-in plugins only. The plugin of a language server as a third-party plugin
+/// `acme.mini` (its id has an author since 0.4): a closed point refuses it before anything else is checked, an
+/// open one takes it or finds that the ids are not its own (docs/decisions/0070).
 #[gpui_kit::test]
 fn ar5_a_third_party_plugin_cannot_contribute_to_the_closed_points(cx: &mut TestAppContext) {
     let contract = Contract::without_server(cx);
     let registry = &contract.host.registry;
     registry.unregister("mini").unwrap();
     let Plugin { manifest, handlers } = language::plugin(contract.host.host());
+    // A process is open since 0.4 (PL-12); the provider has completion and the rest.
     let closed = [
         ExtensionPoint::LanguageProviders,
         ExtensionPoint::BackgroundTasks,
-        ExtensionPoint::Processes,
         ExtensionPoint::Downloads,
     ];
     let mut refused = Vec::new();
+    let mut open = Vec::new();
     for contribution in manifest.contributions.clone() {
         let point = ExtensionPoint::of(&contribution);
         let plugin = Plugin {
             manifest: Manifest {
+                id: "acme.mini".into(),
                 contributions: with_command(contribution, &manifest),
                 ..manifest.clone()
             },
             handlers: handlers.clone(),
         };
         match registry.register(plugin, TrustLevel::ThirdParty) {
-            Ok(_) => registry.unregister("mini").unwrap(),
-            Err(error) => {
-                assert_eq!(error.code, "contribution.trust");
+            Ok(_) => {
+                registry.unregister("acme.mini").unwrap();
+                open.push(point);
+            }
+            Err(error) if error.code == "contribution.trust" => {
                 assert_eq!(error.expected, "a built-in plugin");
                 refused.push(point);
+            }
+            Err(error) => {
+                assert_eq!(error.code, "contribution.foreign-id", "{point}: {error}");
+                open.push(point);
             }
         }
     }
     refused.dedup();
     assert_eq!(refused, closed);
+    assert!(open.contains(&ExtensionPoint::Processes), "{open:?}");
 
     // Not at all, rather than without what is closed.
-    let whole = Plugin { manifest, handlers };
+    let whole = Plugin {
+        manifest: Manifest {
+            id: "acme.mini".into(),
+            ..manifest
+        },
+        handlers,
+    };
     let error = registry
         .register(whole, TrustLevel::ThirdParty)
         .unwrap_err();
-    assert_eq!(error.code, "contribution.trust");
-    assert!(registry.plugin("mini").is_none());
+    assert_eq!(
+        error.code, "contribution.trust",
+        "said before anything else"
+    );
+    assert!(registry.plugin("acme.mini").is_none());
     // And without the contribution the services do nothing.
     let host = contract.host.host();
     for error in [

@@ -275,5 +275,6 @@ fn unknown(command: &str) -> ApiError {
         message: "the window does not know the command".into(),
         expected: "a command that was added to the main thread".into(),
         fix: "make the manifest of the plugin and the window agree".into(),
+        source: None,
     }
 }

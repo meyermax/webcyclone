@@ -101,6 +101,7 @@ fn failed(path: &str, reason: &str, code: Option<i32>) -> ApiError {
         expected: "Prettier of the project formats the file".into(),
         fix: "correct the file or the configuration of Prettier; `lsp.node` names the program node"
             .into(),
+        source: None,
     }
 }
 

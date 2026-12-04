@@ -6,7 +6,7 @@ use webcyclone_core::{
     api::{
         Plugin,
         manifest::Manifest,
-        tool_windows::{ContentKind, Location, ToolWindow},
+        tool_windows::{ContentKind, Dock, ToolWindow},
     },
 };
 use webcyclone_ui::{commands::context_keys, key_contexts};
@@ -133,7 +133,7 @@ fn ui1_a_window_of_a_plugin_with_a_long_id_has_its_own_context(cx: &mut TestAppC
     let window = ToolWindow {
         id: id.into(),
         toggle_command: "acme.some-tool.toggle".into(),
-        ..tool_window(TEXT, Location::Bottom, ContentKind::Text)
+        ..tool_window(TEXT, Dock::Bottom, ContentKind::Text)
     };
     let plugin = sample::plugin(shell.sample.clone(), vec![window.into()]);
     let manifest = Manifest {

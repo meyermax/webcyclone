@@ -17,9 +17,9 @@ use webcyclone_plugin_api::{
     icons::Icon,
     manifest::Contribution,
     notifications::Notification,
-    pick_lists::{PickItem, PickLabel},
+    pick_lists::PickItem,
     search::CommandTarget,
-    texts::Message,
+    texts::{Label, Message},
 };
 
 use crate::{
@@ -179,7 +179,7 @@ impl Git {
     /// The items on top of the list of the branches while an operation waits: Continue, Abort, and the files
     /// with conflicts, which open in the editor.
     pub(crate) async fn conflict_items(&self) -> Vec<PickItem> {
-        let item = |label: PickLabel, command: &str, arguments: Vec<Argument>| PickItem {
+        let item = |label: Label, command: &str, arguments: Vec<Argument>| PickItem {
             label,
             detail: None,
             icon: None,
@@ -192,12 +192,12 @@ impl Git {
         };
         let mut items = vec![
             item(
-                PickLabel::Message(Message::new("branches.continue")),
+                Label::Message(Message::new("branches.continue")),
                 CONTINUE,
                 Vec::new(),
             ),
             item(
-                PickLabel::Message(Message::new("branches.abort")),
+                Label::Message(Message::new("branches.abort")),
                 ABORT,
                 Vec::new(),
             ),
@@ -215,7 +215,7 @@ impl Git {
                 group_key: Some("branches.conflicts".into()),
                 pinned: false,
                 ..item(
-                    PickLabel::Data(in_project.clone()),
+                    Label::Data(in_project.clone()),
                     OPEN_FILE,
                     vec![Argument::new("path", in_project)],
                 )

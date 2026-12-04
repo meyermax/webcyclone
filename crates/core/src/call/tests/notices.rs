@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     api::{
-        documents::{Document, DocumentChange, Indentation},
+        documents::{ActiveEditor, Document, DocumentChange, Indentation},
         languages::CompletionList,
         listeners::{DocumentListener, ProjectListener},
         project::{ChangeKind, FileChange},
@@ -43,6 +43,7 @@ impl Plugged {
             language_provider("a.language").into(),
             DocumentListener {
                 languages: vec!["typescript".into()],
+                selections: false,
             }
             .into(),
             ProjectListener { file_changes: true }.into(),
@@ -155,20 +156,20 @@ fn pl6_the_events_of_documents_reach_the_plugins_that_listen_to_the_language() {
             vec![
                 DocumentListener {
                     languages: Vec::new(),
+                    selections: false,
                 }
                 .into(),
                 // One event is told once.
                 DocumentListener {
                     languages: vec!["typescript".into()],
+                    selections: false,
                 }
                 .into(),
             ],
         )
     };
     let registry = plugged.calls.registry();
-    registry
-        .register(everything, TrustLevel::ThirdParty)
-        .unwrap();
+    registry.register(everything, TrustLevel::BuiltIn).unwrap();
 
     let opened = DocumentEvent::Opened(document(1));
     plugged.calls.document_event("typescript", opened);
@@ -212,7 +213,7 @@ fn pl6_the_events_of_the_project_reach_the_plugins_that_listen() {
     plugged
         .calls
         .registry()
-        .register(no_files, TrustLevel::ThirdParty)
+        .register(no_files, TrustLevel::BuiltIn)
         .unwrap();
 
     plugged.files(&["a.ts", "b.ts"]);
@@ -230,6 +231,59 @@ fn pl6_the_events_of_the_project_reach_the_plugins_that_listen() {
             "trusted true"
         ]
     );
+}
+
+/// PL-6: only a listener that asked hears where the user is, and moves that wait are joined: the last one
+/// stays (`document-event.selection-changed`).
+#[test]
+fn pl6_a_listener_that_asked_hears_where_the_user_is() {
+    let plugged = Plugged::new(|_| ready(Ok(())));
+    let gate = Wait::new();
+    let listener = Plugin {
+        handlers: handlers({
+            let log = plugged.log.clone();
+            let gate = gate.clone();
+            move |call| {
+                log.lock().unwrap().push(format!("b: {call}"));
+                gate.clone().wait()
+            }
+        }),
+        ..plugin(
+            "b",
+            vec![
+                DocumentListener {
+                    languages: Vec::new(),
+                    selections: true,
+                }
+                .into(),
+            ],
+        )
+    };
+    let registry = plugged.calls.registry();
+    registry.register(listener, TrustLevel::BuiltIn).unwrap();
+    let at = |line| {
+        DocumentEvent::SelectionChanged(ActiveEditor {
+            path: "a.ts".into(),
+            version: 1,
+            selection: Range::at(Position::new(line, 0)),
+            caret: Position::new(line, 0),
+        })
+    };
+    for line in 1..=3 {
+        plugged.calls.document_event("typescript", at(line));
+    }
+    // `a` listens to TypeScript but did not ask; `b` hears the first move and is busy with it.
+    assert_eq!(plugged.take(), ["b: selection a.ts 1:0"]);
+    gate.let_one_go();
+    assert_eq!(plugged.take(), ["b: selection a.ts 3:0"], "the last one");
+    gate.let_one_go();
+    assert_eq!(plugged.take(), [""; 0]);
+    // The other events reach both, as before.
+    plugged
+        .calls
+        .document_event("typescript", DocumentEvent::Saved(document(1)));
+    let heard = plugged.take();
+    assert_eq!(heard, ["saved a.ts 1", "b: saved a.ts 1"]);
 }
 
 /// AR-4: typing is faster than the plugin, and the plugin gets everything.
@@ -401,6 +455,7 @@ fn rel1_a_plugin_whose_handler_did_not_return_is_told_what_it_lost() {
             vec![
                 DocumentListener {
                     languages: Vec::new(),
+                    selections: false,
                 }
                 .into(),
             ],
@@ -517,6 +572,7 @@ fn nav4_an_event_does_not_overtake_the_beginning_of_a_request() {
             vec![
                 DocumentListener {
                     languages: Vec::new(),
+                    selections: false,
                 }
                 .into(),
                 language_provider("a.language").into(),
@@ -574,6 +630,7 @@ fn rel1_a_request_that_does_not_return_does_not_hold_the_events() {
             vec![
                 DocumentListener {
                     languages: Vec::new(),
+                    selections: false,
                 }
                 .into(),
                 language_provider("a.language").into(),

@@ -136,6 +136,10 @@ mod tests {
                     locale: "en".into(),
                     toml: "title = \"Title\"".into(),
                 }],
+                implementation: None,
+                main: None,
+                activation: Vec::new(),
+                permissions: None,
             },
             handlers: Handlers::default(),
         }

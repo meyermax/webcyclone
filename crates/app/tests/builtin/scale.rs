@@ -23,6 +23,7 @@ use webcyclone_core::{
         errors::ApiError,
         project::Project as _,
         settings::Settings,
+        texts::Label,
         tool_windows::{ToolWindows, TreeNode},
         values::Value,
     },
@@ -202,9 +203,10 @@ fn report(what: &str, mut times: Vec<Duration>) -> Duration {
 
 /// What the answer takes in memory: the list and the texts.
 fn size(nodes: &[TreeNode]) -> usize {
-    let texts = nodes
-        .iter()
-        .map(|node| node.id.capacity() + node.label.capacity());
+    let texts = nodes.iter().map(|node| match &node.label {
+        Label::Data(label) => node.id.capacity() + label.capacity(),
+        Label::Message(_) => node.id.capacity(),
+    });
     size_of_val(nodes) + texts.sum::<usize>()
 }
 

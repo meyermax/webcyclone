@@ -29,7 +29,7 @@ use crate::{
     project_paths::ProjectPaths,
     registry::Registry,
     runtime::Runtime,
-    services::CoreServices,
+    services::{CoreServices, NotConnected},
     system::SystemService,
     terminals::TerminalService,
     trust::ProjectTrust,
@@ -139,6 +139,12 @@ impl TestHost {
             dialogs: Arc::new(self.pick_lists.clone()),
             terminals: Arc::new(self.terminals.clone()),
             system: Arc::new(self.system()),
+            // The services of stage 4 come with the steps that make them (docs/decisions/0070).
+            storage: Arc::new(NotConnected),
+            clipboard: Arc::new(NotConnected),
+            secrets: Arc::new(NotConnected),
+            leaving: Arc::new(NotConnected),
+            decorations: Arc::new(NotConnected),
         }
     }
 
@@ -205,6 +211,10 @@ impl TestHost {
                         locale: "en".into(),
                         toml: "title = \"Title\"".into(),
                     }],
+                    implementation: None,
+                    main: None,
+                    activation: Vec::new(),
+                    permissions: None,
                 },
                 handlers: Handlers {
                     command_handler: Some(Arc::new(CoreCommands {

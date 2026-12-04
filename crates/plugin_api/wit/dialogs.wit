@@ -1,11 +1,13 @@
-/// Extension point "text prompts": a field where the user types one line, such as the name of a new
-/// branch. The answer goes to a command: the user takes longer than any call may wait.
+/// Extension points "text prompts" and "confirmations": a field where the user types one line, such as the
+/// name of a new branch, and a question whether to do something that cannot be undone, such as deleting a
+/// stash. The answer goes to a command: the user takes longer than any call may wait.
 ///
-/// Built-in plugins only in 0.3; whether third-party plugins get it is decided by the plan of stage 4.
+/// Open to third-party plugins since 0.4: the core writes the name of the plugin that asks in the dialog, so
+/// that a plugin does not pass for the application.
 interface dialogs {
   use commands.{argument};
   use errors.{api-error};
-  use texts.{message};
+  use texts.{message, message-argument};
 
   record text-prompt {
     id: string,
@@ -23,4 +25,23 @@ interface dialogs {
   /// `arguments` together with `text`, such as the branch the new one starts from. Whatever was shown before
   /// closes.
   ask-text: func(prompt: string, initial: string, error: option<message>, arguments: list<argument>) -> result<_, api-error>;
+
+  /// A question whether to do something. Added in 0.4.
+  record confirmation {
+    id: string,
+    /// Key of the title in the string resources.
+    title-key: string,
+    /// Key of the question; `%{name}` in it is replaced with the `texts` of `confirm`, such as the name of
+    /// the stash.
+    text-key: string,
+    /// Key of the title of the button that does it, such as "Delete". The button is drawn as dangerous;
+    /// Return and Escape press Cancel.
+    confirm-key: string,
+    /// A command of the plugin (`dialogs.invalid-confirmation`): run with the `arguments` of `confirm` when
+    /// the user presses the button. Cancel runs nothing.
+    command: string,
+  }
+
+  /// Shows the question and returns at once. Whatever was shown before closes. Added in 0.4.
+  confirm: func(confirmation: string, texts: list<message-argument>, arguments: list<argument>) -> result<_, api-error>;
 }

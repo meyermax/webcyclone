@@ -44,6 +44,7 @@ fn problem(path: &str, code: &str, message: &str, fix: &str) -> ApiError {
         message: message.into(),
         expected: "a file that the last commit has".into(),
         fix: fix.into(),
+        source: None,
     }
 }
 

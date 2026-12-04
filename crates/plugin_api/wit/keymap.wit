@@ -33,7 +33,7 @@ interface keymap {
     /// - `editor-language`: the language of the document in the editor tab, see `documents`:
     ///   `editor-language == typescript`;
     /// - `tool-window`: a tool window, the value is its id: `tool-window == project-tree.project`;
-    /// - `tool-window-content`: what is in the tool window: `tree`, `list`, `text` or `native`;
+    /// - `tool-window-content`: what is in the tool window: `tree`, `list`, `text`, `native`, `table` or `form`;
     /// - `view`: a tab of a native view, the value is the id of the `editor-view`: `view == git.diff`.
     ///
     /// A tool window that a built-in plugin draws may name one more, which holds while it has the focus

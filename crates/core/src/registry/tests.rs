@@ -12,10 +12,12 @@ use crate::{
         Handlers,
         background::BackgroundTask,
         commands::{Command, Parameter},
-        dialogs::TextPrompt,
+        decorations::DecorationSource,
+        dialogs::{Confirmation, TextPrompt},
         downloads::Download,
         keymap::KeyBinding,
-        languages::{Feature, LanguageProvider},
+        language_servers::LanguageServer,
+        languages::{Feature, Language, LanguageProvider},
         listeners::{DocumentListener, ProjectListener},
         manifest::StringResource,
         menus::{Menu, MenuItem},
@@ -34,15 +36,17 @@ use crate::{
         vcs::VcsProvider,
     },
     call::Calls,
+    point::contribution_trust,
     testing::{
-        Gate, ManualRuntime, background_task, command, download, editor_view, eventually, handlers,
-        language_provider, menu_item, notification, pick_list, plugin, process, search_source,
-        setting, status_item, terminal_provider, text_command, text_prompt, theme, tool_window,
-        vcs_provider,
+        Gate, ManualRuntime, background_task, command, confirmation, decoration_source, download,
+        editor_view, eventually, handlers, language, language_provider, language_server, menu_item,
+        notification, pick_list, plugin, process, search_source, setting, status_item,
+        terminal_provider, text_command, text_prompt, theme, tool_window, vcs_provider,
     },
 };
 
 mod stage3;
+mod stage4;
 
 fn key_binding(command: &str) -> KeyBinding {
     KeyBinding {
@@ -86,6 +90,7 @@ fn shared(id: &str) -> Vec<Contribution> {
         menu_item(&format!("{id}.command"), Menu::Editor).into(),
         DocumentListener {
             languages: vec!["typescript".into()],
+            selections: false,
         }
         .into(),
         ProjectListener { file_changes: true }.into(),
@@ -99,6 +104,11 @@ fn shared(id: &str) -> Vec<Contribution> {
         editor_view(&format!("{id}.view")).into(),
         pick_list(&format!("{id}.list")).into(),
         text_prompt(&format!("{id}.prompt"), &format!("{id}.command")).into(),
+        confirmation(&format!("{id}.confirm"), &format!("{id}.command")).into(),
+        // The name of a language is not in the namespace of the plugin, and no two plugins share it.
+        language(&format!("{}-language", id.replace('.', "-"))).into(),
+        language_server(&format!("{id}.server")).into(),
+        decoration_source(&format!("{id}.decorations")).into(),
     ]
 }
 
@@ -109,7 +119,8 @@ const SHARED: usize = POINTS - 2;
 fn everything_open(id: &str) -> Vec<Contribution> {
     let mut contributions = everything(id);
     contributions.retain(|contribution| {
-        ExtensionPoint::of(contribution).required_trust() == TrustLevel::ThirdParty
+        let point = ExtensionPoint::of(contribution).required_trust();
+        point.max(contribution_trust(contribution)) == TrustLevel::ThirdParty
     });
     contributions
 }
@@ -118,10 +129,15 @@ fn register(registry: &Registry, plugin: Plugin) -> Result<PluginId, ApiError> {
     registry.register(plugin, TrustLevel::BuiltIn)
 }
 
-/// With the command that the tool window or the text prompt names.
+/// With the command that the tool window, the text prompt or the confirmation names.
 fn with_command(contribution: Contribution) -> Vec<Contribution> {
     match contribution {
-        Contribution::ToolWindow(_) => vec![command("a.command").into(), contribution],
+        Contribution::ToolWindow(ref window) => {
+            vec![command(&window.toggle_command).into(), contribution]
+        }
+        Contribution::Confirmation(ref confirmation) => {
+            vec![command(&confirmation.command).into(), contribution]
+        }
         Contribution::TextPrompt(ref prompt) => {
             vec![
                 text_command(&prompt.command, &[("text", true)]).into(),
@@ -156,7 +172,11 @@ fn contribution_count(registry: &Registry) -> usize {
         + registry.all::<VcsProvider>().len()
         + registry.all::<PickList>().len()
         + registry.all::<TextPrompt>().len()
-        + registry.all::<TerminalProvider>().len();
+        + registry.all::<TerminalProvider>().len()
+        + registry.all::<Confirmation>().len()
+        + registry.all::<Language>().len()
+        + registry.all::<LanguageServer>().len()
+        + registry.all::<DecorationSource>().len();
     assert_eq!(in_tables, lock(&registry.state).contributions.len());
     in_tables
 }
@@ -183,6 +203,9 @@ fn has_text(contribution: &Contribution) -> bool {
             | Contribution::Notification(_)
             | Contribution::PickList(_)
             | Contribution::TextPrompt(_)
+            | Contribution::Confirmation(_)
+            | Contribution::Language(_)
+            | Contribution::LanguageServer(_)
     )
 }
 
@@ -304,12 +327,18 @@ fn ag6_an_id_in_a_point_can_be_taken_once() {
 
     for contribution in everything("a") {
         let has_id = has_id(&contribution);
+        let contribution_is_language = matches!(contribution, Contribution::Language(_));
         let result = registry.contribute("a", contribution);
         if !has_id {
             result.unwrap();
         } else {
             let error = result.unwrap_err();
-            assert_eq!(error.code, "contribution.duplicate");
+            let code = match contribution_is_language {
+                // Its name, its extensions and the names of its files are its own (docs/decisions/0070).
+                true => "languages.taken",
+                false => "contribution.duplicate",
+            };
+            assert_eq!(error.code, code);
             assert_complete(&error);
         }
     }
@@ -330,11 +359,19 @@ fn ag6_an_id_in_a_point_can_be_taken_once() {
 /// `ui` and `ui.window` would share the ids that start with `ui.window.`.
 #[test]
 fn ag6_the_id_of_a_plugin_does_not_continue_the_id_of_another_one() {
-    for (first, second) in [("ui", "ui.window"), ("ui.window", "ui"), ("a.b", "a.b.c.d")] {
+    let built_in = [TrustLevel::BuiltIn].as_slice();
+    let both = [TrustLevel::ThirdParty, TrustLevel::BuiltIn].as_slice();
+    // A third-party plugin has two segments and not `ui` first: `plugin.short-id`, `plugin.reserved-id`.
+    for (first, second, trusts) in [
+        ("ui", "ui.window", built_in),
+        ("ui.window", "ui", built_in),
+        ("acme", "acme.window", both),
+        ("a.b", "a.b.c.d", both),
+    ] {
         let registry = Registry::new();
         register(&registry, plugin(first, Vec::new())).unwrap();
         let mut changes = registry.subscribe();
-        for trust in [TrustLevel::ThirdParty, TrustLevel::BuiltIn] {
+        for &trust in trusts {
             let error = registry
                 .register(full_plugin(second, everything(second)), trust)
                 .unwrap_err();
@@ -428,14 +465,16 @@ fn ag6_a_contribution_without_its_handler_is_refused() {
         Contribution::VcsProvider(_) => Some("vcs-handler"),
         Contribution::PickList(_) => Some("pick-list-handler"),
         Contribution::TerminalProvider(_) => Some("terminal-handler"),
-        // Not of its own: the one of its command.
-        Contribution::TextPrompt(_) => Some("command-handler"),
+        // Not of their own: the one of their command.
+        Contribution::TextPrompt(_) | Contribution::Confirmation(_) => Some("command-handler"),
         _ => None,
     };
     for contribution in everything("a") {
         let expected = handler(&contribution);
         let contributions = match contribution {
-            Contribution::TextPrompt(_) => with_command(contribution),
+            Contribution::TextPrompt(_) | Contribution::Confirmation(_) => {
+                with_command(contribution)
+            }
             contribution => vec![contribution],
         };
         let registered = register(&Registry::new(), plugin("a", contributions));
@@ -465,10 +504,12 @@ fn ag6_a_language_provider_says_which_languages_and_characters() {
         register(&Registry::new(), plugin)
     };
     provider(|provider| provider.completion_triggers = vec!["й".into(), "\"".into()]).unwrap();
+    // Without languages: for all of them (PL-8, 0.4).
+    provider(|provider| provider.languages.clear()).unwrap();
     for (code, change) in [
         (
-            "languages.invalid-provider",
-            (|provider| provider.languages.clear()) as fn(&mut LanguageProvider),
+            "languages.unknown",
+            (|provider| provider.languages = vec!["cobol".into()]) as fn(&mut LanguageProvider),
         ),
         ("languages.unknown", |provider| {
             provider.languages = vec!["typescript".into(), "TypeScript".into()];
@@ -488,6 +529,7 @@ fn ag6_a_language_provider_says_which_languages_and_characters() {
 
     let listener = DocumentListener {
         languages: vec!["cobol".into()],
+        selections: false,
     };
     let error = register(&Registry::new(), full_plugin("a", vec![listener.into()])).unwrap_err();
     assert_eq!(error.code, "languages.unknown");
@@ -689,7 +731,7 @@ fn pl5_a_menu_item_names_a_command_and_a_menu() {
         menu_item("b.command", Menu::Editor).into(),
     ];
     let plugin = plugin("a", items);
-    registry.register(plugin, TrustLevel::ThirdParty).unwrap();
+    registry.register(plugin, TrustLevel::BuiltIn).unwrap();
     for item in [
         menu_item("Open", Menu::Editor),
         menu_item("b.command", Menu::ToolWindow("Window".into())),
@@ -775,44 +817,43 @@ fn ar5_a_point_can_require_a_trust_level() {
         _ => TrustLevel::ThirdParty,
     });
     let window = || {
-        let window = tool_window("a.window", ContentKind::Tree);
-        vec![command("a.command").into(), window.into()]
+        let window = tool_window("acme.a.window", ContentKind::Tree);
+        vec![command("acme.a.command").into(), window.into()]
     };
 
     let error = registry
-        .register(full_plugin("a", window()), TrustLevel::ThirdParty)
+        .register(full_plugin("acme.a", window()), TrustLevel::ThirdParty)
         .unwrap_err();
     assert_eq!(error.code, "contribution.trust");
-    assert_eq!(error.place, "plugin a, tool window a.window");
+    assert_eq!(error.place, "plugin acme.a, tool window acme.a.window");
     assert_eq!(error.expected, "a built-in plugin");
     assert_complete(&error);
 
-    let other = vec![command("a.command").into()];
+    let other = vec![command("acme.a.command").into()];
     registry
-        .register(full_plugin("a", other), TrustLevel::ThirdParty)
+        .register(full_plugin("acme.a", other), TrustLevel::ThirdParty)
         .unwrap();
     let error = registry
-        .contribute("a", tool_window("a.window", ContentKind::Tree))
+        .contribute("acme.a", tool_window("acme.a.window", ContentKind::Tree))
         .unwrap_err();
     assert_eq!(error.code, "contribution.trust");
 
-    registry.unregister("a").unwrap();
+    registry.unregister("acme.a").unwrap();
     registry
-        .register(full_plugin("a", window()), TrustLevel::BuiltIn)
+        .register(full_plugin("acme.a", window()), TrustLevel::BuiltIn)
         .unwrap();
 }
 
+/// AR-5, SEC-1: what is open to third-party plugins in 0.4 (docs/decisions/0069, 0070): each open point takes a
+/// third-party plugin, each closed one refuses it. A language provider is open with quick fixes only
+/// (`pl8_a_third_party_language_provider_gives_quick_fixes_only`).
 #[test]
 fn ar5_the_points_that_are_not_in_the_specification_are_for_built_in_plugins_only() {
     let closed = [
-        ExtensionPoint::LanguageProviders,
         ExtensionPoint::BackgroundTasks,
-        ExtensionPoint::Processes,
         ExtensionPoint::Downloads,
         ExtensionPoint::EditorViews,
         ExtensionPoint::VcsProviders,
-        ExtensionPoint::PickLists,
-        ExtensionPoint::TextPrompts,
         ExtensionPoint::TerminalProviders,
     ];
     for point in ExtensionPoint::ALL {
@@ -824,25 +865,56 @@ fn ar5_the_points_that_are_not_in_the_specification_are_for_built_in_plugins_onl
     }
 
     let registry = Registry::new();
-    for contribution in everything("a") {
+    let mut refused = Vec::new();
+    for contribution in everything("acme.a") {
         let point = ExtensionPoint::of(&contribution);
-        let plugin = full_plugin("a", with_command(contribution));
-        let registered = registry.register(plugin, TrustLevel::ThirdParty);
-        if !closed.contains(&point) {
-            registered.unwrap_or_else(|error| panic!("{point}: {error}"));
-            registry.unregister("a").unwrap();
-            continue;
+        let plugin = full_plugin("acme.a", with_command(contribution));
+        match registry.register(plugin, TrustLevel::ThirdParty) {
+            Ok(_) => registry.unregister("acme.a").unwrap(),
+            Err(error) => {
+                assert_eq!(error.code, "contribution.trust", "{point}: {error}");
+                assert_eq!(error.expected, "a built-in plugin");
+                let what = match point {
+                    // The one of `everything` has completion and the rest.
+                    ExtensionPoint::LanguageProviders => {
+                        "a language provider with features other than code-actions".to_owned()
+                    }
+                    point => format!("to the point \"{point}\""),
+                };
+                assert!(error.message.contains(&what), "{error}");
+                assert_complete(&error);
+                refused.push(point);
+            }
         }
-        let error = registered.unwrap_err();
-        assert_eq!(error.code, "contribution.trust", "{point}");
-        assert_eq!(error.expected, "a built-in plugin");
-        assert!(error.message.contains(&point.to_string()), "{error}");
-        assert_complete(&error);
     }
-    let open = full_plugin("a", everything_open("a"));
+    let mut expected = closed.to_vec();
+    expected.push(ExtensionPoint::LanguageProviders);
+    expected.sort();
+    refused.sort();
+    assert_eq!(
+        refused, expected,
+        "the points that refuse a third-party plugin"
+    );
+
+    let open = full_plugin("acme.a", everything_open("acme.a"));
     registry.register(open, TrustLevel::ThirdParty).unwrap();
-    let error = registry.contribute("a", process("a.process")).unwrap_err();
-    assert_eq!(error.code, "contribution.trust");
+    let points: BTreeSet<_> = registry
+        .contributions("acme.a")
+        .into_iter()
+        .map(|(_, point)| point)
+        .collect();
+    assert_eq!(points.len(), POINTS - expected.len());
+    for contribution in [
+        Contribution::from(process("acme.a.other-process")),
+        background_task("acme.a.task", false).into(),
+    ] {
+        let error = registry.contribute("acme.a", contribution.clone());
+        let point = ExtensionPoint::of(&contribution);
+        match closed.contains(&point) {
+            true => assert_eq!(error.unwrap_err().code, "contribution.trust"),
+            false => assert!(error.is_ok(), "{point}: {error:?}"),
+        }
+    }
 }
 
 #[test]
@@ -852,20 +924,33 @@ fn pl4_a_plugin_for_another_api_version_is_rejected() {
         plugin.manifest.api_version = api_version.into();
         register(&Registry::new(), plugin)
     };
-    with_api_version("0.3.0").unwrap();
-    // A plugin for 0.2 is not registered by the core of 0.3, as one for 0.1 was not by 0.2
-    // (docs/decisions/0051).
+    with_api_version("0.4.0").unwrap();
+    // A plugin for 0.3 is not registered by the core of 0.4, as one for 0.2 was not by 0.3
+    // (docs/decisions/0070): before 1.0 a minor version breaks, the rule of Cargo's `^`.
     for version in [
-        "0.0.1", "0.1.0", "0.2.0", "0.2.9", "0.3.1", "0.4.0", "1.0.0",
+        "0.0.1", "0.1.0", "0.2.0", "0.3.0", "0.3.9", "0.4.1", "0.5.0", "1.0.0",
     ] {
         let error = with_api_version(version).unwrap_err();
         assert_eq!(error.code, "plugin.incompatible-api");
         assert_eq!(error.place, "plugin a, api-version");
         assert_eq!(
             error.expected,
-            "a version that the API 0.3.0 is compatible with"
+            format!("a version that the API 0.4.0 is compatible with: `^{version}` holds for it")
         );
         assert_complete(&error);
+        // Older: migrate the plugin, as the changelog says; newer: update the application.
+        let older = version < "0.4.0";
+        assert_eq!(error.fix.contains("changelog"), older, "{version}: {error}");
+        assert_eq!(
+            error.message.contains("breaks it"),
+            older,
+            "{version}: {error}"
+        );
+        assert_eq!(
+            error.fix == "update the application",
+            !older,
+            "{version}: {error}"
+        );
     }
     for version in ["", "0.1", "^0.1.0", "latest"] {
         let error = with_api_version(version).unwrap_err();

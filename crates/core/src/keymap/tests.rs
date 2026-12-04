@@ -30,7 +30,7 @@ pub(super) fn registry() -> Registry {
 pub(super) fn register(registry: &Registry, id: &str, contributions: Vec<Contribution>) {
     let mut plugin = testing::plugin(id, contributions);
     plugin.handlers = testing::handlers(|_| std::future::ready(Ok(())));
-    registry.register(plugin, TrustLevel::ThirdParty).unwrap();
+    registry.register(plugin, TrustLevel::BuiltIn).unwrap();
 }
 
 pub(super) fn command(id: &str, condition: Option<&str>) -> Contribution {

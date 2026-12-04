@@ -5,13 +5,15 @@ use std::{error::Error, fmt};
 use crate::{
     background::BackgroundTask,
     commands::{Argument, Command},
-    dialogs::TextPrompt,
+    decorations::DecorationSource,
+    dialogs::{Confirmation, TextPrompt},
     downloads::Download,
-    errors::ApiError,
+    errors::{ApiError, SourcePlace},
     keymap::KeyBinding,
-    languages::{Feature, LanguageProvider, Location, Target},
+    language_servers::LanguageServer,
+    languages::{Feature, Language, LanguageProvider, Location, Target},
     listeners::{DocumentListener, ProjectListener},
-    manifest::Contribution,
+    manifest::{Contribution, FilePermissions, Permissions},
     menus::MenuItem,
     native_views::EditorView,
     notifications::Notification,
@@ -22,12 +24,40 @@ use crate::{
     status_bar::StatusItem,
     terminals::TerminalProvider,
     text::{Position, Range, TextEdit},
-    texts::{Message, MessageArgument},
+    texts::{Label, Message, MessageArgument},
     themes::{Color, Theme},
     tool_windows::{ListItem, ToolWindow, TreeNode},
     values::{Value, ValueKind},
     vcs::VcsProvider,
 };
+
+impl ApiError {
+    /// An error without a place in the files of a plugin.
+    pub fn new(
+        code: impl Into<String>,
+        place: impl Into<String>,
+        message: impl Into<String>,
+        expected: impl Into<String>,
+        fix: impl Into<String>,
+    ) -> Self {
+        Self {
+            code: code.into(),
+            place: place.into(),
+            message: message.into(),
+            expected: expected.into(),
+            fix: fix.into(),
+            source: None,
+        }
+    }
+
+    /// The same error at a place in the files of a plugin.
+    pub fn at(self, source: SourcePlace) -> Self {
+        Self {
+            source: Some(source),
+            ..self
+        }
+    }
+}
 
 impl fmt::Display for ApiError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -37,11 +67,30 @@ impl fmt::Display for ApiError {
             message,
             expected,
             fix,
+            source,
         } = self;
-        write!(
-            f,
-            "{code}: {place}: {message}; expected: {expected}; fix: {fix}"
-        )
+        write!(f, "{code}: {place}: ")?;
+        if let Some(source) = source {
+            write!(f, "{source}: ")?;
+        }
+        write!(f, "{message}; expected: {expected}; fix: {fix}")
+    }
+}
+
+impl SourcePlace {
+    pub fn new(path: impl Into<String>, position: Position) -> Self {
+        Self {
+            path: path.into(),
+            position,
+        }
+    }
+}
+
+impl fmt::Display for SourcePlace {
+    /// As a person counts: `src/main.ts:12:5`, the line and the column from one.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Position { line, character } = self.position;
+        write!(f, "{}:{}:{}", self.path, line + 1, character + 1)
     }
 }
 
@@ -221,9 +270,29 @@ impl Message {
     }
 }
 
+impl From<&str> for Label {
+    /// Data.
+    fn from(data: &str) -> Self {
+        Self::Data(data.into())
+    }
+}
+
+impl From<String> for Label {
+    /// Data.
+    fn from(data: String) -> Self {
+        Self::Data(data)
+    }
+}
+
+impl From<Message> for Label {
+    fn from(message: Message) -> Self {
+        Self::Message(message)
+    }
+}
+
 impl TreeNode {
-    /// A node without children and with nothing but a label.
-    pub fn new(id: impl Into<String>, label: impl Into<String>) -> Self {
+    /// A node without children and with nothing but a label: data or a text of the resources.
+    pub fn new(id: impl Into<String>, label: impl Into<Label>) -> Self {
         Self {
             id: id.into(),
             label: label.into(),
@@ -234,19 +303,21 @@ impl TreeNode {
             expanded: false,
             busy: false,
             path: None,
+            check: None,
         }
     }
 }
 
 impl ListItem {
-    /// An item with nothing but a label.
-    pub fn new(id: impl Into<String>, label: impl Into<String>) -> Self {
+    /// An item with nothing but a label: data or a text of the resources.
+    pub fn new(id: impl Into<String>, label: impl Into<Label>) -> Self {
         Self {
             id: id.into(),
             label: label.into(),
             matches: Vec::new(),
             detail: None,
             icon: None,
+            check: None,
         }
     }
 }
@@ -287,6 +358,23 @@ impl EnvironmentVariable {
     }
 }
 
+impl Default for Permissions {
+    /// Nothing.
+    fn default() -> Self {
+        Self {
+            files: FilePermissions {
+                read: Vec::new(),
+                write: Vec::new(),
+            },
+            network: Vec::new(),
+            processes: Vec::new(),
+            clipboard: Vec::new(),
+            secrets: false,
+            commands: Vec::new(),
+        }
+    }
+}
+
 /// `Contribution::Command(command)` is `command.into()`, and so on.
 macro_rules! contributions {
     ($($contribution:ident),* $(,)?) => {
@@ -321,6 +409,10 @@ contributions!(
     PickList,
     TextPrompt,
     TerminalProvider,
+    Confirmation,
+    Language,
+    LanguageServer,
+    DecorationSource,
 );
 
 #[cfg(test)]
@@ -329,17 +421,45 @@ mod tests {
 
     #[test]
     fn ag6_an_error_says_its_code_place_expectation_and_fix() {
-        let error = ApiError {
-            code: "area.reason".into(),
-            place: "plugin a".into(),
-            message: "it broke".into(),
-            expected: "a whole one".into(),
-            fix: "glue it".into(),
-        };
+        let error = ApiError::new(
+            "area.reason",
+            "plugin a",
+            "it broke",
+            "a whole one",
+            "glue it",
+        );
         assert_eq!(
             error.to_string(),
             "area.reason: plugin a: it broke; expected: a whole one; fix: glue it"
         );
+    }
+
+    /// AG-6: the place in the source of a plugin is a structure, which a person reads counted from one.
+    #[test]
+    fn ag6_an_error_in_the_source_of_a_plugin_says_where_as_a_person_counts() {
+        let place = SourcePlace::new("src/main.ts", Position::new(11, 53));
+        let error = ApiError::new(
+            "plugin.exception",
+            "plugin acme.hello",
+            "boom",
+            "no exception",
+            "fix it",
+        )
+        .at(place.clone());
+        assert_eq!(error.source, Some(place));
+        assert_eq!(
+            error.to_string(),
+            "plugin.exception: plugin acme.hello: src/main.ts:12:54: boom; expected: no exception; fix: fix it"
+        );
+    }
+
+    /// PL-9, QA-4: a node says data or a text of the resources; plain strings are data.
+    #[test]
+    fn pl9_a_label_is_data_unless_it_is_a_message() {
+        assert_eq!(TreeNode::new("a", "a.ts").label, Label::Data("a.ts".into()));
+        let note = ListItem::new("empty", Message::new("tree.empty"));
+        assert_eq!(note.label, Label::Message(Message::new("tree.empty")));
+        assert_eq!((note.check, TreeNode::new("a", "a").check), (None, None));
     }
 
     #[test]

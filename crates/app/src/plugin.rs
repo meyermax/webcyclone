@@ -93,6 +93,10 @@ pub(crate) fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
             locale: "en".into(),
             toml: include_str!("../locales/en.toml").into(),
         }],
+        implementation: None,
+        main: None,
+        activation: Vec::new(),
+        permissions: None,
     };
     let handlers = Handlers {
         command_handler: Some(Arc::new(AppCommands(main_thread))),

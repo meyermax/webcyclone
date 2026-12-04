@@ -3,12 +3,12 @@
 //!
 //! The plugin API of WebCyclone: the only description of the contract between the core and a
 //! plugin (AR-2). Rust types and traits are generated from these files
-//! (`docs/decisions/0007`); since stage 4 the bindings of the WASM host and the TypeScript types of
-//! the SDK come from the same files.
+//! (`docs/decisions/0007`); so are the bindings of the WASM host and the TypeScript types of the SDK.
 //!
-//! One API, two trust levels: built-in plugins call it inside the process, third-party plugins are
-//! WASM components (stage 4). What a plugin adds is described with data in its manifest
-//! (`manifest.contribution`); the core calls the handlers below and draws everything itself (AR-5).
+//! One API, two trust levels: built-in plugins call it inside the process, third-party plugins run in
+//! WASM, each in an instance of the engine module of the core. What a plugin adds is described with data
+//! in its manifest (`manifest.contribution`); the core calls the handlers below and draws everything itself
+//! (AR-5).
 //!
 //! Rules that hold for the whole API:
 //!
@@ -16,7 +16,10 @@
 //!   digits and single dashes and starts with a letter: `themes`, `acme.hello`. The id of a
 //!   contribution is the plugin id, a dot and one or more segments: `acme.hello.greet`. So the id of
 //!   a plugin does not continue the id of another registered plugin, nor the other way round:
-//!   `acme` and `acme.hello` cannot be registered together, `acme.hello` and `acme.bye` can.
+//!   `acme` and `acme.hello` cannot be registered together, `acme.hello` and `acme.bye` can. The id of a
+//!   third-party plugin has two segments at least, the author and the name (`plugin.short-id`), and its
+//!   first one is not a name of the core or of a built-in plugin of the product (`plugin.reserved-id`):
+//!   `acme.git` is a third-party plugin, `git.extra` is not one.
 //! - Texts. What a user reads is a key of the plugin's string resources (`manifest.strings`), never
 //!   a literal. Names that come from data, such as file names in a tree, are passed as they are.
 //! - Positions have one unit: a line and UTF-16 code units, see `text`. Paths: see `documents`.
@@ -46,14 +49,29 @@
 //!   an `await`; the conditions are in the guide, `crates/plugin_api/GUIDE.md`.
 //! - After a plugin is removed none of its handlers is started: calls that have not begun end with an
 //!   error.
-//! - Permissions (PL-14) are checked where a call of a third-party plugin enters the host, before
-//!   it reaches a service. Stage 4 adds the check; the functions that need it are marked below.
+//! - One API, two trust levels. What is open to third-party plugins, the core says
+//!   (`ExtensionPoint::required_trust`, `contribution_trust`); the interfaces and contributions below say
+//!   "built-in plugins only" where they are not. A third-party plugin runs in WASM with limits of time, memory
+//!   and stack, and its answer is at most 16 MiB (`call.too-big`). Its code, its grammars and its servers
+//!   are described in its manifest, which the host reads from `plugin.toml` (see `manifest`).
+//! - Permissions (PL-14). A third-party plugin calls a function only with the permission that the rule of the
+//!   function names: to read files, to change them, the network, programs, the clipboard, its secrets,
+//!   commands of other plugins; or none. The rules are data of the core (`core::PERMISSION_RULES`, the
+//!   table is in the guide); a person confirms what the manifest asks for (PL-15). A contribution or a
+//!   number that a call names is the plugin's own. The check is where the call enters the host, before the
+//!   service; a call without the permission ends with `permissions.not-granted`, one that names what is not
+//!   its own with `permissions.foreign-contribution`. A built-in plugin is not checked.
+//! - Handlers. The world exports every handler. A built-in plugin gives the ones its contributions need
+//!   (`Handlers`); the registry refuses a contribution without its handler. A third-party plugin is an
+//!   instance of the engine module of the core, which exports them all, and its code has the methods it
+//!   needs: a call of one it does not have ends with `plugin.missing-handler`. So a new handler of a later
+//!   version does not break a plugin that does not use it.
 //!
 //! Versions follow semver (PL-4). Before 1.0 a minor version may break the contract; what changed and
 //! how to migrate is in `crates/plugin_api/CHANGELOG.md`.
 
 /// Version of the API (PL-4).
-pub const VERSION: &str = "0.3.0";
+pub const VERSION: &str = "0.4.0";
 
 /// Extension point "background tasks": work that takes longer than a command may and that nobody waits
 /// for, such as the conversation with a process. Built-in plugins only.
@@ -91,6 +109,22 @@ pub mod background_handler {
         /// its thread back at an `await` now and then. When the contribution is removed, the future is dropped
         /// at its next `await`.
         fn run(&self, task: String) -> crate::BoxFuture<'_, Result<(), super::errors::ApiError>>;
+    }
+}
+
+/// Text on the clipboard of the system. A third-party plugin needs the permission `clipboard` with `read` or
+/// `write` (PL-14).
+pub mod clipboard {
+    pub trait Clipboard: Send + Sync + 'static {
+        /// The text on the clipboard; absent when there is none, such as when it holds a picture.
+        fn read_text(
+            &self,
+        ) -> crate::BoxFuture<'_, Result<Option<String>, super::errors::ApiError>>;
+        /// Puts a text on the clipboard in place of what is there; at most 4 MiB (`clipboard.too-big`).
+        fn write_text(
+            &self,
+            text: String,
+        ) -> crate::BoxFuture<'_, Result<(), super::errors::ApiError>>;
     }
 }
 
@@ -146,7 +180,7 @@ pub mod commands {
         /// the handler returns goes to the accounting of the plugin that owns the command; an error is
         /// shown to the user too.
         ///
-        /// The core registers its own commands the same way. The ones a plugin may rely on in 0.2:
+        /// The core registers its own commands the same way. The ones a plugin may rely on in 0.4:
         ///
         /// - `editor.open-file`, parameter `path: text` (see `documents`): opens a file in an editor tab. The
         ///   optional parameters `line`, `character`, `end-line` and `end-character`, all `integer`, are a
@@ -156,11 +190,77 @@ pub mod commands {
         /// - `ui.select-theme`, parameter `theme: text`: switches to the theme with this id;
         /// - `app.trust-project`: asks the user whether the project is trusted (SEC-2).
         ///
-        /// PL-14: a permission check for commands that act on files or processes goes here (stage 4).
+        /// PL-14: a third-party plugin runs its own commands and the three above without a permission; a command
+        /// of another plugin or another one of the core needs the permission `commands` with its id
+        /// (`permissions.not-granted`): a plugin does not do with the hands of another one what it may not do
+        /// itself, such as `git.push`.
         fn execute(
             &self,
             command: String,
             args: Vec<Argument>,
+        ) -> Result<(), super::errors::ApiError>;
+    }
+}
+
+/// Extension point "decoration sources": how a plugin marks the text in the editor beyond diagnostics
+/// (PL-8), such as the lines a test covers or a value next to its name. The plugin gives the decorations of a
+/// file as data; the core draws them, in the colors of the roles of the current theme, so both themes keep
+/// their contrast. Open to third-party plugins.
+pub mod decorations {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct DecorationSource {
+        pub id: String,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub struct Underline {
+        /// Wavy, as under a diagnostic; otherwise straight.
+        pub wavy: bool,
+        pub color: super::themes::ColorRole,
+    }
+
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct GutterIcon {
+        pub icon: super::icons::Icon,
+        /// Shown when the pointer is over the icon.
+        pub tooltip: Option<super::texts::Message>,
+        /// Run when the user clicks the icon.
+        pub command: Option<super::search::CommandTarget>,
+    }
+
+    #[derive(Clone, Debug, PartialEq)]
+    pub enum DecorationKind {
+        Underline(Underline),
+        /// A line through the text.
+        Strikethrough,
+        /// The text stands back, as code that is not used.
+        Faded,
+        TextColor(super::themes::ColorRole),
+        /// Behind the text of the range, up to the end of the text of each line.
+        Background(super::themes::ColorRole),
+        /// An icon on the margin of the first line of the range.
+        GutterIcon(GutterIcon),
+        /// A mark on the scroll bar at the lines of the range.
+        Ruler(super::themes::ColorRole),
+    }
+
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Decoration {
+        pub range: super::text::Range,
+        pub kind: DecorationKind,
+    }
+
+    pub trait Decorations: Send + Sync + 'static {
+        /// Replaces everything that the source set for the file; an empty list takes it back. `source` is the id of
+        /// a decoration source of the plugin; when it is removed, so is what it set. `version` is the one of the
+        /// open document the ranges belong to; an older one than set before is ignored, and ranges move with the
+        /// edits made after it. Of more than 10 000 decorations of a file the first ones are kept. Returns at once.
+        fn set(
+            &self,
+            source: String,
+            path: String,
+            version: Option<u32>,
+            decorations: Vec<Decoration>,
         ) -> Result<(), super::errors::ApiError>;
     }
 }
@@ -221,10 +321,12 @@ pub mod diagnostics {
     }
 }
 
-/// Extension point "text prompts": a field where the user types one line, such as the name of a new
-/// branch. The answer goes to a command: the user takes longer than any call may wait.
+/// Extension points "text prompts" and "confirmations": a field where the user types one line, such as the
+/// name of a new branch, and a question whether to do something that cannot be undone, such as deleting a
+/// stash. The answer goes to a command: the user takes longer than any call may wait.
 ///
-/// Built-in plugins only in 0.3; whether third-party plugins get it is decided by the plan of stage 4.
+/// Open to third-party plugins since 0.4: the core writes the name of the plugin that asks in the dialog, so
+/// that a plugin does not pass for the application.
 pub mod dialogs {
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct TextPrompt {
@@ -238,6 +340,23 @@ pub mod dialogs {
         pub command: String,
     }
 
+    /// A question whether to do something. Added in 0.4.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Confirmation {
+        pub id: String,
+        /// Key of the title in the string resources.
+        pub title_key: String,
+        /// Key of the question; `%{name}` in it is replaced with the `texts` of `confirm`, such as the name of
+        /// the stash.
+        pub text_key: String,
+        /// Key of the title of the button that does it, such as "Delete". The button is drawn as dangerous;
+        /// Return and Escape press Cancel.
+        pub confirm_key: String,
+        /// A command of the plugin (`dialogs.invalid-confirmation`): run with the `arguments` of `confirm` when
+        /// the user presses the button. Cancel runs nothing.
+        pub command: String,
+    }
+
     pub trait Dialogs: Send + Sync + 'static {
         /// Shows the field with `initial` in it, selected, and returns at once. `error` is shown under it: why the
         /// answer before was not taken, such as a name of a branch that is taken. The command of the prompt gets
@@ -248,6 +367,13 @@ pub mod dialogs {
             prompt: String,
             initial: String,
             error: Option<super::texts::Message>,
+            arguments: Vec<super::commands::Argument>,
+        ) -> Result<(), super::errors::ApiError>;
+        /// Shows the question and returns at once. Whatever was shown before closes. Added in 0.4.
+        fn confirm(
+            &self,
+            confirmation: String,
+            texts: Vec<super::texts::MessageArgument>,
             arguments: Vec<super::commands::Argument>,
         ) -> Result<(), super::errors::ApiError>;
     }
@@ -275,9 +401,11 @@ pub mod document_handler {
 ///
 /// The language of a document is one of `typescript`, `typescriptreact`, `javascript`,
 /// `javascriptreact`, `json`, `jsonc`, `css`, `scss`, `html`, `markdown` and `plaintext`, which is
-/// everything else.
+/// everything else, or the id of a language that a plugin contributes (`languages.language`).
 ///
-/// PL-14: the permission to read and to change files is checked here (stage 4).
+/// PL-14: a third-party plugin reads the documents and the texts of the files it may read, and changes the
+/// ones it may change (`permissions.files`), by their real paths. The list of open documents and the events
+/// of a listener are only about the files it may read.
 pub mod documents {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub struct Indentation {
@@ -320,26 +448,6 @@ pub mod documents {
         pub edits: Option<Vec<super::text::TextEdit>>,
     }
 
-    /// Something that happened to an open document, see `document-handler.event`.
-    ///
-    /// When its file gets another name on the disk, the document is closed and opened with that name; when
-    /// the file is deleted, the document stays open, with changes that are not saved.
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub enum DocumentEvent {
-        /// It is open now. `text` gives its text.
-        Opened(Document),
-        Changed(DocumentChange),
-        /// It is indented in another way now. The text is the same.
-        IndentationChanged(Document),
-        /// Its text is on the disk now.
-        Saved(Document),
-        /// The payload is the path.
-        Closed(String),
-        /// Some events did not reach the plugin: too many were waiting or a handler did not end in time.
-        /// What is open is in `open-documents`, the texts are in `text`.
-        Lost,
-    }
-
     /// The edits of one file. All ranges are in the same text, the one before the edits; the edits do not
     /// overlap. Insertions at the same position are made in the order of the list, and before a replacement
     /// that starts there.
@@ -364,10 +472,38 @@ pub mod documents {
         pub caret: super::text::Position,
     }
 
+    /// Something that happened to an open document, see `document-handler.event`.
+    ///
+    /// When its file gets another name on the disk, the document is closed and opened with that name; when
+    /// the file is deleted, the document stays open, with changes that are not saved.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub enum DocumentEvent {
+        /// It is open now. `text` gives its text.
+        Opened(Document),
+        Changed(DocumentChange),
+        /// It is indented in another way now. The text is the same.
+        IndentationChanged(Document),
+        /// Its text is on the disk now.
+        Saved(Document),
+        /// The payload is the path.
+        Closed(String),
+        /// Some events did not reach the plugin: too many were waiting or a handler did not end in time.
+        /// What is open is in `open-documents`, the texts are in `text`.
+        Lost,
+        /// The caret or the selection of the editor that has the focus moved, or another editor got the focus:
+        /// for a listener with `selections`. While the plugin handles an earlier event, these are joined: the last
+        /// one stays. Added in 0.4.
+        SelectionChanged(ActiveEditor),
+    }
+
     pub trait Documents: Send + Sync + 'static {
         fn open_documents(&self) -> Vec<Document>;
         /// The editor that has the focus, or had it last.
         fn active(&self) -> Option<ActiveEditor>;
+        /// The language of a file by its name, open or not: the built-in languages first, then the ones of the
+        /// plugins (`languages.language`); `plaintext` for anything else. From memory. Added in 0.4: a plugin does
+        /// not keep a copy of the table.
+        fn language_of(&self, path: String) -> String;
         /// The current text of an open document, with changes that are not saved; absent if it is not open.
         /// It is never older than the last event that the plugin got about the document. Its line breaks may
         /// be other ones than the file has; positions are the same. A byte order mark is not a part of a text.
@@ -407,9 +543,7 @@ pub mod documents {
 }
 
 /// Extension point "downloads": files that the application gets from a pinned place (SEC-3). Built-in
-/// plugins only.
-///
-/// PL-14: the hosts a plugin may reach are in its manifest (stage 4).
+/// plugins only; the server of a third-party plugin is downloaded as its `language-server` says.
 pub mod downloads {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub enum DownloadContent {
@@ -447,11 +581,21 @@ pub mod downloads {
 }
 
 pub mod errors {
+    /// A place in a file of a plugin.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct SourcePlace {
+        /// Relative to the folder of the plugin, `/` between the names: `plugin.toml`, `src/main.ts`.
+        pub path: String,
+        /// See `text`: from zero, the column in UTF-16 code units. A person reads one more of each.
+        pub position: super::text::Position,
+    }
+
     /// An error that a person or an agent can act on (AG-6). The texts are English diagnostics, not
     /// texts of the interface.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct ApiError {
-        /// Stable identifier of the kind of error, `<area>.<reason>`: `commands.unknown`.
+        /// Stable identifier of the kind of error, `<area>.<reason>`: `commands.unknown`. The codes of the core
+        /// are listed in the guide.
         pub code: String,
         /// Where it happened: `plugin themes, command themes.toggle`.
         pub place: String,
@@ -461,6 +605,10 @@ pub mod errors {
         pub expected: String,
         /// How to fix it.
         pub fix: String,
+        /// Where in the files of a third-party plugin, so that the IDE opens it and lists it among the problems:
+        /// the line of `plugin.toml` with the mistake, the place in TypeScript that does not parse, the frame of
+        /// the plugin's code that threw. Absent for anything else, such as every error of a built-in plugin.
+        pub source: Option<SourcePlace>,
     }
 }
 
@@ -551,7 +699,7 @@ pub mod keymap {
         /// - `editor-language`: the language of the document in the editor tab, see `documents`:
         ///   `editor-language == typescript`;
         /// - `tool-window`: a tool window, the value is its id: `tool-window == project-tree.project`;
-        /// - `tool-window-content`: what is in the tool window: `tree`, `list`, `text` or `native`;
+        /// - `tool-window-content`: what is in the tool window: `tree`, `list`, `text`, `native`, `table` or `form`;
         /// - `view`: a tab of a native view, the value is the id of the `editor-view`: `view == git.diff`.
         ///
         /// A tool window that a built-in plugin draws may name one more, which holds while it has the focus
@@ -677,8 +825,86 @@ pub mod language_handler {
     }
 }
 
+/// Extension point "language servers": a server of the Language Server Protocol for some languages, which
+/// the built-in client of the core starts, talks to and stops (PL-11). The plugin describes it with data; no
+/// code of the plugin takes part, and the core asks it as a language provider of the same plugin. Open to
+/// third-party plugins: the server is a program of the system with the rights of the user, so it needs the
+/// permission `processes` with its program, and one with a download needs `network` with the host of its
+/// address (PL-14); a server of the project starts only while the project is trusted (SEC-2).
+pub mod language_servers {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub enum ProgramPlace {
+        System,
+        Plugin,
+        /// Only while the project is trusted (SEC-2).
+        Project,
+    }
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ServerCommand {
+        /// A name looked for in `PATH` or an absolute path (`system`), a path relative to the folder of the
+        /// plugin (`plugin`) or to the root of the project (`project`), `/` between the names, without `..`
+        /// (`language-servers.invalid-program`).
+        pub program: String,
+        pub place: ProgramPlace,
+        /// Such as `--stdio`.
+        pub arguments: Vec<String>,
+    }
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ServerDownload {
+        /// Starts with `https://`.
+        pub url: String,
+        /// Of the file, in base64, as npm writes it: 88 characters.
+        pub sha512: String,
+        pub content: super::downloads::DownloadContent,
+        /// The file in what was downloaded, relative to it, `/` between the names, without `..`
+        /// (`language-servers.invalid-program`): the program, or what `runner` runs.
+        pub file: String,
+        /// The program that runs `file`, as `server-command.program` with the place `system`, such as `node` for
+        /// a server in JavaScript; it needs the permission `processes` too. Absent: `file` is the program.
+        pub runner: Option<String>,
+        /// After `file`.
+        pub arguments: Vec<String>,
+    }
+
+    /// Where the program of a server comes from.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub enum ServerProgram {
+        Command(ServerCommand),
+        /// Pinned: the address and the checksum are in the manifest (SEC-3).
+        Download(ServerDownload),
+    }
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct LanguageServer {
+        pub id: String,
+        /// Key of its name in the string resources: the status bar and the errors say it.
+        pub title_key: String,
+        /// At least one, see `documents`: a built-in language or one of a `language` contribution.
+        pub languages: Vec<String>,
+        pub program: ServerProgram,
+        /// `initializationOptions` of the request `initialize`: JSON, the text of an object. In the contract
+        /// JSON is text.
+        pub initialization: Option<String>,
+        /// What the server gets for `workspace/configuration` and `workspace/didChangeConfiguration`: JSON, the
+        /// text of an object whose keys are the sections, such as `{"json": {"schemas": []}}`.
+        pub settings: Option<String>,
+        /// What the core may ask it, see `language-provider.features`: the client asks only what the server
+        /// says it can.
+        pub features: Vec<super::languages::Feature>,
+        /// See `language-provider.completion-triggers`.
+        pub completion_triggers: Vec<String>,
+        /// See `language-provider.signature-triggers`.
+        pub signature_triggers: Vec<String>,
+    }
+}
+
 /// Extension point "language providers": what a plugin knows about the code in some languages. The core
-/// asks, draws the answers and applies the edits. Built-in plugins only.
+/// asks, draws the answers and applies the edits. Built-in plugins only, but for a provider whose features
+/// are `code-actions` or none: such a provider is open to third-party plugins, for the diagnostics it
+/// publishes and the quick fixes of them (PL-8). Extension point "languages": a language of documents that
+/// the core does not have (PL-11), open to third-party plugins.
 ///
 /// For a document the core asks the providers of its language that have the feature, in the order they
 /// were registered, until one has something to say: an empty list or an absent value means that it has
@@ -692,6 +918,54 @@ pub mod language_handler {
 /// needed any more, the request is cancelled: the future of the handler is dropped at its next `await`,
 /// and the answer goes nowhere.
 pub mod languages {
+    /// An opening and a closing part, each not empty.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Delimiters {
+        pub open: String,
+        pub close: String,
+    }
+
+    /// A grammar of tree-sitter and its queries in the folder of the plugin; paths relative to the folder, `/`
+    /// between the names, without `.` and `..` (`languages.invalid-grammar`). The host runs it in WASM with the
+    /// limits of a plugin: no code of a plugin runs natively (SEC-1).
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Grammar {
+        /// The module: the runtime of tree-sitter with the grammar, built to WASM (`wasm32-wasip1`) by the SDK.
+        pub module: String,
+        /// The query of the highlights, `.scm`, with the captures of tree-sitter such as `@keyword`, `@string`.
+        pub highlights: String,
+        /// The query of what folds, `.scm`; absent: nothing folds.
+        pub folds: Option<String>,
+    }
+
+    /// A language of documents that the core does not have, such as TOML (PL-11). A file gets it by its name,
+    /// see `documents.language-of`; the editor colors it with the grammar, the language servers of it and the
+    /// listeners to it are told about it.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Language {
+        /// How documents, listeners and conditions call it: one segment, lowercase letters, digits and single
+        /// dashes, not a built-in language nor one of another plugin (`languages.taken`): `toml`. It does not
+        /// start with the id of the plugin.
+        pub id: String,
+        /// Key of its name in the string resources.
+        pub name_key: String,
+        /// Without the dot, lowercase: `toml`. Not one of a built-in language nor of another plugin
+        /// (`languages.taken`).
+        pub extensions: Vec<String>,
+        /// Whole names of files that are in the language whatever their extension: `Cargo.lock`. The same rule.
+        pub file_names: Vec<String>,
+        /// What starts a comment that goes to the end of its line, for Comment Line: `#`.
+        pub comment: Option<String>,
+        /// What starts and ends a comment, for Comment Block: `/*` and `*/`.
+        pub block_comment: Option<Delimiters>,
+        /// What the editor matches and highlights as brackets: `[` and `]`.
+        pub brackets: Vec<Delimiters>,
+        /// What the editor closes when the user types the opening part: `"` and `"`.
+        pub auto_closing: Vec<Delimiters>,
+        /// The colors and the folds of the text. Absent: the text has none, the rest works.
+        pub grammar: Option<Grammar>,
+    }
+
     /// What a provider can be asked, a function of `language-handler` each.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub enum Feature {
@@ -724,7 +998,7 @@ pub mod languages {
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct LanguageProvider {
         pub id: String,
-        /// See `documents`. At least one.
+        /// See `documents`; empty means all of them.
         pub languages: Vec<String>,
         pub features: Vec<Feature>,
         /// Typing one of these characters asks for completions, as typing a name does; one character each.
@@ -959,12 +1233,29 @@ pub mod languages {
     }
 }
 
+/// Something of the plugin would be lost if its project closed or the application quit now, such as a
+/// program that runs in the foreground of a terminal. The core asks the user before it closes the project or
+/// quits by its command, with every mark in one question, and calls no plugin then (AR-4). A process that
+/// changes files and must not be cut waits instead: `processes.finish-before-leaving`.
+pub mod leaving {
+    pub trait Leaving: Send + Sync + 'static {
+        /// `some` while there is something to lose, what the question says of the plugin, such as "npm run dev
+        /// runs in the terminal"; `none` when it is over. A plugin has one mark: a call replaces the one before.
+        /// The mark ends with the plugin. Returns at once.
+        fn mark(&self, doing: Option<super::texts::Message>)
+        -> Result<(), super::errors::ApiError>;
+    }
+}
+
 /// Extension points "document listeners" and "project listeners": which events a plugin is told about.
 pub mod listeners {
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct DocumentListener {
         /// The languages of the documents, see `documents`; empty means all of them.
         pub languages: Vec<String>,
+        /// Whether the plugin is told that the caret or the selection of the active editor moved
+        /// (`document-event.selection-changed`). Added in 0.4.
+        pub selections: bool,
     }
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -975,13 +1266,13 @@ pub mod listeners {
 }
 
 /// What the core knows about a plugin before it runs any of its code (PL-2, PL-3). A built-in plugin
-/// fills the record in; for a third-party plugin the host reads it from `plugin.toml` (stage 4), so
-/// this interface is not a part of the world.
+/// fills the record in; for a third-party plugin the host reads it from `plugin.toml` in the folder of the
+/// plugin (the rule of the mapping is in the guide), so this interface is not a part of the world.
 pub mod manifest {
     /// What a plugin adds, one case per extension point. Which trust level a point needs is decided
-    /// by the core. For built-in plugins only are, in 0.3: language providers, background tasks, processes,
-    /// downloads, editor views, tool windows with `native` content, version control, pick lists, text
-    /// prompts and terminal providers.
+    /// by the core (`ExtensionPoint::required_trust`, `contribution_trust`). For built-in plugins only are, in
+    /// 0.4: background tasks, downloads, editor views, tool windows with `native` content, version control,
+    /// terminal providers, and language providers with a feature other than `code-actions`.
     #[derive(Clone, Debug, PartialEq)]
     pub enum Contribution {
         Command(super::commands::Command),
@@ -1004,6 +1295,11 @@ pub mod manifest {
         PickList(super::pick_lists::PickList),
         TextPrompt(super::dialogs::TextPrompt),
         TerminalProvider(super::terminals::TerminalProvider),
+        /// Added in 0.4.
+        Confirmation(super::dialogs::Confirmation),
+        Language(super::languages::Language),
+        LanguageServer(super::language_servers::LanguageServer),
+        DecorationSource(super::decorations::DecorationSource),
     }
 
     /// The texts of the plugin in one language.
@@ -1015,6 +1311,78 @@ pub mod manifest {
         pub toml: String,
     }
 
+    /// What the code of a plugin is written in.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub enum Implementation {
+        /// TypeScript, run by the engine of the core in WASM. Only the syntax that a type checker can erase,
+        /// such as `erasableSyntaxOnly` of TypeScript allows, without decorators and `accessor`
+        /// (`plugin.unsupported-syntax`).
+        Ts,
+        /// Rust built to a WASM component: stage 6. Until then it is refused
+        /// (`manifest.unsupported-implementation`).
+        Rust,
+    }
+
+    /// What wakes a plugin that its contributions do not say.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub enum ActivationEvent {
+        /// A document of this language opens, see `documents`; one that is open when the plugin is found wakes
+        /// it after the first frame of the window. Unlike a `document-listener`, the plugin is not told about
+        /// documents.
+        Language(String),
+        /// The project has a file or a directory at this path, relative to its root, `/` between the names,
+        /// without `.`, `..` and patterns: `package.json`, `.eslintrc.json`. Looked at after the first frame of
+        /// the window and when files change.
+        ProjectFile(String),
+    }
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub enum FileScope {
+        /// The open project: its root and everything under it.
+        Project,
+        /// A directory or a file outside of the project and everything under it: an absolute path or one that
+        /// starts with `~/`, without `.` and `..` (`permissions.invalid-path`).
+        Path(String),
+    }
+
+    /// Which files a plugin reads and changes, by their real paths: a symbolic link does not lead out of what
+    /// is allowed.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct FilePermissions {
+        /// To change a file a plugin needs to write it; it may read what it may write.
+        pub read: Vec<FileScope>,
+        pub write: Vec<FileScope>,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub enum ClipboardAccess {
+        Read,
+        Write,
+    }
+
+    /// What a plugin asks to be allowed (PL-14). Each kind is listed once; what is not listed is not allowed.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Permissions {
+        pub files: FilePermissions,
+        /// Hosts that the plugin reaches: a host name, or `*.` and a domain for its subdomains, without a scheme,
+        /// a port and a path (`permissions.invalid-host`): `registry.npmjs.org`, `*.example.com`. Links that
+        /// `system.open-url` opens and downloads of a language server.
+        pub network: Vec<String>,
+        /// Programs that the plugin runs with `processes.start` and `terminals.run`, and its language servers,
+        /// as `process-command.program` names them, compared as written: a name looked for in `PATH` (`eslint`),
+        /// a path relative to the root of the project (`node_modules/.bin/eslint`) or an absolute path, without
+        /// `.` and `..` (`permissions.invalid-program`). A program of the project runs only while the project is
+        /// trusted (SEC-2).
+        pub processes: Vec<String>,
+        pub clipboard: Vec<ClipboardAccess>,
+        /// The plugin's own secrets in the keychain of the system (`secrets`).
+        pub secrets: bool,
+        /// Commands of other plugins and of the core that the plugin runs with `commands.execute`
+        /// (`permissions.invalid-command`). Its own commands, and the commands of the core that only show
+        /// something or ask the user (`editor.open-file`, `ui.select-theme`, `app.trust-project`), need none.
+        pub commands: Vec<String>,
+    }
+
     #[derive(Clone, Debug, PartialEq)]
     pub struct Manifest {
         pub id: String,
@@ -1023,12 +1391,32 @@ pub mod manifest {
         /// Version of the plugin, semver.
         pub version: String,
         /// Version of this API the plugin is written for, semver. The core accepts the plugin when its
-        /// own version is compatible: `0.1.2` works with 0.1.2 and later 0.1.x, `1.2.0` with 1.2.0 and
-        /// later 1.x.
+        /// own version is compatible, the rule of Cargo's `^`: `0.4.0` works with 0.4.0 and later 0.4.x,
+        /// `1.2.0` with 1.2.0 and later 1.x. Before 1.0 a minor version breaks: a plugin for 0.3 is refused by
+        /// 0.4 (`plugin.incompatible-api`).
         pub api_version: String,
         pub contributions: Vec<Contribution>,
         /// English is required. What the plugin shows is not blank in any language.
         pub strings: Vec<StringResource>,
+        /// What the code of a third-party plugin is written in. Absent: a plugin without code, such as one with
+        /// themes or a language and its server; it is never woken. A built-in plugin leaves it and the next three
+        /// fields empty (`manifest.built-in-fields`): its code is linked into the application.
+        pub implementation: Option<Implementation>,
+        /// The file the code starts from, relative to the folder of the plugin, `/` between the names, without
+        /// `.` and `..` (`manifest.invalid-path`): `src/main.ts`. Present exactly when `implementation` is
+        /// (`manifest.main-without-implementation`, `manifest.missing-main`); `plugin.toml` without it says
+        /// `src/main.ts`.
+        pub main: Option<String>,
+        /// What wakes the plugin besides its contributions (PL-3), which say most of it: a command is run, a
+        /// window is shown, a document of a language of a listener opens, a search of a source begins. Nothing of
+        /// a third-party plugin runs at the start of the application. Only with `implementation`
+        /// (`manifest.activation-without-implementation`).
+        pub activation: Vec<ActivationEvent>,
+        /// What the plugin may do beyond its contributions (PL-14); a person confirms it before the plugin is
+        /// loaded, and again when it asks for more (PL-15). Absent: nothing. A plugin without code asks for what
+        /// its contributions need, such as the program of its language server. What a person allowed is kept by
+        /// the core outside of the folder of the plugin: a change of the manifest allows nothing by itself.
+        pub permissions: Option<Permissions>,
     }
 }
 
@@ -1143,7 +1531,8 @@ pub mod pick_list_handler {
 /// of the repository. The plugin gives the items when the list is shown; the core draws the list, filters
 /// it by what the user types and runs the command of the chosen item (AR-5).
 ///
-/// Built-in plugins only in 0.3; whether third-party plugins get it is decided by the plan of stage 4.
+/// Open to third-party plugins since 0.4: the core writes the name of the plugin that shows a list over it, so
+/// that a plugin does not pass for the application.
 pub mod pick_lists {
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct PickList {
@@ -1155,19 +1544,11 @@ pub mod pick_lists {
         pub placeholder_key: Option<String>,
     }
 
-    /// What an item says.
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub enum PickLabel {
-        /// An action: a text of the string resources of the plugin.
-        Message(super::texts::Message),
-        /// Data shown as it is, such as the name of a branch. Of more than 500 UTF-16 code units a part is
-        /// shown.
-        Data(String),
-    }
-
     #[derive(Clone, Debug, PartialEq)]
     pub struct PickItem {
-        pub label: PickLabel,
+        /// What the item says: an action is a text of the string resources, a branch is data. Of more than 500
+        /// UTF-16 code units of data a part is shown.
+        pub label: super::texts::Label,
         /// Shown after the label, such as the upstream of a branch; data, shown as it is.
         pub detail: Option<String>,
         pub icon: Option<super::icons::Icon>,
@@ -1203,7 +1584,12 @@ pub mod pick_lists {
     }
 }
 
-/// Extension point "processes": other programs. Built-in plugins only.
+/// Extension point "processes": other programs, such as a linter or a script that a task runs (PL-12). Open to
+/// third-party plugins since 0.4, with two rules (PL-14): the program of `start` is one that the permission
+/// `processes` names, compared as `process-command.program` writes it (`permissions.not-granted`), and the
+/// process gets a clean environment: of the application's variables only `PATH`, `HOME`, `USER`, `LOGNAME`,
+/// `SHELL`, `TMPDIR`, `LANG`, `LC_ALL`, `LC_CTYPE` and `TERM`, then the changes of the command. The
+/// contribution owns the process, the call names the program.
 ///
 /// A process belongs to a contribution. When that is removed and when the application quits, the core
 /// closes the input of the process and 50 ms later ends it; a process with a pseudoterminal is ended without the
@@ -1218,8 +1604,6 @@ pub mod pick_lists {
 /// a process with a pseudoterminal is `SIGHUP` to its program and to the group in the foreground, and 2 s later
 /// (30 ms when the application quits), if the program has not left, `SIGKILL` to them and `SIGHUP` to the other
 /// groups of its session, whose jobs the program could not end.
-///
-/// PL-14: the list of commands the plugin may run goes to the contribution (stage 4).
 pub mod processes {
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct Process {
@@ -1389,7 +1773,8 @@ pub mod project {
         /// The entries of a directory of the project, without its subdirectories' content, in no particular
         /// order. The root is the empty path. Entries whose names are not Unicode are left out.
         ///
-        /// PL-14: the permission to read files is checked here (stage 4).
+        /// PL-14: a third-party plugin needs the permission to read the directory (`permissions.files`), by its
+        /// real path.
         fn read_directory(
             &self,
             path: String,
@@ -1515,6 +1900,30 @@ pub mod search_handler {
     }
 }
 
+/// The plugin's own secrets, such as a token of a service, in the keychain of the system: never in a file of
+/// the plugin, of the settings or of the project, never in a recording of calls (AG-10). A plugin reaches only
+/// its own; a third-party plugin needs the permission `secrets` (PL-14). The system may ask the user, so the
+/// calls may take seconds.
+pub mod secrets {
+    pub trait Secrets: Send + Sync + 'static {
+        /// The value of a secret; absent when there is none. A name is 1 to 128 bytes without control characters
+        /// (`secrets.invalid-name`).
+        fn get(
+            &self,
+            name: String,
+        ) -> crate::BoxFuture<'_, Result<Option<String>, super::errors::ApiError>>;
+        /// Keeps a secret in place of the one with the same name; a value is at most 16 KiB (`secrets.too-big`).
+        fn set(
+            &self,
+            name: String,
+            value: String,
+        ) -> crate::BoxFuture<'_, Result<(), super::errors::ApiError>>;
+        /// Removes a secret; one that is not there is nothing to do.
+        fn delete(&self, name: String)
+        -> crate::BoxFuture<'_, Result<(), super::errors::ApiError>>;
+    }
+}
+
 /// Extension point "settings": the schema of what a plugin lets its user configure.
 pub mod settings {
     #[derive(Clone, Debug, PartialEq)]
@@ -1542,7 +1951,8 @@ pub mod settings {
     pub trait Settings: Send + Sync + 'static {
         /// The current value of a setting of any plugin or of the core.
         ///
-        /// PL-14: what a third-party plugin may read is checked here (stage 4).
+        /// PL-14: a third-party plugin reads its own settings and the ones of the core; a setting of another plugin
+        /// is refused (`permissions.foreign-setting`).
         fn get(&self, key: String) -> Result<super::values::Value, super::errors::ApiError>;
     }
 }
@@ -1567,16 +1977,6 @@ pub mod status_bar {
         Right,
     }
 
-    /// Nothing is shown until the plugin calls `update`.
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct StatusItem {
-        pub id: String,
-        pub side: Side,
-        /// Of the items of one side the ones with a smaller number are closer to the edge of the window; the
-        /// ones of the core are tens: 10, 20 and so on.
-        pub order: i32,
-    }
-
     #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub enum StatusLevel {
         Normal,
@@ -1599,6 +1999,19 @@ pub mod status_bar {
         pub icon: Option<super::icons::Icon>,
     }
 
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct StatusItem {
+        pub id: String,
+        pub side: Side,
+        /// Of the items of one side the ones with a smaller number are closer to the edge of the window; the
+        /// ones of the core are tens: 10, 20 and so on.
+        pub order: i32,
+        /// What the item shows until the plugin calls `update`, such as before a third-party plugin is woken:
+        /// data of the manifest, no code runs for it. Its command wakes the plugin. Absent: nothing is shown
+        /// until then. Added in 0.4.
+        pub initial: Option<Status>,
+    }
+
     pub trait StatusBar: Send + Sync + 'static {
         /// Changes what the item shows; absent hides it. Returns at once.
         fn update(
@@ -1606,6 +2019,46 @@ pub mod status_bar {
             item: String,
             status: Option<Status>,
         ) -> Result<(), super::errors::ApiError>;
+    }
+}
+
+/// The data of a plugin (PL-13): values by keys that the plugin keeps between the runs of the application,
+/// such as the mode of a view or the last query. The core keeps them outside of the folder of the plugin and
+/// of the project: one store of a plugin everywhere and one in each project. A plugin reaches only its own
+/// stores, built-in plugins too; no permission is needed.
+pub mod storage {
+    /// Which store of the plugin.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub enum Store {
+        /// The same in every project.
+        Global,
+        /// The one of the open project.
+        Project,
+    }
+
+    pub trait Storage: Send + Sync + 'static {
+        /// The value of a key; absent when there is none. From memory.
+        fn get(&self, store: Store, key: String)
+        -> Result<Option<String>, super::errors::ApiError>;
+        /// The keys that start with `prefix`, in the order of their bytes; an empty prefix gives all. From memory.
+        fn keys(
+            &self,
+            store: Store,
+            prefix: String,
+        ) -> Result<Vec<String>, super::errors::ApiError>;
+        /// Changes the value of a key in memory at once; absent removes the key. The core writes the store to the
+        /// disk later, whole, together with other changes, and when the plugin is removed or the application quits.
+        /// A key is 1 to 256 bytes without control characters (`storage.invalid-key`); a value is at most 1 MiB, a
+        /// store at most 8 MiB (`storage.too-big`). A value is text: what is not, such as JSON, the plugin writes
+        /// as text.
+        fn set(
+            &self,
+            store: Store,
+            key: String,
+            value: Option<String>,
+        ) -> Result<(), super::errors::ApiError>;
+        /// Ends when what was set before the call is on the disk.
+        fn flush(&self, store: Store) -> crate::BoxFuture<'_, Result<(), super::errors::ApiError>>;
     }
 }
 
@@ -1617,7 +2070,8 @@ pub mod system {
         /// a file is opened by the editor (`editor.open-file`). Ends when the system has taken the link
         /// (`system.cannot-open`).
         ///
-        /// PL-14: the permission to open links is checked here (stage 4).
+        /// PL-14: a third-party plugin needs the permission `network` with the host of the link, since what is in
+        /// the link goes out with it; `mailto` is not for third-party plugins.
         fn open_url(
             &self,
             url: String,
@@ -1651,7 +2105,9 @@ pub mod terminal_handler {
 /// it through the core: a plugin never calls another one (AR-3), and a build without the terminal works,
 /// with an error for the ones that ask (`terminals.no-provider`, AR-1).
 ///
-/// Built-in plugins only, and one provider in a registry (`contribution.only-one`).
+/// The provider is a built-in plugin, one in a registry (`contribution.only-one`). `run`, `wait` and `stop` are
+/// open to third-party plugins since 0.4: the program is one that the permission `processes` names, and its
+/// environment is clean, as in `processes`.
 pub mod terminals {
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct TerminalProvider {
@@ -1749,6 +2205,17 @@ pub mod texts {
     pub struct Message {
         pub key: String,
         pub arguments: Vec<MessageArgument>,
+    }
+
+    /// What a node of a tree, an item of a list, a cell of a table or a choice says (QA-4).
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub enum Label {
+        /// A text of the string resources of the plugin, such as an action or a note: "No package.json in the
+        /// project", "Checkout".
+        Message(Message),
+        /// Data shown as it is, such as the name of a file or of a branch. Of more than 500 UTF-16 code units a
+        /// part is shown.
+        Data(String),
     }
 }
 
@@ -1892,6 +2359,22 @@ pub mod tool_window_handler {
             &self,
             window: String,
         ) -> crate::BoxFuture<'_, Result<String, super::errors::ApiError>>;
+        /// At most `count` rows of a table from the row `first` on, counted from zero, in the order of `sort`, absent: the plugin's own. The
+        /// core asks for the pages around the rows in sight, again after `refresh` and when the user sorts, and
+        /// drops answers for an order that is not the current one. The limit is 5 s. Added in 0.4.
+        fn table_rows(
+            &self,
+            window: String,
+            sort: Option<super::tool_windows::TableSort>,
+            first: u32,
+            count: u32,
+        ) -> crate::BoxFuture<'_, Result<super::tool_windows::TablePage, super::errors::ApiError>>;
+        /// The fields of a form, with their values. The core asks when the window is shown and after `refresh`;
+        /// what the user typed meanwhile stays where the field is the same. The limit is 5 s. Added in 0.4.
+        fn form(
+            &self,
+            window: String,
+        ) -> crate::BoxFuture<'_, Result<super::tool_windows::FormContent, super::errors::ApiError>>;
         /// Event: the user did something in the window. The limit is 50 ms: start a command for anything
         /// longer.
         fn event(
@@ -1903,7 +2386,8 @@ pub mod tool_window_handler {
 }
 
 /// Extension point "tool windows": panels around the editor. The plugin describes the content with
-/// data, the core draws it (AR-5). A built-in plugin may draw a window itself (`native`).
+/// data, the core draws it (AR-5): a tree, a list, a text, a table or a form. A built-in plugin may draw a
+/// window itself (`native`).
 ///
 /// The core asks for the content when it has to show it, and for a tree one level at a time, so a
 /// project with 100 thousand files costs as much as the part of it that is expanded. When the
@@ -1917,8 +2401,9 @@ pub mod tool_windows {
         pub icon: super::icons::Icon,
     }
 
+    /// A side of the main window. Called `location` until 0.4.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-    pub enum Location {
+    pub enum Dock {
         Left,
         Right,
         Bottom,
@@ -1936,6 +2421,76 @@ pub mod tool_windows {
         pub key_context: Option<String>,
     }
 
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct TreeNode {
+        /// Unique in the window and stable: after `refresh` the core finds the expanded and the
+        /// selected nodes by their ids.
+        pub id: String,
+        /// Of more than 500 UTF-16 code units a part is shown, with the first match in it.
+        pub label: super::texts::Label,
+        /// The parts of the label that stand out, in order: in the text that is shown.
+        pub matches: Vec<super::text::Span>,
+        /// Shown after the label: a path, a count, a signature.
+        pub detail: Option<String>,
+        pub icon: Option<super::icons::Icon>,
+        /// The node may have children. The core asks for them when the user expands the node.
+        pub expandable: bool,
+        /// The node is shown expanded until the user collapses it.
+        pub expanded: bool,
+        /// Something is going on, such as a script that runs: the core shows that it is.
+        pub busy: bool,
+        /// The file or the directory the node stands for, see `documents`: the core shows its status
+        /// (`vcs`). A directory that it does not name, such as a group of results, has none.
+        pub path: Option<String>,
+        /// A check box before the label, checked or not; absent: none. The user checks it at once, and the plugin
+        /// is told (`tool-window-event.checked`). Added in 0.4.
+        pub check: Option<bool>,
+    }
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ListItem {
+        /// Unique in the window and stable, see `tree-node.id`.
+        pub id: String,
+        /// See `tree-node.label`.
+        pub label: super::texts::Label,
+        pub matches: Vec<super::text::Span>,
+        pub detail: Option<String>,
+        pub icon: Option<super::icons::Icon>,
+        /// See `tree-node.check`.
+        pub check: Option<bool>,
+    }
+
+    /// What the cells of a column are. A cell of another kind is shown empty.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub enum CellKind {
+        Text,
+        /// Aligned to the right.
+        Number,
+        /// A check box: the user checks it at once, and the plugin is told (`tool-window-event.checked`).
+        Check,
+    }
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct TableColumn {
+        /// Unique in the table, such as `file`; `table-sort.by` and `check-change.cell` name it.
+        pub id: String,
+        /// Key of the title in the string resources.
+        pub title_key: String,
+        pub kind: CellKind,
+        /// In logical pixels; absent: the core decides. The user changes it.
+        pub width: Option<u32>,
+        /// A click on the title sorts the rows by the column: the core asks the plugin for the rows in that order.
+        pub sortable: bool,
+    }
+
+    /// The columns of a table. The rows come from `tool-window-handler.table-rows` in pages, so a table of
+    /// many thousands of rows costs a frame the rows in sight (AR-4).
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct TableContent {
+        /// At least one, the ids unique in the table (`tool-windows.invalid-table`).
+        pub columns: Vec<TableColumn>,
+    }
+
     /// What the window shows and which function of `tool-window-handler` the core calls for it.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub enum ContentKind {
@@ -1945,6 +2500,10 @@ pub mod tool_windows {
         List,
         /// `text`
         Text,
+        /// `table-rows`. Added in 0.4.
+        Table(TableContent),
+        /// `form`. Added in 0.4.
+        Form,
         /// None: a built-in plugin draws the window itself. It gives the core the view of the window with
         /// the id of the contribution, in Rust, not in this contract (`webcyclone-view-api`); the core shows
         /// it where the window is. `refresh` and `select` do not apply to it (`tool-windows.wrong-content`);
@@ -1959,7 +2518,7 @@ pub mod tool_windows {
         /// Key of the title in the string resources.
         pub title_key: String,
         /// Where the window is placed until the user moves it.
-        pub location: Location,
+        pub location: Dock,
         /// For the button of the window; absent means the title.
         pub icon: Option<super::icons::Icon>,
         /// The command that shows and hides the window: the plugin contributes it too, without required
@@ -1976,38 +2535,123 @@ pub mod tool_windows {
         pub actions: Vec<WindowAction>,
     }
 
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct TreeNode {
-        /// Unique in the window and stable: after `refresh` the core finds the expanded and the
-        /// selected nodes by their ids.
+    #[derive(Clone, Debug, PartialEq)]
+    pub enum TableCell {
+        Label(super::texts::Label),
+        /// Written by the core in the language of the interface.
+        Number(f64),
+        Check(bool),
+    }
+
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct TableRow {
+        /// Unique in the table and stable, see `tree-node.id`: the selection and the events name it.
         pub id: String,
-        /// Of more than 500 UTF-16 code units a part is shown, with the first match in it.
-        pub label: String,
-        /// The parts of the label that stand out, in order.
-        pub matches: Vec<super::text::Span>,
-        /// Shown after the label: a path, a count, a signature.
-        pub detail: Option<String>,
-        pub icon: Option<super::icons::Icon>,
-        /// The node may have children. The core asks for them when the user expands the node.
-        pub expandable: bool,
-        /// The node is shown expanded until the user collapses it.
-        pub expanded: bool,
-        /// Something is going on, such as a script that runs: the core shows that it is.
-        pub busy: bool,
-        /// The file or the directory the node stands for, see `documents`: the core shows its status
-        /// (`vcs`). A directory that it does not name, such as a group of results, has none.
-        pub path: Option<String>,
+        /// One for each column, in the order of the columns.
+        pub cells: Vec<TableCell>,
+    }
+
+    /// The order the user chose.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct TableSort {
+        /// The id of a sortable column.
+        pub by: String,
+        pub descending: bool,
+    }
+
+    /// Some rows of a table: the ones from `first` on, at most the number that was asked for.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct TablePage {
+        /// How many rows the table has, in all.
+        pub total: u32,
+        /// The index of the first of `rows`, from zero.
+        pub first: u32,
+        pub rows: Vec<TableRow>,
     }
 
     #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct ListItem {
-        /// Unique in the window and stable, see `tree-node.id`.
+    pub struct TextField {
+        pub value: String,
+        /// Key of the text in the empty field.
+        pub placeholder_key: Option<String>,
+    }
+
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct NumberField {
+        pub value: Option<f64>,
+        pub min: Option<f64>,
+        pub max: Option<f64>,
+        /// Only whole numbers.
+        pub integer: bool,
+    }
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct FieldChoice {
+        pub value: String,
+        pub label: super::texts::Label,
+    }
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ChoiceField {
+        /// The value of a choice; absent: none is chosen yet.
+        pub value: Option<String>,
+        pub choices: Vec<FieldChoice>,
+    }
+
+    /// A field and its value.
+    #[derive(Clone, Debug, PartialEq)]
+    pub enum FieldKind {
+        Text(TextField),
+        Number(NumberField),
+        /// A check box, checked or not.
+        Check(bool),
+        Choice(ChoiceField),
+    }
+
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct FormField {
+        /// Unique in the form: the name of the argument of the command.
         pub id: String,
-        /// See `tree-node.label`.
-        pub label: String,
-        pub matches: Vec<super::text::Span>,
-        pub detail: Option<String>,
-        pub icon: Option<super::icons::Icon>,
+        /// Key of the label in the string resources.
+        pub label_key: String,
+        /// Key of the text under the field.
+        pub description_key: Option<String>,
+        /// The button is inactive while the field is empty.
+        pub required: bool,
+        pub kind: FieldKind,
+        /// Why the plugin did not take the value, shown under the field in the color of errors: it gives it with
+        /// the answer to `form` after the command, which calls `refresh`.
+        pub error: Option<super::texts::Label>,
+    }
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct FormSubmit {
+        /// Key of the title of the button.
+        pub title_key: String,
+        /// A command of the plugin with a parameter for each field, named by its id: `text` for a text and a
+        /// choice, `number` or `integer` for a number, `boolean` for a check box. The button runs it with the
+        /// values, an empty field without its argument. The core checks the arguments as for any command.
+        pub command: String,
+    }
+
+    /// Fields that the user fills and a button that runs a command of the plugin with them (PL-9). The core
+    /// checks what is required, the numbers and their limits while the user types, and calls the plugin only
+    /// for the button.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct FormContent {
+        /// The ids unique in the form (`tool-windows.invalid-form`).
+        pub fields: Vec<FormField>,
+        pub submit: FormSubmit,
+    }
+
+    /// A check box that the user checked or cleared.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct CheckChange {
+        /// The id of the tree node, the list item or the row.
+        pub element: String,
+        /// The id of the column of a table; absent for a tree or a list.
+        pub cell: Option<String>,
+        pub checked: bool,
     }
 
     /// What the user did in the window. The payload is the id of a tree node or a list item.
@@ -2019,13 +2663,16 @@ pub mod tool_windows {
         Selected(String),
         /// Pressed Enter on an element or double-clicked it.
         Activated(String),
+        /// Checked or cleared a check box. Added in 0.4.
+        Checked(CheckChange),
     }
 
     pub trait ToolWindows: Send + Sync + 'static {
         /// Says that the content changed, so the core has to ask for it again. `parent` limits the change
-        /// to the children of one tree node; absent means the whole window. Returns without waiting. The
-        /// core joins repeated calls and asks for nothing while the window is hidden. Only a tree has parents,
-        /// and a `native` window has no content to ask for (`tool-windows.wrong-content`).
+        /// to the children of one tree node; absent means the whole window: the rows of a table in sight, the
+        /// fields of a form. Returns without waiting. The core joins repeated calls and asks for nothing while
+        /// the window is hidden. Only a tree has parents, and a `native` window has no content to ask for
+        /// (`tool-windows.wrong-content`).
         fn refresh(
             &self,
             window: String,
@@ -2040,8 +2687,8 @@ pub mod tool_windows {
         /// expanded, as when the user moves the selection there; the focus stays where it is and the plugin
         /// is not told `selected`: it chose the node itself. A node that the core has not got yet, such as a
         /// child it is still asking for, is selected when it comes, unless the user selects another one
-        /// first. The last call wins. Returns without waiting. Only a tree or a list has nodes
-        /// (`tool-windows.wrong-content`).
+        /// first. The last call wins. Returns without waiting. Only a tree, a list or a table has nodes: a row of a
+        /// table is selected by its id (`tool-windows.wrong-content`).
         fn select(&self, window: String, node: String) -> Result<(), super::errors::ApiError>;
     }
 }
@@ -2259,6 +2906,11 @@ pub mod plugin {
         pub dialogs: Arc<dyn super::dialogs::Dialogs>,
         pub terminals: Arc<dyn super::terminals::Terminals>,
         pub system: Arc<dyn super::system::System>,
+        pub storage: Arc<dyn super::storage::Storage>,
+        pub clipboard: Arc<dyn super::clipboard::Clipboard>,
+        pub secrets: Arc<dyn super::secrets::Secrets>,
+        pub leaving: Arc<dyn super::leaving::Leaving>,
+        pub decorations: Arc<dyn super::decorations::Decorations>,
     }
 
     /// The handlers a plugin implements: only the ones its contributions need.

@@ -4,14 +4,16 @@
 const GUIDE: &str = include_str!("../../../plugin_api/GUIDE.md");
 
 /// The plugin, a command, a setting, a window, a theme (0.1); the plugin of a language server (0.2); git,
-/// the terminal and npm (0.3); a plugin with native views, its views and their tests (docs/decisions/0052).
-const SAMPLES: [&str; 6] = [
+/// the terminal and npm (0.3); a plugin with native views, its views and their tests (docs/decisions/0052);
+/// third-party plugins with a table and a form, a language and a server, quick fixes (0.4).
+const SAMPLES: [&str; 7] = [
     include_str!("sample.rs"),
     include_str!("language.rs"),
     include_str!("stage3.rs"),
     include_str!("pad/mod.rs"),
     include_str!("pad/views.rs"),
     include_str!("../application/native_views.rs"),
+    include_str!("stage4.rs"),
 ];
 
 /// The guides that it replaced point to it, and only that.
@@ -20,7 +22,7 @@ const FORMER: [&str; 2] = [
     include_str!("../../../../docs/plans/stage-2/api-guide.md"),
 ];
 
-use webcyclone_core::ExtensionPoint;
+use webcyclone_core::{ExtensionPoint, PERMISSION_RULES};
 
 /// The Rust blocks of a Markdown document.
 fn rust_blocks(markdown: &str) -> Vec<&str> {
@@ -68,6 +70,10 @@ fn ag8_the_guide_shows_a_contribution_to_every_point() {
         "PickList {",
         "TextPrompt {",
         "TerminalProvider {",
+        "Confirmation {",
+        "Language {",
+        "LanguageServer {",
+        "DecorationSource {",
     ];
     assert_eq!(contributions.len(), ExtensionPoint::ALL.len());
     for contribution in contributions {
@@ -91,8 +97,17 @@ fn ag8_the_guide_names_every_service_and_handler() {
         assert!(names.iter().any(|name| GUIDE.contains(name)), "no `{name}`");
         count += 1;
     }
-    // The services of 0.1, 0.2 and 0.3, then the handlers.
-    assert_eq!(count, (4 + 8 + 6) + (3 + 5 + 3));
+    // The services of 0.1, 0.2, 0.3 and 0.4, then the handlers.
+    assert_eq!(count, (4 + 8 + 6 + 5) + (3 + 5 + 3));
+}
+
+/// PL-14: the table of the guide is the one of the core, row by row (docs/decisions/0070).
+#[test]
+fn pl14_the_guide_has_the_rule_of_every_function() {
+    for (function, need) in PERMISSION_RULES {
+        let row = format!("| `{function}` | {need} |");
+        assert!(GUIDE.contains(&row), "no row `{row}`");
+    }
 }
 
 /// AG-8: one guide; the old ones only say where it is.
