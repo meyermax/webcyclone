@@ -1,0 +1,52 @@
+[package]
+name = "webcyclone-stage4-views-probe"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Throwaway probe of stage 4, step 1: a table and a form of a tool window described with data (PL-9), the dialogs of permissions and of confirmation (PL-15), the clipboard as a service of the core"
+
+# Reference code with its own Cargo.lock, not a member of the workspace in the root. It starts from the
+# Cargo.lock of the root, so the versions are the ones of the product.
+[workspace]
+
+[lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[dependencies]
+# The exact version of the product (docs/decisions/0002).
+gpui-kit = "=0.11.0"
+# The string resources of the probe (QA-4); the version of the product.
+rust-i18n = "4.2.4"
+async-channel = "2.5"
+# The pictures of the renderer: the version of the product.
+image = { version = "0.25", default-features = false, features = ["png"] }
+# The icons of the product (check marks, arrows of the table).
+webcyclone-ui = { version = "0.1.0", path = "../../../../crates/ui" }
+
+[dev-dependencies]
+gpui-kit = { version = "=0.11.0", features = ["test-support"] }
+
+# The same copies of the fork as the product (docs/decisions/0020, 0043). The probe does not change them.
+[patch.crates-io]
+gpui-base = { path = "../../../../third_party/gpui-base" }
+gpui-component = { path = "../../../../third_party/gpui-component" }
+gpui-pre-macos = { path = "../../../../third_party/gpui-pre-macos" }
+
+# As in the product: heavy dependencies optimized in debug builds, debug information cut (QA-1).
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.dev.package]
+gpui-pre = { opt-level = 3 }
+gpui-pre-platform = { opt-level = 3 }
+gpui-component = { opt-level = 3 }
+gpui-kit = { opt-level = 3 }
+taffy = { opt-level = 3 }
+
+[profile.release]
+debug = "line-tables-only"

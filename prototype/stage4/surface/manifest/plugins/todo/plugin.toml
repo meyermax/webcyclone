@@ -1,0 +1,40 @@
+# Example 2 of the specification (stage 4): a tool window with a list — the TODO comments of the project.
+id = "acme.todo"
+name-key = "name"
+version = "0.2.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+# PL-14: what the plugin may do beyond its own contributions; a person confirms it (PL-15).
+[permissions]
+# Reads the files of the project; writes none.
+files = { read = ["project"] }
+
+[[command]]
+id = "acme.todo.toggle"
+title-key = "commands.toggle"
+
+[[command]]
+id = "acme.todo.refresh"
+title-key = "commands.refresh"
+
+[[tool-window]]
+id = "acme.todo.list"
+title-key = "windows.list"
+location = "bottom"
+icon = { action = "find" }
+toggle-command = "acme.todo.toggle"
+content = "list"
+open-at-start = false
+actions = [{ command = "acme.todo.refresh", icon = { action = "refresh" } }]
+
+# Woken by the changes of the files only while it is active: a listener does not wake the plugin by itself.
+[[project-listener]]
+file-changes = true
+
+[[setting]]
+key = "acme.todo.pattern"
+kind = "text"
+default = "TODO|FIXME"
+description-key = "settings.pattern"

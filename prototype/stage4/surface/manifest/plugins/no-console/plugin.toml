@@ -1,0 +1,35 @@
+# Example 3 of the specification (stage 4): a diagnostic with a quick fix — `console.log` left in the code,
+# and the action that removes the line.
+id = "acme.no-console"
+name-key = "name"
+version = "1.0.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[permissions]
+# Reads the open documents of the project (the events of a document listener carry their changes), and the
+# quick fix changes them.
+files = { read = ["project"], write = ["project"] }
+
+# Wakes the plugin when a document of one of these languages opens (PL-3), and tells it about the changes.
+[[document-listener]]
+languages = ["typescript", "typescriptreact", "javascript", "javascriptreact"]
+
+# Who publishes the diagnostics and answers for the quick fix. Which case of `contribution` carries them for a
+# third-party plugin is the question of the station "languages"; here it is the language provider of 0.3 with
+# one feature.
+[[language-provider]]
+id = "acme.no-console.checks"
+languages = ["typescript", "typescriptreact", "javascript", "javascriptreact"]
+features = ["code-actions"]
+
+[[setting]]
+key = "acme.no-console.severity"
+kind = "text"
+default = "warning"
+description-key = "settings.severity"
+choices = [
+  { value = "warning", title-key = "settings.warning" },
+  { value = "error", title-key = "settings.error" },
+]

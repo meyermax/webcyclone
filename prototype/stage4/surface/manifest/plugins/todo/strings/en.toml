@@ -1,0 +1,11 @@
+name = "TODO"
+
+[commands]
+toggle = "TODO"
+refresh = "Refresh TODO"
+
+[windows]
+list = "TODO"
+
+[settings]
+pattern = "Words that start a TODO comment, a regular expression"
