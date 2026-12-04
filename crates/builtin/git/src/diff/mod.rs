@@ -23,7 +23,6 @@ pub(crate) mod sides;
 
 pub use changes::{Changes, Either, Watch, first_of};
 pub use key::{DiffKey, Revision};
-pub use sides::language_of;
 
 /// Question 5 of docs/decisions/0050, by its recommendation, and the only place of it: a file of up to this
 /// many lines is whole in the patch, so that every unchanged line can be shown and the highlighting of a

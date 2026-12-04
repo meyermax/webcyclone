@@ -22,7 +22,7 @@ use webcyclone_plugin_api::{
     texts::Message,
 };
 
-use crate::{Lsp, conversation::range, not_running, sync, unexpected};
+use crate::{Lsp, conversation::range, sync};
 
 /// How many directories are looked through for `tsconfig.json`: the cost of a big project is bounded.
 const MOST_DIRECTORIES: usize = 5_000;
@@ -90,7 +90,7 @@ impl Lsp {
                 return Poll::Ready(Ok(()));
             }
             if !state.is_talking {
-                return Poll::Ready(Err(not_running()));
+                return Poll::Ready(Err(self.not_running()));
             }
             state.ready_wakers.push(cx.waker().clone());
             Poll::Pending
@@ -108,6 +108,11 @@ impl Lsp {
     /// `None`, and no server is started, when the project has no configuration and no document of the
     /// languages is open: it is not a project of TypeScript or JavaScript.
     pub(crate) async fn load_projects(&self) -> Result<Option<Held<'_>>, ApiError> {
+        // A described server has no projects of TypeScript: it is asked as it is.
+        if self.described().is_some() {
+            self.server().await?;
+            return Ok(None);
+        }
         let cached = self.state().projects.clone();
         let projects = match cached {
             Some(projects) => projects,
@@ -122,7 +127,7 @@ impl Lsp {
             .documents
             .open_documents()
             .iter()
-            .all(|document| !crate::LANGUAGES.contains(&document.language.as_str()));
+            .all(|document| !self.serves(&document.language));
         if projects.configs.is_empty() && !is_open {
             return Ok(None);
         }
@@ -155,6 +160,8 @@ impl Lsp {
             let Ok(text) = self.host.documents.read(path.clone()).await else {
                 continue;
             };
+            // The core says it (AR-3, PL-11): the plugin keeps no copy of the table.
+            let language = self.host.documents.language_of(path.clone());
             let mut state = self.state();
             let is_open = state.sent.contains_key(path.as_str()) || state.held.contains(path);
             if state.ready.is_none() || is_open {
@@ -164,7 +171,7 @@ impl Lsp {
                 continue;
             };
             let opened = json!({"textDocument": {
-                "uri": uri, "languageId": language_of(path), "version": 0, "text": text,
+                "uri": uri, "languageId": language, "version": 0, "text": text,
             }});
             state.notify("textDocument/didOpen", opened);
             state.held.insert(path.clone());
@@ -289,6 +296,24 @@ impl Lsp {
         let path = document.path.clone();
         let text = self.host.documents.text(path.clone());
         let text = text.filter(|text| text.version == document.version);
+        // A described server without `prepareProvider` renames the word at the caret.
+        let prepares = self.described().is_none() || self.can_prepare_rename();
+        if !prepares {
+            let text = text.ok_or_else(|| self.stale(&path))?;
+            let found = crate::features::word_at(&text.text, *position);
+            let lines = Lines::new(&text.text);
+            let start = lines.offset(&text.text, found.start);
+            let end = lines.offset(&text.text, found.end);
+            let placeholder = text.text[start..end].to_owned();
+            if placeholder.is_empty() {
+                return Ok(None);
+            }
+            let target = RenameTarget {
+                range: found,
+                placeholder,
+            };
+            return Ok(Some(RenameCheck::Possible(target)));
+        }
         let answer = self
             .ask(Some(document), "textDocument/prepareRename", |state| {
                 json!({"textDocument": {"uri": state.uri(&path)}, "position": sync::position(*position)})
@@ -333,7 +358,10 @@ impl Lsp {
         place: Place,
         new_name: String,
     ) -> Result<RenameAnswer, ApiError> {
-        if let Some(refused) = check_name(&new_name) {
+        // The names of JavaScript and TypeScript; a described server says what it refuses.
+        if self.described().is_none()
+            && let Some(refused) = check_name(&new_name)
+        {
             return Ok(RenameAnswer::Refused(refused));
         }
         // The usages in a package where nothing is open are renamed too.
@@ -431,7 +459,7 @@ impl Lsp {
             .and_then(|(number, index)| {
                 Some((number.parse::<u64>().ok()?, index.parse::<usize>().ok()?))
             })
-            .ok_or_else(|| unexpected("code action data"))?;
+            .ok_or_else(|| self.unexpected("code action data"))?;
         let (action, versions) = {
             let state = self.state();
             let action = state.actions.actions.get(index).cloned();
@@ -606,7 +634,7 @@ impl SearchHandler for Lsp {
         Box::pin(async move {
             match source.as_str() {
                 crate::SYMBOLS => self.search_symbols(query).await,
-                _ => Err(unexpected(&source)),
+                _ => Err(self.unexpected(&source)),
             }
         })
     }
@@ -762,17 +790,6 @@ fn is_inside(path: &str, directory: &str) -> bool {
 fn is_source(name: &str) -> bool {
     let extensions = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
     !name.ends_with(".d.ts") && extensions.iter().any(|extension| name.ends_with(extension))
-}
-
-/// The language of a file the plugin opens itself, by its extension.
-fn language_of(path: &str) -> &'static str {
-    let extension = path.rsplit('.').next().unwrap_or_default();
-    match extension {
-        "tsx" => "typescriptreact",
-        "jsx" => "javascriptreact",
-        "js" | "mjs" | "cjs" => "javascript",
-        _ => "typescript",
-    }
 }
 
 #[cfg(test)]

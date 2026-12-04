@@ -7,6 +7,7 @@ mod desk;
 mod disk;
 mod editorconfig;
 mod files;
+mod languages;
 mod plugins;
 mod positions;
 mod refused;

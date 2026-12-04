@@ -165,7 +165,6 @@ pub struct LineMarks {
     document: WeakEntity<Document>,
     editor: Entity<EditorState>,
     calls: Calls,
-    language: &'static str,
     /// The marks are wanted: the strip of the margin keeps their columns (`crate::gutter`).
     on: bool,
     /// In the order of the text.
@@ -186,13 +185,9 @@ pub struct LineMarks {
 
 impl LineMarks {
     pub(crate) fn new(document: &Entity<Document>, cx: &mut Context<Self>) -> Self {
-        let (editor, calls, language) = {
+        let (editor, calls) = {
             let document = document.read(cx);
-            (
-                document.editor().clone(),
-                document.services().calls.clone(),
-                document.language(),
-            )
+            (document.editor().clone(), document.services().calls.clone())
         };
         let subscriptions = vec![
             cx.subscribe(&editor, Self::on_edits),
@@ -213,7 +208,6 @@ impl LineMarks {
             document: document.downgrade(),
             editor,
             calls,
-            language,
             on: false,
             shown: Vec::new(),
             covered: None,
@@ -268,10 +262,13 @@ impl LineMarks {
         let Some(document) = self.document.upgrade() else {
             return false;
         };
-        let settings = &document.read(cx).services().settings;
-        let setting = settings.get(INHERITANCE_MARKS.into());
+        let document = document.read(cx);
+        let setting = document.services().settings.get(INHERITANCE_MARKS.into());
         let is_off = matches!(setting, Ok(Value::Boolean(false)));
-        !is_off && self.calls.has_feature(self.language, Feature::LineMarks)
+        !is_off
+            && self
+                .calls
+                .has_feature(document.language(), Feature::LineMarks)
     }
 
     /// Whether the marks are wanted, and asks for the lines on the screen when the answer there is not

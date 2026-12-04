@@ -1,0 +1,866 @@
+//! The language servers that third-party plugins describe (PL-11, SEC-2, SEC-3, REL-1, AR-1, AR-4,
+//! docs/decisions/0077), against a server that the test plays: the application makes a client of the plugin
+//! `lsp` for every contribution `language-server` (`webcyclone_app::language_servers`), the client starts the
+//! program of the description at the first document of its languages, talks to it with the settings of the
+//! description, shows what it says, starts it again after a failure until it fails too often, does not run a
+//! program of a project that is not trusted, and goes with the plugin.
+
+use std::{
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+use gpui_kit::TestAppContext;
+use serde_json::{Value, json};
+use webcyclone_app::language_servers::{self, FolderOf};
+use webcyclone_builtin_lsp as lsp;
+use webcyclone_core::{
+    TrustLevel,
+    api::{
+        Handlers, Plugin,
+        documents::{Document, Documents as _},
+        downloads::DownloadContent,
+        errors::ApiError,
+        language_servers::{
+            LanguageServer, ProgramPlace, ServerCommand, ServerDownload, ServerProgram,
+        },
+        languages::{Feature, Language},
+        manifest::{Manifest, Permissions, StringResource},
+        status_bar::StatusLevel,
+        text::{Position, Range},
+    },
+    testing::{MemoryProcess, TestHost},
+};
+
+use crate::{
+    gpui_runtime::GpuiRuntime,
+    support::{Server, describe, uri},
+};
+
+const CARGO: &str = "Cargo.toml";
+const CARGO_TEXT: &str = "[package]\nname = \"a\"\n";
+/// The client of the server of TOML: `lsp-` and the id of the contribution.
+const TAPLO: &str = "lsp-acme-toml-taplo";
+
+/// The project, the services of the core for the tests, and the clients of the servers of the plugins.
+struct Plugged {
+    host: TestHost,
+    problems: Arc<Mutex<Vec<ApiError>>>,
+}
+
+impl Plugged {
+    fn new(cx: &mut TestAppContext) -> Self {
+        Self::with_folders(language_servers::no_folders(), cx)
+    }
+
+    fn with_folders(folders: FolderOf, cx: &mut TestAppContext) -> Self {
+        let runtime = Arc::new(GpuiRuntime(cx.executor()));
+        let host = TestHost::new(runtime.clone());
+        host.documents.add_file(CARGO, CARGO_TEXT);
+        host.documents.add_file("a.ts", "let a;\n");
+        let problems = Arc::new(Mutex::new(Vec::new()));
+        let told = problems.clone();
+        let report = Arc::new(move |error| told.lock().unwrap().push(error));
+        language_servers::follow(&host.registry, &host.host(), folders, report, &*runtime);
+        Self { host, problems }
+    }
+
+    /// Registers the plugin as the host of plugins does: third-party.
+    fn register(&self, plugin: Plugin, cx: &mut TestAppContext) {
+        self.host
+            .registry
+            .register(plugin, TrustLevel::ThirdParty)
+            .unwrap();
+        cx.run_until_parked();
+    }
+
+    fn processes(&self) -> Vec<MemoryProcess> {
+        self.host.processes.started()
+    }
+
+    /// The last process, the client said `initialize`; it answers with what it can.
+    fn hello(&self, capabilities: Value, cx: &mut TestAppContext) -> (Server, Value) {
+        cx.run_until_parked();
+        let process = self.processes().into_iter().last().expect("a process");
+        let server = Server::new(process);
+        let initialize = server.take_request("initialize");
+        server.answer(
+            &initialize["id"],
+            json!({
+                "capabilities": capabilities,
+                "serverInfo": {"name": "taplo", "version": "0.10.0"},
+            }),
+        );
+        cx.run_until_parked();
+        (server, initialize)
+    }
+
+    fn document(&self, path: &str) -> Document {
+        let open = self.host.documents.open_documents().into_iter();
+        let mut found = open.filter(|document| document.path == path);
+        found.next().expect("the document is open")
+    }
+
+    /// The item of a client in the status bar.
+    fn status(&self, plugin: &str) -> Option<(String, StatusLevel)> {
+        let items = self.host.services.status_items.items("en").into_iter();
+        let mut items = items.filter(|item| item.id == format!("{plugin}.status"));
+        items.next().map(|item| (item.text, item.level))
+    }
+
+    fn notifications(&self) -> Vec<(String, String)> {
+        let shown = self.host.services.notifications.shown("en").into_iter();
+        shown.map(|shown| (shown.id, shown.text)).collect()
+    }
+
+    /// What a call made of it, which must have ended.
+    fn result<T: Send + 'static>(
+        &self,
+        future: impl Future<Output = T> + Send + 'static,
+        cx: &mut TestAppContext,
+    ) -> T {
+        let result = Arc::new(Mutex::new(None));
+        let sent = result.clone();
+        let task = cx.executor().spawn(async move {
+            *sent.lock().unwrap() = Some(future.await);
+        });
+        cx.run_until_parked();
+        drop(task);
+        let result = result.lock().unwrap().take();
+        result.expect("the call ended")
+    }
+
+    fn run(&self, command: &str, cx: &mut TestAppContext) -> Result<(), ApiError> {
+        let call = self.host.calls.run_command(command, Vec::new()).unwrap();
+        self.result(call, cx)
+    }
+
+    fn clients(&self) -> Vec<String> {
+        let plugins = self.host.registry.plugins().into_iter();
+        let clients = plugins.filter(|plugin| plugin.id.as_str().starts_with("lsp-"));
+        clients
+            .map(|plugin| plugin.id.as_str().to_owned())
+            .collect()
+    }
+}
+
+fn taplo(program: ServerProgram) -> LanguageServer {
+    LanguageServer {
+        id: "acme.toml.taplo".into(),
+        title_key: "server".into(),
+        languages: vec!["toml".into()],
+        program,
+        initialization: Some(r#"{"configurationSection": "evenBetterToml"}"#.into()),
+        settings: Some(r#"{"evenBetterToml": {"formatter": {"alignEntries": true}}}"#.into()),
+        features: vec![
+            Feature::Completion,
+            Feature::Hover,
+            Feature::Formatting,
+            Feature::DocumentSymbols,
+        ],
+        completion_triggers: vec![".".into()],
+        signature_triggers: Vec::new(),
+    }
+}
+
+fn command(program: &str, place: ProgramPlace) -> ServerProgram {
+    ServerProgram::Command(ServerCommand {
+        program: program.into(),
+        place,
+        arguments: vec!["lsp".into(), "stdio".into()],
+    })
+}
+
+/// A third-party plugin without code: a language and its server, the server named `Taplo`.
+fn plugin(id: &str, language: Language, server: LanguageServer) -> Plugin {
+    Plugin {
+        manifest: Manifest {
+            id: id.into(),
+            name_key: "name".into(),
+            version: "1.0.0".into(),
+            api_version: webcyclone_core::api::VERSION.into(),
+            contributions: vec![language.into(), server.into()],
+            strings: vec![StringResource {
+                locale: "en".into(),
+                toml: "name = \"TOML\"\nserver = \"Taplo\"\nlanguage = \"TOML\"\n".into(),
+            }],
+            implementation: None,
+            main: None,
+            activation: Vec::new(),
+            permissions: Some(Permissions {
+                processes: vec!["taplo".into()],
+                ..Permissions::default()
+            }),
+        },
+        handlers: Handlers::default(),
+    }
+}
+
+fn toml() -> Language {
+    Language {
+        name_key: "language".into(),
+        file_names: vec!["Cargo.lock".into()],
+        ..webcyclone_core::testing::language("toml")
+    }
+}
+
+fn toml_plugin(program: ServerProgram) -> Plugin {
+    plugin("acme.toml", toml(), taplo(program))
+}
+
+/// A server of the project that `PATH` finds, started.
+fn started(cx: &mut TestAppContext) -> (Plugged, Server) {
+    let plugged = Plugged::new(cx);
+    plugged.host.processes.add_program("taplo");
+    plugged.register(toml_plugin(command("taplo", ProgramPlace::System)), cx);
+    plugged.host.documents.open(CARGO);
+    let capabilities = json!({
+        "textDocumentSync": {"openClose": true, "change": 2},
+        "completionProvider": {"triggerCharacters": ["."], "resolveProvider": false},
+        "documentFormattingProvider": true,
+    });
+    let (server, _) = plugged.hello(capabilities, cx);
+    (plugged, server)
+}
+
+fn publish(server: &Server, version: Option<u32>, message: &str) {
+    let mut params = json!({
+        "uri": uri(CARGO),
+        "diagnostics": [{
+            "range": {"start": {"line": 1, "character": 0}, "end": {"line": 1, "character": 4}},
+            "severity": 1,
+            "message": message,
+            "source": "taplo",
+        }],
+    });
+    if let Some(version) = version {
+        params["version"] = json!(version);
+    }
+    server.notify("textDocument/publishDiagnostics", params);
+}
+
+/// PL-11: the server of a language of a plugin starts when the first document of the language opens, not when
+/// the plugin is registered; it gets the program and the arguments, `initializationOptions` and the settings of
+/// the description, the document in its language; its own diagnostics are shown with the version they name, and
+/// it is not asked for them; `workspace/configuration` answers from the settings; the status bar names it.
+#[gpui_kit::test]
+fn pl11_a_server_of_a_plugin_starts_with_its_first_document_and_says_its_diagnostics(
+    cx: &mut TestAppContext,
+) {
+    let plugged = Plugged::new(cx);
+    plugged.host.processes.add_program("taplo");
+    plugged.register(toml_plugin(command("taplo", ProgramPlace::System)), cx);
+    assert_eq!(plugged.clients(), [TAPLO]);
+    plugged.host.documents.open("a.ts");
+    cx.run_until_parked();
+    assert!(plugged.processes().is_empty(), "no document of TOML yet");
+    assert_eq!(plugged.status(TAPLO), None);
+
+    plugged.host.documents.open(CARGO);
+    cx.run_until_parked();
+    let [process] = &plugged.processes()[..] else {
+        panic!("one process");
+    };
+    assert_eq!(process.command.program, "taplo");
+    assert_eq!(process.command.arguments, ["lsp", "stdio"]);
+    // PL-12, PL-14: a process of a third-party plugin, with a clean environment.
+    let removed = process.command.environment.iter();
+    let removed: Vec<&str> = removed
+        .filter(|variable| variable.value.is_none())
+        .map(|variable| variable.name.as_str())
+        .collect();
+    let of_the_application = std::env::vars().map(|(name, _)| name);
+    let mut of_the_application =
+        of_the_application.filter(|name| !webcyclone_core::KEPT_VARIABLES.contains(&name.as_str()));
+    let some = of_the_application
+        .next()
+        .expect("the tests run with variables of their own");
+    assert!(
+        removed.contains(&some.as_str()),
+        "{some} is removed: {removed:?}"
+    );
+    assert!(!removed.contains(&"PATH"), "PATH stays");
+    assert_eq!(
+        plugged.status(TAPLO),
+        Some(("Taplo: starting".into(), StatusLevel::Busy))
+    );
+    let capabilities = json!({"textDocumentSync": {"openClose": true, "change": 2}});
+    let (server, initialize) = plugged.hello(capabilities, cx);
+    let params = &initialize["params"];
+    assert_eq!(
+        params["initializationOptions"],
+        json!({"configurationSection": "evenBetterToml"})
+    );
+    let completion = &params["capabilities"]["textDocument"]["completion"];
+    assert_eq!(completion["completionItem"]["snippetSupport"], json!(true));
+    let heard = server.heard();
+    assert_eq!(
+        heard.iter().map(describe).collect::<Vec<_>>(),
+        [
+            "initialized",
+            "workspace/didChangeConfiguration",
+            "textDocument/didOpen"
+        ]
+    );
+    let settings = json!({"evenBetterToml": {"formatter": {"alignEntries": true}}});
+    assert_eq!(heard[1]["params"]["settings"], settings);
+    let opened = &heard[2]["params"]["textDocument"];
+    assert_eq!(opened["languageId"], "toml");
+    assert_eq!(opened["uri"], uri(CARGO));
+    assert_eq!(opened["text"], CARGO_TEXT);
+    assert_eq!(
+        plugged.status(TAPLO),
+        Some(("Taplo 0.10.0".into(), StatusLevel::Normal))
+    );
+
+    // It says what is wrong when it wants; with a version, or for the one it has.
+    let version = plugged.document(CARGO).version;
+    publish(&server, Some(version), "Expected `=`");
+    cx.run_until_parked();
+    let published = plugged.host.services.diagnostics.of(CARGO);
+    let [published] = &published[..] else {
+        panic!("{published:?}");
+    };
+    assert_eq!(published.provider, format!("{TAPLO}.server"));
+    assert_eq!(published.version, Some(version));
+    assert_eq!(published.diagnostics[0].message, "Expected `=`");
+    assert_eq!(
+        published.diagnostics[0].range,
+        Range::new(Position::new(1, 0), Position::new(1, 4))
+    );
+    let document = plugged.host.documents.type_after(CARGO, "name", "s");
+    cx.run_until_parked();
+    publish(&server, None, "Unknown key");
+    cx.run_until_parked();
+    let published = plugged.host.services.diagnostics.of(CARGO);
+    assert_eq!(
+        published[0].version,
+        Some(document.version),
+        "the version it has"
+    );
+    cx.executor().advance_clock(Duration::from_secs(2));
+    cx.run_until_parked();
+    let asked = server.methods();
+    assert!(
+        !asked.contains(&"textDocument/diagnostic".to_owned()),
+        "it does not say it can be asked: {asked:?}"
+    );
+
+    // The settings by section; what it does not have is null.
+    server.ask(
+        "c1",
+        "workspace/configuration",
+        json!({"items": [
+            {"section": "evenBetterToml"},
+            {"section": "evenBetterToml.formatter"},
+            {"section": "http"},
+        ]}),
+    );
+    cx.run_until_parked();
+    let answer = server
+        .heard()
+        .into_iter()
+        .find(|message| message["id"] == "c1");
+    let answer = answer.expect("an answer");
+    assert_eq!(
+        answer["result"],
+        json!([settings["evenBetterToml"], {"alignEntries": true}, null])
+    );
+    assert!(plugged.problems.lock().unwrap().is_empty());
+}
+
+/// PL-11: a server that asks for its diagnostics (`diagnosticProvider`) is asked for them, as TypeScript is.
+#[gpui_kit::test]
+fn pl11_a_server_that_can_be_asked_for_diagnostics_is_asked(cx: &mut TestAppContext) {
+    let plugged = Plugged::new(cx);
+    plugged.host.processes.add_program("taplo");
+    plugged.register(toml_plugin(command("taplo", ProgramPlace::System)), cx);
+    plugged.host.documents.open(CARGO);
+    let capabilities = json!({
+        "textDocumentSync": 1,
+        "diagnosticProvider": {"interFileDependencies": false, "workspaceDiagnostics": false},
+    });
+    let (server, _) = plugged.hello(capabilities, cx);
+    server.heard();
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    let asked = server.take_request("textDocument/diagnostic");
+    assert_eq!(asked["params"]["textDocument"]["uri"], uri(CARGO));
+    server.answer(
+        &asked["id"],
+        json!({"kind": "full", "items": [{
+            "range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 1}},
+            "message": "pulled",
+        }]}),
+    );
+    cx.run_until_parked();
+    let published = plugged.host.services.diagnostics.of(CARGO);
+    assert_eq!(published[0].diagnostics[0].message, "pulled");
+}
+
+/// PL-11: completion of a server of a plugin: a snippet is inserted as its text (tab stops are backlog); what
+/// the server does not say it can do is not asked (hover); formatting is the one of the server.
+#[gpui_kit::test]
+fn pl11_completion_with_snippets_as_text_and_only_what_the_server_can(cx: &mut TestAppContext) {
+    let (plugged, server) = started(cx);
+    server.heard();
+    let documents = &plugged.host.documents;
+    let document = documents.type_after(CARGO, "name = \"a\"\n", "ver");
+    let caret = documents.after(CARGO, "ver");
+    let request = plugged.host.calls.complete(&document, caret, None).unwrap();
+    cx.run_until_parked();
+    let asked = server.take_request("textDocument/completion");
+    assert_eq!(
+        asked["params"]["position"],
+        json!({"line": 2, "character": 3})
+    );
+    server.answer(
+        &asked["id"],
+        json!({"isIncomplete": false, "items": [{
+            "label": "version",
+            "kind": 10,
+            "insertTextFormat": 2,
+            "textEdit": {
+                "newText": "version = \"${1:0.1.0}\"$0",
+                "range": {"start": {"line": 2, "character": 0}, "end": {"line": 2, "character": 3}},
+            },
+        }]}),
+    );
+    let answer = plugged.result(request, cx).unwrap().unwrap();
+    assert_eq!(answer.provider, format!("{TAPLO}.server"));
+    let edit = answer.value.items[0].edit.clone().unwrap();
+    assert_eq!(
+        edit.new_text, "version = \"0.1.0\"",
+        "the text of the snippet"
+    );
+
+    let hover = plugged.host.calls.hover(&document, caret).unwrap();
+    assert_eq!(plugged.result(hover, cx).unwrap(), None);
+    let asked = server.methods();
+    assert!(
+        !asked.contains(&"textDocument/hover".to_owned()),
+        "it did not say it can: {asked:?}"
+    );
+
+    let format = plugged.host.calls.format(&document, None).unwrap();
+    cx.run_until_parked();
+    let asked = server.take_request("textDocument/formatting");
+    assert_eq!(asked["params"]["options"]["tabSize"], 4);
+    server.answer(
+        &asked["id"],
+        json!([{
+            "range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 0}},
+            "newText": "# formatted\n",
+        }]),
+    );
+    let formatted = plugged.result(format, cx).unwrap();
+    let formatted = formatted.expect("the server formats");
+    assert_eq!(formatted.value[0].new_text, "# formatted\n");
+}
+
+/// REL-1, AR-4: a server of a plugin that fails is started again after a growing pause until it fails too
+/// often, then stays stopped, named in the status bar and a notification, until the user starts it; typing
+/// goes on meanwhile. A program that is not there is not tried again by itself.
+#[gpui_kit::test]
+fn rel1_a_server_of_a_plugin_that_fails_is_started_again_until_it_fails_too_often(
+    cx: &mut TestAppContext,
+) {
+    let (plugged, server) = started(cx);
+    server.process.exit(Some(3));
+    cx.run_until_parked();
+    assert_eq!(
+        plugged.status(TAPLO),
+        Some(("Taplo: restarting".into(), StatusLevel::Warning))
+    );
+    for (failure, pause) in [500, 1_000, 2_000, 4_000, 8_000].into_iter().enumerate() {
+        assert_eq!(plugged.processes().len(), failure + 1);
+        cx.executor().advance_clock(Duration::from_millis(pause));
+        cx.run_until_parked();
+        assert_eq!(plugged.processes().len(), failure + 2);
+        let (server, _) = plugged.hello(json!({"textDocumentSync": 1}), cx);
+        server.process.exit(Some(3));
+        cx.run_until_parked();
+    }
+    cx.executor().advance_clock(Duration::from_secs(60));
+    cx.run_until_parked();
+    assert_eq!(plugged.processes().len(), 6, "stopped for good");
+    assert_eq!(
+        plugged.status(TAPLO),
+        Some(("Taplo: stopped".into(), StatusLevel::Error))
+    );
+    let notifications = plugged.notifications();
+    assert_eq!(notifications.len(), 1, "{notifications:?}");
+    assert_eq!(notifications[0].0, format!("{TAPLO}.crashed"));
+    assert!(
+        notifications[0]
+            .1
+            .contains("The language server Taplo stopped 6 times")
+    );
+
+    // Typing goes on without it.
+    plugged.host.documents.type_after(CARGO, "[package]", "\n");
+    cx.run_until_parked();
+
+    plugged.run(&format!("{TAPLO}.restart"), cx).unwrap();
+    cx.run_until_parked();
+    assert_eq!(plugged.processes().len(), 7, "the user starts it");
+    let (server, _) = plugged.hello(json!({"textDocumentSync": 1}), cx);
+    assert_eq!(
+        server.methods(),
+        [
+            "initialized",
+            "workspace/didChangeConfiguration",
+            "textDocument/didOpen"
+        ]
+    );
+    assert_eq!(plugged.notifications(), Vec::<(String, String)>::new());
+
+    // A program that is not there does not come by itself.
+    let other = Plugged::new(cx);
+    other.register(
+        toml_plugin(command("taplo-missing", ProgramPlace::System)),
+        cx,
+    );
+    other.host.documents.open(CARGO);
+    cx.run_until_parked();
+    cx.executor().advance_clock(Duration::from_secs(60));
+    cx.run_until_parked();
+    assert_eq!(
+        other.status(TAPLO),
+        Some(("Taplo: no language server".into(), StatusLevel::Warning))
+    );
+    let notifications = other.notifications();
+    assert_eq!(notifications.len(), 1, "{notifications:?}");
+    assert_eq!(notifications[0].0, format!("{TAPLO}.cannot-start"));
+    assert!(
+        notifications[0]
+            .1
+            .starts_with("The language server Taplo cannot be started: "),
+        "{notifications:?}"
+    );
+}
+
+/// AR-4: a server of a plugin that does not answer holds nothing: the events of the documents end at once, a
+/// question waits for the answer on its own and is given up by the core, and the status bar says that the server
+/// does not respond.
+#[gpui_kit::test]
+fn ar4_a_server_of_a_plugin_that_does_not_answer_holds_no_typing(cx: &mut TestAppContext) {
+    let (plugged, server) = started(cx);
+    server.heard();
+    let documents = &plugged.host.documents;
+    let document = documents.type_after(CARGO, "[package]", "\n");
+    let caret = documents.after(CARGO, "[package]\n");
+    let request = plugged.host.calls.complete(&document, caret, None).unwrap();
+    cx.run_until_parked();
+    server.take_request("textDocument/completion");
+    for _ in 0..20 {
+        documents.type_after(CARGO, "[package]\n", "x");
+    }
+    cx.run_until_parked();
+    let stats = plugged.host.registry.stats(TAPLO).unwrap();
+    assert_eq!(stats.errors, 0, "{:?}", stats.last_error);
+    let last = plugged.document(CARGO).version;
+    let heard = server.heard().into_iter();
+    let mut changes = heard.filter(|message| message["method"] == "textDocument/didChange");
+    let told = changes
+        .next_back()
+        .expect("the changes went on to the server");
+    assert_eq!(
+        told["params"]["textDocument"]["version"],
+        json!(last),
+        "every key went on to the server at once, whatever it does"
+    );
+    cx.executor().advance_clock(Duration::from_secs(4));
+    cx.run_until_parked();
+    assert_eq!(
+        plugged.status(TAPLO),
+        Some(("Taplo: not responding".into(), StatusLevel::Warning))
+    );
+    cx.executor().advance_clock(Duration::from_secs(2));
+    let answer = plugged.result(request, cx);
+    assert_eq!(
+        answer.unwrap_err().code,
+        "call.timeout",
+        "the core gave it up"
+    );
+}
+
+/// SEC-2: a server whose program is in the project does not start while the project is not trusted: the user is
+/// told why; it starts when the project is trusted.
+#[gpui_kit::test]
+fn sec2_a_server_of_the_project_starts_only_in_a_trusted_project(cx: &mut TestAppContext) {
+    let plugged = Plugged::new(cx);
+    let program = "tools/taplo";
+    plugged.host.documents.add_file(program, "");
+    plugged.host.processes.add_program(program);
+    plugged.register(toml_plugin(command(program, ProgramPlace::Project)), cx);
+    plugged.host.documents.open(CARGO);
+    cx.run_until_parked();
+    assert!(
+        plugged.processes().is_empty(),
+        "not in a project that is not trusted"
+    );
+    assert_eq!(
+        plugged.status(TAPLO),
+        Some(("Taplo: no language server".into(), StatusLevel::Warning))
+    );
+    let notifications = plugged.notifications();
+    assert_eq!(notifications.len(), 1, "{notifications:?}");
+    assert_eq!(notifications[0].0, format!("{TAPLO}.untrusted"));
+
+    plugged.host.trust.set(true);
+    cx.run_until_parked();
+    let [process] = &plugged.processes()[..] else {
+        panic!("it starts in a trusted project");
+    };
+    assert_eq!(process.command.program, program);
+    let (_, _) = plugged.hello(json!({"textDocumentSync": 1}), cx);
+    assert_eq!(plugged.notifications(), Vec::<(String, String)>::new());
+}
+
+/// PL-11: two plugins, two languages, two servers in one project: each gets the documents of its language only,
+/// and has its own item in the status bar, its own diagnostics and its own commands.
+#[gpui_kit::test]
+fn pl11_two_servers_of_two_languages_in_one_project(cx: &mut TestAppContext) {
+    let plugged = Plugged::new(cx);
+    plugged.host.processes.add_program("taplo");
+    plugged.host.processes.add_program("yaml-server");
+    plugged.host.documents.add_file("a.yaml", "a: 1\n");
+    plugged.register(toml_plugin(command("taplo", ProgramPlace::System)), cx);
+    let yaml = LanguageServer {
+        id: "acme.yaml.server".into(),
+        languages: vec!["yaml".into()],
+        initialization: None,
+        settings: None,
+        ..taplo(command("yaml-server", ProgramPlace::System))
+    };
+    let language = Language {
+        name_key: "language".into(),
+        ..webcyclone_core::testing::language("yaml")
+    };
+    plugged.register(plugin("acme.yaml", language, yaml), cx);
+    assert_eq!(plugged.clients(), [TAPLO, "lsp-acme-yaml-server"]);
+
+    plugged.host.documents.open("a.yaml");
+    let (yaml, _) = plugged.hello(json!({"textDocumentSync": 1}), cx);
+    assert_eq!(plugged.processes().len(), 1, "only the server of YAML");
+    plugged.host.documents.open(CARGO);
+    let (toml, _) = plugged.hello(json!({"textDocumentSync": 1}), cx);
+    assert_eq!(plugged.processes().len(), 2);
+    let opened = |server: &Server| {
+        let heard = server.heard().into_iter();
+        let opened = heard.filter(|message| message["method"] == "textDocument/didOpen");
+        let opened = opened.map(|message| message["params"]["textDocument"]["languageId"].clone());
+        opened.collect::<Vec<_>>()
+    };
+    assert_eq!(opened(&yaml), [json!("yaml")]);
+    assert_eq!(opened(&toml), [json!("toml")]);
+    let processes = plugged.processes();
+    assert_eq!(processes[0].command.program, "yaml-server");
+    assert!(plugged.status("lsp-acme-yaml-server").is_some());
+    assert!(plugged.status(TAPLO).is_some());
+    let commands = plugged
+        .host
+        .registry
+        .all::<webcyclone_core::api::commands::Command>();
+    let restarts: Vec<String> = commands
+        .iter()
+        .filter(|command| command.value.id.ends_with(".restart"))
+        .map(|command| {
+            plugged
+                .host
+                .registry
+                .text(command.plugin.as_str(), &command.value.title_key, "en")
+        })
+        .collect();
+    assert!(
+        restarts.contains(&"Restart Language Server: Taplo".to_owned()),
+        "{restarts:?}"
+    );
+}
+
+/// PL-11, REL-1: when the plugin goes, its server ends and its client goes with its item in the status bar and
+/// its diagnostics; when it comes back, the server starts again for the document that is open.
+#[gpui_kit::test]
+fn pl11_the_server_goes_with_its_plugin(cx: &mut TestAppContext) {
+    let (plugged, server) = started(cx);
+    publish(&server, None, "Expected `=`");
+    cx.run_until_parked();
+    assert_eq!(plugged.host.services.diagnostics.of(CARGO).len(), 1);
+    plugged.host.registry.unregister("acme.toml").unwrap();
+    cx.run_until_parked();
+    assert_eq!(plugged.clients(), Vec::<String>::new());
+    cx.executor().advance_clock(Duration::from_millis(100));
+    cx.run_until_parked();
+    assert!(
+        server.process.has_exited(),
+        "the server ends with its contribution"
+    );
+    assert_eq!(plugged.status(TAPLO), None);
+    assert!(plugged.host.services.diagnostics.of(CARGO).is_empty());
+
+    plugged.register(toml_plugin(command("taplo", ProgramPlace::System)), cx);
+    assert_eq!(
+        plugged.processes().len(),
+        2,
+        "the open document starts it again"
+    );
+}
+
+/// SEC-3, PL-11: a server from a pinned download is not fetched without the user: the client asks, the download
+/// is fetched with its checksum by the service of the core, and the file is run by its runner with the
+/// arguments of the description.
+#[gpui_kit::test]
+fn sec3_a_server_from_a_pinned_download_is_fetched_when_the_user_says_so(cx: &mut TestAppContext) {
+    let plugged = Plugged::new(cx);
+    let url = "https://registry.npmjs.org/taplo-lsp/-/taplo-lsp-1.0.0.tgz";
+    let sha512 = "A".repeat(86) + "==";
+    let download = ServerProgram::Download(ServerDownload {
+        url: url.into(),
+        sha512: sha512.clone(),
+        content: DownloadContent::TarGz,
+        file: "package/bin/server.js".into(),
+        runner: Some("node".into()),
+        arguments: vec!["--stdio".into()],
+    });
+    plugged.host.processes.add_program("node");
+    plugged.register(toml_plugin(download), cx);
+    plugged.host.documents.open(CARGO);
+    cx.run_until_parked();
+    assert!(plugged.processes().is_empty(), "not downloaded");
+    let notifications = plugged.notifications();
+    assert_eq!(notifications.len(), 1, "{notifications:?}");
+    assert_eq!(notifications[0].0, format!("{TAPLO}.missing"));
+    assert!(
+        notifications[0].1.contains("registry.npmjs.org"),
+        "{notifications:?}"
+    );
+
+    plugged
+        .host
+        .downloads
+        .offer(url, &sha512, "/downloads/taplo");
+    plugged.run(&format!("{TAPLO}.download"), cx).unwrap();
+    cx.run_until_parked();
+    let [process] = &plugged.processes()[..] else {
+        panic!("started after the download");
+    };
+    assert_eq!(process.command.program, "node");
+    assert_eq!(
+        process.command.arguments,
+        ["/downloads/taplo/package/bin/server.js", "--stdio"]
+    );
+}
+
+/// PL-11: a program of the folder of the plugin is run from there; without a folder the user is told.
+#[gpui_kit::test]
+fn pl11_a_program_of_the_folder_of_the_plugin(cx: &mut TestAppContext) {
+    let folder: FolderOf =
+        Arc::new(|plugin| (plugin == "acme.toml").then(|| PathBuf::from("/plugins/acme.toml")));
+    let plugged = Plugged::with_folders(folder, cx);
+    plugged
+        .host
+        .processes
+        .add_program("/plugins/acme.toml/bin/taplo");
+    plugged.register(toml_plugin(command("bin/taplo", ProgramPlace::Plugin)), cx);
+    plugged.host.documents.open(CARGO);
+    cx.run_until_parked();
+    let [process] = &plugged.processes()[..] else {
+        panic!("a process");
+    };
+    assert_eq!(process.command.program, "/plugins/acme.toml/bin/taplo");
+
+    let without = Plugged::new(cx);
+    without.register(toml_plugin(command("bin/taplo", ProgramPlace::Plugin)), cx);
+    without.host.documents.open(CARGO);
+    cx.run_until_parked();
+    assert!(without.processes().is_empty());
+    let notifications = without.notifications();
+    assert_eq!(notifications[0].0, format!("{TAPLO}.cannot-start"));
+}
+
+/// PL-11: a document of the language that is open when the plugin comes starts the server; a description with
+/// JSON that is not an object makes no client, and the user is told.
+#[gpui_kit::test]
+fn pl11_a_document_open_before_the_plugin_starts_the_server_and_bad_json_is_told(
+    cx: &mut TestAppContext,
+) {
+    let plugged = Plugged::new(cx);
+    plugged.host.processes.add_program("taplo");
+    plugged.host.documents.open(CARGO);
+    cx.run_until_parked();
+    plugged.register(toml_plugin(command("taplo", ProgramPlace::System)), cx);
+    assert_eq!(plugged.processes().len(), 1, "the open document wants it");
+
+    let other = Plugged::new(cx);
+    let server = LanguageServer {
+        settings: Some("[1, 2]".into()),
+        ..taplo(command("taplo", ProgramPlace::System))
+    };
+    other.register(plugin("acme.toml", toml(), server), cx);
+    assert_eq!(other.clients(), Vec::<String>::new());
+    let problems = other.problems.lock().unwrap();
+    let [problem] = &problems[..] else {
+        panic!("{problems:?}");
+    };
+    assert_eq!(problem.code, "language-servers.invalid-server");
+    assert_eq!(
+        problem.place,
+        "plugin lsp-acme-toml-taplo, language server acme.toml.taplo, settings"
+    );
+}
+
+/// The one place of the permissions (step 5 of stage 4): what it refuses does not start or download, and the
+/// user reads why.
+#[gpui_kit::test]
+fn pl14_the_place_of_the_permission_of_the_program_refuses_before_the_start(
+    cx: &mut TestAppContext,
+) {
+    let plugged = Plugged::new(cx);
+    plugged.host.processes.add_program("taplo");
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let seen = asked.clone();
+    let described = lsp::Described {
+        plugin: lsp::plugin_id("acme.toml.taplo"),
+        title: "Taplo".into(),
+        server: taplo(command("taplo", ProgramPlace::System)),
+        folder: None,
+        environment: Vec::new(),
+        permit: Arc::new(move |asked: lsp::Asked<'_>| {
+            seen.lock().unwrap().push(format!("{asked:?}"));
+            Err(ApiError {
+                code: "permissions.not-granted".into(),
+                place: "plugin acme.toml".into(),
+                message: "the program taplo is not allowed".into(),
+                expected: String::new(),
+                fix: String::new(),
+                source: None,
+            })
+        }),
+    };
+    let language = Language {
+        file_names: vec!["Cargo.lock".into()],
+        ..webcyclone_core::testing::language("toml")
+    };
+    let language = webcyclone_core::testing::plugin("acme.toml", vec![language.into()]);
+    plugged.register(language, cx);
+    let client = lsp::described(plugged.host.host(), described).unwrap();
+    plugged
+        .host
+        .registry
+        .register(client, TrustLevel::BuiltIn)
+        .unwrap();
+    cx.run_until_parked();
+    plugged.host.documents.open(CARGO);
+    cx.run_until_parked();
+    assert!(plugged.processes().is_empty());
+    assert_eq!(*asked.lock().unwrap(), ["Program(\"taplo\")"]);
+    let notifications = plugged.notifications();
+    assert_eq!(notifications.len(), 1, "{notifications:?}");
+    assert_eq!(notifications[0].0, format!("{TAPLO}.refused"));
+    assert_eq!(
+        notifications[0].1,
+        "The language server Taplo may not run: the program taplo is not allowed"
+    );
+}

@@ -9,7 +9,7 @@
 use serde_json::Value;
 use webcyclone_plugin_api::{errors::ApiError, project::EntryKind};
 
-use crate::{EXECUTABLE, Lsp, NATIVE, PACKAGE, PINNED};
+use crate::{EXECUTABLE, Lsp, NATIVE, PINNED};
 
 /// Where the program of the server is.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -18,33 +18,46 @@ pub(crate) enum Origin {
     Project(String),
     /// The absolute path.
     Downloaded(String),
+    /// A program of the system or of the folder of a plugin, as it is started (a described server).
+    System(String),
 }
 
 pub(crate) struct Program {
     pub(crate) path: String,
+    pub(crate) arguments: Vec<String>,
     pub(crate) version: String,
     pub(crate) origin: Origin,
+}
+
+/// The arguments of TypeScript 7.
+fn arguments() -> Vec<String> {
+    vec!["--lsp".into(), "--stdio".into()]
 }
 
 impl Lsp {
     /// The server to run; `None` when there is none, and the user is told why.
     pub(crate) async fn program(&self) -> Result<Option<Program>, ApiError> {
+        if let Some(server) = self.described() {
+            return self.described_program(server).await;
+        }
         let of_project = self.of_project().await;
         if let Some(program) = &of_project
             && self.host.project.is_trusted()
         {
             return Ok(Some(Program {
                 path: program.path.clone(),
+                arguments: arguments(),
                 version: program.version.clone(),
                 origin: Origin::Project(program.path.clone()),
             }));
         }
         if NATIVE.is_some()
-            && let Some(directory) = self.host.downloads.find(PACKAGE.into()).await?
+            && let Some(directory) = self.host.downloads.find(self.ids.package.clone()).await?
         {
             let path = format!("{directory}/package/lib/{EXECUTABLE}");
             return Ok(Some(Program {
                 origin: Origin::Downloaded(path.clone()),
+                arguments: arguments(),
                 path,
                 version: PINNED.into(),
             }));
@@ -105,6 +118,7 @@ impl Lsp {
             {
                 return Some(Program {
                     path: format!("{place}/lib/{EXECUTABLE}"),
+                    arguments: arguments(),
                     origin: Origin::Project(format!("{place}/lib/{EXECUTABLE}")),
                     version,
                 });

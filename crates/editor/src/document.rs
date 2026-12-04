@@ -31,12 +31,13 @@ use webcyclone_core::{
         editorconfig::Indent,
         text_file::{self, Encoding, LineBreak},
     },
-    language_of,
     writes::Failure,
 };
 
 use crate::{
     grammars,
+    lines::Comments,
+    plugin_languages::DocumentLanguage,
     rope::{self, RopeText},
     services::Services,
 };
@@ -156,7 +157,8 @@ pub struct Document {
     services: Rc<Services>,
     name: String,
     file: PathBuf,
-    language: &'static str,
+    /// Of the contract, from the registry: a built-in language or one of a plugin (PL-11).
+    language: DocumentLanguage,
     editor: Entity<EditorState>,
     version: u32,
     /// The text of `version`: what plugins read.
@@ -210,12 +212,13 @@ impl Document {
             line_break: read.file.line_break_to_write(end_of_line),
             mixed_line_breaks: read.file.mixed_line_breaks,
         };
-        let language = language_of(&name);
+        let language = DocumentLanguage::of(&name, services.calls.registry());
         grammars::register();
+        language.configure(cx);
         let text: SharedString = read.file.text.into();
         let editor = cx.new(|cx| {
             EditorState::new(window, cx)
-                .language(grammars::grammar_of(language))
+                .language(language.editor.clone())
                 .line_number(true)
                 .folding(true)
                 // Wrapping lays out every line of the file before the first frame
@@ -224,6 +227,10 @@ impl Document {
                 .tab_size(tab_size(indent))
                 .default_value(text)
         });
+        if language.is_of_plugin() {
+            let factory = crate::plugin_languages::highlighter_factory();
+            editor.update(cx, |editor, cx| editor.set_highlighter_factory(factory, cx));
+        }
         let rope = editor.read(cx).text().clone();
         let carriage_returns = rope::carriage_returns(&rope, 0..rope.len());
         let subscriptions = [
@@ -276,9 +283,20 @@ impl Document {
         &self.file
     }
 
-    /// The language of the contract (`documents.wit`), the value of the key `editor-language`.
-    pub fn language(&self) -> &'static str {
-        self.language
+    /// The language of the contract (`documents.wit`), the value of the key `editor-language`: a built-in one
+    /// or one that a plugin contributes (PL-11).
+    pub fn language(&self) -> &str {
+        &self.language.id
+    }
+
+    /// The same, to keep.
+    pub(crate) fn language_id(&self) -> SharedString {
+        self.language.id.clone()
+    }
+
+    /// How comments are written in its language: Comment with Line Comment and Block Comment (ED-2, PL-11).
+    pub(crate) fn comments(&self) -> Comments<'_> {
+        self.language.comments()
     }
 
     pub fn editor(&self) -> &Entity<EditorState> {
@@ -374,7 +392,7 @@ impl Document {
     pub(crate) fn record(&self) -> DocumentRecord {
         DocumentRecord {
             path: self.name.clone(),
-            language: self.language.into(),
+            language: self.language.id.to_string(),
             version: self.version,
             indentation: self.indent.indentation,
         }
@@ -466,7 +484,7 @@ impl Document {
             selection: Range::new(start, end),
             caret: if reversed { start } else { end },
         };
-        self.services.tell_selection(self.language, active);
+        self.services.tell_selection(&self.language.id, active);
     }
 
     fn on_input(
@@ -531,7 +549,7 @@ impl Document {
         }
         let change = self.commit(last, edits, cx);
         self.services
-            .tell(self.language, DocumentEvent::Changed(change));
+            .tell(&self.language.id, DocumentEvent::Changed(change));
         cx.emit(DocumentUpdate::Changed { by_undo });
     }
 
@@ -707,18 +725,14 @@ impl Document {
         name: String,
         file: PathBuf,
         cx: &mut Context<Self>,
-    ) -> &'static str {
-        let language = self.language;
+    ) -> SharedString {
+        let had = self.language.id.clone();
         self.services.store.remove(&self.name);
         self.services.navigation.renamed(&self.name, &name);
         self.name = name;
         self.file = file;
-        self.language = language_of(&self.name);
-        if self.language != language {
-            let grammar = grammars::grammar_of(self.language);
-            self.editor
-                .update(cx, |editor, cx| editor.set_highlighter(grammar, cx));
-        }
+        let language = DocumentLanguage::of(&self.name, self.services.calls.registry());
+        self.take_language(language, cx);
         // Deleted, it is found again under the new name: the file it had.
         if let OnDisk::Deleted {
             was: Some((stamp, hash)),
@@ -734,7 +748,48 @@ impl Document {
         self.update_modified();
         self.publish();
         cx.notify();
-        language
+        had
+    }
+
+    /// The registry has another language for the name of the file now: a plugin of a language came or went
+    /// (PL-11). Like a rename without another name: the plugins hear that the document was closed in the
+    /// language it had and opened in the new one, so it gets a new version. Returns the language it had if it is
+    /// another one now; a language of the same id whose contribution changed takes its brackets and comments.
+    pub(crate) fn follow_language(&mut self, cx: &mut Context<Self>) -> Option<SharedString> {
+        let language = DocumentLanguage::of(&self.name, self.services.calls.registry());
+        if language == self.language {
+            return None;
+        }
+        let had = self.language.id.clone();
+        let is_other = language.id != had;
+        self.take_language(language, cx);
+        if !is_other {
+            cx.notify();
+            return None;
+        }
+        self.version = self.services.store.next_version();
+        if !self.is_modified {
+            self.saved_version = self.version;
+        }
+        self.publish();
+        cx.notify();
+        Some(had)
+    }
+
+    /// Gives the editor the name, the grammar and the brackets of the language.
+    fn take_language(&mut self, language: DocumentLanguage, cx: &mut Context<Self>) {
+        language.configure(cx);
+        if language.is_of_plugin() && !self.language.is_of_plugin() {
+            let factory = crate::plugin_languages::highlighter_factory();
+            self.editor
+                .update(cx, |editor, cx| editor.set_highlighter_factory(factory, cx));
+        }
+        if language.editor != self.language.editor {
+            let name = language.editor.clone();
+            self.editor
+                .update(cx, |editor, cx| editor.set_highlighter(name, cx));
+        }
+        self.language = language;
     }
 
     /// `.editorconfig` says another thing now. Returns whether the indentation changed.
@@ -836,7 +891,7 @@ impl Document {
                 let mut record = self.record();
                 record.version = version;
                 self.services
-                    .tell(self.language, DocumentEvent::Saved(record));
+                    .tell(&self.language.id, DocumentEvent::Saved(record));
                 Ok(())
             }
             Ok(Err(now)) => {
