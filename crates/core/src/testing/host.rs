@@ -144,7 +144,7 @@ impl TestHost {
             clipboard: Arc::new(NotConnected),
             secrets: Arc::new(NotConnected),
             leaving: Arc::new(NotConnected),
-            decorations: Arc::new(NotConnected),
+            decorations: Arc::new(self.services.decorations.clone()),
         }
     }
 

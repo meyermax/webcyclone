@@ -1,6 +1,6 @@
 //! Questions to language providers (`languages.wit`).
 
-use std::{sync::Arc, time::Duration};
+use std::{pin::Pin, sync::Arc, task::Poll, time::Duration};
 
 use super::{Calls, Request, Started, running::Handle};
 use crate::{
@@ -19,6 +19,7 @@ use crate::{
     },
     error::ErrorCode,
     registry::Found,
+    runtime::Runtime,
 };
 
 /// What a provider said. Details are asked of the same one.
@@ -256,21 +257,38 @@ impl Calls {
         self.registry.check_message(plugin, message, &place)
     }
 
+    /// What can be done about the range, of all the providers of the language with the feature (PL-8): the
+    /// third-party plugin that publishes diagnostics of any file gives their fixes next to the ones of the
+    /// language server. The questions go out at once; the answer is the actions of all of them in the order
+    /// of `docs/decisions/0033` — the preferred ones, then the quick fixes, the refactorings, the imports
+    /// and the rest — and, where that is the same, in the order the providers were registered, each with
+    /// the provider to ask for its edits ([`Calls::resolve_code_action`]).
+    ///
+    /// A provider that is slow or stuck does not keep the others from the user (AR-4): once one has given
+    /// actions, the rest have [`ACTIONS_PATIENCE`]; what comes later goes nowhere. One that fails does not
+    /// hide the others (REL-1); its error is the answer only when nobody gave an answer. Dropping the
+    /// request cancels all the questions.
     pub fn code_actions(
         &self,
         document: &Document,
         range: Range,
         kind: Option<CodeActionKind>,
-    ) -> Result<Request<Option<Answer<Vec<CodeAction>>>>, ApiError> {
+    ) -> Result<Request<Vec<Answer<CodeAction>>>, ApiError> {
+        let providers = self.providers(&document.language, Feature::CodeActions);
+        if providers.is_empty() {
+            return Err(no_provider(document, Feature::CodeActions));
+        }
         let asked = document.clone();
-        self.ask_in_turn(
-            document,
-            Feature::CodeActions,
-            self.limits.answer,
-            ask(move |handler, provider| {
-                handler.code_actions(provider, asked.clone(), range, kind)
-            }),
-        )
+        let ask = ask(move |handler, provider| {
+            handler.code_actions(provider, asked.clone(), range, kind)
+        });
+        // Now, not when the request is polled: each has its place among the events of its plugin.
+        let questions: Vec<_> = providers
+            .into_iter()
+            .map(|provider| self.question(provider, self.limits.answer, &ask))
+            .collect();
+        let runtime = self.runtime.clone();
+        Ok(Request(Box::pin(joined_actions(questions, runtime))))
     }
 
     /// The edits of an action of the last answer of the provider, for `documents.apply`.
@@ -407,15 +425,7 @@ impl Calls {
     ) -> Result<Request<Option<Answer<T::Said>>>, ApiError> {
         let mut providers = self.providers(&document.language, feature).into_iter();
         let Some(first) = providers.next() else {
-            return Err(ErrorCode::LanguagesNoProvider.error(
-                format!("document {}", document.path),
-                format!(
-                    "no plugin has the feature {feature:?} for the language `{}`",
-                    document.language
-                ),
-                "a language provider with the feature",
-                "enable the plugin for the language",
-            ));
+            return Err(no_provider(document, feature));
         };
         // Now, not when the request is polled: it has its place among the events.
         let mut started = self.question(first, limit, &ask);
@@ -469,6 +479,91 @@ impl Calls {
         });
         (id, self.started_after_events(record, place, limit, handle))
     }
+}
+
+/// How long the actions of the other providers are waited for once one has given some: what a language
+/// server or a plugin says after that goes nowhere (AR-4). A provider that has given nothing yet keeps its
+/// own limit.
+pub const ACTIONS_PATIENCE: Duration = Duration::from_millis(500);
+
+/// The answers of the providers, in the order of `docs/decisions/0033`: see [`Calls::code_actions`].
+async fn joined_actions(
+    mut questions: Vec<(String, Started<Vec<CodeAction>>)>,
+    runtime: Arc<dyn Runtime>,
+) -> Result<Vec<Answer<CodeAction>>, ApiError> {
+    let mut results: Vec<Option<Result<Vec<CodeAction>, ApiError>>> =
+        questions.iter().map(|_| None).collect();
+    let mut patience: Option<BoxFuture<'static, ()>> = None;
+    std::future::poll_fn(|cx| {
+        for ((_, question), result) in questions.iter_mut().zip(&mut results) {
+            if result.is_none()
+                && let Poll::Ready(answer) = Pin::new(question).poll(cx)
+            {
+                *result = Some(answer);
+            }
+        }
+        if results.iter().all(Option::is_some) {
+            return Poll::Ready(());
+        }
+        let has_actions = results
+            .iter()
+            .any(|result| matches!(result, Some(Ok(actions)) if !actions.is_empty()));
+        if has_actions {
+            let waiting = patience.get_or_insert_with(|| runtime.timer(ACTIONS_PATIENCE));
+            if waiting.as_mut().poll(cx).is_ready() {
+                return Poll::Ready(());
+            }
+        }
+        Poll::Pending
+    })
+    .await;
+    // The ones that did not answer in time are cancelled here.
+    let providers: Vec<String> = questions.drain(..).map(|(provider, _)| provider).collect();
+    let mut failure = None;
+    let mut answered = false;
+    let mut actions = Vec::new();
+    for (provider, result) in providers.into_iter().zip(results) {
+        match result {
+            Some(Ok(given)) => {
+                answered = true;
+                let given = given.into_iter().map(|value| Answer {
+                    provider: provider.clone(),
+                    value,
+                });
+                actions.extend(given);
+            }
+            Some(Err(error)) => failure = failure.or(Some(error)),
+            None => {}
+        }
+    }
+    if let (false, Some(error)) = (answered, failure) {
+        return Err(error);
+    }
+    // Stable: the order of the providers and of their lists stays where the rest is the same.
+    actions.sort_by_key(|action| (!action.value.preferred, kind_order(action.value.kind)));
+    Ok(actions)
+}
+
+/// Quick fixes, refactorings, imports, the rest (`docs/decisions/0033`).
+fn kind_order(kind: CodeActionKind) -> u8 {
+    match kind {
+        CodeActionKind::QuickFix => 0,
+        CodeActionKind::Refactoring => 1,
+        CodeActionKind::OrganizeImports => 2,
+        CodeActionKind::Source => 3,
+    }
+}
+
+fn no_provider(document: &Document, feature: Feature) -> ApiError {
+    ErrorCode::LanguagesNoProvider.error(
+        format!("document {}", document.path),
+        format!(
+            "no plugin has the feature {feature:?} for the language `{}`",
+            document.language
+        ),
+        "a language provider with the feature",
+        "enable the plugin for the language",
+    )
 }
 
 fn place(document: &Document, position: Position) -> Place {

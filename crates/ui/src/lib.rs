@@ -48,7 +48,7 @@ pub use runtime::GpuiRuntime;
 pub use search::SearchServices;
 pub use themes::{
     THEME_SETTING, TerminalColors, ThemeRoles, ThemeSource, VcsColors, follow_theme,
-    follow_theme_in, vcs_color,
+    follow_theme_in, role_color, vcs_color,
 };
 pub use tool_windows::{
     ACTIONS_ID, BUSY_ID, DETAIL_ID, FIELD_PROBLEM_ID, FORM_SUBMIT_ID, TABLE_HEADER_ID,

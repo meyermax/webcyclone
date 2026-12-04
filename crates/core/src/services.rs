@@ -33,6 +33,7 @@ use crate::{
     },
     background::BackgroundTasks,
     call::Calls,
+    decorations::DecorationsStore,
     diagnostics::DiagnosticsStore,
     error::ErrorCode,
     notifications::NotificationStore,
@@ -47,6 +48,8 @@ use crate::{
 #[derive(Clone)]
 pub struct CoreServices {
     pub diagnostics: DiagnosticsStore,
+    /// What plugins mark in the text (PL-8): the editor reads it.
+    pub decorations: DecorationsStore,
     pub search: SearchResults,
     pub status_items: StatusItems,
     pub notifications: NotificationStore,
@@ -61,6 +64,7 @@ impl CoreServices {
         let registry = calls.registry();
         Self {
             diagnostics: DiagnosticsStore::new(registry.clone(), paths.clone(), &**runtime),
+            decorations: DecorationsStore::new(registry.clone(), paths.clone(), &**runtime),
             vcs: VcsStore::new(registry.clone(), paths.clone(), &**runtime),
             search: SearchResults::new(calls.clone(), runtime.clone(), paths),
             status_items: StatusItems::new(registry.clone()),
