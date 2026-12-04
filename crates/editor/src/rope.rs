@@ -47,6 +47,25 @@ pub(crate) fn offset(rope: &Rope, position: Position, has_carriage_return: bool)
     rope.offset_utf16_to_offset(wanted)
 }
 
+/// The bytes of many positions of one text at once: a text with carriage returns is made a string once, not
+/// for every position (the decorations of plugins, PL-8).
+pub(crate) fn offsets(
+    rope: &Rope,
+    wanted: impl Iterator<Item = Position>,
+    has_carriage_return: bool,
+) -> Vec<usize> {
+    if has_carriage_return {
+        let text = rope.to_string();
+        let lines = positions::Lines::new(&text);
+        return wanted
+            .map(|position| lines.offset(&text, position))
+            .collect();
+    }
+    wanted
+        .map(|position| offset(rope, position, false))
+        .collect()
+}
+
 pub(crate) fn range(rope: &Rope, offsets: Offsets<usize>, has_carriage_return: bool) -> Range {
     if has_carriage_return {
         let text = rope.to_string();

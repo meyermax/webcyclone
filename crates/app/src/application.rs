@@ -417,6 +417,8 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
     );
     // GIT-1, GIT-6: the marks of the changes and the annotations (docs/decisions/0054).
     webcyclone_editor::connect_vcs(&mut editor, services.vcs.clone());
+    // PL-8: what plugins mark in the text (docs/decisions/0075).
+    webcyclone_editor::connect_decorations(&mut editor, services.decorations.clone());
     // NAV-3, NAV-5: Find Usages and Problems of the editor (docs/decisions/0033).
     let diagnostics = services.diagnostics.clone();
     webcyclone_editor::connect_language(
@@ -473,12 +475,12 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
             &*runtime,
         )),
         // The services of stage 4 (docs/decisions/0070): the store and the clipboard, the secrets and the
-        // mark come with step 6, the decorations with step 8; each replaces one line.
+        // mark come with step 6; each replaces one line. The decorations: step 8, docs/decisions/0075.
         storage: Arc::new(NotConnected),
         clipboard: Arc::new(NotConnected),
         secrets: Arc::new(NotConnected),
         leaving: Arc::new(NotConnected),
-        decorations: Arc::new(NotConnected),
+        decorations: Arc::new(services.decorations.clone()),
     };
     // Search Everywhere and Find in Files ask the sources and show the texts (docs/decisions/0028).
     let search = SearchServices {

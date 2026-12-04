@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use webcyclone_core::{
-    Calls, LocalProject, ProjectPaths, Runtime, SettingsStore, VcsStore,
+    Calls, DecorationsStore, LocalProject, ProjectPaths, Runtime, SettingsStore, VcsStore,
     api::{
         BoxFuture, Handlers, Plugin, VERSION,
         command_handler::CommandHandler,
@@ -81,6 +81,8 @@ pub struct ForWindow {
     pub(crate) language: Option<Arc<crate::language::Shared>>,
     /// The statuses and the bases of version control, once the application connected them (`connect_vcs`).
     pub(crate) vcs: Option<VcsStore>,
+    /// What plugins mark in the text, once the application connected it (`connect_decorations`).
+    pub(crate) decorations: Option<DecorationsStore>,
 }
 
 /// The plugin for this project. Made before the plugins are registered; the documents are there when the
@@ -131,6 +133,7 @@ pub fn plugin(
             editorconfigs,
             language: None,
             vcs: None,
+            decorations: None,
         },
     }
 }
@@ -139,6 +142,13 @@ pub fn plugin(
 /// provider puts the statuses and says that the bases changed. Without it the editor shows no marks.
 pub fn connect_vcs(editor: &mut EditorPlugin, vcs: VcsStore) {
     editor.window.vcs = Some(vcs);
+}
+
+/// What the application gives the editor for the decorations of plugins (PL-8): the store of the core that
+/// the service `decorations` fills. The editor tells it the changes of the documents, so that a late
+/// publication is moved to the text of now. Without it the editor shows none.
+pub fn connect_decorations(editor: &mut EditorPlugin, decorations: DecorationsStore) {
+    editor.window.decorations = Some(decorations);
 }
 
 fn manifest() -> Manifest {

@@ -18,7 +18,7 @@ use webcyclone_core::{
 
 use crate::alive::Alive;
 
-pub use roles::{TerminalColors, ThemeRoles, VcsColors, vcs_color};
+pub use roles::{TerminalColors, ThemeRoles, VcsColors, role_color, vcs_color};
 
 /// Key of the setting: the id of the current theme, empty for the standard look.
 pub const THEME_SETTING: &str = "ui.theme";

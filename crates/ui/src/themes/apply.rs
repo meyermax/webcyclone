@@ -253,3 +253,97 @@ fn set_role(roles: &mut ThemeRoles, role: ColorRole, color: Hsla) {
     };
     *place = color;
 }
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::hsla;
+
+    use super::*;
+    use crate::themes::role_color;
+
+    /// UI-5, PL-8: what a plugin colors by role (the decorations of the editor) has the color the theme gives
+    /// the role, wherever `apply` put it: each role of a theme with a color of its own comes back.
+    #[test]
+    fn ui5_pl8_a_role_has_the_color_that_the_theme_gives_it() {
+        let all = [
+            ColorRole::Background,
+            ColorRole::Foreground,
+            ColorRole::MutedForeground,
+            ColorRole::Border,
+            ColorRole::Accent,
+            ColorRole::AccentForeground,
+            ColorRole::FocusBorder,
+            ColorRole::Selection,
+            ColorRole::Caret,
+            ColorRole::Link,
+            ColorRole::PanelBackground,
+            ColorRole::PanelForeground,
+            ColorRole::TitleBarBackground,
+            ColorRole::StatusBarBackground,
+            ColorRole::TabBarBackground,
+            ColorRole::TabActiveBackground,
+            ColorRole::TabActiveForeground,
+            ColorRole::RowHoverBackground,
+            ColorRole::RowSelectedBackground,
+            ColorRole::PopupBackground,
+            ColorRole::PopupForeground,
+            ColorRole::InputBorder,
+            ColorRole::Scrollbar,
+            ColorRole::Error,
+            ColorRole::Warning,
+            ColorRole::Success,
+            ColorRole::Info,
+            ColorRole::MutedBackground,
+            ColorRole::VcsAdded,
+            ColorRole::VcsModified,
+            ColorRole::VcsDeleted,
+            ColorRole::VcsRenamed,
+            ColorRole::VcsUntracked,
+            ColorRole::VcsIgnored,
+            ColorRole::VcsConflicted,
+            ColorRole::Graph1,
+            ColorRole::Graph2,
+            ColorRole::Graph3,
+            ColorRole::Graph4,
+            ColorRole::Graph5,
+            ColorRole::Graph6,
+            ColorRole::Graph7,
+            ColorRole::Graph8,
+            ColorRole::TerminalForeground,
+            ColorRole::TerminalBackground,
+            ColorRole::TerminalCursor,
+            ColorRole::TerminalSelection,
+            ColorRole::AnsiBlack,
+            ColorRole::AnsiRed,
+            ColorRole::AnsiGreen,
+            ColorRole::AnsiYellow,
+            ColorRole::AnsiBlue,
+            ColorRole::AnsiMagenta,
+            ColorRole::AnsiCyan,
+            ColorRole::AnsiWhite,
+            ColorRole::AnsiBrightBlack,
+            ColorRole::AnsiBrightRed,
+            ColorRole::AnsiBrightGreen,
+            ColorRole::AnsiBrightYellow,
+            ColorRole::AnsiBrightBlue,
+            ColorRole::AnsiBrightMagenta,
+            ColorRole::AnsiBrightCyan,
+            ColorRole::AnsiBrightWhite,
+        ];
+        let color = |index: usize| hsla(index as f32 / all.len() as f32, 0.5, 0.5, 1.);
+        let mut kit = KitTheme::default();
+        let mut own = Vec::new();
+        for (index, role) in all.iter().enumerate() {
+            if !set_color(&mut kit, *role, color(index)) {
+                own.push((*role, color(index)));
+            }
+        }
+        let mut roles = ThemeRoles::of(&kit, false);
+        for (role, given) in own {
+            set_role(&mut roles, role, given);
+        }
+        for (index, role) in all.iter().enumerate() {
+            assert_eq!(role_color(*role, &kit, &roles), color(index), "{role:?}");
+        }
+    }
+}

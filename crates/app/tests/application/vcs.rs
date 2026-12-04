@@ -659,19 +659,30 @@ fn git1_ed4_the_marks_follow_the_folds_and_the_scroll(cx: &mut TestAppContext) {
     assert_eq!(bars, [(1, line)]);
 }
 
-/// The order of the columns is decided in one place: the left of each is the sum of the ones before it.
+/// The order of the columns is decided in one place: the left of each is the sum of the ones before it. The
+/// icons of plugins are left of the marks of the core (PL-8, docs/decisions/0075).
 #[test]
-fn git1_git6_nav8_the_columns_are_in_their_order() {
+fn git1_git6_nav8_pl8_the_columns_are_in_their_order() {
     let widths = Widths {
         annotations: gpui_kit::px(100.),
+        decorations: gpui_kit::px(14.),
         marks: gpui_kit::px(28.),
         changes: CHANGES_WIDTH,
     };
-    assert_eq!(ORDER, [Column::Annotations, Column::Marks, Column::Changes]);
+    assert_eq!(
+        ORDER,
+        [
+            Column::Annotations,
+            Column::Decorations,
+            Column::Marks,
+            Column::Changes
+        ]
+    );
     assert_eq!(widths.left(Column::Annotations), gpui_kit::px(0.));
-    assert_eq!(widths.left(Column::Marks), gpui_kit::px(100.));
-    assert_eq!(widths.left(Column::Changes), gpui_kit::px(128.));
-    assert_eq!(widths.total(), gpui_kit::px(134.));
+    assert_eq!(widths.left(Column::Decorations), gpui_kit::px(100.));
+    assert_eq!(widths.left(Column::Marks), gpui_kit::px(114.));
+    assert_eq!(widths.left(Column::Changes), gpui_kit::px(142.));
+    assert_eq!(widths.total(), gpui_kit::px(148.));
 }
 
 /// AR-4, GIT-1: a big text is compared when the typing pauses, at the latest a while after the first edit

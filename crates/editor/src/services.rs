@@ -8,8 +8,13 @@ use std::{
 
 use gpui_kit::{App, Entity, EntityId, WeakEntity, WindowId};
 use webcyclone_core::{
-    Calls, ProjectPaths, SettingsStore, VcsStore,
-    api::{documents::DocumentEvent, errors::ApiError, settings::Settings as _, values::Value},
+    Calls, DecorationsStore, ProjectPaths, SettingsStore, VcsStore,
+    api::{
+        documents::{ActiveEditor, DocumentEvent},
+        errors::ApiError,
+        settings::Settings as _,
+        values::Value,
+    },
     documents::{DocumentStore, editorconfig::EditorConfigs},
     writes::Failure,
 };
@@ -32,6 +37,8 @@ pub(crate) struct Services {
     pub language: Option<Arc<crate::language::Shared>>,
     /// The statuses and the bases of version control, if the application connected them.
     pub vcs: Option<VcsStore>,
+    /// What plugins mark in the text, if the application connected it (PL-8).
+    pub decorations: Option<DecorationsStore>,
     /// The document of the editor that has the focus or had it last.
     active: RefCell<Option<WeakEntity<Document>>>,
     /// Counts the changes of the documents: what a provider said about one may be other now (NAV-8).
@@ -39,6 +46,8 @@ pub(crate) struct Services {
     /// The documents whose last write failed, and why: the user is told once for each reason, not for each
     /// try (docs/decisions/0047).
     unwritten: RefCell<HashMap<EntityId, Failure>>,
+    /// Where the plugins heard the user was last (PL-6).
+    told_selection: RefCell<Option<ActiveEditor>>,
 }
 
 impl Services {
@@ -62,9 +71,11 @@ impl Services {
             navigation: crate::history::Navigation::default(),
             language: None,
             vcs: None,
+            decorations: None,
             active: RefCell::default(),
             generation: Cell::default(),
             unwritten: RefCell::default(),
+            told_selection: RefCell::default(),
         }
     }
 
@@ -78,16 +89,49 @@ impl Services {
         Self { vcs, ..self }
     }
 
+    /// With the store of the decorations of plugins.
+    pub(crate) fn with_decorations(self, decorations: Option<DecorationsStore>) -> Self {
+        Self {
+            decorations,
+            ..self
+        }
+    }
+
     /// Tells the plugins that listen to documents of the language, after the snapshot is there.
     pub(crate) fn tell(&self, language: &str, event: DocumentEvent) {
+        // Where the user is changes no text: what a provider said about one stays right.
         if !matches!(
             event,
-            DocumentEvent::Saved(_) | DocumentEvent::IndentationChanged(_)
+            DocumentEvent::Saved(_)
+                | DocumentEvent::IndentationChanged(_)
+                | DocumentEvent::SelectionChanged(_)
         ) {
             self.generation.set(self.generation.get() + 1);
         }
         self.navigation.heard(&event);
+        if let Some(decorations) = &self.decorations {
+            decorations.heard(&event);
+        }
         self.calls.document_event(language, event);
+    }
+
+    /// The caret or the selection of the active editor moved, or another editor is the active one: the
+    /// listeners with `selections` hear it (PL-6). Not when the place is the one they heard last, whatever
+    /// the version: a change of the text elsewhere moves nothing.
+    pub(crate) fn tell_selection(&self, language: &str, active: ActiveEditor) {
+        {
+            let mut told = self.told_selection.borrow_mut();
+            let is_same = told.as_ref().is_some_and(|told| {
+                told.path == active.path
+                    && told.selection == active.selection
+                    && told.caret == active.caret
+            });
+            if is_same {
+                return;
+            }
+            *told = Some(active.clone());
+        }
+        self.tell(language, DocumentEvent::SelectionChanged(active));
     }
 
     /// How many times the documents changed, were opened or closed.
