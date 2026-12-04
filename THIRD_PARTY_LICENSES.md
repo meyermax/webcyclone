@@ -10,8 +10,8 @@ Other third-party materials are described in `NOTICE`.
 
 | License | Crates |
 | --- | --- |
-| Apache License 2.0 (`Apache-2.0`) | 564 |
-| MIT License (`MIT`) | 160 |
+| Apache License 2.0 (`Apache-2.0`) | 571 |
+| MIT License (`MIT`) | 161 |
 | Unicode License v3 (`Unicode-3.0`) | 25 |
 | BSD 3-Clause "New" or "Revised" License (`BSD-3-Clause`) | 14 |
 | ISC License (`ISC`) | 4 |
@@ -1126,6 +1126,7 @@ PERFORMANCE OF THIS SOFTWARE.
 - [cranelift-native 0.138.0](https://github.com/bytecodealliance/wasmtime) by The Cranelift Project Developers
 - [linux-raw-sys 0.12.1](https://github.com/sunfishcode/linux-raw-sys) by Dan Gohman <dev@sunfishcode.online>
 - [regalloc2 0.15.4](https://github.com/bytecodealliance/regalloc2) by Chris Fallin <chris@cfallin.org>, Mozilla SpiderMonkey Developers
+- [rustix-linux-procfs 0.1.1](https://github.com/sunfishcode/rustix-linux-procfs) by Dan Gohman <dev@sunfishcode.online>
 - [rustix-openpty 0.2.0](https://github.com/sunfishcode/rustix-openpty) by Dan Gohman <dev@sunfishcode.online>
 - [rustix 1.1.6](https://github.com/bytecodealliance/rustix) by Dan Gohman <dev@sunfishcode.online>, Jakub Konka <kubkon@jakubkonka.com>
 - [target-lexicon 0.13.6](https://github.com/bytecodealliance/target-lexicon) by Dan Gohman <sunfish@mozilla.com>
@@ -1138,6 +1139,7 @@ PERFORMANCE OF THIS SOFTWARE.
 - [wasmtime-internal-cranelift 51.0.0](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
 - [wasmtime-internal-fiber 51.0.0](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
 - [wasmtime-internal-unwinder 51.0.0](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
+- [wasmtime-wasi 51.0.0](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
 - [wasmtime 51.0.0](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
 - [wit-component 0.263.0](https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wit-component) by Peter Huene <peter@huene.dev>
 - [wit-parser 0.263.0](https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wit-parser) by Alex Crichton <alex@alexcrichton.com>
@@ -6341,6 +6343,7 @@ limitations under the License.
 - [roxmltree 0.21.2](https://github.com/RazrFalcon/roxmltree) by Yevhenii Reizner <razrfalcon@gmail.com>
 - [rustc-demangle 0.1.28](https://github.com/rust-lang/rustc-demangle) by Alex Crichton <alex@alexcrichton.com>
 - [rustc-hash 1.1.0](https://github.com/rust-lang-nursery/rustc-hash) by The Rust Project Developers
+- [rustix-linux-procfs 0.1.1](https://github.com/sunfishcode/rustix-linux-procfs) by Dan Gohman <dev@sunfishcode.online>
 - [rustix-openpty 0.2.0](https://github.com/sunfishcode/rustix-openpty) by Dan Gohman <dev@sunfishcode.online>
 - [rustix 1.1.6](https://github.com/bytecodealliance/rustix) by Dan Gohman <dev@sunfishcode.online>, Jakub Konka <kubkon@jakubkonka.com>
 - [scoped-tls 1.0.1](https://github.com/alexcrichton/scoped-tls) by Alex Crichton <alex@alexcrichton.com>
@@ -7020,6 +7023,7 @@ limitations under the License.
 - [block-buffer 0.12.1](https://github.com/RustCrypto/utils) by RustCrypto Developers
 - [block-padding 0.3.3](https://github.com/RustCrypto/utils) by RustCrypto Developers
 - [cbc 0.1.2](https://github.com/RustCrypto/block-modes) by RustCrypto Developers
+- [chacha20 0.10.2](https://github.com/RustCrypto/stream-ciphers) by RustCrypto Developers
 - [cipher 0.4.4](https://github.com/RustCrypto/traits) by RustCrypto Developers
 - [const-oid 0.10.3](https://github.com/RustCrypto/formats) by RustCrypto Developers
 - [cpufeatures 0.2.17](https://github.com/RustCrypto/utils) by RustCrypto Developers
@@ -7453,6 +7457,7 @@ limitations under the License.
 
 ### Apache License 2.0 (`Apache-2.0`)
 
+- [rand_core 0.10.1](https://github.com/rust-random/rand_core) by The Rand Project Developers
 - [rand_core 0.9.5](https://github.com/rust-random/rand) by The Rand Project Developers, The Rust Project Developers
 
 ````text
@@ -10532,6 +10537,7 @@ limitations under the License.
 - [pulley-interpreter 51.0.0](https://github.com/bytecodealliance/wasmtime/tree/main/pulley) by The Pulley Project Developers
 - [pulley-macros 51.0.0](https://github.com/bytecodealliance/wasmtime/tree/main/pulley/macros)
 - [quote 1.0.47](https://github.com/dtolnay/quote) by David Tolnay <dtolnay@gmail.com>
+- [rand 0.10.4](https://github.com/rust-random/rand) by The Rand Project Developers, The Rust Project Developers
 - [rand 0.9.5](https://github.com/rust-random/rand) by The Rand Project Developers, The Rust Project Developers
 - [rand_chacha 0.9.0](https://github.com/rust-random/rand) by The Rand Project Developers, The Rust Project Developers, The CryptoCorrosion Contributors
 - [range-alloc 0.1.5](https://github.com/gfx-rs/range-alloc) by the gfx-rs Developers
@@ -10576,6 +10582,7 @@ limitations under the License.
 - [wasmtime-internal-jit-icache-coherence 51.0.0](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
 - [wasmtime-internal-versioned-export-macros 51.0.0](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
 - [wasmtime-internal-wit-bindgen 51.0.0](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
+- [wasmtime-wasi-io 51.0.0](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
 - [wgpu-core-deps-apple 30.0.2](https://github.com/gfx-rs/wgpu) by gfx-rs developers
 - [wgpu-core-deps-windows-linux-android 30.0.2](https://github.com/gfx-rs/wgpu) by gfx-rs developers
 - [wgpu-core 30.0.2](https://github.com/gfx-rs/wgpu) by gfx-rs developers
@@ -14030,6 +14037,35 @@ LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE A
 EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE
 USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+````
+
+### MIT License (`MIT`)
+
+- [tokio 1.54.1](https://github.com/tokio-rs/tokio) by Tokio Contributors <team@tokio.rs>
+
+````text
+MIT License
+
+Copyright (c) Tokio Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ````
 

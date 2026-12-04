@@ -121,3 +121,4 @@
 | `sh scripts/ci.sh` № 1 | 24–43 | Тесты `2187 passed`; упал шаг «third-party licenses»: `THIRD_PARTY_LICENSES.md` без двух новых пакетов — пересобран `scripts/update-licenses.sh` |
 | `sh scripts/ci.sh` № 2 | 24 | Тесты `2187 passed`; упал «clippy of the app without the built-in plugin terminal (AR-1)»: тест ссылался на крейт терминала — константа под `cfg` |
 | `sh scripts/ci.sh` № 3 | 42–56 | `2187 tests run: 2187 passed, 10 skipped`, `ci.sh: all steps passed` |
+| `git merge main --no-commit` (влита станция «Генератор и движок», `0071`); конфликт только в `THIRD_PARTY_LICENSES.md` — пересобран `scripts/update-licenses.sh`; `sh scripts/ci.sh` № 4 | 40–60 | `2216 tests run: 2216 passed (1 slow), 10 skipped`, `ci.sh: all steps passed` |
