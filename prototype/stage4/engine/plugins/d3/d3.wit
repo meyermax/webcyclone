@@ -1,0 +1,8 @@
+/// Variant D3: what Javy can export — functions without parameters and results. Everything else goes through
+/// the protocol of the probe (`webcyclone.input()`, `webcyclone.output()`).
+package webcyclone:probe-d3@0.1.0;
+
+world plugin {
+  export run: func();
+  export noop: func();
+}

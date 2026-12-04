@@ -1,0 +1,34 @@
+[package]
+name = "webcyclone-stage4-engine-d3-build"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Throwaway probe of stage 4, step 1: variant D3, Javy with a shared provider module, the generator of plugin modules"
+
+# Reference code with its own Cargo.lock, not a member of the workspace in the root.
+[workspace]
+
+[lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[dependencies]
+# Variant D3 of the plan: the code generator of the Javy CLI as a library. It makes the small module of a
+# plugin that imports QuickJS from the shared provider ("dynamic linking").
+javy-codegen = "=4.0.1"
+# What `javy init-plugin` does: Wizer runs `initialize-runtime` of the provider and snapshots it. The versions
+# of javy-codegen 4.0.1.
+wasmtime = "50.0.3"
+wasmtime-wasi = { version = "50.0.3", default-features = false, features = ["p1"] }
+wasmtime-wizer = { version = "50.0.3", features = ["wasmtime"] }
+tokio = { version = "1", default-features = false, features = ["rt", "macros"] }
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+debug = false

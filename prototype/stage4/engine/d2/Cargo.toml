@@ -1,0 +1,29 @@
+[package]
+name = "webcyclone-stage4-engine-d2"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Throwaway probe of stage 4, step 1: variant D2, a component per plugin made by componentize-qjs"
+
+# Reference code with its own Cargo.lock, not a member of the workspace in the root.
+[workspace]
+
+[lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[dependencies]
+# Variant D2 of the plan: JavaScript and WIT in, a component with QuickJS and a Wizer snapshot out. It brings
+# wasmtime 50 and Wizer of its own and embeds a prebuilt QuickJS runtime (prebuilt/*.wasm of the package).
+componentize-qjs = "=0.6.1"
+tokio = { version = "1", default-features = false, features = ["rt", "macros"] }
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+debug = false

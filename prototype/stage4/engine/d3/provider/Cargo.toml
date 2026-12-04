@@ -1,0 +1,36 @@
+[package]
+name = "webcyclone-stage4-engine-d3-provider"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Throwaway probe of stage 4, step 1: variant D3, the shared Javy provider module with the services of the probe (wasm32-wasip1)"
+
+# Reference code with its own Cargo.lock, not a member of the workspace in the root.
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[lints.rust]
+# The protocol of D3 is our own ABI of core WASM: exports and imports by pointers are `unsafe`. The report
+# counts it.
+unsafe_code = "allow"
+unused_must_use = "deny"
+
+[dependencies]
+# Variant D3: the plugin API of Javy, which gives a provider of QuickJS (javy 8.1.0, rquickjs 0.12).
+javy-plugin-api = "=7.1.0"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+debug = false
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

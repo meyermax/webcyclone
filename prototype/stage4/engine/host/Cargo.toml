@@ -1,0 +1,53 @@
+[package]
+name = "webcyclone-stage4-engine-host"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Throwaway probe of stage 4, step 1: the host of the engine module on wasmtime 51, measures of D1, D2, D3 (PL-16, PL-17, PL-21, AR-4, AR-5, SEC-1, REL-1)"
+
+# Reference code with its own Cargo.lock, not a member of the workspace in the root.
+[workspace]
+
+[lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[features]
+# Question 1 and 10: `bindgen!` over the whole world of the contract 0.3.0 and a bridge to the types of
+# `webcyclone-plugin-api`. Off by default: it costs compile time.
+contract = ["dep:webcyclone-plugin-api"]
+
+[dependencies]
+# The host of every variant. Without the default features: no `wat`, no GC proposals, no profilers, no
+# debuggers, no pooling allocator, no threads proposal. What is left: the compiler, components, their async
+# ABI, async calls on fibers, the cache of compiled code.
+wasmtime = { version = "=51.0.0", default-features = false, features = [
+    "std",
+    "runtime",
+    "cranelift",
+    "parallel-compilation",
+    "component-model",
+    "component-model-async",
+    "async",
+    "cache",
+] }
+# WASI 0.2 for the imports that the standard library of Rust and libc put into a `wasm32-wasip2` module.
+# Nothing is granted: no directories, no environment, no network, no stdin.
+wasmtime-wasi = { version = "=51.0.0", default-features = false, features = ["p1", "p2"] }
+# The executor of the probe and the channel of the slow service; both are in the tree of the core already.
+futures-lite = "2.6"
+futures = { version = "0.3", default-features = false, features = ["std", "async-await"] }
+async-channel = "2.5"
+# Question 10: the bridge to the types of the contract.
+webcyclone-plugin-api = { version = "0.1.0", path = "../../../../crates/plugin_api", optional = true }
+
+# As in the root: line tables for the probe, no debug information for the dependencies.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+debug = false
