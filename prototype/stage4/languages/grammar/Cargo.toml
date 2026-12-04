@@ -1,0 +1,51 @@
+[package]
+name = "webcyclone-stage4-grammar-probe"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Throwaway probe of stage 4, step 1: a tree-sitter grammar compiled to WASM next to the wasmtime of the plugin host (PL-11, SEC-1, AR-5)"
+
+# Reference code with its own Cargo.lock, not a member of the workspace in the root.
+[workspace]
+
+[features]
+default = ["wasm-grammar"]
+# Off: the same program without the loader of WASM grammars, for the size of the binary and the count of crates.
+wasm-grammar = ["tree-sitter/wasm"]
+
+[dependencies]
+# The version of the product, with the loader of grammars compiled to WASM (`WasmStore`).
+tree-sitter = "=0.26.13"
+# The native grammar the WASM one is compared with: the version gpui-kit 0.11.0 bundles.
+tree-sitter-json = "=0.24.8"
+tree-sitter-javascript = "=0.23.1"
+# The runtime of the plugin host (docs/plans/stage-4.md): does it live in one graph with the one of tree-sitter?
+wasmtime = { version = "=51.0.0", default-features = false, features = ["runtime", "cranelift", "component-model", "async"] }
+# The highlighter of the editor: does it take a grammar compiled to WASM without a change of the fork?
+gpui-kit = { version = "=0.11.0", features = [
+    "tree-sitter",
+    "tree-sitter-css",
+    "tree-sitter-html",
+    "tree-sitter-javascript",
+    "tree-sitter-markdown",
+    "tree-sitter-tsx",
+    "tree-sitter-typescript",
+] }
+ropey = "=2.0.0-beta.1"
+
+# The same copies of the fork as the product: the probe sees exactly what the product would.
+[patch.crates-io]
+gpui-base = { path = "../../../../third_party/gpui-base" }
+gpui-component = { path = "../../../../third_party/gpui-component" }
+gpui-pre-macos = { path = "../../../../third_party/gpui-pre-macos" }
+
+# The debug information is cut as in the root: the target of the probe stays small.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+debug = false

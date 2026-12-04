@@ -1,0 +1,191 @@
+[
+ {
+  "name": "agent-base",
+  "version": "4.3.0",
+  "tarball": "https://registry.npmjs.org/agent-base/-/agent-base-4.3.0.tgz",
+  "integrity": "sha512-salcGninV0nPrwpGNn4VTXBb1SOuXQBiqbrNXoeizJsHrsL6ERFM2Ne3JUSBWRE6aeNJI2ROP/WEEIDUiDe3cg==",
+  "dependencies": {
+   "es6-promisify": "^5.0.0"
+  }
+ },
+ {
+  "name": "debug",
+  "version": "3.1.0",
+  "tarball": "https://registry.npmjs.org/debug/-/debug-3.1.0.tgz",
+  "integrity": "sha512-OX8XqP7/1a9cqkxYw2yXss15f26NKWBpDXQd0/uK/KPqdQhxbPa994hnzjcE2VqQpDslf55723cKPUOGSmMY3g==",
+  "dependencies": {
+   "ms": "2.0.0"
+  }
+ },
+ {
+  "name": "debug",
+  "version": "3.2.7",
+  "tarball": "https://registry.npmjs.org/debug/-/debug-3.2.7.tgz",
+  "integrity": "sha512-CFjzYYAi4ThfiQvizrFQevTTXHtnCqWfe7x1AhgEscTz6ZbLbfoLRLPugTQyBth6f8ZERVUSyWHFD/7Wu4t1XQ==",
+  "dependencies": {
+   "ms": "^2.1.1"
+  }
+ },
+ {
+  "name": "es6-promise",
+  "version": "4.2.8",
+  "tarball": "https://registry.npmjs.org/es6-promise/-/es6-promise-4.2.8.tgz",
+  "integrity": "sha512-HJDGx5daxeIvxdBxvG2cb9g4tEvwIk3i8+nhX0yGrYmZUzbkdg8QbDevheDB8gd0//uPj4c1EQua8Q+MViT0/w==",
+  "dependencies": {}
+ },
+ {
+  "name": "es6-promisify",
+  "version": "5.0.0",
+  "tarball": "https://registry.npmjs.org/es6-promisify/-/es6-promisify-5.0.0.tgz",
+  "integrity": "sha512-C+d6UdsYDk0lMebHNR4S2NybQMMngAOnOwYBQjTOiv0MkoJMP0Myw2mgpDLBcpfCmRLxyFqYhS/CfOENq4SJhQ==",
+  "dependencies": {
+   "es6-promise": "^4.0.3"
+  }
+ },
+ {
+  "name": "http-proxy-agent",
+  "version": "2.1.0",
+  "tarball": "https://registry.npmjs.org/http-proxy-agent/-/http-proxy-agent-2.1.0.tgz",
+  "integrity": "sha512-qwHbBLV7WviBl0rQsOzH6o5lwyOIvwp/BdFnvVxXORldu5TmjFfjzBcWUWS5kWAZhmv+JtiDhSuQCp4sBfbIgg==",
+  "dependencies": {
+   "debug": "3.1.0",
+   "agent-base": "4"
+  }
+ },
+ {
+  "name": "https-proxy-agent",
+  "version": "2.2.4",
+  "tarball": "https://registry.npmjs.org/https-proxy-agent/-/https-proxy-agent-2.2.4.tgz",
+  "integrity": "sha512-OmvfoQ53WLjtA9HeYP9RNrWMJzzAz1JGaSFr1nijg0PVR1JaD/xbJq1mdEIIlxGpXp9eSe/O2LgU9DJmTPd0Eg==",
+  "dependencies": {
+   "debug": "^3.1.0",
+   "agent-base": "^4.3.0"
+  }
+ },
+ {
+  "name": "jsonc-parser",
+  "version": "3.3.1",
+  "tarball": "https://registry.npmjs.org/jsonc-parser/-/jsonc-parser-3.3.1.tgz",
+  "integrity": "sha512-HUgH65KyejrUFPvHFPbqOY0rsFip3Bo5wb4ngvdi1EpCYWUQDC5V+Y7mZws+DLkr4M//zQJoanu1SP+87Dv1oQ==",
+  "dependencies": {}
+ },
+ {
+  "name": "ms",
+  "version": "2.0.0",
+  "tarball": "https://registry.npmjs.org/ms/-/ms-2.0.0.tgz",
+  "integrity": "sha512-Tpp60P6IUJDTuOq/5Z8cdskzJujfwqfOTkrwIwj7IRISpnkJnT6SyJ4PCPnGMoFjC9ddhal5KVIYtAt97ix05A==",
+  "dependencies": {}
+ },
+ {
+  "name": "ms",
+  "version": "2.1.3",
+  "tarball": "https://registry.npmjs.org/ms/-/ms-2.1.3.tgz",
+  "integrity": "sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==",
+  "dependencies": {}
+ },
+ {
+  "name": "request-light",
+  "version": "0.4.0",
+  "tarball": "https://registry.npmjs.org/request-light/-/request-light-0.4.0.tgz",
+  "integrity": "sha512-fimzjIVw506FBZLspTAXHdpvgvQebyjpNyLRd0e6drPPRq7gcrROeGWRyF81wLqFg5ijPgnOQbmfck5wdTqpSA==",
+  "dependencies": {
+   "vscode-nls": "^4.1.2",
+   "http-proxy-agent": "^2.1.0",
+   "https-proxy-agent": "^2.2.4"
+  }
+ },
+ {
+  "name": "vscode-json-languageserver",
+  "version": "1.3.4",
+  "tarball": "https://registry.npmjs.org/vscode-json-languageserver/-/vscode-json-languageserver-1.3.4.tgz",
+  "integrity": "sha512-+ghebnslXk6fVDySBrT0BVqozLDdmKY/qxgkDD4JtOQcU2vXc3e7jh7YyMxvuvE93E9OLvBqUrvajttj8xf3BA==",
+  "dependencies": {
+   "vscode-uri": "^3.0.2",
+   "jsonc-parser": "^3.0.0",
+   "request-light": "^0.4.0",
+   "vscode-languageserver": "^7.0.0",
+   "vscode-json-languageservice": "^4.0.2"
+  }
+ },
+ {
+  "name": "vscode-json-languageservice",
+  "version": "4.2.1",
+  "tarball": "https://registry.npmjs.org/vscode-json-languageservice/-/vscode-json-languageservice-4.2.1.tgz",
+  "integrity": "sha512-xGmv9QIWs2H8obGbWg+sIPI/3/pFgj/5OWBhNzs00BkYQ9UaB2F6JJaGB/2/YOZJ3BvLXQTC4Q7muqU25QgAhA==",
+  "dependencies": {
+   "vscode-nls": "^5.0.0",
+   "vscode-uri": "^3.0.3",
+   "jsonc-parser": "^3.0.0",
+   "vscode-languageserver-types": "^3.16.0",
+   "vscode-languageserver-textdocument": "^1.0.3"
+  }
+ },
+ {
+  "name": "vscode-jsonrpc",
+  "version": "6.0.0",
+  "tarball": "https://registry.npmjs.org/vscode-jsonrpc/-/vscode-jsonrpc-6.0.0.tgz",
+  "integrity": "sha512-wnJA4BnEjOSyFMvjZdpiOwhSq9uDoK8e/kpRJDTaMYzwlkrhG1fwDIZI94CLsLzlCK5cIbMMtFlJlfR57Lavmg==",
+  "dependencies": {}
+ },
+ {
+  "name": "vscode-languageserver",
+  "version": "7.0.0",
+  "tarball": "https://registry.npmjs.org/vscode-languageserver/-/vscode-languageserver-7.0.0.tgz",
+  "integrity": "sha512-60HTx5ID+fLRcgdHfmz0LDZAXYEV68fzwG0JWwEPBode9NuMYTIxuYXPg4ngO8i8+Ou0lM7y6GzaYWbiDL0drw==",
+  "dependencies": {
+   "vscode-languageserver-protocol": "3.16.0"
+  }
+ },
+ {
+  "name": "vscode-languageserver-protocol",
+  "version": "3.16.0",
+  "tarball": "https://registry.npmjs.org/vscode-languageserver-protocol/-/vscode-languageserver-protocol-3.16.0.tgz",
+  "integrity": "sha512-sdeUoAawceQdgIfTI+sdcwkiK2KU+2cbEYA0agzM2uqaUy2UpnnGHtWTHVEtS0ES4zHU0eMFRGN+oQgDxlD66A==",
+  "dependencies": {
+   "vscode-jsonrpc": "6.0.0",
+   "vscode-languageserver-types": "3.16.0"
+  }
+ },
+ {
+  "name": "vscode-languageserver-textdocument",
+  "version": "1.0.16",
+  "tarball": "https://registry.npmjs.org/vscode-languageserver-textdocument/-/vscode-languageserver-textdocument-1.0.16.tgz",
+  "integrity": "sha512-qeNEuOi9a3qkqRf7Gfez2WL2VwlBTLCNekHBGO9kxPVUp9XuY15yfTJ9jwvOwKI0I2MhUUfZq95NSp+LK1CLQg==",
+  "dependencies": {}
+ },
+ {
+  "name": "vscode-languageserver-types",
+  "version": "3.16.0",
+  "tarball": "https://registry.npmjs.org/vscode-languageserver-types/-/vscode-languageserver-types-3.16.0.tgz",
+  "integrity": "sha512-k8luDIWJWyenLc5ToFQQMaSrqCHiLwyKPHKPQZ5zz21vM+vIVUSvsRpcbiECH4WR88K2XZqc4ScRcZ7nk/jbeA==",
+  "dependencies": {}
+ },
+ {
+  "name": "vscode-languageserver-types",
+  "version": "3.18.6",
+  "tarball": "https://registry.npmjs.org/vscode-languageserver-types/-/vscode-languageserver-types-3.18.6.tgz",
+  "integrity": "sha512-DEDtik4YupS+nOg4JxqJ2H5ec/m4tTD9a5mGcBVGYkQKZQo1AIF3ZToiP8+A0kUzyhyqX5dMnPDEnhtmzts7GA==",
+  "dependencies": {}
+ },
+ {
+  "name": "vscode-nls",
+  "version": "4.1.2",
+  "tarball": "https://registry.npmjs.org/vscode-nls/-/vscode-nls-4.1.2.tgz",
+  "integrity": "sha512-7bOHxPsfyuCqmP+hZXscLhiHwe7CSuFE4hyhbs22xPIhQ4jv99FcR4eBzfYYVLP356HNFpdvz63FFb/xw6T4Iw==",
+  "dependencies": {}
+ },
+ {
+  "name": "vscode-nls",
+  "version": "5.2.0",
+  "tarball": "https://registry.npmjs.org/vscode-nls/-/vscode-nls-5.2.0.tgz",
+  "integrity": "sha512-RAaHx7B14ZU04EU31pT+rKz2/zSl7xMsfIZuo8pd+KZO6PXtQmpevpq3vxvWNcrGbdmhM/rr5Uw5Mz+NBfhVng==",
+  "dependencies": {}
+ },
+ {
+  "name": "vscode-uri",
+  "version": "3.2.0",
+  "tarball": "https://registry.npmjs.org/vscode-uri/-/vscode-uri-3.2.0.tgz",
+  "integrity": "sha512-m2gXo3bn0G1kT9InzMf07fTbqMbGtyckj3bH5ktLO+1Ssv+yiATZ4dhwaQv9UZWxJh6E9IFGnQyjgWVDWVBDrg==",
+  "dependencies": {}
+ }
+]

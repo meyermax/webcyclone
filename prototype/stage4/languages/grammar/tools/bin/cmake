@@ -1,0 +1,35 @@
+#!/bin/sh
+# A stand-in for `cmake -P cmake/install-headers.cmake`, the only thing the build script of
+# wasmtime-c-api-impl 36 (the `wasm` feature of tree-sitter 0.26.13) runs cmake for: it copies the C headers
+# and writes wasmtime/conf.h with the features that are on. cmake is not on this machine, and nothing may be
+# installed into the system (stage 4, step 1). The product would need cmake on every build machine instead.
+set -eu
+prefix=""
+features=""
+script=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -DCMAKE_INSTALL_PREFIX=*) prefix="${1#-DCMAKE_INSTALL_PREFIX=}" ;;
+    -DWASMTIME_FEATURE_*=ON) name="${1#-D}"; features="$features ${name%=ON}" ;;
+    -P) shift; script="$1" ;;
+  esac
+  shift
+done
+case "$script" in
+  */install-headers.cmake) ;;
+  *) echo "cmake stand-in: only install-headers.cmake is known, not '$script'" >&2; exit 1 ;;
+esac
+src="$(dirname "$script")/../include"
+dst="$prefix/include"
+mkdir -p "$dst"
+(cd "$src" && find . -name '*.h' -o -name '*.hh') | while read -r header; do
+  mkdir -p "$dst/$(dirname "$header")"
+  cp "$src/$header" "$dst/$header"
+done
+mkdir -p "$dst/wasmtime"
+awk -v on="$features" '
+  BEGIN { n = split(on, list, " "); for (i = 1; i <= n; i++) enabled[list[i]] = 1 }
+  /^#cmakedefine / { if ($2 in enabled) print "#define " $2; else print "/* #undef " $2 " */"; next }
+  { print }
+' "$src/wasmtime/conf.h.in" > "$dst/wasmtime/conf.h"
+echo "-- Installing: $dst/wasmtime/conf.h ($features )"

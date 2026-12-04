@@ -1,0 +1,828 @@
+//! What the server says about the names of the project (step 7): where a name is declared, implemented and
+//! used (NAV-3), its new name and the code actions (NAV-4), the symbols of a document and of the project
+//! (NAV-6), the formatting of the server (ED-6). Who decides what: `docs/decisions/0033`.
+
+use std::{collections::BTreeMap, future::poll_fn, task::Poll};
+
+use serde_json::{Value, json};
+use webcyclone_plugin_api::{
+    BoxFuture,
+    documents::{Document, DocumentEdits},
+    errors::ApiError,
+    icons::Icon,
+    languages::{
+        CodeAction, CodeActionKind, DocumentSymbol, Location, Place, RenameAnswer, RenameCheck,
+        RenameTarget, SymbolKind, Target,
+    },
+    positions::Lines,
+    project::EntryKind,
+    search::{SearchQuery, SearchResult, SearchTarget},
+    search_handler::SearchHandler,
+    text::{Range, Span, TextEdit},
+    texts::Message,
+};
+
+use crate::{Lsp, conversation::range, not_running, sync, unexpected};
+
+/// How many directories are looked through for `tsconfig.json`: the cost of a big project is bounded.
+const MOST_DIRECTORIES: usize = 5_000;
+/// What a search adds at once (at most 1000, `search.add`).
+const PORTION: usize = 200;
+
+/// The reserved words of JavaScript and TypeScript: not a name of a binding.
+const KEYWORDS: [&str; 46] = [
+    "break",
+    "case",
+    "catch",
+    "class",
+    "const",
+    "continue",
+    "debugger",
+    "default",
+    "delete",
+    "do",
+    "else",
+    "enum",
+    "export",
+    "extends",
+    "false",
+    "finally",
+    "for",
+    "function",
+    "if",
+    "import",
+    "in",
+    "instanceof",
+    "new",
+    "null",
+    "return",
+    "super",
+    "switch",
+    "this",
+    "throw",
+    "true",
+    "try",
+    "typeof",
+    "var",
+    "void",
+    "while",
+    "with",
+    "yield",
+    "let",
+    "static",
+    "implements",
+    "interface",
+    "package",
+    "private",
+    "protected",
+    "public",
+    "await",
+];
+
+impl Lsp {
+    /// Waits for the server to answer `initialize`, starting it if no document did. An error when there is
+    /// none to start.
+    pub(crate) async fn server(&self) -> Result<(), ApiError> {
+        self.talk()?;
+        poll_fn(|cx| {
+            let mut state = self.state();
+            if state.ready.is_some() {
+                return Poll::Ready(Ok(()));
+            }
+            if !state.is_talking {
+                return Poll::Ready(Err(not_running()));
+            }
+            state.ready_wakers.push(cx.waker().clone());
+            Poll::Pending
+        })
+        .await
+    }
+
+    /// Gives the server a file of every `tsconfig.json` and `jsconfig.json` whose project has no open
+    /// document, for a question about the whole project: usages, a rename, the symbols. TypeScript 7.0.2
+    /// loads the project of a file that is open when a question comes and forgets a project without an
+    /// open file when it loads another one (probes of step 7), so the files stay open until the answer
+    /// comes: the guard closes them. The configurations are looked for once for a server and again when
+    /// one changes; `node_modules` and hidden directories are left out.
+    ///
+    /// `None`, and no server is started, when the project has no configuration and no document of the
+    /// languages is open: it is not a project of TypeScript or JavaScript.
+    pub(crate) async fn load_projects(&self) -> Result<Option<Held<'_>>, ApiError> {
+        let cached = self.state().projects.clone();
+        let projects = match cached {
+            Some(projects) => projects,
+            None => {
+                let projects = self.walk().await;
+                self.state().projects = Some(projects.clone());
+                projects
+            }
+        };
+        let is_open = !self
+            .host
+            .documents
+            .open_documents()
+            .iter()
+            .all(|document| !self.serves(&document.language));
+        if projects.configs.is_empty() && !is_open {
+            return Ok(None);
+        }
+        self.server().await?;
+        let Projects { configs, sources } = &projects;
+        // The configuration a file belongs to: the deepest one above it.
+        let owner = |path: &str| {
+            let above = configs.iter().filter(|config| is_inside(path, config));
+            above.max_by_key(|config| config.len()).cloned()
+        };
+        let open: Vec<String> = self.state().sent.keys().cloned().collect();
+        let mut chosen: Vec<&String> = Vec::new();
+        for config in configs {
+            // A file of it is open in the editor: the server has its project.
+            if open.iter().any(|path| owner(path).as_ref() == Some(config)) {
+                continue;
+            }
+            let mine = sources
+                .iter()
+                .find(|path| owner(path).as_ref() == Some(config));
+            if let Some(source) = mine {
+                chosen.push(source);
+            }
+        }
+        let mut held = Held {
+            lsp: self,
+            paths: Vec::new(),
+        };
+        for path in chosen {
+            let Ok(text) = self.host.documents.read(path.clone()).await else {
+                continue;
+            };
+            let mut state = self.state();
+            let is_open = state.sent.contains_key(path.as_str()) || state.held.contains(path);
+            if state.ready.is_none() || is_open {
+                continue;
+            }
+            let Some(uri) = state.uri(path) else {
+                continue;
+            };
+            let opened = json!({"textDocument": {
+                "uri": uri, "languageId": language_of(path), "version": 0, "text": text,
+            }});
+            state.notify("textDocument/didOpen", opened);
+            state.held.insert(path.clone());
+            held.paths.push(path.clone());
+        }
+        Ok(Some(held))
+    }
+
+    /// A configuration came or went: the projects are looked for again.
+    pub(crate) fn forget_projects(&self, changes: &[webcyclone_plugin_api::project::FileChange]) {
+        let is_config = |path: &str| {
+            let name = path.rsplit(['/', '\\']).next().unwrap_or_default();
+            ["tsconfig.json", "jsconfig.json"].contains(&name)
+        };
+        if changes.iter().any(|change| is_config(&change.path)) {
+            self.state().projects = None;
+        }
+    }
+
+    /// The directories of the configurations and the source files, nearer to the root first.
+    async fn walk(&self) -> Projects {
+        let (mut configs, mut sources) = (Vec::new(), Vec::new());
+        let mut directories = std::collections::VecDeque::from([String::new()]);
+        let mut seen = 0;
+        while let Some(directory) = directories.pop_front() {
+            seen += 1;
+            if seen > MOST_DIRECTORIES {
+                break;
+            }
+            let Ok(entries) = self.host.project.read_directory(directory.clone()).await else {
+                continue;
+            };
+            let mut entries = entries;
+            entries.sort_by(|a, b| a.name.cmp(&b.name));
+            for entry in entries {
+                let path = match directory.is_empty() {
+                    true => entry.name.clone(),
+                    false => format!("{directory}/{}", entry.name),
+                };
+                match entry.kind {
+                    EntryKind::Directory if !entry.symbolic_link => {
+                        let left_out = entry.name.starts_with('.') || entry.name == "node_modules";
+                        if !left_out {
+                            directories.push_back(path);
+                        }
+                    }
+                    EntryKind::File
+                        if ["tsconfig.json", "jsconfig.json"].contains(&entry.name.as_str()) =>
+                    {
+                        if !configs.contains(&directory) {
+                            configs.push(directory.clone());
+                        }
+                    }
+                    EntryKind::File if is_source(&entry.name) => sources.push(path),
+                    _ => {}
+                }
+            }
+        }
+        Projects { configs, sources }
+    }
+
+    pub(crate) async fn locate_at(
+        &self,
+        place: Place,
+        target: Target,
+    ) -> Result<Vec<Location>, ApiError> {
+        // The usages and the implementations are in the whole project, also in a package where nothing is
+        // open. Every question waits for a server that is starting: before it said hello, a jump right
+        // after the first file opened was told that the server does not run (NAV-3).
+        let _held = match target {
+            Target::Usages | Target::Implementation => self.load_projects().await?,
+            Target::Declaration | Target::TypeDefinition => {
+                self.server().await?;
+                None
+            }
+        };
+        let Place { document, position } = &place;
+        let path = document.path.clone();
+        let method = match target {
+            Target::Declaration => "textDocument/definition",
+            Target::Implementation => "textDocument/implementation",
+            Target::TypeDefinition => "textDocument/typeDefinition",
+            Target::Usages => "textDocument/references",
+        };
+        let answer = self
+            .ask(Some(document), method, |state| {
+                let mut params = json!({
+                    "textDocument": {"uri": state.uri(&path)},
+                    "position": sync::position(*position),
+                });
+                if target == Target::Usages {
+                    params["context"] = json!({"includeDeclaration": true});
+                }
+                params
+            })
+            .await?;
+        let state = self.state();
+        let found = match &answer {
+            Value::Array(found) => found.iter().collect(),
+            Value::Object(_) => vec![&answer],
+            _ => Vec::new(),
+        };
+        let locations = found.into_iter().filter_map(|found| {
+            // `LocationLink`: the place of the name, not of the whole declaration.
+            let (uri, range_of) = match found.get("targetUri") {
+                Some(uri) => (uri, &found["targetSelectionRange"]),
+                None => (&found["uri"], &found["range"]),
+            };
+            Some(Location {
+                path: state.api_path(uri.as_str()?)?,
+                range: range(range_of)?,
+            })
+        });
+        Ok(locations.collect())
+    }
+
+    pub(crate) async fn prepare_rename_at(
+        &self,
+        place: Place,
+    ) -> Result<Option<RenameCheck>, ApiError> {
+        let Place { document, position } = &place;
+        let path = document.path.clone();
+        let text = self.host.documents.text(path.clone());
+        let text = text.filter(|text| text.version == document.version);
+        let answer = self
+            .ask(Some(document), "textDocument/prepareRename", |state| {
+                json!({"textDocument": {"uri": state.uri(&path)}, "position": sync::position(*position)})
+            })
+            .await;
+        let answer = match answer {
+            Ok(answer) => answer,
+            // TypeScript says so for a keyword, a string, a name of a library: `-32803`.
+            Err(error) if error.code == "lsp.server-error" => {
+                return Ok(Some(RenameCheck::Refused(impossible(&error))));
+            }
+            Err(error) => return Err(error),
+        };
+        let word = |range: Range| {
+            let text = text.as_ref()?;
+            let lines = Lines::new(&text.text);
+            let start = lines.offset(&text.text, range.start);
+            let end = lines.offset(&text.text, range.end);
+            Some(text.text[start..end].to_owned())
+        };
+        let target = if let Some(found) = range(&answer["range"]) {
+            let placeholder = answer["placeholder"].as_str().map(str::to_owned);
+            placeholder
+                .or_else(|| word(found))
+                .map(|placeholder| (found, placeholder))
+        } else if let Some(found) = range(&answer) {
+            word(found).map(|placeholder| (found, placeholder))
+        } else if answer["defaultBehavior"].as_bool() == Some(true) {
+            let found = text
+                .as_ref()
+                .map(|text| crate::features::word_at(&text.text, *position));
+            found.and_then(|found| word(found).map(|placeholder| (found, placeholder)))
+        } else {
+            None
+        };
+        Ok(target
+            .map(|(range, placeholder)| RenameCheck::Possible(RenameTarget { range, placeholder })))
+    }
+
+    pub(crate) async fn rename_at(
+        &self,
+        place: Place,
+        new_name: String,
+    ) -> Result<RenameAnswer, ApiError> {
+        if let Some(refused) = check_name(&new_name) {
+            return Ok(RenameAnswer::Refused(refused));
+        }
+        // The usages in a package where nothing is open are renamed too.
+        let _held = self.load_projects().await?;
+        let Place { document, position } = &place;
+        let path = document.path.clone();
+        let mut versions = BTreeMap::new();
+        let answer = self
+            .ask(Some(document), "textDocument/rename", |state| {
+                versions = state.sent.clone();
+                json!({
+                    "textDocument": {"uri": state.uri(&path)},
+                    "position": sync::position(*position),
+                    "newName": new_name,
+                })
+            })
+            .await;
+        let answer = match answer {
+            Ok(answer) => answer,
+            Err(error) if error.code == "lsp.server-error" => {
+                return Ok(RenameAnswer::Refused(impossible(&error)));
+            }
+            Err(error) => return Err(error),
+        };
+        let edits = self.document_edits(&answer, Some(&versions));
+        let edits = edits.map_err(|reason| answer_error("rename", &reason))?;
+        Ok(RenameAnswer::Edits(edits))
+    }
+
+    pub(crate) async fn actions_at(
+        &self,
+        document: Document,
+        at: Range,
+        kind: Option<CodeActionKind>,
+    ) -> Result<Vec<CodeAction>, ApiError> {
+        let path = document.path.clone();
+        let version = document.version;
+        let mut versions = BTreeMap::new();
+        let answer = self
+            .ask(Some(&document), "textDocument/codeAction", |state| {
+                versions = state.sent.clone();
+                // What is wrong there: the quick fixes are for it.
+                let known = state.diagnostics.get(&path);
+                let known = known.filter(|(of, _)| *of == version);
+                let here = known
+                    .into_iter()
+                    .flat_map(|(_, items)| items)
+                    .filter(|item| {
+                        range(&item["range"])
+                            .is_some_and(|found| found.start <= at.end && at.start <= found.end)
+                    });
+                let mut context =
+                    json!({"diagnostics": here.cloned().collect::<Vec<_>>(), "triggerKind": 1});
+                if let Some(kind) = kind {
+                    context["only"] = json!([lsp_kind(kind)]);
+                }
+                json!({
+                    "textDocument": {"uri": state.uri(&path)},
+                    "range": sync::range(at),
+                    "context": context,
+                })
+            })
+            .await?;
+        let found: Vec<Value> = answer.as_array().cloned().unwrap_or_default();
+        let mut state = self.state();
+        state.actions.answer += 1;
+        let number = state.actions.answer;
+        let actions = found.iter().enumerate().filter_map(|(index, action)| {
+            if action.get("disabled").is_some() {
+                return None;
+            }
+            let kind = action["kind"]
+                .as_str()
+                .map_or(CodeActionKind::QuickFix, action_kind);
+            Some(CodeAction {
+                title: action["title"].as_str()?.to_owned(),
+                kind,
+                preferred: action["isPreferred"].as_bool() == Some(true),
+                data: format!("{number}:{index}"),
+            })
+        });
+        let actions = actions.collect();
+        state.actions.actions = found;
+        state.actions.versions = versions;
+        Ok(actions)
+    }
+
+    pub(crate) async fn resolve_action(
+        &self,
+        document: Document,
+        data: String,
+    ) -> Result<Vec<DocumentEdits>, ApiError> {
+        let (number, index) = data
+            .split_once(':')
+            .and_then(|(number, index)| {
+                Some((number.parse::<u64>().ok()?, index.parse::<usize>().ok()?))
+            })
+            .ok_or_else(|| unexpected("code action data"))?;
+        let (action, versions) = {
+            let state = self.state();
+            let action = state.actions.actions.get(index).cloned();
+            let action = action.filter(|_| state.actions.answer == number);
+            let action = action
+                .ok_or_else(|| answer_error("code action", "the actions were asked again"))?;
+            (action, state.actions.versions.clone())
+        };
+        let mut action = action;
+        // Without its edit, if the server can tell it.
+        if action.get("edit").is_none()
+            && action.get("command").is_none()
+            && action.get("data").is_some()
+        {
+            action = self
+                .ask(Some(&document), "codeAction/resolve", |_| action.clone())
+                .await?;
+        }
+        let edits = match action.get("edit") {
+            Some(edit) => self.document_edits(edit, Some(&versions)),
+            None => Ok(Vec::new()),
+        };
+        let edits = edits.map_err(|reason| answer_error("code action", &reason))?;
+        // A command runs at the server, which applies its edits with `workspace/applyEdit`.
+        let command = match &action["command"] {
+            Value::String(command) => {
+                Some(json!({"command": command, "arguments": action["arguments"]}))
+            }
+            Value::Object(command) => Some(Value::Object(command.clone())),
+            _ => None,
+        };
+        if let Some(command) = command {
+            let params = json!({"command": command["command"], "arguments": command.get("arguments").cloned().unwrap_or(json!([]))});
+            self.ask(None, "workspace/executeCommand", |_| params)
+                .await?;
+        }
+        Ok(edits)
+    }
+
+    /// The formatting of the server, of the whole document only (ED-6): a range is not this stage's.
+    pub(crate) async fn format_of(
+        &self,
+        document: Document,
+        part: Option<Range>,
+    ) -> Result<Option<Vec<TextEdit>>, ApiError> {
+        if part.is_some() {
+            return Ok(None);
+        }
+        let path = document.path.clone();
+        let indentation = document.indentation;
+        let answer = self
+            .ask(Some(&document), "textDocument/formatting", |state| {
+                json!({
+                    "textDocument": {"uri": state.uri(&path)},
+                    "options": {"tabSize": indentation.size, "insertSpaces": !indentation.tabs},
+                })
+            })
+            .await?;
+        let edits = answer.as_array().map(Vec::as_slice).unwrap_or_default();
+        Ok(Some(
+            edits
+                .iter()
+                .filter_map(crate::conversation::text_edit)
+                .collect(),
+        ))
+    }
+
+    pub(crate) async fn symbols_of(
+        &self,
+        document: Document,
+    ) -> Result<Vec<DocumentSymbol>, ApiError> {
+        let path = document.path.clone();
+        let answer = self
+            .ask(
+                Some(&document),
+                "textDocument/documentSymbol",
+                |state| json!({"textDocument": {"uri": state.uri(&path)}}),
+            )
+            .await?;
+        let mut symbols = Vec::new();
+        for symbol in answer.as_array().map(Vec::as_slice).unwrap_or_default() {
+            flatten(symbol, 0, &mut symbols);
+        }
+        Ok(symbols)
+    }
+
+    /// The symbols of the project for Search Everywhere: in portions, as long as more are needed.
+    async fn search_symbols(&self, query: SearchQuery) -> Result<(), ApiError> {
+        // Not a project of the server, or no server to start: nothing to find, nothing to tell.
+        let Ok(Some(_held)) = self.load_projects().await else {
+            return Ok(());
+        };
+        let text = query.text.trim().to_owned();
+        let answer = self
+            .ask(None, "workspace/symbol", |_| json!({"query": text}))
+            .await?;
+        let found = answer.as_array().map(Vec::as_slice).unwrap_or_default();
+        let results: Vec<SearchResult> = {
+            let state = self.state();
+            let limit = usize::try_from(query.limit).unwrap_or(usize::MAX);
+            let results = found
+                .iter()
+                .take(limit)
+                .enumerate()
+                .filter_map(|(index, symbol)| {
+                    let name = symbol["name"].as_str()?.to_owned();
+                    let location = &symbol["location"];
+                    let path = state.api_path(location["uri"].as_str()?)?;
+                    let range = range(&location["range"])?;
+                    let container = symbol["containerName"]
+                        .as_str()
+                        .filter(|name| !name.is_empty());
+                    let detail = match container {
+                        Some(container) => format!("{container} · {path}"),
+                        None => path.clone(),
+                    };
+                    let kind = symbol_kind(symbol["kind"].as_u64().unwrap_or(0));
+                    Some(SearchResult {
+                        matches: matches(&name, &text),
+                        label: name,
+                        detail: Some(detail),
+                        icon: Some(Icon::Symbol(kind)),
+                        // The order of the server.
+                        rank: -i32::try_from(index).unwrap_or(i32::MAX),
+                        target: SearchTarget::Location(Location { path, range }),
+                    })
+                });
+            results.collect()
+        };
+        for portion in results.chunks(PORTION) {
+            if !self.host.search.add(query.run, portion.to_vec())? {
+                break;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The configurations of the project and the source files, nearer to the root first.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Projects {
+    configs: Vec<String>,
+    sources: Vec<String>,
+}
+
+/// The files given to the server for a question: closed when it is answered or dropped.
+pub(crate) struct Held<'a> {
+    lsp: &'a Lsp,
+    paths: Vec<String>,
+}
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        let mut state = self.lsp.state();
+        for path in &self.paths {
+            // Not if the editor opened it meanwhile: its copy is the server's now.
+            if state.held.remove(path)
+                && state.ready.is_some()
+                && let Some(uri) = state.uri(path)
+            {
+                state.notify(
+                    "textDocument/didClose",
+                    json!({"textDocument": {"uri": uri}}),
+                );
+            }
+        }
+    }
+}
+
+impl SearchHandler for Lsp {
+    fn search(&self, source: String, query: SearchQuery) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async move {
+            match source.as_str() {
+                crate::SYMBOLS => self.search_symbols(query).await,
+                _ => Err(unexpected(&source)),
+            }
+        })
+    }
+}
+
+/// What the user reads when the server refuses: its text, which is English.
+fn impossible(error: &ApiError) -> Message {
+    let reason = error.message.as_str();
+    // `You cannot rename this element. (-32803)`: the code is not for people.
+    let reason = match reason.rsplit_once(" (") {
+        Some((text, code)) if code.trim_end_matches(')').parse::<i64>().is_ok() => text,
+        _ => reason,
+    };
+    Message::new("rename.impossible").with("reason", reason)
+}
+
+/// A name of JavaScript, not a reserved word. The server would take anything: `1 x` too.
+fn check_name(name: &str) -> Option<Message> {
+    let mut characters = name.chars();
+    let first = characters.next();
+    let is_start =
+        |character: char| character.is_alphabetic() || character == '$' || character == '_';
+    let is_part = |character: char| {
+        character.is_alphanumeric() || ['$', '_', '\u{200c}', '\u{200d}'].contains(&character)
+    };
+    if !first.is_some_and(is_start) || !characters.all(is_part) {
+        return Some(Message::new("rename.not-a-name").with("name", name));
+    }
+    if KEYWORDS.contains(&name) {
+        return Some(Message::new("rename.keyword").with("name", name));
+    }
+    None
+}
+
+fn answer_error(what: &str, reason: &str) -> ApiError {
+    ApiError {
+        code: "lsp.unusable-answer".into(),
+        place: format!("plugin lsp, {what}"),
+        message: reason.to_owned(),
+        expected: "edits of the files of the project".into(),
+        fix: "ask again".into(),
+    }
+}
+
+fn lsp_kind(kind: CodeActionKind) -> &'static str {
+    match kind {
+        CodeActionKind::QuickFix => "quickfix",
+        CodeActionKind::Refactoring => "refactor",
+        CodeActionKind::OrganizeImports => "source.organizeImports",
+        CodeActionKind::Source => "source",
+    }
+}
+
+fn action_kind(kind: &str) -> CodeActionKind {
+    let is = |prefix: &str| kind == prefix || kind.starts_with(&format!("{prefix}."));
+    if is("source.organizeImports") {
+        CodeActionKind::OrganizeImports
+    } else if is("source") {
+        CodeActionKind::Source
+    } else if is("refactor") {
+        CodeActionKind::Refactoring
+    } else {
+        CodeActionKind::QuickFix
+    }
+}
+
+/// A `DocumentSymbol` and the ones inside it, or a `SymbolInformation`, which has none.
+fn flatten(symbol: &Value, depth: u32, into: &mut Vec<DocumentSymbol>) {
+    let whole = range(&symbol["range"]).or_else(|| range(&symbol["location"]["range"]));
+    let (Some(name), Some(whole)) = (symbol["name"].as_str(), whole) else {
+        return;
+    };
+    into.push(DocumentSymbol {
+        name: name.to_owned(),
+        detail: symbol["detail"]
+            .as_str()
+            .filter(|detail| !detail.is_empty())
+            .map(str::to_owned),
+        kind: symbol_kind(symbol["kind"].as_u64().unwrap_or(0)),
+        depth,
+        range: whole,
+        selection: range(&symbol["selectionRange"]).unwrap_or(whole),
+    });
+    for child in symbol["children"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+    {
+        flatten(child, depth + 1, into);
+    }
+}
+
+/// The `SymbolKind` of the protocol.
+pub(crate) fn symbol_kind(kind: u64) -> SymbolKind {
+    match kind {
+        1 => SymbolKind::File,
+        2..=4 => SymbolKind::Module,
+        5 | 23 => SymbolKind::Class,
+        6 => SymbolKind::Method,
+        7 | 8 | 20 => SymbolKind::Property,
+        9 => SymbolKind::Constructor,
+        10 => SymbolKind::Enum,
+        11 => SymbolKind::Interface,
+        12 | 24 | 25 => SymbolKind::Function,
+        13 => SymbolKind::Variable,
+        14..=19 | 21 => SymbolKind::Constant,
+        22 => SymbolKind::EnumMember,
+        26 => SymbolKind::TypeParameter,
+        _ => SymbolKind::Text,
+    }
+}
+
+/// The characters of the query in the name, in order and in any case, in UTF-16.
+fn matches(name: &str, query: &str) -> Vec<Span> {
+    let mut spans: Vec<Span> = Vec::new();
+    let mut wanted = query
+        .chars()
+        .filter(|character| !character.is_whitespace())
+        .peekable();
+    let mut unit = 0;
+    for character in name.chars() {
+        let width = u32::try_from(character.len_utf16()).unwrap_or(1);
+        let is_wanted = wanted
+            .peek()
+            .is_some_and(|next| next.to_lowercase().eq(character.to_lowercase()));
+        if is_wanted {
+            wanted.next();
+            match spans.last_mut() {
+                Some(last) if last.end == unit => last.end += width,
+                _ => spans.push(Span {
+                    start: unit,
+                    end: unit + width,
+                }),
+            }
+        }
+        unit += width;
+    }
+    if wanted.peek().is_some() {
+        return Vec::new();
+    }
+    spans
+}
+
+/// Whether a path of the project is in a directory of it; the root is the empty path.
+fn is_inside(path: &str, directory: &str) -> bool {
+    directory.is_empty()
+        || path
+            .strip_prefix(directory)
+            .is_some_and(|rest| rest.starts_with('/'))
+}
+
+fn is_source(name: &str) -> bool {
+    let extensions = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
+    !name.ends_with(".d.ts") && extensions.iter().any(|extension| name.ends_with(extension))
+}
+
+/// The language of a file the plugin opens itself, by its extension.
+fn language_of(path: &str) -> &'static str {
+    let extension = path.rsplit('.').next().unwrap_or_default();
+    match extension {
+        "tsx" => "typescriptreact",
+        "jsx" => "javascriptreact",
+        "js" | "mjs" | "cjs" => "javascript",
+        _ => "typescript",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nav4_a_new_name_is_a_name_and_not_a_keyword() {
+        for good in ["здороваться", "$x", "_x1", "Круг2"] {
+            assert_eq!(check_name(good), None, "{good}");
+        }
+        assert_eq!(
+            check_name("1 x").map(|message| message.key),
+            Some("rename.not-a-name".to_owned())
+        );
+        assert_eq!(
+            check_name("").map(|message| message.key),
+            Some("rename.not-a-name".to_owned())
+        );
+        assert_eq!(
+            check_name("class").map(|message| message.key),
+            Some("rename.keyword".to_owned())
+        );
+    }
+
+    #[test]
+    fn nav6_the_letters_of_the_query_are_marked_in_utf16() {
+        assert_eq!(
+            matches("приветствовать", "прв"),
+            [Span { start: 0, end: 2 }, Span { start: 3, end: 4 }]
+        );
+        assert_eq!(matches("😀Круг", "кр"), [Span { start: 2, end: 4 }]);
+        assert_eq!(matches("Круг", "кх"), Vec::<Span>::new());
+    }
+
+    #[test]
+    fn nav4_the_kinds_of_the_server_are_the_ones_of_the_api() {
+        assert_eq!(action_kind("quickfix"), CodeActionKind::QuickFix);
+        assert_eq!(
+            action_kind("source.organizeImports"),
+            CodeActionKind::OrganizeImports
+        );
+        assert_eq!(
+            action_kind("source.organizeImports.ts"),
+            CodeActionKind::OrganizeImports
+        );
+        assert_eq!(action_kind("source.fixAll"), CodeActionKind::Source);
+        assert_eq!(
+            action_kind("refactor.extract.function"),
+            CodeActionKind::Refactoring
+        );
+        assert_eq!(action_kind("sourcey"), CodeActionKind::QuickFix);
+    }
+}
