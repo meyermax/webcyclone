@@ -1,0 +1,27 @@
+# Example 1 of the specification (stage 4): a command.
+#
+# The manifest of a plugin (PL-2): everything the core knows before it runs any of the plugin's code (PL-3).
+# The keys are the fields of the record `manifest` of the contract, as WIT names them; a case of
+# `contribution` is an array of tables named after the case: [[command]], [[tool-window]].
+id = "acme.hello"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+# What runs when the plugin is woken: TypeScript in the sandbox (PL-17). `rust` comes with stage 6.
+implementation = "ts"
+main = "src/main.ts"
+
+# No [permissions]: the command shows a notification, which needs none.
+
+[[command]]
+id = "acme.hello.greet"
+title-key = "commands.greet"
+
+[[key-binding]]
+command = "acme.hello.greet"
+keys = "ctrl-alt-h"
+
+[[notification]]
+id = "acme.hello.greeting"
+severity = "information"
+text-key = "notifications.greeting"

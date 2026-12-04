@@ -1,0 +1,9 @@
+name = "Без console.log"
+
+[settings]
+severity = "Как показывать console.log, оставленный в коде"
+warning = "Предупреждение"
+error = "Ошибка"
+
+[actions]
+remove = "Удалить console.log"

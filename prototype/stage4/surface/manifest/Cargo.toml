@@ -1,0 +1,39 @@
+[package]
+name = "webcyclone-stage4-surface-probe"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Throwaway probe of stage 4, step 1: plugin.toml, lazy activation, plugin directories, permissions, the data store and the environment of processes of third-party plugins"
+
+# Reference code with its own Cargo.lock, not a member of the workspace in the root. It starts from the
+# Cargo.lock of the root, so the versions are the ones of the product.
+[workspace]
+
+[lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[dependencies]
+# Versions of the product's tree (Cargo.toml of the root).
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+toml = "1"
+# The record `manifest` of the contract and the real registry that checks it. The versions keep `cargo deny`
+# happy: a path without a version is a wildcard.
+webcyclone-core = { version = "0.1.0", path = "../../../../crates/core", features = ["testing"] }
+webcyclone-plugin-api = { version = "0.1.0", path = "../../../../crates/plugin_api" }
+
+[dev-dependencies]
+tempfile = "3"
+
+# As in the product: debug information cut (QA-1), so that the target directory of the probe does not grow.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+debug = "line-tables-only"
