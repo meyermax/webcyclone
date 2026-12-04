@@ -20,18 +20,32 @@ pub const CONFIG_DIR_VARIABLE: &str = "WEBCYCLONE_CONFIG_DIR";
 
 /// The name of our directory inside the one for all applications.
 const DIRECTORY: &str = "webcyclone";
+/// The name of the directory of the data on macOS, next to the one of the settings: the settings are what the
+/// user configures (and, from stage 5, a repository the agent changes), the data is what the application keeps
+/// for itself (docs/decisions/0069, question 4; 0073).
+const DATA_DIRECTORY_MACOS: &str = "webcyclone-data";
 /// The directory of WebCyclone inside a project.
 const PROJECT_DIRECTORY: &str = ".webcyclone";
 const SETTINGS: &str = "settings.toml";
 const KEYMAP: &str = "keymap.toml";
 const DOWNLOADS: &str = "downloads";
 const TRUSTED_PROJECTS: &str = "trusted-projects.toml";
+/// The data of the plugins (PL-13, `storage`).
+const PLUGIN_DATA: &str = "plugin-data";
 
-/// The files of the user. Only names: nothing is read or created here.
+/// What the application keeps for itself and kept in the directory of the settings on macOS before the data had
+/// a directory of its own (docs/decisions/0073): the trusted projects, the recent projects
+/// (`crates/app/src/recent.rs`) and the set of open projects (`crates/app/src/session/file.rs`). Each one moves
+/// once, by its name; the downloads do not move, they are downloaded again, and the locks are made anew.
+pub const MOVED_DATA: [&str; 3] = [TRUSTED_PROJECTS, "recent-projects.toml", "session.toml"];
+
+/// The files of the user. Only names: nothing is read or created here, but by [`Paths::move_old_data`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Paths {
     config_dir: PathBuf,
     data_dir: PathBuf,
+    /// Where the data was before it had a directory of its own (docs/decisions/0073).
+    old_data_dir: Option<PathBuf>,
 }
 
 impl Paths {
@@ -41,6 +55,21 @@ impl Paths {
         Self {
             data_dir: config_dir.clone(),
             config_dir,
+            old_data_dir: None,
+        }
+    }
+
+    /// The settings in `config_dir`, the data in `data_dir`, and the data of an older build in
+    /// `old_data_dir`: what [`Paths::of_user`] gives on macOS, for the tests of the move.
+    pub fn with_data(
+        config_dir: impl Into<PathBuf>,
+        data_dir: impl Into<PathBuf>,
+        old_data_dir: Option<PathBuf>,
+    ) -> Self {
+        Self {
+            config_dir: config_dir.into(),
+            data_dir: data_dir.into(),
+            old_data_dir,
         }
     }
 
@@ -62,8 +91,12 @@ impl Paths {
             Some(dir) => {
                 let config_dir = absolute(dir);
                 let data_dir = data_dir(platform, &variable, home).map(absolute);
+                let data_dir = data_dir.unwrap_or_else(|| config_dir.clone());
+                // Only macOS kept the data with the settings; a variable puts both in one directory.
+                let moved = platform == Platform::Macos && data_dir != config_dir;
                 Ok(Self {
-                    data_dir: data_dir.unwrap_or_else(|| config_dir.clone()),
+                    old_data_dir: moved.then(|| config_dir.clone()),
+                    data_dir,
                     config_dir,
                 })
             }
@@ -110,6 +143,83 @@ impl Paths {
     pub fn trusted_projects(&self) -> PathBuf {
         self.data_dir.join(TRUSTED_PROJECTS)
     }
+
+    /// The stores of the data of the plugins (PL-13): outside of the folders of the plugins and of the projects.
+    pub fn plugin_data(&self) -> PathBuf {
+        self.data_dir.join(PLUGIN_DATA)
+    }
+
+    /// Where an older build kept the data: the directory of the settings on macOS (docs/decisions/0073).
+    pub fn old_data_dir(&self) -> Option<&Path> {
+        self.old_data_dir.as_deref()
+    }
+
+    /// Moves what an older build kept in the directory of the settings ([`MOVED_DATA`]) into the directory of
+    /// the data, before anything reads it there. Each file moves by a rename of the system that never replaces
+    /// a file at the new place: a file that is there already stays, and so does the old one. So a move cut in
+    /// the middle goes on at the next start, two processes that move at once lose nothing, and an older build
+    /// that runs meanwhile keeps its own files in the old place, where the next start leaves them. The
+    /// downloads stay where they are: they are downloaded again.
+    ///
+    /// Returns what could not be moved, one error a file: the user is told, nothing stops (docs/decisions/0046,
+    /// 0047). Reads and writes the disk: not in the thread that draws (AR-4).
+    pub fn move_old_data(&self) -> Vec<ApiError> {
+        let Some(old) = &self.old_data_dir else {
+            return Vec::new();
+        };
+        if old == &self.data_dir {
+            return Vec::new();
+        }
+        if let Err(error) = fs::create_dir_all(&self.data_dir) {
+            let error = writes::failed_to_write(Place::Data, &self.data_dir, error);
+            return vec![not_moved(&self.data_dir, &self.data_dir, &error)];
+        }
+        let mut problems = Vec::new();
+        for name in MOVED_DATA {
+            let (from, to) = (old.join(name), self.data_dir.join(name));
+            match writes::rename_no_replace(&from, &to) {
+                Ok(()) => writes::wrote(Place::Data),
+                // Nothing to move, or moved before: by an earlier start or by another process.
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::NotFound | io::ErrorKind::AlreadyExists
+                    ) => {}
+                Err(error) => {
+                    let error = writes::failed_to_write(Place::Data, &to, error);
+                    problems.push(not_moved(&from, &to, &error));
+                }
+            }
+        }
+        problems
+    }
+}
+
+/// A file of the data stays in the old place: what to do follows from why (docs/decisions/0047).
+fn not_moved(from: &Path, to: &Path, error: &io::Error) -> ApiError {
+    let fix = match writes::Failure::found_in(error).unwrap_or(writes::Failure::Other) {
+        writes::Failure::NoRoom => "make room on the disk and start WebCyclone again",
+        writes::Failure::ReadOnlyDisk => {
+            "the directory of the data of WebCyclone is on a disk that can only be read"
+        }
+        writes::Failure::NotPermitted => {
+            "let the user write the directory of the data of WebCyclone, then start it again"
+        }
+        writes::Failure::RefusedToProcess => {
+            "the system or a program that protects this computer refuses this running WebCyclone to write \
+             files: quit WebCyclone and start it again"
+        }
+        writes::Failure::Other => "check the disk, then start WebCyclone again",
+    };
+    ErrorCode::PathsDataNotMoved.error(
+        format!("file {}", from.display()),
+        format!(
+            "the file stays where an older WebCyclone kept it and is not used: it could not move to {}: {error}",
+            to.display()
+        ),
+        "a directory of the data that can be written",
+        format!("{fix}; or move the file there by hand while WebCyclone is not running"),
+    )
 }
 
 fn config_dir(
@@ -140,8 +250,8 @@ fn config_dir(
     Some(applications.join(DIRECTORY))
 }
 
-/// Where the application keeps its data: on macOS the same directory as the settings, elsewhere the one
-/// the system has for data. With [`CONFIG_DIR_VARIABLE`] everything is in that directory.
+/// Where the application keeps its data: on macOS a directory next to the one of the settings, elsewhere the
+/// one the system has for data. With [`CONFIG_DIR_VARIABLE`] everything is in that directory.
 fn data_dir(
     platform: Platform,
     variable: &dyn Fn(&str) -> Option<OsString>,
@@ -156,7 +266,15 @@ fn data_dir(
     }
     let home = home.filter(|home| !home.as_os_str().is_empty());
     let applications = match platform {
-        Platform::Macos => home?.join("Library/Application Support"),
+        // Not in the directory of the settings: from stage 5 that one is a repository the agent changes
+        // (docs/decisions/0069, question 4).
+        Platform::Macos => {
+            return Some(
+                home?
+                    .join("Library/Application Support")
+                    .join(DATA_DIRECTORY_MACOS),
+            );
+        }
         // Downloads are big: they do not roam with the profile.
         Platform::Windows => match variable("LOCALAPPDATA") {
             Some(dir) => dir,
@@ -294,7 +412,12 @@ mod tests {
             (
                 Platform::Macos,
                 &[("XDG_DATA_HOME", "/xdg"), ("LOCALAPPDATA", "/local")][..],
-                "/home/me/Library/Application Support/webcyclone",
+                "/home/me/Library/Application Support/webcyclone-data",
+            ),
+            (
+                Platform::Macos,
+                &[("WEBCYCLONE_CONFIG_DIR", "/clean")],
+                "/clean",
             ),
             (Platform::Linux, &[], "/home/me/.local/share/webcyclone"),
             (
@@ -339,6 +462,232 @@ mod tests {
         assert_eq!(
             paths.trusted_projects(),
             Path::new("/config/trusted-projects.toml")
+        );
+    }
+
+    /// docs/decisions/0069, question 4: on macOS the data is not in the directory of the settings, which stage
+    /// 5 makes a repository of the agent; the variable still names one directory for both.
+    #[test]
+    fn sec2_on_macos_the_data_has_a_directory_of_its_own() {
+        let variable = |name: &str| (name == "HOME").then(|| OsString::from("/home/me"));
+        let home = Some(PathBuf::from("/home/me"));
+        let config = config_dir(Platform::Macos, &variable, home.clone()).unwrap();
+        let data = data_dir(Platform::Macos, &variable, home).unwrap();
+        assert_ne!(config, data, "the settings and the data are apart");
+        assert_eq!(config.parent(), data.parent(), "next to each other");
+        let paths = Paths::with_data(&config, &data, Some(config.clone()));
+        assert_eq!(paths.settings(), config.join("settings.toml"));
+        assert_eq!(paths.keymap(), config.join("keymap.toml"));
+        assert_eq!(paths.trusted_projects(), data.join("trusted-projects.toml"));
+        assert_eq!(paths.downloads(), data.join("downloads"));
+        assert_eq!(paths.plugin_data(), data.join("plugin-data"));
+        assert_eq!(paths.old_data_dir(), Some(config.as_path()));
+        assert_eq!(
+            Paths::new("/clean").old_data_dir(),
+            None,
+            "one directory: nothing moves"
+        );
+    }
+
+    /// The old place with the files of an older build, and the new one, empty.
+    struct Moving {
+        _dir: tempfile::TempDir,
+        old: PathBuf,
+        new: PathBuf,
+    }
+
+    impl Moving {
+        fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let old = dir.path().join("webcyclone");
+            let new = dir.path().join("webcyclone-data");
+            fs::create_dir_all(old.join("downloads/node-22")).unwrap();
+            fs::write(old.join("downloads/node-22/node"), "binary").unwrap();
+            fs::write(old.join("settings.toml"), "[ui]\n").unwrap();
+            for name in MOVED_DATA {
+                fs::write(old.join(name), format!("old {name}")).unwrap();
+            }
+            fs::write(old.join("trusted-projects.lock"), "").unwrap();
+            Self {
+                _dir: dir,
+                old,
+                new,
+            }
+        }
+
+        fn paths(&self) -> Paths {
+            Paths::with_data(&self.old, &self.new, Some(self.old.clone()))
+        }
+
+        fn read(dir: &Path, name: &str) -> Option<String> {
+            fs::read_to_string(dir.join(name)).ok()
+        }
+    }
+
+    /// docs/decisions/0069, question 4: the data of an older build moves by its names; the settings and the
+    /// downloads stay; a second start moves nothing.
+    #[test]
+    fn sec2_the_data_of_an_older_build_moves_once() {
+        let f = Moving::new();
+        assert_eq!(f.paths().move_old_data(), Vec::new());
+        for name in MOVED_DATA {
+            assert_eq!(
+                Moving::read(&f.new, name),
+                Some(format!("old {name}")),
+                "{name}"
+            );
+            assert_eq!(
+                Moving::read(&f.old, name),
+                None,
+                "{name} left the old place"
+            );
+        }
+        assert!(f.old.join("settings.toml").is_file(), "the settings stay");
+        assert!(
+            f.old.join("downloads/node-22/node").is_file(),
+            "the downloads stay"
+        );
+        assert!(
+            !f.new.join("downloads").exists(),
+            "and are downloaded again"
+        );
+        assert!(
+            !f.new.join("trusted-projects.lock").exists(),
+            "a lock is made anew"
+        );
+        assert_eq!(
+            f.paths().move_old_data(),
+            Vec::new(),
+            "nothing more to move"
+        );
+    }
+
+    /// A start that was cut in the middle of the move: what moved is in the new place, the rest moves at the
+    /// next start; a file the new build wrote meanwhile is never replaced.
+    #[test]
+    fn sec2_a_move_cut_in_the_middle_goes_on_at_the_next_start() {
+        let f = Moving::new();
+        fs::create_dir_all(&f.new).unwrap();
+        // The first start moved one file and ended; the new build wrote the recent projects after it.
+        fs::rename(f.old.join("session.toml"), f.new.join("session.toml")).unwrap();
+        fs::write(f.new.join("recent-projects.toml"), "new recent").unwrap();
+        assert_eq!(f.paths().move_old_data(), Vec::new());
+        assert_eq!(
+            Moving::read(&f.new, "session.toml").unwrap(),
+            "old session.toml"
+        );
+        assert_eq!(
+            Moving::read(&f.new, "trusted-projects.toml").unwrap(),
+            "old trusted-projects.toml"
+        );
+        assert_eq!(
+            Moving::read(&f.new, "recent-projects.toml").unwrap(),
+            "new recent",
+            "not replaced"
+        );
+        assert_eq!(
+            Moving::read(&f.old, "recent-projects.toml").unwrap(),
+            "old recent-projects.toml",
+            "nothing is lost: the old one stays where it was"
+        );
+    }
+
+    /// An older build runs next to the new one and keeps trusting projects in its own file while the new one
+    /// moves: every project it trusted is in one of the two files, and a later start never puts the file of the
+    /// old build over the one that moved.
+    #[test]
+    fn sec2_an_older_build_next_to_the_new_one_loses_nothing() {
+        use crate::trust::TrustedProjects;
+
+        let f = Moving::new();
+        fs::remove_file(f.old.join("trusted-projects.toml")).unwrap();
+        let old_build = TrustedProjects::new(Some(f.old.join("trusted-projects.toml")));
+        old_build.add(Path::new("/projects/0")).unwrap();
+        let writer = {
+            let old_build = old_build.clone();
+            std::thread::spawn(move || {
+                for number in 1..40 {
+                    old_build
+                        .add(&PathBuf::from(format!("/projects/{number}")))
+                        .unwrap();
+                }
+            })
+        };
+        for _ in 0..20 {
+            assert_eq!(f.paths().move_old_data(), Vec::new());
+        }
+        writer.join().unwrap();
+        let moved = TrustedProjects::new(Some(f.new.join("trusted-projects.toml")));
+        for number in 0..40 {
+            let root = PathBuf::from(format!("/projects/{number}"));
+            let kept = moved.contains(&root).unwrap() || old_build.contains(&root).unwrap();
+            assert!(kept, "{} is in neither file", root.display());
+        }
+        let before = fs::read(f.new.join("trusted-projects.toml")).unwrap();
+        old_build.add(Path::new("/projects/late")).unwrap();
+        assert_eq!(f.paths().move_old_data(), Vec::new());
+        let after = fs::read(f.new.join("trusted-projects.toml")).unwrap();
+        assert_eq!(before, after, "the new file stays the new one");
+    }
+
+    /// Two processes of the new build start at once: each file ends in the new place once, with what it had.
+    #[test]
+    fn sec2_two_processes_that_move_at_once_lose_nothing() {
+        for _ in 0..20 {
+            let f = Moving::new();
+            let paths = f.paths();
+            let both: Vec<_> = (0..2)
+                .map(|_| {
+                    let paths = paths.clone();
+                    std::thread::spawn(move || paths.move_old_data())
+                })
+                .collect();
+            for moving in both {
+                assert_eq!(moving.join().unwrap(), Vec::new());
+            }
+            for name in MOVED_DATA {
+                assert_eq!(
+                    Moving::read(&f.new, name),
+                    Some(format!("old {name}")),
+                    "{name}"
+                );
+                assert_eq!(Moving::read(&f.old, name), None, "{name}");
+            }
+        }
+    }
+
+    /// docs/decisions/0046, 0047: the system refuses the move. Each file says so, the old files stay as they
+    /// were, and the next start moves them.
+    #[test]
+    fn rel1_a_refused_move_is_a_message_and_the_files_stay() {
+        let f = Moving::new();
+        fs::create_dir_all(&f.new).unwrap();
+        let refused = crate::writes::refuse(&f.new, 1);
+        let problems = f.paths().move_old_data();
+        let codes: Vec<_> = problems.iter().map(|error| error.code.as_str()).collect();
+        assert_eq!(codes, ["paths.data-not-moved"; 3], "{problems:#?}");
+        assert!(
+            problems[0].place.contains("trusted-projects.toml"),
+            "{}",
+            problems[0].place
+        );
+        assert!(
+            problems[0].fix.contains("start it again"),
+            "{}",
+            problems[0].fix
+        );
+        for name in MOVED_DATA {
+            assert_eq!(
+                Moving::read(&f.old, name),
+                Some(format!("old {name}")),
+                "{name} stays"
+            );
+        }
+        drop(refused);
+        assert_eq!(f.paths().move_old_data(), Vec::new());
+        assert_eq!(
+            Moving::read(&f.new, "session.toml").unwrap(),
+            "old session.toml"
         );
     }
 

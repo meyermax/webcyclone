@@ -284,6 +284,24 @@ pub(crate) fn rename(from: &Path, to: &Path) -> io::Result<()> {
     fs::rename(from, to)
 }
 
+/// Renames `from` to `to` unless something is at `to`, in one step of the system: what another process put
+/// there meanwhile is never replaced (`AlreadyExists` then). For the files that move to another directory
+/// once (docs/decisions/0073).
+pub(crate) fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
+    refusal::check(to)?;
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    {
+        use rustix::fs::{CWD, RenameFlags, renameat_with};
+        match renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE) {
+            // A system without the call: the same by a second name, which is not made over a name that is there.
+            Err(rustix::io::Errno::NOSYS | rustix::io::Errno::INVAL) => {}
+            renamed => return renamed.map_err(io::Error::from),
+        }
+    }
+    fs::hard_link(from, to)?;
+    fs::remove_file(from)
+}
+
 #[cfg(any(test, feature = "testing"))]
 pub use refusal::{Refusal, refuse};
 

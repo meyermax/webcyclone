@@ -19,9 +19,10 @@ use crate::{
     },
     call::Calls,
     error::ErrorCode,
-    id::ContributionId,
+    id::{ContributionId, PluginId},
     lock,
-    point::ExtensionPoint,
+    point::{ExtensionPoint, TrustLevel},
+    processes::clean_environment,
     registry::Change,
     runtime::Runtime,
     trust::ProjectTrust,
@@ -31,7 +32,13 @@ use crate::{
 #[derive(Clone)]
 pub struct TerminalService {
     inner: Arc<Inner>,
+    /// The plugin that calls, when the service was made for one ([`TerminalService::of`]).
+    caller: Option<PluginId>,
 }
+
+/// What the terminal sets itself and a clean environment keeps: they say what the terminal is
+/// (`processes/terminal.rs`).
+const TERMINAL_VARIABLES: [&str; 3] = ["COLORTERM", "TERM_PROGRAM", "TERM_PROGRAM_VERSION"];
 
 struct Inner {
     calls: Calls,
@@ -85,7 +92,18 @@ impl TerminalService {
                 }
             }
         }));
-        Self { inner }
+        Self {
+            inner,
+            caller: None,
+        }
+    }
+
+    /// The service as `plugin` calls it: a run of a third-party plugin gets a clean environment (PL-12).
+    pub fn of(&self, plugin: &str) -> Self {
+        Self {
+            inner: self.inner.clone(),
+            caller: Some(PluginId::new(plugin)),
+        }
     }
 }
 
@@ -111,6 +129,17 @@ impl Terminals for TerminalService {
                 ));
             }
             let registry = self.inner.calls.registry();
+            // PL-12: what a third-party plugin runs gets of the environment of the application only what a
+            // program needs; the provider starts it with these changes.
+            let caller = self
+                .caller
+                .as_ref()
+                .and_then(|caller| registry.plugin(caller.as_str()));
+            let mut command = command;
+            if caller.is_some_and(|caller| caller.trust == TrustLevel::ThirdParty) {
+                let changes = std::mem::take(&mut command.environment);
+                command.environment = clean_environment(changes, &TERMINAL_VARIABLES);
+            }
             let provider = registry
                 .look_up_all::<TerminalProvider>()
                 .into_iter()
@@ -220,9 +249,9 @@ mod tests {
         testing::{ManualRuntime, plugin},
     };
 
-    /// A provider that writes down what it is asked.
+    /// A provider that writes down what it is asked, and the commands it gets.
     #[derive(Default)]
-    struct Provider(StdMutex<Vec<String>>);
+    struct Provider(StdMutex<Vec<String>>, StdMutex<Vec<ProcessCommand>>);
 
     impl TerminalHandler for Provider {
         fn run(
@@ -234,6 +263,7 @@ mod tests {
         ) -> BoxFuture<'_, Result<(), ApiError>> {
             let line = format!("run {provider} {run} {title} {}", command.program);
             self.0.lock().unwrap().push(line);
+            self.1.lock().unwrap().push(command);
             Box::pin(async { Ok(()) })
         }
 
@@ -291,8 +321,15 @@ mod tests {
         }
 
         fn run(&self) -> Result<u32, ApiError> {
-            let command = ProcessCommand::new("npm", ["test"]);
-            let mut running = self.service.run("test".into(), command);
+            self.run_as(&self.service, ProcessCommand::new("npm", ["test"]))
+        }
+
+        fn run_as(
+            &self,
+            service: &TerminalService,
+            command: ProcessCommand,
+        ) -> Result<u32, ApiError> {
+            let mut running = service.run("test".into(), command);
             for _ in 0..100 {
                 if let Some(result) = self.runtime.result(&mut running) {
                     return result;
@@ -303,6 +340,65 @@ mod tests {
 
         fn asked(&self) -> Vec<String> {
             std::mem::take(&mut self.provider.0.lock().unwrap())
+        }
+    }
+
+    /// PL-12, SEC-1: what a third-party plugin runs in the terminal gets of the environment of the application
+    /// only what a program needs, then its own changes; a built-in plugin's run is as before.
+    #[test]
+    fn pl12_a_run_of_a_third_party_plugin_gets_a_clean_environment() {
+        use crate::api::processes::EnvironmentVariable;
+
+        let f = Fixture::new();
+        f.add_provider();
+        f.trust.set(true);
+        f.registry
+            .register(plugin("acme.tasks", Vec::new()), TrustLevel::ThirdParty)
+            .unwrap();
+        f.registry
+            .register(plugin("tasks", Vec::new()), TrustLevel::BuiltIn)
+            .unwrap();
+        let own = vec![EnvironmentVariable::set("ACME_MODE", "strict")];
+        let command = ProcessCommand {
+            environment: own.clone(),
+            ..ProcessCommand::new("make", ["lint"])
+        };
+        f.run_as(&f.service.of("acme.tasks"), command.clone())
+            .unwrap();
+        f.run_as(&f.service.of("tasks"), command.clone()).unwrap();
+        f.run_as(&f.service, command).unwrap();
+        let got = std::mem::take(&mut *f.provider.1.lock().unwrap());
+        let (third_party, rest) = got.split_first().unwrap();
+        for built_in in rest {
+            assert_eq!(
+                built_in.environment, own,
+                "a built-in plugin changes what it changes"
+            );
+        }
+        let (last, removed) = third_party.environment.split_last().unwrap();
+        assert_eq!(last, &own[0], "its own change comes last");
+        assert!(
+            removed.iter().all(|variable| variable.value.is_none()),
+            "{removed:?}"
+        );
+        let kept = crate::processes::KEPT_VARIABLES
+            .iter()
+            .chain(&TERMINAL_VARIABLES);
+        for name in kept {
+            assert!(
+                !removed.iter().any(|variable| variable.name == *name),
+                "{name} is kept"
+            );
+        }
+        for (name, _) in std::env::vars() {
+            if !crate::processes::KEPT_VARIABLES.contains(&name.as_str())
+                && !TERMINAL_VARIABLES.contains(&name.as_str())
+            {
+                assert!(
+                    removed.iter().any(|variable| variable.name == name),
+                    "{name} is not removed"
+                );
+            }
         }
     }
 

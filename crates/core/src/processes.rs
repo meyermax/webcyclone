@@ -22,13 +22,14 @@ use crate::{
         BoxFuture,
         errors::ApiError,
         processes::{
-            ForegroundGroup, Process, ProcessCommand, ProcessOutput, Processes, TerminalSize,
+            EnvironmentVariable, ForegroundGroup, Process, ProcessCommand, ProcessOutput,
+            Processes, TerminalSize,
         },
     },
     error::ErrorCode,
     id::ContributionId,
     lock,
-    point::ExtensionPoint,
+    point::{ExtensionPoint, TrustLevel},
     project_paths::ProjectPaths,
     registry::{Change, Registry},
     runtime::Runtime,
@@ -38,6 +39,29 @@ use crate::{
 mod child;
 #[cfg(unix)]
 mod terminal;
+
+/// What a process of a third-party plugin keeps of the environment of the application (PL-12, `processes.wit`,
+/// docs/decisions/0073): what a program needs to run. The application may have been started from a terminal
+/// with tokens in its environment (`GITHUB_TOKEN`, `NPM_TOKEN`, `AWS_*`); a third-party program gets none of
+/// them, only what its command sets itself.
+pub const KEPT_VARIABLES: [&str; 10] = [
+    "PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "TERM",
+];
+
+/// The changes of the environment that make it clean for a third-party plugin: every variable of the
+/// application but [`KEPT_VARIABLES`] and `also_kept` removed, then `changes` of the command in their order. A
+/// name that is not UTF-8 cannot be named in a change and stays; such names are not made by the shells.
+pub fn clean_environment(
+    changes: Vec<EnvironmentVariable>,
+    also_kept: &[&str],
+) -> Vec<EnvironmentVariable> {
+    let names = env::vars_os().filter_map(|(name, _)| name.into_string().ok());
+    let removed = names.filter(|name| {
+        !KEPT_VARIABLES.contains(&name.as_str()) && !also_kept.contains(&name.as_str())
+    });
+    let removed = removed.map(|name| EnvironmentVariable { name, value: None });
+    removed.chain(changes).collect()
+}
 #[cfg(test)]
 mod tests;
 #[cfg(all(test, unix))]
@@ -285,6 +309,13 @@ impl Inner {
         let directory = match directory {
             Some(directory) => self.paths.absolute(&directory)?,
             None => root.to_owned(),
+        };
+        // PL-12: a program of a third-party plugin gets a clean environment.
+        let plugin = self.registry.plugin(entry.plugin.as_str());
+        let environment = match plugin.is_some_and(|plugin| plugin.trust == TrustLevel::ThirdParty)
+        {
+            true => clean_environment(environment, &[]),
+            false => environment,
         };
         let environment = environment
             .into_iter()

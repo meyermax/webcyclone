@@ -2,12 +2,12 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    sync::{Arc, Mutex, OnceLock},
+    sync::{Arc, Mutex, OnceLock, Weak},
 };
 
 use crate::{
     api::{
-        Plugin,
+        Host, Plugin,
         errors::ApiError,
         languages::Language,
         manifest::{Contribution, Manifest},
@@ -17,6 +17,7 @@ use crate::{
     guard::guarded,
     id::{ContributionId, PluginId},
     lock,
+    own::OwnServices,
     point::{ExtensionPoint, TrustLevel},
     runtime::Runtime,
     strings::{self, Strings},
@@ -56,6 +57,8 @@ pub struct Registry {
     state: Arc<Mutex<State>>,
     runtime: SharedRuntime,
     required_trust: fn(ExtensionPoint) -> TrustLevel,
+    /// The services that act for one plugin, once the application gave them; weakly: they hold the registry.
+    own: Arc<OnceLock<Weak<OwnServices>>>,
 }
 
 #[derive(Default)]
@@ -86,6 +89,24 @@ impl Registry {
             state: Arc::default(),
             runtime: SharedRuntime::default(),
             required_trust,
+            own: Arc::default(),
+        }
+    }
+
+    /// The services that act for one plugin in this registry (docs/decisions/0073): the store of its data, its
+    /// secrets, its mark before leaving, its runs in the terminal. The application gives them once, before it
+    /// registers the plugins, and keeps them; a second call changes nothing.
+    pub fn set_own_services(&self, own: &Arc<OwnServices>) {
+        let _ = self.own.set(Arc::downgrade(own));
+    }
+
+    /// The host of `plugin`: `host` with the services that know that `plugin` calls them
+    /// ([`OwnServices::host_of`]). The one place where a plugin gets its own services: a built-in plugin with
+    /// its id when it is created, a third-party one from the host of plugins. Without them, `host` as it is.
+    pub fn host_of(&self, host: &Host, plugin: &str) -> Host {
+        match self.own.get().and_then(Weak::upgrade) {
+            Some(own) => own.host_of(host, plugin),
+            None => host.clone(),
         }
     }
 
@@ -184,6 +205,10 @@ impl Registry {
         state.subscribers.notify(Change::PluginUnregistered(id));
         drop(state);
         drop(waiting);
+        // Its mark ends, its data is written.
+        if let Some(own) = self.own.get().and_then(Weak::upgrade) {
+            own.forget(plugin);
+        }
         Ok(())
     }
 

@@ -83,6 +83,8 @@ pub struct PickListView {
     plugin: PluginId,
     list: PickList,
     title: SharedString,
+    /// The name of a third-party plugin that shows the list.
+    asked_by: Option<SharedString>,
     placeholder: SharedString,
     items: Items,
     palette: Entity<CommandState>,
@@ -96,6 +98,11 @@ pub struct PickListView {
 }
 
 impl PickListView {
+    /// "Asked by the plugin …" when a third-party plugin shows the list.
+    pub fn asked_by(&self) -> Option<&str> {
+        self.asked_by.as_deref()
+    }
+
     pub(crate) fn new(
         main_window: WeakEntity<MainWindow>,
         services: PickServices,
@@ -113,11 +120,13 @@ impl PickListView {
         });
         let follower = Self::follow_registry(&services, window, cx);
         let asking = Self::ask(&services, &list.id, context, cx);
+        let asked_by = super::confirm::asked_by(&services, &plugin);
         let mut this = Self {
             main_window,
             services,
             plugin,
             list,
+            asked_by,
             title: title.into(),
             placeholder: placeholder.into(),
             items: Items::Loading,
@@ -501,6 +510,18 @@ impl Render for PickListView {
                     .text_color(muted)
                     .child(self.title.clone()),
             )
+            .when_some(self.asked_by.clone(), |list, line| {
+                list.child(
+                    div()
+                        .id(super::ASKED_BY_ID)
+                        .test_support()
+                        .aria_label(line.clone())
+                        .px_3()
+                        .text_xs()
+                        .text_color(muted)
+                        .child(line),
+                )
+            })
             .child(palette)
             .when_some(note, |list, note| {
                 list.child(

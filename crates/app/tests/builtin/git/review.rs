@@ -886,7 +886,7 @@ fn git5_a_pull_is_not_cut_in_its_merge_without_a_question() {
     wait(cancel).unwrap();
     assert_eq!(
         running.host.take_log(),
-        ["show-list git.confirm-stop 1 center"],
+        ["confirm git.confirm-stop -> git.stop-confirmed operation=1"],
         "the merge is not cut: the user is asked"
     );
     running.operated();
@@ -927,7 +927,7 @@ fn git5_a_pull_stopped_in_its_merge_leaves_no_lock() {
     wait(cancel).unwrap();
     assert_eq!(
         running.host.take_log(),
-        ["show-list git.confirm-stop 1 center"]
+        ["confirm git.confirm-stop -> git.stop-confirmed operation=1"]
     );
     let stop = running
         .host
@@ -1099,7 +1099,7 @@ fn git4_a_hook_that_does_not_end_is_stopped_after_a_question() {
     wait(cancel).unwrap();
     assert_eq!(
         running.host.take_log(),
-        ["show-list git.confirm-stop 1 center"]
+        ["confirm git.confirm-stop -> git.stop-confirmed operation=1"]
     );
     // An answer about another operation does nothing.
     let other = running
@@ -1151,7 +1151,7 @@ fn git7_abort_asks_first() {
     running.command("git.abort", Vec::new()).unwrap();
     assert_eq!(
         running.host.take_log(),
-        ["show-list git.confirm-abort merge center"]
+        ["confirm git.confirm-abort operation=merge -> git.abort-confirmed operation=merge"]
     );
     assert!(
         root.join(".git/MERGE_HEAD").exists(),

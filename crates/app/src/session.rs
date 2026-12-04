@@ -688,6 +688,12 @@ fn open_found(found: Found, cx: &mut App) -> Restored {
     Restored::Opened(Box::new(Ok(app)))
 }
 
+/// What the user is to be told with what is not opened: what went wrong before the projects of the start
+/// were looked at, such as a file of the data that could not move (docs/decisions/0073).
+pub(crate) fn tell_later(errors: Vec<ApiError>, cx: &mut App) {
+    cx.default_global::<Untold>().0.extend(errors);
+}
+
 fn take_untold(cx: &mut App) -> Vec<ApiError> {
     match cx.has_global::<Untold>() {
         true => std::mem::take(&mut cx.global_mut::<Untold>().0),
