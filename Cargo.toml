@@ -106,6 +106,20 @@ tempfile = "3"
 # Reads the WIT files of the plugin API (docs/decisions/0007). wasmtime of stage 4 uses the same parser.
 wit-parser = { version = "0.263.0", default-features = false, features = ["std"] }
 
+# WASM of stage 4 (docs/decisions/0069): the host of plugins and the converter of TypeScript. The features the
+# probe of the engine chose (docs/plans/stage-4/report-step-1-engine.md, question 11).
+wasmtime = { version = "=51.0.0", default-features = false, features = [
+    "std",
+    "runtime",
+    "cranelift",
+    "parallel-compilation",
+    "component-model",
+    "component-model-async",
+    "async",
+    "cache",
+] }
+wasmtime-wasi = { version = "=51.0.0", default-features = false, features = ["p2"] }
+
 [workspace.lints.rust]
 unsafe_code = "deny"
 unused_must_use = "deny"

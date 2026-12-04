@@ -362,7 +362,7 @@ fn contains_float(resolve: &Resolve, ty: &Type, seen: &mut BTreeSet<usize>) -> b
     }
 }
 
-fn write_docs(marker: &str, docs: &Docs, source: &mut String) {
+pub(crate) fn write_docs(marker: &str, docs: &Docs, source: &mut String) {
     for line in docs
         .contents
         .iter()
@@ -373,7 +373,7 @@ fn write_docs(marker: &str, docs: &Docs, source: &mut String) {
 }
 
 /// `tool-window` to `ToolWindow`.
-fn camel(name: &str) -> String {
+pub(crate) fn camel(name: &str) -> String {
     let mut camel = String::new();
     for word in name.split('-') {
         let mut chars = word.chars();
@@ -385,7 +385,7 @@ fn camel(name: &str) -> String {
 
 /// `tool-window` to `tool_window`. A Rust keyword is an error of the API, not something to escape:
 /// the name would look different in other languages.
-fn snake(name: &str) -> String {
+pub(crate) fn snake(name: &str) -> String {
     const KEYWORDS: [&str; 16] = [
         "as", "async", "box", "const", "enum", "fn", "for", "impl", "in", "match", "mod", "move",
         "self", "trait", "type", "use",
@@ -394,7 +394,7 @@ fn snake(name: &str) -> String {
     name.replace('-', "_")
 }
 
-fn format(source: &str) -> String {
+pub(crate) fn format(source: &str) -> String {
     let mut rustfmt = Command::new("rustfmt")
         .args(["--edition", "2024", "--emit", "stdout"])
         .stdin(Stdio::piped())

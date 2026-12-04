@@ -1,0 +1,59 @@
+#!/bin/sh
+# Checks the declarations of the SDK (plugin-sdk/webcyclone.d.ts, generated from the WIT files) with the real
+# compiler of TypeScript 7.0.2, the version the built-in plugin lsp downloads (crates/builtin/lsp/src/lib.rs:
+# PINNED and the sha512 of the package). A plugin that uses the API passes; mistakes in its use are errors.
+#
+#   scripts/check-plugin-sdk.sh <directory>
+#
+# The package is downloaded once into <directory> straight from registry.npmjs.org and checked by its sha512; the
+# plugin is checked in a copy there. Only macOS on Apple silicon: the sha512 of the other platforms is in lib.rs.
+set -eu
+here=$(cd "$(dirname "$0")/.." && pwd)
+work=${1:?usage: $0 <directory>}
+mkdir -p "$work"
+work=$(cd "$work" && pwd)
+
+sha512="gowzar9MwS/aRWp6f3a4KUqzRjAZjOsmGNCM6LcTgXum+dBfgsBVMN+AgvOCCbguXyick6LJhpBszxMebJ8syA=="
+tgz=$work/typescript-darwin-arm64-7.0.2.tgz
+tsc=$work/typescript/package/lib/tsc
+if [ ! -x "$tsc" ]; then
+    curl -sS -fL -o "$tgz" https://registry.npmjs.org/@typescript/typescript-darwin-arm64/-/typescript-darwin-arm64-7.0.2.tgz
+    got=$(openssl dgst -sha512 -binary "$tgz" | base64)
+    if [ "$got" != "$sha512" ]; then
+        echo "the sha512 of the package differs: $got" >&2
+        exit 1
+    fi
+    mkdir -p "$work/typescript"
+    tar -xzf "$tgz" -C "$work/typescript"
+fi
+"$tsc" --version
+
+failed=0
+check() { # label, expected: pass | fail, sed expression or empty
+    rm -rf "$work/plugin"
+    cp -R "$here/plugin-sdk/check/plugin" "$work/plugin"
+    cp "$here/plugin-sdk/webcyclone.d.ts" "$here/plugin-sdk/check/tsconfig.json" "$work/plugin/"
+    if [ -n "$3" ]; then
+        sed -i '' "$3" "$work/plugin/src/main.ts"
+    fi
+    out=$(cd "$work/plugin" && "$tsc" -p . 2>&1) && code=0 || code=$?
+    first=$(printf '%s\n' "$out" | grep -m1 'error TS' || true)
+    if { [ "$2" = pass ] && [ "$code" -eq 0 ]; } || { [ "$2" = fail ] && [ "$code" -ne 0 ]; }; then
+        echo "ok	$1	$first"
+    else
+        echo "UNEXPECTED	$1	exit $code	$out"
+        failed=1
+    fi
+}
+
+check "the plugin as written" pass ""
+check "a typo in a service: documents.activ()" fail 's/documents\.active()/documents.activ()/'
+check "a typo in a namespace: toolWindow.refresh" fail 's/toolWindows\.refresh(/toolWindow.refresh(/'
+check "a typo in a handler: comandHandler" fail 's/commandHandler:/comandHandler:/'
+check "a typo in a method: listItem" fail 's/listItems:/listItem:/'
+check "a wrong tag of a variant" fail 's/case "texts":/case "list":/'
+check "a wrong field: newtext" fail 's/newText:/newtext:/'
+check "a handler closed to third-party plugins: languageHandler" fail 's/documentHandler: {/languageHandler: {/'
+check "a service closed to third-party plugins: processes" fail 's/  documents,$/  documents, processes,/'
+check "a missing argument of a service" fail 's/toolWindows\.refresh("acme.sample.list", undefined)/toolWindows.refresh("acme.sample.list")/'
+exit $failed

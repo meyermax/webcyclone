@@ -79,8 +79,11 @@ fn allowed(krate: &Crate) -> Option<Allowed> {
         VIEW_API => Allowed::Only(&[PLUGIN_API]),
         UI => Allowed::Only(&[CORE, VIEW_API]),
         EDITOR => Allowed::Only(&[CORE, UI]),
-        // Placeholders until stages 4 and 5.
-        PLUGIN_HOST | CONTROL_API => Allowed::Only(&[]),
+        // The host of third-party plugins (docs/decisions/0071): the API it bridges to WASM; the core for its tests
+        // (a plugin of the host in the registry), and for the lifecycle of stage 4. The core does not depend on it.
+        PLUGIN_HOST => Allowed::Only(&[PLUGIN_API, CORE]),
+        // A placeholder until stage 5.
+        CONTROL_API => Allowed::Only(&[]),
         APP => Allowed::Everything,
         // The views of a plugin are in its module `views` (crates/app/tests/policy/views.rs).
         _ if krate.is_builtin() => Allowed::Only(&[PLUGIN_API, VIEW_API]),
