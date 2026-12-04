@@ -28,7 +28,9 @@ pub struct StatusItems {
 
 #[derive(Default)]
 struct State {
-    shown: HashMap<ContributionId, Status>,
+    /// What the plugin last said of an item: `None` that it shows nothing. An item it has not spoken of yet
+    /// shows its `initial` status, data of the manifest: a third-party plugin is not woken at the start (PL-3).
+    shown: HashMap<ContributionId, Option<Status>>,
     subscribers: Subscribers<String>,
 }
 
@@ -60,7 +62,10 @@ impl StatusItems {
         let entries = self.registry.all::<StatusItem>();
         let state = lock(&self.state);
         let shown = entries.iter().filter_map(|entry| {
-            let status = state.shown.get(&entry.id)?;
+            let status = match state.shown.get(&entry.id) {
+                Some(status) => status.as_ref()?,
+                None => entry.value.initial.as_ref()?,
+            };
             let plugin = entry.plugin.as_str();
             let text = |message| self.registry.message(plugin, message, locale);
             Some(ShownStatusItem {
@@ -110,10 +115,12 @@ impl StatusBar for StatusItems {
         state
             .shown
             .retain(|id, _| entries.iter().any(|entry| entry.id == *id));
-        let changed = match status {
-            Some(status) => state.shown.insert(entry.id, status.clone()) != Some(status),
-            None => state.shown.remove(&entry.id).is_some(),
+        let before = match state.shown.get(&entry.id) {
+            Some(status) => status.as_ref(),
+            None => entry.value.initial.as_ref(),
         };
+        let changed = before != status.as_ref();
+        state.shown.insert(entry.id, status);
         if changed {
             state.subscribers.notify([item]);
         }

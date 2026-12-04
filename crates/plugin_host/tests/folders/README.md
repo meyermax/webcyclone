@@ -1,0 +1,4 @@
+The three plugins of the specification of stage 4, as the guide (`crates/plugin_api/GUIDE.md`, "Сторонний плагин:
+папка и `plugin.toml`") writes them: a command, a tool window with a list, a diagnostic with a quick fix. The
+tests of the reader of `plugin.toml` read and register them (PL-2). They are test data of the host, not the
+examples of the SDK (step 12 of stage 4).

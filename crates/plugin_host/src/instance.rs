@@ -16,7 +16,7 @@ use std::{
     future::poll_fn,
     sync::{
         Arc, Mutex, OnceLock,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicU64, AtomicUsize, Ordering},
     },
     task::{Poll, Waker},
     time::{Duration, Instant},
@@ -28,7 +28,7 @@ use futures_util::{
     stream::FuturesUnordered,
 };
 use wasmtime::{
-    Store, StoreLimits, StoreLimitsBuilder, Trap, UpdateDeadline,
+    ResourceLimiter, Store, StoreLimits, StoreLimitsBuilder, Trap, UpdateDeadline,
     component::{Accessor, ResourceTable},
 };
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView, p2::pipe::MemoryOutputPipe};
@@ -37,7 +37,9 @@ use webcyclone_plugin_api as api;
 use crate::{
     bindings::{
         PluginEngine,
-        exports::webcyclone::engine::engine::{Limits as EngineLimits, SourceFile as EngineFile},
+        exports::webcyclone::engine::engine::{
+            Limits as EngineLimits, Link as EngineLink, SourceFile as EngineFile,
+        },
         webcyclone::{
             engine::engine_host::{self, JsException, Level as EngineLevel},
             plugin as wit,
@@ -52,13 +54,26 @@ use crate::{
 /// The code of a plugin.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Code {
-    /// JavaScript: the files of the plugin and its entry module.
+    /// JavaScript: the files of the plugin and its entry module; how its modules name each other where that is
+    /// not the path they write (what the converter of TypeScript resolved, docs/decisions/0072).
     Source {
         files: Vec<SourceFile>,
         main: String,
+        links: Vec<Link>,
     },
     /// What [`RunningPlugin::compile`](crate::RunningPlugin::compile) gave.
     Bytecode(Vec<u8>),
+}
+
+/// An `import` of a module of a plugin and the module it gets.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Link {
+    /// The module that imports: `src/main.ts`.
+    pub module: String,
+    /// As written: `./scan`.
+    pub specifier: String,
+    /// `src/scan.ts`, or `webcyclone:plugin`.
+    pub target: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -72,7 +87,7 @@ pub struct SourceFile {
 pub(crate) struct State {
     wasi: WasiCtx,
     table: ResourceTable,
-    limits: StoreLimits,
+    limits: Limiter,
     /// The services of the core that the plugin got; `generated.rs` calls them.
     pub(crate) services: api::Host,
     calls: Deadlines,
@@ -85,6 +100,59 @@ impl WasiView for State {
             ctx: &mut self.wasi,
             table: &mut self.table,
         }
+    }
+}
+
+/// The limit of the memory of an instance, which tells the plugin how much it has (PL-18).
+struct Limiter {
+    limits: StoreLimits,
+    /// The memories of the instance together.
+    total: usize,
+    memory: Arc<AtomicUsize>,
+}
+
+impl ResourceLimiter for Limiter {
+    fn memory_growing(
+        &mut self,
+        current: usize,
+        desired: usize,
+        maximum: Option<usize>,
+    ) -> wasmtime::Result<bool> {
+        let allowed = self.limits.memory_growing(current, desired, maximum)?;
+        if allowed {
+            self.total = self.total.saturating_add(desired.saturating_sub(current));
+            self.memory.store(self.total, Ordering::SeqCst);
+        }
+        Ok(allowed)
+    }
+
+    fn memory_grow_failed(&mut self, error: wasmtime::Error) -> wasmtime::Result<()> {
+        self.limits.memory_grow_failed(error)
+    }
+
+    fn table_growing(
+        &mut self,
+        current: usize,
+        desired: usize,
+        maximum: Option<usize>,
+    ) -> wasmtime::Result<bool> {
+        self.limits.table_growing(current, desired, maximum)
+    }
+
+    fn table_grow_failed(&mut self, error: wasmtime::Error) -> wasmtime::Result<()> {
+        self.limits.table_grow_failed(error)
+    }
+
+    fn instances(&self) -> usize {
+        self.limits.instances()
+    }
+
+    fn tables(&self) -> usize {
+        self.limits.tables()
+    }
+
+    fn memories(&self) -> usize {
+        self.limits.memories()
     }
 }
 
@@ -251,6 +319,10 @@ pub(crate) struct Plugin {
     /// Why the plugin could not be loaded: its calls end with it without a new instance.
     failed: Arc<OnceLock<api::errors::ApiError>>,
     pub(crate) instances: AtomicU64,
+    /// The methods of its handlers, once it is loaded.
+    pub(crate) methods: Arc<Mutex<Option<Vec<String>>>>,
+    /// The memory of its last instance, in bytes.
+    pub(crate) memory: Arc<AtomicUsize>,
 }
 
 struct Instance {
@@ -316,6 +388,8 @@ impl Plugin {
             instance: Mutex::new(None),
             failed: Arc::new(OnceLock::new()),
             instances: AtomicU64::new(0),
+            methods: Arc::default(),
+            memory: Arc::default(),
         }
     }
 
@@ -376,6 +450,8 @@ impl Plugin {
             limits: *self.limits(),
             log: self.log.clone(),
             failed: self.failed.clone(),
+            methods: self.methods.clone(),
+            memory: self.memory.clone(),
         };
         let driver = drive(setup, ready.clone(), receiver, death.clone());
         let on_panic = {
@@ -406,6 +482,8 @@ struct Setup {
     limits: Limits,
     log: Arc<Log>,
     failed: Arc<OnceLock<api::errors::ApiError>>,
+    methods: Arc<Mutex<Option<Vec<String>>>>,
+    memory: Arc<AtomicUsize>,
 }
 
 fn host_error(
@@ -475,9 +553,13 @@ async fn drive(
     let state = State {
         wasi: wasi.build(),
         table: ResourceTable::new(),
-        limits: StoreLimitsBuilder::new()
-            .memory_size(limits.memory_bytes)
-            .build(),
+        limits: Limiter {
+            limits: StoreLimitsBuilder::new()
+                .memory_size(limits.memory_bytes)
+                .build(),
+            total: 0,
+            memory: setup.memory.clone(),
+        },
         services: setup.services.clone(),
         calls: Deadlines {
             grace_ticks: grace_ticks(limits.grace),
@@ -515,6 +597,23 @@ async fn drive(
     {
         return fail(trap_error(&setup.id, &error, &stderr));
     }
+    if let Some(Code::Source { links, .. }) = &setup.code
+        && !links.is_empty()
+    {
+        let links = links.iter().map(|link| EngineLink {
+            module: link.module.clone(),
+            specifier: link.specifier.clone(),
+            target: link.target.clone(),
+        });
+        let links: Vec<EngineLink> = links.collect();
+        let linked = engine
+            .webcyclone_engine_engine()
+            .call_links(&mut store, &links)
+            .await;
+        if let Err(error) = linked {
+            return fail(trap_error(&setup.id, &error, &stderr));
+        }
+    }
 
     let id = setup.id.clone();
     let served = store
@@ -523,7 +622,9 @@ async fn drive(
                 let alarm = ready
                     .ticker
                     .alarm(Instant::now() + limits.load + limits.grace);
-                let loading = async { Some(load(accessor, &engine, code, limits.load).await) };
+                let loading = async {
+                    Some(load(accessor, &engine, code, limits.load, &setup.methods).await)
+                };
                 let over = async {
                     let _ = alarm.recv().await;
                     None
@@ -578,18 +679,20 @@ enum Ended {
     Trap(wasmtime::Error),
 }
 
-/// The first call of an instance: its plugin is loaded before any other call starts.
+/// The first call of an instance: its plugin is loaded before any other call starts; then the methods of its
+/// handlers are read.
 async fn load(
     accessor: &Accessor<State>,
     engine: &PluginEngine,
     code: &Code,
     limit: Duration,
+    methods: &Mutex<Option<Vec<String>>>,
 ) -> Result<(), Ended> {
     const LOAD: u64 = 1;
     accessor.with(|mut access| access.get().calls.begin(LOAD, Some(limit)));
     let exports = engine.webcyclone_engine_engine();
     let loaded = match code {
-        Code::Source { files, main } => {
+        Code::Source { files, main, .. } => {
             let files = files.iter().map(|file| EngineFile {
                 path: file.path.clone(),
                 text: file.text.clone(),
@@ -602,7 +705,19 @@ async fn load(
     };
     accessor.with(|mut access| access.get().calls.end(LOAD, false));
     match loaded {
-        Ok(Ok(())) => Ok(()),
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => return Err(Ended::Load(error)),
+        Err(trap) => return Err(Ended::Trap(trap)),
+    }
+    // The same call: one more export of the engine that may run code of the plugin, within the same limit.
+    accessor.with(|mut access| access.get().calls.begin(LOAD, Some(limit)));
+    let found = exports.call_handlers(accessor).await;
+    accessor.with(|mut access| access.get().calls.end(LOAD, false));
+    match found {
+        Ok(Ok(found)) => {
+            *lock(methods) = Some(found);
+            Ok(())
+        }
         Ok(Err(error)) => Err(Ended::Load(error)),
         Err(trap) => Err(Ended::Trap(trap)),
     }

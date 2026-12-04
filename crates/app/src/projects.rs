@@ -14,6 +14,7 @@
 //! them ([`project_windows`]); only their parts are not put together yet ([`build`]).
 
 use std::{
+    cell::RefCell,
     path::{Path, PathBuf},
     rc::Rc,
     sync::{Arc, Mutex},
@@ -26,10 +27,14 @@ use gpui_kit::{
 use rust_i18n::t;
 use webcyclone_core::{Paths, ProjectPaths};
 use webcyclone_editor::{Leaving, Quit, ask_before_leaving};
+use webcyclone_plugin_host::{
+    Settings,
+    lifecycle::{ProcessPlugins, ProcessSettings},
+};
 use webcyclone_ui::{alive::Alive, commands, double_tap};
 
 use crate::{
-    application::{Application, Startup, open_now},
+    application::{Application, PluginStartup, Startup, open_now},
     downloads, menu, open, plugin, recent,
     runtime::ProjectRuntime,
     session::{self, WindowPlace},
@@ -52,6 +57,8 @@ pub(crate) struct Process {
     pub opening: Opening,
     /// The files of the user: the window without a project and the list of recent projects.
     pub user: Option<Paths>,
+    /// The host of the third-party plugins, one for the process: made by the first project (docs/decisions/0076).
+    pub plugins: Rc<RefCell<Option<ProcessPlugins>>>,
 }
 
 /// The open projects, in the order they were opened.
@@ -113,6 +120,34 @@ pub(crate) enum WindowFor {
     Waiting(AnyWindowHandle),
 }
 
+/// The third-party plugins of the process: made by the first project that opens, with its settings, the files of
+/// the user and whether the system tells about the changes of the disk (docs/decisions/0076).
+pub(crate) fn plugins(
+    startup: &PluginStartup,
+    paths: Option<&Paths>,
+    watch_the_disk: bool,
+    cx: &App,
+) -> ProcessPlugins {
+    let slot = process(cx).plugins;
+    let mut slot = slot.borrow_mut();
+    let made = slot.get_or_insert_with(|| {
+        ProcessPlugins::new(ProcessSettings {
+            global: paths.map(Paths::plugins),
+            cache: startup
+                .cache
+                .clone()
+                .or_else(|| paths.map(Paths::plugin_cache)),
+            safe_mode: startup.safe_mode,
+            watch_the_disk,
+            host: Settings {
+                limits: startup.limits,
+                ..Settings::default()
+            },
+        })
+    });
+    made.clone()
+}
+
 /// What the process has once, whatever number of projects it opens: gpui-kit, the bindings of the
 /// components, the recognizer of double taps, quitting, the commands of the process, the list of recent
 /// projects. The first `start` calls it; `opening` and `user` are for the projects the user opens later and
@@ -141,6 +176,7 @@ pub(crate) fn start_process(
             trusted_projects: Arc::default(),
             opening,
             user,
+            plugins: Rc::default(),
         },
         open: Vec::new(),
         quitting: false,
@@ -855,6 +891,8 @@ fn teardown(window: WindowId, cx: &mut App) {
     app.keymap.stop_watching();
     // What the window and GPUI keep for it goes with it: its commands, keys, palettes, tasks.
     let _ = app.window.update(cx, |_, window, _| window.remove_window());
+    // The third-party plugins first: their instances go with their last calls, nothing waits for them.
+    app.plugins.close();
     // The plugins hold the services of the host, and those hold the registry: it is freed without them.
     for plugin in app.registry.plugins().into_iter().rev() {
         let _ = app.registry.unregister(plugin.id.as_str());

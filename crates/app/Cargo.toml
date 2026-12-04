@@ -69,6 +69,11 @@ name = "npm"
 path = "examples/npm/main.rs"
 required-features = ["builtin-npm", "builtin-terminal"]
 
+# The time from an edit of a third-party plugin to its new behaviour in a real window (docs/decisions/0076).
+[[example]]
+name = "plugin_reload"
+path = "examples/plugin_reload/main.rs"
+
 [features]
 default = [
     "builtin-git",

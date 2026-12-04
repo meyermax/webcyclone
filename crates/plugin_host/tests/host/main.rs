@@ -58,6 +58,7 @@ fn source(name: &str) -> Code {
     Code::Source {
         files: files(name),
         main: "main.js".to_owned(),
+        links: Vec::new(),
     }
 }
 

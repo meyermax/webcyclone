@@ -274,6 +274,15 @@ async fn run<T>(
     })
 }
 
+/// The methods of the handlers of the loaded plugin, as a call with its limit: reading them may run its code.
+pub async fn methods() -> Result<Vec<String>, ApiError> {
+    let call = engine_host::started();
+    let place = "engine.handlers";
+    enter(call, place, |ctx| {
+        plugin::methods(ctx).catch(ctx).map_err(|caught| errors::caught(ctx, call, place, caught))
+    })
+}
+
 fn no_handler(place: &str) -> ApiError {
     errors::error(
         "plugin.missing-handler",

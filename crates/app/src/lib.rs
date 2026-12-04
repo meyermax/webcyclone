@@ -21,8 +21,8 @@ mod unwritten;
 mod welcome;
 
 pub use application::{
-    Application, Launching, Reports, Startup, gpui_application, launch, launch_any, run, start,
-    start_without_project,
+    Application, Launching, PluginStartup, Reports, Startup, gpui_application, launch, launch_any,
+    run, start, start_without_project,
 };
 pub use benchmark::{KeystrokeTimes, Measurement, Scenario, benchmark};
 pub use builtin::{
@@ -54,7 +54,6 @@ pub use welcome::{
 // The dependencies are part of the architecture before there is code that uses them.
 use webcyclone_control_api as _;
 use webcyclone_plugin_api as _;
-use webcyclone_plugin_host as _;
 use webcyclone_plugin_typescript as _;
 
 // String resources of this crate (QA-4, docs/decisions/0005).

@@ -106,6 +106,7 @@ fn main() {
     let source = Code::Source {
         files: files("limits"),
         main: "main.js".into(),
+        links: Vec::new(),
     };
     let bytecode = block_on(host.compile("acme.limits", test.host(), files("limits"), "main.js"))
         .expect("bytecode");
@@ -137,6 +138,7 @@ fn main() {
         let code = Code::Source {
             files,
             main: "main.js".into(),
+            links: Vec::new(),
         };
         time(&mut reload, || {
             let plugin = host.plugin("acme.limits", code, test.host());

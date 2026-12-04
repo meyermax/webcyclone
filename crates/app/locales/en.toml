@@ -132,6 +132,8 @@ Usage: webcyclone [OPTIONS] [PROJECT_DIR]
 Options:
   -h, --help            print this help
   -V, --version         print the version
+      --safe-mode       start without third-party plugins: none is looked for or
+                        run; the window says so
       --report-startup  print a line when the first frame is shown and when the
                         project is shown (for benchmarks)
       --benchmark SCENARIO

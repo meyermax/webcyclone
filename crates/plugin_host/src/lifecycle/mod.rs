@@ -1,0 +1,186 @@
+//! The life of third-party plugins (PL-2, PL-3, PL-18, PL-19, PL-20, PL-21, SEC-2, docs/decisions/0076): a folder
+//! with `plugin.toml` and TypeScript becomes a plugin in the registry of each project, its code runs when
+//! something needs it, and an edit of its files is a new version without a restart.
+//!
+//! - [`ProcessPlugins`] is what the process has once: the host with the engine, the converter of TypeScript, the
+//!   watcher of the folder of the global plugins, `--safe-mode`.
+//! - [`ProjectPlugins`] is what a project has: its plugins in its registry — a global plugin has an instance of
+//!   its own in each project — the ones of the project while it is trusted, their statuses.
+//!
+//! Nothing of a plugin runs when it is found and registered: its commands, windows, settings, themes and the
+//! initial texts of its status items are data of its manifest. Its code is loaded by what needs it (`lazy`), not
+//! before the first frame of the window of the project ([`ProjectPlugins::first_frame`]).
+
+use std::{
+    path::PathBuf,
+    sync::{
+        Arc, OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+
+mod activation;
+mod decision;
+mod draft;
+mod global;
+mod lazy;
+mod project;
+mod status;
+
+pub use activation::ACTIVATION_PLUGIN;
+pub use decision::{AskedForNothing, Decision, GrantAsked, LoadDecision};
+pub use global::{Changed, PAUSE};
+pub use project::{ProjectParts, ProjectPlugins};
+pub use status::{Account, Origin, PluginState, PluginStatus};
+
+use webcyclone_core::api::errors::ApiError;
+
+use crate::{PluginHost, Settings};
+use draft::Drafts;
+use global::GlobalFolder;
+pub(crate) use status::Statuses;
+
+/// How the plugins of a process are set up.
+#[derive(Clone, Debug)]
+pub struct ProcessSettings {
+    /// `<configuration directory>/plugins`; `None` without the files of the user.
+    pub global: Option<PathBuf>,
+    /// The engine and the converter compiled by wasmtime between runs: `Paths::plugin_cache`.
+    pub cache: Option<PathBuf>,
+    /// `--safe-mode` (PL-19): no third-party plugin is read or run.
+    pub safe_mode: bool,
+    /// Whether the system tells about the changes of the folder of the global plugins; without it only
+    /// [`ProcessPlugins::saw`] does, for tests on the executor of GPUI.
+    pub watch_the_disk: bool,
+    /// The threads and the limits of the host.
+    pub host: Settings,
+}
+
+/// What the plugins of a process share. A clone is the same.
+#[derive(Clone)]
+pub struct ProcessPlugins(Arc<ProcessShared>);
+
+struct ProcessShared {
+    settings: ProcessSettings,
+    host: PluginHost,
+    drafts: Arc<Drafts>,
+    /// Started by the first project that looks for global plugins.
+    folder: OnceLock<GlobalFolder>,
+}
+
+impl ProcessPlugins {
+    /// Returns at once: nothing is read or compiled before a plugin needs it.
+    pub fn new(mut settings: ProcessSettings) -> Self {
+        let cache = settings.cache.clone();
+        settings.host.cache = cache.as_ref().map(|cache| cache.join("engine"));
+        let host = PluginHost::new(settings.host.clone());
+        let drafts = Arc::new(Drafts::new(cache.map(|cache| cache.join("typescript"))));
+        Self(Arc::new(ProcessShared {
+            settings,
+            host,
+            drafts,
+            folder: OnceLock::new(),
+        }))
+    }
+
+    pub fn is_safe_mode(&self) -> bool {
+        self.0.settings.safe_mode
+    }
+
+    pub fn host(&self) -> &PluginHost {
+        &self.0.host
+    }
+
+    /// The folder of the global plugins.
+    pub fn global(&self) -> Option<&PathBuf> {
+        self.0.settings.global.as_ref()
+    }
+
+    /// Makes the engine and the converter of TypeScript now, in the background, so that the first plugin that
+    /// is woken does not wait for them. A project does it after its first frame when it has a plugin with code.
+    pub async fn prepare(&self) -> Result<(), ApiError> {
+        let engine = self.0.host.prepare();
+        let converter = self.0.drafts.prepare();
+        let (engine, converter) = futures_lite::future::zip(engine, converter).await;
+        engine.map_err(|message| {
+            ApiError::new(
+                "plugin.engine",
+                "engine",
+                message,
+                "an engine that starts",
+                "report it as a defect of WebCyclone",
+            )
+        })?;
+        converter
+    }
+
+    /// As if the system said that something happened at `path`, in the folder of the global plugins.
+    pub fn saw(&self, path: &std::path::Path) {
+        if let Some(folder) = self.watcher() {
+            folder.saw(path);
+        }
+    }
+
+    fn watcher(&self) -> Option<&GlobalFolder> {
+        let global = self.0.settings.global.clone()?;
+        if self.0.settings.safe_mode {
+            return None;
+        }
+        let watch = self.0.settings.watch_the_disk;
+        Some(
+            self.0
+                .folder
+                .get_or_init(|| GlobalFolder::start(global, watch)),
+        )
+    }
+}
+
+/// Opened once: before it, nothing of a third-party plugin runs.
+#[derive(Clone)]
+pub(crate) struct Gate(Arc<GateState>);
+
+struct GateState {
+    open: AtomicBool,
+    /// Closed when the gate opens.
+    done: (async_channel::Sender<()>, async_channel::Receiver<()>),
+}
+
+impl Gate {
+    pub(crate) fn new() -> Self {
+        Self(Arc::new(GateState {
+            open: AtomicBool::new(false),
+            done: async_channel::bounded(1),
+        }))
+    }
+
+    pub(crate) fn open(&self) {
+        self.0.open.store(true, Ordering::SeqCst);
+        self.0.done.0.close();
+    }
+
+    pub(crate) fn is_open(&self) -> bool {
+        self.0.open.load(Ordering::SeqCst)
+    }
+
+    pub(crate) async fn wait(&self) {
+        if !self.is_open() {
+            // Ends when the channel is closed.
+            let _ = self.0.done.1.recv().await;
+        }
+    }
+}
+
+/// The status of a plugin when its folder is found.
+pub(crate) fn found(id: &str, origin: Origin, folder: PathBuf) -> PluginStatus {
+    PluginStatus {
+        id: id.to_owned(),
+        origin,
+        folder,
+        state: PluginState::Found,
+        version: None,
+        problems: Vec::new(),
+        frozen: false,
+        granted: None,
+        account: Account::default(),
+    }
+}

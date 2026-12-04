@@ -23,11 +23,13 @@ use webcyclone_plugin_api as api;
 
 mod generated;
 mod instance;
+pub mod lifecycle;
 mod limits;
 mod log;
+pub mod manifest;
 mod runtime;
 
-pub use instance::{Code, SourceFile};
+pub use instance::{Code, Link, SourceFile};
 pub use limits::Limits;
 pub use log::{Exception, Level, LogLine};
 pub use runtime::{ENGINE_MODULE, Settings};
@@ -155,6 +157,19 @@ impl RunningPlugin {
     /// The last exception that ended a call, with its place.
     pub fn last_exception(&self) -> Option<Exception> {
         self.bridge.plugin.log.last_exception()
+    }
+
+    /// The methods of the handlers of its code, `commandHandler.run`, once it is loaded (`plugin.missing-handler`).
+    pub fn methods(&self) -> Option<Vec<String>> {
+        lock(&self.bridge.plugin.methods).clone()
+    }
+
+    /// The memory of its instance, in bytes (PL-18).
+    pub fn memory_bytes(&self) -> usize {
+        self.bridge
+            .plugin
+            .memory
+            .load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// How many instances were made for it: one more after each trap.

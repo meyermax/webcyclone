@@ -15,7 +15,7 @@ use rquickjs::{
 
 use crate::{
     bindings::{
-        exports::webcyclone::engine::engine::{Limits, SourceFile},
+        exports::webcyclone::engine::engine::{Limits, Link, SourceFile},
         webcyclone::{
             engine::engine_host::{self, Level},
             plugin::errors::ApiError,
@@ -54,11 +54,22 @@ struct Plugin {
     _runtime: Runtime,
 }
 
+/// (the module that imports, the specifier as written) → the module it gets.
+type Links = BTreeMap<(String, String), String>;
+
 thread_local! {
     static PLUGIN: RefCell<Option<Plugin>> = const { RefCell::new(None) };
+    /// What `links` gave for the next plugin.
+    static LINKS: RefCell<Links> = const { RefCell::new(BTreeMap::new()) };
     static LIMITS: Cell<Limits> = const {
         Cell::new(Limits { heap_bytes: 0, stack_bytes: 512 * 1024, response_bytes: 16 * 1024 * 1024 })
     };
+}
+
+/// The links of the modules for the next plugin that is loaded or compiled from its source.
+pub fn set_links(links: Vec<Link>) {
+    let links = links.into_iter().map(|link| ((link.module, link.specifier), link.target));
+    LINKS.set(links.collect());
 }
 
 pub fn configure(limits: Limits) {
@@ -100,6 +111,38 @@ pub fn has_handler(ctx: &Ctx<'_>, handler: &str) -> bool {
     handlers.get::<_, Option<Object>>(handler).ok().flatten().is_some()
 }
 
+/// What the handlers of the plugin are: `commandHandler.run`, own and inherited methods of each object of the
+/// default export.
+const METHODS: &str = r#"
+((handlers) => {
+  const names = [];
+  for (const name of Object.keys(handlers)) {
+    const object = handlers[name];
+    if (object === null || typeof object !== "object") continue;
+    const seen = new Set();
+    for (let level = object; level && level !== Object.prototype; level = Object.getPrototypeOf(level)) {
+      for (const key of Object.getOwnPropertyNames(level)) {
+        if (key === "constructor" || seen.has(key)) continue;
+        seen.add(key);
+        if (typeof object[key] === "function") names.push(`${name}.${key}`);
+      }
+    }
+  }
+  return names;
+})
+"#;
+
+/// The methods of the handlers of the loaded plugin, see [`METHODS`].
+pub fn methods(ctx: &Ctx<'_>) -> rquickjs::Result<Vec<String>> {
+    let handlers = PLUGIN.with_borrow(|plugin| plugin.as_ref().and_then(|plugin| plugin.handlers.clone()));
+    let Some(handlers) = handlers else {
+        return Ok(Vec::new());
+    };
+    let handlers = handlers.restore(ctx)?;
+    let list: Function = ctx.eval(METHODS)?;
+    list.call((handlers,))
+}
+
 /// Outside of [`with`]: it changes the plugin.
 pub fn keep_handlers(handlers: Persistent<Object<'static>>) {
     PLUGIN.with_borrow_mut(|plugin| {
@@ -134,9 +177,11 @@ impl Code {
 }
 
 /// Relative `import` inside the folder of the plugin and the module of the services; nothing else. The entry
-/// module is the one the engine imports itself, with no module to import from.
+/// module is the one the engine imports itself, with no module to import from. A link that the converter of
+/// TypeScript resolved comes first (`./scan` is `src/scan.ts`); it is checked like any path.
 struct PluginResolver {
     paths: Vec<String>,
+    links: Links,
 }
 
 /// Why the last `import` was refused: the code of the error, the module that imports, what it imports, why.
@@ -171,6 +216,12 @@ impl Resolver for PluginResolver {
     ) -> rquickjs::Result<String> {
         if name == SDK {
             return Ok(SDK.into());
+        }
+        if let Some(target) = self.links.get(&(base.to_owned(), name.to_owned())) {
+            if target == SDK || self.paths.contains(target) {
+                return Ok(target.clone());
+            }
+            return Err(refuse("plugin.missing-file", base, name, "there is no such file in the plugin"));
         }
         let path = if name.starts_with("./") || name.starts_with("../") {
             join(base, name)
@@ -308,7 +359,8 @@ fn new_runtime(code: Code) -> rquickjs::Result<(Runtime, Context)> {
     }
     runtime.set_max_stack_size(limits.stack_bytes as usize);
     runtime.set_interrupt_handler(Some(Box::new(calls::interrupted)));
-    runtime.set_loader(PluginResolver { paths: code.paths() }, PluginLoader { code });
+    let links = LINKS.with_borrow(Links::clone);
+    runtime.set_loader(PluginResolver { paths: code.paths(), links }, PluginLoader { code });
     let context = Context::full(&runtime)?;
     Ok((runtime, context))
 }
@@ -443,7 +495,8 @@ pub async fn compile(files: Vec<SourceFile>, main: String) -> Result<Vec<u8>, Ap
     }
     runtime.set_max_stack_size(limits.stack_bytes as usize);
     let paths = sources.keys().cloned().collect();
-    runtime.set_loader(PluginResolver { paths }, CompilingLoader { sources, compiled: compiled.clone() });
+    let links = LINKS.with_borrow(Links::clone);
+    runtime.set_loader(PluginResolver { paths, links }, CompilingLoader { sources, compiled: compiled.clone() });
     let context = Context::full(&runtime).map_err(engine_error)?;
     context.with(|ctx| -> Result<(), ApiError> {
         let bytes = Module::declare(ctx.clone(), main.as_str(), main_text)

@@ -21,6 +21,10 @@ use webcyclone_core::{
     documents::DocumentService,
 };
 use webcyclone_editor::EditorTabs;
+use webcyclone_plugin_host::{
+    Limits as PluginLimits,
+    lifecycle::{AskedForNothing, LoadDecision, ProjectParts, ProjectPlugins},
+};
 use webcyclone_ui::{
     GpuiRuntime, MainWindow, MainWindowServices, Messages, SearchServices,
     commands::{self, CommandRunner},
@@ -65,6 +69,35 @@ pub struct Startup {
     pub watch_the_disk: bool,
     /// Opens a file of the user, such as the keymap file, for editing.
     pub open_file: OpenFile,
+    /// How the third-party plugins start (docs/decisions/0076).
+    pub plugins: PluginStartup,
+}
+
+/// How the third-party plugins of the process start (docs/decisions/0076); the first project of the process
+/// decides for all.
+#[derive(Clone)]
+pub struct PluginStartup {
+    /// `--safe-mode` (PL-19): no third-party plugin is looked for or run.
+    pub safe_mode: bool,
+    /// Whether a plugin may be loaded, and with what it was granted: until step 5 of stage 4, one that asks for
+    /// nothing.
+    pub decision: Arc<dyn LoadDecision>,
+    /// Where wasmtime keeps the engine and the converter it compiled; `None`: in the data of the user
+    /// (`Paths::plugin_cache`).
+    pub cache: Option<PathBuf>,
+    /// The limits of the code of the plugins.
+    pub limits: PluginLimits,
+}
+
+impl Default for PluginStartup {
+    fn default() -> Self {
+        Self {
+            safe_mode: false,
+            decision: Arc::new(AskedForNothing),
+            cache: None,
+            limits: PluginLimits::default(),
+        }
+    }
 }
 
 impl Startup {
@@ -80,6 +113,7 @@ impl Startup {
             register_plugins: register_builtin_plugins,
             register_plugins_with_views: register_builtin_views,
             watch_the_disk: true,
+            plugins: PluginStartup::default(),
         }
     }
 
@@ -95,6 +129,7 @@ impl Startup {
             fetch: self.fetch.clone(),
             watch_the_disk: self.watch_the_disk,
             open_file: self.open_file.clone(),
+            plugins: self.plugins.clone(),
         }
     }
 }
@@ -159,6 +194,8 @@ pub struct Application {
     pub project_checked: Receiver<Result<(), ApiError>>,
     /// What the user is told in the window of the project.
     pub messages: Messages,
+    /// The third-party plugins of the project and their statuses (docs/decisions/0076).
+    pub plugins: ProjectPlugins,
 }
 
 /// What the application says on its standard output.
@@ -172,7 +209,8 @@ pub struct Reports {
 
 /// Runs the application until it quits: with the project of the directory, or without a project (UI-8).
 /// What the system sends meanwhile — `open -a`, a directory dropped on the icon in the Dock — opens too.
-pub fn run(project: Option<PathBuf>, reports: Reports) {
+/// `safe_mode`: without third-party plugins (PL-19).
+pub fn run(project: Option<PathBuf>, reports: Reports, safe_mode: bool) {
     let application = gpui_application();
     // The system tells the application on its own thread of events: the directories wait for GPUI here.
     let (sent, from_the_system) = async_channel::unbounded::<Vec<String>>();
@@ -187,7 +225,11 @@ pub fn run(project: Option<PathBuf>, reports: Reports) {
         let launching = Launching {
             project,
             from_the_system: at_start.flatten().collect(),
-            opening: Rc::new(Startup::new),
+            opening: Rc::new(move |project| {
+                let mut startup = Startup::new(project);
+                startup.plugins.safe_mode = safe_mode;
+                startup
+            }),
             paths: Paths::of_user(),
         };
         launch_any(launching, reports, App::quit, cx);
@@ -353,6 +395,7 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
         fetch,
         watch_the_disk,
         open_file,
+        plugins,
     } = startup;
     let process = projects::process(cx);
 
@@ -514,6 +557,23 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
             (watcher, async_channel::bounded(1).1)
         }
     };
+    // The third-party plugins (docs/decisions/0076): found in the background, registered as data of their
+    // manifests; their code runs after the first frame, when something needs it.
+    let of_process = projects::plugins(&plugins, paths.as_ref(), watch_the_disk, cx);
+    let telling = messages.clone();
+    let third_party = ProjectPlugins::start(
+        &of_process,
+        ProjectParts {
+            registry: registry.clone(),
+            services: host.clone(),
+            runtime: runtime.clone(),
+            root: root.clone(),
+            trust: trust.clone(),
+            changes: Some(watcher.subscribe()),
+            decision: plugins.decision.clone(),
+            tell: Arc::new(move |errors| telling.not_used(errors)),
+        },
+    );
 
     let window_services = MainWindowServices {
         registry: registry.clone(),
@@ -546,12 +606,18 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
         Ok(opened) => opened,
         Err(error) => {
             theme.stop(cx);
+            third_party.close();
             project_runtime.close();
             return Err(error.context(t!("application.no_window").into_owned()));
         }
     };
     let here = window.window_id();
     theme.in_window(here, cx);
+    // Nothing of a third-party plugin runs on the way to the first frame (PL-3).
+    let first_frame = third_party.clone();
+    let _ = window.update(cx, |_, window, _| {
+        window.on_next_frame(move |_, _| first_frame.first_frame());
+    });
     // The colors of the statuses of version control in the trees (GIT-1).
     webcyclone_ui::show_file_statuses(window, services.vcs.clone(), cx);
     // One message for the window when the system refuses the process to write (docs/decisions/0047).
@@ -639,6 +705,7 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
         configuration_read,
         project_checked,
         messages,
+        plugins: third_party,
     };
     // The watcher has no other owner, and nothing here should depend on who else has one.
     projects::add(app.clone(), project_runtime, remember, cx);

@@ -125,8 +125,9 @@ fn text_keys(contribution: &Contribution) -> Vec<&str> {
     }
 }
 
-/// `plugin themes, command themes.toggle`
-fn place(plugin: &PluginId, contribution: &Contribution) -> String {
+/// `plugin themes, command themes.toggle`: how the errors of the registry name a contribution, so that the
+/// reader of `plugin.toml` puts them at its line (`crate::contribution_place`).
+pub(super) fn place(plugin: &PluginId, contribution: &Contribution) -> String {
     let what = match contribution {
         Contribution::Command(command) => format!("command {}", command.id),
         Contribution::KeyBinding(binding) => {

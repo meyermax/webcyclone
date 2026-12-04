@@ -1,0 +1,203 @@
+//! PL-3: a plugin is registered from its manifest and none of its code runs until something needs it.
+
+use webcyclone_core::api::{project::ProjectEvent, values::Value};
+
+use super::*;
+
+/// PL-3: registered, the plugin is seen — its command in the catalog, its window in the list, its setting, the
+/// initial text of its status item — and the top level of its module has not run: not after the first frame,
+/// not for a change of its setting or of the files of the project. Its command wakes it: the trace and the
+/// command, in this order.
+#[test]
+fn pl3_a_registered_plugin_runs_no_line_until_its_command() {
+    let manifest = format!(
+        "{}[[tool-window]]\nid = \"acme.lazy.list\"\ntitle-key = \"list\"\nlocation = \"bottom\"\n\
+         toggle-command = \"acme.lazy.go\"\ncontent = \"list\"\n\
+         [[setting]]\nkey = \"acme.lazy.words\"\nkind = \"text\"\ndefault = \"TODO\"\ndescription-key = \"name\"\n\
+         [[project-listener]]\nfile-changes = true\n\
+         [[status-item]]\nid = \"acme.lazy.state\"\nside = \"right\"\norder = 1\n\
+         initial = {{ text = {{ key = \"idle\" }}, level = \"normal\", command = \"acme.lazy.go\" }}\n",
+        command("acme.lazy")
+    );
+    let world = World::with(Options {
+        before: Box::new(move |global, _| {
+            write_plugin(global, "acme.lazy", &manifest, &tracing("acme.lazy", "1"));
+        }),
+        ..Options::default()
+    });
+    world.wait_for("acme.lazy", Origin::Global, |state| {
+        *state == PluginState::Registered
+    });
+    let registry = &world.test.registry;
+    assert!(
+        registry
+            .find::<webcyclone_core::api::commands::Command>("acme.lazy.go")
+            .is_some()
+    );
+    assert!(
+        registry
+            .find::<webcyclone_core::api::tool_windows::ToolWindow>("acme.lazy.list")
+            .is_some()
+    );
+    assert!(
+        registry
+            .find::<webcyclone_core::api::settings::Setting>("acme.lazy.words")
+            .is_some()
+    );
+    assert_eq!(status_items(&world), ["Idle"]);
+
+    world.plugins.first_frame();
+    let changed = world
+        .test
+        .calls
+        .setting_changed("acme.lazy.words", Value::Text("FIXME".into()));
+    wait(changed.unwrap()).expect("a sleeping plugin is not told");
+    world
+        .test
+        .calls
+        .project_event(ProjectEvent::Rescan(Vec::new()));
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(world.log(), [""; 0], "no line of the plugin ran");
+    assert_eq!(
+        world.status("acme.lazy", Origin::Global).unwrap().state,
+        PluginState::Registered
+    );
+
+    world.run("acme.lazy.go").unwrap();
+    assert_eq!(
+        world.log(),
+        ["refresh top acme.lazy", "refresh ran acme.lazy.go 1"]
+    );
+    let status = world.wait_for("acme.lazy", Origin::Global, |state| {
+        *state == PluginState::Running
+    });
+    assert!(status.account.memory_bytes > 0, "{status:?}");
+    assert_eq!(world.told(), [], "nothing is wrong");
+}
+
+/// PL-3: a document of the language of a listener that is open before the first frame wakes the plugin after
+/// it, not before; a document of a language of `activation` wakes its plugin when it opens, without telling it
+/// about the document; a file of `activation` that appears in the project wakes its plugin.
+#[test]
+fn pl3_documents_and_files_wake_plugins_after_the_first_frame() {
+    let listener = "[[document-listener]]\nlanguages = [\"typescript\"]\n";
+    let listening = "import { toolWindows, type DocumentEvent, type Plugin } from \"webcyclone:plugin\";\n\
+         toolWindows.refresh(\"top acme.listener\", undefined);\n\
+         export default { documentHandler: { event(event: DocumentEvent): void {\n  \
+         toolWindows.refresh(`event ${event.tag}`, undefined);\n} } } satisfies Plugin;\n";
+    let world = World::with(Options {
+        before: Box::new(move |global, _| {
+            write_plugin(global, "acme.listener", listener, listening);
+            let on_json = "activation = [{ language = \"json\" }]\n";
+            write_plugin(global, "acme.json", on_json, &tracing("acme.json", "1"));
+            let on_file = "activation = [{ project-file = \"package.json\" }]\n";
+            write_plugin(global, "acme.npm", on_file, &tracing("acme.npm", "1"));
+        }),
+        ..Options::default()
+    });
+    for id in ["acme.listener", "acme.json", "acme.npm"] {
+        world.wait_for(id, Origin::Global, |state| {
+            *state == PluginState::Registered
+        });
+    }
+    let documents = &world.test.documents;
+    documents.add_file("/project/a.ts", "let a = 1;\n");
+    documents.add_file("/project/b.json", "{}\n");
+    documents.open("/project/a.ts");
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(world.log(), [""; 0], "before the first frame");
+
+    world.plugins.first_frame();
+    world.wait_for("acme.listener", Origin::Global, |state| {
+        *state == PluginState::Running
+    });
+    eventually(|| {
+        let log = world.test.log.lock().unwrap();
+        log.iter().any(|line| line == "refresh top acme.listener")
+    });
+    assert_eq!(
+        world.status("acme.json", Origin::Global).unwrap().state,
+        PluginState::Registered,
+        "no document of its language is open"
+    );
+    world.log();
+
+    documents.open("/project/b.json");
+    world.wait_for("acme.json", Origin::Global, |state| {
+        *state == PluginState::Running
+    });
+    eventually(|| {
+        world
+            .test
+            .log
+            .lock()
+            .unwrap()
+            .contains(&"refresh top acme.json".to_owned())
+    });
+    assert_eq!(
+        world.log(),
+        ["refresh top acme.json"],
+        "not told about the document"
+    );
+
+    assert_eq!(
+        world.status("acme.npm", Origin::Global).unwrap().state,
+        PluginState::Registered
+    );
+    write(&world.project.path().join("package.json"), "{}\n");
+    world.wait_for("acme.npm", Origin::Global, |state| {
+        *state == PluginState::Running
+    });
+    eventually(|| {
+        world
+            .test
+            .log
+            .lock()
+            .unwrap()
+            .contains(&"refresh top acme.npm".to_owned())
+    });
+}
+
+/// PL-3, AG-6: a handler that a contribution needs and the code does not have is told after the plugin loads,
+/// at the line of the contribution; the plugin works on with what it has.
+#[test]
+fn pl3_ag6_a_missing_handler_is_told_at_the_line_of_its_contribution() {
+    let manifest = format!(
+        "{}\n[[tool-window]]\nid = \"acme.half.list\"\ntitle-key = \"list\"\nlocation = \"bottom\"\n\
+         toggle-command = \"acme.half.go\"\ncontent = \"list\"\n",
+        command("acme.half")
+    );
+    let world = World::with(Options {
+        before: Box::new(move |global, _| {
+            let half = "export default { commandHandler: { run(): void {} } };\n";
+            write_plugin(global, "acme.half", &manifest, half);
+        }),
+        ..Options::default()
+    });
+    world.wait_for("acme.half", Origin::Global, |state| {
+        *state == PluginState::Registered
+    });
+    world.plugins.first_frame();
+    world.run("acme.half.go").unwrap();
+    let status = world.wait_for("acme.half", Origin::Global, |state| {
+        *state == PluginState::Running
+    });
+    let told = world.told();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0].code, "plugin.missing-handler");
+    assert!(
+        told[0].message.contains("toolWindowHandler.listItems"),
+        "{}",
+        told[0]
+    );
+    assert_eq!(
+        told[0].place,
+        "plugin acme.half, tool window acme.half.list"
+    );
+    let source = told[0]
+        .source
+        .clone()
+        .expect("the line of the contribution");
+    assert_eq!(source.to_string(), "plugin.toml:10:1");
+    assert_eq!(status.problems, told);
+}

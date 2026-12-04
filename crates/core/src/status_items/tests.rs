@@ -167,3 +167,42 @@ fn ag6_an_update_names_an_item_and_texts_of_the_plugin() {
     }
     assert_eq!(items.items("en"), []);
 }
+
+/// PL-3: a third-party plugin is not woken at the start; its item shows what its manifest says until the plugin
+/// says something itself, also nothing.
+#[test]
+fn pl3_an_item_shows_its_initial_status_until_the_plugin_speaks() {
+    let registry = registry();
+    let waiting = Status {
+        command: Some("b.wake".into()),
+        ..status("title")
+    };
+    let item = StatusItem {
+        initial: Some(waiting),
+        ..status_item("b.idle")
+    };
+    registry
+        .register(plugin("b", vec![item.into()]), TrustLevel::BuiltIn)
+        .unwrap();
+    let items = StatusItems::new(registry);
+    let mut updates = items.subscribe();
+    let shown = items.items("en");
+    let shown: Vec<_> = shown
+        .iter()
+        .map(|item| (item.id.as_str(), item.text.as_str()))
+        .collect();
+    assert_eq!(shown, [("b.idle", "Title")]);
+    assert_eq!(items.items("en")[0].command.as_deref(), Some("b.wake"));
+
+    items
+        .update("b.idle".into(), Some(status("title")))
+        .unwrap();
+    assert!(updates.try_next().contains("b.idle"));
+    assert_eq!(items.items("en")[0].command.as_deref(), Some("a.restart"));
+    items.update("b.idle".into(), None).unwrap();
+    assert_eq!(
+        items.items("en"),
+        [],
+        "hidden by the plugin, not shown as it was"
+    );
+}

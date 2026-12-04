@@ -1,15 +1,17 @@
 //! UI-8, REL-1: a project that is closed leaves nothing behind in the process: a hundred times "open a second
-//! project, open a file in it, close it" and the memory the process holds and the number of its threads do
-//! not grow. The projects are the real ones: the built-in plugins and the watcher of the system, which has a
-//! thread of its own.
+//! project, open a file in it, run the command of a third-party plugin, close it" and the memory the process
+//! holds and the number of its threads do not grow. The projects are the real ones: the built-in plugins, the
+//! watcher of the system, which has a thread of its own, and a global third-party plugin of TypeScript, which has
+//! an instance of the engine in each project (PL-17, docs/decisions/0076).
 //!
 //! A binary of its own: it measures the memory of its process, which other tests would change.
 
 use std::{cell::RefCell, path::Path, rc::Rc, sync::Arc, time::Duration};
 
 use gpui_kit::TestAppContext;
-use webcyclone_app::{Opened, Startup, close_project, open_project, start};
+use webcyclone_app::{Opened, PluginStartup, Startup, close_project, open_project, start};
 use webcyclone_core::{Paths, api::commands::Argument};
+use webcyclone_plugin_host::lifecycle::PluginState;
 
 /// The tests of the application do not use the network.
 struct NoNetwork;
@@ -29,8 +31,30 @@ fn startup(project: &Path, config: &Path) -> Startup {
         open_file: Rc::new(|_, _, _| {}),
         // The real one, as in `Startup::new`.
         watch_the_disk: true,
+        plugins: PluginStartup {
+            // Compiled once for the tests of a run.
+            cache: Some(
+                std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+                    .join("plugin-lifecycle-cache"),
+            ),
+            ..PluginStartup::default()
+        },
         ..Startup::new(project.to_owned())
     }
+}
+
+/// The global plugin of the user: a command that writes a line with `console`.
+fn write_plugin(config: &Path) {
+    let plugin = Paths::new(config).plugins().join("acme.cycle");
+    std::fs::create_dir_all(plugin.join("src")).unwrap();
+    std::fs::create_dir_all(plugin.join("strings")).unwrap();
+    let manifest = "id = \"acme.cycle\"\nname-key = \"name\"\nversion = \"0.1.0\"\napi-version = \"0.4.0\"\n\
+                    implementation = \"ts\"\n[[command]]\nid = \"acme.cycle.go\"\ntitle-key = \"name\"\n";
+    std::fs::write(plugin.join("plugin.toml"), manifest).unwrap();
+    std::fs::write(plugin.join("strings/en.toml"), "name = \"Cycle\"\n").unwrap();
+    let main = "const kept = new Array(10000).fill(\"x\");\n\
+                export default { commandHandler: { run(): void { console.log(\"ran\", kept.length); } } };\n";
+    std::fs::write(plugin.join("src/main.ts"), main).unwrap();
 }
 
 /// The resident memory of this process, in KiB, as `ps` says it.
@@ -95,6 +119,33 @@ fn open_and_close(project: &Path, config: &Path, cx: &TestAppContext) {
         .expect("the file opens")
         .detach();
     settle(cx);
+    // The first frame lets the plugin run; its command wakes it in this project.
+    cx.update(|cx| {
+        app.window
+            .update(cx, |_, window, cx| window.simulate_next_frame(cx))
+    })
+    .expect("the window is open");
+    settle(cx);
+    app.runner
+        .catalog()
+        .run("acme.cycle.go", Vec::new(), &Default::default())
+        .expect("the command of the plugin")
+        .detach();
+    for _ in 0..2000 {
+        let statuses = app.plugins.statuses();
+        let ran = statuses
+            .iter()
+            .any(|status| status.state == PluginState::Running && !status.account.log.is_empty());
+        if ran {
+            break;
+        }
+        settle(cx);
+    }
+    let statuses = app.plugins.statuses();
+    assert!(
+        statuses.iter().any(|status| status.account.log.len() == 1),
+        "the plugin ran in the project: {statuses:?}"
+    );
     let window = app.window;
     let (main_window, tabs) = (app.main_window.downgrade(), app.tabs.downgrade());
     drop(app);
@@ -123,6 +174,7 @@ fn ui8_rel1_a_hundred_projects_opened_and_closed_leave_no_memory_and_no_threads(
         std::fs::write(file, "export const a = 1;\n").unwrap();
         project
     });
+    write_plugin(config.path());
     cx.executor().allow_parking();
     let quits = Rc::new(std::cell::Cell::new(0));
     let counted = quits.clone();
