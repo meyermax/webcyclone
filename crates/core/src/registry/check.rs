@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use super::{
-    PluginInfo, PluginRecord,
+    PluginCode, PluginInfo, PluginRecord,
     tables::{Contributed as _, Stored as _, Tables},
 };
 use crate::{
@@ -12,11 +12,14 @@ use crate::{
         commands::{Command, Parameter},
         downloads::Download,
         errors::ApiError,
-        languages::{Feature, LanguageProvider},
-        manifest::Contribution,
+        language_servers::{LanguageServer, ProgramPlace, ServerProgram},
+        languages::{Delimiters, Feature, Grammar, Language, LanguageProvider},
+        manifest::{
+            ActivationEvent, Contribution, FileScope, Implementation, Manifest, Permissions,
+        },
         menus::{Menu, MenuItem},
         settings::Setting,
-        tool_windows::{ContentKind, NativeContent, ToolWindow, WindowAction},
+        tool_windows::{ContentKind, NativeContent, TableContent, ToolWindow, WindowAction},
         values::ValueKind,
         vcs::VcsProvider,
     },
@@ -24,7 +27,7 @@ use crate::{
     condition::CORE_CONTEXT_KEYS,
     error::ErrorCode,
     id::{self, PluginId},
-    languages::LANGUAGES,
+    languages::{LANGUAGES, PLAIN_TEXT, language_of},
     point::{ExtensionPoint, TrustLevel, contribution_trust},
     vcs,
 };
@@ -52,6 +55,10 @@ fn key(contribution: &Contribution) -> Option<&str> {
         Contribution::PickList(list) => list.key(),
         Contribution::TextPrompt(prompt) => prompt.key(),
         Contribution::TerminalProvider(provider) => provider.key(),
+        Contribution::Confirmation(confirmation) => confirmation.key(),
+        Contribution::Language(language) => language.key(),
+        Contribution::LanguageServer(server) => server.key(),
+        Contribution::DecorationSource(source) => source.key(),
     }
 }
 
@@ -64,8 +71,29 @@ fn text_keys(contribution: &Contribution) -> Vec<&str> {
             let keys = std::iter::once(&setting.description_key).chain(titles);
             keys.map(String::as_str).collect()
         }
-        Contribution::ToolWindow(window) => vec![&window.title_key],
+        Contribution::ToolWindow(window) => {
+            let columns = match &window.content {
+                ContentKind::Table(table) => table.columns.iter().collect(),
+                _ => Vec::new(),
+            };
+            let titles = columns.into_iter().map(|column| &column.title_key);
+            let keys = std::iter::once(&window.title_key).chain(titles);
+            keys.map(String::as_str).collect()
+        }
         Contribution::Theme(theme) => vec![&theme.name_key],
+        Contribution::StatusItem(item) => {
+            let initial = item.initial.iter();
+            let texts =
+                initial.flat_map(|status| std::iter::once(&status.text).chain(&status.tooltip));
+            texts.map(|text| text.key.as_str()).collect()
+        }
+        Contribution::Confirmation(confirmation) => vec![
+            &confirmation.title_key,
+            &confirmation.text_key,
+            &confirmation.confirm_key,
+        ],
+        Contribution::Language(language) => vec![&language.name_key],
+        Contribution::LanguageServer(server) => vec![&server.title_key],
         Contribution::Notification(notification) => {
             let titles = notification.actions.iter().map(|action| &action.title_key);
             let keys = std::iter::once(&notification.text_key).chain(titles);
@@ -87,13 +115,13 @@ fn text_keys(contribution: &Contribution) -> Vec<&str> {
         | Contribution::ProjectListener(_)
         | Contribution::LanguageProvider(_)
         | Contribution::SearchSource(_)
-        | Contribution::StatusItem(_)
         | Contribution::BackgroundTask(_)
         | Contribution::Process(_)
         | Contribution::Download(_)
         | Contribution::EditorView(_)
         | Contribution::VcsProvider(_)
-        | Contribution::TerminalProvider(_) => Vec::new(),
+        | Contribution::TerminalProvider(_)
+        | Contribution::DecorationSource(_) => Vec::new(),
     }
 }
 
@@ -122,6 +150,10 @@ fn place(plugin: &PluginId, contribution: &Contribution) -> String {
         Contribution::PickList(list) => format!("pick list {}", list.id),
         Contribution::TextPrompt(prompt) => format!("text prompt {}", prompt.id),
         Contribution::TerminalProvider(provider) => format!("terminal provider {}", provider.id),
+        Contribution::Confirmation(confirmation) => format!("confirmation {}", confirmation.id),
+        Contribution::Language(language) => format!("language {}", language.id),
+        Contribution::LanguageServer(server) => format!("language server {}", server.id),
+        Contribution::DecorationSource(source) => format!("decoration source {}", source.id),
     };
     format!("plugin {plugin}, {what}")
 }
@@ -139,6 +171,9 @@ pub(super) fn trust(
     let what = match contribution {
         Contribution::ToolWindow(_) if required_trust(point) < required => {
             "a tool window that the plugin draws itself".to_owned()
+        }
+        Contribution::LanguageProvider(_) if required_trust(point) < required => {
+            "a language provider with features other than code-actions".to_owned()
         }
         _ => format!("to the point \"{point}\""),
     };
@@ -173,7 +208,9 @@ pub(super) fn namespace<'a>(
 /// The contribution itself, whatever else is in the registry.
 pub(super) fn content(record: &PluginRecord, contribution: &Contribution) -> Result<(), ApiError> {
     let plugin = &record.info.id;
-    if let Some(key) = key(contribution) {
+    // The id of a language is a name of its own, such as `toml`: `language`.
+    let key = key(contribution).filter(|_| !matches!(contribution, Contribution::Language(_)));
+    if let Some(key) = key {
         if !id::is_valid(key) {
             return Err(invalid_id(plugin, contribution, key));
         }
@@ -211,6 +248,20 @@ pub(super) fn content(record: &PluginRecord, contribution: &Contribution) -> Res
         Contribution::LanguageProvider(provider) => {
             language_provider(&place(plugin, contribution), provider)
         }
+        Contribution::StatusItem(item) => {
+            let command = item
+                .initial
+                .as_ref()
+                .and_then(|status| status.command.as_ref());
+            match command.filter(|command| !id::is_valid(command)) {
+                Some(command) => Err(invalid_id(plugin, contribution, command)),
+                None => Ok(()),
+            }
+        }
+        Contribution::Language(language) => language_itself(&place(plugin, contribution), language),
+        Contribution::LanguageServer(server) => {
+            language_server(&place(plugin, contribution), server)
+        }
         Contribution::Notification(notification) => {
             let mut commands = notification.actions.iter().map(|action| &action.command);
             match commands.find(|command| !id::is_valid(command)) {
@@ -219,23 +270,22 @@ pub(super) fn content(record: &PluginRecord, contribution: &Contribution) -> Res
             }
         }
         Contribution::Download(content) => download(&place(plugin, contribution), content),
-        Contribution::DocumentListener(listener) => {
-            languages(&place(plugin, contribution), &listener.languages)
-        }
         Contribution::ToolWindow(window) => tool_window(plugin, contribution, window),
         Contribution::VcsProvider(provider) => ignored(&place(plugin, contribution), provider),
         Contribution::KeyBinding(_)
         | Contribution::MenuItem(_)
         | Contribution::Theme(_)
         | Contribution::ProjectListener(_)
+        | Contribution::DocumentListener(_)
         | Contribution::SearchSource(_)
-        | Contribution::StatusItem(_)
         | Contribution::BackgroundTask(_)
         | Contribution::Process(_)
         | Contribution::EditorView(_)
         | Contribution::PickList(_)
         | Contribution::TextPrompt(_)
-        | Contribution::TerminalProvider(_) => Ok(()),
+        | Contribution::TerminalProvider(_)
+        | Contribution::Confirmation(_)
+        | Contribution::DecorationSource(_) => Ok(()),
     }
 }
 
@@ -250,6 +300,9 @@ fn tool_window(
     let mut commands = commands.map(|WindowAction { command, .. }| command);
     if let Some(command) = commands.find(|command| !id::is_valid(command)) {
         return Err(invalid_id(plugin, contribution, command));
+    }
+    if let ContentKind::Table(table) = &window.content {
+        return columns(&place(plugin, contribution), table);
     }
     let ContentKind::Native(NativeContent {
         key_context: Some(key),
@@ -330,7 +383,11 @@ fn handler(handlers: &Handlers, contribution: &Contribution) -> Option<(bool, &'
         | Contribution::Process(_)
         | Contribution::Download(_)
         | Contribution::EditorView(_)
-        | Contribution::TextPrompt(_) => return None,
+        | Contribution::TextPrompt(_)
+        | Contribution::Confirmation(_)
+        | Contribution::Language(_)
+        | Contribution::LanguageServer(_)
+        | Contribution::DecorationSource(_) => return None,
     })
 }
 
@@ -471,6 +528,21 @@ pub(super) fn named_commands(
             }
             Ok(())
         }
+        Contribution::Confirmation(confirmation) => {
+            let command = own_command(tables, record, listed, &confirmation.command);
+            match command {
+                Some(_) => Ok(()),
+                None => Err(ErrorCode::DialogsInvalidConfirmation.error(
+                    place(plugin, contribution),
+                    format!(
+                        "the plugin contributes no command `{}`",
+                        confirmation.command
+                    ),
+                    "a command of the plugin that does what the user confirms",
+                    "add the command to the manifest or correct its id",
+                )),
+            }
+        }
         Contribution::TextPrompt(prompt) => {
             let parameters = [("text", ValueKind::Text)];
             let command = own_command(tables, record, listed, &prompt.command);
@@ -597,34 +669,72 @@ pub(super) fn plugin(record: &PluginRecord) -> Result<(), ApiError> {
     text(record, &format!("plugin {id}, name-key"), name_key)
 }
 
-/// The languages are the ones of `documents.wit`: with another name nothing would ever happen.
-fn languages(place: &str, languages: &[String]) -> Result<(), ApiError> {
-    let unknown = languages
-        .iter()
-        .find(|language| !LANGUAGES.contains(&language.as_str()));
-    match unknown {
-        Some(language) => Err(ErrorCode::LanguagesUnknown.error(
-            place,
-            format!("there is no language `{language}`"),
-            format!("one of {}", LANGUAGES.join(", ")),
-            "correct the name in the manifest",
-        )),
-        None => Ok(()),
+/// The languages that the contribution names are the ones of `documents.wit` or of `language` contributions,
+/// in the registry or in the same manifest: with another name nothing would ever happen.
+pub(super) fn known_languages(
+    tables: &Tables,
+    record: &PluginRecord,
+    contribution: &Contribution,
+    listed: &[Contribution],
+) -> Result<(), ApiError> {
+    let languages: &[String] = match contribution {
+        Contribution::DocumentListener(listener) => &listener.languages,
+        Contribution::LanguageProvider(provider) => &provider.languages,
+        Contribution::LanguageServer(server) => &server.languages,
+        _ => return Ok(()),
+    };
+    let place = place(&record.info.id, contribution);
+    for language in languages {
+        is_known(tables, listed, &place, language)?;
     }
+    Ok(())
+}
+
+/// The languages of the activation of a plugin are known too.
+pub(super) fn activation_languages(
+    tables: &Tables,
+    record: &PluginRecord,
+    listed: &[Contribution],
+) -> Result<(), ApiError> {
+    let Some(code) = &record.info.code else {
+        return Ok(());
+    };
+    let place = format!("plugin {}, activation", record.info.id);
+    for event in &code.activation {
+        if let ActivationEvent::Language(language) = event {
+            is_known(tables, listed, &place, language)?;
+        }
+    }
+    Ok(())
+}
+
+fn is_known(
+    tables: &Tables,
+    listed: &[Contribution],
+    place: &str,
+    language: &str,
+) -> Result<(), ApiError> {
+    let listed = listed.iter().any(|contribution| {
+        matches!(contribution, Contribution::Language(listed) if listed.id == language)
+    });
+    if LANGUAGES.contains(&language) || listed || Language::table(tables).find(language).is_some() {
+        return Ok(());
+    }
+    Err(ErrorCode::LanguagesUnknown.error(
+        place,
+        format!("there is no language `{language}`"),
+        format!(
+            "one of {} or a language that a plugin contributes",
+            LANGUAGES.join(", ")
+        ),
+        "correct the name in the manifest or contribute the language",
+    ))
 }
 
 fn language_provider(place: &str, provider: &LanguageProvider) -> Result<(), ApiError> {
-    languages(place, &provider.languages)?;
     let invalid = |message: String, expected: &str, fix: &str| {
         Err(ErrorCode::LanguagesInvalidProvider.error(place, message, expected, fix))
     };
-    if provider.languages.is_empty() {
-        return invalid(
-            "the provider has no languages".to_owned(),
-            "at least one language",
-            "name the languages of the provider in the manifest",
-        );
-    }
     // A click on a mark of what is below asks for the implementations (NAV-8).
     let features = &provider.features;
     if features.contains(&Feature::LineMarks) && !features.contains(&Feature::Implementation) {
@@ -650,21 +760,30 @@ fn language_provider(place: &str, provider: &LanguageProvider) -> Result<(), Api
 
 /// SEC-3: the place is pinned, so is the content.
 fn download(place: &str, download: &Download) -> Result<(), ApiError> {
-    let invalid = |message: String, expected: &str, fix: &str| {
-        Err(ErrorCode::DownloadsInvalid.error(place, message, expected, fix))
-    };
-    if !download.url.starts_with("https://") {
+    pinned(
+        place,
+        &download.url,
+        &download.sha512,
+        ErrorCode::DownloadsInvalid,
+    )
+}
+
+/// An address over https and a sha512 in base64.
+fn pinned(place: &str, url: &str, sha512: &str, code: ErrorCode) -> Result<(), ApiError> {
+    let invalid =
+        |message: String, expected: &str, fix: &str| Err(code.error(place, message, expected, fix));
+    if !url.starts_with("https://") {
         return invalid(
-            format!("`{}` is not a secure address", download.url),
+            format!("`{url}` is not a secure address"),
             "an address that starts with `https://`",
             "give the address the file is served from over https",
         );
     }
     let is_base64 = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'+' || byte == b'/';
-    let digits = download.sha512.strip_suffix("==");
+    let digits = sha512.strip_suffix("==");
     if !digits.is_some_and(|digits| digits.len() == 86 && digits.bytes().all(is_base64)) {
         return invalid(
-            format!("`{}` is not a sha512", download.sha512),
+            format!("`{sha512}` is not a sha512"),
             "64 bytes in base64: 88 characters, the last two of them `==`",
             "copy `dist.integrity` of the package without `sha512-`",
         );
@@ -746,4 +865,472 @@ fn duplicate(plugin: &PluginId, contribution: &Contribution, owner: &PluginId) -
         "an id that is not taken in the extension point",
         "choose another id",
     )
+}
+
+/// The columns of a table: at least one, with ids of their own.
+fn columns(place: &str, table: &TableContent) -> Result<(), ApiError> {
+    let invalid = |message: String| {
+        Err(ErrorCode::ToolWindowsInvalidTable.error(
+            place,
+            message,
+            "at least one column, each with an id of its own: lowercase letters, digits and single dashes",
+            "correct the columns in the manifest",
+        ))
+    };
+    if table.columns.is_empty() {
+        return invalid("the table has no columns".to_owned());
+    }
+    let mut ids = BTreeSet::new();
+    for column in &table.columns {
+        if !id::is_segment(&column.id) {
+            return invalid(format!("`{}` is not an id of a column", column.id));
+        }
+        if !ids.insert(&column.id) {
+            return invalid(format!("the column `{}` is listed twice", column.id));
+        }
+    }
+    Ok(())
+}
+
+/// A path in a folder: relative, `/` between the names, without `.` and `..`.
+pub(crate) fn is_relative_path(path: &str) -> bool {
+    !path.is_empty()
+        && !path.starts_with('/')
+        && !path.contains('\\')
+        && path
+            .split('/')
+            .all(|name| !name.is_empty() && name != "." && name != "..")
+}
+
+/// A program as `PATH` finds it, `eslint`, or an absolute path without `.` and `..`.
+fn is_system_program(program: &str) -> bool {
+    match program.strip_prefix('/') {
+        Some(rest) => is_relative_path(rest),
+        None => !program.is_empty() && !program.contains(['/', '\\']),
+    }
+}
+
+/// The language itself, whatever else is in the registry.
+fn language_itself(place: &str, language: &Language) -> Result<(), ApiError> {
+    let invalid = |message: String, expected: &str| {
+        Err(ErrorCode::LanguagesInvalidLanguage.error(
+            place,
+            message,
+            expected,
+            "correct the language in the manifest",
+        ))
+    };
+    if !id::is_segment(&language.id) {
+        return invalid(
+            format!("`{}` is not a name of a language", language.id),
+            "one segment: lowercase letters, digits and single dashes, such as `toml`",
+        );
+    }
+    let is_extension = |extension: &String| {
+        !extension.is_empty()
+            && extension.bytes().all(|byte| {
+                byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"-_+".contains(&byte)
+            })
+    };
+    if let Some(extension) = language
+        .extensions
+        .iter()
+        .find(|extension| !is_extension(extension))
+    {
+        return invalid(
+            format!("`{extension}` is not an extension"),
+            "an extension without the dot: lowercase letters, digits, `-`, `_` and `+`",
+        );
+    }
+    let is_name = |name: &String| !name.is_empty() && !name.contains(['/', '\\']);
+    if let Some(name) = language.file_names.iter().find(|name| !is_name(name)) {
+        return invalid(
+            format!("`{name}` is not a name of a file"),
+            "a name of a file without a directory, such as `Cargo.lock`",
+        );
+    }
+    let pairs = language.block_comment.iter();
+    let pairs = pairs
+        .chain(&language.brackets)
+        .chain(&language.auto_closing);
+    let empty_pair = |pair: &Delimiters| pair.open.is_empty() || pair.close.is_empty();
+    if pairs.into_iter().any(empty_pair) || language.comment.as_deref() == Some("") {
+        return invalid(
+            "a comment or a pair of delimiters is empty".to_owned(),
+            "an opening and a closing part, each not empty",
+        );
+    }
+    match &language.grammar {
+        Some(grammar) => grammar_files(place, grammar),
+        None => Ok(()),
+    }
+}
+
+/// The files of a grammar are in the folder of the plugin.
+fn grammar_files(place: &str, grammar: &Grammar) -> Result<(), ApiError> {
+    let files = [
+        (Some(&grammar.module), ".wasm"),
+        (Some(&grammar.highlights), ".scm"),
+        (grammar.folds.as_ref(), ".scm"),
+    ];
+    for (file, extension) in files {
+        let Some(file) = file else { continue };
+        if !is_relative_path(file) || !file.ends_with(extension) {
+            return Err(ErrorCode::LanguagesInvalidGrammar.error(
+                place,
+                format!("`{file}` is not a file `{extension}` in the folder of the plugin"),
+                format!(
+                    "a path relative to the folder of the plugin, `/` between the names, without `.` and \
+                     `..`, that ends with `{extension}`"
+                ),
+                "correct the path in the manifest",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// A language takes its name, extensions and names of files from nobody: not from a built-in language, not
+/// from another plugin, not from a language listed earlier in the same manifest (docs/decisions/0069).
+pub(super) fn language_taken(
+    tables: &Tables,
+    record: &PluginRecord,
+    contribution: &Contribution,
+    listed: &[Contribution],
+) -> Result<(), ApiError> {
+    let Contribution::Language(language) = contribution else {
+        return Ok(());
+    };
+    let place = place(&record.info.id, contribution);
+    let taken = |what: String, by: String| {
+        Err(ErrorCode::LanguagesTaken.error(
+            &place,
+            format!("{what} is taken by {by}"),
+            "a name, extensions and names of files that no other language has",
+            "take another name, or leave the extension to the language that has it",
+        ))
+    };
+    if LANGUAGES.contains(&language.id.as_str()) {
+        return taken(
+            format!("the name `{}`", language.id),
+            "a built-in language".to_owned(),
+        );
+    }
+    for extension in &language.extensions {
+        let built_in = language_of(&format!("file.{extension}"));
+        if built_in != PLAIN_TEXT {
+            return taken(
+                format!("`.{extension}`"),
+                format!("the built-in language `{built_in}`"),
+            );
+        }
+    }
+    for name in &language.file_names {
+        let built_in = language_of(name);
+        if built_in != PLAIN_TEXT {
+            return taken(
+                format!("`{name}`"),
+                format!("the built-in language `{built_in}`"),
+            );
+        }
+    }
+    let registered = Language::table(tables).all().into_iter();
+    let registered = registered.map(|entry| (entry.plugin.to_string(), entry.value.clone()));
+    let earlier = listed
+        .iter()
+        .take_while(|other| !std::ptr::eq(*other, contribution))
+        .filter_map(|other| match other {
+            Contribution::Language(other) => Some((record.info.id.to_string(), other.clone())),
+            _ => None,
+        });
+    for (plugin, other) in registered.chain(earlier) {
+        let by = || format!("the language `{}` of the plugin {plugin}", other.id);
+        if other.id == language.id {
+            return taken(format!("the name `{}`", language.id), by());
+        }
+        if let Some(extension) = language
+            .extensions
+            .iter()
+            .find(|own| other.extensions.contains(own))
+        {
+            return taken(format!("`.{extension}`"), by());
+        }
+        if let Some(name) = language
+            .file_names
+            .iter()
+            .find(|own| other.file_names.contains(own))
+        {
+            return taken(format!("`{name}`"), by());
+        }
+    }
+    Ok(())
+}
+
+/// The program of a language server, its download and its triggers.
+fn language_server(place: &str, server: &LanguageServer) -> Result<(), ApiError> {
+    let invalid = |message: String, expected: &str| {
+        Err(ErrorCode::LanguageServersInvalidServer.error(
+            place,
+            message,
+            expected,
+            "correct the language server in the manifest",
+        ))
+    };
+    if server.languages.is_empty() {
+        return invalid(
+            "the server has no languages".to_owned(),
+            "at least one language",
+        );
+    }
+    let mut triggers = server
+        .completion_triggers
+        .iter()
+        .chain(&server.signature_triggers);
+    if let Some(trigger) = triggers.find(|trigger| trigger.chars().count() != 1) {
+        return invalid(
+            format!("the trigger `{trigger}` is not one character"),
+            "one character for each trigger",
+        );
+    }
+    let program_problem = |program: &str, expected: &str| {
+        Err(ErrorCode::LanguageServersInvalidProgram.error(
+            place,
+            format!("`{program}` is not a program there"),
+            expected,
+            "correct the program in the manifest",
+        ))
+    };
+    const SYSTEM: &str =
+        "a name looked for in `PATH`, such as `node`, or an absolute path without `.` and `..`";
+    const RELATIVE: &str =
+        "a path relative to the folder, `/` between the names, without `.` and `..`";
+    match &server.program {
+        ServerProgram::Command(command) => {
+            let (fits, expected) = match command.place {
+                ProgramPlace::System => (is_system_program(&command.program), SYSTEM),
+                ProgramPlace::Plugin | ProgramPlace::Project => {
+                    (is_relative_path(&command.program), RELATIVE)
+                }
+            };
+            match fits {
+                true => Ok(()),
+                false => program_problem(&command.program, expected),
+            }
+        }
+        ServerProgram::Download(download) => {
+            pinned(
+                place,
+                &download.url,
+                &download.sha512,
+                ErrorCode::LanguageServersInvalidServer,
+            )?;
+            if !is_relative_path(&download.file) {
+                return program_problem(&download.file, RELATIVE);
+            }
+            match download.runner.as_deref() {
+                Some(runner) if !is_system_program(runner) => program_problem(runner, SYSTEM),
+                _ => Ok(()),
+            }
+        }
+    }
+}
+
+/// What the manifest says of the code of a plugin: only a third-party plugin has code to load, and the
+/// fields agree (docs/decisions/0070).
+pub(super) fn code(
+    manifest: &Manifest,
+    trust: TrustLevel,
+) -> Result<(Option<PluginCode>, Permissions), ApiError> {
+    let Manifest {
+        id,
+        implementation,
+        main,
+        activation,
+        permissions,
+        ..
+    } = manifest;
+    let place = |field: &str| format!("plugin {id}, {field}");
+    let has_fields = implementation.is_some()
+        || main.is_some()
+        || !activation.is_empty()
+        || permissions.is_some();
+    if trust == TrustLevel::BuiltIn {
+        if !has_fields {
+            return Ok((None, Permissions::default()));
+        }
+        return Err(ErrorCode::ManifestBuiltInFields.error(
+            place("implementation"),
+            "a built-in plugin names code, activation or permissions",
+            "a manifest of a built-in plugin without `implementation`, `main`, `activation` and \
+             `permissions`: its code is linked into the application and runs when it is called",
+            "leave the fields empty",
+        ));
+    }
+    // A plugin without code asks for what its contributions need, such as the program of a server.
+    let permissions = permissions.clone().unwrap_or_default();
+    asked_for(&place("permissions"), &permissions)?;
+    let Some(implementation) = implementation else {
+        let without = |field: &str, code: ErrorCode| {
+            Err(code.error(
+                place(field),
+                format!("the plugin has `{field}` but no code"),
+                "`implementation` together with it",
+                "add `implementation = \"ts\"` or remove the field",
+            ))
+        };
+        return match (main, activation.is_empty()) {
+            (Some(_), _) => without("main", ErrorCode::ManifestMainWithoutImplementation),
+            (_, false) => without(
+                "activation",
+                ErrorCode::ManifestActivationWithoutImplementation,
+            ),
+            _ => Ok((None, permissions)),
+        };
+    };
+    if *implementation == Implementation::Rust {
+        return Err(ErrorCode::ManifestUnsupportedImplementation.error(
+            place("implementation"),
+            "a plugin in Rust comes with stage 6",
+            "`implementation = \"ts\"`",
+            "write the plugin in TypeScript",
+        ));
+    }
+    let Some(main) = main else {
+        return Err(ErrorCode::ManifestMissingMain.error(
+            place("main"),
+            "the plugin has code but no file it starts from",
+            "`main`, the file the code starts from; `plugin.toml` without it says `src/main.ts`",
+            "name the file in `main`",
+        ));
+    };
+    if !is_relative_path(main) {
+        return Err(ErrorCode::ManifestInvalidPath.error(
+            place("main"),
+            format!("`{main}` is not a file in the folder of the plugin"),
+            "a path relative to the folder of the plugin, `/` between the names, without `.` and `..`",
+            "correct `main`",
+        ));
+    }
+    for event in activation {
+        if let ActivationEvent::ProjectFile(path) = event
+            && !is_relative_path(path)
+        {
+            return Err(ErrorCode::ManifestInvalidActivation.error(
+                place("activation"),
+                format!("`{path}` is not a path in the project"),
+                "a path relative to the root of the project, `/` between the names, without `.`, `..` \
+                 and patterns, such as `package.json`",
+                "correct the event in the manifest",
+            ));
+        }
+    }
+    let code = PluginCode {
+        implementation: *implementation,
+        main: main.clone(),
+        activation: activation.clone(),
+    };
+    Ok((Some(code), permissions))
+}
+
+/// Each permission names what it is about in its own form (PL-14).
+fn asked_for(place: &str, permissions: &Permissions) -> Result<(), ApiError> {
+    let files = permissions
+        .files
+        .read
+        .iter()
+        .chain(&permissions.files.write);
+    for scope in files {
+        let FileScope::Path(path) = scope else {
+            continue;
+        };
+        let rest = path.strip_prefix("~/").or_else(|| path.strip_prefix('/'));
+        if !rest.is_some_and(is_relative_path) {
+            return Err(ErrorCode::PermissionsInvalidPath.error(
+                format!("{place}, files"),
+                format!("`{path}` is not a place of files"),
+                "`project`, an absolute path or one that starts with `~/`, without `.` and `..`",
+                "name the project or a directory by its full path",
+            ));
+        }
+    }
+    if let Some(host) = permissions.network.iter().find(|host| !is_host(host)) {
+        return Err(ErrorCode::PermissionsInvalidHost.error(
+            format!("{place}, network"),
+            format!("`{host}` is not a host name"),
+            "a host such as `registry.npmjs.org`, or `*.example.com` for its subdomains; no scheme, port or \
+             path",
+            "write the host alone",
+        ));
+    }
+    let is_program = |program: &String| is_system_program(program) || is_relative_path(program);
+    if let Some(program) = permissions
+        .processes
+        .iter()
+        .find(|program| !is_program(program))
+    {
+        return Err(ErrorCode::PermissionsInvalidProgram.error(
+            format!("{place}, processes"),
+            format!("`{program}` is not a program"),
+            "a name looked for in `PATH` (`eslint`), a path in the project (`node_modules/.bin/eslint`) or \
+             an absolute path, without `.` and `..`",
+            "name the program as the plugin starts it",
+        ));
+    }
+    if let Some(command) = permissions
+        .commands
+        .iter()
+        .find(|command| !id::is_valid(command))
+    {
+        return Err(ErrorCode::PermissionsInvalidCommand.error(
+            format!("{place}, commands"),
+            format!("`{command}` is not an id of a command"),
+            "the id of a command of another plugin or of the core, such as `git.fetch`",
+            "correct the id",
+        ));
+    }
+    Ok(())
+}
+
+/// `registry.npmjs.org`, `*.example.com`.
+fn is_host(host: &str) -> bool {
+    let host = host.strip_prefix("*.").unwrap_or(host);
+    let label_fits = |label: &str| {
+        !label.is_empty()
+            && label.len() <= 63
+            && label
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+    };
+    !host.is_empty() && host.len() <= 253 && host.split('.').all(label_fits)
+}
+
+/// The id of a third-party plugin: the author and the name, and the author is not the product
+/// (docs/decisions/0069, 0070). A built-in plugin is called as the product decides.
+pub(super) fn third_party_id(info: &PluginInfo) -> Result<(), ApiError> {
+    if info.trust != TrustLevel::ThirdParty {
+        return Ok(());
+    }
+    let id = info.id.as_str();
+    let Some((first, _)) = id.split_once('.') else {
+        return Err(ErrorCode::PluginShortId.error(
+            format!("plugin {id}"),
+            "the id of a third-party plugin has one segment",
+            "two segments at least: the author and the name, such as `acme.hello`",
+            format!("name it `<author>.{id}`"),
+        ));
+    };
+    if id::RESERVED.contains(&first) {
+        return Err(ErrorCode::PluginReservedId.error(
+            format!("plugin {id}"),
+            format!("`{first}` is a name of the core or of a built-in plugin"),
+            format!(
+                "an id that does not start with one of {}",
+                id::RESERVED.join(", ")
+            ),
+            "start the id with the name of the author",
+        ));
+    }
+    Ok(())
 }

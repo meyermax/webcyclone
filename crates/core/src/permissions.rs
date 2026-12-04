@@ -1,0 +1,136 @@
+//! What a third-party plugin needs to call each function of the world (PL-14, SEC-1): data that the host
+//! checks a call against (step 5 of stage 4), that the guide and the window Plugins show. A built-in plugin
+//! is not checked. Every function of every interface that the world imports has a rule, and only those: the
+//! test reads the WIT files (docs/decisions/0070).
+
+use std::fmt;
+
+/// What a call needs besides being made by a third-party plugin.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Need {
+    /// Nothing.
+    Nothing,
+    /// What the call names or reaches is the plugin's own: a contribution (`permissions.foreign-contribution`),
+    /// a number that a service gave it, its data, its mark.
+    Own,
+    /// `files.read` or `files.write` with a place that has the file, by its real path.
+    ReadFiles,
+    /// `files.write` with a place that has the file, by its real path.
+    WriteFiles,
+    /// `processes` with the program as the command names it; a program of the project only while the project
+    /// is trusted.
+    Process,
+    /// `network` with the host of the link.
+    Network,
+    ReadClipboard,
+    WriteClipboard,
+    Secrets,
+    /// The plugin's own commands and the commands of the core that only show something or ask the user:
+    /// nothing; others: `commands` with the id.
+    CommandOfOthers,
+    /// The plugin's own settings and the ones of the core: nothing; the ones of another plugin are refused
+    /// (`permissions.foreign-setting`).
+    SettingOfOthers,
+    /// Refused to third-party plugins: the point is for built-in plugins only.
+    BuiltInOnly,
+}
+
+impl fmt::Display for Need {
+    /// What the guide and the window Plugins say.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Nothing => "nothing",
+            Self::Own => "its own contribution, number or data",
+            Self::ReadFiles => "files: read",
+            Self::WriteFiles => "files: write",
+            Self::Process => "processes: the program",
+            Self::Network => "network: the host",
+            Self::ReadClipboard => "clipboard: read",
+            Self::WriteClipboard => "clipboard: write",
+            Self::Secrets => "secrets",
+            Self::CommandOfOthers => "commands: a command of another plugin",
+            Self::SettingOfOthers => "nothing; a setting of another plugin is refused",
+            Self::BuiltInOnly => "built-in plugins only",
+        })
+    }
+}
+
+/// The commands of the core that a plugin runs without the permission `commands`: they only show something or
+/// ask the user (`commands.wit`).
+pub const SHOWING_COMMANDS: [&str; 3] =
+    ["editor.open-file", "ui.select-theme", "app.trust-project"];
+
+/// `interface.function` and what it needs, in the order of the interfaces of the world. The handlers are not
+/// here: the core calls them, a plugin does not.
+pub const RULES: [(&str, Need); 58] = [
+    ("commands.execute", Need::CommandOfOthers),
+    ("settings.get", Need::SettingOfOthers),
+    ("tool-windows.refresh", Need::Own),
+    ("tool-windows.show", Need::Own),
+    ("tool-windows.toggle", Need::Own),
+    ("tool-windows.select", Need::Own),
+    ("project.root", Need::Nothing),
+    ("project.read-directory", Need::ReadFiles),
+    ("project.is-trusted", Need::Nothing),
+    // The list and the events are about the files that the plugin may read.
+    ("documents.open-documents", Need::ReadFiles),
+    ("documents.active", Need::ReadFiles),
+    ("documents.text", Need::ReadFiles),
+    ("documents.read", Need::ReadFiles),
+    ("documents.apply", Need::WriteFiles),
+    ("documents.save", Need::WriteFiles),
+    // A name, not a file.
+    ("documents.language-of", Need::Nothing),
+    ("diagnostics.publish", Need::Own),
+    ("search.add", Need::Own),
+    ("status-bar.update", Need::Own),
+    ("notifications.show", Need::Own),
+    ("notifications.hide", Need::Own),
+    ("background.start", Need::BuiltInOnly),
+    ("background.sleep", Need::Nothing),
+    ("background.finish-before-leaving", Need::BuiltInOnly),
+    ("processes.start", Need::Process),
+    ("processes.write", Need::Own),
+    ("processes.close-input", Need::Own),
+    ("processes.read", Need::Own),
+    ("processes.kill", Need::Own),
+    ("processes.finish-before-leaving", Need::Own),
+    ("processes.resize", Need::Own),
+    ("processes.foreground", Need::Own),
+    ("downloads.fetch", Need::BuiltInOnly),
+    ("downloads.find", Need::BuiltInOnly),
+    ("native-views.open", Need::BuiltInOnly),
+    ("native-views.close", Need::BuiltInOnly),
+    ("vcs.set-statuses", Need::BuiltInOnly),
+    ("vcs.bases-changed", Need::BuiltInOnly),
+    ("vcs.watch", Need::BuiltInOnly),
+    ("pick-lists.show", Need::Own),
+    ("dialogs.ask-text", Need::Own),
+    ("dialogs.confirm", Need::Own),
+    ("terminals.run", Need::Process),
+    ("terminals.wait", Need::Own),
+    ("terminals.stop", Need::Own),
+    // For the provider of the terminal.
+    ("terminals.ended", Need::BuiltInOnly),
+    ("system.open-url", Need::Network),
+    ("storage.get", Need::Own),
+    ("storage.keys", Need::Own),
+    ("storage.set", Need::Own),
+    ("storage.flush", Need::Own),
+    ("clipboard.read-text", Need::ReadClipboard),
+    ("clipboard.write-text", Need::WriteClipboard),
+    ("secrets.get", Need::Secrets),
+    ("secrets.set", Need::Secrets),
+    ("secrets.delete", Need::Secrets),
+    ("leaving.mark", Need::Own),
+    ("decorations.set", Need::Own),
+];
+
+/// What a function needs, by `interface.function`; absent for a function that is not one of the world.
+pub fn need_of(function: &str) -> Option<Need> {
+    let rule = RULES.iter().find(|(name, _)| *name == function);
+    rule.map(|(_, need)| *need)
+}
+
+#[cfg(test)]
+mod tests;

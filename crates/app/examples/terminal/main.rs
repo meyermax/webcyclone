@@ -109,6 +109,10 @@ fn with_host(registry: &Registry, host: &Host) -> Vec<ApiError> {
                 locale: "en".into(),
                 toml: "title = \"Measure\"".into(),
             }],
+            implementation: None,
+            main: None,
+            activation: Vec::new(),
+            permissions: None,
         },
         handlers: Handlers::default(),
     };

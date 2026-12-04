@@ -1,0 +1,11 @@
+/// Text on the clipboard of the system. A third-party plugin needs the permission `clipboard` with `read` or
+/// `write` (PL-14).
+interface clipboard {
+  use errors.{api-error};
+
+  /// The text on the clipboard; absent when there is none, such as when it holds a picture.
+  read-text: async func() -> result<option<string>, api-error>;
+
+  /// Puts a text on the clipboard in place of what is there; at most 4 MiB (`clipboard.too-big`).
+  write-text: async func(text: string) -> result<_, api-error>;
+}

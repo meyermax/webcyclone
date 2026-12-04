@@ -27,7 +27,10 @@ fn pl1_a_plugin_of_two_modules_calls_services_and_answers() {
     );
     assert_eq!(
         log(&plugin),
-        ["Info: loaded 0.3.0", "Info: greeted Ada 0"],
+        [
+            format!("Info: loaded {}", api::VERSION),
+            "Info: greeted Ada 0".to_owned()
+        ],
         "the log of the plugin"
     );
     let answer = text(&plugin, "hello.window").expect("the text of the window");

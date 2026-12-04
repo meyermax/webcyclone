@@ -155,6 +155,7 @@ fn refused<T: Send + 'static>() -> BoxFuture<'static, Result<T, ApiError>> {
         message: "the provider has only symbols".into(),
         expected: String::new(),
         fix: String::new(),
+        source: None,
     })))
 }
 
@@ -292,7 +293,7 @@ impl Running {
                 id: "symbols".into(),
                 name_key: "title".into(),
                 version: "0.1.0".into(),
-                api_version: "0.3.0".into(),
+                api_version: "0.4.0".into(),
                 strings: vec![StringResource {
                     locale: "en".into(),
                     toml: "title = \"Symbols\"\n".into(),
@@ -307,6 +308,10 @@ impl Running {
                     }
                     .into(),
                 ],
+                implementation: None,
+                main: None,
+                activation: Vec::new(),
+                permissions: None,
             },
             handlers: Handlers {
                 language_handler: Some(Arc::new(handler)),

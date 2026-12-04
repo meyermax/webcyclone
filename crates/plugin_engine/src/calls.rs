@@ -276,7 +276,7 @@ async fn run<T>(
 
 fn no_handler(place: &str) -> ApiError {
     errors::error(
-        "plugin.no-handler",
+        "plugin.missing-handler",
         place,
         "the plugin has no such handler",
         "the handler in what the entry module exports by default",
@@ -298,8 +298,16 @@ pub async fn load(
             .catch(ctx)
             .map_err(|caught| errors::caught(ctx, call, place, caught))?;
         Ok(Persistent::save(ctx, promise.into_value()))
+    });
+    let namespace = match promise {
+        Ok(promise) => settle(call, place, promise).await,
+        Err(error) => Err(error),
+    };
+    // An `import` that is refused is the error, with its place, whatever QuickJS made of it.
+    let namespace = namespace.map_err(|error| match plugin::take_refused() {
+        Some(refused) => errors::refused_import(place, refused),
+        None => error,
     })?;
-    let namespace = settle(call, place, promise).await?;
     let handlers = enter(call, place, |ctx| {
         let namespace = namespace.restore(ctx).map_err(|error| errors::engine(place, error.to_string()))?;
         let handlers = namespace

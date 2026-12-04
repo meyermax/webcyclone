@@ -17,6 +17,8 @@ const UI: &str = "webcyclone-ui";
 const VIEW_API: &str = "webcyclone-view-api";
 const EDITOR: &str = "webcyclone-editor";
 const PLUGIN_HOST: &str = "webcyclone-plugin-host";
+/// The converter of TypeScript of third-party plugins (docs/decisions/0072): the host of plugins uses it.
+const PLUGIN_TYPESCRIPT: &str = "webcyclone-plugin-typescript";
 const CONTROL_API: &str = "webcyclone-control-api";
 const APP: &str = "webcyclone-app";
 const APP_BENCHMARK: &str = "webcyclone-app-benchmark";
@@ -84,6 +86,8 @@ fn allowed(krate: &Crate) -> Option<Allowed> {
         PLUGIN_HOST => Allowed::Only(&[PLUGIN_API, CORE]),
         // A placeholder until stage 5.
         CONTROL_API => Allowed::Only(&[]),
+        // The error of the contract and its positions; the core does not see it (AR-1).
+        PLUGIN_TYPESCRIPT => Allowed::Only(&[PLUGIN_API]),
         APP => Allowed::Everything,
         // The views of a plugin are in its module `views` (crates/app/tests/policy/views.rs).
         _ if krate.is_builtin() => Allowed::Only(&[PLUGIN_API, VIEW_API]),
@@ -574,6 +578,7 @@ mod detection {
             UI,
             EDITOR,
             PLUGIN_HOST,
+            PLUGIN_TYPESCRIPT,
             CONTROL_API,
             VIEW_API,
         ] {
@@ -615,6 +620,46 @@ mod detection {
                 )]
             );
         }
+    }
+
+    /// AR-1, AR-5 (docs/decisions/0071): the host of plugins sees the plugin API and the core, nothing that draws;
+    /// the core does not see the host.
+    #[test]
+    fn ar1_the_core_does_not_see_the_host_of_plugins() {
+        let host = |own: &[&str]| krate(PLUGIN_HOST, "crates/plugin_host", own);
+        assert!(direction_violations(&[host(&[PLUGIN_API, CORE])]).is_empty());
+        assert_eq!(
+            direction_violations(&[host(&[PLUGIN_API, UI])]),
+            [format!(
+                "{PLUGIN_HOST} must not depend on {UI}; allowed: {PLUGIN_API}, {CORE}"
+            )]
+        );
+        assert_eq!(
+            direction_violations(&[krate(CORE, "crates/core", &[PLUGIN_API, PLUGIN_HOST])]),
+            [format!(
+                "{CORE} must not depend on {PLUGIN_HOST}; allowed: {PLUGIN_API}"
+            )]
+        );
+    }
+
+    /// AR-1 (docs/decisions/0072): the converter of TypeScript sees the plugin API only, and the core does not see
+    /// the converter.
+    #[test]
+    fn ar1_the_converter_of_typescript_and_the_core_do_not_see_each_other() {
+        let converter = |own: &[&str]| krate(PLUGIN_TYPESCRIPT, "crates/plugin_typescript", own);
+        assert!(direction_violations(&[converter(&[PLUGIN_API])]).is_empty());
+        assert_eq!(
+            direction_violations(&[converter(&[PLUGIN_API, CORE])]),
+            [format!(
+                "{PLUGIN_TYPESCRIPT} must not depend on {CORE}; allowed: {PLUGIN_API}"
+            )]
+        );
+        assert_eq!(
+            direction_violations(&[krate(CORE, "crates/core", &[PLUGIN_API, PLUGIN_TYPESCRIPT])]),
+            [format!(
+                "{CORE} must not depend on {PLUGIN_TYPESCRIPT}; allowed: {PLUGIN_API}"
+            )]
+        );
     }
 
     /// A package as `cargo metadata` describes it.

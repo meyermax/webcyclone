@@ -199,11 +199,20 @@ impl MemoryDocuments {
         self.select_with_caret(selection, selection.start);
     }
 
+    /// The listeners that asked are told (`document-event.selection-changed`, PL-6).
     fn select_with_caret(&self, selection: Range, at: Position) {
         let mut state = lock(&self.state);
-        let (_, selected, caret) = state.active.as_mut().expect("an editor is active");
+        let (path, selected, caret) = state.active.as_mut().expect("an editor is active");
         *selected = selection;
         *caret = at;
+        let path = path.clone();
+        let editor = ActiveEditor {
+            version: state.open[&path].version,
+            path: path.clone(),
+            selection,
+            caret: at,
+        };
+        self.notify(&path, DocumentEvent::SelectionChanged(editor));
     }
 
     /// From now on [`Documents::apply`] waits before it changes the editors, with the files on the disk
@@ -271,7 +280,8 @@ impl MemoryDocuments {
     }
 
     fn notify(&self, path: &str, event: DocumentEvent) {
-        self.calls.document_event(language_of(path), event);
+        self.calls
+            .document_event(&self.calls.registry().language_of(path), event);
     }
 
     fn file_changed(&self, path: &str, kind: ChangeKind) {
@@ -427,6 +437,10 @@ impl Documents for MemoryDocuments {
         let state = lock(&self.state);
         let open = state.open.keys();
         open.map(|path| state.document(path)).collect()
+    }
+
+    fn language_of(&self, path: String) -> String {
+        self.calls.registry().language_of(&path)
     }
 
     fn active(&self) -> Option<ActiveEditor> {

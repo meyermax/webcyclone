@@ -169,6 +169,10 @@ pub fn plugin(host: Host) -> Plugin {
                 locale: "en".into(),
                 toml: include_str!("../locales/en.toml").into(),
             }],
+            implementation: None,
+            main: None,
+            activation: Vec::new(),
+            permissions: None,
         },
         handlers: Handlers {
             command_handler: Some(lsp.clone()),
@@ -187,6 +191,7 @@ fn contributions() -> Vec<Contribution> {
     let mut contributions: Vec<Contribution> = vec![
         DocumentListener {
             languages: languages(),
+            selections: false,
         }
         .into(),
         ProjectListener { file_changes: true }.into(),
@@ -250,6 +255,7 @@ fn contributions() -> Vec<Contribution> {
             id: STATUS.into(),
             side: Side::Right,
             order: 15,
+            initial: None,
         }
         .into(),
         command(RESTART, "commands.restart"),
@@ -516,7 +522,9 @@ impl DocumentHandler for Lsp {
                 DocumentEvent::Opened(document) => Some(document.path.clone()),
                 DocumentEvent::Changed(change) => Some(change.path.clone()),
                 DocumentEvent::Closed(path) => Some(path.clone()),
-                DocumentEvent::IndentationChanged(_) | DocumentEvent::Saved(_) => None,
+                DocumentEvent::IndentationChanged(_)
+                | DocumentEvent::Saved(_)
+                | DocumentEvent::SelectionChanged(_) => None,
                 DocumentEvent::Lost => None,
             };
             match (&event, changed) {
@@ -536,7 +544,8 @@ impl DocumentHandler for Lsp {
                     self.pull_diagnostics();
                     Ok(())
                 }
-                DocumentEvent::IndentationChanged(_) => Ok(()),
+                // The listener does not ask for the selection.
+                DocumentEvent::IndentationChanged(_) | DocumentEvent::SelectionChanged(_) => Ok(()),
                 DocumentEvent::Saved(document) => {
                     self.saved(&document.path);
                     Ok(())
@@ -623,6 +632,7 @@ fn stale(path: &str) -> ApiError {
         message: "the server has another version of the text".into(),
         expected: "the version the question is about".into(),
         fix: "ask again".into(),
+        source: None,
     }
 }
 
@@ -634,6 +644,7 @@ fn not_running() -> ApiError {
         expected: "a server that runs".into(),
         fix: "open a TypeScript or JavaScript file; if the server is stopped, run `lsp.restart`"
             .into(),
+        source: None,
     }
 }
 
@@ -645,5 +656,6 @@ fn unexpected(id: &str) -> ApiError {
         message: "the plugin has nothing for this call".into(),
         expected: "a call for a contribution of the manifest".into(),
         fix: "make the manifest and the handlers agree".into(),
+        source: None,
     }
 }

@@ -36,7 +36,7 @@ interface commands {
   /// the handler returns goes to the accounting of the plugin that owns the command; an error is
   /// shown to the user too.
   ///
-  /// The core registers its own commands the same way. The ones a plugin may rely on in 0.2:
+  /// The core registers its own commands the same way. The ones a plugin may rely on in 0.4:
   ///
   /// - `editor.open-file`, parameter `path: text` (see `documents`): opens a file in an editor tab. The
   ///   optional parameters `line`, `character`, `end-line` and `end-character`, all `integer`, are a
@@ -46,7 +46,10 @@ interface commands {
   /// - `ui.select-theme`, parameter `theme: text`: switches to the theme with this id;
   /// - `app.trust-project`: asks the user whether the project is trusted (SEC-2).
   ///
-  /// PL-14: a permission check for commands that act on files or processes goes here (stage 4).
+  /// PL-14: a third-party plugin runs its own commands and the three above without a permission; a command
+  /// of another plugin or another one of the core needs the permission `commands` with its id
+  /// (`permissions.not-granted`): a plugin does not do with the hands of another one what it may not do
+  /// itself, such as `git.push`.
   execute: func(command: string, args: list<argument>) -> result<_, api-error>;
 }
 

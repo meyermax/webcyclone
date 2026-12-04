@@ -57,6 +57,8 @@ pub(crate) fn tool_window(tool_window: &ToolWindow) -> KeyContext {
         ContentKind::List => "list",
         ContentKind::Text => "text",
         ContentKind::Native(_) => "native",
+        ContentKind::Table(_) => "table",
+        ContentKind::Form => "form",
     };
     let mut context = KeyContext::default();
     context.set(TOOL_WINDOW, tool_window.id.clone());

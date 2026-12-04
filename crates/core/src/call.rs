@@ -36,12 +36,13 @@ use crate::{
         documents::DocumentEvent,
         errors::ApiError,
         listeners::{DocumentListener, ProjectListener},
-        pick_lists::{PickItem, PickLabel, PickList},
+        pick_lists::{PickItem, PickList},
         processes::ProcessCommand,
         project::ProjectEvent,
         search::{SearchQuery, SearchSource},
         settings::Setting,
         terminals::TerminalProvider,
+        texts::Label,
         tool_windows::{ContentKind, ListItem, ToolWindow, ToolWindowEvent, TreeNode},
         values::Value,
         vcs::{VcsEvent, VcsProvider},
@@ -281,7 +282,10 @@ impl Calls {
                 Some(Box::pin(async move {
                     let mut nodes = children.await?;
                     for node in &mut nodes {
-                        labels::bound(&mut node.label, &mut node.matches);
+                        // A text of the resources is the plugin's own and short.
+                        if let Label::Data(label) = &mut node.label {
+                            labels::bound(label, &mut node.matches);
+                        }
                         if let Some(detail) = &mut node.detail {
                             labels::bound(detail, &mut Vec::new());
                         }
@@ -332,7 +336,7 @@ impl Calls {
                 Some(Box::pin(async move {
                     let mut items = items.await?;
                     for item in &mut items {
-                        if let PickLabel::Data(label) = &mut item.label {
+                        if let Label::Data(label) = &mut item.label {
                             labels::bound(label, &mut Vec::new());
                         }
                         if let Some(detail) = &mut item.detail {
@@ -422,11 +426,14 @@ impl Calls {
     /// of it (`documents.text`).
     pub fn document_event(&self, language: &str, event: DocumentEvent) {
         let mut told = BTreeSet::new();
+        // Only a listener that asked is told where the user is (PL-6).
+        let is_selection = matches!(event, DocumentEvent::SelectionChanged(_));
         // What is too long is cut once, before it is copied for every plugin.
         let notice = Notice::document(event);
         for Found { entry, record } in self.registry.look_up_all::<DocumentListener>() {
             let languages = &entry.value.languages;
             let listens = languages.is_empty() || languages.iter().any(|own| own == language);
+            let listens = listens && (!is_selection || entry.value.selections);
             if listens && told.insert(entry.plugin.clone()) {
                 self.notify(record, notice.clone());
             }

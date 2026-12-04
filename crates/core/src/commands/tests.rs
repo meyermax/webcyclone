@@ -36,7 +36,7 @@ impl Fixture {
             locale: "ru".into(),
             toml: "title = \"Заголовок\"".into(),
         });
-        registry.register(plugin, TrustLevel::ThirdParty).unwrap();
+        registry.register(plugin, TrustLevel::BuiltIn).unwrap();
         Self {
             catalog: CommandCatalog::new(Calls::new(registry, runtime.clone())),
             runtime,
@@ -247,7 +247,7 @@ fn pl5_a_menu_lists_its_items_by_groups_with_titles_and_availability() {
     ];
     let registry = fixture.catalog.registry();
     registry
-        .register(testing::plugin("b", items), TrustLevel::ThirdParty)
+        .register(testing::plugin("b", items), TrustLevel::BuiltIn)
         .unwrap();
 
     let menu = |menu: Menu, keys: &[&str], locale: &str| {

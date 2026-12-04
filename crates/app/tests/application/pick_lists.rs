@@ -17,9 +17,9 @@ use webcyclone_core::{
         errors::ApiError,
         manifest::{Manifest, StringResource},
         pick_list_handler::PickListHandler,
-        pick_lists::{PickAnchor, PickItem, PickLabel, PickList},
+        pick_lists::{PickAnchor, PickItem, PickList},
         search::CommandTarget,
-        texts::Message,
+        texts::{Label, Message},
     },
 };
 use webcyclone_ui::pick_lists::{PickListView, TextPromptView};
@@ -75,7 +75,7 @@ impl Late {
                 id: "late".into(),
                 name_key: "title".into(),
                 version: "0.1.0".into(),
-                api_version: "0.3.0".into(),
+                api_version: "0.4.0".into(),
                 contributions: vec![
                     PickList {
                         id: LATE_LIST.into(),
@@ -99,6 +99,10 @@ impl Late {
                            add = \"Add a fruit…\"\nsweet = \"Sweet\"\nsour = \"Sour\""
                         .into(),
                 }],
+                implementation: None,
+                main: None,
+                activation: Vec::new(),
+                permissions: None,
             },
             handlers: Handlers {
                 command_handler: Some(late.clone()),
@@ -142,8 +146,8 @@ impl PickListHandler for Late {
             self.host.background.sleep(1000).await;
             let item = |name: &str, group: &str, pinned| PickItem {
                 label: match pinned {
-                    true => PickLabel::Message(Message::new("add")),
-                    false => PickLabel::Data(name.into()),
+                    true => Label::Message(Message::new("add")),
+                    false => Label::Data(name.into()),
                 },
                 detail: (name == "lemon").then(|| "yellow".into()),
                 icon: None,

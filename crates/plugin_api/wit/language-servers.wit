@@ -1,0 +1,72 @@
+/// Extension point "language servers": a server of the Language Server Protocol for some languages, which
+/// the built-in client of the core starts, talks to and stops (PL-11). The plugin describes it with data; no
+/// code of the plugin takes part, and the core asks it as a language provider of the same plugin. Open to
+/// third-party plugins: the server is a program of the system with the rights of the user, so it needs the
+/// permission `processes` with its program, and one with a download needs `network` with the host of its
+/// address (PL-14); a server of the project starts only while the project is trusted (SEC-2).
+interface language-servers {
+  use downloads.{download-content};
+  use languages.{feature};
+
+  record language-server {
+    id: string,
+    /// Key of its name in the string resources: the status bar and the errors say it.
+    title-key: string,
+    /// At least one, see `documents`: a built-in language or one of a `language` contribution.
+    languages: list<string>,
+    program: server-program,
+    /// `initializationOptions` of the request `initialize`: JSON, the text of an object. In the contract
+    /// JSON is text.
+    initialization: option<string>,
+    /// What the server gets for `workspace/configuration` and `workspace/didChangeConfiguration`: JSON, the
+    /// text of an object whose keys are the sections, such as `{"json": {"schemas": []}}`.
+    settings: option<string>,
+    /// What the core may ask it, see `language-provider.features`: the client asks only what the server
+    /// says it can.
+    features: list<feature>,
+    /// See `language-provider.completion-triggers`.
+    completion-triggers: list<string>,
+    /// See `language-provider.signature-triggers`.
+    signature-triggers: list<string>,
+  }
+
+  /// Where the program of a server comes from.
+  variant server-program {
+    command(server-command),
+    /// Pinned: the address and the checksum are in the manifest (SEC-3).
+    download(server-download),
+  }
+
+  record server-command {
+    /// A name looked for in `PATH` or an absolute path (`system`), a path relative to the folder of the
+    /// plugin (`plugin`) or to the root of the project (`project`), `/` between the names, without `..`
+    /// (`language-servers.invalid-program`).
+    program: string,
+    place: program-place,
+    /// Such as `--stdio`.
+    arguments: list<string>,
+  }
+
+  enum program-place {
+    system,
+    plugin,
+    /// Only while the project is trusted (SEC-2).
+    project,
+  }
+
+  record server-download {
+    /// Starts with `https://`.
+    url: string,
+    /// Of the file, in base64, as npm writes it: 88 characters.
+    sha512: string,
+    content: download-content,
+    /// The file in what was downloaded, relative to it, `/` between the names, without `..`
+    /// (`language-servers.invalid-program`): the program, or what `runner` runs.
+    file: string,
+    /// The program that runs `file`, as `server-command.program` with the place `system`, such as `node` for
+    /// a server in JavaScript; it needs the permission `processes` too. Absent: `file` is the program.
+    runner: option<string>,
+    /// After `file`.
+    arguments: list<string>,
+  }
+}

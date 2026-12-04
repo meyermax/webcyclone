@@ -13,8 +13,8 @@ use webcyclone_core::{
         commands::Argument,
         errors::ApiError,
         icons::{ActionIcon, Icon},
-        pick_lists::PickLabel,
         status_bar::StatusLevel,
+        texts::Label,
     },
     testing::wait,
 };
@@ -84,8 +84,8 @@ impl Running {
             .into_iter()
             .map(|item| {
                 let label = match &item.label {
-                    PickLabel::Message(message) => self.host.registry.message("git", message, "en"),
-                    PickLabel::Data(data) => data.clone(),
+                    Label::Message(message) => self.host.registry.message("git", message, "en"),
+                    Label::Data(data) => data.clone(),
                 };
                 let detail = item
                     .detail

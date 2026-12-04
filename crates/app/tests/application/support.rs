@@ -30,7 +30,7 @@ use webcyclone_core::{
         keymap::KeyBinding,
         manifest::{Contribution, Manifest, StringResource},
         settings::{Setting, Settings as _},
-        tool_windows::{Location, ToolWindow},
+        tool_windows::{Dock, ToolWindow},
         values::Value,
     },
 };
@@ -965,7 +965,7 @@ impl Running {
         let cx = self.cx.borrow();
         cx.read(|cx| {
             let main_window = self.app.main_window.read(cx);
-            let places = [Location::Left, Location::Right, Location::Bottom].into_iter();
+            let places = [Dock::Left, Dock::Right, Dock::Bottom].into_iter();
             let places = places.map(|location| {
                 let size = main_window.place_size(location, cx);
                 (main_window.is_place_open(location, cx), size)
@@ -1428,12 +1428,16 @@ pub fn test_plugin(contributions: Vec<Contribution>, log: &Log) -> Plugin {
             id: "test".into(),
             name_key: "name".into(),
             version: "0.1.0".into(),
-            api_version: "0.3.0".into(),
+            api_version: "0.4.0".into(),
             strings: vec![StringResource {
                 locale: "en".into(),
                 toml: texts,
             }],
             contributions,
+            implementation: None,
+            main: None,
+            activation: Vec::new(),
+            permissions: None,
         },
         handlers: Handlers {
             command_handler: Some(Arc::new(Handler(log.clone()))),
@@ -1447,7 +1451,8 @@ impl Running {
         let log = Log::default();
         let plugin = test_plugin(contributions, &log);
         let registry = &self.app.registry;
-        registry.register(plugin, TrustLevel::ThirdParty).unwrap();
+        // What a test adds is not about trust: the points are open to third-party plugins (`core`, `ar5_…`).
+        registry.register(plugin, TrustLevel::BuiltIn).unwrap();
         self.settle();
         log
     }

@@ -1,0 +1,13 @@
+/// Something of the plugin would be lost if its project closed or the application quit now, such as a
+/// program that runs in the foreground of a terminal. The core asks the user before it closes the project or
+/// quits by its command, with every mark in one question, and calls no plugin then (AR-4). A process that
+/// changes files and must not be cut waits instead: `processes.finish-before-leaving`.
+interface leaving {
+  use errors.{api-error};
+  use texts.{message};
+
+  /// `some` while there is something to lose, what the question says of the plugin, such as "npm run dev
+  /// runs in the terminal"; `none` when it is over. A plugin has one mark: a call replaces the one before.
+  /// The mark ends with the plugin. Returns at once.
+  mark: func(doing: option<message>) -> result<_, api-error>;
+}

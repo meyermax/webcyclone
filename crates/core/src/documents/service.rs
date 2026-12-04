@@ -134,6 +134,10 @@ impl Documents for DocumentService {
         self.0.store.active()
     }
 
+    fn language_of(&self, path: String) -> String {
+        self.0.calls.registry().language_of(&path)
+    }
+
     fn text(&self, path: String) -> Option<DocumentText> {
         let path = self.0.paths.name(&path).ok()?;
         let open = self.0.store.get(&path)?;

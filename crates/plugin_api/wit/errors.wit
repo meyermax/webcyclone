@@ -1,8 +1,11 @@
 interface errors {
+  use text.{position};
+
   /// An error that a person or an agent can act on (AG-6). The texts are English diagnostics, not
   /// texts of the interface.
   record api-error {
-    /// Stable identifier of the kind of error, `<area>.<reason>`: `commands.unknown`.
+    /// Stable identifier of the kind of error, `<area>.<reason>`: `commands.unknown`. The codes of the core
+    /// are listed in the guide.
     code: string,
     /// Where it happened: `plugin themes, command themes.toggle`.
     place: string,
@@ -12,5 +15,17 @@ interface errors {
     expected: string,
     /// How to fix it.
     fix: string,
+    /// Where in the files of a third-party plugin, so that the IDE opens it and lists it among the problems:
+    /// the line of `plugin.toml` with the mistake, the place in TypeScript that does not parse, the frame of
+    /// the plugin's code that threw. Absent for anything else, such as every error of a built-in plugin.
+    source: option<source-place>,
+  }
+
+  /// A place in a file of a plugin.
+  record source-place {
+    /// Relative to the folder of the plugin, `/` between the names: `plugin.toml`, `src/main.ts`.
+    path: string,
+    /// See `text`: from zero, the column in UTF-16 code units. A person reads one more of each.
+    position: position,
   }
 }

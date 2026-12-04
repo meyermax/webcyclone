@@ -29,7 +29,7 @@ use webcyclone_core::{
         text::{Position, Span},
         tool_window_handler::ToolWindowHandler,
         tool_windows::{
-            ContentKind, ListItem, Location as Place, ToolWindow, ToolWindowEvent, ToolWindows,
+            ContentKind, Dock as Place, ListItem, ToolWindow, ToolWindowEvent, ToolWindows,
             TreeNode,
         },
         values::Value,
@@ -236,6 +236,7 @@ fn contributions() -> Vec<Contribution> {
         command(TOGGLE_PROBLEMS, "windows.problems"),
         DocumentListener {
             languages: Vec::new(),
+            selections: false,
         }
         .into(),
         ProjectListener { file_changes: true }.into(),
@@ -309,6 +310,23 @@ impl ToolWindowHandler for Windows {
         Box::pin(async move { Err(unexpected(&window)) })
     }
 
+    fn table_rows(
+        &self,
+        window: String,
+        _sort: Option<webcyclone_core::api::tool_windows::TableSort>,
+        _first: u32,
+        _count: u32,
+    ) -> BoxFuture<'_, Result<webcyclone_core::api::tool_windows::TablePage, ApiError>> {
+        Box::pin(async move { Err(unexpected(&window)) })
+    }
+
+    fn form(
+        &self,
+        window: String,
+    ) -> BoxFuture<'_, Result<webcyclone_core::api::tool_windows::FormContent, ApiError>> {
+        Box::pin(async move { Err(unexpected(&window)) })
+    }
+
     fn event(&self, window: String, event: ToolWindowEvent) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
             let ToolWindowEvent::Activated(node) = event else {
@@ -368,6 +386,7 @@ fn unexpected(window: &str) -> ApiError {
         message: "the window has no such content".into(),
         expected: "a tree of the window Find or Problems".into(),
         fix: "make the manifest and the handler agree".into(),
+        source: None,
     }
 }
 
@@ -595,6 +614,8 @@ fn stable_hash(text: &str) -> u64 {
 
 #[cfg(test)]
 mod tests {
+    use webcyclone_core::api::texts::Label;
+
     use super::*;
     use webcyclone_core::api::text::Range;
 
@@ -617,7 +638,7 @@ mod tests {
         let [node] = &nodes[..] else {
             panic!("{nodes:?}");
         };
-        assert_eq!(node.label, "приветствовать(😀);");
+        assert_eq!(node.label, Label::from("приветствовать(😀);"));
         assert_eq!(
             node.matches,
             [Span { start: 0, end: 14 }],
@@ -645,8 +666,8 @@ mod tests {
             };
             found_files(&usages)[0].label.clone()
         };
-        assert_eq!(usages(1, 1), "1 usage of x in 1 file");
-        assert_eq!(usages(3, 2), "3 usages of x in 2 files");
+        assert_eq!(usages(1, 1), Label::from("1 usage of x in 1 file"));
+        assert_eq!(usages(3, 2), Label::from("3 usages of x in 2 files"));
         let problem = |severity| Diagnostic {
             range: Range::new(Position::new(0, 0), Position::new(0, 1)),
             severity,
@@ -664,9 +685,12 @@ mod tests {
                 problem(Severity::Warning),
             ],
         )]);
-        assert_eq!(problem_files(&problems)[0].label, "1 error, 2 warnings");
+        assert_eq!(
+            problem_files(&problems)[0].label,
+            Label::from("1 error, 2 warnings")
+        );
         let notes = BTreeMap::from([("a.ts".to_owned(), vec![problem(Severity::Information)])]);
-        assert_eq!(problem_files(&notes)[0].label, "1 note");
+        assert_eq!(problem_files(&notes)[0].label, Label::from("1 note"));
     }
 
     #[test]

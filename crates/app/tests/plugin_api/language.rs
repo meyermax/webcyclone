@@ -82,12 +82,16 @@ pub fn plugin(host: Host) -> Plugin {
             id: "mini".into(),
             name_key: "plugin.name".into(),
             version: env!("CARGO_PKG_VERSION").into(),
-            api_version: "0.3.0".into(),
+            api_version: "0.4.0".into(),
             contributions: contributions(),
             strings: vec![StringResource {
                 locale: "en".into(),
                 toml: include_str!("language.en.toml").into(),
             }],
+            implementation: None,
+            main: None,
+            activation: Vec::new(),
+            permissions: None,
         },
         handlers: Handlers {
             command_handler: Some(mini.clone()),
@@ -106,6 +110,7 @@ fn contributions() -> Vec<Contribution> {
     vec![
         DocumentListener {
             languages: vec!["typescript".into()],
+            selections: false,
         }
         .into(),
         ProjectListener { file_changes: true }.into(),
@@ -132,6 +137,7 @@ fn contributions() -> Vec<Contribution> {
             id: STATUS.into(),
             side: Side::Right,
             order: 15,
+            initial: None,
         }
         .into(),
         Notification {
@@ -171,7 +177,7 @@ fn contributions() -> Vec<Contribution> {
         ToolWindow {
             id: USAGES.into(),
             title_key: "usages".into(),
-            location: tool_windows::Location::Bottom,
+            location: tool_windows::Dock::Bottom,
             icon: Some(Icon::Action(ActionIcon::Find)),
             toggle_command: TOGGLE_USAGES.into(),
             content: ContentKind::Tree,
@@ -276,7 +282,7 @@ impl DocumentHandler for Mini {
                 }
                 DocumentEvent::Changed(change) => self.changed(change),
                 DocumentEvent::IndentationChanged(document) => self.indented(&document),
-                DocumentEvent::Saved(_) => Ok(()),
+                DocumentEvent::Saved(_) | DocumentEvent::SelectionChanged(_) => Ok(()),
                 DocumentEvent::Closed(path) => self.closed(&path),
                 DocumentEvent::Lost => self.send_everything(),
             }
@@ -1054,6 +1060,23 @@ impl ToolWindowHandler for Mini {
     fn text(&self, window: String) -> BoxFuture<'_, Result<String, ApiError>> {
         Box::pin(async move { Err(unexpected(&window)) })
     }
+
+    fn table_rows(
+        &self,
+        window: String,
+        _sort: Option<webcyclone_core::api::tool_windows::TableSort>,
+        _first: u32,
+        _count: u32,
+    ) -> BoxFuture<'_, Result<webcyclone_core::api::tool_windows::TablePage, ApiError>> {
+        Box::pin(async move { Err(unexpected(&window)) })
+    }
+
+    fn form(
+        &self,
+        window: String,
+    ) -> BoxFuture<'_, Result<webcyclone_core::api::tool_windows::FormContent, ApiError>> {
+        Box::pin(async move { Err(unexpected(&window)) })
+    }
 }
 
 /// The usage that the window shows first: the first one of the first file.
@@ -1174,6 +1197,7 @@ fn stale(path: &str) -> ApiError {
         message: "the text is another one by now".into(),
         expected: "the version the question is about".into(),
         fix: "ask again".into(),
+        source: None,
     }
 }
 
@@ -1184,6 +1208,7 @@ fn no_server() -> ApiError {
         message: "the server is not running".into(),
         expected: "a server that runs".into(),
         fix: "install the server".into(),
+        source: None,
     }
 }
 
@@ -1195,5 +1220,6 @@ fn unexpected(id: &str) -> ApiError {
         message: "the plugin has nothing for this call".into(),
         expected: "a call for a contribution of the manifest".into(),
         fix: "make the manifest and the handlers agree".into(),
+        source: None,
     }
 }

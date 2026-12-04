@@ -18,8 +18,8 @@ fn registry() -> Registry {
         locale: "en".into(),
         toml: "title = \"TypeScript %{version}\"".into(),
     }];
-    // PL-9: open to third-party plugins.
-    registry.register(a, TrustLevel::ThirdParty).unwrap();
+    // PL-9: open to third-party plugins too (`registry::tests`, `ar5_…`).
+    registry.register(a, TrustLevel::BuiltIn).unwrap();
     registry
 }
 

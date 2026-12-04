@@ -1,7 +1,5 @@
 /// Extension point "downloads": files that the application gets from a pinned place (SEC-3). Built-in
-/// plugins only.
-///
-/// PL-14: the hosts a plugin may reach are in its manifest (stage 4).
+/// plugins only; the server of a third-party plugin is downloaded as its `language-server` says.
 interface downloads {
   use errors.{api-error};
 

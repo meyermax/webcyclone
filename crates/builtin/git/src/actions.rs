@@ -26,10 +26,10 @@ use webcyclone_plugin_api::{
     manifest::Contribution,
     notifications::{Notification, NotificationAction},
     pick_list_handler::PickListHandler,
-    pick_lists::{PickAnchor, PickItem, PickLabel, PickList},
+    pick_lists::{PickAnchor, PickItem, PickList},
     search::CommandTarget,
     status_bar::{Side, Status, StatusItem, StatusLevel},
-    texts::Message,
+    texts::{Label, Message},
     values::{Value, ValueKind},
 };
 
@@ -95,12 +95,14 @@ pub(crate) fn contributions() -> Vec<Contribution> {
             side: Side::Right,
             // At the edge, after the items of the document (10–30), as the reference has it.
             order: 5,
+            initial: None,
         }
         .into(),
         StatusItem {
             id: OPERATION_ITEM.into(),
             side: Side::Right,
             order: 40,
+            initial: None,
         }
         .into(),
         PickList {
@@ -365,11 +367,12 @@ fn unexpected(call: &str) -> ApiError {
         message: "the plugin has nothing for this call".into(),
         expected: "a call for a contribution of the manifest".into(),
         fix: "make the manifest and the handlers of the plugin agree".into(),
+        source: None,
     }
 }
 
-fn plain(key: &str) -> PickLabel {
-    PickLabel::Message(Message::new(key))
+fn plain(key: &str) -> Label {
+    Label::Message(Message::new(key))
 }
 
 fn target(command: &str, arguments: Vec<Argument>) -> CommandTarget {
@@ -590,6 +593,7 @@ impl Git {
                     message: failure.text,
                     expected: "a repository that git can read".into(),
                     fix: "check the repository with `git status` in a terminal".into(),
+                    source: None,
                 });
             }
         };
@@ -631,10 +635,10 @@ fn all_items(branches: &Branches, current: Option<&str>) -> Vec<PickItem> {
     for branch in local {
         let full = format!("{LOCAL}{}", branch.name);
         let label = match Some(branch.name.as_str()) == current {
-            true => PickLabel::Message(
-                Message::new("branches.current").with("branch", branch.name.clone()),
-            ),
-            false => PickLabel::Data(branch.name.clone()),
+            true => {
+                Label::Message(Message::new("branches.current").with("branch", branch.name.clone()))
+            }
+            false => Label::Data(branch.name.clone()),
         };
         items.push(PickItem {
             label,
@@ -648,7 +652,7 @@ fn all_items(branches: &Branches, current: Option<&str>) -> Vec<PickItem> {
     for branch in &branches.remote {
         let full = format!("{REMOTE}{}", branch.name);
         items.push(PickItem {
-            label: PickLabel::Data(branch.name.clone()),
+            label: Label::Data(branch.name.clone()),
             detail: None,
             icon: Some(Icon::Action(ActionIcon::Branch)),
             group_key: Some("branches.remote".into()),
@@ -667,12 +671,12 @@ fn branch_actions(branch: &str, current: Option<&str>) -> Vec<PickItem> {
     let is_current = is_local && Some(name.as_str()) == current;
     let with = |key: &str| {
         let message = Message::new(key).with("branch", name.clone());
-        PickLabel::Message(match current {
+        Label::Message(match current {
             Some(current) => message.with("current", current),
             None => message.with("current", "HEAD"),
         })
     };
-    let item = |label: PickLabel, command: &str| PickItem {
+    let item = |label: Label, command: &str| PickItem {
         label,
         detail: None,
         icon: None,
@@ -810,7 +814,7 @@ mod tests {
             .iter()
             .map(|item| {
                 let label = match &item.label {
-                    PickLabel::Message(message) => {
+                    Label::Message(message) => {
                         let arguments: Vec<String> = message
                             .arguments
                             .iter()
@@ -818,7 +822,7 @@ mod tests {
                             .collect();
                         format!("{}({})", message.key, arguments.join(","))
                     }
-                    PickLabel::Data(data) => data.clone(),
+                    Label::Data(data) => data.clone(),
                 };
                 let detail = item
                     .detail

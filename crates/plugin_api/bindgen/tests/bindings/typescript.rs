@@ -2,7 +2,7 @@
 //!
 //! The mapping is the one of the engine (`engine.rs`) and of the probe of TypeScript
 //! (`docs/plans/stage-4/report-step-1-typescript.md`, 2.2): one module `webcyclone:plugin`; a service interface
-//! is a namespace in it, named in lower camel case; types are at its top level in upper camel case, fields and
+//! is an object in it, named in lower camel case; types are at its top level in upper camel case, fields and
 //! functions in lower camel case, cases of enums and tags of variants as in WIT; a record is an interface, an
 //! `option` field is optional; a variant is a union of `{ tag, val }`; `s64` is a number; `list<u8>` is a
 //! `Uint8Array`; `result<T, api-error>` returns `T` and throws `ApiError`; `async` gives a `Promise`. A handler
@@ -29,14 +29,17 @@ use crate::{
 /// (`pl1_sec1_the_sdk_declares_what_the_core_opens_to_third_party_plugins`) checks the list against the core. It
 /// changes with the contract; the WIT says the same in prose ("Built-in plugins only", "Open to third-party
 /// plugins").
-pub const THIRD_PARTY: [&str; 15] = [
-    // Handlers.
+pub const THIRD_PARTY: [&str; 30] = [
+    // Handlers. A language provider is open with the code actions only (`languages.wit`).
     "command-handler",
     "settings-handler",
     "tool-window-handler",
     "document-handler",
     "project-handler",
+    "language-handler.code-actions",
+    "language-handler.resolve-code-action",
     "search-handler",
+    "pick-list-handler",
     // The services of the points that are open.
     "commands",
     "settings",
@@ -44,10 +47,23 @@ pub const THIRD_PARTY: [&str; 15] = [
     "search",
     "status-bar",
     "notifications",
+    "diagnostics",
+    "processes",
+    "pick-lists",
+    "dialogs",
+    "decorations",
+    // The terminal is a built-in provider; a third-party plugin runs programs in it (`terminals.wit`).
+    "terminals.run",
+    "terminals.wait",
+    "terminals.stop",
     // Services of no point.
     "documents",
     "project",
     "system",
+    "storage",
+    "clipboard",
+    "secrets",
+    "leaving",
 ];
 
 /// Whether a function of an interface is open to third-party plugins.
@@ -351,9 +367,11 @@ impl Ts<'_> {
     fn write_namespace(&self, interface: InterfaceId, source: &mut String) {
         let world = self.world;
         write_jsdoc("  ", &world.interface(interface).docs, &[], source);
+        // An object, as the engine gives it: its methods may be named with reserved words (`secrets.delete`),
+        // which the functions of a namespace may not.
         writeln!(
             source,
-            "  export namespace {} {{",
+            "  export const {}: {{",
             lower_camel(world.name(interface))
         )
         .unwrap();
@@ -371,18 +389,19 @@ impl Ts<'_> {
             write_jsdoc("    ", &function.docs, tags, source);
             writeln!(
                 source,
-                "    function {}({}): {result};",
+                "    {}({}): {result};",
                 lower_camel(name),
                 self.params(function)
             )
             .unwrap();
         }
-        writeln!(source, "  }}\n").unwrap();
+        writeln!(source, "  }};\n").unwrap();
     }
 
     fn write_handler(&self, interface: InterfaceId, source: &mut String) {
         let world = self.world;
-        let functions = world.functions(interface);
+        let mut functions = world.functions(interface);
+        functions.retain(|(name, _, _)| is_open(world.name(interface), name));
         let optional = if functions.len() > 1 { "?" } else { "" };
         write_jsdoc("  ", &world.interface(interface).docs, &[], source);
         writeln!(

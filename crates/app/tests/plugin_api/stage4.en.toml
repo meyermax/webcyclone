@@ -1,0 +1,51 @@
+[todo]
+name = "TODO"
+
+[todo.commands]
+toggle = "TODO"
+toggle-filter = "TODO Filter"
+apply = "Apply Filter"
+copy = "Copy TODO"
+forget = "Forget Done TODO…"
+forget-done = "Forget Done TODO"
+sync = "Sync TODO"
+
+[todo.windows]
+list = "TODO"
+filter = "TODO Filter"
+
+[todo.columns]
+done = "Done"
+file = "File"
+line = "Line"
+text = "Text"
+
+[todo.forget]
+title = "Forget Done TODO"
+text = "%{count} done TODO will be forgotten. This cannot be undone."
+confirm = "Forget"
+
+[todo.status]
+idle = "TODO"
+
+[todo.leaving]
+sync = "The TODO are being synced"
+
+[todo.filter]
+pattern = "Pattern"
+pattern-hint = "A regular expression"
+limit = "At most"
+done = "Show done"
+severity = "Severity"
+warning = "Warning"
+error = "Error"
+apply = "Apply"
+
+[toml]
+name = "TOML"
+language = "TOML"
+server = "Taplo"
+
+[no-console]
+name = "No console.log"
+caret = "Ln %{line}, Col %{column}"

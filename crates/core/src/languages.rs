@@ -2,6 +2,8 @@
 
 use std::path::Path;
 
+use crate::api::languages::Language;
+
 /// All of them.
 pub const LANGUAGES: [&str; 11] = [
     "typescript",
@@ -17,12 +19,40 @@ pub const LANGUAGES: [&str; 11] = [
     PLAIN_TEXT,
 ];
 
-const PLAIN_TEXT: &str = "plaintext";
+/// Everything else.
+pub(crate) const PLAIN_TEXT: &str = "plaintext";
 
 /// Files whose extension is `json` and whose text has comments.
 const JSON_WITH_COMMENTS: [&str; 2] = ["tsconfig", "jsconfig"];
 
-/// The language a file is written in, by its name.
+/// The language of a file by its name among the ones of plugins (`languages.language`): its whole name first,
+/// then its extension. A plugin cannot take what a built-in language has (`languages.taken`).
+pub(crate) fn language_of_plugins<'a>(
+    path: &str,
+    languages: impl IntoIterator<Item = &'a Language> + Clone,
+) -> Option<&'a str> {
+    let path = Path::new(path);
+    let name = path.file_name()?.to_str()?;
+    let by_name = languages
+        .clone()
+        .into_iter()
+        .find(|language| language.file_names.iter().any(|own| own == name));
+    let extension = path.extension().and_then(std::ffi::OsStr::to_str);
+    let extension = extension.map(str::to_ascii_lowercase);
+    let by_extension = || {
+        let extension = extension.as_deref()?;
+        let mut languages = languages.into_iter();
+        languages.find(|language| language.extensions.iter().any(|own| own == extension))
+    };
+    by_name
+        .or_else(by_extension)
+        .map(|language| language.id.as_str())
+}
+
+/// The language a file is written in, by its name, among the built-in ones: [`Registry::language_of`] knows
+/// the ones of plugins too.
+///
+/// [`Registry::language_of`]: crate::Registry::language_of
 pub fn language_of(path: &str) -> &'static str {
     let path = Path::new(path);
     let lower = |part: Option<&std::ffi::OsStr>| {

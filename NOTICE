@@ -8,6 +8,15 @@ THIRD_PARTY_LICENSES.md. The third-party materials below are included in the
 product in addition to them.
 
 -------------------------------------------------------------------------------
+The converter of TypeScript of third-party plugins
+
+The WebAssembly module crates/plugin_typescript/module/typescript.wasm is compiled
+into the product. It is built from the crates listed, with their licenses, in
+crates/plugin_typescript/module/THIRD_PARTY_LICENSES.md, and from the standard
+library of Rust for the target wasm32-wasip1 with wasi-libc, under the licenses
+they are distributed with by the Rust project.
+
+-------------------------------------------------------------------------------
 Lucide icons (https://lucide.dev), version 1.43.0
 
 The icons are compiled into the product by the crate gpui-kit-assets 0.11.0

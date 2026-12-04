@@ -9,7 +9,7 @@ use webcyclone_builtin_terminal::{
     session::GridSize,
     views::{STATUS_ID, TerminalWindow},
 };
-use webcyclone_core::api::tool_windows::Location;
+use webcyclone_core::api::tool_windows::Dock;
 use webcyclone_ui::PlaceState;
 
 use crate::{
@@ -24,7 +24,7 @@ impl Running {
         self.update(|window, cx| {
             main_window.update(cx, |main_window, cx| {
                 let place = PlaceState {
-                    location: Location::Bottom,
+                    location: Dock::Bottom,
                     is_open: true,
                     size: height,
                     front: Some("terminal.window".into()),
@@ -306,7 +306,7 @@ fn restore_the_terminal(running: &Running) {
     running.update(|window, cx| {
         main_window.update(cx, |main_window, cx| {
             let place = PlaceState {
-                location: Location::Bottom,
+                location: Dock::Bottom,
                 is_open: true,
                 size: 300.,
                 front: Some("terminal.window".into()),

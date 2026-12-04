@@ -51,7 +51,13 @@ fn pl1_sec1_a_plugin_of_the_host_is_a_third_party_plugin_of_the_registry() {
         block_on(text).expect("answered"),
         "Hello, Ada! acme.hello.window documents.not-found"
     );
-    assert_eq!(log(&running), ["Info: loaded 0.3.0", "Info: greeted Ada 0"]);
+    assert_eq!(
+        log(&running),
+        [
+            format!("Info: loaded {}", api::VERSION),
+            "Info: greeted Ada 0".to_owned()
+        ]
+    );
     let stats = test.registry.stats(id.as_str()).expect("counted");
     assert_eq!((stats.calls, stats.errors), (2, 0), "{stats:?}");
 }

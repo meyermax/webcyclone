@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use webcyclone_plugin_api::{
     diagnostics::Severity,
     icons::{ActionIcon, Icon},
+    texts::Message,
     tool_windows::TreeNode,
 };
 
@@ -65,7 +66,7 @@ pub fn top(snapshot: &Snapshot, running: &BTreeSet<String>) -> Vec<TreeNode> {
     if snapshot.packages.is_empty() {
         let empty = TreeNode {
             detail: Some(texts::text("tree.empty-detail")),
-            ..TreeNode::new(EMPTY, texts::text("tree.empty"))
+            ..TreeNode::new(EMPTY, Message::new("tree.empty"))
         };
         return vec![empty];
     }
@@ -110,7 +111,7 @@ pub fn top(snapshot: &Snapshot, running: &BTreeSet<String>) -> Vec<TreeNode> {
         nodes.push(TreeNode {
             detail: Some(texts::text("tree.more-detail")),
             icon: Some(Icon::Severity(Severity::Information)),
-            ..TreeNode::new(MORE, texts::message("tree.more", &[("limit", &limit)]))
+            ..TreeNode::new(MORE, Message::new("tree.more").with("limit", limit))
         });
     }
     nodes

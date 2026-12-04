@@ -9,6 +9,7 @@ use crate::{
     api::{
         Plugin,
         errors::ApiError,
+        languages::Language,
         manifest::{Contribution, Manifest},
         texts::Message,
     },
@@ -29,7 +30,7 @@ mod tables;
 mod tests;
 
 pub(crate) use plugin::PluginRecord;
-pub use plugin::{PluginInfo, PluginStats};
+pub use plugin::{PluginCode, PluginInfo, PluginStats};
 pub use subscription::{Change, Changes};
 pub use tables::{Contributed, Entry};
 
@@ -98,16 +99,23 @@ impl Registry {
         let Plugin { manifest, handlers } = plugin;
         // Before anything that can fail: from here on they are dropped with care.
         let handlers = OwnedHandlers::new(handlers, self.runtime.clone());
+        let mut info = PluginInfo::new(
+            &manifest.id,
+            &manifest.name_key,
+            &manifest.version,
+            &manifest.api_version,
+            trust,
+        )?;
+        check::third_party_id(&info)?;
+        (info.code, info.permissions) = check::code(&manifest, trust)?;
         let Manifest {
             id,
-            name_key,
-            version,
-            api_version,
             contributions,
             strings,
+            ..
         } = manifest;
         let record = Arc::new(PluginRecord::new(
-            PluginInfo::new(&id, &name_key, &version, &api_version, trust)?,
+            info,
             Strings::parse(&strings, &id)?,
             handlers,
         ));
@@ -124,6 +132,11 @@ impl Registry {
         }
         check::namespace(state.plugins.keys(), &plugin)?;
         check::plugin(&record)?;
+        check::activation_languages(&state.tables, &record, &contributions)?;
+        // What a plugin of its trust level may not have at all is said first (AR-5).
+        for contribution in &contributions {
+            check::trust(&record, contribution, self.required_trust)?;
+        }
         let mut keys = BTreeSet::new();
         for contribution in &contributions {
             self.check(&state, &record, contribution, &contributions)?;
@@ -283,6 +296,19 @@ impl Registry {
         check::text(&record, place, &message.key)
     }
 
+    /// The language of a file by its name (`documents.language-of`): a built-in one, else one that a plugin
+    /// contributes, else `plaintext`.
+    pub fn language_of(&self, path: &str) -> String {
+        let built_in = crate::language_of(path);
+        if built_in != crate::languages::PLAIN_TEXT {
+            return built_in.to_owned();
+        }
+        let languages = self.all::<Language>();
+        let of_plugins = languages.iter().map(|entry| &entry.value);
+        let found = crate::languages::language_of_plugins(path, of_plugins);
+        found.unwrap_or(built_in).to_owned()
+    }
+
     /// The changes from now on.
     pub fn subscribe(&self) -> Changes {
         lock(&self.state).subscribers.add()
@@ -328,6 +354,8 @@ impl Registry {
         check::trust(record, contribution, self.required_trust)?;
         check::content(record, contribution)?;
         check::named_commands(&state.tables, record, contribution, listed)?;
+        check::known_languages(&state.tables, record, contribution, listed)?;
+        check::language_taken(&state.tables, record, contribution, listed)?;
         check::unique(&state.tables, record, contribution)?;
         check::only_one(&state.tables, record, contribution, listed)
     }

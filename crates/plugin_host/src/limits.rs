@@ -64,7 +64,9 @@ pub(crate) fn limit_of(limits: &Limits, handler: &str) -> Option<Option<Duration
         "settings-handler.changed" => Some(limits.event),
         "tool-window-handler.tree-children"
         | "tool-window-handler.list-items"
-        | "tool-window-handler.text" => Some(limits.command),
+        | "tool-window-handler.text"
+        | "tool-window-handler.table-rows"
+        | "tool-window-handler.form" => Some(limits.command),
         "tool-window-handler.event" => Some(limits.event),
         "document-handler.event" | "project-handler.event" | "vcs-handler.event" => {
             Some(limits.event)

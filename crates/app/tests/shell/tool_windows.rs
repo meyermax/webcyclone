@@ -9,7 +9,7 @@ use gpui_kit::{
 };
 use webcyclone_core::{
     TrustLevel,
-    api::tool_windows::{ContentKind, Location, ToolWindow},
+    api::tool_windows::{ContentKind, Dock, ToolWindow},
 };
 use webcyclone_editor::EDITOR_TAB_ID;
 use webcyclone_ui::{
@@ -127,7 +127,7 @@ fn ui2_a_panel_that_is_replaced_is_a_new_one(cx: &mut TestAppContext) {
 
     shell.registry.withdraw_all("sample").unwrap();
     sample::contribute_toggle(&shell.registry);
-    let there = tool_window(TREE, Location::Right, ContentKind::List);
+    let there = tool_window(TREE, Dock::Right, ContentKind::List);
     shell.registry.contribute("sample", there).unwrap();
     shell.settle(cx);
     let panel = shell.panel(TREE, cx).expect("it is shown");
@@ -138,7 +138,7 @@ fn ui2_a_panel_that_is_replaced_is_a_new_one(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn ui2_a_new_panel_does_not_cover_the_one_in_front(cx: &mut TestAppContext) {
     let shell = harness::open(vec![tree().into()], |_| {}, cx);
-    let list = tool_window(LIST, Location::Left, ContentKind::List);
+    let list = tool_window(LIST, Dock::Left, ContentKind::List);
     shell.registry.contribute("sample", list).unwrap();
     shell.settle(cx);
     assert!(shell.panel(TREE, cx).is_some());
@@ -341,7 +341,7 @@ fn ui3_a_click_on_a_tab_brings_it_to_the_front(cx: &mut TestAppContext) {
 /// is not in front brings it there, also when the place is hidden.
 #[gpui_kit::test]
 fn ui2_a_click_on_a_tab_of_the_hidden_bottom_shows_it(cx: &mut TestAppContext) {
-    let second = tool_window("sample.second", Location::Bottom, ContentKind::Text);
+    let second = tool_window("sample.second", Dock::Bottom, ContentKind::Text);
     let second = ToolWindow {
         title_key: "tool_windows.text".into(),
         ..toggled(second)
@@ -399,7 +399,7 @@ fn ui3_the_tab_in_front_is_scrolled_into_view(cx: &mut TestAppContext) {
 fn ui2_panels_are_not_dragged(cx: &mut TestAppContext) {
     let shell = open_with_file("drag", cx);
     // The only panel of a dock is never dragged, so there are two.
-    let second = tool_window("sample.second", Location::Left, ContentKind::Text);
+    let second = tool_window("sample.second", Dock::Left, ContentKind::Text);
     let second = ToolWindow {
         title_key: "tool_windows.text".into(),
         ..second

@@ -56,7 +56,7 @@ interface engine-host {
 
 /// What the engine does for the host.
 interface engine {
-  use webcyclone:plugin/errors@0.3.0.{api-error};
+  use webcyclone:plugin/errors@0.4.0.{api-error};
 
   /// A file of the plugin, JavaScript.
   record source-file {
@@ -96,7 +96,7 @@ interface engine {
 
 /// The engine module: the contract as it is, `engine-host` and `engine`.
 world plugin-engine {
-  include webcyclone:plugin/plugin@0.3.0;
+  include webcyclone:plugin/plugin@0.4.0;
 
   import engine-host;
   export engine;

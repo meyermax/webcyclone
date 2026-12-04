@@ -24,12 +24,13 @@ fn speaking() -> Plugin {
             id: "speaking".into(),
             name_key: "name".into(),
             version: "0.1.0".into(),
-            api_version: "0.3.0".into(),
+            api_version: "0.4.0".into(),
             contributions: vec![
                 StatusItem {
                     id: "speaking.status".into(),
                     side: Side::Right,
                     order: 15,
+                    initial: None,
                 }
                 .into(),
                 Notification {
@@ -44,6 +45,10 @@ fn speaking() -> Plugin {
                 locale: "en".into(),
                 toml: "name = \"Speaking\"\nstatus = \"Ready\"\nnotice = \"Something\"\n".into(),
             }],
+            implementation: None,
+            main: None,
+            activation: Vec::new(),
+            permissions: None,
         },
         handlers: Handlers::default(),
     }
@@ -56,7 +61,7 @@ fn rel1_the_tasks_of_an_application_that_is_gone_end_quietly(cx: &mut TestAppCon
     running.open_file(FILE);
     let app = &running.app;
     app.registry
-        .register(speaking(), TrustLevel::ThirdParty)
+        .register(speaking(), TrustLevel::BuiltIn)
         .unwrap();
     running.settle();
     let keymap = app.keymap.clone();

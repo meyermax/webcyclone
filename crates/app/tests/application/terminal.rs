@@ -319,6 +319,10 @@ fn npm(registry: &Registry, host: &Host) -> Vec<ApiError> {
                 locale: "en".into(),
                 toml: "title = \"Runner\"".into(),
             }],
+            implementation: None,
+            main: None,
+            activation: Vec::new(),
+            permissions: None,
         },
         handlers: Handlers {
             command_handler: Some(Arc::new(Npm(host.clone()))),

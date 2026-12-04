@@ -194,6 +194,10 @@ pub fn plugin(registry: Registry, settings: SettingsStore) -> (Plugin, MainThrea
             locale: "en".into(),
             toml: include_str!("../locales/en.toml").into(),
         }],
+        implementation: None,
+        main: None,
+        activation: Vec::new(),
+        permissions: None,
     };
     let handlers = Handlers {
         command_handler: Some(handler),
@@ -290,5 +294,6 @@ fn error(code: &str, place: String, message: String, expected: &str, fix: &str) 
         message,
         expected: expected.into(),
         fix: fix.into(),
+        source: None,
     }
 }

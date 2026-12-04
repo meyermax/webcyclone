@@ -13,9 +13,9 @@ use gpui_kit::{AnyWindowHandle, App, AppContext as _, Entity, QuitMode, Result, 
 use rust_i18n::t;
 use webcyclone_core::{
     Calls, CoreServices, Curl, ErrorCode, Fetch, KeymapStore, LocalProject, NetworkDownloads,
-    Paths, ProjectPaths, ProjectTrust, ProjectWatcher, Registry, Runtime, SettingsFiles,
-    SettingsSeverity, SettingsStore, SystemProcesses, SystemService, TerminalService, TrustLevel,
-    TrustedProjects, VcsWatcher, WATCH_INTERVAL, WatchingVcs,
+    NotConnected, Paths, ProjectPaths, ProjectTrust, ProjectWatcher, Registry, Runtime,
+    SettingsFiles, SettingsSeverity, SettingsStore, SystemProcesses, SystemService,
+    TerminalService, TrustLevel, TrustedProjects, VcsWatcher, WATCH_INTERVAL, WatchingVcs,
     api::{Host, downloads::Downloads, errors::ApiError, terminals::Terminals},
     current_platform,
     documents::DocumentService,
@@ -472,6 +472,13 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
             trust.clone(),
             &*runtime,
         )),
+        // The services of stage 4 (docs/decisions/0070): the store and the clipboard, the secrets and the
+        // mark come with step 6, the decorations with step 8; each replaces one line.
+        storage: Arc::new(NotConnected),
+        clipboard: Arc::new(NotConnected),
+        secrets: Arc::new(NotConnected),
+        leaving: Arc::new(NotConnected),
+        decorations: Arc::new(NotConnected),
     };
     // Search Everywhere and Find in Files ask the sources and show the texts (docs/decisions/0028).
     let search = SearchServices {

@@ -35,6 +35,7 @@ use webcyclone_core::{
             SignatureHelp, SignatureReason, Target,
         },
         text::{Position, Range, TextEdit},
+        texts::Label,
     },
     testing,
 };
@@ -350,7 +351,11 @@ impl Running {
             .detach();
         self.wait_until("the children", |_| slot.lock().unwrap().is_some());
         let nodes = slot.lock().unwrap().take().unwrap().unwrap();
-        nodes.into_iter().map(|node| node.label).collect()
+        let data = nodes.into_iter().map(|node| match node.label {
+            Label::Data(label) => label,
+            Label::Message(message) => message.key,
+        });
+        data.collect()
     }
 
     /// A double tap of a modifier, `shift shift` (docs/decisions/0026): pressed and released twice.
@@ -775,6 +780,7 @@ impl LanguageHandler for FakeHandler {
                     message: reason,
                     expected: "a document that formats".into(),
                     fix: "correct it".into(),
+                    source: None,
                 }),
                 None => Ok(None),
             };

@@ -1,14 +1,17 @@
 //! What a call of a plugin ends with when it fails: an `api-error` the host can show, with the place in the
 //! source of the plugin when JavaScript threw.
 
-use std::cell::RefCell;
+use std::{cell::RefCell, collections::BTreeMap};
 
 use rquickjs::{CaughtError, Constructor, Ctx, Error, Exception, Function, Object, Persistent, Value};
 
 use crate::{
     bindings::webcyclone::{
         engine::engine_host::{self, JsException},
-        plugin::errors::ApiError,
+        plugin::{
+            errors::{ApiError, SourcePlace},
+            text::Position,
+        },
     },
     convert::Wrong,
 };
@@ -24,12 +27,20 @@ const API_ERROR_CLASS: &str = r#"
     this.place = String(fields.place ?? "");
     this.expected = String(fields.expected ?? "");
     this.fix = String(fields.fix ?? "");
+    if (fields.source !== undefined) this.source = fields.source;
   }
 })
 "#;
 
 thread_local! {
     static CLASS: RefCell<Option<Persistent<Constructor<'static>>>> = const { RefCell::new(None) };
+    /// The JavaScript of the plugin by path, for the places of exceptions; empty for bytecode.
+    static SOURCES: RefCell<BTreeMap<String, String>> = const { RefCell::new(BTreeMap::new()) };
+}
+
+/// The texts the places of exceptions are found in.
+pub fn keep_sources(sources: BTreeMap<String, String>) {
+    SOURCES.set(sources);
 }
 
 /// Called once per runtime of a plugin, before its code runs.
@@ -41,6 +52,25 @@ pub fn install(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
 
 pub fn uninstall() {
     CLASS.with_borrow_mut(|cell| *cell = None);
+    SOURCES.with_borrow_mut(BTreeMap::clear);
+}
+
+/// The place of QuickJS — a line from 1, a column from 1 in bytes of UTF-8 of the line — as a place of the
+/// contract: from zero, the column in UTF-16 units of the text of the module. `None` without the text (bytecode).
+pub fn source_place(file: &str, line: u32, column: u32) -> Option<SourcePlace> {
+    if file.is_empty() || line == 0 {
+        return None;
+    }
+    SOURCES.with_borrow(|sources| {
+        let text = sources.get(file)?;
+        let row = text.split('\n').nth(line as usize - 1)?;
+        let mut bytes = (column.saturating_sub(1) as usize).min(row.len());
+        while !row.is_char_boundary(bytes) {
+            bytes -= 1;
+        }
+        let character = row[..bytes].encode_utf16().count() as u32;
+        Some(SourcePlace { path: file.to_owned(), position: Position { line: line - 1, character } })
+    })
 }
 
 pub fn class<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<Constructor<'js>> {
@@ -57,6 +87,9 @@ pub fn api_error_object<'js>(ctx: &Ctx<'js>, error: ApiError) -> rquickjs::Resul
     fields.set("message", error.message)?;
     fields.set("expected", error.expected)?;
     fields.set("fix", error.fix)?;
+    if let Some(source) = error.source {
+        fields.set("source", rquickjs::IntoJs::into_js(source, ctx)?)?;
+    }
     class(ctx)?.construct((fields,))
 }
 
@@ -67,7 +100,35 @@ pub fn error(code: &str, place: &str, message: impl Into<String>, expected: &str
         message: message.into(),
         expected: expected.to_owned(),
         fix: fix.to_owned(),
+        source: None,
     }
+}
+
+/// An `import` of the plugin that the loader refused, at the place of its specifier in the importing module.
+pub fn refused_import(place: &str, refused: crate::plugin::Refused) -> ApiError {
+    let crate::plugin::Refused { code, base, name, message } = refused;
+    let fix = match code {
+        "plugin.npm-import" => "copy the code you need into the folder of the plugin and import it with `./`",
+        "plugin.outside" => "keep every file of the plugin in its folder",
+        _ => "check the path: it is relative to the module that imports",
+    };
+    let mut error = error(
+        code,
+        &format!("{place}, {base}"),
+        format!("`{name}`: {message}"),
+        "an `import` of a file of the plugin or of `webcyclone:plugin`",
+        fix,
+    );
+    error.source = SOURCES.with_borrow(|sources| {
+        let text = sources.get(&base)?;
+        let found = [format!("\"{name}\""), format!("'{name}'")].iter().find_map(|quoted| text.find(quoted.as_str()))?;
+        let before = &text[..found];
+        let line = before.matches('\n').count() as u32;
+        let start = before.rfind('\n').map_or(0, |newline| newline + 1);
+        let character = before[start..].encode_utf16().count() as u32;
+        Some(SourcePlace { path: base.clone(), position: Position { line, character } })
+    });
+    error
 }
 
 /// The engine itself failed: nothing is loaded, a value of QuickJS could not be made.
@@ -179,13 +240,14 @@ fn report(call: u64, place: &str, exception: JsException) -> ApiError {
         true => place.to_owned(),
         false => format!("{place}, {}:{}:{}", exception.file, exception.line, exception.column),
     };
-    let error = error(
+    let mut error = error(
         "plugin.exception",
         &at,
         exception.message.clone(),
         "a handler that returns or throws an ApiError",
         "correct the plugin at the place; the stack is in the log of the plugin",
     );
+    error.source = source_place(&exception.file, exception.line, exception.column);
     engine_host::exception(call, &exception);
     error
 }
@@ -196,12 +258,16 @@ pub fn api_error_of(value: &Value<'_>) -> Option<ApiError> {
     let text = |name: &str| object.get::<_, Option<String>>(name).ok().flatten();
     let code = text("code")?;
     let message = text("message")?;
+    let source: Option<Value> = object.get("source").ok();
+    let source = source.filter(|source| !source.is_undefined() && !source.is_null());
+    let source = source.and_then(|source| crate::generated::from_js::errors_source_place(value.ctx(), source).ok());
     Some(ApiError {
         code,
         place: text("place").unwrap_or_default(),
         message,
         expected: text("expected").unwrap_or_default(),
         fix: text("fix").unwrap_or_default(),
+        source,
     })
 }
 

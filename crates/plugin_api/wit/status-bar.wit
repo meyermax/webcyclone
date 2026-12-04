@@ -4,13 +4,16 @@ interface status-bar {
   use icons.{icon};
   use texts.{message};
 
-  /// Nothing is shown until the plugin calls `update`.
   record status-item {
     id: string,
     side: side,
     /// Of the items of one side the ones with a smaller number are closer to the edge of the window; the
     /// ones of the core are tens: 10, 20 and so on.
     order: s32,
+    /// What the item shows until the plugin calls `update`, such as before a third-party plugin is woken:
+    /// data of the manifest, no code runs for it. Its command wakes the plugin. Absent: nothing is shown
+    /// until then. Added in 0.4.
+    initial: option<status>,
   }
 
   enum side {

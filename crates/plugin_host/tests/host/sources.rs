@@ -33,7 +33,13 @@ fn pl21_a_plugin_is_activated_from_bytecode_and_behaves_as_from_source() {
         text(&plugin, "w").expect("the text"),
         "Hello, Ada! w documents.not-found"
     );
-    assert_eq!(log(&plugin), ["Info: loaded 0.3.0", "Info: greeted Ada 0"]);
+    assert_eq!(
+        log(&plugin),
+        [
+            format!("Info: loaded {}", api::VERSION),
+            "Info: greeted Ada 0".to_owned()
+        ]
+    );
 }
 
 /// PL-21, PL-16: bytecode that is broken — a byte changed, cut short, not of the engine — is refused or ends in
@@ -84,19 +90,58 @@ fn pl21_forged_bytecode_with_the_unchecked_checksum_is_refused() {
     assert!(error.message.contains("checksum"), "{error:?}");
 }
 
-/// PL-1, SEC-1: a plugin imports only its own files, by relative paths that stay in its folder, and the module
-/// of the services.
+/// PL-1, SEC-1, AG-6: a plugin imports only its own files, by relative paths that stay in its folder, and the module
+/// of the services. A refused `import` is an error of the contract with the place of its specifier.
 #[test]
 fn pl1_sec1_imports_stay_inside_the_plugin() {
     let host = new_host();
-    for (name, expected) in [
-        ("outside", "it goes out of the folder of the plugin"),
-        ("bare", "packages are not supported"),
-        ("bare-path", "packages are not supported"),
+    for (name, code, message, line, character) in [
+        (
+            "outside",
+            "plugin.outside",
+            "it goes out of the folder of the plugin",
+            0,
+            23,
+        ),
+        (
+            "bare",
+            "plugin.npm-import",
+            "packages are not supported",
+            0,
+            21,
+        ),
+        (
+            "bare-path",
+            "plugin.npm-import",
+            "packages are not supported",
+            0,
+            22,
+        ),
+        (
+            "missing",
+            "plugin.missing-file",
+            "there is no such file in the plugin",
+            1,
+            24,
+        ),
     ] {
         let (_test, plugin) = plugin(&host, "acme.imports", name);
         let error = activate(&plugin).expect_err(name);
-        assert!(error.message.contains(expected), "{name}: {error:?}");
+        assert_eq!(error.code, code, "{name}: {error:?}");
+        assert!(error.message.contains(message), "{name}: {error:?}");
+        let source = error
+            .source
+            .clone()
+            .unwrap_or_else(|| panic!("{name}: the place: {error:?}"));
+        assert_eq!(
+            (
+                source.path.as_str(),
+                source.position.line,
+                source.position.character
+            ),
+            ("main.js", line, character),
+            "{name}"
+        );
         let again = command(&plugin, "run").expect_err("the plugin stays failed");
         assert_eq!(again, error, "{name}");
         assert_eq!(
@@ -125,7 +170,19 @@ fn pl16_an_exception_ends_the_call_with_its_place() {
             .starts_with("plugin acme.exception, commandHandler.run, lib/fail.js:3:"),
         "{error:?}"
     );
+    // The place of the contract: from zero, the column in UTF-16 units; QuickJS counts from one.
+    let source = error.source.clone().expect("the place in the source");
+    assert_eq!(
+        (source.path.as_str(), source.position.line),
+        ("lib/fail.js", 2),
+        "{source:?}"
+    );
     let exception = plugin.last_exception().expect("the exception");
+    assert_eq!(
+        source.position.character + 1,
+        exception.column,
+        "{exception:?}"
+    );
     assert_eq!(
         (exception.file.as_str(), exception.line),
         ("lib/fail.js", 3)

@@ -10,6 +10,7 @@ members = [
     "crates/plugin_api",
     "crates/plugin_api/bindgen",
     "crates/plugin_host",
+    "crates/plugin_typescript",
     "crates/ui",
     "crates/view_api",
 ]
@@ -39,6 +40,7 @@ webcyclone-core = { version = "0.1.0", path = "crates/core" }
 webcyclone-editor = { version = "0.1.0", path = "crates/editor" }
 webcyclone-plugin-api = { version = "0.1.0", path = "crates/plugin_api" }
 webcyclone-plugin-host = { version = "0.1.0", path = "crates/plugin_host" }
+webcyclone-plugin-typescript = { version = "0.1.0", path = "crates/plugin_typescript" }
 webcyclone-ui = { version = "0.1.0", path = "crates/ui" }
 webcyclone-view-api = { version = "0.1.0", path = "crates/view_api" }
 
@@ -128,6 +130,10 @@ unused_must_use = "deny"
 dbg_macro = "warn"
 todo = "warn"
 unimplemented = "warn"
+# The error of the plugin API says where in the files of a plugin it happened since 0.4 (`api-error.source`,
+# docs/decisions/0070): 152 bytes, above the 128 of the lint. Boxing it would change every signature of the
+# contract; an error is not on a hot path.
+result_large_err = "allow"
 
 # Heavy dependencies are optimized in debug builds too: the window is unusably slow otherwise.
 # Debug information is cut to keep `target/debug` small: our crates keep the file and the line of each frame of

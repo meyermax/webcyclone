@@ -28,7 +28,7 @@ const HANDLERS: [(&str, ExtensionPoint); 11] = [
 ];
 
 /// The services and the point they serve; `None`: a service of no point, which every plugin may call.
-const SERVICES: [(&str, Option<ExtensionPoint>); 21] = [
+const SERVICES: [(&str, Option<ExtensionPoint>); 26] = [
     ("commands", Some(ExtensionPoint::Commands)),
     ("settings", Some(ExtensionPoint::Settings)),
     ("toolWindows", Some(ExtensionPoint::ToolWindows)),
@@ -43,10 +43,16 @@ const SERVICES: [(&str, Option<ExtensionPoint>); 21] = [
     ("vcs", Some(ExtensionPoint::VcsProviders)),
     ("pickLists", Some(ExtensionPoint::PickLists)),
     ("dialogs", Some(ExtensionPoint::TextPrompts)),
-    ("terminals", Some(ExtensionPoint::TerminalProviders)),
+    ("decorations", Some(ExtensionPoint::DecorationSources)),
+    // The provider is built-in; `run`, `wait` and `stop` are open (`terminals.wit`).
+    ("terminals", None),
     ("documents", None),
     ("project", None),
     ("system", None),
+    ("storage", None),
+    ("clipboard", None),
+    ("secrets", None),
+    ("leaving", None),
     // Types only: no namespace whatever the trust.
     ("languages", Some(ExtensionPoint::LanguageProviders)),
     ("errors", None),
@@ -78,7 +84,7 @@ fn pl1_sec1_the_sdk_declares_what_the_core_opens_to_third_party_plugins() {
     for (service, point) in SERVICES {
         let open = !types_only.contains(&service)
             && point.is_none_or(|point| point.required_trust() == TrustLevel::ThirdParty);
-        if declared("export namespace", service) != open {
+        if declared("export const", &format!("{service}:")) != open {
             wrong.push(format!("namespace {service}: expected declared = {open}"));
         }
     }

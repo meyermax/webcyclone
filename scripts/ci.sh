@@ -105,6 +105,12 @@ tests() {
     fi
 }
 step "tests" tests
+# The WASM module of the converter of TypeScript is a file of the repository (docs/decisions/0072). The test
+# pl1_the_module_is_built_from_the_sources_of_the_repository of the step above compares its inputs everywhere;
+# where the target wasm32-wasip1 is installed the module is built again and compared byte for byte.
+if [ -d "$(rustc --print sysroot)/lib/rustlib/wasm32-wasip1" ]; then
+    step "the module of the converter of TypeScript (PL-1)" sh scripts/build-plugin-typescript.sh --check
+fi
 step "tests of the documentation" cargo test --workspace --doc --locked
 step "dependency policy (QA-3)" cargo deny --locked check
 step "advisories of the third-party copies (QA-3)" no_advisories

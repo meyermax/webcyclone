@@ -13,7 +13,8 @@ use webcyclone_core::{
         icons::Icon,
         keymap::{KeyBinding, Platform},
         project::{ChangeKind, DirectoryEntry, EntryKind, FileChange, Project, ProjectEvent},
-        tool_windows::{ContentKind, Location, ToolWindow, ToolWindowEvent, TreeNode},
+        texts::Label,
+        tool_windows::{ContentKind, Dock, ToolWindow, ToolWindowEvent, TreeNode},
     },
 };
 
@@ -53,7 +54,7 @@ fn ar5_the_project_is_a_tree_on_the_left(cx: &mut TestAppContext) {
 
     let window = registry.find::<ToolWindow>(WINDOW).unwrap();
     assert_eq!(window.plugin.as_str(), "project-tree");
-    assert_eq!(window.value.location, Location::Left);
+    assert_eq!(window.value.location, Dock::Left);
     assert_eq!(window.value.content, ContentKind::Tree);
     let title = registry.text("project-tree", &window.value.title_key, "en");
     assert_eq!(title, "Project");
@@ -150,12 +151,12 @@ fn ar3_the_tree_is_directories_and_then_files_by_name_in_any_case(cx: &mut TestA
     ];
     assert_eq!(ids(&top), expected);
     for (index, node) in top.iter().enumerate() {
-        assert_eq!(node.label, node.id);
+        assert_eq!(node.label, Label::Data(node.id.clone()));
         assert_eq!(node.expandable, index < 3, "{}", node.id);
         // UI-5: the core draws the picture of the type of the file.
         let icon = match index < 3 {
             true => Icon::Directory,
-            false => Icon::File(node.label.clone()),
+            false => Icon::File(node.id.clone()),
         };
         assert_eq!(node.icon, Some(icon), "{}", node.id);
     }
@@ -163,8 +164,8 @@ fn ar3_the_tree_is_directories_and_then_files_by_name_in_any_case(cx: &mut TestA
     // The id is the path in the project, the label is the name.
     let nested = children(&app, Some("src"), cx).unwrap();
     assert_eq!(ids(&nested), ["src/lib", "src/a.ts", "src/z.ts"]);
-    let labels: Vec<_> = nested.iter().map(|node| node.label.as_str()).collect();
-    assert_eq!(labels, ["lib", "a.ts", "z.ts"]);
+    let labels: Vec<_> = nested.iter().map(|node| node.label.clone()).collect();
+    assert_eq!(labels, ["lib", "a.ts", "z.ts"].map(Label::from));
     let deep = children(&app, Some("src/lib/deep"), cx).unwrap();
     assert_eq!(ids(&deep), ["src/lib/deep/x.ts"]);
     assert_eq!(children(&app, Some("Docs"), cx), Ok(Vec::new()));

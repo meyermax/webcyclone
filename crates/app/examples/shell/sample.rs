@@ -13,7 +13,7 @@ use webcyclone_plugin_api::{
     manifest::{Manifest, StringResource},
     themes::{Appearance, Color, ColorRole, Theme, ThemeColor},
     tool_window_handler::ToolWindowHandler,
-    tool_windows::{ContentKind, ListItem, Location, ToolWindow, ToolWindowEvent, TreeNode},
+    tool_windows::{ContentKind, Dock, ListItem, ToolWindow, ToolWindowEvent, TreeNode},
 };
 
 pub const FILES: &str = "sample.files";
@@ -82,23 +82,11 @@ pub fn plugin(sample: Arc<Sample>) -> Plugin {
             id: "sample".into(),
             name_key: "plugin.name".into(),
             version: "0.1.0".into(),
-            api_version: "0.3.0".into(),
+            api_version: "0.4.0".into(),
             contributions: vec![
-                window(
-                    FILES,
-                    "tool_windows.files",
-                    Location::Left,
-                    ContentKind::Tree,
-                )
-                .into(),
-                window(
-                    TASKS,
-                    "tool_windows.tasks",
-                    Location::Right,
-                    ContentKind::List,
-                )
-                .into(),
-                window(LOG, "tool_windows.log", Location::Bottom, ContentKind::Text).into(),
+                window(FILES, "tool_windows.files", Dock::Left, ContentKind::Tree).into(),
+                window(TASKS, "tool_windows.tasks", Dock::Right, ContentKind::List).into(),
+                window(LOG, "tool_windows.log", Dock::Bottom, ContentKind::Text).into(),
                 dusk.into(),
                 Command {
                     id: TOGGLE.into(),
@@ -112,6 +100,10 @@ pub fn plugin(sample: Arc<Sample>) -> Plugin {
                 locale: "en".into(),
                 toml: include_str!("en.toml").into(),
             }],
+            implementation: None,
+            main: None,
+            activation: Vec::new(),
+            permissions: None,
         },
         handlers: Handlers {
             command_handler: Some(Arc::new(Nothing)),
@@ -185,6 +177,39 @@ impl ToolWindowHandler for Sample {
     fn text(&self, _window: String) -> BoxFuture<'_, Result<String, ApiError>> {
         let lines = (1..=200).map(|line| format!("[{line:03}] compiled module {line} of 200\n"));
         Box::pin(std::future::ready(Ok(lines.collect())))
+    }
+
+    fn table_rows(
+        &self,
+        window: String,
+        _sort: Option<webcyclone_core::api::tool_windows::TableSort>,
+        _first: u32,
+        _count: u32,
+    ) -> BoxFuture<'_, Result<webcyclone_core::api::tool_windows::TablePage, ApiError>> {
+        Box::pin(async move {
+            Err(ApiError::new(
+                "tool-windows.wrong-content",
+                format!("tool window {window}"),
+                "the window is not a table or a form",
+                "a request of its kind of content",
+                "ask for what the window has",
+            ))
+        })
+    }
+
+    fn form(
+        &self,
+        window: String,
+    ) -> BoxFuture<'_, Result<webcyclone_core::api::tool_windows::FormContent, ApiError>> {
+        Box::pin(async move {
+            Err(ApiError::new(
+                "tool-windows.wrong-content",
+                format!("tool window {window}"),
+                "the window is not a table or a form",
+                "a request of its kind of content",
+                "ask for what the window has",
+            ))
+        })
     }
 
     fn event(

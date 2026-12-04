@@ -1,5 +1,8 @@
 use super::*;
-use webcyclone_core::api::icons::{ActionIcon, Icon};
+use webcyclone_core::api::{
+    icons::{ActionIcon, Icon},
+    texts::Message,
+};
 
 /// A level from the ids of its elements; the ones that end with `/` can be expanded.
 fn level(ids: &[&str]) -> Level {
@@ -320,17 +323,44 @@ fn pl9_nothing_is_kept_of_the_nodes_that_are_gone_from_a_level() {
     assert_eq!(window.elements.take_garbage().len(), 3);
 }
 
+/// Data as it is, a message as its key with its arguments.
+fn texts(label: Label) -> String {
+    match label {
+        Label::Data(data) => data,
+        Label::Message(message) => {
+            let arguments = message
+                .arguments
+                .iter()
+                .map(|argument| format!(" {}", argument.value));
+            format!("{}{}", message.key, arguments.collect::<String>())
+        }
+    }
+}
+
 #[test]
 fn pl9_a_label_is_one_line() {
     let node = TreeNode::new("a\nb", "a\r\nb");
-    let level = Level::of_nodes(vec![node]);
+    let level = Level::of_nodes(vec![node], &texts);
     assert_eq!(
         level.elements[0].id, "a\nb",
         "the id is what the plugin gave"
     );
     assert_eq!(level.elements[0].label, "a  b");
     let item = ListItem::new("c", "c\nd");
-    assert_eq!(Level::of_items(vec![item]).elements[0].label, "c d");
+    assert_eq!(Level::of_items(vec![item], &texts).elements[0].label, "c d");
+}
+
+/// QA-4, question 31 of 0050: a node or an item says a text of the resources, in the language of the interface.
+#[test]
+fn qa4_a_label_may_be_a_text_of_the_resources() {
+    let note = Message::new("tree.more").with("limit", "200");
+    let level = Level::of_nodes(vec![TreeNode::new("more", note)], &texts);
+    assert_eq!(level.elements[0].label, "tree.more 200");
+    let item = ListItem::new("empty", Message::new("list.empty"));
+    assert_eq!(
+        Level::of_items(vec![item], &texts).elements[0].label,
+        "list.empty"
+    );
 }
 
 /// UI-2, GIT-7: a row of a list shows what a node shows: the date of a stash, its icon, the match.
@@ -342,7 +372,7 @@ fn ui2_an_item_of_a_list_has_a_detail_an_icon_and_matches() {
         icon: Some(Icon::Action(ActionIcon::Stash)),
         ..ListItem::new("stash@{0}", "On main: wip")
     };
-    let element = &Level::of_items(vec![item]).elements[0];
+    let element = &Level::of_items(vec![item], &texts).elements[0];
     assert_eq!(element.label, "On main: wip");
     assert_eq!(element.matches, vec![Range { start: 6, end: 9 }]);
     assert_eq!(element.detail.as_deref(), Some("2 days ago"));

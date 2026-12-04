@@ -25,7 +25,8 @@ interface settings {
 
   /// The current value of a setting of any plugin or of the core.
   ///
-  /// PL-14: what a third-party plugin may read is checked here (stage 4).
+  /// PL-14: a third-party plugin reads its own settings and the ones of the core; a setting of another plugin
+  /// is refused (`permissions.foreign-setting`).
   get: func(key: string) -> result<value, api-error>;
 }
 

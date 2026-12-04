@@ -420,6 +420,7 @@ fn host_error(
         message: message.into(),
         expected: "a plugin that runs in its sandbox".to_owned(),
         fix: fix.to_owned(),
+        source: None,
     }
 }
 
@@ -710,6 +711,7 @@ fn timeout_error(id: &str, name: &str) -> api::errors::ApiError {
         message: "the call waited past its limit for something that did not come".to_owned(),
         expected: "a handler that ends within its limit".to_owned(),
         fix: "check that every promise the handler waits for is settled".to_owned(),
+        source: None,
     }
 }
 

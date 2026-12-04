@@ -10,7 +10,7 @@ use webcyclone_core::{
     Keys,
     api::{
         icons::{ActionIcon, Icon},
-        tool_windows::{ContentKind, Location, ToolWindow, TreeNode},
+        tool_windows::{ContentKind, Dock, ToolWindow, TreeNode},
     },
 };
 use webcyclone_ui::{
@@ -137,14 +137,14 @@ fn ui2_a_window_that_is_not_open_at_start_waits_to_be_shown(cx: &mut TestAppCont
         title_key: "tool_windows.text".into(),
         ..toggled(tool_window(
             "sample.usages",
-            Location::Bottom,
+            Dock::Bottom,
             ContentKind::Tree,
         ))
     };
     let tree = ToolWindow {
         open_at_start: false,
         title_key: "tool_windows.list".into(),
-        ..tool_window("sample.second", Location::Left, ContentKind::Tree)
+        ..tool_window("sample.second", Dock::Left, ContentKind::Tree)
     };
     let contributions = vec![
         toggled(super::sample::tree()).into(),

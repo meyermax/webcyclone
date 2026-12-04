@@ -6,20 +6,25 @@ use crate::{
     api::{
         BoxFuture, Host,
         background::Background,
+        clipboard::Clipboard,
         commands::{Argument, Commands},
+        decorations::{Decoration, Decorations},
         diagnostics::{Diagnostic, Diagnostics},
         dialogs::Dialogs,
         documents::{ActiveEditor, Document, DocumentEdits, DocumentText, Documents},
         downloads::Downloads,
         errors::ApiError,
+        leaving::Leaving,
         native_views::NativeViews,
         notifications::Notifications,
         pick_lists::{PickAnchor, PickLists},
         processes::{ForegroundGroup, ProcessCommand, ProcessOutput, Processes, TerminalSize},
         project::Project,
         search::{Search, SearchResult},
+        secrets::Secrets,
         settings::Settings,
         status_bar::{Status, StatusBar},
+        storage::{Storage, Store},
         system::System,
         terminals::Terminals,
         texts::{Message, MessageArgument},
@@ -65,8 +70,9 @@ impl CoreServices {
     }
 }
 
-/// The services that a build does not have: no document is open, the rest is an error. The ones the
-/// application lacks come in the steps of stage 3 (`crates/plugin_api/GUIDE.md`, "Кто что реализует").
+/// The services that a build does not have: no document is open, the language of a file is a built-in one,
+/// the rest is an error. The ones the application lacks come in the steps of stage 4
+/// (`crates/plugin_api/GUIDE.md`, "Кто что реализует"; docs/decisions/0070).
 pub struct NotConnected;
 
 impl NotConnected {
@@ -96,6 +102,11 @@ impl NotConnected {
             dialogs: Arc::new(Self),
             terminals: Arc::new(Self),
             system: Arc::new(Self),
+            storage: Arc::new(Self),
+            clipboard: Arc::new(Self),
+            secrets: Arc::new(Self),
+            leaving: Arc::new(Self),
+            decorations: Arc::new(Self),
         }
     }
 
@@ -120,6 +131,10 @@ impl Documents for NotConnected {
 
     fn text(&self, _path: String) -> Option<DocumentText> {
         None
+    }
+
+    fn language_of(&self, path: String) -> String {
+        crate::language_of(&path).to_owned()
     }
 
     fn read(&self, _path: String) -> BoxFuture<'_, Result<String, ApiError>> {
@@ -221,6 +236,75 @@ impl Dialogs for NotConnected {
         _arguments: Vec<Argument>,
     ) -> Result<(), ApiError> {
         Self::error("dialogs")
+    }
+
+    fn confirm(
+        &self,
+        _confirmation: String,
+        _texts: Vec<MessageArgument>,
+        _arguments: Vec<Argument>,
+    ) -> Result<(), ApiError> {
+        Self::error("dialogs")
+    }
+}
+
+impl Storage for NotConnected {
+    fn get(&self, _store: Store, _key: String) -> Result<Option<String>, ApiError> {
+        Self::error("storage")
+    }
+
+    fn keys(&self, _store: Store, _prefix: String) -> Result<Vec<String>, ApiError> {
+        Self::error("storage")
+    }
+
+    fn set(&self, _store: Store, _key: String, _value: Option<String>) -> Result<(), ApiError> {
+        Self::error("storage")
+    }
+
+    fn flush(&self, _store: Store) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async { Self::error("storage") })
+    }
+}
+
+impl Clipboard for NotConnected {
+    fn read_text(&self) -> BoxFuture<'_, Result<Option<String>, ApiError>> {
+        Box::pin(async { Self::error("clipboard") })
+    }
+
+    fn write_text(&self, _text: String) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async { Self::error("clipboard") })
+    }
+}
+
+impl Secrets for NotConnected {
+    fn get(&self, _name: String) -> BoxFuture<'_, Result<Option<String>, ApiError>> {
+        Box::pin(async { Self::error("secrets") })
+    }
+
+    fn set(&self, _name: String, _value: String) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async { Self::error("secrets") })
+    }
+
+    fn delete(&self, _name: String) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async { Self::error("secrets") })
+    }
+}
+
+impl Leaving for NotConnected {
+    fn mark(&self, _doing: Option<Message>) -> Result<(), ApiError> {
+        Self::error("leaving")
+    }
+}
+
+impl Decorations for NotConnected {
+    fn set(
+        &self,
+        _source: String,
+        _path: String,
+        _version: Option<u32>,
+        _decorations: Vec<Decoration>,
+    ) -> Result<(), ApiError> {
+        Self::error("decorations")
     }
 }
 
@@ -331,6 +415,7 @@ mod tests {
         assert!(none.open_documents().is_empty());
         assert_eq!(none.active(), None);
         assert_eq!(none.text("a.ts".into()), None);
+        assert_eq!(none.language_of("a.toml".into()), "plaintext");
         block_on(none.sleep(1));
         let command = ProcessCommand::new("node", Vec::<String>::new());
         for (service, error) in [
@@ -405,6 +490,36 @@ mod tests {
             ),
             ("notifications", none.hide("a.b".into()).err()),
             ("background", Background::start(&none, "a.b".into()).err()),
+            (
+                "dialogs",
+                none.confirm("a.b".into(), Vec::new(), Vec::new()).err(),
+            ),
+            (
+                "storage",
+                Storage::get(&none, Store::Global, "k".into()).err(),
+            ),
+            ("storage", none.keys(Store::Project, String::new()).err()),
+            (
+                "storage",
+                Storage::set(&none, Store::Global, "k".into(), None).err(),
+            ),
+            ("storage", block_on(none.flush(Store::Global)).err()),
+            ("clipboard", block_on(none.read_text()).err()),
+            ("clipboard", block_on(none.write_text("t".into())).err()),
+            (
+                "secrets",
+                block_on(Secrets::get(&none, "token".into())).err(),
+            ),
+            (
+                "secrets",
+                block_on(Secrets::set(&none, "token".into(), "v".into())).err(),
+            ),
+            ("secrets", block_on(none.delete("token".into())).err()),
+            ("leaving", none.mark(None).err()),
+            (
+                "decorations",
+                Decorations::set(&none, "a.b".into(), "a.ts".into(), None, Vec::new()).err(),
+            ),
             (
                 "diagnostics",
                 none.publish("a.b".into(), "a".into(), None, Vec::new())

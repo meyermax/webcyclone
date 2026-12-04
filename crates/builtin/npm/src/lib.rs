@@ -37,7 +37,7 @@ use webcyclone_plugin_api::{
     texts::MessageArgument,
     tool_window_handler::ToolWindowHandler,
     tool_windows::{
-        ContentKind, ListItem, Location, ToolWindow, ToolWindowEvent, TreeNode, WindowAction,
+        ContentKind, Dock, ListItem, ToolWindow, ToolWindowEvent, TreeNode, WindowAction,
     },
     values::{Value, ValueKind},
 };
@@ -114,12 +114,16 @@ fn manifest() -> Manifest {
         id: "npm".into(),
         name_key: "plugin.name".into(),
         version: env!("CARGO_PKG_VERSION").into(),
-        api_version: "0.3.0".into(),
+        api_version: "0.4.0".into(),
         contributions: contributions(),
         strings: vec![StringResource {
             locale: "en".into(),
             toml: texts::RESOURCES.into(),
         }],
+        implementation: None,
+        main: None,
+        activation: Vec::new(),
+        permissions: None,
     }
 }
 
@@ -145,7 +149,7 @@ fn contributions() -> Vec<Contribution> {
         ToolWindow {
             id: WINDOW.into(),
             title_key: "tool_windows.scripts".into(),
-            location: Location::Left,
+            location: Dock::Left,
             icon: Some(Icon::Action(ActionIcon::Package)),
             toggle_command: TOGGLE.into(),
             content: ContentKind::Tree,
@@ -367,6 +371,23 @@ impl ToolWindowHandler for Npm {
     fn text(&self, window: String) -> BoxFuture<'_, Result<String, ApiError>> {
         Box::pin(async move { Err(unexpected("tool window", &window)) })
     }
+
+    fn table_rows(
+        &self,
+        window: String,
+        _sort: Option<webcyclone_plugin_api::tool_windows::TableSort>,
+        _first: u32,
+        _count: u32,
+    ) -> BoxFuture<'_, Result<webcyclone_plugin_api::tool_windows::TablePage, ApiError>> {
+        Box::pin(async move { Err(unexpected("tool window", &window)) })
+    }
+
+    fn form(
+        &self,
+        window: String,
+    ) -> BoxFuture<'_, Result<webcyclone_plugin_api::tool_windows::FormContent, ApiError>> {
+        Box::pin(async move { Err(unexpected("tool window", &window)) })
+    }
 }
 
 /// Within the 50 ms of an event only what happened is written down; the task reads the disk.
@@ -415,6 +436,7 @@ fn no_script(message: &str) -> ApiError {
         message: message.to_owned(),
         expected: "a script of a package.json of the project".into(),
         fix: "select a script in the window npm".into(),
+        source: None,
     }
 }
 
@@ -426,5 +448,6 @@ fn unexpected(what: &str, id: &str) -> ApiError {
         message: "the plugin has nothing for this call".into(),
         expected: "a call for a contribution of the manifest".into(),
         fix: "make the manifest and the handlers of the plugin agree".into(),
+        source: None,
     }
 }

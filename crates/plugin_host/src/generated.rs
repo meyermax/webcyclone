@@ -13,78 +13,6 @@ use crate::{
     bindings::webcyclone::plugin as wit,
     instance::{Bridge, State},
 };
-impl From<wit::errors::ApiError> for api::errors::ApiError {
-    fn from(value: wit::errors::ApiError) -> Self {
-        Self {
-            code: value.code,
-            place: value.place,
-            message: value.message,
-            expected: value.expected,
-            fix: value.fix,
-        }
-    }
-}
-
-impl From<api::errors::ApiError> for wit::errors::ApiError {
-    fn from(value: api::errors::ApiError) -> Self {
-        Self {
-            code: value.code,
-            place: value.place,
-            message: value.message,
-            expected: value.expected,
-            fix: value.fix,
-        }
-    }
-}
-
-impl From<wit::values::ValueKind> for api::values::ValueKind {
-    fn from(value: wit::values::ValueKind) -> Self {
-        match value {
-            wit::values::ValueKind::Boolean => Self::Boolean,
-            wit::values::ValueKind::Integer => Self::Integer,
-            wit::values::ValueKind::Number => Self::Number,
-            wit::values::ValueKind::Text => Self::Text,
-            wit::values::ValueKind::Texts => Self::Texts,
-        }
-    }
-}
-
-impl From<api::values::ValueKind> for wit::values::ValueKind {
-    fn from(value: api::values::ValueKind) -> Self {
-        match value {
-            api::values::ValueKind::Boolean => Self::Boolean,
-            api::values::ValueKind::Integer => Self::Integer,
-            api::values::ValueKind::Number => Self::Number,
-            api::values::ValueKind::Text => Self::Text,
-            api::values::ValueKind::Texts => Self::Texts,
-        }
-    }
-}
-
-impl From<wit::values::Value> for api::values::Value {
-    fn from(value: wit::values::Value) -> Self {
-        match value {
-            wit::values::Value::Boolean(value) => Self::Boolean(value),
-            wit::values::Value::Integer(value) => Self::Integer(value),
-            wit::values::Value::Number(value) => Self::Number(value),
-            wit::values::Value::Text(value) => Self::Text(value),
-            wit::values::Value::Texts(value) => Self::Texts(value),
-        }
-    }
-}
-
-impl From<api::values::Value> for wit::values::Value {
-    fn from(value: api::values::Value) -> Self {
-        match value {
-            api::values::Value::Boolean(value) => Self::Boolean(value),
-            api::values::Value::Integer(value) => Self::Integer(value),
-            api::values::Value::Number(value) => Self::Number(value),
-            api::values::Value::Text(value) => Self::Text(value),
-            api::values::Value::Texts(value) => Self::Texts(value),
-        }
-    }
-}
-
 impl From<wit::text::Position> for api::text::Position {
     fn from(value: wit::text::Position) -> Self {
         Self {
@@ -157,6 +85,98 @@ impl From<api::text::Span> for wit::text::Span {
     }
 }
 
+impl From<wit::errors::SourcePlace> for api::errors::SourcePlace {
+    fn from(value: wit::errors::SourcePlace) -> Self {
+        Self {
+            path: value.path,
+            position: value.position.into(),
+        }
+    }
+}
+
+impl From<api::errors::SourcePlace> for wit::errors::SourcePlace {
+    fn from(value: api::errors::SourcePlace) -> Self {
+        Self {
+            path: value.path,
+            position: value.position.into(),
+        }
+    }
+}
+
+impl From<wit::errors::ApiError> for api::errors::ApiError {
+    fn from(value: wit::errors::ApiError) -> Self {
+        Self {
+            code: value.code,
+            place: value.place,
+            message: value.message,
+            expected: value.expected,
+            fix: value.fix,
+            source: value.source.map(|value| value.into()),
+        }
+    }
+}
+
+impl From<api::errors::ApiError> for wit::errors::ApiError {
+    fn from(value: api::errors::ApiError) -> Self {
+        Self {
+            code: value.code,
+            place: value.place,
+            message: value.message,
+            expected: value.expected,
+            fix: value.fix,
+            source: value.source.map(|value| value.into()),
+        }
+    }
+}
+
+impl From<wit::values::ValueKind> for api::values::ValueKind {
+    fn from(value: wit::values::ValueKind) -> Self {
+        match value {
+            wit::values::ValueKind::Boolean => Self::Boolean,
+            wit::values::ValueKind::Integer => Self::Integer,
+            wit::values::ValueKind::Number => Self::Number,
+            wit::values::ValueKind::Text => Self::Text,
+            wit::values::ValueKind::Texts => Self::Texts,
+        }
+    }
+}
+
+impl From<api::values::ValueKind> for wit::values::ValueKind {
+    fn from(value: api::values::ValueKind) -> Self {
+        match value {
+            api::values::ValueKind::Boolean => Self::Boolean,
+            api::values::ValueKind::Integer => Self::Integer,
+            api::values::ValueKind::Number => Self::Number,
+            api::values::ValueKind::Text => Self::Text,
+            api::values::ValueKind::Texts => Self::Texts,
+        }
+    }
+}
+
+impl From<wit::values::Value> for api::values::Value {
+    fn from(value: wit::values::Value) -> Self {
+        match value {
+            wit::values::Value::Boolean(value) => Self::Boolean(value),
+            wit::values::Value::Integer(value) => Self::Integer(value),
+            wit::values::Value::Number(value) => Self::Number(value),
+            wit::values::Value::Text(value) => Self::Text(value),
+            wit::values::Value::Texts(value) => Self::Texts(value),
+        }
+    }
+}
+
+impl From<api::values::Value> for wit::values::Value {
+    fn from(value: api::values::Value) -> Self {
+        match value {
+            api::values::Value::Boolean(value) => Self::Boolean(value),
+            api::values::Value::Integer(value) => Self::Integer(value),
+            api::values::Value::Number(value) => Self::Number(value),
+            api::values::Value::Text(value) => Self::Text(value),
+            api::values::Value::Texts(value) => Self::Texts(value),
+        }
+    }
+}
+
 impl From<wit::texts::MessageArgument> for api::texts::MessageArgument {
     fn from(value: wit::texts::MessageArgument) -> Self {
         Self {
@@ -197,6 +217,24 @@ impl From<api::texts::Message> for wit::texts::Message {
                 .into_iter()
                 .map(|value| value.into())
                 .collect(),
+        }
+    }
+}
+
+impl From<wit::texts::Label> for api::texts::Label {
+    fn from(value: wit::texts::Label) -> Self {
+        match value {
+            wit::texts::Label::Message(value) => Self::Message(value.into()),
+            wit::texts::Label::Data(value) => Self::Data(value),
+        }
+    }
+}
+
+impl From<api::texts::Label> for wit::texts::Label {
+    fn from(value: api::texts::Label) -> Self {
+        match value {
+            api::texts::Label::Message(value) => Self::Message(value.into()),
+            api::texts::Label::Data(value) => Self::Data(value),
         }
     }
 }
@@ -285,36 +323,6 @@ impl From<api::documents::DocumentChange> for wit::documents::DocumentChange {
     }
 }
 
-impl From<wit::documents::DocumentEvent> for api::documents::DocumentEvent {
-    fn from(value: wit::documents::DocumentEvent) -> Self {
-        match value {
-            wit::documents::DocumentEvent::Opened(value) => Self::Opened(value.into()),
-            wit::documents::DocumentEvent::Changed(value) => Self::Changed(value.into()),
-            wit::documents::DocumentEvent::IndentationChanged(value) => {
-                Self::IndentationChanged(value.into())
-            }
-            wit::documents::DocumentEvent::Saved(value) => Self::Saved(value.into()),
-            wit::documents::DocumentEvent::Closed(value) => Self::Closed(value),
-            wit::documents::DocumentEvent::Lost => Self::Lost,
-        }
-    }
-}
-
-impl From<api::documents::DocumentEvent> for wit::documents::DocumentEvent {
-    fn from(value: api::documents::DocumentEvent) -> Self {
-        match value {
-            api::documents::DocumentEvent::Opened(value) => Self::Opened(value.into()),
-            api::documents::DocumentEvent::Changed(value) => Self::Changed(value.into()),
-            api::documents::DocumentEvent::IndentationChanged(value) => {
-                Self::IndentationChanged(value.into())
-            }
-            api::documents::DocumentEvent::Saved(value) => Self::Saved(value.into()),
-            api::documents::DocumentEvent::Closed(value) => Self::Closed(value),
-            api::documents::DocumentEvent::Lost => Self::Lost,
-        }
-    }
-}
-
 impl From<wit::documents::DocumentEdits> for api::documents::DocumentEdits {
     fn from(value: wit::documents::DocumentEdits) -> Self {
         Self {
@@ -353,6 +361,128 @@ impl From<api::documents::ActiveEditor> for wit::documents::ActiveEditor {
             version: value.version,
             selection: value.selection.into(),
             caret: value.caret.into(),
+        }
+    }
+}
+
+impl From<wit::documents::DocumentEvent> for api::documents::DocumentEvent {
+    fn from(value: wit::documents::DocumentEvent) -> Self {
+        match value {
+            wit::documents::DocumentEvent::Opened(value) => Self::Opened(value.into()),
+            wit::documents::DocumentEvent::Changed(value) => Self::Changed(value.into()),
+            wit::documents::DocumentEvent::IndentationChanged(value) => {
+                Self::IndentationChanged(value.into())
+            }
+            wit::documents::DocumentEvent::Saved(value) => Self::Saved(value.into()),
+            wit::documents::DocumentEvent::Closed(value) => Self::Closed(value),
+            wit::documents::DocumentEvent::Lost => Self::Lost,
+            wit::documents::DocumentEvent::SelectionChanged(value) => {
+                Self::SelectionChanged(value.into())
+            }
+        }
+    }
+}
+
+impl From<api::documents::DocumentEvent> for wit::documents::DocumentEvent {
+    fn from(value: api::documents::DocumentEvent) -> Self {
+        match value {
+            api::documents::DocumentEvent::Opened(value) => Self::Opened(value.into()),
+            api::documents::DocumentEvent::Changed(value) => Self::Changed(value.into()),
+            api::documents::DocumentEvent::IndentationChanged(value) => {
+                Self::IndentationChanged(value.into())
+            }
+            api::documents::DocumentEvent::Saved(value) => Self::Saved(value.into()),
+            api::documents::DocumentEvent::Closed(value) => Self::Closed(value),
+            api::documents::DocumentEvent::Lost => Self::Lost,
+            api::documents::DocumentEvent::SelectionChanged(value) => {
+                Self::SelectionChanged(value.into())
+            }
+        }
+    }
+}
+
+impl From<wit::languages::Delimiters> for api::languages::Delimiters {
+    fn from(value: wit::languages::Delimiters) -> Self {
+        Self {
+            open: value.open,
+            close: value.close,
+        }
+    }
+}
+
+impl From<api::languages::Delimiters> for wit::languages::Delimiters {
+    fn from(value: api::languages::Delimiters) -> Self {
+        Self {
+            open: value.open,
+            close: value.close,
+        }
+    }
+}
+
+impl From<wit::languages::Grammar> for api::languages::Grammar {
+    fn from(value: wit::languages::Grammar) -> Self {
+        Self {
+            module: value.module,
+            highlights: value.highlights,
+            folds: value.folds,
+        }
+    }
+}
+
+impl From<api::languages::Grammar> for wit::languages::Grammar {
+    fn from(value: api::languages::Grammar) -> Self {
+        Self {
+            module: value.module,
+            highlights: value.highlights,
+            folds: value.folds,
+        }
+    }
+}
+
+impl From<wit::languages::Language> for api::languages::Language {
+    fn from(value: wit::languages::Language) -> Self {
+        Self {
+            id: value.id,
+            name_key: value.name_key,
+            extensions: value.extensions,
+            file_names: value.file_names,
+            comment: value.comment,
+            block_comment: value.block_comment.map(|value| value.into()),
+            brackets: value
+                .brackets
+                .into_iter()
+                .map(|value| value.into())
+                .collect(),
+            auto_closing: value
+                .auto_closing
+                .into_iter()
+                .map(|value| value.into())
+                .collect(),
+            grammar: value.grammar.map(|value| value.into()),
+        }
+    }
+}
+
+impl From<api::languages::Language> for wit::languages::Language {
+    fn from(value: api::languages::Language) -> Self {
+        Self {
+            id: value.id,
+            name_key: value.name_key,
+            extensions: value.extensions,
+            file_names: value.file_names,
+            comment: value.comment,
+            block_comment: value.block_comment.map(|value| value.into()),
+            brackets: value
+                .brackets
+                .into_iter()
+                .map(|value| value.into())
+                .collect(),
+            auto_closing: value
+                .auto_closing
+                .into_iter()
+                .map(|value| value.into())
+                .collect(),
+            grammar: value.grammar.map(|value| value.into()),
         }
     }
 }
@@ -1237,22 +1367,22 @@ impl From<api::tool_windows::WindowAction> for wit::tool_windows::WindowAction {
     }
 }
 
-impl From<wit::tool_windows::Location> for api::tool_windows::Location {
-    fn from(value: wit::tool_windows::Location) -> Self {
+impl From<wit::tool_windows::Dock> for api::tool_windows::Dock {
+    fn from(value: wit::tool_windows::Dock) -> Self {
         match value {
-            wit::tool_windows::Location::Left => Self::Left,
-            wit::tool_windows::Location::Right => Self::Right,
-            wit::tool_windows::Location::Bottom => Self::Bottom,
+            wit::tool_windows::Dock::Left => Self::Left,
+            wit::tool_windows::Dock::Right => Self::Right,
+            wit::tool_windows::Dock::Bottom => Self::Bottom,
         }
     }
 }
 
-impl From<api::tool_windows::Location> for wit::tool_windows::Location {
-    fn from(value: api::tool_windows::Location) -> Self {
+impl From<api::tool_windows::Dock> for wit::tool_windows::Dock {
+    fn from(value: api::tool_windows::Dock) -> Self {
         match value {
-            api::tool_windows::Location::Left => Self::Left,
-            api::tool_windows::Location::Right => Self::Right,
-            api::tool_windows::Location::Bottom => Self::Bottom,
+            api::tool_windows::Dock::Left => Self::Left,
+            api::tool_windows::Dock::Right => Self::Right,
+            api::tool_windows::Dock::Bottom => Self::Bottom,
         }
     }
 }
@@ -1273,12 +1403,158 @@ impl From<api::tool_windows::NativeContent> for wit::tool_windows::NativeContent
     }
 }
 
+impl From<wit::tool_windows::TreeNode> for api::tool_windows::TreeNode {
+    fn from(value: wit::tool_windows::TreeNode) -> Self {
+        Self {
+            id: value.id,
+            label: value.label.into(),
+            matches: value
+                .matches
+                .into_iter()
+                .map(|value| value.into())
+                .collect(),
+            detail: value.detail,
+            icon: value.icon.map(|value| value.into()),
+            expandable: value.expandable,
+            expanded: value.expanded,
+            busy: value.busy,
+            path: value.path,
+            check: value.check,
+        }
+    }
+}
+
+impl From<api::tool_windows::TreeNode> for wit::tool_windows::TreeNode {
+    fn from(value: api::tool_windows::TreeNode) -> Self {
+        Self {
+            id: value.id,
+            label: value.label.into(),
+            matches: value
+                .matches
+                .into_iter()
+                .map(|value| value.into())
+                .collect(),
+            detail: value.detail,
+            icon: value.icon.map(|value| value.into()),
+            expandable: value.expandable,
+            expanded: value.expanded,
+            busy: value.busy,
+            path: value.path,
+            check: value.check,
+        }
+    }
+}
+
+impl From<wit::tool_windows::ListItem> for api::tool_windows::ListItem {
+    fn from(value: wit::tool_windows::ListItem) -> Self {
+        Self {
+            id: value.id,
+            label: value.label.into(),
+            matches: value
+                .matches
+                .into_iter()
+                .map(|value| value.into())
+                .collect(),
+            detail: value.detail,
+            icon: value.icon.map(|value| value.into()),
+            check: value.check,
+        }
+    }
+}
+
+impl From<api::tool_windows::ListItem> for wit::tool_windows::ListItem {
+    fn from(value: api::tool_windows::ListItem) -> Self {
+        Self {
+            id: value.id,
+            label: value.label.into(),
+            matches: value
+                .matches
+                .into_iter()
+                .map(|value| value.into())
+                .collect(),
+            detail: value.detail,
+            icon: value.icon.map(|value| value.into()),
+            check: value.check,
+        }
+    }
+}
+
+impl From<wit::tool_windows::CellKind> for api::tool_windows::CellKind {
+    fn from(value: wit::tool_windows::CellKind) -> Self {
+        match value {
+            wit::tool_windows::CellKind::Text => Self::Text,
+            wit::tool_windows::CellKind::Number => Self::Number,
+            wit::tool_windows::CellKind::Check => Self::Check,
+        }
+    }
+}
+
+impl From<api::tool_windows::CellKind> for wit::tool_windows::CellKind {
+    fn from(value: api::tool_windows::CellKind) -> Self {
+        match value {
+            api::tool_windows::CellKind::Text => Self::Text,
+            api::tool_windows::CellKind::Number => Self::Number,
+            api::tool_windows::CellKind::Check => Self::Check,
+        }
+    }
+}
+
+impl From<wit::tool_windows::TableColumn> for api::tool_windows::TableColumn {
+    fn from(value: wit::tool_windows::TableColumn) -> Self {
+        Self {
+            id: value.id,
+            title_key: value.title_key,
+            kind: value.kind.into(),
+            width: value.width,
+            sortable: value.sortable,
+        }
+    }
+}
+
+impl From<api::tool_windows::TableColumn> for wit::tool_windows::TableColumn {
+    fn from(value: api::tool_windows::TableColumn) -> Self {
+        Self {
+            id: value.id,
+            title_key: value.title_key,
+            kind: value.kind.into(),
+            width: value.width,
+            sortable: value.sortable,
+        }
+    }
+}
+
+impl From<wit::tool_windows::TableContent> for api::tool_windows::TableContent {
+    fn from(value: wit::tool_windows::TableContent) -> Self {
+        Self {
+            columns: value
+                .columns
+                .into_iter()
+                .map(|value| value.into())
+                .collect(),
+        }
+    }
+}
+
+impl From<api::tool_windows::TableContent> for wit::tool_windows::TableContent {
+    fn from(value: api::tool_windows::TableContent) -> Self {
+        Self {
+            columns: value
+                .columns
+                .into_iter()
+                .map(|value| value.into())
+                .collect(),
+        }
+    }
+}
+
 impl From<wit::tool_windows::ContentKind> for api::tool_windows::ContentKind {
     fn from(value: wit::tool_windows::ContentKind) -> Self {
         match value {
             wit::tool_windows::ContentKind::Tree => Self::Tree,
             wit::tool_windows::ContentKind::List => Self::List,
             wit::tool_windows::ContentKind::Text => Self::Text,
+            wit::tool_windows::ContentKind::Table(value) => Self::Table(value.into()),
+            wit::tool_windows::ContentKind::Form => Self::Form,
             wit::tool_windows::ContentKind::Native(value) => Self::Native(value.into()),
         }
     }
@@ -1290,6 +1566,8 @@ impl From<api::tool_windows::ContentKind> for wit::tool_windows::ContentKind {
             api::tool_windows::ContentKind::Tree => Self::Tree,
             api::tool_windows::ContentKind::List => Self::List,
             api::tool_windows::ContentKind::Text => Self::Text,
+            api::tool_windows::ContentKind::Table(value) => Self::Table(value.into()),
+            api::tool_windows::ContentKind::Form => Self::Form,
             api::tool_windows::ContentKind::Native(value) => Self::Native(value.into()),
         }
     }
@@ -1333,74 +1611,266 @@ impl From<api::tool_windows::ToolWindow> for wit::tool_windows::ToolWindow {
     }
 }
 
-impl From<wit::tool_windows::TreeNode> for api::tool_windows::TreeNode {
-    fn from(value: wit::tool_windows::TreeNode) -> Self {
-        Self {
-            id: value.id,
-            label: value.label,
-            matches: value
-                .matches
-                .into_iter()
-                .map(|value| value.into())
-                .collect(),
-            detail: value.detail,
-            icon: value.icon.map(|value| value.into()),
-            expandable: value.expandable,
-            expanded: value.expanded,
-            busy: value.busy,
-            path: value.path,
+impl From<wit::tool_windows::TableCell> for api::tool_windows::TableCell {
+    fn from(value: wit::tool_windows::TableCell) -> Self {
+        match value {
+            wit::tool_windows::TableCell::Label(value) => Self::Label(value.into()),
+            wit::tool_windows::TableCell::Number(value) => Self::Number(value),
+            wit::tool_windows::TableCell::Check(value) => Self::Check(value),
         }
     }
 }
 
-impl From<api::tool_windows::TreeNode> for wit::tool_windows::TreeNode {
-    fn from(value: api::tool_windows::TreeNode) -> Self {
-        Self {
-            id: value.id,
-            label: value.label,
-            matches: value
-                .matches
-                .into_iter()
-                .map(|value| value.into())
-                .collect(),
-            detail: value.detail,
-            icon: value.icon.map(|value| value.into()),
-            expandable: value.expandable,
-            expanded: value.expanded,
-            busy: value.busy,
-            path: value.path,
+impl From<api::tool_windows::TableCell> for wit::tool_windows::TableCell {
+    fn from(value: api::tool_windows::TableCell) -> Self {
+        match value {
+            api::tool_windows::TableCell::Label(value) => Self::Label(value.into()),
+            api::tool_windows::TableCell::Number(value) => Self::Number(value),
+            api::tool_windows::TableCell::Check(value) => Self::Check(value),
         }
     }
 }
 
-impl From<wit::tool_windows::ListItem> for api::tool_windows::ListItem {
-    fn from(value: wit::tool_windows::ListItem) -> Self {
+impl From<wit::tool_windows::TableRow> for api::tool_windows::TableRow {
+    fn from(value: wit::tool_windows::TableRow) -> Self {
         Self {
             id: value.id,
-            label: value.label,
-            matches: value
-                .matches
-                .into_iter()
-                .map(|value| value.into())
-                .collect(),
-            detail: value.detail,
-            icon: value.icon.map(|value| value.into()),
+            cells: value.cells.into_iter().map(|value| value.into()).collect(),
         }
     }
 }
 
-impl From<api::tool_windows::ListItem> for wit::tool_windows::ListItem {
-    fn from(value: api::tool_windows::ListItem) -> Self {
+impl From<api::tool_windows::TableRow> for wit::tool_windows::TableRow {
+    fn from(value: api::tool_windows::TableRow) -> Self {
         Self {
             id: value.id,
-            label: value.label,
-            matches: value
-                .matches
+            cells: value.cells.into_iter().map(|value| value.into()).collect(),
+        }
+    }
+}
+
+impl From<wit::tool_windows::TableSort> for api::tool_windows::TableSort {
+    fn from(value: wit::tool_windows::TableSort) -> Self {
+        Self {
+            by: value.by,
+            descending: value.descending,
+        }
+    }
+}
+
+impl From<api::tool_windows::TableSort> for wit::tool_windows::TableSort {
+    fn from(value: api::tool_windows::TableSort) -> Self {
+        Self {
+            by: value.by,
+            descending: value.descending,
+        }
+    }
+}
+
+impl From<wit::tool_windows::TablePage> for api::tool_windows::TablePage {
+    fn from(value: wit::tool_windows::TablePage) -> Self {
+        Self {
+            total: value.total,
+            first: value.first,
+            rows: value.rows.into_iter().map(|value| value.into()).collect(),
+        }
+    }
+}
+
+impl From<api::tool_windows::TablePage> for wit::tool_windows::TablePage {
+    fn from(value: api::tool_windows::TablePage) -> Self {
+        Self {
+            total: value.total,
+            first: value.first,
+            rows: value.rows.into_iter().map(|value| value.into()).collect(),
+        }
+    }
+}
+
+impl From<wit::tool_windows::TextField> for api::tool_windows::TextField {
+    fn from(value: wit::tool_windows::TextField) -> Self {
+        Self {
+            value: value.value,
+            placeholder_key: value.placeholder_key,
+        }
+    }
+}
+
+impl From<api::tool_windows::TextField> for wit::tool_windows::TextField {
+    fn from(value: api::tool_windows::TextField) -> Self {
+        Self {
+            value: value.value,
+            placeholder_key: value.placeholder_key,
+        }
+    }
+}
+
+impl From<wit::tool_windows::NumberField> for api::tool_windows::NumberField {
+    fn from(value: wit::tool_windows::NumberField) -> Self {
+        Self {
+            value: value.value,
+            min: value.min,
+            max: value.max,
+            integer: value.integer,
+        }
+    }
+}
+
+impl From<api::tool_windows::NumberField> for wit::tool_windows::NumberField {
+    fn from(value: api::tool_windows::NumberField) -> Self {
+        Self {
+            value: value.value,
+            min: value.min,
+            max: value.max,
+            integer: value.integer,
+        }
+    }
+}
+
+impl From<wit::tool_windows::FieldChoice> for api::tool_windows::FieldChoice {
+    fn from(value: wit::tool_windows::FieldChoice) -> Self {
+        Self {
+            value: value.value,
+            label: value.label.into(),
+        }
+    }
+}
+
+impl From<api::tool_windows::FieldChoice> for wit::tool_windows::FieldChoice {
+    fn from(value: api::tool_windows::FieldChoice) -> Self {
+        Self {
+            value: value.value,
+            label: value.label.into(),
+        }
+    }
+}
+
+impl From<wit::tool_windows::ChoiceField> for api::tool_windows::ChoiceField {
+    fn from(value: wit::tool_windows::ChoiceField) -> Self {
+        Self {
+            value: value.value,
+            choices: value
+                .choices
                 .into_iter()
                 .map(|value| value.into())
                 .collect(),
-            detail: value.detail,
-            icon: value.icon.map(|value| value.into()),
+        }
+    }
+}
+
+impl From<api::tool_windows::ChoiceField> for wit::tool_windows::ChoiceField {
+    fn from(value: api::tool_windows::ChoiceField) -> Self {
+        Self {
+            value: value.value,
+            choices: value
+                .choices
+                .into_iter()
+                .map(|value| value.into())
+                .collect(),
+        }
+    }
+}
+
+impl From<wit::tool_windows::FieldKind> for api::tool_windows::FieldKind {
+    fn from(value: wit::tool_windows::FieldKind) -> Self {
+        match value {
+            wit::tool_windows::FieldKind::Text(value) => Self::Text(value.into()),
+            wit::tool_windows::FieldKind::Number(value) => Self::Number(value.into()),
+            wit::tool_windows::FieldKind::Check(value) => Self::Check(value),
+            wit::tool_windows::FieldKind::Choice(value) => Self::Choice(value.into()),
+        }
+    }
+}
+
+impl From<api::tool_windows::FieldKind> for wit::tool_windows::FieldKind {
+    fn from(value: api::tool_windows::FieldKind) -> Self {
+        match value {
+            api::tool_windows::FieldKind::Text(value) => Self::Text(value.into()),
+            api::tool_windows::FieldKind::Number(value) => Self::Number(value.into()),
+            api::tool_windows::FieldKind::Check(value) => Self::Check(value),
+            api::tool_windows::FieldKind::Choice(value) => Self::Choice(value.into()),
+        }
+    }
+}
+
+impl From<wit::tool_windows::FormField> for api::tool_windows::FormField {
+    fn from(value: wit::tool_windows::FormField) -> Self {
+        Self {
+            id: value.id,
+            label_key: value.label_key,
+            description_key: value.description_key,
+            required: value.required,
+            kind: value.kind.into(),
+            error: value.error.map(|value| value.into()),
+        }
+    }
+}
+
+impl From<api::tool_windows::FormField> for wit::tool_windows::FormField {
+    fn from(value: api::tool_windows::FormField) -> Self {
+        Self {
+            id: value.id,
+            label_key: value.label_key,
+            description_key: value.description_key,
+            required: value.required,
+            kind: value.kind.into(),
+            error: value.error.map(|value| value.into()),
+        }
+    }
+}
+
+impl From<wit::tool_windows::FormSubmit> for api::tool_windows::FormSubmit {
+    fn from(value: wit::tool_windows::FormSubmit) -> Self {
+        Self {
+            title_key: value.title_key,
+            command: value.command,
+        }
+    }
+}
+
+impl From<api::tool_windows::FormSubmit> for wit::tool_windows::FormSubmit {
+    fn from(value: api::tool_windows::FormSubmit) -> Self {
+        Self {
+            title_key: value.title_key,
+            command: value.command,
+        }
+    }
+}
+
+impl From<wit::tool_windows::FormContent> for api::tool_windows::FormContent {
+    fn from(value: wit::tool_windows::FormContent) -> Self {
+        Self {
+            fields: value.fields.into_iter().map(|value| value.into()).collect(),
+            submit: value.submit.into(),
+        }
+    }
+}
+
+impl From<api::tool_windows::FormContent> for wit::tool_windows::FormContent {
+    fn from(value: api::tool_windows::FormContent) -> Self {
+        Self {
+            fields: value.fields.into_iter().map(|value| value.into()).collect(),
+            submit: value.submit.into(),
+        }
+    }
+}
+
+impl From<wit::tool_windows::CheckChange> for api::tool_windows::CheckChange {
+    fn from(value: wit::tool_windows::CheckChange) -> Self {
+        Self {
+            element: value.element,
+            cell: value.cell,
+            checked: value.checked,
+        }
+    }
+}
+
+impl From<api::tool_windows::CheckChange> for wit::tool_windows::CheckChange {
+    fn from(value: api::tool_windows::CheckChange) -> Self {
+        Self {
+            element: value.element,
+            cell: value.cell,
+            checked: value.checked,
         }
     }
 }
@@ -1411,6 +1881,7 @@ impl From<wit::tool_windows::ToolWindowEvent> for api::tool_windows::ToolWindowE
             wit::tool_windows::ToolWindowEvent::Expanded(value) => Self::Expanded(value),
             wit::tool_windows::ToolWindowEvent::Selected(value) => Self::Selected(value),
             wit::tool_windows::ToolWindowEvent::Activated(value) => Self::Activated(value),
+            wit::tool_windows::ToolWindowEvent::Checked(value) => Self::Checked(value.into()),
         }
     }
 }
@@ -1421,6 +1892,7 @@ impl From<api::tool_windows::ToolWindowEvent> for wit::tool_windows::ToolWindowE
             api::tool_windows::ToolWindowEvent::Expanded(value) => Self::Expanded(value),
             api::tool_windows::ToolWindowEvent::Selected(value) => Self::Selected(value),
             api::tool_windows::ToolWindowEvent::Activated(value) => Self::Activated(value),
+            api::tool_windows::ToolWindowEvent::Checked(value) => Self::Checked(value.into()),
         }
     }
 }
@@ -1711,26 +2183,6 @@ impl From<api::status_bar::Side> for wit::status_bar::Side {
     }
 }
 
-impl From<wit::status_bar::StatusItem> for api::status_bar::StatusItem {
-    fn from(value: wit::status_bar::StatusItem) -> Self {
-        Self {
-            id: value.id,
-            side: value.side.into(),
-            order: value.order,
-        }
-    }
-}
-
-impl From<api::status_bar::StatusItem> for wit::status_bar::StatusItem {
-    fn from(value: api::status_bar::StatusItem) -> Self {
-        Self {
-            id: value.id,
-            side: value.side.into(),
-            order: value.order,
-        }
-    }
-}
-
 impl From<wit::status_bar::StatusLevel> for api::status_bar::StatusLevel {
     fn from(value: wit::status_bar::StatusLevel) -> Self {
         match value {
@@ -1773,6 +2225,28 @@ impl From<api::status_bar::Status> for wit::status_bar::Status {
             level: value.level.into(),
             command: value.command,
             icon: value.icon.map(|value| value.into()),
+        }
+    }
+}
+
+impl From<wit::status_bar::StatusItem> for api::status_bar::StatusItem {
+    fn from(value: wit::status_bar::StatusItem) -> Self {
+        Self {
+            id: value.id,
+            side: value.side.into(),
+            order: value.order,
+            initial: value.initial.map(|value| value.into()),
+        }
+    }
+}
+
+impl From<api::status_bar::StatusItem> for wit::status_bar::StatusItem {
+    fn from(value: api::status_bar::StatusItem) -> Self {
+        Self {
+            id: value.id,
+            side: value.side.into(),
+            order: value.order,
+            initial: value.initial.map(|value| value.into()),
         }
     }
 }
@@ -2187,24 +2661,6 @@ impl From<api::pick_lists::PickList> for wit::pick_lists::PickList {
     }
 }
 
-impl From<wit::pick_lists::PickLabel> for api::pick_lists::PickLabel {
-    fn from(value: wit::pick_lists::PickLabel) -> Self {
-        match value {
-            wit::pick_lists::PickLabel::Message(value) => Self::Message(value.into()),
-            wit::pick_lists::PickLabel::Data(value) => Self::Data(value),
-        }
-    }
-}
-
-impl From<api::pick_lists::PickLabel> for wit::pick_lists::PickLabel {
-    fn from(value: api::pick_lists::PickLabel) -> Self {
-        match value {
-            api::pick_lists::PickLabel::Message(value) => Self::Message(value.into()),
-            api::pick_lists::PickLabel::Data(value) => Self::Data(value),
-        }
-    }
-}
-
 impl From<wit::pick_lists::PickItem> for api::pick_lists::PickItem {
     fn from(value: wit::pick_lists::PickItem) -> Self {
         Self {
@@ -2271,6 +2727,30 @@ impl From<api::dialogs::TextPrompt> for wit::dialogs::TextPrompt {
     }
 }
 
+impl From<wit::dialogs::Confirmation> for api::dialogs::Confirmation {
+    fn from(value: wit::dialogs::Confirmation) -> Self {
+        Self {
+            id: value.id,
+            title_key: value.title_key,
+            text_key: value.text_key,
+            confirm_key: value.confirm_key,
+            command: value.command,
+        }
+    }
+}
+
+impl From<api::dialogs::Confirmation> for wit::dialogs::Confirmation {
+    fn from(value: api::dialogs::Confirmation) -> Self {
+        Self {
+            id: value.id,
+            title_key: value.title_key,
+            text_key: value.text_key,
+            confirm_key: value.confirm_key,
+            command: value.command,
+        }
+    }
+}
+
 impl From<wit::terminals::TerminalProvider> for api::terminals::TerminalProvider {
     fn from(value: wit::terminals::TerminalProvider) -> Self {
         Self { id: value.id }
@@ -2283,11 +2763,345 @@ impl From<api::terminals::TerminalProvider> for wit::terminals::TerminalProvider
     }
 }
 
+impl From<wit::storage::Store> for api::storage::Store {
+    fn from(value: wit::storage::Store) -> Self {
+        match value {
+            wit::storage::Store::Global => Self::Global,
+            wit::storage::Store::Project => Self::Project,
+        }
+    }
+}
+
+impl From<api::storage::Store> for wit::storage::Store {
+    fn from(value: api::storage::Store) -> Self {
+        match value {
+            api::storage::Store::Global => Self::Global,
+            api::storage::Store::Project => Self::Project,
+        }
+    }
+}
+
+impl From<wit::themes::Appearance> for api::themes::Appearance {
+    fn from(value: wit::themes::Appearance) -> Self {
+        match value {
+            wit::themes::Appearance::Light => Self::Light,
+            wit::themes::Appearance::Dark => Self::Dark,
+        }
+    }
+}
+
+impl From<api::themes::Appearance> for wit::themes::Appearance {
+    fn from(value: api::themes::Appearance) -> Self {
+        match value {
+            api::themes::Appearance::Light => Self::Light,
+            api::themes::Appearance::Dark => Self::Dark,
+        }
+    }
+}
+
+impl From<wit::themes::Color> for api::themes::Color {
+    fn from(value: wit::themes::Color) -> Self {
+        Self {
+            red: value.red,
+            green: value.green,
+            blue: value.blue,
+            alpha: value.alpha,
+        }
+    }
+}
+
+impl From<api::themes::Color> for wit::themes::Color {
+    fn from(value: api::themes::Color) -> Self {
+        Self {
+            red: value.red,
+            green: value.green,
+            blue: value.blue,
+            alpha: value.alpha,
+        }
+    }
+}
+
+impl From<wit::themes::ColorRole> for api::themes::ColorRole {
+    fn from(value: wit::themes::ColorRole) -> Self {
+        match value {
+            wit::themes::ColorRole::Background => Self::Background,
+            wit::themes::ColorRole::Foreground => Self::Foreground,
+            wit::themes::ColorRole::MutedForeground => Self::MutedForeground,
+            wit::themes::ColorRole::Border => Self::Border,
+            wit::themes::ColorRole::Accent => Self::Accent,
+            wit::themes::ColorRole::AccentForeground => Self::AccentForeground,
+            wit::themes::ColorRole::FocusBorder => Self::FocusBorder,
+            wit::themes::ColorRole::Selection => Self::Selection,
+            wit::themes::ColorRole::Caret => Self::Caret,
+            wit::themes::ColorRole::Link => Self::Link,
+            wit::themes::ColorRole::PanelBackground => Self::PanelBackground,
+            wit::themes::ColorRole::PanelForeground => Self::PanelForeground,
+            wit::themes::ColorRole::TitleBarBackground => Self::TitleBarBackground,
+            wit::themes::ColorRole::StatusBarBackground => Self::StatusBarBackground,
+            wit::themes::ColorRole::TabBarBackground => Self::TabBarBackground,
+            wit::themes::ColorRole::TabActiveBackground => Self::TabActiveBackground,
+            wit::themes::ColorRole::TabActiveForeground => Self::TabActiveForeground,
+            wit::themes::ColorRole::RowHoverBackground => Self::RowHoverBackground,
+            wit::themes::ColorRole::RowSelectedBackground => Self::RowSelectedBackground,
+            wit::themes::ColorRole::PopupBackground => Self::PopupBackground,
+            wit::themes::ColorRole::PopupForeground => Self::PopupForeground,
+            wit::themes::ColorRole::InputBorder => Self::InputBorder,
+            wit::themes::ColorRole::Scrollbar => Self::Scrollbar,
+            wit::themes::ColorRole::Error => Self::Error,
+            wit::themes::ColorRole::Warning => Self::Warning,
+            wit::themes::ColorRole::Success => Self::Success,
+            wit::themes::ColorRole::Info => Self::Info,
+            wit::themes::ColorRole::MutedBackground => Self::MutedBackground,
+            wit::themes::ColorRole::VcsAdded => Self::VcsAdded,
+            wit::themes::ColorRole::VcsModified => Self::VcsModified,
+            wit::themes::ColorRole::VcsDeleted => Self::VcsDeleted,
+            wit::themes::ColorRole::VcsRenamed => Self::VcsRenamed,
+            wit::themes::ColorRole::VcsUntracked => Self::VcsUntracked,
+            wit::themes::ColorRole::VcsIgnored => Self::VcsIgnored,
+            wit::themes::ColorRole::VcsConflicted => Self::VcsConflicted,
+            wit::themes::ColorRole::Graph1 => Self::Graph1,
+            wit::themes::ColorRole::Graph2 => Self::Graph2,
+            wit::themes::ColorRole::Graph3 => Self::Graph3,
+            wit::themes::ColorRole::Graph4 => Self::Graph4,
+            wit::themes::ColorRole::Graph5 => Self::Graph5,
+            wit::themes::ColorRole::Graph6 => Self::Graph6,
+            wit::themes::ColorRole::Graph7 => Self::Graph7,
+            wit::themes::ColorRole::Graph8 => Self::Graph8,
+            wit::themes::ColorRole::TerminalForeground => Self::TerminalForeground,
+            wit::themes::ColorRole::TerminalBackground => Self::TerminalBackground,
+            wit::themes::ColorRole::TerminalCursor => Self::TerminalCursor,
+            wit::themes::ColorRole::TerminalSelection => Self::TerminalSelection,
+            wit::themes::ColorRole::AnsiBlack => Self::AnsiBlack,
+            wit::themes::ColorRole::AnsiRed => Self::AnsiRed,
+            wit::themes::ColorRole::AnsiGreen => Self::AnsiGreen,
+            wit::themes::ColorRole::AnsiYellow => Self::AnsiYellow,
+            wit::themes::ColorRole::AnsiBlue => Self::AnsiBlue,
+            wit::themes::ColorRole::AnsiMagenta => Self::AnsiMagenta,
+            wit::themes::ColorRole::AnsiCyan => Self::AnsiCyan,
+            wit::themes::ColorRole::AnsiWhite => Self::AnsiWhite,
+            wit::themes::ColorRole::AnsiBrightBlack => Self::AnsiBrightBlack,
+            wit::themes::ColorRole::AnsiBrightRed => Self::AnsiBrightRed,
+            wit::themes::ColorRole::AnsiBrightGreen => Self::AnsiBrightGreen,
+            wit::themes::ColorRole::AnsiBrightYellow => Self::AnsiBrightYellow,
+            wit::themes::ColorRole::AnsiBrightBlue => Self::AnsiBrightBlue,
+            wit::themes::ColorRole::AnsiBrightMagenta => Self::AnsiBrightMagenta,
+            wit::themes::ColorRole::AnsiBrightCyan => Self::AnsiBrightCyan,
+            wit::themes::ColorRole::AnsiBrightWhite => Self::AnsiBrightWhite,
+        }
+    }
+}
+
+impl From<api::themes::ColorRole> for wit::themes::ColorRole {
+    fn from(value: api::themes::ColorRole) -> Self {
+        match value {
+            api::themes::ColorRole::Background => Self::Background,
+            api::themes::ColorRole::Foreground => Self::Foreground,
+            api::themes::ColorRole::MutedForeground => Self::MutedForeground,
+            api::themes::ColorRole::Border => Self::Border,
+            api::themes::ColorRole::Accent => Self::Accent,
+            api::themes::ColorRole::AccentForeground => Self::AccentForeground,
+            api::themes::ColorRole::FocusBorder => Self::FocusBorder,
+            api::themes::ColorRole::Selection => Self::Selection,
+            api::themes::ColorRole::Caret => Self::Caret,
+            api::themes::ColorRole::Link => Self::Link,
+            api::themes::ColorRole::PanelBackground => Self::PanelBackground,
+            api::themes::ColorRole::PanelForeground => Self::PanelForeground,
+            api::themes::ColorRole::TitleBarBackground => Self::TitleBarBackground,
+            api::themes::ColorRole::StatusBarBackground => Self::StatusBarBackground,
+            api::themes::ColorRole::TabBarBackground => Self::TabBarBackground,
+            api::themes::ColorRole::TabActiveBackground => Self::TabActiveBackground,
+            api::themes::ColorRole::TabActiveForeground => Self::TabActiveForeground,
+            api::themes::ColorRole::RowHoverBackground => Self::RowHoverBackground,
+            api::themes::ColorRole::RowSelectedBackground => Self::RowSelectedBackground,
+            api::themes::ColorRole::PopupBackground => Self::PopupBackground,
+            api::themes::ColorRole::PopupForeground => Self::PopupForeground,
+            api::themes::ColorRole::InputBorder => Self::InputBorder,
+            api::themes::ColorRole::Scrollbar => Self::Scrollbar,
+            api::themes::ColorRole::Error => Self::Error,
+            api::themes::ColorRole::Warning => Self::Warning,
+            api::themes::ColorRole::Success => Self::Success,
+            api::themes::ColorRole::Info => Self::Info,
+            api::themes::ColorRole::MutedBackground => Self::MutedBackground,
+            api::themes::ColorRole::VcsAdded => Self::VcsAdded,
+            api::themes::ColorRole::VcsModified => Self::VcsModified,
+            api::themes::ColorRole::VcsDeleted => Self::VcsDeleted,
+            api::themes::ColorRole::VcsRenamed => Self::VcsRenamed,
+            api::themes::ColorRole::VcsUntracked => Self::VcsUntracked,
+            api::themes::ColorRole::VcsIgnored => Self::VcsIgnored,
+            api::themes::ColorRole::VcsConflicted => Self::VcsConflicted,
+            api::themes::ColorRole::Graph1 => Self::Graph1,
+            api::themes::ColorRole::Graph2 => Self::Graph2,
+            api::themes::ColorRole::Graph3 => Self::Graph3,
+            api::themes::ColorRole::Graph4 => Self::Graph4,
+            api::themes::ColorRole::Graph5 => Self::Graph5,
+            api::themes::ColorRole::Graph6 => Self::Graph6,
+            api::themes::ColorRole::Graph7 => Self::Graph7,
+            api::themes::ColorRole::Graph8 => Self::Graph8,
+            api::themes::ColorRole::TerminalForeground => Self::TerminalForeground,
+            api::themes::ColorRole::TerminalBackground => Self::TerminalBackground,
+            api::themes::ColorRole::TerminalCursor => Self::TerminalCursor,
+            api::themes::ColorRole::TerminalSelection => Self::TerminalSelection,
+            api::themes::ColorRole::AnsiBlack => Self::AnsiBlack,
+            api::themes::ColorRole::AnsiRed => Self::AnsiRed,
+            api::themes::ColorRole::AnsiGreen => Self::AnsiGreen,
+            api::themes::ColorRole::AnsiYellow => Self::AnsiYellow,
+            api::themes::ColorRole::AnsiBlue => Self::AnsiBlue,
+            api::themes::ColorRole::AnsiMagenta => Self::AnsiMagenta,
+            api::themes::ColorRole::AnsiCyan => Self::AnsiCyan,
+            api::themes::ColorRole::AnsiWhite => Self::AnsiWhite,
+            api::themes::ColorRole::AnsiBrightBlack => Self::AnsiBrightBlack,
+            api::themes::ColorRole::AnsiBrightRed => Self::AnsiBrightRed,
+            api::themes::ColorRole::AnsiBrightGreen => Self::AnsiBrightGreen,
+            api::themes::ColorRole::AnsiBrightYellow => Self::AnsiBrightYellow,
+            api::themes::ColorRole::AnsiBrightBlue => Self::AnsiBrightBlue,
+            api::themes::ColorRole::AnsiBrightMagenta => Self::AnsiBrightMagenta,
+            api::themes::ColorRole::AnsiBrightCyan => Self::AnsiBrightCyan,
+            api::themes::ColorRole::AnsiBrightWhite => Self::AnsiBrightWhite,
+        }
+    }
+}
+
+impl From<wit::themes::ThemeColor> for api::themes::ThemeColor {
+    fn from(value: wit::themes::ThemeColor) -> Self {
+        Self {
+            role: value.role.into(),
+            color: value.color.into(),
+        }
+    }
+}
+
+impl From<api::themes::ThemeColor> for wit::themes::ThemeColor {
+    fn from(value: api::themes::ThemeColor) -> Self {
+        Self {
+            role: value.role.into(),
+            color: value.color.into(),
+        }
+    }
+}
+
+impl From<wit::themes::Theme> for api::themes::Theme {
+    fn from(value: wit::themes::Theme) -> Self {
+        Self {
+            id: value.id,
+            name_key: value.name_key,
+            appearance: value.appearance.into(),
+            colors: value.colors.into_iter().map(|value| value.into()).collect(),
+        }
+    }
+}
+
+impl From<api::themes::Theme> for wit::themes::Theme {
+    fn from(value: api::themes::Theme) -> Self {
+        Self {
+            id: value.id,
+            name_key: value.name_key,
+            appearance: value.appearance.into(),
+            colors: value.colors.into_iter().map(|value| value.into()).collect(),
+        }
+    }
+}
+
+impl From<wit::decorations::DecorationSource> for api::decorations::DecorationSource {
+    fn from(value: wit::decorations::DecorationSource) -> Self {
+        Self { id: value.id }
+    }
+}
+
+impl From<api::decorations::DecorationSource> for wit::decorations::DecorationSource {
+    fn from(value: api::decorations::DecorationSource) -> Self {
+        Self { id: value.id }
+    }
+}
+
+impl From<wit::decorations::Underline> for api::decorations::Underline {
+    fn from(value: wit::decorations::Underline) -> Self {
+        Self {
+            wavy: value.wavy,
+            color: value.color.into(),
+        }
+    }
+}
+
+impl From<api::decorations::Underline> for wit::decorations::Underline {
+    fn from(value: api::decorations::Underline) -> Self {
+        Self {
+            wavy: value.wavy,
+            color: value.color.into(),
+        }
+    }
+}
+
+impl From<wit::decorations::GutterIcon> for api::decorations::GutterIcon {
+    fn from(value: wit::decorations::GutterIcon) -> Self {
+        Self {
+            icon: value.icon.into(),
+            tooltip: value.tooltip.map(|value| value.into()),
+            command: value.command.map(|value| value.into()),
+        }
+    }
+}
+
+impl From<api::decorations::GutterIcon> for wit::decorations::GutterIcon {
+    fn from(value: api::decorations::GutterIcon) -> Self {
+        Self {
+            icon: value.icon.into(),
+            tooltip: value.tooltip.map(|value| value.into()),
+            command: value.command.map(|value| value.into()),
+        }
+    }
+}
+
+impl From<wit::decorations::DecorationKind> for api::decorations::DecorationKind {
+    fn from(value: wit::decorations::DecorationKind) -> Self {
+        match value {
+            wit::decorations::DecorationKind::Underline(value) => Self::Underline(value.into()),
+            wit::decorations::DecorationKind::Strikethrough => Self::Strikethrough,
+            wit::decorations::DecorationKind::Faded => Self::Faded,
+            wit::decorations::DecorationKind::TextColor(value) => Self::TextColor(value.into()),
+            wit::decorations::DecorationKind::Background(value) => Self::Background(value.into()),
+            wit::decorations::DecorationKind::GutterIcon(value) => Self::GutterIcon(value.into()),
+            wit::decorations::DecorationKind::Ruler(value) => Self::Ruler(value.into()),
+        }
+    }
+}
+
+impl From<api::decorations::DecorationKind> for wit::decorations::DecorationKind {
+    fn from(value: api::decorations::DecorationKind) -> Self {
+        match value {
+            api::decorations::DecorationKind::Underline(value) => Self::Underline(value.into()),
+            api::decorations::DecorationKind::Strikethrough => Self::Strikethrough,
+            api::decorations::DecorationKind::Faded => Self::Faded,
+            api::decorations::DecorationKind::TextColor(value) => Self::TextColor(value.into()),
+            api::decorations::DecorationKind::Background(value) => Self::Background(value.into()),
+            api::decorations::DecorationKind::GutterIcon(value) => Self::GutterIcon(value.into()),
+            api::decorations::DecorationKind::Ruler(value) => Self::Ruler(value.into()),
+        }
+    }
+}
+
+impl From<wit::decorations::Decoration> for api::decorations::Decoration {
+    fn from(value: wit::decorations::Decoration) -> Self {
+        Self {
+            range: value.range.into(),
+            kind: value.kind.into(),
+        }
+    }
+}
+
+impl From<api::decorations::Decoration> for wit::decorations::Decoration {
+    fn from(value: api::decorations::Decoration) -> Self {
+        Self {
+            range: value.range.into(),
+            kind: value.kind.into(),
+        }
+    }
+}
+
+impl wit::text::Host for State {}
+
 impl wit::errors::Host for State {}
 
 impl wit::values::Host for State {}
-
-impl wit::text::Host for State {}
 
 impl wit::texts::Host for State {}
 
@@ -2303,6 +3117,9 @@ impl wit::documents::Host for State {
     }
     fn active(&mut self) -> wasmtime::Result<Option<wit::documents::ActiveEditor>> {
         Ok(self.services.documents.active().map(|value| value.into()))
+    }
+    fn language_of(&mut self, path: String) -> wasmtime::Result<String> {
+        Ok(self.services.documents.language_of(path))
     }
     fn text(&mut self, path: String) -> wasmtime::Result<Option<wit::documents::DocumentText>> {
         Ok(self.services.documents.text(path).map(|value| value.into()))
@@ -2768,6 +3585,22 @@ impl wit::dialogs::Host for State {
             )
             .map_err(|value| value.into()))
     }
+    fn confirm(
+        &mut self,
+        confirmation: String,
+        texts: Vec<wit::texts::MessageArgument>,
+        arguments: Vec<wit::commands::Argument>,
+    ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
+        Ok(self
+            .services
+            .dialogs
+            .confirm(
+                confirmation,
+                texts.into_iter().map(|value| value.into()).collect(),
+                arguments.into_iter().map(|value| value.into()).collect(),
+            )
+            .map_err(|value| value.into()))
+    }
 }
 
 impl wit::terminals::Host for State {
@@ -2825,6 +3658,141 @@ impl wit::system::HostWithStore<State> for HasSelf<State> {
     ) -> impl Future<Output = wasmtime::Result<Result<(), wit::errors::ApiError>>> + Send {
         let service = accessor.with(|mut access| access.get().services.system.clone());
         async move { Ok(service.open_url(url).await.map_err(|value| value.into())) }
+    }
+}
+
+impl wit::storage::Host for State {
+    fn get(
+        &mut self,
+        store: wit::storage::Store,
+        key: String,
+    ) -> wasmtime::Result<Result<Option<String>, wit::errors::ApiError>> {
+        Ok(self
+            .services
+            .storage
+            .get(store.into(), key)
+            .map_err(|value| value.into()))
+    }
+    fn keys(
+        &mut self,
+        store: wit::storage::Store,
+        prefix: String,
+    ) -> wasmtime::Result<Result<Vec<String>, wit::errors::ApiError>> {
+        Ok(self
+            .services
+            .storage
+            .keys(store.into(), prefix)
+            .map_err(|value| value.into()))
+    }
+    fn set(
+        &mut self,
+        store: wit::storage::Store,
+        key: String,
+        value: Option<String>,
+    ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
+        Ok(self
+            .services
+            .storage
+            .set(store.into(), key, value)
+            .map_err(|value| value.into()))
+    }
+}
+
+impl wit::storage::HostWithStore<State> for HasSelf<State> {
+    fn flush(
+        accessor: &Accessor<State, Self>,
+        store: wit::storage::Store,
+    ) -> impl Future<Output = wasmtime::Result<Result<(), wit::errors::ApiError>>> + Send {
+        let service = accessor.with(|mut access| access.get().services.storage.clone());
+        async move {
+            Ok(service
+                .flush(store.into())
+                .await
+                .map_err(|value| value.into()))
+        }
+    }
+}
+
+impl wit::clipboard::Host for State {}
+
+impl wit::clipboard::HostWithStore<State> for HasSelf<State> {
+    fn read_text(
+        accessor: &Accessor<State, Self>,
+    ) -> impl Future<Output = wasmtime::Result<Result<Option<String>, wit::errors::ApiError>>> + Send
+    {
+        let service = accessor.with(|mut access| access.get().services.clipboard.clone());
+        async move { Ok(service.read_text().await.map_err(|value| value.into())) }
+    }
+    fn write_text(
+        accessor: &Accessor<State, Self>,
+        text: String,
+    ) -> impl Future<Output = wasmtime::Result<Result<(), wit::errors::ApiError>>> + Send {
+        let service = accessor.with(|mut access| access.get().services.clipboard.clone());
+        async move { Ok(service.write_text(text).await.map_err(|value| value.into())) }
+    }
+}
+
+impl wit::secrets::Host for State {}
+
+impl wit::secrets::HostWithStore<State> for HasSelf<State> {
+    fn get(
+        accessor: &Accessor<State, Self>,
+        name: String,
+    ) -> impl Future<Output = wasmtime::Result<Result<Option<String>, wit::errors::ApiError>>> + Send
+    {
+        let service = accessor.with(|mut access| access.get().services.secrets.clone());
+        async move { Ok(service.get(name).await.map_err(|value| value.into())) }
+    }
+    fn set(
+        accessor: &Accessor<State, Self>,
+        name: String,
+        value: String,
+    ) -> impl Future<Output = wasmtime::Result<Result<(), wit::errors::ApiError>>> + Send {
+        let service = accessor.with(|mut access| access.get().services.secrets.clone());
+        async move { Ok(service.set(name, value).await.map_err(|value| value.into())) }
+    }
+    fn delete(
+        accessor: &Accessor<State, Self>,
+        name: String,
+    ) -> impl Future<Output = wasmtime::Result<Result<(), wit::errors::ApiError>>> + Send {
+        let service = accessor.with(|mut access| access.get().services.secrets.clone());
+        async move { Ok(service.delete(name).await.map_err(|value| value.into())) }
+    }
+}
+
+impl wit::leaving::Host for State {
+    fn mark(
+        &mut self,
+        doing: Option<wit::texts::Message>,
+    ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
+        Ok(self
+            .services
+            .leaving
+            .mark(doing.map(|value| value.into()))
+            .map_err(|value| value.into()))
+    }
+}
+
+impl wit::themes::Host for State {}
+
+impl wit::decorations::Host for State {
+    fn set(
+        &mut self,
+        source: String,
+        path: String,
+        version: Option<u32>,
+        decorations: Vec<wit::decorations::Decoration>,
+    ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
+        Ok(self
+            .services
+            .decorations
+            .set(
+                source,
+                path,
+                version,
+                decorations.into_iter().map(|value| value.into()).collect(),
+            )
+            .map_err(|value| value.into()))
     }
 }
 
@@ -2927,6 +3895,48 @@ impl api::tool_window_handler::ToolWindowHandler for Bridge {
                 })
             },
             |value| value,
+        )
+    }
+    fn table_rows(
+        &self,
+        window: String,
+        sort: Option<api::tool_windows::TableSort>,
+        first: u32,
+        count: u32,
+    ) -> api::BoxFuture<'_, Result<api::tool_windows::TablePage, api::errors::ApiError>> {
+        let window: String = window;
+        let sort: Option<wit::tool_windows::TableSort> = sort.map(|value| value.into());
+        let first: u32 = first;
+        let count: u32 = count;
+        self.call(
+            "tool-window-handler.table-rows",
+            move |accessor, engine| {
+                Box::pin(async move {
+                    engine
+                        .webcyclone_plugin_tool_window_handler()
+                        .call_table_rows(accessor, window, sort, first, count)
+                        .await
+                })
+            },
+            |value| value.into(),
+        )
+    }
+    fn form(
+        &self,
+        window: String,
+    ) -> api::BoxFuture<'_, Result<api::tool_windows::FormContent, api::errors::ApiError>> {
+        let window: String = window;
+        self.call(
+            "tool-window-handler.form",
+            move |accessor, engine| {
+                Box::pin(async move {
+                    engine
+                        .webcyclone_plugin_tool_window_handler()
+                        .call_form(accessor, window)
+                        .await
+                })
+            },
+            |value| value.into(),
         )
     }
     fn event(
@@ -3441,6 +4451,8 @@ pub const HANDLERS: &[&str] = &[
     "tool-window-handler.tree-children",
     "tool-window-handler.list-items",
     "tool-window-handler.text",
+    "tool-window-handler.table-rows",
+    "tool-window-handler.form",
     "tool-window-handler.event",
     "document-handler.event",
     "project-handler.event",

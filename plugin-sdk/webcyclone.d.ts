@@ -21,7 +21,7 @@ declare var console: {
 
 declare module "webcyclone:plugin" {
   /** Version of the API these declarations describe (PL-4). */
-  export const apiVersion: "0.3.0";
+  export const apiVersion: "0.4.0";
 
   /**
    * An error that a person or an agent can act on (AG-6). A service throws it; a handler throws it to end
@@ -29,8 +29,11 @@ declare module "webcyclone:plugin" {
    * in the source.
    */
   export class ApiError extends Error {
-    constructor(error: { code: string; message: string; place?: string; expected?: string; fix?: string });
-    /** Stable identifier of the kind of error, `<area>.<reason>`: `commands.unknown`. */
+    constructor(error: { code: string; message: string; place?: string; expected?: string; fix?: string; source?: SourcePlace });
+    /**
+     * Stable identifier of the kind of error, `<area>.<reason>`: `commands.unknown`. The codes of the core
+     * are listed in the guide.
+     */
     readonly code: string;
     /** Where it happened: `plugin themes, command themes.toggle`. */
     readonly place: string;
@@ -38,17 +41,13 @@ declare module "webcyclone:plugin" {
     readonly expected: string;
     /** How to fix it. */
     readonly fix: string;
+    /**
+     * Where in the files of a third-party plugin, so that the IDE opens it and lists it among the problems:
+     * the line of `plugin.toml` with the mistake, the place in TypeScript that does not parse, the frame of
+     * the plugin's code that threw. Absent for anything else, such as every error of a built-in plugin.
+     */
+    readonly source?: SourcePlace;
   }
-
-  // values
-
-  /** The value of a setting or of a command argument. */
-  export type Value =
-    | { tag: "boolean"; val: boolean }
-    | { tag: "integer"; val: number }
-    | { tag: "number"; val: number }
-    | { tag: "text"; val: string }
-    | { tag: "texts"; val: string[] };
 
   // text
 
@@ -82,6 +81,26 @@ declare module "webcyclone:plugin" {
     end: number;
   }
 
+  // errors
+
+  /** A place in a file of a plugin. */
+  export interface SourcePlace {
+    /** Relative to the folder of the plugin, `/` between the names: `plugin.toml`, `src/main.ts`. */
+    path: string;
+    /** See `text`: from zero, the column in UTF-16 code units. A person reads one more of each. */
+    position: Position;
+  }
+
+  // values
+
+  /** The value of a setting or of a command argument. */
+  export type Value =
+    | { tag: "boolean"; val: boolean }
+    | { tag: "integer"; val: number }
+    | { tag: "number"; val: number }
+    | { tag: "text"; val: string }
+    | { tag: "texts"; val: string[] };
+
   // texts
 
   export interface MessageArgument {
@@ -98,6 +117,19 @@ declare module "webcyclone:plugin" {
     key: string;
     arguments: MessageArgument[];
   }
+
+  /** What a node of a tree, an item of a list, a cell of a table or a choice says (QA-4). */
+  export type Label =
+    /**
+     * A text of the string resources of the plugin, such as an action or a note: "No package.json in the
+     * project", "Checkout".
+     */
+    | { tag: "message"; val: Message }
+    /**
+     * Data shown as it is, such as the name of a file or of a branch. Of more than 500 UTF-16 code units a
+     * part is shown.
+     */
+    | { tag: "data"; val: string };
 
   // documents
 
@@ -145,28 +177,6 @@ declare module "webcyclone:plugin" {
   }
 
   /**
-   * Something that happened to an open document, see `document-handler.event`.
-   *
-   * When its file gets another name on the disk, the document is closed and opened with that name; when
-   * the file is deleted, the document stays open, with changes that are not saved.
-   */
-  export type DocumentEvent =
-    /** It is open now. `text` gives its text. */
-    | { tag: "opened"; val: Document }
-    | { tag: "changed"; val: DocumentChange }
-    /** It is indented in another way now. The text is the same. */
-    | { tag: "indentation-changed"; val: Document }
-    /** Its text is on the disk now. */
-    | { tag: "saved"; val: Document }
-    /** The payload is the path. */
-    | { tag: "closed"; val: string }
-    /**
-     * Some events did not reach the plugin: too many were waiting or a handler did not end in time.
-     * What is open is in `open-documents`, the texts are in `text`.
-     */
-    | { tag: "lost" };
-
-  /**
    * The edits of one file. All ranges are in the same text, the one before the edits; the edits do not
    * overlap. Insertions at the same position are made in the order of the list, and before a replacement
    * that starts there.
@@ -193,6 +203,34 @@ declare module "webcyclone:plugin" {
   }
 
   /**
+   * Something that happened to an open document, see `document-handler.event`.
+   *
+   * When its file gets another name on the disk, the document is closed and opened with that name; when
+   * the file is deleted, the document stays open, with changes that are not saved.
+   */
+  export type DocumentEvent =
+    /** It is open now. `text` gives its text. */
+    | { tag: "opened"; val: Document }
+    | { tag: "changed"; val: DocumentChange }
+    /** It is indented in another way now. The text is the same. */
+    | { tag: "indentation-changed"; val: Document }
+    /** Its text is on the disk now. */
+    | { tag: "saved"; val: Document }
+    /** The payload is the path. */
+    | { tag: "closed"; val: string }
+    /**
+     * Some events did not reach the plugin: too many were waiting or a handler did not end in time.
+     * What is open is in `open-documents`, the texts are in `text`.
+     */
+    | { tag: "lost" }
+    /**
+     * The caret or the selection of the editor that has the focus moved, or another editor got the focus:
+     * for a listener with `selections`. While the plugin handles an earlier event, these are joined: the last
+     * one stays. Added in 0.4.
+     */
+    | { tag: "selection-changed"; val: ActiveEditor };
+
+  /**
    * The files that are open in the editor and the texts of files.
    *
    * A path here and everywhere else in the API names a file: relative to the root of the project, with
@@ -202,20 +240,28 @@ declare module "webcyclone:plugin" {
    *
    * The language of a document is one of `typescript`, `typescriptreact`, `javascript`,
    * `javascriptreact`, `json`, `jsonc`, `css`, `scss`, `html`, `markdown` and `plaintext`, which is
-   * everything else.
+   * everything else, or the id of a language that a plugin contributes (`languages.language`).
    *
-   * PL-14: the permission to read and to change files is checked here (stage 4).
+   * PL-14: a third-party plugin reads the documents and the texts of the files it may read, and changes the
+   * ones it may change (`permissions.files`), by their real paths. The list of open documents and the events
+   * of a listener are only about the files it may read.
    */
-  export namespace documents {
-    function openDocuments(): Document[];
+  export const documents: {
+    openDocuments(): Document[];
     /** The editor that has the focus, or had it last. */
-    function active(): ActiveEditor | undefined;
+    active(): ActiveEditor | undefined;
+    /**
+     * The language of a file by its name, open or not: the built-in languages first, then the ones of the
+     * plugins (`languages.language`); `plaintext` for anything else. From memory. Added in 0.4: a plugin does
+     * not keep a copy of the table.
+     */
+    languageOf(path: string): string;
     /**
      * The current text of an open document, with changes that are not saved; absent if it is not open.
      * It is never older than the last event that the plugin got about the document. Its line breaks may
      * be other ones than the file has; positions are the same. A byte order mark is not a part of a text.
      */
-    function text(path: string): DocumentText | undefined;
+    text(path: string): DocumentText | undefined;
     /**
      * The text of any file: the current one of an open document, otherwise the one on the disk. Files
      * that are not text (`documents.not-text`) or too big (`documents.too-big`) are refused. Edits of an
@@ -223,7 +269,7 @@ declare module "webcyclone:plugin" {
      *
      * @throws {ApiError}
      */
-    function read(path: string): Promise<string>;
+    read(path: string): Promise<string>;
     /**
      * Changes several files at once, each of them listed once: all of them or, after an error, none. An
      * open document is changed like by typing and stays unsaved; a file that is not open is changed on the
@@ -238,7 +284,7 @@ declare module "webcyclone:plugin" {
      *
      * @throws {ApiError}
      */
-    function apply(edits: readonly DocumentEdits[]): Promise<void>;
+    apply(edits: readonly DocumentEdits[]): Promise<void>;
     /**
      * Saves the open documents of these files that have changes that are not saved, as Save does: formatted
      * first when the user wants it. Returns when they are written, so that a program that reads the files
@@ -249,8 +295,8 @@ declare module "webcyclone:plugin" {
      *
      * @throws {ApiError}
      */
-    function save(paths: readonly string[]): Promise<void>;
-  }
+    save(paths: readonly string[]): Promise<void>;
+  };
 
   // languages
 
@@ -259,12 +305,59 @@ declare module "webcyclone:plugin" {
     range: Range;
   }
 
+  export type CodeActionKind = "quick-fix" | "refactoring" | "organize-imports" | "source";
+
+  export interface CodeAction {
+    /** In the language of the provider. */
+    title: string;
+    kind: CodeActionKind;
+    /** The one that is suggested for the problem. */
+    preferred: boolean;
+    /** Of the provider, for `resolve-code-action`. */
+    data: string;
+  }
+
   /** What a name stands for. It decides the icon. */
   export type SymbolKind = "file" | "directory" | "module" | "class" | "interface" | "type-alias" | "enum" | "enum-member" | "function" | "method" | "constructor" | "property" | "variable" | "constant" | "type-parameter" | "keyword" | "text";
 
   // diagnostics
 
+  export interface RelatedPlace {
+    location: Location;
+    /** In the language of the provider. */
+    message: string;
+  }
+
   export type Severity = "error" | "warning" | "information" | "hint";
+
+  export type DiagnosticTag = "unnecessary" | "deprecated";
+
+  export interface Diagnostic {
+    range: Range;
+    severity: Severity;
+    /** In the language of the provider. */
+    message: string;
+    /** `2304` */
+    code?: string;
+    /** Who found it, for showing: `ts`. */
+    source?: string;
+    tags: DiagnosticTag[];
+    /** Other places that explain it. */
+    related: RelatedPlace[];
+  }
+
+  /** What is wrong with the code. The editor and the window Problems show it. */
+  export const diagnostics: {
+    /**
+     * Replaces everything that the provider published about the file; an empty list takes it back.
+     * `provider` is the id of a language provider; when it is removed, so is what it published. `version`
+     * is the one of the open document the ranges belong to; an older one than published before is
+     * ignored. Of more than 10 000 diagnostics of a file the first ones are kept.
+     *
+     * @throws {ApiError}
+     */
+    publish(provider: string, path: string, version: number | undefined, diagnostics: readonly Diagnostic[]): void;
+  };
 
   // icons
 
@@ -291,7 +384,7 @@ declare module "webcyclone:plugin" {
    * Extension point "commands": actions with a stable id that Find Action, shortcuts and other
    * plugins run.
    */
-  export namespace commands {
+  export const commands: {
     /**
      * Starts a command of any plugin or of the core and returns without waiting for it to end. A command of
      * a plugin with a `document-listener` is run when the plugin has handled the events that came before
@@ -300,7 +393,7 @@ declare module "webcyclone:plugin" {
      * the handler returns goes to the accounting of the plugin that owns the command; an error is
      * shown to the user too.
      *
-     * The core registers its own commands the same way. The ones a plugin may rely on in 0.2:
+     * The core registers its own commands the same way. The ones a plugin may rely on in 0.4:
      *
      * - `editor.open-file`, parameter `path: text` (see `documents`): opens a file in an editor tab. The
      *   optional parameters `line`, `character`, `end-line` and `end-character`, all `integer`, are a
@@ -310,26 +403,30 @@ declare module "webcyclone:plugin" {
      * - `ui.select-theme`, parameter `theme: text`: switches to the theme with this id;
      * - `app.trust-project`: asks the user whether the project is trusted (SEC-2).
      *
-     * PL-14: a permission check for commands that act on files or processes goes here (stage 4).
+     * PL-14: a third-party plugin runs its own commands and the three above without a permission; a command
+     * of another plugin or another one of the core needs the permission `commands` with its id
+     * (`permissions.not-granted`): a plugin does not do with the hands of another one what it may not do
+     * itself, such as `git.push`.
      *
      * @throws {ApiError}
      */
-    function execute(command: string, args: readonly Argument[]): void;
-  }
+    execute(command: string, args: readonly Argument[]): void;
+  };
 
   // settings
 
   /** Extension point "settings": the schema of what a plugin lets its user configure. */
-  export namespace settings {
+  export const settings: {
     /**
      * The current value of a setting of any plugin or of the core.
      *
-     * PL-14: what a third-party plugin may read is checked here (stage 4).
+     * PL-14: a third-party plugin reads its own settings and the ones of the core; a setting of another plugin
+     * is refused (`permissions.foreign-setting`).
      *
      * @throws {ApiError}
      */
-    function get(key: string): Value;
-  }
+    get(key: string): Value;
+  };
 
   // tool-windows
 
@@ -340,8 +437,8 @@ declare module "webcyclone:plugin" {
      */
     id: string;
     /** Of more than 500 UTF-16 code units a part is shown, with the first match in it. */
-    label: string;
-    /** The parts of the label that stand out, in order. */
+    label: Label;
+    /** The parts of the label that stand out, in order: in the text that is shown. */
     matches: Span[];
     /** Shown after the label: a path, a count, a signature. */
     detail?: string;
@@ -357,16 +454,133 @@ declare module "webcyclone:plugin" {
      * (`vcs`). A directory that it does not name, such as a group of results, has none.
      */
     path?: string;
+    /**
+     * A check box before the label, checked or not; absent: none. The user checks it at once, and the plugin
+     * is told (`tool-window-event.checked`). Added in 0.4.
+     */
+    check?: boolean;
   }
 
   export interface ListItem {
     /** Unique in the window and stable, see `tree-node.id`. */
     id: string;
     /** See `tree-node.label`. */
-    label: string;
+    label: Label;
     matches: Span[];
     detail?: string;
     icon?: Icon;
+    /** See `tree-node.check`. */
+    check?: boolean;
+  }
+
+  export type TableCell =
+    | { tag: "label"; val: Label }
+    /** Written by the core in the language of the interface. */
+    | { tag: "number"; val: number }
+    | { tag: "check"; val: boolean };
+
+  export interface TableRow {
+    /** Unique in the table and stable, see `tree-node.id`: the selection and the events name it. */
+    id: string;
+    /** One for each column, in the order of the columns. */
+    cells: TableCell[];
+  }
+
+  /** The order the user chose. */
+  export interface TableSort {
+    /** The id of a sortable column. */
+    by: string;
+    descending: boolean;
+  }
+
+  /** Some rows of a table: the ones from `first` on, at most the number that was asked for. */
+  export interface TablePage {
+    /** How many rows the table has, in all. */
+    total: number;
+    /** The index of the first of `rows`, from zero. */
+    first: number;
+    rows: TableRow[];
+  }
+
+  export interface TextField {
+    value: string;
+    /** Key of the text in the empty field. */
+    placeholderKey?: string;
+  }
+
+  export interface NumberField {
+    value?: number;
+    min?: number;
+    max?: number;
+    /** Only whole numbers. */
+    integer: boolean;
+  }
+
+  export interface FieldChoice {
+    value: string;
+    label: Label;
+  }
+
+  export interface ChoiceField {
+    /** The value of a choice; absent: none is chosen yet. */
+    value?: string;
+    choices: FieldChoice[];
+  }
+
+  /** A field and its value. */
+  export type FieldKind =
+    | { tag: "text"; val: TextField }
+    | { tag: "number"; val: NumberField }
+    /** A check box, checked or not. */
+    | { tag: "check"; val: boolean }
+    | { tag: "choice"; val: ChoiceField };
+
+  export interface FormField {
+    /** Unique in the form: the name of the argument of the command. */
+    id: string;
+    /** Key of the label in the string resources. */
+    labelKey: string;
+    /** Key of the text under the field. */
+    descriptionKey?: string;
+    /** The button is inactive while the field is empty. */
+    required: boolean;
+    kind: FieldKind;
+    /**
+     * Why the plugin did not take the value, shown under the field in the color of errors: it gives it with
+     * the answer to `form` after the command, which calls `refresh`.
+     */
+    error?: Label;
+  }
+
+  export interface FormSubmit {
+    /** Key of the title of the button. */
+    titleKey: string;
+    /**
+     * A command of the plugin with a parameter for each field, named by its id: `text` for a text and a
+     * choice, `number` or `integer` for a number, `boolean` for a check box. The button runs it with the
+     * values, an empty field without its argument. The core checks the arguments as for any command.
+     */
+    command: string;
+  }
+
+  /**
+   * Fields that the user fills and a button that runs a command of the plugin with them (PL-9). The core
+   * checks what is required, the numbers and their limits while the user types, and calls the plugin only
+   * for the button.
+   */
+  export interface FormContent {
+    /** The ids unique in the form (`tool-windows.invalid-form`). */
+    fields: FormField[];
+    submit: FormSubmit;
+  }
+
+  /** A check box that the user checked or cleared. */
+  export interface CheckChange {
+    /** The id of the tree node, the list item or the row. */
+    element: string;
+    /** The id of the column of a table; absent for a tree or a list. */
+    cell?: string;
+    checked: boolean;
   }
 
   /** What the user did in the window. The payload is the id of a tree node or a list item. */
@@ -376,51 +590,55 @@ declare module "webcyclone:plugin" {
     /** Moved the selection to an element. */
     | { tag: "selected"; val: string }
     /** Pressed Enter on an element or double-clicked it. */
-    | { tag: "activated"; val: string };
+    | { tag: "activated"; val: string }
+    /** Checked or cleared a check box. Added in 0.4. */
+    | { tag: "checked"; val: CheckChange };
 
   /**
    * Extension point "tool windows": panels around the editor. The plugin describes the content with
-   * data, the core draws it (AR-5). A built-in plugin may draw a window itself (`native`).
+   * data, the core draws it (AR-5): a tree, a list, a text, a table or a form. A built-in plugin may draw a
+   * window itself (`native`).
    *
    * The core asks for the content when it has to show it, and for a tree one level at a time, so a
    * project with 100 thousand files costs as much as the part of it that is expanded. When the
    * content changes, the plugin calls `refresh` and the core asks again.
    */
-  export namespace toolWindows {
+  export const toolWindows: {
     /**
      * Says that the content changed, so the core has to ask for it again. `parent` limits the change
-     * to the children of one tree node; absent means the whole window. Returns without waiting. The
-     * core joins repeated calls and asks for nothing while the window is hidden. Only a tree has parents,
-     * and a `native` window has no content to ask for (`tool-windows.wrong-content`).
+     * to the children of one tree node; absent means the whole window: the rows of a table in sight, the
+     * fields of a form. Returns without waiting. The core joins repeated calls and asks for nothing while
+     * the window is hidden. Only a tree has parents, and a `native` window has no content to ask for
+     * (`tool-windows.wrong-content`).
      *
      * @throws {ApiError}
      */
-    function refresh(window: string, parent: string | undefined): void;
+    refresh(window: string, parent: string | undefined): void;
     /**
      * Shows the window and, with `focus`, moves the focus to it. Returns without waiting.
      *
      * @throws {ApiError}
      */
-    function show(window: string, focus: boolean): void;
+    show(window: string, focus: boolean): void;
     /**
      * Shows the window and moves the focus to it; hides it if it already has the focus. Returns without
      * waiting.
      *
      * @throws {ApiError}
      */
-    function toggle(window: string): void;
+    toggle(window: string): void;
     /**
      * Selects a tree node or a list item by its id and scrolls it into sight, the nodes above it
      * expanded, as when the user moves the selection there; the focus stays where it is and the plugin
      * is not told `selected`: it chose the node itself. A node that the core has not got yet, such as a
      * child it is still asking for, is selected when it comes, unless the user selects another one
-     * first. The last call wins. Returns without waiting. Only a tree or a list has nodes
-     * (`tool-windows.wrong-content`).
+     * first. The last call wins. Returns without waiting. Only a tree, a list or a table has nodes: a row of a
+     * table is selected by its id (`tool-windows.wrong-content`).
      *
      * @throws {ApiError}
      */
-    function select(window: string, node: string): void;
-  }
+    select(window: string, node: string): void;
+  };
 
   // project
 
@@ -457,29 +675,30 @@ declare module "webcyclone:plugin" {
     | { tag: "rescan"; val: string[] };
 
   /** The open project. */
-  export namespace project {
+  export const project: {
     /**
      * The absolute path of the root without symbolic links, as the system writes it: the one to tell other
      * programs. The core recognizes a file of the project by this path and by the one that the project
      * was opened with.
      */
-    function root(): Promise<string>;
+    root(): Promise<string>;
     /**
      * The entries of a directory of the project, without its subdirectories' content, in no particular
      * order. The root is the empty path. Entries whose names are not Unicode are left out.
      *
-     * PL-14: the permission to read files is checked here (stage 4).
+     * PL-14: a third-party plugin needs the permission to read the directory (`permissions.files`), by its
+     * real path.
      *
      * @throws {ApiError}
      */
-    function readDirectory(path: string): Promise<DirectoryEntry[]>;
+    readDirectory(path: string): Promise<DirectoryEntry[]>;
     /**
      * Whether the user said that the project is trusted (SEC-2). A plugin runs nothing that the project
      * brings, such as its programs and its scripts, while it is not. The command `app.trust-project`
      * asks the user.
      */
-    function isTrusted(): boolean;
-  }
+    isTrusted(): boolean;
+  };
 
   // search
 
@@ -548,7 +767,7 @@ declare module "webcyclone:plugin" {
    * Extension point "search sources": where the results of Search Everywhere and of Find in Files come
    * from.
    */
-  export namespace search {
+  export const search: {
     /**
      * Adds results to a search that runs, at most 1000 at once. The answer says whether more are needed:
      * not when there are enough of them and not when the search is cancelled. Results that are not needed
@@ -556,8 +775,8 @@ declare module "webcyclone:plugin" {
      *
      * @throws {ApiError}
      */
-    function add(run: number, results: readonly SearchResult[]): boolean;
-  }
+    add(run: number, results: readonly SearchResult[]): boolean;
+  };
 
   // status-bar
 
@@ -578,48 +797,491 @@ declare module "webcyclone:plugin" {
   }
 
   /** Extension point "status items": texts in the status bar (PL-9, UI-7). */
-  export namespace statusBar {
+  export const statusBar: {
     /**
      * Changes what the item shows; absent hides it. Returns at once.
      *
      * @throws {ApiError}
      */
-    function update(item: string, status: Status | undefined): void;
-  }
+    update(item: string, status: Status | undefined): void;
+  };
 
   // notifications
 
   /** Extension point "notifications": messages that the user can act on (PL-9). */
-  export namespace notifications {
+  export const notifications: {
     /**
      * Shows the notification until the user closes it or `hide` is called; if it is shown already, with
      * these arguments from now on. The arguments replace `%{name}` in the text. Returns at once.
      *
      * @throws {ApiError}
      */
-    function show(notification: string, arguments: readonly MessageArgument[]): void;
+    show(notification: string, arguments: readonly MessageArgument[]): void;
     /**
      * @throws {ApiError}
      */
-    function hide(notification: string): void;
+    hide(notification: string): void;
+  };
+
+  // processes
+
+  export interface EnvironmentVariable {
+    name: string;
+    /** Absent removes the variable, such as a `GIT_DIR` that the application was started with. */
+    value?: string;
   }
+
+  /** The size of a pseudoterminal in cells. */
+  export interface TerminalSize {
+    columns: number;
+    rows: number;
+  }
+
+  export interface ProcessCommand {
+    /**
+     * The path of the program, see `documents`, or a name without separators, which is looked for in
+     * the directories of `PATH`.
+     */
+    program: string;
+    arguments: string[];
+    /** Absent means `project.root`. */
+    directory?: string;
+    /** Changes of the environment of the application, in this order. */
+    environment: EnvironmentVariable[];
+    /**
+     * What the program gets as the first word of its command line instead of its path, such as `-zsh` for
+     * a login shell.
+     */
+    argv0?: string;
+    /**
+     * Present: the process gets a pseudoterminal of this size for its input and both of its outputs, and
+     * is the leader of a session of its own with the pseudoterminal as the controlling terminal: a shell,
+     * a program that draws on the screen. `read` gives `standard` only, the outputs mixed as on a screen;
+     * `write` is typing. `kill` and the end of the contribution send the group of the session `SIGHUP`,
+     * and 500 ms later `SIGKILL`.
+     */
+    terminal?: TerminalSize;
+  }
+
+  /** Who has the pseudoterminal of a process now. */
+  export interface ForegroundGroup {
+    /** The name of the program that leads the process group in the foreground: `zsh`, `npm`, `vim`. */
+    program: string;
+    /** Its current directory, absolute, as the system writes it; absent when the system does not say. */
+    directory?: string;
+    /** The group is the one of the process itself: a shell waits for a command. */
+    leader: boolean;
+  }
+
+  export type ProcessOutput =
+    /** Bytes of the standard output, at most 64 KiB. */
+    | { tag: "standard"; val: Uint8Array }
+    /** Bytes of the error output, at most 64 KiB. */
+    | { tag: "error"; val: Uint8Array }
+    /**
+     * The last one: everything the process wrote was read. The payload is the exit code; there is none
+     * when the process was killed.
+     */
+    | { tag: "exited"; val: number | undefined };
+
+  /**
+   * Extension point "processes": other programs, such as a linter or a script that a task runs (PL-12). Open to
+   * third-party plugins since 0.4, with two rules (PL-14): the program of `start` is one that the permission
+   * `processes` names, compared as `process-command.program` writes it (`permissions.not-granted`), and the
+   * process gets a clean environment: of the application's variables only `PATH`, `HOME`, `USER`, `LOGNAME`,
+   * `SHELL`, `TMPDIR`, `LANG`, `LC_ALL`, `LC_CTYPE` and `TERM`, then the changes of the command. The
+   * contribution owns the process, the call names the program.
+   *
+   * A process belongs to a contribution. When that is removed and when the application quits, the core
+   * closes the input of the process and 50 ms later ends it; a process with a pseudoterminal is ended without the
+   * end of its input, which would end a shell that does not pass its hang-up on to its jobs.
+   *
+   * A process leads a process group of its own, and the core ends the whole group: what the program started
+   * does not outlive it, such as the `ssh` of a `git` that is killed. A program that leaves its group on
+   * purpose, such as a daemon, does. The end of a process without a pseudoterminal is `SIGTERM` to its group,
+   * so that the program cleans up after itself (`git` removes its `index.lock`), and `SIGKILL` 300 ms later
+   * (30 ms when the application quits; 5 s for a process to finish before leaving, also when the application
+   * quits, so that it cleans up on a busy machine) or when it has ended. Nobody waits for that time. The end of
+   * a process with a pseudoterminal is `SIGHUP` to its program and to the group in the foreground, and 2 s later
+   * (30 ms when the application quits), if the program has not left, `SIGKILL` to them and `SIGHUP` to the other
+   * groups of its session, whose jobs the program could not end.
+   */
+  export const processes: {
+    /**
+     * Starts a program and returns the number of the process. `process` is the id of the contribution.
+     *
+     * While the project is not trusted, a program inside of it is not started (`processes.untrusted`).
+     * That another program does not run the code of the project is up to the plugin. A call that is
+     * dropped leaves no process behind.
+     *
+     * @throws {ApiError}
+     */
+    start(process: string, command: ProcessCommand): Promise<number>;
+    /**
+     * Puts bytes into the queue of the input of the process and returns at once. When more than 16 MiB
+     * are waiting there, nothing is added (`processes.queue-full`): the process does not read.
+     *
+     * @throws {ApiError}
+     */
+    write(process: number, data: Uint8Array): void;
+    /**
+     * Closes the input of the process when what is in the queue is written. For a pseudoterminal: when
+     * the program reads, it gets the end of its input.
+     *
+     * @throws {ApiError}
+     */
+    closeInput(process: number): void;
+    /**
+     * The next part of what the process writes, in order for each of the two outputs. Waits until there
+     * is one. While the plugin does not read, the core keeps a little of it and the process waits; a call
+     * that is dropped loses nothing. After `exited` there is nothing to read (`processes.ended`).
+     *
+     * @throws {ApiError}
+     */
+    read(process: number): Promise<ProcessOutput>;
+    /**
+     * Ends the process and its group: `SIGTERM`, then `SIGKILL` (see above). Returns at once; `read` gives
+     * `exited` when it is gone.
+     * The rest of the output need not be read: the core forgets the process when it is gone. Does nothing
+     * to a process that has ended.
+     *
+     * @throws {ApiError}
+     */
+    kill(process: number): void;
+    /**
+     * The process changes the files of the user and is not to be cut in the middle, such as a `git checkout`:
+     * before its project closes and before the application quits by its command, the core waits for its end,
+     * 30 s at most, and says `doing` meanwhile; the user may stop waiting. Then it is ended as any other. A
+     * process with a pseudoterminal, and one that has ended, is not waited for; the call does nothing to it.
+     *
+     * @throws {ApiError}
+     */
+    finishBeforeLeaving(process: number, doing: Message): void;
+    /**
+     * Changes the size of the pseudoterminal of the process; the program is told (`SIGWINCH`). Only a
+     * process with a `terminal` has one (`processes.not-a-terminal`). Returns at once.
+     *
+     * @throws {ApiError}
+     */
+    resize(process: number, size: TerminalSize): void;
+    /**
+     * What runs in the foreground of the pseudoterminal of the process; absent when nothing does, such as
+     * after its end. Answers at once from the system. Only a process with a `terminal` has one
+     * (`processes.not-a-terminal`).
+     *
+     * @throws {ApiError}
+     */
+    foreground(process: number): ForegroundGroup | undefined;
+  };
+
+  // pick-lists
+
+  export interface PickItem {
+    /**
+     * What the item says: an action is a text of the string resources, a branch is data. Of more than 500
+     * UTF-16 code units of data a part is shown.
+     */
+    label: Label;
+    /** Shown after the label, such as the upstream of a branch; data, shown as it is. */
+    detail?: string;
+    icon?: Icon;
+    /**
+     * Key of the title of the group of the item in the string resources, such as "Local" and "Remote".
+     * The items of a group are together, the groups in the order of their first items.
+     */
+    groupKey?: string;
+    /** Shown above the others whatever the user types, such as "New Branch…". */
+    pinned: boolean;
+    /**
+     * Run when the user chooses the item; the list is closed then. The command may show another list,
+     * such as the actions of a branch.
+     */
+    command: CommandTarget;
+  }
+
+  /** Where the list is shown. */
+  export type PickAnchor =
+    /** In the middle of the window at the top, as Search Everywhere. */
+    | { tag: "center" }
+    /** Above a status item of the plugin, the payload is its id; in the middle while it is not shown. */
+    | { tag: "status-item"; val: string };
+
+  /**
+   * Extension point "pick lists": a short list of choices with a field to filter it, such as the branches
+   * of the repository. The plugin gives the items when the list is shown; the core draws the list, filters
+   * it by what the user types and runs the command of the chosen item (AR-5).
+   *
+   * Open to third-party plugins since 0.4: the core writes the name of the plugin that shows a list over it, so
+   * that a plugin does not pass for the application.
+   */
+  export const pickLists: {
+    /**
+     * Shows the list and returns at once; the core asks `pick-list-handler.items` for its items with
+     * `context`, such as the branch whose actions the list offers. Whatever was shown before closes. When
+     * the user closes the list, nothing is run.
+     *
+     * @throws {ApiError}
+     */
+    show(list: string, context: string | undefined, anchor: PickAnchor): void;
+  };
+
+  // dialogs
+
+  /**
+   * Extension points "text prompts" and "confirmations": a field where the user types one line, such as the
+   * name of a new branch, and a question whether to do something that cannot be undone, such as deleting a
+   * stash. The answer goes to a command: the user takes longer than any call may wait.
+   *
+   * Open to third-party plugins since 0.4: the core writes the name of the plugin that asks in the dialog, so
+   * that a plugin does not pass for the application.
+   */
+  export const dialogs: {
+    /**
+     * Shows the field with `initial` in it, selected, and returns at once. `error` is shown under it: why the
+     * answer before was not taken, such as a name of a branch that is taken. The command of the prompt gets
+     * `arguments` together with `text`, such as the branch the new one starts from. Whatever was shown before
+     * closes.
+     *
+     * @throws {ApiError}
+     */
+    askText(prompt: string, initial: string, error: Message | undefined, arguments: readonly Argument[]): void;
+    /**
+     * Shows the question and returns at once. Whatever was shown before closes. Added in 0.4.
+     *
+     * @throws {ApiError}
+     */
+    confirm(confirmation: string, texts: readonly MessageArgument[], arguments: readonly Argument[]): void;
+  };
+
+  // terminals
+
+  /**
+   * Extension point "terminal providers": a program in a tab of the terminal, such as a script of
+   * `package.json` that the user watches and answers. One plugin gives the terminal, others run programs in
+   * it through the core: a plugin never calls another one (AR-3), and a build without the terminal works,
+   * with an error for the ones that ask (`terminals.no-provider`, AR-1).
+   *
+   * The provider is a built-in plugin, one in a registry (`contribution.only-one`). `run`, `wait` and `stop` are
+   * open to third-party plugins since 0.4: the program is one that the permission `processes` names, and its
+   * environment is clean, as in `processes`.
+   */
+  export const terminals: {
+    /**
+     * Runs a program in a new tab of the terminal and returns the number of the run, when the provider has
+     * taken it. `title` is the title of the tab, data shown as it is, such as the name of a script. The
+     * program runs in the pseudoterminal of the tab, not typed into a shell; how it is started, directly or
+     * through the shell of the user, is up to the provider. Its `terminal` is the size of the tab, whatever
+     * `command` says. The tab stays after the end, with the code.
+     *
+     * While the project is not trusted, nothing is run (`terminals.untrusted`, SEC-2): a plugin runs nothing
+     * the project brings. What the user types into a shell is not a call. Without a provider:
+     * `terminals.no-provider`.
+     *
+     * @throws {ApiError}
+     */
+    run(title: string, command: ProcessCommand): Promise<number>;
+    /**
+     * Completes when the program of the run has ended: its exit code, none when it was killed. Answers at
+     * once for a run that has ended. A call that is dropped changes nothing.
+     *
+     * @throws {ApiError}
+     */
+    wait(run: number): Promise<number | undefined>;
+    /**
+     * Ends the program of the run, as `processes.kill` does; the tab stays. Returns at once.
+     *
+     * @throws {ApiError}
+     */
+    stop(run: number): void;
+  };
 
   // system
 
   /** The operating system. */
-  export namespace system {
+  export const system: {
     /**
      * Opens a link with the application the system has for it: the browser, the mail program. Only the
      * schemes `http`, `https` and `mailto`, without spaces and control characters (`system.unsupported-url`);
      * a file is opened by the editor (`editor.open-file`). Ends when the system has taken the link
      * (`system.cannot-open`).
      *
-     * PL-14: the permission to open links is checked here (stage 4).
+     * PL-14: a third-party plugin needs the permission `network` with the host of the link, since what is in
+     * the link goes out with it; `mailto` is not for third-party plugins.
      *
      * @throws {ApiError}
      */
-    function openUrl(url: string): Promise<void>;
+    openUrl(url: string): Promise<void>;
+  };
+
+  // storage
+
+  /** Which store of the plugin. */
+  export type Store = "global" | "project";
+
+  /**
+   * The data of a plugin (PL-13): values by keys that the plugin keeps between the runs of the application,
+   * such as the mode of a view or the last query. The core keeps them outside of the folder of the plugin and
+   * of the project: one store of a plugin everywhere and one in each project. A plugin reaches only its own
+   * stores, built-in plugins too; no permission is needed.
+   */
+  export const storage: {
+    /**
+     * The value of a key; absent when there is none. From memory.
+     *
+     * @throws {ApiError}
+     */
+    get(store: Store, key: string): string | undefined;
+    /**
+     * The keys that start with `prefix`, in the order of their bytes; an empty prefix gives all. From memory.
+     *
+     * @throws {ApiError}
+     */
+    keys(store: Store, prefix: string): string[];
+    /**
+     * Changes the value of a key in memory at once; absent removes the key. The core writes the store to the
+     * disk later, whole, together with other changes, and when the plugin is removed or the application quits.
+     * A key is 1 to 256 bytes without control characters (`storage.invalid-key`); a value is at most 1 MiB, a
+     * store at most 8 MiB (`storage.too-big`). A value is text: what is not, such as JSON, the plugin writes
+     * as text.
+     *
+     * @throws {ApiError}
+     */
+    set(store: Store, key: string, value: string | undefined): void;
+    /**
+     * Ends when what was set before the call is on the disk.
+     *
+     * @throws {ApiError}
+     */
+    flush(store: Store): Promise<void>;
+  };
+
+  // clipboard
+
+  /**
+   * Text on the clipboard of the system. A third-party plugin needs the permission `clipboard` with `read` or
+   * `write` (PL-14).
+   */
+  export const clipboard: {
+    /**
+     * The text on the clipboard; absent when there is none, such as when it holds a picture.
+     *
+     * @throws {ApiError}
+     */
+    readText(): Promise<string | undefined>;
+    /**
+     * Puts a text on the clipboard in place of what is there; at most 4 MiB (`clipboard.too-big`).
+     *
+     * @throws {ApiError}
+     */
+    writeText(text: string): Promise<void>;
+  };
+
+  // secrets
+
+  /**
+   * The plugin's own secrets, such as a token of a service, in the keychain of the system: never in a file of
+   * the plugin, of the settings or of the project, never in a recording of calls (AG-10). A plugin reaches only
+   * its own; a third-party plugin needs the permission `secrets` (PL-14). The system may ask the user, so the
+   * calls may take seconds.
+   */
+  export const secrets: {
+    /**
+     * The value of a secret; absent when there is none. A name is 1 to 128 bytes without control characters
+     * (`secrets.invalid-name`).
+     *
+     * @throws {ApiError}
+     */
+    get(name: string): Promise<string | undefined>;
+    /**
+     * Keeps a secret in place of the one with the same name; a value is at most 16 KiB (`secrets.too-big`).
+     *
+     * @throws {ApiError}
+     */
+    set(name: string, value: string): Promise<void>;
+    /**
+     * Removes a secret; one that is not there is nothing to do.
+     *
+     * @throws {ApiError}
+     */
+    delete(name: string): Promise<void>;
+  };
+
+  // leaving
+
+  /**
+   * Something of the plugin would be lost if its project closed or the application quit now, such as a
+   * program that runs in the foreground of a terminal. The core asks the user before it closes the project or
+   * quits by its command, with every mark in one question, and calls no plugin then (AR-4). A process that
+   * changes files and must not be cut waits instead: `processes.finish-before-leaving`.
+   */
+  export const leaving: {
+    /**
+     * `some` while there is something to lose, what the question says of the plugin, such as "npm run dev
+     * runs in the terminal"; `none` when it is over. A plugin has one mark: a call replaces the one before.
+     * The mark ends with the plugin. Returns at once.
+     *
+     * @throws {ApiError}
+     */
+    mark(doing: Message | undefined): void;
+  };
+
+  // themes
+
+  /** What a color is used for. */
+  export type ColorRole = "background" | "foreground" | "muted-foreground" | "border" | "accent" | "accent-foreground" | "focus-border" | "selection" | "caret" | "link" | "panel-background" | "panel-foreground" | "title-bar-background" | "status-bar-background" | "tab-bar-background" | "tab-active-background" | "tab-active-foreground" | "row-hover-background" | "row-selected-background" | "popup-background" | "popup-foreground" | "input-border" | "scrollbar" | "error" | "warning" | "success" | "info" | "muted-background" | "vcs-added" | "vcs-modified" | "vcs-deleted" | "vcs-renamed" | "vcs-untracked" | "vcs-ignored" | "vcs-conflicted" | "graph1" | "graph2" | "graph3" | "graph4" | "graph5" | "graph6" | "graph7" | "graph8" | "terminal-foreground" | "terminal-background" | "terminal-cursor" | "terminal-selection" | "ansi-black" | "ansi-red" | "ansi-green" | "ansi-yellow" | "ansi-blue" | "ansi-magenta" | "ansi-cyan" | "ansi-white" | "ansi-bright-black" | "ansi-bright-red" | "ansi-bright-green" | "ansi-bright-yellow" | "ansi-bright-blue" | "ansi-bright-magenta" | "ansi-bright-cyan" | "ansi-bright-white";
+
+  // decorations
+
+  export interface Underline {
+    /** Wavy, as under a diagnostic; otherwise straight. */
+    wavy: boolean;
+    color: ColorRole;
   }
+
+  export interface GutterIcon {
+    icon: Icon;
+    /** Shown when the pointer is over the icon. */
+    tooltip?: Message;
+    /** Run when the user clicks the icon. */
+    command?: CommandTarget;
+  }
+
+  export type DecorationKind =
+    | { tag: "underline"; val: Underline }
+    /** A line through the text. */
+    | { tag: "strikethrough" }
+    /** The text stands back, as code that is not used. */
+    | { tag: "faded" }
+    | { tag: "text-color"; val: ColorRole }
+    /** Behind the text of the range, up to the end of the text of each line. */
+    | { tag: "background"; val: ColorRole }
+    /** An icon on the margin of the first line of the range. */
+    | { tag: "gutter-icon"; val: GutterIcon }
+    /** A mark on the scroll bar at the lines of the range. */
+    | { tag: "ruler"; val: ColorRole };
+
+  export interface Decoration {
+    range: Range;
+    kind: DecorationKind;
+  }
+
+  /**
+   * Extension point "decoration sources": how a plugin marks the text in the editor beyond diagnostics
+   * (PL-8), such as the lines a test covers or a value next to its name. The plugin gives the decorations of a
+   * file as data; the core draws them, in the colors of the roles of the current theme, so both themes keep
+   * their contrast. Open to third-party plugins.
+   */
+  export const decorations: {
+    /**
+     * Replaces everything that the source set for the file; an empty list takes it back. `source` is the id of
+     * a decoration source of the plugin; when it is removed, so is what it set. `version` is the one of the
+     * open document the ranges belong to; an older one than set before is ignored, and ranges move with the
+     * edits made after it. Of more than 10 000 decorations of a file the first ones are kept. Returns at once.
+     *
+     * @throws {ApiError}
+     */
+    set(source: string, path: string, version: number | undefined, decorations: readonly Decoration[]): void;
+  };
 
   // handlers
 
@@ -670,6 +1332,21 @@ declare module "webcyclone:plugin" {
      */
     text?(window: string): Promise<string> | string;
     /**
+     * At most `count` rows of a table from the row `first` on, counted from zero, in the order of `sort`, absent: the plugin's own. The
+     * core asks for the pages around the rows in sight, again after `refresh` and when the user sorts, and
+     * drops answers for an order that is not the current one. The limit is 5 s. Added in 0.4.
+     *
+     * Throw `ApiError` to end with an error.
+     */
+    tableRows?(window: string, sort: TableSort | undefined, first: number, count: number): Promise<TablePage> | TablePage;
+    /**
+     * The fields of a form, with their values. The core asks when the window is shown and after `refresh`;
+     * what the user typed meanwhile stays where the field is the same. The limit is 5 s. Added in 0.4.
+     *
+     * Throw `ApiError` to end with an error.
+     */
+    form?(window: string): Promise<FormContent> | FormContent;
+    /**
      * Event: the user did something in the window. The limit is 50 ms: start a command for anything
      * longer.
      *
@@ -700,6 +1377,30 @@ declare module "webcyclone:plugin" {
     event(event: ProjectEvent): Promise<void> | void;
   }
 
+  /**
+   * What a plugin with a `language-provider` implements: the functions of the features of its providers;
+   * it answers the other ones with an error. `provider` is the id of the contribution.
+   *
+   * The limit is 5 s for what is asked while the user types (`complete`, `resolve-completion`, `hover`,
+   * `signatures`, `document-symbols`) and 30 s for the rest: where the user asked and waits, and the marks
+   * of the lines, which are asked after a pause.
+   */
+  export interface LanguageHandler {
+    /**
+     * What can be done about the range; `kind` limits it to one kind.
+     *
+     * Throw `ApiError` to end with an error.
+     */
+    codeActions?(provider: string, document: Document, range: Range, kind: CodeActionKind | undefined): Promise<CodeAction[]> | CodeAction[];
+    /**
+     * The edits of an action of the last answer to `code-actions`. The core applies them. Empty if the
+     * provider did it all with `documents.apply`.
+     *
+     * Throw `ApiError` to end with an error.
+     */
+    resolveCodeAction?(provider: string, document: Document, data: string): Promise<DocumentEdits[]> | DocumentEdits[];
+  }
+
   /** What a plugin with search sources implements. */
   export interface SearchHandler {
     /**
@@ -712,6 +1413,16 @@ declare module "webcyclone:plugin" {
     search(source: string, query: SearchQuery): Promise<void> | void;
   }
 
+  /** What a plugin with a `pick-list` implements. */
+  export interface PickListHandler {
+    /**
+     * The items of a list in the order they are shown. The limit is 5 s.
+     *
+     * Throw `ApiError` to end with an error.
+     */
+    items(list: string, context: string | undefined): Promise<PickItem[]> | PickItem[];
+  }
+
   /** What the entry module exports by default: the handlers its contributions need. */
   export interface Plugin {
     commandHandler?: CommandHandler;
@@ -719,6 +1430,8 @@ declare module "webcyclone:plugin" {
     toolWindowHandler?: ToolWindowHandler;
     documentHandler?: DocumentHandler;
     projectHandler?: ProjectHandler;
+    languageHandler?: LanguageHandler;
     searchHandler?: SearchHandler;
+    pickListHandler?: PickListHandler;
   }
 }

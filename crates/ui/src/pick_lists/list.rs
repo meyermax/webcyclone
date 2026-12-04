@@ -21,8 +21,9 @@ use webcyclone_core::{
     Change, ExtensionPoint, PluginId,
     api::{
         icons::Icon,
-        pick_lists::{PickItem, PickLabel, PickList},
+        pick_lists::{PickItem, PickList},
         search::CommandTarget,
+        texts::Label,
     },
     fuzzy_score,
 };
@@ -207,8 +208,8 @@ impl PickListView {
         let plugin = self.plugin.as_str();
         let shown = items.into_iter().map(|item| Shown {
             label: match &item.label {
-                PickLabel::Message(message) => registry.message(plugin, message, &locale),
-                PickLabel::Data(data) => data.clone(),
+                Label::Message(message) => registry.message(plugin, message, &locale),
+                Label::Data(data) => data.clone(),
             }
             .into(),
             detail: item.detail.map(Into::into),

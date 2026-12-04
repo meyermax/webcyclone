@@ -111,6 +111,7 @@ pub fn keep_handlers(handlers: Persistent<Object<'static>>) {
 
 /// Drops the plugin and everything that holds its values.
 fn unload() {
+    REFUSED.take();
     calls::clear();
     convert::uninstall();
     errors::uninstall();
@@ -138,6 +139,28 @@ struct PluginResolver {
     paths: Vec<String>,
 }
 
+/// Why the last `import` was refused: the code of the error, the module that imports, what it imports, why.
+pub struct Refused {
+    pub code: &'static str,
+    pub base: String,
+    pub name: String,
+    pub message: &'static str,
+}
+
+thread_local! {
+    static REFUSED: RefCell<Option<Refused>> = const { RefCell::new(None) };
+}
+
+/// The `import` that was refused while the plugin loaded, if one was.
+pub fn take_refused() -> Option<Refused> {
+    REFUSED.take()
+}
+
+fn refuse(code: &'static str, base: &str, name: &str, message: &'static str) -> Error {
+    REFUSED.set(Some(Refused { code, base: base.to_owned(), name: name.to_owned(), message }));
+    Error::new_resolving_message(base, name, message)
+}
+
 impl Resolver for PluginResolver {
     fn resolve<'js>(
         &mut self,
@@ -150,18 +173,19 @@ impl Resolver for PluginResolver {
             return Ok(SDK.into());
         }
         let path = if name.starts_with("./") || name.starts_with("../") {
-            join(base, name).ok_or_else(|| Error::new_resolving_message(base, name, "it goes out of the folder of the plugin"))?
+            join(base, name)
+                .ok_or_else(|| refuse("plugin.outside", base, name, "it goes out of the folder of the plugin"))?
         } else if self.paths.iter().any(|path| path == base) {
             let message = "a plugin imports its own files with `./` or `../` and the services from `webcyclone:plugin`; \
                            packages are not supported";
-            return Err(Error::new_resolving_message(base, name, message));
+            return Err(refuse("plugin.npm-import", base, name, message));
         } else {
             name.to_owned()
         };
         if self.paths.contains(&path) {
             Ok(path)
         } else {
-            Err(Error::new_resolving_message(base, name, "there is no such file in the plugin"))
+            Err(refuse("plugin.missing-file", base, name, "there is no such file in the plugin"))
         }
     }
 }
@@ -308,7 +332,13 @@ pub async fn load_source(files: Vec<SourceFile>, main: String) -> Result<(), Api
     if !files.contains_key(&main) {
         return Err(missing_main(place, &main));
     }
-    let result = calls::load(call, place, &main, || start(place, Code::Source(files))).await;
+    let sources = files.clone();
+    let result = calls::load(call, place, &main, || {
+        start(place, Code::Source(files))?;
+        errors::keep_sources(sources);
+        Ok(())
+    })
+    .await;
     if result.is_err() {
         unload();
     }

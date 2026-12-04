@@ -48,7 +48,7 @@ export default {
           },
         ]);
       }
-      items.push({ id: String(items.length), label: describe(args.length), matches: [] });
+      items.push({ id: String(items.length), label: { tag: "data", val: describe(args.length) }, matches: [] });
       toolWindows.refresh("acme.sample.list", undefined);
     },
   },

@@ -30,6 +30,7 @@ use webcyclone_core::{
     api::{
         commands::Command,
         errors::ApiError,
+        texts::Label,
         tool_windows::{ContentKind, NativeContent, ToolWindow, ToolWindowEvent},
     },
     takes_element,
@@ -37,7 +38,7 @@ use webcyclone_core::{
 use webcyclone_view_api::NativeView;
 
 use super::{
-    elements::{Element, Elements, Level, Request, RowView},
+    elements::{Element, Elements, Level, Request, RowView, Texts},
     load::Load,
     service::Refresh,
 };
@@ -156,6 +157,9 @@ impl ToolWindowPanel {
             ContentKind::Tree | ContentKind::List => Content::Elements(Box::new(Elements::new())),
             ContentKind::Text => Content::Text(Load::default()),
             ContentKind::Native(_) => Content::Native(Native::NotShown),
+            // The core draws a table and a form from step 7 of stage 4 on (docs/decisions/0070); until then
+            // the window is empty and asks the plugin for nothing.
+            ContentKind::Table(_) | ContentKind::Form => Content::Native(Native::NotShown),
         };
         // Its commands and its keys go with the view.
         cx.on_release(|this, cx| {
@@ -303,20 +307,38 @@ impl ToolWindowPanel {
 
     fn request_level(&self, request: Request, cx: &mut Context<Self>) {
         let window = &self.entry.value.id;
+        let texts = self.texts();
         match self.entry.value.content {
             ContentKind::List => {
                 let call = self.calls.list_items(window);
-                self.receive(call, Level::of_items, cx, move |this, level| {
+                let prepare = move |items| Level::of_items(items, &texts);
+                self.receive(call, prepare, cx, move |this, level| {
                     this.level_loaded(request, level);
                 });
             }
-            ContentKind::Tree | ContentKind::Text | ContentKind::Native(_) => {
+            ContentKind::Tree
+            | ContentKind::Text
+            | ContentKind::Native(_)
+            | ContentKind::Table(_)
+            | ContentKind::Form => {
                 let call = self.calls.tree_children(window, request.parent.as_deref());
-                self.receive(call, Level::of_nodes, cx, move |this, level| {
+                let prepare = move |nodes| Level::of_nodes(nodes, &texts);
+                self.receive(call, prepare, cx, move |this, level| {
                     this.level_loaded(request, level);
                 });
             }
         }
+    }
+
+    /// What the labels of the plugin say in the language of the interface (QA-4).
+    fn texts(&self) -> Box<Texts> {
+        let registry = self.calls.registry().clone();
+        let plugin = self.entry.plugin.clone();
+        let locale = rust_i18n::locale().to_string();
+        Box::new(move |label| match label {
+            Label::Data(data) => data,
+            Label::Message(message) => registry.message(plugin.as_str(), &message, &locale),
+        })
     }
 
     fn request_text(&self, cx: &mut Context<Self>) {
@@ -339,7 +361,7 @@ impl ToolWindowPanel {
     fn receive<T: Send + 'static, P: Send + 'static>(
         &self,
         call: Result<Call<T>, ApiError>,
-        prepare: fn(T) -> P,
+        prepare: impl FnOnce(T) -> P + Send + 'static,
         cx: &mut Context<Self>,
         done: impl FnOnce(&mut Self, Result<P, SharedString>) + 'static,
     ) {

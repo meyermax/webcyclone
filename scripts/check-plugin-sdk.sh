@@ -53,7 +53,8 @@ check "a typo in a handler: comandHandler" fail 's/commandHandler:/comandHandler
 check "a typo in a method: listItem" fail 's/listItems:/listItem:/'
 check "a wrong tag of a variant" fail 's/case "texts":/case "list":/'
 check "a wrong field: newtext" fail 's/newText:/newtext:/'
-check "a handler closed to third-party plugins: languageHandler" fail 's/documentHandler: {/languageHandler: {/'
-check "a service closed to third-party plugins: processes" fail 's/  documents,$/  documents, processes,/'
+check "a handler closed to third-party plugins: vcsHandler" fail 's/documentHandler: {/vcsHandler: {/'
+check "a service closed to third-party plugins: background" fail 's/  documents,$/  documents, background,/'
+check "a method named with a reserved word: secrets.delete" pass 's/      const name = text(settings.get("acme.sample.name"));/      await secrets.delete("token");\n      const name = text(settings.get("acme.sample.name"));/;s/  documents,$/  documents, secrets,/'
 check "a missing argument of a service" fail 's/toolWindows\.refresh("acme.sample.list", undefined)/toolWindows.refresh("acme.sample.list")/'
 exit $failed
