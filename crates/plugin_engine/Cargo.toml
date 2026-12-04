@@ -1,0 +1,49 @@
+[package]
+name = "webcyclone-plugin-engine"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+rust-version = "1.100"
+description = "The engine module of third-party plugins: QuickJS in one WASM component (PL-1, PL-16, PL-17, PL-21)"
+
+# Built for wasm32-wasip2 by scripts/build-plugin-engine.sh into crates/plugin_host/engine; not a member of the
+# workspace in the root, so the application never needs a C compiler for WASM (docs/decisions/0069, 0071).
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[lints.rust]
+# `unsafe` is denied as in the whole product. The two places docs/decisions/0069 allows have
+# `#[allow(unsafe_code)]` with a comment: the glue of the canonical ABI that wit-bindgen writes, and the loading
+# of bytecode.
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+
+[dependencies]
+# QuickJS (quickjs-ng 0.18.0) and its Rust wrapper. `loader`: the loader of modules over the files of the plugin;
+# `disable-assertions`: no `assert` with the absolute OUT_DIR in the module (the same bytes in every directory).
+rquickjs = { version = "=0.15.0", default-features = false, features = ["std", "loader", "disable-assertions"] }
+# The guest side of the component model. 0.63.0 encodes with wit-component 0.262/0.263, the family of wasmparser
+# of wasmtime 51. `async-spawn` and `inter-task-wakeup`: several calls of the host run in one instance at once.
+wit-bindgen = { version = "=0.63.0", default-features = false, features = [
+    "macros",
+    "realloc",
+    "async",
+    "async-spawn",
+    "inter-task-wakeup",
+    "std",
+] }
+
+[profile.release]
+debug = false
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

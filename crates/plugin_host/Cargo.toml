@@ -1,6 +1,6 @@
 [package]
 name = "webcyclone-plugin-host"
-description = "Host of sandboxed plugins (placeholder until stage 4)"
+description = "Host of third-party plugins: the engine module of QuickJS in WASM on wasmtime (PL-16, PL-17, AR-5, SEC-1)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,3 +9,23 @@ rust-version.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+webcyclone-plugin-api.workspace = true
+# The runtime of WASM (docs/decisions/0069, 0071) and WASI 0.2 for the imports that the standard library of Rust
+# puts into the engine module. Nothing of WASI is granted: no directories, no environment, no network.
+wasmtime.workspace = true
+wasmtime-wasi.workspace = true
+# Channels and futures without an executor of the core; the executor of the threads of the plugins and the set of
+# the calls of an instance. All are in the tree of GPUI already, these are its versions.
+async-channel.workspace = true
+futures-lite.workspace = true
+async-executor = "1.14"
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
+# The fingerprint of the engine module, which bytecode is bound to (PL-21).
+sha2.workspace = true
+
+[dev-dependencies]
+# A plugin of the host in the registry of the core and its calls; the limits of the core.
+webcyclone-core = { workspace = true, features = ["testing"] }
+tempfile.workspace = true

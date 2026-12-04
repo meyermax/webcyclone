@@ -1,0 +1,2 @@
+# What the build of the engine module leaves; the module itself is in crates/plugin_host/engine.
+/target/

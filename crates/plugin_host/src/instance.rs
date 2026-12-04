@@ -1,0 +1,813 @@
+//! An instance of the engine module with one plugin in it, and the task that serves its calls.
+//!
+//! The task owns the store. It loads the plugin first, then takes the calls from a channel and runs them inside
+//! one `run_concurrent`: several calls may wait in the instance at once (the async of the component model,
+//! docs/decisions/0069). It starts them one at a time: the export of the engine asks `engine-host.started`
+//! first, and the call that was started last is the one that asks. So every call has its own limit, and so has
+//! the JavaScript that runs for it (docs/decisions/0071).
+//!
+//! The limit of a call is kept twice. Softly: QuickJS asks `engine-host.interrupted` while JavaScript runs and
+//! throws an exception the plugin cannot catch; the instance stays. Hard: `Limits::grace` later the callback of
+//! the epoch stops WASM with a trap; the instance is thrown away, and the next call makes a new one with the
+//! same code (PL-16, REL-1).
+
+use std::{
+    collections::BTreeMap,
+    future::poll_fn,
+    sync::{
+        Arc, Mutex, OnceLock,
+        atomic::{AtomicU64, Ordering},
+    },
+    task::{Poll, Waker},
+    time::{Duration, Instant},
+};
+
+use futures_util::{
+    Stream, StreamExt as _,
+    future::{AbortHandle, AbortRegistration, Abortable},
+    stream::FuturesUnordered,
+};
+use wasmtime::{
+    Store, StoreLimits, StoreLimitsBuilder, Trap, UpdateDeadline,
+    component::{Accessor, ResourceTable},
+};
+use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView, p2::pipe::MemoryOutputPipe};
+use webcyclone_plugin_api as api;
+
+use crate::{
+    bindings::{
+        PluginEngine,
+        exports::webcyclone::engine::engine::{Limits as EngineLimits, SourceFile as EngineFile},
+        webcyclone::{
+            engine::engine_host::{self, JsException, Level as EngineLevel},
+            plugin as wit,
+        },
+    },
+    limits::{Limits, limit_of},
+    lock,
+    log::{Exception, Level, Log},
+    runtime::{Busy, Ready, Runtime, TICK, Ticker},
+};
+
+/// The code of a plugin.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Code {
+    /// JavaScript: the files of the plugin and its entry module.
+    Source {
+        files: Vec<SourceFile>,
+        main: String,
+    },
+    /// What [`RunningPlugin::compile`](crate::RunningPlugin::compile) gave.
+    Bytecode(Vec<u8>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SourceFile {
+    /// Relative to the folder of the plugin, with `/`: `main.js`, `lib/text.js`.
+    pub path: String,
+    pub text: String,
+}
+
+/// The data of the store of an instance.
+pub(crate) struct State {
+    wasi: WasiCtx,
+    table: ResourceTable,
+    limits: StoreLimits,
+    /// The services of the core that the plugin got; `generated.rs` calls them.
+    pub(crate) services: api::Host,
+    calls: Deadlines,
+    log: Arc<Log>,
+}
+
+impl WasiView for State {
+    fn ctx(&mut self) -> WasiCtxView<'_> {
+        WasiCtxView {
+            ctx: &mut self.wasi,
+            table: &mut self.table,
+        }
+    }
+}
+
+/// The limits of the calls that run in an instance.
+#[derive(Default)]
+struct Deadlines {
+    /// `Limits::grace` in ticks of the epoch.
+    grace_ticks: u64,
+    /// The call that was started and whose export has not asked `started` yet.
+    starting: Option<u64>,
+    /// The task that waits until it has.
+    waker: Option<Waker>,
+    active: BTreeMap<u64, Deadline>,
+    /// Calls the instance gave up: their caller is gone or their limit is over while they waited. wasmtime does
+    /// not cancel the task of a call whose future is dropped, so its code may still run: the ticks that find it
+    /// running are counted against `grace_ticks`.
+    abandoned: BTreeMap<u64, u64>,
+    /// The call whose JavaScript runs, as far as the engine said.
+    current: Option<u64>,
+}
+
+/// How many abandoned calls an instance remembers.
+const ABANDONED: usize = 64;
+
+struct Deadline {
+    /// When QuickJS has to stop the code of the call; `None`: never.
+    soft: Option<Instant>,
+    /// The ticks of the epoch that found code of the instance running for the call after `soft`.
+    overtime: u64,
+}
+
+impl Deadlines {
+    fn begin(&mut self, call: u64, limit: Option<Duration>) {
+        let soft = limit.and_then(|limit| Instant::now().checked_add(limit));
+        self.active.insert(call, Deadline { soft, overtime: 0 });
+        self.starting = Some(call);
+    }
+
+    fn end(&mut self, call: u64, abandoned: bool) {
+        self.active.remove(&call);
+        if abandoned {
+            self.abandoned.insert(call, 0);
+            while self.abandoned.len() > ABANDONED {
+                self.abandoned.pop_first();
+            }
+        }
+        if self.starting == Some(call) {
+            self.starting = None;
+        }
+        if self.current == Some(call) {
+            self.current = None;
+        }
+    }
+
+    fn is_over(&self, call: u64) -> bool {
+        match self.active.get(&call) {
+            Some(deadline) => deadline.soft.is_some_and(|soft| Instant::now() >= soft),
+            // A call that ended or that the host dropped: nobody waits for it.
+            None => true,
+        }
+    }
+
+    /// At a tick of the epoch, while code of the instance runs: whether to stop it with a trap. It is the call that
+    /// runs, as far as the engine said, or else the one with the latest limit; it is stopped when its code has run
+    /// for `grace` after its limit. Only ticks that find the code running count: a thread that the system does
+    /// not run under load does not use up the time the interrupt of QuickJS has.
+    fn tick(&mut self) -> bool {
+        if let Some(overtime) = self.current.and_then(|call| self.abandoned.get_mut(&call)) {
+            *overtime += 1;
+            return *overtime > self.grace_ticks;
+        }
+        let now = Instant::now();
+        let current = self.current.filter(|call| self.active.contains_key(call));
+        let call = current.or_else(|| {
+            let latest = self
+                .active
+                .iter()
+                .max_by_key(|(_, deadline)| deadline.soft.unwrap_or(now));
+            latest.map(|(call, _)| *call)
+        });
+        let Some(deadline) = call.and_then(|call| self.active.get_mut(&call)) else {
+            return false;
+        };
+        if !deadline.soft.is_some_and(|soft| now >= soft) {
+            return false;
+        }
+        deadline.overtime += 1;
+        deadline.overtime > self.grace_ticks
+    }
+}
+
+impl engine_host::Host for State {
+    fn log(&mut self, level: EngineLevel, message: String) -> wasmtime::Result<()> {
+        let level = match level {
+            EngineLevel::Debug => Level::Debug,
+            EngineLevel::Info => Level::Info,
+            EngineLevel::Warn => Level::Warn,
+            EngineLevel::Error => Level::Error,
+        };
+        self.log.push(level, message);
+        Ok(())
+    }
+
+    fn started(&mut self) -> wasmtime::Result<u64> {
+        let call = self.calls.starting.take().unwrap_or(0);
+        self.calls.current = Some(call);
+        if let Some(waker) = self.calls.waker.take() {
+            waker.wake();
+        }
+        Ok(call)
+    }
+
+    fn interrupted(&mut self, call: u64) -> wasmtime::Result<bool> {
+        self.calls.current = Some(call);
+        Ok(self.calls.is_over(call))
+    }
+
+    fn exception(&mut self, _call: u64, exception: JsException) -> wasmtime::Result<()> {
+        let JsException {
+            message,
+            file,
+            line,
+            column,
+            stack,
+        } = exception;
+        self.log.exception(Exception {
+            message,
+            file,
+            line,
+            column,
+            stack,
+        });
+        Ok(())
+    }
+}
+
+/// What a call does in the instance: starts the export and gives its result to the one who waits. An error is
+/// a trap: the instance is lost.
+pub(crate) type Job = Box<
+    dyn for<'a> FnOnce(
+            &'a Accessor<State>,
+            &'a PluginEngine,
+        ) -> api::BoxFuture<'a, wasmtime::Result<()>>
+        + Send,
+>;
+
+pub(crate) struct Request {
+    /// `<interface>.<function>`.
+    name: &'static str,
+    job: Job,
+    abort: AbortRegistration,
+    /// Set when the instance ends the call itself: its limit is over while it waits.
+    ended: Arc<OnceLock<api::errors::ApiError>>,
+}
+
+/// What makes the instances of a plugin and starts its calls. The handlers of the plugin hold it.
+pub(crate) struct Plugin {
+    pub(crate) id: String,
+    code: Option<Code>,
+    services: api::Host,
+    runtime: Arc<Runtime>,
+    pub(crate) log: Arc<Log>,
+    instance: Mutex<Option<Instance>>,
+    /// Why the plugin could not be loaded: its calls end with it without a new instance.
+    failed: Arc<OnceLock<api::errors::ApiError>>,
+    pub(crate) instances: AtomicU64,
+}
+
+struct Instance {
+    requests: async_channel::Sender<Request>,
+    death: Arc<Death>,
+}
+
+/// Why the task of an instance ended, known when it has ended.
+#[derive(Default)]
+struct Death {
+    error: OnceLock<api::errors::ApiError>,
+    /// Closed when the task has ended.
+    done: Done,
+}
+
+struct Done(async_channel::Sender<()>, async_channel::Receiver<()>);
+
+impl Default for Done {
+    fn default() -> Self {
+        let (sender, receiver) = async_channel::bounded(1);
+        Done(sender, receiver)
+    }
+}
+
+impl Death {
+    fn set(&self, error: api::errors::ApiError) {
+        let _ = self.error.set(error);
+    }
+
+    fn is_dead(&self) -> bool {
+        self.error.get().is_some() || self.done.0.is_closed()
+    }
+
+    /// Waits until the task has ended and says why.
+    async fn wait(&self) -> Option<api::errors::ApiError> {
+        let _ = self.done.1.recv().await;
+        self.error.get().cloned()
+    }
+}
+
+/// Closes [`Death::done`] when the task of the instance ends, after its reason is set, whatever the way out.
+struct Ending(Arc<Death>);
+
+impl Drop for Ending {
+    fn drop(&mut self) {
+        self.0.done.0.close();
+    }
+}
+
+impl Plugin {
+    pub(crate) fn new(
+        id: &str,
+        code: Option<Code>,
+        services: api::Host,
+        runtime: Arc<Runtime>,
+    ) -> Self {
+        Self {
+            id: id.to_owned(),
+            code,
+            services,
+            runtime,
+            log: Arc::default(),
+            instance: Mutex::new(None),
+            failed: Arc::new(OnceLock::new()),
+            instances: AtomicU64::new(0),
+        }
+    }
+
+    pub(crate) fn limits(&self) -> &Limits {
+        &self.runtime.settings().limits
+    }
+
+    /// Sends a call to the instance, which is made if there is none.
+    async fn submit(&self, request: Request) -> Result<Arc<Death>, api::errors::ApiError> {
+        if let Some(error) = self.failed.get() {
+            return Err(error.clone());
+        }
+        let ready = self.runtime.ready().await.map_err(|message| {
+            host_error(
+                &self.id,
+                "plugin.engine",
+                message,
+                "fix the installation of the application",
+            )
+        })?;
+        let (requests, death) = {
+            let mut slot = lock(&self.instance);
+            let alive = slot.as_ref().is_some_and(|instance| {
+                !instance.death.is_dead() && !instance.requests.is_closed()
+            });
+            if !alive {
+                *slot = Some(self.spawn(&ready));
+            }
+            let instance = slot.as_ref().expect("an instance was made");
+            (instance.requests.clone(), instance.death.clone())
+        };
+        if requests.try_send(request).is_err() {
+            return Err(death.wait().await.unwrap_or_else(|| self.lost()));
+        }
+        Ok(death)
+    }
+
+    fn lost(&self) -> api::errors::ApiError {
+        if let Some(error) = self.failed.get() {
+            return error.clone();
+        }
+        host_error(
+            &self.id,
+            "plugin.trap",
+            "the instance of the plugin ended",
+            "reload the plugin",
+        )
+    }
+
+    fn spawn(&self, ready: &Arc<Ready>) -> Instance {
+        let (requests, receiver) = async_channel::unbounded();
+        let death = Arc::new(Death::default());
+        self.instances.fetch_add(1, Ordering::SeqCst);
+        let setup = Setup {
+            id: self.id.clone(),
+            code: self.code.clone(),
+            services: self.services.clone(),
+            limits: *self.limits(),
+            log: self.log.clone(),
+            failed: self.failed.clone(),
+        };
+        let driver = drive(setup, ready.clone(), receiver, death.clone());
+        let on_panic = {
+            let death = death.clone();
+            let id = self.id.clone();
+            move || {
+                death.set(host_error(
+                    &id,
+                    "plugin.trap",
+                    "the host panicked in a call of the plugin",
+                    "reload the plugin",
+                ))
+            }
+        };
+        ready
+            .executor
+            .spawn(Busy::new(driver, ready.ticker.clone(), on_panic))
+            .detach();
+        Instance { requests, death }
+    }
+}
+
+/// What the task of an instance needs; not the plugin itself, which holds the channel to the task.
+struct Setup {
+    id: String,
+    code: Option<Code>,
+    services: api::Host,
+    limits: Limits,
+    log: Arc<Log>,
+    failed: Arc<OnceLock<api::errors::ApiError>>,
+}
+
+fn host_error(
+    id: &str,
+    code: &str,
+    message: impl Into<String>,
+    fix: &str,
+) -> api::errors::ApiError {
+    api::errors::ApiError {
+        code: code.to_owned(),
+        place: format!("plugin {id}"),
+        message: message.into(),
+        expected: "a plugin that runs in its sandbox".to_owned(),
+        fix: fix.to_owned(),
+        source: None,
+    }
+}
+
+/// What a trap says, with what the engine wrote to its stderr (a panic of its Rust code).
+fn trap_error(
+    id: &str,
+    error: &wasmtime::Error,
+    stderr: &MemoryOutputPipe,
+) -> api::errors::ApiError {
+    let stderr = String::from_utf8_lossy(&stderr.contents())
+        .trim()
+        .to_owned();
+    let mut message = format!("{error:#}");
+    if !stderr.is_empty() {
+        message = format!(
+            "{message}; the engine wrote: {}",
+            stderr.chars().take(2000).collect::<String>()
+        );
+    }
+    let (code, fix) = match error.downcast_ref::<Trap>() {
+        Some(Trap::Interrupt) => (
+            "call.timeout",
+            "the plugin was stopped past its limit; do long work in parts that wait for services in between",
+        ),
+        Some(Trap::StackOverflow) => (
+            "plugin.stack-overflow",
+            "make the recursion of the plugin less deep",
+        ),
+        _ => (
+            "plugin.trap",
+            "the instance of the plugin was thrown away; the next call makes a new one",
+        ),
+    };
+    host_error(id, code, message, fix)
+}
+
+/// The task of an instance.
+async fn drive(
+    setup: Setup,
+    ready: Arc<Ready>,
+    requests: async_channel::Receiver<Request>,
+    death: Arc<Death>,
+) {
+    // Dropped last: the reason is set by then.
+    let _ending = Ending(death.clone());
+    // The calls that wait in the channel when the task ends get no answer: they end, and their callers see why.
+    let _close = CloseOnDrop(requests.clone());
+    let stderr = MemoryOutputPipe::new(64 << 10);
+    let mut wasi = WasiCtx::builder();
+    wasi.stderr(stderr.clone());
+    let limits = setup.limits;
+    let state = State {
+        wasi: wasi.build(),
+        table: ResourceTable::new(),
+        limits: StoreLimitsBuilder::new()
+            .memory_size(limits.memory_bytes)
+            .build(),
+        services: setup.services.clone(),
+        calls: Deadlines {
+            grace_ticks: grace_ticks(limits.grace),
+            ..Deadlines::default()
+        },
+        log: setup.log.clone(),
+    };
+    let mut store = Store::new(&ready.engine, state);
+    store.limiter(|state| &mut state.limits);
+    store.epoch_deadline_callback(|mut state| {
+        let over = state.data_mut().calls.tick();
+        // Yield: the thread goes to the next instance at every tick, so a plugin that computes does not keep it.
+        Ok(if over {
+            UpdateDeadline::Interrupt
+        } else {
+            UpdateDeadline::Yield(1)
+        })
+    });
+    store.set_epoch_deadline(1);
+
+    let fail = |error: api::errors::ApiError| death.set(error);
+    let engine = match ready.pre.instantiate_async(&mut store).await {
+        Ok(engine) => engine,
+        Err(error) => return fail(trap_error(&setup.id, &error, &stderr)),
+    };
+    let engine_limits = EngineLimits {
+        heap_bytes: limits.heap_bytes,
+        stack_bytes: limits.stack_bytes,
+        response_bytes: limits.response_bytes,
+    };
+    if let Err(error) = engine
+        .webcyclone_engine_engine()
+        .call_configure(&mut store, engine_limits)
+        .await
+    {
+        return fail(trap_error(&setup.id, &error, &stderr));
+    }
+
+    let id = setup.id.clone();
+    let served = store
+        .run_concurrent(async |accessor| -> Result<(), Ended> {
+            if let Some(code) = &setup.code {
+                let alarm = ready
+                    .ticker
+                    .alarm(Instant::now() + limits.load + limits.grace);
+                let loading = async { Some(load(accessor, &engine, code, limits.load).await) };
+                let over = async {
+                    let _ = alarm.recv().await;
+                    None
+                };
+                match futures_lite::future::or(loading, over).await {
+                    Some(loaded) => loaded?,
+                    None => {
+                        return Err(Ended::Load(timeout_error(&setup.id, "engine.load").into()));
+                    }
+                }
+            }
+            let stopped = serve(
+                accessor,
+                &engine,
+                requests,
+                &limits,
+                &ready.ticker,
+                &setup.id,
+            )
+            .await;
+            // Before the calls that run are dropped: their callers read it.
+            if let Err(Ended::Trap(trap)) = &stopped {
+                death.set(trap_error(&setup.id, trap, &stderr));
+            }
+            stopped
+        })
+        .await;
+    match served {
+        Ok(Ok(())) => {}
+        Ok(Err(Ended::Load(error))) => {
+            let error = in_place(&id, error.into());
+            let _ = setup.failed.set(error.clone());
+            fail(error);
+        }
+        Ok(Err(Ended::Trap(error))) | Err(error) => fail(trap_error(&id, &error, &stderr)),
+    }
+}
+
+/// Closes the channel of the calls of an instance and drops the calls in it.
+struct CloseOnDrop(async_channel::Receiver<Request>);
+
+impl Drop for CloseOnDrop {
+    fn drop(&mut self) {
+        self.0.close();
+        while self.0.try_recv().is_ok() {}
+    }
+}
+
+/// Why the task of an instance ended.
+enum Ended {
+    Load(wit::errors::ApiError),
+    Trap(wasmtime::Error),
+}
+
+/// The first call of an instance: its plugin is loaded before any other call starts.
+async fn load(
+    accessor: &Accessor<State>,
+    engine: &PluginEngine,
+    code: &Code,
+    limit: Duration,
+) -> Result<(), Ended> {
+    const LOAD: u64 = 1;
+    accessor.with(|mut access| access.get().calls.begin(LOAD, Some(limit)));
+    let exports = engine.webcyclone_engine_engine();
+    let loaded = match code {
+        Code::Source { files, main } => {
+            let files = files.iter().map(|file| EngineFile {
+                path: file.path.clone(),
+                text: file.text.clone(),
+            });
+            exports
+                .call_load_source(accessor, files.collect(), main.clone())
+                .await
+        }
+        Code::Bytecode(bytes) => exports.call_load_bytecode(accessor, bytes.clone()).await,
+    };
+    accessor.with(|mut access| access.get().calls.end(LOAD, false));
+    match loaded {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(error)) => Err(Ended::Load(error)),
+        Err(trap) => Err(Ended::Trap(trap)),
+    }
+}
+
+/// Takes the calls and runs them until the plugin is dropped or a call traps.
+async fn serve(
+    accessor: &Accessor<State>,
+    engine: &PluginEngine,
+    requests: async_channel::Receiver<Request>,
+    limits: &Limits,
+    ticker: &Arc<Ticker>,
+    id: &str,
+) -> Result<(), Ended> {
+    /// How a call ended: `None` when its limit was over while it waited and the instance dropped it.
+    type Outcome = Option<Result<wasmtime::Result<()>, futures_util::future::Aborted>>;
+    enum Event {
+        Ended(u64, Outcome),
+        Request(Request),
+        Closed,
+    }
+    let mut running = FuturesUnordered::new();
+    let mut requests = std::pin::pin!(requests);
+    let mut last = 1;
+    loop {
+        let event = poll_fn(|context| {
+            if let Poll::Ready(Some((call, ended))) = running.poll_next_unpin(context) {
+                return Poll::Ready(Event::Ended(call, ended));
+            }
+            // The next call starts when the last one has asked `started`.
+            let starting = accessor.with(|mut access| {
+                let calls = &mut access.get().calls;
+                let starting = calls.starting.is_some();
+                if starting {
+                    calls.waker = Some(context.waker().clone());
+                }
+                starting
+            });
+            if starting {
+                return Poll::Pending;
+            }
+            match requests.as_mut().poll_next(context) {
+                Poll::Ready(Some(request)) => Poll::Ready(Event::Request(request)),
+                Poll::Ready(None) => Poll::Ready(Event::Closed),
+                Poll::Pending => Poll::Pending,
+            }
+        })
+        .await;
+        match event {
+            Event::Ended(call, ended) => {
+                // The task of a call whose future is dropped goes on in the instance.
+                let abandoned = !matches!(ended, Some(Ok(_)));
+                accessor.with(|mut access| access.get().calls.end(call, abandoned));
+                if let Some(Ok(Err(trap))) = ended {
+                    return Err(Ended::Trap(trap));
+                }
+            }
+            Event::Request(Request {
+                name,
+                job,
+                abort,
+                ended,
+            }) => {
+                last += 1;
+                let call = last;
+                let limit = limit_of(limits, name).unwrap_or(Some(limits.command));
+                accessor.with(|mut access| access.get().calls.begin(call, limit));
+                // The code of a call that runs past its limit is stopped by the engine and the epoch; a call that
+                // waits past it, for a promise that never settles, is dropped here.
+                let alarm = limit.map(|limit| ticker.alarm(Instant::now() + limit + limits.grace));
+                let job = Abortable::new(job(accessor, engine), abort);
+                let timeout = timeout_error(id, name);
+                running.push(async move {
+                    let outcome = match alarm {
+                        Some(alarm) => {
+                            let job = async { Some(job.await) };
+                            let over = async {
+                                let _ = alarm.recv().await;
+                                // Before the call is dropped: its caller reads it when the answer does not come.
+                                let _ = ended.set(timeout);
+                                None
+                            };
+                            futures_lite::future::or(job, over).await
+                        }
+                        None => Some(job.await),
+                    };
+                    (call, outcome)
+                });
+            }
+            // Nobody can call the plugin any more.
+            Event::Closed => return Ok(()),
+        }
+    }
+}
+
+/// `grace` in ticks of the epoch, at least one.
+fn grace_ticks(grace: Duration) -> u64 {
+    (grace.as_micros() / TICK.as_micros()).max(1) as u64
+}
+
+/// A call that waited past its limit.
+fn timeout_error(id: &str, name: &str) -> api::errors::ApiError {
+    api::errors::ApiError {
+        code: "call.timeout".to_owned(),
+        place: format!("plugin {id}, {name}"),
+        message: "the call waited past its limit for something that did not come".to_owned(),
+        expected: "a handler that ends within its limit".to_owned(),
+        fix: "check that every promise the handler waits for is settled".to_owned(),
+        source: None,
+    }
+}
+
+/// An error of the plugin or of its engine says which plugin it is.
+fn in_place(id: &str, mut error: api::errors::ApiError) -> api::errors::ApiError {
+    let prefix = format!("plugin {id}");
+    if !error.place.starts_with(&prefix) {
+        error.place = match error.place.is_empty() {
+            true => prefix,
+            false => format!("{prefix}, {}", error.place),
+        };
+    }
+    error
+}
+
+/// The handlers of the core that call a plugin of the host (`generated.rs` implements them).
+#[derive(Clone)]
+pub struct Bridge {
+    pub(crate) plugin: Arc<Plugin>,
+}
+
+/// Aborts the call in the instance when the one who waits for it is gone: the core ended it by its limit.
+struct AbortOnDrop(Option<AbortHandle>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        if let Some(handle) = self.0.take() {
+            handle.abort();
+        }
+    }
+}
+
+impl Bridge {
+    /// Calls an export of the instance: `start` gives the future of the call, `convert` the value for the core.
+    pub(crate) fn call<W, R>(
+        &self,
+        name: &'static str,
+        start: impl for<'a> FnOnce(
+            &'a Accessor<State>,
+            &'a PluginEngine,
+        ) -> api::BoxFuture<
+            'a,
+            wasmtime::Result<Result<W, wit::errors::ApiError>>,
+        > + Send
+        + 'static,
+        convert: impl FnOnce(W) -> R + Send + 'static,
+    ) -> api::BoxFuture<'static, Result<R, api::errors::ApiError>>
+    where
+        W: Send + 'static,
+        R: Send + 'static,
+    {
+        let plugin = self.plugin.clone();
+        Box::pin(async move {
+            let (sender, receiver) = async_channel::bounded(1);
+            let job: Job = Box::new(move |accessor, engine| {
+                Box::pin(async move {
+                    let result = start(accessor, engine).await?;
+                    let _ = sender.try_send(result.map(convert));
+                    Ok(())
+                })
+            });
+            let (handle, abort) = AbortHandle::new_pair();
+            let mut guard = AbortOnDrop(Some(handle));
+            let ended = Arc::new(OnceLock::new());
+            let request = Request {
+                name,
+                job,
+                abort,
+                ended: ended.clone(),
+            };
+            let death = plugin.submit(request).await?;
+            let received = receiver.recv().await;
+            guard.0 = None;
+            match received {
+                Ok(result) => result.map_err(|error| in_place(&plugin.id, error.into())),
+                Err(_) => match ended.get() {
+                    Some(error) => Err(error.clone()),
+                    None => Err(death.wait().await.unwrap_or_else(|| plugin.lost())),
+                },
+            }
+        })
+    }
+
+    /// Calls an export of the engine itself.
+    pub(crate) fn call_engine<R: Send + 'static>(
+        &self,
+        name: &'static str,
+        start: impl for<'a> FnOnce(
+            &'a Accessor<State>,
+            &'a PluginEngine,
+        ) -> api::BoxFuture<
+            'a,
+            wasmtime::Result<Result<R, wit::errors::ApiError>>,
+        > + Send
+        + 'static,
+    ) -> api::BoxFuture<'static, Result<R, api::errors::ApiError>> {
+        self.call(name, start, |value| value)
+    }
+}
