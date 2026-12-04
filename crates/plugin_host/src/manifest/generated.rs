@@ -1059,12 +1059,13 @@ pub(super) fn themes_theme_color(value: &Value<'_>) -> Result<api::themes::Theme
 pub(super) fn tool_windows_cell_kind(
     value: &Value<'_>,
 ) -> Result<api::tool_windows::CellKind, Wrong> {
-    const CASES: [api::tool_windows::CellKind; 3] = [
+    const CASES: [api::tool_windows::CellKind; 4] = [
         api::tool_windows::CellKind::Text,
         api::tool_windows::CellKind::Number,
         api::tool_windows::CellKind::Check,
+        api::tool_windows::CellKind::Icon,
     ];
-    let case = read::enumeration(value, &["text", "number", "check"])?;
+    let case = read::enumeration(value, &["text", "number", "check", "icon"])?;
     Ok(CASES[case])
 }
 

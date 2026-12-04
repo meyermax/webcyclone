@@ -11,7 +11,7 @@ use futures_lite::future::block_on;
 
 use super::*;
 use crate::{
-    api::{Plugin, values::ValueKind},
+    api::{Plugin, tool_windows::ContentKind, values::ValueKind},
     point::TrustLevel,
     registry::PluginStats,
     testing::{
@@ -26,6 +26,7 @@ mod languages;
 mod notices;
 /// What happens to the calls of a plugin that is removed or replaced.
 mod removed;
+mod tables;
 
 /// Enough for a handler that answers, on a busy machine too.
 const LONG: Limits = Limits {

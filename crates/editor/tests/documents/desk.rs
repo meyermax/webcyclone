@@ -14,8 +14,8 @@ use gpui_kit::{
 };
 use tempfile::TempDir;
 use webcyclone_core::{
-    Calls, KeymapStore, LocalProject, NotificationStore, ProjectWatcher, Registry, SettingsFiles,
-    SettingsStore, StatusItems, TrustLevel,
+    Calls, DecorationsStore, KeymapStore, LocalProject, NotificationStore, ProjectWatcher,
+    Registry, SettingsFiles, SettingsStore, StatusItems, TrustLevel,
     api::{
         BoxFuture, Handlers, Plugin,
         commands::Argument,
@@ -74,6 +74,8 @@ pub struct Desk {
     pub calls: Calls,
     pub settings: SettingsStore,
     pub documents: DocumentService,
+    /// What plugins mark in the text (PL-8).
+    pub decorations: DecorationsStore,
     pub watcher: ProjectWatcher,
     heard: Listener,
     /// Sends cards to the window, as any part of the application does.
@@ -105,13 +107,15 @@ pub fn open(files: &[(&str, &[u8])], cx: &mut TestAppContext) -> Desk {
     let (ui, main_thread) = webcyclone_ui::plugin(registry.clone(), settings.clone());
     let project = Arc::new(LocalProject::new(&root, runtime.clone()).unwrap());
     let paths = project.paths().clone();
-    let editor = webcyclone_editor::plugin(
+    let mut editor = webcyclone_editor::plugin(
         project,
         calls.clone(),
         runtime.clone(),
         settings.clone(),
         messages.clone(),
     );
+    let decorations = DecorationsStore::new(registry.clone(), paths.clone(), &*runtime);
+    webcyclone_editor::connect_decorations(&mut editor, decorations.clone());
     let heard = Listener::default();
     let listener = testing::plugin(
         "listener",
@@ -170,6 +174,7 @@ pub fn open(files: &[(&str, &[u8])], cx: &mut TestAppContext) -> Desk {
         calls,
         settings,
         documents: editor.documents,
+        decorations,
         watcher,
         heard,
         cards: messages,

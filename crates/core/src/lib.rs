@@ -18,6 +18,7 @@ mod background;
 mod call;
 mod commands;
 mod condition;
+pub mod decorations;
 mod diagnostics;
 pub mod documents;
 mod downloads;
@@ -61,9 +62,12 @@ mod watcher;
 pub mod writes;
 
 pub use background::BackgroundTasks;
-pub use call::{ANNOTATIONS_LIMIT, Answer, BASE_LIMIT, Call, Calls, Limits, Request};
+pub use call::{
+    ACTIONS_PATIENCE, ANNOTATIONS_LIMIT, Answer, BASE_LIMIT, Call, Calls, Limits, Request,
+};
 pub use commands::{CommandCatalog, CommandInfo, ELEMENT, MenuEntry, is_action, takes_element};
 pub use condition::{Condition, ContextKeys};
+pub use decorations::{DecorationsStore, SourceDecorations};
 pub use diagnostics::{DiagnosticsStore, Published};
 pub use downloads::{Curl, Fetch, NetworkDownloads};
 pub use error::ErrorCode;

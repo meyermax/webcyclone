@@ -7,7 +7,7 @@
 - **Контракт (WIT `crates/plugin_api/wit`) не менялся.** Справочник `GUIDE.md`: правило отображения дополнено строкой «запись, все поля которой могут отсутствовать, может отсутствовать сама» (`[permissions]` без `files`); абзац о том, как плагин живёт в приложении; строка «Кто что реализует» шага 4 — «Готово»; про сверку методов с вкладами.
 - **Мир движка** (`crates/plugin_engine/wit/engine.wit`, пакет `webcyclone:engine`, не контракт): `engine.links` — связи модулей, которые разрешил преобразователь TypeScript (без них `import "./scan"` не загружался движком), и `engine.handlers` — методы обработчиков загруженного плагина для `plugin.missing-handler`. Модуль пересобран `sh scripts/build-plugin-engine.sh`, отметка входов обновлена. Двоичный файл модуля конфликтует при слиянии с любой другой ветвью, менявшей движок или контракт: после слияния — пересборка скриптом.
 - **Ядро** (новых служб нет): `core::contribution_place` (бывшая закрытая `check::place`: как ошибки реестра называют вклад — читатель кладёт их на строку вклада); `core::Seen` публичный (отсев событий наблюдателя глобальной папки, `0066`); `Paths::plugins`, `Paths::project_plugins`, `Paths::plugin_cache`; `StatusItems` показывает `status-item.initial`, пока плагин сам не сказал о элементе.
-- **Генератор**: новый выход `crates/plugin_api/bindgen/tests/bindings/manifest.rs` → `crates/plugin_host/src/manifest/generated.rs`, тест `ar2_pl2_the_reader_of_plugin_toml_matches_the_wit_files`; строка в `scripts/update-plugin-api.sh`.
+- **Генератор**: новый выход `crates/plugin_api/bindgen/tests/bindings/manifest.rs` → `crates/plugin_host/src/manifest/generated.rs`, тест `ar2_pl2_plugin_toml_and_its_reader_match_the_wit_files`; строка в `scripts/update-plugin-api.sh`.
 - **Общие файлы**: `Cargo.lock` (рёбра `plugin_host` → `toml`, `notify`, `webcyclone-core`, `webcyclone-plugin-typescript`; новых пакетов нет); `crates/app/Cargo.toml` — пример `plugin_reload`; `crates/app/src/application.rs` — `Startup.plugins`, `PluginStartup`, `Application.plugins`, запуск `ProjectPlugins` в `open_now`, первый кадр, `run(…, safe_mode)`; `crates/app/tests/policy/architecture.rs` — `plugin_host` → `plugin_typescript`; `docs/backlog.md` — четыре строки. `scripts/ci.sh`, `deny.toml`, корневой `Cargo.toml` не менял.
 
 ## 2. Что сделано
@@ -29,7 +29,7 @@
 
 | Требование или пункт | Проверка | Результат |
 | --- | --- | --- |
-| PL-2, AR-2: читатель совпадает с WIT | `cargo test -p webcyclone-plugin-api-bindgen --test bindings` (`ar2_pl2_the_reader_of_plugin_toml_matches_the_wit_files` и прежние) | ok |
+| PL-2, AR-2: читатель совпадает с WIT | `cargo test -p webcyclone-plugin-api-bindgen --test bindings` (`ar2_pl2_plugin_toml_and_its_reader_match_the_wit_files` и прежние) | ok |
 | PL-2: три примера справочника читаются и регистрируются | `manifest::tests::pl2_the_three_examples_of_the_guide_are_read_and_registered` (порядок вкладов — порядок файла, разрешения, тексты на двух языках, значение настройки) | ok |
 | PL-2: что отсутствует — по правилу | `pl2_what_is_absent_follows_the_rule_of_the_guide` | ok |
 | PL-2: каждый вклад контракта — массив таблиц | `pl2_every_contribution_of_the_contract_is_an_array_of_tables` | ok |
@@ -59,7 +59,7 @@
 | UI-8, REL-1: сто циклов открыть—закрыть | `projects ui8_rel1_a_hundred_projects_opened_and_closed_leave_no_memory_and_no_threads` — теперь в каждом проекте будится глобальный плагин TypeScript: память 105 104 → 105 568 КиБ за 90 циклов, потоки 15 → 15 | ok |
 | AR-4: выход не ждёт | `third_party::ar4_quitting_does_not_wait_for_the_code_of_a_plugin` (выход во время бесконечного цикла команды, вызов ещё идёт) | ok |
 | AR-1: ядро не видит хост; `plugin_host` → `plugin_typescript` | `cargo test -p webcyclone-app --test policy architecture` | ok |
-| PL-21: перезагрузка за 1 с | `cargo run --release -p webcyclone-app --example plugin_reload -- <scratchpad> 20 -NSAppSleepDisabled YES`, раздел 5 | медиана 62 мс |
+| PL-21: перезагрузка за 1 с | `cargo run --release -p webcyclone-app --example plugin_reload -- <scratchpad> 20 -NSAppSleepDisabled YES`, раздел 5 | медиана 62 и 68 мс, худшая 75 мс в двух прогонах |
 
 ## 4. Новые тесты: что они говорят без правки
 
@@ -96,7 +96,8 @@
 
 | Прогон | Загрузка машины | Первая команда (движок, преобразователь, активация) | Перезагрузка: медиана / p95 / худшая, 20 правок | Перезагрузок по счёту хоста |
 | --- | --- | --- | --- | --- |
-| 1 (кэш wasmtime пуст) | 72 | 213,0 мс | 62,1 / 70,5 / 70,5 мс | 20 |
+| 1 (кэш wasmtime пуст), до слияния | 72 | 213,0 мс | 62,1 / 70,5 / 70,5 мс | 20 |
+| 2 после слияния `main` (кэш преобразователя есть, модуль-движок новый) | 51 | 166,4 мс | 67,6 / 75,1 / 75,1 мс | 20 |
 
 Порог приёмки — 1 с. Тесты CI проверяют порядок событий, не время.
 
@@ -122,6 +123,13 @@
 - Загрузка замороженного плагина — шаг 10; признак есть, загрузка — из исходников.
 - Предупреждение компоновщика в отладочной сборке приложения: «`__eh_frame` section too large (max 16MB)» (`linker_messages`) — wasmtime теперь связывается в приложение по-настоящему; в `--release` его нет; сборку и тесты не роняет (backlog).
 - Не проверено: Windows и Linux (наблюдатель глобальной папки — `notify`, как у наблюдателя проекта); память на экземпляр движка в продукте (в тесте — 1,4 МиБ у `memory_bytes` малого плагина); перезагрузка в окне, которое рисует кадры само (в примере ворота открыты вызовом).
+
+## 9. CI и слияние
+
+- До слияния: `sh scripts/ci.sh` из корня — `ci.sh: all steps passed`, шаг тестов 328 с, `2209 tests run: 2209 passed, 10 skipped`; шаг модуля-движка пересобрал его и сравнил (`plugin-engine.wasm is built from its sources: 4f95f18f…`); `cargo deny --locked check` — `advisories ok, bans ok, licenses ok, sources ok`; сборка и Clippy приложения без каждого встроенного плагина и без всех — прошли. Нагрузка машины 57–72, повторов нестабильных тестов не понадобилось. Коммит `9cb4c1b`.
+- `git merge main` (влиты «Таблица и форма» `0074` и «Плагины в редакторе» `0075`): конфликт только в модуле-движке (`plugin-engine.wasm`, `plugin-engine.inputs`) — решён перегенерацией `sh scripts/update-plugin-api.sh` и пересборкой `sh scripts/build-plugin-engine.sh`. При слиянии нашлась ошибка ветки: тест читателя назывался `…matches_the_wit_files`, а скрипт обновления запускает тесты по `match_the_wit_files` — читатель не перегенерировался. Тест переименован в `ar2_pl2_plugin_toml_and_its_reader_match_the_wit_files`; перегенерированный читатель получил новый вид ячейки таблицы `icon` из контракта ветки «Таблица и форма» — ровно то, для чего читатель генерируется.
+- После слияния: `sh scripts/ci.sh` — `ci.sh: all steps passed`, шаг тестов 361 с, `2268 tests run: 2268 passed, 10 skipped`; модуль-движок собран из своих исходников (`7b5c8b76…`), модуль преобразователя — тоже (`49543afd…`); `cargo deny` — ok; шаги AR-1 прошли. Нагрузка 37–55. Пример `plugin_reload` пересобран и прогнан снова (раздел 5).
+- Мутации раздела 4 прогнаны до слияния; две правки после них (дубликат, те же файлы неудачной версии) проверены отдельно.
 
 ## 10. Вопросы владельцу
 

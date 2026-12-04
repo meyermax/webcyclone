@@ -473,11 +473,19 @@ declare module "webcyclone:plugin" {
     check?: boolean;
   }
 
+  /** An icon in a cell and what it means: the tooltip of the icon and what a screen reader says. */
+  export interface CellIcon {
+    icon: Icon;
+    label: Label;
+  }
+
   export type TableCell =
     | { tag: "label"; val: Label }
     /** Written by the core in the language of the interface. */
     | { tag: "number"; val: number }
-    | { tag: "check"; val: boolean };
+    | { tag: "check"; val: boolean }
+    /** See `cell-kind.icon`. */
+    | { tag: "icon"; val: CellIcon };
 
   export interface TableRow {
     /** Unique in the table and stable, see `tree-node.id`: the selection and the events name it. */

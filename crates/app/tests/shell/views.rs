@@ -1,11 +1,12 @@
 //! Lists and texts (PL-9, AR-5).
 
-use gpui_kit::{TestAppContext, test::TestWindowExt as _};
+use gpui_kit::{Role, TestAppContext, test::TestWindowExt as _};
+use webcyclone_core::api::tool_windows::TreeNode;
 use webcyclone_ui::tool_window_element_id;
 
 use crate::{
     harness::{self, Shell},
-    sample::{Answer, LIST, Sample, TEXT, TOP, list, text},
+    sample::{Answer, LIST, Sample, TEXT, TOP, list, text, tree},
 };
 
 #[gpui_kit::test]
@@ -178,4 +179,53 @@ fn ui2_page_keys_scroll_a_text(cx: &mut TestAppContext) {
     assert_ne!(after_a_page, "line 0");
     shell.press(&["pageup"], cx);
     assert_eq!(first(&shell, cx), "line 0");
+}
+
+/// PL-9, UI-1: a check box before a tree node or a list item (`tree-node.check`): the user checks it at once,
+/// by a click or by Space on the selected one, and the plugin is told.
+#[gpui_kit::test]
+fn pl9_ui1_check_boxes_of_tree_nodes_and_list_items(cx: &mut TestAppContext) {
+    let node = |id: &str, check| TreeNode {
+        check,
+        ..TreeNode::new(id, id)
+    };
+    let nodes = vec![
+        node("a", Some(false)),
+        node("b", Some(true)),
+        node("c", None),
+    ];
+    for window in [tree(), list()] {
+        let id = window.id.clone();
+        let answer = |sample: &Sample| sample.set(&id, TOP, Answer::Nodes(nodes.clone()));
+        let shell = harness::open(vec![window.into()], answer, cx);
+        let checks = |shell: &Shell, cx: &mut TestAppContext| {
+            shell.update(cx, |window, _| {
+                let elements = window.within(tool_window_element_id(&id)).elements();
+                let boxes = elements
+                    .into_iter()
+                    .filter(|element| element.role() == Some(Role::CheckBox));
+                boxes
+                    .map(|check| check.checked() == Some(true))
+                    .collect::<Vec<_>>()
+            })
+        };
+        assert_eq!(checks(&shell, cx), [false, true], "{id}: none for `c`");
+        shell.focus(&id, cx);
+        shell.sample.take_log();
+        shell.press(&["down", "space"], cx);
+        assert_eq!(checks(&shell, cx), [true, true]);
+        assert_eq!(shell.sample.take_log(), ["selected a", "checked a true"]);
+        // A click selects the element too.
+        let row = shell.row(&id, "b", cx).path().last().unwrap().clone();
+        shell.update(cx, |window, cx| {
+            let mut panel = window.within(tool_window_element_id(&id));
+            panel.within(row).click("check", cx);
+        });
+        shell.settle(cx);
+        assert_eq!(checks(&shell, cx), [true, false]);
+        assert_eq!(shell.sample.take_log(), ["selected b", "checked b false"]);
+        // Space on an element without one does nothing.
+        shell.press(&["down", "space"], cx);
+        assert_eq!(shell.sample.take_log(), ["selected c"]);
+    }
 }

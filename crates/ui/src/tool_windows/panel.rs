@@ -6,9 +6,9 @@ use std::{ops::Range, sync::Arc};
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, ElementId, EventEmitter, FocusHandle,
     Focusable, FontWeight, HighlightStyle, InteractiveElement as _, IntoElement, KeyBinding,
-    ListHorizontalSizingBehavior, ParentElement as _, Pixels, Render, Role, ScrollStrategy,
-    SharedString, StatefulInteractiveElement as _, Styled as _, StyledText, TestSupportExt as _,
-    UniformListScrollHandle, Window, WindowId,
+    KeyDownEvent, ListHorizontalSizingBehavior, ParentElement as _, Pixels, Render, Role,
+    ScrollStrategy, SharedString, StatefulInteractiveElement as _, Styled as _, StyledText,
+    TestSupportExt as _, UniformListScrollHandle, Window, WindowId,
     base::actions::{
         Confirm, SelectDown, SelectFirst, SelectLast, SelectLeft, SelectPageDown, SelectPageUp,
         SelectRight, SelectUp,
@@ -16,6 +16,7 @@ use gpui_kit::{
     component::{
         ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _,
         button::{Button, ButtonVariants as _},
+        checkbox::Checkbox,
         dock::{BasePanel, Panel, PanelEvent},
         h_flex,
         scroll::ScrollableElement as _,
@@ -42,10 +43,19 @@ use super::{
     load::Load,
     service::Refresh,
 };
+
+mod form_view;
+mod table_view;
+
+pub use form_view::{FIELD_PROBLEM_ID, FORM_SUBMIT_ID, form_field_id};
+pub use table_view::{TABLE_HEADER_ID, table_cell_id, table_column_id};
+
 use crate::{
     commands, icons, key_contexts,
     native_views::{self, Made},
 };
+use form_view::FormView;
+use table_view::TableView;
 
 const ROW_HEIGHT: Pixels = px(24.);
 const INDENT: Pixels = px(14.);
@@ -107,6 +117,10 @@ enum Content {
     /// A tree or a list.
     Elements(Box<Elements>),
     Text(Load<Text>),
+    /// The rows of a table by pages (PL-9).
+    Table(Box<TableView>),
+    /// The fields of a form (PL-9).
+    Form(Box<FormView>),
     /// A window that a built-in plugin draws (docs/decisions/0052).
     Native(Native),
 }
@@ -148,18 +162,15 @@ impl Text {
 
 impl ToolWindowPanel {
     pub(crate) fn new(entry: Arc<Entry<ToolWindow>>, calls: Calls, cx: &mut Context<Self>) -> Self {
-        let title = calls.registry().text(
-            entry.plugin.as_str(),
-            &entry.value.title_key,
-            &rust_i18n::locale(),
-        );
-        let content = match entry.value.content {
+        let locale = rust_i18n::locale();
+        let text = |key: &str| calls.registry().text(entry.plugin.as_str(), key, &locale);
+        let title = text(&entry.value.title_key);
+        let content = match &entry.value.content {
             ContentKind::Tree | ContentKind::List => Content::Elements(Box::new(Elements::new())),
             ContentKind::Text => Content::Text(Load::default()),
+            ContentKind::Table(table) => Content::Table(Box::new(TableView::new(table, text))),
+            ContentKind::Form => Content::Form(Box::default()),
             ContentKind::Native(_) => Content::Native(Native::NotShown),
-            // The core draws a table and a form from step 7 of stage 4 on (docs/decisions/0070); until then
-            // the window is empty and asks the plugin for nothing.
-            ContentKind::Table(_) | ContentKind::Form => Content::Native(Native::NotShown),
         };
         // Its commands and its keys go with the view.
         cx.on_release(|this, cx| {
@@ -194,6 +205,8 @@ impl ToolWindowPanel {
         match &self.content {
             Content::Elements(elements) => elements.row_count(),
             Content::Text(load) => load.ready().map_or(0, |text| text.lines.len()),
+            Content::Table(view) => view.table.row_count(),
+            Content::Form(view) => view.load.ready().map_or(0, |form| form.fields.len()),
             Content::Native(_) => 0,
         }
     }
@@ -203,6 +216,8 @@ impl ToolWindowPanel {
         match &self.content {
             Content::Elements(elements) => elements.has_content(),
             Content::Text(load) => load.ready().is_some(),
+            Content::Table(view) => view.table.has_content(),
+            Content::Form(view) => view.load.ready().is_some(),
             Content::Native(native) => matches!(native, Native::View { .. }),
         }
     }
@@ -258,6 +273,9 @@ impl ToolWindowPanel {
             (Content::Elements(elements), Refresh::Window) => elements.refresh(),
             (Content::Elements(elements), Refresh::Nodes(ids)) => elements.refresh_nodes(ids),
             (Content::Text(load), Refresh::Window | Refresh::Nodes(_)) => load.refresh(),
+            // Only a tree has parents (`tool-windows.wrong-content`).
+            (Content::Table(view), _) => view.table.refresh(),
+            (Content::Form(view), _) => view.load.refresh(),
             // The service refuses it (`tool-windows.wrong-content`).
             (Content::Native(_), _) => {}
         }
@@ -266,9 +284,14 @@ impl ToolWindowPanel {
 
     /// The plugin selects an element (`tool-windows.select`): now or when it is shown.
     pub(crate) fn select(&mut self, id: &str, cx: &mut Context<Self>) {
-        if let Content::Elements(elements) = &mut self.content {
-            elements.select_id(id);
-            self.reveal = true;
+        match &mut self.content {
+            Content::Elements(elements) => {
+                elements.select_id(id);
+                self.reveal = true;
+            }
+            // A row of a table is selected when its page comes.
+            Content::Table(view) => view.table.select_id(id),
+            Content::Text(_) | Content::Form(_) | Content::Native(_) => {}
         }
         self.changed(cx);
     }
@@ -298,6 +321,19 @@ impl ToolWindowPanel {
                 if self.is_displayed && (load.is_missing() || load.is_outdated()) {
                     load.ask();
                     self.request_text(cx);
+                }
+            }
+            Content::Table(view) => {
+                if let Some(row) = view.table.take_reveal() {
+                    self.scroll
+                        .scroll_to_item(row as usize, ScrollStrategy::Nearest);
+                }
+                self.request_pages(cx);
+            }
+            Content::Form(view) => {
+                if self.is_displayed && (view.load.is_missing() || view.load.is_outdated()) {
+                    view.load.ask();
+                    self.request_form(cx);
                 }
             }
             Content::Native(_) => {}
@@ -424,11 +460,41 @@ impl ToolWindowPanel {
     }
 
     fn on_confirm(&mut self, _: &Confirm, _: &mut Window, cx: &mut Context<Self>) {
-        if let Content::Elements(elements) = &self.content
-            && let Some(row) = elements.selected_row()
-        {
-            self.activate(row, cx);
+        match &self.content {
+            Content::Elements(elements) => {
+                if let Some(row) = elements.selected_row() {
+                    self.activate(row, cx);
+                }
+            }
+            Content::Table(view) => {
+                if let Some(event) = view.table.activate_selected() {
+                    self.send(event);
+                }
+            }
+            // Enter in a field of a form is its own (`InputEvent::PressEnter`).
+            Content::Text(_) | Content::Form(_) | Content::Native(_) => {}
         }
+    }
+
+    /// Space checks or clears the check box of the selected element or row. Whether it did.
+    fn toggle_check(&mut self, cx: &mut Context<Self>) -> bool {
+        let event = match &mut self.content {
+            Content::Elements(elements) => elements.toggle_selected_check(),
+            Content::Table(view) => view.table.toggle_selected(),
+            Content::Text(_) | Content::Form(_) | Content::Native(_) => None,
+        };
+        let Some(event) = event else {
+            return false;
+        };
+        self.send(event);
+        cx.notify();
+        true
+    }
+
+    fn on_check_click(&mut self, id: &str, cx: &mut Context<Self>) {
+        // A click on a check box selects its element, as a click on the element does.
+        self.act(cx, |elements| elements.select(elements.row_of(id)?));
+        self.act(cx, |elements| elements.toggle_check(elements.row_of(id)?));
     }
 
     /// The rows may have changed since they were drawn, so the element is found by its id.
@@ -465,6 +531,12 @@ impl ToolWindowPanel {
                 Page::First => elements.select_first(),
                 Page::Last => elements.select_last(),
             }),
+            Content::Table(_) => self.act_table(cx, |table| match page {
+                Page::Up => table.select_by(-(in_sight as i64)),
+                Page::Down => table.select_by(in_sight as i64),
+                Page::First => table.select_first(),
+                Page::Last => table.select_last(),
+            }),
             Content::Text(_) if rows > 0 => {
                 let top = self.top_row(rows);
                 let (row, strategy) = match page {
@@ -478,7 +550,7 @@ impl ToolWindowPanel {
                     .scroll_to_item_strict(row.min(rows - 1), strategy);
                 cx.notify();
             }
-            Content::Text(_) | Content::Native(_) => {}
+            Content::Text(_) | Content::Form(_) | Content::Native(_) => {}
         }
     }
 
@@ -511,7 +583,8 @@ impl ToolWindowPanel {
     pub fn selected_element(&self) -> Option<SharedString> {
         match &self.content {
             Content::Elements(elements) => elements.selected_element().cloned(),
-            Content::Text(_) | Content::Native(_) => None,
+            Content::Table(view) => view.table.selected_id().cloned(),
+            Content::Text(_) | Content::Form(_) | Content::Native(_) => None,
         }
     }
 
@@ -684,6 +757,22 @@ impl ToolWindowPanel {
                         .when(is_tree, |row| {
                             let place = div().w(CHEVRON).flex_none().children(chevron);
                             row.child(place)
+                        })
+                        // A check box before the icon (`tree-node.check`).
+                        .when_some(element.check, |row, checked| {
+                            let id = id.clone();
+                            row.child(
+                                div().flex_none().mr_1p5().child(
+                                    Checkbox::new("check")
+                                        .checked(checked)
+                                        .small()
+                                        .tab_stop(false)
+                                        .accessibility_label(element.label.clone())
+                                        .on_click(cx.listener(move |this, _: &bool, _, cx| {
+                                            this.on_check_click(&id, cx);
+                                        })),
+                                ),
+                            )
                         })
                         // Busy: the mark in place of the icon (`tree-node.busy`).
                         .when(element.busy, |row| {
@@ -887,6 +976,8 @@ impl BasePanel for ToolWindowPanel {
         match &mut self.content {
             Content::Elements(elements) => elements.retry(),
             Content::Text(load) => load.retry(),
+            Content::Table(view) => view.table.retry(),
+            Content::Form(view) => view.load.retry(),
             Content::Native(_) => self.prepare(window, cx),
         }
         self.changed(cx);
@@ -913,10 +1004,21 @@ impl Panel for ToolWindowPanel {
 }
 
 impl Render for ToolWindowPanel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Content::Table(_) = &self.content {
+            // What the frame shows asks for the pages of it; the frame does not wait for them (AR-4).
+            self.show_rows_in_sight();
+            self.request_pages(cx);
+        }
+        let form = match &self.content {
+            Content::Form(_) => Some(self.render_form(window, cx)),
+            _ => None,
+        };
         let content = match &self.content {
             Content::Elements(elements) => self.render_elements(elements, cx),
             Content::Text(load) => self.render_text(load, cx),
+            Content::Table(view) => self.render_table(&view.table, cx),
+            Content::Form(_) => form.unwrap_or_else(|| div().into_any_element()),
             Content::Native(Native::View { view, .. }) => view.view().clone().into_any_element(),
             Content::Native(Native::Missing(Made::Failed)) => {
                 failed(t!("native_views.failed").into(), cx)
@@ -936,9 +1038,11 @@ impl Render for ToolWindowPanel {
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &SelectUp, _, cx| {
                 this.act(cx, Elements::select_previous);
+                this.act_table(cx, |table| table.select_by(-1));
             }))
             .on_action(cx.listener(|this, _: &SelectDown, _, cx| {
                 this.act(cx, Elements::select_next);
+                this.act_table(cx, |table| table.select_by(1));
             }))
             .on_action(cx.listener(|this, _: &SelectLeft, _, cx| {
                 this.act(cx, Elements::collapse_selected);
@@ -951,6 +1055,16 @@ impl Render for ToolWindowPanel {
             .on_action(cx.listener(|this, _: &SelectPageDown, _, cx| this.page(Page::Down, cx)))
             .on_action(cx.listener(|this, _: &SelectFirst, _, cx| this.page(Page::First, cx)))
             .on_action(cx.listener(|this, _: &SelectLast, _, cx| this.page(Page::Last, cx)))
+            // Without a binding, so that a field of a native view or of a form takes the space (UI-1).
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                let keystroke = &event.keystroke;
+                if keystroke.key == "space"
+                    && !keystroke.modifiers.modified()
+                    && this.toggle_check(cx)
+                {
+                    cx.stop_propagation();
+                }
+            }))
             .size_full()
             .text_sm()
             .bg(cx.theme().sidebar)

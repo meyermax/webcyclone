@@ -374,7 +374,7 @@ fn pl16_a_hostile_plugin_toml_is_an_error_not_a_crash() {
 }
 
 /// The reader knows every contribution of the contract: it is generated from the WIT files, and a test of the
-/// generator fails when it is not generated again (`ar2_pl2_the_reader_of_plugin_toml_matches_the_wit_files`).
+/// generator fails when it is not generated again (`ar2_pl2_plugin_toml_and_its_reader_match_the_wit_files`).
 #[test]
 fn pl2_every_contribution_of_the_contract_is_an_array_of_tables() {
     for case in contributions() {

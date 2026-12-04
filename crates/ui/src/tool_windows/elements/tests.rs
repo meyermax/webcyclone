@@ -760,3 +760,34 @@ fn pl9_the_plugin_selects_an_element_and_the_ones_above_it_are_expanded() {
     window.answer();
     assert!(window.rows().contains(&"  a/x*".to_owned()));
 }
+
+/// PL-9: the check box of a tree node or a list item (`tree-node.check`).
+#[test]
+fn pl9_a_check_box_of_an_element_is_checked_at_once_and_the_plugin_is_told() {
+    let mut elements = Elements::new();
+    let request = elements.take_requests().remove(0);
+    let element = |id: &str, check| Element {
+        id: SharedString::new(id),
+        label: SharedString::new(id),
+        check,
+        ..Element::default()
+    };
+    let level = [element("a", Some(false)), element("b", None)];
+    elements.loaded(request, Ok(level.into_iter().collect()));
+    let checked = |id: &str, checked| {
+        Some(ToolWindowEvent::Checked(CheckChange {
+            element: id.into(),
+            cell: None,
+            checked,
+        }))
+    };
+    assert_eq!(elements.toggle_check(0), checked("a", true));
+    let Some(RowView::Element { element, .. }) = elements.row(0) else {
+        panic!("an element");
+    };
+    assert_eq!(element.check, Some(true));
+    assert_eq!(elements.toggle_check(1), None, "no check box");
+    assert_eq!(elements.toggle_selected_check(), None, "nothing selected");
+    elements.select(0);
+    assert_eq!(elements.toggle_selected_check(), checked("a", false));
+}

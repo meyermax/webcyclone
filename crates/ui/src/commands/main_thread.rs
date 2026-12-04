@@ -207,6 +207,18 @@ pub fn run(id: &str, context: &ContextKeys, window: &mut Window, cx: &mut App) {
     }
 }
 
+/// Runs a command of a plugin with arguments for the user, as the button of a form does (PL-9): in the
+/// background, as a plugin runs one (`commands.execute`), and the user is told why it did not run or what went
+/// wrong with it (REL-1). The runner is the one of this window.
+pub(crate) fn execute(id: &str, args: Vec<Argument>, window: &Window, cx: &mut App) {
+    let here = window.window_handle().window_id();
+    let Some(runner) = runner(here, cx) else {
+        return; // before `init`
+    };
+    tell_ran(id, cx);
+    runner.run_with(id, args);
+}
+
 /// Who runs the commands of a window: the runner of its project, else the one of the process.
 pub(super) fn runner(window: WindowId, cx: &mut App) -> Option<CommandRunner> {
     let own = per_window::get::<WindowCommands>(window, cx);

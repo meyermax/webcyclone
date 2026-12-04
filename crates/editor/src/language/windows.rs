@@ -20,7 +20,7 @@ use webcyclone_core::{
         documents::{DocumentEvent, Documents as _},
         errors::ApiError,
         icons::{ActionIcon, Icon},
-        languages::Location,
+        languages::{LanguageProvider, Location},
         listeners::{DocumentListener, ProjectListener},
         manifest::Contribution,
         positions::{self, Lines},
@@ -291,9 +291,9 @@ impl ToolWindowHandler for Windows {
                     }
                     Ok(nodes)
                 }
-                (PROBLEMS_WINDOW, None) => Ok(problem_files(&problems(&self.0.diagnostics))),
+                (PROBLEMS_WINDOW, None) => Ok(problem_files(&problems(&self.0))),
                 (PROBLEMS_WINDOW, Some(parent)) => {
-                    let all = problems(&self.0.diagnostics);
+                    let all = problems(&self.0);
                     let path = parent.strip_prefix(FILE).unwrap_or_default();
                     Ok(problems_in(&all, path))
                 }
@@ -505,13 +505,28 @@ fn counted(what: Counted, count: usize) -> String {
 
 // Problems.
 
-/// What the window shows: no hints, by file, in the order of the text.
-fn problems(store: &DiagnosticsStore) -> BTreeMap<String, Vec<Diagnostic>> {
+/// What the window shows: no hints, by file, in the order of the text. A diagnostic that does not say who
+/// found it is said to be of the plugin of its provider, in the language of the user: the one of a
+/// third-party plugin too (PL-8).
+fn problems(shared: &Shared) -> BTreeMap<String, Vec<Diagnostic>> {
+    let registry = shared.calls.registry();
+    let locale = rust_i18n::locale().to_string();
+    let source_of = |provider: &str| {
+        let found = registry.find::<LanguageProvider>(provider)?;
+        registry.plugin_name(found.plugin.as_str(), &locale)
+    };
     let mut problems = BTreeMap::new();
-    for (path, published) in store.files() {
+    for (path, published) in shared.diagnostics.files() {
         let mut found: Vec<Diagnostic> = published
             .iter()
-            .flat_map(|published| published.diagnostics.iter().cloned())
+            .flat_map(|published| {
+                let source = source_of(&published.provider);
+                let diagnostics = published.diagnostics.iter().cloned();
+                diagnostics.map(move |mut diagnostic| {
+                    diagnostic.source = diagnostic.source.or_else(|| source.clone());
+                    diagnostic
+                })
+            })
             .filter(|diagnostic| diagnostic.severity != Severity::Hint)
             .collect();
         if found.is_empty() {
@@ -567,9 +582,11 @@ fn problems_in(problems: &BTreeMap<String, Vec<Diagnostic>>, path: &str) -> Vec<
     let nodes = found.iter().map(|diagnostic| {
         let start = diagnostic.range.start;
         let message = diagnostic.message.lines().next().unwrap_or_default();
+        // Who found it (PL-8), and its code.
         let source = match (&diagnostic.source, &diagnostic.code) {
             (Some(source), Some(code)) => format!(" {source}({code})"),
-            _ => String::new(),
+            (Some(source), None) => format!(" {source}"),
+            (None, _) => String::new(),
         };
         // Stable while the window is refreshed: the place and the text, not an index.
         let id = format!(

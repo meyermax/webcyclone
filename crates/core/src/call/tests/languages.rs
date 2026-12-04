@@ -2,14 +2,18 @@
 
 use super::*;
 use crate::{
+    ACTIONS_PATIENCE,
     api::{
-        documents::{Document, Indentation},
+        Handlers,
+        documents::{Document, DocumentEdits, Indentation},
+        language_handler::LanguageHandler,
         languages::{
-            Feature, LanguageProvider, LineMarkKind, RenameAnswer, RenameCheck, SignatureReason,
-            Target,
+            CodeAction, CodeActionKind, CompletionDetails, CompletionList, DocumentSymbol, Feature,
+            HoverText, LanguageProvider, LineMark, LineMarkKind, Location, Place, RenameAnswer,
+            RenameCheck, SignatureHelp, SignatureReason, Target,
         },
         manifest::StringResource,
-        text::{Position, Range},
+        text::{Position, Range, TextEdit},
     },
     testing::language_provider,
 };
@@ -107,7 +111,7 @@ fn nav2_every_feature_asks_its_function() {
     assert_eq!(wait(edits).unwrap(), RenameAnswer::Edits(Vec::new()));
     let range = Range::at(AT);
     let actions = calls.code_actions(&document, range, None).unwrap();
-    assert_eq!(wait(actions).unwrap().unwrap().value.len(), 1);
+    assert_eq!(wait(actions).unwrap().len(), 1);
     let edits = calls
         .resolve_code_action("a.ts", &document, "action")
         .unwrap();
@@ -379,4 +383,367 @@ fn rel1_the_provider_of_a_removed_plugin_is_not_asked() {
     let error = wait(signatures).unwrap_err();
     assert_eq!(error.code, "call.cancelled");
     assert_eq!(take(&log), ["signatures a.ts a.ts 7 1:2 Asked"]);
+}
+
+/// A provider of quick fixes for a test: gives these actions, fails, or never answers; it notes the
+/// questions and whether a question it did not answer was dropped.
+#[derive(Clone)]
+struct Fixes {
+    actions: Vec<CodeAction>,
+    answer: Answering,
+    asked: Log,
+    dropped: Arc<AtomicBool>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Answering {
+    Now,
+    Fails,
+    Never,
+}
+
+/// Sets the flag when the future that holds it is dropped before it ends.
+struct OnDrop(Arc<AtomicBool>);
+
+impl Drop for OnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
+
+fn action(title: &str, kind: CodeActionKind, preferred: bool) -> CodeAction {
+    CodeAction {
+        title: title.into(),
+        kind,
+        preferred,
+        data: title.into(),
+    }
+}
+
+impl Fixes {
+    fn new(actions: Vec<CodeAction>, answer: Answering) -> Self {
+        Self {
+            actions,
+            answer,
+            asked: Log::default(),
+            dropped: Arc::default(),
+        }
+    }
+
+    fn registered(&self, registry: &Registry, plugin_id: &str, trust: TrustLevel) {
+        let provider = LanguageProvider {
+            id: format!("{plugin_id}.fixes"),
+            // A third-party plugin is asked about every language.
+            languages: match trust {
+                TrustLevel::BuiltIn => vec![DOCUMENT_LANGUAGE.into()],
+                TrustLevel::ThirdParty => Vec::new(),
+            },
+            features: vec![Feature::CodeActions],
+            completion_triggers: Vec::new(),
+            signature_triggers: Vec::new(),
+        };
+        let plugin = Plugin {
+            handlers: Handlers {
+                language_handler: Some(Arc::new(self.clone())),
+                ..Handlers::default()
+            },
+            ..plugin(plugin_id, vec![provider.into()])
+        };
+        registry.register(plugin, trust).unwrap();
+    }
+}
+
+fn never<T: Send + 'static>() -> BoxFuture<'static, Result<T, ApiError>> {
+    Box::pin(async { Err(failure()) })
+}
+
+impl LanguageHandler for Fixes {
+    fn code_actions(
+        &self,
+        provider: String,
+        _: Document,
+        _: Range,
+        kind: Option<CodeActionKind>,
+    ) -> BoxFuture<'_, Result<Vec<CodeAction>, ApiError>> {
+        self.asked
+            .lock()
+            .unwrap()
+            .push(format!("{provider} {kind:?}"));
+        let mut actions = self.actions.clone();
+        actions.retain(|action| kind.is_none_or(|kind| kind == action.kind));
+        let (answer, dropped) = (self.answer, OnDrop(self.dropped.clone()));
+        Box::pin(async move {
+            let result = match answer {
+                Answering::Now => Ok(actions),
+                Answering::Fails => Err(failure()),
+                Answering::Never => pending().await,
+            };
+            std::mem::forget(dropped);
+            result
+        })
+    }
+
+    fn resolve_code_action(
+        &self,
+        provider: String,
+        _: Document,
+        data: String,
+    ) -> BoxFuture<'_, Result<Vec<DocumentEdits>, ApiError>> {
+        self.asked
+            .lock()
+            .unwrap()
+            .push(format!("resolve {provider} {data}"));
+        Box::pin(ready(Ok(Vec::new())))
+    }
+
+    fn complete(
+        &self,
+        _: String,
+        _: Place,
+        _: Option<String>,
+    ) -> BoxFuture<'_, Result<CompletionList, ApiError>> {
+        never()
+    }
+
+    fn resolve_completion(
+        &self,
+        _: String,
+        _: Document,
+        _: String,
+    ) -> BoxFuture<'_, Result<CompletionDetails, ApiError>> {
+        never()
+    }
+
+    fn hover(&self, _: String, _: Place) -> BoxFuture<'_, Result<Option<HoverText>, ApiError>> {
+        never()
+    }
+
+    fn signatures(
+        &self,
+        _: String,
+        _: Place,
+        _: SignatureReason,
+    ) -> BoxFuture<'_, Result<Option<SignatureHelp>, ApiError>> {
+        never()
+    }
+
+    fn locate(
+        &self,
+        _: String,
+        _: Place,
+        _: Target,
+    ) -> BoxFuture<'_, Result<Vec<Location>, ApiError>> {
+        never()
+    }
+
+    fn prepare_rename(
+        &self,
+        _: String,
+        _: Place,
+    ) -> BoxFuture<'_, Result<Option<RenameCheck>, ApiError>> {
+        never()
+    }
+
+    fn rename(
+        &self,
+        _: String,
+        _: Place,
+        _: String,
+    ) -> BoxFuture<'_, Result<RenameAnswer, ApiError>> {
+        never()
+    }
+
+    fn format(
+        &self,
+        _: String,
+        _: Document,
+        _: Option<Range>,
+    ) -> BoxFuture<'_, Result<Option<Vec<TextEdit>>, ApiError>> {
+        never()
+    }
+
+    fn document_symbols(
+        &self,
+        _: String,
+        _: Document,
+    ) -> BoxFuture<'_, Result<Vec<DocumentSymbol>, ApiError>> {
+        never()
+    }
+
+    fn line_marks(
+        &self,
+        _: String,
+        _: Document,
+        _: Range,
+    ) -> BoxFuture<'_, Result<Vec<LineMark>, ApiError>> {
+        never()
+    }
+}
+
+/// What the user reads in the list, and whose it is.
+fn listed(actions: &[Answer<CodeAction>]) -> Vec<String> {
+    let listed = actions
+        .iter()
+        .map(|action| format!("{} ({})", action.value.title, action.provider));
+    listed.collect()
+}
+
+/// PL-8: the quick fixes of a third-party plugin come with the ones of the language server, though the
+/// server, registered first, has actions of its own; one list in the order of docs/decisions/0033, each
+/// action resolved by its own provider.
+#[test]
+fn pl8_the_actions_of_all_the_providers_are_one_list_in_the_order_of_0033() {
+    let registry = Registry::new();
+    let server = Fixes::new(
+        vec![
+            action("Extract to function", CodeActionKind::Refactoring, false),
+            action("Add the type", CodeActionKind::QuickFix, false),
+            action("Organize imports", CodeActionKind::OrganizeImports, false),
+            action("Add the missing import", CodeActionKind::QuickFix, true),
+        ],
+        Answering::Now,
+    );
+    server.registered(&registry, "a", TrustLevel::BuiltIn);
+    let checks = Fixes::new(
+        vec![
+            action("Fix all console.log", CodeActionKind::Source, false),
+            action("Remove console.log", CodeActionKind::QuickFix, true),
+        ],
+        Answering::Now,
+    );
+    checks.registered(&registry, "acme.checks", TrustLevel::ThirdParty);
+    let calls = Calls::with_limits(registry, Arc::new(ThreadRuntime), LONG);
+
+    let actions = calls
+        .code_actions(&document(), Range::at(AT), None)
+        .unwrap();
+    let actions = wait(actions).unwrap();
+    assert_eq!(
+        listed(&actions),
+        [
+            "Add the missing import (a.fixes)",
+            "Remove console.log (acme.checks.fixes)",
+            "Add the type (a.fixes)",
+            "Extract to function (a.fixes)",
+            "Organize imports (a.fixes)",
+            "Fix all console.log (acme.checks.fixes)",
+        ]
+    );
+    assert_eq!(take(&server.asked), ["a.fixes None"]);
+    assert_eq!(take(&checks.asked), ["acme.checks.fixes None"]);
+
+    // The edits of an action are asked of the provider that gave it.
+    let fix = &actions[1];
+    let edits = calls
+        .resolve_code_action(&fix.provider, &document(), &fix.value.data)
+        .unwrap();
+    assert_eq!(wait(edits).unwrap(), []);
+    assert_eq!(
+        take(&checks.asked),
+        ["resolve acme.checks.fixes Remove console.log"]
+    );
+    assert!(take(&server.asked).is_empty());
+
+    // A kind: of all of them too (Optimize Imports).
+    let imports = Some(CodeActionKind::OrganizeImports);
+    let actions = calls
+        .code_actions(&document(), Range::at(AT), imports)
+        .unwrap();
+    assert_eq!(
+        listed(&wait(actions).unwrap()),
+        ["Organize imports (a.fixes)"]
+    );
+    assert_eq!(
+        take(&checks.asked),
+        ["acme.checks.fixes Some(OrganizeImports)"]
+    );
+}
+
+/// REL-1, AR-4: a provider that fails does not hide the others, and one that does not answer keeps the list
+/// from the user for ACTIONS_PATIENCE at most once another has given actions; then it is cancelled.
+#[test]
+fn rel1_ar4_a_failed_or_stuck_provider_does_not_hold_the_actions_of_the_others() {
+    let registry = Registry::new();
+    let failing = Fixes::new(Vec::new(), Answering::Fails);
+    failing.registered(&registry, "a", TrustLevel::BuiltIn);
+    let stuck = Fixes::new(
+        vec![action("Never shown", CodeActionKind::QuickFix, true)],
+        Answering::Never,
+    );
+    stuck.registered(&registry, "acme.stuck", TrustLevel::ThirdParty);
+    let checks = Fixes::new(
+        vec![action("Remove console.log", CodeActionKind::QuickFix, true)],
+        Answering::Now,
+    );
+    checks.registered(&registry, "acme.checks", TrustLevel::ThirdParty);
+    let runtime = ManualRuntime::new();
+    let calls = Calls::with_limits(registry, runtime.clone(), LONG);
+
+    let mut actions = calls
+        .code_actions(&document(), Range::at(AT), None)
+        .unwrap();
+    assert!(
+        runtime.result(&mut actions).is_none(),
+        "the stuck one has a moment"
+    );
+    runtime.advance(ACTIONS_PATIENCE - Duration::from_millis(1));
+    assert!(runtime.result(&mut actions).is_none());
+    runtime.advance(Duration::from_millis(1));
+    let actions = runtime
+        .result(&mut actions)
+        .expect("the list without the stuck one");
+    assert_eq!(
+        listed(&actions.unwrap()),
+        ["Remove console.log (acme.checks.fixes)"]
+    );
+    runtime.run();
+    assert!(
+        stuck.dropped.load(Ordering::SeqCst),
+        "its question is cancelled"
+    );
+    assert_eq!(
+        calls.registry().stats("a").unwrap().errors,
+        1,
+        "the failure is counted"
+    );
+
+    // Nobody gave anything: the error is the answer; nothing given is not an error.
+    calls.registry().unregister("acme.checks").unwrap();
+    calls.registry().unregister("acme.stuck").unwrap();
+    let mut failed = calls
+        .code_actions(&document(), Range::at(AT), None)
+        .unwrap();
+    assert_eq!(runtime.result(&mut failed), Some(Err(failure())));
+    let silent = Fixes::new(Vec::new(), Answering::Now);
+    silent.registered(calls.registry(), "acme.silent", TrustLevel::ThirdParty);
+    let mut nothing = calls
+        .code_actions(&document(), Range::at(AT), None)
+        .unwrap();
+    assert_eq!(runtime.result(&mut nothing), Some(Ok(Vec::new())));
+}
+
+/// AR-4: Alt+Enter again or Escape drops the request, and the questions to all providers go with it.
+#[test]
+fn ar4_a_request_for_actions_that_is_dropped_cancels_the_question_of_every_provider() {
+    let registry = Registry::new();
+    let server = Fixes::new(Vec::new(), Answering::Never);
+    server.registered(&registry, "a", TrustLevel::BuiltIn);
+    let checks = Fixes::new(Vec::new(), Answering::Never);
+    checks.registered(&registry, "acme.checks", TrustLevel::ThirdParty);
+    let runtime = ManualRuntime::new();
+    let calls = Calls::with_limits(registry, runtime.clone(), LONG);
+
+    let mut actions = calls
+        .code_actions(&document(), Range::at(AT), None)
+        .unwrap();
+    assert!(runtime.result(&mut actions).is_none());
+    assert_eq!(
+        take(&server.asked).len() + take(&checks.asked).len(),
+        2,
+        "both asked at once"
+    );
+    drop(actions);
+    runtime.run();
+    assert!(server.dropped.load(Ordering::SeqCst));
+    assert!(checks.dropped.load(Ordering::SeqCst));
 }

@@ -553,11 +553,13 @@ fn nav4_the_code_actions_know_the_diagnostics_under_the_caret(cx: &mut TestAppCo
         {"title": "Run a command", "command": "_typescript.applyFix", "arguments": [1]},
         {"title": "Organize Imports", "kind": "source.organizeImports", "edit": {"changes": {}}},
     ]));
-    let answer = client.result(asked, cx).unwrap().unwrap();
+    let answer = client.result(asked, cx).unwrap();
     let actions: Vec<(&str, CodeActionKind, bool)> = answer
-        .value
         .iter()
-        .map(|action| (action.title.as_str(), action.kind, action.preferred))
+        .map(|action| {
+            let action = &action.value;
+            (action.title.as_str(), action.kind, action.preferred)
+        })
         .collect();
     assert_eq!(
         actions,
@@ -568,7 +570,7 @@ fn nav4_the_code_actions_know_the_diagnostics_under_the_caret(cx: &mut TestAppCo
         ]
     );
     let resolved = calls
-        .resolve_code_action(&answer.provider, &document, &answer.value[0].data)
+        .resolve_code_action(&answer[0].provider, &document, &answer[0].value.data)
         .unwrap();
     let edits = client.result(resolved, cx).unwrap();
     assert_eq!(edits.len(), 1);
@@ -586,7 +588,7 @@ fn nav4_the_code_actions_know_the_diagnostics_under_the_caret(cx: &mut TestAppCo
 
     // A command: the server applies its edits itself.
     let resolved = calls
-        .resolve_code_action(&answer.provider, &document, &answer.value[1].data)
+        .resolve_code_action(&answer[1].provider, &document, &answer[1].value.data)
         .unwrap();
     cx.run_until_parked();
     let command = server.take_request("workspace/executeCommand");
@@ -616,10 +618,10 @@ fn nav4_the_code_actions_know_the_diagnostics_under_the_caret(cx: &mut TestAppCo
         &question["id"],
         json!([{"title": "Organize Imports", "kind": "source.organizeImports", "edit": organize}]),
     );
-    let organized = client.result(asked, cx).unwrap().unwrap();
-    assert_eq!(organized.value[0].kind, CodeActionKind::OrganizeImports);
+    let organized = client.result(asked, cx).unwrap();
+    assert_eq!(organized[0].value.kind, CodeActionKind::OrganizeImports);
     let old = calls
-        .resolve_code_action(&answer.provider, &document, &answer.value[0].data)
+        .resolve_code_action(&answer[0].provider, &document, &answer[0].value.data)
         .unwrap();
     assert!(
         client.result(old, cx).is_err(),
