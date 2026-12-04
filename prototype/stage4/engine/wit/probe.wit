@@ -1,0 +1,285 @@
+/// The world of the probe of the engine (stage 4, step 1). A cut of the contract 0.3.0
+/// (`crates/plugin_api/wit`): four of its types as they are, a command handler and a document handler,
+/// two or three host services, and what an engine module needs on top: load a plugin from source or
+/// from bytecode, compile it to bytecode.
+///
+/// Two worlds. `engine` has plain functions only: the host calls them with async wasmtime on fibers and
+/// a slow service blocks the fiber, not a thread. `engine-async` has `async func` like the contract: the
+/// async ABI of the component model.
+package webcyclone:probe@0.1.0;
+
+/// As in the contract.
+interface errors {
+  record api-error {
+    code: string,
+    place: string,
+    message: string,
+    expected: string,
+    fix: string,
+  }
+}
+
+/// As in the contract: a variant.
+interface values {
+  enum value-kind {
+    boolean,
+    integer,
+    number,
+    text,
+    texts,
+  }
+
+  variant value {
+    boolean(bool),
+    integer(s64),
+    number(f64),
+    text(string),
+    texts(list<string>),
+  }
+}
+
+/// As in the contract: nested records.
+interface text {
+  record position {
+    line: u32,
+    character: u32,
+  }
+
+  record range {
+    start: position,
+    end: position,
+  }
+
+  record text-edit {
+    range: range,
+    new-text: string,
+  }
+}
+
+/// As in the contract: a record with an `option<list<…>>`, and a variant of records.
+interface documents {
+  use text.{text-edit};
+
+  record document {
+    path: string,
+    language: string,
+    version: u32,
+    indentation: indentation,
+  }
+
+  record indentation {
+    size: u32,
+    tabs: bool,
+  }
+
+  record document-change {
+    path: string,
+    previous-version: u32,
+    version: u32,
+    edits: option<list<text-edit>>,
+  }
+
+  variant document-event {
+    opened(document),
+    changed(document-change),
+    indentation-changed(document),
+    saved(document),
+    closed(string),
+    lost,
+  }
+}
+
+interface commands {
+  use values.{value};
+
+  record argument {
+    name: string,
+    value: value,
+  }
+}
+
+/// What the engine module needs from the host, whatever the plugin is.
+interface engine-host {
+  enum level {
+    debug,
+    info,
+    warn,
+    error,
+  }
+
+  /// `console.log` and the like: a line in the log of the host.
+  log: func(level: level, message: string);
+
+  /// Whether the call has to stop: the interrupt handler of QuickJS asks every 10000 operations
+  /// and throws an exception that the plugin cannot catch. Epochs of wasmtime stop the rest.
+  interrupted: func() -> bool;
+}
+
+/// Services of the host, plain functions.
+interface services {
+  use errors.{api-error};
+
+  /// Answers at once from memory.
+  answer: func(question: string) -> string;
+  /// Takes 100 ms, like a disk.
+  slow-read: func(path: string) -> result<string, api-error>;
+}
+
+/// Services of the host as the contract has them: what may take time is `async`.
+interface services-async {
+  use errors.{api-error};
+
+  answer: func(question: string) -> string;
+  slow-read: async func(path: string) -> result<string, api-error>;
+}
+
+/// What the engine module does for the host.
+interface engine {
+  use errors.{api-error};
+
+  record source-file {
+    /// Relative to the root of the plugin, with `/`: `main.js`, `lib/util.js`.
+    path: string,
+    text: string,
+  }
+
+  record limits {
+    /// The limit of the allocator of QuickJS; 0: none, only the limit of the memory of the instance.
+    heap-bytes: u64,
+    /// The limit of the stack of QuickJS: deeper recursion throws `RangeError`.
+    stack-bytes: u32,
+    /// The longest string a handler may return.
+    response-bytes: u32,
+  }
+
+  /// An exception that a handler of the plugin did not catch.
+  record js-exception {
+    /// `TypeError: x is not a function`.
+    message: string,
+    /// Where it was thrown: the top frame of the stack. Empty when unknown.
+    file: string,
+    line: u32,
+    column: u32,
+    stack: string,
+  }
+
+  /// Why a call of a handler failed. The host makes an `api-error` of it, with the place.
+  variant call-error {
+    /// The plugin threw an object with the fields of `api-error`.
+    api(api-error),
+    exception(js-exception),
+    /// The time of the call was over: the interrupt handler stopped the code.
+    interrupted,
+    /// QuickJS had no memory for it.
+    out-of-memory,
+    /// The answer is longer than `limits.response-bytes`.
+    too-big(u64),
+    /// The engine itself: nothing is loaded, the main module has no such function, the value has another type.
+    engine(string),
+  }
+
+  /// The build of the engine: bytecode is bound to it.
+  version: func() -> string;
+  configure: func(limits: limits);
+  /// Evaluates the module `main` of a plugin from source; the other files are found by relative `import`.
+  load-source: func(files: list<source-file>, main: string) -> result<_, call-error>;
+  /// Compiles the files to bytecode without running them.
+  compile: func(files: list<source-file>, main: string) -> result<list<u8>, call-error>;
+  /// Evaluates a plugin from what `compile` gave.
+  load-bytecode: func(bytecode: list<u8>) -> result<_, call-error>;
+  /// Evaluates a script and returns what it gives as a string: for the probe only.
+  eval: func(script: string) -> result<string, call-error>;
+}
+
+interface command-handler {
+  use commands.{argument};
+  use engine.{call-error};
+
+  /// Unlike the contract, it returns a string, and the error says more than `api-error`.
+  run: func(command: string, args: list<argument>) -> result<string, call-error>;
+}
+
+interface document-handler {
+  use documents.{document-event};
+  use engine.{call-error};
+
+  event: func(event: document-event) -> result<_, call-error>;
+}
+
+interface command-handler-async {
+  use commands.{argument};
+  use engine.{call-error};
+
+  run: async func(command: string, args: list<argument>) -> result<string, call-error>;
+}
+
+interface document-handler-async {
+  use documents.{document-event};
+  use engine.{call-error};
+
+  event: async func(event: document-event) -> result<_, call-error>;
+}
+
+world engine-sync {
+  import engine-host;
+  import services;
+
+  export engine;
+  export command-handler;
+  export document-handler;
+}
+
+world engine-async {
+  import engine-host;
+  import services-async;
+
+  export engine;
+  export command-handler-async;
+  export document-handler-async;
+}
+
+/// Variants D2 and D3: the plugin is the component itself, its handlers are exported directly, as in the
+/// contract: `result<…, api-error>`.
+interface plugin-command-handler {
+  use commands.{argument};
+  use errors.{api-error};
+
+  run: func(command: string, args: list<argument>) -> result<string, api-error>;
+}
+
+interface plugin-document-handler {
+  use documents.{document-event};
+  use errors.{api-error};
+
+  event: func(event: document-event) -> result<_, api-error>;
+}
+
+interface plugin-command-handler-async {
+  use commands.{argument};
+  use errors.{api-error};
+
+  run: async func(command: string, args: list<argument>) -> result<string, api-error>;
+}
+
+interface plugin-document-handler-async {
+  use documents.{document-event};
+  use errors.{api-error};
+
+  event: async func(event: document-event) -> result<_, api-error>;
+}
+
+world plugin-sync {
+  import engine-host;
+  import services;
+
+  export plugin-command-handler;
+  export plugin-document-handler;
+}
+
+world plugin-async {
+  import engine-host;
+  import services-async;
+
+  export plugin-command-handler-async;
+  export plugin-document-handler-async;
+}

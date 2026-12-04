@@ -1,0 +1,46 @@
+[package]
+name = "webcyclone-stage4-engine-guest"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Throwaway probe of stage 4, step 1: the engine module of variant D1, QuickJS in a WASM component (PL-16, PL-17, PL-21)"
+
+# Reference code with its own Cargo.lock, not a member of the workspace in the root.
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+# The world `engine-async` of wit/probe.wit (`async func`) instead of `engine-sync`.
+async-world = []
+# The whole world of the contract 0.3.0 as it is, without implementations: does it build (question 1)?
+full-world = []
+
+[lints.rust]
+# Loading bytecode is `unsafe` in rquickjs (`Module::load`): the probe allows it in one function and says
+# so in the report.
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[dependencies]
+# QuickJS (quickjs-ng) and its Rust wrapper: variant D1 of the plan. `loader` gives the module loader.
+rquickjs = { version = "=0.15.0", default-features = false, features = ["std", "loader", "disable-assertions"] }
+# The guest side of the component model. 0.63.0 encodes with wit-component 0.263, the same family as
+# wasmparser 0.263 of wasmtime 51.
+wit-bindgen = { version = "=0.63.0", default-features = false, features = ["macros", "realloc", "async", "async-spawn", "inter-task-wakeup", "std"] }
+
+# As in the root: line tables for the probe, no debug information for the dependencies.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+debug = false
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
