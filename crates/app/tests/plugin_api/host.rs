@@ -159,12 +159,16 @@ pub fn register_editor(registry: &Registry, log: &Log) {
             id: "editor".into(),
             name_key: "commands.open_file".into(),
             version: "0.1.0".into(),
-            api_version: "0.3.0".into(),
+            api_version: "0.4.0".into(),
             contributions: vec![open_file.into()],
             strings: vec![StringResource {
                 locale: "en".into(),
                 toml: "commands.open_file = \"Open File\"".into(),
             }],
+            implementation: None,
+            main: None,
+            activation: Vec::new(),
+            permissions: None,
         },
         handlers: Handlers {
             command_handler: Some(Arc::new(Editor(log.clone()))),

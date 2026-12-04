@@ -58,12 +58,16 @@ fn manifest() -> Manifest {
         id: "themes".into(),
         name_key: "plugin.name".into(),
         version: env!("CARGO_PKG_VERSION").into(),
-        api_version: "0.3.0".into(),
+        api_version: "0.4.0".into(),
         contributions: contributions(),
         strings: vec![StringResource {
             locale: "en".into(),
             toml: include_str!("../locales/en.toml").into(),
         }],
+        implementation: None,
+        main: None,
+        activation: Vec::new(),
+        permissions: None,
     }
 }
 
@@ -131,6 +135,7 @@ impl CommandHandler for Themes {
                     message: "the plugin has nothing for this call".into(),
                     expected: "a call for a contribution of the manifest".into(),
                     fix: "make the manifest and the handlers of the plugin agree".into(),
+                    source: None,
                 }),
             }
         })

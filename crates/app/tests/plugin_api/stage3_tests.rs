@@ -9,7 +9,7 @@ use std::{
 use gpui_kit::TestAppContext;
 use webcyclone_core::{
     TrustLevel,
-    api::{commands::Argument, errors::ApiError},
+    api::{Host, Plugin, commands::Argument, errors::ApiError},
     testing::TestHost,
 };
 
@@ -64,18 +64,20 @@ fn pl4_the_samples_of_0_3_are_built_in_plugins(cx: &mut TestAppContext) {
     for id in ["minigit", "miniterm", "mininpm"] {
         assert!(plugins.iter().any(|plugin| plugin.as_str() == id), "{id}");
     }
+    // A third-party plugin has an author in its id (0.4): `acme.minigit`. A closed point refuses it before
+    // anything else is checked; npm has open points only, so what refuses it is that the ids are of `mininpm`.
     let other = TestHost::new(Arc::new(GpuiRuntime(cx.executor())));
+    let as_third_party = |plugin: fn(Host) -> Plugin| {
+        let mut plugin = plugin(other.host());
+        plugin.manifest.id = format!("acme.{}", plugin.manifest.id);
+        other.registry.register(plugin, TrustLevel::ThirdParty)
+    };
     for plugin in [stage3::git, stage3::terminal] {
-        let error = other
-            .registry
-            .register(plugin(other.host()), TrustLevel::ThirdParty)
-            .unwrap_err();
+        let error = as_third_party(plugin).unwrap_err();
         assert_eq!(error.code, "contribution.trust", "{error}");
     }
-    other
-        .registry
-        .register(stage3::npm(other.host()), TrustLevel::ThirdParty)
-        .unwrap();
+    let error = as_third_party(stage3::npm).unwrap_err();
+    assert_eq!(error.code, "contribution.foreign-id", "{error}");
 }
 
 /// RUN-3: a link of the terminal opens with the system; a file or a script does not.

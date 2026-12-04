@@ -3,7 +3,9 @@
 /// it through the core: a plugin never calls another one (AR-3), and a build without the terminal works,
 /// with an error for the ones that ask (`terminals.no-provider`, AR-1).
 ///
-/// Built-in plugins only, and one provider in a registry (`contribution.only-one`).
+/// The provider is a built-in plugin, one in a registry (`contribution.only-one`). `run`, `wait` and `stop` are
+/// open to third-party plugins since 0.4: the program is one that the permission `processes` names, and its
+/// environment is clean, as in `processes`.
 interface terminals {
   use errors.{api-error};
   use processes.{process-command};

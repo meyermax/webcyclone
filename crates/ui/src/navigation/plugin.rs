@@ -14,7 +14,7 @@ use webcyclone_core::{
         manifest::{Contribution, Manifest, StringResource},
         tool_window_handler::ToolWindowHandler,
         tool_windows::{
-            ContentKind, ListItem, Location, ToolWindow, ToolWindowEvent, ToolWindows, TreeNode,
+            ContentKind, Dock, ListItem, ToolWindow, ToolWindowEvent, ToolWindows, TreeNode,
         },
         values::Value,
     },
@@ -118,7 +118,7 @@ fn manifest() -> Manifest {
     let window = ToolWindow {
         id: STRUCTURE.into(),
         title_key: "tool_windows.structure".into(),
-        location: Location::Left,
+        location: Dock::Left,
         icon: Some(Icon::Action(ActionIcon::Structure)),
         toggle_command: TOGGLE_STRUCTURE.into(),
         content: ContentKind::Tree,
@@ -140,6 +140,10 @@ fn manifest() -> Manifest {
             locale: "en".into(),
             toml: include_str!("../../locales/en.toml").into(),
         }],
+        implementation: None,
+        main: None,
+        activation: Vec::new(),
+        permissions: None,
     }
 }
 
@@ -201,6 +205,29 @@ impl ToolWindowHandler for Navigation {
         ))))
     }
 
+    fn table_rows(
+        &self,
+        window: String,
+        _sort: Option<webcyclone_core::api::tool_windows::TableSort>,
+        _first: u32,
+        _count: u32,
+    ) -> BoxFuture<'_, Result<webcyclone_core::api::tool_windows::TablePage, ApiError>> {
+        Box::pin(std::future::ready(Err(unexpected(
+            &window,
+            "the window is a tree",
+        ))))
+    }
+
+    fn form(
+        &self,
+        window: String,
+    ) -> BoxFuture<'_, Result<webcyclone_core::api::tool_windows::FormContent, ApiError>> {
+        Box::pin(std::future::ready(Err(unexpected(
+            &window,
+            "the window is a tree",
+        ))))
+    }
+
     /// Enter and a double click go to the symbol; the editor remembers where the user was (NAV-7).
     fn event(&self, _: String, event: ToolWindowEvent) -> BoxFuture<'_, Result<(), ApiError>> {
         let opened = match event {
@@ -218,7 +245,9 @@ impl ToolWindowHandler for Navigation {
                     None => Ok(()),
                 }
             }
-            ToolWindowEvent::Expanded(_) | ToolWindowEvent::Selected(_) => Ok(()),
+            ToolWindowEvent::Expanded(_)
+            | ToolWindowEvent::Selected(_)
+            | ToolWindowEvent::Checked(_) => Ok(()),
         };
         Box::pin(std::future::ready(opened))
     }
@@ -231,5 +260,6 @@ fn unexpected(what: &str, message: &str) -> ApiError {
         message: message.into(),
         expected: "a command or a window of the manifest".into(),
         fix: "make the manifest and the handler agree".into(),
+        source: None,
     }
 }

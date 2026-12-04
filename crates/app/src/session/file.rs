@@ -26,7 +26,7 @@ use std::{
 
 use gpui_kit::{Bounds, Pixels, point, px, size};
 use toml::{Table, Value};
-use webcyclone_core::api::{text::Position, tool_windows::Location};
+use webcyclone_core::api::{text::Position, tool_windows::Dock};
 use webcyclone_editor::{TabPlace, TabPlaces};
 use webcyclone_ui::PlaceState;
 
@@ -351,9 +351,9 @@ fn scroll(value: Option<&Value>) -> f32 {
 
 fn place(table: &Table) -> Option<PlaceState> {
     let location = match table.get("location")?.as_str()? {
-        "left" => Location::Left,
-        "right" => Location::Right,
-        "bottom" => Location::Bottom,
+        "left" => Dock::Left,
+        "right" => Dock::Right,
+        "bottom" => Dock::Bottom,
         _ => return None,
     };
     Some(PlaceState {
@@ -369,9 +369,9 @@ fn place(table: &Table) -> Option<PlaceState> {
 
 fn place_table(place: &PlaceState) -> Table {
     let location = match place.location {
-        Location::Left => "left",
-        Location::Right => "right",
-        Location::Bottom => "bottom",
+        Dock::Left => "left",
+        Dock::Right => "right",
+        Dock::Bottom => "bottom",
     };
     let mut table = Table::new();
     table.insert("location".into(), Value::String(location.into()));
@@ -455,7 +455,7 @@ mod tests {
                 active: Some("src/main.ts".into()),
             },
             places: vec![PlaceState {
-                location: Location::Bottom,
+                location: Dock::Bottom,
                 is_open: true,
                 size: 210.,
                 front: Some("lsp.problems".into()),

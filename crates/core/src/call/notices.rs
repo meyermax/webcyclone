@@ -104,6 +104,9 @@ impl Notice {
                     DocumentEvent::Saved(Document { path, .. }) => format!("saved {path}"),
                     DocumentEvent::Closed(path) => format!("closed {path}"),
                     DocumentEvent::Lost => "lost".to_owned(),
+                    DocumentEvent::SelectionChanged(editor) => {
+                        format!("selection in {}", editor.path)
+                    }
                 };
                 format!("document event, {what}")
             }
@@ -218,6 +221,11 @@ fn join_documents(earlier: &mut DocumentEvent, later: &mut DocumentEvent) -> boo
         (DocumentEvent::IndentationChanged(earlier), DocumentEvent::IndentationChanged(later))
             if earlier.path == later.path =>
         {
+            earlier.clone_from(later);
+            true
+        }
+        // Where the user is now, whichever editor it is (`documents.wit`).
+        (DocumentEvent::SelectionChanged(earlier), DocumentEvent::SelectionChanged(later)) => {
             earlier.clone_from(later);
             true
         }

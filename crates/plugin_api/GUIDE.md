@@ -1,8 +1,8 @@
-# Справочник API плагинов: контракт 0.3.0
+# Справочник API плагинов: контракт 0.4.0
 
-Один справочник для того, кто пишет встроенный плагин; он заменил `docs/plans/stage-1/api-guide.md` (0.1) и `docs/plans/stage-2/api-guide.md` (0.2) и лежит рядом с контрактом. Контракт — `wit/*.wit` (правила для всего API — в начале `world.wit`), что изменилось и как перейти — `CHANGELOG.md`, причины — `docs/decisions/0008` (0.1), `0021` (0.2), `0051` (0.3).
+Один справочник для того, кто пишет плагин, встроенный или сторонний; он заменил `docs/plans/stage-1/api-guide.md` (0.1) и `docs/plans/stage-2/api-guide.md` (0.2) и лежит рядом с контрактом. Контракт — `wit/*.wit` (правила для всего API — в начале `world.wit`), что изменилось и как перейти — `CHANGELOG.md`, причины — `docs/decisions/0008` (0.1), `0021` (0.2), `0051` (0.3), `0070` (0.4).
 
-Фрагменты кода взяты из образцов, которые собираются и проходят тесты: `crates/app/tests/plugin_api/sample.rs` (плагин, команда, настройка, окно, тема), `language.rs` (плагин языкового сервера, 0.2), `stage3.rs` (git, терминал и npm, 0.3), `pad/` (плагин с нативными представлениями) и его тесты `crates/app/tests/application/native_views.rs`. Тест `guide` проверяет, что каждый блок `rust` ниже есть в одном из них дословно, что показан вклад в каждую точку и что названа каждая служба.
+Фрагменты кода взяты из образцов, которые собираются и проходят тесты: `crates/app/tests/plugin_api/sample.rs` (плагин, команда, настройка, окно, тема), `language.rs` (плагин языкового сервера, 0.2), `stage3.rs` (git, терминал и npm, 0.3), `pad/` (плагин с нативными представлениями) и его тесты `crates/app/tests/application/native_views.rs`, `stage4.rs` (сторонние плагины 0.4: таблица и форма, хранилище, язык и сервер, диагностика с исправлением) и его тесты `stage4_tests.rs`. Тест `guide` проверяет, что каждый блок `rust` ниже есть в одном из них дословно, что показан вклад в каждую точку и что названа каждая служба.
 
 ## Где что лежит
 
@@ -44,14 +44,20 @@ pub fn plugin(host: Host) -> Plugin {
         id: "sample".into(),
         name_key: "plugin.name".into(),
         version: env!("CARGO_PKG_VERSION").into(),
-        api_version: "0.3.0".into(),
+        api_version: "0.4.0".into(),
         contributions: contributions(),
         strings: vec![StringResource {
             locale: "en".into(),
             toml: include_str!("sample.en.toml").into(),
         }],
+        implementation: None,
+        main: None,
+        activation: Vec::new(),
+        permissions: None,
     }
 ```
+
+Последние четыре поля — код, активация и разрешения стороннего плагина (0.4, раздел «Сторонний плагин»); встроенный плагин их не заполняет (`manifest.built-in-fields`).
 
 Приложение регистрирует его так: `registry.register_created("sample", || sample::plugin(host), TrustLevel::BuiltIn)`; паника в `plugin(host)` — такая же ошибка регистрации. Ошибку регистрации оно показывает в окне и работает без этого плагина. Регистрируется либо всё, либо ничего. Всё, что не сошлось (дубликат, чужое имя, нет текста или он пустой, нет обработчика, другая версия API, `id` продолжает `id` другого плагина через точку), возвращается ошибкой с кодом, местом, ожиданием и способом исправить; коды — `webcyclone_core::ErrorCode`.
 
@@ -161,7 +167,7 @@ impl SettingsHandler for Sample {
         ToolWindow {
             id: FILES.into(),
             title_key: "tool_windows.files".into(),
-            location: Location::Left,
+            location: Dock::Left,
             icon: None,
             toggle_command: TOGGLE.into(),
             content: ContentKind::Tree,
@@ -212,7 +218,7 @@ impl SettingsHandler for Sample {
         ToolWindow {
             id: USAGES.into(),
             title_key: "usages".into(),
-            location: tool_windows::Location::Bottom,
+            location: tool_windows::Dock::Bottom,
             icon: Some(Icon::Action(ActionIcon::Find)),
             toggle_command: TOGGLE_USAGES.into(),
             content: ContentKind::Tree,
@@ -343,7 +349,7 @@ Page Up, Page Down, Home и End в окнах — привязки ядра к �
 5. Поток не зовёт служб ядра и не трогает GPUI: результат уходит в обработчик, он и зовёт службы. Паника на потоке закрывает канал, обработчик отвечает ошибкой; ядро не падает.
 6. Учёт плагина (PL-18) видит время обработчика, а не потока; долгую работу плагин показывает сам — элементом строки состояния с `busy`.
 
-Отдельной точки контракта для этого нет: WIT не передаёт замыкание, а у стороннего плагина (WASM, этап 4) своих потоков нет вовсе. Образец — тот же тест: задача `a.inline` (так нельзя) и `a.own` (поток, канал, флаг в `Drop`).
+Отдельной точки контракта для этого нет: WIT не передаёт замыкание, а у стороннего плагина (WASM) своих потоков нет вовсе. Образец — тот же тест: задача `a.inline` (так нельзя) и `a.own` (поток, канал, флаг в `Drop`).
 
 ## Команды, которые ядро выполняет само
 
@@ -384,6 +390,7 @@ Page Up, Page Down, Home и End в окнах — привязки ядра к �
 ```rust
         DocumentListener {
             languages: vec!["typescript".into()],
+            selections: false,
         }
         .into(),
         ProjectListener { file_changes: true }.into(),
@@ -401,7 +408,7 @@ impl DocumentHandler for Mini {
                 }
                 DocumentEvent::Changed(change) => self.changed(change),
                 DocumentEvent::IndentationChanged(document) => self.indented(&document),
-                DocumentEvent::Saved(_) => Ok(()),
+                DocumentEvent::Saved(_) | DocumentEvent::SelectionChanged(_) => Ok(()),
                 DocumentEvent::Closed(path) => self.closed(&path),
                 DocumentEvent::Lost => self.send_everything(),
 ```
@@ -496,7 +503,7 @@ impl ProjectHandler for Mini {
 
 ## Языковые возможности: `language-provider`, `language-handler`
 
-Только встроенным.
+Только встроенным, кроме поставщика без возможностей или с одной `code-actions`: такой открыт сторонним — диагностика и её быстрые исправления (PL-8, раздел «Диагностика, исправления и декорации стороннего плагина»). `languages` пустой — все языки (0.4).
 
 ```rust
         LanguageProvider {
@@ -679,6 +686,7 @@ impl Drop for Request<'_> {
             id: STATUS.into(),
             side: Side::Right,
             order: 15,
+            initial: None,
         }
         .into(),
 ```
@@ -825,7 +833,7 @@ impl Drop for Request<'_> {
 
 ## Процессы: `processes`
 
-Только встроенным.
+Открыты сторонним с 0.4 (PL-12): программа `start` — одна из тех, что названы в разрешении `processes` (сравнение строки как есть, `permissions.not-granted`), окружение чистое: из переменных приложения только `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TMPDIR`, `LANG`, `LC_ALL`, `LC_CTYPE`, `TERM`, затем изменения команды. Проверку и окружение делают шаги 5 и 6 этапа 4; встроенный плагин не проверяется.
 
 ```rust
         Process { id: SERVER.into() }.into(),
@@ -994,7 +1002,7 @@ fn startup(profile: &Rc<Profile>) -> Startup {
         ToolWindow {
             id: BOARD.into(),
             title_key: "tool_windows.board".into(),
-            location: Location::Bottom,
+            location: Dock::Bottom,
             icon: None,
             toggle_command: TOGGLE_BOARD.into(),
             // The plugin draws it and it takes the keys: the factory of `BOARD` makes its view.
@@ -1319,7 +1327,7 @@ pub fn views(pad: Arc<Pad>, host: Host) -> NativeViews {
 
 ## Список выбора и ввод строки: `pick-lists`, `pick-list-handler`, `dialogs`
 
-Только встроенным в 0.3; откроет ли их сторонним, решит план этапа 4. Список рисует ядро (как список проектов: поле ввода и строки, нечёткий поиск ядра), пункты даёт плагин, когда список показывают.
+Открыты сторонним с 0.4: ядро пишет имя плагина над списком и в вопросе, чтобы чужой плагин не выдавал себя за приложение (шаг 7 этапа 4). Список рисует ядро (как список проектов: поле ввода и строки, нечёткий поиск ядра), пункты даёт плагин, когда список показывают.
 
 ```rust
         PickList {
@@ -1346,7 +1354,7 @@ pub fn views(pad: Arc<Pad>, host: Host) -> NativeViews {
             if let Some(branch) = context {
                 let checkout = vec![Argument::new("branch", branch)];
                 return Ok(vec![PickItem {
-                    label: PickLabel::Message(Message::new("branches.checkout")),
+                    label: Label::Message(Message::new("branches.checkout")),
                     detail: None,
                     icon: None,
                     group_key: None,
@@ -1355,7 +1363,7 @@ pub fn views(pad: Arc<Pad>, host: Host) -> NativeViews {
                 }]);
             }
             let new_branch = PickItem {
-                label: PickLabel::Message(Message::new("branches.new")),
+                label: Label::Message(Message::new("branches.new")),
                 detail: None,
                 icon: None,
                 group_key: None,
@@ -1364,7 +1372,7 @@ pub fn views(pad: Arc<Pad>, host: Host) -> NativeViews {
             };
             let branches = self.branches.lock().unwrap().clone();
             let branches = branches.into_iter().map(|branch| PickItem {
-                label: PickLabel::Data(branch.clone()),
+                label: Label::Data(branch.clone()),
                 detail: Some("origin".into()),
                 icon: Some(Icon::Action(ActionIcon::Branch)),
                 group_key: Some("branches.local".into()),
@@ -1376,7 +1384,7 @@ pub fn views(pad: Arc<Pad>, host: Host) -> NativeViews {
     }
 ```
 
-У пункта `label` — текст ресурсов (действие, `PickLabel::Message`) или данные (имя ветки, `PickLabel::Data`); `detail` — данные; `group-key` — ключ заголовка группы, группы идут в порядке первых пунктов; `pinned` — выше прочих и не прячется поиском («New Branch…»).
+У пункта `label` — текст ресурсов (действие, `Label::Message`) или данные (имя ветки, `Label::Data`); `detail` — данные; `group-key` — ключ заголовка группы, группы идут в порядке первых пунктов; `pinned` — выше прочих и не прячется поиском («New Branch…»).
 
 Ввод строки — вклад `text-prompt` и `dialogs.ask-text`. Ответ — команда: пользователь думает дольше любого предела вызова (то же решение, что у кнопки уведомления, `0021`). Команда плагина с параметром `text` (`dialogs.invalid-prompt`, если его нет) получает введённое по Enter, также пустое; Escape не запускает ничего. Вместе с `text` команда получает `arguments` вызова (от какой ветки создавать). `error` показывается под полем: почему прежний ответ не принят.
 
@@ -1421,7 +1429,7 @@ pub fn views(pad: Arc<Pad>, host: Host) -> NativeViews {
 
 ## Терминал для других плагинов: `terminals`, `terminal-handler`, `terminal-provider`
 
-Плагину npm нужно «запустить скрипт во вкладке терминала», а терминал — другой плагин. Плагин к плагину не обращается (AR-3), а сборка без терминала работает (AR-1). Поэтому это служба ядра с поставщиком-вкладом: только встроенным, поставщик в реестре один (`contribution.only-one`).
+Плагину npm нужно «запустить скрипт во вкладке терминала», а терминал — другой плагин. Плагин к плагину не обращается (AR-3), а сборка без терминала работает (AR-1). Поэтому это служба ядра с поставщиком-вкладом: поставщик — только встроенный и один в реестре (`contribution.only-one`). `run`, `wait`, `stop` открыты сторонним с 0.4 — с разрешением `processes` на программу и чистым окружением, как у `processes`.
 
 ```rust
         TerminalProvider {
@@ -1483,6 +1491,664 @@ impl TerminalHandler for MiniTerm {
                 }
 ```
 
+## Сторонний плагин: папка и `plugin.toml` (0.4)
+
+Сторонний плагин — папка в каталоге плагинов: глобальные — `<каталог настроек>/plugins/<id>/`, проектные — `<проект>/.webcyclone/plugins/<id>/`, только в доверенном проекте (PL-20). В папке `plugin.toml` (манифест), `strings/<язык>.toml` (тексты, `en.toml` обязателен), код (`src/`), у замороженного — `frozen/`. Имя папки — идентификатор плагина. Код — TypeScript, его исполняет движок ядра в WASM; что пропускает преобразование, — `manifest.implementation`. Хост читает `plugin.toml` в ту же запись `manifest`, которую встроенный плагин заполняет сам, и регистрирует его как `TrustLevel::ThirdParty`. Читатель — шаг 4 этапа 4; чтобы формат не разошёлся с WIT (AR-2), его генерирует тот же генератор по правилу ниже.
+
+Идентификатор стороннего плагина — не меньше двух сегментов, автор и имя (`plugin.short-id`), первый сегмент — не имя ядра или встроенного плагина продукта (`plugin.reserved-id`, список — `core::RESERVED_IDS`: `ui`, `navigation`, `editor`, `app`, `git`, `lsp`, `npm`, `project-tree`, `search`, `terminal`, `themes`, `webcyclone`, `plugins`, `plugin`, `host`, `sdk`, `core`, `settings`, `system`). Встроенный плагин — один сегмент, поэтому сторонний не займёт ни его имени, ни его пространства, кто бы ни зарегистрировался первым: `acme.git` — сторонний, `git.extra` — нет.
+
+**Правило отображения записи `manifest` в TOML:**
+
+- поле записи — ключ с именем из WIT: `name-key`, `api-version`, `toggle-command`;
+- случай `contribution` — массив таблиц с именем случая: `[[command]]`, `[[tool-window]]`, `[[language-server]]`; порядок вкладов — порядок файла;
+- `enum` и случай `variant` без данных — строка: `location = "bottom"`, `content = "list"`;
+- случай с данными — таблица из одного ключа, случая: `icon = { action = "run" }`, `program = { command = { program = "taplo", place = "system", arguments = ["lsp", "stdio"] } }`;
+- `option` — ключ, которого может не быть; `list` может не быть — тогда пустой; `bool`, которого нет, — `false`;
+- `values.value` — значение TOML своего вида: `text` — строка, `integer` — целое, `number` — число, `boolean`, `texts` — массив строк: `default = "TODO|FIXME"`;
+- `strings` в файле нет: его заполняют файлы `strings/<язык>.toml`; ключ текста — путь таблиц TOML (`commands.greet`);
+- `main` без значения при `implementation = "ts"` — `src/main.ts`;
+- неизвестный ключ — ошибка (`manifest.unknown-key`): опечатка не должна молча терять разрешение или вклад. Ошибка файла называет строку и столбец (`api-error.source`), ошибка реестра — строку своего вклада.
+
+Сверх полей встроенного плагина в `plugin.toml` бывают:
+
+| Ключ | Что | Пример |
+| --- | --- | --- |
+| `implementation` | `"ts"`; `"rust"` — отказ до этапа 6 (`manifest.unsupported-implementation`). Нет — плагин без кода (темы, язык с сервером), его не будят никогда | `implementation = "ts"` |
+| `main` | Входной файл от папки плагина, `/` между именами | `main = "src/main.ts"` |
+| `activation` | Что будит сверх вкладов: язык документа, файл проекта | `activation = [{ language = "toml" }, { project-file = "package.json" }]` |
+| `[permissions]` | Что плагин просит разрешить (PL-14), раздел «Разрешения» | ниже |
+
+```toml
+[permissions]
+files = { read = ["project", { path = "~/notes" }], write = ["project"] }
+network = ["registry.npmjs.org", "*.example.com"]
+processes = ["eslint", "node_modules/.bin/eslint"]
+clipboard = ["read", "write"]
+secrets = true
+commands = ["git.fetch"]
+```
+
+Ничего из этого встроенный плагин не заполняет (`manifest.built-in-fields`). Выданное человеком ядро хранит вне папки плагина: правка `plugin.toml` сама ничего не выдаёт (PL-15, шаг 5). Что будит плагин, следует из вкладов (PL-3): запуск своей команды, показ своего окна, документ языка своего слушателя, первый поиск своего вида; явно — только `activation`. На старте приложения код стороннего плагина не исполняется.
+
+Три примера ТЗ целиком (вместе со `strings/en.toml` и `src/main.ts` — `prototype/stage4/surface/manifest/plugins/`).
+
+Команда:
+
+```toml
+id = "acme.hello"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[[command]]
+id = "acme.hello.greet"
+title-key = "commands.greet"
+
+[[key-binding]]
+command = "acme.hello.greet"
+keys = "ctrl-alt-h"
+
+[[notification]]
+id = "acme.hello.greeting"
+severity = "information"
+text-key = "notifications.greeting"
+```
+
+Окно инструмента со списком:
+
+```toml
+id = "acme.todo"
+name-key = "name"
+version = "0.2.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[permissions]
+files = { read = ["project"] }
+
+[[command]]
+id = "acme.todo.toggle"
+title-key = "commands.toggle"
+
+[[command]]
+id = "acme.todo.refresh"
+title-key = "commands.refresh"
+
+[[tool-window]]
+id = "acme.todo.list"
+title-key = "windows.list"
+location = "bottom"
+icon = { action = "find" }
+toggle-command = "acme.todo.toggle"
+content = "list"
+open-at-start = false
+actions = [{ command = "acme.todo.refresh", icon = { action = "refresh" } }]
+
+[[project-listener]]
+file-changes = true
+
+[[setting]]
+key = "acme.todo.pattern"
+kind = "text"
+default = "TODO|FIXME"
+description-key = "settings.pattern"
+```
+
+Диагностика с быстрым исправлением:
+
+```toml
+id = "acme.no-console"
+name-key = "name"
+version = "1.0.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[permissions]
+files = { read = ["project"], write = ["project"] }
+
+[[document-listener]]
+languages = ["typescript", "typescriptreact", "javascript", "javascriptreact"]
+
+[[language-provider]]
+id = "acme.no-console.checks"
+languages = ["typescript", "typescriptreact", "javascript", "javascriptreact"]
+features = ["code-actions"]
+
+[[setting]]
+key = "acme.no-console.severity"
+kind = "text"
+default = "warning"
+description-key = "settings.severity"
+choices = [
+  { value = "warning", title-key = "settings.warning" },
+  { value = "error", title-key = "settings.error" },
+]
+```
+
+Тот же манифест в Rust — запись, которую регистрирует ядро (образец `acme.todo` из `stage4.rs`, с таблицей и формой вместо списка):
+
+```rust
+fn todo_manifest() -> Manifest {
+    Manifest {
+        id: "acme.todo".into(),
+        name_key: "todo.name".into(),
+        version: "0.2.0".into(),
+        api_version: "0.4.0".into(),
+        contributions: todo_contributions(),
+        strings: strings(),
+        implementation: Some(Implementation::Ts),
+        main: Some("src/main.ts".into()),
+        // Its commands and windows wake it; so does a project with a `package.json`.
+        activation: vec![ActivationEvent::ProjectFile("package.json".into())],
+        permissions: Some(Permissions {
+            files: FilePermissions {
+                read: vec![FileScope::Project],
+                write: Vec::new(),
+            },
+            clipboard: vec![ClipboardAccess::Write],
+            secrets: true,
+            ..Permissions::default()
+        }),
+    }
+}
+```
+
+## Что открыто сторонним (0.4)
+
+Уровень доверия точки — `ExtensionPoint::required_trust`, вклада — `contribution_trust`; реестр берёт большее и отвечает `contribution.trust` раньше любой другой ошибки вкладов (тесты `ar5_*` реестра и `contract.rs`: каждая открытая точка принимает стороннего, каждая закрытая отказывает).
+
+| Открыто сторонним | Только встроенным |
+| --- | --- |
+| Команды, сочетания, настройки, окна инструментов с деревом, списком, текстом, таблицей и формой, темы, меню, слушатели документов и проекта, источники поиска, строка состояния, уведомления (0.1–0.2) | Фоновые задачи, загрузки |
+| Процессы (PL-12), списки выбора, ввод строки, подтверждение (ядро пишет имя плагина в диалоге) | Представления редактора, окна `native` |
+| Языки, языковые серверы, декорации (PL-8, PL-11) | Система контроля версий, поставщик терминала |
+| Языковой поставщик без возможностей или только с `code-actions` (PL-8) | Языковой поставщик с другой возможностью: автодополнение, переходы и прочее — от встроенных плагинов и языковых серверов |
+
+Службы, у которых нет своего вклада (`storage`, `clipboard`, `secrets`, `leaving`, `terminals.run`), сторонний плагин зовёт по правилам разрешений ниже.
+
+## Разрешения (PL-14)
+
+Сторонний плагин зовёт функцию, только если у него есть разрешение, которое называет её правило; встроенный не проверяется. Правила — данные ядра: `core::PERMISSION_RULES`, `core::need_of("documents.read")`; их читают хост (проверка вызова — шаг 5), этот справочник и окно Plugins (шаг 11). Тест ядра читает WIT и требует правило у каждой функции каждого импортированного интерфейса, тест справочника — строку таблицы у каждого правила. Без разрешения вызов кончается `permissions.not-granted`, с чужим вкладом или номером — `permissions.foreign-contribution`, с настройкой другого плагина — `permissions.foreign-setting`.
+
+| Вид в `[permissions]` | Что разрешает |
+| --- | --- |
+| `files.read`, `files.write` | Файлы проекта (`"project"`) или названные места (`{ path = "~/notes" }`), по настоящему пути: символическая ссылка не выводит наружу. Писать — значит и читать |
+| `network` | Узлы: ссылки `system.open-url`, загрузка языкового сервера |
+| `processes` | Программы `processes.start`, `terminals.run` и языковых серверов, как их называет команда; программа проекта — только в доверенном проекте |
+| `clipboard` | `read` и `write` |
+| `secrets` | Свои секреты плагина |
+| `commands` | Команды других плагинов и ядра, кроме `editor.open-file`, `ui.select-theme`, `app.trust-project` (`core::SHOWING_COMMANDS`): без него плагин сделал бы руками встроенного то, на что у него разрешения нет (`git.push`) |
+
+| Функция | Нужно (`Need`) |
+| --- | --- |
+| `commands.execute` | commands: a command of another plugin |
+| `settings.get` | nothing; a setting of another plugin is refused |
+| `tool-windows.refresh` | its own contribution, number or data |
+| `tool-windows.show` | its own contribution, number or data |
+| `tool-windows.toggle` | its own contribution, number or data |
+| `tool-windows.select` | its own contribution, number or data |
+| `project.root` | nothing |
+| `project.read-directory` | files: read |
+| `project.is-trusted` | nothing |
+| `documents.open-documents` | files: read |
+| `documents.active` | files: read |
+| `documents.text` | files: read |
+| `documents.read` | files: read |
+| `documents.apply` | files: write |
+| `documents.save` | files: write |
+| `documents.language-of` | nothing |
+| `diagnostics.publish` | its own contribution, number or data |
+| `search.add` | its own contribution, number or data |
+| `status-bar.update` | its own contribution, number or data |
+| `notifications.show` | its own contribution, number or data |
+| `notifications.hide` | its own contribution, number or data |
+| `background.start` | built-in plugins only |
+| `background.sleep` | nothing |
+| `background.finish-before-leaving` | built-in plugins only |
+| `processes.start` | processes: the program |
+| `processes.write` | its own contribution, number or data |
+| `processes.close-input` | its own contribution, number or data |
+| `processes.read` | its own contribution, number or data |
+| `processes.kill` | its own contribution, number or data |
+| `processes.finish-before-leaving` | its own contribution, number or data |
+| `processes.resize` | its own contribution, number or data |
+| `processes.foreground` | its own contribution, number or data |
+| `downloads.fetch` | built-in plugins only |
+| `downloads.find` | built-in plugins only |
+| `native-views.open` | built-in plugins only |
+| `native-views.close` | built-in plugins only |
+| `vcs.set-statuses` | built-in plugins only |
+| `vcs.bases-changed` | built-in plugins only |
+| `vcs.watch` | built-in plugins only |
+| `pick-lists.show` | its own contribution, number or data |
+| `dialogs.ask-text` | its own contribution, number or data |
+| `dialogs.confirm` | its own contribution, number or data |
+| `terminals.run` | processes: the program |
+| `terminals.wait` | its own contribution, number or data |
+| `terminals.stop` | its own contribution, number or data |
+| `terminals.ended` | built-in plugins only |
+| `system.open-url` | network: the host |
+| `storage.get` | its own contribution, number or data |
+| `storage.keys` | its own contribution, number or data |
+| `storage.set` | its own contribution, number or data |
+| `storage.flush` | its own contribution, number or data |
+| `clipboard.read-text` | clipboard: read |
+| `clipboard.write-text` | clipboard: write |
+| `secrets.get` | secrets |
+| `secrets.set` | secrets |
+| `secrets.delete` | secrets |
+| `leaving.mark` | its own contribution, number or data |
+| `decorations.set` | its own contribution, number or data |
+
+## Таблица и форма в окне инструмента (PL-9)
+
+Окно с `table` или `form` описывает содержимое данными, рисует ядро (AR-5). Столбцы таблицы — во вкладе; строки ядро просит страницами вокруг видимых (`table-rows`), так что таблица на 10 000 строк стоит кадру видимых строк (проба поверхности: 1–2 мс кадра). Сортирует плагин: щелчок по заголовку сортируемого столбца — новый запрос с `table-sort`, ответы прежнего порядка ядро отбрасывает. Поля формы — ответ `form`; ядро проверяет «обязательно», число, пределы и «целое», пока человек печатает, а кнопка запускает команду плагина с аргументами по полям.
+
+```rust
+        ToolWindow {
+            id: LIST.into(),
+            title_key: "todo.windows.list".into(),
+            location: Dock::Bottom,
+            icon: None,
+            toggle_command: TOGGLE.into(),
+            content: ContentKind::Table(TableContent {
+                columns: vec![
+                    column("done", "todo.columns.done", CellKind::Check, false),
+                    column("file", "todo.columns.file", CellKind::Text, true),
+                    column("line", "todo.columns.line", CellKind::Number, true),
+                    column("text", "todo.columns.text", CellKind::Text, false),
+                ],
+            }),
+            open_at_start: false,
+            actions: Vec::new(),
+        }
+        .into(),
+```
+
+```rust
+            id: FILTER.into(),
+            title_key: "todo.windows.filter".into(),
+            location: Dock::Right,
+            icon: None,
+            toggle_command: TOGGLE_FILTER.into(),
+            // The fields come from `tool-window-handler.form`.
+            content: ContentKind::Form,
+            open_at_start: false,
+            actions: Vec::new(),
+        }
+        .into(),
+```
+
+Строки страницы — в порядке, который выбрал человек:
+
+```rust
+    fn table_rows(
+        &self,
+        _window: String,
+        sort: Option<TableSort>,
+        first: u32,
+        count: u32,
+    ) -> BoxFuture<'_, Result<TablePage, ApiError>> {
+        Box::pin(async move {
+            let mut items = self.items.lock().unwrap().clone();
+            // The order the user chose by the title of a column; the plugin sorts, the core shows.
+            if let Some(TableSort { by, descending }) = sort {
+                match by.as_str() {
+                    "line" => items.sort_by_key(|item| (item.line, item.file.clone())),
+                    _ => items.sort_by_key(|item| (item.file.clone(), item.line)),
+                }
+                if descending {
+                    items.reverse();
+                }
+            }
+            let total = items.len() as u32;
+            let page = items.into_iter().skip(first as usize).take(count as usize);
+            let rows = page.map(|item| TableRow {
+                cells: vec![
+                    TableCell::Check(item.done),
+                    TableCell::Label(Label::Data(item.file)),
+                    TableCell::Number(f64::from(item.line)),
+                    TableCell::Label(Label::Data(item.text)),
+                ],
+                id: item.id,
+            });
+            Ok(TablePage {
+                total,
+                first,
+                rows: rows.collect(),
+            })
+        })
+    }
+```
+
+Флажок в ячейке, у узла дерева (`tree-node.check`) и у строки списка (`list-item.check`) человек ставит сразу, плагин узнаёт событием `checked`:
+
+```rust
+    fn event(
+        &self,
+        _window: String,
+        event: ToolWindowEvent,
+    ) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async move {
+            // The core has checked the box already; the plugin keeps what it means.
+            if let ToolWindowEvent::Checked(change) = event {
+                let mut items = self.items.lock().unwrap();
+                let item = items.iter_mut().find(|item| item.id == change.element);
+                if let Some(item) = item {
+                    item.done = change.checked;
+                }
+            }
+            Ok(())
+        })
+    }
+```
+
+Поле формы — текст, число, флажок или выбор; `error` поля — почему плагин не принял значение (плагин отдаёт его в следующем ответе `form` после `refresh`):
+
+```rust
+                    field(
+                        "limit",
+                        "todo.filter.limit",
+                        FieldKind::Number(NumberField {
+                            value: Some(200.0),
+                            min: Some(1.0),
+                            max: Some(10_000.0),
+                            integer: true,
+                        }),
+                    ),
+                    field("done", "todo.filter.done", FieldKind::Check(false)),
+```
+
+Подпись строки дерева и списка, ячейки, пункта выбора и варианта поля — общий `texts.label` (0.4, вопрос 31 `0050`): текст ресурсов плагина (`Label::Message`), который ядро показывает на языке интерфейса, или данные (`Label::Data`). `TreeNode::new` и `ListItem::new` принимают и строку, и `Message`. Сторону ядра таблицы и формы делает шаг 7 этапа 4; до него окно такого вида пусто, а `select` строки таблицы ставится в очередь.
+
+## Хранилище, буфер обмена, секреты, «есть что терять»
+
+`storage` — данные плагина между запусками (PL-13): одно хранилище на плагин везде (`Store::Global`) и одно на проект (`Store::Project`); у каждого плагина свои, разрешение не нужно, встроенным тоже (режим диффа, вопрос 25 `0050`). `get`, `keys`, `set` — из памяти; файл ядро пишет целиком позже, вместе с другими изменениями; `flush` ждёт диск. Ключ 1–256 байт без управляющих символов (`storage.invalid-key`), значение до 1 МиБ, хранилище до 8 МиБ (`storage.too-big`). Значение — текст: JSON плагин пишет текстом.
+
+```rust
+                APPLY => {
+                    // The core checked the fields: the pattern is there, the limit is a whole number.
+                    let pattern = text(&args, "pattern").unwrap_or_default();
+                    let store = &self.host.storage;
+                    store.set(Store::Project, "pattern".into(), Some(pattern))?;
+                    self.host.tool_windows.refresh(LIST.into(), None)
+                }
+```
+
+`clipboard` — текст буфера обмена системы: `read-text` и `write-text` (до 4 МиБ, `clipboard.too-big`); разрешение `clipboard` с `read` или `write`.
+
+```rust
+                COPY => {
+                    // The selected row, when the command runs in the window.
+                    let Some(row) = text(&args, "element") else {
+                        return Ok(());
+                    };
+                    let line = self.text_of(&row).unwrap_or_default();
+                    self.host.clipboard.write_text(line).await
+```
+
+`secrets` — свои секреты плагина в связке ключей системы: `get`, `set` (до 16 КиБ, `secrets.too-big`), `delete`; имя 1–128 байт без управляющих символов (`secrets.invalid-name`); разрешение `secrets`. Никогда не в файлах плагина, настроек и проекта и не в записи вызовов (AG-10). Система может спросить человека — вызов может идти секунды. `leaving.mark` — плагину есть что терять, если проект закроют или приложение выйдет сейчас (вопрос 51 `0050`): ядро спросит человека одним вопросом со всеми отметками и не позовёт ни одного плагина (AR-4). Одна отметка на плагин, следующий вызов её заменяет, `None` снимает; кончается вместе с плагином. Процесс, который нельзя оборвать, — по-прежнему `processes.finish-before-leaving`.
+
+```rust
+    async fn sync(&self) -> Result<(), ApiError> {
+        // While it runs, closing the project would lose it: the core asks the user first.
+        self.host
+            .leaving
+            .mark(Some(Message::new("todo.leaving.sync")))?;
+        let token = self.host.secrets.get("token".into()).await;
+        self.host.leaving.mark(None)?;
+        let _token = token?;
+        Ok(())
+    }
+```
+
+## Подтверждение: `confirmation`, `dialogs.confirm`
+
+Вопрос «сделать ли необратимое» (вопросы 41 и 59 `0050`: удаление stash, остановка записи). Как у ввода строки, ответ — команда: человек думает дольше любого предела вызова. Кнопка действия нарисована как опасная, Return и Escape нажимают Cancel; ядро пишет имя плагина в диалоге. Команда — своя команда плагина (`dialogs.invalid-confirmation`), она получает `arguments` вызова; `%{имя}` в тексте заменяют `texts`.
+
+```rust
+        Confirmation {
+            id: QUESTION.into(),
+            title_key: "todo.forget.title".into(),
+            text_key: "todo.forget.text".into(),
+            confirm_key: "todo.forget.confirm".into(),
+            command: FORGET_DONE.into(),
+        }
+        .into(),
+```
+
+```rust
+                FORGET => {
+                    let done = self
+                        .items
+                        .lock()
+                        .unwrap()
+                        .iter()
+                        .filter(|item| item.done)
+                        .count();
+                    let texts = vec![MessageArgument {
+                        name: "count".into(),
+                        value: done.to_string(),
+                    }];
+                    // Returns at once; the button runs `acme.todo.forget-done`.
+                    self.host
+                        .dialogs
+                        .confirm(QUESTION.into(), texts, Vec::new())
+                }
+```
+
+## Элемент строки состояния до пробуждения: `status-item.initial`
+
+Сторонний плагин не просыпается при старте (PL-3), поэтому элемент, который нужен сразу, показывает `initial` — данные манифеста, кода для него нет; нажатие запускает его команду и будит плагин. Первый `update` заменяет его.
+
+```rust
+        StatusItem {
+            id: COUNT.into(),
+            side: Side::Right,
+            order: 5,
+            // Shown before the plugin is woken: data of the manifest, no code runs for it.
+            initial: Some(Status {
+                text: Message::new("todo.status.idle"),
+                tooltip: None,
+                level: StatusLevel::Normal,
+                command: Some(TOGGLE.into()),
+                icon: None,
+            }),
+        }
+        .into(),
+```
+
+## Языки и языковые серверы (PL-11)
+
+Вклад `language` — язык, которого нет среди встроенных: имя (одно слово, не встроенное и не чужое — `languages.taken`), расширения и имена файлов (не встроенного языка и не чужие — тоже `languages.taken`), комментарий строки и блока, скобки, пары автозакрытия, необязательная грамматика tree-sitter: модуль WASM и запросы `.scm` в папке плагина (`languages.invalid-grammar`). Грамматику исполняет хост плагинов в WASM с пределами плагина, редактор получает диапазоны данными (шаг 9). Язык файла по имени — `documents.language-of(путь)` и `Registry::language_of`: сначала встроенные, потом языки плагинов, иначе `plaintext`; встроенному плагину больше не нужна своя копия таблицы. Слушатели, поставщики и серверы называют известные языки: встроенные или вклады `language`, в реестре или в том же манифесте (`languages.unknown`). Редактор до шага 9 показывает файлы языков плагинов как `plaintext`.
+
+```rust
+        Language {
+            id: "toml".into(),
+            name_key: "toml.language".into(),
+            extensions: vec!["toml".into()],
+            file_names: vec!["Cargo.lock".into()],
+            comment: Some("#".into()),
+            block_comment: None,
+            brackets: vec![pair("[", "]"), pair("{", "}")],
+            auto_closing: vec![pair("\"", "\""), pair("[", "]")],
+            // In the folder of the plugin, built by the SDK; the host runs it in WASM.
+            grammar: Some(Grammar {
+                module: "grammar/toml.wasm".into(),
+                highlights: "grammar/highlights.scm".into(),
+                folds: Some("grammar/folds.scm".into()),
+            }),
+        }
+        .into(),
+```
+
+Вклад `language-server` — сервер LSP, которого запускает встроенный клиент ядра (шаг 9): кода плагина в нём нет. Программа — команда системы (имя из `PATH` или абсолютный путь), папки плагина или проекта (только в доверенном проекте, SEC-2), либо закреплённая загрузка: адрес `https`, sha512, файл в загруженном и, если надо, программа, которая его исполняет (`runner`, например `node`; `language-servers.invalid-server`, `.invalid-program`). `initialization` и `settings` — JSON текстом (в WIT нет JSON; разбирает клиент). Серверу нужно разрешение `processes` с его программой (и `runner`), загрузке — `network` с узлом адреса; плагин без кода может просить их:
+
+```rust
+        LanguageServer {
+            id: "acme.toml.taplo".into(),
+            title_key: "toml.server".into(),
+            languages: vec!["toml".into()],
+            program: ServerProgram::Command(ServerCommand {
+                program: "taplo".into(),
+                place: ProgramPlace::System,
+                arguments: vec!["lsp".into(), "stdio".into()],
+            }),
+            initialization: None,
+            // JSON, as text: the contract has no JSON.
+            settings: Some(r#"{"evenBetterToml": {"formatter": {"alignEntries": true}}}"#.into()),
+            features: vec![Feature::Completion, Feature::Hover, Feature::Formatting],
+            completion_triggers: vec![".".into()],
+            signature_triggers: Vec::new(),
+        }
+        .into(),
+```
+
+```rust
+            // The server is a program of the system: the person allows it.
+            permissions: Some(Permissions {
+                processes: vec!["taplo".into()],
+                ..Permissions::default()
+            }),
+```
+
+## Диагностика, исправления и декорации стороннего плагина (PL-8)
+
+Сторонний плагин публикует диагностику любого файла и даёт её быстрые исправления: языковой поставщик открыт ему без возможностей или только с `code-actions`, пустой `languages` — все языки. Ядро спрашивает его о действиях, как любого поставщика (слияние действий всех поставщиков — шаг 8); правку применяет ядро одной транзакцией и одним шагом отмены (PL-7). Декорации — вклад `decoration-source` и `decorations.set(источник, путь, версия, список)`: как `diagnostics.publish`, последняя версия главнее, не больше 10 000 на файл, снят вклад — сняты и декорации. Виды: подчёркивание (прямое или волнистое), зачёркивание, приглушение, цвет и фон диапазона, значок на поле с подсказкой и командой, отметка на полосе прокрутки; цвет — роль темы (`themes.color-role`), не RGB: контраст в обеих темах держит ядро. Текст после конца строки и между строк в 0.4 нет (`0069`, вопрос 9). Отрисовку делает шаг 8.
+
+```rust
+        // Open to a third-party plugin with quick fixes only; no languages: all of them.
+        LanguageProvider {
+            id: CHECKS.into(),
+            languages: Vec::new(),
+            features: vec![Feature::CodeActions],
+            completion_triggers: Vec::new(),
+            signature_triggers: Vec::new(),
+        }
+        .into(),
+        DecorationSource { id: MARKS.into() }.into(),
+```
+
+```rust
+    fn check(&self, path: &str) -> Result<(), ApiError> {
+        let Some(text) = self.host.documents.text(path.into()) else {
+            return Ok(());
+        };
+        let found: Vec<Range> = text
+            .text
+            .match_indices("console.log")
+            .map(|(offset, call)| {
+                let start = positions::position(&text.text, offset);
+                Range::new(start, positions::position(&text.text, offset + call.len()))
+            })
+            .collect();
+        let diagnostics = found.iter().map(|range| Diagnostic {
+            range: *range,
+            severity: Severity::Warning,
+            message: "console.log stays in the code".into(),
+            code: Some("no-console".into()),
+            source: Some("acme".into()),
+            tags: Vec::new(),
+            related: Vec::new(),
+        });
+        let version = Some(text.version);
+        let diagnostics = diagnostics.collect();
+        self.host
+            .diagnostics
+            .publish(CHECKS.into(), path.into(), version, diagnostics)?;
+        let marks = found.into_iter().map(|range| Decoration {
+            range,
+            kind: DecorationKind::Underline(Underline {
+                wavy: false,
+                color: ColorRole::Warning,
+            }),
+        });
+        let marks = marks.collect();
+        self.host
+            .decorations
+            .set(MARKS.into(), path.into(), version, marks)
+    }
+```
+
+```rust
+    fn code_actions(
+        &self,
+        _provider: String,
+        document: Document,
+        range: Range,
+        _kind: Option<CodeActionKind>,
+    ) -> BoxFuture<'_, Result<Vec<CodeAction>, ApiError>> {
+        Box::pin(async move {
+            let Some(text) = self.host.documents.text(document.path) else {
+                return Ok(Vec::new());
+            };
+            let lines = text.text.lines().enumerate();
+            let calls = lines.filter(|(_, line)| line.contains("console.log"));
+            let calls = calls.map(|(line, _)| line as u32);
+            let actions = calls
+                .filter(|line| (range.start.line..=range.end.line).contains(line))
+                .map(|line| CodeAction {
+                    title: "Remove console.log".into(),
+                    kind: CodeActionKind::QuickFix,
+                    preferred: true,
+                    data: line.to_string(),
+                });
+            Ok(actions.collect())
+        })
+    }
+```
+
+## Событие смены выделения (PL-6)
+
+Слушатель документов с `selections: true` получает `document-event.selection-changed(active-editor)`, когда каретка или выделение активного редактора сдвинулись или фокус перешёл в другой редактор. Пока плагин занят прежним событием, такие события склеиваются до последнего. Остальные слушатели их не получают. Шлёт событие редактор — шаг 8; `MemoryDocuments::select` в тестах шлёт уже сейчас.
+
+```rust
+                DocumentEvent::SelectionChanged(editor) => {
+                    let caret = Message::new("no-console.caret")
+                        .with("line", (editor.caret.line + 1).to_string())
+                        .with("column", (editor.caret.character + 1).to_string());
+                    let status = Status {
+                        text: caret,
+                        tooltip: None,
+                        level: StatusLevel::Normal,
+                        command: None,
+                        icon: None,
+                    };
+                    self.host.status_bar.update(CARET.into(), Some(status))
+                }
+```
+
+## Ошибки: место в исходнике и коды (AG-6)
+
+`api-error.source` — где в файлах стороннего плагина случилась ошибка: путь от папки плагина и позиция (`text.position`: строка и столбец UTF-16 с нуля). IDE открывает это место и показывает его в Problems; `Display` пишет его, как читает человек, с единицы: `plugin.exception: plugin acme.hello: src/main.ts:12:54: …`. `ApiError::new(код, место, что, ожидалось, как исправить)` — без места в исходнике, `.at(SourcePlace::new(путь, позиция))` — с ним. У ошибок встроенных плагинов места в исходнике нет.
+
+Коды, которые дают ядро и хост (`core::ErrorCode`; полный список кодов — там же):
+
+| Код | Кто даёт, когда |
+| --- | --- |
+| `manifest.syntax`, `.unknown-key`, `.missing-key`, `.wrong-type`, `.unknown-value`, `.too-big` (больше 1 МиБ), `.not-utf8`, `.invalid-locale` | Читатель `plugin.toml` и `strings/*.toml` (шаг 4), с местом в файле |
+| `manifest.invalid-path`, `.invalid-activation`, `.unsupported-implementation`, `.main-without-implementation`, `.activation-without-implementation`, `.missing-main`, `.built-in-fields` | Реестр (готово) и читатель |
+| `plugin.short-id`, `.reserved-id` | Реестр (готово) |
+| `plugin.folder-mismatch` (имя папки — не идентификатор), `.duplicate` (тот же идентификатор глобально и в проекте), `.untrusted-project`, `.safe-mode` | Поиск плагинов (шаг 4) |
+| `typescript.syntax`, `plugin.unsupported-syntax`, `.npm-import`, `.missing-file`, `.outside` | Преобразователь TypeScript и разрешение `import` (шаги 3, 4), с местом в исходнике; все ошибки всех файлов разом |
+| `plugin.exception` | Исключение обработчика; место — верхний кадр стека в коде плагина (шаг 3) |
+| `plugin.missing-handler` | Реестр — у встроенного; у стороннего — вызов обработчика, которого нет в его коде (шаг 3) |
+| `permissions.invalid-path`, `.invalid-host`, `.invalid-program`, `.invalid-command` | Реестр (готово): разрешение записано не в своей форме |
+| `permissions.not-granted`, `.foreign-contribution`, `.foreign-setting`, `.unknown-file` | Проверка вызова (шаг 5) |
+| `call.too-big` | Ответ стороннего плагина больше 16 МиБ (шаг 3) |
+| `storage.invalid-key`, `.too-big`, `clipboard.too-big`, `secrets.invalid-name`, `.too-big` | Службы (шаг 6) |
+| `dialogs.invalid-confirmation`, `tool-windows.invalid-table`, `languages.taken`, `.invalid-language`, `.invalid-grammar`, `language-servers.invalid-server`, `.invalid-program` | Реестр (готово) |
+| `tool-windows.invalid-form` | Ядро, получив форму (шаг 7) |
+| `host.not-connected` | Служба, чья сторона ядра ещё не готова (таблица ниже) |
+
+## Обработчики стороннего плагина необязательны
+
+Мир экспортирует все обработчики. Встроенный плагин даёт те, что нужны его вкладам (`Handlers`), — реестр отвергает вклад без обработчика. Сторонний плагин — экземпляр модуля-движка ядра, а движок экспортирует все обработчики своей версии; код плагина отдаёт объект только с нужными методами (`export default { … } satisfies Plugin`). Вызов метода, которого в коде нет, кончается `plugin.missing-handler` с местом; хост сверяет методы с вкладами при загрузке и пишет расхождение в окно Plugins (шаги 3, 4). Поэтому новый обработчик или метод в следующей версии не ломает плагин, который его не использует: форма мира для этого не меняется (`docs/decisions/0070`).
+
 ## Кто что реализует
 
 Плагин вызывает службы из обработчиков, приложение собирает их в `crates/app/src/application.rs`: `CoreServices::new` и строки `Host`. Станция, которая приносит настоящую службу, меняет там одну строку `NotConnected`; в тестах `NotConnected` остаётся для служб, которых тест не трогает.
@@ -1524,6 +2190,19 @@ impl TerminalHandler for MiniTerm {
 | Роли `vcs-*` в дереве и на вкладках | `ui` | Шаг 4 | Не показываются |
 | `list-item.matches`, `detail`, `icon`; роль `muted-background` | `ui` | Готово (шаг 2) | — |
 
+| Служба или правило 0.4 (`Host`) | Сторона ядра | Кто делает (шаги этапа 4) | До тех пор |
+| --- | --- | --- | --- |
+| Идентификатор стороннего плагина, поля кода манифеста, доверие точек и вкладов, новые вклады | `core::Registry` | Готово (шаг 2) | — |
+| `documents.language-of`, языки плагинов в `language_of` ядра | `Registry::language_of`, `DocumentService` | Готово (шаг 2); редактор — шаг 9 | Редактор показывает такой файл как `plaintext` |
+| Правила разрешений (данные) | `core::PERMISSION_RULES` | Готово (шаг 2) | — |
+| Хост плагинов: движок, экземпляр на плагин, пределы, `call.too-big`, `plugin.exception` с местом, необязательные обработчики | `plugin_host` | Шаг 3 | Сторонних плагинов нет |
+| Поиск папок, читатель `plugin.toml`, активация, `status-item.initial`, `--safe-mode`, доверие проекту | `plugin_host`, `core::StatusItems` | Шаг 4 | `initial` не показывается |
+| Проверка разрешений на каждом вызове, диалог, хранение выданного | Обёртка служб хоста | Шаг 5 | Не проверяются |
+| `storage`, `clipboard`, `secrets`, `leaving`, `dialogs.confirm`; процессы и задачи сторонних с чистым окружением | `core`, `ui` | Шаг 6 | `host.not-connected` |
+| Таблица, форма, флажки (`table-rows`, `form`, `checked`); подпись-сообщение узла и строки показывается уже сейчас | `ui::tool_windows` | Шаг 7 | Окно таблицы или формы пусто |
+| `decorations.set`, событие `selection-changed` из редактора, слияние действий поставщиков | `core`, `editor` | Шаг 8 | `host.not-connected`; событие шлёт только `MemoryDocuments` тестов |
+| `language-server` по манифесту, грамматика из плагина | `builtin/lsp`, `app`, `editor`, `plugin_host` | Шаг 9 | Вклад регистрируется, сервер не запускается |
+
 Изменения реестра читает `registry.subscribe()`, настроек — `SettingsStore::subscribe()`, раскладки — `KeymapStore::subscribe()`: в интерфейсе это задача переднего плана с циклом `while let Some(change) = changes.next().await`. Все методы `Registry` и `Calls` возвращаются сразу, их можно звать из главного потока; ждать `Call` в нём нельзя — результат забирает задача.
 
 В тестах плагина службы заменяет `crates/app/tests/plugin_api/host.rs`; собранное приложение в безоконном окне — `crates/app/tests/application/support.rs`.
@@ -1546,3 +2225,4 @@ impl TerminalHandler for MiniTerm {
 - `ManualRuntime` — задачи и время по слову теста; на исполнителе GPUI — `GpuiRuntime` из `crates/app/tests/plugin_api`, с `iterations`, чтобы порядок задач был разным.
 - Процесс, который «не читает», — `MemoryProcess`, у которого не зовут `read_input`.
 - 0.3: `TestHost` даёт настоящую службу `terminals` (поставщик — плагин теста с `terminal-provider`, процессы — `MemoryProcesses`), `system`, который пишет `open-url <адрес>` в журнал, `native-views`, который пишет `open-view <вид> <ключ>` (` with focus`) и `close-view <вид> <ключ>` и отвечает `native-views.unknown` на вид без вклада, `pick-lists` и `dialogs`, которые пишут `show-list …` и `ask-text …` (раздел «Список выбора и ввод строки»), и `NotConnected` для служб, чья сторона ядра ещё не готова; помощники вкладов — `editor_view`, `vcs_provider`, `pick_list`, `text_prompt`, `text_command`, `terminal_provider`. Образцы 0.3 и их тесты — `crates/app/tests/plugin_api/stage3.rs`, `stage3_tests.rs`.
+- 0.4: службы `storage`, `clipboard`, `secrets`, `leaving`, `decorations` в `TestHost` — `NotConnected` (тест подставляет свою, как `Remembered` в `stage4_tests.rs`); `MemoryDocuments::select` шлёт `selection-changed` слушателям с `selections`, `language_of` знает языки плагинов. Помощники вкладов — `confirmation`, `language`, `language_server`, `decoration_source`. Сторонний плагин в тесте называется `автор.имя` и регистрируется `TrustLevel::ThirdParty`; образцы 0.4 и их тесты — `stage4.rs`, `stage4_tests.rs`.

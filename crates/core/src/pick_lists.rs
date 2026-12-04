@@ -14,7 +14,7 @@ use crate::{
         errors::ApiError,
         pick_lists::{PickAnchor, PickList, PickLists},
         status_bar::StatusItem,
-        texts::Message,
+        texts::{Message, MessageArgument},
     },
     error::ErrorCode,
     id::PluginId,
@@ -223,6 +223,16 @@ impl Dialogs for PickListService {
             arguments,
         });
         Ok(())
+    }
+
+    /// The question is drawn by step 6 of stage 4 (docs/decisions/0070); until then it is not connected.
+    fn confirm(
+        &self,
+        _confirmation: String,
+        _texts: Vec<MessageArgument>,
+        _arguments: Vec<Argument>,
+    ) -> Result<(), ApiError> {
+        crate::NotConnected.confirm(_confirmation, _texts, _arguments)
     }
 }
 

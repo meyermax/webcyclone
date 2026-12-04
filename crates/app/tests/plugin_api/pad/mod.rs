@@ -21,7 +21,7 @@ use webcyclone_plugin_api::{
     keymap::KeyBinding,
     manifest::{Contribution, Manifest, StringResource},
     native_views::EditorView,
-    tool_windows::{ContentKind, Location, NativeContent, ToolWindow},
+    tool_windows::{ContentKind, Dock, NativeContent, ToolWindow},
     values::{Value, ValueKind},
 };
 use webcyclone_view_api::{MainThreadCommands, NativeViews};
@@ -123,6 +123,7 @@ fn unexpected(command: &str) -> ApiError {
         message: "the plugin has no such command or the arguments do not fit".into(),
         expected: "a command of the manifest with its arguments".into(),
         fix: "call it as the manifest says".into(),
+        source: None,
     }
 }
 
@@ -131,12 +132,16 @@ fn manifest() -> Manifest {
         id: "pad".into(),
         name_key: "plugin.name".into(),
         version: "0.1.0".into(),
-        api_version: "0.3.0".into(),
+        api_version: "0.4.0".into(),
         contributions: contributions(),
         strings: vec![StringResource {
             locale: "en".into(),
             toml: include_str!("en.toml").into(),
         }],
+        implementation: None,
+        main: None,
+        activation: Vec::new(),
+        permissions: None,
     }
 }
 
@@ -174,7 +179,7 @@ fn contributions() -> Vec<Contribution> {
         ToolWindow {
             id: BOARD.into(),
             title_key: "tool_windows.board".into(),
-            location: Location::Bottom,
+            location: Dock::Bottom,
             icon: None,
             toggle_command: TOGGLE_BOARD.into(),
             // The plugin draws it and it takes the keys: the factory of `BOARD` makes its view.

@@ -1,11 +1,11 @@
 /// The plugin API of WebCyclone: the only description of the contract between the core and a
 /// plugin (AR-2). Rust types and traits are generated from these files
-/// (`docs/decisions/0007`); since stage 4 the bindings of the WASM host and the TypeScript types of
-/// the SDK come from the same files.
+/// (`docs/decisions/0007`); so are the bindings of the WASM host and the TypeScript types of the SDK.
 ///
-/// One API, two trust levels: built-in plugins call it inside the process, third-party plugins are
-/// WASM components (stage 4). What a plugin adds is described with data in its manifest
-/// (`manifest.contribution`); the core calls the handlers below and draws everything itself (AR-5).
+/// One API, two trust levels: built-in plugins call it inside the process, third-party plugins run in
+/// WASM, each in an instance of the engine module of the core. What a plugin adds is described with data
+/// in its manifest (`manifest.contribution`); the core calls the handlers below and draws everything itself
+/// (AR-5).
 ///
 /// Rules that hold for the whole API:
 ///
@@ -13,7 +13,10 @@
 ///   digits and single dashes and starts with a letter: `themes`, `acme.hello`. The id of a
 ///   contribution is the plugin id, a dot and one or more segments: `acme.hello.greet`. So the id of
 ///   a plugin does not continue the id of another registered plugin, nor the other way round:
-///   `acme` and `acme.hello` cannot be registered together, `acme.hello` and `acme.bye` can.
+///   `acme` and `acme.hello` cannot be registered together, `acme.hello` and `acme.bye` can. The id of a
+///   third-party plugin has two segments at least, the author and the name (`plugin.short-id`), and its
+///   first one is not a name of the core or of a built-in plugin of the product (`plugin.reserved-id`):
+///   `acme.git` is a third-party plugin, `git.extra` is not one.
 /// - Texts. What a user reads is a key of the plugin's string resources (`manifest.strings`), never
 ///   a literal. Names that come from data, such as file names in a tree, are passed as they are.
 /// - Positions have one unit: a line and UTF-16 code units, see `text`. Paths: see `documents`.
@@ -43,12 +46,27 @@
 ///   an `await`; the conditions are in the guide, `crates/plugin_api/GUIDE.md`.
 /// - After a plugin is removed none of its handlers is started: calls that have not begun end with an
 ///   error.
-/// - Permissions (PL-14) are checked where a call of a third-party plugin enters the host, before
-///   it reaches a service. Stage 4 adds the check; the functions that need it are marked below.
+/// - One API, two trust levels. What is open to third-party plugins, the core says
+///   (`ExtensionPoint::required_trust`, `contribution_trust`); the interfaces and contributions below say
+///   "built-in plugins only" where they are not. A third-party plugin runs in WASM with limits of time, memory
+///   and stack, and its answer is at most 16 MiB (`call.too-big`). Its code, its grammars and its servers
+///   are described in its manifest, which the host reads from `plugin.toml` (see `manifest`).
+/// - Permissions (PL-14). A third-party plugin calls a function only with the permission that the rule of the
+///   function names: to read files, to change them, the network, programs, the clipboard, its secrets,
+///   commands of other plugins; or none. The rules are data of the core (`core::PERMISSION_RULES`, the
+///   table is in the guide); a person confirms what the manifest asks for (PL-15). A contribution or a
+///   number that a call names is the plugin's own. The check is where the call enters the host, before the
+///   service; a call without the permission ends with `permissions.not-granted`, one that names what is not
+///   its own with `permissions.foreign-contribution`. A built-in plugin is not checked.
+/// - Handlers. The world exports every handler. A built-in plugin gives the ones its contributions need
+///   (`Handlers`); the registry refuses a contribution without its handler. A third-party plugin is an
+///   instance of the engine module of the core, which exports them all, and its code has the methods it
+///   needs: a call of one it does not have ends with `plugin.missing-handler`. So a new handler of a later
+///   version does not break a plugin that does not use it.
 ///
 /// Versions follow semver (PL-4). Before 1.0 a minor version may break the contract; what changed and
 /// how to migrate is in `crates/plugin_api/CHANGELOG.md`.
-package webcyclone:plugin@0.3.0;
+package webcyclone:plugin@0.4.0;
 
 /// What a plugin calls (imports) and what it implements (exports).
 world plugin {
@@ -76,6 +94,11 @@ world plugin {
   import dialogs;
   import terminals;
   import system;
+  import storage;
+  import clipboard;
+  import secrets;
+  import leaving;
+  import decorations;
 
   export command-handler;
   export settings-handler;

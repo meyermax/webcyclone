@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use gpui_kit::{TestAppContext, WindowBounds, point, px, size};
-use webcyclone_core::api::{text::Position, tool_windows::Location};
+use webcyclone_core::api::{text::Position, tool_windows::Dock};
 use webcyclone_editor::TOGGLE_PROBLEMS;
 use webcyclone_ui::STRETCH_TOOL_WINDOW;
 
@@ -58,9 +58,7 @@ fn rel3_ui8_two_projects_open_again_as_they_were_left(cx: &mut TestAppContext) {
     let (layout_b, carets_b) = (first.layout(&in_b), first.carets(&in_b));
     assert_eq!(layout_a, "[src/one.ts src/long.ts*!]");
     assert_eq!(first.active(), Some(b.root.clone()));
-    let bottom = places_a
-        .iter()
-        .find(|place| place.location == Location::Bottom);
+    let bottom = places_a.iter().find(|place| place.location == Dock::Bottom);
     let bottom = bottom.expect("Problems is shown");
     assert!(bottom.is_open);
     assert_eq!(bottom.front.as_deref(), Some("editor.problems"));

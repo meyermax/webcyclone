@@ -3,6 +3,9 @@ interface listeners {
   record document-listener {
     /// The languages of the documents, see `documents`; empty means all of them.
     languages: list<string>,
+    /// Whether the plugin is told that the caret or the selection of the active editor moved
+    /// (`document-event.selection-changed`). Added in 0.4.
+    selections: bool,
   }
 
   record project-listener {

@@ -29,7 +29,7 @@ use rust_i18n::t;
 use webcyclone_core::{
     Calls, Change, Changes, ContributionId, ExtensionPoint, HIDES_AFTER, KeymapStore,
     NotificationStore, Registry, ShownNotification, ShownStatusItem, StatusItems, Updates,
-    api::tool_windows::{Location, ToolWindow},
+    api::tool_windows::{Dock, ToolWindow},
 };
 
 use crate::{
@@ -360,12 +360,12 @@ impl MainWindow {
     }
 
     /// The size of a place around the editors, if it has tool windows.
-    pub fn place_size(&self, location: Location, cx: &App) -> Option<Pixels> {
+    pub fn place_size(&self, location: Dock, cx: &App) -> Option<Pixels> {
         self.dock.read(cx).dock_size(placement(location))
     }
 
     /// Whether a place around the editors is open.
-    pub fn is_place_open(&self, location: Location, cx: &App) -> bool {
+    pub fn is_place_open(&self, location: Dock, cx: &App) -> bool {
         self.dock.read(cx).is_dock_open(placement(location))
     }
 
@@ -1093,11 +1093,11 @@ impl MainWindow {
     }
 }
 
-fn placement(location: Location) -> DockPlacement {
+fn placement(location: Dock) -> DockPlacement {
     match location {
-        Location::Left => DockPlacement::Left,
-        Location::Right => DockPlacement::Right,
-        Location::Bottom => DockPlacement::Bottom,
+        Dock::Left => DockPlacement::Left,
+        Dock::Right => DockPlacement::Right,
+        Dock::Bottom => DockPlacement::Bottom,
     }
 }
 

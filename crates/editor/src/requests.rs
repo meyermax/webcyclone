@@ -102,5 +102,6 @@ fn no_window(place: &str) -> ApiError {
         message: "there is no window with editors".into(),
         expected: "an open window of the project".into(),
         fix: "open the project first".into(),
+        source: None,
     }
 }

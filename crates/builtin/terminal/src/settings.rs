@@ -148,6 +148,7 @@ mod tests {
                 message: "no such setting".into(),
                 expected: String::new(),
                 fix: String::new(),
+                source: None,
             })
         }
     }

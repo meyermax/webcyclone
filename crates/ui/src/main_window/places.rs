@@ -2,14 +2,14 @@
 //! docs/decisions/0041): which place is shown, how big it is, which tool window is in front of it.
 
 use gpui_kit::{App, Context, Window, component::dock::DockPlacement, px};
-use webcyclone_core::api::tool_windows::Location;
+use webcyclone_core::api::tool_windows::Dock;
 
 use super::{EDITORS_AT_LEAST, MainWindow, placement};
 
 /// A place around the editors that has tool windows.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlaceState {
-    pub location: Location,
+    pub location: Dock,
     /// Whether the place is shown.
     pub is_open: bool,
     /// Its width, or its height at the bottom, in pixels.
@@ -18,7 +18,7 @@ pub struct PlaceState {
     pub front: Option<String>,
 }
 
-const LOCATIONS: [Location; 3] = [Location::Left, Location::Right, Location::Bottom];
+const LOCATIONS: [Dock; 3] = [Dock::Left, Dock::Right, Dock::Bottom];
 
 impl MainWindow {
     /// The places that have tool windows now, on the left, on the right and at the bottom.

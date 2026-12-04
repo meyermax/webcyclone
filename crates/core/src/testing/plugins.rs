@@ -8,24 +8,26 @@ use crate::api::{
     background_handler::BackgroundHandler,
     command_handler::CommandHandler,
     commands::{Argument, Command, Parameter},
-    dialogs::TextPrompt,
+    decorations::DecorationSource,
+    dialogs::{Confirmation, TextPrompt},
     document_handler::DocumentHandler,
     documents::{Document, DocumentChange, DocumentEdits, DocumentEvent},
     downloads::{Download, DownloadContent},
     errors::ApiError,
     language_handler::LanguageHandler,
+    language_servers::{LanguageServer, ProgramPlace, ServerCommand, ServerProgram},
     languages::{
         CodeAction, CodeActionKind, CompletionDetails, CompletionItem, CompletionList,
-        DocumentSymbol, Feature, HoverText, LanguageProvider, LineMark, LineMarkKind, Location,
-        Place, RenameAnswer, RenameCheck, RenameTarget, SignatureHelp, SignatureReason, SymbolKind,
-        Target,
+        DocumentSymbol, Feature, HoverText, Language, LanguageProvider, LineMark, LineMarkKind,
+        Location, Place, RenameAnswer, RenameCheck, RenameTarget, SignatureHelp, SignatureReason,
+        SymbolKind, Target,
     },
     manifest::{Contribution, Manifest, StringResource},
     menus::{Menu, MenuItem},
     native_views::EditorView,
     notifications::{Notification, NotificationAction},
     pick_list_handler::PickListHandler,
-    pick_lists::{PickItem, PickLabel, PickList},
+    pick_lists::{PickItem, PickList},
     processes::{Process, ProcessCommand},
     project::ProjectEvent,
     project_handler::ProjectHandler,
@@ -37,10 +39,13 @@ use crate::api::{
     terminal_handler::TerminalHandler,
     terminals::TerminalProvider,
     text::{Position, Range, Span, TextEdit},
-    texts::Message,
+    texts::{Label, Message},
     themes::{Appearance, Theme},
     tool_window_handler::ToolWindowHandler,
-    tool_windows::{self, ContentKind, ListItem, ToolWindow, ToolWindowEvent, TreeNode},
+    tool_windows::{
+        self, ContentKind, FieldKind, FormContent, FormField, FormSubmit, ListItem, TableCell,
+        TablePage, TableRow, TableSort, TextField, ToolWindow, ToolWindowEvent, TreeNode,
+    },
     values::{Value, ValueKind},
     vcs::{Annotation, FileBase, VcsEvent, VcsProvider},
     vcs_handler::VcsHandler,
@@ -59,6 +64,10 @@ pub fn plugin(id: &str, contributions: Vec<Contribution>) -> Plugin {
                 locale: "en".into(),
                 toml: "title = \"Title\"".into(),
             }],
+            implementation: None,
+            main: None,
+            activation: Vec::new(),
+            permissions: None,
         },
         handlers: Handlers::default(),
     }
@@ -99,7 +108,7 @@ pub fn tool_window(id: &str, content: ContentKind) -> ToolWindow {
     ToolWindow {
         id: id.into(),
         title_key: "title".into(),
-        location: tool_windows::Location::Left,
+        location: tool_windows::Dock::Left,
         icon: None,
         toggle_command: format!("{}.command", plugin_of(id)),
         content,
@@ -151,6 +160,7 @@ pub fn status_item(id: &str) -> StatusItem {
         id: id.into(),
         side: Side::Right,
         order: 5,
+        initial: None,
     }
 }
 
@@ -238,6 +248,55 @@ pub fn text_command(id: &str, names: &[(&str, bool)]) -> Command {
         parameters: parameters.collect(),
         ..command(id)
     }
+}
+
+/// The question runs `command` of the same plugin; every text is `title`.
+pub fn confirmation(id: &str, command: &str) -> Confirmation {
+    Confirmation {
+        id: id.into(),
+        title_key: "title".into(),
+        text_key: "title".into(),
+        confirm_key: "title".into(),
+        command: command.into(),
+    }
+}
+
+/// A language of files `.<id>` without a grammar, its name `title`.
+pub fn language(id: &str) -> Language {
+    Language {
+        id: id.into(),
+        name_key: "title".into(),
+        extensions: vec![id.into()],
+        file_names: Vec::new(),
+        comment: Some("#".into()),
+        block_comment: None,
+        brackets: Vec::new(),
+        auto_closing: Vec::new(),
+        grammar: None,
+    }
+}
+
+/// A server of TypeScript that `PATH` finds as `server`.
+pub fn language_server(id: &str) -> LanguageServer {
+    LanguageServer {
+        id: id.into(),
+        title_key: "title".into(),
+        languages: vec!["typescript".into()],
+        program: ServerProgram::Command(ServerCommand {
+            program: "server".into(),
+            place: ProgramPlace::System,
+            arguments: vec!["--stdio".into()],
+        }),
+        initialization: None,
+        settings: None,
+        features: vec![Feature::Completion],
+        completion_triggers: Vec::new(),
+        signature_triggers: Vec::new(),
+    }
+}
+
+pub fn decoration_source(id: &str) -> DecorationSource {
+    DecorationSource { id: id.into() }
 }
 
 pub fn terminal_provider(id: &str) -> TerminalProvider {
@@ -338,6 +397,55 @@ where
         })
     }
 
+    /// One row of one cell: `Row`.
+    fn table_rows(
+        &self,
+        window: String,
+        sort: Option<TableSort>,
+        first: u32,
+        count: u32,
+    ) -> BoxFuture<'_, Result<TablePage, ApiError>> {
+        let sort = sort.map_or(String::new(), |sort| format!(" by {}", sort.by));
+        let handled = (self.0)(format!("rows {window}{sort} {first} {count}"));
+        Box::pin(async move {
+            handled.await?;
+            let row = TableRow {
+                id: "row".into(),
+                cells: vec![TableCell::Label("Row".into())],
+            };
+            Ok(TablePage {
+                total: 1,
+                first,
+                rows: vec![row],
+            })
+        })
+    }
+
+    /// One text field `name` and a button that runs `<window>.submit`.
+    fn form(&self, window: String) -> BoxFuture<'_, Result<FormContent, ApiError>> {
+        let handled = (self.0)(format!("form {window}"));
+        Box::pin(async move {
+            handled.await?;
+            Ok(FormContent {
+                fields: vec![FormField {
+                    id: "name".into(),
+                    label_key: "title".into(),
+                    description_key: None,
+                    required: true,
+                    kind: FieldKind::Text(TextField {
+                        value: String::new(),
+                        placeholder_key: None,
+                    }),
+                    error: None,
+                }],
+                submit: FormSubmit {
+                    title_key: "title".into(),
+                    command: format!("{window}.submit"),
+                },
+            })
+        })
+    }
+
     fn event(
         &self,
         _window: String,
@@ -347,6 +455,9 @@ where
             ToolWindowEvent::Expanded(id) => format!("expanded {id}"),
             ToolWindowEvent::Selected(id) => format!("selected {id}"),
             ToolWindowEvent::Activated(id) => format!("activated {id}"),
+            ToolWindowEvent::Checked(change) => {
+                format!("checked {} {}", change.element, change.checked)
+            }
         }))
     }
 }
@@ -382,6 +493,9 @@ where
             }
             DocumentEvent::Closed(path) => format!("closed {path}"),
             DocumentEvent::Lost => "lost".to_owned(),
+            DocumentEvent::SelectionChanged(editor) => {
+                format!("selection {} {}", editor.path, editor.caret)
+            }
         }))
     }
 }
@@ -496,7 +610,7 @@ where
         Box::pin(async move {
             handled.await?;
             Ok(vec![PickItem {
-                label: PickLabel::Data("Item".into()),
+                label: Label::Data("Item".into()),
                 detail: None,
                 icon: None,
                 group_key: None,

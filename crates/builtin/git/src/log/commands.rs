@@ -9,10 +9,10 @@ use webcyclone_plugin_api::{
     errors::ApiError,
     icons::{ActionIcon, Icon},
     manifest::Contribution,
-    pick_lists::{PickItem, PickLabel, PickList},
+    pick_lists::{PickItem, PickList},
     search::CommandTarget,
-    texts::Message,
-    tool_windows::{ContentKind, Location, NativeContent, ToolWindow, WindowAction},
+    texts::{Label, Message},
+    tool_windows::{ContentKind, Dock, NativeContent, ToolWindow, WindowAction},
     values::{Value, ValueKind},
 };
 
@@ -57,7 +57,7 @@ pub(crate) fn contributions() -> Vec<Contribution> {
         ToolWindow {
             id: WINDOW.into(),
             title_key: "tool_windows.git".into(),
-            location: Location::Bottom,
+            location: Dock::Bottom,
             // Its own picture (step 11 of stage 3): the branch is the one of the status item and the lists.
             icon: Some(Icon::Action(ActionIcon::History)),
             toggle_command: TOGGLE.into(),
@@ -98,7 +98,7 @@ fn text(arguments: &[Argument], name: &str) -> Option<String> {
     }
 }
 
-fn item(label: PickLabel, command: &str, argument: (&str, String)) -> PickItem {
+fn item(label: Label, command: &str, argument: (&str, String)) -> PickItem {
     PickItem {
         label,
         detail: None,
@@ -152,7 +152,7 @@ impl Git {
         let all = |key: &str, command: &str, argument: &str| PickItem {
             pinned: false,
             ..item(
-                PickLabel::Message(Message::new(key)),
+                Label::Message(Message::new(key)),
                 command,
                 (argument, String::new()),
             )
@@ -176,10 +176,10 @@ impl Git {
                     });
                     for (full, name, group) in local.chain(remote) {
                         let label = match chosen == Some(full.as_str()) {
-                            true => PickLabel::Message(
-                                Message::new("log.filter.chosen").with("name", name),
-                            ),
-                            false => PickLabel::Data(name),
+                            true => {
+                                Label::Message(Message::new("log.filter.chosen").with("name", name))
+                            }
+                            false => Label::Data(name),
                         };
                         items.push(PickItem {
                             icon: Some(Icon::Action(ActionIcon::Branch)),
@@ -194,10 +194,10 @@ impl Git {
                 let mut items = vec![all("log.filter.all-authors", FILTER_AUTHOR, "author")];
                 for author in self.log.authors() {
                     let label = match filter.author.as_deref() == Some(author.as_str()) {
-                        true => PickLabel::Message(
+                        true => Label::Message(
                             Message::new("log.filter.chosen").with("name", author.clone()),
                         ),
-                        false => PickLabel::Data(author.clone()),
+                        false => Label::Data(author.clone()),
                     };
                     items.push(item(label, FILTER_AUTHOR, ("author", author)));
                 }

@@ -26,6 +26,7 @@ use webcyclone_core::{
         search::{SearchKind, SearchOptions, SearchTarget},
         terminal_handler::TerminalHandler,
         terminals::{TerminalProvider, Terminals as _},
+        texts::{Label, Message},
         tool_windows::{ToolWindowEvent, TreeNode},
         values::Value,
     },
@@ -69,7 +70,7 @@ fn terminal(runs: Runs) -> impl FnOnce(Host) -> Plugin {
             id: "term".into(),
             name_key: "name".into(),
             version: "0.1.0".into(),
-            api_version: "0.3.0".into(),
+            api_version: "0.4.0".into(),
             contributions: vec![
                 TerminalProvider {
                     id: PROVIDER.into(),
@@ -80,6 +81,10 @@ fn terminal(runs: Runs) -> impl FnOnce(Host) -> Plugin {
                 locale: "en".into(),
                 toml: "name = \"Term\"".into(),
             }],
+            implementation: None,
+            main: None,
+            activation: Vec::new(),
+            permissions: None,
         },
         handlers: Handlers {
             terminal_handler: Some(Arc::new(Term(runs))),
@@ -206,9 +211,12 @@ impl Npm {
 
 fn shown(node: &TreeNode) -> String {
     let busy = if node.busy { " busy" } else { "" };
+    let label = match &node.label {
+        Label::Data(data) => data.clone(),
+        Label::Message(message) => format!("<{}>", message.key),
+    };
     format!(
-        "{} [{}]{busy}",
-        node.label,
+        "{label} [{}]{busy}",
         node.detail.clone().unwrap_or_default()
     )
 }
@@ -302,7 +310,15 @@ fn run2_a_broken_package_and_one_without_scripts_and_none_at_all(cx: &mut TestAp
     let nodes = empty.nodes(None, cx);
     assert_eq!(nodes.len(), 1);
     assert_eq!(nodes[0].id, EMPTY);
-    assert_eq!(nodes[0].label, "No package.json in the project");
+    // A text of the resources of the plugin, in the language of the interface (question 31 of 0050).
+    assert_eq!(nodes[0].label, Label::Message(Message::new("tree.empty")));
+    assert_eq!(
+        empty
+            .host
+            .registry
+            .message("npm", &Message::new("tree.empty"), "en"),
+        "No package.json in the project"
+    );
 }
 
 /// RUN-2: the manager is the one of the lock file of the nearest directory up to the root: pnpm, yarn, bun,
@@ -683,8 +699,10 @@ fn ar4_run2_thousands_of_packages(cx: &mut TestAppContext) {
     assert_eq!(top.len(), MAX_PACKAGES + 1, "the packages and the note");
     assert_eq!(top[0].id, "package.json");
     assert_eq!(top.last().unwrap().id, MORE);
+    let more = Message::new("tree.more").with("limit", MAX_PACKAGES.to_string());
+    assert_eq!(top.last().unwrap().label, Label::Message(more.clone()));
     assert_eq!(
-        top.last().unwrap().label,
+        npm.host.registry.message("npm", &more, "en"),
         format!("Only the first {MAX_PACKAGES} packages are shown")
     );
     assert!(

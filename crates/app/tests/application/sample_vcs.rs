@@ -120,13 +120,17 @@ impl SampleVcs {
                 id: PLUGIN.into(),
                 name_key: "name".into(),
                 version: "0.1.0".into(),
-                api_version: "0.3.0".into(),
+                api_version: "0.4.0".into(),
                 contributions,
                 strings: vec![StringResource {
                     locale: "en".into(),
                     toml: "name = \"Sample VCS\"\nshow_commit = \"Show Commit\"\nshow_diff = \"Show the Difference\"\n"
                         .into(),
                 }],
+                implementation: None,
+                main: None,
+                activation: Vec::new(),
+                permissions: None,
             },
             handlers: Handlers {
                 command_handler: Some(Arc::new(self.clone())),

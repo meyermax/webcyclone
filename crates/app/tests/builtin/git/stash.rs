@@ -5,7 +5,7 @@
 
 use webcyclone_builtin_git::{conflicts, stash};
 use webcyclone_core::{
-    api::{commands::Argument, pick_lists::PickLabel},
+    api::{commands::Argument, texts::Label},
     testing::wait,
 };
 
@@ -26,8 +26,8 @@ impl Running {
             .into_iter()
             .map(|item| {
                 let label = match &item.label {
-                    PickLabel::Message(message) => self.host.registry.message("git", message, "en"),
-                    PickLabel::Data(data) => data.clone(),
+                    Label::Message(message) => self.host.registry.message("git", message, "en"),
+                    Label::Data(data) => data.clone(),
                 };
                 let group = item.group_key.map_or(String::new(), |group| {
                     format!("[{}] ", self.host.registry.text("git", &group, "en"))

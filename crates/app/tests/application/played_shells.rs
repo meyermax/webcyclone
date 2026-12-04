@@ -139,6 +139,7 @@ fn not_running(process: u32) -> ApiError {
         message: "the played shell has ended".into(),
         expected: "a shell that runs".into(),
         fix: "start it again".into(),
+        source: None,
     }
 }
 
@@ -168,6 +169,7 @@ impl Processes for PlayedShells {
                 message: format!("{} bytes wait to be written", data.len()),
                 expected: "a process that reads its input".into(),
                 fix: "kill the process and start it again".into(),
+                source: None,
             });
         }
         let shell = shells

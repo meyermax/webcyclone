@@ -674,6 +674,7 @@ pub(crate) fn server_error(error: &Value) -> ApiError {
         message: format!("{message} ({})", error["code"]),
         expected: "an answer of the TypeScript language server".into(),
         fix: "ask again; if it repeats, restart the server with `lsp.restart`".into(),
+        source: None,
     }
 }
 

@@ -1,0 +1,31 @@
+/// The data of a plugin (PL-13): values by keys that the plugin keeps between the runs of the application,
+/// such as the mode of a view or the last query. The core keeps them outside of the folder of the plugin and
+/// of the project: one store of a plugin everywhere and one in each project. A plugin reaches only its own
+/// stores, built-in plugins too; no permission is needed.
+interface storage {
+  use errors.{api-error};
+
+  /// Which store of the plugin.
+  enum store {
+    /// The same in every project.
+    global,
+    /// The one of the open project.
+    project,
+  }
+
+  /// The value of a key; absent when there is none. From memory.
+  get: func(store: store, key: string) -> result<option<string>, api-error>;
+
+  /// The keys that start with `prefix`, in the order of their bytes; an empty prefix gives all. From memory.
+  keys: func(store: store, prefix: string) -> result<list<string>, api-error>;
+
+  /// Changes the value of a key in memory at once; absent removes the key. The core writes the store to the
+  /// disk later, whole, together with other changes, and when the plugin is removed or the application quits.
+  /// A key is 1 to 256 bytes without control characters (`storage.invalid-key`); a value is at most 1 MiB, a
+  /// store at most 8 MiB (`storage.too-big`). A value is text: what is not, such as JSON, the plugin writes
+  /// as text.
+  set: func(store: store, key: string, value: option<string>) -> result<_, api-error>;
+
+  /// Ends when what was set before the call is on the disk.
+  flush: async func(store: store) -> result<_, api-error>;
+}

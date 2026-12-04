@@ -513,6 +513,7 @@ fn renamed(old: &Path, new: &Path) -> webcyclone_core::api::errors::ApiError {
         message: t!("projects.renamed", old = old.display().to_string()).into_owned(),
         expected: t!("projects.renamed_expected").into_owned(),
         fix: t!("projects.renamed_fix").into_owned(),
+        source: None,
     }
 }
 

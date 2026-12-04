@@ -242,6 +242,7 @@ fn failed(command: &str, panic: &(dyn Any + Send)) -> ApiError {
         message: format!("the view of the command panicked: {why}"),
         expected: "a view that does its command".into(),
         fix: "close the view and open it again; report the error of its plugin".into(),
+        source: None,
     }
 }
 
@@ -252,6 +253,7 @@ fn not_open(command: &str) -> ApiError {
         message: "the view of the command is closed".into(),
         expected: "an open view of the command".into(),
         fix: "open the tool window or the tab of the view first".into(),
+        source: None,
     }
 }
 

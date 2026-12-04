@@ -7,6 +7,7 @@ interface system {
   /// a file is opened by the editor (`editor.open-file`). Ends when the system has taken the link
   /// (`system.cannot-open`).
   ///
-  /// PL-14: the permission to open links is checked here (stage 4).
+  /// PL-14: a third-party plugin needs the permission `network` with the host of the link, since what is in
+  /// the link goes out with it; `mailto` is not for third-party plugins.
   open-url: async func(url: string) -> result<_, api-error>;
 }

@@ -17,7 +17,7 @@ use webcyclone_plugin_api::{
     settings_handler::SettingsHandler,
     themes::{Appearance, Color, ColorRole, Theme, ThemeColor},
     tool_window_handler::ToolWindowHandler,
-    tool_windows::{ContentKind, ListItem, Location, ToolWindow, ToolWindowEvent, TreeNode},
+    tool_windows::{ContentKind, Dock, ListItem, ToolWindow, ToolWindowEvent, TreeNode},
     values::{Value, ValueKind},
 };
 
@@ -47,12 +47,16 @@ fn manifest() -> Manifest {
         id: "sample".into(),
         name_key: "plugin.name".into(),
         version: env!("CARGO_PKG_VERSION").into(),
-        api_version: "0.3.0".into(),
+        api_version: "0.4.0".into(),
         contributions: contributions(),
         strings: vec![StringResource {
             locale: "en".into(),
             toml: include_str!("sample.en.toml").into(),
         }],
+        implementation: None,
+        main: None,
+        activation: Vec::new(),
+        permissions: None,
     }
 }
 
@@ -90,7 +94,7 @@ fn contributions() -> Vec<Contribution> {
         ToolWindow {
             id: FILES.into(),
             title_key: "tool_windows.files".into(),
-            location: Location::Left,
+            location: Dock::Left,
             icon: None,
             toggle_command: TOGGLE.into(),
             content: ContentKind::Tree,
@@ -188,6 +192,23 @@ impl ToolWindowHandler for Sample {
     fn text(&self, window: String) -> BoxFuture<'_, Result<String, ApiError>> {
         Box::pin(async move { Err(unexpected(&window)) })
     }
+
+    fn table_rows(
+        &self,
+        window: String,
+        _sort: Option<webcyclone_core::api::tool_windows::TableSort>,
+        _first: u32,
+        _count: u32,
+    ) -> BoxFuture<'_, Result<webcyclone_core::api::tool_windows::TablePage, ApiError>> {
+        Box::pin(async move { Err(unexpected(&window)) })
+    }
+
+    fn form(
+        &self,
+        window: String,
+    ) -> BoxFuture<'_, Result<webcyclone_core::api::tool_windows::FormContent, ApiError>> {
+        Box::pin(async move { Err(unexpected(&window)) })
+    }
 }
 
 /// The core calls only what the manifest contributes, so this is a defect of the plugin.
@@ -198,5 +219,6 @@ fn unexpected(id: &str) -> ApiError {
         message: "the plugin has nothing for this call".into(),
         expected: "a call for a contribution of the manifest".into(),
         fix: "make the manifest and the handlers agree".into(),
+        source: None,
     }
 }

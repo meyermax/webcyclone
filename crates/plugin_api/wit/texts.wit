@@ -12,4 +12,14 @@ interface texts {
     name: string,
     value: string,
   }
+
+  /// What a node of a tree, an item of a list, a cell of a table or a choice says (QA-4).
+  variant label {
+    /// A text of the string resources of the plugin, such as an action or a note: "No package.json in the
+    /// project", "Checkout".
+    message(message),
+    /// Data shown as it is, such as the name of a file or of a branch. Of more than 500 UTF-16 code units a
+    /// part is shown.
+    data(string),
+  }
 }

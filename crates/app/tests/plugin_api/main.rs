@@ -9,6 +9,8 @@ mod on_disk;
 mod sample;
 mod stage3;
 mod stage3_tests;
+mod stage4;
+mod stage4_tests;
 
 use std::{
     sync::{Arc, Mutex},
@@ -26,8 +28,9 @@ use webcyclone_core::{
         errors::ApiError,
         keymap::{KeyBinding, Platform},
         settings::Setting,
+        texts::Label,
         themes::{Appearance, Color, ColorRole, Theme},
-        tool_windows::{Location, ToolWindow, ToolWindowEvent, TreeNode},
+        tool_windows::{Dock, ToolWindow, ToolWindowEvent, TreeNode},
         values::Value,
     },
 };
@@ -112,7 +115,7 @@ fn ar3_the_sample_contributes_to_every_extension_point(cx: &mut TestAppContext) 
     let setting = registry.find::<Setting>("sample.show-hidden").unwrap();
     assert_eq!(setting.value.default, Value::Boolean(false));
     let window = registry.find::<ToolWindow>("sample.files").unwrap();
-    assert_eq!(window.value.location, Location::Left);
+    assert_eq!(window.value.location, Dock::Left);
     let theme = registry.find::<Theme>("sample.night").unwrap();
     assert_eq!(theme.value.appearance, Appearance::Dark);
     assert_eq!(theme.value.colors[0].role, ColorRole::Background);
@@ -148,12 +151,12 @@ fn ar3_the_tree_of_the_sample_is_the_project_level_by_level(cx: &mut TestAppCont
 
     let roots = children(&app, None, cx);
     assert_eq!(ids(&roots), ["src", "a.ts", "b.ts"]);
-    assert_eq!(roots[0].label, "src");
+    assert_eq!(roots[0].label, Label::from("src"));
     assert!(roots[0].expandable);
     assert!(!roots[1].expandable);
     let nested = children(&app, Some("src"), cx);
     assert_eq!(ids(&nested), ["src/z", "src/a.ts"]);
-    assert_eq!(nested[1].label, "a.ts");
+    assert_eq!(nested[1].label, Label::from("a.ts"));
     assert_eq!(take(&app.log), ["read ``", "read `src`"]);
 }
 

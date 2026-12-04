@@ -1,6 +1,51 @@
 # Журнал изменений API плагинов (PL-4)
 
-Версии — semver пакета `webcyclone:plugin` (`wit/world.wit`). До 1.0 младшая версия может ломать контракт; каждое такое изменение описано здесь вместе с шагами миграции. Плагин для 0.1 ядром 0.2 не регистрируется, плагин для 0.2 ядром 0.3 — тоже (`plugin.incompatible-api`). Причины решений: `docs/decisions/0021` (0.2), `docs/decisions/0051` (0.3). Как писать плагин: `GUIDE.md` рядом.
+Версии — semver пакета `webcyclone:plugin` (`wit/world.wit`). До 1.0 младшая версия может ломать контракт; каждое такое изменение описано здесь вместе с шагами миграции. Плагин для 0.1 ядром 0.2 не регистрируется, плагин для 0.2 ядром 0.3, плагин для 0.3 ядром 0.4 — тоже (`plugin.incompatible-api`). Причины решений: `docs/decisions/0021` (0.2), `docs/decisions/0051` (0.3), `docs/decisions/0070` (0.4). Как писать плагин: `GUIDE.md` рядом.
+
+## 0.4.0 — 2026-12-04
+
+Сторонние плагины на TypeScript в песочнице (этап 4): манифест с кодом, активацией и разрешениями; что открыто сторонним; таблица и форма в окне; хранилище данных, буфер обмена, секреты, подтверждение, отметка «есть что терять»; декорации; языки и языковые серверы из манифеста. Причины — `docs/decisions/0070`, решения проб — `0069`. Сторона ядра многих новых служб приходит с шагами 3–12 этапа 4; до тех пор они отвечают `host.not-connected` (таблица «Кто что реализует» в `GUIDE.md`).
+
+### Ломает
+
+| Что | Как перейти |
+| --- | --- |
+| Версия API | `api_version: "0.4.0"` в манифесте; в `plugin.toml` — `api-version = "0.4.0"`. Плагин для 0.3 не регистрируется (`plugin.incompatible-api`), сообщение говорит, старше он или новее и что делать |
+| `manifest`: поля `implementation`, `main`, `activation`, `permissions` | Встроенный плагин: `implementation: None, main: None, activation: Vec::new(), permissions: None`; заполненное — `manifest.built-in-fields`. Сторонний плагин получает их из `plugin.toml` (раздел «`plugin.toml`» справочника) |
+| `errors.api-error`: поле `source` — место в файлах плагина | `ApiError::new(code, place, message, expected, fix)` или `source: None` в литерале. Ошибка в исходнике стороннего плагина — `.at(SourcePlace::new(путь, позиция))` |
+| `tool-windows.location` переименован в `dock` (имена типов уникальны во всём пакете) | `tool_windows::Location` → `tool_windows::Dock`; поле `ToolWindow.location` и значения те же, в TOML — `location = "bottom"` |
+| `tool-windows.content-kind`: случаи `table(table-content)` и `form` | `match` добавляет их. Окно с ними просит `tool-window-handler.table-rows` и `form` |
+| `tool-window-handler`: функции `table-rows` и `form` | Обработчик окон добавляет их; без таблиц и форм отвечает ошибкой, как на чужой вид содержимого |
+| `tool-windows.tool-window-event`: случай `checked(check-change)` | `match` по событию добавляет его или `_` |
+| `tree-node.label`, `list-item.label` — `texts.label` (`message` или `data`), а не строка (вопрос 31 `0050`) | `TreeNode::new(id, "имя")` и `ListItem::new(id, "имя")` принимают и строку (данные), и `Message` (текст ресурсов). Кто читает подпись — `match` по `Label::Data`/`Label::Message`; ядро показывает сообщение на языке интерфейса |
+| `tree-node`, `list-item`: поле `check: option<bool>` | `TreeNode::new`, `ListItem::new` ставят `None`; в литерале — `check: None` |
+| `pick-lists.pick-label` заменён общим `texts.label` | `PickLabel::Message(…)` → `Label::Message(…)`, `PickLabel::Data(…)` → `Label::Data(…)`; `use …::texts::Label` |
+| `status-bar.status-item`: поле `initial: option<status>` | `initial: None` — как было: ничего до `update` |
+| `listeners.document-listener`: поле `selections: bool` | `selections: false` — как было |
+| `documents.document-event`: случай `selection-changed(active-editor)` | `match` по событию добавляет его или `_`; приходит только слушателю с `selections` |
+| `documents`: функция `language-of` | Плагину ничего. Реализация службы добавляет функцию (`Registry::language_of` ядра) |
+| `dialogs`: функция `confirm` | Плагину ничего. Реализация службы добавляет функцию |
+| `languages.language-provider.languages`: пустой список — все языки (было «хотя бы один») | Поставщику с языками ничего. Ядро спрашивает поставщика без языков о любом документе |
+| `manifest.contribution`: случаи `confirmation`, `language`, `language-server`, `decoration-source` | `match` по вкладу добавляет их или `_` |
+| `Host` получил пять служб: `storage`, `clipboard`, `secrets`, `leaving`, `decorations` | Плагину ничего. Тест собирает `Host` через `core::testing::TestHost` или ставит `core::NotConnected` |
+| Идентификатор стороннего плагина — не меньше двух сегментов (`plugin.short-id`), первый не из имён продукта `core::RESERVED_IDS` (`plugin.reserved-id`) | Сторонний плагин называется `автор.имя`: `acme.hello`. Встроенные — как были |
+| Сторонний плагин с закрытым вкладом получает `contribution.trust` раньше любой другой ошибки вкладов | Плагину ничего: тот же отказ, понятнее причина |
+
+### Добавлено
+
+- **Манифест стороннего плагина** (PL-2, PL-3): `implementation` (`ts`; `rust` — отказ до этапа 6), `main` (входной файл, в `plugin.toml` по умолчанию `src/main.ts`), `activation` (`language`, `project-file`: что будит сверх вкладов), `permissions` (файлы на чтение и запись — проект или пути, сеть — узлы, процессы — программы, буфер обмена — чтение и запись, секреты, команды других плагинов). Формат `plugin.toml` и три примера — `GUIDE.md`. Ядро хранит это в `PluginInfo.code` и `PluginInfo.permissions`.
+- **Правила разрешений** (PL-14): таблица «функция мира → что нужно» — `core::PERMISSION_RULES`, `core::need_of`, `core::Need`; тест читает WIT и требует правило у каждой функции. Проверку вызовов делает шаг 5.
+- **Открыто сторонним** (`ExtensionPoint::required_trust`, `contribution_trust`): процессы (PL-12; `terminals.run`, `wait`, `stop` — тоже), списки выбора, ввод строки, подтверждение (ядро пишет имя плагина в диалоге), языки, языковые серверы, декорации, языковой поставщик только с возможностью `code-actions` (PL-8). Закрыты по-прежнему: фоновые задачи, загрузки, представления редактора, окна `native`, система контроля версий, поставщик терминала, поставщик с другими возможностями.
+- **Таблица и форма в окне инструмента** (PL-9): `table-content` (столбцы `table-column`: текст, число, флажок; ширина; сортировка), строки страницами (`table-rows` с `table-sort`, `table-page`); `form-content` (поля: текст, число с пределами и «целое», флажок, выбор; «обязательно»; ошибка поля; кнопка — команда плагина с аргументами по полям); флажок у узла дерева, строки списка и ячейки — событие `checked`. Ключ контекста `tool-window-content` — также `table` и `form`.
+- **Хранилище данных плагина** (`storage`, PL-13): глобальное и на проект, ключ до 256 байт, значение до 1 МиБ, всё — до 8 МиБ (`storage.invalid-key`, `storage.too-big`); `flush` ждёт диск.
+- **Буфер обмена** (`clipboard`: `read-text`, `write-text` до 4 МиБ), **секреты** (`secrets`: `get`, `set`, `delete`, свои ключи плагина в связке ключей системы), **отметка «плагину есть что терять»** (`leaving.mark`, вопрос 51 `0050`), **подтверждение** (вклад `confirmation`, `dialogs.confirm`; вопросы 41 и 59 `0050`).
+- **Декорации** (`decorations.set`, вклад `decoration-source`, PL-8): подчёркивание (прямое и волнистое), зачёркивание, приглушение, цвет и фон диапазона, значок на поле с подсказкой и командой, отметка на полосе прокрутки; цвета — роли темы.
+- **Языки** (PL-11): вклад `language` (имя, расширения, имена файлов, комментарии, скобки, автозакрытие, необязательная грамматика tree-sitter в WASM из папки плагина) и `language-server` (программа системы, плагина или проекта, либо закреплённая загрузка; языки; `initialization` и `settings` — JSON текстом; возможности и символы-триггеры). `documents.language-of` и `Registry::language_of` знают языки плагинов.
+- **Событие смены выделения** (PL-6): `document-listener.selections`, `document-event.selection-changed`; склеивается до последнего.
+- **`status-item.initial`**: что элемент строки состояния показывает до `update` — до пробуждения стороннего плагина.
+- **Место ошибки в исходнике** (`api-error.source`, `source-place`): файл от папки плагина и позиция (`text.position`, UTF-16); `Display` пишет его, как читает человек: `src/main.ts:12:5`.
+- Коды ошибок: `manifest.*` (15), `plugin.short-id`, `.reserved-id`, `.folder-mismatch`, `.untrusted-project`, `.safe-mode`, `.exception`, `.unsupported-syntax`, `.npm-import`, `.missing-file`, `.outside`, `typescript.syntax`, `permissions.*` (8), `call.too-big`, `storage.*`, `clipboard.too-big`, `secrets.*`, `dialogs.invalid-confirmation`, `tool-windows.invalid-table`, `.invalid-form`, `languages.taken`, `.invalid-language`, `.invalid-grammar`, `language-servers.invalid-server`, `.invalid-program` — перечень с тем, кто их даёт, в `GUIDE.md`.
+- Обработчики мира для плагина на JavaScript необязательны — правилом хоста, а не формой мира (`world.wit`, `0070`).
 
 ## 0.3.0 — 2026-11-30
 

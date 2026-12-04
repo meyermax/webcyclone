@@ -118,6 +118,7 @@ pub fn open(files: &[(&str, &[u8])], cx: &mut TestAppContext) -> Desk {
         vec![
             DocumentListener {
                 languages: Vec::new(),
+                selections: false,
             }
             .into(),
             ProjectListener { file_changes: true }.into(),

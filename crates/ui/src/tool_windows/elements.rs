@@ -11,6 +11,7 @@ use webcyclone_core::api::{
     icons::Icon,
     positions,
     text::{Position as TextPosition, Span},
+    texts::Label,
     tool_windows::{ListItem, ToolWindowEvent, TreeNode},
 };
 
@@ -69,10 +70,14 @@ impl FromIterator<Element> for Level {
     }
 }
 
+/// What a label says: data as it is, a text of the resources of the plugin in the language of the interface
+/// (QA-4, `texts.label`).
+pub(super) type Texts = dyn Fn(Label) -> String + Send + Sync;
+
 impl Level {
-    pub(super) fn of_nodes(nodes: Vec<TreeNode>) -> Self {
+    pub(super) fn of_nodes(nodes: Vec<TreeNode>, texts: &Texts) -> Self {
         let elements = nodes.into_iter().map(|node| {
-            let label = single_line(node.label);
+            let label = single_line(texts(node.label));
             let (label, matches) = shown_part(&label, &node.matches);
             Element {
                 id: node.id.into(),
@@ -90,9 +95,9 @@ impl Level {
     }
 
     /// The same as a node without children (UI-2, docs/decisions/0051).
-    pub(super) fn of_items(items: Vec<ListItem>) -> Self {
+    pub(super) fn of_items(items: Vec<ListItem>, texts: &Texts) -> Self {
         let elements = items.into_iter().map(|item| {
-            let label = single_line(item.label);
+            let label = single_line(texts(item.label));
             let (label, matches) = shown_part(&label, &item.matches);
             Element {
                 id: item.id.into(),

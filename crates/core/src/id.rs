@@ -27,6 +27,35 @@ impl fmt::Display for PluginId {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ContributionId(pub(crate) u64);
 
+/// The first segments that a third-party plugin cannot have: the names of the core and of the built-in plugins
+/// of the product, also of the ones a build leaves out, and names that the product may need
+/// (docs/decisions/0069, 0070). A built-in plugin has one segment, so no third-party plugin takes its name or
+/// continues it, whichever is registered first.
+pub const RESERVED: [&str; 19] = [
+    // The core: crates/ui, ui/navigation, editor, app.
+    "ui",
+    "navigation",
+    "editor",
+    "app",
+    // The built-in plugins: crates/builtin.
+    "git",
+    "lsp",
+    "npm",
+    "project-tree",
+    "search",
+    "terminal",
+    "themes",
+    // What the product may need: the window Plugins, the host, the SDK, the settings.
+    "webcyclone",
+    "plugins",
+    "plugin",
+    "host",
+    "sdk",
+    "core",
+    "settings",
+    "system",
+];
+
 /// Segments joined with dots; a segment is lowercase letters, digits and single dashes and starts
 /// with a letter (`webcyclone:plugin`, the rules of the package).
 pub(crate) fn is_valid(id: &str) -> bool {

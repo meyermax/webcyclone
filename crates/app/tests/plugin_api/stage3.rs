@@ -22,15 +22,15 @@ use webcyclone_plugin_api::{
     manifest::{Contribution, Manifest, StringResource},
     native_views::EditorView,
     pick_list_handler::PickListHandler,
-    pick_lists::{PickAnchor, PickItem, PickLabel, PickList},
+    pick_lists::{PickAnchor, PickItem, PickList},
     processes::{Process, ProcessCommand, TerminalSize},
     search::CommandTarget,
     status_bar::{Side, Status, StatusItem, StatusLevel},
     terminal_handler::TerminalHandler,
     terminals::TerminalProvider,
     text::{Position, Range},
-    texts::Message,
-    tool_windows::{ContentKind, Location, NativeContent, ToolWindow, WindowAction},
+    texts::{Label, Message},
+    tool_windows::{ContentKind, Dock, NativeContent, ToolWindow, WindowAction},
     values::{Value, ValueKind},
     vcs::{Annotation, FileBase, FileState, FileStatus, VcsEvent, VcsProvider},
     vcs_handler::VcsHandler,
@@ -64,9 +64,13 @@ fn manifest(id: &str, name_key: &str, contributions: Vec<Contribution>) -> Manif
         id: id.into(),
         name_key: name_key.into(),
         version: env!("CARGO_PKG_VERSION").into(),
-        api_version: "0.3.0".into(),
+        api_version: "0.4.0".into(),
         contributions,
         strings: strings(),
+        implementation: None,
+        main: None,
+        activation: Vec::new(),
+        permissions: None,
     }
 }
 
@@ -103,6 +107,7 @@ fn unexpected(call: &str) -> ApiError {
         message: "the plugin has nothing for this call".into(),
         expected: "a call for a contribution of the manifest".into(),
         fix: "make the manifest and the handlers of the plugin agree".into(),
+        source: None,
     }
 }
 
@@ -131,7 +136,7 @@ fn git_contributions() -> Vec<Contribution> {
         ToolWindow {
             id: LOG.into(),
             title_key: "tool_windows.log".into(),
-            location: Location::Bottom,
+            location: Dock::Bottom,
             icon: Some(Icon::Action(ActionIcon::Branch)),
             toggle_command: TOGGLE_LOG.into(),
             // The plugin draws it: the view of the log comes from `webcyclone-view-api`.
@@ -174,6 +179,7 @@ fn git_contributions() -> Vec<Contribution> {
             id: BRANCH.into(),
             side: Side::Right,
             order: 5,
+            initial: None,
         }
         .into(),
         PickList {
@@ -371,7 +377,7 @@ impl PickListHandler for MiniGit {
             if let Some(branch) = context {
                 let checkout = vec![Argument::new("branch", branch)];
                 return Ok(vec![PickItem {
-                    label: PickLabel::Message(Message::new("branches.checkout")),
+                    label: Label::Message(Message::new("branches.checkout")),
                     detail: None,
                     icon: None,
                     group_key: None,
@@ -380,7 +386,7 @@ impl PickListHandler for MiniGit {
                 }]);
             }
             let new_branch = PickItem {
-                label: PickLabel::Message(Message::new("branches.new")),
+                label: Label::Message(Message::new("branches.new")),
                 detail: None,
                 icon: None,
                 group_key: None,
@@ -389,7 +395,7 @@ impl PickListHandler for MiniGit {
             };
             let branches = self.branches.lock().unwrap().clone();
             let branches = branches.into_iter().map(|branch| PickItem {
-                label: PickLabel::Data(branch.clone()),
+                label: Label::Data(branch.clone()),
                 detail: Some("origin".into()),
                 icon: Some(Icon::Action(ActionIcon::Branch)),
                 group_key: Some("branches.local".into()),
@@ -417,7 +423,7 @@ pub fn terminal(host: Host) -> Plugin {
         ToolWindow {
             id: TERMINAL_WINDOW.into(),
             title_key: "tool_windows.terminal".into(),
-            location: Location::Bottom,
+            location: Dock::Bottom,
             icon: None,
             toggle_command: TOGGLE_TERMINAL.into(),
             // The shell gets the keys; the bindings with `terminal` and the ones with Cmd come first.

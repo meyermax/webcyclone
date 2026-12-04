@@ -25,7 +25,7 @@ use webcyclone_plugin_api::{
     project::{ChangeKind, DirectoryEntry, EntryKind, ProjectEvent},
     project_handler::ProjectHandler,
     tool_window_handler::ToolWindowHandler,
-    tool_windows::{ContentKind, ListItem, Location, ToolWindow, ToolWindowEvent, TreeNode},
+    tool_windows::{ContentKind, Dock, ListItem, ToolWindow, ToolWindowEvent, TreeNode},
 };
 
 const TOGGLE: &str = "project-tree.toggle";
@@ -55,12 +55,16 @@ fn manifest() -> Manifest {
         id: "project-tree".into(),
         name_key: "plugin.name".into(),
         version: env!("CARGO_PKG_VERSION").into(),
-        api_version: "0.3.0".into(),
+        api_version: "0.4.0".into(),
         contributions: contributions(),
         strings: vec![StringResource {
             locale: "en".into(),
             toml: include_str!("../locales/en.toml").into(),
         }],
+        implementation: None,
+        main: None,
+        activation: Vec::new(),
+        permissions: None,
     }
 }
 
@@ -69,7 +73,7 @@ fn contributions() -> Vec<Contribution> {
         ToolWindow {
             id: WINDOW.into(),
             title_key: "tool_windows.project".into(),
-            location: Location::Left,
+            location: Dock::Left,
             icon: Some(Icon::Action(ActionIcon::Project)),
             toggle_command: TOGGLE.into(),
             content: ContentKind::Tree,
@@ -215,6 +219,23 @@ impl ToolWindowHandler for ProjectTree {
     fn text(&self, window: String) -> BoxFuture<'_, Result<String, ApiError>> {
         Box::pin(async move { Err(unexpected("tool window", &window)) })
     }
+
+    fn table_rows(
+        &self,
+        window: String,
+        _sort: Option<webcyclone_plugin_api::tool_windows::TableSort>,
+        _first: u32,
+        _count: u32,
+    ) -> BoxFuture<'_, Result<webcyclone_plugin_api::tool_windows::TablePage, ApiError>> {
+        Box::pin(async move { Err(unexpected("tool window", &window)) })
+    }
+
+    fn form(
+        &self,
+        window: String,
+    ) -> BoxFuture<'_, Result<webcyclone_plugin_api::tool_windows::FormContent, ApiError>> {
+        Box::pin(async move { Err(unexpected("tool window", &window)) })
+    }
 }
 
 impl ProjectHandler for ProjectTree {
@@ -255,5 +276,6 @@ fn unexpected(what: &str, id: &str) -> ApiError {
         message: "the plugin has nothing for this call".into(),
         expected: "a call for a contribution of the manifest".into(),
         fix: "make the manifest and the handlers of the plugin agree".into(),
+        source: None,
     }
 }

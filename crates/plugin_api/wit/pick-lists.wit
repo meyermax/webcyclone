@@ -2,12 +2,13 @@
 /// of the repository. The plugin gives the items when the list is shown; the core draws the list, filters
 /// it by what the user types and runs the command of the chosen item (AR-5).
 ///
-/// Built-in plugins only in 0.3; whether third-party plugins get it is decided by the plan of stage 4.
+/// Open to third-party plugins since 0.4: the core writes the name of the plugin that shows a list over it, so
+/// that a plugin does not pass for the application.
 interface pick-lists {
   use errors.{api-error};
   use icons.{icon};
   use search.{command-target};
-  use texts.{message};
+  use texts.{label};
 
   record pick-list {
     id: string,
@@ -19,7 +20,9 @@ interface pick-lists {
   }
 
   record pick-item {
-    label: pick-label,
+    /// What the item says: an action is a text of the string resources, a branch is data. Of more than 500
+    /// UTF-16 code units of data a part is shown.
+    label: label,
     /// Shown after the label, such as the upstream of a branch; data, shown as it is.
     detail: option<string>,
     icon: option<icon>,
@@ -31,15 +34,6 @@ interface pick-lists {
     /// Run when the user chooses the item; the list is closed then. The command may show another list,
     /// such as the actions of a branch.
     command: command-target,
-  }
-
-  /// What an item says.
-  variant pick-label {
-    /// An action: a text of the string resources of the plugin.
-    message(message),
-    /// Data shown as it is, such as the name of a branch. Of more than 500 UTF-16 code units a part is
-    /// shown.
-    data(string),
   }
 
   /// Where the list is shown.

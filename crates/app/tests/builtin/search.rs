@@ -481,6 +481,10 @@ impl Documents for HeldDocuments {
         self.inner.text(path)
     }
 
+    fn language_of(&self, path: String) -> String {
+        self.inner.language_of(path)
+    }
+
     fn read(&self, path: String) -> BoxFuture<'_, Result<String, ApiError>> {
         Box::pin(async move {
             self.reads.fetch_add(1, Ordering::Relaxed);
@@ -492,6 +496,7 @@ impl Documents for HeldDocuments {
                     message: "refused".into(),
                     expected: String::new(),
                     fix: String::new(),
+                    source: None,
                 });
             }
             self.inner.read(path).await
