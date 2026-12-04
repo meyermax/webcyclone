@@ -32,6 +32,10 @@ impl<T> Load<T> {
         self.content.as_ref()?.as_ref().ok()
     }
 
+    pub(super) fn ready_mut(&mut self) -> Option<&mut T> {
+        self.content.as_mut()?.as_mut().ok()
+    }
+
     /// There is nothing to show yet and nobody has asked for it.
     pub(super) fn is_missing(&self) -> bool {
         self.content.is_none() && !self.is_asked

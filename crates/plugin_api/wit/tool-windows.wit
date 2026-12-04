@@ -141,6 +141,8 @@ interface tool-windows {
     number,
     /// A check box: the user checks it at once, and the plugin is told (`tool-window-event.checked`).
     check,
+    /// An icon, such as the state of something. Added in 0.4 with step 7 of stage 4.
+    icon,
   }
 
   variant table-cell {
@@ -148,6 +150,14 @@ interface tool-windows {
     /// Written by the core in the language of the interface.
     number(f64),
     check(bool),
+    /// See `cell-kind.icon`.
+    icon(cell-icon),
+  }
+
+  /// An icon in a cell and what it means: the tooltip of the icon and what a screen reader says.
+  record cell-icon {
+    icon: icon,
+    label: label,
   }
 
   record table-row {

@@ -43,7 +43,7 @@ use crate::{
         settings::Setting,
         terminals::TerminalProvider,
         texts::Label,
-        tool_windows::{ContentKind, ListItem, ToolWindow, ToolWindowEvent, TreeNode},
+        tool_windows::{ListItem, ToolWindow, ToolWindowEvent, TreeNode},
         values::Value,
         vcs::{VcsEvent, VcsProvider},
     },
@@ -60,6 +60,7 @@ mod events;
 mod languages;
 mod notices;
 mod running;
+mod tables;
 mod threads;
 
 pub use bases::{ANNOTATIONS_LIMIT, BASE_LIMIT};
@@ -70,6 +71,7 @@ pub(crate) use threads::Threads;
 
 use notices::Notice;
 use running::{Handle, Running, WaitingEvent, WaitingNotice, WaitingRequest};
+use tables::Kind;
 
 /// How much a handler may take.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -269,7 +271,7 @@ impl Calls {
         window: &str,
         parent: Option<&str>,
     ) -> Result<Call<Vec<TreeNode>>, ApiError> {
-        let (record, place) = self.tool_window(window, Some(ContentKind::Tree))?;
+        let (record, place) = self.tool_window(window, Some(Kind::Tree))?;
         let window = window.to_owned();
         let parent = parent.map(str::to_owned);
         Ok(self.start(
@@ -298,7 +300,7 @@ impl Calls {
 
     /// Asks for the items of a list.
     pub fn list_items(&self, window: &str) -> Result<Call<Vec<ListItem>>, ApiError> {
-        let (record, place) = self.tool_window(window, Some(ContentKind::List))?;
+        let (record, place) = self.tool_window(window, Some(Kind::List))?;
         let window = window.to_owned();
         Ok(self.start(
             record,
@@ -351,7 +353,7 @@ impl Calls {
 
     /// Asks for the text of a window.
     pub fn text(&self, window: &str) -> Result<Call<String>, ApiError> {
-        let (record, place) = self.tool_window(window, Some(ContentKind::Text))?;
+        let (record, place) = self.tool_window(window, Some(Kind::Text))?;
         let window = window.to_owned();
         Ok(self.start(
             record,
@@ -536,10 +538,20 @@ impl Calls {
     fn tool_window(
         &self,
         window: &str,
-        content: Option<ContentKind>,
+        content: Option<Kind>,
     ) -> Result<(Arc<PluginRecord>, String), ApiError> {
+        let (found, place) = self.found_tool_window(window, content)?;
+        Ok((found.record, place))
+    }
+
+    /// The same with the window.
+    fn found_tool_window(
+        &self,
+        window: &str,
+        content: Option<Kind>,
+    ) -> Result<(Found<ToolWindow>, String), ApiError> {
         let found = self.registry.look_up::<ToolWindow>(window);
-        let Found { entry, record } = found.ok_or_else(|| {
+        let found = found.ok_or_else(|| {
             ErrorCode::ToolWindowsUnknown.error(
                 format!("tool window {window}"),
                 "there is no such tool window",
@@ -547,18 +559,19 @@ impl Calls {
                 "correct the id or enable the plugin that has the tool window",
             )
         })?;
-        let place = format!("plugin {}, tool window {window}", entry.plugin);
+        let place = format!("plugin {}, tool window {window}", found.entry.plugin);
+        let has = Kind::of(&found.entry.value.content);
         if let Some(content) = content
-            && content != entry.value.content
+            && content != has
         {
             return Err(ErrorCode::ToolWindowsWrongContent.error(
                 place,
-                format!("the content of the window is {:?}", entry.value.content),
+                format!("the content of the window is {has:?}"),
                 format!("a window whose content is {content:?}"),
                 "ask for the content the window has",
             ));
         }
-        Ok((record, place))
+        Ok((found, place))
     }
 
     /// A command or a request for content: it does not wait for other calls.

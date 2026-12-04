@@ -5,6 +5,28 @@ name = "Sample"
 tree = "Sample Tree"
 list = "Sample List"
 text = "Sample Text"
+table = "Sample Table"
+form = "Sample Form"
+
+[columns]
+name = "Name"
+size = "Size"
+done = "Done"
+state = "State"
+
+[states]
+running = "Running"
+
+[fields]
+pattern = "Pattern"
+pattern-hint = "A regular expression"
+pattern-placeholder = "TODO|FIXME"
+limit = "At most"
+done = "Show done"
+severity = "Severity"
+warning = "Warning"
+error = "Error"
+apply = "Apply"
 
 [themes]
 dark = "Sample Dark"
