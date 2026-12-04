@@ -1,6 +1,6 @@
 # План этапа 4. Плагины на TypeScript
 
-Дата: 2026-12-04. Статус: **ждёт подтверждения владельца**. Этап 3 принят: `docs/decisions/0067-owner-decisions-stage-3-acceptance.md`.
+Дата: 2026-12-04. Статус: **подтверждён владельцем 2026-12-04**. Ответы владельца: `docs/decisions/0068-owner-decisions-stage-4.md`. Этап 3 принят: `docs/decisions/0067-owner-decisions-stage-3-acceptance.md`.
 
 ТЗ: <https://claude.ai/artifact/9DSR3x3dT8nnWsHhhJHxRj>, разделы «Система плагинов» и «Этап 4». Основа: контракт 0.3.0 в `crates/plugin_api/wit` (30 файлов), реестр с уровнями доверия (`0008`, `0021`, `0051`), пределы вызовов и сторож (`0015`). Хоста плагинов нет: `crates/plugin_host/src/lib.rs` — одна строка.
 
