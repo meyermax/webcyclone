@@ -49,6 +49,7 @@ mod startup;
 mod startup_report;
 mod structure;
 mod support;
+mod table_form;
 #[cfg(feature = "builtin-terminal")]
 mod terminal;
 #[cfg(all(feature = "builtin-git", feature = "builtin-terminal"))]

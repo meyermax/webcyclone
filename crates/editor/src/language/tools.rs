@@ -65,10 +65,10 @@ pub(crate) struct Pick {
 
 pub(crate) enum Chosen {
     Places(Vec<Location>),
+    /// Of all the providers, each with its own (PL-8).
     Actions {
-        provider: String,
         record: DocumentRecord,
-        actions: Vec<CodeAction>,
+        actions: Vec<Answer<CodeAction>>,
     },
 }
 
@@ -493,8 +493,9 @@ impl Assist {
                 if !this.is_current(version, cx) {
                     return;
                 }
-                let answer = match answer {
-                    Ok(Some(answer)) if !answer.value.is_empty() => answer,
+                // In the order of docs/decisions/0033, of all the providers (`Calls::code_actions`).
+                let mut actions = match answer {
+                    Ok(actions) if !actions.is_empty() => actions,
                     Ok(_) => {
                         let said = match kind {
                             Some(_) => t!("tools.imports_in_order"),
@@ -504,43 +505,38 @@ impl Assist {
                     }
                     Err(error) => return this.say(failed(kind_title(kind), &error.message), cx),
                 };
-                let mut actions = answer.value;
-                actions.sort_by_key(|action| (!action.preferred, kind_order(action.kind)));
                 if kind.is_some() {
                     let action = actions.swap_remove(0);
-                    this.make_action(answer.provider, record, action, window, cx);
+                    this.make_action(action, record, window, cx);
                     return;
                 }
                 let rows = actions
                     .iter()
-                    .map(|action| (action.title.clone(), None))
+                    .map(|action| (action.value.title.clone(), None))
                     .collect();
                 this.pick = Some(Pick {
                     title: t!("tools.actions").into(),
                     rows,
                     selected: 0,
-                    chosen: Chosen::Actions {
-                        provider: answer.provider,
-                        record,
-                        actions,
-                    },
+                    chosen: Chosen::Actions { record, actions },
                 });
                 cx.notify();
             });
         }));
     }
 
+    /// The edits of the action, of the provider that gave it, in one step of undo for all the files (PL-7).
     fn make_action(
         &mut self,
-        provider: String,
+        action: Answer<CodeAction>,
         record: DocumentRecord,
-        action: CodeAction,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let Answer { provider, value } = action;
         let request = match self
             .calls
-            .resolve_code_action(&provider, &record, &action.data)
+            .resolve_code_action(&provider, &record, &value.data)
         {
             Ok(request) => request,
             Err(error) => {
@@ -604,13 +600,12 @@ impl Assist {
                 }
             }
             Chosen::Actions {
-                provider,
                 record,
                 mut actions,
             } => {
                 if pick.selected < actions.len() {
                     let action = actions.swap_remove(pick.selected);
-                    self.make_action(provider, record, action, window, cx);
+                    self.make_action(action, record, window, cx);
                 }
             }
         }
@@ -1218,15 +1213,6 @@ fn title_of(target: Target) -> String {
         Target::Usages => t!("tools.usages"),
     }
     .into()
-}
-
-fn kind_order(kind: CodeActionKind) -> u8 {
-    match kind {
-        CodeActionKind::QuickFix => 0,
-        CodeActionKind::Refactoring => 1,
-        CodeActionKind::OrganizeImports => 2,
-        CodeActionKind::Source => 3,
-    }
 }
 
 /// The parts of the ranges of diagnostics that the editor underlines, in the order of the text: where

@@ -5,6 +5,7 @@
 
 mod actions;
 mod changes;
+mod decorations;
 mod disk_news;
 mod document;
 mod find;
@@ -29,6 +30,9 @@ pub use changes::{
     BIG_TEXT_LINES, Changes, LONGEST_WAIT, Label, PANEL_LINES, RULER_MARKS, ShownChange,
     TYPING_PAUSE, Timings, date, ruler_runs,
 };
+pub use decorations::{
+    DECORATION_ICON_ID, DrawnIcon, FILL, ICON_SLOT, PluginDecorations, ShownIcon, ShownKind,
+};
 pub use document::{Document, FileFormat, RETRY_FIRST, RETRY_LONGEST, Unwritten};
 pub use find::Query;
 pub use find_panel::{
@@ -51,7 +55,7 @@ pub use language::{
 };
 pub use plugin::{
     AUTOSAVE, CLOSE_OTHER_TABS, CLOSE_TAB, EditorPlugin, ForWindow, KEEP_CHANGES, OPEN_FILE,
-    RELOAD_FROM_DISK, SAVE, SAVE_ALL, connect_vcs, plugin,
+    RELOAD_FROM_DISK, SAVE, SAVE_ALL, connect_decorations, connect_vcs, plugin,
 };
 pub use requests::EditorRequests;
 pub use tab::{

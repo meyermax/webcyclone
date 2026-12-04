@@ -288,7 +288,8 @@ fn pl11_the_language_of_a_plugin_is_the_one_of_its_files(cx: &mut TestAppContext
 }
 
 /// PL-8, PL-6: a third-party plugin publishes diagnostics of any file and gives their quick fix; the core
-/// asks it as a provider of every language; its decorations wait for step 8; it hears where the user is.
+/// asks it as a provider of every language; the core keeps its decorations (step 8); it hears where the user
+/// is.
 #[gpui_kit::test]
 fn pl8_pl6_a_third_party_plugin_diagnoses_and_fixes_any_file(cx: &mut TestAppContext) {
     let host = host(cx);
@@ -304,22 +305,28 @@ fn pl8_pl6_a_third_party_plugin_diagnoses_and_fixes_any_file(cx: &mut TestAppCon
     };
     assert_eq!(found.code.as_deref(), Some("no-console"));
     assert_eq!(found.range.start, Position::new(1, 0));
-    // The decorations: `host.not-connected` until step 8, in the accounting of the plugin.
-    let stats = host.registry.stats("acme.no-console").unwrap();
-    let error = stats.last_error.unwrap();
+    // The decorations are kept for the version of the document; the plugin made no error.
+    let marked = host.services.decorations.of("src/a.ts");
+    assert_eq!(marked.len(), 1, "{marked:?}");
     assert_eq!(
-        (error.code.as_str(), error.place.as_str()),
-        ("host.not-connected", "service decorations")
+        (marked[0].source.as_str(), marked[0].version),
+        (stage4::MARKS, Some(document.version))
     );
+    assert_eq!(marked[0].decorations[0].range, found.range);
+    let stats = host.registry.stats("acme.no-console").unwrap();
+    assert_eq!(stats.last_error, None);
 
     let whole = Range::new(Position::new(0, 0), Position::new(2, 0));
     let actions = host.calls.code_actions(&document, whole, None).unwrap();
-    let answer = ended(actions, cx).unwrap().expect("the plugin has a fix");
-    assert_eq!(answer.provider, stage4::CHECKS);
-    assert_eq!(answer.value[0].title, "Remove console.log");
+    let actions = ended(actions, cx).unwrap();
+    let [fix] = &actions[..] else {
+        panic!("{actions:?}");
+    };
+    assert_eq!(fix.provider, stage4::CHECKS);
+    assert_eq!(fix.value.title, "Remove console.log");
     let edits = host
         .calls
-        .resolve_code_action(&answer.provider, &document, &answer.value[0].data)
+        .resolve_code_action(&fix.provider, &document, &fix.value.data)
         .unwrap();
     let edits = ended(edits, cx).unwrap();
     let removed = Range::new(Position::new(1, 0), Position::new(2, 0));

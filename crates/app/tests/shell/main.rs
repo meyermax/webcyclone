@@ -3,6 +3,7 @@
 
 mod actions;
 mod contexts;
+mod form;
 mod harness;
 mod main_thread;
 mod messages;
@@ -10,6 +11,7 @@ mod responsiveness;
 mod sample;
 mod status_bar;
 mod stripes;
+mod table;
 mod tabs;
 mod themes;
 mod tool_windows;

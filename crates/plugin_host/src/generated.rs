@@ -1485,6 +1485,7 @@ impl From<wit::tool_windows::CellKind> for api::tool_windows::CellKind {
             wit::tool_windows::CellKind::Text => Self::Text,
             wit::tool_windows::CellKind::Number => Self::Number,
             wit::tool_windows::CellKind::Check => Self::Check,
+            wit::tool_windows::CellKind::Icon => Self::Icon,
         }
     }
 }
@@ -1495,6 +1496,7 @@ impl From<api::tool_windows::CellKind> for wit::tool_windows::CellKind {
             api::tool_windows::CellKind::Text => Self::Text,
             api::tool_windows::CellKind::Number => Self::Number,
             api::tool_windows::CellKind::Check => Self::Check,
+            api::tool_windows::CellKind::Icon => Self::Icon,
         }
     }
 }
@@ -1611,12 +1613,31 @@ impl From<api::tool_windows::ToolWindow> for wit::tool_windows::ToolWindow {
     }
 }
 
+impl From<wit::tool_windows::CellIcon> for api::tool_windows::CellIcon {
+    fn from(value: wit::tool_windows::CellIcon) -> Self {
+        Self {
+            icon: value.icon.into(),
+            label: value.label.into(),
+        }
+    }
+}
+
+impl From<api::tool_windows::CellIcon> for wit::tool_windows::CellIcon {
+    fn from(value: api::tool_windows::CellIcon) -> Self {
+        Self {
+            icon: value.icon.into(),
+            label: value.label.into(),
+        }
+    }
+}
+
 impl From<wit::tool_windows::TableCell> for api::tool_windows::TableCell {
     fn from(value: wit::tool_windows::TableCell) -> Self {
         match value {
             wit::tool_windows::TableCell::Label(value) => Self::Label(value.into()),
             wit::tool_windows::TableCell::Number(value) => Self::Number(value),
             wit::tool_windows::TableCell::Check(value) => Self::Check(value),
+            wit::tool_windows::TableCell::Icon(value) => Self::Icon(value.into()),
         }
     }
 }
@@ -1627,6 +1648,7 @@ impl From<api::tool_windows::TableCell> for wit::tool_windows::TableCell {
             api::tool_windows::TableCell::Label(value) => Self::Label(value.into()),
             api::tool_windows::TableCell::Number(value) => Self::Number(value),
             api::tool_windows::TableCell::Check(value) => Self::Check(value),
+            api::tool_windows::TableCell::Icon(value) => Self::Icon(value.into()),
         }
     }
 }

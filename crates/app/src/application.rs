@@ -13,10 +13,10 @@ use gpui_kit::{AnyWindowHandle, App, AppContext as _, Entity, QuitMode, Result, 
 use rust_i18n::t;
 use webcyclone_core::{
     Calls, CoreServices, Curl, ErrorCode, Fetch, KeymapStore, LeavingMarks, LocalProject,
-    NetworkDownloads, NoCaller, NotConnected, OwnServices, Paths, ProjectPaths, ProjectTrust,
-    ProjectWatcher, Registry, Runtime, SecretService, SettingsFiles, SettingsSeverity,
-    SettingsStore, StorageService, SystemProcesses, SystemService, TerminalService, TrustLevel,
-    TrustedProjects, VcsWatcher, WATCH_INTERVAL, WatchingVcs,
+    NetworkDownloads, NoCaller, OwnServices, Paths, ProjectPaths, ProjectTrust, ProjectWatcher,
+    Registry, Runtime, SecretService, SettingsFiles, SettingsSeverity, SettingsStore,
+    StorageService, SystemProcesses, SystemService, TerminalService, TrustLevel, TrustedProjects,
+    VcsWatcher, WATCH_INTERVAL, WatchingVcs,
     api::{Host, downloads::Downloads, errors::ApiError, terminals::Terminals},
     current_platform,
     documents::DocumentService,
@@ -441,6 +441,8 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
     );
     // GIT-1, GIT-6: the marks of the changes and the annotations (docs/decisions/0054).
     webcyclone_editor::connect_vcs(&mut editor, services.vcs.clone());
+    // PL-8: what plugins mark in the text (docs/decisions/0075).
+    webcyclone_editor::connect_decorations(&mut editor, services.decorations.clone());
     // NAV-3, NAV-5: Find Usages and Problems of the editor (docs/decisions/0033).
     let diagnostics = services.diagnostics.clone();
     webcyclone_editor::connect_language(
@@ -506,14 +508,14 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
         pick_lists: Arc::new(pick_lists.clone()),
         dialogs: Arc::new(pick_lists),
         terminals: Arc::new(terminals),
-        // The services of stage 4 (docs/decisions/0070, 0073). The store, the secrets and the mark belong to one
-        // plugin: `registry.host_of` puts in the ones made for it, this host is of no plugin. The decorations
-        // come with step 8.
+        // The services of stage 4 (docs/decisions/0070, 0073, 0075). The store, the secrets and the mark belong to
+        // one plugin: `registry.host_of` puts in the ones made for it, this host is of no plugin. The decorations
+        // are the store of the core (step 8).
         storage: Arc::new(NoCaller),
         clipboard: Arc::new(clipboard),
         secrets: Arc::new(NoCaller),
         leaving: Arc::new(NoCaller),
-        decorations: Arc::new(NotConnected),
+        decorations: Arc::new(services.decorations.clone()),
     };
     // Search Everywhere and Find in Files ask the sources and show the texts (docs/decisions/0028).
     let search = SearchServices {

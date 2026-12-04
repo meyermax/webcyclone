@@ -1,6 +1,7 @@
-//! The strip of the margin before the line numbers and the one layer over it (docs/decisions/0050, 0054):
-//! the column of annotations (GIT-6), the marks of inheritance (NAV-8, `crate::language`) and the bar of the
-//! changes against the base (GIT-1), without a change of the fork.
+//! The strip of the margin before the line numbers and the one layer over it (docs/decisions/0050, 0054,
+//! 0075): the column of annotations (GIT-6), the icons of the decorations of plugins (PL-8,
+//! `crate::decorations`), the marks of inheritance (NAV-8, `crate::language`) and the bar of the changes
+//! against the base (GIT-1), without a change of the fork.
 //!
 //! The editor of gpui-kit keeps a strip before its numbers while it has a collection of gutter decorations;
 //! an empty one keeps it as wide as the columns that are on, so the text does not move when their data come.
@@ -32,6 +33,7 @@ use webcyclone_core::line_changes::{Group, Kind};
 
 use crate::{
     changes::{self, Changes, PANEL_LINES},
+    decorations::{self as plugin_decorations, ICON_SLOT, PluginDecorations},
     language::{Marks, marks_width, prepaint_marks},
 };
 
@@ -40,6 +42,8 @@ use crate::{
 pub enum Column {
     /// Who last changed each line and when (GIT-6).
     Annotations,
+    /// The icons of the decorations of plugins (PL-8).
+    Decorations,
     /// The marks of inheritance (NAV-8).
     Marks,
     /// The bar of the changes against the base (GIT-1).
@@ -49,8 +53,14 @@ pub enum Column {
 /// The columns from the left to the numbers: the one place that decides their order. The reference has the
 /// bar of the changes between the numbers and the text; the editor of gpui-kit has no place there that we
 /// could draw in without a change of the fork, so it is the last column before the numbers (question 6 of
-/// docs/decisions/0050).
-pub const ORDER: [Column; 3] = [Column::Annotations, Column::Marks, Column::Changes];
+/// docs/decisions/0050). The icons of plugins are left of the marks of the core, which stay next to the
+/// numbers where the user knows them (docs/decisions/0075).
+pub const ORDER: [Column; 4] = [
+    Column::Annotations,
+    Column::Decorations,
+    Column::Marks,
+    Column::Changes,
+];
 
 /// The bar of the changes, and its column: a gap before and after it.
 pub const BAR: Pixels = px(3.);
@@ -83,6 +93,7 @@ pub(crate) fn lines_on_screen(editor: &EditorState) -> Option<(usize, usize)> {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Widths {
     pub annotations: Pixels,
+    pub decorations: Pixels,
     pub marks: Pixels,
     pub changes: Pixels,
 }
@@ -91,6 +102,7 @@ impl Widths {
     pub fn of(&self, column: Column) -> Pixels {
         match column {
             Column::Annotations => self.annotations,
+            Column::Decorations => self.decorations,
             Column::Marks => self.marks,
             Column::Changes => self.changes,
         }
@@ -113,13 +125,18 @@ impl Widths {
 }
 
 /// The widths of the columns that are on.
-pub(crate) fn widths(marks: &Marks, changes: &Changes) -> Widths {
+pub(crate) fn widths(marks: &Marks, changes: &Changes, decorations: &PluginDecorations) -> Widths {
     let annotations = changes
         .annotated()
         .and_then(|annotated| annotated.width())
         .map_or(px(0.), |width| width + ANNOTATION_GAP);
     Widths {
         annotations,
+        decorations: if decorations.is_on() {
+            ICON_SLOT
+        } else {
+            px(0.)
+        },
         marks: if marks.is_on() { marks_width() } else { px(0.) },
         changes: if changes.is_on() {
             CHANGES_WIDTH
@@ -193,11 +210,13 @@ pub struct DrawnAnnotation {
 pub(crate) fn element(
     marks: &Entity<Marks>,
     changes: &Entity<Changes>,
+    decorations: &Entity<PluginDecorations>,
     drawn: &Rc<RefCell<Drawn>>,
 ) -> GutterElement {
     GutterElement {
         marks: marks.clone(),
         changes: changes.clone(),
+        decorations: decorations.clone(),
         drawn: drawn.clone(),
         built: Vec::new(),
     }
@@ -206,6 +225,7 @@ pub(crate) fn element(
 pub(crate) struct GutterElement {
     marks: Entity<Marks>,
     changes: Entity<Changes>,
+    decorations: Entity<PluginDecorations>,
     drawn: Rc<RefCell<Drawn>>,
     built: Vec<AnyElement>,
 }
@@ -265,7 +285,11 @@ impl Element for GutterElement {
     ) {
         self.built.clear();
         let mut drawn = Drawn::default();
-        let widths = widths(self.marks.read(cx), self.changes.read(cx));
+        let widths = widths(
+            self.marks.read(cx),
+            self.changes.read(cx),
+            self.decorations.read(cx),
+        );
         let frame = {
             let editor = self.changes.read(cx).editor().read(cx);
             let (Some((first, last)), Some(line_height)) =
@@ -285,6 +309,7 @@ impl Element for GutterElement {
         self.annotations(&frame, &widths, &mut items, &mut drawn, window, cx);
         self.bars(&frame, &widths, &mut items, &mut drawn, cx);
         let marks_left = frame.left + widths.left(Column::Marks);
+        let icons_left = frame.left + widths.left(Column::Decorations);
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
             for (place, mut element) in items {
                 element.prepaint_as_root(place.origin, place.size.into(), window, cx);
@@ -292,6 +317,12 @@ impl Element for GutterElement {
             }
             self.built
                 .extend(prepaint_marks(&self.marks, marks_left, window, cx));
+            self.built.extend(plugin_decorations::prepaint(
+                &self.decorations,
+                icons_left,
+                window,
+                cx,
+            ));
         });
         *self.drawn.borrow_mut() = drawn;
     }

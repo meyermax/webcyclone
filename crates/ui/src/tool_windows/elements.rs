@@ -12,7 +12,7 @@ use webcyclone_core::api::{
     positions,
     text::{Position as TextPosition, Span},
     texts::Label,
-    tool_windows::{ListItem, ToolWindowEvent, TreeNode},
+    tool_windows::{CheckChange, ListItem, ToolWindowEvent, TreeNode},
 };
 
 use super::load::Load;
@@ -41,6 +41,8 @@ pub(super) struct Element {
     pub(super) path: Option<SharedString>,
     /// Something goes on, such as a script that runs: the core shows it instead of the icon.
     pub(super) busy: bool,
+    /// A check box before the label, checked or not (`tree-node.check`).
+    pub(super) check: Option<bool>,
 }
 
 /// What a plugin answered for one level. Preparing and freeing a big one takes a while, so it is done
@@ -89,6 +91,7 @@ impl Level {
                 starts_expanded: node.expanded,
                 path: node.path.map(SharedString::from),
                 busy: node.busy,
+                check: node.check,
             }
         });
         elements.collect()
@@ -105,6 +108,7 @@ impl Level {
                 matches,
                 detail: item.detail.map(single_line),
                 icon: item.icon,
+                check: item.check,
                 ..Element::default()
             }
         });
@@ -152,7 +156,7 @@ pub(super) fn shown_part(label: &str, matches: &[Span]) -> (SharedString, Vec<Ra
 }
 
 /// A row has one line, a name of a file may have several.
-fn single_line(label: String) -> SharedString {
+pub(super) fn single_line(label: String) -> SharedString {
     let is_break = |byte: &u8| matches!(byte, b'\n' | b'\r');
     if label.as_bytes().iter().any(is_break) {
         return label.replace(['\n', '\r'], " ").into();
@@ -577,6 +581,25 @@ impl Elements {
     fn element(&self, position: Position) -> Option<&Element> {
         let level = self.levels.get(&position.level)?.load.ready()?;
         level.elements.get(position.index)
+    }
+
+    /// The user checked or cleared the check box of an element: it shows at once, and the plugin is told.
+    pub(super) fn toggle_check(&mut self, row: usize) -> Option<ToolWindowEvent> {
+        let position = self.position(row)?;
+        let level = self.levels.get_mut(&position.level)?.load.ready_mut()?;
+        let element = level.elements.get_mut(position.index)?;
+        let checked = !element.check?;
+        element.check = Some(checked);
+        Some(ToolWindowEvent::Checked(CheckChange {
+            element: element.id.to_string(),
+            cell: None,
+            checked,
+        }))
+    }
+
+    /// Space: the check box of the selected element.
+    pub(super) fn toggle_selected_check(&mut self) -> Option<ToolWindowEvent> {
+        self.toggle_check(self.selected_row?)
     }
 
     fn position(&self, row: usize) -> Option<Position> {

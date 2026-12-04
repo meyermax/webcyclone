@@ -28,6 +28,19 @@ no_view = "This build has no view for the window"
 structure = "Structure"
 busy = "In progress"
 
+[tool_windows.table]
+ascending = "Sorted in ascending order"
+descending = "Sorted in descending order"
+
+[tool_windows.form]
+choose = "Choose…"
+required = "Required"
+required_mark = "Required"
+not_a_number = "Not a number"
+not_whole = "Not a whole number"
+below = "At least %{min}"
+above = "At most %{max}"
+
 [native_views]
 failed = "The view could not be made: its plugin failed"
 

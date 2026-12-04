@@ -31,7 +31,7 @@ pub use main_thread::{
 };
 pub use runner::CommandRunner;
 
-pub(crate) use main_thread::is_main_thread_command;
+pub(crate) use main_thread::{execute, is_main_thread_command};
 
 #[cfg(test)]
 pub(crate) use context::predicate as condition_predicate;

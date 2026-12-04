@@ -21,8 +21,10 @@ use gpui_kit::{
 };
 use webcyclone_core::{
     api::{
-        documents::{Document as DocumentRecord, DocumentChange, DocumentEvent, Indentation},
-        text::{Position, TextEdit},
+        documents::{
+            ActiveEditor, Document as DocumentRecord, DocumentChange, DocumentEvent, Indentation,
+        },
+        text::{Position, Range, TextEdit},
     },
     documents::{
         FileId, Now, OpenDocument, ReadFile, Stamp, Unreadable, disk,
@@ -173,6 +175,8 @@ pub struct Document {
     told: usize,
     /// The user pressed undo: the next change takes something back.
     undo_pressed: bool,
+    /// The plugins hear where the user is once the effects of this moment are over (PL-6).
+    selection_to_tell: bool,
     is_saving: bool,
     save_again: bool,
     /// Who waits for the next save.
@@ -250,6 +254,7 @@ impl Document {
             conflict: None,
             told: 0,
             undo_pressed: false,
+            selection_to_tell: false,
             is_saving: false,
             save_again: false,
             waiting: Vec::new(),
@@ -338,6 +343,11 @@ impl Document {
         &self.text
     }
 
+    /// Whether the text has carriage returns: positions of the contract count them as line breaks.
+    pub(crate) fn has_carriage_returns(&self) -> bool {
+        self.carriage_returns > 0
+    }
+
     /// The position of the contract of a byte of the text (`text.wit`): for the requests of the editor.
     pub(crate) fn position(&self, offset: usize) -> Position {
         rope::position(&self.text, offset, self.carriage_returns > 0)
@@ -382,10 +392,12 @@ impl Document {
         self.undo_pressed = true;
     }
 
-    /// The user is here now: plugins learn it from `documents.active`.
-    pub(crate) fn activate(&self, cx: &mut Context<Self>) {
+    /// The user is here now: plugins learn it from `documents.active`, and the ones that listen to the
+    /// selection hear it (PL-6).
+    pub(crate) fn activate(&mut self, cx: &mut Context<Self>) {
         self.services.set_active(cx.weak_entity());
         self.publish_selection(cx);
+        self.tell_selection_later(cx);
     }
 
     /// Puts the snapshot where plugins read it.
@@ -417,6 +429,44 @@ impl Document {
 
     fn on_editor(&mut self, _: Entity<EditorState>, cx: &mut Context<Self>) {
         self.publish_selection(cx);
+        self.tell_selection_later(cx);
+    }
+
+    /// The listeners with `selections` hear where the user is (PL-6) after the edits of this moment are
+    /// told: the effects of an update come in order, and the edits of a key come with the same update as its
+    /// move. Once for all the notifications of the moment; nothing when the caret did not move (`Services`).
+    fn tell_selection_later(&mut self, cx: &mut Context<Self>) {
+        if self.selection_to_tell || !self.services.is_active(cx.entity_id()) {
+            return;
+        }
+        self.selection_to_tell = true;
+        let this = cx.weak_entity();
+        cx.defer(move |cx| {
+            let _ = this.update(cx, |this, cx| this.tell_selection(cx));
+        });
+    }
+
+    fn tell_selection(&mut self, cx: &mut Context<Self>) {
+        self.selection_to_tell = false;
+        if !self.services.is_active(cx.entity_id()) {
+            return;
+        }
+        let editor = self.editor.read(cx);
+        // A text the document has not taken yet: its edits come, and with them this again.
+        if editor.text().len() != self.text.len() {
+            return;
+        }
+        let Some((selection, reversed)) = editor.selected_ranges().into_iter().next() else {
+            return;
+        };
+        let (start, end) = (self.position(selection.start), self.position(selection.end));
+        let active = ActiveEditor {
+            path: self.name.clone(),
+            version: self.version,
+            selection: Range::new(start, end),
+            caret: if reversed { start } else { end },
+        };
+        self.services.tell_selection(self.language, active);
     }
 
     fn on_input(

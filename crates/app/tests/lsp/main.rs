@@ -6,6 +6,9 @@
 mod acceptance;
 mod acceptance_2a;
 mod benchmark;
+/// The plugin of the pictures of step 8 of stage 4, as a third-party one (docs/decisions/0075).
+#[path = "../../examples/plugin_decorations/console.rs"]
+mod console;
 mod editor;
 mod failures;
 mod fields;
@@ -17,6 +20,7 @@ mod marks;
 mod navigation;
 mod on_disk;
 mod places;
+mod plugins;
 mod protocol;
 mod real;
 mod scenario;

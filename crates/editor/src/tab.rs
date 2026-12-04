@@ -38,6 +38,7 @@ use webcyclone_ui::{
 
 use crate::{
     changes::{Changes, StatusesChanged},
+    decorations::PluginDecorations,
     document::Document,
     find_panel::{Closed, FindPanel, FindState},
     folding,
@@ -136,6 +137,8 @@ pub struct EditorTab {
     marks: Entity<crate::language::Marks>,
     /// The changes against the base of version control and the annotations (GIT-1, GIT-6).
     changes: Entity<Changes>,
+    /// What plugins mark in the text and their icons on the margin (PL-8).
+    decorations: Entity<PluginDecorations>,
     /// The strip before the line numbers that the layer of the margin draws over.
     strip: Strip,
     /// What the layer drew in the last frame.
@@ -161,6 +164,13 @@ impl EditorTab {
             this.fit_strip(cx);
             cx.notify();
         });
+        // Made before the assistant of the document: its collection of text decorations is the first one,
+        // so the look a plugin gives the text is over the one of a tag of a diagnostic (docs/decisions/0075).
+        let decorations = cx.new(|cx| PluginDecorations::new(&document, cx));
+        let decorated = cx.observe(&decorations, |this, _, cx| {
+            this.fit_strip(cx);
+            cx.notify();
+        });
         // The color of the title follows the status of the file.
         let statuses = cx.subscribe(&changes, |_, _, _: &StatusesChanged, cx| cx.notify());
         let editor = document.read(cx).editor().clone();
@@ -171,7 +181,7 @@ impl EditorTab {
         });
         // The strip is there for the first frame: the text does not move when the marks come.
         let mut strip = Strip::default();
-        let widths = gutter::widths(marks.read(cx), changes.read(cx));
+        let widths = gutter::widths(marks.read(cx), changes.read(cx), decorations.read(cx));
         strip.fit(&editor, widths.total(), cx);
         Self {
             document,
@@ -188,10 +198,11 @@ impl EditorTab {
             occurrences_to: None,
             marks,
             changes,
+            decorations,
             strip,
             drawn: Rc::default(),
             copied: None,
-            subscriptions: vec![subscription, marked, changed, statuses],
+            subscriptions: vec![subscription, marked, changed, decorated, statuses],
         }
     }
 
@@ -217,9 +228,18 @@ impl EditorTab {
         self.strip.width()
     }
 
+    /// What plugins mark in the text of the tab and their icons (PL-8).
+    pub fn plugin_decorations(&self) -> &Entity<PluginDecorations> {
+        &self.decorations
+    }
+
     /// The strip is as wide as the columns of the layer that are on.
     fn fit_strip(&mut self, cx: &mut Context<Self>) {
-        let widths = gutter::widths(self.marks.read(cx), self.changes.read(cx));
+        let widths = gutter::widths(
+            self.marks.read(cx),
+            self.changes.read(cx),
+            self.decorations.read(cx),
+        );
         self.strip.fit(&self.editor, widths.total(), cx);
     }
 
@@ -1104,7 +1124,12 @@ impl Render for EditorTab {
                     .size_full(),
             )
             // Over the strip the editor keeps before its numbers, after the editor: its frame is laid out.
-            .child(gutter::element(&self.marks, &self.changes, &self.drawn))
+            .child(gutter::element(
+                &self.marks,
+                &self.changes,
+                &self.decorations,
+                &self.drawn,
+            ))
             .children(gutter::panel(&self.changes, cx))
             .children(menu)
             .child(assist);

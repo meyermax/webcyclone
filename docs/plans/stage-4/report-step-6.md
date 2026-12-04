@@ -18,7 +18,7 @@
 
 **Встроенные плагины:** `git` — раскладка диффа в своём хранилище (`diff.layout`), подтверждения ядра вместо списков из одного пункта (stash, Stop, Abort); `terminal` — отметка, пока на переднем плане вкладки программа.
 
-**Приложение:** `run` — перенос данных в фоне до чтения набора проектов; `projects::Process.data` (`DataStores` процесса на `GpuiRuntime` фона), запись всех хранилищ при выходе; `open_now` — `OwnServices`, `registry.set_own_services`, буфер обмена через главный поток, `NoCaller` вместо пяти строк `NotConnected` (у `decorations` осталась — шаг 8); `Startup.secrets`; `builtin.rs` — встроенные плагины получают хост из `registry.host_of` по имени; новые поля `Application.own`.
+**Приложение:** `run` — перенос данных в фоне до чтения набора проектов; `projects::Process.data` (`DataStores` процесса на `GpuiRuntime` фона), запись всех хранилищ при выходе; `open_now` — `OwnServices`, `registry.set_own_services`, буфер обмена через главный поток, `NoCaller` вместо четырёх строк `NotConnected` (`decorations` после слияния с `main` — хранилище ядра шага 8, `0075`); `Startup.secrets`; `builtin.rs` — встроенные плагины получают хост из `registry.host_of` по имени; новые поля `Application.own`.
 
 **Общие файлы (построчно):** `Cargo.toml` корня — две строки `keyring-core`, `apple-native-keyring-store` в `[workspace.dependencies]` с комментарием; `Cargo.lock` — два пакета; `crates/app/src/application.rs` — подключение служб; `docs/backlog.md` — три строки в конце; `THIRD_PARTY_LICENSES.md` пересобран скриптом. Новый пример `crates/app/examples/plugin_dialogs` (снимки диалогов в обеих темах, окно без фокуса). `crates/app/Cargo.toml`, `scripts/ci.sh`, `deny.toml`, `crates/app/tests/policy/architecture.rs`, `third_party` не менялись.
 
@@ -34,7 +34,7 @@
 | 5. Подтверждение и диалоги сторонних (вопрос 13 `0069`) | `PickRequest::Confirm`, диалог `ui::pick_lists::confirm`, «Asked by the plugin …» в подтверждении, списке и запросе стороннего; `git` — подтверждения ядра (stash, Stop, Abort) | `pick_lists::tests::pl9_a_confirmation_goes_to_the_window_with_its_texts_and_arguments`; приложение — `plugin_services::pl9_a_confirmation_runs_its_command_only_from_its_button` (ни одна из клавиш `enter`, `space`, `a b c`, `escape`, `tab enter`, `tab space`, `shift-tab enter`, `cmd-enter`, `tab tab enter` не запускает команду; `tab tab space` и щелчок — запускают с аргументами; у встроенного имени нет; новое закрывает прежнее), `pl9_a_list_and_a_prompt_of_a_third_party_plugin_name_it`; `builtin git::stash::git7_stash_apply_pop_and_drop`, `git7_continue_and_abort_a_merge`, `review::*`, `review_c::*` (строки `confirm …`); снимки `step-6-confirm-*`, `step-6-prompt-*` |
 | 6. «Есть что терять» (вопрос 51 `0050`, AR-4) | `LeavingMarks`; один вопрос с документами и отметками; `terminal` отмечает программу на переднем плане | `leaving::tests::ar4_each_plugin_has_one_mark_of_its_own`; приложение — `plugin_services::ar4_closing_a_project_asks_about_what_a_plugin_would_lose` (Return, Escape, Cancel оставляют проект, кнопка закрывает, без отметок не спрашивает), `ar4_quitting_asks_once_about_the_documents_and_the_marks`, `ar4_a_program_in_the_terminal_is_asked_about_before_the_project_closes` (сыгранная оболочка: `vim` на переднем плане → отметка «Terminal: vim running in a tab» → вопрос; снова оболочка → без вопроса); снимки `step-6-leaving-*`, `step-6-quit-*` |
 | 7. Процессы сторонних (PL-12, SEC-1) | Чистое окружение `processes.start` и `terminals.run` стороннего | `processes::tests::pl12_a_process_of_a_third_party_plugin_gets_a_clean_environment` (настоящий `/usr/bin/env`), `terminals::tests::pl12_a_run_of_a_third_party_plugin_gets_a_clean_environment`; приложение — `plugin_services::pl12_a_run_of_a_third_party_plugin_in_the_terminal_gets_a_clean_environment` (через `registry.host_of` и сыгранные оболочки) |
-| 8. `NotConnected` в `application.rs`, тексты в ресурсах (QA-4), снимки | Четыре строки заменены (`storage`, `secrets`, `leaving` — `NoCaller` общего хоста; `clipboard` — служба), `decorations` — шаг 8; строки — `ui`, `editor`, `git`, `terminal` `locales/en.toml` | `services::tests::ag6_a_service_that_is_not_connected_says_so` (`NotConnected` остался для тестов и сборок без служб); снимки — 8 файлов `docs/plans/stage-4/evidence/step-6-*-{light,dark}.png` (`cargo run -p webcyclone-app --example plugin_dialogs -- <тема> …`, окно без фокуса, кадр рендера; фокус до и после — `nodeterm`) |
+| 8. `NotConnected` в `application.rs`, тексты в ресурсах (QA-4), снимки | Четыре строки заменены (`storage`, `secrets`, `leaving` — `NoCaller` общего хоста; `clipboard` — служба), `decorations` — хранилище ядра шага 8 (пришло слиянием); строки — `ui`, `editor`, `git`, `terminal` `locales/en.toml` | `services::tests::ag6_a_service_that_is_not_connected_says_so` (`NotConnected` остался для тестов и сборок без служб); снимки — 8 файлов `docs/plans/stage-4/evidence/step-6-*-{light,dark}.png` (`cargo run -p webcyclone-app --example plugin_dialogs -- <тема> …`, окно без фокуса, кадр рендера; фокус до и после — `nodeterm`) |
 | 9. Запись решения | `docs/decisions/0073-plugin-services.md` | Чтение |
 
 ## 3. Тесты и возврат ошибки
@@ -122,3 +122,19 @@
 | `sh scripts/ci.sh` № 2 | 24 | Тесты `2187 passed`; упал «clippy of the app without the built-in plugin terminal (AR-1)»: тест ссылался на крейт терминала — константа под `cfg` |
 | `sh scripts/ci.sh` № 3 | 42–56 | `2187 tests run: 2187 passed, 10 skipped`, `ci.sh: all steps passed` |
 | `git merge main --no-commit` (влита станция «Генератор и движок», `0071`); конфликт только в `THIRD_PARTY_LICENSES.md` — пересобран `scripts/update-licenses.sh`; `sh scripts/ci.sh` № 4 | 40–60 | `2216 tests run: 2216 passed (1 slow), 10 skipped`, `ci.sh: all steps passed` |
+| Второе слияние `main` (влиты «Таблица и форма», `0074`, и «Плагины в редакторе», `0075`), `sh scripts/ci.sh` № 5 | 40 | Упал `application diff::ar4_show_diff_does_not_wait_for_git` («Some("HEAD WORKING src/main.ts split Modified -/1")»: разница готова раньше, чем ждёт тест); тест записан в backlog как нестабильный под нагрузкой (2026-12-01); отдельно — 5 из 5 прошли |
+| `sh scripts/ci.sh` № 6 | 23–33 | `2275 tests run: 2275 passed, 10 skipped`, `ci.sh: all steps passed` |
+
+## 9. Второе слияние `main`
+
+По просьбе оркестратора: `git merge main --no-commit`. Конфликты и как разрешены — сохранено и своё, и пришедшее:
+
+| Файл | Своё | Пришло | Итог |
+| --- | --- | --- | --- |
+| `crates/app/src/application.rs` | `terminals` — служба, привязываемая к плагину; `storage`, `secrets`, `leaving` — `NoCaller`, `clipboard` — служба | `decorations` — хранилище ядра (`services.decorations`, шаг 8) | Мои строки и `decorations: Arc::new(services.decorations.clone())`; импорт `NotConnected` из `application.rs` убран (больше не нужен) |
+| `crates/core/src/lib.rs` | `pub use clipboard::{…}` | `ACTIONS_PATIENCE` в `pub use call::{…}` | Оба |
+| `crates/plugin_api/GUIDE.md`, таблица «Кто что реализует» 0.4 | Строка шага 6 «Готово» с реализациями | Строки шагов 7 и 8 «Готово» | Все три «Готово» |
+| `crates/plugin_api/GUIDE.md`, помощники тестов | Строка 0.3 с журналом `confirm …`; строка 0.4 с настоящими службами шага 6 | `decorations` в `TestHost` — настоящее хранилище ядра | Мои строки с `decorations` из пришедшего |
+
+Остальное слилось само (`crates/editor/src/lib.rs`, `tabs.rs`, `crates/ui`, тесты приложения, `docs/backlog.md`). После слияния: `cargo clippy --workspace --all-targets -- -D warnings` чист, `ci.sh` — строки 5 и 6 таблицы выше.
+
