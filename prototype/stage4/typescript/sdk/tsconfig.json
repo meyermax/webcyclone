@@ -1,0 +1,23 @@
+{
+  // What the IDE writes into the folder of a plugin next to `webcyclone.d.ts`: the language server
+  // checks the plugin with it, nothing is installed (question 6 of the probe).
+  "compilerOptions": {
+    // What QuickJS (quickjs-ng 0.18.0) runs: ES2025 and the parts of ES2026 it has; no DOM, no Node.js.
+    "target": "es2024",
+    "lib": ["es2025", "esnext.disposable", "esnext.array", "esnext.error", "esnext.collection"],
+    "types": [],
+    // Imports as the host resolves them: `./x`, `./x.ts`, `./dir` (its `index.ts`), `webcyclone:plugin`.
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    // Only types that can be erased, and type imports written as such: what the host takes.
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "forceConsistentCasingInFileNames": true
+  },
+  "include": ["**/*.ts"]
+}

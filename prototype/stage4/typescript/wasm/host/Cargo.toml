@@ -1,0 +1,28 @@
+[package]
+name = "webcyclone-stage4-typescript-wasm-host"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Throwaway probe of stage 4, step 1, variant T3: runs the oxc module of ../guest under wasmtime and times it"
+
+# Reference code with its own Cargo.lock, not a member of the workspace in the root.
+[workspace]
+
+[lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[dependencies]
+# The version of the plan (docs/plans/stage-4.md).
+wasmtime = "=51.0.0"
+wasmtime-wasi = "=51.0.0"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+debug = false

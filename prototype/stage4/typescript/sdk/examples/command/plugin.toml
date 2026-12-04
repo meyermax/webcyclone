@@ -1,0 +1,9 @@
+# A sketch: the format of plugin.toml is the work of the probe "surface"; here only what the code needs.
+id = "acme.date"
+version = "0.1.0"
+api-version = "0.3.0"
+entry = "src/main.ts"
+
+[[commands]]
+id = "acme.date.insert"
+title-key = "commands.insert"
