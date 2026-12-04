@@ -20,7 +20,7 @@
 
 **Приложение:** `run` — перенос данных в фоне до чтения набора проектов; `projects::Process.data` (`DataStores` процесса на `GpuiRuntime` фона), запись всех хранилищ при выходе; `open_now` — `OwnServices`, `registry.set_own_services`, буфер обмена через главный поток, `NoCaller` вместо пяти строк `NotConnected` (у `decorations` осталась — шаг 8); `Startup.secrets`; `builtin.rs` — встроенные плагины получают хост из `registry.host_of` по имени; новые поля `Application.own`.
 
-**Общие файлы (построчно):** `Cargo.toml` корня — две строки `keyring-core`, `apple-native-keyring-store` в `[workspace.dependencies]` с комментарием; `Cargo.lock` — два пакета; `crates/app/src/application.rs` — подключение служб; `docs/backlog.md` — три строки в конце. `crates/app/Cargo.toml`, `scripts/ci.sh`, `deny.toml`, `crates/app/tests/policy/architecture.rs`, `third_party` не менялись.
+**Общие файлы (построчно):** `Cargo.toml` корня — две строки `keyring-core`, `apple-native-keyring-store` в `[workspace.dependencies]` с комментарием; `Cargo.lock` — два пакета; `crates/app/src/application.rs` — подключение служб; `docs/backlog.md` — три строки в конце; `THIRD_PARTY_LICENSES.md` пересобран скриптом. Новый пример `crates/app/examples/plugin_dialogs` (снимки диалогов в обеих темах, окно без фокуса). `crates/app/Cargo.toml`, `scripts/ci.sh`, `deny.toml`, `crates/app/tests/policy/architecture.rs`, `third_party` не менялись.
 
 ## 2. Пункт задания → чем проверено
 
