@@ -25,13 +25,13 @@ use gpui_kit::{
     component::WindowExt as _,
 };
 use rust_i18n::t;
-use webcyclone_core::{Paths, ProjectPaths};
+use webcyclone_core::{DataStores, Paths, ProjectPaths, Runtime, api::errors::ApiError};
 use webcyclone_editor::{Leaving, Quit, ask_before_leaving};
 use webcyclone_plugin_host::{
     Settings,
     lifecycle::{ProcessPlugins, ProcessSettings},
 };
-use webcyclone_ui::{alive::Alive, commands, double_tap};
+use webcyclone_ui::{GpuiRuntime, alive::Alive, commands, double_tap};
 
 use crate::{
     application::{Application, PluginStartup, Startup, open_now},
@@ -59,6 +59,8 @@ pub(crate) struct Process {
     pub user: Option<Paths>,
     /// The host of the third-party plugins, one for the process: made by the first project (docs/decisions/0076).
     pub plugins: Rc<RefCell<Option<ProcessPlugins>>>,
+    /// The data of the plugins (PL-13): one global store of a plugin for every project of the process.
+    pub data: DataStores,
 }
 
 /// The open projects, in the order they were opened.
@@ -169,6 +171,7 @@ pub(crate) fn start_process(
     double_tap::install(cx);
     commands::install(cx);
     recent::start(user.as_ref(), cx);
+    let data = data_of_plugins(user.as_ref(), cx);
     cx.set_global(Projects {
         process: Process {
             quit,
@@ -177,6 +180,7 @@ pub(crate) fn start_process(
             opening,
             user,
             plugins: Rc::default(),
+            data,
         },
         open: Vec::new(),
         quitting: false,
@@ -207,6 +211,8 @@ pub(crate) fn start_process(
             app.settings.stop_watching();
             app.keymap.stop_watching();
         }
+        // What the plugins set is on the disk before the process ends (PL-13).
+        let data = process(cx).data.write_all();
         async move {
             for ended in ending {
                 ended.await;
@@ -214,9 +220,31 @@ pub(crate) fn start_process(
             if let Some(written) = remembered {
                 let _ = written.recv().await;
             }
+            data.await;
         }
     })
     .detach();
+}
+
+/// The stores of the data of the plugins of the process (PL-13): the disk is read and written by tasks of the
+/// executor of the process, which outlives every project. A write that fails while nobody waits for it is told
+/// in the project in front.
+fn data_of_plugins(user: Option<&Paths>, cx: &mut App) -> DataStores {
+    let (told, telling) = async_channel::unbounded::<ApiError>();
+    let tell = Arc::new(move |error| {
+        let _ = told.try_send(error);
+    });
+    cx.spawn(async move |cx| {
+        while let Ok(error) = telling.recv().await {
+            cx.update(|cx| match active_project(cx) {
+                Some(app) => app.messages.command_failed(error),
+                None => session::tell_later(vec![error], cx),
+            });
+        }
+    })
+    .detach();
+    let runtime: Arc<dyn Runtime> = Arc::new(GpuiRuntime::new(cx.background_executor().clone()));
+    DataStores::new(user.map(Paths::plugin_data), tell, runtime)
 }
 
 /// The commands of the process (UI-8): they work in every window, the one without a project too, and do
@@ -788,7 +816,8 @@ pub fn close_project(window: &mut Window, cx: &mut App) {
         window.window_handle(),
         close,
     );
-    ask_before_leaving(&[app.tabs], Leaving::CloseProject, close, window, cx);
+    let marks = vec![app.own.leaving.clone()];
+    ask_before_leaving(&[app.tabs], marks, Leaving::CloseProject, close, window, cx);
     show_question(window, cx);
 }
 
@@ -825,6 +854,11 @@ fn quit_all(window: &mut Window, cx: &mut App) {
         .into_iter()
         .map(|app| app.tabs)
         .collect();
+    // What the plugins of every project would lose is asked about with the documents (docs/decisions/0073).
+    let marks: Vec<_> = projects_in_open_order(cx)
+        .into_iter()
+        .map(|app| app.own.leaving.clone())
+        .collect();
     let quit: Quit = Rc::new(move |cx: &mut App| {
         cx.global_mut::<Projects>().quitting = true;
         // The next run opens what is open now (REL-3); GPUI waits for the file when it quits.
@@ -853,12 +887,12 @@ fn quit_all(window: &mut Window, cx: &mut App) {
         cx.defer(move |cx| {
             let _ = asking.update(cx, |_, window, cx| {
                 window.activate_window();
-                ask_before_leaving(&tabs, Leaving::Quit, quit, window, cx);
+                ask_before_leaving(&tabs, marks, Leaving::Quit, quit, window, cx);
             });
         });
         return;
     }
-    ask_before_leaving(&tabs, Leaving::Quit, quit, window, cx);
+    ask_before_leaving(&tabs, marks, Leaving::Quit, quit, window, cx);
     show_question(window, cx);
 }
 

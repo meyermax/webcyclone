@@ -226,3 +226,13 @@ go_back = "Go Back"
 discard_unwritten = "Quit and Lose the Changes"
 close_discard_unwritten = "Close and Lose the Changes"
 try_again = "Try Again"
+# What the plugins would lose (`leaving.mark`, docs/decisions/0073): with no document to save, and under the
+# documents.
+marks_title = "Quit while something is running?"
+close_marks_title = "Close the project while something is running?"
+marks_question = "This is stopped when you go on:"
+marks_also = "This is stopped too:"
+# A plugin and what it would lose.
+mark = "%{plugin}: %{doing}"
+quit = "Quit"
+close = "Close Project"

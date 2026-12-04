@@ -20,7 +20,7 @@ use std::{
 };
 
 use webcyclone_core::{
-    Runtime,
+    Registry, Runtime,
     api::{
         self as api, BoxFuture, Handlers,
         command_handler::CommandHandler,
@@ -60,6 +60,9 @@ use crate::{PluginHost, RunningPlugin, lock, manifest::ReadManifest};
 pub(crate) struct Context {
     pub(crate) host: PluginHost,
     pub(crate) drafts: Arc<Drafts>,
+    /// Gives each plugin its own services, the ones that act for one plugin (docs/decisions/0073).
+    pub(crate) registry: Registry,
+    /// The services of the project; a plugin gets them with its own ones from the registry.
     pub(crate) services: api::Host,
     pub(crate) runtime: Arc<dyn Runtime>,
     pub(crate) statuses: Statuses,
@@ -345,10 +348,12 @@ impl Lazy {
         let Some(draft) = draft else {
             return Ok(None);
         };
-        let running = self
+        // Its store, secrets and marks are its own (docs/decisions/0073).
+        let services = self
             .context
-            .host
-            .plugin(&self.id, draft.code, self.context.services.clone());
+            .registry
+            .host_of(&self.context.services, &self.id);
+        let running = self.context.host.plugin(&self.id, draft.code, services);
         if let Err(error) = running.activate().await {
             return Err(Failed {
                 fingerprint: Some(draft.fingerprint),

@@ -45,6 +45,8 @@ pub struct TextPromptView {
     plugin: PluginId,
     prompt: TextPrompt,
     title: SharedString,
+    /// The name of a third-party plugin that asks.
+    asked_by: Option<SharedString>,
     error: Option<SharedString>,
     arguments: Vec<Argument>,
     input: Entity<InputState>,
@@ -87,12 +89,14 @@ impl TextPromptView {
             }
         });
         let follower = Self::follow_registry(&services, window, cx);
+        let asked_by = super::confirm::asked_by(&services, &plugin);
         Self {
             main_window,
             services,
             plugin,
             prompt,
             title: title.into(),
+            asked_by,
             error: error.map(Into::into),
             arguments,
             input,
@@ -185,6 +189,11 @@ impl TextPromptView {
         &self.title
     }
 
+    /// "Asked by the plugin …" when a third-party plugin asks.
+    pub fn asked_by(&self) -> Option<&str> {
+        self.asked_by.as_deref()
+    }
+
     /// What the field has now.
     pub fn text(&self, cx: &App) -> String {
         self.input.read(cx).value().to_string()
@@ -244,6 +253,15 @@ impl Render for TextPromptView {
             .gap_2()
             .p_3()
             .child(div().text_sm().child(self.title.clone()))
+            .children(self.asked_by.clone().map(|line| {
+                div()
+                    .id(super::ASKED_BY_ID)
+                    .test_support()
+                    .aria_label(line.clone())
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(line)
+            }))
             .child(
                 div()
                     .id(TEXT_PROMPT_INPUT_ID)

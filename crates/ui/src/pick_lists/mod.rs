@@ -10,17 +10,25 @@
 //! - A prompt ([`TextPromptView`]) shows its field with the text the plugin gave, selected, and under it why
 //!   the answer before was not taken; Enter runs the command of the prompt with what was typed, Escape
 //!   nothing. A prompt that asks again after an error has what the user typed: the plugin gives it back.
+//! - A confirmation ([`confirm`]) asks whether to do something that cannot be undone: the button of the plugin
+//!   runs its command, Cancel — the default, under Return — nothing (`dialogs.confirm`, docs/decisions/0073).
+//! - What a third-party plugin shows names the plugin (docs/decisions/0069, question 13): it does not pass for
+//!   the application.
 //! - One thing over the window at a time: whatever was shown before closes. A list or a prompt whose
 //!   contribution is removed closes. Each window of a project has its own services (UI-8).
 
+mod confirm;
 mod list;
 mod prompt;
 
-use std::sync::Arc;
+use std::{cell::Cell, rc::Rc, sync::Arc};
 
 use gpui_kit::{App, AppContext as _, Entity, Window};
 use webcyclone_core::{Calls, PickRequest, PickRequests, Registry, api::commands::Commands};
 
+pub use confirm::{
+    ASKED_BY_ID, CONFIRM_CANCEL_ID, CONFIRM_DO_ID, CONFIRM_TEXT_ID, CONFIRM_TITLE_ID,
+};
 pub(crate) use list::{ANCHORED_WIDTH, CENTER_WIDTH};
 pub use list::{PICK_LIST_ID, PICK_LIST_NOTE_ID, PICK_LIST_TITLE_ID, PickListView};
 pub(crate) use prompt::WIDTH as PROMPT_WIDTH;
@@ -47,6 +55,8 @@ pub fn connect(
     cx: &App,
 ) {
     let main_window = main_window.downgrade();
+    // Whether a confirmation of this window is shown.
+    let confirming = Rc::new(Cell::new(false));
     window
         .spawn(cx, async move |cx| {
             while let Some(pending) = requests.next().await {
@@ -58,7 +68,7 @@ pub fn connect(
                     let Some(main_window) = main_window.upgrade() else {
                         return false;
                     };
-                    show(&main_window, last, &services, window, cx);
+                    show(&main_window, last, &services, &confirming, window, cx);
                     true
                 });
                 if !matches!(shown, Ok(true)) {
@@ -73,6 +83,7 @@ fn show(
     main_window: &Entity<MainWindow>,
     request: PickRequest,
     services: &PickServices,
+    confirming: &Rc<Cell<bool>>,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -111,6 +122,21 @@ fn show(
                 main_window.show_text_prompt(view.clone(), window, cx);
             });
             view.update(cx, |view, cx| view.select_all(window, cx));
+        }
+        PickRequest::Confirm {
+            plugin,
+            confirmation,
+            texts,
+            arguments,
+        } => {
+            main_window.update(cx, |main_window, cx| main_window.close_palette(window, cx));
+            let asked = confirm::Asked {
+                plugin,
+                confirmation,
+                texts,
+                arguments,
+            };
+            confirm::show(asked, services.clone(), confirming.clone(), window, cx);
         }
     }
 }

@@ -19,6 +19,8 @@ async-channel.workspace = true
 flate2.workspace = true
 futures-lite.workspace = true
 gix-imara-diff.workspace = true
+# The secrets of the plugins (docs/decisions/0073): the API and, in the tests, its store in memory.
+keyring-core.workspace = true
 notify.workspace = true
 semver.workspace = true
 sha2.workspace = true
@@ -32,9 +34,11 @@ webcyclone-plugin-api.workspace = true
 rustix = { workspace = true, features = ["termios"] }
 pty-process.workspace = true
 
-# The current directory and the name of the program in the foreground of a pseudoterminal.
+# The current directory and the name of the program in the foreground of a pseudoterminal; the keychain of the
+# secrets of the plugins (docs/decisions/0073).
 [target.'cfg(target_os = "macos")'.dependencies]
 sysinfo.workspace = true
+apple-native-keyring-store.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -1,30 +1,30 @@
 //! The questions before what cannot be taken back (review A, findings 13 and 14; docs/decisions/0062): stopping
 //! an operation that changes the files, and Abort of a merge, a rebase, a cherry-pick or a revert that waits.
-//! The contract has no dialog to confirm with, so a second list asks, as the drop of a stash does
-//! (docs/decisions/0059): its one item does it and says what stays; Escape keeps things as they are.
+//! Since contract 0.4 they are confirmations of the core (`dialogs.confirm`, docs/decisions/0073), as the drop
+//! of a stash is: the dialog says what stays, its button does it, Cancel — under Return and Escape — keeps
+//! things as they are.
 //!
-//! The command of the item names what it was asked about — the number of the operation, the operation that
+//! The command of the button names what it was asked about — the number of the operation, the operation that
 //! waits — so an answer that comes after that one ended does nothing to the next. Such a command has a
 //! parameter that is required: it is not an action of Find Action.
 
 use webcyclone_plugin_api::{
     commands::{Argument, Command, Parameter},
     diagnostics::Severity,
+    dialogs::Confirmation,
     errors::ApiError,
     manifest::Contribution,
     notifications::Notification,
-    pick_lists::{PickAnchor, PickItem, PickList},
-    search::CommandTarget,
-    texts::{Label, Message},
+    texts::MessageArgument,
     values::{Value, ValueKind},
 };
 
 use crate::{Git, conflicts::Step, operations::Operation, repository::Operation as InProgress};
 
-/// The list that asks before an operation that changes the files is stopped, and its command.
+/// The question before an operation that changes the files is stopped, and its command.
 pub const CONFIRM_STOP: &str = "git.confirm-stop";
 pub const STOP_CONFIRMED: &str = "git.stop-confirmed";
-/// The list that asks before Abort, and its command.
+/// The question before Abort, and its command.
 pub const CONFIRM_ABORT: &str = "git.confirm-abort";
 pub const ABORT_CONFIRMED: &str = "git.abort-confirmed";
 
@@ -48,16 +48,20 @@ pub(crate) fn contributions() -> Vec<Contribution> {
     vec![
         command(STOP_CONFIRMED, "commands.stop-confirmed"),
         command(ABORT_CONFIRMED, "commands.abort-confirmed"),
-        PickList {
+        Confirmation {
             id: CONFIRM_STOP.into(),
             title_key: "confirm.stop-title".into(),
-            placeholder_key: None,
+            text_key: "confirm.stop".into(),
+            confirm_key: "confirm.stop-button".into(),
+            command: STOP_CONFIRMED.into(),
         }
         .into(),
-        PickList {
+        Confirmation {
             id: CONFIRM_ABORT.into(),
             title_key: "confirm.abort-title".into(),
-            placeholder_key: None,
+            text_key: "confirm.abort".into(),
+            confirm_key: "confirm.abort-button".into(),
+            command: ABORT_CONFIRMED.into(),
         }
         .into(),
         Notification {
@@ -94,22 +98,24 @@ fn operation_of(arguments: &[Argument]) -> String {
 }
 
 impl Git {
-    /// The question before an operation that changes the files is stopped: the list over the window.
+    /// The question before an operation that changes the files is stopped.
     pub(crate) fn ask_to_stop(&self, number: u64) -> Result<(), ApiError> {
-        self.host.pick_lists.show(
-            CONFIRM_STOP.into(),
-            Some(number.to_string()),
-            PickAnchor::Center,
-        )
+        let arguments = vec![Argument::new(OPERATION, number.to_string())];
+        self.host
+            .dialogs
+            .confirm(CONFIRM_STOP.into(), Vec::new(), arguments)
     }
 
     /// The question before Abort of the operation that waits.
     pub(crate) fn ask_to_abort(&self, waits: InProgress) -> Result<(), ApiError> {
-        self.host.pick_lists.show(
-            CONFIRM_ABORT.into(),
-            Some(name(waits).into()),
-            PickAnchor::Center,
-        )
+        let texts = vec![MessageArgument {
+            name: OPERATION.into(),
+            value: name(waits).into(),
+        }];
+        let arguments = vec![Argument::new(OPERATION, name(waits))];
+        self.host
+            .dialogs
+            .confirm(CONFIRM_ABORT.into(), texts, arguments)
     }
 
     /// Runs a command of the questions; `None` when it is not one.
@@ -146,38 +152,5 @@ impl Git {
             }
             _ => return None,
         })
-    }
-
-    /// The items of a question; `None` when the list is not one.
-    pub(crate) fn confirm_items(
-        &self,
-        list: &str,
-        context: Option<String>,
-    ) -> Option<Result<Vec<PickItem>, ApiError>> {
-        let (label, command) = match list {
-            CONFIRM_STOP => (Message::new("confirm.stop"), STOP_CONFIRMED),
-            CONFIRM_ABORT => {
-                let waits = context.clone().unwrap_or_default();
-                (
-                    Message::new("confirm.abort").with("operation", waits),
-                    ABORT_CONFIRMED,
-                )
-            }
-            _ => return None,
-        };
-        let Some(context) = context else {
-            return Some(Ok(Vec::new()));
-        };
-        Some(Ok(vec![PickItem {
-            label: Label::Message(label),
-            detail: None,
-            icon: None,
-            group_key: None,
-            pinned: false,
-            command: CommandTarget {
-                command: command.into(),
-                arguments: vec![Argument::new(OPERATION, context)],
-            },
-        }]))
     }
 }

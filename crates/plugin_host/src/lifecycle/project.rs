@@ -110,6 +110,7 @@ impl ProjectPlugins {
         let context = Arc::new(Context {
             host: process.host().clone(),
             drafts: process.0.drafts.clone(),
+            registry: registry.clone(),
             services,
             runtime: runtime.clone(),
             statuses: Statuses::default(),

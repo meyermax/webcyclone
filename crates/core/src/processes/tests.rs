@@ -686,3 +686,65 @@ fn rel1_git5_a_process_to_finish_has_the_time_to_clean_up_after_sigterm() {
         );
     }
 }
+
+/// The names of the variables a process got, by `/usr/bin/env`, which prints its environment as it is.
+fn environment_of(
+    f: &Fixture,
+    process: &str,
+    changes: Vec<EnvironmentVariable>,
+) -> Vec<(String, String)> {
+    let mut command = command("/usr/bin/env", &[]);
+    command.environment = changes;
+    let number = wait(f.processes.start(process.into(), command)).unwrap();
+    let (standard, error, code) = f.read_all(number);
+    assert_eq!(String::from_utf8_lossy(&error), "");
+    assert_eq!(code, Some(0));
+    let text = String::from_utf8(standard).unwrap();
+    let lines = text.lines().filter_map(|line| line.split_once('='));
+    lines
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .collect()
+}
+
+/// PL-12, SEC-1: a process of a third-party plugin gets of the environment of the application only the
+/// variables a program needs, then the changes of its command; a built-in plugin gets all of it, as before.
+#[test]
+fn pl12_a_process_of_a_third_party_plugin_gets_a_clean_environment() {
+    let f = Fixture::new("clean-environment");
+    let tool = plugin("acme.tool", vec![process("acme.tool.lint").into()]);
+    f.registry.register(tool, TrustLevel::ThirdParty).unwrap();
+    // A variable of the application that is not for third-party programs, such as a token.
+    let (secret, _) = std::env::vars()
+        .find(|(name, _)| !KEPT_VARIABLES.contains(&name.as_str()))
+        .expect("the test process has a variable besides the kept ones");
+    let built_in = environment_of(&f, SERVER, Vec::new());
+    assert!(
+        built_in.iter().any(|(name, _)| *name == secret),
+        "a built-in plugin gets {secret}"
+    );
+
+    let changes = vec![
+        EnvironmentVariable::set("ACME_MODE", "strict"),
+        EnvironmentVariable::remove("SHELL"),
+    ];
+    let third_party = environment_of(&f, "acme.tool.lint", changes);
+    for (name, _) in &third_party {
+        assert!(
+            KEPT_VARIABLES.contains(&name.as_str()) || name == "ACME_MODE",
+            "a third-party program got {name}: {third_party:?}"
+        );
+    }
+    assert!(
+        third_party.contains(&("ACME_MODE".into(), "strict".into())),
+        "its own change"
+    );
+    assert!(
+        !third_party.iter().any(|(name, _)| name == "SHELL"),
+        "its own removal"
+    );
+    let path = std::env::var("PATH").unwrap();
+    assert!(
+        third_party.contains(&("PATH".into(), path)),
+        "what a program needs to run"
+    );
+}

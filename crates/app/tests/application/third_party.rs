@@ -234,3 +234,28 @@ fn ar4_quitting_does_not_wait_for_the_code_of_a_plugin(cx: &mut TestAppContext) 
     let calls = running.app.plugins.statuses()[0].account.calls;
     assert_eq!(calls, 0, "the command of the plugin still runs");
 }
+
+/// PL-13, docs/decisions/0073: a third-party plugin gets the services that act for it — its own store of data —
+/// as a built-in one does, not the services of the project, which know no plugin.
+#[gpui_kit::test]
+fn pl13_a_third_party_plugin_keeps_its_own_data(cx: &mut TestAppContext) {
+    let profile = Profile::new();
+    let keeping = "import { notifications, storage, type Plugin } from \"webcyclone:plugin\";\n\
+                   export default { commandHandler: { run(): void {\n  \
+                   storage.set(\"global\", \"count\", \"7\");\n  \
+                   const count = storage.get(\"global\", \"count\") ?? \"none\";\n  \
+                   notifications.show(\"acme.keeps.said\", [{ name: \"what\", value: count }]);\n\
+                   } } } satisfies Plugin;\n";
+    write_plugin(&profile.plugins(), "acme.keeps", keeping);
+    let mut startup = profile.startup();
+    startup.plugins.cache = Some(cache());
+    let running = profile.start_with(startup, cx);
+    running.cx.borrow().executor().allow_parking();
+    settle_until(&running, |running| {
+        state(running, "acme.keeps") == Some(PluginState::Registered)
+    });
+    first_frame(&running);
+    running.execute("acme.keeps.go", Vec::<Argument>::new());
+    settle_until(&running, |running| !notifications(running).is_empty());
+    assert_eq!(notifications(&running), ["Said: 7"]);
+}

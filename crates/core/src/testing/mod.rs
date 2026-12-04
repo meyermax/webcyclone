@@ -26,3 +26,10 @@ pub use plugins::{
 };
 pub use processes::{MemoryProcess, MemoryProcesses};
 pub use runtimes::{Gate, ManualRuntime, Pool, ThreadRuntime, eventually, wait};
+
+/// Secrets in memory, as the tests keep them: the keychain of the user is never reached (decision 0068). The
+/// calls run in the task of the caller, so no thread of the system wakes the executor of a test.
+pub fn secrets_in_memory() -> crate::SecretService {
+    let store = keyring_core::mock::Store::new().expect("a store in memory");
+    crate::SecretService::in_the_caller(store)
+}

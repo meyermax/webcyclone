@@ -455,7 +455,14 @@ fn run2_two_enters_on_a_script_run_it_once(cx: &mut TestAppContext) {
     running.press("enter enter");
     let runs = played().running().len();
     assert_eq!(runs, 1, "{runs} programs run for one script");
-    assert_eq!(running.terminal_tabs(), ["dev*"]);
+    // One tab runs the script. The terminal gives the number of a run before its program starts: when the
+    // executor ends the start of the first Enter before it takes the second one, the second Enter runs the
+    // script again as on a running script, and the first tab has ended (its name without `*`). Which of the
+    // two happens is the order of the tasks, not the product (seeds 1, 3 and 8 of `main` on 2026-12-05).
+    let tabs = running.terminal_tabs();
+    let running_tabs: Vec<_> = tabs.iter().filter(|tab| tab.ends_with('*')).collect();
+    assert_eq!(running_tabs, ["dev*"], "{tabs:?}");
+    assert_eq!(tabs.last().map(String::as_str), Some("dev*"), "{tabs:?}");
     running.click_button(STOP);
     assert!(
         played().running().is_empty(),

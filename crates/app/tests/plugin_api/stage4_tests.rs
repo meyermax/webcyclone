@@ -1,5 +1,5 @@
 //! The samples of the contract 0.4.0 against the core: third-party plugins that register, what is there now,
-//! and the services whose step has not come yet (docs/decisions/0070, "Что оставлено шагам 3–12").
+//! and the services of step 6 (docs/decisions/0070, "Что оставлено шагам 3–12"; 0073).
 
 use std::{
     collections::BTreeMap,
@@ -143,29 +143,74 @@ fn pl2_pl14_the_samples_of_0_4_are_third_party_plugins(cx: &mut TestAppContext) 
     assert_eq!(error.code, "manifest.built-in-fields", "{error}");
 }
 
-/// PL-13, PL-14, PL-9: the store, the clipboard, the confirmation and the mark are in the contract; their
-/// core comes with step 6 of stage 4, until then they say so.
+/// PL-13, PL-14, PL-9, question 51 of 0050: the sample of 0.4 with the services of the core (step 6,
+/// docs/decisions/0073): its own store, the clipboard through the main thread, the confirmation of the core,
+/// its own secrets and its mark before leaving.
 #[gpui_kit::test]
-fn pl13_pl14_the_services_of_stage_4_say_that_their_step_has_not_come(cx: &mut TestAppContext) {
-    let host = host(cx);
-    for (command, args, service) in [
-        (
-            stage4::APPLY,
-            vec![Argument::new("pattern", "FIXME")],
-            "storage",
-        ),
-        (
-            stage4::COPY,
-            vec![Argument::new("element", "1")],
-            "clipboard",
-        ),
-        (stage4::FORGET, Vec::new(), "dialogs"),
-        (stage4::SYNC, Vec::new(), "leaving"),
-    ] {
-        let error = run(&host, command, args, cx).unwrap_err();
-        assert_eq!(error.code, "host.not-connected", "{command}: {error}");
-        assert_eq!(error.place, format!("service {service}"), "{command}");
-    }
+fn pl13_pl14_pl9_the_sample_uses_the_services_of_the_core(cx: &mut TestAppContext) {
+    use webcyclone_core::{
+        DataStores, LeavingMarks, StorageService, api::secrets::Secrets as _,
+        testing::secrets_in_memory,
+    };
+    const TODO_ID: &str = "acme.todo";
+
+    let runtime: Arc<dyn webcyclone_core::Runtime> = Arc::new(GpuiRuntime(cx.executor()));
+    let test = TestHost::new(runtime.clone());
+    let stores = DataStores::new(None, Arc::new(|_| {}), runtime.clone());
+    let storage = StorageService::new(stores, test.paths.clone()).of(TODO_ID);
+    let (clipboard, requests) = webcyclone_core::clipboard();
+    cx.update(|cx| webcyclone_ui::serve_clipboard(requests, cx));
+    let secrets = secrets_in_memory();
+    let leaving = LeavingMarks::new(test.registry.clone());
+    let host = Host {
+        storage: Arc::new(storage),
+        clipboard: Arc::new(clipboard),
+        secrets: Arc::new(secrets.of(TODO_ID, runtime.clone())),
+        leaving: Arc::new(leaving.of(TODO_ID)),
+        ..test.host()
+    };
+    let todo = stage4::todo(host.clone(), items());
+    test.registry
+        .register(todo, TrustLevel::ThirdParty)
+        .unwrap();
+    cx.run_until_parked();
+
+    run(
+        &test,
+        stage4::APPLY,
+        vec![Argument::new("pattern", "FIXME")],
+        cx,
+    )
+    .unwrap();
+    let kept = host.storage.get(Store::Project, "pattern".into()).unwrap();
+    assert_eq!(kept.as_deref(), Some("FIXME"), "its store of the project");
+    assert_eq!(
+        host.storage.get(Store::Global, "pattern".into()).unwrap(),
+        None
+    );
+
+    run(&test, stage4::COPY, vec![Argument::new("element", "1")], cx).unwrap();
+    let copied = cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()));
+    assert_eq!(copied.as_deref(), Some("src/a.ts:12 TODO: split"));
+
+    test.take_log();
+    run(&test, stage4::FORGET, Vec::new(), cx).unwrap();
+    assert_eq!(
+        test.take_log(),
+        ["confirm acme.todo.forget-question count=0 -> acme.todo.forget-done"]
+    );
+
+    let with_token = secrets.of(TODO_ID, runtime);
+    ended(
+        async move { with_token.set("token".into(), "s3cr3t".into()).await },
+        cx,
+    )
+    .unwrap();
+    run(&test, stage4::SYNC, Vec::new(), cx).unwrap();
+    assert!(
+        leaving.is_empty(),
+        "the mark is taken away when the sync is over"
+    );
 }
 
 /// PL-9: a table gives its rows in pages in the order the user chose, a form its fields with their values;
