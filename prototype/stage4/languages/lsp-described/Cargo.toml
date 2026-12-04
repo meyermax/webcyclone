@@ -1,0 +1,33 @@
+[package]
+name = "webcyclone-stage4-lsp-described"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Throwaway probe of stage 4, step 1: the built-in LSP client run by a description of a server (PL-11, SEC-2, SEC-3)"
+
+# Reference code with its own Cargo.lock, not a member of the workspace in the root.
+[workspace]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+# A copy of crates/builtin/lsp (src/, locales/, build.rs) with the changes the description needs:
+# `diff -ru crates/builtin/lsp/src prototype/stage4/languages/lsp-described/src` is the estimate of the work.
+serde_json = "1"
+webcyclone-plugin-api = { version = "0.1.0", path = "../../../../crates/plugin_api" }
+
+[dev-dependencies]
+# The services of the core that the tests of the product use with a real server: processes, documents in memory.
+webcyclone-core = { version = "0.1.0", path = "../../../../crates/core", features = ["testing"] }
+tempfile = "3"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+debug = false
