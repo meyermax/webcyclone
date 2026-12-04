@@ -107,6 +107,7 @@ webcyclone-core.workspace = true
 webcyclone-editor.workspace = true
 webcyclone-plugin-api.workspace = true
 webcyclone-plugin-host.workspace = true
+webcyclone-plugin-typescript.workspace = true
 webcyclone-ui.workspace = true
 webcyclone-view-api.workspace = true
 

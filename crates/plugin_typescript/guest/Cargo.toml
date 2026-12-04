@@ -1,0 +1,49 @@
+[package]
+name = "webcyclone-plugin-typescript-guest"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+rust-version = "1.100"
+description = "The converter of TypeScript of third-party plugins, built into the WASM module of crates/plugin_typescript (docs/decisions/0072)"
+
+# Not a member of the workspace in the root: it is built for wasm32-wasip1 only by
+# scripts/build-plugin-typescript.sh, and the module it makes is a file of the repository
+# (crates/plugin_typescript/module). Its own Cargo.lock is one of the inputs of that module.
+[workspace]
+
+[lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+
+[lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+
+# The parser of oxc, nothing of its semantics, transformer or printer: types are erased with blanks
+# (docs/decisions/0069). Exact pins: what the probe of step 1 checked.
+[dependencies]
+oxc_allocator = "=0.161.0"
+oxc_ast = "=0.161.0"
+oxc_ast_visit = "=0.161.0"
+oxc_diagnostics = "=0.161.0"
+oxc_parser = "=0.161.0"
+oxc_span = "=0.161.0"
+
+# The tests of the eraser on the machine. The one that shows why the converter runs in WASM is ignored:
+# it ends its process (docs/plans/stage-4/report-step-2-typescript.md).
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+# The module that is shipped: small, so that wasmtime compiles it quickly, and the same bytes from the same
+# inputs. A panic aborts: the host sees a trap and makes an error of it.
+[profile.release]
+debug = false
+strip = true
+lto = true
+codegen-units = 1
+panic = "abort"

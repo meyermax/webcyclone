@@ -10,6 +10,7 @@ members = [
     "crates/plugin_api",
     "crates/plugin_api/bindgen",
     "crates/plugin_host",
+    "crates/plugin_typescript",
     "crates/ui",
     "crates/view_api",
 ]
@@ -39,6 +40,7 @@ webcyclone-core = { version = "0.1.0", path = "crates/core" }
 webcyclone-editor = { version = "0.1.0", path = "crates/editor" }
 webcyclone-plugin-api = { version = "0.1.0", path = "crates/plugin_api" }
 webcyclone-plugin-host = { version = "0.1.0", path = "crates/plugin_host" }
+webcyclone-plugin-typescript = { version = "0.1.0", path = "crates/plugin_typescript" }
 webcyclone-ui = { version = "0.1.0", path = "crates/ui" }
 webcyclone-view-api = { version = "0.1.0", path = "crates/view_api" }
 
@@ -105,6 +107,19 @@ serde_json = "1"
 tempfile = "3"
 # Reads the WIT files of the plugin API (docs/decisions/0007). wasmtime of stage 4 uses the same parser.
 wit-parser = { version = "0.263.0", default-features = false, features = ["std"] }
+
+# WASM of stage 4 (docs/decisions/0069): the host of plugins and the converter of TypeScript. The features the
+# probe of the engine chose (docs/plans/stage-4/report-step-1-engine.md, question 11).
+wasmtime = { version = "=51.0.0", default-features = false, features = [
+    "std",
+    "runtime",
+    "cranelift",
+    "parallel-compilation",
+    "component-model",
+    "component-model-async",
+    "async",
+    "cache",
+] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"
