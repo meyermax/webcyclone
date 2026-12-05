@@ -4,7 +4,8 @@
 //! ([`OwnServices::host_of`], reached through [`Registry::host_of`](crate::Registry::host_of)). A built-in
 //! plugin gets it with its id when the application creates it; a third-party one from the host of plugins,
 //! which puts its id in the same way (step 5 of stage 4). The other services name what they act on in the
-//! call — a contribution, a number — and do not need it.
+//! call — a contribution, a number — and the registry puts the check of who calls in front of them
+//! (`callers`, docs/decisions/0078); a run of a search is checked here, where the searches are known.
 
 use std::sync::Arc;
 
@@ -20,6 +21,7 @@ use crate::{
     error::ErrorCode,
     leaving::LeavingMarks,
     runtime::Runtime,
+    search::SearchResults,
     secrets::SecretService,
     storage::StorageService,
     terminals::TerminalService,
@@ -32,6 +34,8 @@ pub struct OwnServices {
     pub secrets: SecretService,
     pub leaving: LeavingMarks,
     pub terminals: TerminalService,
+    /// The searches: a plugin adds results to the runs of its own sources (docs/decisions/0078).
+    pub search: SearchResults,
     /// Where the calls wait for their limits.
     pub runtime: Arc<dyn Runtime>,
 }
@@ -45,6 +49,7 @@ impl OwnServices {
             secrets: Arc::new(self.secrets.of(plugin, self.runtime.clone())),
             leaving: Arc::new(self.leaving.of(plugin)),
             terminals: Arc::new(self.terminals.of(plugin)),
+            search: Arc::new(self.search.of(plugin)),
             ..host.clone()
         }
     }
@@ -149,6 +154,7 @@ mod tests {
                 trust,
                 &*runtime,
             ),
+            search: test.services.search.clone(),
             runtime,
         });
         let host = test.host();

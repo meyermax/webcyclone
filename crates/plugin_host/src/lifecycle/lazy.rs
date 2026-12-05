@@ -15,7 +15,7 @@
 
 use std::{
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, Weak},
+    sync::{Arc, Mutex, OnceLock, Weak},
     time::Duration,
 };
 
@@ -54,7 +54,11 @@ use super::{
     draft::{Drafts, Failed},
     found,
 };
-use crate::{PluginHost, RunningPlugin, lock, manifest::ReadManifest};
+use crate::{
+    PluginHost, RunningPlugin, lock,
+    manifest::ReadManifest,
+    permissions::{Caller, ProjectFiles},
+};
 
 /// What the plugins of a project share.
 pub(crate) struct Context {
@@ -71,6 +75,9 @@ pub(crate) struct Context {
     pub(crate) tell: Arc<dyn Fn(Vec<ApiError>) + Send + Sync>,
     /// How long an event waits for the plugin it wakes.
     pub(crate) event_wait: Duration,
+    /// The files of the project by their real paths, for the checks of the calls (PL-14); `None` when the root
+    /// is not a path: the plugins may use no files.
+    pub(crate) files: Option<Arc<ProjectFiles>>,
 }
 
 /// A loaded version of the code of a plugin.
@@ -86,6 +93,8 @@ pub(crate) struct Lazy {
     id: String,
     origin: Origin,
     context: Arc<Context>,
+    /// Its services, one host for all its versions: what one version started, the next one may stop.
+    services: OnceLock<api::Host>,
     state: Mutex<State>,
     /// A signal to the worker: make a version if the plugin is woken.
     jobs: async_channel::Sender<()>,
@@ -122,6 +131,7 @@ impl Lazy {
             id: id.to_owned(),
             origin,
             context: context.clone(),
+            services: OnceLock::new(),
             state: Mutex::new(State {
                 folder,
                 read,
@@ -348,12 +358,20 @@ impl Lazy {
         let Some(draft) = draft else {
             return Ok(None);
         };
-        // Its store, secrets and marks are its own (docs/decisions/0073).
-        let services = self
+        // Its store, secrets and marks are its own (docs/decisions/0073), what it names is checked to be its own,
+        // and each call is checked against what a person allowed it (docs/decisions/0078).
+        let services = self.services.get_or_init(|| {
+            let registry = &self.context.registry;
+            registry.host_of(&self.context.services, &self.id)
+        });
+        let caller = match &self.context.files {
+            Some(files) => Caller::new(&self.id, self.context.registry.clone(), files.clone()),
+            None => Caller::nobody(&self.id),
+        };
+        let running = self
             .context
-            .registry
-            .host_of(&self.context.services, &self.id);
-        let running = self.context.host.plugin(&self.id, draft.code, services);
+            .host
+            .plugin(&self.id, draft.code, services.clone(), caller);
         if let Err(error) = running.activate().await {
             return Err(Failed {
                 fingerprint: Some(draft.fingerprint),

@@ -145,6 +145,8 @@ pub(crate) fn plugins(
                 limits: startup.limits,
                 ..Settings::default()
             },
+            // What a person answered about the permissions of the plugins, and what no plugin reaches.
+            data: paths.map(|paths| paths.data_dir().to_owned()),
         })
     });
     made.clone()

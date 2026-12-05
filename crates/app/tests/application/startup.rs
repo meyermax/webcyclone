@@ -152,6 +152,8 @@ fn ar1_the_application_starts_without_built_in_plugins(cx: &mut TestAppContext) 
         "Select Next Tab",
         "Select Previous Tab",
         "Switcher",
+        // The permissions of third-party plugins (PL-15, step 5 of stage 4).
+        "Review Plugin Permissions…",
     ];
     // The actions of the editor (docs/decisions/0029) are a part of the core too.
     let registry = &running.app.registry;

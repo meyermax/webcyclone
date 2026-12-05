@@ -99,7 +99,12 @@ impl Places {
 }
 
 /// Actions that may leave all as it was, and why.
-const MAY_CHANGE_NOTHING: [(&str, &str); 7] = [
+const MAY_CHANGE_NOTHING: [(&str, &str); 8] = [
+    (
+        "app.plugin-permissions",
+        "no third-party plugin asks for permissions in the places of the test: there is no question to show \
+     (crates/app/tests/application/permissions.rs shows it)",
+    ),
     (
         "app.next-project",
         "the place has one project, which is the next one itself (crates/app/tests/application/tabs.rs \
@@ -495,6 +500,7 @@ ways!(
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_56,
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_57,
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_58,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_59,
 );
 
 /// In every place where an action is available, it is found by its title and runs from the palette, by

@@ -180,6 +180,49 @@ impl Drop for SearchRun {
     }
 }
 
+/// The service as one plugin calls it: a run it adds results to is one of its own sources (PL-14,
+/// docs/decisions/0078).
+pub struct PluginSearch {
+    results: SearchResults,
+    plugin: String,
+}
+
+impl SearchResults {
+    /// The service as `plugin` calls it: `Registry::host_of` gives it to the plugin.
+    pub fn of(&self, plugin: &str) -> PluginSearch {
+        PluginSearch {
+            results: self.clone(),
+            plugin: plugin.to_owned(),
+        }
+    }
+}
+
+impl Search for PluginSearch {
+    fn add(&self, run: u32, results: Vec<SearchResult>) -> Result<bool, ApiError> {
+        let source = lock(&self.results.runs)
+            .running
+            .get(&run)
+            .map(|running| running.source.clone());
+        let registry = self.results.calls.registry();
+        let owner = source.and_then(|source| registry.find::<SearchSource>(&source));
+        if let Some(owner) = owner
+            && owner.plugin.as_str() != self.plugin
+        {
+            return Err(crate::callers::foreign(
+                &self.plugin,
+                "search.add",
+                &format!("run {run}"),
+                &format!(
+                    "the number was given to the search source {} of the plugin {}",
+                    owner.value.id, owner.plugin
+                ),
+                "the number of a run that a search source of its own got",
+            ));
+        }
+        self.results.add(run, results)
+    }
+}
+
 /// The service of the host.
 impl Search for SearchResults {
     fn add(&self, run: u32, mut results: Vec<SearchResult>) -> Result<bool, ApiError> {

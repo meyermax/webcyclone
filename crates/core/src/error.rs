@@ -133,6 +133,7 @@ pub enum ErrorCode {
     PermissionsForeignContribution,
     PermissionsForeignSetting,
     PermissionsUnknownFile,
+    PermissionsUnreadable,
     CallTooBig,
     StorageInvalidKey,
     StorageTooBig,
@@ -159,7 +160,7 @@ pub enum ErrorCode {
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 150] = [
+    pub const ALL: [Self; 151] = [
         Self::PluginInvalidId,
         Self::PluginInvalidVersion,
         Self::PluginIncompatibleApi,
@@ -287,6 +288,7 @@ impl ErrorCode {
         Self::PermissionsForeignContribution,
         Self::PermissionsForeignSetting,
         Self::PermissionsUnknownFile,
+        Self::PermissionsUnreadable,
         Self::CallTooBig,
         Self::StorageInvalidKey,
         Self::StorageTooBig,
@@ -443,6 +445,7 @@ impl ErrorCode {
             Self::PermissionsForeignContribution => "permissions.foreign-contribution",
             Self::PermissionsForeignSetting => "permissions.foreign-setting",
             Self::PermissionsUnknownFile => "permissions.unknown-file",
+            Self::PermissionsUnreadable => "permissions.unreadable",
             Self::CallTooBig => "call.too-big",
             Self::StorageInvalidKey => "storage.invalid-key",
             Self::StorageTooBig => "storage.too-big",

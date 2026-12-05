@@ -67,7 +67,7 @@ pub struct TestHost {
 }
 
 impl TestHost {
-    /// The project is in `/project` and empty.
+    /// The project is in `/project`, which is not on the disk, and empty.
     pub fn new(runtime: Arc<dyn Runtime>) -> Self {
         let registry = Registry::new();
         let calls = Calls::new(registry.clone(), runtime.clone());
@@ -76,8 +76,20 @@ impl TestHost {
 
     /// With limits of its own.
     pub fn with_calls(calls: Calls, runtime: Arc<dyn Runtime>) -> Self {
+        Self::with_calls_at(Path::new("/project"), calls, runtime)
+    }
+
+    /// The project in a directory of the disk, such as a temporary one with files and symbolic links: the checks
+    /// of the permissions of plugins look at the real paths (docs/decisions/0078).
+    pub fn at(root: &Path, runtime: Arc<dyn Runtime>) -> Self {
+        let registry = Registry::new();
+        let calls = Calls::new(registry.clone(), runtime.clone());
+        Self::with_calls_at(root, calls, runtime)
+    }
+
+    fn with_calls_at(root: &Path, calls: Calls, runtime: Arc<dyn Runtime>) -> Self {
         let registry = calls.registry().clone();
-        let paths = ProjectPaths::new(Path::new("/project")).expect("an absolute path");
+        let paths = ProjectPaths::new(root).expect("an absolute path");
         let paths = Arc::new(paths);
         let trust = ProjectTrust::new(calls.clone());
         let (pick_lists, pick_requests) = crate::pick_lists::pick_lists(registry.clone());

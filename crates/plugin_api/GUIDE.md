@@ -1685,6 +1685,14 @@ fn todo_manifest() -> Manifest {
 | `secrets` | Свои секреты плагина |
 | `commands` | Команды других плагинов и ядра, кроме `editor.open-file`, `ui.select-theme`, `app.trust-project` (`core::SHOWING_COMMANDS`): без него плагин сделал бы руками встроенного то, на что у него разрешения нет (`git.push`) |
 
+Как это устроено (шаг 5, `docs/decisions/0078`):
+
+- **Проверка каждого вызова.** Генератор пишет перед каждой службой вызов её метода `Checks` (`crates/plugin_host/src/generated.rs`); `plugin_host::permissions::Caller` решает по правилу функции из `PERMISSION_RULES`. Новая функция контракта без своей проверки не собирается. Файлы — по настоящему пути: символическая ссылка внутри проекта, ведущая наружу, — отказ, новый файл — по настоящему пути каталога, `..` — `permissions.unknown-file`; документ «из памяти» (`open-documents`, `active`, `text`) — по пути, найденному, когда он впервые был виден открытым. Каталог данных приложения (ответы, доверенные проекты, данные плагинов) плагину недоступен никогда. Список открытых документов, события документов, выделения и файлов проекта и вопросы языковому поставщику — только о файлах, которые плагин может читать; правки его быстрого исправления — только файлов, которые он может писать.
+- **Кто вызвал.** Хост плагина от `Registry::host_of` проверяет, что вклад, названный в вызове (окно, элемент, уведомление, поставщик, процесс, список, вопрос, источник), — свой, а номер процесса, запуска в терминале и поиска выдан этому плагину; иначе `permissions.foreign-contribution`. Так проверяются и встроенные плагины.
+- **Ответ человека.** В первый раз плагин, который что-то просит, не загружается, пока человек не ответит; окно показывает уведомление «Plugins ask for permissions» с кнопкой, вопрос сам не всплывает. Диалог называет плагин, версию, где он установлен, и строки того, что он просит; опасное (программа, которая исполняет любой код, файлы вне проекта, запись файлов, секреты) — цветом предупреждения, новое — «New». «Don't Allow» — первая кнопка и Return; «Allow» — только щелчок или Tab и Space. Расширение запроса: плагин работает с прежним, вызов с новым — `permissions.not-granted`, вопрос — уведомлением. Отказ помнится по отпечатку запроса: тот же запрос не спрашивается снова. Сужение — без вопроса. Команды `app.plugin-permissions` (аргумент `plugin`: спросить снова) и `app.revoke-plugin-permissions` (отозвать всё) — только человеку: плагину они отказаны всегда (`core::PERSON_ONLY_COMMANDS`, AG-5).
+- **Где хранится.** `<каталог данных>/plugin-permissions.toml` (`Paths::plugin_permissions`): ключ — идентификатор и место (`global` или `project:<настоящий корень>`), выданное строками (`files.read:project`, `network:*.example.com`, `processes:eslint`, `clipboard.read`, `secrets`, `commands:git.push`) и отпечаток отказанного запроса. Правка `plugin.toml` ничего не выдаёт.
+- **Языковой сервер по вкладу.** Программа и узел загрузки сверяются с выданным: `Registry::may_run(плагин, программа)` и `Registry::may_reach(плагин, адрес)`; встроенному можно, стороннему — что разрешил человек.
+
 | Функция | Нужно (`Need`) |
 | --- | --- |
 | `commands.execute` | commands: a command of another plugin |
@@ -2144,7 +2152,8 @@ fn todo_manifest() -> Manifest {
 | `plugin.exception` | Исключение обработчика; место — верхний кадр стека в коде плагина (шаг 3) |
 | `plugin.missing-handler` | Реестр — у встроенного; у стороннего — вызов обработчика, которого нет в его коде (шаг 3) |
 | `permissions.invalid-path`, `.invalid-host`, `.invalid-program`, `.invalid-command` | Реестр (готово): разрешение записано не в своей форме |
-| `permissions.not-granted`, `.foreign-contribution`, `.foreign-setting`, `.unknown-file` | Проверка вызова (шаг 5) |
+| `permissions.not-granted`, `.foreign-contribution`, `.foreign-setting`, `.unknown-file` | Проверка вызова (шаг 5, `docs/decisions/0078`): `place` называет плагин, функцию и то, что назвал вызов; `expected` — нужное разрешение; `fix` — строка `plugin.toml`, которая его просит, или «человек ещё не разрешил», если она уже есть |
+| `permissions.unreadable` | Файл ответов человека не читается или не тот, что пишет WebCyclone: ничего не выдано, файл не перезаписывается (шаг 5) |
 | `call.too-big` | Ответ стороннего плагина больше 16 МиБ (шаг 3) |
 | `storage.invalid-key`, `.too-big`, `clipboard.too-big`, `secrets.invalid-name`, `.too-big` | Службы (шаг 6) |
 | `storage.not-read`, `.unreadable`, `.unwritable`, `clipboard.unavailable`, `secrets.unsupported`, `.no-access`, `.failed`, `.timeout` | Службы (шаг 6, `0073`) |
@@ -2205,7 +2214,7 @@ fn todo_manifest() -> Manifest {
 | Правила разрешений (данные) | `core::PERMISSION_RULES` | Готово (шаг 2) | — |
 | Хост плагинов: движок, экземпляр на плагин, пределы, `call.too-big`, `plugin.exception` с местом, необязательные обработчики | `plugin_host` | Шаг 3 | Сторонних плагинов нет |
 | Поиск папок, читатель `plugin.toml`, активация, `status-item.initial`, `--safe-mode`, доверие проекту, горячая перезагрузка черновика | `plugin_host::lifecycle`, `plugin_host::manifest`, `core::StatusItems` | Готово (шаг 4, `docs/decisions/0076`) | — |
-| Проверка разрешений на каждом вызове, диалог, хранение выданного | Обёртка служб хоста | Шаг 5 | Не проверяются |
+| Проверка разрешений на каждом вызове, «кто вызвал», события только о читаемых файлах, вопрос человеку, хранение выданного | `plugin_host::permissions` (проверка в сгенерированной пересылке, `Checks`), `core::Registry::host_of` (свой вклад и номер), `plugin_host::lifecycle::Answers`, `app::permissions` (уведомление и диалог) | Готово (шаг 5, `docs/decisions/0078`) | — |
 | `storage`, `clipboard`, `secrets`, `leaving`, `dialogs.confirm`; процессы и задачи сторонних с чистым окружением | `core::StorageService` и `DataStores`, `ClipboardService` и `ui::serve_clipboard`, `SecretService`, `LeavingMarks` и вопрос `editor::ask_before_leaving`, `PickListService::confirm` и `ui::pick_lists`, `core::clean_environment`; хост плагина — `Registry::host_of` | Готово (шаг 6, `0073`) | — |
 | Таблица, форма, флажки (`table-rows`, `form`, `checked`); подпись-сообщение узла и строки | `core::Calls`, `ui::tool_windows` | Готово (шаг 7) | — |
 | `decorations.set`, событие `selection-changed` из редактора, слияние действий поставщиков | `core::DecorationsStore`, `Calls::code_actions`, `editor` | Готово (шаг 8, `docs/decisions/0075`) | — |

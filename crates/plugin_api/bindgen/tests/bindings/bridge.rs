@@ -6,7 +6,9 @@
 //!
 //! - a pair of `From` per record, variant and enum, field by field and case by case;
 //! - the services of the world (`Host` and `HostWithStore` of `bindgen!`) given by the services of the core that
-//!   the plugin got (`webcyclone_plugin_api::Host`);
+//!   the plugin got (`webcyclone_plugin_api::Host`), each call checked first by its method of [`Checks`]: the
+//!   permissions of a third-party plugin (PL-14, docs/decisions/0078). A new function of the contract has a new
+//!   method there, and the host does not build until `permissions.rs` decides it;
 //! - the handlers of `webcyclone_plugin_api::Handlers` that call the exports of the instance;
 //! - [`HANDLERS`]: every handler function, so that each has a limit.
 
@@ -23,8 +25,8 @@ const HEADER: &str = "\
 //! Generated from `crates/plugin_api/wit` (AR-2) by `crates/plugin_api/bindgen/tests/bindings/bridge.rs`. Do
 //! not edit: change the WIT files and run `sh scripts/update-plugin-api.sh`.
 //!
-//! The types of `bindgen!` and the types of `webcyclone-plugin-api`, the services of the core for the instance,
-//! the handlers that call it.
+//! The types of `bindgen!` and the types of `webcyclone-plugin-api`, the services of the core for the instance
+//! with the check of each call, the handlers that call it.
 
 use std::sync::Arc;
 
@@ -46,6 +48,7 @@ pub fn generate(world: &World) -> String {
     for &interface in &world.imports {
         write_services(world, interface, &mut source);
     }
+    write_checks(world, &mut source);
     write_handlers(world, &mut source);
     format(&source)
 }
@@ -146,7 +149,9 @@ fn convert(world: &World, ty: &Type, value: &str) -> String {
     }
 }
 
-/// The services of an interface: plain functions in `Host`, `async` ones in `HostWithStore`.
+/// The services of an interface: plain functions in `Host`, `async` ones in `HostWithStore`. The arguments are
+/// converted first; the check of the call sees them, then the service gets them. A function that answers with
+/// an error ends with the one of its check; the answer of one that cannot is given to its check.
 fn write_services(world: &World, interface: InterfaceId, source: &mut String) {
     let module = snake(world.name(interface));
     let functions = world.functions(interface);
@@ -160,12 +165,31 @@ fn write_services(world: &World, interface: InterfaceId, source: &mut String) {
             snake(name)
         )
         .unwrap();
-        let call = format!(
-            "self.services.{module}.{}({})",
-            snake(name),
-            arguments(world, function)
-        );
-        writeln!(source, "Ok({})\n}}", result_value(world, function, &call)).unwrap();
+        write_conversions(world, function, source);
+        let check = check_name(world.name(interface), name);
+        let check_arguments = check_arguments(function);
+        let names = names(function, has_error(world, function));
+        let call = format!("self.services.{module}.{}({names})", snake(name));
+        if has_error(world, function) {
+            writeln!(
+                source,
+                "if let Err(error) = self.checks.{check}({check_arguments}) {{ return Ok(Err(error.into())); }}"
+            )
+            .unwrap();
+            writeln!(source, "Ok({})\n}}", result_value(world, function, &call)).unwrap();
+        } else {
+            writeln!(source, "let answer = {call};").unwrap();
+            let checked = format!(
+                "self.checks.{check}({}answer)",
+                with_comma(&check_arguments)
+            );
+            writeln!(
+                source,
+                "Ok({})\n}}",
+                result_value(world, function, &checked)
+            )
+            .unwrap();
+        }
     }
     writeln!(source, "}}\n").unwrap();
     if !functions.iter().any(|(_, _, is_async)| *is_async) {
@@ -185,27 +209,189 @@ fn write_services(world: &World, interface: InterfaceId, source: &mut String) {
             snake(name)
         )
         .unwrap();
-        writeln!(
-            source,
-            "let service = accessor.with(|mut access| access.get().services.{module}.clone());"
-        )
-        .unwrap();
-        let call = format!(
-            "service.{}({}).await",
-            snake(name),
-            arguments(world, function)
-        );
-        match &function.result {
-            Some(_) => writeln!(
-                source,
-                "async move {{ Ok({}) }}\n}}",
-                result_value(world, function, &call)
-            ),
-            None => writeln!(source, "async move {{ {call};\nOk(()) }}\n}}"),
+        write_conversions(world, function, source);
+        let check = check_name(world.name(interface), name);
+        let check_arguments = check_arguments(function);
+        let names = names(function, has_error(world, function));
+        let call = format!("service.{}({names}).await", snake(name));
+        match (&function.result, has_error(world, function)) {
+            (_, true) => {
+                writeln!(
+                    source,
+                    "let (service, check) = accessor.with(|mut access| {{ let state = access.get(); \
+                     (state.services.{module}.clone(), state.checks.{check}({check_arguments})) }});"
+                )
+                .unwrap();
+                writeln!(
+                    source,
+                    "async move {{ if let Err(error) = check.await {{ return Ok(Err(error.into())); }}\n\
+                     Ok({}) }}\n}}",
+                    result_value(world, function, &call)
+                )
+                .unwrap();
+            }
+            (Some(_), false) => {
+                writeln!(
+                    source,
+                    "let (service, checks) = accessor.with(|mut access| {{ let state = access.get(); \
+                     (state.services.{module}.clone(), state.checks.clone()) }});"
+                )
+                .unwrap();
+                let checked = format!("checks.{check}({}answer)", with_comma(&check_arguments));
+                writeln!(
+                    source,
+                    "async move {{ let answer = {call};\nOk({}) }}\n}}",
+                    result_value(world, function, &checked)
+                )
+                .unwrap();
+            }
+            (None, false) => {
+                writeln!(
+                    source,
+                    "let service = accessor.with(|mut access| {{ let state = access.get(); \
+                     state.checks.{check}({check_arguments}); state.services.{module}.clone() }});"
+                )
+                .unwrap();
+                writeln!(source, "async move {{ {call};\nOk(()) }}\n}}").unwrap();
+            }
         }
-        .unwrap();
     }
     writeln!(source, "}}\n").unwrap();
+}
+
+/// `let name: <type of the API> = <conversion>;` for each parameter.
+fn write_conversions(world: &World, function: &Function, source: &mut String) {
+    for param in &function.params {
+        let name = snake(&param.name);
+        writeln!(
+            source,
+            "let {name}: {} = {};",
+            rust_type(world, &param.ty, "api"),
+            convert(world, &param.ty, &name)
+        )
+        .unwrap();
+    }
+}
+
+/// The arguments for the service; cloned when its check needs them after the call.
+fn names(function: &Function, checked_before: bool) -> String {
+    let names = function
+        .params
+        .iter()
+        .map(|param| match checked_before || is_copied(&param.ty) {
+            true => snake(&param.name),
+            false => format!("{}.clone()", snake(&param.name)),
+        });
+    names.collect::<Vec<_>>().join(", ")
+}
+
+fn with_comma(arguments: &str) -> String {
+    match arguments {
+        "" => String::new(),
+        arguments => format!("{arguments}, "),
+    }
+}
+
+/// `documents.read` → `documents_read`.
+fn check_name(interface: &str, function: &str) -> String {
+    format!("{}_{}", snake(interface), snake(function))
+}
+
+/// Whether the function answers with `result<_, api-error>`.
+fn has_error(world: &World, function: &Function) -> bool {
+    let Some(Type::Id(id)) = &function.result else {
+        return false;
+    };
+    let TypeDefKind::Result(result) = &world.resolve.types[original(world.resolve, *id)].kind
+    else {
+        return false;
+    };
+    matches!(result.err, Some(Type::Id(err)) if world.owner(err).1 == "api-error")
+}
+
+/// Whether a value of the type is copied: numbers, `bool`, `char`.
+fn is_copied(ty: &Type) -> bool {
+    !matches!(ty, Type::String | Type::Id(_))
+}
+
+/// The parameters of a check: what it reads, by reference.
+fn check_params(world: &World, function: &Function) -> String {
+    let params = function.params.iter().map(|param| {
+        let ty = match &param.ty {
+            Type::String => "&str".to_owned(),
+            ty if is_copied(ty) => rust_type(world, ty, "api"),
+            Type::Id(id) => match &world.resolve.types[original(world.resolve, *id)].kind {
+                TypeDefKind::List(inner) => format!("&[{}]", rust_type(world, inner, "api")),
+                _ => format!("&{}", rust_type(world, &param.ty, "api")),
+            },
+            _ => unreachable!("is_copied"),
+        };
+        format!(", {}: {ty}", snake(&param.name))
+    });
+    params.collect()
+}
+
+fn check_arguments(function: &Function) -> String {
+    let arguments = function
+        .params
+        .iter()
+        .map(|param| match is_copied(&param.ty) {
+            true => snake(&param.name),
+            false => format!("&{}", snake(&param.name)),
+        });
+    arguments.collect::<Vec<_>>().join(", ")
+}
+
+/// The trait of the checks: a method for every function of every imported interface, and their names.
+fn write_checks(world: &World, source: &mut String) {
+    let mut names = Vec::new();
+    writeln!(
+        source,
+        "/// The check of every function of the world that a third-party plugin calls (PL-14, docs/decisions/0078): \
+         `permissions.rs` decides by `webcyclone_core::PERMISSION_RULES`. A function that answers with an error is \
+         refused before its service is called; the answer of one that cannot is given to its check, which keeps what \
+         the plugin may see."
+    )
+    .unwrap();
+    writeln!(source, "pub(crate) trait Checks: Send + Sync + 'static {{").unwrap();
+    for &interface in &world.imports {
+        let interface_name = world.name(interface);
+        for (name, function, is_async) in world.functions(interface) {
+            names.push(format!("\"{interface_name}.{name}\""));
+            let check = check_name(interface_name, name);
+            let params = check_params(world, function);
+            writeln!(source, "/// `{interface_name}.{name}`.").unwrap();
+            match (has_error(world, function), is_async, &function.result) {
+                (true, false, _) => writeln!(
+                    source,
+                    "fn {check}(&self{params}) -> Result<(), api::errors::ApiError>;"
+                ),
+                (true, true, _) => writeln!(
+                    source,
+                    "fn {check}(&self{params}) -> api::BoxFuture<'static, Result<(), api::errors::ApiError>>;"
+                ),
+                (false, _, Some(result)) => {
+                    let result = rust_type(world, result, "api");
+                    writeln!(source, "fn {check}(&self{params}, answer: {result}) -> {result};")
+                }
+                (false, _, None) => writeln!(source, "fn {check}(&self{params});"),
+            }
+            .unwrap();
+        }
+    }
+    writeln!(source, "}}\n").unwrap();
+    writeln!(
+        source,
+        "/// Every function of the world that a plugin calls, `<interface>.<function>`: each has its check."
+    )
+    .unwrap();
+    writeln!(source, "#[cfg_attr(not(test), allow(dead_code))]").unwrap();
+    writeln!(
+        source,
+        "pub const SERVICES: &[&str] = &[{}];\n",
+        names.join(", ")
+    )
+    .unwrap();
 }
 
 fn params(world: &World, function: &Function, side: &str) -> String {
@@ -217,15 +403,6 @@ fn params(world: &World, function: &Function, side: &str) -> String {
         )
     });
     params.collect()
-}
-
-/// The arguments of the bindings of wasmtime given to a service of the core.
-fn arguments(world: &World, function: &Function) -> String {
-    let arguments = function
-        .params
-        .iter()
-        .map(|param| convert(world, &param.ty, &snake(&param.name)));
-    arguments.collect::<Vec<_>>().join(", ")
 }
 
 fn result_type(world: &World, function: &Function, side: &str) -> String {

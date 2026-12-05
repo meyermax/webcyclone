@@ -16,6 +16,7 @@ pub use webcyclone_plugin_api as api;
 
 mod background;
 mod call;
+mod callers;
 mod clipboard;
 mod commands;
 mod condition;
@@ -93,18 +94,23 @@ pub use leaving::{LeavingMarks, PluginLeaving, ShownMark};
 pub use notifications::{HIDES_AFTER, HISTORY, NotificationStore, ShownAction, ShownNotification};
 pub use own::{NoCaller, OwnServices};
 pub use paths::{CONFIG_DIR_VARIABLE, MOVED_DATA, Paths, lock_for_writing, write_whole};
-pub use permissions::{Need, RULES as PERMISSION_RULES, SHOWING_COMMANDS, need_of};
+pub use permissions::{
+    Answer as PermissionAnswer, GRANTS_FILE, Grant, GrantPlace, GrantsFile, INTERPRETERS, Need,
+    PERSON_ONLY_COMMANDS, Permission, RULES as PERMISSION_RULES, SHOWING_COMMANDS, Scope,
+    allows_command, allows_host, allows_program, decide as decide_permissions, fingerprint,
+    granted_of, host_of, line_of, need_of, not_granted,
+};
 pub use pick_lists::{PickListService, PickRequest, PickRequests, pick_lists};
 pub use point::{ExtensionPoint, TrustLevel, contribution_trust};
 pub use processes::{Finishing, KEPT_VARIABLES, SystemProcesses, clean_environment};
 pub use project::LocalProject;
 pub use project_paths::ProjectPaths;
 pub use registry::{
-    Change, Changes, Contributed, Entry, PluginCode, PluginInfo, PluginStats, Registry,
+    Allowed, Change, Changes, Contributed, Entry, PluginCode, PluginInfo, PluginStats, Registry,
     contribution_place,
 };
 pub use runtime::Runtime;
-pub use search::{SearchResults, SearchRun, SearchUpdate};
+pub use search::{PluginSearch, SearchResults, SearchRun, SearchUpdate};
 pub use secrets::{
     CALL_LIMIT as SECRETS_CALL_LIMIT, PluginSecrets, SecretService, keychain_service,
 };

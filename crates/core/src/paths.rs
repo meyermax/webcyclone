@@ -156,6 +156,12 @@ impl Paths {
         self.data_dir.join(TRUSTED_PROJECTS)
     }
 
+    /// What a person allowed third-party plugins (PL-15, docs/decisions/0078): in the data directory, not with the
+    /// settings and not in the folder of a plugin.
+    pub fn plugin_permissions(&self) -> PathBuf {
+        self.data_dir().join(crate::permissions::GRANTS_FILE)
+    }
+
     /// What the host of plugins compiles once and keeps between the runs: the engine module and the converter
     /// of TypeScript compiled by wasmtime (docs/decisions/0071, 0076).
     pub fn plugin_cache(&self) -> PathBuf {

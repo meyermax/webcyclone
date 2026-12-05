@@ -9,18 +9,18 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex, Weak,
+        Arc, Mutex, OnceLock, Weak,
         atomic::{AtomicBool, Ordering},
     },
 };
 
 use webcyclone_core::{
-    ErrorCode, Paths, ProjectTrust, Registry, Runtime, TrustLevel, WatchedChanges,
+    ErrorCode, GrantPlace, Paths, ProjectTrust, Registry, Runtime, TrustLevel, WatchedChanges,
     api::{
         self as api, Plugin,
         errors::{ApiError, SourcePlace},
         listeners::DocumentListener,
-        manifest::{Contribution, Permissions},
+        manifest::{Contribution, Manifest, Permissions},
         text::Position,
     },
 };
@@ -35,12 +35,14 @@ use super::{
 use crate::{
     lock,
     manifest::{self, MANIFEST, ReadManifest},
+    permissions::ProjectFiles,
 };
 
 /// What a project gives its plugins.
 pub struct ProjectParts {
     pub registry: Registry,
-    /// The services the plugins get; step 5 puts the check of permissions in front of them.
+    /// The services the plugins get; each plugin gets them from `Registry::host_of`, and its calls are checked
+    /// against what a person allowed it (docs/decisions/0078).
     pub services: api::Host,
     /// Its tasks: closing the project ends them.
     pub runtime: Arc<dyn Runtime>,
@@ -49,7 +51,7 @@ pub struct ProjectParts {
     pub trust: ProjectTrust,
     /// What the watcher of the project sees from now on: the plugins of the project and `project-file`.
     pub changes: Option<WatchedChanges>,
-    /// Whether a plugin may be loaded (step 5).
+    /// Whether a plugin may be loaded and with what: what a person answered ([`super::Answers`] of the process).
     pub decision: Arc<dyn LoadDecision>,
     /// Shows errors to the user: in the window, with the name of the plugin and the place.
     pub tell: Arc<dyn Fn(Vec<ApiError>) + Send + Sync>,
@@ -63,6 +65,8 @@ struct Project {
     process: ProcessPlugins,
     registry: Registry,
     root: PathBuf,
+    /// The real path of the root, found by the task of the project: where the answers for its plugins are kept.
+    real_root: OnceLock<PathBuf>,
     trust: ProjectTrust,
     decision: Arc<dyn LoadDecision>,
     context: Arc<Context>,
@@ -91,6 +95,8 @@ enum Job {
     Files(Vec<String>),
     /// `--safe-mode`: the plugins are listed, the user is told.
     SafeMode,
+    /// A person answered about permissions: every plugin is decided again.
+    Answers,
 }
 
 impl ProjectPlugins {
@@ -107,6 +113,7 @@ impl ProjectPlugins {
             tell,
         } = parts;
         let limits = process.host().limits();
+        let files = ProjectFiles::new(&root, process.data().cloned()).ok();
         let context = Arc::new(Context {
             host: process.host().clone(),
             drafts: process.0.drafts.clone(),
@@ -117,6 +124,7 @@ impl ProjectPlugins {
             gate: Gate::new(),
             tell,
             event_wait: limits.event * 4 / 5,
+            files: files.map(Arc::new),
         });
         let (jobs, received) = async_channel::unbounded();
         let project = Arc::new_cyclic(|weak: &Weak<Project>| {
@@ -133,8 +141,9 @@ impl ProjectPlugins {
                 process: process.clone(),
                 registry,
                 root,
+                real_root: OnceLock::new(),
                 trust: trust.clone(),
-                decision,
+                decision: decision.clone(),
                 context: context.clone(),
                 members: Mutex::default(),
                 languages: Arc::new(languages),
@@ -150,6 +159,17 @@ impl ProjectPlugins {
         }
         let _ = jobs.try_send(Job::Scan(Origin::Global));
         let _ = jobs.try_send(Job::Scan(Origin::Project));
+        // An answer of a person, also given in another project of the process (PL-15).
+        if let Some(answers) = decision.subscribe() {
+            let to_answers = jobs.clone();
+            runtime.spawn(Box::pin(async move {
+                while answers.recv().await.is_ok() {
+                    if to_answers.try_send(Job::Answers).is_err() {
+                        return;
+                    }
+                }
+            }));
+        }
         // The plugins of the project come and go with the trust (SEC-2), also given later.
         let mut trusted = trust.subscribe();
         let to_trust = jobs.clone();
@@ -277,6 +297,28 @@ impl Project {
             }
             Job::Files(paths) => self.files_changed(paths),
             Job::SafeMode => self.safe_mode(),
+            Job::Answers => self.decide_again(),
+        }
+    }
+
+    /// Every plugin with a manifest is decided again: what it may do holds from its next call on.
+    fn decide_again(&self) {
+        let known: Vec<(String, Origin)> = lock(&self.members).keys().cloned().collect();
+        for (id, origin) in known {
+            self.refresh(&id, origin);
+        }
+    }
+
+    /// Where the answers for a plugin of this origin are kept: a plugin of the project by the real root.
+    fn place(&self, origin: Origin) -> GrantPlace {
+        match origin {
+            Origin::Global => GrantPlace::Global,
+            Origin::Project => {
+                let root = self.real_root.get_or_init(|| {
+                    std::fs::canonicalize(&self.root).unwrap_or_else(|_| self.root.clone())
+                });
+                GrantPlace::Project(root.clone())
+            }
         }
     }
 
@@ -425,20 +467,48 @@ impl Project {
                 self.unregister(id, Origin::Project);
             }
         }
-        let granted = match self.decision.decide(&read.manifest, origin) {
-            Decision::Load(granted) => granted,
-            Decision::Wait => {
-                self.unregister(id, origin);
-                self.set(id, origin, &folder, |status| {
-                    status.state = PluginState::WaitsForPermissions;
-                    status.version = Some(read.manifest.version.clone());
-                    status.problems.clear();
-                    status.frozen = frozen;
-                });
-                lock(&self.members).insert((id.to_owned(), origin), Member { lazy: None });
-                return;
-            }
+        let place = self.place(origin);
+        let decision = self.decision.decide(&read.manifest, &place);
+        if let Some(problem) = self.decision.problem() {
+            (self.context.tell)(vec![problem]);
+        }
+        let name = name_of(&read.manifest);
+        let requested = read.manifest.permissions.clone().unwrap_or_default();
+        let (granted, asking) = match decision {
+            Decision::Load(granted) => (granted, None),
+            Decision::Ask(mut asking) => match asking.meanwhile.clone() {
+                Some(meanwhile) => (meanwhile, Some(asking)),
+                // It ran asking for nothing, and its manifest asks for more now: an extension, not a first
+                // install — it runs on with nothing until a person answers (PL-15).
+                None if self.lazy(id, origin).is_some() => {
+                    asking.meanwhile = Some(Permissions::default());
+                    (Permissions::default(), Some(asking))
+                }
+                // A person never answered for it: nothing of it is registered or run until they do (PL-15).
+                None => {
+                    self.unregister(id, origin);
+                    self.set(id, origin, &folder, |status| {
+                        status.state = PluginState::WaitsForPermissions;
+                        status.version = Some(read.manifest.version.clone());
+                        status.problems.clear();
+                        status.frozen = frozen;
+                        status.granted = None;
+                        status.name = name;
+                        status.requested = Some(requested);
+                        status.place = Some(place);
+                        status.asking = Some(asking);
+                    });
+                    lock(&self.members).insert((id.to_owned(), origin), Member { lazy: None });
+                    return;
+                }
+            },
         };
+        self.set(id, origin, &folder, |status| {
+            status.name = name;
+            status.requested = Some(requested);
+            status.place = Some(place);
+            status.asking = asking;
+        });
         match self.lazy(id, origin) {
             None => self.register(id, origin, folder, read, granted, frozen),
             Some(lazy) => self.update(id, origin, &folder, &lazy, read, granted, frozen),
@@ -493,6 +563,8 @@ impl Project {
             self.failed(id, origin, &folder, read.locate(error));
             return;
         }
+        // What a person allowed holds from its first call (docs/decisions/0078).
+        self.registry.set_granted(id, granted.clone());
         let version = read.manifest.version.clone();
         self.set(id, origin, &folder, |status| {
             status.state = PluginState::Registered;
@@ -534,18 +606,24 @@ impl Project {
                 handlers: lazy.handlers(),
             };
             if let Err(error) = self.registry.register(plugin, TrustLevel::ThirdParty) {
-                // The manifest before it works on.
+                // The manifest before it works on, with what it was allowed before.
                 lazy.set_read(before.clone());
                 let again = Plugin {
                     manifest: before.manifest,
                     handlers: lazy.handlers(),
                 };
                 let _ = self.registry.register(again, TrustLevel::ThirdParty);
+                let status = self.context.statuses.all().into_iter();
+                let before = status.filter(|status| status.id == id && status.origin == origin);
+                let granted = before.filter_map(|status| status.granted).next_back();
+                self.registry.set_granted(id, granted.unwrap_or_default());
                 self.problem(id, origin, folder, read.locate(error));
                 return;
             }
             self.listen_to_languages();
         }
+        // From its next call on: more after an answer, less after one that took it back.
+        self.registry.set_granted(id, granted.clone());
         let version = read.manifest.version.clone();
         self.set(id, origin, folder, |status| {
             status.version = Some(version);
@@ -727,4 +805,21 @@ impl Project {
         self.languages.close();
         self.jobs.close();
     }
+}
+
+/// The name of a plugin from its texts in English, for the question to a person.
+fn name_of(manifest: &Manifest) -> Option<String> {
+    let english = manifest
+        .strings
+        .iter()
+        .find(|strings| strings.locale == "en")?;
+    let table: toml::Table = english.toml.parse().ok()?;
+    let mut value = None;
+    let mut table = Some(&table);
+    for part in manifest.name_key.split('.') {
+        let found = table?.get(part)?;
+        value = found.as_str();
+        table = found.as_table();
+    }
+    value.map(str::to_owned)
 }

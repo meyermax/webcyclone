@@ -1,0 +1,311 @@
+//! What a person answered for each third-party plugin (PL-15, docs/decisions/0078): one file in the data directory
+//! of the application, not in the folder of the plugin and not in the configuration directory (docs/decisions/0069,
+//! 0073) — editing `plugin.toml` gives nothing, and the repository of the settings that an agent changes in stage 5
+//! does not have it (AG-5).
+//!
+//! The file is written whole under a lock that other processes take too: read, change one plugin, write. A file
+//! that cannot be read, or is not one this application wrote, gives nothing and is not written over: the person
+//! is told what to do.
+
+use std::{
+    collections::BTreeSet,
+    fs, io,
+    path::{Path, PathBuf},
+};
+
+use crate::{
+    api::{errors::ApiError, manifest::Permissions},
+    error::ErrorCode,
+    paths::{lock_for_writing, write_whole},
+};
+
+use super::model::{Permission, fingerprint, granted_of};
+
+/// The name of the file in the data directory.
+pub const GRANTS_FILE: &str = "plugin-permissions.toml";
+
+/// The version of the form of the file this build writes and reads.
+const FORMAT: i64 = 1;
+
+const HEADER: &str = "# What a person allowed third-party plugins to do (PL-15). WebCyclone writes this file when a person \
+                      answers in its window;\n# a change made here is not an answer of the person, and a file that is \
+                      not the one WebCyclone wrote grants nothing.\n";
+
+/// Where a plugin is installed: the answer for a plugin of a project is the project's (PL-20).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum GrantPlace {
+    /// The folder of the global plugins.
+    Global,
+    /// The real path of the root of the project.
+    Project(PathBuf),
+}
+
+impl GrantPlace {
+    fn key(&self) -> String {
+        match self {
+            Self::Global => "global".to_owned(),
+            Self::Project(root) => format!("project:{}", root.display()),
+        }
+    }
+
+    fn parse(key: &str) -> Option<Self> {
+        match key {
+            "global" => Some(Self::Global),
+            key => {
+                let root = key.strip_prefix("project:")?;
+                Path::new(root)
+                    .is_absolute()
+                    .then(|| Self::Project(root.into()))
+            }
+        }
+    }
+}
+
+/// The answers for one plugin in one place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Grant {
+    pub id: String,
+    pub place: GrantPlace,
+    /// What a person allowed; it may be more than the plugin asks for now.
+    pub granted: BTreeSet<Permission>,
+    /// The fingerprint of a request that a person refused: it is not asked again until it changes.
+    pub refused: Option<String>,
+}
+
+impl Grant {
+    pub fn new(id: &str, place: GrantPlace) -> Self {
+        Self {
+            id: id.to_owned(),
+            place,
+            granted: BTreeSet::new(),
+            refused: None,
+        }
+    }
+
+    /// A person allowed everything the plugin asks for.
+    pub fn allow(&mut self, requested: &Permissions) {
+        self.granted.extend(Permission::all(requested));
+        self.refused = None;
+    }
+
+    /// A person said no to this request: the plugin keeps what it had and is not asked again for it.
+    pub fn refuse(&mut self, requested: &Permissions) {
+        self.refused = Some(fingerprint(&Permission::all(requested)));
+    }
+
+    /// A person took back everything: the plugin runs with nothing and is not asked again for this request.
+    pub fn revoke(&mut self, requested: &Permissions) {
+        self.granted.clear();
+        self.refuse(requested);
+    }
+
+    /// A person wants to be asked again.
+    pub fn ask_again(&mut self) {
+        self.refused = None;
+    }
+}
+
+/// What the host does with a plugin that asks for `requested`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Answer {
+    /// Runs with these: what it asks for and a person allowed. Nothing to ask.
+    Load(Permissions),
+    /// A person is asked about `new`. `meanwhile`: absent — a person never answered for the plugin, and it is
+    /// not loaded until then (docs/decisions/0068); present — it runs with these, and a call that needs a new
+    /// one ends with `permissions.not-granted`.
+    Ask {
+        new: BTreeSet<Permission>,
+        meanwhile: Option<Permissions>,
+    },
+}
+
+/// What a plugin that asks for `requested` runs with, by the answers of a person (PL-15). Asking for less is not
+/// a question; asking for what a person refused is not asked again.
+pub fn decide(grant: Option<&Grant>, requested: &Permissions) -> Answer {
+    let asked = Permission::all(requested);
+    let empty = BTreeSet::new();
+    let granted = grant.map_or(&empty, |grant| &grant.granted);
+    let meanwhile = granted_of(requested, granted);
+    let new: BTreeSet<Permission> = asked
+        .iter()
+        .filter(|permission| !permission.is_in(granted))
+        .cloned()
+        .collect();
+    if new.is_empty() {
+        return Answer::Load(meanwhile);
+    }
+    let refused = grant.and_then(|grant| grant.refused.as_deref());
+    if refused == Some(fingerprint(&asked).as_str()) {
+        return Answer::Load(meanwhile);
+    }
+    Answer::Ask {
+        new,
+        meanwhile: grant.map(|_| meanwhile),
+    }
+}
+
+/// The file of the answers of the process.
+#[derive(Clone, Debug)]
+pub struct GrantsFile {
+    file: PathBuf,
+}
+
+impl GrantsFile {
+    /// `<data directory>/plugin-permissions.toml`.
+    pub fn new(file: PathBuf) -> Self {
+        Self { file }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.file
+    }
+
+    /// Every answer. No file: none. Reads the disk: not for the thread that draws (AR-4).
+    pub fn read(&self) -> Result<Vec<Grant>, ApiError> {
+        let metadata = match fs::symlink_metadata(&self.file) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(self.unreadable(&error.to_string())),
+        };
+        if !metadata.is_file() {
+            return Err(self.unreadable("it is not a plain file: a symbolic link or a directory"));
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt as _;
+            if metadata.uid() != rustix::process::getuid().as_raw() {
+                return Err(self.unreadable("it belongs to another user of the system"));
+            }
+        }
+        let text =
+            fs::read_to_string(&self.file).map_err(|error| self.unreadable(&error.to_string()))?;
+        let table: toml::Table = text
+            .parse()
+            .map_err(|error: toml::de::Error| self.unreadable(error.message()))?;
+        if table.get("format").and_then(toml::Value::as_integer) != Some(FORMAT) {
+            return Err(self.unreadable(&format!(
+                "it has no `format = {FORMAT}`: it is not the file this version of WebCyclone writes"
+            )));
+        }
+        let plugins = match table.get("plugin") {
+            None => return Ok(Vec::new()),
+            Some(plugins) => plugins
+                .as_array()
+                .ok_or_else(|| self.unreadable("`plugin` is not an array of tables"))?,
+        };
+        let mut grants = Vec::new();
+        for (index, plugin) in plugins.iter().enumerate() {
+            let grant = grant_of(plugin).ok_or_else(|| {
+                self.unreadable(&format!(
+                    "the plugin number {} is not an id, a place, what was granted and what was refused",
+                    index + 1
+                ))
+            })?;
+            grants.push(grant);
+        }
+        Ok(grants)
+    }
+
+    /// The answer for a plugin in a place.
+    pub fn find(&self, id: &str, place: &GrantPlace) -> Result<Option<Grant>, ApiError> {
+        let grants = self.read()?;
+        Ok(grants
+            .into_iter()
+            .find(|grant| grant.id == id && grant.place == *place))
+    }
+
+    /// Changes the answer for one plugin under the lock that other processes take too; the file is written
+    /// whole. A file that cannot be read is not written over. Returns every answer as the file has them now,
+    /// with the ones other processes wrote.
+    pub fn change(
+        &self,
+        id: &str,
+        place: &GrantPlace,
+        change: impl FnOnce(&mut Grant),
+    ) -> Result<Vec<Grant>, ApiError> {
+        let lock = self.file.with_extension("toml.lock");
+        let held = lock_for_writing(&lock).map_err(|error| self.unwritable(&error.to_string()))?;
+        let mut grants = self.read()?;
+        let index = grants
+            .iter()
+            .position(|grant| grant.id == id && grant.place == *place);
+        let mut grant = match index {
+            Some(index) => grants.remove(index),
+            None => Grant::new(id, place.clone()),
+        };
+        change(&mut grant);
+        grants.push(grant);
+        grants.sort_by(|a, b| (&a.id, &a.place).cmp(&(&b.id, &b.place)));
+        let partial = self
+            .file
+            .with_extension(format!("toml.{}", std::process::id()));
+        let written = write_whole(&self.file, &partial, text_of(&grants).as_bytes());
+        drop(held);
+        written.map_err(|error| self.unwritable(&error.to_string()))?;
+        Ok(grants)
+    }
+
+    fn unreadable(&self, why: &str) -> ApiError {
+        ErrorCode::PermissionsUnreadable.error(
+            format!("file {}", self.file.display()),
+            format!("the answers about the permissions of plugins cannot be read: {why}; no third-party plugin is allowed anything"),
+            "the file that WebCyclone writes, or none",
+            "remove the file and answer the questions about the permissions of the plugins again",
+        )
+    }
+
+    fn unwritable(&self, why: &str) -> ApiError {
+        ErrorCode::PermissionsUnreadable.error(
+            format!("file {}", self.file.display()),
+            format!("the answer about the permissions of a plugin is not written: {why}; it holds until the application quits"),
+            "a data directory that the application may write",
+            "check the rights of the directory, then answer again",
+        )
+    }
+}
+
+fn grant_of(plugin: &toml::Value) -> Option<Grant> {
+    let id = plugin.get("id")?.as_str()?.to_owned();
+    let place = GrantPlace::parse(plugin.get("place")?.as_str()?)?;
+    let granted = plugin.get("granted")?.as_array()?;
+    let granted: Option<BTreeSet<Permission>> = granted
+        .iter()
+        .map(|line| Permission::parse(line.as_str()?))
+        .collect();
+    let refused = match plugin.get("refused") {
+        None => None,
+        Some(refused) => {
+            let refused = refused.as_str()?;
+            let is_hash = refused.len() == 64 && refused.bytes().all(|b| b.is_ascii_hexdigit());
+            Some(is_hash.then(|| refused.to_owned())?)
+        }
+    };
+    Some(Grant {
+        id,
+        place,
+        granted: granted?,
+        refused,
+    })
+}
+
+fn text_of(grants: &[Grant]) -> String {
+    let mut document = toml::Table::new();
+    document.insert("format".into(), toml::Value::Integer(FORMAT));
+    let plugins = grants.iter().map(|grant| {
+        let mut table = toml::Table::new();
+        table.insert("id".into(), grant.id.clone().into());
+        table.insert("place".into(), grant.place.key().into());
+        let granted = grant
+            .granted
+            .iter()
+            .map(|permission| permission.to_string().into());
+        table.insert("granted".into(), toml::Value::Array(granted.collect()));
+        if let Some(refused) = &grant.refused {
+            table.insert("refused".into(), refused.clone().into());
+        }
+        toml::Value::Table(table)
+    });
+    document.insert("plugin".into(), toml::Value::Array(plugins.collect()));
+    let body = toml::to_string(&document).unwrap_or_default();
+    format!("{HEADER}\n{body}")
+}
