@@ -133,9 +133,13 @@ fn open_and_close(project: &Path, config: &Path, cx: &TestAppContext) {
         .detach();
     for _ in 0..2000 {
         let statuses = app.plugins.statuses();
-        let ran = statuses
-            .iter()
-            .any(|status| status.state == PluginState::Running && !status.account.log.is_empty());
+        let ran = statuses.iter().any(|status| {
+            status.state == PluginState::Running
+                && app
+                    .plugins
+                    .console(&status.id, 10)
+                    .is_some_and(|lines| !lines.is_empty())
+        });
         if ran {
             break;
         }
@@ -143,7 +147,10 @@ fn open_and_close(project: &Path, config: &Path, cx: &TestAppContext) {
     }
     let statuses = app.plugins.statuses();
     assert!(
-        statuses.iter().any(|status| status.account.log.len() == 1),
+        statuses.iter().any(|status| app
+            .plugins
+            .console(&status.id, 10)
+            .is_some_and(|lines| lines.len() == 1)),
         "the plugin ran in the project: {statuses:?}"
     );
     let window = app.window;

@@ -1,0 +1,320 @@
+//! What a person does to a plugin (PL-18, PL-21, PL-15, docs/decisions/0081): one command for each action, with the
+//! id of a plugin as the argument `plugin`, or the selected row of a window as `element`; without one of them —
+//! from Find Action — the list of the plugins the action fits, or a notification that none does.
+//!
+//! The ones that cannot be undone ask first with a confirmation of the core: Unfreeze (the frozen version is
+//! removed) and Revoke Permissions. Review and Revoke Permissions are the commands of the application that only a
+//! person runs (docs/decisions/0078): this plugin is the part of the application where the person runs them.
+
+use webcyclone_plugin_api::{
+    commands::Argument,
+    errors::ApiError,
+    icons::{ActionIcon, Icon},
+    pick_lists::{PickAnchor, PickItem},
+    plugins::{PluginOrigin, PluginState, PluginSummary},
+    search::CommandTarget,
+    texts::{Label, MessageArgument},
+};
+
+use crate::{
+    ASK_PERMISSIONS, DETAILS, LIST, PLUGIN, Plugins, details, is_out_of_reach,
+    table::{Shown, plugin_of, state_text},
+    texts::text,
+};
+
+pub(crate) const CONFIRM_UNFREEZE: &str = "plugins.confirm-unfreeze";
+pub(crate) const CONFIRM_REVOKE: &str = "plugins.confirm-revoke";
+
+const RELOADED: &str = "plugins.reloaded";
+const DISABLED: &str = "plugins.disabled";
+const ENABLED: &str = "plugins.enabled";
+const FROZEN: &str = "plugins.frozen";
+const UNFROZEN: &str = "plugins.unfrozen";
+
+/// The notifications of what was done, and their texts.
+pub(crate) const DONE: [(&str, &str); 5] = [
+    (RELOADED, "notifications.reloaded"),
+    (DISABLED, "notifications.disabled"),
+    (ENABLED, "notifications.enabled"),
+    (FROZEN, "notifications.frozen"),
+    (UNFROZEN, "notifications.unfrozen"),
+];
+
+/// An action on a plugin.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    Reload,
+    Disable,
+    Enable,
+    Freeze,
+    Unfreeze,
+    ReviewPermissions,
+    RevokePermissions,
+    ShowFolder,
+    ShowLog,
+}
+
+impl Action {
+    /// In the order of the buttons of the window.
+    pub const ALL: [Self; 9] = [
+        Self::Reload,
+        Self::Disable,
+        Self::Enable,
+        Self::Freeze,
+        Self::Unfreeze,
+        Self::ReviewPermissions,
+        Self::RevokePermissions,
+        Self::ShowLog,
+        Self::ShowFolder,
+    ];
+
+    /// The name of the action in its ids.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Reload => "reload",
+            Self::Disable => "disable",
+            Self::Enable => "enable",
+            Self::Freeze => "freeze",
+            Self::Unfreeze => "unfreeze",
+            Self::ReviewPermissions => "review-permissions",
+            Self::RevokePermissions => "revoke-permissions",
+            Self::ShowFolder => "show-folder",
+            Self::ShowLog => "show-log",
+        }
+    }
+
+    /// Its command: `plugins.<name>`.
+    pub fn command(self) -> &'static str {
+        match self {
+            Self::Reload => "plugins.reload",
+            Self::Disable => "plugins.disable",
+            Self::Enable => "plugins.enable",
+            Self::Freeze => "plugins.freeze",
+            Self::Unfreeze => "plugins.unfreeze",
+            Self::ReviewPermissions => "plugins.review-permissions",
+            Self::RevokePermissions => "plugins.revoke-permissions",
+            Self::ShowFolder => "plugins.show-folder",
+            Self::ShowLog => "plugins.show-log",
+        }
+    }
+
+    /// The list of Find Action of the plugins it fits: `plugins.choose-<name>`.
+    pub fn list(self) -> &'static str {
+        match self {
+            Self::Reload => "plugins.choose-reload",
+            Self::Disable => "plugins.choose-disable",
+            Self::Enable => "plugins.choose-enable",
+            Self::Freeze => "plugins.choose-freeze",
+            Self::Unfreeze => "plugins.choose-unfreeze",
+            Self::ReviewPermissions => "plugins.choose-review-permissions",
+            Self::RevokePermissions => "plugins.choose-revoke-permissions",
+            Self::ShowFolder => "plugins.choose-show-folder",
+            Self::ShowLog => "plugins.choose-show-log",
+        }
+    }
+
+    pub(crate) fn title_key(self) -> &'static str {
+        match self {
+            Self::Reload => "commands.reload",
+            Self::Disable => "commands.disable",
+            Self::Enable => "commands.enable",
+            Self::Freeze => "commands.freeze",
+            Self::Unfreeze => "commands.unfreeze",
+            Self::ReviewPermissions => "commands.review-permissions",
+            Self::RevokePermissions => "commands.revoke-permissions",
+            Self::ShowFolder => "commands.show-folder",
+            Self::ShowLog => "commands.show-log",
+        }
+    }
+
+    pub(crate) fn list_title_key(self) -> &'static str {
+        match self {
+            Self::Reload => "choose.reload",
+            Self::Disable => "choose.disable",
+            Self::Enable => "choose.enable",
+            Self::Freeze => "choose.freeze",
+            Self::Unfreeze => "choose.unfreeze",
+            Self::ReviewPermissions => "choose.review-permissions",
+            Self::RevokePermissions => "choose.revoke-permissions",
+            Self::ShowFolder => "choose.show-folder",
+            Self::ShowLog => "choose.show-log",
+        }
+    }
+
+    /// The notification that it fits no plugin of the project: `plugins.no-<name>`, one for each action, so that
+    /// what is said is seen to be about it.
+    pub fn nothing(self) -> String {
+        format!("plugins.no-{}", self.name())
+    }
+
+    pub(crate) fn icon(self) -> Icon {
+        Icon::Action(match self {
+            Self::Reload => ActionIcon::Refresh,
+            Self::Disable => ActionIcon::Disabled,
+            Self::Enable => ActionIcon::Run,
+            Self::Freeze => ActionIcon::Frozen,
+            Self::Unfreeze => ActionIcon::Draft,
+            Self::ReviewPermissions => ActionIcon::Locked,
+            Self::RevokePermissions => ActionIcon::Stop,
+            Self::ShowFolder => return Icon::Directory,
+            Self::ShowLog => ActionIcon::Script,
+        })
+    }
+
+    pub(crate) fn of_command(command: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|action| action.command() == command)
+    }
+
+    pub(crate) fn of_list(list: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|action| action.list() == list)
+    }
+
+    /// Whether the action does something to the plugin now. Built-in plugins are a part of the application: none
+    /// fits them.
+    pub fn fits(self, summary: &PluginSummary) -> bool {
+        if summary.origin == PluginOrigin::BuiltIn || summary.owner.is_some() {
+            return false;
+        }
+        let disabled = summary.state == PluginState::Disabled;
+        match self {
+            Self::Reload => !disabled && !is_out_of_reach(summary),
+            Self::Disable => !disabled && summary.state != PluginState::SafeMode,
+            Self::Enable => disabled,
+            Self::Freeze => {
+                !summary.frozen
+                    && matches!(summary.state, PluginState::Sleeping | PluginState::Running)
+            }
+            Self::Unfreeze => summary.frozen,
+            Self::ReviewPermissions => !summary.permissions.is_empty() && !is_out_of_reach(summary),
+            Self::RevokePermissions => summary.permissions.iter().any(|line| line.granted),
+            Self::ShowFolder => summary.folder.is_some(),
+            Self::ShowLog => !is_out_of_reach(summary),
+        }
+    }
+}
+
+/// The items of the list of an action: the plugins it fits.
+pub(crate) fn items(action: Action, rows: &[Shown]) -> Vec<PickItem> {
+    let fitting = rows.iter().filter(|row| action.fits(&row.summary));
+    fitting
+        .map(|row| PickItem {
+            label: Label::Data(row.summary.name.clone()),
+            detail: Some(format!("{} · {}", row.summary.id, state_text(&row.summary))),
+            icon: None,
+            group_key: None,
+            pinned: false,
+            command: CommandTarget {
+                command: action.command().into(),
+                arguments: vec![Argument::new(PLUGIN, row.summary.id.clone())],
+            },
+        })
+        .collect()
+}
+
+impl Plugins {
+    /// The action on the plugin named by `plugin`, else by the selected row or node `element` when it is one of a
+    /// plugin, else the list of the plugins it fits.
+    pub(crate) async fn act(
+        &self,
+        action: Action,
+        named: Option<String>,
+        element: Option<String>,
+    ) -> Result<(), ApiError> {
+        let rows = self.rows()?;
+        let id = named.or_else(|| {
+            let element = element?;
+            let id = plugin_of(&element);
+            let known = rows.iter().any(|row| row.summary.id == id);
+            known.then(|| id.to_owned())
+        });
+        let Some(id) = id else {
+            return self.choose_for(action, &rows);
+        };
+        let name = rows
+            .iter()
+            .find(|row| row.summary.id == id)
+            .map_or_else(|| id.clone(), |row| row.summary.name.clone());
+        let plugins = &self.host.plugins;
+        match action {
+            Action::Reload => {
+                plugins.reload(id.clone()).await?;
+                self.tell(RELOADED, &name)
+            }
+            Action::Disable => {
+                plugins.set_enabled(id.clone(), false).await?;
+                self.tell(DISABLED, &name)
+            }
+            Action::Enable => {
+                plugins.set_enabled(id.clone(), true).await?;
+                self.tell(ENABLED, &name)
+            }
+            Action::Freeze => {
+                plugins.freeze(id.clone()).await?;
+                self.tell(FROZEN, &name)
+            }
+            // The frozen version is gone after it: the person says so first.
+            Action::Unfreeze => self.confirm(CONFIRM_UNFREEZE, &id, &name),
+            Action::ReviewPermissions => self
+                .host
+                .commands
+                .execute(ASK_PERMISSIONS.into(), vec![Argument::new(PLUGIN, id)]),
+            Action::RevokePermissions => self.confirm(CONFIRM_REVOKE, &id, &name),
+            Action::ShowFolder => plugins.show_folder(id).await,
+            // The window Plugin with the lines of its console.
+            Action::ShowLog => {
+                self.choose(&id);
+                // Its row in the window Plugins too, so that the two windows agree.
+                self.host.tool_windows.select(LIST.into(), id.clone())?;
+                self.host.tool_windows.show(DETAILS.into(), true)?;
+                let node = details::node_id(&id, details::CONSOLE);
+                self.host.tool_windows.select(DETAILS.into(), node)
+            }
+        }
+    }
+
+    /// See [`crate::UNFREEZE_CONFIRMED`].
+    pub(crate) async fn unfreeze_now(&self, id: &str) -> Result<(), ApiError> {
+        let name = self
+            .find(id)?
+            .map_or_else(|| id.to_owned(), |row| row.summary.name);
+        self.host.plugins.unfreeze(id.to_owned()).await?;
+        self.tell(UNFROZEN, &name)
+    }
+
+    fn choose_for(&self, action: Action, rows: &[Shown]) -> Result<(), ApiError> {
+        if rows.iter().any(|row| action.fits(&row.summary)) {
+            return self
+                .host
+                .pick_lists
+                .show(action.list().into(), None, PickAnchor::Center);
+        }
+        let what = MessageArgument {
+            name: "action".into(),
+            value: text(action.list_title_key()),
+        };
+        self.host.notifications.show(action.nothing(), vec![what])
+    }
+
+    fn confirm(&self, confirmation: &str, id: &str, name: &str) -> Result<(), ApiError> {
+        let texts = vec![MessageArgument {
+            name: "name".into(),
+            value: name.to_owned(),
+        }];
+        let arguments = vec![Argument::new(PLUGIN, id)];
+        self.host
+            .dialogs
+            .confirm(confirmation.into(), texts, arguments)
+    }
+
+    fn tell(&self, notification: &str, name: &str) -> Result<(), ApiError> {
+        let name = MessageArgument {
+            name: "name".into(),
+            value: name.to_owned(),
+        };
+        self.host
+            .notifications
+            .show(notification.into(), vec![name])
+    }
+}

@@ -18,7 +18,7 @@ use crate::support::{
 const PLATFORMS: [Platform; 3] = [Platform::Macos, Platform::Windows, Platform::Linux];
 
 /// Actions without a shortcut by default, and why.
-const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 48] = [
+const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 57] = [
     // The actions of stage 3 that the keymap data of OpenIDEA (commit 5006e1934da26a991b6369120aef39681755a997,
     // src/platform/keymaps, see NOTICE) has no keys for (step 11 of stage 3, docs/decisions/0061); the others
     // are bound by their plugins (crates/builtin/git/src/keys.rs, the terminal) and the core.
@@ -249,14 +249,39 @@ const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 48] = [
         &PLATFORMS,
         "the same as Include All Changes in Commit",
     ),
-    // The commands of the host for third-party plugins (docs/decisions/0079): rare, from Find Action and the window
-    // Plugins.
+    // What a person does to a third-party plugin (docs/decisions/0079, 0081): rare, from Find Action and the buttons
+    // of the window Plugins; the data of the reference has no window of plugins.
     (
         "plugins.freeze",
         &PLATFORMS,
         "a plugin is frozen once, when its draft is ready; Find Action and the window Plugins run it",
     ),
     ("plugins.unfreeze", &PLATFORMS, "the same as Freeze Plugin"),
+    (
+        "plugins.toggle",
+        &PLATFORMS,
+        "the data of the reference has no window of plugins; its button and Find Action show it",
+    ),
+    ("plugins.toggle-details", &PLATFORMS, "the same as Plugins"),
+    ("plugins.reload", &PLATFORMS, "the same as Freeze Plugin"),
+    ("plugins.disable", &PLATFORMS, "the same as Freeze Plugin"),
+    ("plugins.enable", &PLATFORMS, "the same as Freeze Plugin"),
+    (
+        "plugins.review-permissions",
+        &PLATFORMS,
+        "the same as Freeze Plugin",
+    ),
+    (
+        "plugins.revoke-permissions",
+        &PLATFORMS,
+        "the same as Freeze Plugin",
+    ),
+    (
+        "plugins.show-folder",
+        &PLATFORMS,
+        "the same as Freeze Plugin",
+    ),
+    ("plugins.show-log", &PLATFORMS, "the same as Freeze Plugin"),
 ];
 
 /// Keys of the system or of typing that the default keymaps take as the source does, and why

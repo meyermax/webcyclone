@@ -5,7 +5,7 @@
 import {
   commands, settings, toolWindows, project, documents, diagnostics, search, statusBar, notifications, background,
   processes, downloads, nativeViews, vcs, pickLists, dialogs, terminals, system, storage, clipboard, secrets,
-  leaving, decorations,
+  leaving, decorations, plugins,
 } from "webcyclone:plugin";
 
 const command = (program) => ({ program, arguments: [], environment: [] });
@@ -93,6 +93,15 @@ const calls = {
   "secrets.delete": (name) => secrets.delete(name),
   "leaving.mark": (key) => leaving.mark(key ? message(key) : undefined),
   "decorations.set": (source) => decorations.set(source, "a.ts", undefined, [{ range, kind: { tag: "strikethrough" } }]),
+  // What a person does to plugins (docs/decisions/0081): never a third-party plugin.
+  "plugins.all": () => plugins.all(),
+  "plugins.console": (plugin) => plugins.console(plugin, 10),
+  "plugins.changed": () => plugins.changed(0),
+  "plugins.reload": (plugin) => plugins.reload(plugin),
+  "plugins.set-enabled": (plugin) => plugins.setEnabled(plugin, false),
+  "plugins.freeze": (plugin) => plugins.freeze(plugin),
+  "plugins.unfreeze": (plugin) => plugins.unfreeze(plugin),
+  "plugins.show-folder": (plugin) => plugins.showFolder(plugin),
 };
 
 export default {

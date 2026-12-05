@@ -30,6 +30,7 @@ mod tables;
 #[cfg(test)]
 mod tests;
 
+use plugin::CallsEnded;
 pub(crate) use plugin::PluginRecord;
 pub use plugin::{PluginCode, PluginInfo, PluginStats};
 pub use subscription::{Change, Changes};
@@ -59,6 +60,8 @@ pub struct Registry {
     required_trust: fn(ExtensionPoint) -> TrustLevel,
     /// The services that act for one plugin, once the application gave them; weakly: they hold the registry.
     own: Arc<OnceLock<Weak<OwnServices>>>,
+    /// Who wants to know that a call of a plugin ended: its account changed (PL-18).
+    calls: Arc<CallsEnded>,
 }
 
 /// What a plugin may do beyond its contributions (PL-14).
@@ -102,6 +105,7 @@ impl Registry {
             runtime: SharedRuntime::default(),
             required_trust,
             own: Arc::default(),
+            calls: Arc::default(),
         }
     }
 
@@ -154,6 +158,7 @@ impl Registry {
             info,
             Strings::parse(&strings, &id)?,
             handlers,
+            self.calls.clone(),
         ));
         let plugin = record.info.id.clone();
 
@@ -390,6 +395,13 @@ impl Registry {
     /// What the calls of the handlers of a plugin cost so far (PL-18).
     pub fn stats(&self, plugin: &str) -> Option<PluginStats> {
         Some(self.record(plugin).ok()?.stats())
+    }
+
+    /// A signal whenever a call of a plugin of the registry ends, and so its [`stats`](Self::stats) change
+    /// (PL-18): the window Plugins shows them. A signal stands for any number of calls; dropping the receiver
+    /// ends the subscription.
+    pub fn calls_ended(&self) -> async_channel::Receiver<()> {
+        self.calls.subscribe()
     }
 
     /// A text of a plugin in a language, else in English, else the key itself (QA-4).

@@ -744,6 +744,12 @@ impl<'js> IntoJs<'js> for wit::icons::ActionIcon {
             Self::Terminal => "terminal",
             Self::Commit => "commit",
             Self::History => "history",
+            Self::Plugin => "plugin",
+            Self::Sleeping => "sleeping",
+            Self::Disabled => "disabled",
+            Self::Locked => "locked",
+            Self::Draft => "draft",
+            Self::Frozen => "frozen",
         };
         case.into_js(ctx)
     }
@@ -1956,6 +1962,135 @@ impl<'js> IntoJs<'js> for wit::decorations::Decoration {
     }
 }
 
+impl<'js> IntoJs<'js> for wit::plugins::PluginOrigin {
+    fn into_js(self, ctx: &Ctx<'js>) -> rquickjs::Result<Value<'js>> {
+        let case = match self {
+            Self::BuiltIn => "built-in",
+            Self::Global => "global",
+            Self::Project => "project",
+        };
+        case.into_js(ctx)
+    }
+}
+
+impl<'js> IntoJs<'js> for wit::plugins::PluginState {
+    fn into_js(self, ctx: &Ctx<'js>) -> rquickjs::Result<Value<'js>> {
+        match self {
+            Self::Found => cv::case(ctx, "found", None),
+            Self::Sleeping => cv::case(ctx, "sleeping", None),
+            Self::Running => cv::case(ctx, "running", None),
+            Self::WaitsForPermissions => cv::case(ctx, "waits-for-permissions", None),
+            Self::Failed(value) => cv::case(ctx, "failed", Some(value.into_js(ctx)?)),
+            Self::Disabled => cv::case(ctx, "disabled", None),
+            Self::SafeMode => cv::case(ctx, "safe-mode", None),
+            Self::UntrustedProject => cv::case(ctx, "untrusted-project", None),
+        }
+    }
+}
+
+impl<'js> IntoJs<'js> for wit::plugins::PluginAccount {
+    fn into_js(self, ctx: &Ctx<'js>) -> rquickjs::Result<Value<'js>> {
+        let object = Object::new(ctx.clone())?;
+        object.set("calls", cv::from_u64(ctx, self.calls)?)?;
+        object.set("errors", cv::from_u64(ctx, self.errors)?)?;
+        object.set(
+            "totalMicroseconds",
+            cv::from_u64(ctx, self.total_microseconds)?,
+        )?;
+        object.set(
+            "worstMicroseconds",
+            cv::from_u64(ctx, self.worst_microseconds)?,
+        )?;
+        if let value @ Some(_) = self.memory_bytes {
+            object.set(
+                "memoryBytes",
+                cv::from_option(ctx, value, |ctx, value| cv::from_u64(ctx, value))?,
+            )?;
+        }
+        object.set("reloads", cv::from_u64(ctx, self.reloads)?)?;
+        if let value @ Some(_) = self.last_error {
+            object.set(
+                "lastError",
+                cv::from_option(ctx, value, |ctx, value| value.into_js(ctx))?,
+            )?;
+        }
+        Ok(object.into_value())
+    }
+}
+
+impl<'js> IntoJs<'js> for wit::plugins::PermissionLine {
+    fn into_js(self, ctx: &Ctx<'js>) -> rquickjs::Result<Value<'js>> {
+        let object = Object::new(ctx.clone())?;
+        object.set("text", self.text.into_js(ctx)?)?;
+        object.set("granted", self.granted.into_js(ctx)?)?;
+        object.set("new", self.new.into_js(ctx)?)?;
+        object.set("dangerous", self.dangerous.into_js(ctx)?)?;
+        Ok(object.into_value())
+    }
+}
+
+impl<'js> IntoJs<'js> for wit::plugins::PluginSummary {
+    fn into_js(self, ctx: &Ctx<'js>) -> rquickjs::Result<Value<'js>> {
+        let object = Object::new(ctx.clone())?;
+        object.set("id", self.id.into_js(ctx)?)?;
+        object.set("name", self.name.into_js(ctx)?)?;
+        if let value @ Some(_) = self.version {
+            object.set(
+                "version",
+                cv::from_option(ctx, value, |ctx, value| value.into_js(ctx))?,
+            )?;
+        }
+        object.set("origin", self.origin.into_js(ctx)?)?;
+        object.set("state", self.state.into_js(ctx)?)?;
+        object.set("frozen", self.frozen.into_js(ctx)?)?;
+        object.set("draftDiffers", self.draft_differs.into_js(ctx)?)?;
+        if let value @ Some(_) = self.folder {
+            object.set(
+                "folder",
+                cv::from_option(ctx, value, |ctx, value| value.into_js(ctx))?,
+            )?;
+        }
+        if let value @ Some(_) = self.owner {
+            object.set(
+                "owner",
+                cv::from_option(ctx, value, |ctx, value| value.into_js(ctx))?,
+            )?;
+        }
+        object.set(
+            "problems",
+            cv::from_list(ctx, self.problems, |ctx, value| value.into_js(ctx))?,
+        )?;
+        object.set(
+            "permissions",
+            cv::from_list(ctx, self.permissions, |ctx, value| value.into_js(ctx))?,
+        )?;
+        object.set("asking", self.asking.into_js(ctx)?)?;
+        object.set("account", self.account.into_js(ctx)?)?;
+        Ok(object.into_value())
+    }
+}
+
+impl<'js> IntoJs<'js> for wit::plugins::ConsoleLevel {
+    fn into_js(self, ctx: &Ctx<'js>) -> rquickjs::Result<Value<'js>> {
+        let case = match self {
+            Self::Debug => "debug",
+            Self::Info => "info",
+            Self::Warn => "warn",
+            Self::Error => "error",
+        };
+        case.into_js(ctx)
+    }
+}
+
+impl<'js> IntoJs<'js> for wit::plugins::ConsoleEntry {
+    fn into_js(self, ctx: &Ctx<'js>) -> rquickjs::Result<Value<'js>> {
+        let object = Object::new(ctx.clone())?;
+        object.set("level", self.level.into_js(ctx)?)?;
+        object.set("text", self.text.into_js(ctx)?)?;
+        Ok(object.into_value())
+    }
+}
+
 /// From values of JavaScript; errors name the place in the value. Every type has one, also the ones
 /// that only the host gives.
 #[allow(dead_code)]
@@ -3022,6 +3157,12 @@ pub mod from_js {
             "terminal" => Ok(wit::icons::ActionIcon::Terminal),
             "commit" => Ok(wit::icons::ActionIcon::Commit),
             "history" => Ok(wit::icons::ActionIcon::History),
+            "plugin" => Ok(wit::icons::ActionIcon::Plugin),
+            "sleeping" => Ok(wit::icons::ActionIcon::Sleeping),
+            "disabled" => Ok(wit::icons::ActionIcon::Disabled),
+            "locked" => Ok(wit::icons::ActionIcon::Locked),
+            "draft" => Ok(wit::icons::ActionIcon::Draft),
+            "frozen" => Ok(wit::icons::ActionIcon::Frozen),
             other => Err(cv::unknown_case(
                 "",
                 other,
@@ -3048,6 +3189,12 @@ pub mod from_js {
                     "terminal",
                     "commit",
                     "history",
+                    "plugin",
+                    "sleeping",
+                    "disabled",
+                    "locked",
+                    "draft",
+                    "frozen",
                 ],
             )),
         }
@@ -4788,6 +4935,183 @@ pub mod from_js {
             })?,
         })
     }
+
+    /// Where a plugin comes from.
+    pub fn plugins_plugin_origin<'js>(
+        ctx: &Ctx<'js>,
+        value: Value<'js>,
+    ) -> Conv<wit::plugins::PluginOrigin> {
+        let case = cv::enum_case(ctx, value)?;
+        match case.as_str() {
+            "built-in" => Ok(wit::plugins::PluginOrigin::BuiltIn),
+            "global" => Ok(wit::plugins::PluginOrigin::Global),
+            "project" => Ok(wit::plugins::PluginOrigin::Project),
+            other => Err(cv::unknown_case(
+                "",
+                other,
+                &["built-in", "global", "project"],
+            )),
+        }
+    }
+
+    /// Where a plugin is in its life.
+    pub fn plugins_plugin_state<'js>(
+        ctx: &Ctx<'js>,
+        value: Value<'js>,
+    ) -> Conv<wit::plugins::PluginState> {
+        let (tag, value) = cv::variant(ctx, value)?;
+        match tag.as_str() {
+            "found" => Ok(wit::plugins::PluginState::Found),
+            "sleeping" => Ok(wit::plugins::PluginState::Sleeping),
+            "running" => Ok(wit::plugins::PluginState::Running),
+            "waits-for-permissions" => Ok(wit::plugins::PluginState::WaitsForPermissions),
+            "failed" => Ok(wit::plugins::PluginState::Failed(cv::payload(
+                ctx,
+                value,
+                |ctx, value| from_js::errors_api_error(ctx, value),
+            )?)),
+            "disabled" => Ok(wit::plugins::PluginState::Disabled),
+            "safe-mode" => Ok(wit::plugins::PluginState::SafeMode),
+            "untrusted-project" => Ok(wit::plugins::PluginState::UntrustedProject),
+            other => Err(cv::unknown_case(
+                "tag",
+                other,
+                &[
+                    "found",
+                    "sleeping",
+                    "running",
+                    "waits-for-permissions",
+                    "failed",
+                    "disabled",
+                    "safe-mode",
+                    "untrusted-project",
+                ],
+            )),
+        }
+    }
+
+    /// What the calls of the handlers of a plugin cost (PL-18), since it was registered in the project.
+    pub fn plugins_plugin_account<'js>(
+        ctx: &Ctx<'js>,
+        value: Value<'js>,
+    ) -> Conv<wit::plugins::PluginAccount> {
+        let object = cv::object(ctx, value)?;
+        Ok(wit::plugins::PluginAccount {
+            calls: cv::field(ctx, &object, "calls", |ctx, value| cv::to_u64(ctx, value))?,
+            errors: cv::field(ctx, &object, "errors", |ctx, value| cv::to_u64(ctx, value))?,
+            total_microseconds: cv::field(ctx, &object, "totalMicroseconds", |ctx, value| {
+                cv::to_u64(ctx, value)
+            })?,
+            worst_microseconds: cv::field(ctx, &object, "worstMicroseconds", |ctx, value| {
+                cv::to_u64(ctx, value)
+            })?,
+            memory_bytes: cv::field(ctx, &object, "memoryBytes", |ctx, value| {
+                cv::to_option(ctx, value, |ctx, value| cv::to_u64(ctx, value))
+            })?,
+            reloads: cv::field(ctx, &object, "reloads", |ctx, value| cv::to_u64(ctx, value))?,
+            last_error: cv::field(ctx, &object, "lastError", |ctx, value| {
+                cv::to_option(ctx, value, |ctx, value| {
+                    from_js::errors_api_error(ctx, value)
+                })
+            })?,
+        })
+    }
+
+    /// One thing a third-party plugin asks to be allowed, as the question of the application says it.
+    pub fn plugins_permission_line<'js>(
+        ctx: &Ctx<'js>,
+        value: Value<'js>,
+    ) -> Conv<wit::plugins::PermissionLine> {
+        let object = cv::object(ctx, value)?;
+        Ok(wit::plugins::PermissionLine {
+            text: cv::field(ctx, &object, "text", |ctx, value| cv::to_string(ctx, value))?,
+            granted: cv::field(ctx, &object, "granted", |ctx, value| {
+                cv::to_bool(ctx, value)
+            })?,
+            new: cv::field(ctx, &object, "new", |ctx, value| cv::to_bool(ctx, value))?,
+            dangerous: cv::field(ctx, &object, "dangerous", |ctx, value| {
+                cv::to_bool(ctx, value)
+            })?,
+        })
+    }
+
+    /// A plugin of the project.
+    pub fn plugins_plugin_summary<'js>(
+        ctx: &Ctx<'js>,
+        value: Value<'js>,
+    ) -> Conv<wit::plugins::PluginSummary> {
+        let object = cv::object(ctx, value)?;
+        Ok(wit::plugins::PluginSummary {
+            id: cv::field(ctx, &object, "id", |ctx, value| cv::to_string(ctx, value))?,
+            name: cv::field(ctx, &object, "name", |ctx, value| cv::to_string(ctx, value))?,
+            version: cv::field(ctx, &object, "version", |ctx, value| {
+                cv::to_option(ctx, value, |ctx, value| cv::to_string(ctx, value))
+            })?,
+            origin: cv::field(ctx, &object, "origin", |ctx, value| {
+                from_js::plugins_plugin_origin(ctx, value)
+            })?,
+            state: cv::field(ctx, &object, "state", |ctx, value| {
+                from_js::plugins_plugin_state(ctx, value)
+            })?,
+            frozen: cv::field(ctx, &object, "frozen", |ctx, value| cv::to_bool(ctx, value))?,
+            draft_differs: cv::field(ctx, &object, "draftDiffers", |ctx, value| {
+                cv::to_bool(ctx, value)
+            })?,
+            folder: cv::field(ctx, &object, "folder", |ctx, value| {
+                cv::to_option(ctx, value, |ctx, value| cv::to_string(ctx, value))
+            })?,
+            owner: cv::field(ctx, &object, "owner", |ctx, value| {
+                cv::to_option(ctx, value, |ctx, value| cv::to_string(ctx, value))
+            })?,
+            problems: cv::field(ctx, &object, "problems", |ctx, value| {
+                cv::to_list(ctx, value, |ctx, value| {
+                    from_js::errors_api_error(ctx, value)
+                })
+            })?,
+            permissions: cv::field(ctx, &object, "permissions", |ctx, value| {
+                cv::to_list(ctx, value, |ctx, value| {
+                    from_js::plugins_permission_line(ctx, value)
+                })
+            })?,
+            asking: cv::field(ctx, &object, "asking", |ctx, value| cv::to_bool(ctx, value))?,
+            account: cv::field(ctx, &object, "account", |ctx, value| {
+                from_js::plugins_plugin_account(ctx, value)
+            })?,
+        })
+    }
+
+    /// How much a line of `console` says.
+    pub fn plugins_console_level<'js>(
+        ctx: &Ctx<'js>,
+        value: Value<'js>,
+    ) -> Conv<wit::plugins::ConsoleLevel> {
+        let case = cv::enum_case(ctx, value)?;
+        match case.as_str() {
+            "debug" => Ok(wit::plugins::ConsoleLevel::Debug),
+            "info" => Ok(wit::plugins::ConsoleLevel::Info),
+            "warn" => Ok(wit::plugins::ConsoleLevel::Warn),
+            "error" => Ok(wit::plugins::ConsoleLevel::Error),
+            other => Err(cv::unknown_case(
+                "",
+                other,
+                &["debug", "info", "warn", "error"],
+            )),
+        }
+    }
+
+    /// A line that a third-party plugin wrote with `console`, or an exception it did not catch.
+    pub fn plugins_console_entry<'js>(
+        ctx: &Ctx<'js>,
+        value: Value<'js>,
+    ) -> Conv<wit::plugins::ConsoleEntry> {
+        let object = cv::object(ctx, value)?;
+        Ok(wit::plugins::ConsoleEntry {
+            level: cv::field(ctx, &object, "level", |ctx, value| {
+                from_js::plugins_console_level(ctx, value)
+            })?,
+            text: cv::field(ctx, &object, "text", |ctx, value| cv::to_string(ctx, value))?,
+        })
+    }
 }
 
 /// What the module `webcyclone:plugin` exports besides `ApiError` and `apiVersion`.
@@ -4815,6 +5139,7 @@ pub const SERVICES: &[&str] = &[
     "secrets",
     "leaving",
     "decorations",
+    "plugins",
 ];
 
 /// The objects of the services, one per interface of the world that has functions.
@@ -6425,6 +6750,202 @@ pub fn services<'js>(
             .with_name("set")?,
         )?;
         exports.export("decorations", object)?;
+    }
+    {
+        let object = Object::new(ctx.clone())?;
+        object.set(
+            "all",
+            Function::new(
+                ctx.clone(),
+                |ctx: Ctx<'js>, _args: Rest<Value<'js>>| -> rquickjs::Result<Value<'js>> {
+                    let ctx = &ctx;
+                    match wit::plugins::all() {
+                        Ok(value) => cv::from_list(ctx, value, |ctx, value| value.into_js(ctx)),
+                        Err(error) => Err(cv::throw_api_error(ctx, error)),
+                    }
+                },
+            )?
+            .with_name("all")?,
+        )?;
+        object.set(
+            "console",
+            Function::new(
+                ctx.clone(),
+                |ctx: Ctx<'js>, args: Rest<Value<'js>>| -> rquickjs::Result<Value<'js>> {
+                    let ctx = &ctx;
+                    let budget = cv::Budget::start();
+                    let a_plugin =
+                        cv::arg(ctx, &args, "plugins.console", 0, "plugin", |ctx, value| {
+                            cv::to_string(ctx, value)
+                        })?;
+                    let a_count =
+                        cv::arg(ctx, &args, "plugins.console", 1, "count", |ctx, value| {
+                            cv::to_int::<u32>(ctx, value)
+                        })?;
+                    drop(budget);
+                    match wit::plugins::console(a_plugin.pass(), a_count.pass()) {
+                        Ok(value) => cv::from_list(ctx, value, |ctx, value| value.into_js(ctx)),
+                        Err(error) => Err(cv::throw_api_error(ctx, error)),
+                    }
+                },
+            )?
+            .with_name("console")?,
+        )?;
+        object.set(
+            "changed",
+            Function::new(
+                ctx.clone(),
+                |ctx: Ctx<'js>, args: Rest<Value<'js>>| -> rquickjs::Result<Value<'js>> {
+                    let ctx = &ctx;
+                    let budget = cv::Budget::start();
+                    let a_after =
+                        cv::arg(ctx, &args, "plugins.changed", 0, "after", |ctx, value| {
+                            cv::to_u64(ctx, value)
+                        })?;
+                    drop(budget);
+                    crate::calls::import(ctx, async move {
+                        let result = wit::plugins::changed(a_after).await;
+                        crate::calls::Settle::new(move |ctx| match result {
+                            Ok(value) => Ok(Ok(cv::from_u64(ctx, value)?)),
+                            Err(error) => Ok(Err(cv::api_error(ctx, error)?)),
+                        })
+                    })
+                },
+            )?
+            .with_name("changed")?,
+        )?;
+        object.set(
+            "reload",
+            Function::new(
+                ctx.clone(),
+                |ctx: Ctx<'js>, args: Rest<Value<'js>>| -> rquickjs::Result<Value<'js>> {
+                    let ctx = &ctx;
+                    let budget = cv::Budget::start();
+                    let a_plugin =
+                        cv::arg(ctx, &args, "plugins.reload", 0, "plugin", |ctx, value| {
+                            cv::to_string(ctx, value)
+                        })?;
+                    drop(budget);
+                    crate::calls::import(ctx, async move {
+                        let result = wit::plugins::reload(a_plugin).await;
+                        crate::calls::Settle::new(move |ctx| match result {
+                            Ok(()) => Ok(Ok(Value::new_undefined(ctx.clone()))),
+                            Err(error) => Ok(Err(cv::api_error(ctx, error)?)),
+                        })
+                    })
+                },
+            )?
+            .with_name("reload")?,
+        )?;
+        object.set(
+            "setEnabled",
+            Function::new(
+                ctx.clone(),
+                |ctx: Ctx<'js>, args: Rest<Value<'js>>| -> rquickjs::Result<Value<'js>> {
+                    let ctx = &ctx;
+                    let budget = cv::Budget::start();
+                    let a_plugin = cv::arg(
+                        ctx,
+                        &args,
+                        "plugins.setEnabled",
+                        0,
+                        "plugin",
+                        |ctx, value| cv::to_string(ctx, value),
+                    )?;
+                    let a_enabled = cv::arg(
+                        ctx,
+                        &args,
+                        "plugins.setEnabled",
+                        1,
+                        "enabled",
+                        |ctx, value| cv::to_bool(ctx, value),
+                    )?;
+                    drop(budget);
+                    crate::calls::import(ctx, async move {
+                        let result = wit::plugins::set_enabled(a_plugin, a_enabled).await;
+                        crate::calls::Settle::new(move |ctx| match result {
+                            Ok(()) => Ok(Ok(Value::new_undefined(ctx.clone()))),
+                            Err(error) => Ok(Err(cv::api_error(ctx, error)?)),
+                        })
+                    })
+                },
+            )?
+            .with_name("setEnabled")?,
+        )?;
+        object.set(
+            "freeze",
+            Function::new(
+                ctx.clone(),
+                |ctx: Ctx<'js>, args: Rest<Value<'js>>| -> rquickjs::Result<Value<'js>> {
+                    let ctx = &ctx;
+                    let budget = cv::Budget::start();
+                    let a_plugin =
+                        cv::arg(ctx, &args, "plugins.freeze", 0, "plugin", |ctx, value| {
+                            cv::to_string(ctx, value)
+                        })?;
+                    drop(budget);
+                    crate::calls::import(ctx, async move {
+                        let result = wit::plugins::freeze(a_plugin).await;
+                        crate::calls::Settle::new(move |ctx| match result {
+                            Ok(()) => Ok(Ok(Value::new_undefined(ctx.clone()))),
+                            Err(error) => Ok(Err(cv::api_error(ctx, error)?)),
+                        })
+                    })
+                },
+            )?
+            .with_name("freeze")?,
+        )?;
+        object.set(
+            "unfreeze",
+            Function::new(
+                ctx.clone(),
+                |ctx: Ctx<'js>, args: Rest<Value<'js>>| -> rquickjs::Result<Value<'js>> {
+                    let ctx = &ctx;
+                    let budget = cv::Budget::start();
+                    let a_plugin =
+                        cv::arg(ctx, &args, "plugins.unfreeze", 0, "plugin", |ctx, value| {
+                            cv::to_string(ctx, value)
+                        })?;
+                    drop(budget);
+                    crate::calls::import(ctx, async move {
+                        let result = wit::plugins::unfreeze(a_plugin).await;
+                        crate::calls::Settle::new(move |ctx| match result {
+                            Ok(()) => Ok(Ok(Value::new_undefined(ctx.clone()))),
+                            Err(error) => Ok(Err(cv::api_error(ctx, error)?)),
+                        })
+                    })
+                },
+            )?
+            .with_name("unfreeze")?,
+        )?;
+        object.set(
+            "showFolder",
+            Function::new(
+                ctx.clone(),
+                |ctx: Ctx<'js>, args: Rest<Value<'js>>| -> rquickjs::Result<Value<'js>> {
+                    let ctx = &ctx;
+                    let budget = cv::Budget::start();
+                    let a_plugin = cv::arg(
+                        ctx,
+                        &args,
+                        "plugins.showFolder",
+                        0,
+                        "plugin",
+                        |ctx, value| cv::to_string(ctx, value),
+                    )?;
+                    drop(budget);
+                    crate::calls::import(ctx, async move {
+                        let result = wit::plugins::show_folder(a_plugin).await;
+                        crate::calls::Settle::new(move |ctx| match result {
+                            Ok(()) => Ok(Ok(Value::new_undefined(ctx.clone()))),
+                            Err(error) => Ok(Err(cv::api_error(ctx, error)?)),
+                        })
+                    })
+                },
+            )?
+            .with_name("showFolder")?,
+        )?;
+        exports.export("plugins", object)?;
     }
     Ok(())
 }

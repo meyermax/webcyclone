@@ -82,7 +82,7 @@ pub const PERSON_ONLY_COMMANDS: [&str; 2] =
 
 /// `interface.function` and what it needs, in the order of the interfaces of the world. The handlers are not
 /// here: the core calls them, a plugin does not.
-pub const RULES: [(&str, Need); 58] = [
+pub const RULES: [(&str, Need); 66] = [
     ("commands.execute", Need::CommandOfOthers),
     ("settings.get", Need::SettingOfOthers),
     ("tool-windows.refresh", Need::Own),
@@ -144,6 +144,16 @@ pub const RULES: [(&str, Need); 58] = [
     ("secrets.delete", Need::Secrets),
     ("leaving.mark", Need::Own),
     ("decorations.set", Need::Own),
+    // The window Plugins and the API of control: what a person does to plugins, not a plugin
+    // (docs/decisions/0081).
+    ("plugins.all", Need::BuiltInOnly),
+    ("plugins.console", Need::BuiltInOnly),
+    ("plugins.changed", Need::BuiltInOnly),
+    ("plugins.reload", Need::BuiltInOnly),
+    ("plugins.set-enabled", Need::BuiltInOnly),
+    ("plugins.freeze", Need::BuiltInOnly),
+    ("plugins.unfreeze", Need::BuiltInOnly),
+    ("plugins.show-folder", Need::BuiltInOnly),
 ];
 
 /// What a function needs, by `interface.function`; absent for a function that is not one of the world.

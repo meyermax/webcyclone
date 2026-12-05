@@ -552,6 +552,14 @@ fn permission_pairs() -> Vec<Pair> {
         ("vcs.bases-changed", "vcs.bases-changed|acme.probe.vcs"),
         ("vcs.watch", "vcs.watch|acme.probe.vcs"),
         ("terminals.ended", "terminals.ended|terminal.tabs"),
+        ("plugins.all", "plugins.all"),
+        ("plugins.console", "plugins.console|acme.probe"),
+        ("plugins.changed", "plugins.changed"),
+        ("plugins.reload", "plugins.reload|acme.probe"),
+        ("plugins.set-enabled", "plugins.set-enabled|acme.probe"),
+        ("plugins.freeze", "plugins.freeze|acme.probe"),
+        ("plugins.unfreeze", "plugins.unfreeze|acme.probe"),
+        ("plugins.show-folder", "plugins.show-folder|acme.probe"),
     ] {
         pairs.push(pair(
             function,

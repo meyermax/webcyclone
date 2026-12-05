@@ -9,8 +9,8 @@ use webcyclone_core::{
 use webcyclone_ui::{FIND_ACTION, THEME_SETTING, tool_window_element_id};
 
 use crate::support::{
-    FILE, HAS_GIT, HAS_LSP, HAS_NPM, HAS_SEARCH, HAS_TERMINAL, HAS_THEMES, HAS_TREE, Log, Profile,
-    TOGGLE_THEME, TOGGLE_TREE, TREE, binding, command, test_plugin, user_binding,
+    FILE, HAS_GIT, HAS_LSP, HAS_NPM, HAS_PLUGINS, HAS_SEARCH, HAS_TERMINAL, HAS_THEMES, HAS_TREE,
+    Log, Profile, TOGGLE_THEME, TOGGLE_TREE, TREE, binding, command, test_plugin, user_binding,
 };
 
 const NOTHING: [&str; 0] = [];
@@ -59,11 +59,12 @@ fn ar1_the_plugins_of_the_core_and_of_the_build_are_registered(cx: &mut TestAppC
             plugin.id.to_string()
         })
         .collect();
-    // `plugins`: the commands of the host of third-party plugins (docs/decisions/0079).
-    let mut expected = vec!["app", "editor", "navigation", "plugins", "ui"];
+    let mut expected = vec!["app", "editor", "navigation", "ui"];
     expected.extend(HAS_GIT.then_some("git"));
     expected.extend(HAS_LSP.then_some("lsp"));
     expected.extend(HAS_NPM.then_some("npm"));
+    // The window Plugins (docs/decisions/0081).
+    expected.extend(HAS_PLUGINS.then_some("plugins"));
     expected.extend(HAS_TREE.then_some("project-tree"));
     expected.extend(HAS_SEARCH.then_some("search"));
     expected.extend(HAS_TERMINAL.then_some("terminal"));
@@ -153,11 +154,9 @@ fn ar1_the_application_starts_without_built_in_plugins(cx: &mut TestAppContext) 
         "Select Next Tab",
         "Select Previous Tab",
         "Switcher",
-        // The permissions of third-party plugins (PL-15, step 5 of stage 4).
-        "Review Plugin Permissions…",
-        // The host of third-party plugins (docs/decisions/0079).
-        "Freeze Plugin",
-        "Unfreeze Plugin",
+        // The permissions of third-party plugins (PL-15, step 5 of stage 4); the rest of what a person does to a
+        // plugin is the built-in plugin `plugins` (docs/decisions/0081).
+        "Answer Plugin Permission Requests…",
     ];
     // The actions of the editor (docs/decisions/0029) are a part of the core too.
     let registry = &running.app.registry;

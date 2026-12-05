@@ -99,6 +99,7 @@ world plugin {
   import secrets;
   import leaving;
   import decorations;
+  import plugins;
 
   export command-handler;
   export settings-handler;

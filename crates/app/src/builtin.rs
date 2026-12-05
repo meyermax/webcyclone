@@ -22,6 +22,10 @@ const PLUGINS: &[BuiltIn] = &[
     ("search", webcyclone_builtin_search::plugin),
     #[cfg(feature = "builtin-themes")]
     ("themes", webcyclone_builtin_themes::plugin),
+    // The window Plugins at the bottom and its details on the right, after the windows of the core there: shown
+    // when a person asks (docs/decisions/0081).
+    #[cfg(feature = "builtin-plugins")]
+    ("plugins", webcyclone_builtin_plugins::plugin),
 ];
 
 /// Registers the built-in plugins of this build. Returns the errors of the ones that could not be

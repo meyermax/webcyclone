@@ -235,6 +235,7 @@ pub fn state_name(state: &PluginState) -> &'static str {
         PluginState::Failed(_) => "failed",
         PluginState::SafeMode => "safe-mode",
         PluginState::UntrustedProject => "untrusted-project",
+        PluginState::Disabled => "disabled",
     }
 }
 

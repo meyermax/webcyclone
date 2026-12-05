@@ -71,7 +71,10 @@ fn pl3_a_registered_plugin_runs_no_line_until_its_command() {
     let status = world.wait_for("acme.lazy", Origin::Global, |state| {
         *state == PluginState::Running
     });
-    assert!(status.account.memory_bytes > 0, "{status:?}");
+    assert!(
+        status.account.memory_bytes.is_some_and(|bytes| bytes > 0),
+        "{status:?}"
+    );
     assert_eq!(world.told(), [], "nothing is wrong");
 }
 

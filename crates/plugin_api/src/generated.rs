@@ -648,6 +648,18 @@ pub mod icons {
         Commit,
         /// The history of a version control system: its commits, as a log shows them.
         History,
+        /// A plugin, and the window of the plugins. Added in 0.4 with step 11 of stage 4, as the ones below.
+        Plugin,
+        /// Waits for the first thing that needs it, such as a plugin whose code has not run.
+        Sleeping,
+        /// Turned off by a person.
+        Disabled,
+        /// Kept closed until a person trusts it, such as a plugin of a project that is not trusted.
+        Locked,
+        /// Changes as its sources do, such as a plugin that runs from its sources.
+        Draft,
+        /// Does not change as its sources do, such as a plugin that runs from its snapshot.
+        Frozen,
     }
 
     /// What an icon stands for. Which picture it is, the core decides (UI-5).
@@ -1581,6 +1593,175 @@ pub mod pick_lists {
             context: Option<String>,
             anchor: PickAnchor,
         ) -> Result<(), super::errors::ApiError>;
+    }
+}
+
+/// The plugins of the open project as the application sees them (PL-18, PL-19, PL-21): what each one is, where it
+/// is in its life, what it may do and what its calls cost, and what a person does to it from the window Plugins.
+/// The data is the one the API of control of stage 5 gives (AG-2).
+///
+/// Built-in plugins only: a third-party plugin gets `permissions.not-granted` for every function, and the SDK does
+/// not declare the interface. Added in 0.4 with step 11 of stage 4.
+pub mod plugins {
+    /// Where a plugin comes from.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub enum PluginOrigin {
+        /// A part of the application.
+        BuiltIn,
+        /// `<configuration directory>/plugins/<id>/`: in every project of the user.
+        Global,
+        /// `<project>/.webcyclone/plugins/<id>/`: in this project, while it is trusted.
+        Project,
+    }
+
+    /// Where a plugin is in its life.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub enum PluginState {
+        /// Its folder is found; its manifest is being read.
+        Found,
+        /// Registered: its contributions are there, none of its code has run; the first event that needs it wakes it
+        /// (PL-3).
+        Sleeping,
+        /// Its code is loaded and answers. A built-in plugin is always running.
+        Running,
+        /// It asks for permissions and a person has not answered (PL-15): nothing of it is registered or run.
+        WaitsForPermissions,
+        /// It cannot be registered, or its code cannot be loaded: the error says why and where. A plugin that was
+        /// registered stays so, and its calls end with the error until its files change.
+        Failed(super::errors::ApiError),
+        /// A person turned it off: nothing of it is registered or run, also after a restart, until they turn it on.
+        Disabled,
+        /// The application runs with `--safe-mode` (PL-19): no third-party plugin is read or run.
+        SafeMode,
+        /// A plugin of the project, which is not trusted (SEC-2): nothing of it is read or run until it is.
+        UntrustedProject,
+    }
+
+    /// What the calls of the handlers of a plugin cost (PL-18), since it was registered in the project.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct PluginAccount {
+        /// The calls that ended.
+        pub calls: u64,
+        /// Of them, the ones that ended with an error, a panic or a timeout.
+        pub errors: u64,
+        /// Of all of them together, from the start of each to its end.
+        pub total_microseconds: u64,
+        /// Of the longest one.
+        pub worst_microseconds: u64,
+        /// Of the instance of a third-party plugin; absent while its code is not loaded and for a built-in plugin,
+        /// whose memory is the one of the application.
+        pub memory_bytes: Option<u64>,
+        /// How many times a new version of its code replaced the one that answered.
+        pub reloads: u64,
+        pub last_error: Option<super::errors::ApiError>,
+    }
+
+    /// One thing a third-party plugin asks to be allowed, as the question of the application says it.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct PermissionLine {
+        /// In the language of the interface: "Read the files of the project".
+        pub text: String,
+        /// A person allowed it.
+        pub granted: bool,
+        /// A person has not answered for it yet.
+        pub new: bool,
+        /// It reaches beyond the project or runs any code: the question marks it.
+        pub dangerous: bool,
+    }
+
+    /// A plugin of the project.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct PluginSummary {
+        pub id: String,
+        /// Its name in the language of the interface; its id while its manifest is not read.
+        pub name: String,
+        /// Absent while its manifest is not read.
+        pub version: Option<String>,
+        pub origin: PluginOrigin,
+        pub state: PluginState,
+        /// It runs from the snapshot in `frozen/` of its folder (PL-21).
+        pub frozen: bool,
+        /// Frozen, and its sources were edited since: they are not the snapshot.
+        pub draft_differs: bool,
+        /// The folder of a third-party plugin, absolute.
+        pub folder: Option<String>,
+        /// A plugin that the application made for another one, such as the client of a language server that a plugin
+        /// describes: the id of that one.
+        pub owner: Option<String>,
+        /// What is wrong while it works on: a new version that does not load while the one before answers, handlers
+        /// its contributions need that its code does not have.
+        pub problems: Vec<super::errors::ApiError>,
+        /// What a third-party plugin asks for, in the order of the question.
+        pub permissions: Vec<PermissionLine>,
+        /// A person is asked about its permissions now.
+        pub asking: bool,
+        pub account: PluginAccount,
+    }
+
+    /// How much a line of `console` says.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub enum ConsoleLevel {
+        Debug,
+        Info,
+        Warn,
+        Error,
+    }
+
+    /// A line that a third-party plugin wrote with `console`, or an exception it did not catch.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ConsoleEntry {
+        pub level: ConsoleLevel,
+        pub text: String,
+    }
+
+    pub trait Plugins: Send + Sync + 'static {
+        /// Every plugin of the project, the built-in ones first, then by id. The parts of the core are not plugins
+        /// and are not here. From memory.
+        fn all(&self) -> Result<Vec<PluginSummary>, super::errors::ApiError>;
+        /// The last lines that the instance of a third-party plugin wrote with `console`, the oldest first, at most
+        /// `count`; none while its code is not loaded. From memory. An unknown plugin: `plugin.not-found`.
+        fn console(
+            &self,
+            plugin: String,
+            count: u32,
+        ) -> Result<Vec<ConsoleEntry>, super::errors::ApiError>;
+        /// A mark that grows when something of `list` changes: a plugin comes or goes, its state, version,
+        /// permissions or problems change, a call of a plugin ends. Returns the mark at once when it is past `after`,
+        /// else when it is. The account changes with every call: whoever shows it waits a little between two looks.
+        fn changed(&self, after: u64)
+        -> crate::BoxFuture<'_, Result<u64, super::errors::ApiError>>;
+        /// Loads a third-party plugin again: its `plugin.toml` is read, and its code, when it was loaded, is loaded
+        /// anew from its files or its snapshot in a new instance, also when they did not change and when it failed;
+        /// the next call waits for it. A plugin that is not loaded gets its folder read again. Built-in plugins,
+        /// disabled ones, `--safe-mode` and a project that is not trusted: an error that says so.
+        fn reload(
+            &self,
+            plugin: String,
+        ) -> crate::BoxFuture<'_, Result<(), super::errors::ApiError>>;
+        /// Turns a third-party plugin off (`false`) or on (`true`) in every project of the user where it is, until a
+        /// person turns it back; the application remembers it in its data, not in the folder of the plugin. A plugin
+        /// that is turned off is removed from the registry and none of its code runs.
+        fn set_enabled(
+            &self,
+            plugin: String,
+            enabled: bool,
+        ) -> crate::BoxFuture<'_, Result<(), super::errors::ApiError>>;
+        /// Freezes a third-party plugin (PL-21): its draft as its folder has it now, loaded without an error, becomes
+        /// the snapshot it runs from. A draft with an error is not frozen: the answer is its error with its place.
+        fn freeze(
+            &self,
+            plugin: String,
+        ) -> crate::BoxFuture<'_, Result<(), super::errors::ApiError>>;
+        /// Unfreezes a third-party plugin: it runs from its sources again; the snapshot is removed.
+        fn unfreeze(
+            &self,
+            plugin: String,
+        ) -> crate::BoxFuture<'_, Result<(), super::errors::ApiError>>;
+        /// Shows the folder of a third-party plugin in the file manager of the system; nothing is run.
+        fn show_folder(
+            &self,
+            plugin: String,
+        ) -> crate::BoxFuture<'_, Result<(), super::errors::ApiError>>;
     }
 }
 
@@ -2922,6 +3103,7 @@ pub mod plugin {
         pub secrets: Arc<dyn super::secrets::Secrets>,
         pub leaving: Arc<dyn super::leaving::Leaving>,
         pub decorations: Arc<dyn super::decorations::Decorations>,
+        pub plugins: Arc<dyn super::plugins::Plugins>,
     }
 
     /// The handlers a plugin implements: only the ones its contributions need.
