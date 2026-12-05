@@ -108,8 +108,14 @@ fn main() {
         main: "main.js".into(),
         links: Vec::new(),
     };
-    let bytecode = block_on(host.compile("acme.limits", test.host(), files("limits"), "main.js"))
-        .expect("bytecode");
+    let bytecode = block_on(host.compile(
+        "acme.limits",
+        test.host(),
+        files("limits"),
+        "main.js",
+        Vec::new(),
+    ))
+    .expect("bytecode");
 
     for (what, code) in [
         ("from source", source.clone()),

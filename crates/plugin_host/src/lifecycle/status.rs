@@ -58,8 +58,12 @@ pub struct PluginStatus {
     /// What is wrong while it works on: a new version that does not convert or load while the old one answers,
     /// handlers its contributions need that its code does not have (`plugin.missing-handler`).
     pub problems: Vec<ApiError>,
-    /// Its folder has `frozen/frozen.toml` (step 10): the watcher does not reload it.
+    /// Its folder has `frozen/frozen.toml` (PL-21, docs/decisions/0079): it is registered and runs from its
+    /// snapshot, edits of its sources do not reach it.
     pub frozen: bool,
+    /// Frozen, and the sources of its folder are not the snapshot: its `plugin.toml`, texts or modules were edited
+    /// since it was frozen (the fingerprints differ).
+    pub draft_differs: bool,
     /// What it may do beyond its contributions, as the decision to load it said (PL-14).
     pub granted: Option<Permissions>,
     /// Its name from its texts in English, once its manifest is read: the question to a person says it.

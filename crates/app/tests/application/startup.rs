@@ -59,7 +59,8 @@ fn ar1_the_plugins_of_the_core_and_of_the_build_are_registered(cx: &mut TestAppC
             plugin.id.to_string()
         })
         .collect();
-    let mut expected = vec!["app", "editor", "navigation", "ui"];
+    // `plugins`: the commands of the host of third-party plugins (docs/decisions/0079).
+    let mut expected = vec!["app", "editor", "navigation", "plugins", "ui"];
     expected.extend(HAS_GIT.then_some("git"));
     expected.extend(HAS_LSP.then_some("lsp"));
     expected.extend(HAS_NPM.then_some("npm"));
@@ -154,6 +155,9 @@ fn ar1_the_application_starts_without_built_in_plugins(cx: &mut TestAppContext) 
         "Switcher",
         // The permissions of third-party plugins (PL-15, step 5 of stage 4).
         "Review Plugin Permissions…",
+        // The host of third-party plugins (docs/decisions/0079).
+        "Freeze Plugin",
+        "Unfreeze Plugin",
     ];
     // The actions of the editor (docs/decisions/0029) are a part of the core too.
     let registry = &running.app.registry;

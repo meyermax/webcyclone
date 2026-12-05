@@ -297,7 +297,11 @@ fn ag6_an_error_of_the_registry_points_at_the_line_of_its_contribution() {
         locale: "en".into(),
         toml: "name = \"Test\"".into(),
     }];
-    let read = ReadManifest { manifest, starts };
+    let read = ReadManifest {
+        manifest,
+        starts,
+        file: MANIFEST.to_owned(),
+    };
     let error = registered(&Registry::new(), read.manifest.clone()).unwrap_err();
     let error = read.locate(error);
     assert_eq!(error.code, "contribution.foreign-id", "{error}");

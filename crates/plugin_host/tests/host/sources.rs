@@ -8,7 +8,14 @@ fn activate(plugin: &RunningPlugin) -> Result<(), ApiError> {
 
 fn compile(host: &PluginHost, name: &str) -> Vec<u8> {
     let (_test, services) = core();
-    block_on(host.compile("acme.compiled", services, files(name), "main.js")).expect("it compiles")
+    block_on(host.compile(
+        "acme.compiled",
+        services,
+        files(name),
+        "main.js",
+        Vec::new(),
+    ))
+    .expect("it compiles")
 }
 
 /// PL-21: the plugin compiled to bytecode inside an instance of the engine is loaded from the bytecode and

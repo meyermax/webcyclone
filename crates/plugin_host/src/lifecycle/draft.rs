@@ -15,6 +15,7 @@ use std::{
 use webcyclone_core::api::errors::ApiError;
 use webcyclone_plugin_typescript::{Converter, Limits, Problem, fingerprint, read_folder};
 
+use super::frozen::in_snapshot;
 use crate::{Code, Link, SourceFile};
 
 /// A draft that could not be made, with the fingerprint of the files it was made of when they were read.
@@ -37,6 +38,10 @@ pub(crate) struct Draft {
     pub(crate) code: Code,
     /// Of the TypeScript it was made of and of its entry: the same files make the same draft.
     pub(crate) fingerprint: String,
+    /// The TypeScript of the modules of its graph by their paths: what a freeze keeps (PL-21).
+    pub(crate) sources: BTreeMap<String, String>,
+    /// The modules in the order of the graph, the entry last.
+    pub(crate) order: Vec<String>,
 }
 
 /// The converter of the process, made once when the first draft needs it.
@@ -167,12 +172,17 @@ impl Drafts {
             return Ok(None);
         }
         let converted = converter
-            .convert(files, main.clone(), limits)
+            .convert(files.clone(), main.clone(), limits)
             .await
             .map_err(|problems| Failed {
                 fingerprint: Some(fingerprint.clone()),
                 errors: errors(problems),
             })?;
+        let sources = converted.order.iter().filter_map(|module| {
+            let text = files.get(module)?;
+            Some((module.clone(), text.clone()))
+        });
+        let sources = sources.collect();
         let files = converted.order.iter().filter_map(|module| {
             let text = converted.modules.get(module)?;
             Some(SourceFile {
@@ -195,6 +205,55 @@ impl Drafts {
                 links: links.collect(),
             },
             fingerprint,
+            sources,
+            order: converted.order.clone(),
         }))
+    }
+
+    /// The JavaScript of the snapshot of a frozen plugin, with the paths of the snapshot (`frozen/src/main.ts`):
+    /// its bytecode is made from it. The problems are at their places in the snapshot.
+    pub(crate) async fn snapshot(
+        &self,
+        id: &str,
+        modules: BTreeMap<String, String>,
+        main: String,
+    ) -> Result<Code, Vec<ApiError>> {
+        let converter = self.converter().await.map_err(|error| vec![error])?;
+        let converted = converter.convert(modules, main, self.limits.clone()).await;
+        let converted = converted.map_err(|problems| {
+            let errors = problems.iter().map(|problem| {
+                let mut error = problem.api_error(id);
+                if let Some(source) = &mut error.source {
+                    source.path = in_snapshot(&source.path);
+                }
+                error.place =
+                    error
+                        .place
+                        .replacen(", file ", &format!(", file {}", in_snapshot("")), 1);
+                error
+            });
+            errors.collect::<Vec<_>>()
+        })?;
+        let files = converted.order.iter().filter_map(|module| {
+            let text = converted.modules.get(module)?;
+            Some(SourceFile {
+                path: module.clone(),
+                text: text.clone(),
+            })
+        });
+        let links = converted
+            .imports
+            .iter()
+            .map(|((module, specifier), target)| Link {
+                module: module.clone(),
+                specifier: specifier.clone(),
+                target: target.clone(),
+            });
+        let code = Code::Source {
+            files: files.collect(),
+            main: converted.entry.clone(),
+            links: links.collect(),
+        };
+        Ok(code)
     }
 }

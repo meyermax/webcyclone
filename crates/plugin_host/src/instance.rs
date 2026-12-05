@@ -62,7 +62,8 @@ pub enum Code {
         main: String,
         links: Vec<Link>,
     },
-    /// What [`RunningPlugin::compile`](crate::RunningPlugin::compile) gave.
+    /// What [`PluginHost::compile`](crate::PluginHost::compile) gave: it keeps the links of its modules and their
+    /// JavaScript for the places of exceptions.
     Bytecode(Vec<u8>),
 }
 
@@ -315,6 +316,8 @@ pub(crate) struct Request {
 pub(crate) struct Plugin {
     pub(crate) id: String,
     code: Option<Code>,
+    /// The links of the modules for the engine before anything is loaded or compiled.
+    links: Vec<Link>,
     pub(crate) services: api::Host,
     /// Who calls the services: what it may do.
     pub(crate) caller: Caller,
@@ -378,16 +381,23 @@ impl Drop for Ending {
 }
 
 impl Plugin {
+    /// `links`: for a plugin without code, which only compiles; a plugin of [`Code::Source`] has its own.
     pub(crate) fn new(
         id: &str,
         code: Option<Code>,
+        links: Vec<Link>,
         services: api::Host,
         caller: Caller,
         runtime: Arc<Runtime>,
     ) -> Self {
+        let links = match &code {
+            Some(Code::Source { links, .. }) => links.clone(),
+            _ => links,
+        };
         Self {
             id: id.to_owned(),
             code,
+            links,
             services,
             caller,
             runtime,
@@ -453,6 +463,7 @@ impl Plugin {
         let setup = Setup {
             id: self.id.clone(),
             code: self.code.clone(),
+            links: self.links.clone(),
             services: self.services.clone(),
             caller: self.caller.clone(),
             limits: *self.limits(),
@@ -486,6 +497,7 @@ impl Plugin {
 struct Setup {
     id: String,
     code: Option<Code>,
+    links: Vec<Link>,
     services: api::Host,
     caller: Caller,
     limits: Limits,
@@ -607,10 +619,9 @@ async fn drive(
     {
         return fail(trap_error(&setup.id, &error, &stderr));
     }
-    if let Some(Code::Source { links, .. }) = &setup.code
-        && !links.is_empty()
-    {
-        let links = links.iter().map(|link| EngineLink {
+    // For the source and for `compile`; bytecode has the links it was compiled with.
+    if !setup.links.is_empty() {
+        let links = setup.links.iter().map(|link| EngineLink {
             module: link.module.clone(),
             specifier: link.specifier.clone(),
             target: link.target.clone(),
