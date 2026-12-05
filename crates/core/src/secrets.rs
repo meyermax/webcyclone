@@ -94,8 +94,23 @@ impl SecretService {
     /// The service as `plugin` calls it: its secrets and no other; a call waits for at most [`CALL_LIMIT`] of
     /// `runtime`.
     pub fn of(&self, plugin: &str, runtime: Arc<dyn Runtime>) -> PluginSecrets {
+        self.of_placed(plugin, None, runtime)
+    }
+
+    /// The same for the plugin of the project at `project` (its real root): the service of the keychain names the
+    /// project too, apart from a plugin of another project with the same id (docs/decisions/0084).
+    pub fn of_placed(
+        &self,
+        plugin: &str,
+        project: Option<&std::path::Path>,
+        runtime: Arc<dyn Runtime>,
+    ) -> PluginSecrets {
         PluginSecrets {
             plugin: plugin.to_owned(),
+            keychain: match project {
+                None => keychain_service(plugin),
+                Some(project) => keychain_service_of_project(plugin, project),
+            },
             service: self.clone(),
             runtime,
         }
@@ -121,6 +136,14 @@ impl SecretService {
 /// The name of the service of the keychain of a plugin.
 pub fn keychain_service(plugin: &str) -> String {
     format!("WebCyclone plugin {plugin}")
+}
+
+/// The name of the service of the keychain of the plugin of a project (docs/decisions/0084).
+pub fn keychain_service_of_project(plugin: &str, project: &std::path::Path) -> String {
+    format!(
+        "WebCyclone plugin {plugin} of the project {}",
+        project.display()
+    )
 }
 
 #[cfg(all(target_os = "macos", not(any(test, feature = "testing"))))]
@@ -186,6 +209,8 @@ fn failed(place: &str, error: &StoreError) -> ApiError {
 /// The secrets of one plugin: what `secrets` is for it.
 pub struct PluginSecrets {
     plugin: String,
+    /// The service of the keychain: [`keychain_service`] or [`keychain_service_of_project`].
+    keychain: String,
     service: SecretService,
     runtime: Arc<dyn Runtime>,
 }
@@ -222,7 +247,7 @@ impl PluginSecrets {
         {
             let (answer, _) = async_channel::bounded(1);
             let job = Job {
-                service: keychain_service(&self.plugin),
+                service: self.keychain.clone(),
                 name,
                 action,
                 answer,
@@ -243,7 +268,7 @@ impl PluginSecrets {
         };
         let (answer, answered) = async_channel::bounded(1);
         let job = Job {
-            service: keychain_service(&self.plugin),
+            service: self.keychain.clone(),
             name,
             action,
             answer,

@@ -105,7 +105,8 @@ fn pl14_a_host_is_allowed_as_written_or_by_its_domain() {
 }
 
 /// PL-14, PL-15: a permission is one line in the file of the answers and back; what is dangerous is what the
-/// question warns about.
+/// question warns about: every program — it runs what the plugin passes to it —, writing the clipboard and a
+/// command of another plugin too (review A, findings A-6 and A-20, docs/decisions/0084).
 #[test]
 fn pl14_a_permission_is_one_line_and_some_are_dangerous() {
     for (line, dangerous) in [
@@ -114,15 +115,15 @@ fn pl14_a_permission_is_one_line_and_some_are_dangerous() {
         ("files.write:project", true),
         ("files.write:/tmp/out", true),
         ("network:*.example.com", false),
-        ("processes:eslint", false),
-        ("processes:node_modules/.bin/eslint", false),
+        ("processes:eslint", true),
+        ("processes:node_modules/.bin/eslint", true),
         ("processes:sh", true),
         ("processes:/bin/zsh", true),
         ("processes:node", true),
         ("clipboard.read", false),
-        ("clipboard.write", false),
+        ("clipboard.write", true),
         ("secrets", true),
-        ("commands:git.push", false),
+        ("commands:git.push", true),
     ] {
         let permission = Permission::parse(line).unwrap_or_else(|| panic!("{line}"));
         assert_eq!(permission.to_string(), line);

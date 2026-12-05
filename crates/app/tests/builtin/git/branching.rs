@@ -30,6 +30,15 @@ impl Running {
         result
     }
 
+    /// Answers a confirmation of the plugin as the button of its question does — the one way to run its answer
+    /// (docs/decisions/0084) — and waits for it; then for the operation it queued.
+    pub fn confirmed(&self, confirmation: &str, args: Vec<Argument>) -> Result<(), ApiError> {
+        let call = self.host.calls.run_confirmed(confirmation, args)?;
+        let result = wait(call);
+        self.operated();
+        result
+    }
+
     /// Waits until no operation runs or waits, and the plugin read the repository after it.
     pub fn operated(&self) {
         let deadline = Instant::now() + Duration::from_secs(30);

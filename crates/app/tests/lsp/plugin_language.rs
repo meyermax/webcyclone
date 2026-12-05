@@ -22,7 +22,7 @@ use crate::window::{Running, built_in};
 
 const CARGO: &str = "Cargo.toml";
 const CARGO_TEXT: &str = "[package]\nname =\n";
-const CLIENT: &str = "lsp-acme-toml-shell";
+const CLIENT: &str = "lsp-4-acme-4-toml-5-shell";
 
 /// One message of the protocol with its header, as `printf` writes it.
 fn framed(body: &str) -> String {
@@ -126,6 +126,8 @@ fn pl11_ar1_the_application_runs_the_server_of_a_language_of_a_plugin(cx: &mut T
     let before = move |root: &Path, _: &Path| *written.borrow_mut() = self::script(root);
     let running = Running::start(&[(CARGO, CARGO_TEXT)], before, with_toml(script), cx);
     running.cx.borrow().executor().allow_parking();
+    // A third-party plugin runs no program in a project that is not trusted (docs/decisions/0084).
+    running.app.trust.set(true);
     assert!(
         running.app.registry.plugin(CLIENT).is_some(),
         "the application made the client"
@@ -194,6 +196,8 @@ fn pl11_rel1_closing_the_project_ends_the_server_of_a_plugin(cx: &mut TestAppCon
     let before = move |root: &Path, _: &Path| *written.borrow_mut() = self::script(root);
     let running = Running::start(&[(CARGO, CARGO_TEXT)], before, with_toml(script), cx);
     running.cx.borrow().executor().allow_parking();
+    // A third-party plugin runs no program in a project that is not trusted (docs/decisions/0084).
+    running.app.trust.set(true);
     running.open_file(CARGO);
     running.wait_until("the server runs", |running| {
         let published = running.app.services.diagnostics.of(CARGO);

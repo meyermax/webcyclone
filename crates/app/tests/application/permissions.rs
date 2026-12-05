@@ -166,7 +166,7 @@ fn pl15_a_person_answers_in_the_window_and_only_on_purpose(cx: &mut TestAppConte
         [
             "Read the files of the project (New)",
             "Change the files of the project (New, Caution)",
-            "Run sh, which runs any code it is given, with your rights (New, Caution)",
+            "Run sh with your rights: it runs whatever the plugin passes to it (New, Caution)",
             "Keep its secrets in the keychain (New, Caution)",
         ]
     );

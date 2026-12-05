@@ -36,6 +36,9 @@ pub const MANIFEST: &str = "plugin.toml";
 pub const STRINGS: &str = "strings";
 /// Bigger files are refused before they are read: a manifest is a page, not a database.
 pub const MAX_FILE: u64 = 1 << 20;
+
+/// The texts of a plugin in all its languages together, in bytes (docs/decisions/0084).
+pub const MAX_STRINGS: u64 = 2 << 20;
 /// What `main` is when the manifest names code without it.
 pub const DEFAULT_MAIN: &str = "src/main.ts";
 
@@ -199,7 +202,18 @@ fn read_text(file: &Path, name: &str, id: &str) -> Result<String, ApiError> {
             fix,
         )
     };
-    let size = fs::metadata(file).map_err(unreadable)?.len();
+    // Not through a link and not a device or a pipe: `/dev/zero` has no end, a pipe may never answer (REL-1,
+    // PL-16, docs/decisions/0084).
+    let metadata = fs::symlink_metadata(file).map_err(unreadable)?;
+    if !metadata.file_type().is_file() {
+        return Err(ErrorCode::ManifestNotAFile.error(
+            place(id, name),
+            "it is a symbolic link, a directory, a device or a pipe",
+            "a plain file in the folder of the plugin",
+            format!("put {name} itself into the folder of the plugin"),
+        ));
+    }
+    let size = metadata.len();
     if size > MAX_FILE {
         return Err(ErrorCode::ManifestTooBig.error(
             place(id, name),
@@ -208,7 +222,12 @@ fn read_text(file: &Path, name: &str, id: &str) -> Result<String, ApiError> {
             "keep only the manifest or the texts in the file",
         ));
     }
-    let bytes = fs::read(file).map_err(unreadable)?;
+    let mut bytes = Vec::new();
+    fs::File::open(file)
+        .and_then(|opened| {
+            io::Read::read_to_end(&mut io::Read::take(opened, MAX_FILE + 1), &mut bytes)
+        })
+        .map_err(unreadable)?;
     // It may have grown meanwhile.
     if bytes.len() as u64 > MAX_FILE {
         return Err(ErrorCode::ManifestTooBig.error(
@@ -242,6 +261,7 @@ fn read_strings(folder: &Path, id: &str, shown: &str) -> Result<Vec<StringResour
     let mut files: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
     files.sort();
     let mut strings = Vec::new();
+    let mut total: u64 = 0;
     for file in files.iter().take(MAX_LOCALES) {
         let (Some(stem), Some("toml")) = (
             file.file_stem().and_then(|stem| stem.to_str()),
@@ -259,6 +279,16 @@ fn read_strings(folder: &Path, id: &str, shown: &str) -> Result<Vec<StringResour
             ));
         }
         let text = read_text(file, &name, id)?;
+        // All the texts together: 200 languages of 1 MiB each would be read and parsed at every change.
+        total += text.len() as u64;
+        if total > MAX_STRINGS {
+            return Err(ErrorCode::ManifestTooBig.error(
+                place(id, &name),
+                format!("the texts of the plugin have more than {MAX_STRINGS} bytes"),
+                format!("at most {MAX_STRINGS} bytes of texts in all the languages"),
+                "keep only the texts the plugin shows",
+            ));
+        }
         DeTable::parse(&text).map_err(|error| syntax(&error, &text, &name, id))?;
         strings.push(StringResource {
             locale: stem.to_owned(),

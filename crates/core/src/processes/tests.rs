@@ -711,8 +711,16 @@ fn environment_of(
 #[test]
 fn pl12_a_process_of_a_third_party_plugin_gets_a_clean_environment() {
     let f = Fixture::new("clean-environment");
+    // A third-party plugin runs no program in a project that is not trusted (docs/decisions/0084).
+    f.trust.set(true);
     let tool = plugin("acme.tool", vec![process("acme.tool.lint").into()]);
     f.registry.register(tool, TrustLevel::ThirdParty).unwrap();
+    // A person allowed the program: the core ends a process whose program is not allowed (docs/decisions/0084).
+    let granted = crate::api::manifest::Permissions {
+        processes: vec!["/usr/bin/env".into()],
+        ..Default::default()
+    };
+    f.registry.set_granted("acme.tool", granted);
     // A variable of the application that is not for third-party programs, such as a token.
     let (secret, _) = std::env::vars()
         .find(|(name, _)| !KEPT_VARIABLES.contains(&name.as_str()))
@@ -747,4 +755,146 @@ fn pl12_a_process_of_a_third_party_plugin_gets_a_clean_environment() {
         third_party.contains(&("PATH".into(), path)),
         "what a program needs to run"
     );
+}
+
+/// Registers a third-party plugin `acme.tool` with the process `acme.tool.run`, allowed to run `programs`.
+fn third_party(f: &Fixture, programs: &[&str]) {
+    let tool = plugin("acme.tool", vec![process("acme.tool.run").into()]);
+    f.registry.register(tool, TrustLevel::ThirdParty).unwrap();
+    let granted = crate::api::manifest::Permissions {
+        processes: programs
+            .iter()
+            .map(|program| (*program).to_owned())
+            .collect(),
+        ..Default::default()
+    };
+    f.registry.set_granted("acme.tool", granted);
+}
+
+fn start_third_party(f: &Fixture, command: ProcessCommand) -> Result<u32, String> {
+    wait(f.processes.start("acme.tool.run".into(), command)).map_err(|error| error.code)
+}
+
+/// Review A, findings A-6 and A-7 (PL-12, PL-14, SEC-2): a program of a third-party plugin runs only in a trusted
+/// project (`processes.untrusted`, whatever program: one that reads the configuration of the project runs its code),
+/// without the variables that change what a program runs (`processes.forbidden-environment`) and in a directory of
+/// the project (`processes.outside-project`); a built-in plugin is not held to it.
+#[test]
+fn pl12_sec2_a_program_of_a_third_party_plugin_runs_in_the_trusted_project_as_asked() {
+    let f = Fixture::new("third-party-rules");
+    third_party(&f, &["/usr/bin/true"]);
+    let plain = || command("/usr/bin/true", &[]);
+    assert_eq!(
+        start_third_party(&f, plain()),
+        Err("processes.untrusted".to_owned())
+    );
+    f.trust.set(true);
+    let number = start_third_party(&f, plain()).unwrap();
+    assert_eq!(f.read_all(number).2, Some(0));
+    for name in [
+        "NODE_OPTIONS",
+        "node_options",
+        "Path",
+        "DYLD_INSERT_LIBRARIES",
+        "LD_PRELOAD",
+        "GIT_CONFIG_COUNT",
+        "GIT_SSH_COMMAND",
+        "BASH_ENV",
+        "PYTHONSTARTUP",
+        "PERL5OPT",
+        "RUBYOPT",
+    ] {
+        let mut command = plain();
+        command.environment = vec![EnvironmentVariable::set(name, "x")];
+        assert_eq!(
+            start_third_party(&f, command),
+            Err("processes.forbidden-environment".to_owned()),
+            "{name}"
+        );
+    }
+    let mut command = plain();
+    command.environment = vec![EnvironmentVariable::set("ACME_MODE", "strict")];
+    assert!(start_third_party(&f, command).is_ok(), "its own variable");
+    for directory in ["/", "..", "bin/../.."] {
+        let mut command = plain();
+        command.directory = Some(directory.into());
+        assert_eq!(
+            start_third_party(&f, command),
+            Err("processes.outside-project".to_owned()),
+            "{directory}"
+        );
+    }
+    let mut command = plain();
+    command.directory = Some("bin".into());
+    assert!(
+        start_third_party(&f, command).is_ok(),
+        "a directory of the project"
+    );
+    // Outside of the project by a link.
+    std::os::unix::fs::symlink("/", f.dir.join("project/out")).unwrap();
+    let mut command = plain();
+    command.directory = Some("out".into());
+    assert_eq!(
+        start_third_party(&f, command),
+        Err("processes.outside-project".to_owned()),
+        "a link out of the project"
+    );
+    // A built-in plugin.
+    let mut command = command_of_the_server(&["-c", "exit 0"]);
+    command.environment = vec![EnvironmentVariable::set("NODE_OPTIONS", "x")];
+    command.directory = Some("/".into());
+    assert!(wait(f.processes.start(SERVER.into(), command)).is_ok());
+}
+
+fn command_of_the_server(arguments: &[&str]) -> ProcessCommand {
+    command("/bin/sh", arguments)
+}
+
+/// Review A, finding A-9 (PL-15): when a person takes back the program of a third-party plugin, its processes of that
+/// program end, and the plugin cannot write to, read or resize them any more.
+#[test]
+fn pl15_a_program_taken_back_ends_its_processes() {
+    let f = Fixture::new("taken-back");
+    f.trust.set(true);
+    third_party(&f, &["/bin/sh"]);
+    let shell = start_third_party(&f, command("/bin/sh", &[])).unwrap();
+    f.registry
+        .set_granted("acme.tool", crate::api::manifest::Permissions::default());
+    let refused = f
+        .processes
+        .write(shell, b"exit 0\n".to_vec())
+        .map_err(|error| error.code);
+    let code = refused.expect_err("refused");
+    assert!(
+        [
+            "permissions.not-granted",
+            "processes.ended",
+            "processes.unknown"
+        ]
+        .contains(&code.as_str()),
+        "{code}"
+    );
+    eventually(|| f.processes.running_count() == 0);
+}
+
+/// Review A, finding A-9 (PL-15): a process whose program a person took back while it was starting — the news of the
+/// narrowing came before the process was there — is ended as soon as it is: the core asks again when it registers.
+#[test]
+fn pl15_a_program_taken_back_while_it_starts_is_ended() {
+    let f = Fixture::new("taken-back-while-starting");
+    f.trust.set(true);
+    // What the host checked before the start, a person has taken back by now.
+    third_party(&f, &[]);
+    let started = std::time::Instant::now();
+    let number = start_third_party(&f, command("/bin/sh", &["-c", "sleep 5; exit 0"])).unwrap();
+    // Nothing reads it: the core ends it by itself.
+    while f.processes.running_count() > 0 {
+        assert!(
+            started.elapsed() < Duration::from_secs(4),
+            "ended at once, not after its sleep"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let read = f.read(number).map(drop).map_err(|error| error.code);
+    assert!(read.is_err(), "the plugin does not use it: {read:?}");
 }

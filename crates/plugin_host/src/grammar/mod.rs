@@ -51,6 +51,10 @@ pub struct GrammarLimits {
     pub call: Duration,
     /// The linear memory of an instance; the tree of 10 000 lines takes about 13 MiB.
     pub memory_bytes: usize,
+    /// The linear memory of all the instances of the grammars of one plugin together: an instance is made for
+    /// each open document, and a grammar that keeps its memory under `memory_bytes` in each of them does not take
+    /// the memory of the process (docs/decisions/0084).
+    pub plugin_memory_bytes: usize,
     /// The file of the module.
     pub module_bytes: u64,
     /// A file of a query.
@@ -66,6 +70,7 @@ impl Default for GrammarLimits {
         Self {
             call: Duration::from_secs(2),
             memory_bytes: 256 << 20,
+            plugin_memory_bytes: 512 << 20,
             module_bytes: 32 << 20,
             query_bytes: 1 << 20,
             text_bytes: 16 << 20,
@@ -95,6 +100,8 @@ struct HostShared {
     /// The instances that are there now, and how many were made.
     live: AtomicUsize,
     made: AtomicU64,
+    /// The memory of the instances of each plugin, in bytes (`GrammarLimits::plugin_memory_bytes`).
+    memory_of_plugins: Mutex<HashMap<String, Arc<AtomicUsize>>>,
 }
 
 impl GrammarHost {
@@ -106,7 +113,15 @@ impl GrammarHost {
             modules: Mutex::default(),
             live: AtomicUsize::new(0),
             made: AtomicU64::new(0),
+            memory_of_plugins: Mutex::default(),
         }))
+    }
+
+    /// The memory the instances of the grammars of `plugin` take now, in bytes.
+    pub fn memory_of(&self, plugin: &str) -> usize {
+        lock(&self.0.memory_of_plugins)
+            .get(plugin)
+            .map_or(0, |memory| memory.load(Ordering::SeqCst))
     }
 
     pub fn limits(&self) -> &GrammarLimits {
@@ -138,6 +153,12 @@ impl GrammarHost {
 }
 
 impl HostShared {
+    /// What the instances of the grammars of `plugin` take together.
+    fn memory_of_plugin(&self, plugin: &str) -> Arc<AtomicUsize> {
+        let mut plugins = lock(&self.memory_of_plugins);
+        plugins.entry(plugin.to_owned()).or_default().clone()
+    }
+
     fn engine(&self) -> Result<&(Engine, Arc<Ticker>), String> {
         self.engine
             .get_or_init(|| {
@@ -580,6 +601,9 @@ impl GrammarShared {
                 limiter: Limiter {
                     memory_bytes: limits.memory_bytes,
                     refused: false,
+                    of_plugin: self.host.memory_of_plugin(&self.spec.plugin),
+                    plugin_memory_bytes: limits.plugin_memory_bytes,
+                    mine: 0,
                 },
                 input: Vec::new(),
                 read: 0,
@@ -653,8 +677,10 @@ impl GrammarShared {
             Stopped::TooBig => self.error(
                 Code::TooBig,
                 format!(
-                    "the grammar wanted more than {} MiB of memory and was stopped",
-                    limits.memory_bytes >> 20
+                    "the grammar wanted more memory than its limit — {} MiB for a document, {} MiB for all the \
+                     documents of the grammars of its plugin — and was stopped",
+                    limits.memory_bytes >> 20,
+                    limits.plugin_memory_bytes >> 20
                 ),
             ),
             Stopped::Refused(message) => self.error(Code::Failed, message),

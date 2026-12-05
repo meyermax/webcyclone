@@ -139,7 +139,13 @@ impl ProjectPlugins {
             tell,
         } = parts;
         let limits = process.host().limits();
-        let files = ProjectFiles::new(&root, process.data().cloned()).ok();
+        // No plugin reaches the data and the settings of WebCyclone: the folder of the global plugins is in the
+        // directory of the settings (docs/decisions/0078, 0084).
+        let settings = process
+            .global()
+            .map(|global| global.parent().unwrap_or(global).to_owned());
+        let protected = process.data().cloned().into_iter().chain(settings);
+        let files = ProjectFiles::new(&root, protected).ok();
         let context = Arc::new(Context {
             host: process.host().clone(),
             drafts: process.0.drafts.clone(),
@@ -395,6 +401,21 @@ impl ProjectPlugins {
         Arc::new(move |id| project.upgrade()?.registered_folder(id))
     }
 
+    /// The folder that the programs of a plugin's language servers (place `plugin`) run from: the one of a draft.
+    /// A frozen plugin runs none — its snapshot does not have them, and a program that is not in the snapshot is
+    /// not what was frozen (PL-21, docs/decisions/0084).
+    pub fn program_folders(&self) -> FolderOf {
+        let project = Arc::downgrade(&self.0);
+        Arc::new(move |id| {
+            let project = project.upgrade()?;
+            let folder = project.registered_folder(id)?;
+            match folder.file_name().is_some_and(|name| name == FROZEN) {
+                true => None,
+                false => Some(folder),
+            }
+        })
+    }
+
     /// The project is closed: its plugins go from its registry, their instances with the last of their calls.
     pub fn close(&self) {
         self.0.close();
@@ -583,7 +604,10 @@ impl Project {
         if let Some(draft) = draft
             && let Some((files, main, links)) = frozen::snapshot_code(&draft.code)
         {
-            let services = self.registry.host_of(&self.context.services, id);
+            let of_project = origin == Origin::Project;
+            let services = self
+                .registry
+                .host_of_placed(&self.context.services, id, of_project);
             let host = &self.context.host;
             let bytecode = host.compile(id, services, files, &main, links).await?;
             let (cache, name, key) = (
@@ -877,6 +901,7 @@ impl Project {
                 status.granted = None;
                 status.name = name;
                 status.requested = read.manifest.permissions.clone();
+                status.programs = programs_of(&read.manifest);
                 status.place = Some(place);
                 status.asking = None;
             });
@@ -888,6 +913,7 @@ impl Project {
             (self.context.tell)(vec![problem]);
         }
         let name = name_of(&read.manifest);
+        let programs = programs_of(&read.manifest);
         let requested = read.manifest.permissions.clone().unwrap_or_default();
         let (granted, asking) = match decision {
             Decision::Load(granted) => (granted, None),
@@ -911,6 +937,7 @@ impl Project {
                         status.granted = None;
                         status.name = name;
                         status.requested = Some(requested);
+                        status.programs = programs;
                         status.place = Some(place);
                         status.asking = Some(asking);
                     });
@@ -927,6 +954,7 @@ impl Project {
         self.set(id, origin, &self.folder_of(id, origin), |status| {
             status.name = name;
             status.requested = Some(requested);
+            status.programs = programs;
             status.place = Some(place);
             status.asking = asking;
             status.frozen = frozen;
@@ -1269,6 +1297,24 @@ impl Project {
         self.languages.close();
         self.jobs.close();
     }
+}
+
+/// The programs that come with a plugin: the language servers it runs from its folder, with their arguments.
+fn programs_of(manifest: &Manifest) -> Vec<(String, Vec<String>)> {
+    use webcyclone_core::api::language_servers::{ProgramPlace, ServerProgram};
+    let servers = manifest
+        .contributions
+        .iter()
+        .filter_map(|contribution| match contribution {
+            Contribution::LanguageServer(server) => match &server.program {
+                ServerProgram::Command(command) if command.place == ProgramPlace::Plugin => {
+                    Some((command.program.clone(), command.arguments.clone()))
+                }
+                _ => None,
+            },
+            _ => None,
+        });
+    servers.collect()
 }
 
 /// The name of a plugin from its texts in English, for the question to a person.

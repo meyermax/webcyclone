@@ -135,6 +135,25 @@ files = { read = ["project"] }
 
 Виды: файлы (чтение и запись проекта или названных мест), сеть, процессы, буфер обмена, свои секреты, команды других плагинов. Вызов без разрешения бросает `ApiError` с кодом `permissions.not-granted` и подсказкой, какую строку добавить. Правка `plugin.toml` сама ничего не выдаёт: расширенный запрос человек подтверждает снова. Таблица функций и нужных им разрешений — `GUIDE.md`, «Разрешения».
 
+Чего нельзя при любом разрешении (`docs/decisions/0084`; подробно — `GUIDE.md`, «Чего стороннему плагину нельзя при любом разрешении»):
+
+| Что | Код ошибки |
+| --- | --- |
+| Кнопка, пункт меню, сочетание, `status-item.initial` с чужой командой — делайте свою команду, которая зовёт `commands.execute` | `contribution.foreign-command` |
+| Чужая команда без разрешения `commands` в `commands.execute`, `statusBar.update`, `search.add`, значке декорации, элементе списка | `permissions.not-granted` |
+| Команды «только человек» (вопросы о доверии и разрешениях, действия окна Plugins) — в вызове и в `[permissions]` | `permissions.not-granted`, `permissions.invalid-command` |
+| Ответ подтверждения не кнопкой вопроса | `commands.confirmation-only` |
+| Диалог (`dialogs.askText`, `dialogs.confirm`, `pickLists.show`) не в команде, которую человек начал не больше 5 с назад, — покажите уведомление с кнопкой | `dialogs.not-asked` |
+| Клавиши ядра и встроенных плагинов | `keymap.taken` |
+| Имя в несколько строк, длиннее 64 символов, со знаками направления или невидимыми символами, со словом WebCyclone | `plugin.invalid-name` |
+| Запись в `.webcyclone/` и `.git/`, чтение `.git/`, папок других плагинов, настроек и данных WebCyclone | `permissions.not-granted` |
+| Программа в недоверенном проекте; переменные `PATH`, `NODE_OPTIONS`, `GIT_*`, `DYLD_*`…; каталог вне проекта | `processes.untrusted`, `processes.forbidden-environment`, `processes.outside-project` |
+| Больше 64 команд сразу или цепочка команд глубже 8 | `call.too-many` |
+| Диагностика больше чем о 5000 файлах, декорации больше чем о 2000 | `diagnostics.too-many`, `decorations.too-many` |
+| `plugin.toml` или тексты — ссылка, устройство; тексты всех языков больше 2 МиБ | `manifest.not-a-file`, `manifest.too-big` |
+
+Любая программа в `processes` — строка «Caution» в вопросе человеку: программа исполняет то, что ей передаст плагин. Отзыв разрешения завершает то, что плагин начал с ним.
+
 ## Соглашения объявлений
 
 Записи — интерфейсы с полями в lowerCamelCase, вариант — `{ tag, val }`, перечисление — строки как в WIT, `option` — значение или `undefined`, `s64` — `number` (больше 2^53 — отказ), `list<u8>` — `Uint8Array`, служба с `result<T, api-error>` возвращает `T` и бросает `ApiError`, `async` — `Promise`. Входной файл отдаёт обработчики объектом по умолчанию: `export default { … } satisfies Plugin`.

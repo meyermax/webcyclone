@@ -62,6 +62,9 @@ pub struct Registry {
     own: Arc<OnceLock<Weak<OwnServices>>>,
     /// Who wants to know that a call of a plugin ended: its account changed (PL-18).
     calls: Arc<CallsEnded>,
+    /// Who wants to know that what a person allowed a plugin changed: what it started with the permissions it
+    /// lost ends (docs/decisions/0084).
+    granted_changed: Arc<Mutex<Vec<async_channel::Sender<PluginId>>>>,
 }
 
 /// What a plugin may do beyond its contributions (PL-14).
@@ -106,6 +109,7 @@ impl Registry {
             required_trust,
             own: Arc::default(),
             calls: Arc::default(),
+            granted_changed: Arc::default(),
         }
     }
 
@@ -122,8 +126,15 @@ impl Registry {
     /// its own services: a built-in plugin with its id when it is created, a third-party one from the host of
     /// plugins. Without the own services, the ones of `host`, checked.
     pub fn host_of(&self, host: &Host, plugin: &str) -> Host {
+        self.host_of_placed(host, plugin, false)
+    }
+
+    /// The same for a third-party plugin of the project of this registry when `of_project`: its data and secrets
+    /// are of the plugin of this project, not of a plugin of another project with the same id
+    /// (docs/decisions/0084).
+    pub fn host_of_placed(&self, host: &Host, plugin: &str, of_project: bool) -> Host {
         let host = match self.own.get().and_then(Weak::upgrade) {
-            Some(own) => own.host_of(host, plugin),
+            Some(own) => own.host_of_placed(host, plugin, of_project),
             None => host.clone(),
         };
         crate::callers::checked(host, self, plugin)
@@ -317,8 +328,27 @@ impl Registry {
         let Ok(record) = self.record(plugin) else {
             return false;
         };
+        let narrower = {
+            let before = record.granted();
+            crate::permissions::Permission::all(&before)
+                .iter()
+                .any(|permission| !permission.is_in(&crate::permissions::Permission::all(&granted)))
+        };
         record.set_granted(granted);
+        if narrower {
+            let id = record.info.id.clone();
+            lock(&self.granted_changed)
+                .retain(|subscriber| subscriber.try_send(id.clone()).is_ok());
+        }
         true
+    }
+
+    /// The plugins whose permissions a person took back or narrowed, from now on: the processes, the runs in the
+    /// terminal and the language servers they started with what they lost end (docs/decisions/0084).
+    pub fn subscribe_narrowed(&self) -> async_channel::Receiver<PluginId> {
+        let (sender, receiver) = async_channel::unbounded();
+        lock(&self.granted_changed).push(sender);
+        receiver
     }
 
     /// What a plugin may do beyond its contributions: everything for a built-in one, what a person allowed for a
@@ -390,6 +420,76 @@ impl Registry {
                 allows(&asked),
             )),
         }
+    }
+
+    /// Whether `plugin` may name `command` — run it with `commands.execute`, or give it to the core to run when a
+    /// person presses something, such as a result of a search or the item of a list (PL-14, AG-5,
+    /// docs/decisions/0084). A built-in plugin may name any; a third-party one its own commands, the ones of
+    /// [`SHOWING_COMMANDS`](crate::SHOWING_COMMANDS) and the ones a person allowed in `commands`, never one of
+    /// [`PERSON_ONLY_COMMANDS`](crate::PERSON_ONLY_COMMANDS) nor the answer of a confirmation, whatever it is
+    /// allowed. `function` names the call in the error; a plugin that is not registered may name none.
+    pub fn may_name_command(
+        &self,
+        plugin: &str,
+        command: &str,
+        function: &str,
+    ) -> Result<(), ApiError> {
+        let (granted, asked) = match self.allowed(plugin) {
+            Some(Allowed::Everything) => return Ok(()),
+            Some(Allowed::Granted { granted, asked }) => (granted, asked),
+            None => (Arc::default(), Arc::default()),
+        };
+        let named = format!("command {command}");
+        if crate::permissions::PERSON_ONLY_COMMANDS.contains(&command)
+            || self.is_confirmation_answer(command)
+        {
+            return Err(crate::permissions::not_granted(
+                plugin,
+                function,
+                &named,
+                &format!(
+                    "run or name {command}: only a person does that, in the windows and the questions of WebCyclone \
+                     (AG-5)"
+                ),
+                None,
+                false,
+            ));
+        }
+        let owner = self.find::<crate::api::commands::Command>(command);
+        let owner = owner.map(|entry| entry.plugin.as_str().to_owned());
+        if owner.as_deref() == Some(plugin)
+            || crate::permissions::SHOWING_COMMANDS.contains(&command)
+            || crate::permissions::allows_command(&granted, command)
+        {
+            return Ok(());
+        }
+        let of = owner.map_or("another plugin".to_owned(), |owner| {
+            format!("the plugin {owner}")
+        });
+        Err(crate::permissions::not_granted(
+            plugin,
+            function,
+            &named,
+            &format!("run the command {command} of {of}"),
+            Some(&crate::permissions::Permission::Command(command.to_owned())),
+            crate::permissions::allows_command(&asked, command),
+        ))
+    }
+
+    /// Whether `command` is what a confirmation runs when a person presses its button: only the question of the
+    /// core runs it ([`Calls::run_confirmed`](crate::Calls::run_confirmed)).
+    pub fn is_confirmation_answer(&self, command: &str) -> bool {
+        let confirmations = self.all::<crate::api::dialogs::Confirmation>();
+        confirmations
+            .iter()
+            .any(|entry| entry.value.command == command)
+    }
+
+    /// Whether a person started a command of `plugin` or did something in its window at most `within` ago: a
+    /// third-party plugin asks only then (docs/decisions/0084).
+    pub fn asked_by_person(&self, plugin: &str, within: std::time::Duration) -> bool {
+        self.record(plugin)
+            .is_ok_and(|record| record.asked_by_person(within))
     }
 
     /// What the calls of the handlers of a plugin cost so far (PL-18).
@@ -493,6 +593,8 @@ impl Registry {
     ) -> Result<(), ApiError> {
         check::trust(record, contribution, self.required_trust)?;
         check::content(record, contribution)?;
+        check::foreign_commands(record, contribution)?;
+        check::key_taken(&state.plugins, &state.tables, record, contribution)?;
         check::named_commands(&state.tables, record, contribution, listed)?;
         check::known_languages(&state.tables, record, contribution, listed)?;
         check::language_taken(&state.tables, record, contribution, listed)?;

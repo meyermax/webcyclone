@@ -38,9 +38,16 @@ impl CommandRunner {
         &self.catalog
     }
 
-    /// Runs a command without arguments if it is available in this context.
+    /// The calls of the plugins it runs commands with.
+    pub fn calls(&self) -> &Calls {
+        &self.calls
+    }
+
+    /// Runs a command without arguments if it is available in this context: a person pressed its keys, chose it
+    /// in a menu or in Find Action, pressed its button.
     pub fn run(&self, command: &str, context: &ContextKeys) {
-        match self.catalog.run(command, Vec::new(), context) {
+        let ran = webcyclone_core::by_person(|| self.catalog.run(command, Vec::new(), context));
+        match ran {
             Ok(call) => self.watch(call),
             Err(error) => self.messages.command_refused(error),
         }
@@ -49,7 +56,8 @@ impl CommandRunner {
     /// Runs a command with arguments, whatever its condition is: the button of a form runs the command of its
     /// plugin as the plugin would.
     pub(super) fn run_with(&self, command: &str, args: Vec<Argument>) {
-        match self.calls.run_command(command, args) {
+        let ran = webcyclone_core::by_person(|| self.calls.run_command(command, args));
+        match ran {
             Ok(call) => self.watch(call),
             Err(error) => self.messages.command_refused(error),
         }
@@ -63,9 +71,29 @@ impl CommandRunner {
         context: &ContextKeys,
         code: impl FnOnce(Vec<Argument>) -> Result<(), ApiError>,
     ) {
-        match self.catalog.run_here(command, Vec::new(), context, code) {
+        let ran = webcyclone_core::by_person(|| {
+            self.catalog.run_here(command, Vec::new(), context, code)
+        });
+        match ran {
             Ok(Ok(())) => {}
             Ok(Err(error)) => self.messages.command_failed(error),
+            Err(error) => self.messages.command_refused(error),
+        }
+    }
+
+    /// Runs a command that a person chose — a result of a search, an item of a list of choices, a mark in the
+    /// editor — with its arguments: the plugin that owns it may ask them something now (docs/decisions/0084).
+    pub fn execute_by_person(&self, command: String, args: Vec<Argument>) -> Result<(), ApiError> {
+        let call = webcyclone_core::by_person(|| self.calls.run_command(&command, args))?;
+        self.watch(call);
+        Ok(())
+    }
+
+    /// Runs the answer of a confirmation: a person pressed the button of the question of the core. The one way to
+    /// run it (docs/decisions/0084).
+    pub fn run_confirmed(&self, confirmation: &str, args: Vec<Argument>) {
+        match self.calls.run_confirmed(confirmation, args) {
+            Ok(call) => self.watch(call),
             Err(error) => self.messages.command_refused(error),
         }
     }

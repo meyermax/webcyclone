@@ -45,6 +45,7 @@ use crate::{
     },
 };
 
+mod sandbox;
 mod stage3;
 mod stage4;
 

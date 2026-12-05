@@ -26,6 +26,7 @@ mod languages;
 mod notices;
 /// What happens to the calls of a plugin that is removed or replaced.
 mod removed;
+mod sandbox;
 mod tables;
 
 /// Enough for a handler that answers, on a busy machine too.

@@ -176,6 +176,8 @@ struct Deadlines {
     abandoned: BTreeMap<u64, u64>,
     /// The call whose JavaScript runs, as far as the engine said.
     current: Option<u64>,
+    /// How deep each active call is in a chain of commands that the plugin starts (docs/decisions/0084).
+    depths: BTreeMap<u64, u32>,
 }
 
 /// How many abandoned calls an instance remembers.
@@ -189,14 +191,21 @@ struct Deadline {
 }
 
 impl Deadlines {
-    fn begin(&mut self, call: u64, limit: Option<Duration>) {
+    fn begin(&mut self, call: u64, limit: Option<Duration>, depth: u32) {
         let soft = limit.and_then(|limit| Instant::now().checked_add(limit));
         self.active.insert(call, Deadline { soft, overtime: 0 });
+        self.depths.insert(call, depth);
         self.starting = Some(call);
+    }
+
+    /// The depth of a call, 0 for one that is not known.
+    fn depth(&self, call: u64) -> u32 {
+        self.depths.get(&call).copied().unwrap_or(0)
     }
 
     fn end(&mut self, call: u64, abandoned: bool) {
         self.active.remove(&call);
+        self.depths.remove(&call);
         if abandoned {
             self.abandoned.insert(call, 0);
             while self.abandoned.len() > ABANDONED {
@@ -263,6 +272,7 @@ impl engine_host::Host for State {
     fn started(&mut self) -> wasmtime::Result<u64> {
         let call = self.calls.starting.take().unwrap_or(0);
         self.calls.current = Some(call);
+        self.checks.set_depth(self.calls.depth(call));
         if let Some(waker) = self.calls.waker.take() {
             waker.wake();
         }
@@ -271,6 +281,7 @@ impl engine_host::Host for State {
 
     fn interrupted(&mut self, call: u64) -> wasmtime::Result<bool> {
         self.calls.current = Some(call);
+        self.checks.set_depth(self.calls.depth(call));
         Ok(self.calls.is_over(call))
     }
 
@@ -306,6 +317,8 @@ pub(crate) type Job = Box<
 pub(crate) struct Request {
     /// `<interface>.<function>`.
     name: &'static str,
+    /// How deep the call is in a chain of commands that the plugin starts from its calls (docs/decisions/0084).
+    depth: u32,
     job: Job,
     abort: AbortRegistration,
     /// Set when the instance ends the call itself: its limit is over while it waits.
@@ -710,7 +723,7 @@ async fn load(
     methods: &Mutex<Option<Vec<String>>>,
 ) -> Result<(), Ended> {
     const LOAD: u64 = 1;
-    accessor.with(|mut access| access.get().calls.begin(LOAD, Some(limit)));
+    accessor.with(|mut access| access.get().calls.begin(LOAD, Some(limit), 0));
     let exports = engine.webcyclone_engine_engine();
     let loaded = match code {
         Code::Source { files, main, .. } => {
@@ -731,7 +744,7 @@ async fn load(
         Err(trap) => return Err(Ended::Trap(trap)),
     }
     // The same call: one more export of the engine that may run code of the plugin, within the same limit.
-    accessor.with(|mut access| access.get().calls.begin(LOAD, Some(limit)));
+    accessor.with(|mut access| access.get().calls.begin(LOAD, Some(limit), 0));
     let found = exports.call_handlers(accessor).await;
     accessor.with(|mut access| access.get().calls.end(LOAD, false));
     match found {
@@ -798,6 +811,7 @@ async fn serve(
             }
             Event::Request(Request {
                 name,
+                depth,
                 job,
                 abort,
                 ended,
@@ -805,7 +819,7 @@ async fn serve(
                 last += 1;
                 let call = last;
                 let limit = limit_of(limits, name).unwrap_or(Some(limits.command));
-                accessor.with(|mut access| access.get().calls.begin(call, limit));
+                accessor.with(|mut access| access.get().calls.begin(call, limit, depth));
                 // The code of a call that runs past its limit is stopped by the engine and the epoch; a call that
                 // waits past it, for a promise that never settles, is dropped here.
                 let alarm = limit.map(|limit| ticker.alarm(Instant::now() + limit + limits.grace));
@@ -900,6 +914,8 @@ impl Bridge {
         R: Send + 'static,
     {
         let plugin = self.plugin.clone();
+        // Made in the core while it starts the call: the depth of the call is the one of the thread now.
+        let depth = webcyclone_core::call_depth();
         Box::pin(async move {
             // What answers from memory is checked by the real paths of the open documents: known before the
             // code of the plugin runs (docs/decisions/0078).
@@ -918,6 +934,7 @@ impl Bridge {
             let ended = Arc::new(OnceLock::new());
             let request = Request {
                 name,
+                depth,
                 job,
                 abort,
                 ended: ended.clone(),

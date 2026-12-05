@@ -37,6 +37,7 @@ mod permissions;
 mod pick_lists;
 mod played_shells;
 mod plugin_grammar;
+mod plugin_sandbox;
 mod plugin_services;
 #[cfg(feature = "builtin-plugins")]
 mod plugins_window;

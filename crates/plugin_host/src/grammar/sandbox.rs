@@ -160,23 +160,46 @@ impl fmt::Display for Refused {
 
 impl std::error::Error for Refused {}
 
+/// The instance is gone: its memory is not of its plugin any more.
+impl Drop for Limiter {
+    fn drop(&mut self) {
+        self.of_plugin
+            .fetch_sub(self.mine, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
 /// The memory of an instance, and whether the guest asked for more than it.
 pub(crate) struct Limiter {
     pub memory_bytes: usize,
     pub refused: bool,
+    /// What the instances of the grammars of its plugin take together, this one too, and how much they may take
+    /// (docs/decisions/0084).
+    pub of_plugin: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    pub plugin_memory_bytes: usize,
+    /// What this instance takes, counted in `of_plugin`.
+    pub mine: usize,
 }
 
 impl ResourceLimiter for Limiter {
     fn memory_growing(
         &mut self,
-        _: usize,
+        current: usize,
         desired: usize,
         _: Option<usize>,
     ) -> wasmtime::Result<bool> {
+        use std::sync::atomic::Ordering;
         if desired > self.memory_bytes {
             self.refused = true;
             return Ok(false);
         }
+        let more = desired.saturating_sub(current.max(self.mine));
+        let before = self.of_plugin.fetch_add(more, Ordering::SeqCst);
+        if before.saturating_add(more) > self.plugin_memory_bytes {
+            self.of_plugin.fetch_sub(more, Ordering::SeqCst);
+            self.refused = true;
+            return Ok(false);
+        }
+        self.mine += more;
         Ok(true)
     }
 

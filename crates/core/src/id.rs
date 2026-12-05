@@ -56,6 +56,10 @@ pub const RESERVED: [&str; 19] = [
     "system",
 ];
 
+/// The prefix of the ids of the built-in clients of the language servers that plugins describe (`lsp-…`, docs/
+/// decisions/0077, 0084): no third-party plugin starts its id with it.
+pub const CLIENT_PREFIX: &str = "lsp-";
+
 /// Segments joined with dots; a segment is lowercase letters, digits and single dashes and starts
 /// with a letter (`webcyclone:plugin`, the rules of the package).
 pub(crate) fn is_valid(id: &str) -> bool {

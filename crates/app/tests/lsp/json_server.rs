@@ -35,7 +35,7 @@ use webcyclone_core::{
 const FILE: &str = "config.probe.json";
 /// A property of the wrong type and a property without a colon.
 const TEXT: &str = "{\n  \"name\": 1,\n  \"version\": \"1.0.0\",\n  \"broken\" 2\n}\n";
-const CLIENT: &str = "lsp-acme-json-server";
+const CLIENT: &str = "lsp-4-acme-4-json-6-server";
 
 /// The program of the server, if it is downloaded.
 fn json_server() -> Option<PathBuf> {

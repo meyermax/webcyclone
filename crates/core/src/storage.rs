@@ -56,6 +56,20 @@ const HEADER: &str =
 const VALUES: &str = "values";
 const PROJECT: &str = "project";
 
+/// Where the data of the plugins of projects is: `<data>/plugin-data/of-projects/<project>/<plugin>/`.
+const OF_PROJECTS: &str = "of-projects";
+
+/// 16 hex digits of the SHA-256 of the real root of a project, looked for on the disk.
+fn root_name(paths: &ProjectPaths) -> String {
+    paths.find_real_root();
+    let root = paths.real_root().unwrap_or(paths.root());
+    let hash = Sha256::digest(root.as_os_str().as_encoded_bytes());
+    hash.iter()
+        .take(8)
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
 /// Tells the user what went wrong with a write that nobody waited for.
 pub type Tell = Arc<dyn Fn(ApiError) + Send + Sync>;
 
@@ -73,8 +87,9 @@ struct Inner {
     work: Arc<Work>,
 }
 
-/// A store by its plugin and the root of its project; no root for the global one.
-type StoreKey = (String, Option<PathBuf>);
+/// A store by its plugin, the root of the project whose plugin it is (none for a global plugin) and the root of its
+/// project (none for the global store).
+type StoreKey = (String, Option<PathBuf>, Option<PathBuf>);
 
 /// Where the disk is read and written, and who hears of a failure nobody waits for.
 struct Work {
@@ -86,6 +101,9 @@ struct Work {
 /// One file: a store of a plugin.
 struct Store {
     plugin: String,
+    /// The project whose plugin it is: a plugin of a project keeps its data apart from a plugin of another
+    /// project with the same id (docs/decisions/0084). `None`: a global plugin.
+    owner: Option<Arc<ProjectPaths>>,
     /// `None`: the store of a project, the file is known when its real root is.
     project: Option<Arc<ProjectPaths>>,
     directory: Option<PathBuf>,
@@ -156,9 +174,15 @@ impl DataStores {
     }
 
     /// The store of `plugin`, of the project when `project` is given; read in the background the first time.
-    fn store(&self, plugin: &str, project: Option<&Arc<ProjectPaths>>) -> Arc<Store> {
+    fn store(
+        &self,
+        plugin: &str,
+        owner: Option<&Arc<ProjectPaths>>,
+        project: Option<&Arc<ProjectPaths>>,
+    ) -> Arc<Store> {
         let key = (
             plugin.to_owned(),
+            owner.map(|paths| paths.root().to_owned()),
             project.map(|paths| paths.root().to_owned()),
         );
         let mut stores = lock(&self.inner.stores);
@@ -168,6 +192,7 @@ impl DataStores {
         stores.retain(|_, store| store.strong_count() > 0);
         let store = Arc::new(Store {
             plugin: plugin.to_owned(),
+            owner: owner.cloned(),
             project: project.cloned(),
             directory: self.inner.directory.clone(),
             work: self.inner.work.clone(),
@@ -187,7 +212,7 @@ impl DataStores {
         let stores = lock(&self.inner.stores);
         let of_plugin = stores
             .iter()
-            .filter(|((owner, _), _)| plugin.is_none_or(|plugin| owner == plugin));
+            .filter(|((owner, _, _), _)| plugin.is_none_or(|plugin| owner == plugin));
         of_plugin.filter_map(|(_, store)| store.upgrade()).collect()
     }
 
@@ -228,12 +253,24 @@ impl StorageService {
         Self { stores, project }
     }
 
-    /// The service as `plugin` calls it: its stores and no other. Starts to read them.
+    /// The service as the global plugin `plugin` calls it: its stores and no other. Starts to read them.
     pub fn of(&self, plugin: &str) -> PluginStorage {
+        self.of_placed(plugin, false)
+    }
+
+    /// The same for a plugin of this project when `of_project`: its "global" store is the one of the plugin of
+    /// this project, apart from a plugin of another project with the same id (docs/decisions/0084).
+    pub fn of_placed(&self, plugin: &str, of_project: bool) -> PluginStorage {
+        let owner = of_project.then_some(&self.project);
         PluginStorage {
-            global: self.stores.store(plugin, None),
-            project: self.stores.store(plugin, Some(&self.project)),
+            global: self.stores.store(plugin, owner, None),
+            project: self.stores.store(plugin, owner, Some(&self.project)),
         }
+    }
+
+    /// The project of the service.
+    pub fn project(&self) -> &Arc<ProjectPaths> {
+        &self.project
     }
 
     /// The stores of the process.
@@ -449,18 +486,19 @@ impl Store {
         let Some(directory) = &self.directory else {
             return (None, None);
         };
-        let plugin = directory.join(&self.plugin);
+        let plugin = match &self.owner {
+            None => directory.join(&self.plugin),
+            // Not an id of a plugin: it has no dot.
+            Some(owner) => directory
+                .join(OF_PROJECTS)
+                .join(root_name(owner))
+                .join(&self.plugin),
+        };
         match &self.project {
             None => (Some(plugin.join("global.toml")), None),
             Some(paths) => {
-                paths.find_real_root();
+                let name = root_name(paths);
                 let root = paths.real_root().unwrap_or(paths.root());
-                let hash = Sha256::digest(root.as_os_str().as_encoded_bytes());
-                let name: String = hash
-                    .iter()
-                    .take(8)
-                    .map(|byte| format!("{byte:02x}"))
-                    .collect();
                 let file = plugin.join("projects").join(format!("{name}.toml"));
                 (Some(file), Some(root.to_string_lossy().into_owned()))
             }

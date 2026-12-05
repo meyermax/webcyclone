@@ -16,8 +16,8 @@ mod model;
 
 pub use grants::{Answer, GRANTS_FILE, Grant, GrantPlace, GrantsFile, decide};
 pub use model::{
-    INTERPRETERS, Permission, Scope, allows_command, allows_host, allows_program, fingerprint,
-    granted_of, host_of, line_of, not_granted,
+    Permission, Scope, allows_command, allows_host, allows_program, fingerprint, granted_of,
+    host_of, line_of, not_granted,
 };
 
 /// What a call needs besides being made by a third-party plugin.
@@ -70,15 +70,29 @@ impl fmt::Display for Need {
     }
 }
 
-/// The commands of the core that a plugin runs without the permission `commands`: they only show something or
-/// ask the user (`commands.wit`).
-pub const SHOWING_COMMANDS: [&str; 3] =
-    ["editor.open-file", "ui.select-theme", "app.trust-project"];
+/// The commands of the core that a plugin runs without the permission `commands`: they only show something and
+/// change nothing (`commands.wit`). `ui.select-theme` writes the settings of the user and `app.trust-project`
+/// asks the question that gives a project its rights: neither is here (docs/decisions/0084).
+pub const SHOWING_COMMANDS: [&str; 1] = ["editor.open-file"];
 
-/// The commands that only a person runs: they give and take back permissions, so a plugin never runs them,
-/// whatever it is allowed (AG-5, docs/decisions/0078). The window of the application has them.
-pub const PERSON_ONLY_COMMANDS: [&str; 2] =
-    ["app.plugin-permissions", "app.revoke-plugin-permissions"];
+/// The commands that only a person runs: they give and take back permissions and the trust, switch plugins on and
+/// off, freeze, reload and show them, so a plugin never runs them or names them, whatever it is allowed (AG-5,
+/// docs/decisions/0078, 0081, 0084). The windows of the application have them.
+pub const PERSON_ONLY_COMMANDS: [&str; 13] = [
+    "app.plugin-permissions",
+    "app.revoke-plugin-permissions",
+    "app.trust-project",
+    "plugins.reload",
+    "plugins.disable",
+    "plugins.enable",
+    "plugins.freeze",
+    "plugins.unfreeze",
+    "plugins.unfreeze-confirmed",
+    "plugins.review-permissions",
+    "plugins.revoke-permissions",
+    "plugins.revoke-confirmed",
+    "plugins.show-folder",
+];
 
 /// `interface.function` and what it needs, in the order of the interfaces of the world. The handlers are not
 /// here: the core calls them, a plugin does not.

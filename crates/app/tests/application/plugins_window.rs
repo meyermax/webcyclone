@@ -396,10 +396,12 @@ fn pl18_every_action_of_the_window_on_the_selected_plugin(cx: &mut TestAppContex
     );
     // Escape: Cancel; the answer is the command of its button.
     running.press("escape");
-    running.execute(
-        webcyclone_builtin_plugins::REVOKE_CONFIRMED,
-        plugin("acme.one"),
-    );
+    // The button of the question would answer it (docs/decisions/0084).
+    running
+        .app
+        .runner
+        .run_confirmed("plugins.confirm-revoke", plugin("acme.one"));
+    running.settle();
     settle_until(running, "revoked", |running| {
         let statuses = running.app.plugins.statuses();
         statuses.iter().any(|status| {
@@ -439,10 +441,11 @@ fn pl18_every_action_of_the_window_on_the_selected_plugin(cx: &mut TestAppContex
         "{asked:?}"
     );
     running.press("escape");
-    running.execute(
-        webcyclone_builtin_plugins::UNFREEZE_CONFIRMED,
-        plugin("acme.one"),
-    );
+    running
+        .app
+        .runner
+        .run_confirmed("plugins.confirm-unfreeze", plugin("acme.one"));
+    running.settle();
     settle_until(running, "unfrozen", |running| {
         running
             .app

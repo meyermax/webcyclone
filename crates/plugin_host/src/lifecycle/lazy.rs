@@ -601,7 +601,10 @@ impl Lazy {
     fn services(&self) -> api::Host {
         let services = self.services.get_or_init(|| {
             let registry = &self.context.registry;
-            registry.host_of(&self.context.services, &self.id)
+            // A plugin of the project keeps its data and secrets apart from one of another project with the same
+            // id (docs/decisions/0084).
+            let of_project = self.origin == Origin::Project;
+            registry.host_of_placed(&self.context.services, &self.id, of_project)
         });
         services.clone()
     }
@@ -708,11 +711,15 @@ macro_rules! waking {
     ($handler:ident: $( fn $method:ident(&self $(, $arg:ident: $type:ty)*) -> $out:ty; )*) => {
         $(
             fn $method(&self $(, $arg: $type)*) -> BoxFuture<'_, Result<$out, ApiError>> {
+                // The depth of the call goes with it to the version that wakes (docs/decisions/0084).
+                let depth = webcyclone_core::call_depth();
                 Box::pin(async move {
                     let version = self.0.wake().await?;
                     let handler = version.handlers.$handler.clone();
                     let handler = handler.ok_or_else(|| self.missing(stringify!($handler)))?;
-                    handler.$method($($arg),*).await
+                    let call =
+                        webcyclone_core::with_call_depth(depth, || handler.$method($($arg),*));
+                    call.await
                 })
             }
         )*

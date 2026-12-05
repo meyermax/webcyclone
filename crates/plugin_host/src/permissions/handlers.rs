@@ -18,6 +18,8 @@ use webcyclone_core::{
             HoverText, LineMark, Location, Place, RenameAnswer, RenameCheck, SignatureHelp,
             SignatureReason, Target,
         },
+        pick_list_handler::PickListHandler,
+        pick_lists::PickItem,
         project::ProjectEvent,
         project_handler::ProjectHandler,
         text::{Range, TextEdit},
@@ -55,6 +57,12 @@ pub(crate) fn filtered(
                 filter: filter(&caller),
             }) as Arc<dyn LanguageHandler>
         }),
+        pick_list_handler: handlers.pick_list_handler.map(|inner| {
+            Arc::new(Filtered {
+                inner,
+                filter: filter(&caller),
+            }) as Arc<dyn PickListHandler>
+        }),
         ..handlers
     }
 }
@@ -65,10 +73,16 @@ struct Filter {
 }
 
 impl Filter {
-    /// Whether the plugin may read the open document: its real path is found now if it is new.
+    /// Whether the plugin may read the open document: its real path is found now if it is new or has another
+    /// version (docs/decisions/0084).
     async fn may_read(&self, path: &str) -> bool {
-        self.caller.prepare(self.documents.open_documents()).await;
-        self.caller.may_read_document(path)
+        let open = self.documents.open_documents();
+        let version = open
+            .iter()
+            .find(|document| document.path == path)
+            .map(|document| document.version);
+        self.caller.prepare(open).await;
+        version.is_some_and(|version| self.caller.may_read_document(path, version))
     }
 
     async fn readable(&self, document: &Document) -> Result<(), ApiError> {
@@ -101,7 +115,7 @@ impl DocumentHandler for Filtered<dyn DocumentHandler> {
                 // By what was known while it was open, or, forgotten already, by the disk.
                 DocumentEvent::Closed(path) => {
                     let caller = &self.filter.caller;
-                    caller.may_read_document(path)
+                    caller.may_read_closed_document(path)
                         || caller.readable(vec![path.clone()]).await == [true]
                 }
                 DocumentEvent::Lost => true,
@@ -316,6 +330,26 @@ impl LanguageHandler for Filtered<dyn LanguageHandler> {
         Box::pin(async move {
             self.filter.readable(&document).await?;
             self.inner.line_marks(provider, document, lines).await
+        })
+    }
+}
+
+/// The items of a list of choices run the commands that the plugin may name (PL-14, AG-5, docs/decisions/0084): a
+/// person who chooses "Dark" does not push a branch.
+impl PickListHandler for Filtered<dyn PickListHandler> {
+    fn items(
+        &self,
+        list: String,
+        context: Option<String>,
+    ) -> BoxFuture<'_, Result<Vec<PickItem>, ApiError>> {
+        Box::pin(async move {
+            let items = self.inner.items(list, context).await?;
+            for item in &items {
+                self.filter
+                    .caller
+                    .names_command(&item.command.command, "pick-list-handler.items")?;
+            }
+            Ok(items)
         })
     }
 }
