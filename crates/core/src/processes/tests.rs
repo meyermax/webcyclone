@@ -696,6 +696,14 @@ fn rel1_pl12_a_process_of_a_third_party_plugin_that_was_to_finish_ends_with_the_
     let f = Fixture::new("third-party-finishing");
     let tool = plugin("acme.keeper", vec![process("acme.keeper.proc").into()]);
     f.registry.register(tool, TrustLevel::ThirdParty).unwrap();
+    // A third-party plugin runs no program in a project that is not trusted, and only the programs a person
+    // allowed (docs/decisions/0084).
+    f.trust.set(true);
+    let granted = crate::api::manifest::Permissions {
+        processes: vec!["/bin/sh".into()],
+        ..Default::default()
+    };
+    f.registry.set_granted("acme.keeper", granted);
     let mut command = command(
         "/bin/sh",
         &[

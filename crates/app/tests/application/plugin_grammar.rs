@@ -823,6 +823,8 @@ fn pl11_pl21_a_frozen_plugin_with_a_language_a_grammar_and_a_server_works(cx: &m
         status_of(running, "acme.lines")
             .is_some_and(|status| status.frozen && status.state == PluginState::Registered)
     });
+    // A third-party plugin runs its server only in a trusted project (docs/decisions/0084).
+    running.app.trust.set(true);
     running.open_file("data.jsonl");
     assert_eq!(language_of(&running, "data.jsonl"), "jsonl");
     settle_until(
