@@ -259,3 +259,67 @@ fn pl13_a_third_party_plugin_keeps_its_own_data(cx: &mut TestAppContext) {
     settle_until(&running, |running| !notifications(running).is_empty());
     assert_eq!(notifications(&running), ["Said: 7"]);
 }
+
+/// The command says `word`.
+fn saying_word(id: &str, word: &str) -> String {
+    saying(id).replace("value: \"command\"", &format!("value: \"{word}\""))
+}
+
+fn is_frozen(running: &Running, id: &str) -> Option<(bool, bool)> {
+    let mut statuses = running.app.plugins.statuses().into_iter();
+    let status = statuses.rfind(|status| status.id == id)?;
+    Some((status.frozen, status.draft_differs))
+}
+
+/// PL-21: Freeze Plugin and Unfreeze Plugin are in Find Action. Frozen from it, a global plugin runs from its
+/// snapshot in the window: an edit of its source changes nothing; unfrozen, the edit runs.
+#[gpui_kit::test]
+fn pl21_a_plugin_frozen_from_find_action_runs_from_its_snapshot(cx: &mut TestAppContext) {
+    let profile = Profile::new();
+    write_plugin(
+        &profile.plugins(),
+        "acme.icy",
+        &saying_word("acme.icy", "one"),
+    );
+    let mut startup = profile.startup();
+    startup.plugins.cache = Some(cache());
+    let running = profile.start_with(startup, cx);
+    running.cx.borrow().executor().allow_parking();
+    settle_until(&running, |running| {
+        state(running, "acme.icy") == Some(PluginState::Registered)
+    });
+    let catalog = running.app.runner.catalog();
+    let actions = catalog.actions(&running.context(), "en");
+    let titles: Vec<&str> = actions.iter().map(|action| action.title.as_str()).collect();
+    assert!(titles.contains(&"Freeze Plugin"), "{titles:?}");
+    assert!(titles.contains(&"Unfreeze Plugin"), "{titles:?}");
+    first_frame(&running);
+
+    let plugin = [Argument::new("plugin", "acme.icy")];
+    running.execute("plugins.freeze", plugin.to_vec());
+    settle_until(&running, |running| {
+        is_frozen(running, "acme.icy") == Some((true, false))
+            && notifications(running)
+                .iter()
+                .any(|text| text.starts_with("Third is frozen"))
+    });
+    // The watcher of the disk is off in these tests: the edit is on the disk, nobody tells the plugin about it
+    // (with the watcher: crates/plugin_host/tests/lifecycle/freeze.rs).
+    let main = profile.plugins().join("acme.icy/src/main.ts");
+    std::fs::write(&main, saying_word("acme.icy", "two")).unwrap();
+    running.execute("acme.icy.go", Vec::<Argument>::new());
+    settle_until(&running, |running| {
+        notifications(running).contains(&"Said: one".to_owned())
+    });
+    assert!(!notifications(&running).contains(&"Said: two".to_owned()));
+
+    running.execute("plugins.unfreeze-confirmed", plugin.to_vec());
+    settle_until(&running, |running| {
+        is_frozen(running, "acme.icy") == Some((false, false))
+    });
+    assert!(!profile.plugins().join("acme.icy/frozen").exists());
+    running.execute("acme.icy.go", Vec::<Argument>::new());
+    settle_until(&running, |running| {
+        notifications(running).contains(&"Said: two".to_owned())
+    });
+}

@@ -28,6 +28,7 @@ use webcyclone_plugin_host::{
 
 mod activation;
 mod folders;
+mod freeze;
 mod limits;
 mod reload;
 

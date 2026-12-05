@@ -12,8 +12,15 @@
 //! ends with the version it began with. A version that does not convert or load leaves the one before it
 //! answering, and the error is told; a plugin that never loaded ends its calls with the error at once, and tries
 //! again only when its files change: no loop of loads.
+//!
+//! A frozen plugin (PL-21, docs/decisions/0079) is made from its snapshot: bytecode from the cache in the data of
+//! the application, or compiled from the snapshot when the cache has none for this engine. Edits of its sources
+//! make no version. Freezing and unfreezing change what the code is made of: the version before goes at once, and
+//! the next call waits for the new one, which may fail — the draft that replaced a frozen version does not fall
+//! back to it.
 
 use std::{
+    collections::BTreeMap,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, Weak},
     time::Duration,
@@ -51,15 +58,20 @@ use webcyclone_core::{
 use super::{
     Gate, Origin, PluginState, Statuses,
     activation::missing_handlers,
+    bytecode::BytecodeCache,
     draft::{Drafts, Failed},
     found,
+    frozen::{self, Snapshot},
+    in_thread,
 };
-use crate::{PluginHost, RunningPlugin, lock, manifest::ReadManifest};
+use crate::{Code, PluginHost, RunningPlugin, lock, manifest::ReadManifest};
 
 /// What the plugins of a project share.
 pub(crate) struct Context {
     pub(crate) host: PluginHost,
     pub(crate) drafts: Arc<Drafts>,
+    /// The bytecode of frozen plugins (docs/decisions/0079).
+    pub(crate) bytecode: Arc<BytecodeCache>,
     /// Gives each plugin its own services, the ones that act for one plugin (docs/decisions/0073).
     pub(crate) registry: Registry,
     /// The services of the project; a plugin gets them with its own ones from the registry.
@@ -80,6 +92,34 @@ pub(crate) struct Version {
     fingerprint: String,
     /// The handlers its contributions need that its code does not have.
     missing: Vec<ApiError>,
+    /// What a draft was made of, for a freeze; none for a frozen plugin.
+    pub(crate) draft: Option<DraftOf>,
+}
+
+/// What a version of a draft was made of: what a freeze keeps (PL-21).
+pub(crate) struct DraftOf {
+    /// The TypeScript of the modules of its graph by their paths.
+    pub(crate) sources: BTreeMap<String, String>,
+    /// The modules in the order of the graph, the entry last.
+    pub(crate) order: Vec<String>,
+    pub(crate) main: String,
+    /// The JavaScript and the links that were loaded.
+    pub(crate) code: Code,
+}
+
+/// What the code of a plugin is made of.
+#[derive(Clone)]
+pub(crate) enum Source {
+    /// Its TypeScript as its folder has it: every edit is a new version.
+    Draft,
+    /// Its snapshot (PL-21): edits of its folder do not reach it.
+    Frozen(Arc<Snapshot>),
+}
+
+impl Source {
+    pub(crate) fn is_frozen(&self) -> bool {
+        matches!(self, Source::Frozen(_))
+    }
 }
 
 pub(crate) struct Lazy {
@@ -101,11 +141,13 @@ struct State {
     /// and the fingerprint of the files that failed, which are not tried again (REL-1).
     failed: Option<(Vec<ApiError>, Option<String>)>,
     waiters: Vec<async_channel::Sender<Result<Arc<Version>, ApiError>>>,
+    /// Who waits for a version made from the files as they are now (a freeze): answered by the next step, with
+    /// its error also when the version before answers on.
+    fresh: Vec<async_channel::Sender<Result<Arc<Version>, ApiError>>>,
     reloads: u64,
     /// The project is closed or the plugin removed.
     closed: bool,
-    /// The folder is frozen (step 10): its files do not make new versions.
-    frozen: bool,
+    source: Source,
 }
 
 impl Lazy {
@@ -114,7 +156,7 @@ impl Lazy {
         origin: Origin,
         folder: PathBuf,
         read: ReadManifest,
-        frozen: bool,
+        source: Source,
         context: Arc<Context>,
     ) -> Arc<Self> {
         let (jobs, received) = async_channel::bounded(1);
@@ -129,9 +171,10 @@ impl Lazy {
                 woken: false,
                 failed: None,
                 waiters: Vec::new(),
+                fresh: Vec::new(),
                 reloads: 0,
                 closed: false,
-                frozen,
+                source,
             }),
             jobs,
         });
@@ -167,8 +210,26 @@ impl Lazy {
         lock(&self.state).read = read;
     }
 
-    pub(crate) fn set_frozen(&self, frozen: bool) {
-        lock(&self.state).frozen = frozen;
+    /// What its code is made of from now on. From a draft to a frozen plugin and back, the version before goes:
+    /// the next call waits for the new one, and its error is the answer when it fails.
+    pub(crate) fn set_source(&self, source: Source) {
+        let mut state = lock(&self.state);
+        let switched = state.source.is_frozen() != source.is_frozen();
+        state.source = source;
+        if switched {
+            if state.version.take().is_some() {
+                state.reloads += 1;
+            }
+            state.failed = None;
+        }
+    }
+
+    pub(crate) fn is_frozen(&self) -> bool {
+        lock(&self.state).source.is_frozen()
+    }
+
+    pub(crate) fn folder(&self) -> PathBuf {
+        lock(&self.state).folder.clone()
     }
 
     /// What answers now, without waking it.
@@ -215,11 +276,29 @@ impl Lazy {
         }));
     }
 
+    /// A version of the draft made from its files as they are now, loaded: what a freeze takes (PL-21). Wakes the
+    /// plugin; the error of the draft is the answer, also when the version before answers on.
+    pub(crate) async fn fresh_draft(self: &Arc<Self>) -> Result<Arc<Version>, ApiError> {
+        let answer = {
+            let mut state = lock(&self.state);
+            if state.closed {
+                return Err(self.gone());
+            }
+            state.woken = true;
+            let (sender, answer) = async_channel::bounded(1);
+            state.fresh.push(sender);
+            answer
+        };
+        // Full: the worker has a signal already; the step after the one that runs answers.
+        let _ = self.jobs.try_send(());
+        answer.recv().await.unwrap_or_else(|_| Err(self.gone()))
+    }
+
     /// Its files may have changed: a woken plugin gets a new version if they did, also one whose code failed;
-    /// the next wake of a sleeping one reads them anyway.
+    /// the next wake of a sleeping one reads them anyway. A frozen plugin gets one when its snapshot changed.
     pub(crate) fn reload(&self) {
         let state = lock(&self.state);
-        if state.frozen || state.closed {
+        if state.closed {
             return;
         }
         let woken = state.woken;
@@ -234,7 +313,8 @@ impl Lazy {
         let mut state = lock(&self.state);
         state.closed = true;
         state.version = None;
-        let waiters = std::mem::take(&mut state.waiters);
+        let mut waiters = std::mem::take(&mut state.waiters);
+        waiters.append(&mut state.fresh);
         drop(state);
         for waiter in waiters {
             let _ = waiter.try_send(Err(self.gone()));
@@ -254,8 +334,8 @@ impl Lazy {
 
     /// Makes a version, if the plugin is woken, and answers the ones who wait.
     async fn step(self: &Arc<Self>) {
-        let (folder, main, unchanged) = {
-            let state = lock(&self.state);
+        let (folder, main, unchanged, source, fresh) = {
+            let mut state = lock(&self.state);
             if !state.woken || state.closed {
                 return;
             }
@@ -265,16 +345,31 @@ impl Lazy {
             let unchanged = version
                 .map(|version| version.fingerprint.clone())
                 .or(failed);
-            (state.folder.clone(), main, unchanged)
+            let fresh = std::mem::take(&mut state.fresh);
+            let source = state.source.clone();
+            (state.folder.clone(), main, unchanged, source, fresh)
         };
         // Nothing of a third-party plugin runs before the first frame of the window (PL-3).
         self.context.gate.wait().await;
-        let made = self.make(folder.clone(), main, unchanged).await;
+        let made = match source {
+            Source::Draft => self.make(folder.clone(), main, unchanged).await,
+            Source::Frozen(snapshot) => self.make_frozen(snapshot, unchanged).await,
+        };
         let mut state = lock(&self.state);
         if state.closed {
             return;
         }
         let waiters = std::mem::take(&mut state.waiters);
+        // A freeze takes the version of the files as they are now, or their error.
+        let fresh_answer = match &made {
+            Ok(Some(version)) => Ok(version.clone()),
+            Ok(None) => match (&state.version, &state.failed) {
+                (Some(version), _) => Ok(version.clone()),
+                (None, Some((errors, _))) => Err(errors[0].clone()),
+                (None, None) => Err(self.gone()),
+            },
+            Err(Failed { errors, .. }) => Err(errors[0].clone()),
+        };
         let mut told = Vec::new();
         let answer = match made {
             Ok(Some(version)) => {
@@ -327,6 +422,9 @@ impl Lazy {
         for waiter in waiters {
             let _ = waiter.try_send(answer.clone());
         }
+        for waiter in fresh {
+            let _ = waiter.try_send(fresh_answer.clone());
+        }
         if !told.is_empty() {
             (self.context.tell)(told);
         }
@@ -343,7 +441,7 @@ impl Lazy {
         let draft = self
             .context
             .drafts
-            .make(&self.id, folder, main, unchanged)
+            .make(&self.id, folder, main.clone(), unchanged)
             .await?;
         let Some(draft) = draft else {
             return Ok(None);
@@ -353,7 +451,10 @@ impl Lazy {
             .context
             .registry
             .host_of(&self.context.services, &self.id);
-        let running = self.context.host.plugin(&self.id, draft.code, services);
+        let running = self
+            .context
+            .host
+            .plugin(&self.id, draft.code.clone(), services);
         if let Err(error) = running.activate().await {
             return Err(Failed {
                 fingerprint: Some(draft.fingerprint),
@@ -367,8 +468,120 @@ impl Lazy {
             running,
             fingerprint: draft.fingerprint,
             missing,
+            draft: Some(DraftOf {
+                sources: draft.sources,
+                order: draft.order,
+                main,
+                code: draft.code,
+            }),
         };
         Ok(Some(Arc::new(version)))
+    }
+
+    /// A version of a frozen plugin from its bytecode: from the cache when it has the bytecode of this snapshot for
+    /// this engine, else compiled from the snapshot and kept there (PL-21). Bytecode of the cache that the engine
+    /// refuses or that traps is made again once from the snapshot (PL-16, REL-1). `None` when it is the snapshot
+    /// of `unchanged`.
+    async fn make_frozen(
+        &self,
+        snapshot: Arc<Snapshot>,
+        unchanged: Option<String>,
+    ) -> Result<Option<Arc<Version>>, Failed> {
+        let fingerprint = format!("frozen {}", snapshot.fingerprint);
+        if unchanged.as_ref() == Some(&fingerprint) {
+            return Ok(None);
+        }
+        let failed = |errors: Vec<ApiError>| Failed {
+            fingerprint: Some(fingerprint.clone()),
+            errors,
+        };
+        let Some(main) = snapshot.main.clone() else {
+            return Err(failed(vec![ApiError::new(
+                "plugin.missing-file",
+                format!(
+                    "plugin {}, {}",
+                    self.id,
+                    frozen::in_snapshot(crate::manifest::MANIFEST)
+                ),
+                "the frozen plugin has no code",
+                "`implementation` and `main` in the manifest of a plugin with code",
+                "unfreeze the plugin",
+            )]));
+        };
+        let services = self
+            .context
+            .registry
+            .host_of(&self.context.services, &self.id);
+        let (cache, id, key) = (
+            self.context.bytecode.clone(),
+            self.id.clone(),
+            snapshot.fingerprint.clone(),
+        );
+        let cached = in_thread("plugin bytecode", move || cache.read(&id, &key))
+            .await
+            .flatten();
+        if let Some(bytecode) = cached {
+            let running =
+                self.context
+                    .host
+                    .plugin(&self.id, Code::Bytecode(bytecode), services.clone());
+            match running.activate().await {
+                Ok(()) => return Ok(Some(self.frozen_version(running, fingerprint))),
+                // What the plugin did at its top level, not what the cache did.
+                Err(error) if !is_broken(&error) => return Err(failed(vec![error])),
+                Err(_) => {}
+            }
+        }
+        let code = self
+            .context
+            .drafts
+            .snapshot(&self.id, snapshot.modules.clone(), main)
+            .await
+            .map_err(&failed)?;
+        let Some((files, main, links)) = frozen::snapshot_code(&code) else {
+            let error = ApiError::new(
+                "plugin.converter-failed",
+                format!("plugin {}", self.id),
+                "the converter gave no JavaScript",
+                "JavaScript of the snapshot",
+                "report it as a defect of WebCyclone",
+            );
+            return Err(failed(vec![error]));
+        };
+        let bytecode = self
+            .context
+            .host
+            .compile(&self.id, services.clone(), files, &main, links)
+            .await
+            .map_err(|error| failed(vec![error]))?;
+        let (cache, id, key, kept) = (
+            self.context.bytecode.clone(),
+            self.id.clone(),
+            snapshot.fingerprint.clone(),
+            bytecode.clone(),
+        );
+        in_thread("plugin bytecode", move || cache.write(&id, &key, &kept)).await;
+        let running = self
+            .context
+            .host
+            .plugin(&self.id, Code::Bytecode(bytecode), services);
+        running
+            .activate()
+            .await
+            .map_err(|error| failed(vec![error]))?;
+        Ok(Some(self.frozen_version(running, fingerprint)))
+    }
+
+    fn frozen_version(&self, running: RunningPlugin, fingerprint: String) -> Arc<Version> {
+        let read = self.read();
+        let missing = missing_handlers(&read, running.methods().unwrap_or_default());
+        Arc::new(Version {
+            handlers: running.handlers(),
+            running,
+            fingerprint,
+            missing,
+            draft: None,
+        })
     }
 
     /// Not under the lock of the statuses: they never call the plugin.
@@ -385,6 +598,19 @@ impl Lazy {
             },
         );
     }
+}
+
+/// Bytecode the engine refused, that QuickJS could not read (`SyntaxError: checksum error`, with no place in the
+/// plugin) or that broke its instance: of the cache, not of the plugin.
+fn is_broken(error: &ApiError) -> bool {
+    let unread = error.code == "plugin.exception"
+        && error.source.is_none()
+        && error.place.ends_with("engine.load-bytecode");
+    unread
+        || matches!(
+            error.code.as_str(),
+            "plugin.broken-bytecode" | "plugin.trap" | "plugin.stack-overflow"
+        )
 }
 
 /// The worker of a plugin; ends when the plugin is dropped or closed.

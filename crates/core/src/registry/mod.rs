@@ -273,6 +273,12 @@ impl Registry {
             .collect()
     }
 
+    /// Whether a plugin written for this version of the API works with the one of the application (PL-4): the
+    /// rule a manifest is registered by, for what is checked before, such as a frozen plugin (PL-21).
+    pub fn supports_api(api_version: &str) -> bool {
+        plugin::supports_api(api_version)
+    }
+
     /// The registered plugins by id.
     pub fn plugins(&self) -> Vec<PluginInfo> {
         let state = lock(&self.state);

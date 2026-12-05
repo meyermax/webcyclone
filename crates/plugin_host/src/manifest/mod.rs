@@ -11,6 +11,7 @@
 //! the parser of TOML has no recursion that a file could make deep (test `pl16_…`).
 
 use std::{
+    collections::BTreeMap,
     fs, io,
     path::{Path, PathBuf},
 };
@@ -49,7 +50,12 @@ pub struct ReadManifest {
     pub manifest: Manifest,
     /// Where the table of each contribution starts in `plugin.toml`, in the order of `manifest.contributions`.
     starts: Vec<Position>,
+    /// The file from the folder of the plugin: `plugin.toml`, `frozen/plugin.toml` of a frozen plugin.
+    file: String,
 }
+
+/// The files a manifest is read from, by their paths in its folder: `plugin.toml`, `strings/en.toml`.
+pub type ManifestFiles = BTreeMap<String, String>;
 
 impl ReadManifest {
     /// An error of the registry about this manifest at the line of the contribution it names, when it names one
@@ -66,7 +72,7 @@ impl ReadManifest {
         });
         let position = found.and_then(|index| self.starts.get(index).copied());
         error.at(SourcePlace::new(
-            MANIFEST,
+            self.file.clone(),
             position.unwrap_or(Position {
                 line: 0,
                 character: 0,
@@ -78,15 +84,41 @@ impl ReadManifest {
 /// Reads `plugin.toml` and the texts of the folder of a plugin. Reads the disk: not for the thread that draws
 /// (AR-4). `id` is what the plugin is called in errors: the name of its folder.
 pub fn read_folder(folder: &Path, id: &str) -> Result<ReadManifest, ApiError> {
-    let text = read_text(&folder.join(MANIFEST), MANIFEST, id)?;
-    let (mut manifest, starts) = parse(&text, id)?;
-    manifest.strings = read_strings(&folder.join(STRINGS), id)?;
-    Ok(ReadManifest { manifest, starts })
+    read_with_files(folder, id, "").map(|(read, _)| read)
+}
+
+/// [`read_folder`] with the texts it read. `shown` is put before the names of the files in the places of the
+/// errors: `frozen/` for the snapshot of a frozen plugin (docs/decisions/0079).
+pub fn read_with_files(
+    folder: &Path,
+    id: &str,
+    shown: &str,
+) -> Result<(ReadManifest, ManifestFiles), ApiError> {
+    let file = format!("{shown}{MANIFEST}");
+    let text = read_text(&folder.join(MANIFEST), &file, id)?;
+    let (mut manifest, starts) = parse_file(&text, id, &file)?;
+    manifest.strings = read_strings(&folder.join(STRINGS), id, shown)?;
+    let mut files = ManifestFiles::from([(MANIFEST.to_owned(), text)]);
+    for strings in &manifest.strings {
+        let name = format!("{STRINGS}/{}.toml", strings.locale);
+        files.insert(name, strings.toml.clone());
+    }
+    let read = ReadManifest {
+        manifest,
+        starts,
+        file,
+    };
+    Ok((read, files))
 }
 
 /// The text of `plugin.toml`: the manifest without its strings, and where each contribution starts.
 pub fn parse(text: &str, id: &str) -> Result<(Manifest, Vec<Position>), ApiError> {
-    let table = DeTable::parse(text).map_err(|error| syntax(&error, text, MANIFEST, id))?;
+    parse_file(text, id, MANIFEST)
+}
+
+/// [`parse`] of the file `file` of the folder.
+fn parse_file(text: &str, id: &str, file: &str) -> Result<(Manifest, Vec<Position>), ApiError> {
+    let table = DeTable::parse(text).map_err(|error| syntax(&error, text, file, id))?;
     let value = toml::Spanned::new(table.span(), toml::de::DeValue::Table(table.into_inner()));
     let (mut manifest, starts) = generated::manifest(&value).map_err(|wrong| {
         let path = wrong.path();
@@ -96,8 +128,8 @@ pub fn parse(text: &str, id: &str) -> Result<(Manifest, Vec<Position>), ApiError
         };
         wrong
             .code
-            .error(place(id, MANIFEST), message, wrong.expected, wrong.fix)
-            .at(SourcePlace::new(MANIFEST, position(text, wrong.span.start)))
+            .error(place(id, file), message, wrong.expected, wrong.fix)
+            .at(SourcePlace::new(file, position(text, wrong.span.start)))
     })?;
     if manifest.implementation.is_some() && manifest.main.is_none() {
         manifest.main = Some(DEFAULT_MAIN.to_owned());
@@ -193,7 +225,7 @@ fn read_text(file: &Path, name: &str, id: &str) -> Result<String, ApiError> {
 
 /// `strings/en.toml`, `strings/pt-BR.toml`: the name of a file is its language. Their syntax is checked here,
 /// with its place; what they say, by the registry.
-fn read_strings(folder: &Path, id: &str) -> Result<Vec<StringResource>, ApiError> {
+fn read_strings(folder: &Path, id: &str, shown: &str) -> Result<Vec<StringResource>, ApiError> {
     let Ok(entries) = fs::read_dir(folder) else {
         // Without texts the registry says which one is missing.
         return Ok(Vec::new());
@@ -208,7 +240,7 @@ fn read_strings(folder: &Path, id: &str) -> Result<Vec<StringResource>, ApiError
         ) else {
             continue;
         };
-        let name = format!("{STRINGS}/{stem}.toml");
+        let name = format!("{shown}{STRINGS}/{stem}.toml");
         if !is_locale(stem) {
             return Err(ErrorCode::ManifestInvalidLocale.error(
                 place(id, &name),
