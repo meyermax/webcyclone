@@ -54,6 +54,10 @@ use draft::Drafts;
 use global::GlobalFolder;
 pub(crate) use status::Statuses;
 
+/// What [`ProcessPlugins::wasm_started`] names: the engine of QuickJS of the plugins, the converter of TypeScript,
+/// the engine of the grammars of languages.
+pub const WASM_PARTS: [&str; 3] = ["engine", "converter", "grammar"];
+
 /// How the plugins of a process are set up.
 #[derive(Clone, Debug)]
 pub struct ProcessSettings {
@@ -193,6 +197,22 @@ impl ProcessPlugins {
             )
         })?;
         converter
+    }
+
+    /// The modules of WASM the process started to make so far, in the order of [`WASM_PARTS`]. Each one is made
+    /// when a third-party plugin needs it, never for a process without one (PL-3, docs/decisions/0083): the report
+    /// of the startup says it.
+    pub fn wasm_started(&self) -> Vec<&'static str> {
+        let started = [
+            self.0.host.runtime.is_started(),
+            self.0.drafts.is_started(),
+            self.0.grammars.has_engine(),
+        ];
+        let parts = WASM_PARTS.into_iter().zip(started);
+        parts
+            .filter(|(_, started)| *started)
+            .map(|(name, _)| name)
+            .collect()
     }
 
     /// As if the system said that something happened at `path`, in the folder of the global plugins.

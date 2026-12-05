@@ -9,13 +9,17 @@ use std::{
     time::Duration,
 };
 
-use gpui_kit::{App, Window};
+use gpui_kit::{App, AppContext as _, Window};
 use webcyclone_core::api::errors::ApiError;
+use webcyclone_plugin_host::lifecycle::WASM_PARTS;
 
 use crate::application::Application;
 
 /// How long a new window may stay out of sight before the report says so.
 const HIDDEN_AFTER: Duration = Duration::from_secs(1);
+
+/// How often the report looks at what the host of plugins started to make.
+const LOOK_AT_WASM: Duration = Duration::from_millis(50);
 
 /// A moment of the startup that is worth a line of the report.
 #[derive(Clone, Debug, PartialEq)]
@@ -32,6 +36,10 @@ pub enum Milestone {
     /// The window is behind another one, minimized or on a display that sleeps: no frames are drawn. May
     /// come before the project is shown and after that, more than once.
     Hidden,
+    /// The process started to make a module of WASM of the third-party plugins: `engine`, `converter` or
+    /// `grammar` (`ProcessPlugins::wasm_started`). Never without a third-party plugin (PL-3); before the project
+    /// is shown or after it, once for each (docs/decisions/0083).
+    Wasm(&'static str),
 }
 
 /// How the window was when it showed the project: it decides about the speed of frames and about the
@@ -74,6 +82,7 @@ impl fmt::Display for Milestone {
             // A path may have any characters.
             Self::Failed(reason) => write!(f, "startup failed {}", reason.escape_debug()),
             Self::Hidden => f.write_str("startup hidden"),
+            Self::Wasm(part) => write!(f, "startup wasm {part}"),
         }
     }
 }
@@ -87,10 +96,12 @@ impl Milestone {
 
 /// Reports the first frame of the main window and the first one with the project, each when it is
 /// presented, and every time the window goes out of sight. A project that is not there is reported as a
-/// failure; one that a plugin cannot show is never reported.
+/// failure; one that a plugin cannot show is never reported. What the host of plugins makes of WASM is reported
+/// whenever it starts.
 pub fn report_startup(app: &Application, report: impl Fn(Milestone) + 'static, cx: &mut App) {
     let (window, main_window) = (app.window, app.main_window.clone());
     let report = Rc::new(report);
+    report_wasm(report.clone(), cx);
     cx.spawn({
         let report = report.clone();
         async move |cx| {
@@ -162,6 +173,40 @@ pub fn report_startup(app: &Application, report: impl Fn(Milestone) + 'static, c
                 report(Milestone::Content(window));
                 return;
             }
+        }
+    })
+    .detach();
+}
+
+/// Reports each module of WASM the host of plugins of the process starts to make, once. A thread of the executor
+/// looks at the host now and then (it makes them on threads of its own); the main thread only prints.
+fn report_wasm(report: Rc<dyn Fn(Milestone)>, cx: &mut App) {
+    let Some(plugins) = crate::projects::process(cx).plugins.borrow().clone() else {
+        return;
+    };
+    let (found, parts) = async_channel::unbounded();
+    let executor = cx.background_executor().clone();
+    cx.background_spawn(async move {
+        let mut told = Vec::new();
+        loop {
+            for part in plugins.wasm_started() {
+                if !told.contains(&part) {
+                    told.push(part);
+                    if found.send(part).await.is_err() {
+                        return; // nobody reports
+                    }
+                }
+            }
+            if told.len() == WASM_PARTS.len() {
+                return;
+            }
+            executor.timer(LOOK_AT_WASM).await;
+        }
+    })
+    .detach();
+    cx.spawn(async move |_| {
+        while let Ok(part) = parts.recv().await {
+            report(Milestone::Wasm(part));
         }
     })
     .detach();

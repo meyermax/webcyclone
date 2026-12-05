@@ -119,6 +119,11 @@ impl Drafts {
         self.converter().await.map(drop)
     }
 
+    /// Whether the converter was asked for: it is made or being made.
+    pub(crate) fn is_started(&self) -> bool {
+        self.started.load(Ordering::SeqCst)
+    }
+
     /// The draft of the plugin in `folder` from `main`; `None` when its files are the ones of `unchanged`, a
     /// fingerprint of a draft before. Reads the disk and converts on threads of their own (AR-4). Every problem
     /// of every file comes back.

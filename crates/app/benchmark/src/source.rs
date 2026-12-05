@@ -9,28 +9,53 @@ pub struct SourceFile {
     /// Relative to the project.
     pub path: &'static str,
     pub lines: usize,
+    pub kind: Kind,
+}
+
+/// What is in a file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    TypeScript,
+    /// JSON Lines: the language of the plugin with a grammar of the measures of stage 4 (docs/decisions/0083).
+    JsonLines,
 }
 
 pub const EMPTY: SourceFile = SourceFile {
     path: "package-00/empty.ts",
     lines: 0,
+    kind: Kind::TypeScript,
 };
 pub const MEDIUM: SourceFile = SourceFile {
     path: "package-00/medium.ts",
     lines: 5_000,
+    kind: Kind::TypeScript,
 };
 pub const LARGE: SourceFile = SourceFile {
     path: "package-00/large.ts",
     lines: 100_000,
+    kind: Kind::TypeScript,
 };
 
+/// The files of the project of stage 1.
 pub const FILES: [SourceFile; 3] = [EMPTY, MEDIUM, LARGE];
 
+/// The file of the project of the grammar of a plugin (`crate::plugins::GRAMMAR`): 10 000 lines, as the station of
+/// the grammars measured (docs/plans/stage-4/report-step-9-grammar.md).
+pub const LINES: SourceFile = SourceFile {
+    path: "lines.jsonl",
+    lines: 10_000,
+    kind: Kind::JsonLines,
+};
+
 impl SourceFile {
-    /// TypeScript of exactly this many lines, always the same: declarations as in a module of a product,
-    /// with everything the highlighter treats in a way of its own (comments of JSDoc, regular expressions,
-    /// templates, languages inside of templates, text that is not ASCII).
+    /// Exactly this many lines, always the same. TypeScript: declarations as in a module of a product, with
+    /// everything the highlighter treats in a way of its own (comments of JSDoc, regular expressions, templates,
+    /// languages inside of templates, text that is not ASCII). JSON Lines: an object on each line with each kind of
+    /// value.
     pub fn text(self) -> String {
+        if self.kind == Kind::JsonLines {
+            return json_lines(self.lines);
+        }
         let mut text = String::new();
         let mut number = 0;
         let mut lines = 0;
@@ -45,6 +70,17 @@ impl SourceFile {
         }
         text
     }
+}
+
+fn json_lines(lines: usize) -> String {
+    let mut text = String::new();
+    for number in 0..lines {
+        let _ = writeln!(
+            text,
+            r#"{{"id": {number}, "name": "item {number} \u00e9", "tags": ["a", "b"], "price": -{number}.5e2, "ok": true, "none": null}}"#
+        );
+    }
+    text
 }
 
 fn block(number: usize) -> String {
@@ -117,7 +153,7 @@ mod tests {
 
     #[test]
     fn qa1_a_file_has_as_many_lines_as_it_says_and_is_always_the_same() {
-        for file in FILES {
+        for file in FILES.into_iter().chain([LINES]) {
             let text = file.text();
             assert_eq!(text.lines().count(), file.lines, "{}", file.path);
             assert_eq!(text, file.text());
@@ -148,5 +184,26 @@ mod tests {
             assert!(!line.is_empty() || is_start, "{next}");
         }
         assert!(lines.contains(&""));
+    }
+
+    /// The language of the plugin with a grammar is JSON Lines: one object on a line, the text of the station of the
+    /// grammars.
+    #[test]
+    fn pl11_the_file_of_the_language_of_a_plugin_is_json_lines() {
+        let text = LINES.text();
+        assert!(
+            text.lines()
+                .all(|line| line.starts_with("{\"id\": ") && line.ends_with('}'))
+        );
+        assert_eq!(
+            text.lines().nth(7),
+            Some(
+                r#"{"id": 7, "name": "item 7 \u00e9", "tags": ["a", "b"], "price": -7.5e2, "ok": true, "none": null}"#
+            )
+        );
+        assert!(
+            !FILES.contains(&LINES),
+            "it is not a file of the project of stage 1"
+        );
     }
 }

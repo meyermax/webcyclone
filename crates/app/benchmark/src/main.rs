@@ -7,20 +7,23 @@ use std::{
 };
 
 use webcyclone_app_benchmark::{
-    Application, Fixture, Method, Places, REPOSITORY_CHURN,
+    Application, Fixture, Method, Places, Plugins, REPOSITORY_CHURN,
     conditions::{self, Conditions},
     fetch, measure, reference, source, targets, trend,
 };
 
 const USAGE: &str = "\
 Usage: webcyclone-app-benchmark [--quick] BINARY REPOSITORY CACHE
+       webcyclone-app-benchmark --fixture DIRECTORY REPOSITORY
 
   BINARY      the release build of webcyclone
   REPOSITORY  its sources; docs/benchmarks/trend.tsv gets a row with the numbers
   CACHE       where the reference project and the language server are kept between runs; they are
               downloaded into it once
 
-  --quick     a few launches that only check that the measurement works; no row, no targets";
+  --quick     a few launches that only check that the measurement works; no row, no targets
+  --fixture   writes the project of stage 1 and the files of the user with the third-party plugins of
+              stage 4 into DIRECTORY and keeps them, for measures without the screen (docs/decisions/0083)";
 
 fn main() -> ExitCode {
     let (options, paths): (Vec<String>, Vec<String>) = env::args()
@@ -29,6 +32,18 @@ fn main() -> ExitCode {
     let is_quick = match options.as_slice() {
         [] => false,
         [option] if option == "--quick" => true,
+        [option] if option == "--fixture" => {
+            let [directory, repository] = paths.as_slice() else {
+                return usage();
+            };
+            return match write_fixture(Path::new(directory), Path::new(repository)) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("benchmark: {error}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
         _ => return usage(),
     };
     let [binary, repository, cache] = paths.as_slice() else {
@@ -48,6 +63,30 @@ fn main() -> ExitCode {
 fn usage() -> ExitCode {
     eprintln!("{USAGE}");
     ExitCode::from(2)
+}
+
+/// The files of the measures of stage 4 in a directory that stays, and what is where.
+fn write_fixture(directory: &Path, repository: &Path) -> Result<(), String> {
+    if directory.exists() {
+        return Err(format!("{} is there already", directory.display()));
+    }
+    let written = Fixture::kept(directory.to_owned())
+        .and_then(|fixture| Ok((fixture.plugin_places(repository)?, fixture)));
+    let (places, fixture) =
+        written.map_err(|error| format!("cannot write {}: {error}", directory.display()))?;
+    let lines = [
+        ("the project of stage 1", fixture.project()),
+        ("its files of the user, no plugin", fixture.config()),
+        ("the three examples", places.examples),
+        ("the small plugins", places.small),
+        ("the plugin that loops", places.looping),
+        ("the plugin with a grammar", places.grammar),
+        ("the project of the grammar", places.grammar_project),
+    ];
+    for (what, path) in lines {
+        println!("{what}: {}", path.display());
+    }
+    Ok(())
 }
 
 /// Whether the numbers are within the targets.
@@ -102,39 +141,37 @@ fn run((binary, sources, cache): (&Path, &Path, &Path), is_quick: bool) -> Resul
     fixture
         .stream_file()
         .map_err(cannot("the file of the stream"))?;
+    let with_plugins = fixture
+        .plugin_places(sources)
+        .map_err(cannot("the third-party plugins"))?;
     // Now: what was downloaded and written above would make the machine look busy.
     let mut conditions = Conditions::now(sources)?;
+    let application = |project, config, plugins| Application {
+        binary,
+        project,
+        config,
+        plugins,
+    };
     let places = Places {
-        fixture: Application {
-            binary,
-            project: &project,
-            config: &config,
-        },
-        reference: Application {
-            binary,
-            project: &reference,
-            config: &without_server,
-        },
-        with_server: Application {
-            binary,
-            project: &reference,
-            config: &with_server,
-        },
-        large: Application {
-            binary,
-            project: &large,
-            config: &config,
-        },
-        repository: Application {
-            binary,
-            project: &repository,
-            config: &with_repository,
-        },
-        trusted: Application {
-            binary,
-            project: &project,
-            config: &trusted,
-        },
+        fixture: application(&project, &config, Plugins::None),
+        reference: application(&reference, &without_server, Plugins::None),
+        with_server: application(&reference, &with_server, Plugins::None),
+        large: application(&large, &config, Plugins::None),
+        repository: application(&repository, &with_repository, Plugins::None),
+        trusted: application(&project, &trusted, Plugins::None),
+        examples: application(&project, &with_plugins.examples, Plugins::Some),
+        examples_without_cache: application(
+            &project,
+            &with_plugins.examples,
+            Plugins::WithoutCache,
+        ),
+        small_plugins: application(&project, &with_plugins.small, Plugins::Some),
+        looping_plugin: application(&project, &with_plugins.looping, Plugins::Some),
+        grammar_plugin: application(
+            &with_plugins.grammar_project,
+            &with_plugins.grammar,
+            Plugins::Some,
+        ),
     };
     // The status of the repository is read again and again while the keys are typed (docs/decisions/0061).
     let churn = Churn::start(repository.join(REPOSITORY_CHURN));
@@ -162,6 +199,15 @@ fn run((binary, sources, cache): (&Path, &Path, &Path), is_quick: bool) -> Resul
         );
     }
     println!("\n{}", trend::describe(&conditions, &numbers));
+    println!("{}", numbers.stage_4.describe());
+    // wasmtime is in the binary since stage 4: the numbers without plugins against the rows before it.
+    match trend::before_stage_4(&trend, &conditions) {
+        Ok(Some(before)) => println!("{}", before.compare(&numbers)),
+        Ok(None) => println!(
+            "no row before stage 4 of this machine with this power to compare the numbers without plugins with\n"
+        ),
+        Err(error) => println!("the rows before stage 4 are not compared: {error}\n"),
+    }
     if !conditions.busy.is_empty() {
         println!(
             "the machine was busy: {}.\nWhether this run counts is for a person to decide \
@@ -177,7 +223,7 @@ fn run((binary, sources, cache): (&Path, &Path, &Path), is_quick: bool) -> Resul
     println!("a row is added to {}", trend.display());
     let judged = targets::judge(&numbers);
     println!(
-        "\nthe targets of decision 2 of the plan of stage 2:\n{}",
+        "\nthe targets of decision 2 of the plan of stage 2, of stage 3 and of stage 4:\n{}",
         targets::describe(&judged)
     );
     let over: Vec<_> = judged.iter().filter(|judged| !judged.is_met()).collect();
