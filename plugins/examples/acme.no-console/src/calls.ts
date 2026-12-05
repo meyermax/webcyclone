@@ -14,8 +14,15 @@ export interface Call {
 
 /** The calls of a text; not the ones after `//` on their line. */
 export function callsIn(text: string): Call[] {
+  const lines = text.split(/\r\n|\r|\n/);
+  return callsInLines(lines, 0, lines.length - 1);
+}
+
+/** The calls of the lines `from` to `to`: what a change of a document looks at again. */
+export function callsInLines(lines: readonly string[], from: number, to: number): Call[] {
   const calls: Call[] = [];
-  text.split(/\r\n|\r|\n/).forEach((line, index) => {
+  for (let index = from; index <= to && index < lines.length; index += 1) {
+    const line = lines[index] ?? "";
     const found = /\bconsole\.log\s*\(/g;
     for (let match = found.exec(line); match !== null; match = found.exec(line)) {
       const before = line.slice(0, match.index);
@@ -27,7 +34,7 @@ export function callsIn(text: string): Call[] {
       const start = { line: index, character: match.index };
       calls.push({ range: { start, end: { line: index, character: match.index + CALL.length } }, alone });
     }
-  });
+  }
   return calls;
 }
 

@@ -45,11 +45,25 @@ impl Settle {
 
 type Settlers = (Persistent<Function<'static>>, Persistent<Function<'static>>);
 
+/// A promise that was rejected while nothing waited for it: the call it happened in, the promise, and what the
+/// reason says.
+struct Rejected {
+    call: u64,
+    promise: Persistent<Value<'static>>,
+    message: String,
+    stack: String,
+}
+
 #[derive(Default)]
 struct Waiting {
     next: u64,
     /// The promises of services that run: the call that started each and what settles it.
     imports: BTreeMap<u64, (u64, Settlers)>,
+    /// Where in the plugin each service that runs was called: `file:line:column`.
+    called_at: BTreeMap<u64, String>,
+    /// Promises rejected with no handler yet: reported when their call ends, unless a handler came meanwhile
+    /// (review B, finding 13).
+    rejected: Vec<Rejected>,
     /// Services that ended.
     done: Vec<(u64, Settle)>,
     /// One more each time a service ends.
@@ -76,8 +90,78 @@ pub fn interrupted() -> bool {
 pub fn clear() {
     WAITING.with_borrow_mut(|waiting| {
         waiting.imports.clear();
+        waiting.called_at.clear();
         waiting.done.clear();
+        waiting.rejected.clear();
     });
+}
+
+/// The promise rejection tracker of QuickJS: a promise rejected while nothing waits for it is kept with its call,
+/// and forgotten when a handler is attached to it later (AG-6, review B, finding 13).
+pub fn rejection<'js>(ctx: Ctx<'js>, promise: Value<'js>, reason: Value<'js>, is_handled: bool) {
+    if is_handled {
+        WAITING.with_borrow_mut(|waiting| {
+            waiting.rejected.retain(|rejected| {
+                let kept = rejected.promise.clone().restore(&ctx);
+                !kept.is_ok_and(|kept| kept == promise)
+            });
+        });
+        return;
+    }
+    let (message, stack) = match reason.as_object() {
+        Some(object) if reason.as_exception().is_some() => {
+            let name: String = object.get("name").unwrap_or_default();
+            let message: String = object.get("message").unwrap_or_default();
+            let stack: String = object.get("stack").unwrap_or_default();
+            let message = if name.is_empty() { message } else { format!("{name}: {message}") };
+            (message, stack)
+        }
+        _ => match errors::api_error_of(&reason) {
+            Some(error) => (format!("{} ({})", error.message, error.code), String::new()),
+            None => (errors::text_of(&ctx, reason), String::new()),
+        },
+    };
+    let rejected = Rejected { call: CURRENT.get(), promise: Persistent::save(&ctx, promise), message, stack };
+    WAITING.with_borrow_mut(|waiting| waiting.rejected.push(rejected));
+}
+
+/// The end of a call: what it left behind is told. A promise rejected that nothing waited for is a line of the
+/// log with its stack and the error of the call; a service the call started and did not wait for gets no answer —
+/// its task ends with the call — which is a line of the log with where it was called (AG-6, review B, finding 13).
+fn ended(call: u64, place: &str) -> Result<(), ApiError> {
+    let (rejected, forgotten) = WAITING.with_borrow_mut(|waiting| {
+        let (ours, others): (Vec<Rejected>, Vec<Rejected>) =
+            std::mem::take(&mut waiting.rejected).into_iter().partition(|rejected| rejected.call == call);
+        waiting.rejected = others;
+        let services: Vec<u64> =
+            waiting.imports.iter().filter(|(_, (of, _))| *of == call).map(|(id, _)| *id).collect();
+        let mut forgotten = Vec::new();
+        for id in services {
+            waiting.imports.remove(&id);
+            forgotten.push(waiting.called_at.remove(&id).unwrap_or_default());
+        }
+        (ours, forgotten)
+    });
+    for at in forgotten {
+        let at = if at.is_empty() { String::new() } else { format!(" at {at}") };
+        engine_host::log(
+            Level::Error,
+            &format!(
+                "{place}: the call ended before a service it called{at} answered, so its answer and its error are lost; \
+                 `await` the promise of the service"
+            ),
+        );
+    }
+    let mut first = None;
+    for rejected in rejected {
+        let text = format!("Uncaught (in promise) {}", rejected.message);
+        let shown = if rejected.stack.is_empty() { text.clone() } else { format!("{text}\n{}", rejected.stack) };
+        engine_host::log(Level::Error, &format!("{place}: {shown}"));
+        if first.is_none() {
+            first = Some(errors::unhandled_rejection(place, &text, &rejected.stack));
+        }
+    }
+    first.map_or(Ok(()), Err)
 }
 
 /// A service that may take time: starts it as a task of the current call and gives the plugin a promise.
@@ -88,9 +172,15 @@ pub fn import<'js>(ctx: &Ctx<'js>, future: impl Future<Output = Settle> + 'stati
     }
     let (promise, resolve, reject) = Promise::new(ctx)?;
     let settlers = (Persistent::save(ctx, resolve), Persistent::save(ctx, reject));
+    // Where the plugin called the service: told if the call ends without waiting for it.
+    let stack = rquickjs::Exception::from_message(ctx.clone(), "").ok().and_then(|error| error.stack());
+    let called_at = stack.as_deref().and_then(errors::top_frame);
     let id = WAITING.with_borrow_mut(|waiting| {
         waiting.next += 1;
         waiting.imports.insert(waiting.next, (call, settlers));
+        if let Some((file, line, column)) = called_at {
+            waiting.called_at.insert(waiting.next, format!("{file}:{line}:{column}"));
+        }
         waiting.next
     });
     // A task of the current call of the component model: dropped with the call.
@@ -135,7 +225,10 @@ fn drain(ctx: &Ctx<'_>) {
 fn deliver(ctx: &Ctx<'_>) {
     let done = WAITING.with_borrow_mut(|waiting| std::mem::take(&mut waiting.done));
     for (id, settle) in done {
-        let Some((call, (resolve, reject))) = WAITING.with_borrow_mut(|waiting| waiting.imports.remove(&id)) else {
+        let Some((call, (resolve, reject))) = WAITING.with_borrow_mut(|waiting| {
+            waiting.called_at.remove(&id);
+            waiting.imports.remove(&id)
+        }) else {
             continue;
         };
         // Nobody waits for a call that is over.
@@ -264,14 +357,17 @@ async fn run<T>(
     let Some(value) = value else {
         return Ok(None);
     };
-    let value = settle(call, &place, value).await?;
-    enter(call, &place, |ctx| {
+    let value = settle(call, &place, value).await;
+    let left = ended(call, &place);
+    let value = value?;
+    let converted = enter(call, &place, |ctx| {
         let value = value.restore(ctx).map_err(|error| errors::engine(&place, error.to_string()))?;
         let budget = Budget::start();
         let converted = result(ctx, value).map_err(|wrong| errors::wrong(&place, wrong, call, ctx));
         drop(budget);
         converted.map(Some)
-    })
+    })?;
+    left.map(|()| converted)
 }
 
 /// The methods of the handlers of the loaded plugin, as a call with its limit: reading them may run its code.
@@ -312,6 +408,7 @@ pub async fn load(
         Ok(promise) => settle(call, place, promise).await,
         Err(error) => Err(error),
     };
+    let left = ended(call, place);
     // An `import` that is refused is the error, with its place, whatever QuickJS made of it.
     let namespace = namespace.map_err(|error| match plugin::take_refused() {
         Some(refused) => errors::refused_import(place, refused),
@@ -334,5 +431,5 @@ pub async fn load(
         Ok(Persistent::save(ctx, handlers))
     })?;
     plugin::keep_handlers(handlers);
-    Ok(())
+    left
 }

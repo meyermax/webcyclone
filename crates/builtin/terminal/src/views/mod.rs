@@ -60,6 +60,7 @@ use crate::{
     session::{Change, GridSize, Link, Session, Snapshot, Told, point_at},
     settings::Settings,
     shell,
+    signal::Signal,
 };
 
 /// The line under the screen ([`TerminalWindow::status_line`]), for the tests.
@@ -230,6 +231,14 @@ pub struct TerminalWindow {
     pub notice: Option<SharedString>,
     /// The code of the view panicked: its programs were ended and it shows why (REL-1).
     pub failed: bool,
+    /// How many times the window looked at what runs in its tabs, and how many times its blinking woke: for the
+    /// tests of the quiet (review B, finding 5).
+    pub looks: usize,
+    pub blink_wakes: usize,
+    /// A reason to look at what runs: a key, an output, a tab or a run that came or went.
+    look: Arc<Signal>,
+    /// The focus came: the cursor blinks again.
+    focus_came: Arc<Signal>,
     /// The tasks of the window: the requests of other plugins, the root, the blinking.
     _tasks: Vec<Task<()>>,
 }
@@ -256,21 +265,34 @@ impl TerminalWindow {
             let root = project.root().await;
             let _ = this.update(cx, |view, _| view.root = Some(PathBuf::from(root)));
         });
+        let focus_came = Arc::new(Signal::default());
+        let focus_comes = focus_came.clone();
         let blinking = cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(BLINK).await;
-                let alive = this.update(cx, |view, cx| {
+                let focused = this.update(cx, |view, cx| {
+                    view.blink_wakes += 1;
                     if view.focused {
                         view.cursor_on = !view.cursor_on;
                         cx.notify();
                     }
+                    view.focused
                 });
-                if alive.is_err() {
-                    return;
+                match focused {
+                    Err(_) => return,
+                    // Without the focus — another window in front, the window hidden — the cursor stays and
+                    // nothing wakes for it until a frame with the focus (review B, finding 5).
+                    Ok(false) => {
+                        if !focus_comes.wait().await {
+                            return;
+                        }
+                    }
+                    Ok(true) => {}
                 }
             }
         });
-        let leaving = Self::follow_what_runs(&host, cx);
+        let look = Arc::new(Signal::default());
+        let leaving = Self::follow_what_runs(&host, look.clone(), cx);
         let mut view = Self {
             focus: cx.focus_handle(),
             host,
@@ -295,6 +317,10 @@ impl TerminalWindow {
             confirming: None,
             notice: None,
             failed: false,
+            looks: 0,
+            blink_wakes: 0,
+            look,
+            focus_came,
             _tasks: vec![listening, rooting, blinking, leaving],
         };
         // The runs that other plugins asked for before the window was shown, then the shell. The user shows
@@ -402,6 +428,7 @@ impl TerminalWindow {
         });
         self.active = self.tabs.len() - 1;
         self.cursor_on = true;
+        self.look_again();
         cx.notify();
     }
 
@@ -458,6 +485,7 @@ impl TerminalWindow {
         self.notice = None;
         let tab = self.tabs.remove(index);
         close(&self.host, tab);
+        self.look_again();
         if self.active > index || self.active >= self.tabs.len() {
             self.active = self.active.saturating_sub(1);
         }
@@ -476,15 +504,34 @@ impl TerminalWindow {
     }
 
     /// Marks that closing the project or quitting would end a program (`leaving`, question 51 of 0050): the core
-    /// asks the user then, with the documents, and calls no plugin. The window looks every [`LEAVING_INTERVAL`]:
-    /// what runs is asked of the core on a thread that may wait, the mark changes when what runs does.
-    fn follow_what_runs(host: &Host, cx: &mut Context<Self>) -> Task<()> {
+    /// asks the user then, with the documents, and calls no plugin. In the quiet the window does nothing: it looks
+    /// when there is a reason — a key, an output, a tab or a run that came or went ([`Self::look_again`]) — now and
+    /// once more [`LEAVING_INTERVAL`] later, since a program the shell starts comes a moment after its key; and
+    /// every interval while a program other than the shell runs, to see it end (review B, finding 5). What runs is
+    /// asked of the core on a thread that may wait, the mark changes when what runs does.
+    fn follow_what_runs(host: &Host, reasons: Arc<Signal>, cx: &mut Context<Self>) -> Task<()> {
         let (processes, leaving) = (host.processes.clone(), host.leaving.clone());
         cx.spawn(async move |this, cx| {
             let mut marked: Vec<String> = Vec::new();
+            let mut again = false;
             loop {
-                cx.background_executor().timer(LEAVING_INTERVAL).await;
-                let Ok(watched) = this.update(cx, |view, _| view.watched()) else {
+                match (marked.is_empty(), again) {
+                    (true, false) => {
+                        if !reasons.wait().await {
+                            return;
+                        }
+                        again = true;
+                    }
+                    (true, true) => {
+                        cx.background_executor().timer(LEAVING_INTERVAL).await;
+                        again = false;
+                    }
+                    (false, _) => cx.background_executor().timer(LEAVING_INTERVAL).await,
+                }
+                let Ok(watched) = this.update(cx, |view, _| {
+                    view.looks += 1;
+                    view.watched()
+                }) else {
                     return;
                 };
                 let processes = processes.clone();
@@ -511,6 +558,11 @@ impl TerminalWindow {
                 }
             }
         })
+    }
+
+    /// Something happened that may change what runs: the window looks (`follow_what_runs`).
+    fn look_again(&self) {
+        self.look.notify();
     }
 
     /// For each tab where a program may run: the name of the run of another plugin, else the number of its
@@ -667,6 +719,8 @@ impl TerminalWindow {
         let Some(index) = self.tabs.iter().position(|tab| tab.id == id) else {
             return;
         };
+        // The output of a program, its end: what runs may have changed.
+        self.look_again();
         let told = self.tabs[index].session.take_told();
         // A tab behind the one in front draws nothing: only what it told shows (its title, its end).
         let is_seen = index == self.active || !told.is_empty();
@@ -727,7 +781,12 @@ impl TerminalWindow {
             }
             self.palette = Some(palette.clone());
         }
-        self.focused = self.focus.contains_focused(window, cx);
+        // The focus of a window that is not in front — another application is — does not blink either.
+        let focused = self.focus.contains_focused(window, cx) && window.is_window_active();
+        if focused && !self.focused {
+            self.focus_came.notify();
+        }
+        self.focused = focused;
         let size = self.size;
         let (snapshot, is_stale, link) = match self.tabs.get_mut(self.active) {
             Some(tab) => {
@@ -856,6 +915,7 @@ impl TerminalWindow {
         tab.hovered = None;
         tab.target = None;
         self.cursor_on = true;
+        self.look_again();
         cx.notify();
         true
     }

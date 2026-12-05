@@ -687,6 +687,49 @@ fn rel1_git5_a_process_to_finish_has_the_time_to_clean_up_after_sigterm() {
     }
 }
 
+/// REL-1, PL-12 (review B, finding 3): a process of a third-party plugin that asked to finish before leaving and
+/// does not end on `SIGTERM` does not outlive the application: when it quits, the process gets the soft signal at
+/// once and the hard one within the time GPUI gives the quit, not the 5 s of a built-in `git`.
+#[test]
+fn rel1_pl12_a_process_of_a_third_party_plugin_that_was_to_finish_ends_with_the_quit() {
+    use crate::api::texts::Message;
+    let f = Fixture::new("third-party-finishing");
+    let tool = plugin("acme.keeper", vec![process("acme.keeper.proc").into()]);
+    f.registry.register(tool, TrustLevel::ThirdParty).unwrap();
+    // A third-party plugin runs no program in a project that is not trusted, and only the programs a person
+    // allowed (docs/decisions/0084).
+    f.trust.set(true);
+    let granted = crate::api::manifest::Permissions {
+        processes: vec!["/bin/sh".into()],
+        ..Default::default()
+    };
+    f.registry.set_granted("acme.keeper", granted);
+    let mut command = command(
+        "/bin/sh",
+        &[
+            "-c",
+            "trap '' TERM; echo started; while :; do sleep 0.05; done",
+        ],
+    );
+    command.environment = Vec::new();
+    let number = wait(f.processes.start("acme.keeper.proc".into(), command)).unwrap();
+    assert_eq!(
+        f.read(number).unwrap(),
+        ProcessOutput::Standard(b"started\n".to_vec())
+    );
+    f.processes
+        .finish_before_leaving(number, Message::new("progress.writing"))
+        .unwrap();
+    let began = Instant::now();
+    wait(f.processes.quit());
+    let ended = began.elapsed();
+    assert!(
+        ended < Duration::from_millis(1000),
+        "a process of a third-party plugin that ignores SIGTERM kept the quit waiting {ended:?}: it would \
+         outlive the application, which gives its end 200 ms"
+    );
+}
+
 /// The names of the variables a process got, by `/usr/bin/env`, which prints its environment as it is.
 fn environment_of(
     f: &Fixture,

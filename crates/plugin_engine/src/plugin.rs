@@ -361,6 +361,7 @@ fn new_runtime(code: Code, links: Links) -> rquickjs::Result<(Runtime, Context)>
     }
     runtime.set_max_stack_size(limits.stack_bytes as usize);
     runtime.set_interrupt_handler(Some(Box::new(calls::interrupted)));
+    runtime.set_host_promise_rejection_tracker(Some(Box::new(calls::rejection)));
     runtime.set_loader(PluginResolver { paths: code.paths(), links }, PluginLoader { code });
     let context = Context::full(&runtime)?;
     Ok((runtime, context))

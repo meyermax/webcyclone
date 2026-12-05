@@ -4,6 +4,7 @@ name = "TODO"
 toggle = "TODO"
 refresh = "Refresh TODO"
 look-again = "Look Again at Files for TODO"
+read = "Read a Document for TODO"
 
 [windows]
 list = "TODO"

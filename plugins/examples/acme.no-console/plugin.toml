@@ -36,6 +36,13 @@ parameters = [
   { name = "line", kind = "integer", required = true },
 ]
 
+# Run by the plugin itself, when a document opens or it missed a change: it reads the document whole, which in a long
+# file takes longer than an event may.
+[[command]]
+id = "acme.no-console.check"
+title-key = "commands.check"
+parameters = [{ name = "path", kind = "text", required = true }]
+
 [[setting]]
 key = "acme.no-console.severity"
 kind = "text"

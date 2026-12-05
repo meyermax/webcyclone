@@ -199,6 +199,24 @@ impl ProcessPlugins {
         converter
     }
 
+    /// Whether the engine of the plugins and the converter of TypeScript are in memory now: a plugin with code
+    /// that sleeps costs neither (review B, finding 4).
+    pub fn made(&self) -> (bool, bool) {
+        (self.0.host.is_made(), self.0.drafts.is_started())
+    }
+
+    /// For tests: a process whose converter is let go after `idle` without a draft to convert.
+    pub fn with_converter_idle(settings: ProcessSettings, idle: std::time::Duration) -> Self {
+        let made = Self::new(settings);
+        let cache = made.0.settings.cache.clone();
+        let mut shared = Arc::try_unwrap(made.0).unwrap_or_else(|_| unreachable!("just made"));
+        shared.drafts = Arc::new(Drafts::with_idle(
+            cache.map(|cache| cache.join("typescript")),
+            idle,
+        ));
+        Self(Arc::new(shared))
+    }
+
     /// The modules of WASM the process started to make so far, in the order of [`WASM_PARTS`]. Each one is made
     /// when a third-party plugin needs it, never for a process without one (PL-3, docs/decisions/0083): the report
     /// of the startup says it.

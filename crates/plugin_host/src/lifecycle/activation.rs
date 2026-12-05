@@ -81,6 +81,39 @@ pub(crate) fn missing_handlers(read: &ReadManifest, methods: Vec<String>) -> Vec
     missing
 }
 
+/// What a plugin contributes that hears about files — a listener of documents, a listener of the changes of the
+/// files of the project, a language provider — while it asks to read no file: the core tells a plugin only about
+/// the files it may read (PL-14), so these would hear nothing, and silently (AG-6, review B, finding 11). One
+/// problem a contribution, at its line of `plugin.toml`.
+pub(crate) fn unheard(read: &ReadManifest) -> Vec<ApiError> {
+    let permissions = read.manifest.permissions.as_ref();
+    if permissions.is_some_and(|permissions| !permissions.files.read.is_empty()) {
+        return Vec::new();
+    }
+    let hears = |contribution: &Contribution| match contribution {
+        Contribution::DocumentListener(_) | Contribution::LanguageProvider(_) => true,
+        Contribution::ProjectListener(listener) => listener.file_changes,
+        _ => false,
+    };
+    let contributions = read
+        .manifest
+        .contributions
+        .iter()
+        .filter(|contribution| hears(contribution));
+    contributions
+        .map(|contribution| {
+            read.locate(ApiError::new(
+                "plugin.reads-no-files",
+                contribution_place(&read.manifest.id, contribution),
+                "the plugin asks to read no file, so it hears about none: the core tells a plugin only about the \
+                 files it may read",
+                "`[permissions] files = { read = [\"project\"] }` in a plugin that listens to files",
+                "ask for the files the plugin listens to in `[permissions]`, or remove the contribution",
+            ))
+        })
+        .collect()
+}
+
 /// The languages of `activation`.
 pub(crate) fn languages(manifest: &Manifest) -> BTreeSet<String> {
     let code = manifest.activation.iter();

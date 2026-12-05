@@ -145,9 +145,11 @@ fn pl16_rel1_the_grammars_of_a_plugin_have_one_limit_of_memory_together() {
     let fixture = fixture(&host, "json.wasm", JSON, None);
     let first = fixture.grammar.open();
     let second = fixture.grammar.open();
-    let third = fixture.grammar.open();
     colour(&first, Vec::new(), text).expect("the first document");
     colour(&second, Vec::new(), text).expect("the second document");
+    // Opened after the two: an instance is made when a document opens, on a thread of its own, so three opened at
+    // once share the memory in the order their threads come (review B, a flaky order of this test).
+    let third = fixture.grammar.open();
     let refused = colour(&third, Vec::new(), text).expect_err("the third one is over the limit");
     assert_eq!(refused.code, "grammar.too-big", "{refused}");
     assert!(host.memory_of("acme.data") <= each * 2 + each / 2);

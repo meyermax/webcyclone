@@ -14,7 +14,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, OnceLock, Weak,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
 };
 
@@ -98,6 +98,14 @@ pub(super) struct Project {
     languages: Arc<LanguageWatch>,
     jobs: async_channel::Sender<Job>,
     closed: AtomicBool,
+    /// The job that runs is what a person asked (Reload): an error of a plugin is told again even when it is the
+    /// one told before (review B, finding 6).
+    asked: AtomicBool,
+    /// The error told about each plugin, with the content of the files its manifest is read from then: the same
+    /// error of the same files is not told again (review B, finding 6).
+    told: Mutex<BTreeMap<(String, Origin), (ApiError, u64)>>,
+    /// How many times the folder of a plugin was read: for the tests of the watchers.
+    looks: AtomicU64,
 }
 
 /// A plugin found in a folder.
@@ -183,6 +191,9 @@ impl ProjectPlugins {
                 languages: Arc::new(languages),
                 jobs: jobs.clone(),
                 closed: AtomicBool::new(false),
+                asked: AtomicBool::new(false),
+                told: Mutex::default(),
+                looks: AtomicU64::new(0),
             }
         });
 
@@ -270,6 +281,11 @@ impl ProjectPlugins {
         WeakProjectPlugins(Arc::downgrade(&self.0))
     }
 
+    /// For tests: how many times the folder of a plugin was read since the project started.
+    pub fn looks_at_folders(&self) -> u64 {
+        self.0.looks.load(Ordering::SeqCst)
+    }
+
     /// The window of the project has drawn its first frame: from now on code of its plugins may run (PL-3).
     pub fn first_frame(&self) {
         self.0.context.gate.open();
@@ -330,10 +346,12 @@ impl ProjectPlugins {
                 }
                 _ => {}
             }
-            project.refresh(id, origin);
+            // The version goes first: the step that the look at the folder starts makes a new one, and none
+            // started before compares the files with the version that went (review B, finding 7).
             if let Some(lazy) = project.lazy(id, origin) {
                 lazy.restart();
             }
+            project.refresh(id, origin);
             Ok(())
         })
     }
@@ -687,15 +705,16 @@ impl Project {
     }
 
     fn run(&self, job: Job) {
+        self.asked
+            .store(matches!(job, Job::Act(_)), Ordering::SeqCst);
         match job {
             Job::Scan(origin) => self.scan(origin),
             Job::Refresh(id, origin) => self.refresh(&id, origin),
             Job::Trusted(true) => self.scan(Origin::Project),
             Job::Trusted(false) => self.untrusted(),
-            Job::FirstFrame => {
-                self.prepare();
-                self.wake_what_activation_says(None);
-            }
+            // Nothing is made for plugins that sleep: the engine and the converter come with the first one that
+            // is woken (review B, finding 4).
+            Job::FirstFrame => self.wake_what_activation_says(None),
             Job::Files(paths) => self.files_changed(paths),
             Job::SafeMode => self.safe_mode(),
             Job::Answers => self.decide_again(),
@@ -721,21 +740,6 @@ impl Project {
                 });
                 GrantPlace::Project(root.clone())
             }
-        }
-    }
-
-    /// The engine and the converter are made in the background when the project has a plugin with code.
-    fn prepare(&self) {
-        let has_code = lock(&self.members).values().any(|member| {
-            let lazy = member.lazy.as_ref();
-            lazy.is_some_and(|lazy| lazy.read().manifest.implementation.is_some())
-        });
-        if has_code {
-            let process = self.process.clone();
-            self.context.runtime.spawn(Box::pin(async move {
-                // A plugin that is woken says what went wrong.
-                let _ = process.prepare().await;
-            }));
         }
     }
 
@@ -808,6 +812,7 @@ impl Project {
             }
             return;
         }
+        self.looks.fetch_add(1, Ordering::SeqCst);
         if origin == Origin::Project && !self.trust.is_trusted() {
             self.unregister(id, origin);
             self.set(id, origin, &folder, |status| {
@@ -1032,14 +1037,21 @@ impl Project {
         }
         // What a person allowed holds from its first call (docs/decisions/0078).
         self.registry.set_granted(id, granted.clone());
+        // Healthy: an error of it later is news again.
+        lock(&self.told).remove(&(id.to_owned(), origin));
         let grammars =
             crate::grammar::fingerprint(&grammar_folder(&folder, frozen), &read.manifest);
         lock(&self.grammars).insert((id.to_owned(), origin), grammars);
         let version = read.manifest.version.clone();
+        // What would hear nothing is said once, at the line of its contribution (review B, finding 11).
+        let unheard = activation::unheard(&read);
+        if !unheard.is_empty() {
+            (self.context.tell)(unheard.clone());
+        }
         self.set(id, origin, &folder, |status| {
             status.state = PluginState::Registered;
             status.version = Some(version);
-            status.problems.clear();
+            status.problems = unheard;
             status.frozen = frozen;
             status.granted = Some(granted);
         });
@@ -1095,38 +1107,61 @@ impl Project {
                 return;
             }
             self.listen_to_languages();
+            let unheard = activation::unheard(&read);
+            if !unheard.is_empty() {
+                (self.context.tell)(unheard);
+            }
         }
         // From its next call on: more after an answer, less after one that took it back.
         self.registry.set_granted(id, granted.clone());
+        lock(&self.told).remove(&(id.to_owned(), origin));
         let version = read.manifest.version.clone();
+        let unheard = activation::unheard(&read);
         self.set(id, origin, folder, |status| {
             status.version = Some(version);
             status.frozen = frozen;
             status.granted = Some(granted);
             // What the code says of itself comes back from its worker when it is awake.
-            status.problems.clear();
+            status.problems = unheard;
         });
         lazy.reload();
     }
 
-    /// What is wrong with a plugin that is not registered.
+    /// What is wrong with a plugin that is not registered. The person is told once: the same error of the
+    /// same plugin, read again while its files did not change — an answer about permissions, a look at every
+    /// folder — is not told again (review B, finding 6).
     fn failed(&self, id: &str, origin: Origin, folder: &Path, error: ApiError) {
         let known = (id.to_owned(), origin);
         lock(&self.members).insert(known, Member { lazy: None });
         let state = PluginState::Failed(error.clone());
-        let told = error.clone();
+        let telling = self.is_news(id, origin, folder, &error);
         self.set(id, origin, folder, |status| {
             status.state = state;
-            status.problems = vec![error];
+            status.problems = vec![error.clone()];
         });
-        (self.context.tell)(vec![told]);
+        if telling {
+            (self.context.tell)(vec![error]);
+        }
     }
 
-    /// What is wrong with a plugin that works on with what it had.
+    /// What is wrong with a plugin that works on with what it had; told once, as [`Project::failed`].
     fn problem(&self, id: &str, origin: Origin, folder: &Path, error: ApiError) {
-        let told = error.clone();
-        self.set(id, origin, folder, |status| status.problems = vec![error]);
-        (self.context.tell)(vec![told]);
+        let telling = self.is_news(id, origin, folder, &error);
+        self.set(id, origin, folder, |status| {
+            status.problems = vec![error.clone()]
+        });
+        if telling {
+            (self.context.tell)(vec![error]);
+        }
+    }
+
+    /// Whether the person is to hear this error of the plugin: another error, the same one of files that changed
+    /// since, or a person asked for the plugin again. Not when the same files are read again for another
+    /// reason — an answer about permissions, an event of a watcher that saw the file the first time.
+    fn is_news(&self, id: &str, origin: Origin, folder: &Path, error: &ApiError) -> bool {
+        let told = (error.clone(), manifest_stamp(folder));
+        let before = lock(&self.told).insert((id.to_owned(), origin), told.clone());
+        self.asked.load(Ordering::SeqCst) || before.as_ref() != Some(&told)
     }
 
     fn unregister(&self, id: &str, origin: Origin) {
@@ -1153,6 +1188,7 @@ impl Project {
             .any(|status| status.id == id && status.origin == origin && status.frozen);
         self.unregister(id, origin);
         lock(&self.members).remove(&(id.to_owned(), origin));
+        lock(&self.told).remove(&(id.to_owned(), origin));
         self.context.statuses.remove(id, origin);
         if frozen {
             let (cache, id) = (self.context.bytecode.clone(), id.to_owned());
@@ -1297,6 +1333,29 @@ impl Project {
         self.languages.close();
         self.jobs.close();
     }
+}
+
+/// The content of the files the manifest of a plugin is read from — `plugin.toml`, its texts, the description of
+/// its snapshot — as one number: an error told about them is told again when it changes.
+fn manifest_stamp(folder: &Path) -> u64 {
+    use std::hash::{Hash as _, Hasher as _};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    let mut files = vec![
+        folder.join(MANIFEST),
+        folder.join(FROZEN).join(FROZEN_TOML),
+        folder.join(FROZEN).join(MANIFEST),
+    ];
+    for strings in [folder.join("strings"), folder.join(FROZEN).join("strings")] {
+        let entries = std::fs::read_dir(strings).into_iter().flatten().flatten();
+        let mut texts: Vec<PathBuf> = entries.map(|entry| entry.path()).collect();
+        texts.sort();
+        files.extend(texts);
+    }
+    for file in files {
+        file.hash(&mut hasher);
+        std::fs::read(&file).ok().hash(&mut hasher);
+    }
+    hasher.finish()
 }
 
 /// The programs that come with a plugin: the language servers it runs from its folder, with their arguments.

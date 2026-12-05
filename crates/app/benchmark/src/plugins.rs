@@ -45,8 +45,9 @@ pub const LOOPING_FOLDER: &str = "crates/app/tests/application/plugins/acme.endl
 
 /// What the copy of [`LOOPING`] asks for besides: the host tells a plugin only about the documents it may read (PL-14),
 /// and the plugin of the tests asks for nothing, so its handler would never see a change (docs/decisions/0083).
-const LOOPING_ASKS: &str = "\n# Added by the benchmark: a plugin hears about the changes of the documents it may read only (PL-14).\n\
-                            [permissions]\nfiles = { read = [\"project\"] }\n";
+/// What the plugin that loops asks for in the tests of the application (review B, finding 11): a plugin hears about the
+/// changes of the documents it may read only (PL-14).
+const LOOPING_ASKS: &str = "[permissions]\nfiles = { read = [\"project\"] }\n";
 
 /// What the copy of [`LOOPING`] is granted.
 const LOOPING_GRANTED: [(&str, &[&str]); 1] = [(LOOPING, &["files.read:project"])];
@@ -120,15 +121,13 @@ pub fn write_looping(config: &Path, repository: &Path) -> io::Result<()> {
     let to = config.join(FOLDER).join(LOOPING);
     copy_folder(&repository.join(LOOPING_FOLDER), &to)?;
     let manifest = to.join("plugin.toml");
-    let mut text = fs::read_to_string(&manifest)?;
-    if text.contains("[permissions]") {
+    let text = fs::read_to_string(&manifest)?;
+    if !text.contains(LOOPING_ASKS) {
         return Err(io::Error::other(format!(
-            "{} asks for permissions of its own now: write what it is granted here",
+            "{} does not ask to read the project as it did: write what it is granted here",
             manifest.display()
         )));
     }
-    text.push_str(LOOPING_ASKS);
-    fs::write(&manifest, text)?;
     fs::write(config.join(GRANTS_FILE), grants(&LOOPING_GRANTED))
 }
 
@@ -279,10 +278,7 @@ mod tests {
         assert!(folder.join(LOOPING).join("src/main.ts").is_file());
         // PL-14: the plugin that loops may read the project, so its handler hears about each edit.
         let looping = fs::read_to_string(folder.join(LOOPING).join("plugin.toml")).unwrap();
-        assert!(
-            looping.ends_with("[permissions]\nfiles = { read = [\"project\"] }\n"),
-            "{looping}"
-        );
+        assert!(looping.contains(LOOPING_ASKS), "{looping}");
         let granted = fs::read_to_string(config.join(GRANTS_FILE)).unwrap();
         assert!(
             granted.contains(

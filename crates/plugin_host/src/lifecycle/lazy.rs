@@ -57,7 +57,7 @@ use webcyclone_core::{
 
 use super::{
     Gate, Origin, PluginState, Statuses,
-    activation::missing_handlers,
+    activation::{missing_handlers, unheard},
     bytecode::BytecodeCache,
     draft::{Drafts, Failed},
     found,
@@ -129,10 +129,16 @@ impl Source {
     }
 }
 
+/// How many events in a row may end by the limit of an event before the person hears that the plugin does not keep
+/// up (review B, finding 10).
+pub(crate) const SLOW_IN_A_ROW: u32 = 5;
+
 pub(crate) struct Lazy {
     id: String,
     origin: Origin,
     context: Arc<Context>,
+    /// Events that ended by their limit one after another, and whether the person heard of it.
+    slow: Mutex<(u32, bool)>,
     /// Its services, one host for all its versions: what one version started, the next one may stop.
     services: OnceLock<api::Host>,
     state: Mutex<State>,
@@ -154,6 +160,9 @@ struct State {
     /// its error also when the version before answers on.
     fresh: Vec<async_channel::Sender<Result<Arc<Version>, ApiError>>>,
     reloads: u64,
+    /// A version answered before the one that is made next: its windows show what that version said, and the new
+    /// one is asked for them again (review B, finding 9).
+    replaced: bool,
     /// The project is closed or the plugin removed.
     closed: bool,
     source: Source,
@@ -173,6 +182,7 @@ impl Lazy {
             id: id.to_owned(),
             origin,
             context: context.clone(),
+            slow: Mutex::new((0, false)),
             services: OnceLock::new(),
             state: Mutex::new(State {
                 folder,
@@ -183,6 +193,7 @@ impl Lazy {
                 waiters: Vec::new(),
                 fresh: Vec::new(),
                 reloads: 0,
+                replaced: false,
                 closed: false,
                 source,
             }),
@@ -229,6 +240,7 @@ impl Lazy {
         if switched {
             if state.version.take().is_some() {
                 state.reloads += 1;
+                state.replaced = true;
             }
             state.failed = None;
         }
@@ -329,6 +341,7 @@ impl Lazy {
         }
         if state.version.take().is_some() {
             state.reloads += 1;
+            state.replaced = true;
         }
         state.failed = None;
         let woken = state.woken;
@@ -385,8 +398,20 @@ impl Lazy {
             Source::Draft => self.make(folder.clone(), main, unchanged).await,
             Source::Frozen(snapshot) => self.make_frozen(snapshot, unchanged).await,
         };
+        // Before the lock of the state: reading the manifest takes it.
+        let unheard = unheard(&self.read());
         let mut state = lock(&self.state);
         if state.closed {
+            return;
+        }
+        // The version went while this one was made (Reload, a switch between the draft and the snapshot), and the
+        // files are the ones of the version that went: a version is made anew, and whoever waits waits for it
+        // instead of hearing that the plugin is removed (review B, finding 7). The next step has nothing to
+        // compare with, so it makes one.
+        if matches!(made, Ok(None)) && state.version.is_none() && state.failed.is_none() {
+            state.fresh.extend(fresh);
+            drop(state);
+            let _ = self.jobs.try_send(());
             return;
         }
         let waiters = std::mem::take(&mut state.waiters);
@@ -401,22 +426,28 @@ impl Lazy {
             Err(Failed { errors, .. }) => Err(errors[0].clone()),
         };
         let mut told = Vec::new();
+        let mut refresh = false;
         let answer = match made {
             Ok(Some(version)) => {
                 if state.version.is_some() {
                     state.reloads += 1;
                 }
+                // A new version starts keeping up anew; the person heard of the plugin once.
+                lock(&self.slow).0 = 0;
+                refresh = state.version.is_some() || std::mem::take(&mut state.replaced);
                 state.version = Some(version.clone());
                 state.failed = None;
                 told.clone_from(&version.missing);
-                let missing = version.missing.clone();
+                let mut missing = version.missing.clone();
+                missing.extend(unheard.iter().cloned());
                 self.status(&folder, PluginState::Running, missing, state.reloads);
                 Ok(version)
             }
             // The files that answer, or that failed, again: what was said of them stands.
             Ok(None) => match (&state.version, &state.failed) {
                 (Some(version), _) => {
-                    let missing = version.missing.clone();
+                    let mut missing = version.missing.clone();
+                    missing.extend(unheard.iter().cloned());
                     self.status(&folder, PluginState::Running, missing, state.reloads);
                     Ok(version.clone())
                 }
@@ -457,6 +488,21 @@ impl Lazy {
         }
         if !told.is_empty() {
             (self.context.tell)(told);
+        }
+        if refresh {
+            self.refresh_windows();
+        }
+    }
+
+    /// A new version replaced the one before: the core asks it for what its open windows show, which the version
+    /// before said and the new one may not know (review B, finding 9). A hidden window is not asked.
+    fn refresh_windows(&self) {
+        let read = self.read();
+        let services = self.services();
+        for contribution in &read.manifest.contributions {
+            if let api::manifest::Contribution::ToolWindow(window) = contribution {
+                let _ = services.tool_windows.refresh(window.id.clone(), None);
+            }
         }
     }
 
@@ -629,6 +675,61 @@ impl Lazy {
         })
     }
 
+    /// An event of the plugin ended: by its limit (`slow`) or not. Events that keep ending by the limit are a problem
+    /// of the plugin in the window Plugins, said once to the person: what the plugin shows falls behind the edits
+    /// (review B, finding 10). One that keeps up again takes the problem back.
+    fn event_ended(&self, handler: &str, slow: bool) {
+        let mut state = lock(&self.slow);
+        let (in_a_row, told) = *state;
+        if !slow {
+            *state = (0, told);
+            drop(state);
+            if in_a_row >= SLOW_IN_A_ROW {
+                self.change_problems(|problems| {
+                    problems.retain(|problem| problem.code != TOO_SLOW)
+                });
+            }
+            return;
+        }
+        let now = in_a_row + 1;
+        *state = (now, told || now == SLOW_IN_A_ROW);
+        drop(state);
+        if now != SLOW_IN_A_ROW {
+            return;
+        }
+        let error = ApiError::new(
+            TOO_SLOW,
+            format!("plugin {}, {handler}", self.id),
+            format!(
+                "the plugin does not keep up: {SLOW_IN_A_ROW} events in a row ended by the limit of an event \
+                 ({} ms), so what it shows falls behind",
+                self.context.host.limits().event.as_millis()
+            ),
+            "a handler of an event that ends within its limit",
+            "handle only what the event changed — the lines of its edits — and leave long work to a command that the \
+             event starts; the examples acme.todo and acme.no-console show how",
+        );
+        let problem = error.clone();
+        self.change_problems(move |problems| {
+            problems.retain(|known| known.code != TOO_SLOW);
+            problems.push(problem);
+        });
+        if !told {
+            (self.context.tell)(vec![error]);
+        }
+    }
+
+    fn change_problems(&self, change: impl FnOnce(&mut Vec<ApiError>)) {
+        let (id, origin) = (self.id.as_str(), self.origin);
+        let folder = self.folder();
+        self.context.statuses.change(
+            id,
+            origin,
+            || found(id, origin, folder),
+            |status| change(&mut status.problems),
+        );
+    }
+
     /// Not under the lock of the statuses: they never call the plugin.
     fn status(&self, folder: &Path, state: PluginState, problems: Vec<ApiError>, reloads: u64) {
         let (id, origin) = (self.id.as_str(), self.origin);
@@ -642,6 +743,25 @@ impl Lazy {
                 status.account.reloads = reloads;
             },
         );
+    }
+}
+
+/// The code of the problem of a plugin whose events keep ending by their limit.
+const TOO_SLOW: &str = "plugin.too-slow";
+
+/// Says that an event did not end in time when it is dropped first: the core drops the handler of an event past its
+/// limit.
+struct Watched<'a> {
+    lazy: &'a Lazy,
+    handler: &'static str,
+    ended: bool,
+}
+
+impl Drop for Watched<'_> {
+    fn drop(&mut self) {
+        if !self.ended {
+            self.lazy.event_ended(self.handler, true);
+        }
     }
 }
 
@@ -683,12 +803,12 @@ impl LazyHandlers {
     }
 
     /// An event: delivered to the plugin that is awake; one that wakes it waits for that most of its limit.
-    async fn event<F>(&self, deliver: F) -> Result<(), ApiError>
+    async fn event<F>(&self, handler: &'static str, deliver: F) -> Result<(), ApiError>
     where
         F: AsyncFnOnce(Arc<Version>) -> Result<(), ApiError>,
     {
         if let Some(version) = self.0.current() {
-            return deliver(version).await;
+            return self.watched(handler, deliver(version)).await;
         }
         let timer = self.0.context.runtime.timer(self.0.context.event_wait);
         let waking = async { Some(self.0.wake().await) };
@@ -697,12 +817,32 @@ impl LazyHandlers {
             None
         };
         match futures_lite::future::or(waking, late).await {
-            Some(Ok(version)) => deliver(version).await,
+            Some(Ok(version)) => self.watched(handler, deliver(version)).await,
             // The error is the one of its status and was told; an event is not a question to it.
             Some(Err(_)) => Ok(()),
             // It wakes on its own and reads the state from the services.
             None => Ok(()),
         }
+    }
+}
+
+impl LazyHandlers {
+    /// An event delivered to the code, whose end the plugin counts: by its limit or not.
+    async fn watched(
+        &self,
+        handler: &'static str,
+        delivered: impl Future<Output = Result<(), ApiError>>,
+    ) -> Result<(), ApiError> {
+        let mut watched = Watched {
+            lazy: &self.0,
+            handler,
+            ended: false,
+        };
+        let result = delivered.await;
+        watched.ended = true;
+        let slow = matches!(&result, Err(error) if error.code == "call.timeout");
+        self.0.event_ended(handler, slow);
+        result
     }
 }
 
@@ -775,11 +915,13 @@ impl PickListHandler for LazyHandlers {
 /// A document of the language of its listener wakes the plugin (PL-3).
 impl DocumentHandler for LazyHandlers {
     fn event(&self, event: DocumentEvent) -> BoxFuture<'_, Result<(), ApiError>> {
-        Box::pin(self.event(async |version: Arc<Version>| {
-            let handler = version.handlers.document_handler.clone();
-            let handler = handler.ok_or_else(|| self.missing("document_handler"))?;
-            handler.event(event).await
-        }))
+        Box::pin(
+            self.event("documentHandler.event", async |version: Arc<Version>| {
+                let handler = version.handlers.document_handler.clone();
+                let handler = handler.ok_or_else(|| self.missing("document_handler"))?;
+                handler.event(event).await
+            }),
+        )
     }
 }
 
@@ -806,7 +948,8 @@ impl ProjectHandler for LazyHandlers {
             };
             let handler = version.handlers.project_handler.clone();
             let handler = handler.ok_or_else(|| self.missing("project_handler"))?;
-            handler.event(event).await
+            self.watched("projectHandler.event", handler.event(event))
+                .await
         })
     }
 }

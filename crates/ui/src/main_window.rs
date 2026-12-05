@@ -120,6 +120,9 @@ pub struct MainWindow {
     hovered_notification: Option<String>,
     /// The id of the tool window that had the focus last.
     last_tool_window: Option<String>,
+    /// The tool windows that went while they were shown, and when: a plugin registered again with a changed
+    /// manifest gives them back under the same id, shown again (review B, finding 12).
+    went_shown: Vec<(String, std::time::Instant)>,
     /// The places that Hide All Tool Windows hid, to show them again.
     hidden_by_all: Vec<DockPlacement>,
     /// What the application shows in the title bar (UI-9): the button of the project.
@@ -138,6 +141,14 @@ struct Anchored {
 }
 
 /// A contribution and its panel.
+/// How long a tool window that went while shown is waited for to come back under its id.
+const WENT_SHOWN_FOR: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The id of the window of a shown tool window, as its plugin names it.
+fn entry_id(shown: &ShownToolWindow, cx: &App) -> String {
+    shown.panel.read(cx).tool_window().id.clone()
+}
+
 struct ShownToolWindow {
     contribution: ContributionId,
     placement: DockPlacement,
@@ -229,6 +240,7 @@ impl MainWindow {
             notification_timers: HashMap::new(),
             hovered_notification: None,
             last_tool_window: None,
+            went_shown: Vec::new(),
             hidden_by_all: Vec::new(),
             title: None,
             anchored: None,
@@ -768,8 +780,17 @@ impl MainWindow {
             .tool_windows
             .extract_if(.., |shown| !is_contributed(shown));
         for shown in gone.collect::<Vec<_>>() {
+            if self.is_displayed(shown.placement, shown.panel_id(), cx) {
+                let id = shown.panel.read(cx).tool_window().id.clone();
+                self.went_shown.push((id, std::time::Instant::now()));
+            }
             self.remove_tool_window(shown, window, cx);
         }
+        // A window that comes back under its id soon after it went while shown — its plugin registered again — is
+        // shown again; one that does not come back is forgotten.
+        self.went_shown
+            .retain(|(_, went)| went.elapsed() < WENT_SHOWN_FOR);
+        let mut back = Vec::new();
         for entry in entries {
             let is_shown = |shown: &ShownToolWindow| shown.contribution == entry.id;
             if self.tool_windows.iter().any(is_shown) {
@@ -784,8 +805,16 @@ impl MainWindow {
                 placement,
                 panel,
             };
+            let id = entry_id(&shown, cx);
             self.add_tool_window(&shown, open_at_start, window, cx);
             self.tool_windows.push(shown);
+            if let Some(at) = self.went_shown.iter().position(|(went, _)| *went == id) {
+                self.went_shown.remove(at);
+                back.push(id);
+            }
+        }
+        for id in back {
+            self.show_tool_window(&id, false, window, cx);
         }
         cx.notify();
     }

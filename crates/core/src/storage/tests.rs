@@ -288,6 +288,65 @@ fn pl13_a_refused_write_keeps_the_old_file_and_the_changes() {
     );
 }
 
+/// PL-13, REL-1 (review B, finding 2): a file that stops being readable after it was read — a person corrected it
+/// by hand and made a mistake, a newer build wrote it — is not written over: the waiter of `flush` and, once, the
+/// person hear `storage.unreadable`, every key stays in memory, and the changes are written once the file reads.
+#[test]
+fn pl13_rel1_a_file_that_stops_being_readable_is_not_written_over() {
+    let f = Fixture::new();
+    let stores = f.process(Duration::from_millis(10));
+    let a = f.of(&stores, "acme.a");
+    for key in ["a", "b", "c"] {
+        set(&a, Which::Global, key, "kept");
+    }
+    block_on(a.flush(Which::Global)).unwrap();
+    let file = f.global_file("acme.a");
+    let good = fs::read_to_string(&file).unwrap();
+    let broken = format!("{good}\n[values.oops\n");
+    fs::write(&file, &broken).unwrap();
+
+    set(&a, Which::Global, "d", "new");
+    let error = block_on(a.flush(Which::Global))
+        .expect_err("a flush over a file that does not read must fail, not write it over");
+    assert_eq!(error.code, "storage.unreadable", "{error}");
+    assert!(error.fix.contains("stay in memory"), "{}", error.fix);
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        broken,
+        "the file of the person is not written over"
+    );
+    assert_eq!(
+        a.keys(Which::Global, String::new()).unwrap(),
+        ["a", "b", "c", "d"],
+        "no key is lost from memory"
+    );
+    // One more change: the person is told once, not at each write.
+    set(&a, Which::Global, "e", "later");
+    let _ = block_on(a.flush(Which::Global));
+    let began = Instant::now();
+    while lock(&f.told).is_empty() {
+        assert!(
+            began.elapsed() < Duration::from_secs(20),
+            "the person is never told"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    let told: Vec<String> = lock(&f.told)
+        .iter()
+        .map(|error| error.code.clone())
+        .collect();
+    assert_eq!(told, ["storage.unreadable"], "told once");
+
+    // Corrected: what waited is written over what the file has.
+    fs::write(&file, &good).unwrap();
+    block_on(a.flush(Which::Global)).unwrap();
+    let text = fs::read_to_string(&file).unwrap();
+    for key in ["a = ", "b = ", "c = ", "d = ", "e = "] {
+        assert!(text.contains(key), "{key} in {text}");
+    }
+}
+
 /// PL-13: two processes of the application with the same plugin lose neither's keys.
 #[test]
 fn pl13_two_processes_lose_neither_keys() {
@@ -444,6 +503,34 @@ fn pl13_the_quit_and_the_removal_write_at_once() {
         assert!(began.elapsed() < Duration::from_secs(20), "never written");
         std::thread::sleep(Duration::from_millis(5));
     }
+}
+
+/// PL-13, REL-1 (review B, finding 1): at the quit every store starts its write at once, before anybody polls the
+/// future: GPUI gives the quit 200 ms, and what the application waits for first — the end of a program — must not
+/// leave the data of the plugins unwritten.
+#[test]
+fn pl13_rel1_the_quit_starts_every_write_at_once() {
+    let f = Fixture::new();
+    let stores = f.process(LONG);
+    let a = f.of(&stores, "acme.a");
+    let b = f.of(&stores, "acme.b");
+    set(&a, Which::Global, "k", "a");
+    set(&b, Which::Global, "k", "b");
+    let writing = stores.write_all();
+    let began = Instant::now();
+    let written = |plugin: &str| {
+        fs::read_to_string(f.global_file(plugin)).is_ok_and(|text| text.contains("k = "))
+    };
+    while !(written("acme.a") && written("acme.b")) {
+        assert!(
+            began.elapsed() < Duration::from_secs(20),
+            "the writes of the quit wait until somebody polls them: acme.a {}, acme.b {}",
+            written("acme.a"),
+            written("acme.b")
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    block_on(writing);
 }
 
 /// PL-13: without a directory of the data the stores work in memory, for the run.

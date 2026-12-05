@@ -16,7 +16,8 @@ import {
   type SearchQuery,
   type SearchResult,
 } from "webcyclone:plugin";
-import { finder, marksOf, matches, type Mark } from "./marks.ts";
+import { follow, forget, merge, readWhole, toRead, type Changed } from "./lines.ts";
+import { finder, marksInLines, marksOf, matches, type Mark } from "./marks.ts";
 import { MOST_FILES, isCode, lookAtFiles, lookAtProject, type Found } from "./scan.ts";
 
 const LIST = "acme.todo.list";
@@ -24,6 +25,8 @@ const TOGGLE = "acme.todo.toggle";
 const REFRESH = "acme.todo.refresh";
 /** Looks again at the files of its argument `paths`: the work of an event, which has 50 ms. */
 const LOOK_AGAIN = "acme.todo.look-again";
+/** Reads an open document whole, as it is now: when it opens and when the plugin missed a change. */
+const READ = "acme.todo.read";
 const COUNT = "acme.todo.count";
 const UNREADABLE = "acme.todo.unreadable";
 const PARTIAL = "acme.todo.partial";
@@ -49,6 +52,35 @@ function mark(path: string, text: string, pattern: RegExp | undefined): void {
     found.delete(path);
   } else {
     found.set(path, marks);
+  }
+}
+
+/** The marks of the lines of an open document that a change touched; the list shows them when they are not the
+ * ones it shows. The rest of the file is not looked at again: an event has 50 ms whatever its size. */
+function markLines(path: string, lines: readonly string[], changed: Changed, pattern: RegExp | undefined): void {
+  if (!changed.whole && changed.last < changed.first) {
+    return;
+  }
+  const fresh = pattern === undefined ? [] : marksInLines(path, lines, changed.first, changed.last, pattern);
+  const before = found.get(path) ?? [];
+  const marks = merge(before, changed, fresh, (mark) => mark.line, (mark, line) => ({ ...mark, line }));
+  const same =
+    marks.length === before.length &&
+    marks.every((mark, index) => mark.line === before[index]?.line && mark.text === before[index]?.text);
+  if (marks.length === 0) {
+    found.delete(path);
+  } else {
+    found.set(path, marks);
+  }
+  if (!same) {
+    show();
+  }
+}
+
+/** The text of the document is read whole by the command `READ`, which has the time a long file takes. */
+function readLater(path: string): void {
+  if (toRead(path)) {
+    commands.execute(READ, [{ name: "path", value: { tag: "text", val: path } }]);
   }
 }
 
@@ -161,6 +193,15 @@ export default {
         case REFRESH:
           await lookAtEverything();
           return;
+        case READ: {
+          const value = args.find((arg) => arg.name === "path")?.value;
+          const path = value?.tag === "text" ? value.val : "";
+          const lines = readWhole(path);
+          if (lines !== undefined) {
+            markLines(path, lines.lines, { first: 0, last: lines.lines.length - 1, moved: 0, whole: true }, words());
+          }
+          return;
+        }
         case LOOK_AGAIN: {
           const paths = pathsOf(args);
           const look = await lookAtFiles(paths);
@@ -201,19 +242,30 @@ export default {
       startLooking();
       switch (event.tag) {
         case "opened":
-        case "saved":
+          if (isCode(event.val.path)) {
+            readLater(event.val.path);
+          }
+          return;
         case "changed": {
-          const path = event.val.path;
-          const text = documents.text(path);
-          if (text !== undefined && isCode(path)) {
-            mark(path, text.text, words());
-            show();
+          // The lines the edits touched, not the whole text (README, "An edit looks at its lines").
+          if (!isCode(event.val.path)) {
+            return;
+          }
+          const followed = follow(event.val);
+          if (followed === undefined) {
+            readLater(event.val.path);
+          } else {
+            markLines(event.val.path, followed.lines.lines, followed.changed, words());
           }
           return;
         }
         case "closed":
+          forget(event.val);
           // The edits that were not saved are gone: the file on the disk is what counts.
           commands.execute(LOOK_AGAIN, [{ name: "paths", value: { tag: "texts", val: [event.val] } }]);
+          return;
+        case "saved":
+          // The text is the one the plugin follows.
           return;
         case "lost":
           keep({ texts: new Map(), partial: false });

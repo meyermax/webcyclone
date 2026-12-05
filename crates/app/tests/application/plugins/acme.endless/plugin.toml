@@ -7,6 +7,11 @@ api-version = "0.4.0"
 implementation = "ts"
 main = "src/main.ts"
 
+# The listener of every document hears only about the files the plugin may read (PL-14): without this it would hear
+# nothing, and its loop would never run (review B, finding 11).
+[permissions]
+files = { read = ["project"] }
+
 [[command]]
 id = "acme.endless.spin"
 title-key = "spin"

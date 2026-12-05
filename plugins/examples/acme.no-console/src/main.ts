@@ -4,6 +4,7 @@
 // on the icon does the same.
 import {
   ApiError,
+  commands,
   decorations,
   diagnostics,
   documents,
@@ -15,11 +16,14 @@ import {
   type Plugin,
   type Severity,
 } from "webcyclone:plugin";
-import { callsIn, type Call } from "./calls.ts";
+import { callsIn, callsInLines, type Call } from "./calls.ts";
+import { follow, forget, merge, readWhole, toRead, type Changed } from "./lines.ts";
 
 const CHECKS = "acme.no-console.checks";
 const MARKS = "acme.no-console.marks";
 const REMOVE = "acme.no-console.remove";
+/** Reads an open document whole and checks it: when it opens and when the plugin missed a change. */
+const CHECK = "acme.no-console.check";
 const SEVERITY = "acme.no-console.severity";
 const LANGUAGES = new Set(["typescript", "typescriptreact", "javascript", "javascriptreact"]);
 // A language provider gives its texts as they are, in its own language: the API has no keys for them.
@@ -55,25 +59,65 @@ function icon(path: string, call: Call, level: Severity): Decoration {
   };
 }
 
-/** Publishes what the rule finds in an open document, for the version of the text it read. */
-function check(path: string): void {
-  const text = documents.text(path);
-  if (text === undefined) {
-    return; // closed meanwhile
+/** The calls found in each open document, as published. */
+const published = new Map<string, Call[]>();
+
+/** A call on another line. */
+function moved(call: Call, line: number): Call {
+  const { start, end } = call.range;
+  return { range: { start: { line, character: start.character }, end: { line, character: end.character } }, alone: call.alone };
+}
+
+/** The same calls in the same places of the changed lines: then nothing new is published, and the core moves what
+ * was published with the edits. */
+function same(before: readonly Call[], from: number, after: readonly Call[], to: number): boolean {
+  const key = (call: Call, first: number) => `${call.range.start.line - first}:${call.range.start.character}:${call.alone}`;
+  return before.length === after.length && before.every((call, index) => key(call, from) === key(after[index] as Call, to));
+}
+
+/** Looks again at the lines of an open document that a change touched and publishes the calls when they are not the
+ * ones published. The rest of the file is not looked at again: an event has 50 ms whatever its size. */
+function checkLines(path: string, version: number, lines: readonly string[], changed: Changed): void {
+  if (!changed.whole && changed.last < changed.first) {
+    return;
   }
-  const calls = callsIn(text.text);
+  const fresh = callsInLines(lines, changed.first, changed.last);
+  const before = published.get(path) ?? [];
+  const lineOf = (call: Call) => call.range.start.line;
+  const wereThere = before.filter((call) => lineOf(call) >= changed.first && lineOf(call) <= changed.last - changed.moved);
+  const calls = merge(before, changed, fresh, lineOf, moved);
+  published.set(path, calls);
+  if (!changed.whole && same(wereThere, changed.first, fresh, changed.first)) {
+    return;
+  }
   const level = severity();
   const found = calls.map(
     (call): Diagnostic => ({ range: call.range, severity: level, message: MESSAGE, code: "no-console", tags: [], related: [] }),
   );
-  diagnostics.publish(CHECKS, path, text.version, found);
-  decorations.set(MARKS, path, text.version, calls.map((call) => icon(path, call, level)));
+  diagnostics.publish(CHECKS, path, version, found);
+  decorations.set(MARKS, path, version, calls.map((call) => icon(path, call, level)));
+}
+
+/** The document is checked whole by the command `CHECK`, which has the time a long file takes. */
+function checkLater(path: string): void {
+  if (toRead(path)) {
+    commands.execute(CHECK, [{ name: "path", value: { tag: "text", val: path } }]);
+  }
+}
+
+/** Publishes what the rule finds in an open document, read whole. */
+function check(path: string): void {
+  const lines = readWhole(path);
+  if (lines === undefined) {
+    return; // closed meanwhile
+  }
+  checkLines(path, lines.version, lines.lines, { first: 0, last: lines.lines.length - 1, moved: 0, whole: true });
 }
 
 function checkOpenDocuments(): void {
   for (const document of documents.openDocuments()) {
     if (LANGUAGES.has(document.language)) {
-      check(document.path);
+      checkLater(document.path);
     }
   }
 }
@@ -102,12 +146,21 @@ export default {
     event(event) {
       switch (event.tag) {
         case "opened":
-          check(event.val.path);
+          checkLater(event.val.path);
           return;
-        case "changed":
-          check(event.val.path);
+        case "changed": {
+          // The lines the edits touched, not the whole text (README, "An edit looks at its lines").
+          const followed = follow(event.val);
+          if (followed === undefined) {
+            checkLater(event.val.path);
+          } else {
+            checkLines(event.val.path, followed.lines.version, followed.lines.lines, followed.changed);
+          }
           return;
+        }
         case "closed":
+          forget(event.val);
+          published.delete(event.val);
           diagnostics.publish(CHECKS, event.val, undefined, []);
           decorations.set(MARKS, event.val, undefined, []);
           return;
@@ -140,6 +193,13 @@ export default {
   },
   commandHandler: {
     async run(command, args) {
+      if (command === CHECK) {
+        const path = args.find((arg) => arg.name === "path")?.value;
+        if (path?.tag === "text") {
+          check(path.val);
+        }
+        return;
+      }
       if (command !== REMOVE) {
         throw new ApiError({
           code: "acme.no-console.unknown-command",

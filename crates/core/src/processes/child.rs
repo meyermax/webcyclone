@@ -212,6 +212,12 @@ impl Child {
         }
     }
 
+    /// The process is not to finish before leaving after all: the application quits, and it is not a built-in
+    /// plugin's.
+    pub(super) fn forget_finishing(&self) {
+        self.shared().finishing = None;
+    }
+
     /// What the process does, while it runs and is to finish before leaving.
     pub(super) fn finishing(&self) -> Option<crate::api::texts::Message> {
         let doing = self.shared().finishing.clone()?;

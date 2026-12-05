@@ -40,6 +40,9 @@ struct Shared {
     signal: async_channel::Sender<()>,
     subscribers: Mutex<Vec<async_channel::Sender<Changed>>>,
     seen: Mutex<Seen>,
+    /// The folders of plugins the watcher knows: an event about the folder itself tells only the ones that came
+    /// or went (review B, finding 6).
+    known: Mutex<BTreeSet<String>>,
     /// The watcher of the system while it watches.
     watcher: Mutex<Option<notify::RecommendedWatcher>>,
 }
@@ -61,6 +64,7 @@ impl GlobalFolder {
             signal,
             subscribers: Mutex::default(),
             seen: Mutex::default(),
+            known: Mutex::default(),
             watcher: Mutex::default(),
         });
         let weak = Arc::downgrade(&shared);
@@ -118,8 +122,12 @@ impl Shared {
                 continue;
             };
             let Some(id) = relative.components().next() else {
-                // The folder itself: what is in it may have changed.
-                ids.extend(list(&self.folder));
+                // The folder itself: the folders that came or went. An extended attribute that a program of data
+                // protection writes on it changes nothing, and nothing is read again (docs/decisions/0066).
+                let now: BTreeSet<String> = list(&self.folder).into_iter().collect();
+                let mut known = lock(&self.known);
+                ids.extend(now.symmetric_difference(&known).cloned());
+                *known = now;
                 continue;
             };
             let id = id.as_os_str().to_string_lossy().into_owned();
@@ -164,6 +172,7 @@ fn run(shared: Weak<Shared>, signals: async_channel::Receiver<()>, with_system: 
             return;
         };
         let _ = fs::create_dir_all(&shared.folder);
+        *lock(&shared.known) = list(&shared.folder).into_iter().collect();
         let real = fs::canonicalize(&shared.folder).unwrap_or_else(|_| shared.folder.clone());
         if with_system {
             watch(&shared, &real);

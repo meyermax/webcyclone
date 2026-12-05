@@ -126,13 +126,27 @@ fn open_and_close(project: &Path, config: &Path, cx: &TestAppContext) {
     })
     .expect("the window is open");
     settle(cx);
-    app.runner
-        .catalog()
-        .run("acme.cycle.go", Vec::new(), &Default::default())
-        .expect("the command of the plugin")
-        .detach();
+    let go = || {
+        app.runner
+            .catalog()
+            .run("acme.cycle.go", Vec::new(), &Default::default())
+            .expect("the command of the plugin")
+            .detach();
+    };
+    go();
+    let mut again = true;
     for _ in 0..2000 {
         let statuses = app.plugins.statuses();
+        // The first command of the process makes the engine and the converter (review B, finding 4): in a debug
+        // build with nothing compiled yet that takes longer than the 5 s of a command, and the call ends while the
+        // plugin goes on loading. Then the command runs once more; the subject here is memory, not time.
+        let stopped = statuses
+            .iter()
+            .any(|status| status.state == PluginState::Running && status.account.errors > 0);
+        if stopped && again {
+            again = false;
+            go();
+        }
         let ran = statuses.iter().any(|status| {
             status.state == PluginState::Running
                 && app
