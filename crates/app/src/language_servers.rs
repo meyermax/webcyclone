@@ -1,0 +1,166 @@
+//! The language servers that plugins describe (PL-11, docs/decisions/0077): for every contribution
+//! `language-server` in the registry of a project the application registers a client of the built-in plugin
+//! `lsp`, a built-in plugin of its own (`webcyclone_builtin_lsp::described`), and removes it when the
+//! contribution goes: with the plugin that describes it, or with the project. The core does not know the plugin
+//! `lsp` (AR-1): the application makes them. Without the plugin `lsp` in the build the servers do not run.
+
+use std::{path::PathBuf, sync::Arc};
+
+use webcyclone_core::{
+    Registry, Runtime,
+    api::{Host, errors::ApiError},
+};
+
+/// Where the folder of a plugin is, for a server whose program is in it (`program-place.plugin`): the host of
+/// plugins knows it (step 4 of stage 4). `None` when the plugin has no folder, such as a built-in one.
+pub type FolderOf = Arc<dyn Fn(&str) -> Option<PathBuf> + Send + Sync>;
+
+/// What is told to the user: a client that could not be made or registered (REL-1).
+pub type Problems = Arc<dyn Fn(ApiError) + Send + Sync>;
+
+/// Follows the registry of a project from now on, and makes the clients of the servers that are there already.
+/// The task ends with the runtime of the project.
+pub fn follow(
+    registry: &Registry,
+    host: &Host,
+    folder_of: FolderOf,
+    problems: Problems,
+    runtime: &dyn Runtime,
+) {
+    #[cfg(feature = "builtin-lsp")]
+    clients::follow(registry, host, folder_of, problems, runtime);
+    #[cfg(not(feature = "builtin-lsp"))]
+    let _ = (registry, host, folder_of, problems, runtime);
+}
+
+/// The plugins of the folders that the host of plugins has not given yet: none.
+pub fn no_folders() -> FolderOf {
+    Arc::new(|_| None)
+}
+
+#[cfg(feature = "builtin-lsp")]
+mod clients {
+    use std::{collections::BTreeMap, sync::Arc};
+
+    use webcyclone_builtin_lsp::{Asked, Described, described, plugin_id};
+    use webcyclone_core::{
+        Change, ContributionId, ExtensionPoint, PluginId, Registry, Runtime, TrustLevel,
+        api::{Host, errors::ApiError, language_servers::LanguageServer},
+        clean_environment,
+    };
+
+    use super::{FolderOf, Problems};
+
+    pub(super) fn follow(
+        registry: &Registry,
+        host: &Host,
+        folder_of: FolderOf,
+        problems: Problems,
+        runtime: &dyn Runtime,
+    ) {
+        // Before the look at what is there: nothing that comes after it is missed.
+        let mut changes = registry.subscribe();
+        let mut clients = Clients {
+            registry: registry.clone(),
+            host: host.clone(),
+            folder_of,
+            problems,
+            made: BTreeMap::new(),
+        };
+        for entry in registry.all::<LanguageServer>() {
+            clients.add(entry.id);
+        }
+        runtime.spawn(Box::pin(async move {
+            while let Some(change) = changes.next().await {
+                match change {
+                    Change::Added {
+                        point: ExtensionPoint::LanguageServers,
+                        id,
+                        ..
+                    } => clients.add(id),
+                    Change::Removed {
+                        point: ExtensionPoint::LanguageServers,
+                        id,
+                        ..
+                    } => clients.remove(id),
+                    _ => {}
+                }
+            }
+        }));
+    }
+
+    struct Clients {
+        registry: Registry,
+        host: Host,
+        folder_of: FolderOf,
+        problems: Problems,
+        /// The plugin of the client of each contribution.
+        made: BTreeMap<ContributionId, String>,
+    }
+
+    impl Clients {
+        fn add(&mut self, id: ContributionId) {
+            if self.made.contains_key(&id) {
+                return; // seen at the start and as a change
+            }
+            // Gone meanwhile: its removal comes next and finds nothing.
+            let Some(entry) = self.registry.get::<LanguageServer>(id) else {
+                return;
+            };
+            let owner = entry.plugin.clone();
+            let server = entry.value.clone();
+            let is_third_party = self
+                .registry
+                .plugin(owner.as_str())
+                .is_some_and(|info| info.trust == TrustLevel::ThirdParty);
+            let plugin = plugin_id(&server.id);
+            let title = self.registry.text(owner.as_str(), &server.title_key, "en");
+            let folder = (self.folder_of)(owner.as_str());
+            let registry = self.registry.clone();
+            let permit_owner = owner.clone();
+            let described_server = Described {
+                plugin: plugin.clone(),
+                title,
+                server,
+                folder: folder.map(|folder| folder.to_string_lossy().into_owned()),
+                permit: Arc::new(move |asked| permitted(&registry, &permit_owner, asked)),
+                // PL-12, PL-14: the server of a third-party plugin is a process of it: a clean environment, as
+                // the core gives its other processes (docs/decisions/0073).
+                environment: match is_third_party {
+                    true => clean_environment(Vec::new(), &[]),
+                    false => Vec::new(),
+                },
+            };
+            // The services that know the client calls them, as every built-in plugin gets them.
+            let host = self.registry.host_of(&self.host, &plugin);
+            let made = match described(host, described_server) {
+                Ok(client) => {
+                    self.registry
+                        .register_created(&plugin, move || client, TrustLevel::BuiltIn)
+                }
+                Err(error) => Err(error),
+            };
+            match made {
+                Ok(_) => {
+                    self.made.insert(id, plugin);
+                }
+                Err(error) => (self.problems)(error),
+            }
+        }
+
+        fn remove(&mut self, id: ContributionId) {
+            if let Some(plugin) = self.made.remove(&id) {
+                // Its process ends with its contribution, its diagnostics and status with it.
+                let _ = self.registry.unregister(&plugin);
+            }
+        }
+    }
+
+    /// Whether the plugin that describes a server may have its program run and its download fetched: the one
+    /// place where step 5 of stage 4 checks the permissions `processes` and `network` of the plugin (`0070`,
+    /// `0077`). Until then everything is allowed, as for the other calls of third-party plugins.
+    fn permitted(registry: &Registry, owner: &PluginId, asked: Asked<'_>) -> Result<(), ApiError> {
+        let _ = (registry, owner, asked);
+        Ok(())
+    }
+}

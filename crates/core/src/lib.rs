@@ -89,7 +89,7 @@ pub use keymap::{
     Keystroke, Modifiers, Reason, Reload, Reserved, Source, SystemShortcut, current_platform,
     double_tap_interval, system_shortcuts, typing_context_keys,
 };
-pub use languages::{LANGUAGES, language_of};
+pub use languages::{LANGUAGES, check_grammar_files, language_of};
 pub use leaving::{LeavingMarks, PluginLeaving, ShownMark};
 pub use notifications::{HIDES_AFTER, HISTORY, NotificationStore, ShownAction, ShownNotification};
 pub use own::{NoCaller, OwnServices};

@@ -438,7 +438,7 @@ impl Lsp {
         let path = document.path.clone();
         let text = self.host.documents.text(path.clone());
         let text = text.filter(|text| text.version == document.version);
-        let text = Arc::new(Text::new(text.ok_or_else(|| crate::stale(&path))?.text));
+        let text = Arc::new(Text::new(text.ok_or_else(|| self.stale(&path))?.text));
         let asked = Asked {
             document: &document,
             text: text.clone(),

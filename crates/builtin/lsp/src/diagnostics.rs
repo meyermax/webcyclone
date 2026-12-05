@@ -17,10 +17,8 @@ use webcyclone_plugin_api::{
     languages::Location,
 };
 
-use crate::{LANGUAGES, Lsp, PROVIDER, conversation::range};
+use crate::{Lsp, conversation::range};
 
-/// The task of the pull.
-pub(crate) const DIAGNOSTICS: &str = "lsp.diagnostics";
 /// How long typing stops before the diagnostics are asked for.
 pub(crate) const PAUSE: u32 = 300;
 
@@ -37,13 +35,18 @@ impl Lsp {
     pub(crate) fn pull_diagnostics(&self) {
         let start = {
             let mut state = self.state();
+            // A server that says them itself is not asked.
+            if state.ready.as_ref().is_some_and(|ready| !ready.pull) {
+                return;
+            }
             state.pull.changes += 1;
             if let Some(waker) = state.pull.waker.take() {
                 waker.wake();
             }
             !std::mem::replace(&mut state.pull.running, true)
         };
-        if start && self.host.background.start(DIAGNOSTICS.into()).is_err() {
+        let task = self.ids.diagnostics.clone();
+        if start && self.host.background.start(task).is_err() {
             self.state().pull.running = false;
         }
     }
@@ -88,13 +91,16 @@ impl Lsp {
 
     /// The open documents of the languages of the plugin, the active one first.
     fn to_pull(&self) -> Vec<Document> {
+        if self.state().ready.as_ref().is_some_and(|ready| !ready.pull) {
+            return Vec::new();
+        }
         let active = self.host.documents.active().map(|active| active.path);
         let mut documents: Vec<Document> = self
             .host
             .documents
             .open_documents()
             .into_iter()
-            .filter(|document| LANGUAGES.contains(&document.language.as_str()))
+            .filter(|document| self.serves(&document.language))
             .collect();
         documents.sort_by_key(|document| Some(&document.path) != active.as_ref());
         documents
@@ -124,21 +130,56 @@ impl Lsp {
             converted
         };
         let _ = self.host.diagnostics.publish(
-            PROVIDER.into(),
+            self.ids.provider.clone(),
             path,
             Some(document.version),
             diagnostics,
         );
     }
 
+    /// What a server that says them itself says about a document (`textDocument/publishDiagnostics`, a
+    /// described server): for the version it names, else the one it has. Nothing for a document that is not
+    /// open any more.
+    pub(crate) fn pushed_diagnostics(&self, params: &Value) {
+        let Some(uri) = params["uri"].as_str() else {
+            return;
+        };
+        let items = params["diagnostics"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        let (path, version, diagnostics) = {
+            let mut state = self.state();
+            let Some(path) = state.api_path(uri) else {
+                return;
+            };
+            let named = params["version"].as_u64();
+            let named = named.and_then(|version| u32::try_from(version).ok());
+            let Some(version) = named.or_else(|| state.sent.get(&path).copied()) else {
+                return;
+            };
+            let converted = items.iter().filter_map(|item| diagnostic(&state, item));
+            let converted = converted.collect();
+            state.diagnostics.insert(path.clone(), (version, items));
+            (path, version, converted)
+        };
+        let provider = self.ids.provider.clone();
+        let _ = self
+            .host
+            .diagnostics
+            .publish(provider, path, Some(version), diagnostics);
+    }
+
     /// A closed document has no diagnostics of the plugin.
     pub(crate) fn forget_diagnostics(&self, path: &str) {
         let had = self.state().diagnostics.remove(path).is_some();
         if had {
-            let _ =
-                self.host
-                    .diagnostics
-                    .publish(PROVIDER.into(), path.to_owned(), None, Vec::new());
+            let _ = self.host.diagnostics.publish(
+                self.ids.provider.clone(),
+                path.to_owned(),
+                None,
+                Vec::new(),
+            );
         }
     }
 }

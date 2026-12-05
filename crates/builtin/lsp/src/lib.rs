@@ -1,14 +1,15 @@
 //! Built-in plugin: the client of the TypeScript language server, `tsc --lsp` of TypeScript 7 (NAV-1,
-//! NAV-2, REL-1).
+//! NAV-2, REL-1), and of the language servers that plugins describe (PL-11).
 //!
 //! It sees nothing but the plugin API (AR-3): documents come as events, the server is a process of the
 //! core, the package of the server a download of the core. Who does what and why:
-//! `docs/decisions/0025-lsp-client.md`.
+//! `docs/decisions/0025-lsp-client.md`; the servers of plugins: `docs/decisions/0077-plugin-languages.md`.
 //!
 //! - [`conversation`]: the server is found, started, talked to, started again when it fails;
 //! - [`sync`]: what the server knows about the documents;
 //! - [`features`]: completion, hover and signatures;
-//! - [`locate`]: TypeScript of the project or the downloaded one.
+//! - [`locate`]: TypeScript of the project or the downloaded one;
+//! - [`described`]: a server that a contribution `language-server` describes, one client for each.
 
 // AR-3: no `unsafe`, so no `extern "C"`, and no path that crates/builtin/clippy.toml forbids; `forbid`
 // cannot be undone by an `allow` below it (crates/app/tests/policy/disk.rs).
@@ -46,6 +47,7 @@ use webcyclone_plugin_api::{
 };
 
 mod conversation;
+mod described;
 mod diagnostics;
 mod features;
 mod framing;
@@ -58,6 +60,7 @@ mod status;
 mod sync;
 mod uri;
 
+pub use described::{Asked, Described, Permit, described, plugin_id};
 use glob::Glob;
 
 const PROVIDER: &str = "lsp.typescript";
@@ -157,6 +160,8 @@ pub fn plugin(host: Host) -> Plugin {
     let lsp = Arc::new(Lsp {
         host,
         state: Mutex::default(),
+        ids: Ids::of("lsp", PROVIDER),
+        kind: Kind::TypeScript,
     });
     Plugin {
         manifest: Manifest {
@@ -210,7 +215,7 @@ fn contributions() -> Vec<Contribution> {
         }
         .into(),
         BackgroundTask {
-            id: diagnostics::DIAGNOSTICS.into(),
+            id: "lsp.diagnostics".into(),
             at_start: false,
         }
         .into(),
@@ -358,6 +363,71 @@ fn notification(
 pub(crate) struct Lsp {
     host: Host,
     state: Mutex<State>,
+    /// The ids of the contributions of this client.
+    ids: Ids,
+    kind: Kind,
+}
+
+/// Which server the client talks to.
+pub(crate) enum Kind {
+    /// TypeScript 7 of the project or the pinned one, with Prettier and the marks of the lines.
+    TypeScript,
+    /// One that a plugin describes (PL-11).
+    Described(Box<described::Server>),
+}
+
+/// The ids of the contributions of a client: `<plugin>.<what>`, the ones of TypeScript as they always were.
+pub(crate) struct Ids {
+    plugin: String,
+    provider: String,
+    status: String,
+    conversation: String,
+    installation: String,
+    /// The process of the server.
+    server: String,
+    /// The download of the server.
+    package: String,
+    restart: String,
+    download: String,
+    missing: String,
+    untrusted: String,
+    crashed: String,
+    download_failed: String,
+    message_error: String,
+    message_warning: String,
+    message_info: String,
+    /// The task that asks for the diagnostics.
+    diagnostics: String,
+    /// Of a described server: its program cannot start, and the step of permissions refused it.
+    cannot_start: String,
+    refused: String,
+}
+
+impl Ids {
+    fn of(plugin: &str, provider: &str) -> Self {
+        let id = |what: &str| format!("{plugin}.{what}");
+        Self {
+            plugin: plugin.to_owned(),
+            provider: provider.to_owned(),
+            status: id("status"),
+            conversation: id("conversation"),
+            installation: id("installation"),
+            server: id("server"),
+            package: id("package"),
+            restart: id("restart"),
+            download: id("download"),
+            missing: id("missing"),
+            untrusted: id("untrusted"),
+            crashed: id("crashed"),
+            download_failed: id("download-failed"),
+            message_error: id("message-error"),
+            message_warning: id("message-warning"),
+            message_info: id("message-info"),
+            diagnostics: id("diagnostics"),
+            cannot_start: id("cannot-start"),
+            refused: id("refused"),
+        }
+    }
 }
 
 /// Everything that the handlers share. The lock is never held across an `await`.
@@ -439,6 +509,11 @@ pub(crate) struct Ready {
     origin: locate::Origin,
     /// The server wants `didSave`.
     save: bool,
+    /// The server answers `textDocument/diagnostic`; otherwise it says them when it wants
+    /// (`textDocument/publishDiagnostics`). TypeScript 7 is always asked.
+    pull: bool,
+    /// What the server said it can, from `initialize`: a described server is asked only that (PL-11).
+    capabilities: Value,
     since: std::time::Instant,
 }
 
@@ -479,7 +554,76 @@ impl Lsp {
         let was_talking = std::mem::replace(&mut self.state().is_talking, true);
         match was_talking {
             true => Ok(()),
-            false => self.host.background.start(CONVERSATION.into()),
+            false => self.host.background.start(self.ids.conversation.clone()),
+        }
+    }
+
+    /// Whether documents of the language go to the server.
+    pub(crate) fn serves(&self, language: &str) -> bool {
+        match &self.kind {
+            Kind::TypeScript => LANGUAGES.contains(&language),
+            Kind::Described(server) => server.serves(language),
+        }
+    }
+
+    /// The server a plugin describes; `None` for TypeScript.
+    pub(crate) fn described(&self) -> Option<&described::Server> {
+        match &self.kind {
+            Kind::TypeScript => None,
+            Kind::Described(server) => Some(server),
+        }
+    }
+
+    /// What the errors call the server.
+    fn server_name(&self) -> &str {
+        match &self.kind {
+            Kind::TypeScript => "the TypeScript language server",
+            Kind::Described(server) => &server.description,
+        }
+    }
+
+    /// The positions belong to a text that is gone.
+    fn stale(&self, path: &str) -> ApiError {
+        ApiError {
+            code: "documents.stale".into(),
+            place: format!("plugin {}, document {path}", self.ids.plugin),
+            message: "the server has another version of the text".into(),
+            expected: "the version the question is about".into(),
+            fix: "ask again".into(),
+            source: None,
+        }
+    }
+
+    fn not_running(&self) -> ApiError {
+        let fix = match &self.kind {
+            Kind::TypeScript => {
+                "open a TypeScript or JavaScript file; if the server is stopped, run `lsp.restart`"
+                    .to_owned()
+            }
+            Kind::Described(_) => format!(
+                "open a file of its languages; if the server is stopped, run `{}`",
+                self.ids.restart
+            ),
+        };
+        ApiError {
+            code: "lsp.not-running".into(),
+            place: format!("plugin {}", self.ids.plugin),
+            message: format!("{} is not running", self.server_name()),
+            expected: "a server that runs".into(),
+            fix,
+            source: None,
+        }
+    }
+
+    /// The core calls only what the manifest contributes, so this is a defect of the plugin.
+    fn unexpected(&self, id: &str) -> ApiError {
+        ApiError {
+            code: "lsp.unexpected-call".into(),
+            place: format!("plugin {}, {id}", self.ids.plugin),
+            message: "the plugin has nothing for this call".into(),
+            expected: "a call for a contribution of the manifest".into(),
+            fix: "make the manifest and the handlers agree".into(),
+            source: None,
         }
     }
 }
@@ -590,11 +734,13 @@ impl ProjectHandler for Lsp {
 impl BackgroundHandler for Lsp {
     fn run(&self, task: String) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
+            let ids = &self.ids;
             match task.as_str() {
-                CONVERSATION => self.conversation().await,
-                INSTALLATION => self.install().await,
-                diagnostics::DIAGNOSTICS => self.pull().await,
-                _ => Err(unexpected(&task)),
+                task if task == ids.conversation => self.conversation().await,
+                task if task == ids.installation => self.install().await,
+                task if task == ids.diagnostics => self.pull().await,
+                task if task == described::look_id(&ids.plugin) => self.look(),
+                _ => Err(self.unexpected(&task)),
             }
         })
     }
@@ -603,9 +749,10 @@ impl BackgroundHandler for Lsp {
 impl CommandHandler for Lsp {
     fn run(&self, command: String, _args: Vec<Argument>) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
+            let ids = &self.ids;
             match command.as_str() {
                 // The user asks: it starts also when no document needs it.
-                RESTART => {
+                command if command == ids.restart => {
                     let is_running = {
                         let mut state = self.state();
                         state.failures = 0;
@@ -617,45 +764,11 @@ impl CommandHandler for Lsp {
                     }
                 }
                 // A download takes longer than a command may.
-                DOWNLOAD => self.host.background.start(INSTALLATION.into()),
-                _ => Err(unexpected(&command)),
+                command if command == ids.download => {
+                    self.host.background.start(ids.installation.clone())
+                }
+                _ => Err(self.unexpected(&command)),
             }
         })
-    }
-}
-
-/// The positions belong to a text that is gone.
-fn stale(path: &str) -> ApiError {
-    ApiError {
-        code: "documents.stale".into(),
-        place: format!("plugin lsp, document {path}"),
-        message: "the server has another version of the text".into(),
-        expected: "the version the question is about".into(),
-        fix: "ask again".into(),
-        source: None,
-    }
-}
-
-fn not_running() -> ApiError {
-    ApiError {
-        code: "lsp.not-running".into(),
-        place: "plugin lsp".into(),
-        message: "the TypeScript language server is not running".into(),
-        expected: "a server that runs".into(),
-        fix: "open a TypeScript or JavaScript file; if the server is stopped, run `lsp.restart`"
-            .into(),
-        source: None,
-    }
-}
-
-/// The core calls only what the manifest contributes, so this is a defect of the plugin.
-fn unexpected(id: &str) -> ApiError {
-    ApiError {
-        code: "lsp.unexpected-call".into(),
-        place: format!("plugin lsp, {id}"),
-        message: "the plugin has nothing for this call".into(),
-        expected: "a call for a contribution of the manifest".into(),
-        fix: "make the manifest and the handlers agree".into(),
-        source: None,
     }
 }

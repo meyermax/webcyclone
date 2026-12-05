@@ -22,7 +22,6 @@ use crate::{
     },
     call::{Calls, closed},
     error::ErrorCode,
-    languages::language_of,
     lock,
     project_paths::ProjectPaths,
     runtime::Runtime,
@@ -106,7 +105,10 @@ impl MemoryDocuments {
             state.last_version += 1;
             open.version = state.last_version;
             state.open.insert(to.to_owned(), open);
-            self.notify(to, DocumentEvent::Opened(state.document(to)));
+            self.notify(
+                to,
+                DocumentEvent::Opened(state.document(to, self.calls.registry())),
+            );
         }
     }
 
@@ -129,19 +131,19 @@ impl MemoryDocuments {
                 version: state.last_version,
                 text: text.clone(),
             });
-            let opened = DocumentEvent::Opened(state.document(path));
+            let opened = DocumentEvent::Opened(state.document(path, self.calls.registry()));
             self.notify(path, opened);
         }
         let start = Position::new(0, 0);
         state.active = Some((path.to_owned(), Range::at(start), start));
-        state.document(path)
+        state.document(path, self.calls.registry())
     }
 
     /// Changes an open document, like typing: the ranges are all in its text.
     pub fn edit(&self, path: &str, edits: &[TextEdit]) -> Document {
         let mut state = lock(&self.state);
         self.change(&mut state, path, edits);
-        state.document(path)
+        state.document(path, self.calls.registry())
     }
 
     /// Types a text where `marker` is, which must be there once: after it.
@@ -163,7 +165,8 @@ impl MemoryDocuments {
         let mut state = lock(&self.state);
         state.indentation.insert(path.to_owned(), indentation);
         if state.open.contains_key(path) {
-            let changed = DocumentEvent::IndentationChanged(state.document(path));
+            let changed =
+                DocumentEvent::IndentationChanged(state.document(path, self.calls.registry()));
             self.notify(path, changed);
         }
     }
@@ -178,7 +181,10 @@ impl MemoryDocuments {
         let mut state = lock(&self.state);
         let text = state.open[path].text.clone();
         state.files.insert(path.to_owned(), text);
-        self.notify(path, DocumentEvent::Saved(state.document(path)));
+        self.notify(
+            path,
+            DocumentEvent::Saved(state.document(path, self.calls.registry())),
+        );
     }
 
     pub fn close(&self, path: &str) {
@@ -386,11 +392,12 @@ impl MemoryDocuments {
 }
 
 impl State {
-    fn document(&self, path: &str) -> Document {
+    /// The language is the one the registry gives the name now: a language of a plugin too (PL-11).
+    fn document(&self, path: &str, registry: &crate::registry::Registry) -> Document {
         let indentation = self.indentation.get(path).copied();
         Document {
             path: path.to_owned(),
-            language: language_of(path).to_owned(),
+            language: registry.language_of(path),
             version: self.open[path].version,
             indentation: indentation.unwrap_or(Indentation {
                 size: 4,
@@ -436,7 +443,8 @@ impl Documents for MemoryDocuments {
     fn open_documents(&self) -> Vec<Document> {
         let state = lock(&self.state);
         let open = state.open.keys();
-        open.map(|path| state.document(path)).collect()
+        open.map(|path| state.document(path, self.calls.registry()))
+            .collect()
     }
 
     fn language_of(&self, path: String) -> String {

@@ -556,6 +556,11 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
         search: services.search.clone(),
         documents: host.documents.clone(),
     };
+    // PL-11: a client of the plugin `lsp` for every language server that a plugin describes (docs/decisions/0077).
+    let report = messages.clone();
+    let problems_of_servers = Arc::new(move |error| report.not_used(vec![error]));
+    let folders = crate::language_servers::no_folders();
+    crate::language_servers::follow(&registry, &host, folders, problems_of_servers, &*runtime);
     problems.extend(register_plugins(&registry, &host));
     let with_views = register_plugins_with_views(&registry, &host);
     problems.extend(with_views.errors);

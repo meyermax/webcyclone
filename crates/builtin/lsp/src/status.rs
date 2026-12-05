@@ -7,10 +7,7 @@ use webcyclone_plugin_api::{
     texts::{Message, MessageArgument},
 };
 
-use crate::{
-    CRASHED, DOWNLOAD, DOWNLOAD_FAILED, Lsp, MESSAGE_ERROR, MESSAGE_INFO, MESSAGE_WARNING, MISSING,
-    PINNED, RESTART, STATUS, UNTRUSTED,
-};
+use crate::{Lsp, PINNED};
 
 /// What the item shows now.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -46,8 +43,10 @@ impl Lsp {
             (version, origin)
         };
         let message = |key: &str| Message::new(key);
+        let ids = &self.ids;
+        let (restart, download) = (ids.restart.as_str(), ids.download.as_str());
         let (text, tooltip, level, command) = match shown {
-            Shown::Nothing => return self.host.status_bar.update(STATUS.into(), None),
+            Shown::Nothing => return self.host.status_bar.update(ids.status.clone(), None),
             Shown::Starting => (message("status.starting"), None, StatusLevel::Busy, None),
             Shown::Ready => {
                 let tooltip = path.map(|origin| match origin {
@@ -57,9 +56,16 @@ impl Lsp {
                     crate::locate::Origin::Downloaded(path) => {
                         message("status.downloaded").with("path", path)
                     }
+                    crate::locate::Origin::System(path) => {
+                        message("status.system").with("path", path)
+                    }
                 });
-                let text = message("status.ready").with("version", version);
-                (text, tooltip, StatusLevel::Normal, Some(RESTART))
+                // A described server may not say its version.
+                let text = match version.is_empty() {
+                    true => message("status.running"),
+                    false => message("status.ready").with("version", version),
+                };
+                (text, tooltip, StatusLevel::Normal, Some(restart))
             }
             Shown::Busy(title) => {
                 let text = message("status.busy").with("title", title);
@@ -71,7 +77,7 @@ impl Lsp {
                     message("status.not-responding"),
                     tooltip,
                     StatusLevel::Warning,
-                    Some(RESTART),
+                    Some(restart),
                 )
             }
             Shown::Restarting => {
@@ -90,14 +96,18 @@ impl Lsp {
                     message("status.stopped"),
                     tooltip,
                     StatusLevel::Error,
-                    Some(RESTART),
+                    Some(restart),
                 )
             }
+            // A described server without a download has nothing to download: the user starts it again.
             Shown::Missing => (
                 message("status.missing"),
                 None,
                 StatusLevel::Warning,
-                Some(DOWNLOAD),
+                Some(match self.has_download() {
+                    true => download,
+                    false => restart,
+                }),
             ),
             Shown::Downloading => {
                 let text = message("status.downloading").with("version", PINNED);
@@ -111,33 +121,44 @@ impl Lsp {
             command: command.map(str::to_owned),
             icon: None,
         };
-        self.host.status_bar.update(STATUS.into(), Some(status))
+        self.host
+            .status_bar
+            .update(ids.status.clone(), Some(status))
+    }
+
+    /// Whether the server comes from a download: TypeScript, or a described one with `download`.
+    pub(crate) fn has_download(&self) -> bool {
+        self.described()
+            .is_none_or(crate::described::Server::is_downloaded)
     }
 
     /// The project has no server it may run, and none is downloaded.
     pub(crate) fn tell_missing(&self, of_project: Option<&str>) -> Result<(), ApiError> {
         self.show(Shown::Missing)?;
         let pinned = argument("pinned", PINNED);
+        let ids = &self.ids;
         match of_project {
             Some(version) => {
-                self.host.notifications.hide(MISSING.into())?;
+                self.host.notifications.hide(ids.missing.clone())?;
                 let version = argument("version", version);
                 self.host
                     .notifications
-                    .show(UNTRUSTED.into(), vec![version, pinned])
+                    .show(ids.untrusted.clone(), vec![version, pinned])
             }
             None => {
-                self.host.notifications.hide(UNTRUSTED.into())?;
+                self.host.notifications.hide(ids.untrusted.clone())?;
                 let version = argument("version", PINNED);
-                self.host.notifications.show(MISSING.into(), vec![version])
+                self.host
+                    .notifications
+                    .show(ids.missing.clone(), vec![version])
             }
         }
     }
 
     /// A server runs: what asked for one is not needed any more.
     pub(crate) fn hide_missing(&self) -> Result<(), ApiError> {
-        for notification in [MISSING, UNTRUSTED, CRASHED, DOWNLOAD_FAILED] {
-            self.host.notifications.hide(notification.into())?;
+        for notification in self.notifications_of_missing() {
+            self.host.notifications.hide(notification)?;
         }
         Ok(())
     }
@@ -148,7 +169,9 @@ impl Lsp {
             argument("count", &failures.to_string()),
             argument("reason", &self.reason()),
         ];
-        self.host.notifications.show(CRASHED.into(), arguments)
+        self.host
+            .notifications
+            .show(self.ids.crashed.clone(), arguments)
     }
 
     pub(crate) fn tell_download_failed(&self, error: &ApiError) -> Result<(), ApiError> {
@@ -158,20 +181,23 @@ impl Lsp {
         ];
         self.host
             .notifications
-            .show(DOWNLOAD_FAILED.into(), arguments)
+            .show(self.ids.download_failed.clone(), arguments)
     }
 
     /// `window/showMessage`: the text of the server, in its language, goes in as it is.
     pub(crate) fn tell_message(&self, kind: u64, message: &str) -> Result<(), ApiError> {
+        let ids = &self.ids;
         let notification = match kind {
-            1 => MESSAGE_ERROR,
-            2 => MESSAGE_WARNING,
-            3 => MESSAGE_INFO,
+            1 => &ids.message_error,
+            2 => &ids.message_warning,
+            3 => &ids.message_info,
             // A log line.
             _ => return Ok(()),
         };
         let arguments = vec![argument("message", &shorten(message))];
-        self.host.notifications.show(notification.into(), arguments)
+        self.host
+            .notifications
+            .show(notification.clone(), arguments)
     }
 
     /// Why the server stopped, as far as it is known: the last lines it wrote.
@@ -183,14 +209,14 @@ impl Lsp {
     }
 }
 
-fn argument(name: &str, value: &str) -> MessageArgument {
+pub(crate) fn argument(name: &str, value: &str) -> MessageArgument {
     MessageArgument {
         name: name.into(),
         value: value.into(),
     }
 }
 
-fn shorten(text: &str) -> String {
+pub(crate) fn shorten(text: &str) -> String {
     let text = text.trim();
     match text.char_indices().nth(LONGEST_REASON) {
         Some((end, _)) => format!("{}…", &text[..end]),

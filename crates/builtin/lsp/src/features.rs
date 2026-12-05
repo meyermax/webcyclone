@@ -21,9 +21,9 @@ use webcyclone_plugin_api::{
 };
 
 use crate::{
-    LastCompletion, Lsp, Outgoing, PROVIDER, Waiting,
+    LastCompletion, Lsp, Outgoing, Waiting,
     conversation::{range, request, text_edit},
-    not_running, stale, sync, unexpected,
+    sync,
 };
 
 impl Lsp {
@@ -39,14 +39,15 @@ impl Lsp {
         let id = {
             let mut state = self.state();
             if state.ready.is_none() {
-                return Err(not_running());
+                return Err(self.not_running());
             }
             if let Some(document) = document {
                 if state.sent.get(&document.path) != Some(&document.version) {
-                    return Err(stale(&document.path));
+                    return Err(self.stale(&document.path));
                 }
-                // Imports and edits are indented like the file they are made for.
-                if state.told != Some(document.indentation) {
+                // Imports and edits are indented like the file they are made for. The sections are the ones of
+                // TypeScript: a described server has the settings of its description.
+                if self.described().is_none() && state.told != Some(document.indentation) {
                     state.told = Some(document.indentation);
                     let settings = crate::conversation::settings(document.indentation);
                     state.notify(
@@ -66,7 +67,7 @@ impl Lsp {
         let answer = poll_fn(|cx| {
             let mut state = self.state();
             let Some(waiting) = state.waiting.get_mut(&request.id) else {
-                return Poll::Ready(Err(not_running()));
+                return Poll::Ready(Err(self.not_running()));
             };
             match waiting.answer.take() {
                 Some(answer) => Poll::Ready(answer),
@@ -90,7 +91,7 @@ impl Lsp {
         let text = self.host.documents.text(document.path.clone());
         // What is replaced is in the text that the question is about.
         let text = text.filter(|text| text.version == document.version);
-        let text = text.ok_or_else(|| stale(&document.path))?;
+        let text = text.ok_or_else(|| self.stale(&document.path))?;
         let word = word_at(&text.text, *position);
         let path = document.path.clone();
         let answer = self
@@ -147,7 +148,8 @@ impl Lsp {
         document: Document,
         data: String,
     ) -> Result<CompletionDetails, ApiError> {
-        let item: Value = serde_json::from_str(&data).map_err(|_| unexpected("completion data"))?;
+        let item: Value =
+            serde_json::from_str(&data).map_err(|_| self.unexpected("completion data"))?;
         let resolved = self
             .ask(Some(&document), "completionItem/resolve", |_| item)
             .await?;
@@ -247,24 +249,33 @@ fn is_part_of_a_name(character: char) -> bool {
 
 fn completion_item(item: &Value, word: &Range, caret: Position) -> Option<CompletionItem> {
     let label = item["label"].as_str()?.to_owned();
+    // A snippet (`insertTextFormat` 2, only a described server sends them) is inserted as its text: the editor
+    // has no tab stops yet (PL-11, docs/backlog.md).
+    let is_snippet = item["insertTextFormat"].as_u64() == Some(2);
+    let plain = |text: &str| match is_snippet {
+        true => without_tab_stops(text),
+        false => text.to_owned(),
+    };
     let text = |key: &str| item[key].as_str().map(str::to_owned);
     let edit = match &item["textEdit"] {
         Value::Object(edit) if edit.contains_key("insert") => Some(CompletionEdit {
-            new_text: edit.get("newText")?.as_str()?.to_owned(),
+            new_text: plain(edit.get("newText")?.as_str()?),
             insert: range(&edit["insert"])?,
             replace: range(&edit["replace"])?,
         }),
         Value::Object(edit) => {
             let replaced = range(&edit["range"])?;
             Some(CompletionEdit {
-                new_text: edit.get("newText")?.as_str()?.to_owned(),
+                new_text: plain(edit.get("newText")?.as_str()?),
                 insert: replaced,
                 replace: replaced,
             })
         }
         // The word before the caret is replaced, or the whole word.
         _ => Some(CompletionEdit {
-            new_text: text("insertText").unwrap_or_else(|| label.clone()),
+            new_text: item["insertText"]
+                .as_str()
+                .map_or_else(|| label.clone(), plain),
             insert: Range::new(word.start, caret),
             replace: *word,
         }),
@@ -288,6 +299,59 @@ fn completion_item(item: &Value, word: &Range, caret: Position) -> Option<Comple
         data: item.to_string(),
         label,
     })
+}
+
+/// The text of a snippet of LSP: `$1` and `$0` go, `${1:name}` and `${1|a,b|}` leave their first text, `\$` is
+/// `$`; a variable such as `$TM_FILENAME` stays as it is written.
+fn without_tab_stops(snippet: &str) -> String {
+    let mut out = String::with_capacity(snippet.len());
+    let mut characters = snippet.chars().peekable();
+    while let Some(character) = characters.next() {
+        match character {
+            '\\' => out.extend(characters.next()),
+            '$' if characters.peek().is_some_and(char::is_ascii_digit) => {
+                while characters.peek().is_some_and(char::is_ascii_digit) {
+                    characters.next();
+                }
+            }
+            '$' if characters.peek() == Some(&'{') => {
+                characters.next();
+                while characters.peek().is_some_and(char::is_ascii_digit) {
+                    characters.next();
+                }
+                let is_choice = characters.peek() == Some(&'|');
+                characters.next(); // `:`, `|` or `}`
+                let mut depth = 1;
+                let mut first = true;
+                while let Some(inner) = characters.next() {
+                    let kept = match inner {
+                        '\\' => characters.next(),
+                        '{' => {
+                            depth += 1;
+                            Some(inner)
+                        }
+                        '}' => {
+                            depth -= 1;
+                            if depth == 0 {
+                                break;
+                            }
+                            Some(inner)
+                        }
+                        ',' | '|' if is_choice => {
+                            first = false;
+                            None
+                        }
+                        _ => Some(inner),
+                    };
+                    if first {
+                        out.extend(kept);
+                    }
+                }
+            }
+            _ => out.push(character),
+        }
+    }
+    out
 }
 
 /// `CompletionItemKind` of the protocol.
@@ -407,6 +471,13 @@ impl LanguageHandler for Lsp {
         place: Place,
         trigger: Option<String>,
     ) -> BoxFuture<'_, Result<CompletionList, ApiError>> {
+        if !self.can("completionProvider") {
+            let nothing = CompletionList {
+                items: Vec::new(),
+                incomplete: false,
+            };
+            return Box::pin(std::future::ready(Ok(nothing)));
+        }
         Box::pin(Lsp::complete(self, place, trigger))
     }
 
@@ -416,6 +487,14 @@ impl LanguageHandler for Lsp {
         document: Document,
         data: String,
     ) -> BoxFuture<'_, Result<CompletionDetails, ApiError>> {
+        if !self.can_resolve("completionProvider") {
+            let nothing = CompletionDetails {
+                detail: None,
+                documentation: None,
+                additional_edits: Vec::new(),
+            };
+            return Box::pin(std::future::ready(Ok(nothing)));
+        }
         Box::pin(self.resolve(document, data))
     }
 
@@ -424,6 +503,9 @@ impl LanguageHandler for Lsp {
         _provider: String,
         place: Place,
     ) -> BoxFuture<'_, Result<Option<HoverText>, ApiError>> {
+        if !self.can("hoverProvider") {
+            return Box::pin(std::future::ready(Ok(None)));
+        }
         Box::pin(self.hover_at(place))
     }
 
@@ -433,6 +515,9 @@ impl LanguageHandler for Lsp {
         place: Place,
         reason: SignatureReason,
     ) -> BoxFuture<'_, Result<Option<SignatureHelp>, ApiError>> {
+        if !self.can("signatureHelpProvider") {
+            return Box::pin(std::future::ready(Ok(None)));
+        }
         Box::pin(self.signature_at(place, reason))
     }
 
@@ -444,6 +529,15 @@ impl LanguageHandler for Lsp {
     ) -> BoxFuture<'_, Result<Vec<Location>, ApiError>> {
         Box::pin(async move {
             self.the_server(&provider)?;
+            let capability = match target {
+                Target::Declaration => "definitionProvider",
+                Target::Implementation => "implementationProvider",
+                Target::TypeDefinition => "typeDefinitionProvider",
+                Target::Usages => "referencesProvider",
+            };
+            if !self.can(capability) {
+                return Ok(Vec::new());
+            }
             self.locate_at(place, target).await
         })
     }
@@ -455,6 +549,9 @@ impl LanguageHandler for Lsp {
     ) -> BoxFuture<'_, Result<Option<RenameCheck>, ApiError>> {
         Box::pin(async move {
             self.the_server(&provider)?;
+            if !self.can("renameProvider") {
+                return Ok(None);
+            }
             self.prepare_rename_at(place).await
         })
     }
@@ -480,6 +577,9 @@ impl LanguageHandler for Lsp {
     ) -> BoxFuture<'_, Result<Vec<CodeAction>, ApiError>> {
         Box::pin(async move {
             self.the_server(&provider)?;
+            if !self.can("codeActionProvider") {
+                return Ok(Vec::new());
+            }
             self.actions_at(document, range, kind).await
         })
     }
@@ -504,9 +604,16 @@ impl LanguageHandler for Lsp {
     ) -> BoxFuture<'_, Result<Option<Vec<TextEdit>>, ApiError>> {
         Box::pin(async move {
             match provider.as_str() {
-                crate::PRETTIER => self.prettier(document, range).await,
-                PROVIDER => self.format_of(document, range).await,
-                _ => Err(unexpected(&provider)),
+                crate::PRETTIER if self.described().is_none() => {
+                    self.prettier(document, range).await
+                }
+                provider if provider == self.ids.provider => {
+                    if !self.can("documentFormattingProvider") {
+                        return Ok(None);
+                    }
+                    self.format_of(document, range).await
+                }
+                _ => Err(self.unexpected(&provider)),
             }
         })
     }
@@ -518,6 +625,9 @@ impl LanguageHandler for Lsp {
     ) -> BoxFuture<'_, Result<Vec<DocumentSymbol>, ApiError>> {
         Box::pin(async move {
             self.the_server(&provider)?;
+            if !self.can("documentSymbolProvider") {
+                return Ok(Vec::new());
+            }
             self.symbols_of(document).await
         })
     }
@@ -538,9 +648,9 @@ impl LanguageHandler for Lsp {
 impl Lsp {
     /// The provider of the server: the one of Prettier only formats.
     fn the_server(&self, provider: &str) -> Result<(), ApiError> {
-        match provider {
-            PROVIDER => Ok(()),
-            _ => Err(unexpected(provider)),
+        match provider == self.ids.provider {
+            true => Ok(()),
+            false => Err(self.unexpected(provider)),
         }
     }
 }
@@ -563,6 +673,27 @@ mod tests {
         assert_eq!(edit.insert, Range::new(Position::new(0, 12), caret));
         assert_eq!(edit.replace.end, Position::new(0, 17));
         assert_eq!(edit.new_text, "приветствовать");
+    }
+
+    /// PL-11: a snippet is inserted as its text; the rest of an item that is not a snippet stays as it is.
+    #[test]
+    fn pl11_a_snippet_is_its_text_without_tab_stops() {
+        for (snippet, text) in [
+            ("version = \"${1:0.1.0}\"$0", "version = \"0.1.0\""),
+            ("\"license\": $1,", "\"license\": ,"),
+            ("${1|a,b|} \\$x ${2:{nested}}", "a $x {nested}"),
+            ("$TM_FILENAME", "$TM_FILENAME"),
+        ] {
+            assert_eq!(without_tab_stops(snippet), text, "{snippet}");
+        }
+        let caret = Position::new(0, 1);
+        let word = Range::new(Position::new(0, 0), caret);
+        let snippet = json!({"label": "a", "insertText": "a($1)", "insertTextFormat": 2});
+        let item = completion_item(&snippet, &word, caret).unwrap();
+        assert_eq!(item.edit.unwrap().new_text, "a()");
+        let plain = json!({"label": "a", "insertText": "a($1)"});
+        let item = completion_item(&plain, &word, caret).unwrap();
+        assert_eq!(item.edit.unwrap().new_text, "a($1)", "not a snippet");
     }
 
     #[test]
