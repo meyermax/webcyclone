@@ -206,6 +206,14 @@ impl Probe {
 
     /// What the plugin answered: `ok:<JSON>` or `error:<code>`.
     fn call(&self, question: &str) -> String {
+        // A person started a command of the probe a moment ago: it may show its dialogs (docs/decisions/0084).
+        let started = webcyclone_core::by_person(|| {
+            let text = vec![api::commands::Argument::new("text", "")];
+            self.test
+                .calls
+                .run_command(&format!("{PROBE}.answer"), text)
+        });
+        started.expect("a command of the probe").detach();
         text(&self.plugin, question).unwrap_or_else(|error| format!("call failed: {error}"))
     }
 
@@ -577,6 +585,12 @@ fn own_pairs() -> Vec<Pair> {
         without: (|| runs("lint"), foreign, FOREIGN),
         with: (|| runs("lint"), own, Expect::Passes),
     };
+    // What adds to what the editor shows about a file is about a file the plugin may read (docs/decisions/0084).
+    let reading = |function, foreign, own| Pair {
+        function,
+        without: (reads_project, foreign, FOREIGN),
+        with: (reads_project, own, Expect::Passes),
+    };
     vec![
         pair(
             "tool-windows.refresh",
@@ -598,7 +612,7 @@ fn own_pairs() -> Vec<Pair> {
             "tool-windows.select|acme.other.window",
             "tool-windows.select|acme.probe.window",
         ),
-        pair(
+        reading(
             "diagnostics.publish",
             "diagnostics.publish|acme.other.provider",
             "diagnostics.publish|acme.probe.provider",
@@ -679,7 +693,7 @@ fn own_pairs() -> Vec<Pair> {
             "terminals.stop|FOREIGN-RUN",
             "terminals.stop|own",
         ),
-        pair(
+        reading(
             "decorations.set",
             "decorations.set|acme.other.marks",
             "decorations.set|acme.probe.marks",

@@ -69,7 +69,9 @@ pub mod writes;
 
 pub use background::BackgroundTasks;
 pub use call::{
-    ACTIONS_PATIENCE, ANNOTATIONS_LIMIT, Answer, BASE_LIMIT, Call, Calls, Limits, Request,
+    ACTIONS_PATIENCE, ANNOTATIONS_LIMIT, ASKED_BY_PERSON_WITHIN, Answer, BASE_LIMIT, Call, Calls,
+    Limits, MAX_CALL_DEPTH, MAX_COMMANDS_IN_FLIGHT, Request, by_person, call_depth,
+    set_next_call_depth, with_call_depth,
 };
 pub use clipboard::{
     ClipboardRequest, ClipboardRequests, ClipboardService, TEXT_LIMIT as CLIPBOARD_TEXT_LIMIT,
@@ -77,8 +79,12 @@ pub use clipboard::{
 };
 pub use commands::{CommandCatalog, CommandInfo, ELEMENT, MenuEntry, is_action, takes_element};
 pub use condition::{Condition, ContextKeys};
-pub use decorations::{DecorationsStore, SourceDecorations};
-pub use diagnostics::{DiagnosticsStore, Published};
+pub use decorations::{
+    DecorationsStore, MAX_FILES_OF_A_SOURCE, MAX_OF_A_SOURCE, SourceDecorations,
+};
+pub use diagnostics::{
+    DiagnosticsStore, MAX_FILES_OF_A_PROVIDER, MAX_TEXT_OF_A_PROVIDER, Published,
+};
 pub use downloads::{Curl, Fetch, NetworkDownloads};
 pub use error::ErrorCode;
 pub use fuzzy::fuzzy_score;
@@ -95,14 +101,17 @@ pub use notifications::{HIDES_AFTER, HISTORY, NotificationStore, ShownAction, Sh
 pub use own::{NoCaller, OwnServices};
 pub use paths::{CONFIG_DIR_VARIABLE, MOVED_DATA, Paths, lock_for_writing, write_whole};
 pub use permissions::{
-    Answer as PermissionAnswer, GRANTS_FILE, Grant, GrantPlace, GrantsFile, INTERPRETERS, Need,
+    Answer as PermissionAnswer, GRANTS_FILE, Grant, GrantPlace, GrantsFile, Need,
     PERSON_ONLY_COMMANDS, Permission, RULES as PERMISSION_RULES, SHOWING_COMMANDS, Scope,
     allows_command, allows_host, allows_program, decide as decide_permissions, fingerprint,
     granted_of, host_of, line_of, need_of, not_granted,
 };
 pub use pick_lists::{PickListService, PickRequest, PickRequests, pick_lists};
 pub use point::{ExtensionPoint, TrustLevel, contribution_trust};
-pub use processes::{Finishing, KEPT_VARIABLES, SystemProcesses, clean_environment};
+pub use processes::{
+    FORBIDDEN_VARIABLES, Finishing, KEPT_VARIABLES, SystemProcesses, clean_environment,
+    is_forbidden_variable, untrusted_program,
+};
 pub use project::LocalProject;
 pub use project_paths::ProjectPaths;
 pub use registry::{

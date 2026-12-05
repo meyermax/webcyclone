@@ -21,10 +21,10 @@ mod confirm;
 mod list;
 mod prompt;
 
-use std::{cell::Cell, rc::Rc, sync::Arc};
+use std::{cell::Cell, rc::Rc};
 
 use gpui_kit::{App, AppContext as _, Entity, Window};
-use webcyclone_core::{Calls, PickRequest, PickRequests, Registry, api::commands::Commands};
+use webcyclone_core::{Calls, PickRequest, PickRequests, Registry};
 
 pub use confirm::{
     ASKED_BY_ID, CONFIRM_CANCEL_ID, CONFIRM_DO_ID, CONFIRM_TEXT_ID, CONFIRM_TITLE_ID,
@@ -42,7 +42,7 @@ pub struct PickServices {
     pub registry: Registry,
     pub calls: Calls,
     /// Runs the command of a choice or of an answer, and tells the user what went wrong with it.
-    pub commands: Arc<dyn Commands>,
+    pub commands: crate::commands::CommandRunner,
 }
 
 /// Shows what the plugins of the project ask for in its window, as long as the window is there. Call it once,

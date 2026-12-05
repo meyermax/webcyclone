@@ -155,7 +155,7 @@ pub fn timeout(place: &str) -> ApiError {
 
 /// What to do about the time, by the kind of the handler that ran out of it (AG-6, review B, finding 14).
 fn timeout_fix(place: &str) -> &'static str {
-    let event = ["documentHandler", "projectHandler", "settingsHandler"];
+    let event = ["documentHandler", "projectHandler", "settingsHandler", "toolWindowHandler.event"];
     if event.iter().any(|handler| place.starts_with(handler)) {
         "an event has 50 ms: do only what the change needs — the lines of its edits — and leave the rest to a \
          command the event starts (`commands.execute`)"

@@ -374,8 +374,8 @@ fn git7_drop_drops_its_entry_while_a_terminal_stashes() {
     let call = running
         .host
         .calls
-        .run_command(
-            "git.stash-drop-confirmed",
+        .run_confirmed(
+            "git.stash-confirm-drop",
             vec![Argument::new("stash", chosen.as_str())],
         )
         .unwrap();
@@ -932,7 +932,7 @@ fn git5_a_pull_stopped_in_its_merge_leaves_no_lock() {
     let stop = running
         .host
         .calls
-        .run_command("git.stop-confirmed", vec![Argument::new("operation", "1")])
+        .run_confirmed("git.confirm-stop", vec![Argument::new("operation", "1")])
         .unwrap();
     wait(stop).unwrap();
     running.operated();
@@ -1105,7 +1105,7 @@ fn git4_a_hook_that_does_not_end_is_stopped_after_a_question() {
     let other = running
         .host
         .calls
-        .run_command("git.stop-confirmed", vec![Argument::new("operation", "7")])
+        .run_confirmed("git.confirm-stop", vec![Argument::new("operation", "7")])
         .unwrap();
     wait(other).unwrap();
     assert!(running.git.is_operating(), "the checkout still runs");
@@ -1113,7 +1113,7 @@ fn git4_a_hook_that_does_not_end_is_stopped_after_a_question() {
     let stop = running
         .host
         .calls
-        .run_command("git.stop-confirmed", vec![Argument::new("operation", "1")])
+        .run_confirmed("git.confirm-stop", vec![Argument::new("operation", "1")])
         .unwrap();
     wait(stop).unwrap();
     running.operated();
@@ -1162,16 +1162,16 @@ fn git7_abort_asks_first() {
         "resolved by the user\n"
     );
     running
-        .command(
-            "git.abort-confirmed",
+        .confirmed(
+            "git.confirm-abort",
             vec![Argument::new("operation", "rebase")],
         )
         .unwrap();
     assert!(running.the_told().starts_with("git.nothing-to-abort:"));
     assert!(root.join(".git/MERGE_HEAD").exists());
     running
-        .command(
-            "git.abort-confirmed",
+        .confirmed(
+            "git.confirm-abort",
             vec![Argument::new("operation", "merge")],
         )
         .unwrap();

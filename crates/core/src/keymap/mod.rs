@@ -29,6 +29,18 @@ pub use keys::{Keys, Keystroke, Modifiers};
 pub use reserved::{Reserved, SystemShortcut, system_shortcuts, typing_context_keys};
 pub use store::{KeymapChanges, KeymapStore, Reload};
 
+/// The bindings of the default keymap of the core on `platform`: their keys, their contexts and commands. The
+/// registry does not let a third-party plugin take them (docs/decisions/0084).
+pub(crate) fn default_bindings(platform: Platform) -> Vec<(Keys, Option<Condition>, String)> {
+    let parsed = resolve::default_keymap(platform);
+    let bindings = parsed.file.map(|file| file.bindings).unwrap_or_default();
+    let here = bindings
+        .into_iter()
+        .filter(|binding| binding.platforms.is_empty() || binding.platforms.contains(&platform));
+    here.map(|binding| (binding.keys, binding.context, binding.command))
+        .collect()
+}
+
 /// The bindings in force, on one platform.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Keymap {

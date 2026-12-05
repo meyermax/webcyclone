@@ -73,6 +73,9 @@ pub struct PluginStatus {
     pub name: Option<String>,
     /// What its manifest asks for, once it is read (PL-14).
     pub requested: Option<Permissions>,
+    /// The programs that come with it — the ones its language servers run from its folder — with their arguments:
+    /// the question says that they are its own code, not a program of the system (docs/decisions/0084).
+    pub programs: Vec<(String, Vec<String>)>,
     /// Where the answers of a person for it are kept, once its manifest is read.
     pub place: Option<GrantPlace>,
     /// What a person is asked about it now (PL-15): the window shows a notification with a button.

@@ -135,6 +135,10 @@ struct State {
 struct Plan {
     place: String,
     contribution: ContributionId,
+    /// The program as the command writes it: what a permission names.
+    written: String,
+    /// The third-party plugin that starts it: its program runs while a person allows it, in the project.
+    third_party: Option<String>,
     program: Program,
     arguments: Vec<String>,
     directory: PathBuf,
@@ -167,6 +171,23 @@ impl SystemProcesses {
             state: Mutex::default(),
             timing: Mutex::new(child::Timing::PRODUCT),
         });
+        // A person took back what a third-party plugin had: what it runs without it ends (docs/decisions/0084).
+        let narrowed = registry.subscribe_narrowed();
+        let watching: Weak<Inner> = Arc::downgrade(&inner);
+        runtime.spawn(Box::pin(async move {
+            while let Ok(plugin) = narrowed.recv().await {
+                let Some(inner) = watching.upgrade() else {
+                    return;
+                };
+                for child in inner.running() {
+                    if child.plugin.as_deref() == Some(plugin.as_str())
+                        && !inner.still_allowed(&child)
+                    {
+                        child.kill();
+                    }
+                }
+            }
+        }));
         let watched: Weak<Inner> = Arc::downgrade(&inner);
         let mut changes = registry.subscribe();
         runtime.spawn(Box::pin(async move {
@@ -296,6 +317,7 @@ impl Inner {
             terminal,
         } = command;
         let place = format!("process {process}, program {program}");
+        let written = program.clone();
         let entry = self.registry.find::<Process>(process).ok_or_else(|| {
             ErrorCode::ProcessesUnknown.error(
                 place.clone(),
@@ -304,6 +326,13 @@ impl Inner {
                 "correct the id or enable the plugin that has it",
             )
         })?;
+        let plugin = self.registry.plugin(entry.plugin.as_str());
+        let third_party = plugin
+            .filter(|plugin| plugin.trust == TrustLevel::ThirdParty)
+            .map(|plugin| plugin.id.as_str().to_owned());
+        if third_party.is_some() {
+            third_party_rules(&place, &self.trust, &environment, directory.as_deref())?;
+        }
         let program = if program.contains(std::path::is_separator) {
             let name = self.paths.name(&program)?;
             self.check_trust(&place, &name)?;
@@ -324,9 +353,7 @@ impl Inner {
             None => root.to_owned(),
         };
         // PL-12: a program of a third-party plugin gets a clean environment.
-        let plugin = self.registry.plugin(entry.plugin.as_str());
-        let environment = match plugin.is_some_and(|plugin| plugin.trust == TrustLevel::ThirdParty)
-        {
+        let environment = match third_party.is_some() {
             true => clean_environment(environment, &[]),
             false => environment,
         };
@@ -339,6 +366,8 @@ impl Inner {
         Ok(Plan {
             place,
             contribution: entry.id,
+            written,
+            third_party,
             program,
             arguments,
             directory,
@@ -362,9 +391,56 @@ impl Inner {
         Ok(())
     }
 
+    /// Whether the third-party plugin that started the process may still run its program: a person may have
+    /// taken the permission back (docs/decisions/0084). A process of a built-in plugin may.
+    fn still_allowed(&self, child: &Child) -> bool {
+        child
+            .plugin
+            .as_deref()
+            .is_none_or(|plugin| self.registry.may_run(plugin, &child.program).is_ok())
+    }
+
+    /// A process whose program its third-party plugin may not run any more is ended, and the plugin is told so.
+    fn allowed(&self, child: Arc<Child>) -> Result<Arc<Child>, ApiError> {
+        if self.still_allowed(&child) {
+            return Ok(child);
+        }
+        child.kill();
+        let plugin = child.plugin.clone().unwrap_or_default();
+        Err(self
+            .registry
+            .may_run(&plugin, &child.program)
+            .err()
+            .unwrap_or_else(|| cannot_start(&child.program, "it may not run any more".into())))
+    }
+
+    /// The directory of a process of a third-party plugin is in the project, by its real path
+    /// (`processes.outside-project`, docs/decisions/0084). Reads the disk: for the thread of the process.
+    fn check_directory(&self, plan: &Plan) -> Result<(), ApiError> {
+        if plan.third_party.is_none() {
+            return Ok(());
+        }
+        self.paths.find_real_root();
+        let root = self.paths.real_root().unwrap_or(self.paths.root());
+        let real = plan.directory.canonicalize();
+        match real {
+            Ok(real) if real.starts_with(root) => Ok(()),
+            _ => Err(ErrorCode::ProcessesOutsideProject.error(
+                plan.place.clone(),
+                format!(
+                    "the directory {} is not in the project",
+                    plan.directory.display()
+                ),
+                "the root of the project or a directory in it",
+                "start the program in the project",
+            )),
+        }
+    }
+
     /// The program to run: a name is looked for in the directories of `PATH`, the one the process gets.
     /// Reads the disk: for the thread of the process.
     fn find(&self, plan: &Plan) -> Result<PathBuf, ApiError> {
+        self.check_directory(plan)?;
         let name = match &plan.program {
             Program::Path(path) => {
                 // Through any symbolic link: the program is where it really is.
@@ -402,12 +478,20 @@ impl Inner {
 
     /// Gives the process its number. During the quit it is ended at once.
     fn register(&self, child: impl FnOnce(u32) -> Arc<Child>) -> Arc<Child> {
-        let mut state = lock(&self.state);
-        state.last_number += 1;
-        let child = child(state.last_number);
-        state.children.insert(child.number, child.clone());
-        if state.is_quitting {
-            child.quit();
+        let child = {
+            let mut state = lock(&self.state);
+            state.last_number += 1;
+            let child = child(state.last_number);
+            state.children.insert(child.number, child.clone());
+            if state.is_quitting {
+                child.quit();
+            }
+            child
+        };
+        // A person took the program back while it was starting: the news of it came before the process was here
+        // (docs/decisions/0084).
+        if !self.still_allowed(&child) {
+            child.kill();
         }
         child
     }
@@ -473,6 +557,107 @@ fn find_in_path(name: &str, path: &OsString) -> Option<PathBuf> {
         .find(|candidate| candidate.is_file())
 }
 
+/// The variables of the environment that change what a program runs or loads: a third-party plugin sets none of
+/// them, or a program it may run would run anything (`processes.forbidden-environment`, docs/decisions/0084).
+/// Names, and prefixes ending with `_`, compared without case.
+pub const FORBIDDEN_VARIABLES: [&str; 22] = [
+    "PATH",
+    "NODE_OPTIONS",
+    "NODE_PATH",
+    "DYLD_",
+    "LD_",
+    "GIT_",
+    "BASH_ENV",
+    "ENV",
+    "ZDOTDIR",
+    "PYTHON",
+    "PERL5",
+    "PERLLIB",
+    "RUBYOPT",
+    "RUBYLIB",
+    "SHELLOPTS",
+    "BASHOPTS",
+    "PS4",
+    "PROMPT_COMMAND",
+    "JAVA_TOOL_OPTIONS",
+    "_JAVA_OPTIONS",
+    "NPM_CONFIG_",
+    "EDITOR",
+];
+
+/// Whether a variable is one of [`FORBIDDEN_VARIABLES`]: as named, or after a prefix that ends with `_`, or a
+/// prefix of a family (`PYTHON…`, `PERL5…`).
+pub fn is_forbidden_variable(name: &str) -> bool {
+    let name = name.to_ascii_uppercase();
+    FORBIDDEN_VARIABLES
+        .iter()
+        .any(|forbidden| match *forbidden {
+            "PYTHON" | "PERL5" => name.starts_with(forbidden),
+            prefix if prefix.ends_with('_') && prefix != "_JAVA_OPTIONS" => {
+                name.starts_with(prefix)
+            }
+            exact => name == exact,
+        })
+        || name.starts_with("VISUAL")
+}
+
+/// `processes.untrusted` of a program of a third-party plugin: in a project that is not trusted it runs none, its
+/// language server neither (SEC-2, docs/decisions/0084).
+pub fn untrusted_program(place: &str) -> ApiError {
+    ErrorCode::ProcessesUntrusted.error(
+        place,
+        "a third-party plugin runs no program in a project that is not trusted: the program could run the code \
+         of the project",
+        "a trusted project",
+        "trust the project with the command `app.trust-project` if you trust its code",
+    )
+}
+
+/// What a program of a third-party plugin needs besides its permission (SEC-2, PL-14, docs/decisions/0084): a
+/// trusted project — in one that is not, a third-party plugin runs no program at all, since which program reads
+/// the code of the project is not known —, an environment without variables that change what it runs, and a
+/// directory in the project, which [`Inner::check_directory`] looks for on the disk.
+pub(crate) fn third_party_rules(
+    place: &str,
+    trust: &ProjectTrust,
+    environment: &[EnvironmentVariable],
+    directory: Option<&str>,
+) -> Result<(), ApiError> {
+    if !trust.is_trusted() {
+        return Err(untrusted_program(place));
+    }
+    if let Some(variable) = environment
+        .iter()
+        .find(|variable| is_forbidden_variable(&variable.name))
+    {
+        return Err(ErrorCode::ProcessesForbiddenEnvironment.error(
+            place,
+            format!(
+                "the plugin sets `{}`, which changes what the program runs or loads",
+                variable.name
+            ),
+            format!(
+                "an environment without {} and the variables that start with them",
+                FORBIDDEN_VARIABLES.join(", ")
+            ),
+            "remove the variable; pass what the program needs in its arguments",
+        ));
+    }
+    if let Some(directory) = directory
+        && std::path::Path::new(directory)
+            .components()
+            .any(|component| matches!(component, std::path::Component::ParentDir))
+    {
+        return Err(ErrorCode::ProcessesOutsideProject.error(
+            place,
+            format!("the directory {directory} has `..`"),
+            "the root of the project or a directory in it, without `..`",
+            "start the program in the project",
+        ));
+    }
+    Ok(())
+}
+
 /// The service of the host.
 /// A process the application waits for before it leaves a project (`SystemProcesses::finishing`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -509,7 +694,7 @@ impl Processes for SystemProcesses {
             .inner
             .child(process)
             .map_err(|missing| missing.not_running(process))?;
-        child.write(data)
+        self.inner.allowed(child)?.write(data)
     }
 
     fn close_input(&self, process: u32) -> Result<(), ApiError> {
@@ -517,14 +702,14 @@ impl Processes for SystemProcesses {
             .inner
             .child(process)
             .map_err(|missing| missing.not_running(process))?;
-        child.close_input();
+        self.inner.allowed(child)?.close_input();
         Ok(())
     }
 
     fn read(&self, process: u32) -> BoxFuture<'_, Result<ProcessOutput, ApiError>> {
         Box::pin(async move {
             let child = match self.inner.child(process) {
-                Ok(child) => child,
+                Ok(child) => self.inner.allowed(child)?,
                 Err(Missing::Ended) => return Err(ended(process)),
                 Err(Missing::Unknown) => return Err(Missing::Unknown.not_running(process)),
             };
@@ -608,9 +793,11 @@ impl Processes for SystemProcesses {
 
 impl SystemProcesses {
     fn terminal_child(&self, process: u32) -> Result<Arc<child::Child>, ApiError> {
-        self.inner
+        let child = self
+            .inner
             .child(process)
-            .map_err(|missing| missing.not_running(process))
+            .map_err(|missing| missing.not_running(process))?;
+        self.inner.allowed(child)
     }
 }
 

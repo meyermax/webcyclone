@@ -115,8 +115,10 @@ pub(crate) fn show(
                 // The confirmation may have gone with its plugin meanwhile: then nothing is run.
                 let entry = services.registry.find::<Confirmation>(&confirmation.id);
                 if entry.is_some_and(|entry| entry.plugin == plugin) {
-                    let command = confirmation.command.clone();
-                    let _ = services.commands.execute(command, arguments.clone());
+                    // The one way to run the answer of a confirmation (docs/decisions/0084).
+                    services
+                        .commands
+                        .run_confirmed(&confirmation.id, arguments.clone());
                 }
             });
         let muted = cx.theme().muted_foreground;

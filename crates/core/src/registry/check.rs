@@ -261,7 +261,9 @@ pub(super) fn content(record: &PluginRecord, contribution: &Contribution) -> Res
         }
         Contribution::Language(language) => language_itself(&place(plugin, contribution), language),
         Contribution::LanguageServer(server) => {
-            language_server(&place(plugin, contribution), server)
+            let place = place(plugin, contribution);
+            language_server(&place, server)?;
+            shown_name(record, &format!("{place}, title-key"), &server.title_key)
         }
         Contribution::Notification(notification) => {
             let mut commands = notification.actions.iter().map(|action| &action.command);
@@ -667,7 +669,9 @@ pub(super) fn only_one(
 /// What the plugin itself shows.
 pub(super) fn plugin(record: &PluginRecord) -> Result<(), ApiError> {
     let PluginInfo { id, name_key, .. } = &record.info;
-    text(record, &format!("plugin {id}, name-key"), name_key)
+    let place = format!("plugin {id}, name-key");
+    text(record, &place, name_key)?;
+    shown_name(record, &place, name_key)
 }
 
 /// The languages that the contribution names are the ones of `documents.wit` or of `language` contributions,
@@ -1277,6 +1281,19 @@ fn asked_for(place: &str, permissions: &Permissions) -> Result<(), ApiError> {
             "name the program as the plugin starts it",
         ));
     }
+    // What only a person runs is never allowed, whatever is asked (AG-5, docs/decisions/0084).
+    if let Some(command) = permissions
+        .commands
+        .iter()
+        .find(|command| crate::permissions::PERSON_ONLY_COMMANDS.contains(&command.as_str()))
+    {
+        return Err(ErrorCode::PermissionsInvalidCommand.error(
+            format!("{place}, commands"),
+            format!("`{command}` is run only by a person: no plugin is allowed it"),
+            "a command of another plugin or of the core that a plugin may run",
+            "remove it; the window Plugins and the questions of WebCyclone are where a person does that",
+        ));
+    }
     if let Some(command) = permissions
         .commands
         .iter()
@@ -1322,7 +1339,8 @@ pub(super) fn third_party_id(info: &PluginInfo) -> Result<(), ApiError> {
             format!("name it `<author>.{id}`"),
         ));
     };
-    if id::RESERVED.contains(&first) {
+    // `lsp-…` is the prefix of the built-in clients of the language servers of plugins (docs/decisions/0084).
+    if id::RESERVED.contains(&first) || first.starts_with(id::CLIENT_PREFIX) {
         return Err(ErrorCode::PluginReservedId.error(
             format!("plugin {id}"),
             format!("`{first}` is a name of the core or of a built-in plugin"),
@@ -1334,4 +1352,201 @@ pub(super) fn third_party_id(info: &PluginInfo) -> Result<(), ApiError> {
         ));
     }
     Ok(())
+}
+
+/// The commands a contribution of a third-party plugin puts behind a key, a menu item, a button or an item of the
+/// status bar (PL-14, AG-5, docs/decisions/0084): its own commands or one of [`SHOWING_COMMANDS`], never the answer
+/// of one of its confirmations, which only the question of the core runs. A contribution is checked once, when it
+/// is registered, while what a person allows changes at any time: a command of another plugin or of the core goes
+/// through a command of the plugin that calls `commands.execute`, and that call is checked when it is made. The
+/// answer of a confirmation, its own too, is refused when it is run (`commands.confirmation-only`).
+///
+/// [`SHOWING_COMMANDS`]: crate::SHOWING_COMMANDS
+pub(super) fn foreign_commands(
+    record: &PluginRecord,
+    contribution: &Contribution,
+) -> Result<(), ApiError> {
+    if record.info.trust != TrustLevel::ThirdParty {
+        return Ok(());
+    }
+    let plugin = &record.info.id;
+    let named: Vec<&str> = match contribution {
+        Contribution::KeyBinding(binding) => vec![binding.command.as_str()],
+        Contribution::MenuItem(item) => vec![item.command.as_str()],
+        Contribution::Notification(notification) => notification
+            .actions
+            .iter()
+            .map(|action| action.command.as_str())
+            .collect(),
+        Contribution::ToolWindow(window) => window
+            .actions
+            .iter()
+            .map(|action| action.command.as_str())
+            .collect(),
+        Contribution::StatusItem(item) => item
+            .initial
+            .iter()
+            .filter_map(|status| status.command.as_deref())
+            .collect(),
+        _ => Vec::new(),
+    };
+    for command in named {
+        let own = id::is_in_namespace(command, plugin.as_str());
+        if own || crate::permissions::SHOWING_COMMANDS.contains(&command) {
+            continue;
+        }
+        return Err(ErrorCode::ContributionForeignCommand.error(
+            place(plugin, contribution),
+            format!("`{command}` is not a command of the plugin"),
+            format!(
+                "a command of the plugin, or one of {}",
+                crate::permissions::SHOWING_COMMANDS.join(", ")
+            ),
+            format!(
+                "contribute a command of the plugin that runs `{command}` with `commands.execute`, and ask for \
+                 `commands = [\"{command}\"]` under [permissions] in plugin.toml"
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// The keys of a binding of a third-party plugin are not the ones of a binding of the core or of a built-in plugin
+/// where both may work (UI-1, PL-14, docs/decisions/0084): a plugin does not take Save away. Neither is the start of
+/// the other one — GPUI runs the shorter one at once or waits for the longer one. A person may still bind the keys
+/// to the command in their own keymap.
+pub(super) fn key_taken(
+    plugins: &std::collections::BTreeMap<PluginId, std::sync::Arc<PluginRecord>>,
+    tables: &Tables,
+    record: &PluginRecord,
+    contribution: &Contribution,
+) -> Result<(), ApiError> {
+    use crate::{
+        api::keymap::{KeyBinding, Platform},
+        condition::{Condition, can_hold},
+        keymap::Keys,
+    };
+    let Contribution::KeyBinding(binding) = contribution else {
+        return Ok(());
+    };
+    if record.info.trust != TrustLevel::ThirdParty {
+        return Ok(());
+    }
+    // A binding that does not parse is told by the keymap, which reads it.
+    let Ok(keys) = Keys::parse(&binding.keys) else {
+        return Ok(());
+    };
+    let Ok(context) = binding.context.as_deref().map(Condition::parse).transpose() else {
+        return Ok(());
+    };
+    let platforms: Vec<Platform> = match binding.platforms.is_empty() {
+        true => vec![Platform::Macos, Platform::Windows, Platform::Linux],
+        false => binding.platforms.clone(),
+    };
+    for platform in platforms {
+        // The defaults of the core, then the bindings of the built-in plugins in the registry.
+        let defaults = crate::keymap::default_bindings(platform);
+        let built_in = KeyBinding::table(tables).all().into_iter().filter(|entry| {
+            let is_built_in = plugins
+                .get(&entry.plugin)
+                .is_some_and(|other| other.info.trust == TrustLevel::BuiltIn);
+            let is_here =
+                entry.value.platforms.is_empty() || entry.value.platforms.contains(&platform);
+            is_built_in && is_here
+        });
+        let built_in = built_in.filter_map(|entry| {
+            let keys = Keys::parse(&entry.value.keys).ok()?;
+            let context = entry.value.context.as_deref().map(Condition::parse);
+            Some((
+                keys,
+                context?.ok(),
+                entry.value.command.clone(),
+                entry.value.context.is_some(),
+            ))
+        });
+        let defaults = defaults.into_iter().map(|(keys, context, command)| {
+            let has = context.is_some();
+            (keys, context, command, has)
+        });
+        for (taken, taken_context, command, _) in defaults.chain(built_in) {
+            if !keys.starts_with(&taken) && !taken.starts_with(&keys) {
+                continue;
+            }
+            let both = Condition::all([context.clone(), taken_context.clone()]);
+            if !both.is_none_or(|both| can_hold(&both)) {
+                continue;
+            }
+            return Err(ErrorCode::KeymapTaken.error(
+                place(&record.info.id, contribution),
+                format!(
+                    "`{}` is taken by `{command}` of WebCyclone where the binding works too",
+                    binding.keys
+                ),
+                "keys that the core and the built-in plugins do not use where the binding works, or a context \
+                 of a tool window of the plugin",
+                format!(
+                    "choose other keys; a person may bind `{}` to the command in their own keymap",
+                    binding.keys
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The longest name of a third-party plugin, in characters: the question about its permissions, the line under a
+/// question of the core and the card of a notification say it in one line.
+pub const MAX_NAME: usize = 64;
+
+/// The name of a third-party plugin and of the language servers it describes, which the core shows in its own
+/// questions and captions (PL-15, docs/decisions/0084): one line of at most [`MAX_NAME`] characters, without
+/// control characters and marks of direction, and not the name of the product.
+pub(super) fn shown_name(record: &PluginRecord, place: &str, key: &str) -> Result<(), ApiError> {
+    if record.info.trust != TrustLevel::ThirdParty {
+        return Ok(());
+    }
+    let Some(name) = record.strings.text(key, "en") else {
+        return Ok(());
+    };
+    let problem = if name.chars().any(|c| c.is_control() || is_direction_mark(c)) {
+        Some("it has a line break, a control character, a mark of direction or an invisible character".to_owned())
+    } else if name.chars().count() > MAX_NAME {
+        Some(format!("it is longer than {MAX_NAME} characters"))
+    } else if name.to_lowercase().contains("webcyclone") {
+        Some("it says WebCyclone, the name of the product".to_owned())
+    } else {
+        None
+    };
+    match problem {
+        Some(problem) => Err(ErrorCode::PluginInvalidName.error(
+            place,
+            format!("the name `{}` cannot be shown: {problem}", name.escape_debug()),
+            format!(
+                "one line of at most {MAX_NAME} characters without control characters and marks of direction, \
+                 which does not say WebCyclone"
+            ),
+            "write the name of the plugin as people should see it in the questions of WebCyclone",
+        )),
+        None => Ok(()),
+    }
+}
+
+/// The marks that change the direction of the text around them, and the characters that are not seen: a name with
+/// them reads otherwise than it is — `Web\u{200B}Cyclone` is not the word the check looks for.
+fn is_direction_mark(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00AD}'
+            | '\u{061C}'
+            | '\u{115F}'
+            | '\u{1160}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{2028}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}'
+            | '\u{3164}'
+            | '\u{FE00}'..='\u{FE0F}'
+            | '\u{FEFF}'
+            | '\u{FFA0}'
+    )
 }

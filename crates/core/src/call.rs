@@ -59,6 +59,7 @@ mod bases;
 mod events;
 mod languages;
 mod notices;
+mod origin;
 mod running;
 mod tables;
 mod threads;
@@ -67,6 +68,10 @@ pub use bases::{ANNOTATIONS_LIMIT, BASE_LIMIT};
 pub(crate) use events::Events;
 pub(crate) use languages::unknown_provider;
 pub use languages::{ACTIONS_PATIENCE, Answer};
+pub use origin::{
+    ASKED_BY_PERSON_WITHIN, MAX_CALL_DEPTH, MAX_COMMANDS_IN_FLIGHT, by_person, call_depth,
+    set_next_call_depth, with_call_depth,
+};
 pub(crate) use threads::Threads;
 
 use notices::Notice;
@@ -208,11 +213,50 @@ impl Calls {
 
     /// Runs a command. Does not look at [`Command::condition`]: whether a command is available
     /// depends on what is focused.
+    ///
+    /// The answer of a confirmation is not run here: only the question of the core runs it
+    /// ([`run_confirmed`](Self::run_confirmed), `commands.confirmation-only`, docs/decisions/0084).
     pub fn run_command(&self, command: &str, args: Vec<Argument>) -> Result<Call<()>, ApiError> {
         self.run(self.command(command)?, args)
     }
 
+    /// Runs the command of a confirmation: the button of the question of the core that a person pressed. The one
+    /// way to run the answer of a confirmation.
+    pub fn run_confirmed(
+        &self,
+        confirmation: &str,
+        args: Vec<Argument>,
+    ) -> Result<Call<()>, ApiError> {
+        let entry = self
+            .registry
+            .find::<crate::api::dialogs::Confirmation>(confirmation)
+            .ok_or_else(|| {
+                ErrorCode::ContributionUnknown.error(
+                    format!("confirmation {confirmation}"),
+                    "there is no such confirmation",
+                    "the id of a registered `confirmation`",
+                    "correct the id or contribute the confirmation",
+                )
+            })?;
+        let found = self.any_command(&entry.value.command)?;
+        origin::by_person(|| self.run(found, args))
+    }
+
+    /// A command that may be run by its id: not the answer of a confirmation (`commands.confirmation-only`).
     pub(crate) fn command(&self, command: &str) -> Result<Found<Command>, ApiError> {
+        if self.registry.is_confirmation_answer(command) {
+            return Err(ErrorCode::CommandsConfirmationOnly.error(
+                format!("command {command}"),
+                "the command is the answer of a confirmation: it runs when a person presses the button of the \
+                 question, not otherwise",
+                "the command that asks the question",
+                "run the command that calls `dialogs.confirm`",
+            ));
+        }
+        self.any_command(command)
+    }
+
+    fn any_command(&self, command: &str) -> Result<Found<Command>, ApiError> {
         let found = self.registry.look_up(command);
         found.ok_or_else(|| unknown_command(command))
     }
@@ -226,12 +270,23 @@ impl Calls {
         check_arguments(&entry.value, &args)?;
         let id = entry.value.id.clone();
         let place = format!("plugin {}, command {id}", entry.plugin);
-        let handle: Handle<()> =
-            Box::new(move |handlers| Some(handlers.command_handler.as_ref()?.run(id, args)));
+        // Told by the host of plugins when a plugin starts it from one of its calls; 0 otherwise.
+        let depth = origin::take_next_call_depth();
+        let guard = match record.info.trust {
+            crate::point::TrustLevel::ThirdParty => Some(InFlight::take(&record, &place, depth)?),
+            crate::point::TrustLevel::BuiltIn => None,
+        };
+        let handle: Handle<()> = Box::new(move |handlers| {
+            let run = handlers.command_handler.as_ref()?.run(id, args);
+            Some(Box::pin(async move {
+                let _in_flight = guard;
+                run.await
+            }))
+        });
         Ok(match self.listens_to_documents(&entry.plugin) {
             // It may look at the document where it was called, and the plugin has heard of that then.
-            true => self.start_after_events(record, place, self.limits.command, handle),
-            false => self.start(record, place, handle),
+            true => self.start_after_events_at(record, place, self.limits.command, handle, depth),
+            false => self.start_at(record, place, handle, depth),
         })
     }
 
@@ -581,7 +636,18 @@ impl Calls {
         place: String,
         handle: Handle<T>,
     ) -> Call<T> {
-        let (call, result) = self.call(record, place, Some(self.limits.command));
+        self.start_at(record, place, handle, 0)
+    }
+
+    /// The same for a call `depth` deep (docs/decisions/0084).
+    fn start_at<T: Send + 'static>(
+        &self,
+        record: Arc<PluginRecord>,
+        place: String,
+        handle: Handle<T>,
+        depth: u32,
+    ) -> Call<T> {
+        let (call, result) = self.call_at(record, place, Some(self.limits.command), depth);
         call.start(handle);
         result
     }
@@ -612,14 +678,16 @@ impl Calls {
     }
 
     /// The same for a command: nobody cancels it.
-    fn start_after_events<T: Send + 'static>(
+    fn start_after_events_at<T: Send + 'static>(
         &self,
         record: Arc<PluginRecord>,
         place: String,
         limit: Duration,
         handle: Handle<T>,
+        depth: u32,
     ) -> Call<T> {
-        self.call_after_events(record, place, limit, handle).1
+        self.call_after_events_at(record, place, limit, handle, depth)
+            .1
     }
 
     fn call_after_events<T: Send + 'static>(
@@ -629,7 +697,18 @@ impl Calls {
         limit: Duration,
         handle: Handle<T>,
     ) -> (Arc<Running<T>>, Call<T>) {
-        let (call, result) = self.call(record.clone(), place, Some(limit));
+        self.call_after_events_at(record, place, limit, handle, 0)
+    }
+
+    fn call_after_events_at<T: Send + 'static>(
+        &self,
+        record: Arc<PluginRecord>,
+        place: String,
+        limit: Duration,
+        handle: Handle<T>,
+        depth: u32,
+    ) -> (Arc<Running<T>>, Call<T>) {
+        let (call, result) = self.call_at(record.clone(), place, Some(limit), depth);
         call.do_not_wait_long();
         let request = WaitingRequest {
             call: call.clone(),
@@ -658,8 +737,23 @@ impl Calls {
         place: String,
         limit: Option<Duration>,
     ) -> (Arc<Running<T>>, Call<T>) {
+        self.call_at(record, place, limit, 0)
+    }
+
+    fn call_at<T: Send + 'static>(
+        &self,
+        record: Arc<PluginRecord>,
+        place: String,
+        limit: Option<Duration>,
+        depth: u32,
+    ) -> (Arc<Running<T>>, Call<T>) {
+        // A person pressed a key, chose an action, clicked in its window: the plugin may ask them now.
+        if origin::is_by_person() {
+            record.note_person();
+        }
         let runtime = self.runtime.clone();
-        let (call, receiver) = Running::new(record, place.clone(), limit, &self.limits, runtime);
+        let (call, receiver) =
+            Running::new(record, place.clone(), limit, &self.limits, runtime, depth);
         let result = Call(Box::pin(async move {
             receiver.recv().await.unwrap_or_else(|_| {
                 Err(ErrorCode::CallCancelled.error(
@@ -671,6 +765,47 @@ impl Calls {
             })
         }));
         (call, result)
+    }
+}
+
+/// A command of a third-party plugin that is started and has not ended: what the handler holds until its end.
+struct InFlight(Arc<std::sync::atomic::AtomicUsize>);
+
+impl InFlight {
+    /// Counts one more, or says why not (`call.too-many`, docs/decisions/0084).
+    fn take(record: &PluginRecord, place: &str, depth: u32) -> Result<Self, ApiError> {
+        use std::sync::atomic::Ordering;
+        if depth > origin::MAX_CALL_DEPTH {
+            return Err(ErrorCode::CallTooMany.error(
+                place,
+                format!(
+                    "the plugin started commands from its commands {depth} deep: a command that starts itself"
+                ),
+                format!("commands started at most {} deep", origin::MAX_CALL_DEPTH),
+                "do the work in one command, or end the chain",
+            ));
+        }
+        let counter = record.commands_in_flight.clone();
+        let started = counter.fetch_add(1, Ordering::SeqCst);
+        if started >= origin::MAX_COMMANDS_IN_FLIGHT {
+            counter.fetch_sub(1, Ordering::SeqCst);
+            return Err(ErrorCode::CallTooMany.error(
+                place,
+                format!("{started} commands of the plugin are started and have not ended"),
+                format!(
+                    "at most {} commands of a plugin at once",
+                    origin::MAX_COMMANDS_IN_FLIGHT
+                ),
+                "wait for the commands that run before starting more",
+            ));
+        }
+        Ok(Self(counter))
+    }
+}
+
+impl Drop for InFlight {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
     }
 }
 

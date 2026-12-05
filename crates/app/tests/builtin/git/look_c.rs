@@ -114,7 +114,7 @@ fn git2_rel1_a_commit_stopped_before_the_index_is_set_has_it_set_in_the_same_ses
         .unwrap();
     wait(cancel).unwrap();
     running
-        .command("git.stop-confirmed", vec![Argument::new("operation", "1")])
+        .confirmed("git.confirm-stop", vec![Argument::new("operation", "1")])
         .unwrap();
     running.operated();
     let told = running.told();

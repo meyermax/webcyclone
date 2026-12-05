@@ -190,6 +190,11 @@ pub(crate) struct PluginRecord {
     granted: Mutex<std::sync::Arc<Permissions>>,
     /// Of the registry: told at the end of each call.
     calls: std::sync::Arc<CallsEnded>,
+    /// When a person last started a command of the plugin or did something in its window: its dialogs are shown
+    /// only shortly after that (docs/decisions/0084).
+    person: Mutex<Option<std::time::Instant>>,
+    /// Its commands that are started and have not ended: at most [`crate::MAX_COMMANDS_IN_FLIGHT`].
+    pub(crate) commands_in_flight: std::sync::Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl PluginRecord {
@@ -208,7 +213,17 @@ impl PluginRecord {
             stats: Mutex::default(),
             granted: Mutex::default(),
             calls,
+            person: Mutex::default(),
+            commands_in_flight: std::sync::Arc::default(),
         }
+    }
+
+    pub(crate) fn note_person(&self) {
+        *lock(&self.person) = Some(std::time::Instant::now());
+    }
+
+    pub(super) fn asked_by_person(&self, within: Duration) -> bool {
+        lock(&self.person).is_some_and(|at| at.elapsed() <= within)
     }
 
     pub(super) fn stats(&self) -> PluginStats {

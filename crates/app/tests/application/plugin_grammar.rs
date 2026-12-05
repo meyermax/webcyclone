@@ -324,6 +324,8 @@ fn pl11_a_folder_of_a_plugin_with_a_language_its_grammar_and_its_server_works(
         "the line of [[language]]"
     );
 
+    // A third-party plugin runs its server only in a trusted project (docs/decisions/0084).
+    running.app.trust.set(true);
     running.open_file("data.jsonl");
     assert_eq!(language_of(&running, "data.jsonl"), "jsonl");
     settle_until(&running, "the colours of the grammar", |running| {
@@ -784,7 +786,12 @@ fn pl11_pl21_a_frozen_plugin_colours_with_the_grammar_of_its_snapshot(cx: &mut T
     });
     assert_eq!(colours(&running), numbers, "the grammar of the snapshot");
 
-    running.execute("plugins.unfreeze-confirmed", plugin.to_vec());
+    // The button of the question of the core answers it (docs/decisions/0084).
+    running
+        .app
+        .runner
+        .run_confirmed("plugins.confirm-unfreeze", plugin.to_vec());
+    running.settle();
     settle_until(&running, "coloured by the new query", |running| {
         colours(running) > numbers
     });

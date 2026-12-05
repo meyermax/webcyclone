@@ -73,11 +73,16 @@ pub enum Asked<'a> {
     Download(&'a str),
 }
 
-/// The id of the plugin of the client of a contribution `language-server`: `lsp-` and its id with dashes for
-/// dots, `acme.toml.taplo` → `lsp-acme-toml-taplo`. One segment, so that it continues the namespace of no
-/// plugin, nor does a plugin continue it.
+/// The id of the plugin of the client of a contribution `language-server`: `lsp-` and each segment of its id after
+/// its length, `acme.toml.taplo` → `lsp-4-acme-4-toml-5-taplo`. One segment, so that it continues the namespace
+/// of no plugin, nor does a plugin continue it — no third-party id starts with `lsp-` (`core::id::CLIENT_PREFIX`)
+/// —, and one id of a server gives one id of a client: `acme.x-y.srv` and `acme.x.y-srv` no longer give the same
+/// one (docs/decisions/0084).
 pub fn plugin_id(server: &str) -> String {
-    format!("lsp-{}", server.replace('.', "-"))
+    let segments = server
+        .split('.')
+        .map(|segment| format!("{}-{segment}", segment.len()));
+    format!("lsp-{}", segments.collect::<Vec<_>>().join("-"))
 }
 
 /// The task that looks, when the client is registered, whether a document of its languages is open already.
@@ -453,12 +458,12 @@ impl Lsp {
                             self.tell_cannot_start(&ApiError {
                                 code: "lsp.unknown-folder".into(),
                                 place: format!("plugin {}", self.ids.plugin),
-                                message:
-                                    "the folder of the plugin that describes the server is not \
-                                          known"
-                                        .into(),
-                                expected: "a plugin from a folder".into(),
-                                fix: "install the plugin into the folder of plugins".into(),
+                                message: "the folder of the plugin that describes the server is not \
+                                          known, or the plugin is frozen: a frozen plugin runs no program \
+                                          of its folder"
+                                    .into(),
+                                expected: "a plugin from a folder, not frozen".into(),
+                                fix: "install the plugin into the folder of plugins, or unfreeze it".into(),
                                 source: None,
                             })?;
                             return Ok(None);
@@ -646,10 +651,20 @@ mod tests {
         assert_eq!(without.section(Some("json")), Value::Null);
     }
 
+    /// Review A, finding A-15 (PL-11): one id of a server gives one id of a client — the length of each segment is
+    /// in it, so the ids of servers that differ only in where a dot and a dash are differ as clients too.
+    #[test]
+    fn pl11_two_servers_never_get_one_client() {
+        assert_ne!(plugin_id("acme.x-y.srv"), plugin_id("acme.x.y-srv"));
+        assert_ne!(plugin_id("acme.x-y"), plugin_id("acme-x.y"));
+        assert_eq!(plugin_id("acme.x-y.srv"), "lsp-4-acme-3-x-y-3-srv");
+        assert!(plugin_id("acme.x-y.srv").starts_with("lsp-"));
+    }
+
     /// PL-11: the id of the client continues no namespace; the JSON of a description is an object.
     #[test]
     fn pl11_the_client_has_an_id_of_its_own_and_takes_json_objects_only() {
-        assert_eq!(plugin_id("acme.toml.taplo"), "lsp-acme-toml-taplo");
+        assert_eq!(plugin_id("acme.toml.taplo"), "lsp-4-acme-4-toml-5-taplo");
         let place = "plugin p";
         assert_eq!(json_object(place, "settings", None).unwrap(), None);
         let object = json_object(place, "settings", Some(r#"{"a": 1}"#)).unwrap();

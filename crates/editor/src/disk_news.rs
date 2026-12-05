@@ -39,6 +39,15 @@ pub(crate) enum News {
 
 /// Reads the disk: not for the main thread.
 pub(crate) fn find_out(question: &Question) -> News {
+    // A file of the project that became a symbolic link out of it is not read again silently: the document keeps
+    // its text and says why (docs/decisions/0084) — a branch of a repository could point it at `~/.ssh/id_rsa`.
+    if let Some(error) = leads_out(question) {
+        return News::NotText(Unreadable {
+            stamp: None,
+            hash: None,
+            error,
+        });
+    }
     match disk::now(&question.file, &question.name, question.on_disk.known()) {
         Now::Same => News::Same,
         Now::SameBytes(stamp) => News::Stamp(stamp),
@@ -49,6 +58,29 @@ pub(crate) fn find_out(question: &Question) -> News {
         Now::NotText(unreadable) => News::NotText(unreadable),
         Now::Missing => News::Missing,
     }
+}
+
+/// Why the file of a document of the project is not read again: by its real path it is out of the project now.
+fn leads_out(question: &Question) -> Option<webcyclone_core::api::errors::ApiError> {
+    let name = std::path::Path::new(&question.name);
+    if name.is_absolute() {
+        return None;
+    }
+    let root = question.file.ancestors().nth(name.components().count())?;
+    let real_root = root.canonicalize().ok()?;
+    let real = question.file.canonicalize().ok()?;
+    if real.starts_with(&real_root) {
+        return None;
+    }
+    Some(webcyclone_core::ErrorCode::DocumentsNotText.error(
+        format!("file {}", question.name),
+        format!(
+            "the file of the project is a link to {} now, out of the project: it is not read again",
+            real.display()
+        ),
+        "a file of the project",
+        "open the file the link leads to, if you want to see it",
+    ))
 }
 
 /// Edits of `old` that make `new`, by lines: a cursor on a line that stays stays there.
@@ -111,6 +143,45 @@ mod tests {
             edits(old, "one\nдва\nthree 👋\nчетыре\nfive"),
             [(22..27, "четыре\n".to_owned())],
             "the other lines stay"
+        );
+    }
+}
+
+#[cfg(test)]
+mod link_out {
+    use super::*;
+
+    /// Review A, finding A-3 (PL-14, ED-5): a file of the project that became a symbolic link out of it is not read
+    /// again: the document keeps its text and says why — a branch of a repository could point it at a key of the
+    /// user; a link inside the project is read as before.
+    #[test]
+    fn pl14_ed5_a_file_that_became_a_link_out_of_the_project_is_not_read_again() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(outside.path().join("id_rsa"), "PRIVATE KEY\n").unwrap();
+        std::fs::write(root.path().join("inside.txt"), "inside\n").unwrap();
+        let file = root.path().join("a.txt");
+        std::os::unix::fs::symlink(outside.path().join("id_rsa"), &file).unwrap();
+        let question = |name: &str, file: PathBuf| Question {
+            name: name.to_owned(),
+            file,
+            version: 1,
+            text: Rope::from("a note\n"),
+            on_disk: OnDisk::Deleted { was: None },
+        };
+        match find_out(&question("a.txt", file)) {
+            News::NotText(unreadable) => assert!(
+                unreadable.error.message.contains("out of the project"),
+                "{}",
+                unreadable.error
+            ),
+            _ => panic!("the link out of the project was read"),
+        }
+        let linked = root.path().join("b.txt");
+        std::os::unix::fs::symlink(root.path().join("inside.txt"), &linked).unwrap();
+        assert!(
+            matches!(find_out(&question("b.txt", linked)), News::Changed { .. }),
+            "a link inside the project is read"
         );
     }
 }

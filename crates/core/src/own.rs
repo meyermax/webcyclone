@@ -44,9 +44,19 @@ impl OwnServices {
     /// The host of `plugin`: the services of `host`, and these, made for `plugin`. Starts to read the stores
     /// of its data.
     pub fn host_of(&self, host: &Host, plugin: &str) -> Host {
+        self.host_of_placed(host, plugin, false)
+    }
+
+    /// The same for the plugin of this project when `of_project`: its data and secrets belong to the plugin of
+    /// this project, apart from a plugin of another project with the same id (docs/decisions/0084).
+    pub fn host_of_placed(&self, host: &Host, plugin: &str, of_project: bool) -> Host {
+        let project = self.storage.project();
+        project.find_real_root();
+        let root = project.real_root().unwrap_or(project.root()).to_owned();
+        let place = of_project.then_some(root.as_path());
         Host {
-            storage: Arc::new(self.storage.of(plugin)),
-            secrets: Arc::new(self.secrets.of(plugin, self.runtime.clone())),
+            storage: Arc::new(self.storage.of_placed(plugin, of_project)),
+            secrets: Arc::new(self.secrets.of_placed(plugin, place, self.runtime.clone())),
             leaving: Arc::new(self.leaving.of(plugin)),
             terminals: Arc::new(self.terminals.of(plugin)),
             search: Arc::new(self.search.of(plugin)),

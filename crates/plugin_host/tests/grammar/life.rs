@@ -109,3 +109,52 @@ fn ar4_a_grammar_that_hangs_holds_no_other_document() {
     assert!(hung.try_recv().is_err(), "the hostile one still hangs");
     drop(hanging);
 }
+
+/// Review A, finding A-18 (PL-16, REL-1): an instance of a grammar is made for each open document, and the memory of
+/// all the instances of the grammars of one plugin together has a limit: a document over it is not coloured
+/// (`grammar.too-big`), the memory of the instances that are there stays theirs, and a closed document gives its
+/// memory back.
+#[test]
+fn pl16_rel1_the_grammars_of_a_plugin_have_one_limit_of_memory_together() {
+    let text = "{\"a\": [1, 2, 3]}\n";
+    // What one instance takes, measured in a host without the limit.
+    let measuring = host(limits());
+    let one = fixture(&measuring, "json.wasm", JSON, None);
+    let session = one.grammar.open();
+    colour(&session, Vec::new(), text).expect("coloured");
+    let each = measuring.memory_of("acme.data");
+    assert!(each > 0, "an instance takes memory");
+    drop(session);
+    // The instance ends on its own thread.
+    let given_back = |host: &GrammarHost, at_most: usize| {
+        let until = Instant::now() + Duration::from_secs(20);
+        while host.memory_of("acme.data") > at_most {
+            assert!(
+                Instant::now() < until,
+                "the memory of the closed documents is not given back"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    given_back(&measuring, 0);
+
+    let host = host(GrammarLimits {
+        plugin_memory_bytes: each * 2 + each / 2,
+        ..limits()
+    });
+    let fixture = fixture(&host, "json.wasm", JSON, None);
+    let first = fixture.grammar.open();
+    let second = fixture.grammar.open();
+    colour(&first, Vec::new(), text).expect("the first document");
+    colour(&second, Vec::new(), text).expect("the second document");
+    // Opened after the two: an instance is made when a document opens, on a thread of its own, so three opened at
+    // once share the memory in the order their threads come (review B, a flaky order of this test).
+    let third = fixture.grammar.open();
+    let refused = colour(&third, Vec::new(), text).expect_err("the third one is over the limit");
+    assert_eq!(refused.code, "grammar.too-big", "{refused}");
+    assert!(host.memory_of("acme.data") <= each * 2 + each / 2);
+    drop((first, second));
+    given_back(&host, each);
+    let fourth = fixture.grammar.open();
+    colour(&fourth, Vec::new(), text).expect("the memory of the closed ones is free again");
+}

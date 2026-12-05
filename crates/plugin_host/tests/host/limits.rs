@@ -56,7 +56,18 @@ fn pl16_an_endless_loop_in_an_event_is_stopped_at_its_limit_and_the_plugin_lives
     let (_test, plugin) = plugin(&host, "acme.limits", "limits");
     let error = event(&plugin, "limits.window").expect_err("the loop is stopped");
     assert_eq!(error.code, "call.timeout", "{error:?}");
-    assert_eq!(error.place, "plugin acme.limits, toolWindowHandler.event");
+    // Where the loop ran, as the stack of QuickJS says it (AG-6, review B, finding 14).
+    assert!(
+        error
+            .place
+            .starts_with("plugin acme.limits, toolWindowHandler.event, main.js:"),
+        "{error:?}"
+    );
+    assert_eq!(
+        error.source.as_ref().map(|at| at.path.as_str()),
+        Some("main.js")
+    );
+    assert!(error.fix.contains("an event has 50 ms"), "{}", error.fix);
     command(&plugin, "limits.count").expect("the next call");
     assert_eq!(
         log(&plugin),

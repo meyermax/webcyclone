@@ -33,6 +33,12 @@ use crate::{
 /// More decorations of one file from one source than this are not kept (REL-1, `decorations.wit`).
 pub const MAX_OF_A_FILE: usize = 10_000;
 
+/// Of how many files one source keeps decorations (`decorations.too-many`, docs/decisions/0084).
+pub const MAX_FILES_OF_A_SOURCE: usize = 2_000;
+
+/// How many decorations one source keeps in all its files.
+pub const MAX_OF_A_SOURCE: usize = 200_000;
+
 /// How many changes of a document are kept to move a late publication; more edits than [`MAX_EDITS`] in
 /// them, and the oldest go. A publication older than what is kept waits for the next one.
 const MAX_CHANGES: usize = 64;
@@ -310,6 +316,26 @@ impl Decorations for DecorationsStore {
             }
         }
         let mut state = lock(&self.state);
+        if !decorations.is_empty() {
+            let others = state
+                .files
+                .iter()
+                .filter(|(file, _)| file.as_str() != path)
+                .filter_map(|(_, of_file)| of_file.get(&found.id));
+            let (files, count) = others.fold((1, decorations.len()), |(files, count), other| {
+                (files + 1, count + other.decorations.len())
+            });
+            if files > MAX_FILES_OF_A_SOURCE || count > MAX_OF_A_SOURCE {
+                return Err(ErrorCode::DecorationsTooMany.error(
+                    format!("plugin {}, decoration source {source}, file {path}", found.plugin),
+                    format!("the source would keep {count} decorations of {files} files"),
+                    format!(
+                        "decorations of at most {MAX_FILES_OF_A_SOURCE} files, {MAX_OF_A_SOURCE} in all"
+                    ),
+                    "decorate the files a person works with, and take back what is not needed with an empty list",
+                ));
+            }
+        }
         state.publications += 1;
         let set = SourceDecorations {
             source,

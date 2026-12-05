@@ -95,8 +95,24 @@ mod clients {
         for entry in registry.all::<LanguageServer>() {
             clients.add(entry.id);
         }
+        // A person took back or narrowed what a plugin may do: its servers start again, and one whose program
+        // it may not run any more does not (docs/decisions/0084).
+        let narrowed = registry.subscribe_narrowed();
+        let clients = Arc::new(std::sync::Mutex::new(clients));
+        // Weakly: the clients hold the registry, which holds the channel.
+        let restarting = Arc::downgrade(&clients);
+        runtime.spawn(Box::pin(async move {
+            while let Ok(plugin) = narrowed.recv().await {
+                let Some(clients) = restarting.upgrade() else {
+                    return;
+                };
+                let mut clients = clients.lock().unwrap_or_else(|poison| poison.into_inner());
+                clients.restart_of(&plugin);
+            }
+        }));
         runtime.spawn(Box::pin(async move {
             while let Some(change) = changes.next().await {
+                let mut clients = clients.lock().unwrap_or_else(|poison| poison.into_inner());
                 match change {
                     Change::Added {
                         point: ExtensionPoint::LanguageServers,
@@ -144,12 +160,15 @@ mod clients {
             let folder = (self.folder_of)(owner.as_str());
             let registry = self.registry.clone();
             let permit_owner = owner.clone();
+            let project = self.host.project.clone();
             let described_server = Described {
                 plugin: plugin.clone(),
                 title,
                 server,
                 folder: folder.map(|folder| folder.to_string_lossy().into_owned()),
-                permit: Arc::new(move |asked| permitted(&registry, &permit_owner, asked)),
+                permit: Arc::new(move |asked| {
+                    permitted(&registry, &permit_owner, project.is_trusted(), asked)
+                }),
                 // PL-12, PL-14: the server of a third-party plugin is a process of it: a clean environment, as
                 // the core gives its other processes (docs/decisions/0073).
                 environment: match is_third_party {
@@ -179,6 +198,25 @@ mod clients {
             }
         }
 
+        /// The clients of the servers of `owner` are made again: the process of each ends, and the new client
+        /// asks whether it may run its program before it starts it.
+        fn restart_of(&mut self, owner: &PluginId) {
+            let ids: Vec<ContributionId> = self
+                .made
+                .keys()
+                .copied()
+                .filter(|id| {
+                    self.registry
+                        .get::<LanguageServer>(*id)
+                        .is_some_and(|entry| entry.plugin == *owner)
+                })
+                .collect();
+            for id in ids {
+                self.remove(id);
+                self.add(id);
+            }
+        }
+
         fn remove(&mut self, id: ContributionId) {
             if let Some(plugin) = self.made.remove(&id) {
                 // Its process ends with its contribution, its diagnostics and status with it.
@@ -195,8 +233,22 @@ mod clients {
     /// Whether the plugin that describes a server may have its program run and its download fetched: the one
     /// place of the permissions `processes` and `network` of the plugin (`0070`, `0077`, `0078`) — what a person
     /// allowed it, as the registry keeps it; a built-in plugin may.
-    fn permitted(registry: &Registry, owner: &PluginId, asked: Asked<'_>) -> Result<(), ApiError> {
+    fn permitted(
+        registry: &Registry,
+        owner: &PluginId,
+        trusted: bool,
+        asked: Asked<'_>,
+    ) -> Result<(), ApiError> {
+        let is_third_party = registry
+            .plugin(owner.as_str())
+            .is_some_and(|info| info.trust == TrustLevel::ThirdParty);
         match asked {
+            // SEC-2: in a project that is not trusted a third-party plugin runs no program, its server neither
+            // (docs/decisions/0084).
+            Asked::Program(program) if is_third_party && !trusted => {
+                let place = format!("plugin {owner}, program {program}");
+                Err(webcyclone_core::untrusted_program(&place))
+            }
             Asked::Program(program) => registry.may_run(owner.as_str(), program),
             Asked::Download(url) => registry.may_reach(owner.as_str(), url),
         }

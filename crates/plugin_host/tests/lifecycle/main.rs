@@ -32,6 +32,7 @@ mod freeze;
 mod limits;
 mod permissions;
 mod reload;
+mod sandbox;
 mod window;
 
 /// What the tests share: the compiled engine and converter are kept between them, each test is a process.

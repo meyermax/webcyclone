@@ -155,7 +155,7 @@ fn git7_stash_apply_pop_and_drop() {
         )]
     );
     running
-        .command(stash::DROP_CONFIRMED, stash_argument(&older))
+        .confirmed(stash::CONFIRM_DROP, stash_argument(&older))
         .unwrap();
     assert_eq!(
         running.the_told(),
@@ -323,8 +323,8 @@ fn abort(running: &Running, operation: &str) {
         "Abort asks first"
     );
     running
-        .command(
-            "git.abort-confirmed",
+        .confirmed(
+            "git.confirm-abort",
             vec![Argument::new("operation", operation)],
         )
         .unwrap();

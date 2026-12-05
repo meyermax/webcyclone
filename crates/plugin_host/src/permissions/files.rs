@@ -34,8 +34,9 @@ type Job = Box<dyn FnOnce() + Send>;
 pub struct ProjectFiles {
     paths: ProjectPaths,
     home: Option<PathBuf>,
-    /// Never read or written by a plugin, whatever it is allowed (AG-5): the data directory has what a person
-    /// answered, the trusted projects and the data of every plugin.
+    /// Never read or written by a plugin, whatever it is allowed (AG-5, docs/decisions/0084): the data directory
+    /// has what a person answered, the trusted projects and the data of every plugin; the directory of the
+    /// settings has the settings, the keymap and the global plugins.
     protected: Vec<PathBuf>,
     /// How long the disk takes, besides itself: the seam of a slow disk for the tests.
     delay: Duration,
@@ -49,9 +50,10 @@ struct Known {
     real_root: Option<PathBuf>,
     /// The real paths of the named places, `~/notes` as written; `None` for one that does not exist.
     places: BTreeMap<String, Option<PathBuf>>,
-    /// The real paths of the open documents by their names, found when they were first seen open; `None` for a
-    /// path that has none (`..`, a directory that does not exist).
-    documents: BTreeMap<String, Option<PathBuf>>,
+    /// The real paths of the open documents by their names and the versions they were found at: a document
+    /// that has another version by now, such as one read again from the disk, is looked at again
+    /// (docs/decisions/0084). `None` for a path that has none (`..`, a directory that does not exist).
+    documents: BTreeMap<String, (u32, Option<PathBuf>)>,
     /// The protected directories as given and, once they exist, by their real paths.
     protected: Vec<(PathBuf, Option<PathBuf>)>,
 }
@@ -64,8 +66,12 @@ pub(crate) struct Found {
 }
 
 impl ProjectFiles {
-    /// The files of the project at `root`; `protected` is the data directory of the application.
-    pub fn new(root: &Path, protected: Option<PathBuf>) -> Result<Self, ApiError> {
+    /// The files of the project at `root`; `protected` are the directories of the application that no plugin
+    /// reaches: the one of the data and the one of the settings.
+    pub fn new(
+        root: &Path,
+        protected: impl IntoIterator<Item = PathBuf>,
+    ) -> Result<Self, ApiError> {
         Ok(Self {
             paths: ProjectPaths::new(root)?,
             home: std::env::home_dir(),
@@ -241,24 +247,29 @@ impl ProjectFiles {
         known.places.extend(found);
     }
 
-    /// Before a call of a plugin: the real paths of the open documents that are not known yet, found now; the
-    /// ones of the documents that are closed, forgotten.
+    /// Before a call of a plugin: the real paths of the open documents that are not known yet or have another
+    /// version by now, found now; the ones of the documents that are closed, forgotten.
     pub(crate) fn refresh(
         self: &Arc<Self>,
-        open: Vec<String>,
+        open: Vec<(String, u32)>,
         granted: Arc<Permissions>,
     ) -> BoxFuture<'static, ()> {
-        let names: BTreeSet<String> = open
+        let versions: BTreeMap<String, u32> = open
             .iter()
-            .filter_map(|path| self.name(path).ok())
+            .filter_map(|(path, version)| Some((self.name(path).ok()?, *version)))
             .collect();
         let unknown: Vec<String> = {
             let mut known = lock(&self.known);
-            known.documents.retain(|name, _| names.contains(name));
-            let new = names
-                .iter()
-                .filter(|name| !known.documents.contains_key(*name));
-            new.cloned().collect()
+            known
+                .documents
+                .retain(|name, _| versions.contains_key(name));
+            let new = versions.iter().filter(|(name, version)| {
+                known
+                    .documents
+                    .get(*name)
+                    .is_none_or(|(known, _)| known != *version)
+            });
+            new.map(|(name, _)| name.clone()).collect()
         };
         let needs_places = {
             let known = lock(&self.known);
@@ -278,20 +289,116 @@ impl ProjectFiles {
             let found = found.await;
             let mut known = lock(&this.known);
             for Found { name, real } in found {
-                known.documents.insert(name, real.ok());
+                let version = versions.get(&name).copied().unwrap_or_default();
+                known.documents.insert(name, (version, real.ok()));
             }
         })
     }
 
-    /// The real path that was found for an open document; `None` while it is not known.
-    pub(crate) fn document(&self, path: &str) -> Option<Option<PathBuf>> {
+    /// The real path that was found for an open document at `version`; `None` while it is not known at that
+    /// version.
+    pub(crate) fn document(&self, path: &str, version: u32) -> Option<Option<PathBuf>> {
         let name = self.name(path).ok()?;
-        lock(&self.known).documents.get(&name).cloned()
+        let known = lock(&self.known);
+        let (found_at, real) = known.documents.get(&name)?;
+        (*found_at == version).then(|| real.clone())
+    }
+
+    /// The real path found for a document at whatever version it was last seen: for a document that was closed.
+    pub(crate) fn last_known(&self, path: &str) -> Option<Option<PathBuf>> {
+        let name = self.name(path).ok()?;
+        let known = lock(&self.known);
+        known.documents.get(&name).map(|(_, real)| real.clone())
+    }
+
+    /// Whether `plugin` may reach a real path through `scopes`: it is in one of them — the project by its real root,
+    /// a named place by its real path — and not in a place that is closed to plugins ([`Self::closed`]).
+    pub(crate) fn allows(
+        &self,
+        scopes: &[&FileScope],
+        real: &Path,
+        write: bool,
+        plugin: &str,
+    ) -> bool {
+        self.closed(real, write, plugin).is_none() && self.covers(scopes, real)
+    }
+
+    /// Why no plugin reaches `real` (to write it when `write`), whatever it is allowed (AG-5, SEC-1,
+    /// docs/decisions/0084):
+    /// - the directories of the data and of the settings of WebCyclone: the answers of a person, the trusted
+    ///   projects, the data of the plugins, the settings, the keymap, the global plugins;
+    /// - a directory `.git` anywhere: its configuration and hooks are programs that git runs, its configuration may
+    ///   keep tokens;
+    /// - to write: a directory `.webcyclone` anywhere — the settings and the plugins of a project;
+    /// - to read: the folder of another plugin in `.webcyclone/plugins`.
+    pub(crate) fn closed(&self, real: &Path, write: bool, plugin: &str) -> Option<&'static str> {
+        if self.is_protected(real) {
+            return Some(
+                "is in a directory of WebCyclone — its settings, its plugins, its data — which no plugin reaches",
+            );
+        }
+        let names: Vec<&std::ffi::OsStr> = real
+            .components()
+            .filter_map(|component| match component {
+                Component::Normal(name) => Some(name),
+                _ => None,
+            })
+            .collect();
+        if names.iter().any(|name| *name == GIT) {
+            return Some(
+                "is in a directory of git, whose configuration and hooks are programs that git runs, which no \
+                 plugin reaches",
+            );
+        }
+        let in_settings = names.iter().position(|name| *name == SETTINGS)?;
+        if write {
+            return Some(
+                "is in `.webcyclone`, the settings and the plugins of a project, which no plugin changes",
+            );
+        }
+        let rest = &names[in_settings + 1..];
+        match rest {
+            [folder, owner, ..] if *folder == PLUGINS && *owner != plugin => {
+                Some("is in the folder of another plugin, which no plugin reads")
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether a path is in a place of `scopes` and not closed, by its name alone, without the disk: for what only
+    /// adds to what the editor shows about a file, such as diagnostics (docs/decisions/0084). A relative name is
+    /// in the project; an absolute one in a named place as written, with `~/` for the home directory, or by its
+    /// real path once it is known.
+    pub(crate) fn covers_by_name(&self, scopes: &[&FileScope], path: &str, plugin: &str) -> bool {
+        let Ok(name) = self.name(path) else {
+            return false;
+        };
+        let name = Path::new(&name);
+        let absolute = match self.paths.absolute(&name.to_string_lossy()) {
+            Ok(absolute) => absolute,
+            Err(_) => return false,
+        };
+        if self.closed(&absolute, false, plugin).is_some() {
+            return false;
+        }
+        let known = lock(&self.known);
+        scopes.iter().any(|scope| match scope {
+            FileScope::Project => name.is_relative(),
+            FileScope::Path(place) => {
+                let written = match place.strip_prefix("~/") {
+                    Some(rest) => self.home.as_ref().map(|home| home.join(rest)),
+                    None => Some(PathBuf::from(place)),
+                };
+                let real = known.places.get(place).cloned().flatten();
+                written.is_some_and(|written| name.starts_with(&written))
+                    || real.is_some_and(|real| name.starts_with(&real))
+            }
+        })
     }
 
     /// Whether a real path is in a place of `scopes`: the project by its real root, a named place by its real path.
     /// Nothing is in the protected directories.
-    pub(crate) fn covers(&self, scopes: &[&FileScope], real: &Path) -> bool {
+    fn covers(&self, scopes: &[&FileScope], real: &Path) -> bool {
         if self.is_protected(real) {
             return false;
         }
@@ -328,6 +435,15 @@ impl ProjectFiles {
         reals.into_iter().any(|place| real.starts_with(place))
     }
 }
+
+/// The directory of git of a repository.
+const GIT: &str = ".git";
+
+/// The directory of the settings and the plugins of a project (`core::Paths::project_plugins`).
+const SETTINGS: &str = ".webcyclone";
+
+/// The folder of the plugins in it.
+const PLUGINS: &str = "plugins";
 
 /// The real path of a file, or of its directory and its name when the file does not exist yet.
 pub(crate) fn real_path(path: &Path) -> io::Result<PathBuf> {

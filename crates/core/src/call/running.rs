@@ -31,6 +31,8 @@ pub(super) type Handle<T> = Box<
 
 /// A call that has not ended. It ends once, with whatever happens first.
 pub(super) struct Running<T> {
+    /// How deep in a chain of commands that a plugin starts from its calls (docs/decisions/0084).
+    depth: u32,
     record: Arc<PluginRecord>,
     place: String,
     /// How long the handler may run, if there is a limit.
@@ -84,10 +86,12 @@ impl<T: Send + 'static> Running<T> {
         limit: Option<Duration>,
         limits: &Limits,
         runtime: Arc<dyn Runtime>,
+        depth: u32,
     ) -> (Arc<Self>, Receiver<Result<T, ApiError>>) {
         let (result, receiver) = async_channel::bounded(1);
         let (end, ended) = async_channel::bounded(1);
         let call = Arc::new(Self {
+            depth,
             record,
             place,
             limit,
@@ -159,7 +163,9 @@ impl<T: Send + 'static> Running<T> {
             if !call.begin(number, first_turn.is_some()) {
                 return None;
             }
-            let Some(mut handler) = handle(&call.record.handlers) else {
+            // The handler of a third-party plugin keeps the depth with its call (docs/decisions/0084).
+            let made = super::origin::with_call_depth(call.depth, || handle(&call.record.handlers));
+            let Some(mut handler) = made else {
                 return Some(Err(call.missing_handler_error()));
             };
             let at_once = match first_turn {
@@ -435,6 +441,7 @@ impl WaitingNotice {
             limit,
             &calls.limits,
             calls.runtime.clone(),
+            0,
         );
         Self {
             calls,

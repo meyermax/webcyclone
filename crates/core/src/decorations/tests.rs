@@ -336,3 +336,42 @@ fn pl8_a_range_moves_with_the_edits_as_in_the_editor() {
         (at(3, 0), at(3, 5))
     );
 }
+
+/// Review A, finding A-13 (PL-16): one source keeps decorations of at most `MAX_FILES_OF_A_SOURCE` files and
+/// `MAX_OF_A_SOURCE` decorations in all (`decorations.too-many`); taking back what it set makes room; another source
+/// has its own room.
+#[test]
+fn pl16_a_source_keeps_decorations_of_a_limited_number_of_files() {
+    let decorated = Decorated::new();
+    for file in 0..MAX_FILES_OF_A_SOURCE {
+        decorated.set("acme.a.marks", &format!("fake/{file}.ts"), None, &[1]);
+    }
+    let one_more = decorated.store.set(
+        "acme.a.marks".into(),
+        "fake/more.ts".into(),
+        None,
+        vec![underline(1)],
+    );
+    assert_eq!(
+        one_more.map_err(|error| error.code),
+        Err("decorations.too-many".to_owned())
+    );
+    decorated.set("acme.b.marks", "fake/more.ts", None, &[1]);
+    decorated.set("acme.a.marks", "fake/0.ts", None, &[]);
+    decorated.set("acme.a.marks", "fake/more.ts", None, &[1]);
+    let many = (0..MAX_OF_A_FILE as u32).map(underline).collect::<Vec<_>>();
+    let mut refused = None;
+    for file in 0..(MAX_OF_A_SOURCE / MAX_OF_A_FILE + 1) {
+        let set = decorated.store.set(
+            "acme.b.marks".into(),
+            format!("many/{file}.ts"),
+            None,
+            many.clone(),
+        );
+        if let Err(error) = set {
+            refused = Some(error.code);
+            break;
+        }
+    }
+    assert_eq!(refused.as_deref(), Some("decorations.too-many"));
+}

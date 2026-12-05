@@ -586,8 +586,10 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
     // PL-11: a client of the plugin `lsp` for every language server that a plugin describes (docs/decisions/0077).
     let report = messages.clone();
     let problems_of_servers = Arc::new(move |error| report.not_used(vec![error]));
-    // The folder of a plugin is the host's, which starts below (docs/decisions/0080).
-    let folder_of = folders.folder_of();
+    // The folder of a plugin is the host's, which starts below (docs/decisions/0080); a frozen plugin runs no
+    // program of its folder (docs/decisions/0084).
+    let program_folders = crate::language_servers::LateFolders::default();
+    let folder_of = program_folders.folder_of();
     crate::language_servers::follow(
         &registry,
         &host,
@@ -645,6 +647,7 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
         },
     );
     folders.set(third_party.folders());
+    program_folders.set(third_party.program_folders());
 
     plugins_service.connect(&third_party);
 
@@ -727,7 +730,7 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
         let services = webcyclone_ui::pick_lists::PickServices {
             registry: registry.clone(),
             calls: calls.clone(),
-            commands: Arc::new(runner.clone()),
+            commands: runner.clone(),
         };
         webcyclone_ui::pick_lists::connect(&main_window, pick_requests, services, window, cx);
     })?;

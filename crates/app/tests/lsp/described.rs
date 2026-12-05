@@ -41,7 +41,7 @@ use crate::{
 const CARGO: &str = "Cargo.toml";
 const CARGO_TEXT: &str = "[package]\nname = \"a\"\n";
 /// The client of the server of TOML: `lsp-` and the id of the contribution.
-const TAPLO: &str = "lsp-acme-toml-taplo";
+const TAPLO: &str = "lsp-4-acme-4-toml-5-taplo";
 
 /// The project, the services of the core for the tests, and the clients of the servers of the plugins.
 struct Plugged {
@@ -57,6 +57,9 @@ impl Plugged {
     fn with_folders(folders: FolderOf, cx: &mut TestAppContext) -> Self {
         let runtime = Arc::new(GpuiRuntime(cx.executor()));
         let host = TestHost::new(runtime.clone());
+        // A third-party plugin runs no program in a project that is not trusted, its server neither
+        // (docs/decisions/0084): the tests that are not about the trust have a trusted project.
+        host.trust.set(true);
         host.documents.add_file(CARGO, CARGO_TEXT);
         host.documents.add_file("a.ts", "let a;\n");
         let problems = Arc::new(Mutex::new(Vec::new()));
@@ -631,6 +634,7 @@ fn ar4_a_server_of_a_plugin_that_does_not_answer_holds_no_typing(cx: &mut TestAp
 #[gpui_kit::test]
 fn sec2_a_server_of_the_project_starts_only_in_a_trusted_project(cx: &mut TestAppContext) {
     let plugged = Plugged::new(cx);
+    plugged.host.trust.set(false);
     let program = "tools/taplo";
     plugged.host.documents.add_file(program, "");
     plugged.host.processes.add_program(program);
@@ -680,7 +684,7 @@ fn pl11_two_servers_of_two_languages_in_one_project(cx: &mut TestAppContext) {
         ..webcyclone_core::testing::language("yaml")
     };
     plugged.register(plugin("acme.yaml", language, yaml), cx);
-    assert_eq!(plugged.clients(), [TAPLO, "lsp-acme-yaml-server"]);
+    assert_eq!(plugged.clients(), [TAPLO, "lsp-4-acme-4-yaml-6-server"]);
 
     plugged.host.documents.open("a.yaml");
     let (yaml, _) = plugged.hello(json!({"textDocumentSync": 1}), cx);
@@ -698,7 +702,7 @@ fn pl11_two_servers_of_two_languages_in_one_project(cx: &mut TestAppContext) {
     assert_eq!(opened(&toml), [json!("toml")]);
     let processes = plugged.processes();
     assert_eq!(processes[0].command.program, "yaml-server");
-    assert!(plugged.status("lsp-acme-yaml-server").is_some());
+    assert!(plugged.status("lsp-4-acme-4-yaml-6-server").is_some());
     assert!(plugged.status(TAPLO).is_some());
     let commands = plugged
         .host
@@ -847,7 +851,7 @@ fn pl11_a_document_open_before_the_plugin_starts_the_server_and_bad_json_is_told
     assert_eq!(problem.code, "language-servers.invalid-server");
     assert_eq!(
         problem.place,
-        "plugin lsp-acme-toml-taplo, language server acme.toml.taplo, settings"
+        "plugin lsp-4-acme-4-toml-5-taplo, language server acme.toml.taplo, settings"
     );
 }
 
@@ -952,4 +956,48 @@ fn pl14_a_server_of_a_plugin_runs_only_what_a_person_allowed(cx: &mut TestAppCon
     assert!(other.processes().is_empty(), "not downloaded, not started");
     let told = format!("{refused:?} {:?}", other.notifications());
     assert!(told.contains("registry.npmjs.org"), "{told}");
+}
+
+/// Review A, finding A-7 (SEC-2): in a project that is not trusted the server of a third-party plugin does not start,
+/// whatever its program — one of the system reads the configuration of the project too; the user reads why.
+#[gpui_kit::test]
+fn sec2_a_server_of_a_third_party_plugin_runs_nothing_in_an_untrusted_project(
+    cx: &mut TestAppContext,
+) {
+    let plugged = Plugged::new(cx);
+    plugged.host.trust.set(false);
+    plugged.host.processes.add_program("taplo");
+    plugged.register(toml_plugin(command("taplo", ProgramPlace::System)), cx);
+    plugged.host.documents.open(CARGO);
+    cx.run_until_parked();
+    assert!(
+        plugged.processes().is_empty(),
+        "not in a project that is not trusted"
+    );
+    let notifications = plugged.notifications();
+    assert_eq!(notifications.len(), 1, "{notifications:?}");
+    assert_eq!(notifications[0].0, format!("{TAPLO}.refused"));
+    assert!(
+        notifications[0].1.contains("not trusted"),
+        "{notifications:?}"
+    );
+}
+
+/// Review A, finding A-9 (PL-15): when a person takes back the program of the server of a plugin, the server ends,
+/// and its client does not start it again.
+#[gpui_kit::test]
+fn pl15_a_server_whose_program_is_taken_back_ends(cx: &mut TestAppContext) {
+    let (plugged, server) = started(cx);
+    plugged
+        .host
+        .registry
+        .set_granted("acme.toml", Permissions::default());
+    cx.run_until_parked();
+    cx.executor().advance_clock(Duration::from_millis(100));
+    cx.run_until_parked();
+    assert!(
+        server.process.has_exited(),
+        "the server ends with its permission"
+    );
+    assert_eq!(plugged.processes().len(), 1, "and is not started again");
 }
