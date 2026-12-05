@@ -52,12 +52,39 @@ fn ar2_pl1_the_conversions_of_the_host_match_the_wit_files() {
     check_or_update("crates/plugin_host/src/generated.rs", &expected);
 }
 
-/// PL-1: the declarations of TypeScript of the SDK.
+/// PL-1: the declarations of TypeScript of the SDK, and their copies in the template of a plugin and in the
+/// examples, where the editor finds them without npm (docs/decisions/0082).
 #[test]
 fn ar2_pl1_the_sdk_declarations_match_the_wit_files() {
     let (resolve, package) = generator::read_package(&plugin_api().join("wit"));
     let expected = typescript::generate(&world::World::new(&resolve, package));
     check_or_update("plugin-sdk/webcyclone.d.ts", &expected);
+    let folders = plugin_folders();
+    assert!(
+        folders.len() >= 4,
+        "the template and three examples: {folders:?}"
+    );
+    for folder in folders {
+        check_or_update(&format!("{folder}/webcyclone.d.ts"), &expected);
+    }
+}
+
+/// The folders of plugins of the repository: the template of the SDK and every example with a `plugin.toml`.
+fn plugin_folders() -> Vec<String> {
+    let examples = repository().join("plugins/examples");
+    let entries = std::fs::read_dir(&examples).expect("plugins/examples is readable");
+    let entries = entries.map(|entry| entry.expect("an entry of plugins/examples"));
+    let plugins = entries.filter(|entry| entry.path().join("plugin.toml").is_file());
+    let mut names: Vec<String> = plugins
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    let examples = names
+        .into_iter()
+        .map(|name| format!("plugins/examples/{name}"));
+    std::iter::once("plugin-sdk/template".to_owned())
+        .chain(examples)
+        .collect()
 }
 
 /// PL-2: the reader of `plugin.toml` knows every field and every contribution of the record `manifest`

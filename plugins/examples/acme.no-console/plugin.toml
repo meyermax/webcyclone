@@ -1,0 +1,47 @@
+# Example 3 of the plugins of WebCyclone: a diagnostic with a quick fix (PL-7, PL-8). A call of `console.log` in an
+# open TypeScript or JavaScript file is marked in the editor, in Problems and on the margin; Alt+Enter on it offers
+# "Remove console.log", which takes one step of undo.
+#
+# The plugin wakes when a document of its languages opens (PL-3): its listener and its provider name them.
+id = "acme.no-console"
+name-key = "name"
+version = "1.0.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+# What the plugin may do beyond its own contributions (PL-14); a person allows it before the plugin loads (PL-15).
+[permissions]
+# It reads the documents it checks; the quick fix and the icon on the margin change them.
+files = { read = ["project"], write = ["project"] }
+
+[[document-listener]]
+languages = ["typescript", "typescriptreact", "javascript", "javascriptreact"]
+
+# A third-party plugin may have a language provider with quick fixes only (PL-8).
+[[language-provider]]
+id = "acme.no-console.checks"
+languages = ["typescript", "typescriptreact", "javascript", "javascriptreact"]
+features = ["code-actions"]
+
+[[decoration-source]]
+id = "acme.no-console.marks"
+
+# The command of the icon on the margin; with required parameters it is not in Find Action.
+[[command]]
+id = "acme.no-console.remove"
+title-key = "commands.remove"
+parameters = [
+  { name = "path", kind = "text", required = true },
+  { name = "line", kind = "integer", required = true },
+]
+
+[[setting]]
+key = "acme.no-console.severity"
+kind = "text"
+default = "warning"
+description-key = "settings.severity"
+choices = [
+  { value = "warning", title-key = "settings.warning" },
+  { value = "error", title-key = "settings.error" },
+]

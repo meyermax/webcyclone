@@ -1,0 +1,22 @@
+{
+  // The types of the API in the editor, without npm: `webcyclone.d.ts` next to this file declares the module
+  // `webcyclone:plugin`. The options say what the engine runs (QuickJS: ES2024 and parts of later years) and how
+  // the host reads TypeScript: imports as it resolves them, only syntax that can be erased (docs/decisions/0072).
+  "compilerOptions": {
+    "target": "es2024",
+    "lib": ["es2025", "esnext.disposable", "esnext.array", "esnext.error", "esnext.collection"],
+    "types": [],
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "forceConsistentCasingInFileNames": true
+  },
+  // Not `frozen/`: the snapshot of a frozen plugin is a copy of these files.
+  "include": ["webcyclone.d.ts", "src/**/*.ts"]
+}

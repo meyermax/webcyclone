@@ -1,0 +1,76 @@
+# Example 2 of the plugins of WebCyclone: a tool window with a list (PL-6, PL-9, PL-10). The TODO and FIXME marks of
+# the files of the project; the list follows the documents and the files of the project, Enter on a row opens the
+# file at the mark, the button of the window looks at the project again, the status bar counts the marks and Search
+# Everywhere finds them.
+#
+# The window, its button, the item of the status bar and its first text are known before a line of the code runs
+# (PL-3). The plugin wakes when the window is shown, a document opens or a search asks for symbols.
+id = "acme.todo"
+name-key = "name"
+version = "1.0.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+# What the plugin may do beyond its own contributions (PL-14); a person allows it before the plugin loads (PL-15).
+[permissions]
+# It reads the files of the project to find the marks, and changes none.
+files = { read = ["project"] }
+
+[[command]]
+id = "acme.todo.toggle"
+title-key = "commands.toggle"
+
+[[command]]
+id = "acme.todo.refresh"
+title-key = "commands.refresh"
+
+# Run by the plugin itself, from an event: a command with a required parameter is not in Find Action.
+[[command]]
+id = "acme.todo.look-again"
+title-key = "commands.look-again"
+parameters = [{ name = "paths", kind = "texts", required = true }]
+
+[[tool-window]]
+id = "acme.todo.list"
+title-key = "windows.list"
+location = "bottom"
+icon = { action = "find" }
+toggle-command = "acme.todo.toggle"
+content = "list"
+open-at-start = false
+actions = [{ command = "acme.todo.refresh", icon = { action = "refresh" } }]
+
+[[status-item]]
+id = "acme.todo.count"
+side = "right"
+order = 55
+# Shown until the plugin says otherwise, before it is woken too: data, no code runs for it. A click wakes it.
+initial = { text = { key = "status.idle" }, level = "normal", command = "acme.todo.toggle" }
+
+# Every language: an edit changes the list at once, before it is saved.
+[[document-listener]]
+languages = []
+
+[[project-listener]]
+file-changes = true
+
+[[search-source]]
+id = "acme.todo.marks"
+kind = "symbols"
+
+[[notification]]
+id = "acme.todo.unreadable"
+severity = "warning"
+text-key = "notifications.unreadable"
+
+[[notification]]
+id = "acme.todo.partial"
+severity = "information"
+text-key = "notifications.partial"
+
+[[setting]]
+key = "acme.todo.words"
+kind = "texts"
+default = ["TODO", "FIXME"]
+description-key = "settings.words"
