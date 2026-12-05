@@ -81,8 +81,9 @@ impl Drafts {
         }
     }
 
-    /// Whether the converter is in memory now: for the tests.
-    pub(crate) fn is_ready(&self) -> bool {
+    /// Whether the converter was asked for and is not let go: it is made or being made (the report of the startup,
+    /// docs/decisions/0083; review B, finding 4).
+    pub(crate) fn is_started(&self) -> bool {
         matches!(*lock(&self.slot), Slot::Ready { .. } | Slot::Starting(_))
     }
 
@@ -181,6 +182,7 @@ fn let_go_when_idle(slot: &Mutex<Slot>, idle: Duration) {
 }
 
 impl Drafts {
+
 
     /// The draft of the plugin in `folder` from `main`; `None` when its files are the ones of `unchanged`, a
     /// fingerprint of a draft before. Reads the disk and converts on threads of their own (AR-4). Every problem

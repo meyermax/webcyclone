@@ -96,6 +96,7 @@ impl Runtime {
         &self.settings
     }
 
+    /// Whether the engine was asked for: it is made or being made (the report of the startup, docs/decisions/0083).
     pub(crate) fn is_started(&self) -> bool {
         self.started.load(Ordering::SeqCst)
     }

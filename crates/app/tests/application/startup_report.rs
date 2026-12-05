@@ -50,6 +50,7 @@ impl Report {
             Milestone::Content(_) => CONTENT,
             Milestone::Failed(_) => FAILED,
             Milestone::Hidden => HIDDEN,
+            Milestone::Wasm(part) => part,
         });
         names.collect()
     }
@@ -450,6 +451,7 @@ fn qa1_a_milestone_is_one_line_of_words() {
             "startup failed project /a b\\nc: it is gone",
         ),
         (Milestone::Hidden, "startup hidden"),
+        (Milestone::Wasm("engine"), "startup wasm engine"),
     ] {
         assert_eq!(milestone.to_string(), line);
     }

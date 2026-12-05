@@ -7,8 +7,11 @@ use std::{fs, io::Write as _, path::Path};
 
 use crate::{
     conditions::Conditions,
-    measurement::{Numbers, STAGE_3_TYPING, Searching, Stage3, TYPING, Typing},
+    measurement::{
+        Numbers, STAGE_3_TYPING, STAGE_4_TYPING, Searching, Stage3, Stage4, TYPING, Typing,
+    },
     numbers::{Percentiles, Summary},
+    plugins,
 };
 
 /// The trend of a repository.
@@ -107,6 +110,45 @@ const STAGE_3_COLUMNS: [&str; 9] = [
     "with the log and a terminal: without graphics max",
 ];
 
+/// Stage 4 (docs/decisions/0083), before the columns of the memory with small plugins woken.
+const STAGE_4_COLUMNS: [&str; 23] = [
+    "examples of plugins: startup, ms",
+    "examples of plugins: startup min",
+    "examples of plugins: startup max",
+    "examples of plugins: memory, MiB",
+    "examples of plugins: memory min",
+    "examples of plugins: memory max",
+    "examples of plugins: without graphics, MiB",
+    "examples of plugins: without graphics min",
+    "examples of plugins: without graphics max",
+    "examples of plugins: WASM made",
+    "first activation, compiled again: ms",
+    "first activation, compiled again: min",
+    "first activation, compiled again: max",
+    "first activation, from the cache: ms",
+    "first activation, from the cache: min",
+    "first activation, from the cache: max",
+    "activation, the engine made: p50, ms",
+    "activation, the engine made: p95",
+    "activation, the engine made: p99",
+    "activation, the engine made: max",
+    "reload of a draft: p50, ms",
+    "reload of a draft: p95",
+    "reload of a draft: max",
+];
+
+/// Of each count of woken plugins, none first, after [`STAGE_4_COLUMNS`].
+const WOKEN_COLUMNS: [&str; 2] = ["memory, MiB", "without graphics, MiB"];
+
+/// After the memory with small plugins woken: what one adds.
+const PER_PLUGIN_COLUMN: &str = "a woken plugin: without graphics, MiB";
+
+/// At the end, after the groups of [`TYPING_COLUMNS`] of [`STAGE_4_TYPING`].
+const LOOPING_COLUMNS: [&str; 2] = [
+    "the plugin that loops: calls",
+    "the plugin that loops: stopped by its limit",
+];
+
 /// The fields of the tool of step 12 of stage 2.
 const STAGE_2_FIELDS: usize = FIRST_COLUMNS.len()
     + OPEN_COLUMNS.len()
@@ -114,15 +156,33 @@ const STAGE_2_FIELDS: usize = FIRST_COLUMNS.len()
     + 3 * SERVER_TYPING_COLUMNS.len()
     + DECISION_2_COLUMNS.len();
 
+/// The fields of the tool of step 11 of stage 3.
+const STAGE_3_FIELDS: usize =
+    STAGE_2_FIELDS + STAGE_3_TYPING.len() * TYPING_COLUMNS.len() + STAGE_3_COLUMNS.len();
+
 /// How many fields the rows of each tool so far have: stage 1, step 5 of stage 2 (with three scenarios of
-/// typing), step 12 of stage 2, step 11 of stage 3 (all the columns). A row of another length is not of this
-/// trend.
-pub const GENERATIONS: [usize; 4] = [
+/// typing), step 12 of stage 2, step 11 of stage 3, step 13 of stage 4 (all the columns). A row of another length
+/// is not of this trend.
+pub const GENERATIONS: [usize; 5] = [
     FIRST_COLUMNS.len(),
     FIRST_COLUMNS.len() + OPEN_COLUMNS.len() + 3 * TYPING_COLUMNS.len(),
     STAGE_2_FIELDS,
-    STAGE_2_FIELDS + STAGE_3_TYPING.len() * TYPING_COLUMNS.len() + STAGE_3_COLUMNS.len(),
+    STAGE_3_FIELDS,
+    STAGE_3_FIELDS
+        + STAGE_4_COLUMNS.len()
+        + (1 + plugins::WOKEN.len()) * WOKEN_COLUMNS.len()
+        + 1
+        + STAGE_4_TYPING.len() * TYPING_COLUMNS.len()
+        + LOOPING_COLUMNS.len(),
 ];
+
+/// The rows written before stage 4 brought wasmtime into the binary are shorter than this.
+const STAGE_4_FIELDS: usize = GENERATIONS[4];
+
+/// The counts of woken plugins of the columns: none, then [`plugins::WOKEN`].
+fn woken_counts() -> impl Iterator<Item = usize> {
+    [0].into_iter().chain(plugins::WOKEN)
+}
 
 fn columns() -> Vec<String> {
     let first = FIRST_COLUMNS.iter().chain(&OPEN_COLUMNS);
@@ -142,12 +202,28 @@ fn columns() -> Vec<String> {
         columns.map(|column| format!("typing {}: {column}", scenario.name))
     });
     let stage_3 = STAGE_3_COLUMNS.iter().map(|column| (*column).to_owned());
+    let stage_4 = STAGE_4_COLUMNS.iter().map(|column| (*column).to_owned());
+    let woken = woken_counts().flat_map(|count| {
+        let columns = WOKEN_COLUMNS.iter();
+        let small = plugins::SMALL;
+        columns.map(move |column| format!("{small} small plugins, {count} woken: {column}"))
+    });
+    let stage_4_typing = STAGE_4_TYPING.iter().flat_map(|scenario| {
+        let columns = TYPING_COLUMNS.iter();
+        columns.map(|column| format!("typing {}: {column}", scenario.name))
+    });
+    let looping = LOOPING_COLUMNS.iter().map(|column| (*column).to_owned());
     first
         .chain(typing)
         .chain(server)
         .chain(decision_2)
         .chain(stage_3_typing)
         .chain(stage_3)
+        .chain(stage_4)
+        .chain(woken)
+        .chain([PER_PLUGIN_COLUMN.to_owned()])
+        .chain(stage_4_typing)
+        .chain(looping)
         .collect()
 }
 
@@ -259,7 +335,138 @@ fn fields(conditions: &Conditions, numbers: &Numbers) -> Vec<String> {
     for summary_of in [startup, memory, without_graphics] {
         fields.extend(summary(summary_of));
     }
+    fields.extend(stage_4_fields(&numbers.stage_4));
     fields
+}
+
+/// The fields of stage 4, in the order of its columns.
+fn stage_4_fields(stage_4: &Stage4) -> Vec<String> {
+    let number = |number: f64| format!("{number:.1}");
+    let summary = |Summary { median, min, max }: &Summary| [*median, *min, *max].map(number);
+    let Stage4 {
+        typing,
+        startup,
+        memory,
+        without_graphics,
+        wasm,
+        first_activation_without_cache,
+        first_activation,
+        activation,
+        reload,
+        woken,
+        looping_calls,
+        looping_stopped,
+    } = stage_4;
+    let mut fields = Vec::new();
+    for summary_of in [startup, memory, without_graphics] {
+        fields.extend(summary(summary_of));
+    }
+    fields.push(if wasm.is_empty() {
+        "nothing".to_owned()
+    } else {
+        wasm.join(" ")
+    });
+    fields.extend(summary(first_activation_without_cache));
+    fields.extend(summary(first_activation));
+    let Percentiles { p50, p95, p99, max } = activation;
+    fields.extend([p50, p95, p99, max].map(|time| format!("{time:.2}")));
+    fields.extend([reload.p50, reload.p95, reload.max].map(number));
+    for count in woken_counts() {
+        let of = woken.iter().find(|woken| woken.count == count);
+        let medians = of.map(|woken| [woken.memory.median, woken.without_graphics.median]);
+        fields.extend(medians.map_or_else(
+            || [String::new(), String::new()],
+            |medians| medians.map(number),
+        ));
+    }
+    fields.push(
+        stage_4
+            .per_plugin()
+            .map_or_else(String::new, |each| format!("{each:.2}")),
+    );
+    for Typing { latency, shown, .. } in typing {
+        let times = [latency.p50, latency.p95, latency.p99, latency.max];
+        fields.extend(times.map(|time| format!("{time:.2}")));
+        fields.extend([shown.p50, shown.p99].map(number));
+    }
+    fields.extend([looping_calls, looping_stopped].map(ToString::to_string));
+    fields
+}
+
+/// The last row before stage 4 brought wasmtime into the binary, of the same machine and power: what the numbers
+/// without plugins of a run are compared with (docs/decisions/0083).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Before {
+    pub date: String,
+    pub commit: String,
+    /// Medians: milliseconds, then MiB.
+    pub startup: f64,
+    pub memory: f64,
+    pub without_graphics: f64,
+    pub peak: f64,
+}
+
+/// `None` when the file has no such row.
+pub fn before_stage_4(file: &Path, conditions: &Conditions) -> Result<Option<Before>, String> {
+    let text = fs::read_to_string(file)
+        .map_err(|error| format!("cannot read {}: {error}", file.display()))?;
+    let rows = text
+        .lines()
+        .skip(1)
+        .map(|row| row.split('\t').collect::<Vec<_>>());
+    let before = rows.filter(|fields| fields.len() < STAGE_4_FIELDS);
+    let same = before.filter(|fields| {
+        fields.get(2) == Some(&conditions.machine.as_str())
+            && fields.get(4) == Some(&conditions.power.as_str())
+    });
+    let Some(row) = same.last() else {
+        return Ok(None);
+    };
+    let at = |index: usize| {
+        let field = row.get(index).copied().unwrap_or_default();
+        field.parse::<f64>().map_err(|_| {
+            format!(
+                "the row of {} has `{field}` in the column {}",
+                row[0],
+                index + 1
+            )
+        })
+    };
+    Ok(Some(Before {
+        date: row[0].to_owned(),
+        commit: row[1].to_owned(),
+        startup: at(9)?,
+        memory: at(13)?,
+        without_graphics: at(16)?,
+        peak: at(19)?,
+    }))
+}
+
+impl Before {
+    /// For a person: the numbers of stage 1, without plugins, against this row.
+    pub fn compare(&self, numbers: &Numbers) -> String {
+        let mut text = format!(
+            "without third-party plugins against the last row before stage 4 ({}, {}), medians:\n",
+            self.date, self.commit
+        );
+        for (what, before, now, unit) in [
+            ("startup", self.startup, numbers.startup.median, "ms"),
+            ("memory", self.memory, numbers.memory.median, "MiB"),
+            (
+                "without graphics",
+                self.without_graphics,
+                numbers.without_graphics.median,
+                "MiB",
+            ),
+            ("peak", self.peak, numbers.peak.median, "MiB"),
+        ] {
+            let more = now - before;
+            text.push_str(&format!(
+                "  {what:<17} {before:7.1} -> {now:7.1} {unit} ({more:+.1})\n"
+            ));
+        }
+        text
+    }
 }
 
 /// What a run found, for a person.
@@ -353,8 +560,17 @@ mod tests {
             drawn: percentiles(0.),
             with_list: scenario.with_server.then_some(700),
             server_work: scenario.with_server.then_some(12.34),
+            plugins: Vec::new(),
         });
         typing.collect()
+    }
+
+    fn woken(count: usize, memory: f64, without_graphics: f64) -> crate::Woken {
+        crate::Woken {
+            count,
+            memory: summary(memory),
+            without_graphics: summary(without_graphics),
+        }
     }
 
     fn conditions() -> Conditions {
@@ -404,6 +620,25 @@ mod tests {
                 memory: summary(250.),
                 without_graphics: summary(70.),
             },
+            stage_4: Stage4 {
+                typing: typing_of(STAGE_4_TYPING.into_iter().zip([1.5, 1.25, 3.]).collect()),
+                startup: summary(330.),
+                memory: summary(260.),
+                without_graphics: summary(80.),
+                wasm: vec!["engine".into(), "converter".into()],
+                first_activation_without_cache: summary(250.),
+                first_activation: summary(12.),
+                activation: percentiles(3.),
+                reload: percentiles(70.),
+                woken: vec![
+                    woken(0, 100., 40.),
+                    woken(1, 101., 40.5),
+                    woken(10, 105., 45.),
+                    woken(50, 125., 65.),
+                ],
+                looping_calls: 120,
+                looping_stopped: 117,
+            },
         }
     }
 
@@ -427,14 +662,22 @@ mod tests {
                        5.00\t6.00\t7.00\t8.00\t10.0\t12.0\t\
                        6.00\t7.00\t8.00\t9.00\t12.0\t14.0\t\
                        7.00\t8.00\t9.00\t10.00\t14.0\t16.0\t\
-                       350.0\t349.0\t351.0\t250.0\t249.0\t251.0\t70.0\t69.0\t71.0\n";
+                       350.0\t349.0\t351.0\t250.0\t249.0\t251.0\t70.0\t69.0\t71.0\t\
+                       330.0\t329.0\t331.0\t260.0\t259.0\t261.0\t80.0\t79.0\t81.0\tengine converter\t\
+                       250.0\t249.0\t251.0\t12.0\t11.0\t13.0\t\
+                       3.00\t4.00\t5.00\t6.00\t70.0\t71.0\t73.0\t\
+                       100.0\t40.0\t101.0\t40.5\t105.0\t45.0\t125.0\t65.0\t0.50\t\
+                       1.50\t2.50\t3.50\t4.50\t3.0\t5.0\t\
+                       1.25\t2.25\t3.25\t4.25\t2.5\t4.5\t\
+                       3.00\t4.00\t5.00\t6.00\t6.0\t8.0\t\
+                       120\t117\n";
 
     #[test]
     fn qa1_every_run_adds_a_row_and_keeps_the_rows_before() {
         let directory = tempfile::tempdir().unwrap();
         let file = directory.path().join("trend.tsv");
-        // The rows of stage 1, of step 5 and of stage 2 are shorter and stay as they are.
-        let older = GENERATIONS[..3]
+        // The rows of stage 1, of step 5, of stage 2 and of stage 3 are shorter and stay as they are.
+        let older = GENERATIONS[..4]
             .iter()
             .map(|fields| vec!["1"; *fields].join("\t") + "\n");
         let header = columns().join("\t") + "\n" + &older.collect::<String>();
@@ -498,6 +741,12 @@ mod tests {
         assert_eq!(columns[21], "peak max");
         assert_eq!(columns[45], "typing 100k lines: to the screen p99");
         assert_eq!(columns[46], "typing empty file with the server: p50, ms");
+        assert_eq!(
+            columns[124],
+            "with the log and a terminal: without graphics max"
+        );
+        assert_eq!(columns[125], "examples of plugins: startup, ms");
+        assert_eq!(GENERATIONS[3], 125);
         let names: std::collections::BTreeSet<&String> = columns.iter().collect();
         assert_eq!(names.len(), columns.len(), "every name once");
     }
@@ -512,8 +761,9 @@ mod tests {
     fn qa1_a_person_reads_every_number_with_its_name() {
         let text = describe(&conditions(), &numbers());
         assert_eq!(text.lines().count(), columns().len());
-        // The longest name: one of stage 3.
-        let longest = "typing 5k lines in a repository of 50k commits: to the screen p50";
+        // The longest name: one of stage 4.
+        let longest =
+            "typing 10k lines of a language of a plugin with a grammar: to the screen p50";
         let width = longest.len() + 2;
         let line = |name: &str, value: &str| format!("{name:<width$}{value}\n");
         for line in [
@@ -528,8 +778,92 @@ mod tests {
             line("typing 5k lines with cat in the terminal: p99", "9.00"),
             line("repository of 50k commits: startup, ms", "350.0"),
             line("with the log and a terminal: memory max", "251.0"),
+            line("examples of plugins: WASM made", "engine converter"),
+            line("first activation, from the cache: ms", "12.0"),
+            line("activation, the engine made: max", "6.00"),
+            line("reload of a draft: max", "73.0"),
+            line("50 small plugins, 0 woken: without graphics, MiB", "40.0"),
+            line("50 small plugins, 50 woken: memory, MiB", "125.0"),
+            line("a woken plugin: without graphics, MiB", "0.50"),
+            line(
+                "typing 5k lines with a plugin that loops at each edit: p99",
+                "3.50",
+            ),
+            line(
+                "typing 10k lines of a language of a plugin with a grammar: max",
+                "6.00",
+            ),
+            line("the plugin that loops: stopped by its limit", "117"),
         ] {
             assert!(text.contains(&line), "{text}");
         }
+    }
+
+    /// Stage 4 brought wasmtime into the binary (docs/decisions/0083): the numbers without plugins are compared with
+    /// the last row written before it on the same machine with the same power.
+    #[test]
+    fn qa1_the_numbers_without_plugins_are_compared_with_the_last_row_before_stage_4() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("trend.tsv");
+        let row = |fields: usize, machine: &str, power: &str, startup: &str| {
+            let mut row = vec!["1"; fields];
+            row[0] = "2026-11-26";
+            row[1] = "abc";
+            row[2] = machine;
+            row[4] = power;
+            row[9] = startup;
+            row[13] = "99.0";
+            row[16] = "31.5";
+            row[19] = "205.5";
+            row.join("\t") + "\n"
+        };
+        let (machine, power) = ("Mac16,8, Apple M4 Pro", "AC Power, high power mode");
+        let text = columns().join("\t")
+            + "\n"
+            + &row(GENERATIONS[0], machine, power, "300")
+            + &row(GENERATIONS[2], machine, power, "257.4")
+            + &row(GENERATIONS[2], "another", power, "1")
+            + &row(
+                GENERATIONS[3],
+                machine,
+                "Battery Power, high power mode",
+                "2",
+            )
+            + &row(GENERATIONS[4], machine, power, "3");
+        fs::write(&file, text).unwrap();
+        let before = before_stage_4(&file, &conditions()).unwrap().unwrap();
+        assert_eq!(
+            before,
+            Before {
+                date: "2026-11-26".into(),
+                commit: "abc".into(),
+                startup: 257.4,
+                memory: 99.,
+                without_graphics: 31.5,
+                peak: 205.5,
+            }
+        );
+        let text = before.compare(&numbers());
+        assert!(text.contains("(2026-11-26, abc)"), "{text}");
+        assert!(
+            text.contains("  startup             257.4 ->   270.0 ms (+12.6)\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("  without graphics     31.5 ->    30.0 MiB (-1.5)\n"),
+            "{text}"
+        );
+        let other = Conditions {
+            machine: "a machine nobody has".into(),
+            ..conditions()
+        };
+        assert_eq!(before_stage_4(&file, &other), Ok(None));
+        fs::write(
+            &file,
+            columns().join("\t") + "\n" + &row(GENERATIONS[1], machine, power, "x"),
+        )
+        .unwrap();
+        let error = before_stage_4(&file, &conditions()).unwrap_err();
+        assert!(error.contains("has `x` in the column 10"), "{error}");
     }
 }

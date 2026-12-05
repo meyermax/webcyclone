@@ -1,16 +1,19 @@
 //! The launches of one run: the numbers of stage 1 (`docs/decisions/0014`), of the editor
-//! (`docs/decisions/0023`) and of decision 2 of the plan of stage 2 (`docs/decisions/0034`). Each kind of
+//! (`docs/decisions/0023`), of decision 2 of the plan of stage 2 (`docs/decisions/0034`), of stage 3
+//! (`docs/decisions/0061`) and of the third-party plugins of stage 4 (`docs/decisions/0083`). Each kind of
 //! number is a method of [`Launcher`]; [`measure`] takes them all in the order of the trend.
 
 use std::{fmt::Write as _, thread, time::Duration};
 
 use crate::{
     application::{
-        Application, Keystroke, Measured, OUT_OF_FOCUS, OUT_OF_SIGHT, Outcome, Running, Shown,
+        Application, Keystroke, Measured, OUT_OF_FOCUS, OUT_OF_SIGHT, Outcome, PluginCost, Running,
+        Shown,
     },
     large_project::{FILES, QUERIES},
     memory::Memory,
     numbers::{Percentiles, Summary},
+    plugins,
     reference::{self, FILE_OF_5K_LINES},
     source::{self, SourceFile},
 };
@@ -38,6 +41,11 @@ pub enum Around {
     Yes,
     /// `cat` of [`STREAM_FILE`] again and again, the same way.
     Cat,
+    /// The plugin of the tests that loops for ever at each change of a document is registered; the edits wake it,
+    /// and its limit stops each of its calls (stage 4, docs/decisions/0083).
+    LoopingPlugin,
+    /// The file is of the language of a plugin whose grammar colours it from WASM; the plugin is registered first.
+    GrammarPlugin,
 }
 
 /// The file of `Around::Cat`, relative to the project: beside it, not one of its files.
@@ -63,6 +71,29 @@ pub const STAGE_3_TYPING: [TypingScenario; 3] = [
         file: source::MEDIUM,
         with_server: false,
         around: Around::Cat,
+    },
+];
+
+/// The scenarios of stage 4 (docs/decisions/0083): typing while a plugin loops at each edit and, next to it, the same
+/// without it; typing in a file of a language of a plugin with a grammar. Columns of their own at the end of the trend.
+pub const STAGE_4_TYPING: [TypingScenario; 3] = [
+    TypingScenario {
+        name: "5k lines with a plugin that loops at each edit",
+        file: source::MEDIUM,
+        with_server: false,
+        around: Around::LoopingPlugin,
+    },
+    TypingScenario {
+        name: "5k lines next to it, without the plugin",
+        file: source::MEDIUM,
+        with_server: false,
+        around: Around::Nothing,
+    },
+    TypingScenario {
+        name: "10k lines of a language of a plugin with a grammar",
+        file: source::LINES,
+        with_server: false,
+        around: Around::GrammarPlugin,
     },
 ];
 
@@ -118,6 +149,7 @@ impl TypingScenario {
             Around::Repository => format!("git:{typing}"),
             Around::Yes => format!("stream:yes:{typing}"),
             Around::Cat => format!("stream:cat:{STREAM_FILE}:{typing}"),
+            Around::LoopingPlugin | Around::GrammarPlugin => plugins::registered(1, &typing),
         }
     }
 }
@@ -153,6 +185,10 @@ pub struct Method {
     pub search_launches: usize,
     /// Of the large project: all of them, or the first ones for a quick run.
     pub large_project_files: usize,
+    /// Launches for the first activation of a plugin after the start, with the compiled engine and without it.
+    pub activations: usize,
+    /// Edits of the source of a draft in the launch that reloads it.
+    pub edits: usize,
 }
 
 const ALL_QUERIES: [&str; 3] = [QUERIES[0].0, QUERIES[1].0, QUERIES[2].0];
@@ -176,10 +212,15 @@ impl Method {
         queries: &ALL_QUERIES,
         search_launches: 2,
         large_project_files: FILES,
+        activations: 5,
+        edits: 20,
     };
 
     /// Four times as long as the pause before a keystroke is.
     const LONG_KEYSTROKE: Duration = Duration::from_millis(200);
+
+    /// The pause before an edit of a draft and a second more for its new version.
+    const LONG_EDIT: Duration = Duration::from_millis(1200);
 
     /// A short run that checks that the measurement works. The first files of the large project have the
     /// file of its first query in the first package.
@@ -192,6 +233,8 @@ impl Method {
         queries: &[QUERIES[0].0],
         search_launches: 1,
         large_project_files: 5_000,
+        activations: 1,
+        edits: 3,
         ..Self::TREND
     };
 }
@@ -214,6 +257,17 @@ pub struct Places<'a> {
     pub repository: Application<'a>,
     /// The project of stage 1, trusted: a program of the terminal runs there.
     pub trusted: Application<'a>,
+    /// The project of stage 1 with the three examples of the SDK in the folder of plugins, what they ask for granted
+    /// (stage 4, docs/decisions/0083).
+    pub examples: Application<'a>,
+    /// The same, the engine and the converter compiled again in each launch.
+    pub examples_without_cache: Application<'a>,
+    /// The project of stage 1 with [`plugins::SMALL`] small plugins.
+    pub small_plugins: Application<'a>,
+    /// The project of stage 1 with the plugin that loops at each edit.
+    pub looping_plugin: Application<'a>,
+    /// The project of [`source::LINES`] with the plugin of its language.
+    pub grammar_plugin: Application<'a>,
 }
 
 /// The file of the repository that changes on the disk while the keys are typed: the status is read again.
@@ -255,6 +309,91 @@ pub struct Numbers {
     pub server_answer: Summary,
     pub search: Searching,
     pub stage_3: Stage3,
+    pub stage_4: Stage4,
+}
+
+/// The numbers of stage 4 (docs/decisions/0083): with third-party plugins.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stage4 {
+    /// In the order of [`STAGE_4_TYPING`].
+    pub typing: Vec<Typing>,
+    /// Milliseconds to the frame with the project of stage 1, the three examples of the SDK in the folder of
+    /// plugins; none of their code runs before something needs it (PL-3).
+    pub startup: Summary,
+    /// MiB with them.
+    pub memory: Summary,
+    pub without_graphics: Summary,
+    /// What the application made of WASM in those launches, as it said: `engine`, `converter`.
+    pub wasm: Vec<String>,
+    /// Milliseconds from the command of Say Hello at the frame with the project to the end of its call: the engine
+    /// and the converter compiled again, then from the cache of wasmtime.
+    pub first_activation_without_cache: Summary,
+    pub first_activation: Summary,
+    /// Milliseconds of the activation of a small plugin once the engine is made: every one after the first of the
+    /// launches that wake 10 and 50 of them.
+    pub activation: Percentiles,
+    /// Milliseconds from the write of the source of a draft to its new behaviour.
+    pub reload: Percentiles,
+    /// The memory with [`plugins::SMALL`] small plugins, none woken first, then [`plugins::WOKEN`] of them.
+    pub woken: Vec<Woken>,
+    /// The calls of the plugin that loops while the keys were typed, and how many of them its limit stopped.
+    pub looping_calls: u64,
+    pub looping_stopped: u64,
+}
+
+/// MiB of the application with small plugins, so many of them woken.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Woken {
+    pub count: usize,
+    pub memory: Summary,
+    pub without_graphics: Summary,
+}
+
+impl Stage4 {
+    /// MiB without graphics that a woken plugin adds: the most woken against none.
+    pub fn per_plugin(&self) -> Option<f64> {
+        let (none, most) = (self.woken.first()?, self.woken.last()?);
+        let more = most.without_graphics.median - none.without_graphics.median;
+        #[expect(clippy::cast_precision_loss, reason = "a few plugins")]
+        let count = (most.count - none.count) as f64;
+        (count > 0.).then(|| more / count)
+    }
+
+    /// For a person: what the plugins cost.
+    pub fn describe(&self) -> String {
+        let mut text = String::from("third-party plugins (stage 4):\n");
+        let _ = writeln!(
+            text,
+            "  the examples in the folder of plugins made of WASM: {}",
+            if self.wasm.is_empty() {
+                "nothing".to_owned()
+            } else {
+                self.wasm.join(", ")
+            }
+        );
+        let Some(none) = self.woken.first() else {
+            return text;
+        };
+        for woken in &self.woken[1..] {
+            let more = woken.memory.median - none.memory.median;
+            let without = woken.without_graphics.median - none.without_graphics.median;
+            let _ = writeln!(
+                text,
+                "  {} woken of {}: {more:+.1} MiB, without graphics {without:+.1} MiB",
+                woken.count,
+                plugins::SMALL
+            );
+        }
+        if let Some(each) = self.per_plugin() {
+            let _ = writeln!(text, "  a woken plugin: {each:.2} MiB without graphics");
+        }
+        let _ = writeln!(
+            text,
+            "  the plugin that loops: {} calls while the keys were typed, {} stopped by its limit",
+            self.looping_calls, self.looping_stopped
+        );
+        text
+    }
 }
 
 /// The numbers of stage 3 (docs/decisions/0061): with the plugins of git and of the terminal at work.
@@ -285,6 +424,8 @@ pub struct Typing {
     pub with_list: Option<usize>,
     /// With the server: seconds of the processor it took while the keys were typed.
     pub server_work: Option<f64>,
+    /// What each third-party plugin cost while the keys were typed.
+    pub plugins: Vec<PluginCost>,
 }
 
 impl Typing {
@@ -302,6 +443,7 @@ impl Typing {
             drawn: of(|keystroke| keystroke.drawn)?,
             with_list: measured.with_list,
             server_work: measured.server_work.map(|work| work.as_secs_f64()),
+            plugins: measured.plugins.clone(),
         })
     }
 
@@ -360,6 +502,8 @@ pub struct Memories {
     pub server: Option<Summary>,
     /// Milliseconds to its first answer, when it runs.
     pub server_answer: Option<Summary>,
+    /// Milliseconds of the activations of third-party plugins that the scenario woke, those of each launch.
+    pub activations: Vec<Vec<f64>>,
 }
 
 /// Milliseconds.
@@ -439,6 +583,7 @@ pub fn measure(
     let open = format!("terminal:git:open:{}", source::MEDIUM.path);
     let what = " with the log of the repository and a terminal";
     let with_stage_3 = launcher.memory(&places.repository, Some(&open), what)?;
+    let stage_4 = stage_4(&mut launcher, places, before)?;
 
     let no_server = || "the language server was not measured".to_owned();
     Ok(Numbers {
@@ -467,6 +612,102 @@ pub fn measure(
             memory: with_stage_3.total,
             without_graphics: with_stage_3.without_graphics,
         },
+        stage_4,
+    })
+}
+
+/// The numbers of the third-party plugins (docs/decisions/0083), after all the others.
+fn stage_4(
+    launcher: &mut Launcher,
+    places: &Places,
+    before: &mut dyn FnMut(&str),
+) -> Result<Stage4, String> {
+    // First the activations: each one waits for the engine and the converter, so the last one leaves them compiled in
+    // the cache of the directory, and the startup and the memory are the ones of a user whose cache is there. A launch
+    // that compiled them keeps tens of MiB more (docs/plans/stage-4/report-step-13.md).
+    before("the first activation, the engine compiled again");
+    let what = ", the engine and the converter compiled again";
+    let first_activation_without_cache =
+        launcher.activation(&places.examples_without_cache, what)?;
+    before("the first activation");
+    let first_activation = launcher.activation(&places.examples, ", from the cache")?;
+    let with_examples = " with the three examples in the folder of plugins";
+    before("the startup with the examples of plugins");
+    launcher.wasm.clear();
+    let startup = launcher.startup(&places.examples, with_examples)?;
+    before("the memory with the examples of plugins");
+    let memory = launcher.memory(&places.examples, None, with_examples)?;
+    let wasm = std::mem::take(&mut launcher.wasm);
+
+    // The same for the small plugins: the launch of the reload is the first one with them.
+    before("the reload of a draft");
+    let reload = launcher.reload(&places.small_plugins)?;
+    let mut woken = Vec::new();
+    let mut activations = Vec::new();
+    for count in [0].into_iter().chain(plugins::WOKEN) {
+        before(&format!("the memory with {count} plugins woken"));
+        let scenario =
+            (count > 0).then(|| plugins::registered(plugins::SMALL, &plugins::wake(count)));
+        let what = format!(
+            " with {} small plugins, {count} of them woken",
+            plugins::SMALL
+        );
+        let memories = launcher.memory(&places.small_plugins, scenario.as_deref(), &what)?;
+        if memories
+            .activations
+            .iter()
+            .any(|launch| launch.len() != count)
+        {
+            return Err(format!("the application did not wake {count} plugins"));
+        }
+        // The first one of a launch may wait for the engine.
+        let after_the_first = memories
+            .activations
+            .iter()
+            .flat_map(|launch| launch.iter().skip(1));
+        activations.extend(after_the_first);
+        woken.push(Woken {
+            count,
+            memory: memories.total,
+            without_graphics: memories.without_graphics,
+        });
+    }
+    let activation =
+        Percentiles::of(activations).ok_or("no plugin was woken once the engine was made")?;
+
+    let mut typing = Vec::new();
+    for scenario in STAGE_4_TYPING {
+        before(&format!("typing, {}", scenario.name));
+        let place = match scenario.around {
+            Around::LoopingPlugin => &places.looping_plugin,
+            Around::GrammarPlugin => &places.grammar_plugin,
+            _ => &places.fixture,
+        };
+        typing.push(launcher.typing(place, scenario)?);
+    }
+    let looping = typing[0]
+        .plugins
+        .iter()
+        .find(|cost| cost.id == plugins::LOOPING);
+    let looping = looping.ok_or("the plugin that loops was not there while the keys were typed")?;
+    if looping.errors == 0 {
+        return Err(format!(
+            "the plugin that loops was not stopped by its limit while the keys were typed: {looping:?}"
+        ));
+    }
+    Ok(Stage4 {
+        startup: startup.content,
+        memory: memory.total,
+        without_graphics: memory.without_graphics,
+        wasm,
+        first_activation_without_cache,
+        first_activation,
+        activation,
+        reload,
+        woken,
+        looping_calls: looping.calls,
+        looping_stopped: looping.errors,
+        typing,
     })
 }
 
@@ -549,6 +790,8 @@ pub struct Launcher<'a> {
     say: &'a mut dyn FnMut(&str),
     pub repeated: usize,
     pub windows: Vec<String>,
+    /// What the launches that counted made of WASM, as they said (`startup wasm …`).
+    pub wasm: Vec<String>,
 }
 
 impl<'a> Launcher<'a> {
@@ -558,6 +801,7 @@ impl<'a> Launcher<'a> {
             say,
             repeated: 0,
             windows: Vec::new(),
+            wasm: Vec::new(),
         }
     }
 
@@ -599,7 +843,8 @@ impl<'a> Launcher<'a> {
         };
         let looked = match scenario {
             None => self.run(application, launches, |running, _| {
-                Ok(memory_of(running, method, next)?.map(|looked| (looked, None)))
+                let looked = memory_of(running, method, next)?;
+                Ok(looked.map(|looked| (looked, Measured::default())))
             })?,
             Some(scenario) => {
                 let limit = self.limit_of(scenario);
@@ -613,7 +858,7 @@ impl<'a> Launcher<'a> {
                             return Ok(None);
                         };
                         let looked = memory_of(running, method, next)?;
-                        Ok(looked.map(|looked| (looked, measured.server)))
+                        Ok(looked.map(|looked| (looked, measured)))
                     },
                 )?
             }
@@ -630,15 +875,63 @@ impl<'a> Launcher<'a> {
             .collect();
         let answers: Option<Vec<f64>> = looked
             .iter()
-            .map(|(_, answer)| answer.map(millis))
+            .map(|(_, measured)| measured.server.map(millis))
             .collect();
+        let activations = looked.iter().map(|(_, measured)| {
+            let activations = measured.activations.iter();
+            activations.map(|time| millis(*time)).collect()
+        });
         Ok(Memories {
             total: of(|memory| memory.total)?,
             without_graphics: of(|memory| memory.without_graphics)?,
             peak: of(|memory| memory.peak)?,
             server: servers.map(summary).transpose()?,
             server_answer: answers.map(summary).transpose()?,
+            activations: activations.collect(),
         })
+    }
+
+    /// From the command of the first example at the frame with the project to the end of its call, in launches of
+    /// their own: the activation of the first plugin of a process, which waits for the engine and the converter
+    /// made in the background since the first frame.
+    pub fn activation(&mut self, application: &Application, what: &str) -> Result<Summary, String> {
+        let method = self.method;
+        let launches = method.activations;
+        (self.say)(&format!(
+            "{launches} launches for the first activation{what}"
+        ));
+        let wake = format!("wake:{}", plugins::FIRST_COMMAND);
+        let scenario = plugins::registered(plugins::EXAMPLES.len(), &wake);
+        let limit = self.limit_of(&scenario);
+        let measured = self.measure_itself(application, launches, &scenario, limit)?;
+        let times = measured
+            .iter()
+            .map(|measured| match measured.activations[..] {
+                [activation] => Ok(millis(activation)),
+                _ => Err("the application did not measure the activation of the plugin"),
+            });
+        summary(times.collect::<Result<_, _>>()?)
+    }
+
+    /// From each write of the version of the first small plugin to the first call of its command that shows it.
+    pub fn reload(&mut self, application: &Application) -> Result<Percentiles, String> {
+        let edits = self.method.edits;
+        (self.say)(&format!("{edits} edits of the source of a draft"));
+        let reload = format!("reload:{edits}:{}", plugins::version(1));
+        let scenario = plugins::registered(plugins::SMALL, &reload);
+        let limit =
+            self.limit_of(&scenario) + Method::LONG_EDIT * u32::try_from(edits).unwrap_or(u32::MAX);
+        let measured = self.measure_itself(application, 1, &scenario, limit)?;
+        let reloads = measured.first().map(|measured| &measured.reloads);
+        let reloads = reloads.filter(|reloads| reloads.len() == edits);
+        let reloads = reloads.ok_or("the application did not measure every edit")?;
+        let reloaded = Percentiles::of(reloads.iter().map(|time| millis(*time)));
+        let reloaded = reloaded.ok_or("the application did not measure every edit")?;
+        (self.say)(&format!(
+            "  p50 {:.1} ms, p95 {:.1} ms, worst {:.1} ms",
+            reloaded.p50, reloaded.p95, reloaded.max
+        ));
+        Ok(reloaded)
     }
 
     /// From the command that opens `path` to its text and to its colours.
@@ -775,13 +1068,17 @@ impl<'a> Launcher<'a> {
                             }
                             answers.push(answer);
                             attempt = 1;
-                            self.end(running);
+                            for part in self.end(running)? {
+                                if !self.wasm.contains(&part) {
+                                    self.wasm.push(part);
+                                }
+                            }
                             continue;
                         }
                     }
                 }
             };
-            self.end(running);
+            self.end(running)?;
             let disturbed = format!("{disturbed}{}", in_front());
             if attempt == self.method.attempts {
                 return Err(format!(
@@ -796,10 +1093,14 @@ impl<'a> Launcher<'a> {
         Ok(answers)
     }
 
-    fn end(&self, running: Running) {
+    /// Ends the launch after a pause; what it made of WASM by then, which must be nothing without third-party
+    /// plugins.
+    fn end(&self, mut running: Running) -> Result<Vec<String>, String> {
         thread::sleep(self.method.pause);
+        let wasm = running.wasm();
         drop(running);
         thread::sleep(self.method.pause);
+        wasm
     }
 }
 
@@ -879,5 +1180,109 @@ mod tests {
             ]
         );
         assert!(TYPING.iter().all(|it| it.around == Around::Nothing));
+    }
+
+    /// QA-1, stage 4 (docs/decisions/0083): the plugin is registered before the file is opened; next to the typing
+    /// with the plugin that loops is the same typing without it.
+    #[test]
+    fn qa1_the_scenarios_of_stage_4_wait_for_their_plugins() {
+        let scenarios: Vec<String> = STAGE_4_TYPING.iter().map(|it| it.scenario(5)).collect();
+        assert_eq!(
+            scenarios,
+            [
+                "plugins:1:typing:5:package-00/medium.ts",
+                "typing:5:package-00/medium.ts",
+                "plugins:1:typing:5:lines.jsonl",
+            ]
+        );
+        assert_eq!(STAGE_4_TYPING[0].file, STAGE_4_TYPING[1].file);
+        assert_eq!(STAGE_4_TYPING[1].scenario(5), TYPING[1].scenario(5));
+    }
+
+    /// The memory a woken plugin adds is the one without the surfaces of the window, which the system decides.
+    #[test]
+    fn pl17_a_woken_plugin_costs_the_memory_it_adds_to_none_woken() {
+        let woken = |count, total: f64, without: f64| Woken {
+            count,
+            memory: Summary {
+                median: total,
+                min: total,
+                max: total,
+            },
+            without_graphics: Summary {
+                median: without,
+                min: without,
+                max: without,
+            },
+        };
+        let stage = |woken: Vec<Woken>| Stage4 {
+            typing: Vec::new(),
+            startup: Summary {
+                median: 1.,
+                min: 1.,
+                max: 1.,
+            },
+            memory: Summary {
+                median: 1.,
+                min: 1.,
+                max: 1.,
+            },
+            without_graphics: Summary {
+                median: 1.,
+                min: 1.,
+                max: 1.,
+            },
+            wasm: vec!["engine".into(), "converter".into()],
+            first_activation_without_cache: Summary {
+                median: 1.,
+                min: 1.,
+                max: 1.,
+            },
+            first_activation: Summary {
+                median: 1.,
+                min: 1.,
+                max: 1.,
+            },
+            activation: Percentiles {
+                p50: 1.,
+                p95: 1.,
+                p99: 1.,
+                max: 1.,
+            },
+            reload: Percentiles {
+                p50: 1.,
+                p95: 1.,
+                p99: 1.,
+                max: 1.,
+            },
+            woken,
+            looping_calls: 10,
+            looping_stopped: 9,
+        };
+        let stage_4 = stage(vec![
+            woken(0, 120., 40.),
+            woken(1, 140., 40.5),
+            woken(50, 100., 65.),
+        ]);
+        assert_eq!(stage_4.per_plugin(), Some(0.5));
+        let text = stage_4.describe();
+        assert!(
+            text.contains("1 woken of 50: +20.0 MiB, without graphics +0.5 MiB"),
+            "{text}"
+        );
+        assert!(
+            text.contains("50 woken of 50: -20.0 MiB, without graphics +25.0 MiB"),
+            "{text}"
+        );
+        assert!(
+            text.contains("a woken plugin: 0.50 MiB without graphics"),
+            "{text}"
+        );
+        assert!(text.contains("made of WASM: engine, converter"), "{text}");
+        assert!(
+            text.contains("10 calls while the keys were typed, 9 stopped by its limit"),
+            "{text}"
+        );
+        assert_eq!(stage(vec![woken(0, 1., 1.)]).per_plugin(), None);
     }
 }

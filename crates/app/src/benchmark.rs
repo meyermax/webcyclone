@@ -1,11 +1,13 @@
 //! What `webcyclone --benchmark` does: it types in a file of the project or opens one the way the user
-//! does and prints how long that took, also once the language server answers for the file. What the
-//! numbers mean and why: `docs/decisions/0023`, with the language server: `docs/decisions/0034`.
+//! does and prints how long that took, also once the language server answers for the file, and wakes and reloads
+//! third-party plugins. What the numbers mean and why: `docs/decisions/0023`, with the language server:
+//! `docs/decisions/0034`, with third-party plugins: `docs/decisions/0083`.
 
 use std::{
     cell::{Cell, RefCell},
     fmt,
     io::{self, Write as _},
+    path::PathBuf,
     rc::Rc,
     str::FromStr,
     sync::Arc,
@@ -16,19 +18,22 @@ use async_channel::{Receiver, Sender};
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, AsyncApp, Entity, Keystroke, Modifiers, Window,
     component::{
+        Theme,
         highlighter::read_syntax_highlighter,
         input::{EditorState, Position, RopeExt as _},
     },
 };
 use webcyclone_core::{
-    ProjectTrust, SearchResults, StatusItems,
+    ContextKeys, NotificationStore, ProjectTrust, SearchResults, StatusItems,
     api::{
-        commands::{Argument, Commands as _},
+        commands::{Argument, Command, Commands as _},
+        errors::ApiError,
         processes::ProcessCommand,
         terminals::Terminals,
     },
 };
 use webcyclone_editor::{Assist, EditorTabs, OPEN_FILE};
+use webcyclone_plugin_host::lifecycle::{PluginState, PluginStatus, ProjectPlugins};
 use webcyclone_ui::{MainWindow, commands::CommandRunner};
 
 use crate::{
@@ -63,7 +68,22 @@ pub enum Scenario {
         stream: Stream,
         inner: Box<Scenario>,
     },
+    /// `plugins:COUNT:` before another scenario: first at least COUNT third-party plugins are registered — their
+    /// contributions are known, none of their code ran (PL-3); after the scenario, what each one cost
+    /// ([`Measurement::Plugin`]). Stage 4, docs/decisions/0083.
+    WithPlugins { count: usize, inner: Box<Scenario> },
+    /// `wake:COMMAND,COMMAND…`: runs commands of third-party plugins that are not woken, one after another, each to
+    /// the end of its call: the call takes the activation of its plugin ([`Measurement::Activation`]).
+    Wake { commands: Vec<String> },
+    /// `reload:EDITS:COMMAND`: the command wakes its plugin, a draft; then [`VERSION_FILE`] of the folder of the
+    /// plugin is written EDITS times, each time with another `VERSION`, and after each write the command runs again
+    /// and again until a notification says that version ([`Measurement::Reload`]). The plugins that the benchmark
+    /// writes keep their version there and show it (`crates/app/benchmark`).
+    Reload { edits: usize, command: String },
 }
+
+/// The module of a plugin that [`Scenario::Reload`] writes: `export const VERSION = "…";`.
+pub const VERSION_FILE: &str = "src/version.ts";
 
 /// What writes into the terminal while a scenario runs.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,6 +96,33 @@ impl FromStr for Scenario {
     type Err = ();
 
     fn from_str(text: &str) -> Result<Self, ()> {
+        if let Some(rest) = text.strip_prefix("plugins:") {
+            let (count, inner) = rest.split_once(':').ok_or(())?;
+            return match count.parse() {
+                Ok(count @ 1..) => Ok(Self::WithPlugins {
+                    count,
+                    inner: Box::new(inner.parse()?),
+                }),
+                _ => Err(()),
+            };
+        }
+        if let Some(commands) = text.strip_prefix("wake:") {
+            let commands: Vec<String> = commands.split(',').map(str::to_owned).collect();
+            return match commands.iter().any(String::is_empty) {
+                true => Err(()),
+                false => Ok(Self::Wake { commands }),
+            };
+        }
+        if let Some(rest) = text.strip_prefix("reload:") {
+            let (edits, command) = rest.split_once(':').ok_or(())?;
+            return match edits.parse() {
+                Ok(edits @ 1..) if !command.is_empty() => Ok(Self::Reload {
+                    edits,
+                    command: command.to_owned(),
+                }),
+                _ => Err(()),
+            };
+        }
         if let Some(rest) = text.strip_prefix("git:") {
             return Ok(Self::WithGit(Box::new(rest.parse()?)));
         }
@@ -152,6 +199,12 @@ pub enum Measurement {
     Server(Duration),
     /// How many keystrokes had their frame with the list of completions in it.
     CompletionList(usize),
+    /// From the command of a third-party plugin that was not woken to the end of its call.
+    Activation(Duration),
+    /// From the write of the source of a draft to the first call of its command that behaves the new way.
+    Reload(Duration),
+    /// What a third-party plugin cost while the scenario ran (PL-18).
+    Plugin(PluginCost),
     /// Nothing comes after that.
     Done,
     /// The window is out of sight or not active: frames come less often or not at all. Nothing comes
@@ -159,6 +212,31 @@ pub enum Measurement {
     Disturbed,
     /// Nothing comes after that.
     Failed(String),
+}
+
+/// What a third-party plugin cost: its state at the end and the calls the core counted, with the ones that ended
+/// with an error or a timeout.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluginCost {
+    pub id: String,
+    /// `registered`, `running`, `failed` and so on: [`state_name`].
+    pub state: &'static str,
+    pub calls: u64,
+    pub errors: u64,
+}
+
+/// One word for the state of a plugin.
+pub fn state_name(state: &PluginState) -> &'static str {
+    match state {
+        PluginState::Found => "found",
+        PluginState::WaitsForPermissions => "waits-for-permissions",
+        PluginState::Registered => "registered",
+        PluginState::Running => "running",
+        PluginState::Failed(_) => "failed",
+        PluginState::SafeMode => "safe-mode",
+        PluginState::UntrustedProject => "untrusted-project",
+        PluginState::Disabled => "disabled",
+    }
 }
 
 /// Where the time of one keystroke went.
@@ -190,6 +268,15 @@ impl fmt::Display for Measurement {
             Self::Search(time) => write!(f, "benchmark search {}", time.as_micros()),
             Self::Server(time) => write!(f, "benchmark server {}", time.as_micros()),
             Self::CompletionList(keystrokes) => write!(f, "benchmark completion-list {keystrokes}"),
+            Self::Activation(time) => write!(f, "benchmark activation {}", time.as_micros()),
+            Self::Reload(time) => write!(f, "benchmark reload {}", time.as_micros()),
+            // An id of a plugin has no spaces.
+            Self::Plugin(PluginCost {
+                id,
+                state,
+                calls,
+                errors,
+            }) => write!(f, "benchmark plugin {id} {state} {calls} {errors}"),
             Self::Done => f.write_str("benchmark done"),
             Self::Disturbed => f.write_str("benchmark disturbed"),
             Self::Failed(reason) => write!(f, "benchmark failed {}", reason.escape_debug()),
@@ -226,6 +313,30 @@ const REPOSITORY_LIMIT: Duration = Duration::from_secs(30);
 /// The status item of the branch of the plugin git: the repository is read when it is there.
 const BRANCH_ITEM: &str = "git.branch";
 
+/// How long the third-party plugins may take to be registered before a scenario with `plugins:`.
+const PLUGINS_LIMIT: Duration = Duration::from_secs(30);
+
+/// How long a new version of a plugin may take to be seen after its source is written.
+const RELOAD_LIMIT: Duration = Duration::from_secs(30);
+
+/// Between two edits of the source of a plugin: more than the pause of the watcher of the folders of plugins, so
+/// each edit is a version of its own (`webcyclone_plugin_host::lifecycle::PAUSE`).
+const BETWEEN_EDITS: Duration = Duration::from_millis(200);
+
+/// The locale whose texts of notifications [`Scenario::Reload`] reads.
+const LOCALE: &str = "en";
+
+/// How the frames of the measured window come.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Frames {
+    /// The display draws them; a window out of sight or not active stops the measurement.
+    Screen,
+    /// Nobody draws them: the window of a process that does not take the focus ([`benchmark_without_focus`]). The
+    /// measurement draws each frame itself right after what it waits for and never looks whether the window is
+    /// seen.
+    OnPurpose,
+}
+
 /// Runs the scenario when the project is shown. `milestone` and `measurement` are told what
 /// `--report-startup` and what this module say.
 pub fn benchmark(
@@ -245,30 +356,32 @@ pub fn benchmark(
     };
     report_startup(app, report, cx);
     let measurement: Rc<dyn Fn(Measurement)> = Rc::new(measurement);
-    let run = Run {
-        window: app.window,
-        tabs: app.tabs.clone(),
-        runner: app.runner.clone(),
-        search: app.services.search.clone(),
-        main_window: app.main_window.clone(),
-        trust: app.trust.clone(),
-        status_items: app.services.status_items.clone(),
-        terminals: app.terminals.clone(),
-        say: measurement.clone(),
-    };
+    let run = Run::of(app, measurement.clone(), Frames::Screen);
     cx.spawn(async move |cx| {
         if shown.recv().await.is_err() {
             return; // there is no project, the milestones say so
         }
-        match run.scenario(scenario, cx).await {
-            Ok(measurements) => {
-                measurements.into_iter().for_each(|it| measurement(it));
-                measurement(Measurement::Done);
-            }
-            Err(stopped) => measurement(stopped),
-        }
+        run.to_the_end(scenario, &*measurement, cx).await;
     })
     .detach();
+}
+
+/// Runs the scenario in the window of a process that does not take the focus of the screen, at once: for the examples
+/// that measure while a person works at the machine (docs/decisions/0083). Such a window may get no frame from the
+/// system, so each frame is drawn on purpose right after what is measured — `drawn` is the work of that frame, and
+/// `shown` ends with it, without a display to wait for — and nothing checks that the window is seen. The code of the
+/// third-party plugins may run from now on, as after a first frame. The search is not measured this way.
+pub fn benchmark_without_focus(
+    app: &Application,
+    scenario: Scenario,
+    measurement: impl Fn(Measurement) + 'static,
+    cx: &mut App,
+) {
+    app.plugins.first_frame();
+    let measurement: Rc<dyn Fn(Measurement)> = Rc::new(measurement);
+    let run = Run::of(app, measurement.clone(), Frames::OnPurpose);
+    cx.spawn(async move |cx| run.to_the_end(scenario, &*measurement, cx).await)
+        .detach();
 }
 
 struct Run {
@@ -280,6 +393,9 @@ struct Run {
     trust: ProjectTrust,
     status_items: StatusItems,
     terminals: Arc<dyn Terminals>,
+    plugins: ProjectPlugins,
+    notifications: NotificationStore,
+    frames: Frames,
     /// What must be said right away, before the measurement goes on.
     say: Rc<dyn Fn(Measurement)>,
 }
@@ -292,12 +408,57 @@ fn failed(reason: &str) -> Stopped {
 }
 
 impl Run {
+    fn of(app: &Application, say: Rc<dyn Fn(Measurement)>, frames: Frames) -> Self {
+        Self {
+            window: app.window,
+            tabs: app.tabs.clone(),
+            runner: app.runner.clone(),
+            search: app.services.search.clone(),
+            main_window: app.main_window.clone(),
+            trust: app.trust.clone(),
+            status_items: app.services.status_items.clone(),
+            terminals: app.terminals.clone(),
+            plugins: app.plugins.clone(),
+            notifications: app.services.notifications.clone(),
+            frames,
+            say,
+        }
+    }
+
+    /// Runs the scenario and says what it found, then that it is done; or why it stopped.
+    async fn to_the_end(
+        &self,
+        scenario: Scenario,
+        measurement: &dyn Fn(Measurement),
+        cx: &mut AsyncApp,
+    ) {
+        match self.scenario(scenario, cx).await {
+            Ok(measurements) => {
+                measurements.into_iter().for_each(measurement);
+                measurement(Measurement::Done);
+            }
+            Err(stopped) => measurement(stopped),
+        }
+    }
+
     async fn scenario(
         &self,
         scenario: Scenario,
         cx: &mut AsyncApp,
     ) -> Result<Vec<Measurement>, Stopped> {
         match scenario {
+            Scenario::WithPlugins { count, inner } => {
+                self.wait_for_plugins(count, cx).await?;
+                let mut measured = Box::pin(self.scenario(*inner, cx)).await?;
+                let statuses = self.plugins.statuses().into_iter();
+                measured.extend(statuses.map(|status| Measurement::Plugin(cost_of(&status))));
+                Ok(measured)
+            }
+            Scenario::Wake { commands } => self.wake(&commands, cx).await,
+            Scenario::Reload { edits, command } => self.reload(edits, &command, cx).await,
+            Scenario::Search { .. } if self.frames == Frames::OnPurpose => {
+                Err(failed("the search is measured with the display only"))
+            }
             Scenario::Open { path } => {
                 let times = self.open(path, cx).await?;
                 Ok(vec![
@@ -437,6 +598,9 @@ impl Run {
     }
 
     fn check_in_sight(&self, cx: &mut AsyncApp) -> Result<(), Stopped> {
+        if self.frames == Frames::OnPurpose {
+            return Ok(());
+        }
         let is_in_sight = self.update(cx, |window, _| {
             window.is_window_active() && window.is_visible()
         })?;
@@ -457,22 +621,42 @@ impl Run {
             .map_err(|error| Measurement::Failed(error.message))?;
         let mut text = None;
         loop {
-            let (drawing, drawn) = async_channel::bounded(1);
-            self.update(cx, |window, _| {
-                let (tabs, path) = (self.tabs.clone(), path.clone());
-                // Runs right before the frame is drawn, so the frame has what is seen here.
-                window.on_next_frame(move |_, cx| {
-                    let tab = tabs.read(cx).tab(&path);
-                    let editor = tab.map(|tab| tab.read(cx).editor().clone());
-                    let is_highlighted = editor
-                        .as_ref()
-                        .is_some_and(|editor| is_highlighted(editor.read(cx)));
-                    let _ = drawing.try_send((editor, is_highlighted));
-                });
-            })?;
-            // The main thread draws and presents the frame before it goes on with this task.
-            let Ok((editor, is_highlighted)) = drawn.recv().await else {
-                return Err(failed("the window is closed"));
+            let (tabs, path) = (self.tabs.clone(), path.clone());
+            let look = move |cx: &App| {
+                let tab = tabs.read(cx).tab(&path);
+                let editor = tab.map(|tab| tab.read(cx).editor().clone());
+                let is_highlighted = editor
+                    .as_ref()
+                    .is_some_and(|editor| is_highlighted(editor.read(cx), cx));
+                (editor, is_highlighted)
+            };
+            let (editor, is_highlighted) = match self.frames {
+                Frames::Screen => {
+                    let (drawing, drawn) = async_channel::bounded(1);
+                    self.update(cx, |window, _| {
+                        // Runs right before the frame is drawn, so the frame has what is seen here.
+                        window.on_next_frame(move |_, cx| {
+                            let _ = drawing.try_send(look(cx));
+                        });
+                    })?;
+                    // The main thread draws and presents the frame before it goes on with this task.
+                    let Ok(looked) = drawn.recv().await else {
+                        return Err(failed("the window is closed"));
+                    };
+                    looked
+                }
+                Frames::OnPurpose => {
+                    // The tasks of the main thread run between two frames, as they would between two of the display.
+                    cx.background_executor()
+                        .timer(Duration::from_millis(1))
+                        .await;
+                    self.update(cx, |window, cx| {
+                        let looked = look(cx);
+                        window.refresh();
+                        window.draw(cx).clear(cx);
+                        looked
+                    })?
+                }
             };
             let shown = began.elapsed();
             self.check_in_sight(cx)?;
@@ -538,6 +722,12 @@ impl Run {
                 last.queued = began.duration_since(sent);
                 last.handled = handled;
             }
+            if self.frames == Frames::OnPurpose {
+                // The frame that shows the keystroke, drawn now as the display would ask for it right after it.
+                self.update(cx, |window, cx| {
+                    draw_frame(window, cx, &pressed, &draw, assist.as_ref());
+                })?;
+            }
         }
         drop(draw);
         let (keystrokes, with_list) = shown.await;
@@ -562,31 +752,223 @@ impl Run {
         cx: &mut AsyncApp,
     ) -> Result<(), Stopped> {
         let (pending, draw, assist) = (pressed.clone(), draw.clone(), assist.cloned());
+        let frames = self.frames;
         self.update(cx, |window, cx| {
             window.dispatch_keystroke(keystroke(character), cx);
             pressed.borrow_mut().push(Pressed::new());
-            window.on_next_frame(move |window, cx| {
-                // Keystrokes that came before one frame are drawn by it.
-                let pressed = pending.take();
-                if pressed.is_empty() {
-                    return;
-                }
-                // GPUI would draw right after the callbacks, here the time is seen. It does not draw
-                // again, only presents.
-                let began = Instant::now();
-                window.draw(cx).clear(cx);
-                let drawn = began.elapsed();
-                let with_list = assist
-                    .as_ref()
-                    .is_some_and(|assist| assist.read(cx).is_completion_shown());
-                let _ = draw.try_send(Frame {
-                    pressed,
-                    drawn,
-                    with_list,
+            if frames == Frames::Screen {
+                // GPUI would draw right after the callbacks, here the time is seen. It does not draw again, only
+                // presents.
+                window.on_next_frame(move |window, cx| {
+                    draw_frame(window, cx, &pending, &draw, assist.as_ref());
                 });
-            });
+            }
         })
     }
+
+    /// Waits until at least `count` third-party plugins are registered; a plugin that failed or waits for a person
+    /// stops the measurement.
+    async fn wait_for_plugins(&self, count: usize, cx: &mut AsyncApp) -> Result<(), Stopped> {
+        let began = Instant::now();
+        loop {
+            let statuses = self.plugins.statuses();
+            for status in &statuses {
+                match &status.state {
+                    PluginState::Failed(error) => {
+                        let ApiError { code, message, .. } = error;
+                        let id = &status.id;
+                        return Err(failed(&format!(
+                            "the plugin {id} failed: {code}: {message}"
+                        )));
+                    }
+                    PluginState::WaitsForPermissions => {
+                        let id = &status.id;
+                        return Err(failed(&format!(
+                            "the plugin {id} waits for a person to allow what it asks for"
+                        )));
+                    }
+                    _ => {}
+                }
+            }
+            let is_registered = |status: &&PluginStatus| {
+                matches!(status.state, PluginState::Registered | PluginState::Running)
+            };
+            let registered = statuses.iter().filter(is_registered).count();
+            if registered >= count {
+                return Ok(());
+            }
+            if began.elapsed() > PLUGINS_LIMIT {
+                return Err(failed(&format!(
+                    "{registered} of {count} third-party plugins were registered"
+                )));
+            }
+            cx.background_executor()
+                .timer(Duration::from_millis(5))
+                .await;
+        }
+    }
+
+    /// The status of the third-party plugin that contributes the command.
+    fn plugin_of(&self, command: &str) -> Result<PluginStatus, Stopped> {
+        let registry = self.runner.catalog().registry();
+        let owner = registry
+            .find::<Command>(command)
+            .map(|entry| entry.plugin.clone());
+        let owner = owner.ok_or_else(|| failed(&format!("there is no command {command}")))?;
+        let statuses = self.plugins.statuses().into_iter();
+        let mut of_owner = statuses.filter(|status| status.id == owner.as_str());
+        of_owner.next_back().ok_or_else(|| {
+            failed(&format!(
+                "the command {command} is not of a third-party plugin"
+            ))
+        })
+    }
+
+    /// Runs the command to the end of its call.
+    async fn call(&self, command: &str) -> Result<(), Stopped> {
+        let failed = |error: ApiError| Measurement::Failed(format!("{command}: {}", error.message));
+        let call = self
+            .runner
+            .catalog()
+            .run(command, Vec::new(), &ContextKeys::default());
+        call.map_err(failed)?.await.map_err(failed)
+    }
+
+    /// Each command wakes its plugin: the time of its call.
+    async fn wake(
+        &self,
+        commands: &[String],
+        cx: &mut AsyncApp,
+    ) -> Result<Vec<Measurement>, Stopped> {
+        let mut measured = Vec::new();
+        for command in commands {
+            let plugin = self.plugin_of(command)?;
+            if plugin.state != PluginState::Registered {
+                let state = state_name(&plugin.state);
+                let id = &plugin.id;
+                return Err(failed(&format!(
+                    "the plugin {id} is {state} before its command {command}: it would not be woken by it"
+                )));
+            }
+            let began = Instant::now();
+            self.call(command).await?;
+            measured.push(Measurement::Activation(began.elapsed()));
+            // The next one does not start in the middle of what this one left to the main thread.
+            cx.background_executor()
+                .timer(Duration::from_millis(1))
+                .await;
+        }
+        Ok(measured)
+    }
+
+    /// The command wakes its plugin, then each edit of its version is timed to the call that says it. The file is
+    /// put back as it was at the end.
+    async fn reload(
+        &self,
+        edits: usize,
+        command: &str,
+        cx: &mut AsyncApp,
+    ) -> Result<Vec<Measurement>, Stopped> {
+        let file = self.plugin_of(command)?.folder.join(VERSION_FILE);
+        let read = file.clone();
+        let original = cx
+            .background_spawn(async move { std::fs::read(read) })
+            .await;
+        let original = original
+            .map_err(|error| failed(&format!("cannot read {}: {error}", file.display())))?;
+        self.call(command).await?;
+        let mut measured = Vec::new();
+        let mut edited = Ok(());
+        for edit in 1..=edits {
+            cx.background_executor().timer(BETWEEN_EDITS).await;
+            // Not a part of another one: `version 1 of 20` is not in `version 11 of 20`.
+            let version = format!("version {edit} of {edits}");
+            let source = format!("export const VERSION = \"{version}\";\n");
+            let written = Instant::now();
+            edited = write(cx, file.clone(), source.into_bytes()).await;
+            if edited.is_err() {
+                break;
+            }
+            edited = self.until_said(command, &version, cx).await;
+            if edited.is_err() {
+                break;
+            }
+            measured.push(Measurement::Reload(written.elapsed()));
+        }
+        let restored = write(cx, file, original).await;
+        edited?;
+        restored?;
+        Ok(measured)
+    }
+
+    /// Runs the command again and again until a notification has `text`.
+    async fn until_said(
+        &self,
+        command: &str,
+        text: &str,
+        cx: &mut AsyncApp,
+    ) -> Result<(), Stopped> {
+        let began = Instant::now();
+        loop {
+            // While the plugin is reloaded a call may end with an error or say the version before.
+            let _ = self.call(command).await;
+            let said = self.notifications.history(LOCALE);
+            if said.iter().any(|shown| shown.text.contains(text)) {
+                return Ok(());
+            }
+            if began.elapsed() > RELOAD_LIMIT {
+                return Err(failed(&format!(
+                    "no notification said `{text}` {} s after the edit of the plugin of {command}",
+                    RELOAD_LIMIT.as_secs()
+                )));
+            }
+            cx.background_executor()
+                .timer(Duration::from_millis(1))
+                .await;
+        }
+    }
+}
+
+/// Writes a file whole on a thread that may wait for the disk.
+async fn write(cx: &AsyncApp, file: PathBuf, bytes: Vec<u8>) -> Result<(), Stopped> {
+    let path = file.clone();
+    let written = cx
+        .background_spawn(async move { std::fs::write(path, bytes) })
+        .await;
+    written.map_err(|error| failed(&format!("cannot write {}: {error}", file.display())))
+}
+
+fn cost_of(status: &PluginStatus) -> PluginCost {
+    PluginCost {
+        id: status.id.clone(),
+        state: state_name(&status.state),
+        calls: status.account.calls,
+        errors: status.account.errors,
+    }
+}
+
+/// Draws the frame of the keystrokes that wait for one and sends what it took. Keystrokes that came before one
+/// frame are drawn by it.
+fn draw_frame(
+    window: &mut Window,
+    cx: &mut App,
+    pending: &Rc<RefCell<Vec<Pressed>>>,
+    draw: &Sender<Frame>,
+    assist: Option<&Entity<Assist>>,
+) {
+    let pressed = pending.take();
+    if pressed.is_empty() {
+        return;
+    }
+    let began = Instant::now();
+    window.draw(cx).clear(cx);
+    let drawn = began.elapsed();
+    let with_list = assist.is_some_and(|assist| assist.read(cx).is_completion_shown());
+    let _ = draw.try_send(Frame {
+        pressed,
+        drawn,
+        with_list,
+    });
 }
 
 struct OpenTimes {
@@ -618,15 +1000,29 @@ struct Frame {
     with_list: bool,
 }
 
-/// Whether the syntax tree is of the text as it is. A text without anything in it has none.
-fn is_highlighted(editor: &EditorState) -> bool {
+/// Whether the syntax tree is of the text as it is. A text without anything in it has none. A highlighter that is not
+/// one of tree-sitter in the process — the grammar of a language of a plugin, which colours from WASM
+/// (docs/decisions/0080) — has highlighted once the beginning of the text has a colour.
+fn is_highlighted(editor: &EditorState, cx: &App) -> bool {
+    if editor.text().len() == 0 {
+        return true;
+    }
     let is_parsed = read_syntax_highlighter(editor, |highlighter| {
         highlighter
             .tree()
             .is_some_and(|tree| !tree.root_node().has_changes())
     });
-    editor.text().len() == 0 || is_parsed == Some(true)
+    if let Some(is_parsed) = is_parsed {
+        return is_parsed;
+    }
+    let theme = Theme::global(cx).highlight_theme.clone();
+    let end = editor.text().len().min(COLOURED_BEGINNING);
+    let styles = editor.read_highlighter(|highlighter| highlighter.styles(&(0..end), &*theme));
+    styles.is_some_and(|styles| styles.iter().any(|(_, style)| style.color.is_some()))
 }
+
+/// The bytes at the beginning of a text whose colours tell that a highlighter that is not tree-sitter's has coloured.
+const COLOURED_BEGINNING: usize = 4096;
 
 /// Sends the moments the keys are pressed at. They come from another thread: what the main thread is busy
 /// with does not move them.
@@ -745,7 +1141,8 @@ mod tests {
                 .expect("the window opens")
             });
             let editor = cx.read(|cx| root.read(cx).0.clone());
-            let highlighted = |cx: &TestAppContext| cx.read(|cx| is_highlighted(editor.read(cx)));
+            let highlighted =
+                |cx: &TestAppContext| cx.read(|cx| is_highlighted(editor.read(cx), cx));
             let draw = |cx: &mut TestAppContext| {
                 let drawn = cx.update_window(window, |_, window, cx| window.render_frame(cx));
                 drawn.expect("the window is open");
