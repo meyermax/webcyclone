@@ -8,8 +8,12 @@ use std::{
     time::Duration,
 };
 
-use webcyclone_core::api::{errors::ApiError, manifest::Permissions};
+use webcyclone_core::{
+    GrantPlace,
+    api::{errors::ApiError, manifest::Permissions},
+};
 
+use super::Asking;
 use crate::{LogLine, lock};
 
 /// Where a plugin was found.
@@ -26,7 +30,7 @@ pub enum Origin {
 pub enum PluginState {
     /// Its folder is there; its manifest is being read.
     Found,
-    /// It asks for permissions a person has not answered yet (PL-15, step 5): not registered, no code runs.
+    /// It asks for permissions and a person has never answered for it (PL-15): not registered, no code runs.
     WaitsForPermissions,
     /// In the registry of the project: its contributions are seen, none of its code has run (PL-3).
     Registered,
@@ -54,10 +58,22 @@ pub struct PluginStatus {
     /// What is wrong while it works on: a new version that does not convert or load while the old one answers,
     /// handlers its contributions need that its code does not have (`plugin.missing-handler`).
     pub problems: Vec<ApiError>,
-    /// Its folder has `frozen/frozen.toml` (step 10): the watcher does not reload it.
+    /// Its folder has `frozen/frozen.toml` (PL-21, docs/decisions/0079): it is registered and runs from its
+    /// snapshot, edits of its sources do not reach it.
     pub frozen: bool,
-    /// What it may do beyond its contributions, as the decision to load it said (PL-14, step 5).
+    /// Frozen, and the sources of its folder are not the snapshot: its `plugin.toml`, texts or modules were edited
+    /// since it was frozen (the fingerprints differ).
+    pub draft_differs: bool,
+    /// What it may do beyond its contributions, as the decision to load it said (PL-14).
     pub granted: Option<Permissions>,
+    /// Its name from its texts in English, once its manifest is read: the question to a person says it.
+    pub name: Option<String>,
+    /// What its manifest asks for, once it is read (PL-14).
+    pub requested: Option<Permissions>,
+    /// Where the answers of a person for it are kept, once its manifest is read.
+    pub place: Option<GrantPlace>,
+    /// What a person is asked about it now (PL-15): the window shows a notification with a button.
+    pub asking: Option<Asking>,
     pub account: Account,
 }
 

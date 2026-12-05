@@ -108,8 +108,14 @@ fn main() {
         main: "main.js".into(),
         links: Vec::new(),
     };
-    let bytecode = block_on(host.compile("acme.limits", test.host(), files("limits"), "main.js"))
-        .expect("bytecode");
+    let bytecode = block_on(host.compile(
+        "acme.limits",
+        test.host(),
+        files("limits"),
+        "main.js",
+        Vec::new(),
+    ))
+    .expect("bytecode");
 
     for (what, code) in [
         ("from source", source.clone()),
@@ -117,7 +123,7 @@ fn main() {
     ] {
         let mut activation = Samples(Vec::new());
         for _ in 0..100 {
-            let plugin = host.plugin("acme.limits", code.clone(), test.host());
+            let plugin = host.plugin("acme.limits", code.clone(), test.host(), nobody());
             time(&mut activation, || {
                 block_on(plugin.activate()).expect("activated")
             });
@@ -141,13 +147,13 @@ fn main() {
             links: Vec::new(),
         };
         time(&mut reload, || {
-            let plugin = host.plugin("acme.limits", code, test.host());
+            let plugin = host.plugin("acme.limits", code, test.host(), nobody());
             command(&plugin, "limits.count");
         });
     }
     println!("{}", reload.line("reload: new text to the first answer"));
 
-    let plugin = host.plugin("acme.limits", source.clone(), test.host());
+    let plugin = host.plugin("acme.limits", source.clone(), test.host(), nobody());
     command(&plugin, "limits.count");
     let mut call = Samples(Vec::new());
     for _ in 0..1000 {
@@ -177,4 +183,9 @@ fn main() {
         "instances of the plugin after the loops: {}",
         plugin.instances()
     );
+}
+
+/// The plugin of the measures uses no service that needs a permission.
+fn nobody() -> webcyclone_plugin_host::permissions::Caller {
+    webcyclone_plugin_host::permissions::Caller::nobody("acme.limits")
 }

@@ -24,7 +24,7 @@ use webcyclone_core::{
 use webcyclone_editor::EditorTabs;
 use webcyclone_plugin_host::{
     Limits as PluginLimits,
-    lifecycle::{AskedForNothing, LoadDecision, ProjectParts, ProjectPlugins},
+    lifecycle::{LoadDecision, ProjectParts, ProjectPlugins},
 };
 use webcyclone_ui::{
     GpuiRuntime, MainWindow, MainWindowServices, Messages, SearchServices,
@@ -79,29 +79,19 @@ pub struct Startup {
 
 /// How the third-party plugins of the process start (docs/decisions/0076); the first project of the process
 /// decides for all.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct PluginStartup {
     /// `--safe-mode` (PL-19): no third-party plugin is looked for or run.
     pub safe_mode: bool,
-    /// Whether a plugin may be loaded, and with what it was granted: until step 5 of stage 4, one that asks for
-    /// nothing.
-    pub decision: Arc<dyn LoadDecision>,
+    /// Whether a plugin may be loaded, and with what it was granted; `None`: what a person answers in the window,
+    /// kept in the data directory (docs/decisions/0078). Tests whose subject is not the permissions give what is
+    /// asked.
+    pub decision: Option<Arc<dyn LoadDecision>>,
     /// Where wasmtime keeps the engine and the converter it compiled; `None`: in the data of the user
     /// (`Paths::plugin_cache`).
     pub cache: Option<PathBuf>,
     /// The limits of the code of the plugins.
     pub limits: PluginLimits,
-}
-
-impl Default for PluginStartup {
-    fn default() -> Self {
-        Self {
-            safe_mode: false,
-            decision: Arc::new(AskedForNothing),
-            cache: None,
-            limits: PluginLimits::default(),
-        }
-    }
 }
 
 impl Startup {
@@ -532,6 +522,7 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
         secrets,
         leaving: LeavingMarks::new(registry.clone()),
         terminals: terminals.clone(),
+        search: services.search.clone(),
         runtime: runtime.clone(),
     });
     registry.set_own_services(&own);
@@ -624,11 +615,24 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
             root: root.clone(),
             trust: trust.clone(),
             changes: Some(watcher.subscribe()),
-            decision: plugins.decision.clone(),
+            decision: plugins
+                .decision
+                .clone()
+                .unwrap_or_else(|| Arc::new(of_process.answers().clone())),
             tell: Arc::new(move |errors| telling.not_used(errors)),
         },
     );
     folders.set(third_party.folders());
+
+    // A third-party plugin that asks for permissions: a notification, then a question of the window (PL-15).
+    let plugin_permissions = crate::permissions::PluginPermissions {
+        plugins: third_party.clone(),
+        answers: of_process.answers().clone(),
+        messages: messages.clone(),
+        runtime: runtime.clone(),
+        notifications: services.notifications.clone(),
+    };
+    plugin_permissions.follow();
 
     let window_services = MainWindowServices {
         registry: registry.clone(),
@@ -715,6 +719,7 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
     };
     settings_window::init(here, settings_window, cx);
     trust_of_project.add_command(here, cx);
+    plugin_permissions.add_commands(here, cx);
     let tabs = window.update(cx, |_, window, cx| {
         commands::serve(quit_requests, window, cx);
         commands::serve(navigation_requests, window, cx);

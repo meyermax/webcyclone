@@ -27,9 +27,10 @@ use crate::{
 /// The module of the services: `import { documents, ApiError } from "webcyclone:plugin"`.
 pub const SDK: &str = "webcyclone:plugin";
 
-/// The first bytes of what `compile` gives, then the version of the format.
+/// The first bytes of what `compile` gives, then the version of the format. Format 2 keeps the links of the modules
+/// and their JavaScript after the modules (docs/decisions/0079).
 const BYTECODE_MAGIC: &[u8; 4] = b"WCBC";
-const BYTECODE_FORMAT: u32 = 1;
+const BYTECODE_FORMAT: u32 = 2;
 /// `BC_VERSION` of quickjs-ng 0.18.0: the first byte of the bytecode of a module.
 const QUICKJS_BYTECODE: u8 = 29;
 /// The checksum that quickjs-ng does not check (`quickjs.c`, `JS_ReadObjectAtoms`); refused here.
@@ -66,7 +67,8 @@ thread_local! {
     };
 }
 
-/// The links of the modules for the next plugin that is loaded or compiled from its source.
+/// The links of the modules for the next plugin that is loaded or compiled from its source; bytecode has the ones
+/// it was compiled with.
 pub fn set_links(links: Vec<Link>) {
     let links = links.into_iter().map(|link| ((link.module, link.specifier), link.target));
     LINKS.set(links.collect());
@@ -351,7 +353,7 @@ fn install_console(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
     Ok(())
 }
 
-fn new_runtime(code: Code) -> rquickjs::Result<(Runtime, Context)> {
+fn new_runtime(code: Code, links: Links) -> rquickjs::Result<(Runtime, Context)> {
     let runtime = Runtime::new()?;
     let limits = LIMITS.get();
     if limits.heap_bytes > 0 {
@@ -359,16 +361,15 @@ fn new_runtime(code: Code) -> rquickjs::Result<(Runtime, Context)> {
     }
     runtime.set_max_stack_size(limits.stack_bytes as usize);
     runtime.set_interrupt_handler(Some(Box::new(calls::interrupted)));
-    let links = LINKS.with_borrow(Links::clone);
     runtime.set_loader(PluginResolver { paths: code.paths(), links }, PluginLoader { code });
     let context = Context::full(&runtime)?;
     Ok((runtime, context))
 }
 
 /// A fresh runtime for the plugin, with `console`, `ApiError` and the helpers of the conversions.
-fn start(place: &str, code: Code) -> Result<(), ApiError> {
+fn start(place: &str, code: Code, links: Links) -> Result<(), ApiError> {
     unload();
-    let (runtime, context) = new_runtime(code).map_err(|error| errors::engine(place, error.to_string()))?;
+    let (runtime, context) = new_runtime(code, links).map_err(|error| errors::engine(place, error.to_string()))?;
     context.with(|ctx| {
         let installed = install_console(&ctx).and_then(|()| errors::install(&ctx)).and_then(|()| convert::install(&ctx));
         installed.map_err(|error| errors::engine(place, error.to_string()))
@@ -385,8 +386,9 @@ pub async fn load_source(files: Vec<SourceFile>, main: String) -> Result<(), Api
         return Err(missing_main(place, &main));
     }
     let sources = files.clone();
+    let links = LINKS.with_borrow(Links::clone);
     let result = calls::load(call, place, &main, || {
-        start(place, Code::Source(files))?;
+        start(place, Code::Source(files), links)?;
         errors::keep_sources(sources);
         Ok(())
     })
@@ -410,7 +412,7 @@ fn missing_main(place: &str, main: &str) -> ApiError {
 pub async fn load_bytecode(bytecode: Vec<u8>) -> Result<(), ApiError> {
     let call = engine_host::started();
     let place = "engine.load-bytecode";
-    let (main, modules) = read_bytecode(&bytecode).map_err(|message| {
+    let Container { main, modules, links, sources } = read_bytecode(&bytecode).map_err(|message| {
         errors::error(
             "plugin.broken-bytecode",
             place,
@@ -419,7 +421,13 @@ pub async fn load_bytecode(bytecode: Vec<u8>) -> Result<(), ApiError> {
             "compile the plugin again from its source",
         )
     })?;
-    let result = calls::load(call, place, &main, || start(place, Code::Bytecode(modules))).await;
+    // The links it was compiled with, and its JavaScript for the places of its exceptions (docs/decisions/0079).
+    let result = calls::load(call, place, &main, || {
+        start(place, Code::Bytecode(modules), links)?;
+        errors::keep_sources(sources);
+        Ok(())
+    })
+    .await;
     if result.is_err() {
         unload();
     }
@@ -428,34 +436,69 @@ pub async fn load_bytecode(bytecode: Vec<u8>) -> Result<(), ApiError> {
 
 type Modules = BTreeMap<String, Vec<u8>>;
 
-/// The container of `compile`: `WCBC`, the format, the number of modules, then a path and its bytecode per
-/// module, each with its length; the entry module first. Every module has the version of QuickJS and a checksum.
-fn read_bytecode(bytes: &[u8]) -> Result<(String, Modules), String> {
-    let mut rest = bytes;
-    let mut take = |count: usize| -> Result<&[u8], String> {
-        if rest.len() < count {
+/// What the container of `compile` holds.
+struct Container {
+    main: String,
+    modules: Modules,
+    /// The links of the modules it was compiled with: bytecode resolves its `import`s again when it is loaded.
+    links: Links,
+    /// The JavaScript of the modules, for the places of exceptions; the stacks of their bytecode have the lines.
+    sources: BTreeMap<String, String>,
+}
+
+/// Reads a container part by part; a length or a count that runs past its end is an error, not an allocation.
+struct Reader<'a>(&'a [u8]);
+
+impl<'a> Reader<'a> {
+    fn take(&mut self, count: usize) -> Result<&'a [u8], String> {
+        if self.0.len() < count {
             return Err("it ends too early".into());
         }
-        let (head, tail) = rest.split_at(count);
-        rest = tail;
+        let (head, tail) = self.0.split_at(count);
+        self.0 = tail;
         Ok(head)
-    };
-    if take(4)? != BYTECODE_MAGIC {
+    }
+
+    fn number(&mut self) -> Result<u32, String> {
+        let bytes = self.take(4)?;
+        Ok(u32::from_le_bytes(bytes.try_into().unwrap_or_default()))
+    }
+
+    fn bytes(&mut self) -> Result<&'a [u8], String> {
+        let length = self.number()? as usize;
+        self.take(length)
+    }
+
+    fn text(&mut self, what: &str) -> Result<String, String> {
+        String::from_utf8(self.bytes()?.to_vec()).map_err(|_| format!("{what} is not UTF-8"))
+    }
+}
+
+/// Writes what [`Reader`] reads.
+fn write_part(out: &mut Vec<u8>, part: &[u8]) {
+    out.extend_from_slice(&(part.len() as u32).to_le_bytes());
+    out.extend_from_slice(part);
+}
+
+/// The container of `compile`: `WCBC`, the format, the number of modules, then a path and its bytecode per
+/// module, each with its length; the entry module first. Every module has the version of QuickJS and a checksum.
+/// Then the number of links and the module, the specifier and the target of each; then the number of sources and
+/// the path and the JavaScript of each. Every part has its length before it.
+fn read_bytecode(bytes: &[u8]) -> Result<Container, String> {
+    let mut reader = Reader(bytes);
+    if reader.take(4)? != BYTECODE_MAGIC {
         return Err("it is not bytecode of the engine".into());
     }
-    let number = |bytes: &[u8]| u32::from_le_bytes(bytes.try_into().unwrap_or_default());
-    let format = number(take(4)?);
+    let format = reader.number()?;
     if format != BYTECODE_FORMAT {
         return Err(format!("the format is {format}, the engine reads {BYTECODE_FORMAT}"));
     }
-    let count = number(take(4)?);
+    let count = reader.number()?;
     let mut modules = BTreeMap::new();
     let mut main = None;
     for _ in 0..count {
-        let length = number(take(4)?) as usize;
-        let path = String::from_utf8(take(length)?.to_vec()).map_err(|_| "a path is not UTF-8".to_owned())?;
-        let length = number(take(4)?) as usize;
-        let code = take(length)?;
+        let path = reader.text("a path")?;
+        let code = reader.bytes()?;
         match code {
             [version, ..] if *version != QUICKJS_BYTECODE => {
                 return Err(format!("{path}: the version of QuickJS is {version}, the engine has {QUICKJS_BYTECODE}"));
@@ -469,16 +512,28 @@ fn read_bytecode(bytes: &[u8]) -> Result<(String, Modules), String> {
         main.get_or_insert_with(|| path.clone());
         modules.insert(path, code.to_vec());
     }
-    if !rest.is_empty() {
-        return Err("there are bytes after the last module".into());
+    let mut links = BTreeMap::new();
+    for _ in 0..reader.number()? {
+        let module = reader.text("the module of a link")?;
+        let specifier = reader.text("the specifier of a link")?;
+        links.insert((module, specifier), reader.text("the target of a link")?);
+    }
+    let mut sources = BTreeMap::new();
+    for _ in 0..reader.number()? {
+        let path = reader.text("the path of a source")?;
+        sources.insert(path, reader.text("a source")?);
+    }
+    if !reader.0.is_empty() {
+        return Err("there are bytes after the sources".into());
     }
     let main = main.ok_or_else(|| "there are no modules".to_owned())?;
-    Ok((main, modules))
+    Ok(Container { main, modules, links, sources })
 }
 
 /// Bytecode of the entry module and of every module it imports, each with its lines for the stacks. QuickJS
 /// loads the imports of a module while it compiles it, so the loader that compiles keeps their bytecode; the
-/// module of the services is not kept: the engine that loads the plugin gives its own.
+/// module of the services is not kept: the engine that loads the plugin gives its own. The container keeps the
+/// links the modules were compiled with and their JavaScript, for the places of exceptions.
 pub async fn compile(files: Vec<SourceFile>, main: String) -> Result<Vec<u8>, ApiError> {
     let call = engine_host::started();
     let place = "engine.compile";
@@ -496,7 +551,13 @@ pub async fn compile(files: Vec<SourceFile>, main: String) -> Result<Vec<u8>, Ap
     runtime.set_max_stack_size(limits.stack_bytes as usize);
     let paths = sources.keys().cloned().collect();
     let links = LINKS.with_borrow(Links::clone);
-    runtime.set_loader(PluginResolver { paths, links }, CompilingLoader { sources, compiled: compiled.clone() });
+    // A syntax error has its place in the source too.
+    errors::keep_sources(sources.clone());
+    let texts = sources.clone();
+    runtime.set_loader(
+        PluginResolver { paths, links: links.clone() },
+        CompilingLoader { sources, compiled: compiled.clone() },
+    );
     let context = Context::full(&runtime).map_err(engine_error)?;
     context.with(|ctx| -> Result<(), ApiError> {
         let bytes = Module::declare(ctx.clone(), main.as_str(), main_text)
@@ -514,10 +575,20 @@ pub async fn compile(files: Vec<SourceFile>, main: String) -> Result<Vec<u8>, Ap
     out.extend_from_slice(&BYTECODE_FORMAT.to_le_bytes());
     out.extend_from_slice(&(compiled.len() as u32).to_le_bytes());
     for (path, bytes) in &compiled {
-        for part in [path.as_bytes(), bytes] {
-            out.extend_from_slice(&(part.len() as u32).to_le_bytes());
-            out.extend_from_slice(part);
+        write_part(&mut out, path.as_bytes());
+        write_part(&mut out, bytes);
+    }
+    out.extend_from_slice(&(links.len() as u32).to_le_bytes());
+    for ((module, specifier), target) in &links {
+        for part in [module, specifier, target] {
+            write_part(&mut out, part.as_bytes());
         }
+    }
+    let kept: Vec<_> = compiled.iter().filter_map(|(path, _)| Some((path, texts.get(path)?))).collect();
+    out.extend_from_slice(&(kept.len() as u32).to_le_bytes());
+    for (path, text) in kept {
+        write_part(&mut out, path.as_bytes());
+        write_part(&mut out, text.as_bytes());
     }
     Ok(out)
 }

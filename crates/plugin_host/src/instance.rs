@@ -48,6 +48,7 @@ use crate::{
     limits::{Limits, limit_of},
     lock,
     log::{Exception, Level, Log},
+    permissions::Caller,
     runtime::{Busy, Ready, Runtime, TICK, Ticker},
 };
 
@@ -61,7 +62,8 @@ pub enum Code {
         main: String,
         links: Vec<Link>,
     },
-    /// What [`RunningPlugin::compile`](crate::RunningPlugin::compile) gave.
+    /// What [`PluginHost::compile`](crate::PluginHost::compile) gave: it keeps the links of its modules and their
+    /// JavaScript for the places of exceptions.
     Bytecode(Vec<u8>),
 }
 
@@ -90,6 +92,8 @@ pub(crate) struct State {
     limits: Limiter,
     /// The services of the core that the plugin got; `generated.rs` calls them.
     pub(crate) services: api::Host,
+    /// What checks each call of a service first (PL-14, docs/decisions/0078); `generated.rs` calls it.
+    pub(crate) checks: Caller,
     calls: Deadlines,
     log: Arc<Log>,
 }
@@ -312,7 +316,11 @@ pub(crate) struct Request {
 pub(crate) struct Plugin {
     pub(crate) id: String,
     code: Option<Code>,
-    services: api::Host,
+    /// The links of the modules for the engine before anything is loaded or compiled.
+    links: Vec<Link>,
+    pub(crate) services: api::Host,
+    /// Who calls the services: what it may do.
+    pub(crate) caller: Caller,
     runtime: Arc<Runtime>,
     pub(crate) log: Arc<Log>,
     instance: Mutex<Option<Instance>>,
@@ -373,16 +381,25 @@ impl Drop for Ending {
 }
 
 impl Plugin {
+    /// `links`: for a plugin without code, which only compiles; a plugin of [`Code::Source`] has its own.
     pub(crate) fn new(
         id: &str,
         code: Option<Code>,
+        links: Vec<Link>,
         services: api::Host,
+        caller: Caller,
         runtime: Arc<Runtime>,
     ) -> Self {
+        let links = match &code {
+            Some(Code::Source { links, .. }) => links.clone(),
+            _ => links,
+        };
         Self {
             id: id.to_owned(),
             code,
+            links,
             services,
+            caller,
             runtime,
             log: Arc::default(),
             instance: Mutex::new(None),
@@ -446,7 +463,9 @@ impl Plugin {
         let setup = Setup {
             id: self.id.clone(),
             code: self.code.clone(),
+            links: self.links.clone(),
             services: self.services.clone(),
+            caller: self.caller.clone(),
             limits: *self.limits(),
             log: self.log.clone(),
             failed: self.failed.clone(),
@@ -478,7 +497,9 @@ impl Plugin {
 struct Setup {
     id: String,
     code: Option<Code>,
+    links: Vec<Link>,
     services: api::Host,
+    caller: Caller,
     limits: Limits,
     log: Arc<Log>,
     failed: Arc<OnceLock<api::errors::ApiError>>,
@@ -561,6 +582,7 @@ async fn drive(
             memory: setup.memory.clone(),
         },
         services: setup.services.clone(),
+        checks: setup.caller.clone(),
         calls: Deadlines {
             grace_ticks: grace_ticks(limits.grace),
             ..Deadlines::default()
@@ -597,10 +619,9 @@ async fn drive(
     {
         return fail(trap_error(&setup.id, &error, &stderr));
     }
-    if let Some(Code::Source { links, .. }) = &setup.code
-        && !links.is_empty()
-    {
-        let links = links.iter().map(|link| EngineLink {
+    // For the source and for `compile`; bytecode has the links it was compiled with.
+    if !setup.links.is_empty() {
+        let links = setup.links.iter().map(|link| EngineLink {
             module: link.module.clone(),
             specifier: link.specifier.clone(),
             target: link.target.clone(),
@@ -880,6 +901,10 @@ impl Bridge {
     {
         let plugin = self.plugin.clone();
         Box::pin(async move {
+            // What answers from memory is checked by the real paths of the open documents: known before the
+            // code of the plugin runs (docs/decisions/0078).
+            let open = plugin.services.documents.open_documents();
+            plugin.caller.prepare(open).await;
             let (sender, receiver) = async_channel::bounded(1);
             let job: Job = Box::new(move |accessor, engine| {
                 Box::pin(async move {

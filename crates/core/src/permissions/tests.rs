@@ -75,3 +75,118 @@ fn pl14_the_commands_that_only_show_something_are_the_ones_of_the_contract() {
         assert!(commands.contains(&format!("`{command}`")), "{command}");
     }
 }
+
+/// PL-14: a host of `network` is the host itself; `*.domain` is its subdomains, not the domain; a link without a
+/// host, a scheme only or a lookalike is not one of them.
+#[test]
+fn pl14_a_host_is_allowed_as_written_or_by_its_domain() {
+    let granted = crate::api::manifest::Permissions {
+        network: vec!["registry.npmjs.org".into(), "*.example.com".into()],
+        ..Default::default()
+    };
+    for (url, allowed) in [
+        ("https://registry.npmjs.org/typescript", true),
+        ("https://REGISTRY.npmjs.org:443/x", true),
+        ("https://user@registry.npmjs.org/x", true),
+        ("https://docs.example.com/a", true),
+        ("https://a.b.example.com", true),
+        ("https://example.com/", false),
+        ("https://badexample.com/", false),
+        ("https://example.com.evil.org/", false),
+        ("https://registry.npmjs.org.evil.org/", false),
+        ("https://evil.org/?registry.npmjs.org", false),
+        ("https://evil.org#registry.npmjs.org", false),
+        ("mailto:someone@example.com", false),
+        ("registry.npmjs.org", false),
+    ] {
+        let found = host_of(url).is_some_and(|host| allows_host(&granted, &host));
+        assert_eq!(found, allowed, "{url}");
+    }
+}
+
+/// PL-14, PL-15: a permission is one line in the file of the answers and back; what is dangerous is what the
+/// question warns about.
+#[test]
+fn pl14_a_permission_is_one_line_and_some_are_dangerous() {
+    for (line, dangerous) in [
+        ("files.read:project", false),
+        ("files.read:~/notes", true),
+        ("files.write:project", true),
+        ("files.write:/tmp/out", true),
+        ("network:*.example.com", false),
+        ("processes:eslint", false),
+        ("processes:node_modules/.bin/eslint", false),
+        ("processes:sh", true),
+        ("processes:/bin/zsh", true),
+        ("processes:node", true),
+        ("clipboard.read", false),
+        ("clipboard.write", false),
+        ("secrets", true),
+        ("commands:git.push", false),
+    ] {
+        let permission = Permission::parse(line).unwrap_or_else(|| panic!("{line}"));
+        assert_eq!(permission.to_string(), line);
+        assert_eq!(permission.is_dangerous(), dangerous, "{line}");
+    }
+    for line in ["", "files.read:", "network:", "everything", "secrets:yes"] {
+        assert_eq!(Permission::parse(line), None, "{line:?}");
+    }
+}
+
+/// PL-11, PL-14, docs/decisions/0077: the program and the download of a language server that a plugin describes
+/// are checked by the registry, the one place the client of the server asks: a built-in plugin may, a third-party
+/// one as a person allowed it, from the next question on; one that is not registered may not.
+#[test]
+fn pl11_pl14_a_language_server_runs_what_a_person_allowed() {
+    use crate::{point::TrustLevel, registry::Registry, testing::plugin};
+
+    let registry = Registry::new();
+    registry
+        .register(plugin("lsp", Vec::new()), TrustLevel::BuiltIn)
+        .unwrap();
+    let mut asking = plugin("acme.toml", Vec::new());
+    let mut asked = crate::api::manifest::Permissions::default();
+    asked.processes.push("taplo".into());
+    asked.network.push("github.com".into());
+    asking.manifest.permissions = Some(asked.clone());
+    registry.register(asking, TrustLevel::ThirdParty).unwrap();
+
+    assert_eq!(registry.may_run("lsp", "anything"), Ok(()));
+    assert_eq!(registry.may_reach("lsp", "https://anywhere.org/x"), Ok(()));
+    let refused = registry.may_run("acme.toml", "taplo").unwrap_err();
+    assert_eq!(refused.code, "permissions.not-granted");
+    assert!(
+        refused.fix.contains("a person has not allowed it"),
+        "{refused:?}"
+    );
+    let refused = registry
+        .may_reach("acme.toml", "https://github.com/x.tgz")
+        .unwrap_err();
+    assert_eq!(refused.code, "permissions.not-granted");
+
+    assert!(registry.set_granted("acme.toml", asked));
+    assert_eq!(registry.may_run("acme.toml", "taplo"), Ok(()));
+    assert_eq!(
+        registry.may_reach("acme.toml", "https://github.com/x.tgz"),
+        Ok(())
+    );
+    let other = registry
+        .may_run("acme.toml", "/usr/local/bin/taplo")
+        .unwrap_err();
+    assert!(
+        other.fix.contains("processes = [\"/usr/local/bin/taplo\"]"),
+        "{other:?}"
+    );
+    assert_eq!(
+        registry
+            .may_reach("acme.toml", "https://objects.github.com/x")
+            .unwrap_err()
+            .code,
+        "permissions.not-granted"
+    );
+    assert_eq!(
+        registry.may_run("nobody", "taplo").unwrap_err().code,
+        "plugin.unknown"
+    );
+    assert!(!registry.set_granted("nobody", Default::default()));
+}

@@ -17,19 +17,15 @@ use super::*;
 #[test]
 fn pl1_sec1_a_plugin_of_the_host_is_a_third_party_plugin_of_the_registry() {
     let host = new_host();
-    let (test, services) = core();
-    let settings = stub("hello", vec![setting("hello.name", "Ada").into()]);
-    test.registry
-        .register(settings, TrustLevel::BuiltIn)
-        .expect("the plugin of the setting");
-
-    let running = host.plugin("acme.hello", source("hello"), services);
+    let (test, _) = core();
+    let running = running(&host, &test, "acme.hello", source("hello"));
     let mut plugin: Plugin = stub(
         "acme.hello",
         vec![
             command_contribution("acme.hello.greet").into(),
             command_contribution("acme.hello.command").into(),
             tool_window("acme.hello.window", ContentKind::Text).into(),
+            setting("acme.hello.name", "Ada").into(),
         ],
     );
     plugin.handlers = running.handlers();
@@ -49,7 +45,7 @@ fn pl1_sec1_a_plugin_of_the_host_is_a_third_party_plugin_of_the_registry() {
     let text = test.calls.text("acme.hello.window").expect("asked");
     assert_eq!(
         block_on(text).expect("answered"),
-        "Hello, Ada! acme.hello.window documents.not-found"
+        "Hello, Ada! acme.hello.window permissions.not-granted"
     );
     assert_eq!(
         log(&running),
@@ -84,7 +80,7 @@ fn pl16_a_plugin_of_the_host_that_loops_ends_with_the_limit_of_the_call() {
         core_limits,
     );
     let test = TestHost::with_calls(calls, runtime);
-    let running = host.plugin("acme.limits", source("limits"), test.host());
+    let running = running(&host, &test, "acme.limits", source("limits"));
     let mut plugin = stub(
         "acme.limits",
         vec![

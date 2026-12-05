@@ -70,7 +70,8 @@ impl LanguagePlugin<'_> {
         if let Some(script) = &self.server {
             manifest.push_str(&format!(
                 "\n[[language-server]]\nid = \"{id}.server\"\ntitle-key = \"server\"\nlanguages = [\"{language}\"]\n\
-                 program = {{ command = {{ program = \"server.sh\", place = \"plugin\" }} }}\n"
+                 program = {{ command = {{ program = \"server.sh\", place = \"plugin\" }} }}\n\n\
+                 [permissions]\nprocesses = [\"server.sh\"]\n"
             ));
             let server = plugin.join("server.sh");
             std::fs::write(&server, format!("#!/bin/sh\n{script}\n")).unwrap();
@@ -113,9 +114,13 @@ fn settle_until(running: &Running, what: &str, done: impl Fn(&Running) -> bool) 
     );
 }
 
+/// The application with the plugins of the profile; what they ask for is granted, as a person would (PL-15).
 fn start(profile: &std::rc::Rc<Profile>, cx: &mut TestAppContext) -> Running {
     let mut startup = profile.startup();
     startup.plugins.cache = Some(cache());
+    startup.plugins.decision = Some(std::sync::Arc::new(
+        webcyclone_plugin_host::lifecycle::GrantAsked,
+    ));
     let running = profile.start_with(startup, cx);
     running.cx.borrow().executor().allow_parking();
     running
@@ -706,4 +711,81 @@ fn resident_bytes() -> u64 {
         .parse()
         .expect("KiB");
     kib * 1024
+}
+
+fn status_of(
+    running: &Running,
+    id: &str,
+) -> Option<webcyclone_plugin_host::lifecycle::PluginStatus> {
+    let statuses = running.app.plugins.statuses();
+    statuses.into_iter().rfind(|status| status.id == id)
+}
+
+/// PL-11, PL-21: a frozen plugin colours with the grammar of its snapshot (`frozen/` has the module and the
+/// queries, its fingerprint covers them): a new query in its folder changes nothing, not even in a document opened
+/// again; unfrozen, the document is coloured with the new one.
+#[gpui_kit::test]
+fn pl11_pl21_a_frozen_plugin_colours_with_the_grammar_of_its_snapshot(cx: &mut TestAppContext) {
+    let profile = Profile::new();
+    let root = profile.project().canonicalize().unwrap();
+    std::fs::write(root.join("data.jsonl"), lines_of_json(10)).unwrap();
+    let folder = LanguagePlugin {
+        id: "acme.lines",
+        language: "jsonl",
+        extension: "jsonl",
+        module: "json",
+        highlights: "(number) @number\n",
+        folds: None,
+        server: None,
+    }
+    .write(&root.join(".webcyclone/plugins"));
+    let running = start(&profile, cx);
+    running.app.trust.set(true);
+    registered(&running, "acme.lines");
+    running.open_file("data.jsonl");
+    settle_until(&running, "numbers coloured", |running| {
+        is_coloured(running, "data.jsonl")
+    });
+    let theme = running.theme().highlight_theme.clone();
+    let colours = |running: &Running| {
+        let styles = styles_of(running, "data.jsonl", &*theme).unwrap_or_default();
+        styles
+            .iter()
+            .filter(|(_, style)| style.color.is_some())
+            .count()
+    };
+    let numbers = colours(&running);
+
+    let plugin = [Argument::new("plugin", "acme.lines")];
+    running.execute("plugins.freeze", plugin.to_vec());
+    settle_until(&running, "frozen", |running| {
+        status_of(running, "acme.lines").is_some_and(|status| status.frozen)
+    });
+    for file in ["grammar/module.wasm", "grammar/highlights.scm"] {
+        assert!(
+            folder.join("frozen").join(file).is_file(),
+            "{file} in the snapshot"
+        );
+    }
+
+    let query = folder.join("grammar/highlights.scm");
+    std::fs::write(&query, "(number) @number\n(string) @string\n").unwrap();
+    running.app.watcher.saw(&query, false);
+    settle_until(&running, "the draft differs", |running| {
+        status_of(running, "acme.lines").is_some_and(|status| status.draft_differs)
+    });
+    running.execute(
+        webcyclone_editor::CLOSE_TAB,
+        vec![Argument::new("path", "data.jsonl")],
+    );
+    running.open_file("data.jsonl");
+    settle_until(&running, "coloured again", |running| {
+        is_coloured(running, "data.jsonl")
+    });
+    assert_eq!(colours(&running), numbers, "the grammar of the snapshot");
+
+    running.execute("plugins.unfreeze-confirmed", plugin.to_vec());
+    settle_until(&running, "coloured by the new query", |running| {
+        colours(running) > numbers
+    });
 }

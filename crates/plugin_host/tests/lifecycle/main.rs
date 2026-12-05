@@ -21,14 +21,16 @@ use webcyclone_core::{
 use webcyclone_plugin_host::{
     Limits, Settings,
     lifecycle::{
-        AskedForNothing, GrantAsked, LoadDecision, Origin, PluginState, PluginStatus,
-        ProcessPlugins, ProcessSettings, ProjectParts, ProjectPlugins,
+        GrantAsked, LoadDecision, Origin, PluginState, PluginStatus, ProcessPlugins,
+        ProcessSettings, ProjectParts, ProjectPlugins,
     },
 };
 
 mod activation;
 mod folders;
+mod freeze;
 mod limits;
+mod permissions;
 mod reload;
 
 /// What the tests share: the compiled engine and converter are kept between them, each test is a process.
@@ -40,7 +42,7 @@ fn cache() -> PathBuf {
 struct World {
     config: TempDir,
     project: TempDir,
-    _process: ProcessPlugins,
+    process: ProcessPlugins,
     test: TestHost,
     plugins: ProjectPlugins,
     told: Arc<Mutex<Vec<ApiError>>>,
@@ -53,6 +55,9 @@ type Before = Box<dyn FnOnce(&Path, &Path)>;
 struct Options {
     safe_mode: bool,
     decision: Arc<dyn LoadDecision>,
+    /// The product's decision instead: what a person answers, in the data directory of the test
+    /// (docs/decisions/0078).
+    person: bool,
     limits: Limits,
     trusted: bool,
     /// Called with the folders before the project starts.
@@ -64,6 +69,7 @@ impl Default for Options {
         Self {
             safe_mode: false,
             decision: Arc::new(GrantAsked),
+            person: false,
             limits: Limits::default(),
             trusted: true,
             before: Box::new(|_, _| {}),
@@ -90,6 +96,7 @@ impl World {
                 threads: 2,
                 limits: options.limits,
             },
+            data: Some(config.path().join("data")),
         });
         if !options.safe_mode {
             // Compiled once for all the tests of a run, minutes when they all compile at once in a debug build:
@@ -98,7 +105,7 @@ impl World {
                 .expect("the engine and the converter start");
         }
         let runtime: Arc<dyn Runtime> = Arc::new(ThreadRuntime);
-        let test = TestHost::new(runtime.clone());
+        let test = TestHost::at(project.path(), runtime.clone());
         test.trust.set(options.trusted);
         let paths = Arc::new(ProjectPaths::new(project.path()).unwrap());
         let (watcher, started) = ProjectWatcher::start(paths, test.calls.clone(), runtime.clone());
@@ -112,14 +119,17 @@ impl World {
             root: project.path().to_owned(),
             trust: test.trust.clone(),
             changes: Some(watcher.subscribe()),
-            decision: options.decision,
+            decision: match options.person {
+                true => Arc::new(process.answers().clone()),
+                false => options.decision,
+            },
             tell: Arc::new(move |errors| telling.lock().unwrap().extend(errors)),
         };
         let plugins = ProjectPlugins::start(&process, parts);
         Self {
             config,
             project,
-            _process: process,
+            process,
             test,
             plugins,
             told,
@@ -246,7 +256,7 @@ fn status_items(world: &World) -> Vec<String> {
 #[test]
 fn pl15_the_product_loads_only_a_plugin_that_asks_for_nothing() {
     let world = World::with(Options {
-        decision: Arc::new(AskedForNothing),
+        person: true,
         before: Box::new(|global, _| {
             write_plugin(
                 global,

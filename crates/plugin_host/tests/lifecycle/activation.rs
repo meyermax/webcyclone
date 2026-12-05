@@ -101,9 +101,9 @@ fn pl3_documents_and_files_wake_plugins_after_the_first_frame() {
         });
     }
     let documents = &world.test.documents;
-    documents.add_file("/project/a.ts", "let a = 1;\n");
-    documents.add_file("/project/b.json", "{}\n");
-    documents.open("/project/a.ts");
+    documents.add_file("a.ts", "let a = 1;\n");
+    documents.add_file("b.json", "{}\n");
+    documents.open("a.ts");
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(world.log(), [""; 0], "before the first frame");
 
@@ -122,7 +122,7 @@ fn pl3_documents_and_files_wake_plugins_after_the_first_frame() {
     );
     world.log();
 
-    documents.open("/project/b.json");
+    documents.open("b.json");
     world.wait_for("acme.json", Origin::Global, |state| {
         *state == PluginState::Running
     });

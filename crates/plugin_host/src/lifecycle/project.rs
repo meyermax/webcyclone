@@ -4,23 +4,27 @@
 //!
 //! Every change goes through one task of the project, in order ([`Job`]): the disk is read there, never on the
 //! thread that asks (AR-4), and two changes of one plugin never race.
+//!
+//! A frozen plugin (PL-21, docs/decisions/0079) is registered with the manifest of its snapshot and runs from it;
+//! the decision to load it gets that manifest, so what it asks for is what it asked for when it was frozen. A
+//! snapshot that does not match its fingerprint is not registered at all.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex, Weak,
+        Arc, Mutex, OnceLock, Weak,
         atomic::{AtomicBool, Ordering},
     },
 };
 
 use webcyclone_core::{
-    ErrorCode, Paths, ProjectTrust, Registry, Runtime, TrustLevel, WatchedChanges,
+    ErrorCode, GrantPlace, Paths, ProjectTrust, Registry, Runtime, TrustLevel, WatchedChanges,
     api::{
         self as api, Plugin,
         errors::{ApiError, SourcePlace},
         listeners::DocumentListener,
-        manifest::{Contribution, Permissions},
+        manifest::{Contribution, Manifest, Permissions},
         text::Position,
     },
 };
@@ -28,13 +32,17 @@ use webcyclone_core::{
 use super::{
     Decision, Gate, LoadDecision, Origin, PluginState, PluginStatus, ProcessPlugins, Statuses,
     activation::{self, LanguageWatch},
+    commands::Commands,
     found,
+    frozen::{self, FROZEN, FROZEN_TOML, Material},
     global::{Changed, folders},
-    lazy::{Context, Lazy},
+    in_thread,
+    lazy::{Context, Lazy, Source},
 };
 use crate::{
     lock,
     manifest::{self, MANIFEST, ReadManifest},
+    permissions::ProjectFiles,
 };
 
 /// Where the folder of a plugin is, by its id.
@@ -43,7 +51,8 @@ pub type FolderOf = Arc<dyn Fn(&str) -> Option<PathBuf> + Send + Sync>;
 /// What a project gives its plugins.
 pub struct ProjectParts {
     pub registry: Registry,
-    /// The services the plugins get; step 5 puts the check of permissions in front of them.
+    /// The services the plugins get; each plugin gets them from `Registry::host_of`, and its calls are checked
+    /// against what a person allowed it (docs/decisions/0078).
     pub services: api::Host,
     /// Its tasks: closing the project ends them.
     pub runtime: Arc<dyn Runtime>,
@@ -52,7 +61,7 @@ pub struct ProjectParts {
     pub trust: ProjectTrust,
     /// What the watcher of the project sees from now on: the plugins of the project and `project-file`.
     pub changes: Option<WatchedChanges>,
-    /// Whether a plugin may be loaded (step 5).
+    /// Whether a plugin may be loaded and with what: what a person answered ([`super::Answers`] of the process).
     pub decision: Arc<dyn LoadDecision>,
     /// Shows errors to the user: in the window, with the name of the plugin and the place.
     pub tell: Arc<dyn Fn(Vec<ApiError>) + Send + Sync>,
@@ -62,10 +71,12 @@ pub struct ProjectParts {
 #[derive(Clone)]
 pub struct ProjectPlugins(Arc<Project>);
 
-struct Project {
+pub(super) struct Project {
     process: ProcessPlugins,
     registry: Registry,
     root: PathBuf,
+    /// The real path of the root, found by the task of the project: where the answers for its plugins are kept.
+    real_root: OnceLock<PathBuf>,
     trust: ProjectTrust,
     decision: Arc<dyn LoadDecision>,
     context: Arc<Context>,
@@ -74,6 +85,8 @@ struct Project {
     /// registered again, so its documents take the new one (docs/decisions/0080).
     grammars: Mutex<BTreeMap<(String, Origin), Vec<u8>>>,
     languages: Arc<LanguageWatch>,
+    /// The commands Freeze Plugin and Unfreeze Plugin in the registry of the project.
+    commands: Option<Arc<Commands>>,
     jobs: async_channel::Sender<Job>,
     closed: AtomicBool,
 }
@@ -97,6 +110,8 @@ enum Job {
     Files(Vec<String>),
     /// `--safe-mode`: the plugins are listed, the user is told.
     SafeMode,
+    /// A person answered about permissions: every plugin is decided again.
+    Answers,
 }
 
 impl ProjectPlugins {
@@ -113,9 +128,11 @@ impl ProjectPlugins {
             tell,
         } = parts;
         let limits = process.host().limits();
+        let files = ProjectFiles::new(&root, process.data().cloned()).ok();
         let context = Arc::new(Context {
             host: process.host().clone(),
             drafts: process.0.drafts.clone(),
+            bytecode: process.bytecode().clone(),
             registry: registry.clone(),
             services,
             runtime: runtime.clone(),
@@ -123,10 +140,13 @@ impl ProjectPlugins {
             gate: Gate::new(),
             tell,
             event_wait: limits.event * 4 / 5,
+            files: files.map(Arc::new),
         });
         let (jobs, received) = async_channel::unbounded();
         let project = Arc::new_cyclic(|weak: &Weak<Project>| {
             let opened = weak.clone();
+            let commands = Commands::register(&registry, &context.services, weak.clone());
+            let commands = commands.map_err(|error| (context.tell)(vec![error])).ok();
             let languages = LanguageWatch::new(
                 registry.clone(),
                 Arc::new(move |language: Option<&str>| {
@@ -139,12 +159,14 @@ impl ProjectPlugins {
                 process: process.clone(),
                 registry,
                 root,
+                real_root: OnceLock::new(),
                 trust: trust.clone(),
-                decision,
+                decision: decision.clone(),
                 context: context.clone(),
                 members: Mutex::default(),
                 grammars: Mutex::default(),
                 languages: Arc::new(languages),
+                commands,
                 jobs: jobs.clone(),
                 closed: AtomicBool::new(false),
             }
@@ -157,6 +179,17 @@ impl ProjectPlugins {
         }
         let _ = jobs.try_send(Job::Scan(Origin::Global));
         let _ = jobs.try_send(Job::Scan(Origin::Project));
+        // An answer of a person, also given in another project of the process (PL-15).
+        if let Some(answers) = decision.subscribe() {
+            let to_answers = jobs.clone();
+            runtime.spawn(Box::pin(async move {
+                while answers.recv().await.is_ok() {
+                    if to_answers.try_send(Job::Answers).is_err() {
+                        return;
+                    }
+                }
+            }));
+        }
         // The plugins of the project come and go with the trust (SEC-2), also given later.
         let mut trusted = trust.subscribe();
         let to_trust = jobs.clone();
@@ -256,12 +289,226 @@ impl ProjectPlugins {
     /// function holds the project weakly: once it is closed, it knows no folder.
     pub fn folders(&self) -> FolderOf {
         let project = Arc::downgrade(&self.0);
-        Arc::new(move |id| project.upgrade()?.folder_of(id))
+        Arc::new(move |id| project.upgrade()?.registered_folder(id))
     }
 
     /// The project is closed: its plugins go from its registry, their instances with the last of their calls.
     pub fn close(&self) {
         self.0.close();
+    }
+
+    /// Freezes the plugin (PL-21): its draft as its folder has it now, loaded without an error, becomes the
+    /// snapshot in `frozen/` that it runs from; its bytecode goes into the cache. A draft with an error is not
+    /// frozen: the answer is the error with its place. Runs in a task of the project, which ends its work also
+    /// when the one who waits goes away: then an error is told.
+    pub fn freeze(&self, id: &str) -> impl Future<Output = Result<(), ApiError>> + Send + 'static {
+        self.0
+            .in_task(id, |project, id| async move { project.freeze(&id).await })
+    }
+
+    /// Unfreezes the plugin (PL-21): `frozen/` goes, and the plugin runs from its sources again, with the edits
+    /// made while it was frozen; their error is its error, the frozen version is gone. Its bytecode leaves the
+    /// cache.
+    pub fn unfreeze(
+        &self,
+        id: &str,
+    ) -> impl Future<Output = Result<(), ApiError>> + Send + 'static {
+        self.0
+            .in_task(id, |project, id| async move { project.unfreeze(&id).await })
+    }
+}
+
+/// Why a plugin is not in the registry, as a person reads it.
+fn not_registered(state: &PluginState) -> String {
+    match state {
+        PluginState::WaitsForPermissions => {
+            "it waits for a person to grant its permissions".to_owned()
+        }
+        PluginState::Failed(error) => format!("{} ({})", error.message, error.code),
+        PluginState::SafeMode => "the application runs in safe mode".to_owned(),
+        PluginState::UntrustedProject => "the project is not trusted".to_owned(),
+        PluginState::Found | PluginState::Registered | PluginState::Running => {
+            "it is being read".to_owned()
+        }
+    }
+}
+
+/// The project is closed while a freeze waits.
+fn closed_error(id: &str) -> ApiError {
+    ApiError::new(
+        "call.cancelled",
+        format!("plugin {id}"),
+        "the project is closed",
+        "an open project",
+        "open the project and try again",
+    )
+}
+
+impl Project {
+    /// `work` in a task of the project: it goes on when the one who waits goes away, and then its error is told.
+    pub(super) fn in_task<F, Fut>(
+        self: &Arc<Self>,
+        id: &str,
+        work: F,
+    ) -> impl Future<Output = Result<(), ApiError>> + Send + 'static + use<F, Fut>
+    where
+        F: FnOnce(Arc<Project>, String) -> Fut + Send + 'static,
+        Fut: Future<Output = Result<(), ApiError>> + Send + 'static,
+    {
+        let (sender, receiver) = async_channel::bounded(1);
+        let (project, id) = (self.clone(), id.to_owned());
+        let tell = self.context.tell.clone();
+        let named = id.clone();
+        self.context.runtime.spawn(Box::pin(async move {
+            let result = work(project, id).await;
+            if let Err(async_channel::SendError(Err(error))) = sender.send(result).await {
+                tell(vec![error]);
+            }
+        }));
+        async move {
+            let answer = receiver.recv().await;
+            answer.unwrap_or_else(|_| Err(closed_error(&named)))
+        }
+    }
+
+    /// The plugin of this id in the registry: the global one wins (PL-20).
+    fn registered(&self, id: &str) -> Option<(Origin, Arc<Lazy>)> {
+        [Origin::Global, Origin::Project]
+            .into_iter()
+            .find_map(|origin| Some((origin, self.lazy(id, origin)?)))
+    }
+
+    /// What `ProjectPlugins::statuses` has without the account.
+    pub(super) fn statuses(&self) -> Vec<PluginStatus> {
+        self.context.statuses.all()
+    }
+
+    fn not_found(id: &str, why: &str) -> ApiError {
+        ErrorCode::PluginNotFound.error(
+            format!("plugin {id}"),
+            format!("no third-party plugin `{id}` {why} in this project"),
+            "the id of a plugin of the window Plugins",
+            "check the id: it is the name of the folder of the plugin",
+        )
+    }
+
+    /// See [`ProjectPlugins::freeze`].
+    pub(super) async fn freeze(self: Arc<Self>, id: &str) -> Result<(), ApiError> {
+        let Some((origin, lazy)) = self.registered(id) else {
+            let known = self.statuses().into_iter().find(|status| status.id == id);
+            return Err(match known {
+                Some(status) => ErrorCode::PluginFreezeFailed.error(
+                    format!("plugin {id}"),
+                    format!(
+                        "the plugin is not registered: {}",
+                        not_registered(&status.state)
+                    ),
+                    "a plugin that is registered and runs from its sources",
+                    "fix what its status says, then freeze it",
+                ),
+                None => Self::not_found(id, "is found"),
+            });
+        };
+        if lazy.is_frozen() {
+            return Err(ErrorCode::PluginAlreadyFrozen.error(
+                format!("plugin {id}"),
+                "the plugin is frozen already: it runs from its snapshot",
+                "a plugin that runs from its sources",
+                "unfreeze it to run its sources, then freeze it again",
+            ));
+        }
+        let folder = lazy.folder();
+        let registered = lazy.read();
+        // The draft that loads, as its folder has it now; its error is the answer (AG-6).
+        let draft = match registered.manifest.implementation {
+            Some(_) => Some(lazy.fresh_draft().await?),
+            None => None,
+        };
+        let draft = draft.as_ref().and_then(|version| version.draft.as_ref());
+        let (reading, name) = (folder.clone(), id.to_owned());
+        let read = in_thread("plugin files", move || {
+            let (read, files) = manifest::read_with_files(&reading, &name, "")?;
+            let grammars = frozen::grammar_files_to_freeze(&reading, &name, &read.manifest)?;
+            Ok((read, files, grammars))
+        });
+        let (read, manifest_files, grammars) =
+            read.await.unwrap_or_else(|| Err(closed_error(id)))?;
+        if read.manifest != registered.manifest {
+            return Err(ErrorCode::PluginFreezeFailed.error(
+                format!("plugin {id}, {MANIFEST}"),
+                "plugin.toml changed while the plugin was being frozen",
+                "the manifest the plugin is registered with",
+                "freeze the plugin again",
+            ));
+        }
+        let material = Material {
+            read,
+            manifest_files,
+            grammars,
+            modules: draft.map(|draft| draft.sources.clone()).unwrap_or_default(),
+            order: draft.map(|draft| draft.order.clone()).unwrap_or_default(),
+            main: draft.map(|draft| draft.main.clone()),
+        };
+        let fingerprint = material.fingerprint();
+        // The bytecode is made before anything is written: what does not compile is not frozen.
+        if let Some(draft) = draft
+            && let Some((files, main, links)) = frozen::snapshot_code(&draft.code)
+        {
+            let services = self.registry.host_of(&self.context.services, id);
+            let host = &self.context.host;
+            let bytecode = host.compile(id, services, files, &main, links).await?;
+            let (cache, name, key) = (
+                self.context.bytecode.clone(),
+                id.to_owned(),
+                fingerprint.clone(),
+            );
+            in_thread("plugin bytecode", move || {
+                cache.write(&name, &key, &bytecode)
+            })
+            .await;
+        }
+        let seam = self.process.freeze_seam();
+        let (writing, name) = (folder.clone(), id.to_owned());
+        let written = in_thread("plugin files", move || {
+            frozen::write(&writing, &name, &material, seam.as_ref())
+        });
+        written.await.unwrap_or_else(|| Err(closed_error(id)))?;
+        // The watcher sees it too; this does not wait for it.
+        let _ = self.jobs.try_send(Job::Refresh(id.to_owned(), origin));
+        Ok(())
+    }
+
+    /// See [`ProjectPlugins::unfreeze`].
+    pub(super) async fn unfreeze(self: Arc<Self>, id: &str) -> Result<(), ApiError> {
+        let frozen = [Origin::Global, Origin::Project]
+            .into_iter()
+            .find_map(|origin| {
+                let folder = self.folder(origin)?.join(id);
+                let trusted = origin == Origin::Global || self.trust.is_trusted();
+                let frozen = trusted && folder.join(FROZEN).join(FROZEN_TOML).is_file();
+                frozen.then_some((origin, folder))
+            });
+        let Some((origin, folder)) = frozen else {
+            let known = self.statuses().into_iter().any(|status| status.id == id);
+            return Err(match known {
+                true => ErrorCode::PluginNotFrozen.error(
+                    format!("plugin {id}"),
+                    "the plugin is not frozen: it runs from its sources",
+                    "a plugin with frozen/frozen.toml",
+                    "freeze the plugin first",
+                ),
+                false => Self::not_found(id, "is found"),
+            });
+        };
+        let (cache, name) = (self.context.bytecode.clone(), id.to_owned());
+        let removed = in_thread("plugin files", move || {
+            frozen::remove(&folder, &name)?;
+            cache.forget(&name);
+            Ok(())
+        });
+        removed.await.unwrap_or_else(|| Err(closed_error(id)))?;
+        let _ = self.jobs.try_send(Job::Refresh(id.to_owned(), origin));
+        Ok(())
     }
 }
 
@@ -298,6 +545,28 @@ impl Project {
             }
             Job::Files(paths) => self.files_changed(paths),
             Job::SafeMode => self.safe_mode(),
+            Job::Answers => self.decide_again(),
+        }
+    }
+
+    /// Every plugin with a manifest is decided again: what it may do holds from its next call on.
+    fn decide_again(&self) {
+        let known: Vec<(String, Origin)> = lock(&self.members).keys().cloned().collect();
+        for (id, origin) in known {
+            self.refresh(&id, origin);
+        }
+    }
+
+    /// Where the answers for a plugin of this origin are kept: a plugin of the project by the real root.
+    fn place(&self, origin: Origin) -> GrantPlace {
+        match origin {
+            Origin::Global => GrantPlace::Global,
+            Origin::Project => {
+                let root = self.real_root.get_or_init(|| {
+                    std::fs::canonicalize(&self.root).unwrap_or_else(|_| self.root.clone())
+                });
+                GrantPlace::Project(root.clone())
+            }
         }
     }
 
@@ -405,10 +674,19 @@ impl Project {
             self.failed(id, origin, &folder, error);
             return;
         }
-        let frozen = folder.join("frozen").join("frozen.toml").is_file();
-        let read = manifest::read_folder(&folder, id).and_then(|read| {
+        // A frozen plugin is what its snapshot says, or nothing (PL-21).
+        let frozen = folder.join(FROZEN).join(FROZEN_TOML).is_file();
+        let read = match frozen {
+            true => frozen::read(&folder, id).map(|snapshot| {
+                let differs = frozen::draft_differs(&folder, id, &snapshot);
+                let read = snapshot.read.clone();
+                (read, Source::Frozen(Arc::new(snapshot)), differs)
+            }),
+            false => manifest::read_folder(&folder, id).map(|read| (read, Source::Draft, false)),
+        };
+        let read = read.and_then(|(read, source, differs)| {
             if read.manifest.id == id {
-                return Ok(read);
+                return Ok((read, source, differs));
             }
             let error = ErrorCode::PluginFolderMismatch.error(
                 format!("plugin {id}, {MANIFEST}"),
@@ -427,15 +705,23 @@ impl Project {
                 },
             )))
         });
-        let read = match read {
+        let (read, source, draft_differs) = match read {
             Ok(read) => read,
             Err(error) => {
                 let registered = self.lazy(id, origin).is_some();
-                match registered {
+                match registered && !frozen {
                     // The manifest before it stays registered.
                     true => self.problem(id, origin, &folder, error),
-                    false => self.failed(id, origin, &folder, error),
+                    // A frozen plugin runs from its snapshot or not at all.
+                    false => {
+                        self.unregister(id, origin);
+                        self.failed(id, origin, &folder, error);
+                    }
                 }
+                self.set(id, origin, &folder, |status| {
+                    status.frozen = frozen;
+                    status.draft_differs = false;
+                });
                 return;
             }
         };
@@ -446,24 +732,57 @@ impl Project {
                 self.unregister(id, Origin::Project);
             }
         }
-        let granted = match self.decision.decide(&read.manifest, origin) {
-            Decision::Load(granted) => granted,
-            Decision::Wait => {
-                self.unregister(id, origin);
-                self.set(id, origin, &folder, |status| {
-                    status.state = PluginState::WaitsForPermissions;
-                    status.version = Some(read.manifest.version.clone());
-                    status.problems.clear();
-                    status.frozen = frozen;
-                });
-                lock(&self.members).insert((id.to_owned(), origin), Member { lazy: None });
-                return;
-            }
-        };
-        match self.lazy(id, origin) {
-            None => self.register(id, origin, folder, read, granted, frozen),
-            Some(lazy) => self.update(id, origin, &folder, &lazy, read, granted, frozen),
+        let place = self.place(origin);
+        let decision = self.decision.decide(&read.manifest, &place);
+        if let Some(problem) = self.decision.problem() {
+            (self.context.tell)(vec![problem]);
         }
+        let name = name_of(&read.manifest);
+        let requested = read.manifest.permissions.clone().unwrap_or_default();
+        let (granted, asking) = match decision {
+            Decision::Load(granted) => (granted, None),
+            Decision::Ask(mut asking) => match asking.meanwhile.clone() {
+                Some(meanwhile) => (meanwhile, Some(asking)),
+                // It ran asking for nothing, and its manifest asks for more now: an extension, not a first
+                // install — it runs on with nothing until a person answers (PL-15).
+                None if self.lazy(id, origin).is_some() => {
+                    asking.meanwhile = Some(Permissions::default());
+                    (Permissions::default(), Some(asking))
+                }
+                // A person never answered for it: nothing of it is registered or run until they do (PL-15).
+                None => {
+                    self.unregister(id, origin);
+                    self.set(id, origin, &folder, |status| {
+                        status.state = PluginState::WaitsForPermissions;
+                        status.version = Some(read.manifest.version.clone());
+                        status.problems.clear();
+                        status.frozen = frozen;
+                        status.draft_differs = draft_differs;
+                        status.granted = None;
+                        status.name = name;
+                        status.requested = Some(requested);
+                        status.place = Some(place);
+                        status.asking = Some(asking);
+                    });
+                    lock(&self.members).insert((id.to_owned(), origin), Member { lazy: None });
+                    return;
+                }
+            },
+        };
+        self.set(id, origin, &folder, |status| {
+            status.name = name;
+            status.requested = Some(requested);
+            status.place = Some(place);
+            status.asking = asking;
+        });
+        match self.lazy(id, origin) {
+            None => self.register(id, origin, folder, read, granted, source),
+            Some(lazy) => self.update(id, origin, &folder, &lazy, read, granted, source),
+        }
+        self.set(id, origin, &self.folder_of(id, origin), |status| {
+            status.frozen = frozen;
+            status.draft_differs = draft_differs;
+        });
         if origin == Origin::Global {
             self.refresh_duplicate(id);
         }
@@ -484,7 +803,7 @@ impl Project {
     }
 
     /// The folder of the plugin of this id that is in the registry.
-    fn folder_of(&self, id: &str) -> Option<PathBuf> {
+    fn registered_folder(&self, id: &str) -> Option<PathBuf> {
         let origin = {
             let members = lock(&self.members);
             let registered = |origin: &Origin| {
@@ -497,7 +816,9 @@ impl Project {
         };
         let statuses = self.context.statuses.all().into_iter();
         let mut status = statuses.filter(|status| status.id == id && status.origin == origin);
-        status.next().map(|status| status.folder)
+        status
+            .next()
+            .map(|status| grammar_folder(&status.folder, status.frozen))
     }
 
     fn lazy(&self, id: &str, origin: Origin) -> Option<Arc<Lazy>> {
@@ -512,14 +833,15 @@ impl Project {
         folder: PathBuf,
         read: ReadManifest,
         granted: Permissions,
-        frozen: bool,
+        source: Source,
     ) {
+        let frozen = source.is_frozen();
         let lazy = Lazy::new(
             id,
             origin,
             folder.clone(),
             read.clone(),
-            frozen,
+            source,
             self.context.clone(),
         );
         let plugin = Plugin {
@@ -531,7 +853,10 @@ impl Project {
             self.failed(id, origin, &folder, read.locate(error));
             return;
         }
-        let grammars = crate::grammar::fingerprint(&folder, &read.manifest);
+        // What a person allowed holds from its first call (docs/decisions/0078).
+        self.registry.set_granted(id, granted.clone());
+        let grammars =
+            crate::grammar::fingerprint(&grammar_folder(&folder, frozen), &read.manifest);
         lock(&self.grammars).insert((id.to_owned(), origin), grammars);
         let version = read.manifest.version.clone();
         self.set(id, origin, &folder, |status| {
@@ -562,11 +887,12 @@ impl Project {
         lazy: &Arc<Lazy>,
         read: ReadManifest,
         granted: Permissions,
-        frozen: bool,
+        source: Source,
     ) {
-        lazy.set_frozen(frozen);
+        let frozen = source.is_frozen();
+        lazy.set_source(source);
         let before = lazy.read();
-        let grammars = crate::grammar::fingerprint(folder, &read.manifest);
+        let grammars = crate::grammar::fingerprint(&grammar_folder(folder, frozen), &read.manifest);
         let known = (id.to_owned(), origin);
         let other_grammar = lock(&self.grammars).insert(known, grammars.clone()) != Some(grammars);
         if before.manifest != read.manifest || other_grammar {
@@ -577,18 +903,24 @@ impl Project {
                 handlers: lazy.handlers(),
             };
             if let Err(error) = self.registry.register(plugin, TrustLevel::ThirdParty) {
-                // The manifest before it works on.
+                // The manifest before it works on, with what it was allowed before.
                 lazy.set_read(before.clone());
                 let again = Plugin {
                     manifest: before.manifest,
                     handlers: lazy.handlers(),
                 };
                 let _ = self.registry.register(again, TrustLevel::ThirdParty);
+                let status = self.context.statuses.all().into_iter();
+                let before = status.filter(|status| status.id == id && status.origin == origin);
+                let granted = before.filter_map(|status| status.granted).next_back();
+                self.registry.set_granted(id, granted.unwrap_or_default());
                 self.problem(id, origin, folder, read.locate(error));
                 return;
             }
             self.listen_to_languages();
         }
+        // From its next call on: more after an answer, less after one that took it back.
+        self.registry.set_granted(id, granted.clone());
         let version = read.manifest.version.clone();
         self.set(id, origin, folder, |status| {
             status.version = Some(version);
@@ -634,11 +966,28 @@ impl Project {
         }
     }
 
-    /// The folder is gone: the plugin and its status too.
+    /// The folder is gone: the plugin and its status too, and the bytecode of a frozen one.
     fn forget(&self, id: &str, origin: Origin) {
+        let frozen = self
+            .context
+            .statuses
+            .all()
+            .iter()
+            .any(|status| status.id == id && status.origin == origin && status.frozen);
         self.unregister(id, origin);
         lock(&self.members).remove(&(id.to_owned(), origin));
         self.context.statuses.remove(id, origin);
+        if frozen {
+            let (cache, id) = (self.context.bytecode.clone(), id.to_owned());
+            let _ = std::thread::Builder::new()
+                .name("plugin bytecode".into())
+                .spawn(move || cache.forget(&id));
+        }
+    }
+
+    /// Where the folder of the plugin is.
+    fn folder_of(&self, id: &str, origin: Origin) -> PathBuf {
+        self.folder(origin).unwrap_or_default().join(id)
     }
 
     /// The languages of `activation` of the plugins in the registry are the ones the host listens to.
@@ -769,6 +1118,35 @@ impl Project {
             }
         }
         self.languages.close();
+        if let Some(commands) = &self.commands {
+            commands.close();
+        }
         self.jobs.close();
+    }
+}
+
+/// The name of a plugin from its texts in English, for the question to a person.
+fn name_of(manifest: &Manifest) -> Option<String> {
+    let english = manifest
+        .strings
+        .iter()
+        .find(|strings| strings.locale == "en")?;
+    let table: toml::Table = english.toml.parse().ok()?;
+    let mut value = None;
+    let mut table = Some(&table);
+    for part in manifest.name_key.split('.') {
+        let found = table?.get(part)?;
+        value = found.as_str();
+        table = found.as_table();
+    }
+    value.map(str::to_owned)
+}
+
+/// Where the files a manifest names are: the folder of the plugin, or its snapshot when it is frozen — a frozen
+/// plugin colours with the grammar it was frozen with (docs/decisions/0079, 0080).
+fn grammar_folder(folder: &Path, frozen: bool) -> PathBuf {
+    match frozen {
+        true => folder.join(FROZEN),
+        false => folder.to_owned(),
     }
 }

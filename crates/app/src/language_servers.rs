@@ -174,10 +174,12 @@ mod clients {
     }
 
     /// Whether the plugin that describes a server may have its program run and its download fetched: the one
-    /// place where step 5 of stage 4 checks the permissions `processes` and `network` of the plugin (`0070`,
-    /// `0077`). Until then everything is allowed, as for the other calls of third-party plugins.
+    /// place of the permissions `processes` and `network` of the plugin (`0070`, `0077`, `0078`) — what a person
+    /// allowed it, as the registry keeps it; a built-in plugin may.
     fn permitted(registry: &Registry, owner: &PluginId, asked: Asked<'_>) -> Result<(), ApiError> {
-        let _ = (registry, owner, asked);
-        Ok(())
+        match asked {
+            Asked::Program(program) => registry.may_run(owner.as_str(), program),
+            Asked::Download(url) => registry.may_reach(owner.as_str(), url),
+        }
     }
 }

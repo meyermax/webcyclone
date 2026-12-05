@@ -28,6 +28,7 @@ pub mod lifecycle;
 mod limits;
 mod log;
 pub mod manifest;
+pub mod permissions;
 mod runtime;
 
 pub use instance::{Code, Link, SourceFile};
@@ -66,10 +67,24 @@ impl PluginHost {
         &self.runtime.settings().limits
     }
 
-    /// A plugin with its code and the services the core gives it. Nothing runs before its first call or
-    /// [`RunningPlugin::activate`].
-    pub fn plugin(&self, id: &str, code: Code, services: api::Host) -> RunningPlugin {
-        let plugin = Plugin::new(id, Some(code), services, self.runtime.clone());
+    /// A plugin with its code, the services the core gives it — the host that `Registry::host_of` makes for `id`,
+    /// which checks that what a call names is the plugin's own — and what checks each of its calls of a service
+    /// first ([`permissions::Caller`], PL-14). Nothing runs before its first call or [`RunningPlugin::activate`].
+    pub fn plugin(
+        &self,
+        id: &str,
+        code: Code,
+        services: api::Host,
+        caller: permissions::Caller,
+    ) -> RunningPlugin {
+        let plugin = Plugin::new(
+            id,
+            Some(code),
+            Vec::new(),
+            services,
+            caller,
+            self.runtime.clone(),
+        );
         RunningPlugin {
             bridge: Bridge {
                 plugin: Arc::new(plugin),
@@ -82,15 +97,20 @@ impl PluginHost {
         self.runtime.ready().await.map(|_| ())
     }
 
-    /// Compiles a plugin to bytecode in an instance of its own: nothing of the plugin runs (PL-21).
+    /// Compiles a plugin to bytecode in an instance of its own: nothing of the plugin runs (PL-21). `links`: how
+    /// its modules name each other (what the converter of TypeScript resolved); the bytecode keeps them, and the
+    /// JavaScript of its modules for the places of exceptions.
     pub async fn compile(
         &self,
         id: &str,
         services: api::Host,
         files: Vec<SourceFile>,
         main: &str,
+        links: Vec<Link>,
     ) -> Result<Vec<u8>, api::errors::ApiError> {
-        let plugin = Plugin::new(id, None, services, self.runtime.clone());
+        // Nothing of it runs, and it may do nothing.
+        let caller = permissions::Caller::nobody(id);
+        let plugin = Plugin::new(id, None, links, services, caller, self.runtime.clone());
         let bridge = Bridge {
             plugin: Arc::new(plugin),
         };
@@ -140,7 +160,11 @@ impl RunningPlugin {
     /// The handlers for the registry of the core: all of them; the ones the code of the plugin does not have
     /// end with `plugin.no-handler`, and an event it does not listen to is nothing to do.
     pub fn handlers(&self) -> api::Handlers {
-        generated::handlers(&self.bridge)
+        let plugin = &self.bridge.plugin;
+        let handlers = generated::handlers(&self.bridge);
+        // Its events and questions are only about the files it may read (PL-14).
+        let documents = plugin.services.documents.clone();
+        permissions::filtered(handlers, plugin.caller.clone(), documents)
     }
 
     /// Loads the plugin into an instance if it is not loaded: its modules run. The error says why it could not.

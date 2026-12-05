@@ -119,6 +119,13 @@ impl PluginInfo {
     }
 }
 
+/// Whether a plugin written for the API version `api_version` works with the API of this build (PL-4): what
+/// the registry asks of a manifest. A version that is not semver does not.
+pub(super) fn supports_api(api_version: &str) -> bool {
+    let host = Version::parse(api::VERSION).expect("the version of the WIT package is semver");
+    Version::parse(api_version).is_ok_and(|required| is_compatible(&required, &host))
+}
+
 /// Whether a plugin written for the API version `required` works with the version `host` (PL-4):
 /// the same rule as Cargo's `^required`.
 fn is_compatible(required: &Version, host: &Version) -> bool {
@@ -155,6 +162,8 @@ pub(crate) struct PluginRecord {
     /// Made by the first call.
     pub(crate) threads: OnceLock<Threads>,
     stats: Mutex<PluginStats>,
+    /// What a person allowed a third-party plugin (PL-15): nothing until the host says (docs/decisions/0078).
+    granted: Mutex<std::sync::Arc<Permissions>>,
 }
 
 impl PluginRecord {
@@ -166,11 +175,20 @@ impl PluginRecord {
             events: Events::default(),
             threads: OnceLock::new(),
             stats: Mutex::default(),
+            granted: Mutex::default(),
         }
     }
 
     pub(super) fn stats(&self) -> PluginStats {
         lock(&self.stats).clone()
+    }
+
+    pub(super) fn granted(&self) -> std::sync::Arc<Permissions> {
+        lock(&self.granted).clone()
+    }
+
+    pub(super) fn set_granted(&self, granted: Permissions) {
+        *lock(&self.granted) = std::sync::Arc::new(granted);
     }
 
     pub(crate) fn count_call(&self, time: Duration, error: Option<&ApiError>) {

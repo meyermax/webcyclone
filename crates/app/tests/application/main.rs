@@ -32,6 +32,7 @@ mod navigation;
 mod npm;
 #[cfg(all(feature = "builtin-npm", feature = "builtin-terminal"))]
 mod npm_real;
+mod permissions;
 mod pick_lists;
 mod played_shells;
 mod plugin_grammar;

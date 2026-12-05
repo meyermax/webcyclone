@@ -1,98 +1,247 @@
 //! The one place that decides whether the code of a plugin may be loaded, and with what it was granted (PL-14,
-//! PL-15, docs/decisions/0068, 0076). Step 5 of stage 4 brings the person who answers, the store of what was
-//! granted and the check of every call; until then the product loads only a plugin that asks for nothing.
+//! PL-15, docs/decisions/0068, 0076, 0078).
+//!
+//! The product decides by what a person answered ([`Answers`]): the file of the answers in the data directory,
+//! read once by the first decision and changed by each answer. A plugin that a person was never asked about is
+//! not loaded until they answer; one that asks for more than it was allowed runs with what it was allowed, and a
+//! call that needs the new ones ends with `permissions.not-granted`; asking for less is no question; a refused
+//! request is not asked again until it changes. Editing `plugin.toml` gives nothing.
 
-use webcyclone_core::api::manifest::{Manifest, Permissions};
+use std::{
+    collections::BTreeSet,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
 
-use super::Origin;
+use webcyclone_core::{
+    Grant, GrantPlace, GrantsFile, Permission, PermissionAnswer,
+    api::{
+        errors::ApiError,
+        manifest::{Manifest, Permissions},
+    },
+    decide_permissions,
+};
+
+use crate::lock;
 
 /// Whether a plugin may be registered and loaded.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Decision {
-    /// With what a person granted, which may be less than it asks for.
+    /// With what a person granted, which may be less than it asks for. Nothing to ask.
     Load(Permissions),
-    /// A person has not answered yet: nothing of the plugin is registered or run.
-    Wait,
+    /// A person is asked (PL-15). Meanwhile the plugin runs with what it was granted, or, asked about for the
+    /// first time, nothing of it is registered or run.
+    Ask(Asking),
 }
 
-/// Asked before a plugin is registered, and again when its manifest changes. Answers at once: it may read a
-/// store in memory, not the disk (AR-4).
+/// What a person is asked about a plugin.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Asking {
+    /// Everything its manifest asks for.
+    pub requested: Permissions,
+    /// Of it, what a person has not allowed yet.
+    pub new: BTreeSet<Permission>,
+    /// What it runs with until the answer; `None`: a person never answered for it, and it is not loaded.
+    pub meanwhile: Option<Permissions>,
+}
+
+/// Asked before a plugin is registered, again when its manifest changes and when the answers do. Answers at
+/// once from memory, after a first reading on the task of the project (AR-4).
 pub trait LoadDecision: Send + Sync + 'static {
-    fn decide(&self, manifest: &Manifest, origin: Origin) -> Decision;
-}
+    /// `place`: where the answers for the plugin are kept — a plugin of a project is asked about per project.
+    fn decide(&self, manifest: &Manifest, place: &GrantPlace) -> Decision;
 
-/// The product until step 5: a plugin that asks for nothing is loaded; one that asks for anything waits for a
-/// person, who cannot answer yet.
-pub struct AskedForNothing;
+    /// A signal each time the answers change: the plugins are decided again.
+    fn subscribe(&self) -> Option<async_channel::Receiver<()>> {
+        None
+    }
 
-impl LoadDecision for AskedForNothing {
-    fn decide(&self, manifest: &Manifest, _: Origin) -> Decision {
-        match asks_for_nothing(manifest.permissions.as_ref()) {
-            true => Decision::Load(Permissions::default()),
-            false => Decision::Wait,
-        }
+    /// Why the answers could not be read, once: the user is told.
+    fn problem(&self) -> Option<ApiError> {
+        None
     }
 }
 
-/// For tests: a plugin gets what it asks for, as if a person had allowed it.
+/// For tests whose subject is not the permissions: a plugin gets what it asks for, as if a person had allowed it.
 pub struct GrantAsked;
 
 impl LoadDecision for GrantAsked {
-    fn decide(&self, manifest: &Manifest, _: Origin) -> Decision {
+    fn decide(&self, manifest: &Manifest, _: &GrantPlace) -> Decision {
         Decision::Load(manifest.permissions.clone().unwrap_or_default())
     }
 }
 
-fn asks_for_nothing(permissions: Option<&Permissions>) -> bool {
-    permissions.is_none_or(|permissions| *permissions == Permissions::default())
+/// What a person answered for the third-party plugins of the process: the product's decision. A clone is the
+/// same.
+#[derive(Clone)]
+pub struct Answers(Arc<AnswersState>);
+
+struct AnswersState {
+    /// `<data directory>/plugin-permissions.toml`; none without the files of the user — then the answers hold
+    /// until the application quits.
+    file: Option<GrantsFile>,
+    known: Mutex<Known>,
+    subscribers: Mutex<Vec<async_channel::Sender<()>>>,
+}
+
+#[derive(Default)]
+struct Known {
+    /// `None` until the file is read.
+    grants: Option<Vec<Grant>>,
+    /// Why the file could not be read: nothing in it is granted, and it is not written over.
+    broken: Option<ApiError>,
+    /// Whether `broken` was told.
+    told: bool,
+}
+
+impl Answers {
+    /// The answers kept in `file`; nothing is read until the first decision.
+    pub fn new(file: Option<PathBuf>) -> Self {
+        Self(Arc::new(AnswersState {
+            file: file.map(GrantsFile::new),
+            known: Mutex::default(),
+            subscribers: Mutex::default(),
+        }))
+    }
+
+    /// The answers, read from the file the first time: on a task that may wait for the disk.
+    fn grants(&self) -> Vec<Grant> {
+        let mut known = lock(&self.0.known);
+        if known.grants.is_none() {
+            let read = self
+                .0
+                .file
+                .as_ref()
+                .map_or(Ok(Vec::new()), GrantsFile::read);
+            let (grants, broken) = match read {
+                Ok(grants) => (grants, None),
+                Err(error) => (Vec::new(), Some(error)),
+            };
+            known.grants = Some(grants);
+            known.broken = broken;
+        }
+        known.grants.clone().unwrap_or_default()
+    }
+
+    /// The answer kept for a plugin in a place.
+    pub fn grant(&self, id: &str, place: &GrantPlace) -> Option<Grant> {
+        let grants = self.grants();
+        grants
+            .into_iter()
+            .find(|grant| grant.id == id && grant.place == *place)
+    }
+
+    /// A person allowed what the plugin asks for (PL-15). Writes the file: not on the thread that draws. The
+    /// answer holds in this run also when the file is not written; the error says why it is not.
+    pub fn allow(
+        &self,
+        id: &str,
+        place: &GrantPlace,
+        requested: &Permissions,
+    ) -> Result<(), ApiError> {
+        self.change(id, place, |grant| grant.allow(requested))
+    }
+
+    /// A person said no to this request: it is not asked again until it changes.
+    pub fn refuse(
+        &self,
+        id: &str,
+        place: &GrantPlace,
+        requested: &Permissions,
+    ) -> Result<(), ApiError> {
+        self.change(id, place, |grant| grant.refuse(requested))
+    }
+
+    /// A person took back everything the plugin was allowed: from its next call on it may do nothing, and it is
+    /// not asked again for this request.
+    pub fn revoke(
+        &self,
+        id: &str,
+        place: &GrantPlace,
+        requested: &Permissions,
+    ) -> Result<(), ApiError> {
+        self.change(id, place, |grant| grant.revoke(requested))
+    }
+
+    /// A person wants to be asked again about a request they refused.
+    pub fn ask_again(&self, id: &str, place: &GrantPlace) -> Result<(), ApiError> {
+        self.change(id, place, Grant::ask_again)
+    }
+
+    fn change(
+        &self,
+        id: &str,
+        place: &GrantPlace,
+        change: impl Fn(&mut Grant),
+    ) -> Result<(), ApiError> {
+        let mut grants = self.grants();
+        let broken = lock(&self.0.known).broken.clone();
+        let written = match (&self.0.file, broken) {
+            (Some(file), None) => file.change(id, place, &change).map(Some),
+            (Some(_), Some(broken)) => Err(broken),
+            (None, _) => Ok(None),
+        };
+        match &written {
+            // What another process wrote comes with it.
+            Ok(Some(all)) => grants.clone_from(all),
+            _ => {
+                let index = grants
+                    .iter()
+                    .position(|grant| grant.id == id && grant.place == *place);
+                let mut grant = match index {
+                    Some(index) => grants.remove(index),
+                    None => Grant::new(id, place.clone()),
+                };
+                change(&mut grant);
+                grants.push(grant);
+            }
+        }
+        lock(&self.0.known).grants = Some(grants);
+        self.notify();
+        written.map(|_| ())
+    }
+
+    fn notify(&self) {
+        lock(&self.0.subscribers).retain(|subscriber| {
+            // Full: a signal waits already.
+            !matches!(
+                subscriber.try_send(()),
+                Err(async_channel::TrySendError::Closed(_))
+            )
+        });
+    }
+}
+
+impl LoadDecision for Answers {
+    fn decide(&self, manifest: &Manifest, place: &GrantPlace) -> Decision {
+        let requested = manifest.permissions.clone().unwrap_or_default();
+        let grant = self.grant(&manifest.id, place);
+        match decide_permissions(grant.as_ref(), &requested) {
+            PermissionAnswer::Load(granted) => Decision::Load(granted),
+            PermissionAnswer::Ask { new, meanwhile } => Decision::Ask(Asking {
+                requested,
+                new,
+                meanwhile,
+            }),
+        }
+    }
+
+    fn subscribe(&self) -> Option<async_channel::Receiver<()>> {
+        let (sender, receiver) = async_channel::bounded(1);
+        lock(&self.0.subscribers).push(sender);
+        Some(receiver)
+    }
+
+    fn problem(&self) -> Option<ApiError> {
+        let mut known = lock(&self.0.known);
+        if known.told {
+            return None;
+        }
+        let broken = known.broken.clone()?;
+        known.told = true;
+        Some(broken)
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use webcyclone_core::api::manifest::{ClipboardAccess, FileScope};
-
-    use super::*;
-
-    fn manifest(permissions: Option<Permissions>) -> Manifest {
-        Manifest {
-            id: "acme.test".into(),
-            name_key: "name".into(),
-            version: "0.1.0".into(),
-            api_version: "0.4.0".into(),
-            contributions: Vec::new(),
-            strings: Vec::new(),
-            implementation: None,
-            main: None,
-            activation: Vec::new(),
-            permissions,
-        }
-    }
-
-    /// PL-15: until a person answers (step 5), only a plugin that asks for nothing is loaded; the test decision
-    /// grants what is asked.
-    #[test]
-    fn pl15_a_plugin_that_asks_for_permissions_waits_for_a_person() {
-        let mut files = Permissions::default();
-        files.files.read.push(FileScope::Project);
-        let clipboard = Permissions {
-            clipboard: vec![ClipboardAccess::Write],
-            ..Permissions::default()
-        };
-        for (permissions, product) in [
-            (None, Decision::Load(Permissions::default())),
-            (
-                Some(Permissions::default()),
-                Decision::Load(Permissions::default()),
-            ),
-            (Some(files.clone()), Decision::Wait),
-            (Some(clipboard.clone()), Decision::Wait),
-        ] {
-            let manifest = manifest(permissions.clone());
-            assert_eq!(AskedForNothing.decide(&manifest, Origin::Global), product);
-            assert_eq!(
-                GrantAsked.decide(&manifest, Origin::Project),
-                Decision::Load(permissions.unwrap_or_default())
-            );
-        }
-    }
-}
+mod tests;

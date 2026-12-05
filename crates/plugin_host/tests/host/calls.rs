@@ -13,9 +13,10 @@ use super::*;
 fn pl1_a_plugin_of_two_modules_calls_services_and_answers() {
     let host = new_host();
     let (test, plugin) = plugin(&host, "acme.hello", "hello");
-    let settings = stub("hello", vec![setting("hello.name", "Ada").into()]);
+    // Its own setting: the manifest of the plugin, which asks for no permission.
+    let settings = stub("acme.hello", vec![setting("acme.hello.name", "Ada").into()]);
     test.registry
-        .register(settings, TrustLevel::BuiltIn)
+        .register(settings, TrustLevel::ThirdParty)
         .expect("the plugin of the setting");
 
     block_on(plugin.activate()).expect("the plugin loads");
@@ -34,7 +35,10 @@ fn pl1_a_plugin_of_two_modules_calls_services_and_answers() {
         "the log of the plugin"
     );
     let answer = text(&plugin, "hello.window").expect("the text of the window");
-    assert_eq!(answer, "Hello, Ada! hello.window documents.not-found");
+    assert_eq!(
+        answer, "Hello, Ada! hello.window permissions.not-granted",
+        "a file it was not allowed to read"
+    );
     assert_eq!(plugin.instances(), 1);
 }
 
