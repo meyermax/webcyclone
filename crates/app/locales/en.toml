@@ -23,6 +23,13 @@ recent_projects = "Recent Projects"
 close_project = "Close Project"
 next_project = "Next Project"
 previous_project = "Previous Project"
+plugin_permissions = "Review Plugin Permissions…"
+revoke_plugin_permissions = "Revoke Plugin Permissions"
+
+[notifications]
+# A third-party plugin asks for permissions (PL-15, docs/decisions/0078): the question does not jump up by itself.
+plugins_ask = "Plugins ask for permissions: %{names}"
+review_permissions = "Review…"
 
 [projects]
 # The title of the window of a project whose directory has the name of another open one's.
@@ -120,6 +127,35 @@ question = "Trust the project %{project}?"
 detail = "WebCyclone will run the programs of the project, such as its TypeScript language server. Trust only a project whose source you know.\n\n%{path}"
 trust = "Trust Project"
 cancel = "Cancel"
+
+# The question about the permissions of a third-party plugin (PL-15, docs/decisions/0078).
+[permissions]
+question = "Allow %{name} to do this?"
+question_more = "%{name} asks for more"
+who = "%{name} (%{id}) %{version}"
+installed_global = "Installed for every project: %{folder}"
+installed_project = "Installed in this project: %{folder}"
+note_first = "The plugin does not run until you answer. You can review or take back what it may do later."
+note_more = "The plugin runs with what you allowed before; what is new waits for your answer."
+files_read_project = "Read the files of the project"
+files_read_path = "Read the files in %{path}"
+files_write_project = "Change the files of the project"
+files_write_path = "Change the files in %{path}"
+network = "Reach %{host} on the network"
+process = "Run the program %{program} with your rights"
+process_any_code = "Run %{program}, which runs any code it is given, with your rights"
+clipboard_read = "Read the clipboard"
+clipboard_write = "Put text on the clipboard"
+secrets = "Keep its secrets in the keychain"
+command = "Run the command %{command}"
+new = "New"
+caution = "Caution"
+allow = "Allow"
+dont_allow = "Don't Allow"
+unknown_place = "command %{command}"
+unknown = "there is no third-party plugin %{plugin} in the project"
+unknown_expected = "the id of a third-party plugin of the project"
+unknown_fix = "pass the id of the plugin in the argument `plugin`"
 
 [cli]
 help = """

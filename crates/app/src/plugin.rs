@@ -5,15 +5,21 @@ use std::sync::Arc;
 use webcyclone_core::api::{
     BoxFuture, Handlers, Plugin, VERSION,
     command_handler::CommandHandler,
-    commands::{Argument, Command},
+    commands::{Argument, Command, Parameter},
+    diagnostics::Severity,
     errors::ApiError,
     manifest::{Contribution, Manifest, StringResource},
+    notifications::{Notification, NotificationAction},
     settings::Setting,
     values::{Value, ValueKind},
 };
 use webcyclone_ui::commands::{MainThreadCommands, MainThreadRequests, main_thread_commands};
 
-use crate::{session::REOPEN_PROJECTS, trust::TRUST_PROJECT};
+use crate::{
+    permissions::{PLUGIN_ARGUMENT, PLUGIN_PERMISSIONS, PLUGINS_ASK, REVOKE_PLUGIN_PERMISSIONS},
+    session::REOPEN_PROJECTS,
+    trust::TRUST_PROJECT,
+};
 
 /// Command that ends the application.
 pub const QUIT: &str = "app.quit";
@@ -71,6 +77,45 @@ pub(crate) fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
             .into()
         })
         .collect();
+    // The permissions of the third-party plugins of the project (PL-15, docs/decisions/0078): the question with
+    // the id of a plugin or the first that asks, taking back with the id; the notification while one asks.
+    if scope == Scope::Project {
+        let plugin = |required| Parameter {
+            name: PLUGIN_ARGUMENT.into(),
+            kind: ValueKind::Text,
+            required,
+        };
+        for (id, title_key, required) in [
+            (PLUGIN_PERMISSIONS, "commands.plugin_permissions", false),
+            (
+                REVOKE_PLUGIN_PERMISSIONS,
+                "commands.revoke_plugin_permissions",
+                true,
+            ),
+        ] {
+            contributions.push(
+                Command {
+                    id: id.into(),
+                    title_key: title_key.into(),
+                    condition: None,
+                    parameters: vec![plugin(required)],
+                }
+                .into(),
+            );
+        }
+        contributions.push(
+            Notification {
+                id: PLUGINS_ASK.into(),
+                severity: Severity::Warning,
+                text_key: "notifications.plugins_ask".into(),
+                actions: vec![NotificationAction {
+                    title_key: "notifications.review_permissions".into(),
+                    command: PLUGIN_PERMISSIONS.into(),
+                }],
+            }
+            .into(),
+        );
+    }
     // Read at the start from the settings of the user only (REL-3, docs/decisions/0041); known in the window
     // without a project too, whose store reads the same file.
     contributions.push(

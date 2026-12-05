@@ -37,7 +37,7 @@ mod status;
 
 pub use activation::ACTIVATION_PLUGIN;
 pub use commands::{FREEZE, PLUGINS_PLUGIN, UNFREEZE, UNFREEZE_CONFIRMED};
-pub use decision::{AskedForNothing, Decision, GrantAsked, LoadDecision};
+pub use decision::{Answers, Asking, Decision, GrantAsked, LoadDecision};
 pub use frozen::FreezeSeam;
 pub use global::{Changed, PAUSE};
 pub use project::{ProjectParts, ProjectPlugins};
@@ -65,6 +65,10 @@ pub struct ProcessSettings {
     pub watch_the_disk: bool,
     /// The threads and the limits of the host.
     pub host: Settings,
+    /// The data directory of the application: the file of what a person answered about the permissions of the
+    /// plugins is there (`Paths::plugin_permissions`), and no plugin reaches it (AG-5, docs/decisions/0078).
+    /// `None` without the files of the user: the answers hold until the application quits.
+    pub data: Option<PathBuf>,
 }
 
 /// What the plugins of a process share. A clone is the same.
@@ -75,6 +79,8 @@ struct ProcessShared {
     settings: ProcessSettings,
     host: PluginHost,
     drafts: Arc<Drafts>,
+    /// What a person answered about the permissions of the plugins of every project of the process.
+    answers: Answers,
     /// The bytecode of frozen plugins: `<cache>/bytecode`.
     bytecode: Arc<BytecodeCache>,
     /// For tests: between the files a freeze writes.
@@ -95,10 +101,17 @@ impl ProcessPlugins {
         let bytecode = Arc::new(BytecodeCache::new(
             cache.map(|cache| cache.join("bytecode")),
         ));
+        let answers = Answers::new(
+            settings
+                .data
+                .as_ref()
+                .map(|data| data.join(webcyclone_core::GRANTS_FILE)),
+        );
         Self(Arc::new(ProcessShared {
             settings,
             host,
             drafts,
+            answers,
             bytecode,
             freeze_seam: Mutex::default(),
             folder: OnceLock::new(),
@@ -131,6 +144,17 @@ impl ProcessPlugins {
 
     pub fn host(&self) -> &PluginHost {
         &self.0.host
+    }
+
+    /// What a person answered about the permissions of the plugins (PL-15): the product's decision, and where the
+    /// window writes the answers.
+    pub fn answers(&self) -> &Answers {
+        &self.0.answers
+    }
+
+    /// The data directory of the application, which no plugin reaches.
+    pub fn data(&self) -> Option<&PathBuf> {
+        self.0.settings.data.as_ref()
     }
 
     /// The folder of the global plugins.
@@ -238,6 +262,10 @@ pub(crate) fn found(id: &str, origin: Origin, folder: PathBuf) -> PluginStatus {
         frozen: false,
         draft_differs: false,
         granted: None,
+        name: None,
+        requested: None,
+        place: None,
+        asking: None,
         account: Account::default(),
     }
 }

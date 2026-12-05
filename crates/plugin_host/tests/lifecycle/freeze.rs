@@ -4,7 +4,10 @@
 
 use std::{fs, os::unix::fs::MetadataExt as _};
 
-use webcyclone_core::api::{commands::Argument, manifest::Manifest, manifest::Permissions};
+use webcyclone_core::{
+    GrantPlace,
+    api::{commands::Argument, manifest::Manifest, manifest::Permissions},
+};
 use webcyclone_plugin_host::{
     engine_sha256,
     lifecycle::{Decision, FREEZE, PAUSE, UNFREEZE, UNFREEZE_CONFIRMED},
@@ -142,7 +145,7 @@ impl Another {
         let test = TestHost::new(runtime.clone());
         test.trust.set(true);
         let plugins = ProjectPlugins::start(
-            &world._process,
+            &world.process,
             ProjectParts {
                 registry: test.registry.clone(),
                 services: test.host(),
@@ -302,7 +305,7 @@ fn pl21_the_bytecode_is_made_again_for_another_engine() {
     assert_eq!(before.len(), 1);
 
     let other = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-    world._process.pretend_engine(other);
+    world.process.pretend_engine(other);
     let another = Another::of(&world);
     another.run("acme.engine.go").unwrap();
     assert_eq!(
@@ -512,7 +515,7 @@ fn pl21_a_freeze_that_stops_on_the_way_leaves_no_frozen_plugin() {
     let seen = Arc::new(Mutex::new(Vec::<(String, bool)>::new()));
     let (watched, during) = (plugin.clone(), seen.clone());
     world
-        ._process
+        .process
         .between_frozen_files(Some(Arc::new(move |path: &str| {
             let frozen = watched.join("frozen/frozen.toml").exists();
             let mut seen = during.lock().unwrap();
@@ -547,7 +550,7 @@ fn pl21_a_freeze_that_stops_on_the_way_leaves_no_frozen_plugin() {
     write(&left.join("src/main.ts"), "throw new Error(\"not me\");\n");
     std::thread::sleep(PAUSE * 4);
     world.run("acme.cut.go").unwrap();
-    world._process.between_frozen_files(None);
+    world.process.between_frozen_files(None);
     freeze(&world, "acme.cut").unwrap();
     assert!(!left.exists(), "removed by the next freeze");
     let hidden: Vec<_> = fs::read_dir(&plugin)
@@ -634,7 +637,7 @@ fn walk(folder: &Path) -> Vec<PathBuf> {
 struct Asked(Mutex<Vec<(String, Option<Permissions>)>>);
 
 impl LoadDecision for Asked {
-    fn decide(&self, manifest: &Manifest, _: Origin) -> Decision {
+    fn decide(&self, manifest: &Manifest, _: &GrantPlace) -> Decision {
         let asked = manifest.permissions.clone();
         self.0
             .lock()

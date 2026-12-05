@@ -9,6 +9,7 @@ mod finishing;
 pub mod language_servers;
 mod menu;
 mod open;
+mod permissions;
 mod plugin;
 mod projects;
 mod recent;
@@ -33,6 +34,11 @@ pub use builtin::{
 pub use finishing::{NOW_ID as FINISHING_NOW_ID, WAITING_ID as FINISHING_ID};
 pub use menu::{Hide, HideOthers, Minimize, ShowAll, Unavailable, Zoom};
 pub use open::{open_directory, open_from_system};
+pub use permissions::{
+    PERMISSIONS_ALLOW_ID, PERMISSIONS_DONT_ALLOW_ID, PERMISSIONS_LINE_ID, PERMISSIONS_QUESTION_ID,
+    PERMISSIONS_WHO_ID, PLUGIN_ARGUMENT, PLUGIN_PERMISSIONS, PLUGINS_ASK, PermissionLine,
+    REVOKE_PLUGIN_PERMISSIONS, lines as permission_lines,
+};
 pub use plugin::{
     CLOSE_PROJECT, NEXT_PROJECT, OPEN_PROJECT, PREVIOUS_PROJECT, QUIT, RECENT_PROJECTS,
 };

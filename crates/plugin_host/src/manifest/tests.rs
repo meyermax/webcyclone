@@ -50,7 +50,9 @@ fn registered(registry: &Registry, manifest: Manifest) -> Result<(), ApiError> {
         main: DEFAULT_MAIN.to_owned(),
         links: Vec::new(),
     };
-    let running = host.plugin(&manifest.id, code, test.host());
+    // Nothing of it runs: it may do nothing.
+    let caller = crate::permissions::Caller::nobody(&manifest.id);
+    let running = host.plugin(&manifest.id, code, test.host(), caller);
     let plugin = Plugin {
         manifest,
         handlers: running.handlers(),

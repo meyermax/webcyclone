@@ -167,18 +167,24 @@ fn pl21_an_edit_during_a_call_leaves_the_call_with_its_version() {
         format!(
             "import {{ documents, toolWindows, type Plugin }} from \"webcyclone:plugin\";\n\
              export default {{ commandHandler: {{ async run(): Promise<void> {{\n  \
-             await documents.apply([{{ path: \"/project/a.ts\", version: undefined, edits: [] }}]);\n  \
+             await documents.apply([{{ path: \"a.ts\", version: undefined, edits: [] }}]);\n  \
              toolWindows.refresh(\"ended {marker}\", undefined);\n}} }} }} satisfies Plugin;\n"
         )
     };
     let first = waiting("1");
     let world = World::with(Options {
         before: Box::new(move |global, _| {
-            write_plugin(global, "acme.slow", &command("acme.slow"), &first);
+            // It changes a file of the project: it asks to, and the test grants what it asks for.
+            let manifest = format!(
+                "{}\n[permissions]\nfiles = {{ write = [\"project\"] }}\n",
+                command("acme.slow")
+            );
+            write_plugin(global, "acme.slow", &manifest, &first);
         }),
         ..Options::default()
     });
     world.test.documents.add_file("a.ts", "let a;\n");
+    write(&world.project.path().join("a.ts"), "let a;\n");
     world.wait_for("acme.slow", Origin::Global, |state| {
         *state == PluginState::Registered
     });

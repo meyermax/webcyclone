@@ -180,7 +180,7 @@ fn pl16_ar4_an_endless_loop_at_the_top_level_does_not_keep_the_input(cx: &mut Te
     write_plugin(&profile.plugins(), "acme.loop", looping);
     let mut startup = profile.startup();
     startup.plugins.cache = Some(cache());
-    startup.plugins.decision = std::sync::Arc::new(GrantAsked);
+    startup.plugins.decision = Some(std::sync::Arc::new(GrantAsked));
     startup.plugins.limits.load = Duration::from_secs(2);
     let running = profile.start_with(startup, cx);
     running.cx.borrow().executor().allow_parking();

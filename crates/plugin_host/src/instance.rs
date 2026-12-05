@@ -48,6 +48,7 @@ use crate::{
     limits::{Limits, limit_of},
     lock,
     log::{Exception, Level, Log},
+    permissions::Caller,
     runtime::{Busy, Ready, Runtime, TICK, Ticker},
 };
 
@@ -91,6 +92,8 @@ pub(crate) struct State {
     limits: Limiter,
     /// The services of the core that the plugin got; `generated.rs` calls them.
     pub(crate) services: api::Host,
+    /// What checks each call of a service first (PL-14, docs/decisions/0078); `generated.rs` calls it.
+    pub(crate) checks: Caller,
     calls: Deadlines,
     log: Arc<Log>,
 }
@@ -315,7 +318,9 @@ pub(crate) struct Plugin {
     code: Option<Code>,
     /// The links of the modules for the engine before anything is loaded or compiled.
     links: Vec<Link>,
-    services: api::Host,
+    pub(crate) services: api::Host,
+    /// Who calls the services: what it may do.
+    pub(crate) caller: Caller,
     runtime: Arc<Runtime>,
     pub(crate) log: Arc<Log>,
     instance: Mutex<Option<Instance>>,
@@ -382,6 +387,7 @@ impl Plugin {
         code: Option<Code>,
         links: Vec<Link>,
         services: api::Host,
+        caller: Caller,
         runtime: Arc<Runtime>,
     ) -> Self {
         let links = match &code {
@@ -393,6 +399,7 @@ impl Plugin {
             code,
             links,
             services,
+            caller,
             runtime,
             log: Arc::default(),
             instance: Mutex::new(None),
@@ -458,6 +465,7 @@ impl Plugin {
             code: self.code.clone(),
             links: self.links.clone(),
             services: self.services.clone(),
+            caller: self.caller.clone(),
             limits: *self.limits(),
             log: self.log.clone(),
             failed: self.failed.clone(),
@@ -491,6 +499,7 @@ struct Setup {
     code: Option<Code>,
     links: Vec<Link>,
     services: api::Host,
+    caller: Caller,
     limits: Limits,
     log: Arc<Log>,
     failed: Arc<OnceLock<api::errors::ApiError>>,
@@ -573,6 +582,7 @@ async fn drive(
             memory: setup.memory.clone(),
         },
         services: setup.services.clone(),
+        checks: setup.caller.clone(),
         calls: Deadlines {
             grace_ticks: grace_ticks(limits.grace),
             ..Deadlines::default()
@@ -891,6 +901,10 @@ impl Bridge {
     {
         let plugin = self.plugin.clone();
         Box::pin(async move {
+            // What answers from memory is checked by the real paths of the open documents: known before the
+            // code of the plugin runs (docs/decisions/0078).
+            let open = plugin.services.documents.open_documents();
+            plugin.caller.prepare(open).await;
             let (sender, receiver) = async_channel::bounded(1);
             let job: Job = Box::new(move |accessor, engine| {
                 Box::pin(async move {

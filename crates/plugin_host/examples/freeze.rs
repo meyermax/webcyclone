@@ -189,6 +189,7 @@ fn main() {
             safe_mode: false,
             watch_the_disk: false,
             host: Settings::default(),
+            data: Some(config.join("data")),
         });
         wait(process.prepare()).expect("the engine and the converter");
 

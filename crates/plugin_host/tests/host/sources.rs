@@ -25,20 +25,20 @@ fn pl21_a_plugin_is_activated_from_bytecode_and_behaves_as_from_source() {
     let host = new_host();
     let bytecode = compile(&host, "hello");
     assert_eq!(&bytecode[..4], b"WCBC");
-    let (test, services) = core();
+    let (test, _) = core();
     let settings = webcyclone_core::testing::plugin(
-        "hello",
-        vec![webcyclone_core::testing::setting("hello.name", "Ada").into()],
+        "acme.hello",
+        vec![webcyclone_core::testing::setting("acme.hello.name", "Ada").into()],
     );
     test.registry
-        .register(settings, webcyclone_core::TrustLevel::BuiltIn)
+        .register(settings, webcyclone_core::TrustLevel::ThirdParty)
         .expect("the setting");
-    let plugin = host.plugin("acme.hello", Code::Bytecode(bytecode), services);
+    let plugin = running(&host, &test, "acme.hello", Code::Bytecode(bytecode));
     activate(&plugin).expect("loaded from bytecode");
     command(&plugin, "hello.greet").expect("the command");
     assert_eq!(
         text(&plugin, "w").expect("the text"),
-        "Hello, Ada! w documents.not-found"
+        "Hello, Ada! w permissions.not-granted"
     );
     assert_eq!(
         log(&plugin),
@@ -65,8 +65,8 @@ fn pl21_broken_bytecode_is_refused_and_the_host_lives_on() {
     let count = broken.len();
     let mut codes = std::collections::BTreeSet::new();
     for bytes in broken {
-        let (_test, services) = core();
-        let plugin = host.plugin("acme.broken", Code::Bytecode(bytes), services);
+        let (test, _) = core();
+        let plugin = running(&host, &test, "acme.broken", Code::Bytecode(bytes));
         if let Err(error) = activate(&plugin) {
             codes.insert(error.code);
         }
@@ -90,8 +90,8 @@ fn pl21_forged_bytecode_with_the_unchecked_checksum_is_refused() {
     let path_length = u32::from_le_bytes(bytecode[12..16].try_into().unwrap()) as usize;
     let module = 16 + path_length + 4;
     bytecode[module + 1..module + 5].copy_from_slice(&[0xff; 4]);
-    let (_test, services) = core();
-    let plugin = host.plugin("acme.forged", Code::Bytecode(bytecode), services);
+    let (test, _) = core();
+    let plugin = running(&host, &test, "acme.forged", Code::Bytecode(bytecode));
     let error = activate(&plugin).expect_err("refused");
     assert_eq!(error.code, "plugin.broken-bytecode", "{error:?}");
     assert!(error.message.contains("checksum"), "{error:?}");
@@ -230,18 +230,18 @@ fn pl1_the_links_of_the_converter_lead_the_imports_and_the_methods_are_read() {
             text: "export const greet = () => \"linked\";\n".into(),
         },
     ];
-    let (_test, services) = core();
+    let (test, _) = core();
     let unlinked = Code::Source {
         files: files.clone(),
         main: "main.js".into(),
         links: Vec::new(),
     };
-    let plugin = host.plugin("acme.unlinked", unlinked, services);
+    let plugin = running(&host, &test, "acme.unlinked", unlinked);
     let error = activate(&plugin).expect_err("`./lib` is not a file");
     assert_eq!(error.code, "plugin.missing-file", "{error}");
     assert_eq!(plugin.methods(), None, "not loaded");
 
-    let (_test, services) = core();
+    let (test, _) = core();
     let linked = Code::Source {
         files,
         main: "main.js".into(),
@@ -251,7 +251,7 @@ fn pl1_the_links_of_the_converter_lead_the_imports_and_the_methods_are_read() {
             target: "lib/index.js".into(),
         }],
     };
-    let plugin = host.plugin("acme.linked", linked, services);
+    let plugin = running(&host, &test, "acme.linked", linked);
     activate(&plugin).expect("linked");
     assert_eq!(log(&plugin), ["Info: linked"]);
     assert_eq!(

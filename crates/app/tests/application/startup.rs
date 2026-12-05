@@ -153,6 +153,8 @@ fn ar1_the_application_starts_without_built_in_plugins(cx: &mut TestAppContext) 
         "Select Next Tab",
         "Select Previous Tab",
         "Switcher",
+        // The permissions of third-party plugins (PL-15, step 5 of stage 4).
+        "Review Plugin Permissions…",
         // The host of third-party plugins (docs/decisions/0079).
         "Freeze Plugin",
         "Unfreeze Plugin",

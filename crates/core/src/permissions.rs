@@ -1,9 +1,24 @@
 //! What a third-party plugin needs to call each function of the world (PL-14, SEC-1): data that the host
-//! checks a call against (step 5 of stage 4), that the guide and the window Plugins show. A built-in plugin
+//! checks a call against (docs/decisions/0078), that the guide and the window Plugins show. A built-in plugin
 //! is not checked. Every function of every interface that the world imports has a rule, and only those: the
 //! test reads the WIT files (docs/decisions/0070).
+//!
+//! - [`Permission`]: one thing a person allows, as the question lists it and the file of the answers keeps it;
+//! - [`GrantsFile`], [`decide`]: what a person answered and what a plugin runs with (PL-15);
+//! - the checks that need no disk: [`allows_program`], [`allows_host`], [`allows_command`], and
+//!   [`Registry::may_run`](crate::Registry::may_run), [`Registry::may_reach`](crate::Registry::may_reach) for the
+//!   language servers that plugins describe.
 
 use std::fmt;
+
+mod grants;
+mod model;
+
+pub use grants::{Answer, GRANTS_FILE, Grant, GrantPlace, GrantsFile, decide};
+pub use model::{
+    INTERPRETERS, Permission, Scope, allows_command, allows_host, allows_program, fingerprint,
+    granted_of, host_of, line_of, not_granted,
+};
 
 /// What a call needs besides being made by a third-party plugin.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -59,6 +74,11 @@ impl fmt::Display for Need {
 /// ask the user (`commands.wit`).
 pub const SHOWING_COMMANDS: [&str; 3] =
     ["editor.open-file", "ui.select-theme", "app.trust-project"];
+
+/// The commands that only a person runs: they give and take back permissions, so a plugin never runs them,
+/// whatever it is allowed (AG-5, docs/decisions/0078). The window of the application has them.
+pub const PERSON_ONLY_COMMANDS: [&str; 2] =
+    ["app.plugin-permissions", "app.revoke-plugin-permissions"];
 
 /// `interface.function` and what it needs, in the order of the interfaces of the world. The handlers are not
 /// here: the core calls them, a plugin does not.

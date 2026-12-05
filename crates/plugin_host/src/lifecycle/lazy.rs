@@ -22,7 +22,7 @@
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, Weak},
+    sync::{Arc, Mutex, OnceLock, Weak},
     time::Duration,
 };
 
@@ -64,7 +64,11 @@ use super::{
     frozen::{self, Snapshot},
     in_thread,
 };
-use crate::{Code, PluginHost, RunningPlugin, lock, manifest::ReadManifest};
+use crate::{
+    Code, PluginHost, RunningPlugin, lock,
+    manifest::ReadManifest,
+    permissions::{Caller, ProjectFiles},
+};
 
 /// What the plugins of a project share.
 pub(crate) struct Context {
@@ -83,6 +87,9 @@ pub(crate) struct Context {
     pub(crate) tell: Arc<dyn Fn(Vec<ApiError>) + Send + Sync>,
     /// How long an event waits for the plugin it wakes.
     pub(crate) event_wait: Duration,
+    /// The files of the project by their real paths, for the checks of the calls (PL-14); `None` when the root
+    /// is not a path: the plugins may use no files.
+    pub(crate) files: Option<Arc<ProjectFiles>>,
 }
 
 /// A loaded version of the code of a plugin.
@@ -126,6 +133,8 @@ pub(crate) struct Lazy {
     id: String,
     origin: Origin,
     context: Arc<Context>,
+    /// Its services, one host for all its versions: what one version started, the next one may stop.
+    services: OnceLock<api::Host>,
     state: Mutex<State>,
     /// A signal to the worker: make a version if the plugin is woken.
     jobs: async_channel::Sender<()>,
@@ -164,6 +173,7 @@ impl Lazy {
             id: id.to_owned(),
             origin,
             context: context.clone(),
+            services: OnceLock::new(),
             state: Mutex::new(State {
                 folder,
                 read,
@@ -446,15 +456,10 @@ impl Lazy {
         let Some(draft) = draft else {
             return Ok(None);
         };
-        // Its store, secrets and marks are its own (docs/decisions/0073).
-        let services = self
-            .context
-            .registry
-            .host_of(&self.context.services, &self.id);
-        let running = self
-            .context
-            .host
-            .plugin(&self.id, draft.code.clone(), services);
+        let running =
+            self.context
+                .host
+                .plugin(&self.id, draft.code.clone(), self.services(), self.caller());
         if let Err(error) = running.activate().await {
             return Err(Failed {
                 fingerprint: Some(draft.fingerprint),
@@ -508,10 +513,7 @@ impl Lazy {
                 "unfreeze the plugin",
             )]));
         };
-        let services = self
-            .context
-            .registry
-            .host_of(&self.context.services, &self.id);
+        let services = self.services();
         let (cache, id, key) = (
             self.context.bytecode.clone(),
             self.id.clone(),
@@ -521,10 +523,12 @@ impl Lazy {
             .await
             .flatten();
         if let Some(bytecode) = cached {
-            let running =
-                self.context
-                    .host
-                    .plugin(&self.id, Code::Bytecode(bytecode), services.clone());
+            let running = self.context.host.plugin(
+                &self.id,
+                Code::Bytecode(bytecode),
+                services.clone(),
+                self.caller(),
+            );
             match running.activate().await {
                 Ok(()) => return Ok(Some(self.frozen_version(running, fingerprint))),
                 // What the plugin did at its top level, not what the cache did.
@@ -561,15 +565,33 @@ impl Lazy {
             bytecode.clone(),
         );
         in_thread("plugin bytecode", move || cache.write(&id, &key, &kept)).await;
-        let running = self
-            .context
-            .host
-            .plugin(&self.id, Code::Bytecode(bytecode), services);
+        let running =
+            self.context
+                .host
+                .plugin(&self.id, Code::Bytecode(bytecode), services, self.caller());
         running
             .activate()
             .await
             .map_err(|error| failed(vec![error]))?;
         Ok(Some(self.frozen_version(running, fingerprint)))
+    }
+
+    /// Its services, one host for all its versions, draft or frozen: its store, secrets and marks are its own
+    /// (docs/decisions/0073), and what it names is checked to be its own (docs/decisions/0078).
+    fn services(&self) -> api::Host {
+        let services = self.services.get_or_init(|| {
+            let registry = &self.context.registry;
+            registry.host_of(&self.context.services, &self.id)
+        });
+        services.clone()
+    }
+
+    /// What checks each of its calls against what a person allowed it (docs/decisions/0078).
+    fn caller(&self) -> Caller {
+        match &self.context.files {
+            Some(files) => Caller::new(&self.id, self.context.registry.clone(), files.clone()),
+            None => Caller::nobody(&self.id),
+        }
     }
 
     fn frozen_version(&self, running: RunningPlugin, fingerprint: String) -> Arc<Version> {

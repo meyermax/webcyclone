@@ -162,6 +162,8 @@ pub(crate) struct PluginRecord {
     /// Made by the first call.
     pub(crate) threads: OnceLock<Threads>,
     stats: Mutex<PluginStats>,
+    /// What a person allowed a third-party plugin (PL-15): nothing until the host says (docs/decisions/0078).
+    granted: Mutex<std::sync::Arc<Permissions>>,
 }
 
 impl PluginRecord {
@@ -173,11 +175,20 @@ impl PluginRecord {
             events: Events::default(),
             threads: OnceLock::new(),
             stats: Mutex::default(),
+            granted: Mutex::default(),
         }
     }
 
     pub(super) fn stats(&self) -> PluginStats {
         lock(&self.stats).clone()
+    }
+
+    pub(super) fn granted(&self) -> std::sync::Arc<Permissions> {
+        lock(&self.granted).clone()
+    }
+
+    pub(super) fn set_granted(&self, granted: Permissions) {
+        *lock(&self.granted) = std::sync::Arc::new(granted);
     }
 
     pub(crate) fn count_call(&self, time: Duration, error: Option<&ApiError>) {

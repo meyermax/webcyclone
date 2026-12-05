@@ -66,8 +66,21 @@ impl Plugged {
         Self { host, problems }
     }
 
-    /// Registers the plugin as the host of plugins does: third-party.
+    /// Registers the plugin as the host of plugins does: third-party, with what its manifest asks for allowed, as a
+    /// person allows it, before its server is asked for (docs/decisions/0078).
     fn register(&self, plugin: Plugin, cx: &mut TestAppContext) {
+        let id = plugin.manifest.id.clone();
+        let asked = plugin.manifest.permissions.clone().unwrap_or_default();
+        self.host
+            .registry
+            .register(plugin, TrustLevel::ThirdParty)
+            .unwrap();
+        assert!(self.host.registry.set_granted(&id, asked));
+        cx.run_until_parked();
+    }
+
+    /// Registers the plugin as the host of plugins does before a person answers: allowed nothing.
+    fn register_asking(&self, plugin: Plugin, cx: &mut TestAppContext) {
         self.host
             .registry
             .register(plugin, TrustLevel::ThirdParty)
@@ -172,8 +185,31 @@ fn command(program: &str, place: ProgramPlace) -> ServerProgram {
     })
 }
 
+/// What the plugin of a server asks for: its program, or the runner and the host of its download (PL-14).
+fn asked_for(server: &LanguageServer) -> Permissions {
+    match &server.program {
+        ServerProgram::Command(command) => Permissions {
+            processes: vec![command.program.clone()],
+            ..Permissions::default()
+        },
+        ServerProgram::Download(download) => Permissions {
+            processes: vec![
+                download
+                    .runner
+                    .clone()
+                    .unwrap_or_else(|| download.file.clone()),
+            ],
+            network: webcyclone_core::host_of(&download.url)
+                .into_iter()
+                .collect(),
+            ..Permissions::default()
+        },
+    }
+}
+
 /// A third-party plugin without code: a language and its server, the server named `Taplo`.
 fn plugin(id: &str, language: Language, server: LanguageServer) -> Plugin {
+    let asked = asked_for(&server);
     Plugin {
         manifest: Manifest {
             id: id.into(),
@@ -188,10 +224,7 @@ fn plugin(id: &str, language: Language, server: LanguageServer) -> Plugin {
             implementation: None,
             main: None,
             activation: Vec::new(),
-            permissions: Some(Permissions {
-                processes: vec!["taplo".into()],
-                ..Permissions::default()
-            }),
+            permissions: Some(asked),
         },
         handlers: Handlers::default(),
     }
@@ -863,4 +896,53 @@ fn pl14_the_place_of_the_permission_of_the_program_refuses_before_the_start(
         notifications[0].1,
         "The language server Taplo may not run: the program taplo is not allowed"
     );
+}
+
+/// PL-11, PL-14 (docs/decisions/0078): the program of a server of a third-party plugin runs only when a person allowed
+/// it in `processes`, the download only from a host allowed in `network`; the user reads why not.
+#[gpui_kit::test]
+fn pl14_a_server_of_a_plugin_runs_only_what_a_person_allowed(cx: &mut TestAppContext) {
+    let plugged = Plugged::new(cx);
+    plugged.host.processes.add_program("taplo");
+    plugged.register_asking(toml_plugin(command("taplo", ProgramPlace::System)), cx);
+    plugged.host.documents.open(CARGO);
+    cx.run_until_parked();
+    assert!(plugged.processes().is_empty(), "not allowed: not started");
+    let notifications = plugged.notifications();
+    assert_eq!(notifications.len(), 1, "{notifications:?}");
+    assert_eq!(notifications[0].0, format!("{TAPLO}.refused"));
+    assert!(
+        notifications[0].1.contains("may not run the program taplo"),
+        "{notifications:?}"
+    );
+
+    // A download from a host that was not allowed is not fetched.
+    let other = Plugged::new(cx);
+    let url = "https://registry.npmjs.org/taplo-lsp/-/taplo-lsp-1.0.0.tgz";
+    let download = ServerProgram::Download(ServerDownload {
+        url: url.into(),
+        sha512: "A".repeat(86) + "==",
+        content: DownloadContent::TarGz,
+        file: "package/bin/server.js".into(),
+        runner: Some("node".into()),
+        arguments: Vec::new(),
+    });
+    other.host.processes.add_program("node");
+    let mut asking = toml_plugin(download);
+    let granted = Permissions {
+        processes: vec!["node".into()],
+        // The domain is not its subdomains: `registry.npmjs.org` is not allowed.
+        network: vec!["npmjs.org".into()],
+        ..Permissions::default()
+    };
+    asking.manifest.permissions = Some(granted.clone());
+    other.register_asking(asking, cx);
+    assert!(other.host.registry.set_granted("acme.toml", granted));
+    other.host.documents.open(CARGO);
+    cx.run_until_parked();
+    let refused = other.run(&format!("{TAPLO}.download"), cx);
+    cx.run_until_parked();
+    assert!(other.processes().is_empty(), "not downloaded, not started");
+    let told = format!("{refused:?} {:?}", other.notifications());
+    assert!(told.contains("registry.npmjs.org"), "{told}");
 }

@@ -1,0 +1,839 @@
+//! The check of every call of a third-party plugin (PL-14, SEC-1, docs/decisions/0078).
+//!
+//! Every function of the world that a plugin calls goes through its method of `generated::Checks` before its
+//! service: the generator writes the call, [`Caller`] decides by `webcyclone_core::PERMISSION_RULES` — the rule
+//! of the function names the helper it may use, and a helper that does not fit the rule refuses. What a person
+//! allowed is in the registry of the project (`Registry::allowed`), set by the life of the plugins; a change of
+//! it holds from the next call on.
+//!
+//! - files: by their real paths ([`ProjectFiles`]), what answers from memory by the real path found when the
+//!   document was first seen open; the events about documents and files only about the ones the plugin may read
+//!   ([`handlers`]);
+//! - programs, hosts, commands, the clipboard, the secrets: by what a person allowed;
+//! - the settings: the plugin's own and the ones of the core;
+//! - what a call names: the host of the plugin that `Registry::host_of` makes checks that it is the plugin's own
+//!   (`permissions.foreign-contribution`);
+//! - the interfaces for built-in plugins only: refused.
+//!
+//! The commands that give or take back permissions are refused to every plugin, whatever it is allowed (AG-5).
+
+use std::sync::Arc;
+
+use webcyclone_core::{
+    Allowed, ErrorCode, Need, PERSON_ONLY_COMMANDS, Permission, Registry, SHOWING_COMMANDS, Scope,
+    allows_command, allows_host, allows_program,
+    api::{
+        self as api, BoxFuture,
+        commands::Argument,
+        decorations::Decoration,
+        diagnostics::Diagnostic,
+        documents::{ActiveEditor, Document, DocumentEdits, DocumentText},
+        errors::ApiError,
+        manifest::{FileScope, Permissions},
+        pick_lists::PickAnchor,
+        processes::{ProcessCommand, TerminalSize},
+        search::SearchResult,
+        status_bar::Status,
+        storage::Store,
+        texts::{Message, MessageArgument},
+        vcs::FileStatus,
+    },
+    host_of, need_of, not_granted,
+};
+
+use crate::generated::Checks;
+
+mod files;
+mod handlers;
+
+pub use files::ProjectFiles;
+pub(crate) use handlers::filtered;
+
+/// Who calls: one third-party plugin in one project. A clone is the same.
+#[derive(Clone)]
+pub struct Caller(Arc<Inner>);
+
+struct Inner {
+    plugin: String,
+    /// `None`: the plugin may do nothing, such as one compiled to bytecode, of which nothing runs.
+    project: Option<Project>,
+}
+
+struct Project {
+    registry: Registry,
+    files: Arc<ProjectFiles>,
+}
+
+/// What a person allowed and what the manifest asks for.
+struct Granted {
+    granted: Arc<Permissions>,
+    asked: Arc<Permissions>,
+}
+
+impl Caller {
+    /// `plugin` in the project of `registry`: what it may do is what a person allowed it there.
+    pub fn new(plugin: &str, registry: Registry, files: Arc<ProjectFiles>) -> Self {
+        Self(Arc::new(Inner {
+            plugin: plugin.to_owned(),
+            project: Some(Project { registry, files }),
+        }))
+    }
+
+    /// A plugin that may do nothing.
+    pub fn nobody(plugin: &str) -> Self {
+        Self(Arc::new(Inner {
+            plugin: plugin.to_owned(),
+            project: None,
+        }))
+    }
+
+    pub fn plugin(&self) -> &str {
+        &self.0.plugin
+    }
+
+    /// What a person allowed: nothing for a plugin that is not registered as a third-party one — code that runs
+    /// in WASM is never trusted as a built-in plugin.
+    fn granted(&self) -> Granted {
+        let allowed = self
+            .0
+            .project
+            .as_ref()
+            .and_then(|project| project.registry.allowed(&self.0.plugin));
+        match allowed {
+            Some(Allowed::Granted { granted, asked }) => Granted { granted, asked },
+            Some(Allowed::Everything) | None => Granted {
+                granted: Arc::default(),
+                asked: Arc::default(),
+            },
+        }
+    }
+
+    fn files(&self) -> Option<&Arc<ProjectFiles>> {
+        self.0.project.as_ref().map(|project| &project.files)
+    }
+
+    /// Before a call of the plugin: the real paths of the documents that are open now are known, so that what
+    /// answers from memory is checked by them.
+    pub(crate) fn prepare(&self, open: Vec<Document>) -> BoxFuture<'static, ()> {
+        let Some(files) = self.files() else {
+            return Box::pin(async {});
+        };
+        let granted = self.granted().granted;
+        if scopes(&granted, false).is_empty() {
+            // It may read no file: nothing to find on the disk.
+            return Box::pin(async {});
+        }
+        let open = open.into_iter().map(|document| document.path).collect();
+        files.refresh(open, granted)
+    }
+
+    /// `function` may use a helper for `kinds` only if its rule is one of them: the rules are the data, this code
+    /// follows them.
+    fn rule(&self, function: &str, kinds: &[Need]) -> Result<Need, ApiError> {
+        match need_of(function) {
+            Some(need) if kinds.contains(&need) => Ok(need),
+            need => Err(ErrorCode::PermissionsNotGranted.error(
+                format!("plugin {}, {function}", self.0.plugin),
+                format!(
+                    "the rule of `{function}` is {}, and its check is for {kinds:?}: a defect of WebCyclone",
+                    need.map_or("absent".to_owned(), |need| need.to_string())
+                ),
+                "a check that follows `core::PERMISSION_RULES`",
+                "report it as a defect of WebCyclone",
+            )),
+        }
+    }
+
+    fn refuse(&self, function: &str, named: &str, doing: &str, needed: &Permission) -> ApiError {
+        let asked = needed.is_in(&Permission::all(&self.granted().asked));
+        not_granted(&self.0.plugin, function, named, doing, Some(needed), asked)
+    }
+
+    /// A function that needs nothing.
+    fn nothing(&self, function: &str) -> bool {
+        self.rule(function, &[Need::Nothing]).is_ok()
+    }
+
+    /// A function whose contribution or number the host of the plugin checks (`Registry::host_of`).
+    fn own(&self, function: &str) -> Result<(), ApiError> {
+        self.rule(function, &[Need::Own]).map(|_| ())
+    }
+
+    fn own_later(&self, function: &str) -> BoxFuture<'static, Result<(), ApiError>> {
+        let own = self.own(function);
+        Box::pin(async move { own })
+    }
+
+    /// A function for built-in plugins only.
+    fn built_in(&self, function: &str) -> Result<(), ApiError> {
+        self.rule(function, &[Need::BuiltInOnly])?;
+        Err(not_granted(
+            &self.0.plugin,
+            function,
+            "",
+            &format!("call `{function}`: it is for built-in plugins only"),
+            None,
+            false,
+        ))
+    }
+
+    fn built_in_later(&self, function: &str) -> BoxFuture<'static, Result<(), ApiError>> {
+        let refused = self.built_in(function);
+        Box::pin(async move { refused })
+    }
+
+    /// A program, as the command writes it, of `processes` (PL-12, PL-14).
+    fn program(&self, function: &str, program: &str) -> BoxFuture<'static, Result<(), ApiError>> {
+        let checked = self.rule(function, &[Need::Process]).and_then(|_| {
+            match allows_program(&self.granted().granted, program) {
+                true => Ok(()),
+                false => Err(self.refuse(
+                    function,
+                    &format!("program {program}"),
+                    &format!("run the program {program}"),
+                    &Permission::Process(program.to_owned()),
+                )),
+            }
+        });
+        Box::pin(async move { checked })
+    }
+
+    /// One of the things a person allows without a place: the clipboard, the secrets.
+    fn simple(
+        &self,
+        function: &str,
+        need: Need,
+        needed: Permission,
+        doing: &str,
+    ) -> BoxFuture<'static, Result<(), ApiError>> {
+        let checked = self.rule(function, &[need]).and_then(|_| {
+            match needed.is_in(&Permission::all(&self.granted().granted)) {
+                true => Ok(()),
+                false => Err(self.refuse(function, "", doing, &needed)),
+            }
+        });
+        Box::pin(async move { checked })
+    }
+
+    /// Files, by their real paths: each of `paths` is one the plugin may read (or write, by the rule).
+    fn files_of(
+        &self,
+        function: &'static str,
+        paths: Vec<String>,
+    ) -> BoxFuture<'static, Result<(), ApiError>> {
+        let need = match self.rule(function, &[Need::ReadFiles, Need::WriteFiles]) {
+            Ok(need) => need,
+            Err(error) => return Box::pin(async move { Err(error) }),
+        };
+        let write = need == Need::WriteFiles;
+        let Granted { granted, asked } = self.granted();
+        let Some(files) = self.files().cloned() else {
+            let refused = not_granted(&self.0.plugin, function, "", "use files", None, false);
+            return Box::pin(async move { Err(refused) });
+        };
+        if scopes(&granted, write).is_empty() {
+            // Nothing of files is allowed: refused without the disk.
+            let first = paths.first().cloned().unwrap_or_default();
+            let refused = self.unread_file_error(function, &files, write, &asked, &first);
+            return Box::pin(async move { Err(refused) });
+        }
+        let this = self.clone();
+        Box::pin(async move {
+            let found = files.find(paths, granted.clone()).await;
+            let scopes = scopes(&granted, write);
+            for file in &found {
+                let allowed = file
+                    .real
+                    .as_ref()
+                    .is_ok_and(|real| files.covers(&scopes, real));
+                if !allowed {
+                    return Err(this.file_error(function, &files, write, &asked, file));
+                }
+            }
+            Ok(())
+        })
+    }
+
+    fn file_error(
+        &self,
+        function: &str,
+        files: &ProjectFiles,
+        write: bool,
+        asked: &Permissions,
+        found: &files::Found,
+    ) -> ApiError {
+        let kind = if write { "write" } else { "read" };
+        let named = format!("file {}", found.name);
+        let real = match &found.real {
+            Ok(real) => real,
+            Err(why) => {
+                return ErrorCode::PermissionsUnknownFile.error(
+                    format!("plugin {}, {function}, {named}", self.0.plugin),
+                    format!("the real path of the file cannot be found: {why}"),
+                    "a file, or a new file in a directory that exists, named without `..`",
+                    "check the path",
+                );
+            }
+        };
+        if files.is_protected(real) {
+            return not_granted(
+                &self.0.plugin,
+                function,
+                &named,
+                &format!(
+                    "{kind} this file: {} is in the data directory of WebCyclone, which no plugin reaches",
+                    real.display()
+                ),
+                None,
+                false,
+            );
+        }
+        let scope = match files.is_in_project(real) {
+            true => Scope::Project,
+            false => Scope::Path(real.parent().map_or_else(
+                || real.display().to_string(),
+                |dir| dir.display().to_string(),
+            )),
+        };
+        let needed = match write {
+            true => Permission::WriteFiles(scope),
+            false => Permission::ReadFiles(scope),
+        };
+        let asked = needed.is_in(&Permission::all(asked));
+        not_granted(
+            &self.0.plugin,
+            function,
+            &named,
+            &format!("{kind} this file: its real path is {}", real.display()),
+            Some(&needed),
+            asked,
+        )
+    }
+
+    /// `permissions.not-granted` for a file of a plugin that may use no files: by its name, without the disk.
+    fn unread_file_error(
+        &self,
+        function: &str,
+        files: &ProjectFiles,
+        write: bool,
+        asked: &Permissions,
+        path: &str,
+    ) -> ApiError {
+        let name = files.name(path).unwrap_or_else(|_| path.to_owned());
+        let scope = match std::path::Path::new(&name).is_absolute() {
+            false => Scope::Project,
+            true => Scope::Path(
+                std::path::Path::new(&name)
+                    .parent()
+                    .map_or_else(|| name.clone(), |dir| dir.display().to_string()),
+            ),
+        };
+        let (kind, needed) = match write {
+            true => ("write", Permission::WriteFiles(scope)),
+            false => ("read", Permission::ReadFiles(scope)),
+        };
+        let asked = needed.is_in(&Permission::all(asked));
+        not_granted(
+            &self.0.plugin,
+            function,
+            &format!("file {name}"),
+            &format!("{kind} files: it is not allowed any"),
+            Some(&needed),
+            asked,
+        )
+    }
+
+    /// Whether the plugin may read an open document, by the real path found when it was first seen open.
+    pub(crate) fn may_read_document(&self, path: &str) -> bool {
+        let Some(files) = self.files() else {
+            return false;
+        };
+        let granted = self.granted().granted;
+        let scopes = scopes(&granted, false);
+        match files.document(path) {
+            Some(Some(real)) => files.covers(&scopes, &real),
+            // Not known yet, or without a real path: not shown.
+            _ => false,
+        }
+    }
+
+    /// Whether the plugin may read these files, looked at now on the disk: for events about files.
+    pub(crate) async fn readable(&self, paths: Vec<String>) -> Vec<bool> {
+        let count = paths.len();
+        let Some(files) = self.files().cloned() else {
+            return vec![false; count];
+        };
+        let granted = self.granted().granted;
+        let scopes = scopes(&granted, false);
+        if scopes.is_empty() {
+            return vec![false; count];
+        }
+        let found = files.find(paths, granted.clone()).await;
+        let readable = found.iter().map(|file| {
+            file.real
+                .as_ref()
+                .is_ok_and(|real| files.covers(&scopes, real))
+        });
+        let mut readable: Vec<bool> = readable.collect();
+        readable.resize(count, false);
+        readable
+    }
+
+    /// Whether the plugin may write all these files: for the edits of its quick fixes.
+    pub(crate) fn writes(
+        &self,
+        function: &'static str,
+        paths: Vec<String>,
+    ) -> BoxFuture<'static, Result<(), ApiError>> {
+        self.files_of(function, paths)
+    }
+}
+
+/// The places of files a plugin may read (writing gives reading) or write.
+fn scopes(granted: &Permissions, write: bool) -> Vec<&FileScope> {
+    match write {
+        true => granted.files.write.iter().collect(),
+        false => granted
+            .files
+            .read
+            .iter()
+            .chain(&granted.files.write)
+            .collect(),
+    }
+}
+
+/// The checks of the functions, in the order of the world. Each says which rule it follows.
+impl Checks for Caller {
+    fn documents_open_documents(&self, answer: Vec<Document>) -> Vec<Document> {
+        if self
+            .rule("documents.open-documents", &[Need::ReadFiles])
+            .is_err()
+        {
+            return Vec::new();
+        }
+        answer
+            .into_iter()
+            .filter(|document| self.may_read_document(&document.path))
+            .collect()
+    }
+
+    fn documents_active(&self, answer: Option<ActiveEditor>) -> Option<ActiveEditor> {
+        self.rule("documents.active", &[Need::ReadFiles]).ok()?;
+        answer.filter(|active| self.may_read_document(&active.path))
+    }
+
+    fn documents_language_of(&self, _path: &str, answer: String) -> String {
+        match self.nothing("documents.language-of") {
+            true => answer,
+            false => String::new(),
+        }
+    }
+
+    fn documents_text(&self, path: &str, answer: Option<DocumentText>) -> Option<DocumentText> {
+        self.rule("documents.text", &[Need::ReadFiles]).ok()?;
+        answer.filter(|_| self.may_read_document(path))
+    }
+
+    fn documents_read(&self, path: &str) -> BoxFuture<'static, Result<(), ApiError>> {
+        self.files_of("documents.read", vec![path.to_owned()])
+    }
+
+    fn documents_apply(&self, edits: &[DocumentEdits]) -> BoxFuture<'static, Result<(), ApiError>> {
+        let paths = edits.iter().map(|edits| edits.path.clone()).collect();
+        self.files_of("documents.apply", paths)
+    }
+
+    fn documents_save(&self, paths: &[String]) -> BoxFuture<'static, Result<(), ApiError>> {
+        self.files_of("documents.save", paths.to_vec())
+    }
+
+    fn diagnostics_publish(
+        &self,
+        _provider: &str,
+        _path: &str,
+        _version: &Option<u32>,
+        _diagnostics: &[Diagnostic],
+    ) -> Result<(), ApiError> {
+        self.own("diagnostics.publish")
+    }
+
+    fn commands_execute(&self, command: &str, _args: &[Argument]) -> Result<(), ApiError> {
+        const FUNCTION: &str = "commands.execute";
+        self.rule(FUNCTION, &[Need::CommandOfOthers])?;
+        if PERSON_ONLY_COMMANDS.contains(&command) {
+            return Err(not_granted(
+                &self.0.plugin,
+                FUNCTION,
+                &format!("command {command}"),
+                &format!(
+                    "run {command}: it gives or takes back permissions, and only a person does that (AG-5)"
+                ),
+                None,
+                false,
+            ));
+        }
+        if SHOWING_COMMANDS.contains(&command) {
+            return Ok(());
+        }
+        let owner = self.0.project.as_ref().and_then(|project| {
+            let entry = project.registry.find::<api::commands::Command>(command)?;
+            Some(entry.plugin.as_str().to_owned())
+        });
+        if owner.as_deref() == Some(self.0.plugin.as_str()) {
+            return Ok(());
+        }
+        match allows_command(&self.granted().granted, command) {
+            true => Ok(()),
+            false => Err(self.refuse(
+                FUNCTION,
+                &format!("command {command}"),
+                &format!(
+                    "run the command {command} of {}",
+                    owner.map_or("another plugin".to_owned(), |owner| format!(
+                        "the plugin {owner}"
+                    ))
+                ),
+                &Permission::Command(command.to_owned()),
+            )),
+        }
+    }
+
+    fn settings_get(&self, key: &str) -> Result<(), ApiError> {
+        const FUNCTION: &str = "settings.get";
+        self.rule(FUNCTION, &[Need::SettingOfOthers])?;
+        let Some(project) = &self.0.project else {
+            return Err(foreign_setting(&self.0.plugin, key, "an unknown plugin"));
+        };
+        let Some(entry) = project.registry.find::<api::settings::Setting>(key) else {
+            // The service says that it is unknown.
+            return Ok(());
+        };
+        let owner = entry.plugin.as_str();
+        let is_of_the_core = matches!(owner, "ui" | "navigation" | "editor" | "app");
+        match owner == self.0.plugin || is_of_the_core {
+            true => Ok(()),
+            false => Err(foreign_setting(
+                &self.0.plugin,
+                key,
+                &format!("the plugin {owner}"),
+            )),
+        }
+    }
+
+    fn tool_windows_refresh(
+        &self,
+        _window: &str,
+        _parent: &Option<String>,
+    ) -> Result<(), ApiError> {
+        self.own("tool-windows.refresh")
+    }
+
+    fn tool_windows_show(&self, _window: &str, _focus: bool) -> Result<(), ApiError> {
+        self.own("tool-windows.show")
+    }
+
+    fn tool_windows_toggle(&self, _window: &str) -> Result<(), ApiError> {
+        self.own("tool-windows.toggle")
+    }
+
+    fn tool_windows_select(&self, _window: &str, _node: &str) -> Result<(), ApiError> {
+        self.own("tool-windows.select")
+    }
+
+    fn project_root(&self, answer: String) -> String {
+        match self.nothing("project.root") {
+            true => answer,
+            false => String::new(),
+        }
+    }
+
+    fn project_read_directory(&self, path: &str) -> BoxFuture<'static, Result<(), ApiError>> {
+        self.files_of("project.read-directory", vec![path.to_owned()])
+    }
+
+    fn project_is_trusted(&self, answer: bool) -> bool {
+        self.nothing("project.is-trusted") && answer
+    }
+
+    fn search_add(&self, _run: u32, _results: &[SearchResult]) -> Result<(), ApiError> {
+        self.own("search.add")
+    }
+
+    fn status_bar_update(&self, _item: &str, _status: &Option<Status>) -> Result<(), ApiError> {
+        self.own("status-bar.update")
+    }
+
+    fn notifications_show(
+        &self,
+        _notification: &str,
+        _arguments: &[MessageArgument],
+    ) -> Result<(), ApiError> {
+        self.own("notifications.show")
+    }
+
+    fn notifications_hide(&self, _notification: &str) -> Result<(), ApiError> {
+        self.own("notifications.hide")
+    }
+
+    fn background_start(&self, _task: &str) -> Result<(), ApiError> {
+        self.built_in("background.start")
+    }
+
+    fn background_sleep(&self, _milliseconds: u32) {
+        // Waiting is nothing to allow; the rule says so.
+        let _ = self.nothing("background.sleep");
+    }
+
+    fn background_finish_before_leaving(
+        &self,
+        _task: &str,
+        _doing: &Option<Message>,
+    ) -> Result<(), ApiError> {
+        self.built_in("background.finish-before-leaving")
+    }
+
+    fn processes_start(
+        &self,
+        _process: &str,
+        command: &ProcessCommand,
+    ) -> BoxFuture<'static, Result<(), ApiError>> {
+        self.program("processes.start", &command.program)
+    }
+
+    fn processes_write(&self, _process: u32, _data: &[u8]) -> Result<(), ApiError> {
+        self.own("processes.write")
+    }
+
+    fn processes_close_input(&self, _process: u32) -> Result<(), ApiError> {
+        self.own("processes.close-input")
+    }
+
+    fn processes_read(&self, _process: u32) -> BoxFuture<'static, Result<(), ApiError>> {
+        self.own_later("processes.read")
+    }
+
+    fn processes_kill(&self, _process: u32) -> Result<(), ApiError> {
+        self.own("processes.kill")
+    }
+
+    fn processes_finish_before_leaving(
+        &self,
+        _process: u32,
+        _doing: &Message,
+    ) -> Result<(), ApiError> {
+        self.own("processes.finish-before-leaving")
+    }
+
+    fn processes_resize(&self, _process: u32, _size: &TerminalSize) -> Result<(), ApiError> {
+        self.own("processes.resize")
+    }
+
+    fn processes_foreground(&self, _process: u32) -> Result<(), ApiError> {
+        self.own("processes.foreground")
+    }
+
+    fn downloads_fetch(&self, _download: &str) -> BoxFuture<'static, Result<(), ApiError>> {
+        self.built_in_later("downloads.fetch")
+    }
+
+    fn downloads_find(&self, _download: &str) -> BoxFuture<'static, Result<(), ApiError>> {
+        self.built_in_later("downloads.find")
+    }
+
+    fn native_views_open(&self, _view: &str, _key: &str, _focus: bool) -> Result<(), ApiError> {
+        self.built_in("native-views.open")
+    }
+
+    fn native_views_close(&self, _view: &str, _key: &str) -> Result<(), ApiError> {
+        self.built_in("native-views.close")
+    }
+
+    fn vcs_set_statuses(&self, _provider: &str, _statuses: &[FileStatus]) -> Result<(), ApiError> {
+        self.built_in("vcs.set-statuses")
+    }
+
+    fn vcs_bases_changed(
+        &self,
+        _provider: &str,
+        _paths: &Option<Vec<String>>,
+    ) -> Result<(), ApiError> {
+        self.built_in("vcs.bases-changed")
+    }
+
+    fn vcs_watch(&self, _provider: &str, _directories: &[String]) -> Result<(), ApiError> {
+        self.built_in("vcs.watch")
+    }
+
+    fn pick_lists_show(
+        &self,
+        _list: &str,
+        _context: &Option<String>,
+        _anchor: &PickAnchor,
+    ) -> Result<(), ApiError> {
+        self.own("pick-lists.show")
+    }
+
+    fn dialogs_ask_text(
+        &self,
+        _prompt: &str,
+        _initial: &str,
+        _error: &Option<Message>,
+        _arguments: &[Argument],
+    ) -> Result<(), ApiError> {
+        self.own("dialogs.ask-text")
+    }
+
+    fn dialogs_confirm(
+        &self,
+        _confirmation: &str,
+        _texts: &[MessageArgument],
+        _arguments: &[Argument],
+    ) -> Result<(), ApiError> {
+        self.own("dialogs.confirm")
+    }
+
+    fn terminals_run(
+        &self,
+        _title: &str,
+        command: &ProcessCommand,
+    ) -> BoxFuture<'static, Result<(), ApiError>> {
+        self.program("terminals.run", &command.program)
+    }
+
+    fn terminals_wait(&self, _run: u32) -> BoxFuture<'static, Result<(), ApiError>> {
+        self.own_later("terminals.wait")
+    }
+
+    fn terminals_stop(&self, _run: u32) -> Result<(), ApiError> {
+        self.own("terminals.stop")
+    }
+
+    fn terminals_ended(
+        &self,
+        _provider: &str,
+        _run: u32,
+        _code: &Option<i32>,
+    ) -> Result<(), ApiError> {
+        self.built_in("terminals.ended")
+    }
+
+    fn system_open_url(&self, url: &str) -> BoxFuture<'static, Result<(), ApiError>> {
+        const FUNCTION: &str = "system.open-url";
+        let checked = self.rule(FUNCTION, &[Need::Network]).and_then(|_| {
+            let host = host_of(url);
+            match host.as_deref() {
+                Some(host) if allows_host(&self.granted().granted, host) => Ok(()),
+                Some(host) => Err(self.refuse(
+                    FUNCTION,
+                    &format!("link {url}"),
+                    &format!("open a link to the host {host}"),
+                    &Permission::Network(host.to_owned()),
+                )),
+                // `mailto:` and the like: what is in it goes out, and there is no host to allow.
+                None => Err(not_granted(
+                    &self.0.plugin,
+                    FUNCTION,
+                    &format!("link {url}"),
+                    "open a link without a host, such as `mailto:`",
+                    None,
+                    false,
+                )),
+            }
+        });
+        Box::pin(async move { checked })
+    }
+
+    fn storage_get(&self, _store: &Store, _key: &str) -> Result<(), ApiError> {
+        self.own("storage.get")
+    }
+
+    fn storage_keys(&self, _store: &Store, _prefix: &str) -> Result<(), ApiError> {
+        self.own("storage.keys")
+    }
+
+    fn storage_set(
+        &self,
+        _store: &Store,
+        _key: &str,
+        _value: &Option<String>,
+    ) -> Result<(), ApiError> {
+        self.own("storage.set")
+    }
+
+    fn storage_flush(&self, _store: &Store) -> BoxFuture<'static, Result<(), ApiError>> {
+        self.own_later("storage.flush")
+    }
+
+    fn clipboard_read_text(&self) -> BoxFuture<'static, Result<(), ApiError>> {
+        self.simple(
+            "clipboard.read-text",
+            Need::ReadClipboard,
+            Permission::ReadClipboard,
+            "read the clipboard",
+        )
+    }
+
+    fn clipboard_write_text(&self, _text: &str) -> BoxFuture<'static, Result<(), ApiError>> {
+        self.simple(
+            "clipboard.write-text",
+            Need::WriteClipboard,
+            Permission::WriteClipboard,
+            "write to the clipboard",
+        )
+    }
+
+    fn secrets_get(&self, _name: &str) -> BoxFuture<'static, Result<(), ApiError>> {
+        self.simple(
+            "secrets.get",
+            Need::Secrets,
+            Permission::Secrets,
+            "read its secrets",
+        )
+    }
+
+    fn secrets_set(&self, _name: &str, _value: &str) -> BoxFuture<'static, Result<(), ApiError>> {
+        self.simple(
+            "secrets.set",
+            Need::Secrets,
+            Permission::Secrets,
+            "keep a secret",
+        )
+    }
+
+    fn secrets_delete(&self, _name: &str) -> BoxFuture<'static, Result<(), ApiError>> {
+        self.simple(
+            "secrets.delete",
+            Need::Secrets,
+            Permission::Secrets,
+            "delete a secret",
+        )
+    }
+
+    fn leaving_mark(&self, _doing: &Option<Message>) -> Result<(), ApiError> {
+        self.own("leaving.mark")
+    }
+
+    fn decorations_set(
+        &self,
+        _source: &str,
+        _path: &str,
+        _version: &Option<u32>,
+        _decorations: &[Decoration],
+    ) -> Result<(), ApiError> {
+        self.own("decorations.set")
+    }
+}
+
+fn foreign_setting(plugin: &str, key: &str, owner: &str) -> ApiError {
+    ErrorCode::PermissionsForeignSetting.error(
+        format!("plugin {plugin}, settings.get, setting {key}"),
+        format!("the plugin {plugin} may not read a setting of {owner}"),
+        "a setting of the plugin itself or of the core",
+        "read the plugin's own settings; another plugin keeps its settings to itself",
+    )
+}
+
+#[cfg(test)]
+mod measure;
+#[cfg(test)]
+mod tests;

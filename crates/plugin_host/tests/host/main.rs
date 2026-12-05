@@ -13,11 +13,15 @@ use webcyclone_core::{
     api::{self, errors::ApiError},
     testing::{TestHost, ThreadRuntime},
 };
-use webcyclone_plugin_host::{Code, Limits, PluginHost, RunningPlugin, Settings, SourceFile};
+use webcyclone_plugin_host::{
+    Code, Limits, PluginHost, RunningPlugin, Settings, SourceFile,
+    permissions::{Caller, ProjectFiles},
+};
 
 mod calls;
 mod checks;
 mod limits;
+mod permissions;
 mod registry;
 mod sources;
 
@@ -88,9 +92,19 @@ fn block_on<F: Future>(future: F) -> F::Output {
 }
 
 fn plugin(host: &PluginHost, id: &str, name: &str) -> (TestHost, RunningPlugin) {
-    let (test, services) = core();
-    let plugin = host.plugin(id, source(name), services);
+    let (test, _) = core();
+    let plugin = running(host, &test, id, source(name));
     (test, plugin)
+}
+
+/// A third-party plugin of a test as the life of plugins makes it: its services are the ones `Registry::host_of`
+/// gives it, and its calls are checked against what a person allowed it in the registry — nothing, unless the
+/// test registers it and sets what it was granted (docs/decisions/0078).
+fn running(host: &PluginHost, test: &TestHost, id: &str, code: Code) -> RunningPlugin {
+    let services = test.registry.host_of(&test.host(), id);
+    let files = ProjectFiles::new(test.paths.root(), None).expect("an absolute root");
+    let caller = Caller::new(id, test.registry.clone(), Arc::new(files));
+    host.plugin(id, code, services, caller)
 }
 
 fn command(plugin: &RunningPlugin, command: &str) -> Result<(), ApiError> {

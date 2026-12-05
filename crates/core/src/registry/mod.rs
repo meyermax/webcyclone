@@ -10,7 +10,7 @@ use crate::{
         Host, Plugin,
         errors::ApiError,
         languages::Language,
-        manifest::{Contribution, Manifest},
+        manifest::{Contribution, Manifest, Permissions},
         texts::Message,
     },
     error::ErrorCode,
@@ -61,6 +61,18 @@ pub struct Registry {
     own: Arc<OnceLock<Weak<OwnServices>>>,
 }
 
+/// What a plugin may do beyond its contributions (PL-14).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Allowed {
+    /// A built-in plugin: it is not checked.
+    Everything,
+    /// A third-party plugin: what a person allowed, and what its manifest asks for.
+    Granted {
+        granted: Arc<Permissions>,
+        asked: Arc<Permissions>,
+    },
+}
+
 #[derive(Default)]
 struct State {
     plugins: BTreeMap<PluginId, Arc<PluginRecord>>,
@@ -101,13 +113,16 @@ impl Registry {
     }
 
     /// The host of `plugin`: `host` with the services that know that `plugin` calls them
-    /// ([`OwnServices::host_of`]). The one place where a plugin gets its own services: a built-in plugin with
-    /// its id when it is created, a third-party one from the host of plugins. Without them, `host` as it is.
+    /// ([`OwnServices::host_of`]), and the check of who calls in front of the services that name contributions
+    /// and numbers (`permissions.foreign-contribution`, docs/decisions/0078). The one place where a plugin gets
+    /// its own services: a built-in plugin with its id when it is created, a third-party one from the host of
+    /// plugins. Without the own services, the ones of `host`, checked.
     pub fn host_of(&self, host: &Host, plugin: &str) -> Host {
-        match self.own.get().and_then(Weak::upgrade) {
+        let host = match self.own.get().and_then(Weak::upgrade) {
             Some(own) => own.host_of(host, plugin),
             None => host.clone(),
-        }
+        };
+        crate::callers::checked(host, self, plugin)
     }
 
     /// Adds a plugin with everything its manifest contributes, or nothing: after an error the
@@ -288,6 +303,88 @@ impl Registry {
 
     pub fn plugin(&self, plugin: &str) -> Option<PluginInfo> {
         Some(self.record(plugin).ok()?.info.clone())
+    }
+
+    /// What a person allowed a registered third-party plugin, as the host of plugins says (PL-15,
+    /// docs/decisions/0078); a call that needs more ends with `permissions.not-granted` from the next call on.
+    /// `false`: the plugin is not registered.
+    pub fn set_granted(&self, plugin: &str, granted: Permissions) -> bool {
+        let Ok(record) = self.record(plugin) else {
+            return false;
+        };
+        record.set_granted(granted);
+        true
+    }
+
+    /// What a plugin may do beyond its contributions: everything for a built-in one, what a person allowed for a
+    /// third-party one; `None` for a plugin that is not registered.
+    pub fn allowed(&self, plugin: &str) -> Option<Allowed> {
+        let record = self.record(plugin).ok()?;
+        Some(match record.info.trust {
+            TrustLevel::BuiltIn => Allowed::Everything,
+            TrustLevel::ThirdParty => Allowed::Granted {
+                granted: record.granted(),
+                asked: Arc::new(record.info.permissions.clone()),
+            },
+        })
+    }
+
+    /// Whether `plugin` may run `program` as the description of a language server writes it (PL-11, PL-14,
+    /// docs/decisions/0077, 0078): a built-in plugin may, a third-party one if a person allowed the program in
+    /// `processes`. Whether a program of the project may run in a project that is not trusted is a question of
+    /// the trust (SEC-2), not of this.
+    pub fn may_run(&self, plugin: &str, program: &str) -> Result<(), ApiError> {
+        let needed = crate::permissions::Permission::Process(program.to_owned());
+        self.may(
+            plugin,
+            "language-servers.program",
+            &format!("program {program}"),
+            &needed,
+            |granted| crate::permissions::allows_program(granted, program),
+            &format!("run the program {program}"),
+        )
+    }
+
+    /// Whether `plugin` may download from the host of `url` for a language server (PL-11, PL-14): a built-in
+    /// plugin may, a third-party one if a person allowed the host in `network`.
+    pub fn may_reach(&self, plugin: &str, url: &str) -> Result<(), ApiError> {
+        let host = crate::permissions::host_of(url).unwrap_or_default();
+        let needed = crate::permissions::Permission::Network(host.clone());
+        self.may(
+            plugin,
+            "language-servers.download",
+            &format!("link {url}"),
+            &needed,
+            |granted| !host.is_empty() && crate::permissions::allows_host(granted, &host),
+            &format!("reach the host {host}"),
+        )
+    }
+
+    fn may(
+        &self,
+        plugin: &str,
+        function: &str,
+        named: &str,
+        needed: &crate::permissions::Permission,
+        allows: impl Fn(&Permissions) -> bool,
+        doing: &str,
+    ) -> Result<(), ApiError> {
+        let (granted, asked) = match self.allowed(plugin) {
+            Some(Allowed::Everything) => return Ok(()),
+            Some(Allowed::Granted { granted, asked }) => (granted, asked),
+            None => return self.record(plugin).map(drop),
+        };
+        match allows(&granted) {
+            true => Ok(()),
+            false => Err(crate::permissions::not_granted(
+                plugin,
+                function,
+                named,
+                doing,
+                Some(needed),
+                allows(&asked),
+            )),
+        }
     }
 
     /// What the calls of the handlers of a plugin cost so far (PL-18).

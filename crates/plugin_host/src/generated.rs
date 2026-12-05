@@ -1,8 +1,8 @@
 //! Generated from `crates/plugin_api/wit` (AR-2) by `crates/plugin_api/bindgen/tests/bindings/bridge.rs`. Do
 //! not edit: change the WIT files and run `sh scripts/update-plugin-api.sh`.
 //!
-//! The types of `bindgen!` and the types of `webcyclone-plugin-api`, the services of the core for the instance,
-//! the handlers that call it.
+//! The types of `bindgen!` and the types of `webcyclone-plugin-api`, the services of the core for the instance
+//! with the check of each call, the handlers that call it.
 
 use std::sync::Arc;
 
@@ -3129,22 +3129,33 @@ impl wit::texts::Host for State {}
 
 impl wit::documents::Host for State {
     fn open_documents(&mut self) -> wasmtime::Result<Vec<wit::documents::Document>> {
+        let answer = self.services.documents.open_documents();
         Ok(self
-            .services
-            .documents
-            .open_documents()
+            .checks
+            .documents_open_documents(answer)
             .into_iter()
             .map(|value| value.into())
             .collect())
     }
     fn active(&mut self) -> wasmtime::Result<Option<wit::documents::ActiveEditor>> {
-        Ok(self.services.documents.active().map(|value| value.into()))
+        let answer = self.services.documents.active();
+        Ok(self
+            .checks
+            .documents_active(answer)
+            .map(|value| value.into()))
     }
     fn language_of(&mut self, path: String) -> wasmtime::Result<String> {
-        Ok(self.services.documents.language_of(path))
+        let path: String = path;
+        let answer = self.services.documents.language_of(path.clone());
+        Ok(self.checks.documents_language_of(&path, answer))
     }
     fn text(&mut self, path: String) -> wasmtime::Result<Option<wit::documents::DocumentText>> {
-        Ok(self.services.documents.text(path).map(|value| value.into()))
+        let path: String = path;
+        let answer = self.services.documents.text(path.clone());
+        Ok(self
+            .checks
+            .documents_text(&path, answer)
+            .map(|value| value.into()))
     }
 }
 
@@ -3153,27 +3164,59 @@ impl wit::documents::HostWithStore<State> for HasSelf<State> {
         accessor: &Accessor<State, Self>,
         path: String,
     ) -> impl Future<Output = wasmtime::Result<Result<String, wit::errors::ApiError>>> + Send {
-        let service = accessor.with(|mut access| access.get().services.documents.clone());
-        async move { Ok(service.read(path).await.map_err(|value| value.into())) }
+        let path: String = path;
+        let (service, check) = accessor.with(|mut access| {
+            let state = access.get();
+            (
+                state.services.documents.clone(),
+                state.checks.documents_read(&path),
+            )
+        });
+        async move {
+            if let Err(error) = check.await {
+                return Ok(Err(error.into()));
+            }
+            Ok(service.read(path).await.map_err(|value| value.into()))
+        }
     }
     fn apply(
         accessor: &Accessor<State, Self>,
         edits: Vec<wit::documents::DocumentEdits>,
     ) -> impl Future<Output = wasmtime::Result<Result<(), wit::errors::ApiError>>> + Send {
-        let service = accessor.with(|mut access| access.get().services.documents.clone());
+        let edits: Vec<api::documents::DocumentEdits> =
+            edits.into_iter().map(|value| value.into()).collect();
+        let (service, check) = accessor.with(|mut access| {
+            let state = access.get();
+            (
+                state.services.documents.clone(),
+                state.checks.documents_apply(&edits),
+            )
+        });
         async move {
-            Ok(service
-                .apply(edits.into_iter().map(|value| value.into()).collect())
-                .await
-                .map_err(|value| value.into()))
+            if let Err(error) = check.await {
+                return Ok(Err(error.into()));
+            }
+            Ok(service.apply(edits).await.map_err(|value| value.into()))
         }
     }
     fn save(
         accessor: &Accessor<State, Self>,
         paths: Vec<String>,
     ) -> impl Future<Output = wasmtime::Result<Result<(), wit::errors::ApiError>>> + Send {
-        let service = accessor.with(|mut access| access.get().services.documents.clone());
-        async move { Ok(service.save(paths).await.map_err(|value| value.into())) }
+        let paths: Vec<String> = paths;
+        let (service, check) = accessor.with(|mut access| {
+            let state = access.get();
+            (
+                state.services.documents.clone(),
+                state.checks.documents_save(&paths),
+            )
+        });
+        async move {
+            if let Err(error) = check.await {
+                return Ok(Err(error.into()));
+            }
+            Ok(service.save(paths).await.map_err(|value| value.into()))
+        }
     }
 }
 
@@ -3187,15 +3230,21 @@ impl wit::diagnostics::Host for State {
         version: Option<u32>,
         diagnostics: Vec<wit::diagnostics::Diagnostic>,
     ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
+        let provider: String = provider;
+        let path: String = path;
+        let version: Option<u32> = version;
+        let diagnostics: Vec<api::diagnostics::Diagnostic> =
+            diagnostics.into_iter().map(|value| value.into()).collect();
+        if let Err(error) =
+            self.checks
+                .diagnostics_publish(&provider, &path, &version, &diagnostics)
+        {
+            return Ok(Err(error.into()));
+        }
         Ok(self
             .services
             .diagnostics
-            .publish(
-                provider,
-                path,
-                version,
-                diagnostics.into_iter().map(|value| value.into()).collect(),
-            )
+            .publish(provider, path, version, diagnostics)
             .map_err(|value| value.into()))
     }
 }
@@ -3208,13 +3257,16 @@ impl wit::commands::Host for State {
         command: String,
         args: Vec<wit::commands::Argument>,
     ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
+        let command: String = command;
+        let args: Vec<api::commands::Argument> =
+            args.into_iter().map(|value| value.into()).collect();
+        if let Err(error) = self.checks.commands_execute(&command, &args) {
+            return Ok(Err(error.into()));
+        }
         Ok(self
             .services
             .commands
-            .execute(
-                command,
-                args.into_iter().map(|value| value.into()).collect(),
-            )
+            .execute(command, args)
             .map_err(|value| value.into()))
     }
 }
@@ -3224,6 +3276,10 @@ impl wit::settings::Host for State {
         &mut self,
         key: String,
     ) -> wasmtime::Result<Result<wit::values::Value, wit::errors::ApiError>> {
+        let key: String = key;
+        if let Err(error) = self.checks.settings_get(&key) {
+            return Ok(Err(error.into()));
+        }
         Ok(self
             .services
             .settings
@@ -3239,6 +3295,11 @@ impl wit::tool_windows::Host for State {
         window: String,
         parent: Option<String>,
     ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
+        let window: String = window;
+        let parent: Option<String> = parent;
+        if let Err(error) = self.checks.tool_windows_refresh(&window, &parent) {
+            return Ok(Err(error.into()));
+        }
         Ok(self
             .services
             .tool_windows
@@ -3250,6 +3311,11 @@ impl wit::tool_windows::Host for State {
         window: String,
         focus: bool,
     ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
+        let window: String = window;
+        let focus: bool = focus;
+        if let Err(error) = self.checks.tool_windows_show(&window, focus) {
+            return Ok(Err(error.into()));
+        }
         Ok(self
             .services
             .tool_windows
@@ -3257,6 +3323,10 @@ impl wit::tool_windows::Host for State {
             .map_err(|value| value.into()))
     }
     fn toggle(&mut self, window: String) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
+        let window: String = window;
+        if let Err(error) = self.checks.tool_windows_toggle(&window) {
+            return Ok(Err(error.into()));
+        }
         Ok(self
             .services
             .tool_windows
@@ -3268,6 +3338,11 @@ impl wit::tool_windows::Host for State {
         window: String,
         node: String,
     ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
+        let window: String = window;
+        let node: String = node;
+        if let Err(error) = self.checks.tool_windows_select(&window, &node) {
+            return Ok(Err(error.into()));
+        }
         Ok(self
             .services
             .tool_windows
@@ -3278,7 +3353,8 @@ impl wit::tool_windows::Host for State {
 
 impl wit::project::Host for State {
     fn is_trusted(&mut self) -> wasmtime::Result<bool> {
-        Ok(self.services.project.is_trusted())
+        let answer = self.services.project.is_trusted();
+        Ok(self.checks.project_is_trusted(answer))
     }
 }
 
@@ -3286,8 +3362,14 @@ impl wit::project::HostWithStore<State> for HasSelf<State> {
     fn root(
         accessor: &Accessor<State, Self>,
     ) -> impl Future<Output = wasmtime::Result<String>> + Send {
-        let service = accessor.with(|mut access| access.get().services.project.clone());
-        async move { Ok(service.root().await) }
+        let (service, checks) = accessor.with(|mut access| {
+            let state = access.get();
+            (state.services.project.clone(), state.checks.clone())
+        });
+        async move {
+            let answer = service.root().await;
+            Ok(checks.project_root(answer))
+        }
     }
     fn read_directory(
         accessor: &Accessor<State, Self>,
@@ -3295,8 +3377,18 @@ impl wit::project::HostWithStore<State> for HasSelf<State> {
     ) -> impl Future<
         Output = wasmtime::Result<Result<Vec<wit::project::DirectoryEntry>, wit::errors::ApiError>>,
     > + Send {
-        let service = accessor.with(|mut access| access.get().services.project.clone());
+        let path: String = path;
+        let (service, check) = accessor.with(|mut access| {
+            let state = access.get();
+            (
+                state.services.project.clone(),
+                state.checks.project_read_directory(&path),
+            )
+        });
         async move {
+            if let Err(error) = check.await {
+                return Ok(Err(error.into()));
+            }
             Ok(service
                 .read_directory(path)
                 .await
@@ -3312,10 +3404,16 @@ impl wit::search::Host for State {
         run: u32,
         results: Vec<wit::search::SearchResult>,
     ) -> wasmtime::Result<Result<bool, wit::errors::ApiError>> {
+        let run: u32 = run;
+        let results: Vec<api::search::SearchResult> =
+            results.into_iter().map(|value| value.into()).collect();
+        if let Err(error) = self.checks.search_add(run, &results) {
+            return Ok(Err(error.into()));
+        }
         Ok(self
             .services
             .search
-            .add(run, results.into_iter().map(|value| value.into()).collect())
+            .add(run, results)
             .map_err(|value| value.into()))
     }
 }
@@ -3326,10 +3424,15 @@ impl wit::status_bar::Host for State {
         item: String,
         status: Option<wit::status_bar::Status>,
     ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
+        let item: String = item;
+        let status: Option<api::status_bar::Status> = status.map(|value| value.into());
+        if let Err(error) = self.checks.status_bar_update(&item, &status) {
+            return Ok(Err(error.into()));
+        }
         Ok(self
             .services
             .status_bar
-            .update(item, status.map(|value| value.into()))
+            .update(item, status)
             .map_err(|value| value.into()))
     }
 }
@@ -3340,19 +3443,26 @@ impl wit::notifications::Host for State {
         notification: String,
         arguments: Vec<wit::texts::MessageArgument>,
     ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
+        let notification: String = notification;
+        let arguments: Vec<api::texts::MessageArgument> =
+            arguments.into_iter().map(|value| value.into()).collect();
+        if let Err(error) = self.checks.notifications_show(&notification, &arguments) {
+            return Ok(Err(error.into()));
+        }
         Ok(self
             .services
             .notifications
-            .show(
-                notification,
-                arguments.into_iter().map(|value| value.into()).collect(),
-            )
+            .show(notification, arguments)
             .map_err(|value| value.into()))
     }
     fn hide(
         &mut self,
         notification: String,
     ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
+        let notification: String = notification;
+        if let Err(error) = self.checks.notifications_hide(&notification) {
+            return Ok(Err(error.into()));
+        }
         Ok(self
             .services
             .notifications
@@ -3363,6 +3473,10 @@ impl wit::notifications::Host for State {
 
 impl wit::background::Host for State {
     fn start(&mut self, task: String) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
+        let task: String = task;
+        if let Err(error) = self.checks.background_start(&task) {
+            return Ok(Err(error.into()));
+        }
         Ok(self
             .services
             .background
@@ -3374,10 +3488,15 @@ impl wit::background::Host for State {
         task: String,
         doing: Option<wit::texts::Message>,
     ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
+        let task: String = task;
+        let doing: Option<api::texts::Message> = doing.map(|value| value.into());
+        if let Err(error) = self.checks.background_finish_before_leaving(&task, &doing) {
+            return Ok(Err(error.into()));
+        }
         Ok(self
             .services
             .background
-            .finish_before_leaving(task, doing.map(|value| value.into()))
+            .finish_before_leaving(task, doing)
             .map_err(|value| value.into()))
     }
 }
@@ -3387,7 +3506,12 @@ impl wit::background::HostWithStore<State> for HasSelf<State> {
         accessor: &Accessor<State, Self>,
         milliseconds: u32,
     ) -> impl Future<Output = wasmtime::Result<()>> + Send {
-        let service = accessor.with(|mut access| access.get().services.background.clone());
+        let milliseconds: u32 = milliseconds;
+        let service = accessor.with(|mut access| {
+            let state = access.get();
+            state.checks.background_sleep(milliseconds);
+            state.services.background.clone()
+        });
         async move {
             service.sleep(milliseconds).await;
             Ok(())
@@ -3401,6 +3525,11 @@ impl wit::processes::Host for State {
         process: u32,
         data: Vec<u8>,
     ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
+        let process: u32 = process;
+        let data: Vec<u8> = data;
+        if let Err(error) = self.checks.processes_write(process, &data) {
+            return Ok(Err(error.into()));
+        }
         Ok(self
             .services
             .processes
@@ -3408,6 +3537,10 @@ impl wit::processes::Host for State {
             .map_err(|value| value.into()))
     }
     fn close_input(&mut self, process: u32) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
+        let process: u32 = process;
+        if let Err(error) = self.checks.processes_close_input(process) {
+            return Ok(Err(error.into()));
+        }
         Ok(self
             .services
             .processes
@@ -3415,6 +3548,10 @@ impl wit::processes::Host for State {
             .map_err(|value| value.into()))
     }
     fn kill(&mut self, process: u32) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
+        let process: u32 = process;
+        if let Err(error) = self.checks.processes_kill(process) {
+            return Ok(Err(error.into()));
+        }
         Ok(self
             .services
             .processes
@@ -3426,10 +3563,15 @@ impl wit::processes::Host for State {
         process: u32,
         doing: wit::texts::Message,
     ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
+        let process: u32 = process;
+        let doing: api::texts::Message = doing.into();
+        if let Err(error) = self.checks.processes_finish_before_leaving(process, &doing) {
+            return Ok(Err(error.into()));
+        }
         Ok(self
             .services
             .processes
-            .finish_before_leaving(process, doing.into())
+            .finish_before_leaving(process, doing)
             .map_err(|value| value.into()))
     }
     fn resize(
@@ -3437,10 +3579,15 @@ impl wit::processes::Host for State {
         process: u32,
         size: wit::processes::TerminalSize,
     ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
+        let process: u32 = process;
+        let size: api::processes::TerminalSize = size.into();
+        if let Err(error) = self.checks.processes_resize(process, &size) {
+            return Ok(Err(error.into()));
+        }
         Ok(self
             .services
             .processes
-            .resize(process, size.into())
+            .resize(process, size)
             .map_err(|value| value.into()))
     }
     fn foreground(
@@ -3448,6 +3595,10 @@ impl wit::processes::Host for State {
         process: u32,
     ) -> wasmtime::Result<Result<Option<wit::processes::ForegroundGroup>, wit::errors::ApiError>>
     {
+        let process: u32 = process;
+        if let Err(error) = self.checks.processes_foreground(process) {
+            return Ok(Err(error.into()));
+        }
         Ok(self
             .services
             .processes
@@ -3463,10 +3614,21 @@ impl wit::processes::HostWithStore<State> for HasSelf<State> {
         process: String,
         command: wit::processes::ProcessCommand,
     ) -> impl Future<Output = wasmtime::Result<Result<u32, wit::errors::ApiError>>> + Send {
-        let service = accessor.with(|mut access| access.get().services.processes.clone());
+        let process: String = process;
+        let command: api::processes::ProcessCommand = command.into();
+        let (service, check) = accessor.with(|mut access| {
+            let state = access.get();
+            (
+                state.services.processes.clone(),
+                state.checks.processes_start(&process, &command),
+            )
+        });
         async move {
+            if let Err(error) = check.await {
+                return Ok(Err(error.into()));
+            }
             Ok(service
-                .start(process, command.into())
+                .start(process, command)
                 .await
                 .map_err(|value| value.into()))
         }
@@ -3477,8 +3639,18 @@ impl wit::processes::HostWithStore<State> for HasSelf<State> {
     ) -> impl Future<
         Output = wasmtime::Result<Result<wit::processes::ProcessOutput, wit::errors::ApiError>>,
     > + Send {
-        let service = accessor.with(|mut access| access.get().services.processes.clone());
+        let process: u32 = process;
+        let (service, check) = accessor.with(|mut access| {
+            let state = access.get();
+            (
+                state.services.processes.clone(),
+                state.checks.processes_read(process),
+            )
+        });
         async move {
+            if let Err(error) = check.await {
+                return Ok(Err(error.into()));
+            }
             Ok(service
                 .read(process)
                 .await
@@ -3495,16 +3667,40 @@ impl wit::downloads::HostWithStore<State> for HasSelf<State> {
         accessor: &Accessor<State, Self>,
         download: String,
     ) -> impl Future<Output = wasmtime::Result<Result<String, wit::errors::ApiError>>> + Send {
-        let service = accessor.with(|mut access| access.get().services.downloads.clone());
-        async move { Ok(service.fetch(download).await.map_err(|value| value.into())) }
+        let download: String = download;
+        let (service, check) = accessor.with(|mut access| {
+            let state = access.get();
+            (
+                state.services.downloads.clone(),
+                state.checks.downloads_fetch(&download),
+            )
+        });
+        async move {
+            if let Err(error) = check.await {
+                return Ok(Err(error.into()));
+            }
+            Ok(service.fetch(download).await.map_err(|value| value.into()))
+        }
     }
     fn find(
         accessor: &Accessor<State, Self>,
         download: String,
     ) -> impl Future<Output = wasmtime::Result<Result<Option<String>, wit::errors::ApiError>>> + Send
     {
-        let service = accessor.with(|mut access| access.get().services.downloads.clone());
-        async move { Ok(service.find(download).await.map_err(|value| value.into())) }
+        let download: String = download;
+        let (service, check) = accessor.with(|mut access| {
+            let state = access.get();
+            (
+                state.services.downloads.clone(),
+                state.checks.downloads_find(&download),
+            )
+        });
+        async move {
+            if let Err(error) = check.await {
+                return Ok(Err(error.into()));
+            }
+            Ok(service.find(download).await.map_err(|value| value.into()))
+        }
     }
 }
 
@@ -3515,6 +3711,12 @@ impl wit::native_views::Host for State {
         key: String,
         focus: bool,
     ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
+        let view: String = view;
+        let key: String = key;
+        let focus: bool = focus;
+        if let Err(error) = self.checks.native_views_open(&view, &key, focus) {
+            return Ok(Err(error.into()));
+        }
         Ok(self
             .services
             .native_views
@@ -3526,6 +3728,11 @@ impl wit::native_views::Host for State {
         view: String,
         key: String,
     ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
+        let view: String = view;
+        let key: String = key;
+        if let Err(error) = self.checks.native_views_close(&view, &key) {
+            return Ok(Err(error.into()));
+        }
         Ok(self
             .services
             .native_views
@@ -3540,13 +3747,16 @@ impl wit::vcs::Host for State {
         provider: String,
         statuses: Vec<wit::vcs::FileStatus>,
     ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
+        let provider: String = provider;
+        let statuses: Vec<api::vcs::FileStatus> =
+            statuses.into_iter().map(|value| value.into()).collect();
+        if let Err(error) = self.checks.vcs_set_statuses(&provider, &statuses) {
+            return Ok(Err(error.into()));
+        }
         Ok(self
             .services
             .vcs
-            .set_statuses(
-                provider,
-                statuses.into_iter().map(|value| value.into()).collect(),
-            )
+            .set_statuses(provider, statuses)
             .map_err(|value| value.into()))
     }
     fn bases_changed(
@@ -3554,6 +3764,11 @@ impl wit::vcs::Host for State {
         provider: String,
         paths: Option<Vec<String>>,
     ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
+        let provider: String = provider;
+        let paths: Option<Vec<String>> = paths;
+        if let Err(error) = self.checks.vcs_bases_changed(&provider, &paths) {
+            return Ok(Err(error.into()));
+        }
         Ok(self
             .services
             .vcs
@@ -3565,6 +3780,11 @@ impl wit::vcs::Host for State {
         provider: String,
         directories: Vec<String>,
     ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
+        let provider: String = provider;
+        let directories: Vec<String> = directories;
+        if let Err(error) = self.checks.vcs_watch(&provider, &directories) {
+            return Ok(Err(error.into()));
+        }
         Ok(self
             .services
             .vcs
@@ -3580,10 +3800,16 @@ impl wit::pick_lists::Host for State {
         context: Option<String>,
         anchor: wit::pick_lists::PickAnchor,
     ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
+        let list: String = list;
+        let context: Option<String> = context;
+        let anchor: api::pick_lists::PickAnchor = anchor.into();
+        if let Err(error) = self.checks.pick_lists_show(&list, &context, &anchor) {
+            return Ok(Err(error.into()));
+        }
         Ok(self
             .services
             .pick_lists
-            .show(list, context, anchor.into())
+            .show(list, context, anchor)
             .map_err(|value| value.into()))
     }
 }
@@ -3596,15 +3822,21 @@ impl wit::dialogs::Host for State {
         error: Option<wit::texts::Message>,
         arguments: Vec<wit::commands::Argument>,
     ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
+        let prompt: String = prompt;
+        let initial: String = initial;
+        let error: Option<api::texts::Message> = error.map(|value| value.into());
+        let arguments: Vec<api::commands::Argument> =
+            arguments.into_iter().map(|value| value.into()).collect();
+        if let Err(error) = self
+            .checks
+            .dialogs_ask_text(&prompt, &initial, &error, &arguments)
+        {
+            return Ok(Err(error.into()));
+        }
         Ok(self
             .services
             .dialogs
-            .ask_text(
-                prompt,
-                initial,
-                error.map(|value| value.into()),
-                arguments.into_iter().map(|value| value.into()).collect(),
-            )
+            .ask_text(prompt, initial, error, arguments)
             .map_err(|value| value.into()))
     }
     fn confirm(
@@ -3613,20 +3845,31 @@ impl wit::dialogs::Host for State {
         texts: Vec<wit::texts::MessageArgument>,
         arguments: Vec<wit::commands::Argument>,
     ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
+        let confirmation: String = confirmation;
+        let texts: Vec<api::texts::MessageArgument> =
+            texts.into_iter().map(|value| value.into()).collect();
+        let arguments: Vec<api::commands::Argument> =
+            arguments.into_iter().map(|value| value.into()).collect();
+        if let Err(error) = self
+            .checks
+            .dialogs_confirm(&confirmation, &texts, &arguments)
+        {
+            return Ok(Err(error.into()));
+        }
         Ok(self
             .services
             .dialogs
-            .confirm(
-                confirmation,
-                texts.into_iter().map(|value| value.into()).collect(),
-                arguments.into_iter().map(|value| value.into()).collect(),
-            )
+            .confirm(confirmation, texts, arguments)
             .map_err(|value| value.into()))
     }
 }
 
 impl wit::terminals::Host for State {
     fn stop(&mut self, run: u32) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
+        let run: u32 = run;
+        if let Err(error) = self.checks.terminals_stop(run) {
+            return Ok(Err(error.into()));
+        }
         Ok(self
             .services
             .terminals
@@ -3639,6 +3882,12 @@ impl wit::terminals::Host for State {
         run: u32,
         code: Option<i32>,
     ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
+        let provider: String = provider;
+        let run: u32 = run;
+        let code: Option<i32> = code;
+        if let Err(error) = self.checks.terminals_ended(&provider, run, &code) {
+            return Ok(Err(error.into()));
+        }
         Ok(self
             .services
             .terminals
@@ -3653,10 +3902,21 @@ impl wit::terminals::HostWithStore<State> for HasSelf<State> {
         title: String,
         command: wit::processes::ProcessCommand,
     ) -> impl Future<Output = wasmtime::Result<Result<u32, wit::errors::ApiError>>> + Send {
-        let service = accessor.with(|mut access| access.get().services.terminals.clone());
+        let title: String = title;
+        let command: api::processes::ProcessCommand = command.into();
+        let (service, check) = accessor.with(|mut access| {
+            let state = access.get();
+            (
+                state.services.terminals.clone(),
+                state.checks.terminals_run(&title, &command),
+            )
+        });
         async move {
+            if let Err(error) = check.await {
+                return Ok(Err(error.into()));
+            }
             Ok(service
-                .run(title, command.into())
+                .run(title, command)
                 .await
                 .map_err(|value| value.into()))
         }
@@ -3666,8 +3926,20 @@ impl wit::terminals::HostWithStore<State> for HasSelf<State> {
         run: u32,
     ) -> impl Future<Output = wasmtime::Result<Result<Option<i32>, wit::errors::ApiError>>> + Send
     {
-        let service = accessor.with(|mut access| access.get().services.terminals.clone());
-        async move { Ok(service.wait(run).await.map_err(|value| value.into())) }
+        let run: u32 = run;
+        let (service, check) = accessor.with(|mut access| {
+            let state = access.get();
+            (
+                state.services.terminals.clone(),
+                state.checks.terminals_wait(run),
+            )
+        });
+        async move {
+            if let Err(error) = check.await {
+                return Ok(Err(error.into()));
+            }
+            Ok(service.wait(run).await.map_err(|value| value.into()))
+        }
     }
 }
 
@@ -3678,8 +3950,20 @@ impl wit::system::HostWithStore<State> for HasSelf<State> {
         accessor: &Accessor<State, Self>,
         url: String,
     ) -> impl Future<Output = wasmtime::Result<Result<(), wit::errors::ApiError>>> + Send {
-        let service = accessor.with(|mut access| access.get().services.system.clone());
-        async move { Ok(service.open_url(url).await.map_err(|value| value.into())) }
+        let url: String = url;
+        let (service, check) = accessor.with(|mut access| {
+            let state = access.get();
+            (
+                state.services.system.clone(),
+                state.checks.system_open_url(&url),
+            )
+        });
+        async move {
+            if let Err(error) = check.await {
+                return Ok(Err(error.into()));
+            }
+            Ok(service.open_url(url).await.map_err(|value| value.into()))
+        }
     }
 }
 
@@ -3689,10 +3973,15 @@ impl wit::storage::Host for State {
         store: wit::storage::Store,
         key: String,
     ) -> wasmtime::Result<Result<Option<String>, wit::errors::ApiError>> {
+        let store: api::storage::Store = store.into();
+        let key: String = key;
+        if let Err(error) = self.checks.storage_get(&store, &key) {
+            return Ok(Err(error.into()));
+        }
         Ok(self
             .services
             .storage
-            .get(store.into(), key)
+            .get(store, key)
             .map_err(|value| value.into()))
     }
     fn keys(
@@ -3700,10 +3989,15 @@ impl wit::storage::Host for State {
         store: wit::storage::Store,
         prefix: String,
     ) -> wasmtime::Result<Result<Vec<String>, wit::errors::ApiError>> {
+        let store: api::storage::Store = store.into();
+        let prefix: String = prefix;
+        if let Err(error) = self.checks.storage_keys(&store, &prefix) {
+            return Ok(Err(error.into()));
+        }
         Ok(self
             .services
             .storage
-            .keys(store.into(), prefix)
+            .keys(store, prefix)
             .map_err(|value| value.into()))
     }
     fn set(
@@ -3712,10 +4006,16 @@ impl wit::storage::Host for State {
         key: String,
         value: Option<String>,
     ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
+        let store: api::storage::Store = store.into();
+        let key: String = key;
+        let value: Option<String> = value;
+        if let Err(error) = self.checks.storage_set(&store, &key, &value) {
+            return Ok(Err(error.into()));
+        }
         Ok(self
             .services
             .storage
-            .set(store.into(), key, value)
+            .set(store, key, value)
             .map_err(|value| value.into()))
     }
 }
@@ -3725,12 +4025,19 @@ impl wit::storage::HostWithStore<State> for HasSelf<State> {
         accessor: &Accessor<State, Self>,
         store: wit::storage::Store,
     ) -> impl Future<Output = wasmtime::Result<Result<(), wit::errors::ApiError>>> + Send {
-        let service = accessor.with(|mut access| access.get().services.storage.clone());
+        let store: api::storage::Store = store.into();
+        let (service, check) = accessor.with(|mut access| {
+            let state = access.get();
+            (
+                state.services.storage.clone(),
+                state.checks.storage_flush(&store),
+            )
+        });
         async move {
-            Ok(service
-                .flush(store.into())
-                .await
-                .map_err(|value| value.into()))
+            if let Err(error) = check.await {
+                return Ok(Err(error.into()));
+            }
+            Ok(service.flush(store).await.map_err(|value| value.into()))
         }
     }
 }
@@ -3742,15 +4049,38 @@ impl wit::clipboard::HostWithStore<State> for HasSelf<State> {
         accessor: &Accessor<State, Self>,
     ) -> impl Future<Output = wasmtime::Result<Result<Option<String>, wit::errors::ApiError>>> + Send
     {
-        let service = accessor.with(|mut access| access.get().services.clipboard.clone());
-        async move { Ok(service.read_text().await.map_err(|value| value.into())) }
+        let (service, check) = accessor.with(|mut access| {
+            let state = access.get();
+            (
+                state.services.clipboard.clone(),
+                state.checks.clipboard_read_text(),
+            )
+        });
+        async move {
+            if let Err(error) = check.await {
+                return Ok(Err(error.into()));
+            }
+            Ok(service.read_text().await.map_err(|value| value.into()))
+        }
     }
     fn write_text(
         accessor: &Accessor<State, Self>,
         text: String,
     ) -> impl Future<Output = wasmtime::Result<Result<(), wit::errors::ApiError>>> + Send {
-        let service = accessor.with(|mut access| access.get().services.clipboard.clone());
-        async move { Ok(service.write_text(text).await.map_err(|value| value.into())) }
+        let text: String = text;
+        let (service, check) = accessor.with(|mut access| {
+            let state = access.get();
+            (
+                state.services.clipboard.clone(),
+                state.checks.clipboard_write_text(&text),
+            )
+        });
+        async move {
+            if let Err(error) = check.await {
+                return Ok(Err(error.into()));
+            }
+            Ok(service.write_text(text).await.map_err(|value| value.into()))
+        }
     }
 }
 
@@ -3762,23 +4092,60 @@ impl wit::secrets::HostWithStore<State> for HasSelf<State> {
         name: String,
     ) -> impl Future<Output = wasmtime::Result<Result<Option<String>, wit::errors::ApiError>>> + Send
     {
-        let service = accessor.with(|mut access| access.get().services.secrets.clone());
-        async move { Ok(service.get(name).await.map_err(|value| value.into())) }
+        let name: String = name;
+        let (service, check) = accessor.with(|mut access| {
+            let state = access.get();
+            (
+                state.services.secrets.clone(),
+                state.checks.secrets_get(&name),
+            )
+        });
+        async move {
+            if let Err(error) = check.await {
+                return Ok(Err(error.into()));
+            }
+            Ok(service.get(name).await.map_err(|value| value.into()))
+        }
     }
     fn set(
         accessor: &Accessor<State, Self>,
         name: String,
         value: String,
     ) -> impl Future<Output = wasmtime::Result<Result<(), wit::errors::ApiError>>> + Send {
-        let service = accessor.with(|mut access| access.get().services.secrets.clone());
-        async move { Ok(service.set(name, value).await.map_err(|value| value.into())) }
+        let name: String = name;
+        let value: String = value;
+        let (service, check) = accessor.with(|mut access| {
+            let state = access.get();
+            (
+                state.services.secrets.clone(),
+                state.checks.secrets_set(&name, &value),
+            )
+        });
+        async move {
+            if let Err(error) = check.await {
+                return Ok(Err(error.into()));
+            }
+            Ok(service.set(name, value).await.map_err(|value| value.into()))
+        }
     }
     fn delete(
         accessor: &Accessor<State, Self>,
         name: String,
     ) -> impl Future<Output = wasmtime::Result<Result<(), wit::errors::ApiError>>> + Send {
-        let service = accessor.with(|mut access| access.get().services.secrets.clone());
-        async move { Ok(service.delete(name).await.map_err(|value| value.into())) }
+        let name: String = name;
+        let (service, check) = accessor.with(|mut access| {
+            let state = access.get();
+            (
+                state.services.secrets.clone(),
+                state.checks.secrets_delete(&name),
+            )
+        });
+        async move {
+            if let Err(error) = check.await {
+                return Ok(Err(error.into()));
+            }
+            Ok(service.delete(name).await.map_err(|value| value.into()))
+        }
     }
 }
 
@@ -3787,10 +4154,14 @@ impl wit::leaving::Host for State {
         &mut self,
         doing: Option<wit::texts::Message>,
     ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
+        let doing: Option<api::texts::Message> = doing.map(|value| value.into());
+        if let Err(error) = self.checks.leaving_mark(&doing) {
+            return Ok(Err(error.into()));
+        }
         Ok(self
             .services
             .leaving
-            .mark(doing.map(|value| value.into()))
+            .mark(doing)
             .map_err(|value| value.into()))
     }
 }
@@ -3805,18 +4176,364 @@ impl wit::decorations::Host for State {
         version: Option<u32>,
         decorations: Vec<wit::decorations::Decoration>,
     ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
+        let source: String = source;
+        let path: String = path;
+        let version: Option<u32> = version;
+        let decorations: Vec<api::decorations::Decoration> =
+            decorations.into_iter().map(|value| value.into()).collect();
+        if let Err(error) = self
+            .checks
+            .decorations_set(&source, &path, &version, &decorations)
+        {
+            return Ok(Err(error.into()));
+        }
         Ok(self
             .services
             .decorations
-            .set(
-                source,
-                path,
-                version,
-                decorations.into_iter().map(|value| value.into()).collect(),
-            )
+            .set(source, path, version, decorations)
             .map_err(|value| value.into()))
     }
 }
+
+/// The check of every function of the world that a third-party plugin calls (PL-14, docs/decisions/0078): `permissions.rs` decides by `webcyclone_core::PERMISSION_RULES`. A function that answers with an error is refused before its service is called; the answer of one that cannot is given to its check, which keeps what the plugin may see.
+pub(crate) trait Checks: Send + Sync + 'static {
+    /// `documents.open-documents`.
+    fn documents_open_documents(
+        &self,
+        answer: Vec<api::documents::Document>,
+    ) -> Vec<api::documents::Document>;
+    /// `documents.active`.
+    fn documents_active(
+        &self,
+        answer: Option<api::documents::ActiveEditor>,
+    ) -> Option<api::documents::ActiveEditor>;
+    /// `documents.language-of`.
+    fn documents_language_of(&self, path: &str, answer: String) -> String;
+    /// `documents.text`.
+    fn documents_text(
+        &self,
+        path: &str,
+        answer: Option<api::documents::DocumentText>,
+    ) -> Option<api::documents::DocumentText>;
+    /// `documents.read`.
+    fn documents_read(
+        &self,
+        path: &str,
+    ) -> api::BoxFuture<'static, Result<(), api::errors::ApiError>>;
+    /// `documents.apply`.
+    fn documents_apply(
+        &self,
+        edits: &[api::documents::DocumentEdits],
+    ) -> api::BoxFuture<'static, Result<(), api::errors::ApiError>>;
+    /// `documents.save`.
+    fn documents_save(
+        &self,
+        paths: &[String],
+    ) -> api::BoxFuture<'static, Result<(), api::errors::ApiError>>;
+    /// `diagnostics.publish`.
+    fn diagnostics_publish(
+        &self,
+        provider: &str,
+        path: &str,
+        version: &Option<u32>,
+        diagnostics: &[api::diagnostics::Diagnostic],
+    ) -> Result<(), api::errors::ApiError>;
+    /// `commands.execute`.
+    fn commands_execute(
+        &self,
+        command: &str,
+        args: &[api::commands::Argument],
+    ) -> Result<(), api::errors::ApiError>;
+    /// `settings.get`.
+    fn settings_get(&self, key: &str) -> Result<(), api::errors::ApiError>;
+    /// `tool-windows.refresh`.
+    fn tool_windows_refresh(
+        &self,
+        window: &str,
+        parent: &Option<String>,
+    ) -> Result<(), api::errors::ApiError>;
+    /// `tool-windows.show`.
+    fn tool_windows_show(&self, window: &str, focus: bool) -> Result<(), api::errors::ApiError>;
+    /// `tool-windows.toggle`.
+    fn tool_windows_toggle(&self, window: &str) -> Result<(), api::errors::ApiError>;
+    /// `tool-windows.select`.
+    fn tool_windows_select(&self, window: &str, node: &str) -> Result<(), api::errors::ApiError>;
+    /// `project.root`.
+    fn project_root(&self, answer: String) -> String;
+    /// `project.read-directory`.
+    fn project_read_directory(
+        &self,
+        path: &str,
+    ) -> api::BoxFuture<'static, Result<(), api::errors::ApiError>>;
+    /// `project.is-trusted`.
+    fn project_is_trusted(&self, answer: bool) -> bool;
+    /// `search.add`.
+    fn search_add(
+        &self,
+        run: u32,
+        results: &[api::search::SearchResult],
+    ) -> Result<(), api::errors::ApiError>;
+    /// `status-bar.update`.
+    fn status_bar_update(
+        &self,
+        item: &str,
+        status: &Option<api::status_bar::Status>,
+    ) -> Result<(), api::errors::ApiError>;
+    /// `notifications.show`.
+    fn notifications_show(
+        &self,
+        notification: &str,
+        arguments: &[api::texts::MessageArgument],
+    ) -> Result<(), api::errors::ApiError>;
+    /// `notifications.hide`.
+    fn notifications_hide(&self, notification: &str) -> Result<(), api::errors::ApiError>;
+    /// `background.start`.
+    fn background_start(&self, task: &str) -> Result<(), api::errors::ApiError>;
+    /// `background.sleep`.
+    fn background_sleep(&self, milliseconds: u32);
+    /// `background.finish-before-leaving`.
+    fn background_finish_before_leaving(
+        &self,
+        task: &str,
+        doing: &Option<api::texts::Message>,
+    ) -> Result<(), api::errors::ApiError>;
+    /// `processes.start`.
+    fn processes_start(
+        &self,
+        process: &str,
+        command: &api::processes::ProcessCommand,
+    ) -> api::BoxFuture<'static, Result<(), api::errors::ApiError>>;
+    /// `processes.write`.
+    fn processes_write(&self, process: u32, data: &[u8]) -> Result<(), api::errors::ApiError>;
+    /// `processes.close-input`.
+    fn processes_close_input(&self, process: u32) -> Result<(), api::errors::ApiError>;
+    /// `processes.read`.
+    fn processes_read(
+        &self,
+        process: u32,
+    ) -> api::BoxFuture<'static, Result<(), api::errors::ApiError>>;
+    /// `processes.kill`.
+    fn processes_kill(&self, process: u32) -> Result<(), api::errors::ApiError>;
+    /// `processes.finish-before-leaving`.
+    fn processes_finish_before_leaving(
+        &self,
+        process: u32,
+        doing: &api::texts::Message,
+    ) -> Result<(), api::errors::ApiError>;
+    /// `processes.resize`.
+    fn processes_resize(
+        &self,
+        process: u32,
+        size: &api::processes::TerminalSize,
+    ) -> Result<(), api::errors::ApiError>;
+    /// `processes.foreground`.
+    fn processes_foreground(&self, process: u32) -> Result<(), api::errors::ApiError>;
+    /// `downloads.fetch`.
+    fn downloads_fetch(
+        &self,
+        download: &str,
+    ) -> api::BoxFuture<'static, Result<(), api::errors::ApiError>>;
+    /// `downloads.find`.
+    fn downloads_find(
+        &self,
+        download: &str,
+    ) -> api::BoxFuture<'static, Result<(), api::errors::ApiError>>;
+    /// `native-views.open`.
+    fn native_views_open(
+        &self,
+        view: &str,
+        key: &str,
+        focus: bool,
+    ) -> Result<(), api::errors::ApiError>;
+    /// `native-views.close`.
+    fn native_views_close(&self, view: &str, key: &str) -> Result<(), api::errors::ApiError>;
+    /// `vcs.set-statuses`.
+    fn vcs_set_statuses(
+        &self,
+        provider: &str,
+        statuses: &[api::vcs::FileStatus],
+    ) -> Result<(), api::errors::ApiError>;
+    /// `vcs.bases-changed`.
+    fn vcs_bases_changed(
+        &self,
+        provider: &str,
+        paths: &Option<Vec<String>>,
+    ) -> Result<(), api::errors::ApiError>;
+    /// `vcs.watch`.
+    fn vcs_watch(
+        &self,
+        provider: &str,
+        directories: &[String],
+    ) -> Result<(), api::errors::ApiError>;
+    /// `pick-lists.show`.
+    fn pick_lists_show(
+        &self,
+        list: &str,
+        context: &Option<String>,
+        anchor: &api::pick_lists::PickAnchor,
+    ) -> Result<(), api::errors::ApiError>;
+    /// `dialogs.ask-text`.
+    fn dialogs_ask_text(
+        &self,
+        prompt: &str,
+        initial: &str,
+        error: &Option<api::texts::Message>,
+        arguments: &[api::commands::Argument],
+    ) -> Result<(), api::errors::ApiError>;
+    /// `dialogs.confirm`.
+    fn dialogs_confirm(
+        &self,
+        confirmation: &str,
+        texts: &[api::texts::MessageArgument],
+        arguments: &[api::commands::Argument],
+    ) -> Result<(), api::errors::ApiError>;
+    /// `terminals.run`.
+    fn terminals_run(
+        &self,
+        title: &str,
+        command: &api::processes::ProcessCommand,
+    ) -> api::BoxFuture<'static, Result<(), api::errors::ApiError>>;
+    /// `terminals.wait`.
+    fn terminals_wait(
+        &self,
+        run: u32,
+    ) -> api::BoxFuture<'static, Result<(), api::errors::ApiError>>;
+    /// `terminals.stop`.
+    fn terminals_stop(&self, run: u32) -> Result<(), api::errors::ApiError>;
+    /// `terminals.ended`.
+    fn terminals_ended(
+        &self,
+        provider: &str,
+        run: u32,
+        code: &Option<i32>,
+    ) -> Result<(), api::errors::ApiError>;
+    /// `system.open-url`.
+    fn system_open_url(
+        &self,
+        url: &str,
+    ) -> api::BoxFuture<'static, Result<(), api::errors::ApiError>>;
+    /// `storage.get`.
+    fn storage_get(
+        &self,
+        store: &api::storage::Store,
+        key: &str,
+    ) -> Result<(), api::errors::ApiError>;
+    /// `storage.keys`.
+    fn storage_keys(
+        &self,
+        store: &api::storage::Store,
+        prefix: &str,
+    ) -> Result<(), api::errors::ApiError>;
+    /// `storage.set`.
+    fn storage_set(
+        &self,
+        store: &api::storage::Store,
+        key: &str,
+        value: &Option<String>,
+    ) -> Result<(), api::errors::ApiError>;
+    /// `storage.flush`.
+    fn storage_flush(
+        &self,
+        store: &api::storage::Store,
+    ) -> api::BoxFuture<'static, Result<(), api::errors::ApiError>>;
+    /// `clipboard.read-text`.
+    fn clipboard_read_text(&self) -> api::BoxFuture<'static, Result<(), api::errors::ApiError>>;
+    /// `clipboard.write-text`.
+    fn clipboard_write_text(
+        &self,
+        text: &str,
+    ) -> api::BoxFuture<'static, Result<(), api::errors::ApiError>>;
+    /// `secrets.get`.
+    fn secrets_get(&self, name: &str)
+    -> api::BoxFuture<'static, Result<(), api::errors::ApiError>>;
+    /// `secrets.set`.
+    fn secrets_set(
+        &self,
+        name: &str,
+        value: &str,
+    ) -> api::BoxFuture<'static, Result<(), api::errors::ApiError>>;
+    /// `secrets.delete`.
+    fn secrets_delete(
+        &self,
+        name: &str,
+    ) -> api::BoxFuture<'static, Result<(), api::errors::ApiError>>;
+    /// `leaving.mark`.
+    fn leaving_mark(
+        &self,
+        doing: &Option<api::texts::Message>,
+    ) -> Result<(), api::errors::ApiError>;
+    /// `decorations.set`.
+    fn decorations_set(
+        &self,
+        source: &str,
+        path: &str,
+        version: &Option<u32>,
+        decorations: &[api::decorations::Decoration],
+    ) -> Result<(), api::errors::ApiError>;
+}
+
+/// Every function of the world that a plugin calls, `<interface>.<function>`: each has its check.
+#[cfg_attr(not(test), allow(dead_code))]
+pub const SERVICES: &[&str] = &[
+    "documents.open-documents",
+    "documents.active",
+    "documents.language-of",
+    "documents.text",
+    "documents.read",
+    "documents.apply",
+    "documents.save",
+    "diagnostics.publish",
+    "commands.execute",
+    "settings.get",
+    "tool-windows.refresh",
+    "tool-windows.show",
+    "tool-windows.toggle",
+    "tool-windows.select",
+    "project.root",
+    "project.read-directory",
+    "project.is-trusted",
+    "search.add",
+    "status-bar.update",
+    "notifications.show",
+    "notifications.hide",
+    "background.start",
+    "background.sleep",
+    "background.finish-before-leaving",
+    "processes.start",
+    "processes.write",
+    "processes.close-input",
+    "processes.read",
+    "processes.kill",
+    "processes.finish-before-leaving",
+    "processes.resize",
+    "processes.foreground",
+    "downloads.fetch",
+    "downloads.find",
+    "native-views.open",
+    "native-views.close",
+    "vcs.set-statuses",
+    "vcs.bases-changed",
+    "vcs.watch",
+    "pick-lists.show",
+    "dialogs.ask-text",
+    "dialogs.confirm",
+    "terminals.run",
+    "terminals.wait",
+    "terminals.stop",
+    "terminals.ended",
+    "system.open-url",
+    "storage.get",
+    "storage.keys",
+    "storage.set",
+    "storage.flush",
+    "clipboard.read-text",
+    "clipboard.write-text",
+    "secrets.get",
+    "secrets.set",
+    "secrets.delete",
+    "leaving.mark",
+    "decorations.set",
+];
 
 impl api::command_handler::CommandHandler for Bridge {
     fn run(
