@@ -373,7 +373,6 @@ pub struct Assist {
     pub(super) document: WeakEntity<Document>,
     pub(super) editor: Entity<EditorState>,
     pub(super) calls: Calls,
-    language: &'static str,
     list: Option<Shown>,
     /// The question in flight and the version it is about; dropping it cancels it.
     asking: Option<(u32, Task<()>)>,
@@ -404,13 +403,9 @@ pub struct Assist {
 
 impl Assist {
     fn new(document: &Entity<Document>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let (editor, calls, language) = {
+        let (editor, calls) = {
             let document = document.read(cx);
-            (
-                document.editor().clone(),
-                document.services().calls.clone(),
-                document.language(),
-            )
+            (document.editor().clone(), document.services().calls.clone())
         };
         let hovering = Hovering {
             document: document.downgrade(),
@@ -461,7 +456,6 @@ impl Assist {
             document: document.downgrade(),
             editor,
             calls,
-            language,
             list: None,
             asking: None,
             resolving: None,
@@ -624,8 +618,12 @@ impl Assist {
             .update(cx, |editor, cx| editor.clear_hover_state(cx));
         let caret = self.editor.read(cx).cursor();
         self.caret = caret;
-        let completion_triggers = self.calls.triggers(self.language, Feature::Completion);
-        let signature_triggers = self.calls.triggers(self.language, Feature::Signatures);
+        // The language of now: a plugin of a language may have come or gone since the tab opened (PL-11).
+        let language = self.document.upgrade();
+        let language = language.map(|document| document.read(cx).language_id());
+        let language = language.unwrap_or_default();
+        let completion_triggers = self.calls.triggers(&language, Feature::Completion);
+        let signature_triggers = self.calls.triggers(&language, Feature::Signatures);
         let last = typed.as_deref().and_then(|typed| typed.chars().last());
         let goes_on = typed
             .as_deref()

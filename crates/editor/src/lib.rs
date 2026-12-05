@@ -18,6 +18,7 @@ pub mod history;
 mod language;
 mod lines;
 mod plugin;
+mod plugin_languages;
 mod requests;
 mod rope;
 mod selection;
@@ -57,6 +58,7 @@ pub use plugin::{
     AUTOSAVE, CLOSE_OTHER_TABS, CLOSE_TAB, EditorPlugin, ForWindow, KEEP_CHANGES, OPEN_FILE,
     RELOAD_FROM_DISK, SAVE, SAVE_ALL, connect_decorations, connect_vcs, plugin,
 };
+pub use plugin_languages::PLUGIN_LANGUAGE_PREFIX;
 pub use requests::EditorRequests;
 pub use tab::{
     BAR_TEXT_ID, CONFLICT_BAR_ID, COPY_TEXT_ID, DELETED_BAR_ID, EDITOR_TAB_ID, EDITOR_TEXT_ID,
