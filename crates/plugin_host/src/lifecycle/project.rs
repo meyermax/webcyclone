@@ -32,7 +32,6 @@ use webcyclone_core::{
 use super::{
     Decision, Gate, LoadDecision, Origin, PluginState, PluginStatus, ProcessPlugins, Statuses,
     activation::{self, LanguageWatch},
-    commands::Commands,
     found,
     frozen::{self, FROZEN, FROZEN_TOML, Material},
     global::{Changed, folders},
@@ -40,7 +39,7 @@ use super::{
     lazy::{Context, Lazy, Source},
 };
 use crate::{
-    lock,
+    LogLine, lock,
     manifest::{self, MANIFEST, ReadManifest},
     permissions::ProjectFiles,
 };
@@ -68,6 +67,18 @@ pub struct ProjectParts {
 #[derive(Clone)]
 pub struct ProjectPlugins(Arc<Project>);
 
+/// The plugins of a project without keeping them: for whoever the plugins hold through their services, such as the
+/// service of the window Plugins (docs/decisions/0081), which would else keep the project alive.
+#[derive(Clone)]
+pub struct WeakProjectPlugins(Weak<Project>);
+
+impl WeakProjectPlugins {
+    /// The plugins, while the project has them.
+    pub fn upgrade(&self) -> Option<ProjectPlugins> {
+        self.0.upgrade().map(ProjectPlugins)
+    }
+}
+
 pub(super) struct Project {
     process: ProcessPlugins,
     registry: Registry,
@@ -79,8 +90,6 @@ pub(super) struct Project {
     context: Arc<Context>,
     members: Mutex<BTreeMap<(String, Origin), Member>>,
     languages: Arc<LanguageWatch>,
-    /// The commands Freeze Plugin and Unfreeze Plugin in the registry of the project.
-    commands: Option<Arc<Commands>>,
     jobs: async_channel::Sender<Job>,
     closed: AtomicBool,
 }
@@ -106,6 +115,8 @@ enum Job {
     SafeMode,
     /// A person answered about permissions: every plugin is decided again.
     Answers,
+    /// What a person does to one plugin from the window Plugins, in its turn among the changes.
+    Act(Box<dyn FnOnce(&Project) + Send>),
 }
 
 impl ProjectPlugins {
@@ -139,8 +150,6 @@ impl ProjectPlugins {
         let (jobs, received) = async_channel::unbounded();
         let project = Arc::new_cyclic(|weak: &Weak<Project>| {
             let opened = weak.clone();
-            let commands = Commands::register(&registry, &context.services, weak.clone());
-            let commands = commands.map_err(|error| (context.tell)(vec![error])).ok();
             let languages = LanguageWatch::new(
                 registry.clone(),
                 Arc::new(move |language: Option<&str>| {
@@ -159,7 +168,6 @@ impl ProjectPlugins {
                 context: context.clone(),
                 members: Mutex::default(),
                 languages: Arc::new(languages),
-                commands,
                 jobs: jobs.clone(),
                 closed: AtomicBool::new(false),
             }
@@ -183,6 +191,16 @@ impl ProjectPlugins {
                 }
             }));
         }
+        // A person turned a plugin off or on, also in another project of the process (docs/decisions/0081).
+        let switched = process.answers().subscribe_switched();
+        let to_switched = jobs.clone();
+        runtime.spawn(Box::pin(async move {
+            while switched.recv().await.is_ok() {
+                if to_switched.try_send(Job::Answers).is_err() {
+                    return;
+                }
+            }
+        }));
         // The plugins of the project come and go with the trust (SEC-2), also given later.
         let mut trusted = trust.subscribe();
         let to_trust = jobs.clone();
@@ -234,6 +252,11 @@ impl ProjectPlugins {
         Self(project)
     }
 
+    /// See [`WeakProjectPlugins`].
+    pub fn downgrade(&self) -> WeakProjectPlugins {
+        WeakProjectPlugins(Arc::downgrade(&self.0))
+    }
+
     /// The window of the project has drawn its first frame: from now on code of its plugins may run (PL-3).
     pub fn first_frame(&self) {
         self.0.context.gate.open();
@@ -255,15 +278,95 @@ impl ProjectPlugins {
                 account.calls = stats.calls;
                 account.errors = stats.errors;
                 account.time = stats.total_time;
+                account.worst_time = stats.worst_time;
                 account.last_error = stats.last_error;
             }
             account.reloads = lazy.reloads();
-            if let Some(running) = lazy.running() {
-                account.memory_bytes = running.memory_bytes();
-                account.log = running.log();
-            }
+            account.memory_bytes = lazy.running().map(|running| running.memory_bytes());
         }
         statuses
+    }
+
+    /// The last `count` lines that the instance of a registered plugin wrote with `console`, the oldest first;
+    /// none while its code is not loaded (PL-18). `None` for a plugin that is not registered in the project.
+    pub fn console(&self, id: &str, count: usize) -> Option<Vec<LogLine>> {
+        let (_, lazy) = self.0.registered(id)?;
+        let mut lines = lazy
+            .running()
+            .map(|running| running.log())
+            .unwrap_or_default();
+        lines.drain(..lines.len().saturating_sub(count));
+        Some(lines)
+    }
+
+    /// Loads the plugin again (docs/decisions/0081): its folder is read, and its code, when it was woken, is made
+    /// anew in a new instance from its files or its snapshot, also when they did not change and when they failed.
+    /// One that is not registered gets its folder read again, as when it changed.
+    pub fn reload(&self, id: &str) -> impl Future<Output = Result<(), ApiError>> + Send + 'static {
+        self.act(id, |project, id| {
+            let (origin, state) = project.known(id)?;
+            match state {
+                PluginState::SafeMode => {
+                    return Err(refused(id, "the application runs in safe mode"));
+                }
+                PluginState::UntrustedProject => {
+                    return Err(refused(id, "the project is not trusted"));
+                }
+                PluginState::Disabled => {
+                    return Err(refused(id, "it is turned off: turn it on first"));
+                }
+                _ => {}
+            }
+            project.refresh(id, origin);
+            if let Some(lazy) = project.lazy(id, origin) {
+                lazy.restart();
+            }
+            Ok(())
+        })
+    }
+
+    /// Turns the plugin off (`false`) or on (`true`) where it is from: a global plugin in every project of the
+    /// process, a plugin of the project in this one; remembered with the answers of a person
+    /// (`Answers::set_enabled`, docs/decisions/0081). A plugin that is turned off goes from the registry and none
+    /// of its code runs.
+    pub fn set_enabled(
+        &self,
+        id: &str,
+        enabled: bool,
+    ) -> impl Future<Output = Result<(), ApiError>> + Send + 'static {
+        self.act(id, move |project, id| {
+            let (origin, state) = project.known(id)?;
+            if state == PluginState::SafeMode {
+                return Err(refused(id, "the application runs in safe mode"));
+            }
+            let place = project.place(origin);
+            let written = project.process.answers().set_enabled(id, &place, enabled);
+            project.refresh(id, origin);
+            written
+        })
+    }
+
+    /// `act` in the task of the project, in its turn among the changes of its plugins.
+    fn act(
+        &self,
+        id: &str,
+        act: impl FnOnce(&Project, &str) -> Result<(), ApiError> + Send + 'static,
+    ) -> impl Future<Output = Result<(), ApiError>> + Send + 'static {
+        let (sender, receiver) = async_channel::bounded(1);
+        let named = id.to_owned();
+        let id = id.to_owned();
+        let sent = self.0.jobs.try_send(Job::Act(Box::new(move |project| {
+            let _ = sender.try_send(act(project, &id));
+        })));
+        async move {
+            match sent {
+                Ok(()) => receiver
+                    .recv()
+                    .await
+                    .unwrap_or_else(|_| Err(closed_error(&named))),
+                Err(_) => Err(closed_error(&named)),
+            }
+        }
     }
 
     /// A signal whenever a status changes.
@@ -304,12 +407,23 @@ fn not_registered(state: &PluginState) -> String {
             "it waits for a person to grant its permissions".to_owned()
         }
         PluginState::Failed(error) => format!("{} ({})", error.message, error.code),
+        PluginState::Disabled => "it is turned off".to_owned(),
         PluginState::SafeMode => "the application runs in safe mode".to_owned(),
         PluginState::UntrustedProject => "the project is not trusted".to_owned(),
         PluginState::Found | PluginState::Registered | PluginState::Running => {
             "it is being read".to_owned()
         }
     }
+}
+
+/// What a person may not do to the plugin now, and why.
+fn refused(id: &str, why: &str) -> ApiError {
+    ErrorCode::PluginNotNow.error(
+        format!("plugin {id}"),
+        format!("the plugin cannot be changed now: {why}"),
+        "a plugin that the application looks at",
+        "change what the message says first",
+    )
 }
 
 /// The project is closed while a freeze waits.
@@ -360,6 +474,21 @@ impl Project {
     /// What `ProjectPlugins::statuses` has without the account.
     pub(super) fn statuses(&self) -> Vec<PluginStatus> {
         self.context.statuses.all()
+    }
+
+    /// Where the plugin of this id is from and where it is in its life: the global one wins (PL-20).
+    fn known(&self, id: &str) -> Result<(Origin, PluginState), ApiError> {
+        let mut statuses: Vec<PluginStatus> = self
+            .statuses()
+            .into_iter()
+            .filter(|status| status.id == id)
+            .collect();
+        statuses.sort_by_key(|status| status.origin);
+        let status = statuses
+            .into_iter()
+            .next()
+            .ok_or_else(|| Self::not_found(id, "is found"))?;
+        Ok((status.origin, status.state))
     }
 
     fn not_found(id: &str, why: &str) -> ApiError {
@@ -521,6 +650,7 @@ impl Project {
             Job::Files(paths) => self.files_changed(paths),
             Job::SafeMode => self.safe_mode(),
             Job::Answers => self.decide_again(),
+            Job::Act(act) => act(self),
         }
     }
 
@@ -708,6 +838,26 @@ impl Project {
             }
         }
         let place = self.place(origin);
+        // A person turned it off: its manifest is read for the window, nothing of it is registered or run, and
+        // nobody is asked about its permissions (docs/decisions/0081).
+        if self.process.answers().is_disabled(id, &place) {
+            self.unregister(id, origin);
+            let name = name_of(&read.manifest);
+            self.set(id, origin, &folder, |status| {
+                status.state = PluginState::Disabled;
+                status.version = Some(read.manifest.version.clone());
+                status.problems.clear();
+                status.frozen = frozen;
+                status.draft_differs = draft_differs;
+                status.granted = None;
+                status.name = name;
+                status.requested = read.manifest.permissions.clone();
+                status.place = Some(place);
+                status.asking = None;
+            });
+            lock(&self.members).insert((id.to_owned(), origin), Member { lazy: None });
+            return;
+        }
         let decision = self.decision.decide(&read.manifest, &place);
         if let Some(problem) = self.decision.problem() {
             (self.context.tell)(vec![problem]);
@@ -744,17 +894,16 @@ impl Project {
                 }
             },
         };
-        self.set(id, origin, &folder, |status| {
-            status.name = name;
-            status.requested = Some(requested);
-            status.place = Some(place);
-            status.asking = asking;
-        });
         match self.lazy(id, origin) {
             None => self.register(id, origin, folder, read, granted, source),
             Some(lazy) => self.update(id, origin, &folder, &lazy, read, granted, source),
         }
+        // Once the registry has what it says: whoever sees the question sees the plugin with its new manifest.
         self.set(id, origin, &self.folder_of(id, origin), |status| {
+            status.name = name;
+            status.requested = Some(requested);
+            status.place = Some(place);
+            status.asking = asking;
             status.frozen = frozen;
             status.draft_differs = draft_differs;
         });
@@ -1067,9 +1216,6 @@ impl Project {
             }
         }
         self.languages.close();
-        if let Some(commands) = &self.commands {
-            commands.close();
-        }
         self.jobs.close();
     }
 }

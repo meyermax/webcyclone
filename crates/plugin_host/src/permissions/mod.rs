@@ -822,6 +822,43 @@ impl Checks for Caller {
     ) -> Result<(), ApiError> {
         self.own("decorations.set")
     }
+
+    // What a person does to plugins (docs/decisions/0081): never a third-party plugin.
+    fn plugins_all(&self) -> Result<(), ApiError> {
+        self.built_in("plugins.all")
+    }
+
+    fn plugins_console(&self, _plugin: &str, _count: u32) -> Result<(), ApiError> {
+        self.built_in("plugins.console")
+    }
+
+    fn plugins_changed(&self, _after: u64) -> BoxFuture<'static, Result<(), ApiError>> {
+        self.built_in_later("plugins.changed")
+    }
+
+    fn plugins_reload(&self, _plugin: &str) -> BoxFuture<'static, Result<(), ApiError>> {
+        self.built_in_later("plugins.reload")
+    }
+
+    fn plugins_set_enabled(
+        &self,
+        _plugin: &str,
+        _enabled: bool,
+    ) -> BoxFuture<'static, Result<(), ApiError>> {
+        self.built_in_later("plugins.set-enabled")
+    }
+
+    fn plugins_freeze(&self, _plugin: &str) -> BoxFuture<'static, Result<(), ApiError>> {
+        self.built_in_later("plugins.freeze")
+    }
+
+    fn plugins_unfreeze(&self, _plugin: &str) -> BoxFuture<'static, Result<(), ApiError>> {
+        self.built_in_later("plugins.unfreeze")
+    }
+
+    fn plugins_show_folder(&self, _plugin: &str) -> BoxFuture<'static, Result<(), ApiError>> {
+        self.built_in_later("plugins.show-folder")
+    }
 }
 
 fn foreign_setting(plugin: &str, key: &str, owner: &str) -> ApiError {

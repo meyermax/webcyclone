@@ -11,6 +11,7 @@ mod menu;
 mod open;
 mod permissions;
 mod plugin;
+mod plugins_service;
 mod projects;
 mod recent;
 mod runtime;

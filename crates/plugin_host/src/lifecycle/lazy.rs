@@ -318,6 +318,26 @@ impl Lazy {
         }
     }
 
+    /// A person asked for its code again (Reload of the window Plugins, docs/decisions/0081): the version that
+    /// answers goes, and so does the error of the files that failed; a woken plugin gets a new instance from its
+    /// files or its snapshot at once, also when they did not change, and the next call waits for it. A sleeping
+    /// plugin is loaded by the next call anyway.
+    pub(crate) fn restart(&self) {
+        let mut state = lock(&self.state);
+        if state.closed {
+            return;
+        }
+        if state.version.take().is_some() {
+            state.reloads += 1;
+        }
+        state.failed = None;
+        let woken = state.woken;
+        drop(state);
+        if woken {
+            let _ = self.jobs.try_send(());
+        }
+    }
+
     /// The plugin is gone from the registry: its calls end, its instances go with the last of them.
     pub(crate) fn close(&self) {
         let mut state = lock(&self.state);

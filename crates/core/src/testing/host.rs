@@ -157,6 +157,8 @@ impl TestHost {
             secrets: Arc::new(NotConnected),
             leaving: Arc::new(NotConnected),
             decorations: Arc::new(self.services.decorations.clone()),
+            // The window Plugins of the application (docs/decisions/0081); its tests give their own.
+            plugins: Arc::new(NotConnected),
         }
     }
 

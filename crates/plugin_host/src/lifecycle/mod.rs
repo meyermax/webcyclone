@@ -12,8 +12,9 @@
 //! before the first frame of the window of the project ([`ProjectPlugins::first_frame`]).
 //!
 //! A plugin is a draft or frozen (PL-21, docs/decisions/0079): `frozen/` of its folder is the snapshot it runs from
-//! ([`frozen`]), its bytecode a cache in the data of the application (`bytecode`). The built-in plugin `plugins`
-//! of the host has the commands Freeze Plugin and Unfreeze Plugin (`commands`).
+//! ([`frozen`]), its bytecode a cache in the data of the application (`bytecode`). What a person does to a plugin —
+//! freeze, unfreeze, reload, turn off and on — [`ProjectPlugins`] does; the built-in plugin `plugins` of the
+//! application has the commands and the window Plugins (docs/decisions/0081).
 
 use std::{
     path::PathBuf,
@@ -26,7 +27,6 @@ use std::{
 
 mod activation;
 mod bytecode;
-mod commands;
 mod decision;
 mod draft;
 pub mod frozen;
@@ -36,11 +36,10 @@ mod project;
 mod status;
 
 pub use activation::ACTIVATION_PLUGIN;
-pub use commands::{FREEZE, PLUGINS_PLUGIN, UNFREEZE, UNFREEZE_CONFIRMED};
 pub use decision::{Answers, Asking, Decision, GrantAsked, LoadDecision};
 pub use frozen::FreezeSeam;
 pub use global::{Changed, PAUSE};
-pub use project::{ProjectParts, ProjectPlugins};
+pub use project::{ProjectParts, ProjectPlugins, WeakProjectPlugins};
 pub use status::{Account, Origin, PluginState, PluginStatus};
 
 use webcyclone_core::api::errors::ApiError;

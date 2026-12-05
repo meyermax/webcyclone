@@ -150,7 +150,31 @@ pub struct PluginStats {
     pub errors: u64,
     /// From the start of each call to its end, so the sum may be longer than the time that passed.
     pub total_time: Duration,
+    /// Of the longest call.
+    pub worst_time: Duration,
     pub last_error: Option<ApiError>,
+}
+
+/// Who wants to know that a call of a plugin of a registry ended (PL-18).
+#[derive(Default)]
+pub(crate) struct CallsEnded(Mutex<Vec<async_channel::Sender<()>>>);
+
+impl CallsEnded {
+    pub(super) fn subscribe(&self) -> async_channel::Receiver<()> {
+        let (sender, receiver) = async_channel::bounded(1);
+        lock(&self.0).push(sender);
+        receiver
+    }
+
+    fn notify(&self) {
+        lock(&self.0).retain(|subscriber| {
+            // Full: a signal waits already.
+            !matches!(
+                subscriber.try_send(()),
+                Err(async_channel::TrySendError::Closed(_))
+            )
+        });
+    }
 }
 
 /// A plugin and what the core keeps about it.
@@ -164,10 +188,17 @@ pub(crate) struct PluginRecord {
     stats: Mutex<PluginStats>,
     /// What a person allowed a third-party plugin (PL-15): nothing until the host says (docs/decisions/0078).
     granted: Mutex<std::sync::Arc<Permissions>>,
+    /// Of the registry: told at the end of each call.
+    calls: std::sync::Arc<CallsEnded>,
 }
 
 impl PluginRecord {
-    pub(super) fn new(info: PluginInfo, strings: Strings, handlers: OwnedHandlers) -> Self {
+    pub(super) fn new(
+        info: PluginInfo,
+        strings: Strings,
+        handlers: OwnedHandlers,
+        calls: std::sync::Arc<CallsEnded>,
+    ) -> Self {
         Self {
             info,
             strings,
@@ -176,6 +207,7 @@ impl PluginRecord {
             threads: OnceLock::new(),
             stats: Mutex::default(),
             granted: Mutex::default(),
+            calls,
         }
     }
 
@@ -195,10 +227,13 @@ impl PluginRecord {
         let mut stats = lock(&self.stats);
         stats.calls += 1;
         stats.total_time += time;
+        stats.worst_time = stats.worst_time.max(time);
         if let Some(error) = error {
             stats.errors += 1;
             stats.last_error = Some(error.clone());
         }
+        drop(stats);
+        self.calls.notify();
     }
 }
 

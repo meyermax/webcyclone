@@ -97,8 +97,8 @@ fn ag8_the_guide_names_every_service_and_handler() {
         assert!(names.iter().any(|name| GUIDE.contains(name)), "no `{name}`");
         count += 1;
     }
-    // The services of 0.1, 0.2, 0.3 and 0.4, then the handlers.
-    assert_eq!(count, (4 + 8 + 6 + 5) + (3 + 5 + 3));
+    // The services of 0.1, 0.2, 0.3 and 0.4 (`plugins` with step 11 of stage 4), then the handlers.
+    assert_eq!(count, (4 + 8 + 6 + 6) + (3 + 5 + 3));
 }
 
 /// PL-14: the table of the guide is the one of the core, row by row (docs/decisions/0070).

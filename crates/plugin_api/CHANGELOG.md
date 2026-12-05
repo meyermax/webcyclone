@@ -28,6 +28,8 @@
 | `languages.language-provider.languages`: пустой список — все языки (было «хотя бы один») | Поставщику с языками ничего. Ядро спрашивает поставщика без языков о любом документе |
 | `manifest.contribution`: случаи `confirmation`, `language`, `language-server`, `decoration-source` | `match` по вкладу добавляет их или `_` |
 | `Host` получил пять служб: `storage`, `clipboard`, `secrets`, `leaving`, `decorations` | Плагину ничего. Тест собирает `Host` через `core::testing::TestHost` или ставит `core::NotConnected` |
+| `Host` получил службу `plugins` (только встроенным, шаг 11 этапа 4, 2026-12-05) | Плагину ничего. Литерал `Host` в тесте — `plugins: Arc::new(NotConnected)` |
+| `icons.action-icon`: случаи `plugin`, `sleeping`, `disabled`, `locked`, `draft`, `frozen` (шаг 11 этапа 4) | `match` по значку добавляет их или `_` |
 | Идентификатор стороннего плагина — не меньше двух сегментов (`plugin.short-id`), первый не из имён продукта `core::RESERVED_IDS` (`plugin.reserved-id`) | Сторонний плагин называется `автор.имя`: `acme.hello`. Встроенные — как были |
 | Сторонний плагин с закрытым вкладом получает `contribution.trust` раньше любой другой ошибки вкладов | Плагину ничего: тот же отказ, понятнее причина |
 
@@ -47,6 +49,7 @@
 - **Место ошибки в исходнике** (`api-error.source`, `source-place`): файл от папки плагина и позиция (`text.position`, UTF-16); `Display` пишет его, как читает человек: `src/main.ts:12:5`.
 - Коды ошибок: `manifest.*` (15), `plugin.short-id`, `.reserved-id`, `.folder-mismatch`, `.untrusted-project`, `.safe-mode`, `.exception`, `.unsupported-syntax`, `.npm-import`, `.missing-file`, `.outside`, `typescript.syntax`, `permissions.*` (8), `call.too-big`, `storage.*`, `clipboard.too-big`, `secrets.*`, `dialogs.invalid-confirmation`, `tool-windows.invalid-table`, `.invalid-form`, `languages.taken`, `.invalid-language`, `.invalid-grammar`, `language-servers.invalid-server`, `.invalid-program` — перечень с тем, кто их даёт, в `GUIDE.md`.
 - Обработчики мира для плагина на JavaScript необязательны — правилом хоста, а не формой мира (`world.wit`, `0070`).
+- **Плагины проекта** (`plugins`, только встроенным, PL-18, шаг 11 этапа 4, `docs/decisions/0081`): список плагинов с состоянием, разрешениями словами вопроса и учётом (вызовы, ошибки, время всех и худшего, память, перезагрузки), последние строки `console`, метка изменений `changed`, действия человека — Reload, Disable и Enable, Freeze, Unfreeze, Show Plugin Folder. Сторонний плагин получает `permissions.not-granted` на каждую функцию; SDK её не объявляет. Коды `plugin.not-now`, `plugin.built-in`. Значки окна и состояний плагина в `action-icon`.
 
 ## 0.3.0 — 2026-11-30
 

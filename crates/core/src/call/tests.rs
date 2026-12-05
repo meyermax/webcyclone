@@ -346,6 +346,7 @@ fn ar4_a_handler_that_does_not_answer_is_cancelled_at_the_limit() {
         calls: 3,
         errors: 3,
         total_time: Duration::from_millis(5_000 + 5_000 + 50),
+        worst_time: Duration::from_millis(5_000),
         last_error: Some(error),
     };
     assert_eq!(stats(&calls), expected);
@@ -374,6 +375,42 @@ fn ar4_a_handler_that_answers_before_the_limit_is_not_cancelled() {
     let stats = stats(&calls);
     assert_eq!((stats.calls, stats.errors), (1, 0));
     assert_eq!(stats.total_time, Duration::from_millis(4_900));
+}
+
+/// PL-18: the account keeps the longest call, and the registry says when a call ends: the window Plugins shows
+/// both without asking every moment.
+#[test]
+fn pl18_the_account_has_the_longest_call_and_the_registry_says_when_one_ends() {
+    let runtime = ManualRuntime::new();
+    let lengths = Arc::new(Mutex::new(vec![300, 1_200, 40]));
+    let calls = calls({
+        let (runtime, lengths) = (runtime.clone(), lengths.clone());
+        move |_| {
+            let length = lengths.lock().unwrap().remove(0);
+            let work = runtime.timer(Duration::from_millis(length));
+            async move {
+                work.await;
+                Ok(())
+            }
+        }
+    });
+    let calls = Calls::new(calls.registry().clone(), runtime.clone());
+    let ended = calls.registry().calls_ended();
+    assert!(ended.try_recv().is_err(), "no call yet");
+    for length in [300, 1_200, 40] {
+        let mut command = calls.run_command("a.command", Vec::new()).unwrap();
+        runtime.advance(Duration::from_millis(length));
+        assert_eq!(runtime.result(&mut command), Some(Ok(())));
+    }
+    let stats = stats(&calls);
+    assert_eq!(stats.calls, 3);
+    assert_eq!(stats.worst_time, Duration::from_millis(1_200), "{stats:?}");
+    assert_eq!(stats.total_time, Duration::from_millis(1_540));
+    assert!(ended.try_recv().is_ok(), "a signal for the calls");
+    assert!(
+        ended.try_recv().is_err(),
+        "one signal stands for every call that ended meanwhile"
+    );
 }
 
 /// The thread of the handler cannot be taken away, but the call ends.

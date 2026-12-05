@@ -25,6 +25,9 @@ fn built_in() -> Vec<&'static str> {
     if cfg!(feature = "builtin-npm") {
         plugins.push("npm");
     }
+    if cfg!(feature = "builtin-plugins") {
+        plugins.push("plugins");
+    }
     if cfg!(feature = "builtin-project-tree") {
         plugins.push("project-tree");
     }

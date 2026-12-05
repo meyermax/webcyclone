@@ -20,18 +20,24 @@ pub type Problems = Arc<dyn Fn(ApiError) + Send + Sync>;
 
 /// Follows the registry of a project from now on, and makes the clients of the servers that are there already.
 /// The task ends with the runtime of the project.
+/// `owners` gets the id of each client and of the plugin that describes its server: the window Plugins shows the
+/// client under that plugin (docs/decisions/0081).
 pub fn follow(
     registry: &Registry,
     host: &Host,
     folder_of: FolderOf,
     problems: Problems,
+    owners: Owners,
     runtime: &dyn Runtime,
 ) {
     #[cfg(feature = "builtin-lsp")]
-    clients::follow(registry, host, folder_of, problems, runtime);
+    clients::follow(registry, host, folder_of, problems, owners, runtime);
     #[cfg(not(feature = "builtin-lsp"))]
-    let _ = (registry, host, folder_of, problems, runtime);
+    let _ = (registry, host, folder_of, problems, owners, runtime);
 }
+
+/// The client of a language server that a plugin describes, and that plugin.
+pub type Owners = Arc<std::sync::Mutex<std::collections::BTreeMap<String, String>>>;
 
 /// The plugins of the folders that the host of plugins has not given yet: none.
 pub fn no_folders() -> FolderOf {
@@ -49,13 +55,14 @@ mod clients {
         clean_environment,
     };
 
-    use super::{FolderOf, Problems};
+    use super::{FolderOf, Owners, Problems};
 
     pub(super) fn follow(
         registry: &Registry,
         host: &Host,
         folder_of: FolderOf,
         problems: Problems,
+        owners: Owners,
         runtime: &dyn Runtime,
     ) {
         // Before the look at what is there: nothing that comes after it is missed.
@@ -65,6 +72,7 @@ mod clients {
             host: host.clone(),
             folder_of,
             problems,
+            owners,
             made: BTreeMap::new(),
         };
         for entry in registry.all::<LanguageServer>() {
@@ -94,6 +102,7 @@ mod clients {
         host: Host,
         folder_of: FolderOf,
         problems: Problems,
+        owners: Owners,
         /// The plugin of the client of each contribution.
         made: BTreeMap<ContributionId, String>,
     }
@@ -142,6 +151,11 @@ mod clients {
             };
             match made {
                 Ok(_) => {
+                    let mut owners = self
+                        .owners
+                        .lock()
+                        .unwrap_or_else(|poison| poison.into_inner());
+                    owners.insert(plugin.clone(), owner.to_string());
                     self.made.insert(id, plugin);
                 }
                 Err(error) => (self.problems)(error),
@@ -152,6 +166,11 @@ mod clients {
             if let Some(plugin) = self.made.remove(&id) {
                 // Its process ends with its contribution, its diagnostics and status with it.
                 let _ = self.registry.unregister(&plugin);
+                let mut owners = self
+                    .owners
+                    .lock()
+                    .unwrap_or_else(|poison| poison.into_inner());
+                owners.remove(&plugin);
             }
         }
     }

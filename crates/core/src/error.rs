@@ -131,6 +131,9 @@ pub enum ErrorCode {
     PluginNotFrozen,
     PluginNotFound,
     PluginFreezeFailed,
+    // The window Plugins (docs/decisions/0081).
+    PluginNotNow,
+    PluginBuiltIn,
     TypescriptSyntax,
     PermissionsInvalidPath,
     PermissionsInvalidHost,
@@ -167,7 +170,7 @@ pub enum ErrorCode {
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 157] = [
+    pub const ALL: [Self; 159] = [
         Self::PluginInvalidId,
         Self::PluginInvalidVersion,
         Self::PluginIncompatibleApi,
@@ -292,6 +295,8 @@ impl ErrorCode {
         Self::PluginNotFrozen,
         Self::PluginNotFound,
         Self::PluginFreezeFailed,
+        Self::PluginNotNow,
+        Self::PluginBuiltIn,
         Self::TypescriptSyntax,
         Self::PermissionsInvalidPath,
         Self::PermissionsInvalidHost,
@@ -455,6 +460,8 @@ impl ErrorCode {
             Self::PluginNotFrozen => "plugin.not-frozen",
             Self::PluginNotFound => "plugin.not-found",
             Self::PluginFreezeFailed => "plugin.freeze-failed",
+            Self::PluginNotNow => "plugin.not-now",
+            Self::PluginBuiltIn => "plugin.built-in",
             Self::TypescriptSyntax => "typescript.syntax",
             Self::PermissionsInvalidPath => "permissions.invalid-path",
             Self::PermissionsInvalidHost => "permissions.invalid-host",

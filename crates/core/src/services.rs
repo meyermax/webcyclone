@@ -18,6 +18,7 @@ use crate::{
         native_views::NativeViews,
         notifications::Notifications,
         pick_lists::{PickAnchor, PickLists},
+        plugins::{ConsoleEntry, PluginSummary, Plugins},
         processes::{ForegroundGroup, ProcessCommand, ProcessOutput, Processes, TerminalSize},
         project::Project,
         search::{Search, SearchResult},
@@ -111,6 +112,7 @@ impl NotConnected {
             secrets: Arc::new(Self),
             leaving: Arc::new(Self),
             decorations: Arc::new(Self),
+            plugins: Arc::new(Self),
         }
     }
 
@@ -309,6 +311,40 @@ impl Decorations for NotConnected {
         _decorations: Vec<Decoration>,
     ) -> Result<(), ApiError> {
         Self::error("decorations")
+    }
+}
+
+impl Plugins for NotConnected {
+    fn all(&self) -> Result<Vec<PluginSummary>, ApiError> {
+        Self::error("plugins")
+    }
+
+    fn console(&self, _plugin: String, _count: u32) -> Result<Vec<ConsoleEntry>, ApiError> {
+        Self::error("plugins")
+    }
+
+    fn changed(&self, _after: u64) -> BoxFuture<'_, Result<u64, ApiError>> {
+        Box::pin(async { Self::error("plugins") })
+    }
+
+    fn reload(&self, _plugin: String) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async { Self::error("plugins") })
+    }
+
+    fn set_enabled(&self, _plugin: String, _enabled: bool) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async { Self::error("plugins") })
+    }
+
+    fn freeze(&self, _plugin: String) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async { Self::error("plugins") })
+    }
+
+    fn unfreeze(&self, _plugin: String) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async { Self::error("plugins") })
+    }
+
+    fn show_folder(&self, _plugin: String) -> BoxFuture<'_, Result<(), ApiError>> {
+        Box::pin(async { Self::error("plugins") })
     }
 }
 

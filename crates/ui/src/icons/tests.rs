@@ -64,6 +64,12 @@ fn every_icon() -> Vec<Icon> {
         ActionIcon::Terminal,
         ActionIcon::Commit,
         ActionIcon::History,
+        ActionIcon::Plugin,
+        ActionIcon::Sleeping,
+        ActionIcon::Disabled,
+        ActionIcon::Locked,
+        ActionIcon::Draft,
+        ActionIcon::Frozen,
     ];
     let files = FILES.iter().map(|(name, _)| Icon::File((*name).into()));
     let mut icons: Vec<Icon> = files.collect();
@@ -123,7 +129,13 @@ fn guard(icon: &Icon) -> usize {
             | ActionIcon::Script
             | ActionIcon::Terminal
             | ActionIcon::Commit
-            | ActionIcon::History => 22,
+            | ActionIcon::History
+            | ActionIcon::Plugin
+            | ActionIcon::Sleeping
+            | ActionIcon::Disabled
+            | ActionIcon::Locked
+            | ActionIcon::Draft
+            | ActionIcon::Frozen => 28,
         },
     }
 }
@@ -189,7 +201,7 @@ fn ui5_every_icon_of_the_contract_has_a_picture_in_both_themes(cx: &mut TestAppC
     cx.update(gpui_kit::init);
     let renderer = SvgRenderer::new(Arc::new(UiAssets));
     let icons = every_icon();
-    assert!(icons.len() >= 16 + 1 + 17 + 4 + 22, "{}", icons.len());
+    assert!(icons.len() >= 16 + 1 + 17 + 4 + 28, "{}", icons.len());
     for icon in &icons {
         let picture = picture(icon);
         let bytes = UiAssets.load(&picture.path).unwrap();

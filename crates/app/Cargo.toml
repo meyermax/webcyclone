@@ -74,11 +74,18 @@ required-features = ["builtin-npm", "builtin-terminal"]
 name = "plugin_reload"
 path = "examples/plugin_reload/main.rs"
 
+# The pictures of the window Plugins in a real window (docs/decisions/0081): a build without the plugin has none.
+[[example]]
+name = "plugins_window"
+path = "examples/plugins_window/main.rs"
+required-features = ["builtin-plugins"]
+
 [features]
 default = [
     "builtin-git",
     "builtin-lsp",
     "builtin-npm",
+    "builtin-plugins",
     "builtin-project-tree",
     "builtin-search",
     "builtin-terminal",
@@ -87,6 +94,7 @@ default = [
 builtin-git = ["dep:webcyclone-builtin-git"]
 builtin-lsp = ["dep:webcyclone-builtin-lsp"]
 builtin-npm = ["dep:webcyclone-builtin-npm"]
+builtin-plugins = ["dep:webcyclone-builtin-plugins"]
 builtin-project-tree = ["dep:webcyclone-builtin-project-tree"]
 builtin-search = ["dep:webcyclone-builtin-search"]
 builtin-terminal = ["dep:webcyclone-builtin-terminal"]
@@ -103,6 +111,7 @@ unicode-segmentation.workspace = true
 webcyclone-builtin-git = { workspace = true, optional = true }
 webcyclone-builtin-lsp = { workspace = true, optional = true }
 webcyclone-builtin-npm = { workspace = true, optional = true }
+webcyclone-builtin-plugins = { workspace = true, optional = true }
 webcyclone-builtin-project-tree = { workspace = true, optional = true }
 webcyclone-builtin-search = { workspace = true, optional = true }
 webcyclone-builtin-terminal = { workspace = true, optional = true }

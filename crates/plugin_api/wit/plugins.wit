@@ -1,0 +1,147 @@
+/// The plugins of the open project as the application sees them (PL-18, PL-19, PL-21): what each one is, where it
+/// is in its life, what it may do and what its calls cost, and what a person does to it from the window Plugins.
+/// The data is the one the API of control of stage 5 gives (AG-2).
+///
+/// Built-in plugins only: a third-party plugin gets `permissions.not-granted` for every function, and the SDK does
+/// not declare the interface. Added in 0.4 with step 11 of stage 4.
+interface plugins {
+  use errors.{api-error};
+
+  /// Where a plugin comes from.
+  enum plugin-origin {
+    /// A part of the application.
+    built-in,
+    /// `<configuration directory>/plugins/<id>/`: in every project of the user.
+    global,
+    /// `<project>/.webcyclone/plugins/<id>/`: in this project, while it is trusted.
+    project,
+  }
+
+  /// Where a plugin is in its life.
+  variant plugin-state {
+    /// Its folder is found; its manifest is being read.
+    found,
+    /// Registered: its contributions are there, none of its code has run; the first event that needs it wakes it
+    /// (PL-3).
+    sleeping,
+    /// Its code is loaded and answers. A built-in plugin is always running.
+    running,
+    /// It asks for permissions and a person has not answered (PL-15): nothing of it is registered or run.
+    waits-for-permissions,
+    /// It cannot be registered, or its code cannot be loaded: the error says why and where. A plugin that was
+    /// registered stays so, and its calls end with the error until its files change.
+    failed(api-error),
+    /// A person turned it off: nothing of it is registered or run, also after a restart, until they turn it on.
+    disabled,
+    /// The application runs with `--safe-mode` (PL-19): no third-party plugin is read or run.
+    safe-mode,
+    /// A plugin of the project, which is not trusted (SEC-2): nothing of it is read or run until it is.
+    untrusted-project,
+  }
+
+  /// What the calls of the handlers of a plugin cost (PL-18), since it was registered in the project.
+  record plugin-account {
+    /// The calls that ended.
+    calls: u64,
+    /// Of them, the ones that ended with an error, a panic or a timeout.
+    errors: u64,
+    /// Of all of them together, from the start of each to its end.
+    total-microseconds: u64,
+    /// Of the longest one.
+    worst-microseconds: u64,
+    /// Of the instance of a third-party plugin; absent while its code is not loaded and for a built-in plugin,
+    /// whose memory is the one of the application.
+    memory-bytes: option<u64>,
+    /// How many times a new version of its code replaced the one that answered.
+    reloads: u64,
+    last-error: option<api-error>,
+  }
+
+  /// One thing a third-party plugin asks to be allowed, as the question of the application says it.
+  record permission-line {
+    /// In the language of the interface: "Read the files of the project".
+    text: string,
+    /// A person allowed it.
+    granted: bool,
+    /// A person has not answered for it yet.
+    new: bool,
+    /// It reaches beyond the project or runs any code: the question marks it.
+    dangerous: bool,
+  }
+
+  /// A plugin of the project.
+  record plugin-summary {
+    id: string,
+    /// Its name in the language of the interface; its id while its manifest is not read.
+    name: string,
+    /// Absent while its manifest is not read.
+    version: option<string>,
+    origin: plugin-origin,
+    state: plugin-state,
+    /// It runs from the snapshot in `frozen/` of its folder (PL-21).
+    frozen: bool,
+    /// Frozen, and its sources were edited since: they are not the snapshot.
+    draft-differs: bool,
+    /// The folder of a third-party plugin, absolute.
+    folder: option<string>,
+    /// A plugin that the application made for another one, such as the client of a language server that a plugin
+    /// describes: the id of that one.
+    owner: option<string>,
+    /// What is wrong while it works on: a new version that does not load while the one before answers, handlers
+    /// its contributions need that its code does not have.
+    problems: list<api-error>,
+    /// What a third-party plugin asks for, in the order of the question.
+    permissions: list<permission-line>,
+    /// A person is asked about its permissions now.
+    asking: bool,
+    account: plugin-account,
+  }
+
+  /// How much a line of `console` says.
+  enum console-level {
+    debug,
+    info,
+    warn,
+    error,
+  }
+
+  /// A line that a third-party plugin wrote with `console`, or an exception it did not catch.
+  record console-entry {
+    level: console-level,
+    text: string,
+  }
+
+  /// Every plugin of the project, the built-in ones first, then by id. The parts of the core are not plugins
+  /// and are not here. From memory.
+  all: func() -> result<list<plugin-summary>, api-error>;
+
+  /// The last lines that the instance of a third-party plugin wrote with `console`, the oldest first, at most
+  /// `count`; none while its code is not loaded. From memory. An unknown plugin: `plugin.not-found`.
+  console: func(plugin: string, count: u32) -> result<list<console-entry>, api-error>;
+
+  /// A mark that grows when something of `list` changes: a plugin comes or goes, its state, version,
+  /// permissions or problems change, a call of a plugin ends. Returns the mark at once when it is past `after`,
+  /// else when it is. The account changes with every call: whoever shows it waits a little between two looks.
+  changed: async func(after: u64) -> result<u64, api-error>;
+
+  /// Loads a third-party plugin again: its `plugin.toml` is read, and its code, when it was loaded, is loaded
+  /// anew from its files or its snapshot in a new instance, also when they did not change and when it failed;
+  /// the next call waits for it. A plugin that is not loaded gets its folder read again. Built-in plugins,
+  /// disabled ones, `--safe-mode` and a project that is not trusted: an error that says so.
+  reload: async func(plugin: string) -> result<_, api-error>;
+
+  /// Turns a third-party plugin off (`false`) or on (`true`) in every project of the user where it is, until a
+  /// person turns it back; the application remembers it in its data, not in the folder of the plugin. A plugin
+  /// that is turned off is removed from the registry and none of its code runs.
+  set-enabled: async func(plugin: string, enabled: bool) -> result<_, api-error>;
+
+  /// Freezes a third-party plugin (PL-21): its draft as its folder has it now, loaded without an error, becomes
+  /// the snapshot it runs from. A draft with an error is not frozen: the answer is its error with its place.
+  freeze: async func(plugin: string) -> result<_, api-error>;
+
+  /// Unfreezes a third-party plugin: it runs from its sources again; the snapshot is removed.
+  unfreeze: async func(plugin: string) -> result<_, api-error>;
+
+  /// Shows the folder of a third-party plugin in the file manager of the system; nothing is run.
+  show-folder: async func(plugin: string) -> result<_, api-error>;
+}

@@ -503,6 +503,15 @@ ways!(
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_59,
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_60,
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_61,
+    // The window Plugins and what a person does to a plugin (step 11 of stage 4, docs/decisions/0081).
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_62,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_63,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_64,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_65,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_66,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_67,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_68,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_69,
 );
 
 /// In every place where an action is available, it is found by its title and runs from the palette, by

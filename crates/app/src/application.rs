@@ -92,6 +92,9 @@ pub struct PluginStartup {
     pub cache: Option<PathBuf>,
     /// The limits of the code of the plugins.
     pub limits: PluginLimits,
+    /// Shows the folder of a plugin instead of the file manager of the system: the tests see what Show Plugin
+    /// Folder would show (docs/decisions/0081).
+    pub reveal: Option<crate::plugins_service::RevealFolder>,
 }
 
 impl Startup {
@@ -517,6 +520,16 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
     // The clipboard of the system, read and written by the main thread (docs/decisions/0073).
     let (clipboard, clipboard_requests) = webcyclone_core::clipboard();
     webcyclone_ui::serve_clipboard(clipboard_requests, cx);
+    // The plugins of the project as the window Plugins shows them, and the folders it shows (docs/decisions/0081).
+    let owners = crate::language_servers::Owners::default();
+    let (reveal, reveal_requests) = async_channel::unbounded();
+    crate::plugins_service::serve_reveal(reveal_requests, plugins.reveal.clone(), cx);
+    let plugins_service = crate::plugins_service::PluginsService::new(
+        &registry,
+        runtime.clone(),
+        owners.clone(),
+        reveal,
+    );
     let host = Host {
         commands: Arc::new(runner.clone()),
         settings: Arc::new(settings.clone()),
@@ -550,6 +563,8 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
         secrets: Arc::new(NoCaller),
         leaving: Arc::new(NoCaller),
         decorations: Arc::new(services.decorations.clone()),
+        // The window Plugins (docs/decisions/0081): the third-party plugins come once the host of the project starts.
+        plugins: Arc::new(plugins_service.clone()),
     };
     // Search Everywhere and Find in Files ask the sources and show the texts (docs/decisions/0028).
     let search = SearchServices {
@@ -560,7 +575,14 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
     let report = messages.clone();
     let problems_of_servers = Arc::new(move |error| report.not_used(vec![error]));
     let folders = crate::language_servers::no_folders();
-    crate::language_servers::follow(&registry, &host, folders, problems_of_servers, &*runtime);
+    crate::language_servers::follow(
+        &registry,
+        &host,
+        folders,
+        problems_of_servers,
+        owners,
+        &*runtime,
+    );
     problems.extend(register_plugins(&registry, &host));
     let with_views = register_plugins_with_views(&registry, &host);
     problems.extend(with_views.errors);
@@ -610,6 +632,8 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
             tell: Arc::new(move |errors| telling.not_used(errors)),
         },
     );
+
+    plugins_service.connect(&third_party);
 
     // A third-party plugin that asks for permissions: a notification, then a question of the window (PL-15).
     let plugin_permissions = crate::permissions::PluginPermissions {
