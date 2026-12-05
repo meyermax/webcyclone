@@ -1,0 +1,116 @@
+[plugin]
+name = "Plugins"
+
+[tool_windows]
+list = "Plugins"
+details = "Plugin"
+
+[columns]
+state = "State"
+name = "Plugin"
+id = "Id"
+version = "Version"
+origin = "Where"
+code = "Code"
+status = "Status"
+calls = "Calls"
+errors = "Errors"
+time = "Time, ms"
+worst = "Worst, ms"
+memory = "Memory, MiB"
+reloads = "Reloads"
+
+[commands]
+toggle = "Plugins"
+toggle-details = "Plugin Details"
+reload = "Reload Plugin"
+disable = "Disable Plugin"
+enable = "Enable Plugin"
+freeze = "Freeze Plugin"
+unfreeze = "Unfreeze Plugin"
+unfreeze-confirmed = "Unfreeze the Plugin Now"
+review-permissions = "Review Plugin Permissions…"
+revoke-permissions = "Revoke Plugin Permissions…"
+revoke-confirmed = "Revoke the Plugin Permissions Now"
+show-folder = "Show Plugin Folder"
+show-log = "Show Plugin Log"
+
+# The lists of Find Action: the plugins an action fits.
+[choose]
+reload = "Reload Plugin"
+disable = "Disable Plugin"
+enable = "Enable Plugin"
+freeze = "Freeze Plugin"
+unfreeze = "Unfreeze Plugin"
+review-permissions = "Review Plugin Permissions"
+revoke-permissions = "Revoke Plugin Permissions"
+show-folder = "Show Plugin Folder"
+show-log = "Show Plugin Log"
+placeholder = "The plugin"
+
+[confirm]
+unfreeze-title = "Unfreeze Plugin"
+unfreeze-question = "Unfreeze %{name}? It runs from its sources again, with the changes made since it was frozen. The frozen version is removed: if the sources have an error now, the plugin does not work until it is fixed."
+unfreeze-button = "Unfreeze"
+revoke-title = "Revoke Plugin Permissions"
+revoke-question = "Take back everything %{name} may do? From its next call on it does only what needs no permission, and it is not asked again for the same permissions until you review them."
+revoke-button = "Revoke"
+
+[notifications]
+nothing = "%{action}: no third-party plugin of the project fits."
+reloaded = "%{name} is loaded again."
+disabled = "%{name} is turned off: none of its code runs until you turn it on."
+enabled = "%{name} is turned on."
+frozen = "%{name} is frozen: it runs from its snapshot, and edits of its sources do not change it."
+unfrozen = "%{name} is unfrozen: it runs from its sources."
+
+# What the window says of a plugin (PL-18, PL-19).
+[origin]
+built-in = "Built-in"
+global = "Global"
+project = "Project"
+
+[state]
+found = "Being read"
+sleeping = "Sleeping until the first event that needs it"
+running = "Running"
+waits = "Waits for permissions"
+failed = "Failed: %{message}"
+disabled = "Turned off"
+safe-mode = "Not run: WebCyclone was started with --safe-mode"
+untrusted = "Not read: the project is not trusted"
+problems = "%{state}; %{count} problems"
+asking = "%{state}; asks for permissions"
+
+[code]
+built-in = "A part of the application"
+draft = "Draft: runs from its sources, edits reload it"
+frozen = "Frozen: runs from its snapshot"
+draft-differs = "Frozen: runs from its snapshot; its sources were edited since"
+
+[details]
+none = "Select a plugin in the window Plugins"
+gone = "The plugin is not in the project any more"
+summary = "%{name} (%{id}) %{version}"
+where-state = "%{origin} · %{state}"
+folder = "Folder"
+error = "Last error"
+problems = "Problems"
+permissions = "Permissions"
+no-permissions = "It asks for no permission"
+allowed = "Allowed"
+not-allowed = "Not allowed"
+new = "Waits for your answer"
+caution = "Caution"
+console = "Console"
+no-console = "Nothing written: the code has not run yet, or it writes nothing"
+account = "Account"
+calls = "Calls: %{calls}, errors: %{errors}"
+time = "Time: %{total} ms in all, %{worst} ms the longest"
+memory = "Memory: %{memory} MiB"
+no-memory = "Memory: the code is not loaded"
+reloads = "Loaded again: %{count} times"
+servers = "Language servers"
+safe-mode = "WebCyclone runs with --safe-mode: no third-party plugin is read or run. Its folder is listed, nothing of it is read. Start WebCyclone without --safe-mode to run it."
+untrusted = "The project is not trusted: plugins of the project are not read or run until you trust it."
+built-in = "A part of the application: it cannot be turned off, reloaded or frozen."

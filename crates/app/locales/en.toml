@@ -23,7 +23,7 @@ recent_projects = "Recent Projects"
 close_project = "Close Project"
 next_project = "Next Project"
 previous_project = "Previous Project"
-plugin_permissions = "Review Plugin Permissions…"
+plugin_permissions = "Answer Plugin Permission Requests…"
 revoke_plugin_permissions = "Revoke Plugin Permissions"
 
 [notifications]
@@ -156,6 +156,19 @@ unknown_place = "command %{command}"
 unknown = "there is no third-party plugin %{plugin} in the project"
 unknown_expected = "the id of a third-party plugin of the project"
 unknown_fix = "pass the id of the plugin in the argument `plugin`"
+
+# The service of the window Plugins (docs/decisions/0081): what a person may not do to a plugin.
+[plugins]
+place = "plugin %{plugin}"
+built_in = "%{plugin} is a built-in plugin, a part of the application"
+built_in_expected = "a third-party plugin"
+built_in_fix = "choose a plugin whose window Plugins says Global or Project"
+unknown = "no plugin %{plugin} is found in this project"
+unknown_expected = "the id of a plugin of the window Plugins"
+unknown_fix = "check the id: it is the name of the folder of the plugin"
+closed = "the window of the project is closed"
+closed_expected = "an open window"
+closed_fix = "open the project again"
 
 [cli]
 help = """

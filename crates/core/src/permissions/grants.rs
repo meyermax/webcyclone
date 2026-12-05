@@ -27,9 +27,10 @@ pub const GRANTS_FILE: &str = "plugin-permissions.toml";
 /// The version of the form of the file this build writes and reads.
 const FORMAT: i64 = 1;
 
-const HEADER: &str = "# What a person allowed third-party plugins to do (PL-15). WebCyclone writes this file when a person \
-                      answers in its window;\n# a change made here is not an answer of the person, and a file that is \
-                      not the one WebCyclone wrote grants nothing.\n";
+const HEADER: &str = "# What a person allowed third-party plugins to do (PL-15), and the plugins they turned off \
+                      (PL-18). WebCyclone writes this file when a person\n# answers in its window; a change made here \
+                      is not an answer of the person, and a file that is not the one WebCyclone wrote grants \
+                      nothing.\n";
 
 /// Where a plugin is installed: the answer for a plugin of a project is the project's (PL-20).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -70,6 +71,9 @@ pub struct Grant {
     pub granted: BTreeSet<Permission>,
     /// The fingerprint of a request that a person refused: it is not asked again until it changes.
     pub refused: Option<String>,
+    /// A person turned the plugin off (PL-18, docs/decisions/0081): it is not registered or run until they turn
+    /// it on. A choice of a person kept with their other answers, not in the settings that an agent edits.
+    pub disabled: bool,
 }
 
 impl Grant {
@@ -79,6 +83,7 @@ impl Grant {
             place,
             granted: BTreeSet::new(),
             refused: None,
+            disabled: false,
         }
     }
 
@@ -280,11 +285,17 @@ fn grant_of(plugin: &toml::Value) -> Option<Grant> {
             Some(is_hash.then(|| refused.to_owned())?)
         }
     };
+    // Absent in the files of the builds before the window Plugins.
+    let disabled = match plugin.get("disabled") {
+        None => false,
+        Some(disabled) => disabled.as_bool()?,
+    };
     Some(Grant {
         id,
         place,
         granted: granted?,
         refused,
+        disabled,
     })
 }
 
@@ -302,6 +313,9 @@ fn text_of(grants: &[Grant]) -> String {
         table.insert("granted".into(), toml::Value::Array(granted.collect()));
         if let Some(refused) = &grant.refused {
             table.insert("refused".into(), refused.clone().into());
+        }
+        if grant.disabled {
+            table.insert("disabled".into(), true.into());
         }
         toml::Value::Table(table)
     });

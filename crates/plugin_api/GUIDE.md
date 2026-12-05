@@ -1806,6 +1806,14 @@ secrets = true
 | `secrets.delete` | secrets |
 | `leaving.mark` | its own contribution, number or data |
 | `decorations.set` | its own contribution, number or data |
+| `plugins.all` | built-in plugins only |
+| `plugins.console` | built-in plugins only |
+| `plugins.changed` | built-in plugins only |
+| `plugins.reload` | built-in plugins only |
+| `plugins.set-enabled` | built-in plugins only |
+| `plugins.freeze` | built-in plugins only |
+| `plugins.unfreeze` | built-in plugins only |
+| `plugins.show-folder` | built-in plugins only |
 
 ## Таблица и форма в окне инструмента (PL-9)
 
@@ -2189,6 +2197,15 @@ secrets = true
                 }
 ```
 
+## Плагины проекта: `plugins` (только встроенным, PL-18)
+
+Служба окна Plugins и API управления этапа 5: что за плагины в проекте, где каждый в своей жизни, что ему выдано и сколько стоят его вызовы, и что с ним делает человек. Сторонний плагин её не получает: правило каждой функции — `BuiltInOnly`, объявлений в SDK нет. Реализует приложение поверх хоста плагинов (`app::plugins_service`, `docs/decisions/0081`): ядро от хоста не зависит (AR-1), встроенный плагин знает только контракт (AR-3).
+
+- `all()` — из памяти: встроенные плагины сборки (части ядра `ui`, `editor`, `navigation`, `app` и служебный плагин хоста — не плагины для человека и не перечисляются), затем сторонние. `plugin-summary`: идентификатор, имя на языке интерфейса, версия, `origin` (`built-in`, `global`, `project`), `state` (`found`, `sleeping` — зарегистрирован, код не исполнялся, `running`, `waits-for-permissions`, `failed(api-error)`, `disabled`, `safe-mode`, `untrusted-project`), `frozen`, `draft-differs`, папка, `owner` (клиент языкового сервера, описанного плагином, называет этот плагин), `problems`, строки разрешений словами вопроса человеку (`granted`, `new`, `dangerous`), `asking`, учёт (`calls`, `errors`, время всех вызовов и худшего в микросекундах, память экземпляра, перезагрузки, последняя ошибка).
+- `console(plugin, count)` — последние строки `console` экземпляра стороннего плагина.
+- `changed(after)` — метка растёт, когда плагин пришёл или ушёл, изменилось его состояние, разрешения или проблемы, кончился вызов какого-нибудь плагина (учёт). Окно ждёт её, сравнивает `all()` с показанным и просит ядро показать строки снова; между двумя взглядами ждёт полсекунды: учёт меняется с каждым вызовом.
+- `reload`, `set-enabled`, `freeze`, `unfreeze`, `show-folder` — что делает человек; встроенному плагину — `plugin.built-in`, выключенному, в `--safe-mode` и в недоверенном проекте Reload — `plugin.not-now`. Выключенный плагин помнится в каталоге данных вместе с ответами о разрешениях (`disabled = true` у записи плагина в `plugin-permissions.toml`), а не в каталоге настроек, который на этапе 5 станет репозиторием агента. Show Plugin Folder показывает папку в Finder через GPUI (`App::reveal_path`) и ничего не запускает.
+
 ## Ошибки: место в исходнике и коды (AG-6)
 
 `api-error.source` — где в файлах стороннего плагина случилась ошибка: путь от папки плагина и позиция (`text.position`: строка и столбец UTF-16 с нуля). IDE открывает это место и показывает его в Problems; `Display` пишет его, как читает человек, с единицы: `plugin.exception: plugin acme.hello: src/main.ts:12:54: …`. `ApiError::new(код, место, что, ожидалось, как исправить)` — без места в исходнике, `.at(SourcePlace::new(путь, позиция))` — с ним. У ошибок встроенных плагинов места в исходнике нет.
@@ -2204,6 +2221,7 @@ secrets = true
 | `typescript.syntax`, `plugin.unsupported-syntax`, `.npm-import`, `.missing-file`, `.outside`, `.not-text`, `.too-big`, `.too-deep`, `.too-slow`, `.unreadable-file`, `.converter-failed` | Преобразователь TypeScript в WASM (`crates/plugin_typescript`, `plugin_typescript::Code`, `docs/decisions/0072`), с местом в исходнике (`source` заполняет `Problem::api_error`); все ошибки всех файлов разом |
 | `plugin.exception` | Исключение обработчика; место — верхний кадр стека в коде плагина (шаг 3), у замороженного — в снимке `frozen/` |
 | `plugin.frozen-mismatch` (снимок не сходится со своим отпечатком или `frozen.toml`), `.frozen-unsupported` (формат или версия API, которых сборка не понимает), `.already-frozen`, `.not-frozen`, `.not-found`, `.freeze-failed` (папку не записать, `frozen/` без `frozen.toml`, плагин не зарегистрирован) | Заморозка (шаг 10, `docs/decisions/0079`) |
+| `plugin.not-now` (Reload выключенного, в `--safe-mode`, в недоверенном проекте), `.built-in` (действие окна Plugins над встроенным) | Служба `plugins` (шаг 11, `docs/decisions/0081`) |
 | `plugin.missing-handler` | Реестр — у встроенного; у стороннего — вызов обработчика, которого нет в его коде (шаг 3) |
 | `permissions.invalid-path`, `.invalid-host`, `.invalid-program`, `.invalid-command` | Реестр (готово): разрешение записано не в своей форме |
 | `permissions.not-granted`, `.foreign-contribution`, `.foreign-setting`, `.unknown-file` | Проверка вызова (шаг 5, `docs/decisions/0078`): `place` называет плагин, функцию и то, что назвал вызов; `expected` — нужное разрешение; `fix` — строка `plugin.toml`, которая его просит, или «человек ещё не разрешил», если она уже есть |
@@ -2274,7 +2292,8 @@ secrets = true
 | `decorations.set`, событие `selection-changed` из редактора, слияние действий поставщиков | `core::DecorationsStore`, `Calls::code_actions`, `editor` | Готово (шаг 8, `docs/decisions/0075`) | — |
 | `language-server` по манифесту | `builtin/lsp` (`described`), `app::language_servers` | Готово (шаг 9, `docs/decisions/0077`) | — |
 | Грамматика из плагина | `plugin_host`, `editor` | Вторая часть шага 9 | Текст языка плагина без подсветки |
-| Замороженный плагин: снимок `frozen/`, байткод в кэше каталога данных, команды Freeze Plugin и Unfreeze Plugin, `PluginStatus::draft_differs` | `plugin_host::lifecycle` (`frozen`, `bytecode`, `commands`) | Готово (шаг 10, `docs/decisions/0079`) | — |
+| Замороженный плагин: снимок `frozen/`, байткод в кэше каталога данных, `PluginStatus::draft_differs` | `plugin_host::lifecycle` (`frozen`, `bytecode`); команды Freeze Plugin и Unfreeze Plugin — встроенный плагин `plugins` (шаг 11) | Готово (шаг 10, `docs/decisions/0079`) | — |
+| `plugins` (только встроенным): список, учёт, `console`, `changed`, Reload, Disable и Enable, Freeze, Unfreeze, Show Plugin Folder; значки `plugin`, `sleeping`, `disabled`, `locked`, `draft`, `frozen` | `app::plugins_service` поверх `plugin_host::lifecycle::ProjectPlugins` и `Registry` (`calls_ended`, `PluginStats::worst_time`); окно — `builtin/plugins` | Готово (шаг 11, `docs/decisions/0081`) | `host.not-connected` в `TestHost` |
 
 Изменения реестра читает `registry.subscribe()`, настроек — `SettingsStore::subscribe()`, раскладки — `KeymapStore::subscribe()`: в интерфейсе это задача переднего плана с циклом `while let Some(change) = changes.next().await`. Все методы `Registry` и `Calls` возвращаются сразу, их можно звать из главного потока; ждать `Call` в нём нельзя — результат забирает задача.
 

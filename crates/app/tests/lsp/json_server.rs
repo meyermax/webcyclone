@@ -147,7 +147,14 @@ fn pl11_the_real_json_server_described_by_a_plugin_gives_diagnostics_and_complet
     let told = problems.clone();
     let report = Arc::new(move |error| told.lock().unwrap().push(error));
     let folders = language_servers::no_folders();
-    language_servers::follow(&test.registry, &host, folders, report, &*runtime);
+    language_servers::follow(
+        &test.registry,
+        &host,
+        folders,
+        report,
+        Default::default(),
+        &*runtime,
+    );
     let plugin = plugin(server.to_str().unwrap());
     test.registry
         .register(plugin, TrustLevel::ThirdParty)

@@ -46,5 +46,17 @@ interface icons {
     commit,
     /// The history of a version control system: its commits, as a log shows them.
     history,
+    /// A plugin, and the window of the plugins. Added in 0.4 with step 11 of stage 4, as the ones below.
+    plugin,
+    /// Waits for the first thing that needs it, such as a plugin whose code has not run.
+    sleeping,
+    /// Turned off by a person.
+    disabled,
+    /// Kept closed until a person trusts it, such as a plugin of a project that is not trusted.
+    locked,
+    /// Changes as its sources do, such as a plugin that runs from its sources.
+    draft,
+    /// Does not change as its sources do, such as a plugin that runs from its snapshot.
+    frozen,
   }
 }

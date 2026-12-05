@@ -6,11 +6,11 @@ use std::{fs, os::unix::fs::MetadataExt as _};
 
 use webcyclone_core::{
     GrantPlace,
-    api::{commands::Argument, manifest::Manifest, manifest::Permissions},
+    api::{manifest::Manifest, manifest::Permissions},
 };
 use webcyclone_plugin_host::{
     engine_sha256,
-    lifecycle::{Decision, FREEZE, PAUSE, UNFREEZE, UNFREEZE_CONFIRMED},
+    lifecycle::{Decision, PAUSE},
 };
 
 use super::*;
@@ -720,102 +720,6 @@ fn pl14_pl21_a_frozen_plugin_asks_for_the_permissions_it_was_frozen_with() {
             .iter()
             .any(|(_, asked)| *asked == Some(secrets.clone()))
     });
-}
-
-/// PL-21: Freeze Plugin and Unfreeze Plugin run from Find Action: without an argument they show the plugins they
-/// act on, or say that there are none; with the id of a plugin Freeze freezes it and says so, Unfreeze asks first —
-/// the frozen version is gone after it — and its answer unfreezes.
-#[test]
-fn pl21_freeze_plugin_and_unfreeze_plugin_are_commands_of_find_action() {
-    let world = world_with("acme.commanded", "one");
-    let run = |command: &str, plugin: Option<&str>| -> Result<(), ApiError> {
-        let arguments = plugin
-            .map(|id| Argument::new("plugin", id))
-            .into_iter()
-            .collect();
-        wait(world.test.calls.run_command(command, arguments)?)
-    };
-    let shown = || -> Vec<String> {
-        let shown = world.test.services.notifications.shown("en");
-        shown
-            .into_iter()
-            .map(|notification| notification.text)
-            .collect()
-    };
-    let items = |list: &str| -> Vec<(String, String)> {
-        let items = wait(world.test.calls.pick_list_items(list, None).unwrap()).unwrap();
-        let items = items.into_iter().map(|item| {
-            (
-                format!("{:?}", item.label),
-                format!("{:?}", item.command.arguments),
-            )
-        });
-        items.collect()
-    };
-    let commands = world
-        .test
-        .registry
-        .all::<webcyclone_core::api::commands::Command>();
-    let titles: Vec<_> = [FREEZE, UNFREEZE]
-        .iter()
-        .map(|command| {
-            let found = commands
-                .iter()
-                .find(|entry| entry.value.id == *command)
-                .unwrap();
-            world
-                .test
-                .registry
-                .text("plugins", &found.value.title_key, "en")
-        })
-        .collect();
-    assert_eq!(titles, ["Freeze Plugin", "Unfreeze Plugin"]);
-
-    run(UNFREEZE, None).unwrap();
-    assert_eq!(shown(), ["No third-party plugin is frozen."]);
-    run(FREEZE, None).unwrap();
-    assert_eq!(
-        world.test.take_log(),
-        ["show-list plugins.to-freeze - center"]
-    );
-    assert_eq!(items("plugins.to-freeze").len(), 1);
-    assert!(
-        items("plugins.to-freeze")[0].1.contains("acme.commanded"),
-        "{:?}",
-        items("plugins.to-freeze")
-    );
-
-    run(FREEZE, Some("acme.commanded")).unwrap();
-    assert!(shown().contains(&"Test is frozen: it runs from its snapshot, and edits of its sources do not change it.".to_owned()), "{:?}", shown());
-    wait_frozen(&world, "acme.commanded", Origin::Global);
-    let error = run(FREEZE, Some("acme.commanded")).unwrap_err();
-    assert_eq!(error.code, "plugin.already-frozen", "{error}");
-    let error = run(FREEZE, Some("acme.nobody")).unwrap_err();
-    assert_eq!(error.code, "plugin.not-found", "{error}");
-    assert_eq!(items("plugins.to-freeze"), []);
-    assert_eq!(items("plugins.to-unfreeze").len(), 1);
-
-    world.test.take_log();
-    run(UNFREEZE, Some("acme.commanded")).unwrap();
-    assert_eq!(
-        world.test.take_log(),
-        [
-            "confirm plugins.confirm-unfreeze name=Test -> plugins.unfreeze-confirmed plugin=acme.commanded"
-        ]
-    );
-    assert!(
-        world.global().join("acme.commanded/frozen").exists(),
-        "asked, not done"
-    );
-    run(UNFREEZE_CONFIRMED, Some("acme.commanded")).unwrap();
-    assert!(!world.global().join("acme.commanded/frozen").exists());
-    assert!(
-        shown().contains(&"Test is unfrozen: it runs from its sources.".to_owned()),
-        "{:?}",
-        shown()
-    );
-    let error = run(UNFREEZE_CONFIRMED, Some("acme.commanded")).unwrap_err();
-    assert_eq!(error.code, "plugin.not-frozen", "{error}");
 }
 
 /// PL-21: unfrozen while its draft has an error, the plugin fails with that error: the frozen version that answered

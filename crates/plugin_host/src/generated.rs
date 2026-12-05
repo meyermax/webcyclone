@@ -1174,6 +1174,12 @@ impl From<wit::icons::ActionIcon> for api::icons::ActionIcon {
             wit::icons::ActionIcon::Terminal => Self::Terminal,
             wit::icons::ActionIcon::Commit => Self::Commit,
             wit::icons::ActionIcon::History => Self::History,
+            wit::icons::ActionIcon::Plugin => Self::Plugin,
+            wit::icons::ActionIcon::Sleeping => Self::Sleeping,
+            wit::icons::ActionIcon::Disabled => Self::Disabled,
+            wit::icons::ActionIcon::Locked => Self::Locked,
+            wit::icons::ActionIcon::Draft => Self::Draft,
+            wit::icons::ActionIcon::Frozen => Self::Frozen,
         }
     }
 }
@@ -1203,6 +1209,12 @@ impl From<api::icons::ActionIcon> for wit::icons::ActionIcon {
             api::icons::ActionIcon::Terminal => Self::Terminal,
             api::icons::ActionIcon::Commit => Self::Commit,
             api::icons::ActionIcon::History => Self::History,
+            api::icons::ActionIcon::Plugin => Self::Plugin,
+            api::icons::ActionIcon::Sleeping => Self::Sleeping,
+            api::icons::ActionIcon::Disabled => Self::Disabled,
+            api::icons::ActionIcon::Locked => Self::Locked,
+            api::icons::ActionIcon::Draft => Self::Draft,
+            api::icons::ActionIcon::Frozen => Self::Frozen,
         }
     }
 }
@@ -3119,6 +3131,202 @@ impl From<api::decorations::Decoration> for wit::decorations::Decoration {
     }
 }
 
+impl From<wit::plugins::PluginOrigin> for api::plugins::PluginOrigin {
+    fn from(value: wit::plugins::PluginOrigin) -> Self {
+        match value {
+            wit::plugins::PluginOrigin::BuiltIn => Self::BuiltIn,
+            wit::plugins::PluginOrigin::Global => Self::Global,
+            wit::plugins::PluginOrigin::Project => Self::Project,
+        }
+    }
+}
+
+impl From<api::plugins::PluginOrigin> for wit::plugins::PluginOrigin {
+    fn from(value: api::plugins::PluginOrigin) -> Self {
+        match value {
+            api::plugins::PluginOrigin::BuiltIn => Self::BuiltIn,
+            api::plugins::PluginOrigin::Global => Self::Global,
+            api::plugins::PluginOrigin::Project => Self::Project,
+        }
+    }
+}
+
+impl From<wit::plugins::PluginState> for api::plugins::PluginState {
+    fn from(value: wit::plugins::PluginState) -> Self {
+        match value {
+            wit::plugins::PluginState::Found => Self::Found,
+            wit::plugins::PluginState::Sleeping => Self::Sleeping,
+            wit::plugins::PluginState::Running => Self::Running,
+            wit::plugins::PluginState::WaitsForPermissions => Self::WaitsForPermissions,
+            wit::plugins::PluginState::Failed(value) => Self::Failed(value.into()),
+            wit::plugins::PluginState::Disabled => Self::Disabled,
+            wit::plugins::PluginState::SafeMode => Self::SafeMode,
+            wit::plugins::PluginState::UntrustedProject => Self::UntrustedProject,
+        }
+    }
+}
+
+impl From<api::plugins::PluginState> for wit::plugins::PluginState {
+    fn from(value: api::plugins::PluginState) -> Self {
+        match value {
+            api::plugins::PluginState::Found => Self::Found,
+            api::plugins::PluginState::Sleeping => Self::Sleeping,
+            api::plugins::PluginState::Running => Self::Running,
+            api::plugins::PluginState::WaitsForPermissions => Self::WaitsForPermissions,
+            api::plugins::PluginState::Failed(value) => Self::Failed(value.into()),
+            api::plugins::PluginState::Disabled => Self::Disabled,
+            api::plugins::PluginState::SafeMode => Self::SafeMode,
+            api::plugins::PluginState::UntrustedProject => Self::UntrustedProject,
+        }
+    }
+}
+
+impl From<wit::plugins::PluginAccount> for api::plugins::PluginAccount {
+    fn from(value: wit::plugins::PluginAccount) -> Self {
+        Self {
+            calls: value.calls,
+            errors: value.errors,
+            total_microseconds: value.total_microseconds,
+            worst_microseconds: value.worst_microseconds,
+            memory_bytes: value.memory_bytes,
+            reloads: value.reloads,
+            last_error: value.last_error.map(|value| value.into()),
+        }
+    }
+}
+
+impl From<api::plugins::PluginAccount> for wit::plugins::PluginAccount {
+    fn from(value: api::plugins::PluginAccount) -> Self {
+        Self {
+            calls: value.calls,
+            errors: value.errors,
+            total_microseconds: value.total_microseconds,
+            worst_microseconds: value.worst_microseconds,
+            memory_bytes: value.memory_bytes,
+            reloads: value.reloads,
+            last_error: value.last_error.map(|value| value.into()),
+        }
+    }
+}
+
+impl From<wit::plugins::PermissionLine> for api::plugins::PermissionLine {
+    fn from(value: wit::plugins::PermissionLine) -> Self {
+        Self {
+            text: value.text,
+            granted: value.granted,
+            new: value.new,
+            dangerous: value.dangerous,
+        }
+    }
+}
+
+impl From<api::plugins::PermissionLine> for wit::plugins::PermissionLine {
+    fn from(value: api::plugins::PermissionLine) -> Self {
+        Self {
+            text: value.text,
+            granted: value.granted,
+            new: value.new,
+            dangerous: value.dangerous,
+        }
+    }
+}
+
+impl From<wit::plugins::PluginSummary> for api::plugins::PluginSummary {
+    fn from(value: wit::plugins::PluginSummary) -> Self {
+        Self {
+            id: value.id,
+            name: value.name,
+            version: value.version,
+            origin: value.origin.into(),
+            state: value.state.into(),
+            frozen: value.frozen,
+            draft_differs: value.draft_differs,
+            folder: value.folder,
+            owner: value.owner,
+            problems: value
+                .problems
+                .into_iter()
+                .map(|value| value.into())
+                .collect(),
+            permissions: value
+                .permissions
+                .into_iter()
+                .map(|value| value.into())
+                .collect(),
+            asking: value.asking,
+            account: value.account.into(),
+        }
+    }
+}
+
+impl From<api::plugins::PluginSummary> for wit::plugins::PluginSummary {
+    fn from(value: api::plugins::PluginSummary) -> Self {
+        Self {
+            id: value.id,
+            name: value.name,
+            version: value.version,
+            origin: value.origin.into(),
+            state: value.state.into(),
+            frozen: value.frozen,
+            draft_differs: value.draft_differs,
+            folder: value.folder,
+            owner: value.owner,
+            problems: value
+                .problems
+                .into_iter()
+                .map(|value| value.into())
+                .collect(),
+            permissions: value
+                .permissions
+                .into_iter()
+                .map(|value| value.into())
+                .collect(),
+            asking: value.asking,
+            account: value.account.into(),
+        }
+    }
+}
+
+impl From<wit::plugins::ConsoleLevel> for api::plugins::ConsoleLevel {
+    fn from(value: wit::plugins::ConsoleLevel) -> Self {
+        match value {
+            wit::plugins::ConsoleLevel::Debug => Self::Debug,
+            wit::plugins::ConsoleLevel::Info => Self::Info,
+            wit::plugins::ConsoleLevel::Warn => Self::Warn,
+            wit::plugins::ConsoleLevel::Error => Self::Error,
+        }
+    }
+}
+
+impl From<api::plugins::ConsoleLevel> for wit::plugins::ConsoleLevel {
+    fn from(value: api::plugins::ConsoleLevel) -> Self {
+        match value {
+            api::plugins::ConsoleLevel::Debug => Self::Debug,
+            api::plugins::ConsoleLevel::Info => Self::Info,
+            api::plugins::ConsoleLevel::Warn => Self::Warn,
+            api::plugins::ConsoleLevel::Error => Self::Error,
+        }
+    }
+}
+
+impl From<wit::plugins::ConsoleEntry> for api::plugins::ConsoleEntry {
+    fn from(value: wit::plugins::ConsoleEntry) -> Self {
+        Self {
+            level: value.level.into(),
+            text: value.text,
+        }
+    }
+}
+
+impl From<api::plugins::ConsoleEntry> for wit::plugins::ConsoleEntry {
+    fn from(value: api::plugins::ConsoleEntry) -> Self {
+        Self {
+            level: value.level.into(),
+            text: value.text,
+        }
+    }
+}
+
 impl wit::text::Host for State {}
 
 impl wit::errors::Host for State {}
@@ -4195,6 +4403,164 @@ impl wit::decorations::Host for State {
     }
 }
 
+impl wit::plugins::Host for State {
+    fn all(
+        &mut self,
+    ) -> wasmtime::Result<Result<Vec<wit::plugins::PluginSummary>, wit::errors::ApiError>> {
+        if let Err(error) = self.checks.plugins_all() {
+            return Ok(Err(error.into()));
+        }
+        Ok(self
+            .services
+            .plugins
+            .all()
+            .map(|value| value.into_iter().map(|value| value.into()).collect())
+            .map_err(|value| value.into()))
+    }
+    fn console(
+        &mut self,
+        plugin: String,
+        count: u32,
+    ) -> wasmtime::Result<Result<Vec<wit::plugins::ConsoleEntry>, wit::errors::ApiError>> {
+        let plugin: String = plugin;
+        let count: u32 = count;
+        if let Err(error) = self.checks.plugins_console(&plugin, count) {
+            return Ok(Err(error.into()));
+        }
+        Ok(self
+            .services
+            .plugins
+            .console(plugin, count)
+            .map(|value| value.into_iter().map(|value| value.into()).collect())
+            .map_err(|value| value.into()))
+    }
+}
+
+impl wit::plugins::HostWithStore<State> for HasSelf<State> {
+    fn changed(
+        accessor: &Accessor<State, Self>,
+        after: u64,
+    ) -> impl Future<Output = wasmtime::Result<Result<u64, wit::errors::ApiError>>> + Send {
+        let after: u64 = after;
+        let (service, check) = accessor.with(|mut access| {
+            let state = access.get();
+            (
+                state.services.plugins.clone(),
+                state.checks.plugins_changed(after),
+            )
+        });
+        async move {
+            if let Err(error) = check.await {
+                return Ok(Err(error.into()));
+            }
+            Ok(service.changed(after).await.map_err(|value| value.into()))
+        }
+    }
+    fn reload(
+        accessor: &Accessor<State, Self>,
+        plugin: String,
+    ) -> impl Future<Output = wasmtime::Result<Result<(), wit::errors::ApiError>>> + Send {
+        let plugin: String = plugin;
+        let (service, check) = accessor.with(|mut access| {
+            let state = access.get();
+            (
+                state.services.plugins.clone(),
+                state.checks.plugins_reload(&plugin),
+            )
+        });
+        async move {
+            if let Err(error) = check.await {
+                return Ok(Err(error.into()));
+            }
+            Ok(service.reload(plugin).await.map_err(|value| value.into()))
+        }
+    }
+    fn set_enabled(
+        accessor: &Accessor<State, Self>,
+        plugin: String,
+        enabled: bool,
+    ) -> impl Future<Output = wasmtime::Result<Result<(), wit::errors::ApiError>>> + Send {
+        let plugin: String = plugin;
+        let enabled: bool = enabled;
+        let (service, check) = accessor.with(|mut access| {
+            let state = access.get();
+            (
+                state.services.plugins.clone(),
+                state.checks.plugins_set_enabled(&plugin, enabled),
+            )
+        });
+        async move {
+            if let Err(error) = check.await {
+                return Ok(Err(error.into()));
+            }
+            Ok(service
+                .set_enabled(plugin, enabled)
+                .await
+                .map_err(|value| value.into()))
+        }
+    }
+    fn freeze(
+        accessor: &Accessor<State, Self>,
+        plugin: String,
+    ) -> impl Future<Output = wasmtime::Result<Result<(), wit::errors::ApiError>>> + Send {
+        let plugin: String = plugin;
+        let (service, check) = accessor.with(|mut access| {
+            let state = access.get();
+            (
+                state.services.plugins.clone(),
+                state.checks.plugins_freeze(&plugin),
+            )
+        });
+        async move {
+            if let Err(error) = check.await {
+                return Ok(Err(error.into()));
+            }
+            Ok(service.freeze(plugin).await.map_err(|value| value.into()))
+        }
+    }
+    fn unfreeze(
+        accessor: &Accessor<State, Self>,
+        plugin: String,
+    ) -> impl Future<Output = wasmtime::Result<Result<(), wit::errors::ApiError>>> + Send {
+        let plugin: String = plugin;
+        let (service, check) = accessor.with(|mut access| {
+            let state = access.get();
+            (
+                state.services.plugins.clone(),
+                state.checks.plugins_unfreeze(&plugin),
+            )
+        });
+        async move {
+            if let Err(error) = check.await {
+                return Ok(Err(error.into()));
+            }
+            Ok(service.unfreeze(plugin).await.map_err(|value| value.into()))
+        }
+    }
+    fn show_folder(
+        accessor: &Accessor<State, Self>,
+        plugin: String,
+    ) -> impl Future<Output = wasmtime::Result<Result<(), wit::errors::ApiError>>> + Send {
+        let plugin: String = plugin;
+        let (service, check) = accessor.with(|mut access| {
+            let state = access.get();
+            (
+                state.services.plugins.clone(),
+                state.checks.plugins_show_folder(&plugin),
+            )
+        });
+        async move {
+            if let Err(error) = check.await {
+                return Ok(Err(error.into()));
+            }
+            Ok(service
+                .show_folder(plugin)
+                .await
+                .map_err(|value| value.into()))
+        }
+    }
+}
+
 /// The check of every function of the world that a third-party plugin calls (PL-14, docs/decisions/0078): `permissions.rs` decides by `webcyclone_core::PERMISSION_RULES`. A function that answers with an error is refused before its service is called; the answer of one that cannot is given to its check, which keeps what the plugin may see.
 pub(crate) trait Checks: Send + Sync + 'static {
     /// `documents.open-documents`.
@@ -4470,6 +4836,41 @@ pub(crate) trait Checks: Send + Sync + 'static {
         version: &Option<u32>,
         decorations: &[api::decorations::Decoration],
     ) -> Result<(), api::errors::ApiError>;
+    /// `plugins.all`.
+    fn plugins_all(&self) -> Result<(), api::errors::ApiError>;
+    /// `plugins.console`.
+    fn plugins_console(&self, plugin: &str, count: u32) -> Result<(), api::errors::ApiError>;
+    /// `plugins.changed`.
+    fn plugins_changed(
+        &self,
+        after: u64,
+    ) -> api::BoxFuture<'static, Result<(), api::errors::ApiError>>;
+    /// `plugins.reload`.
+    fn plugins_reload(
+        &self,
+        plugin: &str,
+    ) -> api::BoxFuture<'static, Result<(), api::errors::ApiError>>;
+    /// `plugins.set-enabled`.
+    fn plugins_set_enabled(
+        &self,
+        plugin: &str,
+        enabled: bool,
+    ) -> api::BoxFuture<'static, Result<(), api::errors::ApiError>>;
+    /// `plugins.freeze`.
+    fn plugins_freeze(
+        &self,
+        plugin: &str,
+    ) -> api::BoxFuture<'static, Result<(), api::errors::ApiError>>;
+    /// `plugins.unfreeze`.
+    fn plugins_unfreeze(
+        &self,
+        plugin: &str,
+    ) -> api::BoxFuture<'static, Result<(), api::errors::ApiError>>;
+    /// `plugins.show-folder`.
+    fn plugins_show_folder(
+        &self,
+        plugin: &str,
+    ) -> api::BoxFuture<'static, Result<(), api::errors::ApiError>>;
 }
 
 /// Every function of the world that a plugin calls, `<interface>.<function>`: each has its check.
@@ -4533,6 +4934,14 @@ pub const SERVICES: &[&str] = &[
     "secrets.delete",
     "leaving.mark",
     "decorations.set",
+    "plugins.all",
+    "plugins.console",
+    "plugins.changed",
+    "plugins.reload",
+    "plugins.set-enabled",
+    "plugins.freeze",
+    "plugins.unfreeze",
+    "plugins.show-folder",
 ];
 
 impl api::command_handler::CommandHandler for Bridge {

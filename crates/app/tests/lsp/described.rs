@@ -62,7 +62,14 @@ impl Plugged {
         let problems = Arc::new(Mutex::new(Vec::new()));
         let told = problems.clone();
         let report = Arc::new(move |error| told.lock().unwrap().push(error));
-        language_servers::follow(&host.registry, &host.host(), folders, report, &*runtime);
+        language_servers::follow(
+            &host.registry,
+            &host.host(),
+            folders,
+            report,
+            Default::default(),
+            &*runtime,
+        );
         Self { host, problems }
     }
 

@@ -118,11 +118,17 @@ gpui_kit::assets::icon_assets!(
         Component,
         Lightbulb,
         List,
+        Lock,
+        Moon,
         Package,
         Parentheses,
+        Pencil,
         Pi,
         Pilcrow,
+        PowerOff,
+        Puzzle,
         ScrollText,
+        Snowflake,
         SquareCode,
         SquareFunction,
         Tag,
@@ -335,6 +341,13 @@ fn action_picture(action: ActionIcon) -> Picture {
         ActionIcon::Terminal => return Picture::own(TERMINAL, Tone::Plain),
         ActionIcon::Commit => return Picture::own(COMMIT, Tone::Plain),
         ActionIcon::History => return Picture::own(HISTORY, Tone::Plain),
+        // The window Plugins and the states of a plugin (docs/decisions/0081).
+        ActionIcon::Plugin => IconName::Puzzle,
+        ActionIcon::Sleeping => return Picture::lucide(IconName::Moon, Tone::Blue),
+        ActionIcon::Disabled => return Picture::lucide(IconName::PowerOff, Tone::Plain),
+        ActionIcon::Locked => return Picture::lucide(IconName::Lock, Tone::Yellow),
+        ActionIcon::Draft => return Picture::lucide(IconName::Pencil, Tone::Purple),
+        ActionIcon::Frozen => return Picture::lucide(IconName::Snowflake, Tone::Teal),
     };
     Picture::lucide(name, Tone::Plain)
 }

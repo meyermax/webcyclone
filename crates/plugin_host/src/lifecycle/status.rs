@@ -14,7 +14,7 @@ use webcyclone_core::{
 };
 
 use super::Asking;
-use crate::{LogLine, lock};
+use crate::lock;
 
 /// Where a plugin was found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -39,6 +39,9 @@ pub enum PluginState {
     /// It cannot be registered or its code cannot be loaded; the error says why and where. A plugin that was
     /// registered stays so: its commands end with this error until its files change.
     Failed(ApiError),
+    /// A person turned it off (PL-18, docs/decisions/0081): its manifest is read for the window Plugins, nothing of
+    /// it is registered or run, also after a restart, until they turn it on.
+    Disabled,
     /// `--safe-mode`: no third-party plugin is looked at or run (PL-19).
     SafeMode,
     /// A plugin of a project that is not trusted (PL-20, SEC-2): nothing of it is read or run until it is.
@@ -86,13 +89,13 @@ pub struct Account {
     pub errors: u64,
     /// The time of its calls together.
     pub time: Duration,
+    /// Of its longest call.
+    pub worst_time: Duration,
     pub last_error: Option<ApiError>,
-    /// The memory of its instance, in bytes.
-    pub memory_bytes: usize,
+    /// The memory of its instance, in bytes; `None` while its code is not loaded.
+    pub memory_bytes: Option<usize>,
     /// How many times a new version of its code replaced the one that answered.
     pub reloads: u64,
-    /// Its `console`, the last lines.
-    pub log: Vec<LogLine>,
 }
 
 /// The statuses of the plugins of a project and the ones who want to know when they change.

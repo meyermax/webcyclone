@@ -22,11 +22,9 @@ use gpui_kit::{
     component::input::Undo,
     test::{ClickOptions, ElementSnapshot, TestWindowExt as _},
 };
-use webcyclone_core::api::{commands::Argument, menus::Menu};
+use webcyclone_core::api::menus::Menu;
 use webcyclone_editor::{PluginDecorations, SHOW_INTENTIONS};
-use webcyclone_plugin_host::lifecycle::{
-    FREEZE, GrantAsked, LoadDecision, PluginState, PluginStatus, UNFREEZE_CONFIRMED,
-};
+use webcyclone_plugin_host::lifecycle::{GrantAsked, LoadDecision, PluginState, PluginStatus};
 use webcyclone_ui::tool_window_element_id;
 
 use crate::support::{FILE, Profile, Running};
@@ -130,9 +128,11 @@ fn registered(running: &Running, ids: &[&str]) {
     });
 }
 
-/// Freezes a plugin with the command of Find Action, as the window Plugins does: with its id.
+/// Freezes a plugin as the window Plugins does, with its id (`ProjectPlugins::freeze`, docs/decisions/0081): the
+/// command is the built-in plugin's, which a build may leave out.
 fn freeze(running: &Running, id: &str) {
-    running.execute(FREEZE, vec![Argument::new("plugin", id)]);
+    let freezing = running.app.plugins.freeze(id);
+    running.cx.borrow().executor().spawn(freezing).detach();
     settle_until(running, "frozen", |running| {
         status_of(running, id).is_some_and(|status| status.frozen)
     });
@@ -140,7 +140,8 @@ fn freeze(running: &Running, id: &str) {
 
 /// Unfreezes a plugin as the button of the question does.
 fn unfreeze(running: &Running, id: &str) {
-    running.execute(UNFREEZE_CONFIRMED, vec![Argument::new("plugin", id)]);
+    let unfreezing = running.app.plugins.unfreeze(id);
+    running.cx.borrow().executor().spawn(unfreezing).detach();
     settle_until(running, "unfrozen", |running| {
         status_of(running, id).is_some_and(|status| !status.frozen)
     });
@@ -659,7 +660,7 @@ fn pl16_ar4_a_plugin_that_loops_is_stopped_by_its_limit_while_the_editor_takes_t
     running.open_file(FILE);
     running.execute("acme.endless.spin", Vec::new());
     settle_until(&running, "spinning", |running| {
-        let log = status_of(running, "acme.endless").map(|status| status.account.log);
+        let log = running.app.plugins.console("acme.endless", 1000);
         log.is_some_and(|log| log.iter().any(|line| line.text == "spin 1"))
     });
 

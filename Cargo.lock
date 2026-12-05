@@ -10278,6 +10278,7 @@ dependencies = [
  "webcyclone-builtin-git",
  "webcyclone-builtin-lsp",
  "webcyclone-builtin-npm",
+ "webcyclone-builtin-plugins",
  "webcyclone-builtin-project-tree",
  "webcyclone-builtin-search",
  "webcyclone-builtin-terminal",
@@ -10320,6 +10321,13 @@ dependencies = [
 
 [[package]]
 name = "webcyclone-builtin-npm"
+version = "0.1.0"
+dependencies = [
+ "webcyclone-plugin-api",
+]
+
+[[package]]
+name = "webcyclone-builtin-plugins"
 version = "0.1.0"
 dependencies = [
  "webcyclone-plugin-api",

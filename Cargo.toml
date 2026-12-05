@@ -31,6 +31,7 @@ rust-version = "1.100"
 webcyclone-builtin-git = { version = "0.1.0", path = "crates/builtin/git" }
 webcyclone-builtin-lsp = { version = "0.1.0", path = "crates/builtin/lsp" }
 webcyclone-builtin-npm = { version = "0.1.0", path = "crates/builtin/npm" }
+webcyclone-builtin-plugins = { version = "0.1.0", path = "crates/builtin/plugins" }
 webcyclone-builtin-project-tree = { version = "0.1.0", path = "crates/builtin/project_tree" }
 webcyclone-builtin-search = { version = "0.1.0", path = "crates/builtin/search" }
 webcyclone-builtin-terminal = { version = "0.1.0", path = "crates/builtin/terminal" }

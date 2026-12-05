@@ -165,6 +165,7 @@ impl OnDisk {
             secrets: Arc::new(NotConnected),
             leaving: Arc::new(NotConnected),
             decorations: Arc::new(NotConnected),
+            plugins: Arc::new(NotConnected),
         };
         registry
             .register(language::plugin(host), TrustLevel::BuiltIn)

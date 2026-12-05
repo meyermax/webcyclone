@@ -74,8 +74,10 @@ pub const HAS_SEARCH: bool = cfg!(feature = "builtin-search");
 pub const HAS_GIT: bool = cfg!(feature = "builtin-git");
 pub const HAS_TERMINAL: bool = cfg!(feature = "builtin-terminal");
 pub const HAS_NPM: bool = cfg!(feature = "builtin-npm");
+pub const HAS_PLUGINS: bool = cfg!(feature = "builtin-plugins");
 
-/// How many plugins have an action: `ui`, `app`, `editor` and the built-in ones.
+/// How many plugins have an action, at least: `ui`, `app`, `editor` and the built-in ones but `plugins` (the
+/// window Plugins, docs/decisions/0081). The palette of Find Action has nine rows in sight, as many as these.
 pub fn plugins_with_actions() -> usize {
     3 + usize::from(HAS_TREE)
         + usize::from(HAS_THEMES)

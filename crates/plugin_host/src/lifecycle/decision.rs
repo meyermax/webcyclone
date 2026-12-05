@@ -82,6 +82,8 @@ struct AnswersState {
     file: Option<GrantsFile>,
     known: Mutex<Known>,
     subscribers: Mutex<Vec<async_channel::Sender<()>>>,
+    /// Who wants to know that a person turned a plugin off or on (docs/decisions/0081).
+    switched: Mutex<Vec<async_channel::Sender<()>>>,
 }
 
 #[derive(Default)]
@@ -101,6 +103,7 @@ impl Answers {
             file: file.map(GrantsFile::new),
             known: Mutex::default(),
             subscribers: Mutex::default(),
+            switched: Mutex::default(),
         }))
     }
 
@@ -168,7 +171,40 @@ impl Answers {
         self.change(id, place, Grant::ask_again)
     }
 
+    /// Whether a person turned the plugin off (PL-18, docs/decisions/0081): it is not registered or run. Kept with
+    /// the answers about permissions: a choice of a person, which neither the folder of the plugin nor the
+    /// settings that an agent edits have. Reads the file the first time: on a task that may wait for the disk.
+    pub fn is_disabled(&self, id: &str, place: &GrantPlace) -> bool {
+        self.grant(id, place).is_some_and(|grant| grant.disabled)
+    }
+
+    /// A person turned the plugin off or on, in every project where it is from `place`. Writes the file: not on
+    /// the thread that draws. Holds in this run also when the file is not written; the error says why.
+    pub fn set_enabled(&self, id: &str, place: &GrantPlace, enabled: bool) -> Result<(), ApiError> {
+        let written = self.write(id, place, |grant| grant.disabled = !enabled);
+        notify(&self.0.switched);
+        written
+    }
+
+    /// A signal each time a person turns a plugin off or on.
+    pub fn subscribe_switched(&self) -> async_channel::Receiver<()> {
+        let (sender, receiver) = async_channel::bounded(1);
+        lock(&self.0.switched).push(sender);
+        receiver
+    }
+
     fn change(
+        &self,
+        id: &str,
+        place: &GrantPlace,
+        change: impl Fn(&mut Grant),
+    ) -> Result<(), ApiError> {
+        let written = self.write(id, place, change);
+        notify(&self.0.subscribers);
+        written
+    }
+
+    fn write(
         &self,
         id: &str,
         place: &GrantPlace,
@@ -197,19 +233,18 @@ impl Answers {
             }
         }
         lock(&self.0.known).grants = Some(grants);
-        self.notify();
         written.map(|_| ())
     }
+}
 
-    fn notify(&self) {
-        lock(&self.0.subscribers).retain(|subscriber| {
-            // Full: a signal waits already.
-            !matches!(
-                subscriber.try_send(()),
-                Err(async_channel::TrySendError::Closed(_))
-            )
-        });
-    }
+fn notify(subscribers: &Mutex<Vec<async_channel::Sender<()>>>) {
+    lock(subscribers).retain(|subscriber| {
+        // Full: a signal waits already.
+        !matches!(
+            subscriber.try_send(()),
+            Err(async_channel::TrySendError::Closed(_))
+        )
+    });
 }
 
 impl LoadDecision for Answers {
