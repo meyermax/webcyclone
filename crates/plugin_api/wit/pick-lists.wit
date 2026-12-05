@@ -46,7 +46,8 @@ interface pick-lists {
 
   /// Shows the list and returns at once; the core asks `pick-list-handler.items` for its items with
   /// `context`, such as the branch whose actions the list offers. Whatever was shown before closes. When
-  /// the user closes the list, nothing is run.
+  /// the user closes the list, nothing is run. A third-party plugin shows one only while a person waits for it,
+  /// as `dialogs.ask-text` (`dialogs.not-asked`), and only over its own status item or in the middle.
   show: func(%list: string, context: option<string>, anchor: pick-anchor) -> result<_, api-error>;
 }
 

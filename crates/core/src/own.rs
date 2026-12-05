@@ -156,12 +156,13 @@ mod tests {
         );
         let trust = ProjectTrust::new(Calls::new(registry.clone(), runtime.clone()));
         let own = Arc::new(OwnServices {
-            storage: StorageService::new(stores, paths),
+            storage: StorageService::new(stores, paths.clone()),
             secrets: SecretService::of_the_system(),
             leaving: LeavingMarks::new(registry.clone()),
             terminals: TerminalService::new(
                 Calls::new(registry.clone(), runtime.clone()),
                 trust,
+                paths.clone(),
                 &*runtime,
             ),
             search: test.services.search.clone(),

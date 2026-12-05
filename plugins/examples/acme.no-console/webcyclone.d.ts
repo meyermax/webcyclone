@@ -393,20 +393,25 @@ declare module "webcyclone:plugin" {
      * the handler returns goes to the accounting of the plugin that owns the command; an error is
      * shown to the user too.
      *
-     * The core registers its own commands the same way. The ones a plugin may rely on in 0.4:
+     * The core registers its own commands the same way. The one a plugin may rely on in 0.4:
      *
-     * - `editor.open-file`, parameter `path: text` (see `documents`): opens a file in an editor tab. The
-     *   optional parameters `line`, `character`, `end-line` and `end-character`, all `integer`, are a
-     *   range (see `text`): it is selected, with the caret at its start. `line` is required for the other
-     *   ones, `end-line` for `end-character`; `character` and `end-character` are 0 when absent; without
-     *   `end-line` nothing is selected;
-     * - `ui.select-theme`, parameter `theme: text`: switches to the theme with this id;
-     * - `app.trust-project`: asks the user whether the project is trusted (SEC-2).
+     * - `editor.open-file`, parameter `path: text` (see `documents`): opens a file in an editor tab, and the
+     *   focus with it. The optional parameters `line`, `character`, `end-line` and `end-character`, all
+     *   `integer`, are a range (see `text`): it is selected, with the caret at its start. `line` is required
+     *   for the other ones, `end-line` for `end-character`; `character` and `end-character` are 0 when
+     *   absent; without `end-line` nothing is selected.
      *
-     * PL-14: a third-party plugin runs its own commands and the three above without a permission; a command
+     * PL-14: a third-party plugin runs its own commands and `editor.open-file` without a permission; a command
      * of another plugin or another one of the core needs the permission `commands` with its id
      * (`permissions.not-granted`): a plugin does not do with the hands of another one what it may not do
-     * itself, such as `git.push`.
+     * itself, such as `git.push`. What only a person does — the questions of the trust and of the
+     * permissions, the actions of the window Plugins — no permission allows (`permissions.not-granted`); the
+     * answer of a confirmation runs only from its question (`commands.confirmation-only`). `editor.open-file`
+     * moves what the person types into the file: a third-party plugin runs it only while a person waits for it,
+     * 5 s after they started a command of the plugin or did something in its window (`dialogs.not-asked`).
+     * Of a third-party plugin at most 1000 commands are started and have not ended, at most 64 of them in
+     * flight — their code has begun and waits at an `await` —, and a chain of commands that start each other is
+     * at most 8 deep (`call.too-many`): work for many events is collected and done by one command.
      *
      * @throws {ApiError}
      */
@@ -623,14 +628,16 @@ declare module "webcyclone:plugin" {
      */
     refresh(window: string, parent: string | undefined): void;
     /**
-     * Shows the window and, with `focus`, moves the focus to it. Returns without waiting.
+     * Shows the window and, with `focus`, moves the focus to it. Returns without waiting. A third-party plugin
+     * moves the focus only while a person waits for it, 5 s after they started a command of the plugin or did
+     * something in its window; otherwise the window is shown and the focus stays where it is.
      *
      * @throws {ApiError}
      */
     show(window: string, focus: boolean): void;
     /**
      * Shows the window and moves the focus to it; hides it if it already has the focus. Returns without
-     * waiting.
+     * waiting. The focus of a window of a third-party plugin as with `show`.
      *
      * @throws {ApiError}
      */
@@ -702,8 +709,8 @@ declare module "webcyclone:plugin" {
     readDirectory(path: string): Promise<DirectoryEntry[]>;
     /**
      * Whether the user said that the project is trusted (SEC-2). A plugin runs nothing that the project
-     * brings, such as its programs and its scripts, while it is not. The command `app.trust-project`
-     * asks the user.
+     * brings, such as its programs and its scripts, while it is not; a third-party plugin runs no program at
+     * all then. A person trusts the project with the command `app.trust-project`, which no plugin runs.
      */
     isTrusted(): boolean;
   };
@@ -922,6 +929,13 @@ declare module "webcyclone:plugin" {
      * That another program does not run the code of the project is up to the plugin. A call that is
      * dropped leaves no process behind.
      *
+     * A third-party plugin runs no program at all in a project that is not trusted (`processes.untrusted`);
+     * gives no value to a variable that the core gives the program itself — `HOME`, `PATH`, `SHELL`, `USER`,
+     * `LOGNAME`, `TMPDIR`, `LANG`, `LC_*`, `TERM`, `XDG_*` and the like — and sets or removes none of the ones
+     * that change what a program runs, such as `NODE_OPTIONS`, `DYLD_*`, `GIT_*`
+     * (`processes.forbidden-environment`); its other names are its own. Its directory is in the project by its
+     * real path (`processes.outside-project`).
+     *
      * @throws {ApiError}
      */
     start(process: string, command: ProcessCommand): Promise<number>;
@@ -1026,7 +1040,8 @@ declare module "webcyclone:plugin" {
     /**
      * Shows the list and returns at once; the core asks `pick-list-handler.items` for its items with
      * `context`, such as the branch whose actions the list offers. Whatever was shown before closes. When
-     * the user closes the list, nothing is run.
+     * the user closes the list, nothing is run. A third-party plugin shows one only while a person waits for it,
+     * as `dialogs.ask-text` (`dialogs.not-asked`), and only over its own status item or in the middle.
      *
      * @throws {ApiError}
      */
@@ -1048,13 +1063,17 @@ declare module "webcyclone:plugin" {
      * Shows the field with `initial` in it, selected, and returns at once. `error` is shown under it: why the
      * answer before was not taken, such as a name of a branch that is taken. The command of the prompt gets
      * `arguments` together with `text`, such as the branch the new one starts from. Whatever was shown before
-     * closes.
+     * closes. A third-party plugin asks only while a person waits for it: 5 s after they started a command of
+     * the plugin — its keys, a menu, Find Action, a button, the button of its notification, its search result —
+     * or did something in its window (`dialogs.not-asked`). What the core asks the plugin for a person, such as
+     * quick fixes, is not such a command. Otherwise it shows a notification with a button.
      *
      * @throws {ApiError}
      */
     askText(prompt: string, initial: string, error: Message | undefined, arguments: readonly Argument[]): void;
     /**
-     * Shows the question and returns at once. Whatever was shown before closes. Added in 0.4.
+     * Shows the question and returns at once. Whatever was shown before closes. Added in 0.4. A third-party
+     * plugin asks only while a person waits for it, as `ask-text` (`dialogs.not-asked`).
      *
      * @throws {ApiError}
      */
@@ -1083,7 +1102,8 @@ declare module "webcyclone:plugin" {
      *
      * While the project is not trusted, nothing is run (`terminals.untrusted`, SEC-2): a plugin runs nothing
      * the project brings. What the user types into a shell is not a call. Without a provider:
-     * `terminals.no-provider`.
+     * `terminals.no-provider`. The environment and the directory of a run of a third-party plugin follow the
+     * rules of `processes.start`; the shell of the user, with the home of the user, reads the files of the user.
      *
      * @throws {ApiError}
      */

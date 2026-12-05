@@ -27,6 +27,7 @@ sha2.workspace = true
 tar.workspace = true
 toml.workspace = true
 toml_edit.workspace = true
+unicode-properties.workspace = true
 webcyclone-plugin-api.workspace = true
 
 [target.'cfg(unix)'.dependencies]

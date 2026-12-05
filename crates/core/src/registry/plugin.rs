@@ -177,6 +177,11 @@ impl CallsEnded {
     }
 }
 
+/// How long a call the core makes about a window or a list of a plugin keeps the depth of the call that asked for
+/// it (`tool-windows.refresh`, `show`, `toggle`, `pick-lists.show`): a request that comes later is of the core or of a
+/// person again (docs/decisions/0087). The limit of a command.
+pub const REQUESTED_DEPTH_HOLDS: Duration = Duration::from_secs(5);
+
 /// A plugin and what the core keeps about it.
 pub(crate) struct PluginRecord {
     pub(crate) info: PluginInfo,
@@ -193,8 +198,12 @@ pub(crate) struct PluginRecord {
     /// When a person last started a command of the plugin or did something in its window: its dialogs are shown
     /// only shortly after that (docs/decisions/0084).
     person: Mutex<Option<std::time::Instant>>,
-    /// Its commands that are started and have not ended: at most [`crate::MAX_COMMANDS_IN_FLIGHT`].
-    pub(crate) commands_in_flight: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    /// Its commands that are started and have not ended, whether they wait for their turn or run: at most
+    /// [`Limits::waiting_events`](crate::Limits::waiting_events) (docs/decisions/0087).
+    pub(crate) commands_started: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    /// How deep in a chain of its calls the plugin last asked the core to call it back about one of its windows or
+    /// lists, by its id, and when (docs/decisions/0087).
+    requested: Mutex<std::collections::BTreeMap<String, (u32, std::time::Instant)>>,
 }
 
 impl PluginRecord {
@@ -214,7 +223,8 @@ impl PluginRecord {
             granted: Mutex::default(),
             calls,
             person: Mutex::default(),
-            commands_in_flight: std::sync::Arc::default(),
+            commands_started: std::sync::Arc::default(),
+            requested: Mutex::default(),
         }
     }
 
@@ -224,6 +234,25 @@ impl PluginRecord {
 
     pub(super) fn asked_by_person(&self, within: Duration) -> bool {
         lock(&self.person).is_some_and(|at| at.elapsed() <= within)
+    }
+
+    /// The plugin asked, from a call `depth` deep, to be called back about `about`, one of its windows or lists: the
+    /// call the core makes for it is that deep, the deepest of the ones asked for within
+    /// [`REQUESTED_DEPTH_HOLDS`] (docs/decisions/0087).
+    pub(super) fn note_requested(&self, about: &str, depth: u32) {
+        let now = std::time::Instant::now();
+        let mut requested = lock(&self.requested);
+        requested.retain(|_, (_, at)| now.saturating_duration_since(*at) <= REQUESTED_DEPTH_HOLDS);
+        let noted = requested.entry(about.to_owned()).or_insert((0, now));
+        *noted = (noted.0.max(depth), now);
+    }
+
+    /// The depth of a call the core makes about `about` now: 0 when the plugin did not ask for it lately.
+    pub(crate) fn requested_depth(&self, about: &str) -> u32 {
+        let requested = lock(&self.requested);
+        let noted = requested.get(about);
+        let fresh = noted.filter(|(_, at)| at.elapsed() <= REQUESTED_DEPTH_HOLDS);
+        fresh.map_or(0, |(depth, _)| *depth)
     }
 
     pub(super) fn stats(&self) -> PluginStats {

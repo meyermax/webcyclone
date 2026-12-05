@@ -369,6 +369,13 @@ impl ProjectFiles {
     /// adds to what the editor shows about a file, such as diagnostics (docs/decisions/0084). A relative name is
     /// in the project; an absolute one in a named place as written, with `~/` for the home directory, or by its
     /// real path once it is known.
+    /// Why no permission lets the plugin name the file `path`, by its name only: it is in a closed place.
+    pub(crate) fn closed_by_name(&self, path: &str, plugin: &str) -> Option<&'static str> {
+        let name = self.name(path).ok()?;
+        let absolute = self.paths.absolute(&name).ok()?;
+        self.closed(&absolute, false, plugin)
+    }
+
     pub(crate) fn covers_by_name(&self, scopes: &[&FileScope], path: &str, plugin: &str) -> bool {
         let Ok(name) = self.name(path) else {
             return false;

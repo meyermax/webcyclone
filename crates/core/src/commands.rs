@@ -140,10 +140,31 @@ impl CommandCatalog {
         args: Vec<Argument>,
         context: &ContextKeys,
     ) -> Result<Call<()>, ApiError> {
+        self.run_as(command, args, context, crate::call::Starter::Plugin)
+    }
+
+    /// The same for a command that a person started — its keys, a menu, Find Action, a button: the plugin that has
+    /// it, and only that one, may ask them something for a while (docs/decisions/0084, 0087).
+    pub fn run_by_person(
+        &self,
+        command: &str,
+        args: Vec<Argument>,
+        context: &ContextKeys,
+    ) -> Result<Call<()>, ApiError> {
+        self.run_as(command, args, context, crate::call::Starter::Person)
+    }
+
+    fn run_as(
+        &self,
+        command: &str,
+        args: Vec<Argument>,
+        context: &ContextKeys,
+        starter: crate::call::Starter,
+    ) -> Result<Call<()>, ApiError> {
         let command = self.calls.command(command)?;
         check(&command.entry, context)?;
         let args = with_element(&command.entry, args, context);
-        self.calls.run(command, args)
+        self.calls.run(command, args, starter)
     }
 
     /// Runs a command that is available in this context here and now, with code of the core instead of the

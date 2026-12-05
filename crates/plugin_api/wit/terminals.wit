@@ -22,7 +22,8 @@ interface terminals {
   ///
   /// While the project is not trusted, nothing is run (`terminals.untrusted`, SEC-2): a plugin runs nothing
   /// the project brings. What the user types into a shell is not a call. Without a provider:
-  /// `terminals.no-provider`.
+  /// `terminals.no-provider`. The environment and the directory of a run of a third-party plugin follow the
+  /// rules of `processes.start`; the shell of the user, with the home of the user, reads the files of the user.
   run: async func(title: string, command: process-command) -> result<u32, api-error>;
 
   /// Completes when the program of the run has ended: its exit code, none when it was killed. Answers at

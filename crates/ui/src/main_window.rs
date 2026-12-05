@@ -883,7 +883,9 @@ impl MainWindow {
                 Move::Show { window: id, focus } => {
                     self.show_tool_window(id, *focus, window, cx);
                 }
-                Move::Toggle(id) => self.toggle_tool_window(id, window, cx),
+                Move::Toggle { window: id, focus } => {
+                    self.toggle_tool_window(id, *focus, window, cx)
+                }
             }
         }
         // After the refreshes: a node that is asked for again is selected when it comes.
@@ -1010,8 +1012,18 @@ impl MainWindow {
     }
 
     /// Shows a tool window and moves the focus to it; hides it if it has the focus already.
-    fn toggle_tool_window(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.close_palette(window, cx);
+    /// Hides a tool window that has the focus, else shows it; the focus moves into it when `focus`: a third-party
+    /// plugin moves it only while a person waits for it (docs/decisions/0087).
+    fn toggle_tool_window(
+        &mut self,
+        id: &str,
+        focus: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if focus {
+            self.close_palette(window, cx);
+        }
         let Some(shown) = self.find_tool_window(id, cx) else {
             return;
         };
@@ -1027,7 +1039,7 @@ impl MainWindow {
         let Some(shown) = self.find_tool_window(id, cx) else {
             return;
         };
-        let focus = shown.focus(cx);
+        let handle = shown.focus(cx);
         self.dock.update(cx, |dock, cx| {
             if !hide {
                 dock.select_panel(panel, window, cx);
@@ -1038,8 +1050,8 @@ impl MainWindow {
         });
         if hide {
             self.focus_center(window, cx);
-        } else {
-            window.focus(&focus, cx);
+        } else if focus {
+            window.focus(&handle, cx);
             self.last_tool_window = Some(id.to_owned());
         }
         cx.notify();

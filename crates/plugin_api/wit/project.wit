@@ -55,8 +55,8 @@ interface project {
   read-directory: async func(path: string) -> result<list<directory-entry>, api-error>;
 
   /// Whether the user said that the project is trusted (SEC-2). A plugin runs nothing that the project
-  /// brings, such as its programs and its scripts, while it is not. The command `app.trust-project`
-  /// asks the user.
+  /// brings, such as its programs and its scripts, while it is not; a third-party plugin runs no program at
+  /// all then. A person trusts the project with the command `app.trust-project`, which no plugin runs.
   is-trusted: func() -> bool;
 }
 

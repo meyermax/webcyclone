@@ -35,7 +35,8 @@ interface tool-windows {
 
   /// A button in the title of a tool window.
   record window-action {
-    /// Of any plugin or of the core. Its title is the tooltip of the button.
+    /// A command of the plugin or `editor.open-file` for a third-party plugin (`contribution.foreign-command`),
+    /// of any plugin or of the core for a built-in one. Its title is the tooltip of the button.
     command: string,
     icon: icon,
   }
@@ -278,11 +279,13 @@ interface tool-windows {
   /// (`tool-windows.wrong-content`).
   refresh: func(window: string, parent: option<string>) -> result<_, api-error>;
 
-  /// Shows the window and, with `focus`, moves the focus to it. Returns without waiting.
+  /// Shows the window and, with `focus`, moves the focus to it. Returns without waiting. A third-party plugin
+  /// moves the focus only while a person waits for it, 5 s after they started a command of the plugin or did
+  /// something in its window; otherwise the window is shown and the focus stays where it is.
   show: func(window: string, focus: bool) -> result<_, api-error>;
 
   /// Shows the window and moves the focus to it; hides it if it already has the focus. Returns without
-  /// waiting.
+  /// waiting. The focus of a window of a third-party plugin as with `show`.
   toggle: func(window: string) -> result<_, api-error>;
 
   /// Selects a tree node or a list item by its id and scrolls it into sight, the nodes above it

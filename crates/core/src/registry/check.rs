@@ -1100,11 +1100,29 @@ fn language_server(place: &str, server: &LanguageServer) -> Result<(), ApiError>
     let program_problem = |program: &str, expected: &str| {
         Err(ErrorCode::LanguageServersInvalidProgram.error(
             place,
-            format!("`{program}` is not a program there"),
+            format!("`{}` is not a program there", program.escape_debug()),
             expected,
             "correct the program in the manifest",
         ))
     };
+    // The question of the permissions shows the program of a server of the plugin and its arguments
+    // (docs/decisions/0084, 0087).
+    if let ServerProgram::Command(command) = &server.program {
+        let unseen = std::iter::once(&command.program)
+            .chain(&command.arguments)
+            .find_map(|text| Some((text, crate::shown::shown_text_problem(text)?)));
+        if let Some((text, problem)) = unseen {
+            return Err(ErrorCode::LanguageServersInvalidProgram.error(
+                place,
+                format!(
+                    "`{}` cannot be shown in the question to a person: {problem}",
+                    text.escape_debug()
+                ),
+                "a program and arguments of printable characters and ordinary spaces",
+                "correct the program in the manifest",
+            ));
+        }
+    }
     const SYSTEM: &str =
         "a name looked for in `PATH`, such as `node`, or an absolute path without `.` and `..`";
     const RELATIVE: &str =
@@ -1257,6 +1275,18 @@ fn asked_for(place: &str, permissions: &Permissions) -> Result<(), ApiError> {
                 "name the project or a directory by its full path",
             ));
         }
+        // The question of the permissions shows it (docs/decisions/0087).
+        if let Some(problem) = crate::shown::shown_text_problem(path) {
+            return Err(ErrorCode::PermissionsInvalidPath.error(
+                format!("{place}, files"),
+                format!(
+                    "`{}` cannot be shown in the question to a person: {problem}",
+                    path.escape_debug()
+                ),
+                "a path of printable characters and ordinary spaces",
+                "name the place as people read it",
+            ));
+        }
     }
     if let Some(host) = permissions.network.iter().find(|host| !is_host(host)) {
         return Err(ErrorCode::PermissionsInvalidHost.error(
@@ -1267,7 +1297,11 @@ fn asked_for(place: &str, permissions: &Permissions) -> Result<(), ApiError> {
             "write the host alone",
         ));
     }
-    let is_program = |program: &String| is_system_program(program) || is_relative_path(program);
+    // The question of the permissions shows it (docs/decisions/0087).
+    let is_program = |program: &String| {
+        (is_system_program(program) || is_relative_path(program))
+            && crate::shown::is_shown_text(program)
+    };
     if let Some(program) = permissions
         .processes
         .iter()
@@ -1275,9 +1309,12 @@ fn asked_for(place: &str, permissions: &Permissions) -> Result<(), ApiError> {
     {
         return Err(ErrorCode::PermissionsInvalidProgram.error(
             format!("{place}, processes"),
-            format!("`{program}` is not a program"),
+            format!(
+                "`{}` is not a program that can be shown in the question to a person",
+                program.escape_debug()
+            ),
             "a name looked for in `PATH` (`eslint`), a path in the project (`node_modules/.bin/eslint`) or \
-             an absolute path, without `.` and `..`",
+             an absolute path, without `.` and `..`, of printable characters and ordinary spaces",
             "name the program as the plugin starts it",
         ));
     }
@@ -1395,6 +1432,17 @@ pub(super) fn foreign_commands(
         if own || crate::permissions::SHOWING_COMMANDS.contains(&command) {
             continue;
         }
+        // What only a person runs no permission allows: the advice of `commands` would be refused (review C, C-11).
+        let fix = match crate::permissions::PERSON_ONLY_COMMANDS.contains(&command) {
+            true => format!(
+                "remove it: `{command}` is run only by a person, in the window Plugins and the questions of \
+                 WebCyclone, and no permission allows it to a plugin"
+            ),
+            false => format!(
+                "contribute a command of the plugin that runs `{command}` with `commands.execute`, and ask for \
+                 `commands = [\"{command}\"]` under [permissions] in plugin.toml"
+            ),
+        };
         return Err(ErrorCode::ContributionForeignCommand.error(
             place(plugin, contribution),
             format!("`{command}` is not a command of the plugin"),
@@ -1402,96 +1450,165 @@ pub(super) fn foreign_commands(
                 "a command of the plugin, or one of {}",
                 crate::permissions::SHOWING_COMMANDS.join(", ")
             ),
-            format!(
-                "contribute a command of the plugin that runs `{command}` with `commands.execute`, and ask for \
-                 `commands = [\"{command}\"]` under [permissions] in plugin.toml"
-            ),
+            fix,
         ));
     }
     Ok(())
 }
 
-/// The keys of a binding of a third-party plugin are not the ones of a binding of the core or of a built-in plugin
-/// where both may work (UI-1, PL-14, docs/decisions/0084): a plugin does not take Save away. Neither is the start of
-/// the other one — GPUI runs the shorter one at once or waits for the longer one. A person may still bind the keys
-/// to the command in their own keymap.
-pub(super) fn key_taken(
-    plugins: &std::collections::BTreeMap<PluginId, std::sync::Arc<PluginRecord>>,
-    tables: &Tables,
-    record: &PluginRecord,
-    contribution: &Contribution,
-) -> Result<(), ApiError> {
+/// How many key bindings a third-party plugin may have: the ones after that are not registered, with a problem
+/// (`keymap.too-many`, docs/decisions/0087). Each one is compared with every binding of the core and of the built-in
+/// plugins when the plugin registers.
+pub const MAX_KEY_BINDINGS: usize = 200;
+
+/// The key bindings of a third-party plugin that cannot be given on `platform`, the one the application runs on
+/// (UI-1, PL-14, docs/decisions/0084, 0087), by their places in `contributions`, each with the problem it is at its
+/// line of `plugin.toml`:
+///
+/// - the keys of a binding of the core (`default-macos.toml`, `default-windows-linux.toml`) or of a built-in plugin
+///   (`built_in`) where both may work (`condition::can_hold` of their contexts), their start, or a chord that starts
+///   with them — GPUI runs the shorter one at once or waits for the longer one (`keymap.taken`);
+/// - keys whose first keystroke types or edits text (`keymap::types_text`), unless the binding works only in a window
+///   of the plugin itself: in the editor, in the field of a palette or of a dialog what a person types never runs a
+///   command of a third-party plugin (`keymap.taken`);
+/// - the ones after the first [`MAX_KEY_BINDINGS`] (`keymap.too-many`).
+///
+/// A binding for another platform only is given and not checked: it does not work here. None of this turns the
+/// plugin off: the rest of it is registered. A person may bind any keys to its commands in their own keymap. Called
+/// without the lock of the registry: it parses and compares, and `built_in` is what the registry had a moment ago.
+pub(super) fn refused_bindings(
+    plugin: &PluginId,
+    contributions: &[Contribution],
+    built_in: &[(
+        crate::keymap::Keys,
+        Option<crate::condition::Condition>,
+        String,
+    )],
+    platform: crate::api::keymap::Platform,
+) -> Vec<(usize, ApiError)> {
     use crate::{
-        api::keymap::{KeyBinding, Platform},
         condition::{Condition, can_hold},
-        keymap::Keys,
+        keymap::{Keys, platform_name, types_text},
     };
-    let Contribution::KeyBinding(binding) = contribution else {
-        return Ok(());
+    let own_windows: Vec<Condition> = contributions
+        .iter()
+        .filter_map(|contribution| match contribution {
+            Contribution::ToolWindow(window) => Some(Condition::Equal {
+                key: "tool-window".to_owned(),
+                value: window.id.clone(),
+            }),
+            _ => None,
+        })
+        .collect();
+    let in_own_window = |context: &Option<Condition>| {
+        let elsewhere = Condition::Not(Box::new(Condition::Any(own_windows.clone())));
+        let outside = Condition::all([context.clone(), Some(elsewhere)]);
+        !outside.is_none_or(|outside| can_hold(&outside))
     };
-    if record.info.trust != TrustLevel::ThirdParty {
-        return Ok(());
-    }
-    // A binding that does not parse is told by the keymap, which reads it.
-    let Ok(keys) = Keys::parse(&binding.keys) else {
-        return Ok(());
-    };
-    let Ok(context) = binding.context.as_deref().map(Condition::parse).transpose() else {
-        return Ok(());
-    };
-    let platforms: Vec<Platform> = match binding.platforms.is_empty() {
-        true => vec![Platform::Macos, Platform::Windows, Platform::Linux],
-        false => binding.platforms.clone(),
-    };
-    for platform in platforms {
-        // The defaults of the core, then the bindings of the built-in plugins in the registry.
-        let defaults = crate::keymap::default_bindings(platform);
-        let built_in = KeyBinding::table(tables).all().into_iter().filter(|entry| {
-            let is_built_in = plugins
-                .get(&entry.plugin)
-                .is_some_and(|other| other.info.trust == TrustLevel::BuiltIn);
-            let is_here =
-                entry.value.platforms.is_empty() || entry.value.platforms.contains(&platform);
-            is_built_in && is_here
-        });
-        let built_in = built_in.filter_map(|entry| {
-            let keys = Keys::parse(&entry.value.keys).ok()?;
-            let context = entry.value.context.as_deref().map(Condition::parse);
-            Some((
-                keys,
-                context?.ok(),
-                entry.value.command.clone(),
-                entry.value.context.is_some(),
-            ))
-        });
-        let defaults = defaults.into_iter().map(|(keys, context, command)| {
-            let has = context.is_some();
-            (keys, context, command, has)
-        });
-        for (taken, taken_context, command, _) in defaults.chain(built_in) {
-            if !keys.starts_with(&taken) && !taken.starts_with(&keys) {
-                continue;
-            }
-            let both = Condition::all([context.clone(), taken_context.clone()]);
-            if !both.is_none_or(|both| can_hold(&both)) {
-                continue;
-            }
-            return Err(ErrorCode::KeymapTaken.error(
-                place(&record.info.id, contribution),
-                format!(
-                    "`{}` is taken by `{command}` of WebCyclone where the binding works too",
-                    binding.keys
+    let defaults = crate::keymap::default_bindings(platform);
+    let here = platform_name(platform);
+    let mut refused = Vec::new();
+    let mut count = 0;
+    for (index, contribution) in contributions.iter().enumerate() {
+        let Contribution::KeyBinding(binding) = contribution else {
+            continue;
+        };
+        count += 1;
+        if count > MAX_KEY_BINDINGS {
+            refused.push((
+                index,
+                ErrorCode::KeymapTooMany.error(
+                    place(plugin, contribution),
+                    format!("the plugin has more than {MAX_KEY_BINDINGS} key bindings"),
+                    format!("at most {MAX_KEY_BINDINGS} key bindings of a plugin"),
+                    "keep the bindings of the commands people use most; a person binds the others in their keymap",
                 ),
-                "keys that the core and the built-in plugins do not use where the binding works, or a context \
-                 of a tool window of the plugin",
-                format!(
-                    "choose other keys; a person may bind `{}` to the command in their own keymap",
-                    binding.keys
+            ));
+            continue;
+        }
+        if !binding.platforms.is_empty() && !binding.platforms.contains(&platform) {
+            continue;
+        }
+        // A binding that does not parse is told by the keymap, which reads it.
+        let Ok(keys) = Keys::parse(&binding.keys) else {
+            continue;
+        };
+        let Ok(context) = binding.context.as_deref().map(Condition::parse).transpose() else {
+            continue;
+        };
+        let taken = defaults
+            .iter()
+            .chain(built_in)
+            .find(|(taken, taken_context, _)| {
+                let meets = keys.starts_with(taken) || taken.starts_with(&keys);
+                let both = Condition::all([context.clone(), taken_context.clone()]);
+                meets && both.is_none_or(|both| can_hold(&both))
+            });
+        let problem = match taken {
+            Some((_, _, command)) => Some(format!(
+                "`{}` is taken on {here} by `{command}` of WebCyclone where the binding works too",
+                binding.keys
+            )),
+            None if types_text(&keys, platform) && !in_own_window(&context) => Some(format!(
+                "`{}` types or edits text on {here}: in the editor and in the fields of WebCyclone it is for typing",
+                binding.keys
+            )),
+            None => None,
+        };
+        if let Some(problem) = problem {
+            refused.push((
+                index,
+                ErrorCode::KeymapTaken.error(
+                    place(plugin, contribution),
+                    problem,
+                    "keys that the core and the built-in plugins do not use where the binding works, with Cmd or \
+                     Ctrl if they type, or a context of a tool window of the plugin (`tool-window == <its id>`)",
+                    format!(
+                        "choose other keys; the binding is not used, the rest of the plugin is; a person may bind `{}` \
+                         to the command in their own keymap",
+                        binding.keys
+                    ),
                 ),
             ));
         }
     }
-    Ok(())
+    refused
+}
+
+/// The bindings of the built-in plugins in the registry that work on `platform`: what a third-party binding is
+/// compared with besides the defaults of the core. Quick, for the lock of the registry: the entries as they are.
+pub(super) fn built_in_bindings(
+    plugins: &std::collections::BTreeMap<PluginId, std::sync::Arc<PluginRecord>>,
+    tables: &Tables,
+    platform: crate::api::keymap::Platform,
+) -> Vec<std::sync::Arc<crate::registry::Entry<crate::api::keymap::KeyBinding>>> {
+    use crate::api::keymap::KeyBinding;
+    let all = KeyBinding::table(tables).all().into_iter();
+    all.filter(|entry| {
+        let is_built_in = plugins
+            .get(&entry.plugin)
+            .is_some_and(|other| other.info.trust == TrustLevel::BuiltIn);
+        let is_here = entry.value.platforms.is_empty() || entry.value.platforms.contains(&platform);
+        is_built_in && is_here
+    })
+    .collect()
+}
+
+/// The keys and the contexts of bindings, parsed; the ones that do not parse are left out.
+pub(super) fn parsed_bindings(
+    entries: &[std::sync::Arc<crate::registry::Entry<crate::api::keymap::KeyBinding>>],
+) -> Vec<(
+    crate::keymap::Keys,
+    Option<crate::condition::Condition>,
+    String,
+)> {
+    use crate::{condition::Condition, keymap::Keys};
+    let parsed = entries.iter().filter_map(|entry| {
+        let keys = Keys::parse(&entry.value.keys).ok()?;
+        let context = entry.value.context.as_deref().map(Condition::parse);
+        Some((keys, context.transpose().ok()?, entry.value.command.clone()))
+    });
+    parsed.collect()
 }
 
 /// The longest name of a third-party plugin, in characters: the question about its permissions, the line under a
@@ -1508,8 +1625,8 @@ pub(super) fn shown_name(record: &PluginRecord, place: &str, key: &str) -> Resul
     let Some(name) = record.strings.text(key, "en") else {
         return Ok(());
     };
-    let problem = if name.chars().any(|c| c.is_control() || is_direction_mark(c)) {
-        Some("it has a line break, a control character, a mark of direction or an invisible character".to_owned())
+    let problem = if let Some(problem) = crate::shown::shown_text_problem(name) {
+        Some(problem)
     } else if name.chars().count() > MAX_NAME {
         Some(format!("it is longer than {MAX_NAME} characters"))
     } else if name.to_lowercase().contains("webcyclone") {
@@ -1522,31 +1639,11 @@ pub(super) fn shown_name(record: &PluginRecord, place: &str, key: &str) -> Resul
             place,
             format!("the name `{}` cannot be shown: {problem}", name.escape_debug()),
             format!(
-                "one line of at most {MAX_NAME} characters without control characters and marks of direction, \
-                 which does not say WebCyclone"
+                "one line of at most {MAX_NAME} printable characters and ordinary spaces, which does not say \
+                 WebCyclone"
             ),
             "write the name of the plugin as people should see it in the questions of WebCyclone",
         )),
         None => Ok(()),
     }
-}
-
-/// The marks that change the direction of the text around them, and the characters that are not seen: a name with
-/// them reads otherwise than it is — `Web\u{200B}Cyclone` is not the word the check looks for.
-fn is_direction_mark(c: char) -> bool {
-    matches!(
-        c,
-        '\u{00AD}'
-            | '\u{061C}'
-            | '\u{115F}'
-            | '\u{1160}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{2028}'..='\u{202E}'
-            | '\u{2060}'..='\u{206F}'
-            | '\u{3164}'
-            | '\u{FE00}'..='\u{FE0F}'
-            | '\u{FEFF}'
-            | '\u{FFA0}'
-    )
 }

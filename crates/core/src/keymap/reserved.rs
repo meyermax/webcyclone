@@ -190,7 +190,7 @@ pub(super) fn reserved(binding: &Binding, platform: Platform) -> Vec<Reserved> {
 
 /// Whether the first keystroke types or deletes text. Option with a character types one on macOS. Ctrl
 /// with Alt is AltGr of some layouts on Windows and Linux; that depends on the layout and is not counted.
-fn types_text(keys: &Keys, platform: Platform) -> bool {
+pub(crate) fn types_text(keys: &Keys, platform: Platform) -> bool {
     if keys.doubled_modifier().is_some() {
         return false;
     }

@@ -68,15 +68,10 @@ function moved(call: Call, line: number): Call {
   return { range: { start: { line, character: start.character }, end: { line, character: end.character } }, alone: call.alone };
 }
 
-/** The same calls in the same places of the changed lines: then nothing new is published, and the core moves what
- * was published with the edits. */
-function same(before: readonly Call[], from: number, after: readonly Call[], to: number): boolean {
-  const key = (call: Call, first: number) => `${call.range.start.line - first}:${call.range.start.character}:${call.alone}`;
-  return before.length === after.length && before.every((call, index) => key(call, from) === key(after[index] as Call, to));
-}
-
-/** Looks again at the lines of an open document that a change touched and publishes the calls when they are not the
- * ones published. The rest of the file is not looked at again: an event has 50 ms whatever its size. */
+/** Looks again at the lines of an open document that a change touched and publishes the calls of this version. The
+ * rest of the file is not looked at again: an event has 50 ms whatever its size. Every version is published, also
+ * when the calls of the changed lines are the same: the editor shows the diagnostics of its version only and clears
+ * the marks of the one before at every edit, and the calls after the changed lines may have moved. */
 function checkLines(path: string, version: number, lines: readonly string[], changed: Changed): void {
   if (!changed.whole && changed.last < changed.first) {
     return;
@@ -84,12 +79,8 @@ function checkLines(path: string, version: number, lines: readonly string[], cha
   const fresh = callsInLines(lines, changed.first, changed.last);
   const before = published.get(path) ?? [];
   const lineOf = (call: Call) => call.range.start.line;
-  const wereThere = before.filter((call) => lineOf(call) >= changed.first && lineOf(call) <= changed.last - changed.moved);
   const calls = merge(before, changed, fresh, lineOf, moved);
   published.set(path, calls);
-  if (!changed.whole && same(wereThere, changed.first, fresh, changed.first)) {
-    return;
-  }
   const level = severity();
   const found = calls.map(
     (call): Diagnostic => ({ range: call.range, severity: level, message: MESSAGE, code: "no-console", tags: [], related: [] }),

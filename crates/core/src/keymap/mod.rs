@@ -26,19 +26,39 @@ pub use double_tap::{
     DOUBLE_TAP_MODIFIERS, double_tap_interval,
 };
 pub use keys::{Keys, Keystroke, Modifiers};
+pub(crate) use reserved::types_text;
 pub use reserved::{Reserved, SystemShortcut, system_shortcuts, typing_context_keys};
 pub use store::{KeymapChanges, KeymapStore, Reload};
 
 /// The bindings of the default keymap of the core on `platform`: their keys, their contexts and commands. The
-/// registry does not let a third-party plugin take them (docs/decisions/0084).
-pub(crate) fn default_bindings(platform: Platform) -> Vec<(Keys, Option<Condition>, String)> {
-    let parsed = resolve::default_keymap(platform);
-    let bindings = parsed.file.map(|file| file.bindings).unwrap_or_default();
-    let here = bindings
-        .into_iter()
-        .filter(|binding| binding.platforms.is_empty() || binding.platforms.contains(&platform));
-    here.map(|binding| (binding.keys, binding.context, binding.command))
-        .collect()
+/// registry does not let a third-party plugin take them (docs/decisions/0084). Parsed once for each platform: the
+/// registry asks for every plugin it registers (docs/decisions/0087).
+pub(crate) fn default_bindings(platform: Platform) -> &'static [(Keys, Option<Condition>, String)] {
+    type Parsed = std::sync::OnceLock<Vec<(Keys, Option<Condition>, String)>>;
+    static PARSED: [Parsed; 3] = [const { Parsed::new() }; 3];
+    let index = match platform {
+        Platform::Macos => 0,
+        Platform::Windows => 1,
+        Platform::Linux => 2,
+    };
+    PARSED[index].get_or_init(|| {
+        let parsed = resolve::default_keymap(platform);
+        let bindings = parsed.file.map(|file| file.bindings).unwrap_or_default();
+        let here = bindings.into_iter().filter(|binding| {
+            binding.platforms.is_empty() || binding.platforms.contains(&platform)
+        });
+        here.map(|binding| (binding.keys, binding.context, binding.command))
+            .collect()
+    })
+}
+
+/// The name of a platform as people say it: `macOS`, `Windows`, `Linux`.
+pub fn platform_name(platform: Platform) -> &'static str {
+    match platform {
+        Platform::Macos => "macOS",
+        Platform::Windows => "Windows",
+        Platform::Linux => "Linux",
+    }
 }
 
 /// The bindings in force, on one platform.

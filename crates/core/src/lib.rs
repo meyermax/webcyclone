@@ -49,6 +49,7 @@ mod secrets;
 mod seen;
 mod services;
 mod settings;
+mod shown;
 mod status_items;
 mod storage;
 mod strings;
@@ -70,7 +71,7 @@ pub mod writes;
 pub use background::BackgroundTasks;
 pub use call::{
     ACTIONS_PATIENCE, ANNOTATIONS_LIMIT, ASKED_BY_PERSON_WITHIN, Answer, BASE_LIMIT, Call, Calls,
-    Limits, MAX_CALL_DEPTH, MAX_COMMANDS_IN_FLIGHT, Request, by_person, call_depth,
+    Limits, MAX_CALL_DEPTH, MAX_COMMANDS_IN_FLIGHT, Request, TOO_MANY_COMMANDS_FIX, call_depth,
     set_next_call_depth, with_call_depth,
 };
 pub use clipboard::{
@@ -93,10 +94,10 @@ pub use keymap::{
     Binding, Clash, Conflict, DOUBLE_TAP_INTERVAL_DEFAULT, DOUBLE_TAP_INTERVAL_SETTING,
     DOUBLE_TAP_INTERVALS, DOUBLE_TAP_MODIFIERS, Keymap, KeymapChanges, KeymapStore, Keys,
     Keystroke, Modifiers, Reason, Reload, Reserved, Source, SystemShortcut, current_platform,
-    double_tap_interval, system_shortcuts, typing_context_keys,
+    double_tap_interval, platform_name, system_shortcuts, typing_context_keys,
 };
 pub use languages::{LANGUAGES, check_grammar_files, language_of};
-pub use leaving::{LeavingMarks, PluginLeaving, ShownMark};
+pub use leaving::{LeavingMarks, PluginLeaving, SHOWN_DOING, ShownMark};
 pub use notifications::{HIDES_AFTER, HISTORY, NotificationStore, ShownAction, ShownNotification};
 pub use own::{NoCaller, OwnServices};
 pub use paths::{CONFIG_DIR_VARIABLE, MOVED_DATA, Paths, lock_for_writing, write_whole};
@@ -109,14 +110,14 @@ pub use permissions::{
 pub use pick_lists::{PickListService, PickRequest, PickRequests, pick_lists};
 pub use point::{ExtensionPoint, TrustLevel, contribution_trust};
 pub use processes::{
-    FORBIDDEN_VARIABLES, Finishing, KEPT_VARIABLES, SystemProcesses, clean_environment,
-    is_forbidden_variable, untrusted_program,
+    CORE_VARIABLES, FORBIDDEN_VARIABLES, Finishing, KEPT_VARIABLES, SystemProcesses,
+    clean_environment, is_core_variable, is_forbidden_variable, untrusted_program,
 };
 pub use project::LocalProject;
 pub use project_paths::ProjectPaths;
 pub use registry::{
-    Allowed, Change, Changes, Contributed, Entry, PluginCode, PluginInfo, PluginStats, Registry,
-    contribution_place,
+    Allowed, Change, Changes, Contributed, Entry, PluginCode, PluginInfo, PluginStats,
+    REQUESTED_DEPTH_HOLDS, Registry, contribution_place,
 };
 pub use runtime::Runtime;
 pub use search::{PluginSearch, SearchResults, SearchRun, SearchUpdate};
@@ -129,6 +130,7 @@ pub use settings::{
     FileChanges, SettingChange, SettingChanges, SettingsDiagnostic, SettingsFiles, SettingsLayer,
     SettingsSeverity, SettingsStore, WATCH_INTERVAL,
 };
+pub use shown::{is_shown_text, shown_line, shown_text_problem};
 pub use status_items::{ShownStatusItem, StatusItems};
 pub use storage::{
     DataStores, KEY_LIMIT as STORAGE_KEY_LIMIT, PluginStorage, STORE_LIMIT, StorageService,

@@ -1,8 +1,10 @@
 /// Extension point "menu items": commands in the menus that the right button opens (PL-5).
 interface menus {
   record menu-item {
-    /// Of any plugin or of the core. A command that does not exist is not an error: the plugin that owns it
-    /// may be absent, and the item is not shown. Where the command is not available, the item is inactive.
+    /// A command of the plugin or `editor.open-file` for a third-party plugin (`contribution.foreign-command`),
+    /// of any plugin or of the core for a built-in one. A command that does not exist is not an error: the
+    /// plugin that owns it may be absent, and the item is not shown. Where the command is not available, the
+    /// item is inactive.
     ///
     /// In the menu of a tool window a command that has the parameter `element` of the kind `text` gets the
     /// id of the node or the list item that the menu was opened for. No other parameter may be required.

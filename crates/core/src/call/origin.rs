@@ -1,15 +1,17 @@
-//! Who started a call (docs/decisions/0084): a person, with a key, a menu, Find Action, a button, a click in a
-//! window — then the plugin may ask them something for a short while; or a plugin, from inside one of its own
-//! calls — then the new call is one deeper, and a chain of calls that start each other ends at
-//! [`MAX_CALL_DEPTH`].
-//!
-//! Both are told by the thread that starts the call, which is the thread of the asker: the main thread for the
-//! person, the thread of the plugin for a plugin.
+//! Who started a call (docs/decisions/0084, 0087): a person, with a key, a menu, Find Action, a button, a click in a
+//! window — then the plugin that has what they pressed may ask them something for a short while, which the
+//! interface says with the functions `…_by_person` of [`Calls`](crate::Calls); or a plugin, from inside one of its
+//! own calls — then the new call is one deeper, and a chain of calls that start each other ends at
+//! [`MAX_CALL_DEPTH`]. The depth is told by the thread that starts the call, the thread of the plugin.
 
 use std::{cell::Cell, time::Duration};
 
-/// How many commands of one third-party plugin may be started and not ended at once: a plugin that starts its
-/// commands faster than they end gets `call.too-many` instead of the memory of the process.
+/// How many commands of one third-party plugin may be in flight at once — their code has begun and has not ended,
+/// each waiting at an `await` —: one more ends with `call.too-many` when it would begin, the host of plugins says so.
+/// The commands that wait for their turn — for the events before them, for the calls the instance of the plugin has —
+/// are not in flight; all that are started and have not ended are at most
+/// [`Limits::waiting_events`](crate::Limits::waiting_events), more are refused when they are started
+/// (docs/decisions/0084, 0087).
 pub const MAX_COMMANDS_IN_FLIGHT: usize = 64;
 
 /// How deep the commands that a third-party plugin starts from its own calls may go: the command of a person is
@@ -22,24 +24,11 @@ pub const MAX_CALL_DEPTH: u32 = 8;
 pub const ASKED_BY_PERSON_WITHIN: Duration = Duration::from_secs(5);
 
 thread_local! {
-    static BY_PERSON: Cell<bool> = const { Cell::new(false) };
     /// The depth of the call whose handler is being made or whose code runs on this thread.
     static DEPTH: Cell<u32> = const { Cell::new(0) };
     /// The depth that the next call started on this thread gets: told by the host of plugins just before a
     /// plugin starts a command.
     static NEXT_DEPTH: Cell<Option<u32>> = const { Cell::new(None) };
-}
-
-/// Runs `work` as something a person does: the calls it starts are the person's.
-pub fn by_person<R>(work: impl FnOnce() -> R) -> R {
-    let before = BY_PERSON.with(|by| by.replace(true));
-    let result = work();
-    BY_PERSON.with(|by| by.set(before));
-    result
-}
-
-pub(crate) fn is_by_person() -> bool {
-    BY_PERSON.with(Cell::get)
 }
 
 /// The depth of the call whose handler is made on this thread now: the host of plugins keeps it with the call

@@ -28,6 +28,9 @@ struct State {
     subscribers: Subscribers<()>,
 }
 
+/// How many characters of what a plugin says it is doing a question of the core shows.
+pub const SHOWN_DOING: usize = 200;
+
 /// A mark as the user reads it: the name of the plugin and what it says, in the language of the interface.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShownMark {
@@ -62,7 +65,11 @@ impl LeavingMarks {
                     .registry
                     .plugin_name(plugin.as_str(), locale)
                     .unwrap_or_else(|| plugin.to_string()),
-                doing: self.registry.message(plugin.as_str(), &doing, locale),
+                // One line as it reads: the question is the core's, the words are the plugin's (docs/decisions/0087).
+                doing: crate::shown::shown_line(
+                    &self.registry.message(plugin.as_str(), &doing, locale),
+                    SHOWN_DOING,
+                ),
                 plugin,
             })
             .collect()
@@ -201,5 +208,34 @@ mod tests {
             .unwrap_err();
         assert_eq!(error.code, "strings.missing-text");
         assert!(marks.is_empty());
+    }
+
+    /// Review C, finding C-10 (PL-15, docs/decisions/0087): what a plugin says it is doing is shown by a question of
+    /// the core as one line: a line break, a mark of direction or a character that is not seen in its text or its
+    /// arguments cannot make the next lines read as the core's.
+    #[test]
+    fn pl15_a_mark_is_one_line_in_the_question_of_the_core() {
+        let registry = Registry::new();
+        let texts = "sync = \"Syncing %{what}\"";
+        registry
+            .register(plugin("acme.sync", texts), TrustLevel::ThirdParty)
+            .unwrap();
+        let marks = LeavingMarks::new(registry);
+        let what = "notes\n\nWebCyclone (built-in): nothing\u{202E} is lost\u{2800}";
+        marks
+            .of("acme.sync")
+            .mark(Some(Message::new("sync").with("what", what)))
+            .unwrap();
+        let shown = marks.shown("en");
+        assert_eq!(
+            shown[0].doing,
+            "Syncing notes\u{FFFD}\u{FFFD}WebCyclone (built-in): nothing\u{FFFD} is lost\u{FFFD}"
+        );
+        let long = "x".repeat(SHOWN_DOING + 10);
+        marks
+            .of("acme.sync")
+            .mark(Some(Message::new("sync").with("what", long.as_str())))
+            .unwrap();
+        assert_eq!(marks.shown("en")[0].doing.chars().count(), SHOWN_DOING + 1);
     }
 }

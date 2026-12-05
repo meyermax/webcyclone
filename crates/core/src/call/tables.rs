@@ -33,6 +33,7 @@ impl Calls {
         count: u32,
     ) -> Result<Request<TablePage>, ApiError> {
         let (found, place) = self.found_tool_window(window, Some(Kind::Table))?;
+        let depth = super::asked_depth(&found.record, window, &place)?;
         let columns = match &found.entry.value.content {
             ContentKind::Table(table) => table.columns.len(),
             _ => 0,
@@ -49,7 +50,8 @@ impl Calls {
                 Ok(page)
             }))
         });
-        let started = self.started(found.record, place, Some(self.limits.command), handle);
+        let limit = Some(self.limits.command);
+        let started = self.started_at(found.record, place, limit, handle, depth);
         Ok(started.request())
     }
 
@@ -58,6 +60,7 @@ impl Calls {
     /// does not have with `strings.missing-text`.
     pub fn form(&self, window: &str) -> Result<Call<FormContent>, ApiError> {
         let (found, place) = self.found_tool_window(window, Some(Kind::Form))?;
+        let depth = super::asked_depth(&found.record, window, &place)?;
         let registry = self.registry.clone();
         let plugin = found.entry.plugin.to_string();
         let window = window.to_owned();
@@ -70,7 +73,7 @@ impl Calls {
                 Ok(form)
             }))
         });
-        Ok(self.start(found.record, place, handle))
+        Ok(self.start_at(found.record, place, handle, depth))
     }
 }
 

@@ -50,7 +50,9 @@ pub(crate) fn first(
                 continue;
             }
             for marked in tasks.into_iter().chain(processes) {
+                // One line as it reads: the dialog is the core's, the words are the plugin's (docs/decisions/0087).
                 let text = app.registry.message(&marked.plugin, &marked.doing, &locale);
+                let text = webcyclone_core::shown_line(&text, webcyclone_core::SHOWN_DOING);
                 if !doing.contains(&text) {
                     doing.push(text);
                 }

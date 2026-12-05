@@ -1030,11 +1030,24 @@ impl Project {
             manifest: read.manifest.clone(),
             handlers: lazy.handlers(),
         };
-        if let Err(error) = self.registry.register(plugin, TrustLevel::ThirdParty) {
-            lazy.close();
-            self.failed(id, origin, &folder, read.locate(error));
-            return;
-        }
+        let refused = match self
+            .registry
+            .register_with_problems(plugin, TrustLevel::ThirdParty)
+        {
+            Ok((_, refused)) => refused,
+            Err(error) => {
+                lazy.close();
+                self.failed(id, origin, &folder, read.locate(error));
+                return;
+            }
+        };
+        // What could not be given — keys taken on this platform — is not registered; the rest is (review C, C-8).
+        lazy.set_refused(
+            refused
+                .into_iter()
+                .map(|error| read.locate(error))
+                .collect(),
+        );
         // What a person allowed holds from its first call (docs/decisions/0078).
         self.registry.set_granted(id, granted.clone());
         // Healthy: an error of it later is news again.
@@ -1043,8 +1056,9 @@ impl Project {
             crate::grammar::fingerprint(&grammar_folder(&folder, frozen), &read.manifest);
         lock(&self.grammars).insert((id.to_owned(), origin), grammars);
         let version = read.manifest.version.clone();
-        // What would hear nothing is said once, at the line of its contribution (review B, finding 11).
-        let unheard = activation::unheard(&read);
+        // What would hear nothing, and what is not registered, is said once, at the line of its contribution
+        // (review B, finding 11; review C, finding C-8).
+        let unheard = lazy.manifest_problems();
         if !unheard.is_empty() {
             (self.context.tell)(unheard.clone());
         }
@@ -1091,14 +1105,27 @@ impl Project {
                 manifest: read.manifest.clone(),
                 handlers: lazy.handlers(),
             };
-            if let Err(error) = self.registry.register(plugin, TrustLevel::ThirdParty) {
+            let registered = self
+                .registry
+                .register_with_problems(plugin, TrustLevel::ThirdParty);
+            if let Ok((_, refused)) = &registered {
+                let refused = refused.iter().cloned();
+                lazy.set_refused(refused.map(|error| read.locate(error)).collect());
+            }
+            if let Err(error) = registered {
                 // The manifest before it works on, with what it was allowed before.
                 lazy.set_read(before.clone());
                 let again = Plugin {
-                    manifest: before.manifest,
+                    manifest: before.manifest.clone(),
                     handlers: lazy.handlers(),
                 };
-                let _ = self.registry.register(again, TrustLevel::ThirdParty);
+                let again = self
+                    .registry
+                    .register_with_problems(again, TrustLevel::ThirdParty);
+                if let Ok((_, refused)) = again {
+                    let refused = refused.into_iter();
+                    lazy.set_refused(refused.map(|error| before.locate(error)).collect());
+                }
                 let status = self.context.statuses.all().into_iter();
                 let before = status.filter(|status| status.id == id && status.origin == origin);
                 let granted = before.filter_map(|status| status.granted).next_back();
@@ -1107,7 +1134,7 @@ impl Project {
                 return;
             }
             self.listen_to_languages();
-            let unheard = activation::unheard(&read);
+            let unheard = lazy.manifest_problems();
             if !unheard.is_empty() {
                 (self.context.tell)(unheard);
             }
@@ -1116,7 +1143,7 @@ impl Project {
         self.registry.set_granted(id, granted.clone());
         lock(&self.told).remove(&(id.to_owned(), origin));
         let version = read.manifest.version.clone();
-        let unheard = activation::unheard(&read);
+        let unheard = lazy.manifest_problems();
         self.set(id, origin, folder, |status| {
             status.version = Some(version);
             status.frozen = frozen;
