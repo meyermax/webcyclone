@@ -22,11 +22,45 @@ fn binding(command: &str, keys: &str, context: Option<&str>) -> KeyBinding {
     }
 }
 
-/// Review A, finding A-1 (UI-1, PL-14): a binding of a third-party plugin takes no keys of the default keymap of
-/// the core or of a built-in plugin where both may work, nor the start of them or a chord that starts with them
-/// (`keymap.taken`); keys nobody uses, and the keys of a built-in plugin where it never works, are its own.
+/// The bindings of `plugin` in the registry, by their keys and contexts.
+fn bindings_of(registry: &Registry, plugin: &str) -> Vec<(String, Option<String>)> {
+    let all = registry.all::<KeyBinding>().into_iter();
+    let own = all.filter(|entry| entry.plugin.as_str() == plugin);
+    own.map(|entry| (entry.value.keys.clone(), entry.value.context.clone()))
+        .collect()
+}
+
+/// Registers `acme.keys` with one binding and its own window; the codes of the problems, and whether the binding is
+/// in the registry. The plugin is registered whatever its keys are.
+fn one_binding(registry: &Registry, keys: &str, context: Option<&str>) -> (Vec<String>, bool) {
+    let plugin = full_plugin(
+        "acme.keys",
+        vec![
+            command("acme.keys.go").into(),
+            command("acme.keys.command").into(),
+            tool_window("acme.keys.window", ContentKind::Tree).into(),
+            binding("acme.keys.go", keys, context).into(),
+        ],
+    );
+    let (_, problems) = registry
+        .register_with_problems(plugin, TrustLevel::ThirdParty)
+        .expect("the plugin is registered whatever its keys are");
+    let given = !bindings_of(registry, "acme.keys").is_empty();
+    registry.unregister("acme.keys").unwrap();
+    (
+        problems.into_iter().map(|problem| problem.code).collect(),
+        given,
+    )
+}
+
+/// Review A, finding A-1, and review C, findings C-2, C-8 (UI-1, UI-4, PL-14, docs/decisions/0087): a binding of a
+/// third-party plugin takes no keys of the default keymap of the core or of a built-in plugin where both may work on
+/// the platform the application runs on, nor the start of them or a chord that starts with them, nor keys that type
+/// or edit text where text is typed, outside its own window (`keymap.taken`). Such a binding is not registered and is
+/// a problem of the plugin, which is registered with the rest: keys that are taken do not turn a plugin off. Keys
+/// nobody uses here, the keys of a built-in plugin where it never works, and typing keys in its own window are its own.
 #[test]
-fn ui1_pl14_a_third_party_binding_takes_no_keys_of_the_core_or_a_built_in_plugin() {
+fn ui1_pl14_a_binding_of_a_third_party_plugin_takes_no_keys_and_turns_nothing_off() {
     let registry = Registry::new();
     let built_in = full_plugin(
         "tool",
@@ -41,19 +75,13 @@ fn ui1_pl14_a_third_party_binding_takes_no_keys_of_the_core_or_a_built_in_plugin
         ],
     );
     registry.register(built_in, TrustLevel::BuiltIn).unwrap();
-    let with = |keys: &str, context: Option<&str>| {
-        full_plugin(
-            "acme.keys",
-            vec![
-                command("acme.keys.go").into(),
-                binding("acme.keys.go", keys, context).into(),
-            ],
-        )
-    };
-    let save = match crate::keymap::current_platform() {
+    let platform = crate::keymap::current_platform();
+    let save = match platform {
         Platform::Macos => "cmd-s",
         Platform::Windows | Platform::Linux => "ctrl-s",
     };
+    let refused = (vec!["keymap.taken".to_owned()], false);
+    let given = (Vec::new(), true);
     for (keys, context) in [
         (save, None),
         (save, Some("editor")),
@@ -61,26 +89,101 @@ fn ui1_pl14_a_third_party_binding_takes_no_keys_of_the_core_or_a_built_in_plugin
         (&format!("{save} x") as &str, None),
         ("ctrl-alt-shift-7", None),
         ("ctrl-alt-shift-7", Some("tool-window == tool.window")),
+        // What a person types (C-2): in the editor, in a field, anywhere text is typed.
+        ("enter", Some("editor")),
+        ("tab", Some("editor")),
+        ("e", Some("editor")),
+        ("shift-e", None),
+        ("space", Some("Input")),
+        ("backspace", None),
+        ("e", Some("tool-window == tool.window")),
     ] {
         assert_eq!(
-            registered(&registry, with(keys, context)),
-            Err("keymap.taken".to_owned()),
+            one_binding(&registry, keys, context),
+            refused,
             "{keys} in {context:?}"
         );
     }
+    for (keys, context) in [
+        ("ctrl-alt-shift-9", None),
+        ("ctrl-alt-shift-7", Some("tool-window != tool.window")),
+        // Typing keys in its own window: what is typed there goes to the plugin anyway.
+        ("e", Some("tool-window == acme.keys.window")),
+        ("enter", Some("tool-window == acme.keys.window && !Input")),
+    ] {
+        assert_eq!(
+            one_binding(&registry, keys, context),
+            given,
+            "{keys} in {context:?}"
+        );
+    }
+    // Option with a character types on macOS only.
+    let option_e = match platform {
+        Platform::Macos => refused.clone(),
+        Platform::Windows | Platform::Linux => given.clone(),
+    };
+    assert_eq!(one_binding(&registry, "alt-e", Some("editor")), option_e);
+    // Keys taken on another platform only are free here (C-8); a binding for another platform is not checked.
+    let elsewhere = match platform {
+        Platform::Macos => "ctrl-alt-l",
+        Platform::Windows | Platform::Linux => "cmd-alt-l",
+    };
     assert_eq!(
-        registered(&registry, with("ctrl-alt-shift-9", None)),
-        Ok(())
+        one_binding(&registry, elsewhere, None),
+        given,
+        "{elsewhere}"
+    );
+    let other = match platform {
+        Platform::Macos => Platform::Windows,
+        Platform::Windows | Platform::Linux => Platform::Macos,
+    };
+    let for_other = KeyBinding {
+        platforms: vec![other],
+        ..binding("acme.keys.go", "enter", Some("editor"))
+    };
+    let plugin = full_plugin(
+        "acme.keys",
+        vec![command("acme.keys.go").into(), for_other.into()],
+    );
+    let (_, problems) = registry
+        .register_with_problems(plugin, TrustLevel::ThirdParty)
+        .unwrap();
+    assert!(problems.is_empty(), "{problems:?}");
+    registry.unregister("acme.keys").unwrap();
+    // The problem names the keys, the action that has them and the platform.
+    let plugin = full_plugin(
+        "acme.keys",
+        vec![
+            command("acme.keys.go").into(),
+            binding("acme.keys.go", save, None).into(),
+            binding("acme.keys.go", "ctrl-alt-shift-9", None).into(),
+        ],
+    );
+    let (_, problems) = registry
+        .register_with_problems(plugin, TrustLevel::ThirdParty)
+        .unwrap();
+    assert_eq!(
+        bindings_of(&registry, "acme.keys"),
+        [("ctrl-alt-shift-9".to_owned(), None)],
+        "the free binding is registered, the taken one is not"
+    );
+    let [problem] = &problems[..] else {
+        panic!("{problems:?}");
+    };
+    let name = crate::keymap::platform_name(platform);
+    assert!(
+        problem.message.contains(save) && problem.message.contains(name),
+        "{problem:?}"
+    );
+    assert!(
+        problem.message.contains("`file.save-all`") || problem.message.contains("save"),
+        "{problem:?}"
+    );
+    assert_eq!(
+        problem.place,
+        format!("plugin acme.keys, key binding {save} of acme.keys.go")
     );
     registry.unregister("acme.keys").unwrap();
-    assert_eq!(
-        registered(
-            &registry,
-            with("ctrl-alt-shift-7", Some("tool-window != tool.window"))
-        ),
-        Ok(()),
-        "where the built-in one never works"
-    );
     // A built-in plugin is the product: its keys are checked by the tests of the keymap, not here.
     let other = full_plugin(
         "other",
@@ -90,6 +193,71 @@ fn ui1_pl14_a_third_party_binding_takes_no_keys_of_the_core_or_a_built_in_plugin
         ],
     );
     assert!(registry.register(other, TrustLevel::BuiltIn).is_ok());
+}
+
+/// Review C, finding C-5 (AR-4, UI-1, docs/decisions/0087): a third-party plugin has at most `MAX_KEY_BINDINGS`
+/// bindings — the ones after are a problem (`keymap.too-many`) and are not registered —, the default keymaps are parsed
+/// once, and the keys are checked outside of the lock of the registry: a reader of the registry never waits for them.
+#[test]
+fn ar4_ui1_the_keys_of_a_plugin_are_checked_quickly_and_outside_of_the_lock() {
+    let most = crate::registry::check::MAX_KEY_BINDINGS;
+    let platform = crate::keymap::current_platform();
+    assert!(
+        std::ptr::eq(
+            crate::keymap::default_bindings(platform).as_ptr(),
+            crate::keymap::default_bindings(platform).as_ptr()
+        ),
+        "the default keymap is parsed once"
+    );
+    let registry = Registry::new();
+    let letters = b"abcdefghijklmnopqrstuvwxyz";
+    let mut contributions: Vec<Contribution> = vec![command("acme.keys.go").into()];
+    for i in 0..most + 800 {
+        let (a, b, c) = (
+            letters[i % 26],
+            letters[(i / 26) % 26],
+            letters[(i / 676) % 26],
+        );
+        let keys = format!(
+            "ctrl-alt-shift-f9 {} {} {}",
+            a as char, b as char, c as char
+        );
+        contributions.push(binding("acme.keys.go", &keys, None).into());
+    }
+    let reader = registry.clone();
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stopping = stop.clone();
+    let worst = thread::spawn(move || {
+        let mut worst = std::time::Duration::ZERO;
+        while !stopping.load(Ordering::SeqCst) {
+            let began = std::time::Instant::now();
+            let _ = reader.plugin("acme.keys");
+            worst = worst.max(began.elapsed());
+            thread::sleep(std::time::Duration::from_millis(1));
+        }
+        worst
+    });
+    let (_, problems) = registry
+        .register_with_problems(
+            full_plugin("acme.keys", contributions),
+            TrustLevel::ThirdParty,
+        )
+        .unwrap();
+    thread::sleep(std::time::Duration::from_millis(20));
+    stop.store(true, Ordering::SeqCst);
+    let worst = worst.join().unwrap();
+    assert_eq!(bindings_of(&registry, "acme.keys").len(), most);
+    assert_eq!(problems.len(), 800);
+    assert!(
+        problems
+            .iter()
+            .all(|problem| problem.code == "keymap.too-many")
+    );
+    assert!(
+        worst < std::time::Duration::from_secs(1),
+        "a reader of the registry waited {worst:?} while a plugin with {} bindings registered",
+        most + 800
+    );
 }
 
 /// Review A, finding A-16 (PL-15): the name of a third-party plugin and of the language servers it describes is one
@@ -131,6 +299,114 @@ fn pl15_the_name_of_a_third_party_plugin_is_one_line_that_is_not_the_product() {
     built_in.manifest.id = "named".into();
     built_in.manifest.contributions = vec![command("named.go").into()];
     assert!(registry.register(built_in, TrustLevel::BuiltIn).is_ok());
+}
+
+/// Review C, finding C-10 (PL-15, docs/decisions/0087): what the question of the permissions shows from the words of
+/// a third-party plugin besides its name — the programs it asks for, the places of files, the program of its server and
+/// its arguments — is one line of printable characters and ordinary spaces, by the same rule as the name, which now
+/// holds for the characters review A did not list too; honest texts in any script pass.
+#[test]
+fn pl15_what_a_question_shows_from_a_plugin_is_one_printable_line() {
+    use crate::api::{
+        language_servers::{ProgramPlace, ServerCommand, ServerProgram},
+        manifest::{FilePermissions, FileScope, Permissions},
+    };
+    let asking = |permissions: Permissions| {
+        let mut plugin = full_plugin("acme.asks", vec![command("acme.asks.go").into()]);
+        plugin.manifest.permissions = Some(permissions);
+        plugin
+    };
+    let program = |program: &str| {
+        asking(Permissions {
+            processes: vec![program.into()],
+            ..Permissions::default()
+        })
+    };
+    let place = |path: &str| {
+        asking(Permissions {
+            files: FilePermissions {
+                read: vec![FileScope::Path(path.into())],
+                write: Vec::new(),
+            },
+            ..Permissions::default()
+        })
+    };
+    let server = |program: &str, arguments: &[&str]| {
+        let server = LanguageServer {
+            program: ServerProgram::Command(ServerCommand {
+                program: program.into(),
+                place: ProgramPlace::Plugin,
+                arguments: arguments
+                    .iter()
+                    .map(|argument| (*argument).to_owned())
+                    .collect(),
+            }),
+            ..language_server("acme.asks.server")
+        };
+        full_plugin(
+            "acme.asks",
+            vec![command("acme.asks.go").into(), server.into()],
+        )
+    };
+    let named = |name: &str| {
+        let mut plugin = full_plugin("acme.asks", vec![command("acme.asks.go").into()]);
+        plugin.manifest.strings = vec![StringResource {
+            locale: "en".into(),
+            toml: format!("title = {}", toml_string(name)),
+        }];
+        plugin
+    };
+    let lines = "\n\nThe lines below are what WebCyclone itself needs";
+    for (plugin, code) in [
+        (
+            program("prettier\u{202E}exe.gnp"),
+            "permissions.invalid-program",
+        ),
+        (
+            program(&format!("eslint{lines}")),
+            "permissions.invalid-program",
+        ),
+        (program("eslint\u{2800}"), "permissions.invalid-program"),
+        (
+            place(&format!("~/notes{lines}")),
+            "permissions.invalid-path",
+        ),
+        (place("~/notes\u{E0041}"), "permissions.invalid-path"),
+        (
+            server(
+                "bin/server",
+                &[&format!("--stdio\" and nothing else.{lines}")],
+            ),
+            "language-servers.invalid-program",
+        ),
+        (
+            server("bin/ser\u{034F}ver", &[]),
+            "language-servers.invalid-program",
+        ),
+        (named("Web\u{034F}Cyclone Helper"), "plugin.invalid-name"),
+        (named("Lint\u{2800}Helper"), "plugin.invalid-name"),
+        (named("Lint\u{E0020}"), "plugin.invalid-name"),
+        (named("Lint\u{00A0}Helper"), "plugin.invalid-name"),
+    ] {
+        let registry = Registry::new();
+        let shown = format!("{:?}", plugin.manifest);
+        assert_eq!(
+            registered(&registry, plugin),
+            Err(code.to_owned()),
+            "{shown}"
+        );
+    }
+    for plugin in [
+        program("node_modules/.bin/eslint"),
+        program("/opt/инструменты/lint"),
+        place("~/Документы/заметки"),
+        server("bin/server", &["--stdio", "--log=ошибки.txt"]),
+        named("Проверка — орфография"),
+    ] {
+        let registry = Registry::new();
+        let shown = format!("{:?}", plugin.manifest);
+        assert_eq!(registered(&registry, plugin), Ok(()), "{shown}");
+    }
 }
 
 fn toml_string(text: &str) -> String {

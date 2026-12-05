@@ -207,12 +207,11 @@ impl Probe {
     /// What the plugin answered: `ok:<JSON>` or `error:<code>`.
     fn call(&self, question: &str) -> String {
         // A person started a command of the probe a moment ago: it may show its dialogs (docs/decisions/0084).
-        let started = webcyclone_core::by_person(|| {
-            let text = vec![api::commands::Argument::new("text", "")];
-            self.test
-                .calls
-                .run_command(&format!("{PROBE}.answer"), text)
-        });
+        let empty = vec![api::commands::Argument::new("text", "")];
+        let started = self
+            .test
+            .calls
+            .run_command_by_person(&format!("{PROBE}.answer"), empty);
         started.expect("a command of the probe").detach();
         text(&self.plugin, question).unwrap_or_else(|error| format!("call failed: {error}"))
     }

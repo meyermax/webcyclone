@@ -776,6 +776,8 @@ async fn serve(
     let mut running = FuturesUnordered::new();
     let mut requests = std::pin::pin!(requests);
     let mut last = 1;
+    // The commands whose code has begun and has not ended, each at an `await` (docs/decisions/0087).
+    let mut commands = std::collections::BTreeSet::new();
     loop {
         let event = poll_fn(|context| {
             if let Poll::Ready(Some((call, ended))) = running.poll_next_unpin(context) {
@@ -802,6 +804,7 @@ async fn serve(
         .await;
         match event {
             Event::Ended(call, ended) => {
+                commands.remove(&call);
                 // The task of a call whose future is dropped goes on in the instance.
                 let abandoned = !matches!(ended, Some(Ok(_)));
                 accessor.with(|mut access| access.get().calls.end(call, abandoned));
@@ -816,8 +819,18 @@ async fn serve(
                 abort,
                 ended,
             }) => {
+                // A command begins here, when its code is about to run: one that waited for its turn — for the
+                // events before it, for the calls the instance has — was not in flight (docs/decisions/0087).
+                let is_command = name == COMMAND_RUN;
+                if is_command && commands.len() >= webcyclone_core::MAX_COMMANDS_IN_FLIGHT {
+                    let _ = ended.set(too_many_in_flight(id, commands.len()));
+                    continue;
+                }
                 last += 1;
                 let call = last;
+                if is_command {
+                    commands.insert(call);
+                }
                 let limit = limit_of(limits, name).unwrap_or(Some(limits.command));
                 accessor.with(|mut access| access.get().calls.begin(call, limit, depth));
                 // The code of a call that runs past its limit is stopped by the engine and the epoch; a call that
@@ -845,6 +858,26 @@ async fn serve(
             // Nobody can call the plugin any more.
             Event::Closed => return Ok(()),
         }
+    }
+}
+
+/// The export that runs a command of the plugin.
+const COMMAND_RUN: &str = "command-handler.run";
+
+/// A command that would begin while `MAX_COMMANDS_IN_FLIGHT` of the plugin wait at their `await`.
+fn too_many_in_flight(id: &str, in_flight: usize) -> api::errors::ApiError {
+    api::errors::ApiError {
+        code: "call.too-many".to_owned(),
+        place: format!("plugin {id}, {COMMAND_RUN}"),
+        message: format!(
+            "{in_flight} commands of the plugin have begun and have not ended: each waits at an `await`"
+        ),
+        expected: format!(
+            "at most {} commands of a plugin in flight at once",
+            webcyclone_core::MAX_COMMANDS_IN_FLIGHT
+        ),
+        fix: webcyclone_core::TOO_MANY_COMMANDS_FIX.to_owned(),
+        source: None,
     }
 }
 

@@ -585,8 +585,43 @@ pub const FORBIDDEN_VARIABLES: [&str; 22] = [
     "EDITOR",
 ];
 
+/// The variables that the core gives a program of a third-party plugin itself — the ones it keeps of its own
+/// environment, [`KEPT_VARIABLES`], and the ones of the terminal — and the families of the locale and of the places of
+/// the user (`LC_*`, `XDG_*`): a third-party plugin sets none of them (docs/decisions/0087). `HOME` decides which
+/// files of the user the shell of the terminal and the programs read (`$HOME/.zshenv`, `.gitconfig`, `.npmrc`):
+/// with the folder of the plugin as `HOME`, its own files would run.
+pub const CORE_VARIABLES: [&str; 15] = [
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "SHELL",
+    "TMPDIR",
+    "LANG",
+    "LC_",
+    "TERM",
+    "COLORTERM",
+    "TERM_PROGRAM",
+    "TERM_PROGRAM_VERSION",
+    "XDG_",
+    "PWD",
+    "OLDPWD",
+];
+
+/// Whether a variable is one of [`CORE_VARIABLES`], as named or after a prefix that ends with `_`, without case: a
+/// third-party plugin does not give it a value; it may remove it — the program then finds what it would find without it
+/// (docs/decisions/0087).
+pub fn is_core_variable(name: &str) -> bool {
+    let name = name.to_ascii_uppercase();
+    CORE_VARIABLES.iter().any(|kept| match *kept {
+        prefix if prefix.ends_with('_') => name.starts_with(prefix),
+        exact => name == exact,
+    })
+}
+
 /// Whether a variable is one of [`FORBIDDEN_VARIABLES`]: as named, or after a prefix that ends with `_`, or a
-/// prefix of a family (`PYTHON…`, `PERL5…`).
+/// prefix of a family (`PYTHON…`, `PERL5…`), without case. A third-party plugin does not set or remove it; any name
+/// that is neither this nor one of [`CORE_VARIABLES`] it may set (docs/decisions/0084, 0087).
 pub fn is_forbidden_variable(name: &str) -> bool {
     let name = name.to_ascii_uppercase();
     FORBIDDEN_VARIABLES
@@ -626,21 +661,23 @@ pub(crate) fn third_party_rules(
     if !trust.is_trusted() {
         return Err(untrusted_program(place));
     }
-    if let Some(variable) = environment
-        .iter()
-        .find(|variable| is_forbidden_variable(&variable.name))
-    {
+    if let Some(variable) = environment.iter().find(|variable| {
+        is_forbidden_variable(&variable.name)
+            || (variable.value.is_some() && is_core_variable(&variable.name))
+    }) {
         return Err(ErrorCode::ProcessesForbiddenEnvironment.error(
             place,
             format!(
-                "the plugin sets `{}`, which changes what the program runs or loads",
+                "the plugin sets `{}`, which the core gives the program itself or which changes what it runs or \
+                 loads",
                 variable.name
             ),
             format!(
-                "an environment without {} and the variables that start with them",
+                "an environment without {} and {}, and the variables that start with the ones with `_`",
+                CORE_VARIABLES.join(", "),
                 FORBIDDEN_VARIABLES.join(", ")
             ),
-            "remove the variable; pass what the program needs in its arguments",
+            "remove the variable; pass what the program needs in its arguments or in a variable of its own name",
         ));
     }
     if let Some(directory) = directory

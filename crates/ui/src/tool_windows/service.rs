@@ -8,7 +8,7 @@ use std::{
 
 use async_channel::{Receiver, Sender};
 use webcyclone_core::{
-    Entry, ErrorCode, Registry,
+    Entry, ErrorCode, Registry, TrustLevel,
     api::{
         errors::ApiError,
         tool_windows::{ContentKind, ToolWindow, ToolWindows},
@@ -46,6 +46,20 @@ impl Service {
         })
     }
 
+    /// Whether a show or a toggle that the plugin with the window asks for may move the focus into it: a third-party
+    /// plugin only while a person waits for it (`ASKED_BY_PERSON_WITHIN` after they started its command or did
+    /// something in its window). Otherwise the window is shown without the focus: what a person types never goes into
+    /// a field of a plugin they did not open (docs/decisions/0087).
+    fn may_focus(&self, entry: &Entry<ToolWindow>) -> bool {
+        let owner = entry.plugin.as_str();
+        let info = self.registry.plugin(owner);
+        let third_party = info.is_some_and(|info| info.trust == TrustLevel::ThirdParty);
+        !third_party
+            || self
+                .registry
+                .asked_by_person(owner, webcyclone_core::ASKED_BY_PERSON_WITHIN)
+    }
+
     fn request(&self, add: impl FnOnce(&mut Pending)) {
         if self.signal.is_closed() {
             return; // together with the window: nobody will take the request
@@ -80,14 +94,16 @@ impl ToolWindows for Service {
     }
 
     fn show(&self, window: String, focus: bool) -> Result<(), ApiError> {
-        self.window(&window)?;
+        let entry = self.window(&window)?;
+        let focus = focus && self.may_focus(&entry);
         self.request(|pending| pending.moves.push(Move::Show { window, focus }));
         Ok(())
     }
 
     fn toggle(&self, window: String) -> Result<(), ApiError> {
-        self.window(&window)?;
-        self.request(|pending| pending.moves.push(Move::Toggle(window)));
+        let entry = self.window(&window)?;
+        let focus = self.may_focus(&entry);
+        self.request(|pending| pending.moves.push(Move::Toggle { window, focus }));
         Ok(())
     }
 
@@ -156,11 +172,11 @@ impl Pending {
     }
 }
 
-/// The payload is the id of a window.
+/// `window` is the id of a window; `focus`: whether the focus may move into it.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Move {
     Show { window: String, focus: bool },
-    Toggle(String),
+    Toggle { window: String, focus: bool },
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -189,7 +205,10 @@ mod tests {
             signal,
         };
         let toggle = || {
-            let toggle = Move::Toggle("a.b".into());
+            let toggle = Move::Toggle {
+                window: "a.b".into(),
+                focus: true,
+            };
             service.request(|pending| pending.moves.push(toggle));
         };
         toggle();

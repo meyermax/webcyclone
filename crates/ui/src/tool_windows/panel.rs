@@ -439,15 +439,18 @@ impl ToolWindowPanel {
 
     /// The error, if there is one, is in the statistics of the plugin.
     fn send(&self, event: ToolWindowEvent) {
-        // Enter, a double click or a check box: a person did it, and the plugin may ask them now; a selection may
-        // come from the plugin itself (`tool-windows.select`), so it is not (docs/decisions/0084).
+        // A selection, Enter, a double click or a check box: a person did it in the window of the plugin, and the
+        // plugin may ask them now. What the plugin selects itself (`tool-windows.select`) tells it nothing; an
+        // element that opens or closes is not something to answer (docs/decisions/0084, 0087).
         let by_person = matches!(
             event,
-            ToolWindowEvent::Activated(_) | ToolWindowEvent::Checked(_)
+            ToolWindowEvent::Activated(_)
+                | ToolWindowEvent::Checked(_)
+                | ToolWindowEvent::Selected(_)
         );
         let window = &self.entry.value.id;
         let sent = match by_person {
-            true => webcyclone_core::by_person(|| self.calls.tool_window_event(window, event)),
+            true => self.calls.tool_window_event_by_person(window, event),
             false => self.calls.tool_window_event(window, event),
         };
         if let Ok(call) = sent {

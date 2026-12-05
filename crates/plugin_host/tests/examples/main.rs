@@ -28,6 +28,7 @@ use webcyclone_plugin_host::{
 };
 
 mod folders;
+mod lines;
 mod readmes;
 mod reload;
 

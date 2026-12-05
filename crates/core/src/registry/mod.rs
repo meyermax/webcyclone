@@ -32,7 +32,7 @@ mod tests;
 
 use plugin::CallsEnded;
 pub(crate) use plugin::PluginRecord;
-pub use plugin::{PluginCode, PluginInfo, PluginStats};
+pub use plugin::{PluginCode, PluginInfo, PluginStats, REQUESTED_DEPTH_HOLDS};
 pub use subscription::{Change, Changes};
 pub use tables::{Contributed, Entry};
 
@@ -147,6 +147,17 @@ impl Registry {
     /// built with as [`TrustLevel::BuiltIn`], the plugin host registers everything else as
     /// [`TrustLevel::ThirdParty`].
     pub fn register(&self, plugin: Plugin, trust: TrustLevel) -> Result<PluginId, ApiError> {
+        self.register_with_problems(plugin, trust).map(|(id, _)| id)
+    }
+
+    /// The same, with what of the plugin is not registered while the rest of it is: the key bindings of a
+    /// third-party plugin that cannot be given on this platform (`keymap.taken`, `keymap.too-many`,
+    /// docs/decisions/0087), each a problem at its contribution. The host of plugins shows them in the window Plugins.
+    pub fn register_with_problems(
+        &self,
+        plugin: Plugin,
+        trust: TrustLevel,
+    ) -> Result<(PluginId, Vec<ApiError>), ApiError> {
         let Plugin { manifest, handlers } = plugin;
         // Before anything that can fail: from here on they are dropped with care.
         let handlers = OwnedHandlers::new(handlers, self.runtime.clone());
@@ -161,7 +172,7 @@ impl Registry {
         (info.code, info.permissions) = check::code(&manifest, trust)?;
         let Manifest {
             id,
-            contributions,
+            mut contributions,
             strings,
             ..
         } = manifest;
@@ -172,6 +183,7 @@ impl Registry {
             self.calls.clone(),
         ));
         let plugin = record.info.id.clone();
+        let problems = self.refuse_bindings(&record, &mut contributions);
 
         let mut state = lock(&self.state);
         if state.plugins.contains_key(&plugin) {
@@ -202,7 +214,37 @@ impl Registry {
         for contribution in contributions {
             state.add(&plugin, contribution);
         }
-        Ok(plugin)
+        Ok((plugin, problems))
+    }
+
+    /// Takes the key bindings of a third-party plugin that cannot be given out of `contributions`: their problems.
+    /// The check compares each one with the bindings of the core and of the built-in plugins: outside of the lock of
+    /// the registry, which the thread that draws takes for every command (AR-4, docs/decisions/0087).
+    fn refuse_bindings(
+        &self,
+        record: &PluginRecord,
+        contributions: &mut Vec<Contribution>,
+    ) -> Vec<ApiError> {
+        let has_bindings = contributions
+            .iter()
+            .any(|contribution| matches!(contribution, Contribution::KeyBinding(_)));
+        if record.info.trust != TrustLevel::ThirdParty || !has_bindings {
+            return Vec::new();
+        }
+        let platform = crate::keymap::current_platform();
+        let built_in = {
+            let state = lock(&self.state);
+            check::built_in_bindings(&state.plugins, &state.tables, platform)
+        };
+        let built_in = check::parsed_bindings(&built_in);
+        let refused = check::refused_bindings(&record.info.id, contributions, &built_in, platform);
+        let mut problems = Vec::new();
+        for (index, problem) in refused.into_iter().rev() {
+            contributions.remove(index);
+            problems.push(problem);
+        }
+        problems.reverse();
+        problems
     }
 
     /// Adds the plugin that `create` returns, the same way. `create` is code of the plugin: a panic of it
@@ -250,6 +292,12 @@ impl Registry {
         contribution: impl Into<Contribution>,
     ) -> Result<ContributionId, ApiError> {
         let contribution = contribution.into();
+        let record = self.record(plugin)?;
+        let mut contributions = vec![contribution];
+        if let Some(problem) = self.refuse_bindings(&record, &mut contributions).pop() {
+            return Err(problem);
+        }
+        let contribution = contributions.remove(0);
         let mut state = lock(&self.state);
         let record = state.record(plugin)?;
         self.check(&state, &record, &contribution, &[])?;
@@ -440,19 +488,40 @@ impl Registry {
             None => (Arc::default(), Arc::default()),
         };
         let named = format!("command {command}");
-        if crate::permissions::PERSON_ONLY_COMMANDS.contains(&command)
-            || self.is_confirmation_answer(command)
-        {
-            return Err(crate::permissions::not_granted(
-                plugin,
-                function,
-                &named,
-                &format!(
-                    "run or name {command}: only a person does that, in the windows and the questions of WebCyclone \
-                     (AG-5)"
+        if crate::permissions::PERSON_ONLY_COMMANDS.contains(&command) {
+            return Err(ErrorCode::PermissionsNotGranted.error(
+                format!("plugin {plugin}, {function}, {named}"),
+                format!(
+                    "the plugin {plugin} may not run or name {command}: only a person does that, in the window \
+                     Plugins and the questions of WebCyclone (AG-5)"
                 ),
-                None,
-                false,
+                "a command that a plugin may run",
+                "remove it: no permission allows it to any plugin",
+            ));
+        }
+        // The answer of a confirmation runs only from its question (review C, C-11): the error says how to ask it.
+        let confirmations = self.all::<crate::api::dialogs::Confirmation>();
+        if let Some(confirmation) = confirmations
+            .iter()
+            .find(|entry| entry.value.command == command)
+        {
+            let fix = match confirmation.plugin.as_str() == plugin {
+                true => format!(
+                    "ask with `dialogs.confirm(\"{}\", …)` in a command a person started: its button runs \
+                     `{command}`",
+                    confirmation.value.id
+                ),
+                false => "run the command that asks the question".to_owned(),
+            };
+            return Err(ErrorCode::CommandsConfirmationOnly.error(
+                format!("plugin {plugin}, {function}, {named}"),
+                format!(
+                    "{command} is the answer of the confirmation {}: it runs when a person presses the button of \
+                     the question, not otherwise",
+                    confirmation.value.id
+                ),
+                "the question of the confirmation, which a person answers",
+                fix,
             ));
         }
         let owner = self.find::<crate::api::commands::Command>(command);
@@ -490,6 +559,16 @@ impl Registry {
     pub fn asked_by_person(&self, plugin: &str, within: std::time::Duration) -> bool {
         self.record(plugin)
             .is_ok_and(|record| record.asked_by_person(within))
+    }
+
+    /// A third-party plugin asked, from one of its calls `depth` deep, that the core call it back about `about` — show
+    /// or refresh its window, show its list —: the call the core makes for that is `depth` deep too, and a window
+    /// that refreshes itself from its own content, or from commands that start each other, ends at
+    /// [`MAX_CALL_DEPTH`](crate::MAX_CALL_DEPTH) (docs/decisions/0087). Nothing for a plugin that is not registered.
+    pub fn note_requested_depth(&self, plugin: &str, about: &str, depth: u32) {
+        if let Ok(record) = self.record(plugin) {
+            record.note_requested(about, depth);
+        }
     }
 
     /// What the calls of the handlers of a plugin cost so far (PL-18).
@@ -594,7 +673,6 @@ impl Registry {
         check::trust(record, contribution, self.required_trust)?;
         check::content(record, contribution)?;
         check::foreign_commands(record, contribution)?;
-        check::key_taken(&state.plugins, &state.tables, record, contribution)?;
         check::named_commands(&state.tables, record, contribution, listed)?;
         check::known_languages(&state.tables, record, contribution, listed)?;
         check::language_taken(&state.tables, record, contribution, listed)?;

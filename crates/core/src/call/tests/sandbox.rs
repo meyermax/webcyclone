@@ -65,7 +65,7 @@ fn pl15_a_plugin_is_asked_by_a_person_only_for_a_while() {
     let within = Duration::from_millis(200);
     wait(calls.run_command("b.ask", Vec::new()).unwrap()).unwrap();
     assert!(!registry.asked_by_person("b", within), "not by a person");
-    wait(crate::by_person(|| calls.run_command("b.ask", Vec::new())).unwrap()).unwrap();
+    wait(calls.run_command_by_person("b.ask", Vec::new()).unwrap()).unwrap();
     assert!(registry.asked_by_person("b", within));
     std::thread::sleep(within + Duration::from_millis(50));
     assert!(
@@ -111,9 +111,14 @@ fn pl14_ag5_a_third_party_plugin_names_its_own_and_allowed_commands() {
     assert_eq!(named("acme.other.go"), Ok(()), "its own");
     assert_eq!(named("editor.open-file"), Ok(()), "it only shows something");
     assert_eq!(named("b.ask"), Ok(()), "allowed");
+    // The answer of a confirmation runs from its question, which is what the error says (review C, C-11).
+    assert_eq!(
+        named("b.done"),
+        Err("commands.confirmation-only".to_owned()),
+        "the answer of a confirmation"
+    );
     let refused = Err("permissions.not-granted".to_owned());
     for never in [
-        "b.done",
         "plugins.enable",
         "app.trust-project",
         "ui.select-theme",

@@ -36,20 +36,25 @@ interface commands {
   /// the handler returns goes to the accounting of the plugin that owns the command; an error is
   /// shown to the user too.
   ///
-  /// The core registers its own commands the same way. The ones a plugin may rely on in 0.4:
+  /// The core registers its own commands the same way. The one a plugin may rely on in 0.4:
   ///
-  /// - `editor.open-file`, parameter `path: text` (see `documents`): opens a file in an editor tab. The
-  ///   optional parameters `line`, `character`, `end-line` and `end-character`, all `integer`, are a
-  ///   range (see `text`): it is selected, with the caret at its start. `line` is required for the other
-  ///   ones, `end-line` for `end-character`; `character` and `end-character` are 0 when absent; without
-  ///   `end-line` nothing is selected;
-  /// - `ui.select-theme`, parameter `theme: text`: switches to the theme with this id;
-  /// - `app.trust-project`: asks the user whether the project is trusted (SEC-2).
+  /// - `editor.open-file`, parameter `path: text` (see `documents`): opens a file in an editor tab, and the
+  ///   focus with it. The optional parameters `line`, `character`, `end-line` and `end-character`, all
+  ///   `integer`, are a range (see `text`): it is selected, with the caret at its start. `line` is required
+  ///   for the other ones, `end-line` for `end-character`; `character` and `end-character` are 0 when
+  ///   absent; without `end-line` nothing is selected.
   ///
-  /// PL-14: a third-party plugin runs its own commands and the three above without a permission; a command
+  /// PL-14: a third-party plugin runs its own commands and `editor.open-file` without a permission; a command
   /// of another plugin or another one of the core needs the permission `commands` with its id
   /// (`permissions.not-granted`): a plugin does not do with the hands of another one what it may not do
-  /// itself, such as `git.push`.
+  /// itself, such as `git.push`. What only a person does — the questions of the trust and of the
+  /// permissions, the actions of the window Plugins — no permission allows (`permissions.not-granted`); the
+  /// answer of a confirmation runs only from its question (`commands.confirmation-only`). `editor.open-file`
+  /// moves what the person types into the file: a third-party plugin runs it only while a person waits for it,
+  /// 5 s after they started a command of the plugin or did something in its window (`dialogs.not-asked`).
+  /// Of a third-party plugin at most 1000 commands are started and have not ended, at most 64 of them in
+  /// flight — their code has begun and waits at an `await` —, and a chain of commands that start each other is
+  /// at most 8 deep (`call.too-many`): work for many events is collected and done by one command.
   execute: func(command: string, args: list<argument>) -> result<_, api-error>;
 }
 

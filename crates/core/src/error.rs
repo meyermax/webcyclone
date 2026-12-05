@@ -178,10 +178,11 @@ pub enum ErrorCode {
     PluginInvalidName,
     KeymapTaken,
     ManifestNotAFile,
+    KeymapTooMany,
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 170] = [
+    pub const ALL: [Self; 171] = [
         Self::PluginInvalidId,
         Self::PluginInvalidVersion,
         Self::PluginIncompatibleApi,
@@ -352,6 +353,7 @@ impl ErrorCode {
         Self::PluginInvalidName,
         Self::KeymapTaken,
         Self::ManifestNotAFile,
+        Self::KeymapTooMany,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -528,6 +530,7 @@ impl ErrorCode {
             Self::PluginInvalidName => "plugin.invalid-name",
             Self::KeymapTaken => "keymap.taken",
             Self::ManifestNotAFile => "manifest.not-a-file",
+            Self::KeymapTooMany => "keymap.too-many",
         }
     }
 

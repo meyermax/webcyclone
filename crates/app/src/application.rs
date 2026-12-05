@@ -517,7 +517,12 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
         false => VcsWatcher::without_system(project_paths.clone(), calls.clone(), runtime.clone()),
     };
     // The terminal for other plugins: the core checks the trust and calls the provider (step 9).
-    let terminals = TerminalService::new(calls.clone(), trust.clone(), &*runtime);
+    let terminals = TerminalService::new(
+        calls.clone(),
+        trust.clone(),
+        project_paths.clone(),
+        &*runtime,
+    );
     // The services that act for one plugin: each one gets them made for its id from the registry, before it
     // is created (docs/decisions/0073).
     let own = Arc::new(OwnServices {

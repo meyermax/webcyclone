@@ -878,3 +878,55 @@ fn file_text_of(running: &Running, path: &str) -> String {
         .map(|(_, text, ..)| text);
     found.next().unwrap_or_default()
 }
+
+/// PL-7, QA-2 (review C, part 2, finding Б-1): the diagnostics example publishes every version it follows, also
+/// after an edit that changes no call in its lines: the editor shows the diagnostics of its own version only and
+/// clears the underlines at every edit, so a call stays underlined after a space typed on another line, and moves
+/// with a line typed above it.
+#[gpui_kit::test]
+fn pl7_qa2_the_diagnostics_example_underlines_a_call_after_every_edit(cx: &mut TestAppContext) {
+    const SMALL: &str = "src/small.ts";
+    let profile = Profile::new();
+    install(&profile.plugins(), NO_CONSOLE);
+    let text = "let a = 1;\nconsole.log(\"x\");\nlet b = 2;\n";
+    std::fs::write(profile.project().join(SMALL), text).unwrap();
+    let running = start(&profile, granting(), cx);
+    registered(&running, &[NO_CONSOLE]);
+    first_frame(&running);
+    running.open_file(SMALL);
+    let tab = running.tab(SMALL).expect("open");
+    // The rows of the underlines the editor draws now.
+    let underlined = |running: &Running| -> Vec<u32> {
+        running.update(|_, cx| {
+            let editor = tab.read(cx).editor().clone();
+            let editor = editor.read(cx);
+            let text = editor.text().to_string();
+            let marks = editor.diagnostics().into_iter().flat_map(|set| set.iter());
+            let line_of = |offset: usize| text[..offset].matches('\n').count() as u32;
+            marks.map(|mark| line_of(mark.range.start)).collect()
+        })
+    };
+    let at = |offset: usize| {
+        running.update(|_, cx| {
+            let editor = tab.read(cx).editor().clone();
+            editor.update(cx, |editor, cx| {
+                editor.set_selected_range(offset..offset, cx)
+            });
+        });
+    };
+    settle_until(&running, "the call underlined", |running| {
+        underlined(running) == [1]
+    });
+    // A space at the end of the first line, which has no call.
+    at(10);
+    running.type_text(" ");
+    settle_until(&running, "the call underlined after a space", |running| {
+        underlined(running) == [1]
+    });
+    // A line typed above the call.
+    at(0);
+    running.type_text("let z;\n");
+    settle_until(&running, "the call underlined on its new line", |running| {
+        underlined(running) == [2]
+    });
+}

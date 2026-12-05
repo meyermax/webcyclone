@@ -69,7 +69,7 @@ pub(crate) use events::Events;
 pub(crate) use languages::unknown_provider;
 pub use languages::{ACTIONS_PATIENCE, Answer};
 pub use origin::{
-    ASKED_BY_PERSON_WITHIN, MAX_CALL_DEPTH, MAX_COMMANDS_IN_FLIGHT, by_person, call_depth,
+    ASKED_BY_PERSON_WITHIN, MAX_CALL_DEPTH, MAX_COMMANDS_IN_FLIGHT, call_depth,
     set_next_call_depth, with_call_depth,
 };
 pub(crate) use threads::Threads;
@@ -217,7 +217,20 @@ impl Calls {
     /// The answer of a confirmation is not run here: only the question of the core runs it
     /// ([`run_confirmed`](Self::run_confirmed), `commands.confirmation-only`, docs/decisions/0084).
     pub fn run_command(&self, command: &str, args: Vec<Argument>) -> Result<Call<()>, ApiError> {
-        self.run(self.command(command)?, args)
+        self.run(self.command(command)?, args, Starter::Plugin)
+    }
+
+    /// The same for a command that a person started — pressed its keys, chose it in a menu, in Find Action, in a
+    /// list, pressed its button or the button of a notification, clicked a mark: the plugin that has the command may
+    /// ask the person something for a while ([`ASKED_BY_PERSON_WITHIN`]). Only that plugin: what the core asks other
+    /// plugins while it does the command — a provider, the content of a window — is never a person's
+    /// (docs/decisions/0084, 0087).
+    pub fn run_command_by_person(
+        &self,
+        command: &str,
+        args: Vec<Argument>,
+    ) -> Result<Call<()>, ApiError> {
+        self.run(self.command(command)?, args, Starter::Person)
     }
 
     /// Runs the command of a confirmation: the button of the question of the core that a person pressed. The one
@@ -239,7 +252,7 @@ impl Calls {
                 )
             })?;
         let found = self.any_command(&entry.value.command)?;
-        origin::by_person(|| self.run(found, args))
+        self.run(found, args, Starter::Person)
     }
 
     /// A command that may be run by its id: not the answer of a confirmation (`commands.confirmation-only`).
@@ -265,21 +278,31 @@ impl Calls {
         &self,
         command: Found<Command>,
         args: Vec<Argument>,
+        starter: Starter,
     ) -> Result<Call<()>, ApiError> {
         let Found { entry, record } = command;
         check_arguments(&entry.value, &args)?;
+        // A person waits for the plugin that has the command, and only for it (docs/decisions/0087).
+        if starter == Starter::Person {
+            record.note_person();
+        }
         let id = entry.value.id.clone();
         let place = format!("plugin {}, command {id}", entry.plugin);
         // Told by the host of plugins when a plugin starts it from one of its calls; 0 otherwise.
         let depth = origin::take_next_call_depth();
-        let guard = match record.info.trust {
-            crate::point::TrustLevel::ThirdParty => Some(InFlight::take(&record, &place, depth)?),
+        let started = match record.info.trust {
+            crate::point::TrustLevel::ThirdParty => Some(InFlight::take(
+                &record,
+                &place,
+                depth,
+                self.limits.waiting_events,
+            )?),
             crate::point::TrustLevel::BuiltIn => None,
         };
         let handle: Handle<()> = Box::new(move |handlers| {
             let run = handlers.command_handler.as_ref()?.run(id, args);
             Some(Box::pin(async move {
-                let _in_flight = guard;
+                let _started = started;
                 run.await
             }))
         });
@@ -327,9 +350,10 @@ impl Calls {
         parent: Option<&str>,
     ) -> Result<Call<Vec<TreeNode>>, ApiError> {
         let (record, place) = self.tool_window(window, Some(Kind::Tree))?;
+        let depth = asked_depth(&record, window, &place)?;
         let window = window.to_owned();
         let parent = parent.map(str::to_owned);
-        Ok(self.start(
+        Ok(self.start_at(
             record,
             place,
             Box::new(move |handlers| {
@@ -350,20 +374,23 @@ impl Calls {
                     Ok(nodes)
                 }))
             }),
+            depth,
         ))
     }
 
     /// Asks for the items of a list.
     pub fn list_items(&self, window: &str) -> Result<Call<Vec<ListItem>>, ApiError> {
         let (record, place) = self.tool_window(window, Some(Kind::List))?;
+        let depth = asked_depth(&record, window, &place)?;
         let window = window.to_owned();
-        Ok(self.start(
+        Ok(self.start_at(
             record,
             place,
             Box::new(move |handlers| {
                 let handler = handlers.tool_window_handler.as_ref()?;
                 Some(handler.list_items(window))
             }),
+            depth,
         ))
     }
 
@@ -383,8 +410,9 @@ impl Calls {
             )
         })?;
         let place = format!("plugin {}, pick list {list}", entry.plugin);
+        let depth = asked_depth(&record, list, &place)?;
         let list = list.to_owned();
-        Ok(self.start(
+        Ok(self.start_at(
             record,
             place,
             Box::new(move |handlers| {
@@ -403,20 +431,23 @@ impl Calls {
                     Ok(items)
                 }))
             }),
+            depth,
         ))
     }
 
     /// Asks for the text of a window.
     pub fn text(&self, window: &str) -> Result<Call<String>, ApiError> {
         let (record, place) = self.tool_window(window, Some(Kind::Text))?;
+        let depth = asked_depth(&record, window, &place)?;
         let window = window.to_owned();
-        Ok(self.start(
+        Ok(self.start_at(
             record,
             place,
             Box::new(move |handlers| {
                 let handler = handlers.tool_window_handler.as_ref()?;
                 Some(handler.text(window))
             }),
+            depth,
         ))
     }
 
@@ -426,7 +457,29 @@ impl Calls {
         window: &str,
         event: ToolWindowEvent,
     ) -> Result<Call<()>, ApiError> {
+        self.window_event(window, event, Starter::Plugin)
+    }
+
+    /// The same for what a person did there — chose an element, pressed Enter, checked a box: the plugin that has the
+    /// window may ask them something for a while (docs/decisions/0084, 0087).
+    pub fn tool_window_event_by_person(
+        &self,
+        window: &str,
+        event: ToolWindowEvent,
+    ) -> Result<Call<()>, ApiError> {
+        self.window_event(window, event, Starter::Person)
+    }
+
+    fn window_event(
+        &self,
+        window: &str,
+        event: ToolWindowEvent,
+        starter: Starter,
+    ) -> Result<Call<()>, ApiError> {
         let (record, place) = self.tool_window(window, None)?;
+        if starter == Starter::Person {
+            record.note_person();
+        }
         let window = window.to_owned();
         Ok(self.start_event(
             record,
@@ -660,7 +713,19 @@ impl Calls {
         limit: Option<Duration>,
         handle: Handle<T>,
     ) -> Started<T> {
-        let (call, result) = self.call(record, place, limit);
+        self.started_at(record, place, limit, handle, 0)
+    }
+
+    /// The same for a request `depth` deep.
+    fn started_at<T: Send + 'static>(
+        &self,
+        record: Arc<PluginRecord>,
+        place: String,
+        limit: Option<Duration>,
+        handle: Handle<T>,
+        depth: u32,
+    ) -> Started<T> {
+        let (call, result) = self.call_at(record, place, limit, depth);
         call.clone().start(handle);
         Started { call, result }
     }
@@ -747,10 +812,6 @@ impl Calls {
         limit: Option<Duration>,
         depth: u32,
     ) -> (Arc<Running<T>>, Call<T>) {
-        // A person pressed a key, chose an action, clicked in its window: the plugin may ask them now.
-        if origin::is_by_person() {
-            record.note_person();
-        }
         let runtime = self.runtime.clone();
         let (call, receiver) =
             Running::new(record, place.clone(), limit, &self.limits, runtime, depth);
@@ -768,12 +829,29 @@ impl Calls {
     }
 }
 
+/// Who starts a command or tells a plugin about its window: a person — the plugin that has it may ask them
+/// something for a while — or code, a plugin or the core (docs/decisions/0087).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Starter {
+    Person,
+    Plugin,
+}
+
 /// A command of a third-party plugin that is started and has not ended: what the handler holds until its end.
+/// Whether it waits for its turn — for the events before it, for the calls the instance of the plugin has — or
+/// runs, it counts here; how many run at once the host of plugins limits where their code begins
+/// ([`MAX_COMMANDS_IN_FLIGHT`](origin::MAX_COMMANDS_IN_FLIGHT), docs/decisions/0084, 0087).
 struct InFlight(Arc<std::sync::atomic::AtomicUsize>);
 
 impl InFlight {
-    /// Counts one more, or says why not (`call.too-many`, docs/decisions/0084).
-    fn take(record: &PluginRecord, place: &str, depth: u32) -> Result<Self, ApiError> {
+    /// Counts one more command started, or says why not (`call.too-many`): too deep in a chain of commands that
+    /// start each other, or more than `waiting` started and not ended.
+    fn take(
+        record: &PluginRecord,
+        place: &str,
+        depth: u32,
+        waiting: usize,
+    ) -> Result<Self, ApiError> {
         use std::sync::atomic::Ordering;
         if depth > origin::MAX_CALL_DEPTH {
             return Err(ErrorCode::CallTooMany.error(
@@ -785,28 +863,58 @@ impl InFlight {
                 "do the work in one command, or end the chain",
             ));
         }
-        let counter = record.commands_in_flight.clone();
-        let started = counter.fetch_add(1, Ordering::SeqCst);
-        if started >= origin::MAX_COMMANDS_IN_FLIGHT {
+        let counter = record.commands_started.clone();
+        let before = counter.fetch_add(1, Ordering::SeqCst);
+        if before >= waiting {
             counter.fetch_sub(1, Ordering::SeqCst);
             return Err(ErrorCode::CallTooMany.error(
                 place,
-                format!("{started} commands of the plugin are started and have not ended"),
-                format!(
-                    "at most {} commands of a plugin at once",
-                    origin::MAX_COMMANDS_IN_FLIGHT
-                ),
-                "wait for the commands that run before starting more",
+                format!("{before} commands of the plugin are started and have not ended"),
+                format!("at most {waiting} commands of a plugin started and not ended"),
+                TOO_MANY_COMMANDS_FIX,
             ));
         }
         Ok(Self(counter))
     }
 }
 
+/// What a plugin with too many commands at once does instead: `commands.execute` gives nothing to wait for.
+pub const TOO_MANY_COMMANDS_FIX: &str = "start one command for many things: collect what is to be done — the paths, \
+                                         the items — and start one command that does all of it, as the example \
+                                         acme.todo does";
+
 impl Drop for InFlight {
     fn drop(&mut self) {
         self.0.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
     }
+}
+
+/// How deep the call that the core makes about `about` — a window or a list of the plugin — is: as deep as the call
+/// of the plugin that asked the core for it lately (`tool-windows.refresh`, `show`, `toggle`, `pick-lists.show`), 0
+/// otherwise. A third-party plugin that keeps asking for it from what it starts is refused at
+/// [`MAX_CALL_DEPTH`](origin::MAX_CALL_DEPTH): a window that refreshes itself from its own content, or from commands
+/// that start each other, ends (`call.too-many`, docs/decisions/0087).
+pub(super) fn asked_depth(
+    record: &PluginRecord,
+    about: &str,
+    place: &str,
+) -> Result<u32, ApiError> {
+    if record.info.trust != crate::point::TrustLevel::ThirdParty {
+        return Ok(0);
+    }
+    let depth = record.requested_depth(about);
+    if depth > origin::MAX_CALL_DEPTH {
+        return Err(ErrorCode::CallTooMany.error(
+            place,
+            format!(
+                "the plugin asked for it from its calls {depth} deep: a window that refreshes itself from its own \
+                 content, or from commands that start each other"
+            ),
+            format!("calls started at most {} deep", origin::MAX_CALL_DEPTH),
+            "refresh the window from a command or an event, not from its content; end the chain of commands",
+        ));
+    }
+    Ok(depth)
 }
 
 /// Cancels a request when it is dropped, whoever waits for it.

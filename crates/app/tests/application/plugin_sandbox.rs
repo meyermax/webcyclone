@@ -390,8 +390,8 @@ export default {
 }
 
 /// Review A, finding A-1 (UI-1, PL-14): a third-party plugin does not take the keys of the core — `cmd-s` saves all
-/// documents — nor of a built-in plugin: such a binding is refused at registration (`keymap.taken`) and the keys
-/// still save; keys nobody uses are its own.
+/// documents — nor of a built-in plugin: such a binding is not registered, a problem of the plugin (`keymap.taken`),
+/// and the keys still save; keys nobody uses are its own. The plugin itself is registered (review C, C-8).
 #[gpui_kit::test]
 fn ui1_pl14_a_plugin_does_not_take_the_keys_of_the_core(cx: &mut TestAppContext) {
     let profile = Profile::new();
@@ -414,8 +414,13 @@ fn ui1_pl14_a_plugin_does_not_take_the_keys_of_the_core(cx: &mut TestAppContext)
         "export default { commandHandler: { run(): void {} } };\n",
     );
     let running = start(&profile, granting(), cx);
-    assert_eq!(failed_with(&running, "acme.evil"), "keymap.taken");
-    registered(&running, &["acme.free"]);
+    registered(&running, &["acme.evil", "acme.free"]);
+    let problems = status_of(&running, "acme.evil").unwrap().problems;
+    let codes: Vec<_> = problems
+        .iter()
+        .map(|problem| problem.code.as_str())
+        .collect();
+    assert_eq!(codes, ["keymap.taken"], "{problems:?}");
     first_frame(&running);
     running.open_file(FILE);
     running.input_at_once("typed ");

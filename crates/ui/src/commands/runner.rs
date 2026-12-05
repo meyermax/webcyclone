@@ -46,7 +46,7 @@ impl CommandRunner {
     /// Runs a command without arguments if it is available in this context: a person pressed its keys, chose it
     /// in a menu or in Find Action, pressed its button.
     pub fn run(&self, command: &str, context: &ContextKeys) {
-        let ran = webcyclone_core::by_person(|| self.catalog.run(command, Vec::new(), context));
+        let ran = self.catalog.run_by_person(command, Vec::new(), context);
         match ran {
             Ok(call) => self.watch(call),
             Err(error) => self.messages.command_refused(error),
@@ -56,7 +56,7 @@ impl CommandRunner {
     /// Runs a command with arguments, whatever its condition is: the button of a form runs the command of its
     /// plugin as the plugin would.
     pub(super) fn run_with(&self, command: &str, args: Vec<Argument>) {
-        let ran = webcyclone_core::by_person(|| self.calls.run_command(command, args));
+        let ran = self.calls.run_command_by_person(command, args);
         match ran {
             Ok(call) => self.watch(call),
             Err(error) => self.messages.command_refused(error),
@@ -64,16 +64,15 @@ impl CommandRunner {
     }
 
     /// The same for a command that the core does itself in the main thread: `code` is called before this
-    /// returns.
+    /// returns. No plugin waits for a person then: what the core asks plugins while it does the command — a
+    /// provider of quick fixes, of places, of formatting — is not their command (docs/decisions/0087).
     pub(super) fn run_here(
         &self,
         command: &str,
         context: &ContextKeys,
         code: impl FnOnce(Vec<Argument>) -> Result<(), ApiError>,
     ) {
-        let ran = webcyclone_core::by_person(|| {
-            self.catalog.run_here(command, Vec::new(), context, code)
-        });
+        let ran = self.catalog.run_here(command, Vec::new(), context, code);
         match ran {
             Ok(Ok(())) => {}
             Ok(Err(error)) => self.messages.command_failed(error),
@@ -82,9 +81,10 @@ impl CommandRunner {
     }
 
     /// Runs a command that a person chose — a result of a search, an item of a list of choices, a mark in the
-    /// editor — with its arguments: the plugin that owns it may ask them something now (docs/decisions/0084).
+    /// editor — with its arguments: the plugin that owns it, and only that one, may ask them something now
+    /// (docs/decisions/0084, 0087).
     pub fn execute_by_person(&self, command: String, args: Vec<Argument>) -> Result<(), ApiError> {
-        let call = webcyclone_core::by_person(|| self.calls.run_command(&command, args))?;
+        let call = self.calls.run_command_by_person(&command, args)?;
         self.watch(call);
         Ok(())
     }

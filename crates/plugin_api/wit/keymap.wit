@@ -7,8 +7,15 @@ interface keymap {
   }
 
   record key-binding {
-    /// Id of the command, of this or any other plugin. A command that does not exist is not an
+    /// Id of the command. A third-party plugin names its own commands or `editor.open-file`
+    /// (`contribution.foreign-command`); a built-in plugin any. A command that does not exist is not an
     /// error: the plugin that owns it may be absent.
+    ///
+    /// The keys of a third-party plugin are checked on the platform the application runs on: keys of the core
+    /// or of a built-in plugin where both may work, their start, keys that type or edit text (a character,
+    /// `space`, `enter`, `tab`, `backspace`, `delete`, Option with a character on macOS) unless the context is a
+    /// window of the plugin (`tool-window == <its id>`), and the bindings past 200 are not registered
+    /// (`keymap.taken`, `keymap.too-many`): the plugin is, with the problem at the line of the binding.
     command: string,
     /// One or more keystrokes separated with spaces. A keystroke is modifiers and a key joined with
     /// dashes, all lowercase: `cmd-shift-a`, `ctrl-k ctrl-s`, `f5`. Modifiers: `ctrl`, `alt`,

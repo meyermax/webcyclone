@@ -122,14 +122,55 @@ impl Caller {
         }
     }
 
-    /// A dialog of the plugin is shown only shortly after a person started its command or did something in its
-    /// window: what they type never goes into a dialog they did not open (docs/decisions/0084).
-    fn asked_by_person(&self, function: &str) -> Result<(), ApiError> {
-        let asked = self.0.project.as_ref().is_some_and(|project| {
+    /// The plugin asks the core to call it back about `about`, its window or its list: that call is one deeper than
+    /// the call that asks, so that a window that refreshes itself from its content, or from commands that start each
+    /// other, ends (docs/decisions/0087). Only its own: whose it is the service checks, and a name of another plugin
+    /// leaves nothing behind.
+    fn asks_back<T: webcyclone_core::Contributed>(&self, about: &str) {
+        let Some(project) = &self.0.project else {
+            return;
+        };
+        let owner = project.registry.find::<T>(about);
+        if owner.is_some_and(|entry| entry.plugin.as_str() == self.0.plugin) {
+            let depth = self.0.depth.load(Ordering::SeqCst).saturating_add(1);
+            project
+                .registry
+                .note_requested_depth(&self.0.plugin, about, depth);
+        }
+    }
+
+    /// Whether a person started a command of the plugin or did something in its window lately.
+    fn person_waits(&self) -> bool {
+        self.0.project.as_ref().is_some_and(|project| {
             project
                 .registry
                 .asked_by_person(&self.0.plugin, ASKED_BY_PERSON_WITHIN)
-        });
+        })
+    }
+
+    /// A command that moves the focus, and so what a person types — `editor.open-file` — runs only while a person
+    /// waits for the plugin, as a dialog is shown (docs/decisions/0087): a file opened without them would take the
+    /// keys they meant for another one, and the selection the plugin chose there.
+    fn moves_focus(&self, function: &str, command: &str) -> Result<(), ApiError> {
+        if !webcyclone_core::SHOWING_COMMANDS.contains(&command) || self.person_waits() {
+            return Ok(());
+        }
+        Err(ErrorCode::DialogsNotAsked.error(
+            format!("plugin {}, {function}, command {command}", self.0.plugin),
+            format!(
+                "the command moves the focus, and what a person types goes there: no person started a command of the \
+                 plugin or did something in its window in the last {} s",
+                ASKED_BY_PERSON_WITHIN.as_secs()
+            ),
+            "a file opened while a person waits for it: in a command they started, from an element of its window",
+            "show a notification with a button that runs a command of the plugin, and open the file in that command",
+        ))
+    }
+
+    /// A dialog of the plugin is shown only shortly after a person started its command or did something in its
+    /// window: what they type never goes into a dialog they did not open (docs/decisions/0084).
+    fn asked_by_person(&self, function: &str) -> Result<(), ApiError> {
+        let asked = self.person_waits();
         match asked {
             true => Ok(()),
             false => Err(ErrorCode::DialogsNotAsked.error(
@@ -148,21 +189,42 @@ impl Caller {
     /// disk: for what only adds to what the editor shows about a file, such as diagnostics and decorations
     /// (docs/decisions/0084).
     fn names_readable_file(&self, function: &str, path: &str) -> Result<(), ApiError> {
-        let granted = self.granted().granted;
-        let readable = self.files().is_some_and(|files| {
-            files.covers_by_name(&scopes(&granted, false), path, self.plugin())
-        });
-        match readable {
-            true => Ok(()),
-            false => Err(not_granted(
+        let Granted { granted, asked } = self.granted();
+        let files = self.files();
+        let covers = |permissions: &Permissions| {
+            files.is_some_and(|files| {
+                files.covers_by_name(&scopes(permissions, false), path, self.plugin())
+            })
+        };
+        if covers(&granted) {
+            return Ok(());
+        }
+        let named = format!("file {path}");
+        // What no permission opens says so; otherwise the error names the permission that would (review C, C-11).
+        let closed = files.and_then(|files| files.closed_by_name(path, self.plugin()));
+        if let Some(closed) = closed {
+            let doing = format!("name the file {path}: it {closed}");
+            return Err(not_granted(
                 &self.0.plugin,
                 function,
-                &format!("file {path}"),
-                "name a file it may not read",
+                &named,
+                &doing,
                 None,
                 false,
-            )),
+            ));
         }
+        let needed = match std::path::Path::new(path).is_absolute() {
+            true => Permission::ReadFiles(Scope::Path(path.to_owned())),
+            false => Permission::ReadFiles(Scope::Project),
+        };
+        Err(not_granted(
+            &self.0.plugin,
+            function,
+            &named,
+            "name a file it may not read",
+            Some(&needed),
+            covers(&asked),
+        ))
     }
 
     /// What a person allowed: nothing for a plugin that is not registered as a third-party one — code that runs
@@ -552,6 +614,7 @@ impl Checks for Caller {
         const FUNCTION: &str = "commands.execute";
         self.rule(FUNCTION, &[Need::CommandOfOthers])?;
         self.names_command(command, FUNCTION)?;
+        self.moves_focus(FUNCTION, command)?;
         // The command is one deeper than the call that starts it; the core ends the chain (`call.too-many`).
         let depth = self.0.depth.load(Ordering::SeqCst).saturating_add(1);
         webcyclone_core::set_next_call_depth(depth);
@@ -580,20 +643,22 @@ impl Checks for Caller {
         }
     }
 
-    fn tool_windows_refresh(
-        &self,
-        _window: &str,
-        _parent: &Option<String>,
-    ) -> Result<(), ApiError> {
-        self.own("tool-windows.refresh")
+    fn tool_windows_refresh(&self, window: &str, _parent: &Option<String>) -> Result<(), ApiError> {
+        self.own("tool-windows.refresh")?;
+        self.asks_back::<api::tool_windows::ToolWindow>(window);
+        Ok(())
     }
 
-    fn tool_windows_show(&self, _window: &str, _focus: bool) -> Result<(), ApiError> {
-        self.own("tool-windows.show")
+    fn tool_windows_show(&self, window: &str, _focus: bool) -> Result<(), ApiError> {
+        self.own("tool-windows.show")?;
+        self.asks_back::<api::tool_windows::ToolWindow>(window);
+        Ok(())
     }
 
-    fn tool_windows_toggle(&self, _window: &str) -> Result<(), ApiError> {
-        self.own("tool-windows.toggle")
+    fn tool_windows_toggle(&self, window: &str) -> Result<(), ApiError> {
+        self.own("tool-windows.toggle")?;
+        self.asks_back::<api::tool_windows::ToolWindow>(window);
+        Ok(())
     }
 
     fn tool_windows_select(&self, _window: &str, _node: &str) -> Result<(), ApiError> {
@@ -738,12 +803,13 @@ impl Checks for Caller {
 
     fn pick_lists_show(
         &self,
-        _list: &str,
+        list: &str,
         _context: &Option<String>,
         anchor: &PickAnchor,
     ) -> Result<(), ApiError> {
         const FUNCTION: &str = "pick-lists.show";
         self.own(FUNCTION)?;
+        self.asks_back::<api::pick_lists::PickList>(list);
         // Over its own item of the status bar: a list over the branch of git is not of git.
         if let PickAnchor::StatusItem(item) = anchor {
             let owner = self.0.project.as_ref().and_then(|project| {

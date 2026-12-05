@@ -144,6 +144,9 @@ pub(crate) struct Lazy {
     state: Mutex<State>,
     /// A signal to the worker: make a version if the plugin is woken.
     jobs: async_channel::Sender<()>,
+    /// What of its manifest the registry did not take while it took the rest: key bindings that cannot be given on
+    /// this platform, each at its line (review C, finding C-8).
+    refused: Mutex<Vec<ApiError>>,
 }
 
 struct State {
@@ -198,6 +201,7 @@ impl Lazy {
                 source,
             }),
             jobs,
+            refused: Mutex::default(),
         });
         let weak = Arc::downgrade(&lazy);
         context.runtime.spawn(Box::pin(work(weak, received)));
@@ -224,6 +228,19 @@ impl Lazy {
 
     pub(crate) fn read(&self) -> ReadManifest {
         lock(&self.state).read.clone()
+    }
+
+    /// What of the manifest the registry did not take, as it said when it registered the plugin.
+    pub(crate) fn set_refused(&self, refused: Vec<ApiError>) {
+        *lock(&self.refused) = refused;
+    }
+
+    /// The problems of the manifest itself, whatever its code says: what would hear nothing and what the registry
+    /// did not take, at the lines of their contributions.
+    pub(crate) fn manifest_problems(&self) -> Vec<ApiError> {
+        let mut problems = unheard(&self.read());
+        problems.extend(lock(&self.refused).iter().cloned());
+        problems
     }
 
     /// The manifest of the plugin changed: the next version starts from its `main`.
@@ -399,7 +416,7 @@ impl Lazy {
             Source::Frozen(snapshot) => self.make_frozen(snapshot, unchanged).await,
         };
         // Before the lock of the state: reading the manifest takes it.
-        let unheard = unheard(&self.read());
+        let unheard = self.manifest_problems();
         let mut state = lock(&self.state);
         if state.closed {
             return;

@@ -61,19 +61,25 @@ fn pl16_rel1_a_command_that_starts_itself_ends_at_its_depth() {
     world.run("acme.calm.go").unwrap();
 }
 
-/// Review A, finding A-12 (PL-16): at most `MAX_COMMANDS_IN_FLIGHT` commands of a plugin are started and not ended at
-/// once; one more is refused with `call.too-many`, not queued without end.
+/// Review A, finding A-12, and review C, finding C-7 (PL-16, docs/decisions/0087): the commands of a plugin that wait
+/// for their turn are limited by the limit of the events that wait (`Limits::waiting_events`): one more is refused by
+/// `commands.execute` with `call.too-many`, not queued without end; and at most `MAX_COMMANDS_IN_FLIGHT` of them are
+/// in flight — begun and not ended, each at an `await` —: one more ends with `call.too-many` when it would begin.
 #[test]
-fn pl16_a_plugin_has_a_limit_of_commands_that_run_at_once() {
+fn pl16_a_plugin_has_a_limit_of_commands_that_wait_and_that_run_at_once() {
+    let waiting = webcyclone_core::Limits::default().waiting_events;
+    // A listener of documents: its commands wait for the events before them, and the one that starts the others holds
+    // its turn to its end, so they all wait for theirs meanwhile.
     let manifest = format!(
-        "{}\n[[command]]\nid = \"acme.many.slow\"\ntitle-key = \"go\"\n",
-        command("acme.many")
+        "{}\n[[command]]\nid = \"acme.many.slow\"\ntitle-key = \"go\"\n\n[[document-listener]]\n",
+        reads_project("acme.many")
     );
     let main = "import { background, commands, toolWindows, type Plugin } from \"webcyclone:plugin\";\n\
-                export default { commandHandler: { async run(command: string): Promise<void> {\n  \
+                export default { documentHandler: { event(): void {} },\n\
+                commandHandler: { async run(command: string): Promise<void> {\n  \
                 if (command === \"acme.many.slow\") { await background.sleep(3000); return; }\n  \
                 let ok = 0; let refused = 0;\n  \
-                for (let i = 0; i < 100; i++) {\n    \
+                for (let i = 0; i < 1100; i++) {\n    \
                 try { commands.execute(\"acme.many.slow\", []); ok++; }\n    \
                 catch (error) { if ((error as { code: string }).code === \"call.too-many\") { refused++; } }\n  }\n  \
                 toolWindows.refresh(`ok ${ok} refused ${refused}`, undefined);\n\
@@ -89,15 +95,33 @@ fn pl16_a_plugin_has_a_limit_of_commands_that_run_at_once() {
     });
     world.plugins.first_frame();
     world.run("acme.many.go").unwrap();
-    let most = webcyclone_core::MAX_COMMANDS_IN_FLIGHT;
     // The command that starts them is one of them.
     assert_eq!(
         world.log(),
         [format!(
             "refresh ok {} refused {}",
-            most - 1,
-            100 - (most - 1)
-        )]
+            waiting - 1,
+            1100 - (waiting - 1)
+        )],
+        "the commands that wait for their turn are limited by the events that may wait"
+    );
+    // Of the started ones, the ones that would begin while 64 wait at their `await` end with the error.
+    let most = webcyclone_core::MAX_COMMANDS_IN_FLIGHT;
+    let refused = (waiting - 1 - most) as u64;
+    let stats = || world.test.registry.stats("acme.many").unwrap();
+    eventually(|| stats().errors >= refused);
+    let stats = stats();
+    assert!(
+        stats.errors <= refused + 1,
+        "{} commands refused when they began, {refused} expected",
+        stats.errors
+    );
+    let error = stats.last_error.unwrap();
+    assert_eq!(error.code, "call.too-many", "{error:?}");
+    assert!(error.message.contains("have begun"), "{error:?}");
+    assert!(
+        error.fix.contains("start one command for many things"),
+        "{error:?}"
     );
 }
 

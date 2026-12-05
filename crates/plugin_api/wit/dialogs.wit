@@ -23,7 +23,10 @@ interface dialogs {
   /// Shows the field with `initial` in it, selected, and returns at once. `error` is shown under it: why the
   /// answer before was not taken, such as a name of a branch that is taken. The command of the prompt gets
   /// `arguments` together with `text`, such as the branch the new one starts from. Whatever was shown before
-  /// closes.
+  /// closes. A third-party plugin asks only while a person waits for it: 5 s after they started a command of
+  /// the plugin — its keys, a menu, Find Action, a button, the button of its notification, its search result —
+  /// or did something in its window (`dialogs.not-asked`). What the core asks the plugin for a person, such as
+  /// quick fixes, is not such a command. Otherwise it shows a notification with a button.
   ask-text: func(prompt: string, initial: string, error: option<message>, arguments: list<argument>) -> result<_, api-error>;
 
   /// A question whether to do something. Added in 0.4.
@@ -42,6 +45,7 @@ interface dialogs {
     command: string,
   }
 
-  /// Shows the question and returns at once. Whatever was shown before closes. Added in 0.4.
+  /// Shows the question and returns at once. Whatever was shown before closes. Added in 0.4. A third-party
+  /// plugin asks only while a person waits for it, as `ask-text` (`dialogs.not-asked`).
   confirm: func(confirmation: string, texts: list<message-argument>, arguments: list<argument>) -> result<_, api-error>;
 }

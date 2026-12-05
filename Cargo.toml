@@ -95,6 +95,9 @@ gix = { version = "=0.91.0", default-features = false, features = [
 tree-sitter-scss-modern = "=0.2.0"
 # Columns of a column selection are grapheme clusters (ED-7). The version the GPUI tree already has.
 unicode-segmentation = "1.13"
+# What the core shows in its questions from the words of a plugin is printable (docs/decisions/0087): the categories
+# of Unicode. The version the GPUI tree already has.
+unicode-properties = { version = "0.1.5", default-features = false, features = ["general-category"] }
 
 # The terminal (docs/decisions/0050, 0055): the pseudoterminal of a process of the core on Unix without unsafe
 # code of ours, the current directory and the name of a process on macOS, the model of the screen of the

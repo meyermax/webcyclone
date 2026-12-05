@@ -43,6 +43,8 @@ const TERMINAL_VARIABLES: [&str; 3] = ["COLORTERM", "TERM_PROGRAM", "TERM_PROGRA
 struct Inner {
     calls: Calls,
     trust: ProjectTrust,
+    /// The directory of a run of a third-party plugin is in the project by its real path (docs/decisions/0087).
+    paths: Arc<crate::project_paths::ProjectPaths>,
     state: Mutex<State>,
 }
 
@@ -69,11 +71,17 @@ struct Run {
 impl TerminalService {
     /// The runs of a provider that is removed end without a code, by a task on `runtime`: nobody would say
     /// that they ended.
-    pub fn new(calls: Calls, trust: ProjectTrust, runtime: &dyn Runtime) -> Self {
+    pub fn new(
+        calls: Calls,
+        trust: ProjectTrust,
+        paths: Arc<crate::project_paths::ProjectPaths>,
+        runtime: &dyn Runtime,
+    ) -> Self {
         let mut changes = calls.registry().subscribe();
         let inner = Arc::new(Inner {
             calls,
             trust,
+            paths,
             state: Mutex::default(),
         });
         // A person took back what a third-party plugin had: its runs without it stop (docs/decisions/0084).
@@ -176,18 +184,32 @@ impl Terminals for TerminalService {
                     &command.environment,
                     command.directory.as_deref(),
                 )?;
-                // Relative to the root of the project, without `..` (`third_party_rules`): in the project.
+                // Relative to the root of the project, without `..` (`third_party_rules`), and in the project by its
+                // real path, as the directory of a process (docs/decisions/0084, 0087): a link in the project that
+                // leads out is not in it. The run gets the real path. Reads the disk: on the thread of the plugin.
                 if let Some(directory) = &command.directory {
                     let inside =
                         !std::path::Path::new(directory).has_root() && !directory.starts_with('~');
-                    if !inside {
+                    let paths = &self.inner.paths;
+                    let real = match inside {
+                        true => {
+                            paths.find_real_root();
+                            let root = paths.real_root().unwrap_or(paths.root());
+                            let real = paths.root().join(directory).canonicalize();
+                            real.ok().filter(|real| real.starts_with(root))
+                        }
+                        false => None,
+                    };
+                    let Some(real) = real else {
                         return Err(ErrorCode::ProcessesOutsideProject.error(
                             place,
                             format!("the directory {directory} is not in the project"),
-                            "the root of the project or a directory in it",
+                            "the root of the project or a directory in it, by its real path: not a link that \
+                             leads out",
                             "run the program in the project",
                         ));
-                    }
+                    };
+                    command.directory = Some(real.to_string_lossy().into_owned());
                 }
                 let changes = std::mem::take(&mut command.environment);
                 command.environment = clean_environment(changes, &TERMINAL_VARIABLES);
@@ -346,7 +368,9 @@ mod tests {
             let registry = Registry::new();
             let calls = Calls::new(registry.clone(), shared.clone());
             let trust = ProjectTrust::new(calls.clone());
-            let service = TerminalService::new(calls, trust.clone(), &*shared);
+            let root = std::env::temp_dir();
+            let paths = Arc::new(crate::project_paths::ProjectPaths::new(&root).unwrap());
+            let service = TerminalService::new(calls, trust.clone(), paths, &*shared);
             Self {
                 runtime,
                 registry,

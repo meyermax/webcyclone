@@ -119,7 +119,9 @@ fn ar3_a_call_belongs_to_the_plugin_whose_contribution_was_found() {
     replace(&registry, &log);
 
     let mut calls_of_the_old_one = [
-        calls.run(command, Vec::new()).unwrap(),
+        calls
+            .run(command, Vec::new(), super::Starter::Plugin)
+            .unwrap(),
         calls.setting_event(setting, 3.into()),
         calls.start_event(record, place, Box::new(|_| panic!("it is removed"))),
     ];

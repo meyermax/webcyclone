@@ -109,7 +109,7 @@ impl TestHost {
                 calls: calls.clone(),
                 values: Arc::default(),
             },
-            terminals: TerminalService::new(calls.clone(), trust.clone(), &*runtime),
+            terminals: TerminalService::new(calls.clone(), trust.clone(), paths.clone(), &*runtime),
             log: Log::default(),
             registry,
             calls,

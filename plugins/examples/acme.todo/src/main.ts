@@ -23,9 +23,9 @@ import { MOST_FILES, isCode, lookAtFiles, lookAtProject, type Found } from "./sc
 const LIST = "acme.todo.list";
 const TOGGLE = "acme.todo.toggle";
 const REFRESH = "acme.todo.refresh";
-/** Looks again at the files of its argument `paths`: the work of an event, which has 50 ms. */
+/** Looks again at the files that the events collected (`lookAgain`): the work of events, which have 50 ms each. */
 const LOOK_AGAIN = "acme.todo.look-again";
-/** Reads an open document whole, as it is now: when it opens and when the plugin missed a change. */
+/** Reads open documents whole, as they are now (`reading`): when they open and when the plugin missed a change. */
 const READ = "acme.todo.read";
 const COUNT = "acme.todo.count";
 const UNREADABLE = "acme.todo.unreadable";
@@ -38,6 +38,45 @@ const found = new Map<string, Mark[]>();
 let looked = false;
 /** A look at the whole project is started and has not ended. */
 let looking = false;
+
+/** Work that events leave to a command: they collect the paths here and one command takes all of them, not a command
+ * an event. Closing a hundred tabs is a hundred events at once, and a plugin has at most 64 commands in flight and
+ * 1000 that wait for their turn (`call.too-many`; README, "One command for many events"). */
+class Later {
+  private readonly command: string;
+  private readonly paths = new Set<string>();
+  /** When the command was started; it has not taken the paths yet. */
+  private started: number | undefined;
+
+  constructor(command: string) {
+    this.command = command;
+  }
+
+  /** Adds paths and starts the command, unless one is started already: the paths added meanwhile go with it. */
+  add(paths: Iterable<string>): void {
+    for (const path of paths) {
+      this.paths.add(path);
+    }
+    // A command that did not begin within the time a command waits for its turn is started again.
+    const waits = this.started !== undefined && Date.now() - this.started < 10_000;
+    if (waits || this.paths.size === 0) {
+      return;
+    }
+    commands.execute(this.command, [{ name: "paths", value: { tag: "texts", val: [] } }]);
+    this.started = Date.now();
+  }
+
+  /** The paths for the command that runs now; the ones that come later start it again. */
+  take(): string[] {
+    this.started = undefined;
+    const paths = [...this.paths];
+    this.paths.clear();
+    return paths;
+  }
+}
+
+const lookAgain = new Later(LOOK_AGAIN);
+const reading = new Later(READ);
 
 /** What finds the words of the setting. */
 function words(): RegExp | undefined {
@@ -80,7 +119,7 @@ function markLines(path: string, lines: readonly string[], changed: Changed, pat
 /** The text of the document is read whole by the command `READ`, which has the time a long file takes. */
 function readLater(path: string): void {
   if (toRead(path)) {
-    commands.execute(READ, [{ name: "path", value: { tag: "text", val: path } }]);
+    reading.add([path]);
   }
 }
 
@@ -194,16 +233,16 @@ export default {
           await lookAtEverything();
           return;
         case READ: {
-          const value = args.find((arg) => arg.name === "path")?.value;
-          const path = value?.tag === "text" ? value.val : "";
-          const lines = readWhole(path);
-          if (lines !== undefined) {
-            markLines(path, lines.lines, { first: 0, last: lines.lines.length - 1, moved: 0, whole: true }, words());
+          for (const path of [...reading.take(), ...pathsOf(args)]) {
+            const lines = readWhole(path);
+            if (lines !== undefined) {
+              markLines(path, lines.lines, { first: 0, last: lines.lines.length - 1, moved: 0, whole: true }, words());
+            }
           }
           return;
         }
         case LOOK_AGAIN: {
-          const paths = pathsOf(args);
+          const paths = [...lookAgain.take(), ...pathsOf(args)];
           const look = await lookAtFiles(paths);
           for (const path of paths) {
             found.delete(path);
@@ -262,7 +301,7 @@ export default {
         case "closed":
           forget(event.val);
           // The edits that were not saved are gone: the file on the disk is what counts.
-          commands.execute(LOOK_AGAIN, [{ name: "paths", value: { tag: "texts", val: [event.val] } }]);
+          lookAgain.add([event.val]);
           return;
         case "saved":
           // The text is the one the plugin follows.
@@ -293,9 +332,7 @@ export default {
             }
           }
           show();
-          if (changed.length > 0) {
-            commands.execute(LOOK_AGAIN, [{ name: "paths", value: { tag: "texts", val: changed } }]);
-          }
+          lookAgain.add(changed);
           return;
         }
         case "rescan":

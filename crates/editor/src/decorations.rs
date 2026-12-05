@@ -384,8 +384,10 @@ impl PluginDecorations {
         let CommandTarget { command, arguments } = command;
         let messages = self.services.messages.clone();
         // A person clicked it (docs/decisions/0084).
-        let ran =
-            webcyclone_core::by_person(|| self.services.calls.run_command(&command, arguments));
+        let ran = self
+            .services
+            .calls
+            .run_command_by_person(&command, arguments);
         match ran {
             Ok(call) => cx
                 .spawn(async move |_, _| {
