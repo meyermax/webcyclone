@@ -150,6 +150,11 @@ impl GrammarHost {
     pub fn made(&self) -> u64 {
         self.0.made.load(Ordering::SeqCst)
     }
+
+    /// Whether the engine of the grammars is made: by the first document of a language with a grammar.
+    pub(crate) fn has_engine(&self) -> bool {
+        self.0.engine.get().is_some()
+    }
 }
 
 impl HostShared {

@@ -7,7 +7,7 @@ use std::{
     sync::atomic::{AtomicU32, Ordering},
 };
 
-use crate::{large_project, source};
+use crate::{large_project, plugins, source};
 
 const DIRECTORIES: usize = 40;
 const FILES_IN_DIRECTORY: usize = 25;
@@ -21,6 +21,23 @@ const KEYMAP: &str = "[[bindings]]\nkeys = \"f6\"\ncommand = \"ui.find-action\"\
 /// Directories in the temporary directory. They are removed when this is dropped.
 pub struct Fixture {
     root: PathBuf,
+    /// Written for a person ([`Fixture::kept`]): it stays.
+    is_kept: bool,
+}
+
+/// The directories of the user of the measures of stage 4 and the project of the grammar (docs/decisions/0083).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluginPlaces {
+    /// The three examples of the SDK, what they ask for granted.
+    pub examples: PathBuf,
+    /// [`plugins::SMALL`] small plugins.
+    pub small: PathBuf,
+    /// The plugin that loops at each edit.
+    pub looping: PathBuf,
+    /// The plugin with the grammar of JSON Lines.
+    pub grammar: PathBuf,
+    /// A project with [`source::LINES`] only.
+    pub grammar_project: PathBuf,
 }
 
 impl Fixture {
@@ -28,9 +45,16 @@ impl Fixture {
         static COUNT: AtomicU32 = AtomicU32::new(0);
         let count = COUNT.fetch_add(1, Ordering::Relaxed);
         let name = format!("webcyclone-benchmark-{}-{count}", process::id());
-        let this = Self {
-            root: env::temp_dir().join(name),
-        };
+        Self::at(env::temp_dir().join(name), false)
+    }
+
+    /// The same in a directory that stays: for the runs of a person without the screen (`--fixture`).
+    pub fn kept(root: PathBuf) -> io::Result<Self> {
+        Self::at(root, true)
+    }
+
+    fn at(root: PathBuf, is_kept: bool) -> io::Result<Self> {
+        let this = Self { root, is_kept };
         fs::create_dir_all(this.config())?;
         fs::write(this.config().join("settings.toml"), SETTINGS)?;
         fs::write(this.config().join("keymap.toml"), KEYMAP)?;
@@ -106,6 +130,33 @@ impl Fixture {
         Ok(file)
     }
 
+    /// The directories of the user with the third-party plugins of stage 4, each with the files of the user of
+    /// [`Fixture::config`], and the project of the grammar; the plugins are copied from `repository`.
+    pub fn plugin_places(&self, repository: &Path) -> io::Result<PluginPlaces> {
+        let config = |name: &str| -> io::Result<PathBuf> {
+            let config = self.root.join(name);
+            fs::create_dir_all(&config)?;
+            fs::write(config.join("settings.toml"), SETTINGS)?;
+            fs::write(config.join("keymap.toml"), KEYMAP)?;
+            Ok(config)
+        };
+        let places = PluginPlaces {
+            examples: config("config-examples")?,
+            small: config("config-small-plugins")?,
+            looping: config("config-looping-plugin")?,
+            grammar: config("config-grammar")?,
+            grammar_project: self.root.join("project-of-a-grammar"),
+        };
+        plugins::write_examples(&places.examples, repository)?;
+        plugins::write_small(&places.small)?;
+        plugins::write_looping(&places.looping, repository)?;
+        plugins::write_grammar(&places.grammar, repository)?;
+        fs::create_dir_all(&places.grammar_project)?;
+        let lines = places.grammar_project.join(source::LINES.path);
+        fs::write(lines, source::LINES.text())?;
+        Ok(places)
+    }
+
     /// The project of 100 thousand files (`large_project`), or of its first `files` for a quick run.
     pub fn large_project(&self, files: usize) -> io::Result<PathBuf> {
         let root = self.root.join("large-project");
@@ -133,7 +184,9 @@ fn toml_string(text: &str) -> String {
 
 impl Drop for Fixture {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.root);
+        if !self.is_kept {
+            let _ = fs::remove_dir_all(&self.root);
+        }
     }
 }
 
@@ -191,5 +244,48 @@ mod tests {
         assert!(!without.join("downloads").exists());
         assert!(without.join("settings.toml").is_file());
         assert_eq!(toml_string("a\\b\u{1}"), "\"a\\\\b\\u0001\"");
+    }
+
+    /// Stage 4 (docs/decisions/0083): every set of plugins has files of the user of its own, so that one set is
+    /// measured at a time; a fixture that is kept stays.
+    #[test]
+    fn qa1_the_plugins_of_stage_4_have_directories_of_their_own() {
+        let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("kept");
+        let places = {
+            let fixture = Fixture::kept(root.clone()).unwrap();
+            fixture.plugin_places(&repository).unwrap()
+        };
+        assert!(
+            root.join("project/package-00/medium.ts").is_file(),
+            "it stays"
+        );
+        let configs = [
+            &places.examples,
+            &places.small,
+            &places.looping,
+            &places.grammar,
+        ];
+        for config in configs {
+            assert!(
+                config.join("settings.toml").is_file(),
+                "{}",
+                config.display()
+            );
+            let plugins = fs::read_dir(config.join(plugins::FOLDER)).unwrap().count();
+            assert!(plugins >= 1, "{}", config.display());
+        }
+        let count = |config: &Path| fs::read_dir(config.join(plugins::FOLDER)).unwrap().count();
+        assert_eq!(count(&places.examples), plugins::EXAMPLES.len());
+        assert_eq!(count(&places.small), plugins::SMALL);
+        assert_eq!(count(&places.looping), 1);
+        assert_eq!(count(&places.grammar), 1);
+        assert!(
+            !root.join("config").join(plugins::FOLDER).exists(),
+            "stage 1 has none"
+        );
+        let lines = fs::read_to_string(places.grammar_project.join(source::LINES.path)).unwrap();
+        assert_eq!(lines, source::LINES.text());
     }
 }

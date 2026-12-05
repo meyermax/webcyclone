@@ -209,6 +209,57 @@ mod tests {
         assert!(help().contains("--safe-mode"), "{}", help());
     }
 
+    /// Stage 4 (docs/decisions/0083): third-party plugins registered first, woken by their commands, a draft reloaded.
+    #[test]
+    fn pl3_pl21_qa1_cli_takes_what_to_measure_with_plugins() {
+        let wake = |commands: &[&str]| Scenario::Wake {
+            commands: commands
+                .iter()
+                .map(|command| (*command).to_owned())
+                .collect(),
+        };
+        let with_plugins = |count, inner| Scenario::WithPlugins {
+            count,
+            inner: Box::new(inner),
+        };
+        for (argument, scenario) in [
+            ("wake:acme.hello.greet", wake(&["acme.hello.greet"])),
+            (
+                "plugins:3:wake:a.b.go,c.d.go",
+                with_plugins(3, wake(&["a.b.go", "c.d.go"])),
+            ),
+            (
+                "plugins:50:reload:20:bench.plugin-01.version",
+                with_plugins(
+                    50,
+                    Scenario::Reload {
+                        edits: 20,
+                        command: "bench.plugin-01.version".into(),
+                    },
+                ),
+            ),
+            (
+                "plugins:1:typing:2000:a:b.ts",
+                with_plugins(
+                    1,
+                    Scenario::Typing {
+                        keystrokes: 2000,
+                        path: "a:b.ts".into(),
+                    },
+                ),
+            ),
+        ] {
+            let expected = Options {
+                project: Some(PathBuf::from("/work/app")),
+                report_startup: false,
+                benchmark: Some(scenario),
+                safe_mode: false,
+            };
+            let args = ["--benchmark", argument, "/work/app"];
+            assert_eq!(parse_strs(&args), Ok(Parsed::Run(expected)), "{argument}");
+        }
+    }
+
     #[test]
     fn qa1_cli_takes_what_to_measure() {
         let typing = Scenario::Typing {
@@ -291,6 +342,18 @@ mod tests {
             "stream:no:typing:5:a.ts",
             "stream:cat::typing:5:a.ts",
             "stream:cat:a.txt",
+            "plugins:",
+            "plugins:3",
+            "plugins:0:open:a.ts",
+            "plugins:x:open:a.ts",
+            "plugins:3:",
+            "wake:",
+            "wake:a.b.go,",
+            "wake:a.b.go,,c.d.go",
+            "reload:",
+            "reload:5",
+            "reload:0:a.b.go",
+            "reload:5:",
         ] {
             let error = ParseError::UnknownScenario(wrong.into());
             assert_eq!(parse_strs(&["--benchmark", wrong]), Err(error), "{wrong}");
