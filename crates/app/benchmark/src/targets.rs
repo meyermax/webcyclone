@@ -1,10 +1,11 @@
-//! The targets of decision 2 of the plan of stage 2, the one place they are written in
-//! (`docs/decisions/0034`). A run that measured everything fails when a number is beyond its target; a quick
-//! run is not judged. What a number means is the definition of that decision, not something to fit.
+//! The targets of decision 2 of the plan of stage 2 (`docs/decisions/0034`), of stage 3 (`docs/decisions/0061`) and of
+//! stage 4 (`docs/decisions/0083`), the one place they are written in. A run that measured everything fails when a
+//! number is beyond its target; a quick run is not judged. What a number means is the definition of its decision,
+//! not something to fit.
 
 use std::fmt;
 
-use crate::measurement::{Numbers, STAGE_3_TYPING, TYPING};
+use crate::measurement::{Numbers, STAGE_3_TYPING, STAGE_4_TYPING, TYPING};
 
 /// A number of the run and its limit: the number must not be above it.
 #[derive(Clone, Copy, Debug)]
@@ -27,10 +28,19 @@ fn stage_3_typing<const SCENARIO: usize>(numbers: &Numbers) -> Option<f64> {
     (typing.scenario == STAGE_3_TYPING[SCENARIO]).then_some(typing.latency.p99)
 }
 
+/// The same for a scenario of stage 4, by its index in [`STAGE_4_TYPING`].
+fn stage_4_typing<const SCENARIO: usize>(numbers: &Numbers) -> Option<f64> {
+    let typing = numbers.stage_4.typing.get(SCENARIO)?;
+    (typing.scenario == STAGE_4_TYPING[SCENARIO]).then_some(typing.latency.p99)
+}
+
 /// Memory in MiB: the unit of the trend and of Activity Monitor, and the one the targets of stage 0 were
 /// compared in (docs/decisions/0003). The targets of stage 3 (docs/decisions/0061) are the ones of decision 2 for
-/// the same kind of number: the startup on a project, the memory with a file of 5 thousand lines, typing.
-pub const TARGETS: [Target; 16] = [
+/// the same kind of number: the startup on a project, the memory with a file of 5 thousand lines, typing. Stage 4
+/// (docs/decisions/0083): the same for the startup, the memory and typing with third-party plugins; the activation of
+/// a plugin of TypeScript is the 50 ms of the ТЗ, a new version of a draft is seen in less than a second (the
+/// acceptance of the stage).
+pub const TARGETS: [Target; 23] = [
     Target {
         what: "startup on the reference project, median of 20",
         limit: 500.,
@@ -127,6 +137,48 @@ pub const TARGETS: [Target; 16] = [
         unit: "MiB",
         value: |numbers| Some(numbers.stage_3.memory.median),
     },
+    Target {
+        what: "startup with the three examples in the folder of plugins, median of 20",
+        limit: 500.,
+        unit: "ms",
+        value: |numbers| Some(numbers.stage_4.startup.median),
+    },
+    Target {
+        what: "memory with the three examples in the folder of plugins, with graphics, median",
+        limit: 300.,
+        unit: "MiB",
+        value: |numbers| Some(numbers.stage_4.memory.median),
+    },
+    Target {
+        what: "activation of a plugin once the engine is made, the longest",
+        limit: 50.,
+        unit: "ms",
+        value: |numbers| Some(numbers.stage_4.activation.max),
+    },
+    Target {
+        what: "from the edit of the source of a draft to its new behaviour, the longest",
+        limit: 1000.,
+        unit: "ms",
+        value: |numbers| Some(numbers.stage_4.reload.max),
+    },
+    Target {
+        what: "typing, 5k lines with a plugin that loops at each edit, p99",
+        limit: 8.,
+        unit: "ms",
+        value: stage_4_typing::<0>,
+    },
+    Target {
+        what: "typing, 5k lines next to it, without the plugin, p99",
+        limit: 8.,
+        unit: "ms",
+        value: stage_4_typing::<1>,
+    },
+    Target {
+        what: "typing, 10k lines of a language of a plugin with a grammar, p99",
+        limit: 8.,
+        unit: "ms",
+        value: stage_4_typing::<2>,
+    },
 ];
 
 /// A target and what the run got.
@@ -184,7 +236,7 @@ pub fn describe(judged: &[Judged]) -> String {
 mod tests {
     use super::*;
     use crate::{
-        measurement::{Searching, Typing},
+        measurement::{Searching, Stage4, Typing, Woken},
         numbers::{Percentiles, Summary},
     };
 
@@ -216,17 +268,9 @@ mod tests {
             drawn: percentiles(0.),
             with_list: None,
             server_work: None,
+            plugins: Vec::new(),
         };
-        let typing = TYPING.iter().map(|scenario| Typing {
-            scenario: *scenario,
-            latency: percentiles(8.),
-            shown: percentiles(20.),
-            queued: percentiles(0.),
-            handled: percentiles(0.),
-            drawn: percentiles(0.),
-            with_list: None,
-            server_work: None,
-        });
+        let typing = TYPING.iter().map(typing_of);
         Numbers {
             first: None,
             startup: summary(1000.),
@@ -255,6 +299,34 @@ mod tests {
                 startup: summary(500.),
                 memory: summary(300.),
                 without_graphics: summary(1000.),
+            },
+            stage_4: Stage4 {
+                typing: STAGE_4_TYPING.iter().map(typing_of).collect(),
+                startup: summary(500.),
+                memory: summary(300.),
+                without_graphics: summary(1000.),
+                wasm: Vec::new(),
+                first_activation_without_cache: summary(10_000.),
+                first_activation: summary(10_000.),
+                activation: Percentiles {
+                    p50: 50.,
+                    p95: 50.,
+                    p99: 50.,
+                    max: 50.,
+                },
+                reload: Percentiles {
+                    p50: 1000.,
+                    p95: 1000.,
+                    p99: 1000.,
+                    max: 1000.,
+                },
+                woken: vec![Woken {
+                    count: 0,
+                    memory: summary(1000.),
+                    without_graphics: summary(1000.),
+                }],
+                looping_calls: 0,
+                looping_stopped: 0,
             },
         }
     }
@@ -289,6 +361,13 @@ mod tests {
             |numbers| numbers.stage_3.typing[2].latency.p99 = 8.01,
             |numbers| numbers.stage_3.startup.median = 500.1,
             |numbers| numbers.stage_3.memory.median = 300.1,
+            |numbers| numbers.stage_4.startup.median = 500.1,
+            |numbers| numbers.stage_4.memory.median = 300.1,
+            |numbers| numbers.stage_4.activation.max = 50.1,
+            |numbers| numbers.stage_4.reload.max = 1000.1,
+            |numbers| numbers.stage_4.typing[0].latency.p99 = 8.01,
+            |numbers| numbers.stage_4.typing[1].latency.p99 = 8.01,
+            |numbers| numbers.stage_4.typing[2].latency.p99 = 8.01,
         ]);
         assert_eq!(overs.len(), TARGETS.len());
         for (index, over) in overs.into_iter().enumerate() {
@@ -319,6 +398,11 @@ mod tests {
         numbers.open_highlighting.median = 10_000.;
         numbers.search.list.median = 1e6;
         numbers.project_without_graphics.median = 1e6;
+        // Stage 4: the first activation waits for the engine made in the background; the memory a plugin costs.
+        numbers.stage_4.first_activation.median = 1e6;
+        numbers.stage_4.first_activation_without_cache.max = 1e6;
+        numbers.stage_4.activation.p99 = 1e6;
+        numbers.stage_4.woken[0].memory.median = 1e6;
         assert!(judge(&numbers).iter().all(Judged::is_met));
     }
 
@@ -351,6 +435,9 @@ mod tests {
             assert_eq!(target.what, format!("typing, {}, p99", scenario.name));
         }
         for (target, scenario) in TARGETS[11..14].iter().zip(STAGE_3_TYPING) {
+            assert_eq!(target.what, format!("typing, {}, p99", scenario.name));
+        }
+        for (target, scenario) in TARGETS[20..23].iter().zip(STAGE_4_TYPING) {
             assert_eq!(target.what, format!("typing, {}, p99", scenario.name));
         }
     }

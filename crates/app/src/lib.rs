@@ -27,7 +27,10 @@ pub use application::{
     Application, Launching, PluginStartup, Reports, Startup, gpui_application, launch, launch_any,
     run, start, start_without_project,
 };
-pub use benchmark::{KeystrokeTimes, Measurement, Scenario, benchmark};
+pub use benchmark::{
+    KeystrokeTimes, Measurement, PluginCost, Scenario, VERSION_FILE, benchmark,
+    benchmark_without_focus, state_name,
+};
 pub use builtin::{
     PluginWithViews, RegisteredViews, register_builtin_plugins, register_builtin_views,
     register_views,

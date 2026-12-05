@@ -201,3 +201,26 @@ fn pl3_ag6_a_missing_handler_is_told_at_the_line_of_its_contribution() {
     assert_eq!(source.to_string(), "plugin.toml:10:1");
     assert_eq!(status.problems, told);
 }
+
+/// PL-3, docs/decisions/0083: a process makes no module of WASM before a plugin needs one — the report of the startup
+/// says what it made, and the benchmark checks that a run without third-party plugins made nothing. Preparing makes
+/// the engine and the converter; the grammars wait for a document of their language.
+#[test]
+fn pl3_a_process_makes_no_module_of_wasm_until_a_plugin_needs_one() {
+    let config = tempfile::tempdir().unwrap();
+    let process = ProcessPlugins::new(ProcessSettings {
+        global: Some(config.path().join("plugins")),
+        cache: Some(cache()),
+        safe_mode: false,
+        watch_the_disk: false,
+        host: Settings {
+            cache: None,
+            threads: 1,
+            limits: Limits::default(),
+        },
+        data: None,
+    });
+    assert_eq!(process.wasm_started(), [""; 0], "nothing yet");
+    futures_lite::future::block_on(process.prepare()).expect("the engine and the converter start");
+    assert_eq!(process.wasm_started(), ["engine", "converter"]);
+}

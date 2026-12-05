@@ -21,6 +21,19 @@ pub struct Application<'a> {
     pub project: &'a Path,
     /// The files of the user: the benchmark neither depends on the real ones nor changes them.
     pub config: &'a Path,
+    pub plugins: Plugins,
+}
+
+/// The third-party plugins of a launch (stage 4, docs/decisions/0083).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Plugins {
+    /// There are none: the application must not make anything of WASM (`startup wasm …`, PL-3).
+    None,
+    /// The folder of the plugins of the files of the user has some.
+    Some,
+    /// The same, and what wasmtime compiled for them is forgotten before each launch: the engine and the converter
+    /// are compiled again ([`crate::plugins::CACHE`]).
+    WithoutCache,
 }
 
 /// The application runs. It ends when this is dropped.
@@ -30,6 +43,9 @@ pub struct Running {
     /// The lines of the standard output, with the time they came.
     lines: Receiver<(Instant, String)>,
     errors: Arc<Mutex<String>>,
+    plugins: Plugins,
+    /// What it said it started to make of WASM so far (`startup wasm …`), in that order.
+    wasm: Vec<String>,
 }
 
 /// The project is on the screen.
@@ -73,6 +89,22 @@ pub struct Measured {
     pub server_work: Option<Duration>,
     /// How many keystrokes had the list of completions in their frame.
     pub with_list: Option<usize>,
+    /// From the command of each third-party plugin that was not woken to the end of its call, in their order.
+    pub activations: Vec<Duration>,
+    /// From each write of the source of a draft to its new behaviour.
+    pub reloads: Vec<Duration>,
+    /// What each third-party plugin cost while the scenario ran.
+    pub plugins: Vec<PluginCost>,
+}
+
+/// What a third-party plugin cost while a scenario ran (`benchmark plugin …`): its state at the end, its calls and
+/// how many of them ended with an error or were stopped by their limit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluginCost {
+    pub id: String,
+    pub state: String,
+    pub calls: u64,
+    pub errors: u64,
 }
 
 /// Where the time of a keystroke went.
@@ -103,6 +135,14 @@ enum Finding<'a> {
     Search(Duration),
     Server(Duration),
     CompletionList(usize),
+    Activation(Duration),
+    Reload(Duration),
+    Plugin {
+        id: &'a str,
+        state: &'a str,
+        calls: u64,
+        errors: u64,
+    },
     Done,
     Disturbed,
     Failed(&'a str),
@@ -129,6 +169,14 @@ impl<'a> Finding<'a> {
             ["search", search] => Self::Search(time(search)?),
             ["server", server] => Self::Server(time(server)?),
             ["completion-list", keystrokes] => Self::CompletionList(keystrokes.parse().ok()?),
+            ["activation", activation] => Self::Activation(time(activation)?),
+            ["reload", reload] => Self::Reload(time(reload)?),
+            ["plugin", id, state, calls, errors] => Self::Plugin {
+                id,
+                state,
+                calls: calls.parse().ok()?,
+                errors: errors.parse().ok()?,
+            },
             ["done"] => Self::Done,
             ["disturbed"] => Self::Disturbed,
             _ => return None,
@@ -141,9 +189,14 @@ impl<'a> Finding<'a> {
 enum Milestone<'a> {
     Main,
     FirstFrame,
-    Content { is_active: bool, window: &'a str },
+    Content {
+        is_active: bool,
+        window: &'a str,
+    },
     Failed(&'a str),
     Hidden,
+    /// It started to make a module of WASM of the third-party plugins: `engine`, `converter`, `grammar`.
+    Wasm(&'a str),
 }
 
 impl<'a> Milestone<'a> {
@@ -157,6 +210,7 @@ impl<'a> Milestone<'a> {
             ["startup", "main"] => Self::Main,
             ["startup", "first-frame"] => Self::FirstFrame,
             ["startup", "hidden"] => Self::Hidden,
+            ["startup", "wasm", part] => Self::Wasm(part),
             [
                 "startup",
                 "content",
@@ -178,6 +232,15 @@ impl Application<'_> {
         // Every launch opens only its project: what an earlier launch left open would open again (REL-3,
         // docs/decisions/0041). The file may not be there.
         let _ = std::fs::remove_file(self.config.join(SESSION));
+        if self.plugins == Plugins::WithoutCache {
+            let cache = self.config.join(crate::plugins::CACHE);
+            match std::fs::remove_dir_all(&cache) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(format!("cannot remove {}: {error}", cache.display()));
+                }
+                _ => {}
+            }
+        }
         let mut command = Command::new(self.binary);
         match scenario {
             Some(scenario) => command.args(["--benchmark", scenario]),
@@ -218,6 +281,8 @@ impl Application<'_> {
             started,
             lines,
             errors,
+            plugins: self.plugins,
+            wasm: Vec::new(),
         })
     }
 }
@@ -230,6 +295,31 @@ impl Running {
     /// The processes the application started that run now, such as its language server.
     pub fn children(&self) -> Result<Vec<u32>, String> {
         children_of(self.id())
+    }
+
+    /// Takes down what a line says about WASM.
+    fn note(&mut self, line: &str) {
+        if let Some(Milestone::Wasm(part)) = Milestone::parse(line)
+            && !self.wasm.iter().any(|made| made == part)
+        {
+            self.wasm.push(part.to_owned());
+        }
+    }
+
+    /// What it said it started to make of WASM so far, with the lines that came since it was last asked. An error
+    /// for an application without third-party plugins that made something (PL-3, docs/decisions/0083).
+    pub fn wasm(&mut self) -> Result<Vec<String>, String> {
+        let lines: Vec<String> = self.lines.try_iter().map(|(_, line)| line).collect();
+        for line in lines {
+            self.note(&line);
+        }
+        if self.plugins == Plugins::None && !self.wasm.is_empty() {
+            return Err(self.failure(&format!(
+                "started to make WASM without a third-party plugin: {} (PL-3)",
+                self.wasm.join(", ")
+            )));
+        }
+        Ok(self.wasm.clone())
     }
 
     /// Waits until the project is on the screen.
@@ -255,8 +345,9 @@ impl Running {
                 }
             };
             let elapsed = at - self.started;
+            self.note(&line);
             match Milestone::parse(&line) {
-                None => {}
+                None | Some(Milestone::Wasm(_)) => {}
                 Some(Milestone::Main) => {
                     main = Some(elapsed);
                     last = "main; it drew nothing, as without a screen";
@@ -307,6 +398,7 @@ impl Running {
                     return Err(self.failure(&format!("{ended} while it measured")));
                 }
             };
+            self.note(&line);
             if Milestone::parse(&line) == Some(Milestone::Hidden) {
                 return Ok(None);
             }
@@ -322,6 +414,19 @@ impl Running {
                     worked = Some(self.work_of_children()?);
                 }
                 Some(Finding::CompletionList(count)) => measured.with_list = Some(count),
+                Some(Finding::Activation(time)) => measured.activations.push(time),
+                Some(Finding::Reload(time)) => measured.reloads.push(time),
+                Some(Finding::Plugin {
+                    id,
+                    state,
+                    calls,
+                    errors,
+                }) => measured.plugins.push(PluginCost {
+                    id: id.to_owned(),
+                    state: state.to_owned(),
+                    calls,
+                    errors,
+                }),
                 Some(Finding::Done) => {
                     if let Some(worked) = worked {
                         let work = self.work_of_children()?.saturating_sub(worked);
@@ -342,8 +447,10 @@ impl Running {
     pub fn was_in_sight(&mut self) -> Result<bool, String> {
         match self.child.try_wait() {
             Ok(None) => {
-                let mut lines = self.lines.try_iter();
-                Ok(!lines.any(|(_, line)| Milestone::parse(&line) == Some(Milestone::Hidden)))
+                let lines: Vec<String> = self.lines.try_iter().map(|(_, line)| line).collect();
+                lines.iter().for_each(|line| self.note(line));
+                let is_hidden = |line: &String| Milestone::parse(line) == Some(Milestone::Hidden);
+                Ok(!lines.iter().any(is_hidden))
             }
             _ => {
                 let ended = self.ended();
@@ -466,6 +573,8 @@ mod tests {
                 "startup content inactive 1440x899.5@2",
                 content(false, "1440x899.5@2"),
             ),
+            ("startup wasm engine", Some(Milestone::Wasm("engine"))),
+            ("startup wasm", None),
             ("startup content", None),
             ("startup content soon 1440x899.5@2", None),
             ("a startup main", None),
@@ -512,6 +621,26 @@ mod tests {
                 Some(Finding::CompletionList(692)),
             ),
             ("benchmark completion-list -1", None),
+            (
+                "benchmark activation 3550",
+                Some(Finding::Activation(micros(3550))),
+            ),
+            (
+                "benchmark reload 62100",
+                Some(Finding::Reload(micros(62_100))),
+            ),
+            (
+                "benchmark plugin acme.endless running 120 117",
+                Some(Finding::Plugin {
+                    id: "acme.endless",
+                    state: "running",
+                    calls: 120,
+                    errors: 117,
+                }),
+            ),
+            ("benchmark plugin acme.endless running 120", None),
+            ("benchmark plugin acme.endless running x 1", None),
+            ("benchmark activation", None),
             ("benchmark server", None),
             ("benchmark done", Some(Finding::Done)),
             ("benchmark disturbed", Some(Finding::Disturbed)),

@@ -12,7 +12,8 @@ use std::{
 };
 
 use webcyclone_app_benchmark::{
-    Application, Launcher, Method, Numbers, Places, TYPING, measure, source,
+    Application, Launcher, Method, Numbers, Places, Plugins, STAGE_4_TYPING, TYPING, measure,
+    plugins, source,
 };
 
 const METHOD: Method = Method {
@@ -31,14 +32,18 @@ const METHOD: Method = Method {
     queries: &["UserProfileCard"],
     search_launches: 1,
     large_project_files: 10,
+    activations: 1,
+    edits: 2,
 };
 
-/// Says what an application that works says, and goes on.
+/// Says what an application that works says, and goes on. With third-party plugins it makes the engine and the
+/// converter after the first frame.
 const WORKS: &str = "\
 echo startup main
 echo 'a message about something else'
 echo startup first-frame
 echo startup content active 1440x900@2
+case $WEBCYCLONE_CONFIG_DIR in *examples*|*small*) echo startup wasm engine; echo startup wasm converter;; esac
 [ $1 != --benchmark ] || findings $2
 exec sleep 60";
 
@@ -62,6 +67,14 @@ findings() {
   git:typing:2:*|stream:*:typing:2:*)
     echo benchmark keystroke 100 200 3000 9000; echo benchmark keystroke 0 2000 4000 8000;;
   terminal:git:open:*) echo benchmark text 48000; echo benchmark highlighting 300000;;
+  plugins:*:wake:*) for command in $(echo \"${1#*wake:}\" | tr ',' ' '); do echo benchmark activation 3000; done;;
+  plugins:*:reload:2:*) echo benchmark reload 60000; echo benchmark reload 80000;;
+  plugins:1:typing:2:lines.jsonl)
+    echo benchmark keystroke 100 200 3000 9000; echo benchmark keystroke 0 2000 4000 8000;
+    echo benchmark plugin acme.lines registered 0 0;;
+  plugins:1:typing:2:*)
+    echo benchmark keystroke 100 200 3000 9000; echo benchmark keystroke 0 2000 4000 8000;
+    echo benchmark plugin acme.endless running 120 117;;
   esac
   echo benchmark done
 }";
@@ -93,10 +106,20 @@ impl Fake {
     }
 
     fn application<'a>(&'a self, project: &'a str, config: &'a str) -> Application<'a> {
+        self.with_plugins(project, config, Plugins::None)
+    }
+
+    fn with_plugins<'a>(
+        &'a self,
+        project: &'a str,
+        config: &'a str,
+        plugins: Plugins,
+    ) -> Application<'a> {
         Application {
             binary: &self.binary,
             project: Path::new(project),
             config: Path::new(config),
+            plugins,
         }
     }
 
@@ -116,6 +139,19 @@ impl Fake {
             large: self.application("/the/large", "/the/config"),
             repository: self.application("/the/repository", "/the/config-repository"),
             trusted: self.application("/the/project", "/the/config-trusted"),
+            examples: self.with_plugins("/the/project", "/the/config-examples", Plugins::Some),
+            examples_without_cache: self.with_plugins(
+                "/the/project",
+                "/the/config-examples",
+                Plugins::WithoutCache,
+            ),
+            small_plugins: self.with_plugins("/the/project", "/the/config-small", Plugins::Some),
+            looping_plugin: self.with_plugins("/the/project", "/the/config-looping", Plugins::Some),
+            grammar_plugin: self.with_plugins(
+                "/the/grammar-project",
+                "/the/config-grammar",
+                Plugins::Some,
+            ),
         };
         let mut said = Vec::new();
         let mut before = |what: &str| said.push(format!("before {what}"));
@@ -196,6 +232,7 @@ fn qa1_an_application_that_works_is_measured() {
     assert!(numbers.reference_startup.min > 0.);
     let typed = |index: usize| numbers.typing[index].describe();
     let stage_3 = |index: usize| numbers.stage_3.typing[index].describe();
+    let stage_4 = |index: usize| numbers.stage_4.typing[index].describe();
     let expected = [
         "before the startup",
         "before the memory",
@@ -216,6 +253,18 @@ fn qa1_an_application_that_works_is_measured() {
         "before typing, 5k lines with cat in the terminal",
         "before the startup in a repository of 50k commits",
         "before the memory with the plugins of stage 3",
+        "before the first activation, the engine compiled again",
+        "before the first activation",
+        "before the startup with the examples of plugins",
+        "before the memory with the examples of plugins",
+        "before the reload of a draft",
+        "before the memory with 0 plugins woken",
+        "before the memory with 1 plugins woken",
+        "before the memory with 10 plugins woken",
+        "before the memory with 50 plugins woken",
+        "before typing, 5k lines with a plugin that loops at each edit",
+        "before typing, 5k lines next to it, without the plugin",
+        "before typing, 10k lines of a language of a plugin with a grammar",
         "1 warm-up launches",
         "3 launches for the startup",
         "1 launches for the memory",
@@ -247,6 +296,23 @@ fn qa1_an_application_that_works_is_measured() {
         "1 warm-up launches in a repository of 50k commits",
         "3 launches for the startup in a repository of 50k commits",
         "1 launches for the memory with the log of the repository and a terminal",
+        "1 launches for the first activation, the engine and the converter compiled again",
+        "1 launches for the first activation, from the cache",
+        "1 warm-up launches with the three examples in the folder of plugins",
+        "3 launches for the startup with the three examples in the folder of plugins",
+        "1 launches for the memory with the three examples in the folder of plugins",
+        "2 edits of the source of a draft",
+        "  p50 60.0 ms, p95 80.0 ms, worst 80.0 ms",
+        "1 launches for the memory with 50 small plugins, 0 of them woken",
+        "1 launches for the memory with 50 small plugins, 1 of them woken",
+        "1 launches for the memory with 50 small plugins, 10 of them woken",
+        "1 launches for the memory with 50 small plugins, 50 of them woken",
+        "2 keystrokes, 5k lines with a plugin that loops at each edit",
+        &stage_4(0),
+        "2 keystrokes, 5k lines next to it, without the plugin",
+        &stage_4(1),
+        "2 keystrokes, 10k lines of a language of a plugin with a grammar",
+        &stage_4(2),
     ];
     assert_eq!(said, expected);
 
@@ -306,6 +372,33 @@ fn qa1_an_application_that_works_is_measured() {
         "{} {repository}",
         benchmark("terminal:git:open:package-00/medium.ts")
     ));
+    let examples = "/the/project /the/config-examples";
+    let wake = benchmark("plugins:3:wake:acme.hello.greet");
+    expected.extend(vec![format!("{wake} {examples}"); 2]);
+    expected.extend(vec![format!("{startup} {examples}"); 5]);
+    let small = "/the/project /the/config-small";
+    expected.push(format!(
+        "{} {small}",
+        benchmark("plugins:50:reload:2:bench.plugin-01.version")
+    ));
+    expected.push(format!("{startup} {small}"));
+    for count in [1, 10, 50] {
+        let wake = plugins::registered(50, &plugins::wake(count));
+        expected.push(format!("{} {small}", benchmark(&wake)));
+    }
+    for (scenario, place) in [
+        (
+            "plugins:1:typing:2:package-00/medium.ts",
+            "/the/project /the/config-looping",
+        ),
+        ("typing:2:package-00/medium.ts", "/the/project /the/config"),
+        (
+            "plugins:1:typing:2:lines.jsonl",
+            "/the/grammar-project /the/config-grammar",
+        ),
+    ] {
+        expected.push(format!("{} {place}", benchmark(scenario)));
+    }
     let launches = fake.launches();
     let launches: Vec<&str> = launches
         .iter()
@@ -344,6 +437,118 @@ fn qa1_what_the_application_measures_itself_becomes_numbers() {
     assert!(numbers.server_memory.min > 0., "{numbers:?}");
     assert_eq!(numbers.search.first_results.p99, 11.);
     assert_eq!(numbers.search.list.median, 120.);
+
+    // Stage 4: what the examples made of WASM, the activations, the reloads, the plugin that loops.
+    let stage_4 = &numbers.stage_4;
+    assert_eq!(stage_4.wasm, ["engine", "converter"]);
+    assert_eq!(stage_4.first_activation.median, 3.);
+    assert_eq!(stage_4.first_activation_without_cache.median, 3.);
+    assert_eq!(stage_4.activation.max, 3., "{stage_4:?}");
+    assert_eq!([stage_4.reload.p50, stage_4.reload.max], [60., 80.]);
+    let counts: Vec<usize> = stage_4.woken.iter().map(|woken| woken.count).collect();
+    assert_eq!(counts, [0, 1, 10, 50]);
+    assert!(stage_4.woken.iter().all(|woken| woken.memory.min > 0.));
+    assert_eq!([stage_4.looping_calls, stage_4.looping_stopped], [120, 117]);
+    let names: Vec<_> = stage_4.typing.iter().map(|it| it.scenario).collect();
+    assert_eq!(names, STAGE_4_TYPING);
+}
+
+/// PL-3, docs/decisions/0083: an application without a third-party plugin that makes the engine of wasmtime, the
+/// converter or a grammar fails the run, also when it says so after the project is shown; with plugins it is told.
+#[test]
+fn pl3_an_application_that_makes_wasm_without_plugins_fails_the_benchmark() {
+    let after = WORKS.replace(
+        "exec sleep 60",
+        "sleep 0.02; echo startup wasm engine; exec sleep 60",
+    );
+    let fake = Fake::new(&after);
+    let (startup, _, _) = fake.phase(&METHOD, |launcher, fake| launcher.startup(&fake.app(), ""));
+    let error = startup.unwrap_err();
+    assert!(
+        error.starts_with(
+            "the application started to make WASM without a third-party plugin: engine (PL-3)"
+        ),
+        "{error}"
+    );
+    assert_eq!(fake.launches().len(), 1, "nobody tries again");
+
+    let (startup, _, _) = fake.phase(&METHOD, |launcher, fake| {
+        let examples = fake.with_plugins("/the/project", "/the/config-other", Plugins::Some);
+        launcher.startup(&examples, "")?;
+        assert_eq!(launcher.wasm, ["engine"]);
+        Ok(())
+    });
+    startup.unwrap();
+}
+
+/// What wasmtime compiled is forgotten before each launch that measures the first activation without it: the
+/// application finds no `plugin-cache` in the directory of the user.
+#[test]
+fn pl17_the_first_activation_without_the_cache_finds_nothing_compiled() {
+    let fake = Fake::new(&format!(
+        "[ ! -d \"$WEBCYCLONE_CONFIG_DIR/{}\" ] || echo \"$$\" >> \"$launches.cached\"\n{WORKS}",
+        plugins::CACHE
+    ));
+    let config = tempfile::tempdir().unwrap();
+    let path = config.path().to_str().unwrap();
+    let cached = |fake: &Fake| fake.lines("launches.cached").len();
+    for (plugins, launches_with_a_cache) in [(Plugins::Some, 1), (Plugins::WithoutCache, 0)] {
+        fs::create_dir_all(config.path().join(plugins::CACHE).join("engine")).unwrap();
+        let before = cached(&fake);
+        let (activation, said, _) = fake.phase(&METHOD, |launcher, fake| {
+            let application = fake.with_plugins("/the/project", path, plugins);
+            launcher.activation(&application, ", here")
+        });
+        assert_eq!(activation.unwrap().median, 3.);
+        assert_eq!(said, ["1 launches for the first activation, here"]);
+        assert_eq!(cached(&fake) - before, launches_with_a_cache, "{plugins:?}");
+    }
+    assert!(!config.path().join(plugins::CACHE).exists());
+}
+
+/// PL-21: every edit of the draft is a number, and the first activation is one number of its launch.
+#[test]
+fn pl21_an_application_that_does_not_measure_every_edit_fails_the_benchmark() {
+    let fewer = FINDINGS.replace("echo benchmark reload 60000; ", "");
+    let fake = Fake::new(&format!("{fewer}\n{WORKS}"));
+    let (reload, _, _) = fake.phase(&METHOD, |launcher, fake| {
+        launcher.reload(&fake.with_plugins("/the/project", "/the/config-small", Plugins::Some))
+    });
+    assert_eq!(
+        reload.unwrap_err(),
+        "the application did not measure every edit"
+    );
+
+    let twice = FINDINGS.replace(
+        "do echo benchmark activation 3000; done;;",
+        "do echo benchmark activation 3000; echo benchmark activation 3000; done;;",
+    );
+    let fake = Fake::new(&format!("{twice}\n{WORKS}"));
+    let (activation, _, _) = fake.phase(&METHOD, |launcher, fake| {
+        launcher.activation(
+            &fake.with_plugins("/the/project", "/the/config-examples", Plugins::Some),
+            "",
+        )
+    });
+    assert_eq!(
+        activation.unwrap_err(),
+        "the application did not measure the activation of the plugin"
+    );
+}
+
+/// PL-16, AR-4: typing while a plugin loops counts only if its limit stopped it meanwhile.
+#[test]
+fn pl16_typing_while_a_plugin_loops_needs_the_plugin_stopped_by_its_limit() {
+    let never = FINDINGS.replace("acme.endless running 120 117", "acme.endless running 120 0");
+    let fake = Fake::new(&format!("{never}\n{WORKS}"));
+    let (numbers, _) = fake.measure(&METHOD);
+    let error = numbers.unwrap_err();
+    assert!(
+        error.starts_with(
+            "the plugin that loops was not stopped by its limit while the keys were typed"
+        ),
+        "{error}"
+    );
 }
 
 /// The numbers of a part of the keystrokes would look better than the application is.
@@ -814,6 +1019,7 @@ fn qa1_a_binary_that_is_not_there_is_named() {
         binary: Path::new("/no/such/webcyclone"),
         project: Path::new("/"),
         config: Path::new("/"),
+        plugins: Plugins::None,
     };
     let error = launcher.startup(&application, "").unwrap_err();
     assert!(
