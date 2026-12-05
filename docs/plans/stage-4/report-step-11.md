@@ -89,9 +89,14 @@
 
 Нет внешних. Новый крейт рабочего пространства `webcyclone-builtin-plugins` (Apache-2.0, зависит только от `webcyclone-plugin-api`). `cargo deny` — раздел 6.
 
-## 6. Локальный CI
+## 6. Локальный CI и слияние `main`
 
-`sh scripts/ci.sh` — результат дописывается после прогона (раздел 9).
+| Прогон | Результат |
+| --- | --- |
+| `sh scripts/ci.sh`, первый | упал шаг tests: `plugin_host lifecycle permissions::pl14_pl15_a_plugin_reads_a_file_once_a_person_allows_it` (`commands.unknown`) — гонка в `refresh` (раздел 1), исправлена; в списке нестабильных backlog её нет |
+| `sh scripts/ci.sh`, второй (коммит `8115056`) | все шаги прошли: tests 330 с (2401 тест), `cargo deny --locked check` чист, лицензии, модуль-движок `--check`, сборка и Clippy приложения без каждого встроенного плагина, без `plugins` и без всех (AR-1) |
+| `git merge main` (влиты `s4-grammar`, `s4-sdk`) | конфликты: `crates/app/src/application.rs` (`language_servers::follow`: `folder_of` из `main` и `owners` отсюда), `crates/plugin_host/src/lifecycle/mod.rs` (экспорт `FolderOf` и `WeakProjectPlugins`); тест примеров SDK `crates/app/tests/application/examples.rs` звал команды хоста `FREEZE`/`UNFREEZE_CONFIRMED` и `account.log` — теперь `ProjectPlugins::freeze`/`unfreeze` и `console`; `sh scripts/update-plugin-api.sh` — копии `webcyclone.d.ts` в примерах SDK получили новые значки |
+| `sh scripts/ci.sh` после слияния | первый — шаг format (импорт в `examples.rs` после правки); после `cargo fmt` — все шаги прошли: tests 397 с, 2458 тестов, 11 пропущено; `cargo deny`, лицензии, модули движка, преобразователя и грамматик, AR-1 без каждого встроенного плагина и без всех |
 
 ## 7. Что не сделано и не проверено
 

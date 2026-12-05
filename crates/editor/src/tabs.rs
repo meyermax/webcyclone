@@ -208,11 +208,14 @@ impl EditorTabs {
             language,
             vcs,
             decorations,
+            grammars,
         } = parts;
         let here = window.window_handle().window_id();
         let services = Services::new(here, store, calls, paths, settings, messages, editorconfigs);
         let services = services.with_language(language).with_vcs(vcs);
-        let services = services.with_decorations(decorations);
+        let services = services
+            .with_decorations(decorations)
+            .with_grammars(grammars);
         let services = Rc::new(services);
         let tabs = cx.new(|cx| {
             let activation = cx.observe_window_activation(window, Self::on_activation);

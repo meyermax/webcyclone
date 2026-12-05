@@ -5,7 +5,8 @@
 # - crates/plugin_engine/src/generated.rs: the bindings of JavaScript of the engine module;
 # - crates/plugin_host/src/generated.rs: the bridge between the types of wasmtime and the ones of the API;
 # - crates/plugin_host/src/manifest/generated.rs: the reader of plugin.toml;
-# - plugin-sdk/webcyclone.d.ts: the declarations of TypeScript of the SDK;
+# - plugin-sdk/webcyclone.d.ts: the declarations of TypeScript of the SDK, and their copies in plugin-sdk/template and
+#   plugins/examples/*;
 # - the version of the contract in crates/plugin_engine/wit/engine.wit.
 #
 # The checks that they are up to date are ordinary tests, scripts/ci.sh runs them. After a change of the engine,

@@ -17,7 +17,9 @@ use std::{
 use gpui_kit::{
     AppContext as _, Context, Entity, EntityId, EntityInputHandler as _, EventEmitter,
     SharedString, Subscription, Task, Window,
-    component::input::{EditorState, InputEditsEvent, InputEvent, Rope, TabSize},
+    component::input::{
+        EditorState, InputEditsEvent, InputEvent, InputHighlighterFactory, Rope, TabSize,
+    },
 };
 use webcyclone_core::{
     api::{
@@ -37,7 +39,7 @@ use webcyclone_core::{
 use crate::{
     grammars,
     lines::Comments,
-    plugin_languages::DocumentLanguage,
+    plugin_languages::{DocumentLanguage, highlighter_factory},
     rope::{self, RopeText},
     services::Services,
 };
@@ -228,9 +230,20 @@ impl Document {
                 .default_value(text)
         });
         if language.is_of_plugin() {
-            let factory = crate::plugin_languages::highlighter_factory();
+            let factory = highlighter_factory(services.grammars.clone(), &language);
             editor.update(cx, |editor, cx| editor.set_highlighter_factory(factory, cx));
         }
+        // The editor of a closed document may outlive it: the session of the grammar of a plugin — an instance
+        // in the host of plugins — goes with the document (docs/decisions/0080).
+        cx.on_release(|document: &mut Self, cx| {
+            if document.language.is_of_plugin() {
+                let none: InputHighlighterFactory = Rc::new(|_| None);
+                document
+                    .editor
+                    .update(cx, |editor, cx| editor.set_highlighter_factory(none, cx));
+            }
+        })
+        .detach();
         let rope = editor.read(cx).text().clone();
         let carriage_returns = rope::carriage_returns(&rope, 0..rope.len());
         let subscriptions = [
@@ -776,11 +789,13 @@ impl Document {
         Some(had)
     }
 
-    /// Gives the editor the name, the grammar and the brackets of the language.
+    /// Gives the editor the name, the grammar and the brackets of the language. A language of a plugin that
+    /// changed in any way — another one, the same one registered again with another grammar — gets a new
+    /// highlighter: the session of the grammar before ends with the one it had (docs/decisions/0080).
     fn take_language(&mut self, language: DocumentLanguage, cx: &mut Context<Self>) {
         language.configure(cx);
-        if language.is_of_plugin() && !self.language.is_of_plugin() {
-            let factory = crate::plugin_languages::highlighter_factory();
+        if language.is_of_plugin() && language != self.language {
+            let factory = highlighter_factory(self.services.grammars.clone(), &language);
             self.editor
                 .update(cx, |editor, cx| editor.set_highlighter_factory(factory, cx));
         }

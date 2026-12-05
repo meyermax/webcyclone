@@ -1,0 +1,18 @@
+# A new plugin of WebCyclone. Give it an id of yours — `<author>.<name>`, the first part not a name of WebCyclone —
+# here, in the ids below and as the name of its folder; then add what it contributes. The guide is
+# plugin-sdk/README.md, the contributions and their keys are in crates/plugin_api/GUIDE.md.
+id = "author.my-plugin"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[[command]]
+id = "author.my-plugin.hello"
+title-key = "commands.hello"
+
+[[notification]]
+id = "author.my-plugin.said"
+severity = "information"
+text-key = "notifications.said"

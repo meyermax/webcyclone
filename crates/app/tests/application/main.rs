@@ -16,6 +16,7 @@ mod documents;
 mod double_tap;
 mod editor_actions;
 mod editor_splits;
+mod examples;
 mod find_action;
 // The waiting is shown with a write of the plugin git (review A).
 #[cfg(feature = "builtin-git")]
@@ -35,6 +36,7 @@ mod npm_real;
 mod permissions;
 mod pick_lists;
 mod played_shells;
+mod plugin_grammar;
 mod plugin_services;
 #[cfg(feature = "builtin-plugins")]
 mod plugins_window;

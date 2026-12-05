@@ -22,6 +22,7 @@ use sha2::{Digest, Sha256};
 use webcyclone_plugin_api as api;
 
 mod generated;
+pub mod grammar;
 mod instance;
 pub mod lifecycle;
 mod limits;

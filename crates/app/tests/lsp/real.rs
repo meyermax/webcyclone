@@ -53,6 +53,19 @@ enum Project {
 impl Real {
     /// `None` without the network, if that is said: the reason is printed.
     fn new(project: Project) -> Option<Self> {
+        let (real, package) = Self::bare()?;
+        real.write("tsconfig.json", r#"{"compilerOptions": {"strict": true, "target": "es2022", "module": "esnext", "moduleResolution": "bundler"}, "include": ["src"]}"#);
+        real.write(A, A_TEXT);
+        real.write(B, B_TEXT);
+        if let Project::WithTypescript { trusted } = project {
+            real.install_typescript(&package);
+            real.test.trust.set(trusted);
+        }
+        Some(real)
+    }
+
+    /// The project without files, and the downloaded package; `None` without the network.
+    fn bare() -> Option<(Self, PathBuf)> {
         let runtime: Arc<dyn Runtime> = Pool::new(4);
         let test = TestHost::new(runtime.clone());
         let dir = tempfile::tempdir().unwrap();
@@ -90,14 +103,7 @@ impl Real {
             root,
         };
         let package = real.package()?;
-        real.write("tsconfig.json", r#"{"compilerOptions": {"strict": true, "target": "es2022", "module": "esnext", "moduleResolution": "bundler"}, "include": ["src"]}"#);
-        real.write(A, A_TEXT);
-        real.write(B, B_TEXT);
-        if let Project::WithTypescript { trusted } = project {
-            real.install_typescript(&package);
-            real.test.trust.set(trusted);
-        }
-        Some(real)
+        Some((real, package))
     }
 
     /// The package of the pinned version, downloaded with its checksum; `None` without the network, if
@@ -177,6 +183,10 @@ impl Real {
 
     fn text(&self, path: &str) -> String {
         self.documents.text(path.into()).unwrap().text
+    }
+
+    fn text_of_file(&self, path: &str) -> String {
+        self.documents.file(path).expect("written")
     }
 }
 
@@ -366,4 +376,93 @@ fn nav1_a_project_without_typescript_gets_the_downloaded_server() {
     // And the user may ask for it again: it is there, nothing is downloaded twice.
     real.run("lsp.download");
     eventually(|| real.is_ready());
+}
+
+/// PL-1, QA-2: an example of the SDK opened as a project, without `npm install` (`plugins/examples/acme.todo`): the
+/// real language server takes the types of the API from `webcyclone.d.ts` and the options from `tsconfig.json` of the
+/// folder. A typo in a service of the API in a module of the example is an error that names the right service; fixed,
+/// the module has no error (docs/decisions/0082).
+#[test]
+fn pl1_the_language_server_checks_an_example_with_the_types_of_its_folder() {
+    let Some((real, _)) = Real::bare() else {
+        return;
+    };
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/examples/acme.todo");
+    for file in [
+        "plugin.toml",
+        "tsconfig.json",
+        "webcyclone.d.ts",
+        "src/main.ts",
+        "src/marks.ts",
+        "src/scan.ts",
+    ] {
+        real.write(file, &fs::read_to_string(example.join(file)).unwrap());
+    }
+    let scan = "src/scan.ts";
+    let typo = real
+        .text_of_file(scan)
+        .replace("project.readDirectory(", "project.readDirectry(");
+    real.write(scan, &typo);
+    real.documents.open(scan);
+    eventually(|| real.is_ready());
+    let errors = || {
+        let published = real.test.services.diagnostics.of(scan).into_iter();
+        let found = published.flat_map(|published| published.diagnostics.to_vec());
+        found
+            .map(|diagnostic| diagnostic.message)
+            .collect::<Vec<_>>()
+    };
+    eventually(|| {
+        errors()
+            .iter()
+            .any(|message| message.contains("Did you mean 'readDirectory'?"))
+    });
+    let at = real.documents.after(scan, "await project.readDirect");
+    let fix = TextEdit::new(webcyclone_core::api::text::Range::at(at), "o");
+    real.documents.edit(scan, &[fix]);
+    eventually(|| errors().is_empty());
+}
+
+/// Copies a folder of the repository.
+fn copy_folder(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_folder(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), &target).unwrap();
+        }
+    }
+}
+
+/// PL-1, AG-8, QA-2: each example of the SDK and the template, copied as it is, passes the compiler of TypeScript that
+/// the language server is (`tsc -p .`, the pinned version): its own `tsconfig.json` and `webcyclone.d.ts` are all it
+/// needs. The mistakes that the compiler must catch in them are checked by `scripts/check-plugin-sdk.sh`
+/// (docs/decisions/0082).
+#[test]
+fn pl1_ag8_the_examples_and_the_template_pass_the_compiler_of_typescript() {
+    let Some((real, package)) = Real::bare() else {
+        return;
+    };
+    let tsc = package.join("lib/tsc");
+    let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let examples = fs::read_dir(repository.join("plugins/examples")).unwrap();
+    let mut folders: Vec<PathBuf> = examples.map(|entry| entry.unwrap().path()).collect();
+    folders.sort();
+    folders.push(repository.join("plugin-sdk/template"));
+    assert!(folders.len() >= 4, "{folders:?}");
+    for folder in folders {
+        let name = folder.file_name().unwrap().to_owned();
+        let copy = real.root.join(&name);
+        copy_folder(&folder, &copy);
+        let checked = std::process::Command::new(&tsc)
+            .args(["-p", "."])
+            .current_dir(&copy)
+            .output()
+            .expect("tsc runs");
+        let said = String::from_utf8_lossy(&checked.stdout);
+        assert!(checked.status.success(), "{}: {said}", folder.display());
+    }
 }

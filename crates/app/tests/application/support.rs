@@ -1204,8 +1204,13 @@ impl Running {
                 items.map(|item| item.text).collect()
             },
             notifications: {
+                // Sorted: which of two plugins told its notification first depends on the load of the machine
+                // (`lsp.missing` and `git.missing` came in the other order once at a load of 60), and the order
+                // is nothing an action changes.
                 let shown = self.app.services.notifications.shown("en").into_iter();
-                shown.map(|shown| shown.id).collect()
+                let mut shown: Vec<String> = shown.map(|shown| shown.id).collect();
+                shown.sort();
+                shown
             },
             documents: self.documents(),
             files: [FILE, OTHER_FILE, NOTES_FILE]
