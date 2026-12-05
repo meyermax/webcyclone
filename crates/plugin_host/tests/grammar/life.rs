@@ -1,0 +1,111 @@
+//! The instances of grammars live as long as their documents (PL-11, REL-1, AR-4): a hundred documents opened
+//! and closed leave nothing behind; two grammars of two plugins colour at once; a grammar that hangs holds no
+//! other document.
+
+use super::{colours::JSON, hostile::resident_bytes, *};
+
+/// PL-11, REL-1: a hundred documents opened, coloured and closed leave no instance and no memory: the instance of
+/// a document goes with it.
+#[test]
+fn pl11_rel1_a_hundred_documents_opened_and_closed_leave_no_instance() {
+    let host = host(limits());
+    let fixture = fixture(&host, "json.wasm", JSON, None);
+    let text = big_json(500);
+    let open_and_close = || {
+        let session = fixture.grammar.open();
+        let colours = colour(&session, Vec::new(), &text).expect("the colours");
+        assert!(!colours.runs.is_empty());
+    };
+    // The first ones compile the module and grow the allocators of the process.
+    for _ in 0..10 {
+        open_and_close();
+    }
+    let until = Instant::now() + Duration::from_secs(30);
+    while host.instances() > 0 {
+        assert!(
+            Instant::now() < until,
+            "the instances end with their sessions"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let before = resident_bytes();
+    for _ in 0..100 {
+        open_and_close();
+    }
+    let until = Instant::now() + Duration::from_secs(30);
+    while host.instances() > 0 {
+        assert!(
+            Instant::now() < until,
+            "{} instances left",
+            host.instances()
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let grown = resident_bytes().saturating_sub(before);
+    eprintln!("a hundred documents: {} KiB more", grown >> 10);
+    assert!(grown < 16 << 20, "the process grew by {} MiB", grown >> 20);
+    assert_eq!(host.made(), 110);
+}
+
+/// PL-11: two languages of two plugins, each with its grammar: every document is coloured by its own one, at
+/// the same time.
+#[test]
+fn pl11_two_grammars_of_two_plugins_colour_at_once() {
+    let host = host(limits());
+    let json = fixture(&host, "json.wasm", JSON, None);
+    let css = fixture(
+        &host,
+        "css.wasm",
+        "(property_name) @property\n(comment) @comment\n",
+        None,
+    );
+    let first = json.grammar.open();
+    let second = css.grammar.open();
+    let json_text = big_json(2000);
+    let css_text = "a {\n  color: red;\n}\n/* c */\n".repeat(500);
+    let json_answer = first.colour(Vec::new(), json_text.clone());
+    let css_answer = second.colour(Vec::new(), css_text.clone());
+    let wait = |answer: async_channel::Receiver<_>| {
+        futures_lite::future::block_on(answer.recv()).expect("an answer")
+    };
+    let json_colours: Colours = wait(json_answer).expect("the colours of JSON");
+    let css_colours: Colours = wait(css_answer).expect("the colours of CSS");
+    let json_painted = Painted::of(&json_colours);
+    let css_painted = Painted::of(&css_colours);
+    assert_eq!(
+        json_painted.at(json_text.find("true").unwrap()),
+        ["boolean"]
+    );
+    assert_eq!(
+        css_painted.at(css_text.find("color").unwrap()),
+        ["property"]
+    );
+    assert_eq!(css_painted.at(css_text.find("c */").unwrap()), ["comment"]);
+    assert!(
+        !css_colours.captures.contains(&"boolean".to_owned()),
+        "each with its own query"
+    );
+}
+
+/// AR-4: a document whose grammar never returns holds no other document: their instances are apart.
+#[test]
+fn ar4_a_grammar_that_hangs_holds_no_other_document() {
+    let host = host(GrammarLimits {
+        call: Duration::from_secs(20),
+        ..limits()
+    });
+    let hostile = fixture(&host, "hostile.wasm", JSON, None);
+    let json = fixture(&host, "json.wasm", JSON, None);
+    let hanging = hostile.grammar.open();
+    let other = json.grammar.open();
+    colour(&other, Vec::new(), "{}").expect("compiled and started");
+    let hung = hanging.colour(Vec::new(), "[\"\u{221E}\"]".to_owned());
+    // The other document is coloured many times while the first one hangs.
+    for n in 0..20 {
+        let text = format!("{{\"n\": {n}}}");
+        let colours = colour(&other, Vec::new(), &text).expect("the other document");
+        assert!(!colours.runs.is_empty());
+    }
+    assert!(hung.try_recv().is_err(), "the hostile one still hangs");
+    drop(hanging);
+}

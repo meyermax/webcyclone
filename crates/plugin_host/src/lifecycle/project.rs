@@ -37,6 +37,9 @@ use crate::{
     manifest::{self, MANIFEST, ReadManifest},
 };
 
+/// Where the folder of a plugin is, by its id.
+pub type FolderOf = Arc<dyn Fn(&str) -> Option<PathBuf> + Send + Sync>;
+
 /// What a project gives its plugins.
 pub struct ProjectParts {
     pub registry: Registry,
@@ -67,6 +70,9 @@ struct Project {
     decision: Arc<dyn LoadDecision>,
     context: Arc<Context>,
     members: Mutex<BTreeMap<(String, Origin), Member>>,
+    /// The fingerprint of the files of the grammars of each registered plugin: a plugin whose grammar changed is
+    /// registered again, so its documents take the new one (docs/decisions/0080).
+    grammars: Mutex<BTreeMap<(String, Origin), Vec<u8>>>,
     languages: Arc<LanguageWatch>,
     jobs: async_channel::Sender<Job>,
     closed: AtomicBool,
@@ -137,6 +143,7 @@ impl ProjectPlugins {
                 decision,
                 context: context.clone(),
                 members: Mutex::default(),
+                grammars: Mutex::default(),
                 languages: Arc::new(languages),
                 jobs: jobs.clone(),
                 closed: AtomicBool::new(false),
@@ -236,6 +243,20 @@ impl ProjectPlugins {
     /// A signal whenever a status changes.
     pub fn subscribe(&self) -> async_channel::Receiver<()> {
         self.0.context.statuses.subscribe()
+    }
+
+    /// The grammars of the languages of plugins, those of the process (docs/decisions/0080).
+    pub fn grammars(&self) -> &crate::grammar::GrammarHost {
+        self.0.process.grammars()
+    }
+
+    /// Where the folder of a plugin in the registry of this project is, for the files its contributions name in
+    /// it: the program of a language server of the place `plugin`, the grammar of a language (PL-11,
+    /// docs/decisions/0077, 0080). `None` for a plugin that is not registered, such as a built-in one. The
+    /// function holds the project weakly: once it is closed, it knows no folder.
+    pub fn folders(&self) -> FolderOf {
+        let project = Arc::downgrade(&self.0);
+        Arc::new(move |id| project.upgrade()?.folder_of(id))
     }
 
     /// The project is closed: its plugins go from its registry, their instances with the last of their calls.
@@ -462,6 +483,23 @@ impl Project {
             .is_some_and(|folder| folder.join(id).is_dir())
     }
 
+    /// The folder of the plugin of this id that is in the registry.
+    fn folder_of(&self, id: &str) -> Option<PathBuf> {
+        let origin = {
+            let members = lock(&self.members);
+            let registered = |origin: &Origin| {
+                let member = members.get(&(id.to_owned(), *origin));
+                member.is_some_and(|member| member.lazy.is_some())
+            };
+            [Origin::Global, Origin::Project]
+                .into_iter()
+                .find(registered)?
+        };
+        let statuses = self.context.statuses.all().into_iter();
+        let mut status = statuses.filter(|status| status.id == id && status.origin == origin);
+        status.next().map(|status| status.folder)
+    }
+
     fn lazy(&self, id: &str, origin: Origin) -> Option<Arc<Lazy>> {
         let members = lock(&self.members);
         members.get(&(id.to_owned(), origin))?.lazy.clone()
@@ -493,6 +531,8 @@ impl Project {
             self.failed(id, origin, &folder, read.locate(error));
             return;
         }
+        let grammars = crate::grammar::fingerprint(&folder, &read.manifest);
+        lock(&self.grammars).insert((id.to_owned(), origin), grammars);
         let version = read.manifest.version.clone();
         self.set(id, origin, &folder, |status| {
             status.state = PluginState::Registered;
@@ -526,7 +566,10 @@ impl Project {
     ) {
         lazy.set_frozen(frozen);
         let before = lazy.read();
-        if before.manifest != read.manifest {
+        let grammars = crate::grammar::fingerprint(folder, &read.manifest);
+        let known = (id.to_owned(), origin);
+        let other_grammar = lock(&self.grammars).insert(known, grammars.clone()) != Some(grammars);
+        if before.manifest != read.manifest || other_grammar {
             let _ = self.registry.unregister(id);
             lazy.set_read(read.clone());
             let plugin = Plugin {
@@ -586,6 +629,7 @@ impl Project {
         if let Some(lazy) = lazy {
             lazy.close();
             let _ = self.registry.unregister(id);
+            lock(&self.grammars).remove(&(id.to_owned(), origin));
             self.listen_to_languages();
         }
     }

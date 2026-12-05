@@ -5,11 +5,10 @@
 //! then the ones of plugins. A language of a plugin has a name of its own in gpui-kit, `plugin-<id>`, so that
 //! its brackets and the pairs that close themselves are its own (`set_language_config` is one for the whole
 //! application and goes by that name) and no grammar of gpui-kit with the same name or alias colours it: the
-//! text has no colours until the grammar of the plugin comes (the second part of step 9 of stage 4 connects it
-//! at [`DocumentLanguage::editor`]). The comments of Comment with Line Comment and Block Comment are the ones
-//! of the contribution.
+//! grammar of the plugin colours it, in the host of plugins (`plugin_grammar`, docs/decisions/0080). The
+//! comments of Comment with Line Comment and Block Comment are the ones of the contribution.
 
-use std::{ops::Range, rc::Rc};
+use std::{ops::Range, rc::Rc, sync::Arc};
 
 use gpui_kit::{
     App, Context, HighlightStyle, SharedString, Window,
@@ -23,11 +22,15 @@ use gpui_kit::{
     },
 };
 use webcyclone_core::{
-    LANGUAGES, Registry,
+    ContributionId, LANGUAGES, Registry,
     api::languages::{Delimiters, Language},
 };
 
-use crate::{grammars, lines::Comments};
+use crate::{
+    grammars,
+    lines::Comments,
+    plugin_grammar::{Grammars, PluginHighlighter},
+};
 
 /// What the name of a language of a plugin starts with in gpui-kit.
 pub const PLUGIN_LANGUAGE_PREFIX: &str = "plugin-";
@@ -41,6 +44,9 @@ pub(crate) struct DocumentLanguage {
     pub editor: SharedString,
     /// The contribution of a language of a plugin, as it was when the document got it.
     plugin: Option<Language>,
+    /// Who contributed it and the id the registry gave the contribution: a plugin registered again, with a new
+    /// grammar, is another contribution.
+    owner: Option<(String, ContributionId)>,
 }
 
 impl DocumentLanguage {
@@ -49,15 +55,17 @@ impl DocumentLanguage {
         let id = registry.language_of(name);
         let plugin = match LANGUAGES.contains(&id.as_str()) {
             true => None,
-            false => registry
-                .find::<Language>(&id)
-                .map(|entry| entry.value.clone()),
+            false => registry.find::<Language>(&id).map(|entry| {
+                let owner = (entry.plugin.as_str().to_owned(), entry.id);
+                (entry.value.clone(), owner)
+            }),
         };
         match plugin {
-            Some(language) => Self {
+            Some((language, owner)) => Self {
                 editor: editor_name(&language.id),
                 id: id.into(),
                 plugin: Some(language),
+                owner: Some(owner),
             },
             // A language of a plugin that went meanwhile is plain text.
             None if !LANGUAGES.contains(&id.as_str()) => Self::built_in("plaintext"),
@@ -70,6 +78,7 @@ impl DocumentLanguage {
             id: SharedString::from(id.to_owned()),
             editor: grammars::grammar_of(id).into(),
             plugin: None,
+            owner: None,
         }
     }
 
@@ -107,17 +116,39 @@ impl DocumentLanguage {
     }
 }
 
-/// The highlighters of the languages of plugins: [`Uncoloured`] for now; the second part of step 9 of stage 4
-/// gives a language with a grammar the highlighter of the host of plugins here. A name that is not of a plugin
-/// gets none, as plain text has none: an editor gets this factory only when its document is in a language of
-/// a plugin, and a document that is renamed from it to a built-in language with a grammar is coloured when it
-/// is opened again (docs/decisions/0077).
-pub(crate) fn highlighter_factory() -> InputHighlighterFactory {
-    Rc::new(|language| {
-        let is_of_plugin = language.starts_with(PLUGIN_LANGUAGE_PREFIX);
-        is_of_plugin.then(|| {
-            let highlighter = Uncoloured(SharedString::from(language.to_owned()));
-            Box::new(highlighter) as Box<dyn InputHighlighter>
+/// The highlighter of a document in `language`: the one of the grammar of the plugin when the language has a
+/// grammar and the application connected the grammars (docs/decisions/0080), else [`Uncoloured`]. A name that is
+/// not of a plugin gets none, as plain text has none: an editor gets this factory only when its document is in a
+/// language of a plugin, and a document that is renamed from it to a built-in language with a grammar is
+/// coloured when it is opened again (docs/decisions/0077). Every highlighter it makes is a new session of the
+/// grammar: the one before goes with its highlighter.
+pub(crate) fn highlighter_factory(
+    grammars: Option<Arc<dyn Grammars>>,
+    language: &DocumentLanguage,
+) -> InputHighlighterFactory {
+    let grammar = match (&language.plugin, &language.owner) {
+        (Some(contribution), Some(owner)) if contribution.grammar.is_some() => {
+            Some((contribution.clone(), owner.clone()))
+        }
+        _ => None,
+    };
+    let ours = language.editor.clone();
+    Rc::new(move |name| {
+        if !name.starts_with(PLUGIN_LANGUAGE_PREFIX) {
+            return None;
+        }
+        let name = SharedString::from(name.to_owned());
+        let session = match (&grammars, &grammar) {
+            (Some(grammars), Some((language, (plugin, contribution)))) if name == ours => {
+                grammars.open(plugin, *contribution, language)
+            }
+            _ => None,
+        };
+        Some(match session {
+            Some(session) => {
+                Box::new(PluginHighlighter::new(name, session)) as Box<dyn InputHighlighter>
+            }
+            None => Box::new(Uncoloured(name)),
         })
     })
 }

@@ -83,6 +83,8 @@ pub struct ForWindow {
     pub(crate) vcs: Option<VcsStore>,
     /// What plugins mark in the text, once the application connected it (`connect_decorations`).
     pub(crate) decorations: Option<DecorationsStore>,
+    /// The grammars of the languages of plugins, once the application connected them (`connect_grammars`).
+    pub(crate) grammars: Option<Arc<dyn crate::plugin_grammar::Grammars>>,
 }
 
 /// The plugin for this project. Made before the plugins are registered; the documents are there when the
@@ -134,6 +136,7 @@ pub fn plugin(
             language: None,
             vcs: None,
             decorations: None,
+            grammars: None,
         },
     }
 }
@@ -149,6 +152,15 @@ pub fn connect_vcs(editor: &mut EditorPlugin, vcs: VcsStore) {
 /// publication is moved to the text of now. Without it the editor shows none.
 pub fn connect_decorations(editor: &mut EditorPlugin, decorations: DecorationsStore) {
     editor.window.decorations = Some(decorations);
+}
+
+/// What the application gives the editor for the grammars of the languages of plugins (PL-11,
+/// docs/decisions/0080): the host of plugins runs them. Without it a language of a plugin has no colours.
+pub fn connect_grammars(
+    editor: &mut EditorPlugin,
+    grammars: Arc<dyn crate::plugin_grammar::Grammars>,
+) {
+    editor.window.grammars = Some(grammars);
 }
 
 fn manifest() -> Manifest {

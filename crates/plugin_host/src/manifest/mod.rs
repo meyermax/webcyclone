@@ -20,7 +20,7 @@ use webcyclone_core::{
     ErrorCode,
     api::{
         errors::{ApiError, SourcePlace},
-        manifest::{Manifest, StringResource},
+        manifest::{Contribution, Manifest, StringResource},
         text::Position,
     },
     contribution_place,
@@ -81,7 +81,15 @@ pub fn read_folder(folder: &Path, id: &str) -> Result<ReadManifest, ApiError> {
     let text = read_text(&folder.join(MANIFEST), MANIFEST, id)?;
     let (mut manifest, starts) = parse(&text, id)?;
     manifest.strings = read_strings(&folder.join(STRINGS), id)?;
-    Ok(ReadManifest { manifest, starts })
+    let read = ReadManifest { manifest, starts };
+    // The module and the queries of a grammar are files of the folder (PL-11): the registry reads no disk.
+    for contribution in &read.manifest.contributions {
+        if let Contribution::Language(language) = contribution {
+            webcyclone_core::check_grammar_files(folder, id, language)
+                .map_err(|error| read.locate(error))?;
+        }
+    }
+    Ok(read)
 }
 
 /// The text of `plugin.toml`: the manifest without its strings, and where each contribution starts.

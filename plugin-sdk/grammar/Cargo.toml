@@ -1,0 +1,30 @@
+[package]
+name = "webcyclone-grammar-guest"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+rust-version = "1.100"
+description = "The guest of a grammar of a third-party plugin: tree-sitter, the grammar and its queries in one WASM module that the host of plugins runs (docs/decisions/0080)"
+
+# Not a member of the workspace in the root: it is built for wasm32-wasip1 only, together with a grammar, by
+# plugin-sdk/build-grammar.sh. Its Cargo.lock pins what every module of a grammar is built from.
+[workspace]
+
+[lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+
+[lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+
+# The runtime of tree-sitter and the predicates of its queries (`#match?` with `regex`): the version of the
+# editor (gpui-kit), so a grammar colours the same here and there. Exact pin: what the module is checked with.
+[dependencies]
+tree-sitter = "=0.26.13"
+
+[dev-dependencies]
+# The tests of the guest on the machine, on a real grammar: the one the test modules are built from.
+tree-sitter-json = "=0.24.8"

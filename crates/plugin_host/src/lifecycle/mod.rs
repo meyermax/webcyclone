@@ -30,12 +30,15 @@ mod status;
 pub use activation::ACTIVATION_PLUGIN;
 pub use decision::{AskedForNothing, Decision, GrantAsked, LoadDecision};
 pub use global::{Changed, PAUSE};
-pub use project::{ProjectParts, ProjectPlugins};
+pub use project::{FolderOf, ProjectParts, ProjectPlugins};
 pub use status::{Account, Origin, PluginState, PluginStatus};
 
 use webcyclone_core::api::errors::ApiError;
 
-use crate::{PluginHost, Settings};
+use crate::{
+    PluginHost, Settings,
+    grammar::{GrammarHost, GrammarLimits, GrammarSettings},
+};
 use draft::Drafts;
 use global::GlobalFolder;
 pub(crate) use status::Statuses;
@@ -63,6 +66,8 @@ pub struct ProcessPlugins(Arc<ProcessShared>);
 struct ProcessShared {
     settings: ProcessSettings,
     host: PluginHost,
+    /// The grammars of the languages of plugins (docs/decisions/0080).
+    grammars: GrammarHost,
     drafts: Arc<Drafts>,
     /// Started by the first project that looks for global plugins.
     folder: OnceLock<GlobalFolder>,
@@ -74,10 +79,17 @@ impl ProcessPlugins {
         let cache = settings.cache.clone();
         settings.host.cache = cache.as_ref().map(|cache| cache.join("engine"));
         let host = PluginHost::new(settings.host.clone());
-        let drafts = Arc::new(Drafts::new(cache.map(|cache| cache.join("typescript"))));
+        let drafts = Arc::new(Drafts::new(
+            cache.as_ref().map(|cache| cache.join("typescript")),
+        ));
+        let grammars = GrammarHost::new(GrammarSettings {
+            cache: cache.map(|cache| cache.join("grammar")),
+            limits: GrammarLimits::default(),
+        });
         Self(Arc::new(ProcessShared {
             settings,
             host,
+            grammars,
             drafts,
             folder: OnceLock::new(),
         }))
@@ -89,6 +101,11 @@ impl ProcessPlugins {
 
     pub fn host(&self) -> &PluginHost {
         &self.0.host
+    }
+
+    /// The grammars of the languages of plugins, one engine for the process (PL-11, docs/decisions/0080).
+    pub fn grammars(&self) -> &GrammarHost {
+        &self.0.grammars
     }
 
     /// The folder of the global plugins.

@@ -128,6 +128,19 @@ engine_module() {
     fi
 }
 step "engine module of the plugins (PL-17, QA-3)" engine_module
+# The modules of grammars that the tests of the host of plugins run are built by the script of the SDK from grammars
+# of crates.io (docs/decisions/0080). A test of webcyclone-plugin-host compares the fingerprints of their inputs on
+# every machine; where wasi-sdk and the target wasm32-wasip1 are, they are built again here and their bytes compared.
+grammar_modules() {
+    sysroot=$(rustc --print sysroot)
+    if [ -x "${WASI_SDK:-/Users/max/personal/webcyclone.tools/wasi-sdk-34.0-arm64-macos}/bin/clang" ] &&
+        [ -d "$sysroot/lib/rustlib/wasm32-wasip1" ]; then
+        sh scripts/build-grammar-modules.sh --check
+    else
+        echo "no wasi-sdk or no target wasm32-wasip1: the modules are not built again, the test of their inputs ran"
+    fi
+}
+step "grammar modules of the tests (PL-11, QA-3)" grammar_modules
 
 # AR-1: the application builds without each built-in plugin, one by one, and without all of them. The
 # plugin in crates/builtin/<name> is behind the feature builtin-<name>, with `-` for `_`;
