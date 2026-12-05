@@ -1,0 +1,13 @@
+name = "No console.log"
+
+[commands]
+remove = "Remove the Line of console.log"
+
+[marks]
+remove = "console.log is left in the code: click to remove its line"
+left = "console.log is left in the code"
+
+[settings]
+severity = "How a call of console.log left in the code is shown"
+warning = "Warning"
+error = "Error"

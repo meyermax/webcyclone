@@ -1,0 +1,24 @@
+# A plugin of the tests, not an example (PL-16, AR-4): a command that loops for ever and is stopped by the limit of a
+# call, a listener of every document whose handler loops at each change, and a command that answers at once.
+id = "acme.endless"
+name-key = "name"
+version = "1.0.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[[command]]
+id = "acme.endless.spin"
+title-key = "spin"
+
+[[command]]
+id = "acme.endless.answer"
+title-key = "answer"
+
+[[notification]]
+id = "acme.endless.answered"
+severity = "information"
+text-key = "answered"
+
+[[document-listener]]
+languages = []

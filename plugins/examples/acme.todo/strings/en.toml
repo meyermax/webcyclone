@@ -1,0 +1,21 @@
+name = "TODO"
+
+[commands]
+toggle = "TODO"
+refresh = "Refresh TODO"
+look-again = "Look Again at Files for TODO"
+
+[windows]
+list = "TODO"
+
+[status]
+idle = "TODO"
+count = "TODO: %{count}"
+tooltip = "TODO and FIXME marks in the files of the project"
+
+[notifications]
+unreadable = "TODO could not read all the files of the project: %{reason}"
+partial = "TODO looked at the first %{count} files of the project only"
+
+[settings]
+words = "Words that start a mark in a comment, such as TODO or FIXME"

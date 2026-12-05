@@ -1,7 +1,9 @@
 #!/bin/sh
 # Checks the declarations of the SDK (plugin-sdk/webcyclone.d.ts, generated from the WIT files) with the real
 # compiler of TypeScript 7.0.2, the version the built-in plugin lsp downloads (crates/builtin/lsp/src/lib.rs:
-# PINNED and the sha512 of the package). A plugin that uses the API passes; mistakes in its use are errors.
+# PINNED and the sha512 of the package). A plugin that uses the API passes; mistakes in its use are errors. Then the
+# examples (plugins/examples) and the template of a plugin (plugin-sdk/template) as they are, each with its own
+# tsconfig.json and webcyclone.d.ts, the way a folder of plugins of the user has them (docs/decisions/0082).
 #
 #   scripts/check-plugin-sdk.sh <directory>
 #
@@ -57,4 +59,35 @@ check "a handler closed to third-party plugins: vcsHandler" fail 's/documentHand
 check "a service closed to third-party plugins: background" fail 's/  documents,$/  documents, background,/'
 check "a method named with a reserved word: secrets.delete" pass 's/      const name = text(settings.get("acme.sample.name"));/      await secrets.delete("token");\n      const name = text(settings.get("acme.sample.name"));/;s/  documents,$/  documents, secrets,/'
 check "a missing argument of a service" fail 's/toolWindows\.refresh("acme.sample.list", undefined)/toolWindows.refresh("acme.sample.list")/'
+
+folder() { # label, folder, expected: pass | fail, file of the folder, sed expression or empty
+    rm -rf "$work/folder"
+    cp -R "$2" "$work/folder"
+    if [ -n "$5" ]; then
+        sed -i '' "$5" "$work/folder/$4"
+    fi
+    out=$(cd "$work/folder" && "$tsc" -p . 2>&1) && code=0 || code=$?
+    first=$(printf '%s\n' "$out" | grep -m1 'error TS' || true)
+    if { [ "$3" = pass ] && [ "$code" -eq 0 ]; } || { [ "$3" = fail ] && [ "$code" -ne 0 ]; }; then
+        echo "ok	$1	$first"
+    else
+        echo "UNEXPECTED	$1	exit $code	$out"
+        failed=1
+    fi
+}
+
+for example in "$here"/plugins/examples/*/; do
+    name=$(basename "$example")
+    folder "the example $name" "$example" pass src/main.ts ""
+done
+folder "the template" "$here/plugin-sdk/template" pass src/main.ts ""
+# The folders check what they hold: a mistake in a module that main.ts imports, and in the template.
+folder "a typo in a module of an example: project.readDirectry" "$here/plugins/examples/acme.todo" fail src/scan.ts \
+    's/project\.readDirectory(/project.readDirectry(/'
+folder "a wrong case of a variant in an example: gutter-icons" "$here/plugins/examples/acme.no-console" fail \
+    src/main.ts 's/tag: "gutter-icon"/tag: "gutter-icons"/'
+folder "a typo in the template: notifications.shw" "$here/plugin-sdk/template" fail src/main.ts \
+    's/notifications\.show(/notifications.shw(/'
+folder "an enum in the template, syntax the host cannot erase" "$here/plugin-sdk/template" fail src/main.ts \
+    's/^export default {/enum Kind { A }\nexport default {/'
 exit $failed

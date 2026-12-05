@@ -1,0 +1,7 @@
+name = "My Plugin"
+
+[commands]
+hello = "My Plugin: Say Hello"
+
+[notifications]
+said = "Hello from My Plugin"
