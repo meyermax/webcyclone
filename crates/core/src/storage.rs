@@ -117,6 +117,9 @@ struct State {
     flushes: Vec<(u64, async_channel::Sender<Result<(), ApiError>>)>,
     /// What waits for the end of the reading.
     readers: Vec<async_channel::Sender<()>>,
+    /// The file stopped being readable after it was read, and the person was told: not again until a write
+    /// succeeds (review B, finding 2).
+    told_unreadable: bool,
 }
 
 #[derive(Default)]
@@ -191,13 +194,24 @@ impl DataStores {
         of_plugin.filter_map(|(_, store)| store.upgrade()).collect()
     }
 
-    /// Writes every store with changes now, and completes when that is done: when the application quits.
+    /// Writes every store with changes, starting now — before the future is polled, so that nothing the
+    /// application waits for at its quit comes first (review B, finding 1) — and completes when that is done.
     pub fn write_all(&self) -> impl Future<Output = ()> + Send + use<> {
         let stores = self.alive(None);
-        async move {
-            for store in stores {
+        let mut done = Vec::with_capacity(stores.len());
+        for store in stores {
+            let (sender, receiver) = async_channel::bounded::<()>(1);
+            self.inner.work.runtime.spawn(Box::pin(async move {
                 // A store that cannot be read has nothing of its own to write.
                 let _ = store.flush().await;
+                drop(sender);
+            }));
+            done.push(receiver);
+        }
+        async move {
+            for receiver in done {
+                // Closed when its write is over.
+                let _ = receiver.recv().await;
             }
         }
     }
@@ -392,12 +406,18 @@ impl Store {
         }
         loop {
             let waited = !lock(&self.state).flushes.is_empty();
-            if let Err((error, failure)) = self.write()
-                && !waited
-                && writes::is_news(Place::Data, failure)
-            {
-                // Nobody waits to hear it: the user is told, once for each reason (docs/decisions/0047).
-                (self.work.tell)(error);
+            match self.write() {
+                Err((error, Some(failure)))
+                    if !waited && writes::is_news(Place::Data, failure) =>
+                {
+                    // Nobody waits to hear it: the user is told, once for each reason (docs/decisions/0047).
+                    (self.work.tell)(error);
+                }
+                // A file that no longer reads is the person's to correct: told once, whoever waits.
+                Err((error, None)) if !std::mem::replace(&mut lock(&self.state).told_unreadable, true) => {
+                    (self.work.tell)(error);
+                }
+                _ => {}
             }
             let mut state = lock(&self.state);
             if !state.again {
@@ -504,8 +524,9 @@ impl Store {
     }
 
     /// By a task of the runtime, one at a time ([`Store::write_in_turn`]): the changes since the last write, over
-    /// what the file has now. A failure says why too.
-    fn write(&self) -> Result<(), (ApiError, Failure)> {
+    /// what the file has now. A failure says why too: the failure of the disk, or none for a file that does not
+    /// read any more, which is left as it is (review B, finding 2).
+    fn write(&self) -> Result<(), (ApiError, Option<Failure>)> {
         let (pending, upto, file, root) = {
             let mut state = lock(&self.state);
             state.scheduled = false;
@@ -540,16 +561,25 @@ impl Store {
                 state.values = values;
                 Ok(())
             }
-            Err(error) => {
+            Err(unwritten) => {
                 let mut state = lock(&self.state);
                 // Written with the next write, under what changed meanwhile.
                 for (key, value) in pending {
                     state.pending.entry(key).or_insert(value);
                 }
-                let failure = Failure::found_in(&error).unwrap_or(Failure::Other);
-                Err((self.unwritable(&error, failure, &file), failure))
+                drop(state);
+                match unwritten {
+                    Unwritten::Disk(error) => {
+                        let failure = Failure::found_in(&error).unwrap_or(Failure::Other);
+                        Err((self.unwritable(&error, failure, &file), Some(failure)))
+                    }
+                    Unwritten::Unreadable(reason) => Err((self.unreadable_now(&file, &reason), None)),
+                }
             }
         };
+        if result.is_ok() {
+            lock(&self.state).told_unreadable = false;
+        }
         self.written(upto, result.clone().map_err(|(error, _)| error));
         result
     }
@@ -577,6 +607,17 @@ impl Store {
             format!("the data of the plugin cannot be read: {reason}"),
             "the file that WebCyclone writes: `[values]` with texts",
             "correct the file, or delete it to start the data of the plugin anew; then open the project again",
+        )
+    }
+
+    /// The file was read, and it does not read when the changes are to be written: it is left as it is.
+    fn unreadable_now(&self, file: &Path, reason: &str) -> ApiError {
+        ErrorCode::StorageUnreadable.error(
+            format!("{}, file {}", self.place(None), file.display()),
+            format!("the data of the plugin cannot be read any more, so it is not written over: {reason}"),
+            "the file that WebCyclone writes: `[values]` with texts",
+            "correct the file, or delete it to start the data of the plugin anew; the changes stay in memory and \
+             are written with the next one",
         )
     }
 
@@ -652,15 +693,23 @@ fn read_values(file: &Path) -> Result<BTreeMap<String, String>, String> {
         .collect()
 }
 
-/// Under the lock of the file: what is on the disk now with the changes over it, written whole.
+/// Why a store was not written.
+enum Unwritten {
+    Disk(io::Error),
+    /// The file is there and does not read: what is in it is kept, the changes wait in memory.
+    Unreadable(String),
+}
+
+/// Under the lock of the file: what is on the disk now with the changes over it, written whole. A file that
+/// cannot be read is not written over: its other keys would be lost (review B, finding 2).
 fn write_merged(
     file: &Path,
     root: Option<&str>,
     changes: &BTreeMap<String, Option<String>>,
-) -> io::Result<BTreeMap<String, String>> {
-    let held = crate::paths::lock_for_writing(&file.with_extension("lock"))?;
-    // A file that cannot be read any more is replaced by what this process has.
-    let mut values = read_values(file).unwrap_or_default();
+) -> Result<BTreeMap<String, String>, Unwritten> {
+    let held =
+        crate::paths::lock_for_writing(&file.with_extension("lock")).map_err(Unwritten::Disk)?;
+    let mut values = read_values(file).map_err(Unwritten::Unreadable)?;
     apply(&mut values, changes);
     let mut table = toml::Table::new();
     if let Some(root) = root {
@@ -670,11 +719,13 @@ fn write_merged(
         .iter()
         .map(|(key, value)| (key.clone(), toml::Value::String(value.clone())));
     table.insert(VALUES.into(), toml::Value::Table(shown.collect()));
-    let text = toml::to_string(&table).map_err(io::Error::other)?;
+    let text = toml::to_string(&table)
+        .map_err(io::Error::other)
+        .map_err(Unwritten::Disk)?;
     let partial = file.with_extension(format!("toml.{}", std::process::id()));
     let written = crate::paths::write_whole(file, &partial, format!("{HEADER}{text}").as_bytes());
     drop(held);
-    written.map(|()| values)
+    written.map(|()| values).map_err(Unwritten::Disk)
 }
 
 #[cfg(test)]

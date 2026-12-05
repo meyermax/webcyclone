@@ -67,6 +67,11 @@ impl PluginHost {
         &self.runtime.settings().limits
     }
 
+    /// Whether the engine is made or being made.
+    pub fn is_made(&self) -> bool {
+        self.runtime.is_started()
+    }
+
     /// A plugin with its code, the services the core gives it — the host that `Registry::host_of` makes for `id`,
     /// which checks that what a call names is the plugin's own — and what checks each of its calls of a service
     /// first ([`permissions::Caller`], PL-14). Nothing runs before its first call or [`RunningPlugin::activate`].

@@ -195,6 +195,24 @@ impl ProcessPlugins {
         converter
     }
 
+    /// Whether the engine of the plugins and the converter of TypeScript are in memory now: a plugin with code
+    /// that sleeps costs neither (review B, finding 4).
+    pub fn made(&self) -> (bool, bool) {
+        (self.0.host.is_made(), self.0.drafts.is_ready())
+    }
+
+    /// For tests: a process whose converter is let go after `idle` without a draft to convert.
+    pub fn with_converter_idle(settings: ProcessSettings, idle: std::time::Duration) -> Self {
+        let made = Self::new(settings);
+        let cache = made.0.settings.cache.clone();
+        let mut shared = Arc::try_unwrap(made.0).unwrap_or_else(|_| unreachable!("just made"));
+        shared.drafts = Arc::new(Drafts::with_idle(
+            cache.map(|cache| cache.join("typescript")),
+            idle,
+        ));
+        Self(Arc::new(shared))
+    }
+
     /// As if the system said that something happened at `path`, in the folder of the global plugins.
     pub fn saw(&self, path: &std::path::Path) {
         if let Some(folder) = self.watcher() {

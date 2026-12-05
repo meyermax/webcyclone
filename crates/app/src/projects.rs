@@ -205,6 +205,9 @@ pub(crate) fn start_process(
     // of the files see.
     cx.on_app_quit(|cx| {
         cx.global_mut::<Projects>().quitting = true;
+        // The data of the user first, its writes started now: what the plugins set is on the disk before the
+        // process ends (PL-13), and no wait for a program comes before it (review B, finding 1).
+        let data = process(cx).data.write_all();
         // The next run opens what is open now (REL-3); the file is written in the background.
         let remembered = session::quitting(cx);
         let open = projects_in_open_order(cx);
@@ -213,16 +216,14 @@ pub(crate) fn start_process(
             app.settings.stop_watching();
             app.keymap.stop_watching();
         }
-        // What the plugins set is on the disk before the process ends (PL-13).
-        let data = process(cx).data.write_all();
         async move {
-            for ended in ending {
-                ended.await;
-            }
+            data.await;
             if let Some(written) = remembered {
                 let _ = written.recv().await;
             }
-            data.await;
+            for ended in ending {
+                ended.await;
+            }
         }
     })
     .detach();

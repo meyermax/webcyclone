@@ -150,3 +150,160 @@ fn ag6_a_broken_source_is_told_with_its_place() {
     assert_eq!(told, std::slice::from_ref(&error));
     assert!(error.to_string().contains("src/main.ts:2:1"), "{error}");
 }
+
+/// AG-6, PL-16 (review B, finding 14): a command stopped by its limit says where its code ran and what a command
+/// does about time; an exception that is not an `Error` — a text — says to throw an `Error`.
+#[test]
+fn ag6_pl16_a_limit_says_where_the_code_ran_and_what_to_do() {
+    let id = "acme.slow";
+    let main = "import type { Plugin } from \"webcyclone:plugin\";\n\
+                export default {\n  commandHandler: {\n    run(command: string): void {\n\
+                      if (command === \"acme.slow.go\") {\n        let count = 0;\n        for (;;) { count = Math.max(count + 1, 0); }\n      }\n\
+                      throw \"a text\";\n    },\n  },\n} satisfies Plugin;\n";
+    let manifest = format!(
+        "{}[[command]]\nid = \"acme.slow.text\"\ntitle-key = \"go\"\n",
+        command(id)
+    );
+    let world = World::with(Options {
+        limits: Limits {
+            command: Duration::from_millis(300),
+            ..Limits::default()
+        },
+        before: Box::new(move |global, _| {
+            write_plugin(global, id, &manifest, main);
+        }),
+        ..Options::default()
+    });
+    world.wait_for(id, Origin::Global, |state| *state == PluginState::Registered);
+    world.plugins.first_frame();
+    let error = world.run("acme.slow.go").unwrap_err();
+    assert_eq!(error.code, "call.timeout", "{error}");
+    // QuickJS says the last place of the code it recorded: the loop or the statement just before it.
+    let at = error.source.as_ref().expect("a place in the source");
+    assert_eq!(at.path, "src/main.ts", "{error:?}");
+    assert!(
+        (4..=6).contains(&at.position.line),
+        "the place where the loop ran, lines 5-7: {error:?}"
+    );
+    assert!(error.fix.contains("a command has 5 s"), "{}", error.fix);
+
+    let error = world.run("acme.slow.text").unwrap_err();
+    assert_eq!(error.code, "plugin.exception", "{error}");
+    assert!(error.fix.contains("new Error"), "{}", error.fix);
+}
+
+/// AG-6, PL-18 (review B, finding 13): a promise rejected that nothing waits for ends the call with its error
+/// and is a line of the log with its stack; a service called without `await` — whose answer, a refusal of a
+/// permission here, the call would never hear — is a line of the log that names where it was called.
+#[test]
+fn ag6_pl18_a_rejection_nobody_awaits_is_an_error_and_a_line_of_the_log() {
+    let id = "acme.lost";
+    let main = "import { secrets, type Plugin } from \"webcyclone:plugin\";\n\
+                export default {\n  commandHandler: {\n    run(command: string): void {\n\
+                      if (command === \"acme.lost.go\") {\n        Promise.reject(new Error(\"lost\"));\n        return;\n      }\n\
+                      secrets.get(\"token\");\n    },\n  },\n} satisfies Plugin;\n";
+    let manifest = format!(
+        "{}[[command]]\nid = \"acme.lost.forget\"\ntitle-key = \"go\"\n",
+        command(id)
+    );
+    let world = World::with(Options {
+        before: Box::new(move |global, _| {
+            write_plugin(global, id, &manifest, main);
+        }),
+        ..Options::default()
+    });
+    world.wait_for(id, Origin::Global, |state| *state == PluginState::Registered);
+    world.plugins.first_frame();
+    let error = world
+        .run("acme.lost.go")
+        .expect_err("a promise rejected that nothing awaits ends the call with its error");
+    assert_eq!(error.code, "plugin.unhandled-rejection", "{error}");
+    assert!(error.message.contains("Error: lost"), "{error}");
+    assert_eq!(
+        error.source.as_ref().map(|at| at.path.clone()),
+        Some("src/main.ts".to_owned()),
+        "{error:?}"
+    );
+    let console = |text: &str| {
+        let lines = world.plugins.console(id, 100).unwrap_or_default();
+        lines.into_iter().any(|line| line.text.contains(text))
+    };
+    assert!(console("Uncaught (in promise) Error: lost"), "{:?}", world.plugins.console(id, 100));
+    assert!(console("src/main.ts:6"), "the stack: {:?}", world.plugins.console(id, 100));
+    let status = world.status(id, Origin::Global).unwrap();
+    assert_eq!(status.account.errors, 1, "in the account");
+
+    world.run("acme.lost.forget").unwrap();
+    assert!(
+        console("the call ended before a service it called at src/main.ts:9:"),
+        "{:?}",
+        world.plugins.console(id, 100)
+    );
+}
+
+/// PL-18, AG-6 (review B, finding 10): a listener whose events keep ending by the limit of an event is a problem of
+/// the plugin — "does not keep up" — said once to the person; when its events end in time again the problem goes.
+#[test]
+fn pl18_ag6_a_listener_that_does_not_keep_up_is_said_once() {
+    let id = "acme.behind";
+    let manifest = format!(
+        "[permissions]\nfiles = {{ read = [\"project\"] }}\n\n[[document-listener]]\nlanguages = []\n\n{}",
+        command(id)
+    );
+    let main = "import { documents, type Plugin } from \"webcyclone:plugin\";\n\
+                export default {\n  commandHandler: { run(): void {} },\n  documentHandler: {\n    event(event): void {\n\
+                      if (event.tag !== \"changed\") return;\n\
+                      const text = documents.text(event.val.path)?.text ?? \"\";\n\
+                      if (text.includes(\"slow\")) { let count = 0; for (;;) { count = Math.max(count + 1, 0); } }\n\
+                    },\n  },\n} satisfies Plugin;\n";
+    let world = World::with(Options {
+        before: Box::new(move |global, _| {
+            write_plugin(global, id, &manifest, main);
+        }),
+        ..Options::default()
+    });
+    world.wait_for(id, Origin::Global, |state| *state == PluginState::Registered);
+    world.plugins.first_frame();
+    world.run("acme.behind.go").unwrap();
+    let documents = &world.test.documents;
+    documents.add_file("a.ts", "let a = 1;\n");
+    documents.open("a.ts");
+    let too_slow = |world: &World| {
+        let status = world.status(id, Origin::Global).unwrap();
+        status.problems.iter().filter(|problem| problem.code == "plugin.too-slow").count()
+    };
+    // Edits one after another, each a slow event, until the plugin is said not to keep up.
+    let mut round = 0;
+    while too_slow(&world) != 1 {
+        assert!(
+            round < 60,
+            "events that keep ending by the limit are no problem of the plugin: {:#?}",
+            world.status(id, Origin::Global)
+        );
+        documents.type_after("a.ts", "let a", &format!(" /* slow {round} */"));
+        std::thread::sleep(Duration::from_millis(150));
+        round += 1;
+    }
+    let told: Vec<String> = world.told_codes().into_iter().filter(|code| code == "plugin.too-slow").collect();
+    assert_eq!(told, ["plugin.too-slow"], "said once");
+    let problem = world.status(id, Origin::Global).unwrap().problems;
+    let problem = problem.iter().find(|problem| problem.code == "plugin.too-slow").unwrap();
+    assert!(problem.message.contains("does not keep up"), "{problem}");
+
+    // In time again: the problem goes, and nothing more is said.
+    let text = documents.file("a.ts").unwrap();
+    documents.edit(
+        "a.ts",
+        &[webcyclone_core::api::text::TextEdit {
+            range: webcyclone_core::api::text::Range {
+                start: webcyclone_core::api::text::Position { line: 0, character: 0 },
+                end: webcyclone_core::api::text::Position { line: 1, character: 0 },
+            },
+            new_text: "let b = 2;\n".into(),
+        }],
+    );
+    let _ = text;
+    eventually(|| too_slow(&world) == 0);
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(!world.told_codes().contains(&"plugin.too-slow".to_owned()));
+}

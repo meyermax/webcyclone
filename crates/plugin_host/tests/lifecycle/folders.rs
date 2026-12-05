@@ -1,6 +1,7 @@
 //! PL-2, PL-19, PL-20, SEC-2: where plugins are found, which of them are taken, and what is said about the rest.
 
 use super::*;
+use webcyclone_plugin_host::lifecycle::PAUSE;
 
 /// PL-20, SEC-2: a plugin of a project that is not trusted is listed and nothing of it is read or run; the trust
 /// given later registers it without a restart, and its command runs; the trust taken away removes it.
@@ -249,4 +250,86 @@ fn pl2_ag6_what_cannot_be_registered_is_told_with_its_place() {
         "{:?}",
         broken.problems
     );
+}
+
+/// Writes an extended attribute, as a program of data protection does on what is read (docs/decisions/0066).
+fn attribute(path: &Path, value: &str) {
+    let written = std::process::Command::new("/usr/bin/xattr")
+        .args(["-w", "com.example.review", value])
+        .arg(path)
+        .status()
+        .unwrap();
+    assert!(written.success(), "xattr {}", path.display());
+}
+
+/// Waits for the watchers to tell what they saw, then the number of reads of folders of plugins.
+fn looks_after_a_pause(world: &World) -> u64 {
+    std::thread::sleep(PAUSE * 4 + Duration::from_millis(300));
+    world.plugins.looks_at_folders()
+}
+
+/// AR-4, REL-1, AG-6 (review B, finding 6): an extended attribute written on the folder of the global plugins, on
+/// the one of the project, on the folder of a plugin, its `frozen/` and their files reads no plugin again — only
+/// the first event about a file the watcher never saw does; the error of a broken plugin is told once, also when an
+/// answer of a person reads every plugin again, and told again when its files change.
+#[cfg(target_os = "macos")]
+#[test]
+fn ar4_rel1_an_attribute_on_a_folder_of_plugins_reads_no_plugin_again() {
+    let world = World::with(Options {
+        before: Box::new(|global, project| {
+            write_plugin(global, "acme.one", &command("acme.one"), &tracing("acme.one", "1"));
+            let broken = write_plugin(global, "acme.broken", "", &tracing("acme.broken", "1"));
+            write(&broken.join("plugin.toml"), "id = \"acme.broken\"\nname-key = 3\n");
+            write_plugin(project, "acme.local", &command("acme.local"), &tracing("acme.local", "1"));
+        }),
+        ..Options::default()
+    });
+    world.wait_for("acme.one", Origin::Global, |state| *state == PluginState::Registered);
+    world.wait_for("acme.local", Origin::Project, |state| *state == PluginState::Registered);
+    world.wait_for("acme.broken", Origin::Global, |state| matches!(state, PluginState::Failed(_)));
+    world.plugins.first_frame();
+    wait(world.plugins.freeze("acme.one")).unwrap();
+    eventually(|| world.status("acme.one", Origin::Global).is_some_and(|status| status.frozen));
+    let one = world.global().join("acme.one");
+    let paths = [
+        world.global(),
+        world.of_project(),
+        one.clone(),
+        one.join("frozen"),
+        one.join("plugin.toml"),
+        one.join("src/main.ts"),
+        one.join("frozen/frozen.toml"),
+        one.join("frozen/src/main.ts"),
+        world.of_project().join("acme.local/plugin.toml"),
+        world.global().join("acme.broken/plugin.toml"),
+    ];
+    // The first event about each path is news to the watcher, whatever it says.
+    for path in &paths {
+        attribute(path, "first");
+    }
+    let before = looks_after_a_pause(&world);
+    assert_eq!(world.told_codes(), ["manifest.wrong-type"], "the broken plugin, told once");
+    for round in 0..3 {
+        for path in &paths {
+            attribute(path, &round.to_string());
+        }
+        let after = looks_after_a_pause(&world);
+        assert_eq!(
+            after, before,
+            "round {round}: attributes on folders and files of plugins read plugins again ({} reads)",
+            after - before
+        );
+    }
+    assert_eq!(world.told_codes(), [""; 0], "nothing told again");
+
+    // A person turns another plugin off: every plugin is decided and read again, the same error is not told again.
+    wait(world.plugins.set_enabled("acme.local", false)).unwrap();
+    eventually(|| world.plugins.looks_at_folders() > before);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(world.told_codes(), [""; 0], "the same error, read again, is not told again");
+
+    // Its file changes, the error stays: told again, the person edited it.
+    write(&world.global().join("acme.broken/plugin.toml"), "id = \"acme.broken\"\nname-key = 4\n");
+    eventually(|| !world.told.lock().unwrap().is_empty());
+    assert_eq!(world.told_codes(), ["manifest.wrong-type"]);
 }

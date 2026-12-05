@@ -125,8 +125,11 @@ fn pl2_pl20_the_folders_and_the_manifests_are_followed_without_a_restart() {
             .find::<Command>("acme.new.more")
             .is_some()
     });
-    let status = world.status("acme.new", Origin::Project).unwrap();
-    assert_eq!(status.version.as_deref(), Some("0.2.0"));
+    // The registry has the new manifest a moment before the status says it.
+    eventually(|| {
+        let status = world.status("acme.new", Origin::Project).unwrap();
+        status.version.as_deref() == Some("0.2.0")
+    });
     world.run("acme.new.more").unwrap();
     assert_eq!(
         world.log(),
@@ -218,4 +221,87 @@ fn pl21_an_edit_during_a_call_leaves_the_call_with_its_version() {
     );
     world.run("acme.slow.go").unwrap();
     assert_eq!(world.log(), ["refresh ended 2"]);
+}
+
+/// The manifest of a plugin with the command `<id>.go` and the list window `<id>.list`.
+fn with_window(id: &str) -> String {
+    format!(
+        "{}[[tool-window]]\nid = \"{id}.list\"\ntitle-key = \"list\"\nlocation = \"bottom\"\n\
+         toggle-command = \"{id}.go\"\ncontent = \"list\"\n",
+        command(id)
+    )
+}
+
+/// PL-18, PL-21, REL-1 (review B, finding 7): Reload of the window Plugins a hundred times, a call right after each
+/// one: every call is answered by a new version, none hears that the plugin is removed, and after each one an
+/// instance runs.
+#[test]
+fn pl18_pl21_rel1_a_call_right_after_reload_is_answered_by_a_new_version() {
+    let id = "acme.again";
+    let world = World::with(Options {
+        before: Box::new(move |global, _| {
+            write_plugin(global, id, &command(id), &tracing(id, "1"));
+        }),
+        ..Options::default()
+    });
+    world.wait_for(id, Origin::Global, |state| *state == PluginState::Registered);
+    world.plugins.first_frame();
+    world.run("acme.again.go").unwrap();
+    let mut failed = Vec::new();
+    for cycle in 1..=100u64 {
+        wait(world.plugins.reload(id)).unwrap();
+        if let Err(error) = world.run("acme.again.go") {
+            failed.push(format!("cycle {cycle}: {error}"));
+        }
+        let status = world.status(id, Origin::Global).unwrap();
+        assert!(
+            status.account.memory_bytes.is_some(),
+            "cycle {cycle}: the plugin says {:?} and no instance runs",
+            status.state
+        );
+    }
+    assert_eq!(failed, [""; 0], "calls right after Reload that failed");
+    let status = world.status(id, Origin::Global).unwrap();
+    assert_eq!(status.account.reloads, 100);
+}
+
+/// PL-21, UI-1 (review B, finding 9): a new version that replaces the one before — an edit of the source, Reload —
+/// is asked for what the windows of the plugin show: they showed what the version before said.
+#[test]
+fn pl21_ui1_a_new_version_is_asked_for_its_windows() {
+    let id = "acme.shown";
+    let world = World::with(Options {
+        before: Box::new(move |global, _| {
+            write_plugin(global, id, &with_window(id), &tracing(id, "1"));
+        }),
+        ..Options::default()
+    });
+    world.wait_for(id, Origin::Global, |state| *state == PluginState::Registered);
+    world.plugins.first_frame();
+    world.run("acme.shown.go").unwrap();
+    assert_eq!(
+        world.log(),
+        ["refresh top acme.shown", "refresh ran acme.shown.go 1"],
+        "the first version is not a replacement: nothing is asked again"
+    );
+
+    write(&world.global().join("acme.shown/src/main.ts"), &tracing(id, "2"));
+    eventually(|| world.status(id, Origin::Global).unwrap().account.reloads == 1);
+    let asked = |what: &str| {
+        let mut log = Vec::new();
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        while !log.contains(&"refresh acme.shown.list".to_owned()) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "after {what} the window of the plugin is not asked again: {log:?}"
+            );
+            log.extend(world.log());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    asked("an edit of the source");
+
+    wait(world.plugins.reload(id)).unwrap();
+    world.run("acme.shown.go").unwrap();
+    asked("Reload");
 }

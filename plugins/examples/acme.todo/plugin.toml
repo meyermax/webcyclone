@@ -31,6 +31,13 @@ id = "acme.todo.look-again"
 title-key = "commands.look-again"
 parameters = [{ name = "paths", kind = "texts", required = true }]
 
+# Run by the plugin itself, when a document opens or it missed a change: it reads the document whole, which in a long
+# file takes longer than an event may.
+[[command]]
+id = "acme.todo.read"
+title-key = "commands.read"
+parameters = [{ name = "path", kind = "text", required = true }]
+
 [[tool-window]]
 id = "acme.todo.list"
 title-key = "windows.list"

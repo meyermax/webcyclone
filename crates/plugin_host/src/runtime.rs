@@ -96,6 +96,10 @@ impl Runtime {
         &self.settings
     }
 
+    pub(crate) fn is_started(&self) -> bool {
+        self.started.load(Ordering::SeqCst)
+    }
+
     /// The engine; the first call starts the thread that makes it. Does not block.
     pub(crate) async fn ready(self: &Arc<Self>) -> Result<Arc<Ready>, String> {
         if !self.started.swap(true, Ordering::SeqCst) {

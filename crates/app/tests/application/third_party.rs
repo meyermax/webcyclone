@@ -323,3 +323,100 @@ fn pl21_a_plugin_frozen_from_find_action_runs_from_its_snapshot(cx: &mut TestApp
         notifications(running).contains(&"Said: two".to_owned())
     });
 }
+
+// --- A plugin with a shown window, reloaded and edited (review B, findings 9 and 12) ---
+
+const ROWS: &str = "acme.rows";
+const ROWS_LIST: &str = "acme.rows.list";
+
+fn rows_manifest(extra: &str) -> String {
+    format!(
+        "id = \"{ROWS}\"\nname-key = \"name\"\nversion = \"1.0.0\"\napi-version = \"0.4.0\"\n\
+         implementation = \"ts\"\nmain = \"src/main.ts\"\n\n\
+         [[command]]\nid = \"acme.rows.toggle\"\ntitle-key = \"toggle\"\n\n{extra}\
+         [[tool-window]]\nid = \"{ROWS_LIST}\"\ntitle-key = \"list\"\nlocation = \"bottom\"\n\
+         icon = {{ action = \"find\" }}\ntoggle-command = \"acme.rows.toggle\"\ncontent = \"list\"\n\
+         open-at-start = false\n"
+    )
+}
+
+fn rows_source(version: &str) -> String {
+    format!(
+        "import {{ toolWindows, type ListItem, type Plugin }} from \"webcyclone:plugin\";\n\
+         export default {{\n  commandHandler: {{ run(command: string): void {{ toolWindows.toggle(\"{ROWS_LIST}\"); }} }},\n  \
+         toolWindowHandler: {{\n    listItems(): ListItem[] {{\n      \
+         return [{{ id: \"a\", label: {{ tag: \"data\", val: \"{version} row\" }}, matches: [] }}];\n    }},\n  }},\n\
+         }} satisfies Plugin;\n"
+    )
+}
+
+/// The labels of the list of `acme.rows` when it is shown.
+fn shown_rows(running: &Running) -> Option<Vec<String>> {
+    use gpui_kit::{Role, test::TestWindowExt as _};
+    let id = webcyclone_ui::tool_window_element_id(ROWS_LIST);
+    running.update(|window, _| {
+        let shown = window.try_find(id.clone()).is_some_and(|panel| panel.visible());
+        shown.then(|| {
+            let items = window.within(id).find_all_by_role(Role::ListItem).into_iter();
+            items.map(|item| item.label().unwrap_or_default().to_owned()).collect()
+        })
+    })
+}
+
+/// Reload of the window Plugins as its button does, waited for.
+fn reload_rows(running: &Running) {
+    let reloading = running.app.plugins.reload(ROWS);
+    let (sender, receiver) = async_channel::bounded(1);
+    let executor = running.cx.borrow().executor();
+    executor
+        .spawn(async move {
+            let _ = sender.send(reloading.await).await;
+        })
+        .detach();
+    settle_until(running, |_| !receiver.is_empty());
+    assert!(matches!(receiver.try_recv(), Ok(Ok(()))));
+}
+
+/// UI-1, PL-21 (review B, findings 9 and 12): the shown window of a plugin shows what its new version says after
+/// Reload, and stays shown when its `plugin.toml` changes — the plugin is registered again with its windows.
+#[gpui_kit::test]
+fn ui1_pl21_the_window_of_a_plugin_follows_a_new_version_and_an_edit_of_its_manifest(cx: &mut TestAppContext) {
+    let profile = Profile::new();
+    let folder = profile.plugins().join(ROWS);
+    std::fs::create_dir_all(folder.join("src")).unwrap();
+    std::fs::create_dir_all(folder.join("strings")).unwrap();
+    std::fs::write(folder.join("plugin.toml"), rows_manifest("")).unwrap();
+    std::fs::write(
+        folder.join("strings/en.toml"),
+        "name = \"Rows\"\ntoggle = \"Toggle Rows\"\nlist = \"Rows\"\nextra = \"Extra\"\n",
+    )
+    .unwrap();
+    std::fs::write(folder.join("src/main.ts"), rows_source("v1")).unwrap();
+    let mut startup = profile.startup();
+    startup.plugins.cache = Some(cache());
+    startup.plugins.decision = Some(std::sync::Arc::new(GrantAsked));
+    let running = profile.start_with(startup, cx);
+    running.cx.borrow().executor().allow_parking();
+    settle_until(&running, |running| state(running, ROWS) == Some(PluginState::Registered));
+    first_frame(&running);
+    running.execute("acme.rows.toggle", Vec::new());
+    settle_until(&running, |running| shown_rows(running) == Some(vec!["v1 row".to_owned()]));
+
+    std::fs::write(folder.join("src/main.ts"), rows_source("v2")).unwrap();
+    reload_rows(&running);
+    settle_until(&running, |running| shown_rows(running) == Some(vec!["v2 row".to_owned()]));
+
+    let extra = "[[command]]\nid = \"acme.rows.extra\"\ntitle-key = \"extra\"\n\n";
+    std::fs::write(folder.join("plugin.toml"), rows_manifest(extra)).unwrap();
+    reload_rows(&running);
+    settle_until(&running, |running| running.app.registry.find::<webcyclone_core::api::commands::Command>("acme.rows.extra").is_some());
+    for _ in 0..20 {
+        running.update(|window, cx| window.simulate_next_frame(cx));
+        running.settle();
+    }
+    assert_eq!(
+        shown_rows(&running),
+        Some(vec!["v2 row".to_owned()]),
+        "the window stays shown when plugin.toml changes"
+    );
+}

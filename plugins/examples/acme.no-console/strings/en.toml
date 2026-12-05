@@ -2,6 +2,7 @@ name = "No console.log"
 
 [commands]
 remove = "Remove the Line of console.log"
+check = "Check a Document for console.log"
 
 [marks]
 remove = "console.log is left in the code: click to remove its line"

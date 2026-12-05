@@ -690,6 +690,154 @@ fn pl16_ar4_a_plugin_that_loops_is_stopped_by_its_limit_while_the_editor_takes_t
     );
 }
 
+/// PL-16, AR-4 (criterion 4 of the plan of stage 4; review B, finding 11): the listener of every change of a document
+/// loops for ever at each edit, and the editor takes the keys: what is typed is in the document while the events of
+/// the plugin end by their limit, and the account of the plugin says so.
+#[gpui_kit::test]
+fn pl16_ar4_the_editor_takes_the_keys_while_the_listener_of_every_edit_loops(cx: &mut TestAppContext) {
+    let profile = Profile::new();
+    let endless =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/application/plugins/acme.endless");
+    copy_folder(&endless, &profile.plugins().join("acme.endless"));
+    let running = start(&profile, granting(), cx);
+    registered(&running, &["acme.endless"]);
+    first_frame(&running);
+    running.open_file(FILE);
+    // The first edit wakes it; the next ones loop.
+    running.type_text("x");
+    settle_until(&running, "woken by an edit", |running| {
+        state_of(running, "acme.endless") == Some(PluginState::Running)
+    });
+    running.type_text("abcdef");
+    let typed = file_text_of(&running, FILE);
+    assert!(typed.starts_with("xabcdef"), "the keys are taken: {typed}");
+    settle_until(&running, "events ended by their limit", |running| {
+        let account = status_of(running, "acme.endless").unwrap().account;
+        account.errors > 0
+    });
+    let account = status_of(&running, "acme.endless").unwrap().account;
+    let last = account.last_error.expect("the error of the last event");
+    assert_eq!(last.code, "call.timeout", "{last}");
+}
+
+/// PL-16, QA-2, AR-4 (review B, finding 10): the list and the diagnostics examples follow typing in a file of 6000
+/// lines within the limit of an event: an edit looks at the lines it touched, not at the whole text, so none of
+/// their events ends by the limit, and what they show is right after the edits — a mark and a call typed in the
+/// middle, a call moved down by a line typed above it.
+#[gpui_kit::test]
+fn pl16_qa2_ar4_the_examples_follow_typing_in_a_long_file_within_the_limit(cx: &mut TestAppContext) {
+    const LONG: &str = "src/long.ts";
+    let profile = Profile::new();
+    install(&profile.plugins(), TODO);
+    install(&profile.plugins(), NO_CONSOLE);
+    let mut text = String::new();
+    for line in 0..6000 {
+        match line {
+            100 => text.push_str("// TODO: the first mark\n"),
+            5000 => text.push_str("console.log(\"late\");\n"),
+            _ => text.push_str(&format!("export const value{line} = {line} + 1; // a line of the file\n")),
+        }
+    }
+    std::fs::write(profile.project().join(LONG), &text).unwrap();
+    let running = start(&profile, granting(), cx);
+    registered(&running, &[TODO, NO_CONSOLE]);
+    first_frame(&running);
+    running.open_file(LONG);
+    let calls = |running: &Running| -> Vec<u32> {
+        let published = running.app.services.diagnostics.of(LONG).into_iter();
+        let diagnostics = published.flat_map(|published| published.diagnostics.to_vec());
+        diagnostics.map(|diagnostic| diagnostic.range.start.line).collect()
+    };
+    settle_until(&running, "the call of the file marked", |running| calls(running) == [5000]);
+    settle_until(&running, "the mark of the file counted", |running| {
+        status_items(running).contains(&"TODO: 1".to_owned())
+    });
+
+    // In the middle: a mark and a call on new lines, then more typing on a line.
+    let middle = text.find("export const value3000").unwrap();
+    let tab = running.tab(LONG).expect("open");
+    running.update(|_, cx| {
+        let editor = tab.read(cx).editor().clone();
+        editor.update(cx, |editor, cx| editor.set_selected_range(middle..middle, cx));
+    });
+    running.type_text("// TODO: typed in the middle\nconsole.log(1);\n");
+    running.type_text("const typed = 1; ");
+    settle_until(&running, "the typed mark counted", |running| {
+        status_items(running).contains(&"TODO: 2".to_owned())
+    });
+    settle_until(&running, "the typed call and the late one moved down", |running| {
+        let mut lines = calls(running);
+        lines.sort();
+        lines == [3001, 5002]
+    });
+    for id in [TODO, NO_CONSOLE] {
+        let account = status_of(&running, id).unwrap().account;
+        assert_eq!(
+            (account.errors, account.last_error.map(|error| error.code)),
+            (0, None),
+            "{id}: its events ended by the limit while typing in a long file"
+        );
+    }
+}
+
+/// ED-5, PL-7, PL-21 (review B, untested combination): the quick fix of the diagnostics example in a document with
+/// edits of the person that are not saved, after the plugin was reloaded in the middle: the removal joins the
+/// edits of the person, the document stays not saved and the file on the disk as it was, and one undo takes back
+/// only the removal.
+#[gpui_kit::test]
+fn ed5_pl7_pl21_a_quick_fix_keeps_the_unsaved_edits_of_the_person(cx: &mut TestAppContext) {
+    let profile = no_console_profile();
+    let running = start(&profile, granting(), cx);
+    registered(&running, &[NO_CONSOLE]);
+    first_frame(&running);
+    running.open_file(FILE);
+    settle_until(&running, "the call marked", |running| {
+        let published = running.app.services.diagnostics.of(FILE);
+        published.iter().map(|published| published.diagnostics.len()).sum::<usize>() == 1
+    });
+    // The person types at the end, and does not save.
+    running.select(LOGGED.len()..LOGGED.len());
+    running.type_text("// mine\n");
+    let typed = format!("{LOGGED}// mine\n");
+    assert_eq!(file_text_of(&running, FILE), typed);
+
+    // The plugin is reloaded meanwhile, as Reload of the window Plugins does.
+    let reloading = running.app.plugins.reload(NO_CONSOLE);
+    let (sender, receiver) = async_channel::bounded(1);
+    running
+        .cx
+        .borrow()
+        .executor()
+        .spawn(async move {
+            let _ = sender.send(reloading.await).await;
+        })
+        .detach();
+    settle_until(&running, "reloaded", |_| !receiver.is_empty());
+    assert!(matches!(receiver.try_recv(), Ok(Ok(()))));
+
+    let at = LOGGED.find("console").unwrap();
+    running.select(at..at);
+    running.press_shortcut(SHOW_INTENTIONS);
+    settle_until(&running, "the quick fix offered", |running| {
+        running.tools().first().is_some_and(|row| row.contains("Remove console.log"))
+    });
+    running.press("enter");
+    let fixed = format!("{FIXED}// mine\n");
+    settle_until(&running, "the line removed, the edit of the person kept", |running| {
+        file_text_of(running, FILE) == fixed
+    });
+    let modified = running.documents().into_iter().find(|(name, ..)| name == FILE).map(|(_, _, modified, _)| modified);
+    assert_eq!(modified, Some(true), "the document stays not saved");
+    assert_eq!(
+        std::fs::read_to_string(running.project().join(FILE)).unwrap(),
+        LOGGED,
+        "the file on the disk is as it was"
+    );
+    running.update(|window, cx| window.dispatch_action(Box::new(Undo), cx));
+    running.settle();
+    assert_eq!(file_text_of(&running, FILE), typed, "one undo takes back the removal only");
+}
+
 fn file_text_of(running: &Running, path: &str) -> String {
     let documents = running.documents().into_iter();
     let mut found = documents

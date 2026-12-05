@@ -63,6 +63,11 @@ struct Options {
     trusted: bool,
     /// Called with the folders before the project starts.
     before: Before,
+    /// Whether the engine and the converter are made before the project starts, for the tests whose subject they
+    /// are not (each test is a process).
+    prepare: bool,
+    /// How long the converter stays without a draft to convert; `None`: as in the product.
+    converter_idle: Option<Duration>,
 }
 
 impl Default for Options {
@@ -74,6 +79,8 @@ impl Default for Options {
             limits: Limits::default(),
             trusted: true,
             before: Box::new(|_, _| {}),
+            prepare: true,
+            converter_idle: None,
         }
     }
 }
@@ -87,7 +94,7 @@ impl World {
         let config = tempfile::tempdir().unwrap();
         let project = tempfile::tempdir().unwrap();
         (options.before)(&config.path().join("plugins"), &plugins_of(project.path()));
-        let process = ProcessPlugins::new(ProcessSettings {
+        let settings = ProcessSettings {
             global: Some(config.path().join("plugins")),
             cache: Some(cache()),
             safe_mode: options.safe_mode,
@@ -98,8 +105,12 @@ impl World {
                 limits: options.limits,
             },
             data: Some(config.path().join("data")),
-        });
-        if !options.safe_mode {
+        };
+        let process = match options.converter_idle {
+            Some(idle) => ProcessPlugins::with_converter_idle(settings, idle),
+            None => ProcessPlugins::new(settings),
+        };
+        if !options.safe_mode && options.prepare {
             // Compiled once for all the tests of a run, minutes when they all compile at once in a debug build:
             // the limit is the one of nextest.
             futures_lite::future::block_on(process.prepare())

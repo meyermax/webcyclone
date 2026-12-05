@@ -5,18 +5,16 @@
 use std::{
     collections::BTreeMap,
     path::PathBuf,
-    sync::{
-        Arc, OnceLock,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::{Arc, Mutex},
     thread,
+    time::{Duration, Instant},
 };
 
 use webcyclone_core::api::errors::ApiError;
 use webcyclone_plugin_typescript::{Converter, Limits, Problem, fingerprint, read_folder};
 
 use super::frozen::in_snapshot;
-use crate::{Code, Link, SourceFile};
+use crate::{Code, Link, SourceFile, lock};
 
 /// A draft that could not be made, with the fingerprint of the files it was made of when they were read.
 pub(crate) struct Failed {
@@ -44,73 +42,113 @@ pub(crate) struct Draft {
     pub(crate) order: Vec<String>,
 }
 
-/// The converter of the process, made once when the first draft needs it.
+/// How long the converter stays without a draft to convert before it is let go: it is needed only when a draft is
+/// loaded or reloaded, and it costs tens of megabytes (review B, finding 4).
+pub(crate) const CONVERTER_IDLE: Duration = Duration::from_secs(60);
+
+/// The converter of the process: made when a draft needs it, let go after [`CONVERTER_IDLE`] without use.
 pub(crate) struct Drafts {
     cache: Option<PathBuf>,
     limits: Limits,
-    started: AtomicBool,
-    converter: Arc<OnceLock<Result<Converter, ApiError>>>,
-    /// Closed when `converter` is set.
-    done: (async_channel::Sender<()>, async_channel::Receiver<()>),
+    slot: Arc<Mutex<Slot>>,
+    idle: Duration,
+}
+
+/// Where the converter is in its life.
+enum Slot {
+    None,
+    /// Being made; the channel is closed when it is.
+    Starting(async_channel::Receiver<()>),
+    Ready {
+        converter: Converter,
+        used: Instant,
+    },
+    /// It could not start: the error stands for the run.
+    Failed(ApiError),
 }
 
 impl Drafts {
     pub(crate) fn new(cache: Option<PathBuf>) -> Self {
+        Self::with_idle(cache, CONVERTER_IDLE)
+    }
+
+    pub(crate) fn with_idle(cache: Option<PathBuf>, idle: Duration) -> Self {
         Self {
             cache,
             limits: Limits::default(),
-            started: AtomicBool::new(false),
-            converter: Arc::default(),
-            done: async_channel::bounded(1),
+            slot: Arc::new(Mutex::new(Slot::None)),
+            idle,
         }
     }
 
-    /// The converter; the first call starts the thread that makes it. Whoever waits may go away: the thread
-    /// ends its work for the next one.
+    /// Whether the converter is in memory now: for the tests.
+    pub(crate) fn is_ready(&self) -> bool {
+        matches!(*lock(&self.slot), Slot::Ready { .. } | Slot::Starting(_))
+    }
+
+    /// The converter; a call when there is none starts the thread that makes it. Whoever waits may go away: the
+    /// thread ends its work for the next one.
     async fn converter(&self) -> Result<Converter, ApiError> {
-        if !self.started.swap(true, Ordering::SeqCst) {
-            let (cache, converter, done) = (
-                self.cache.clone(),
-                self.converter.clone(),
-                self.done.0.clone(),
-            );
-            let spawned = thread::Builder::new()
-                .name("typescript start".into())
-                .spawn(move || {
-                    let started = futures_lite::future::block_on(Converter::start(cache));
-                    let started = started.map_err(|problems| {
-                        let problem = problems.into_iter().next();
-                        problem.map_or_else(
-                            || ApiError::new("plugin.converter-failed", "converter", "", "", ""),
-                            |problem| problem.api_error("converter"),
-                        )
-                    });
-                    let _ = converter.set(started);
-                    done.close();
+        loop {
+            let starting = {
+                let mut slot = lock(&self.slot);
+                match &mut *slot {
+                    Slot::Ready { converter, used } => {
+                        *used = Instant::now();
+                        return Ok(converter.clone());
+                    }
+                    Slot::Failed(error) => return Err(error.clone()),
+                    Slot::Starting(done) => done.clone(),
+                    Slot::None => {
+                        let (done, starting) = async_channel::bounded(1);
+                        *slot = Slot::Starting(starting.clone());
+                        drop(slot);
+                        self.start(done);
+                        starting
+                    }
+                }
+            };
+            // Ends when the channel is closed.
+            let _ = starting.recv().await;
+        }
+    }
+
+    /// Makes the converter on a thread of its own; then that thread lets it go once nobody used it for the idle
+    /// time — a sleep until then, no waking in between.
+    fn start(&self, done: async_channel::Sender<()>) {
+        let (cache, slot, idle) = (self.cache.clone(), self.slot.clone(), self.idle);
+        let spawned = thread::Builder::new()
+            .name("typescript".into())
+            .spawn(move || {
+                let started = futures_lite::future::block_on(Converter::start(cache));
+                let started = started.map_err(|problems| {
+                    let problem = problems.into_iter().next();
+                    problem.map_or_else(
+                        || ApiError::new("plugin.converter-failed", "converter", "", "", ""),
+                        |problem| problem.api_error("converter"),
+                    )
                 });
-            if let Err(error) = spawned {
-                let _ = self.converter.set(Err(ApiError::new(
-                    "plugin.converter-failed",
-                    "converter",
-                    format!("no thread for the converter of TypeScript: {error}"),
-                    "a converter that starts",
-                    "close some programs and reload the plugin",
-                )));
-                self.done.0.close();
-            }
-        }
-        if self.converter.get().is_none() {
-            let _ = self.done.1.recv().await;
-        }
-        match self.converter.get() {
-            Some(converter) => converter.clone(),
-            None => Err(ApiError::new(
+                let ready = started.is_ok();
+                *lock(&slot) = match started {
+                    Ok(converter) => Slot::Ready {
+                        converter,
+                        used: Instant::now(),
+                    },
+                    Err(error) => Slot::Failed(error),
+                };
+                done.close();
+                if ready {
+                    let_go_when_idle(&slot, idle);
+                }
+            });
+        if let Err(error) = spawned {
+            *lock(&self.slot) = Slot::Failed(ApiError::new(
                 "plugin.converter-failed",
                 "converter",
-                "the converter of TypeScript did not start",
+                format!("no thread for the converter of TypeScript: {error}"),
                 "a converter that starts",
-                "report it as a defect of WebCyclone",
-            )),
+                "close some programs and reload the plugin",
+            ));
         }
     }
 
@@ -118,6 +156,31 @@ impl Drafts {
     pub(crate) async fn prepare(&self) -> Result<(), ApiError> {
         self.converter().await.map(drop)
     }
+}
+
+/// Sleeps until the converter was not used for `idle`, then lets it go: a conversion that runs keeps its own copy.
+fn let_go_when_idle(slot: &Mutex<Slot>, idle: Duration) {
+    loop {
+        let used = match &*lock(slot) {
+            Slot::Ready { used, .. } => *used,
+            _ => return,
+        };
+        let since = used.elapsed();
+        if since < idle {
+            thread::sleep(idle - since);
+            continue;
+        }
+        let mut slot = lock(slot);
+        if let Slot::Ready { used, .. } = &*slot
+            && used.elapsed() >= idle
+        {
+            *slot = Slot::None;
+            return;
+        }
+    }
+}
+
+impl Drafts {
 
     /// The draft of the plugin in `folder` from `main`; `None` when its files are the ones of `unchanged`, a
     /// fingerprint of a draft before. Reads the disk and converts on threads of their own (AR-4). Every problem

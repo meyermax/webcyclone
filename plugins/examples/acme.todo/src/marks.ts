@@ -26,15 +26,22 @@ export function finder(words: readonly string[]): RegExp | undefined {
 
 /** The first mark of each line of a text. */
 export function marksOf(path: string, text: string, finder: RegExp): Mark[] {
+  const lines = text.split(/\r\n|\r|\n/);
+  return marksInLines(path, lines, 0, lines.length - 1, finder);
+}
+
+/** The first mark of each of the lines `from` to `to`: what a change of a document looks at again. */
+export function marksInLines(path: string, lines: readonly string[], from: number, to: number, finder: RegExp): Mark[] {
   const marks: Mark[] = [];
-  text.split(/\r\n|\r|\n/).forEach((line, index) => {
+  for (let index = from; index <= to && index < lines.length; index += 1) {
+    const line = lines[index] ?? "";
     const found = finder.exec(line);
     if (found === null) {
-      return;
+      continue;
     }
     const rest = line.slice(found.index).replace(/\s*(\*\/|-->)?\s*$/, "");
     marks.push({ path, line: index, character: found.index, word: found[0], text: rest });
-  });
+  }
   return marks;
 }
 

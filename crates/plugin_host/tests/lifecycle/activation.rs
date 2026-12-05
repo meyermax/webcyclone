@@ -15,6 +15,7 @@ fn pl3_a_registered_plugin_runs_no_line_until_its_command() {
          toggle-command = \"acme.lazy.go\"\ncontent = \"list\"\n\
          [[setting]]\nkey = \"acme.lazy.words\"\nkind = \"text\"\ndefault = \"TODO\"\ndescription-key = \"name\"\n\
          [[project-listener]]\nfile-changes = true\n\
+         [permissions]\nfiles = {{ read = [\"project\"] }}\n\
          [[status-item]]\nid = \"acme.lazy.state\"\nside = \"right\"\norder = 1\n\
          initial = {{ text = {{ key = \"idle\" }}, level = \"normal\", command = \"acme.lazy.go\" }}\n",
         command("acme.lazy")
@@ -203,4 +204,95 @@ fn pl3_ag6_a_missing_handler_is_told_at_the_line_of_its_contribution() {
         .expect("the line of the contribution");
     assert_eq!(source.to_string(), "plugin.toml:10:1");
     assert_eq!(status.problems, told);
+}
+
+/// AG-6, PL-14 (review B, finding 11): a listener of documents, of the files of the project, or a language provider
+/// of a plugin that asks to read no file would hear nothing: the core tells a plugin only about the files it may
+/// read. The author is told once, at the line of the contribution, and the window Plugins shows it as a problem;
+/// with `files.read` nothing is said.
+#[test]
+fn ag6_pl14_a_listener_of_a_plugin_that_reads_no_file_is_told() {
+    let listeners = |id: &str| {
+        format!(
+            "{}\n[[document-listener]]\nlanguages = []\n\n[[project-listener]]\nfile-changes = true\n",
+            command(id)
+        )
+    };
+    let world = World::with(Options {
+        before: Box::new(move |global, _| {
+            write_plugin(global, "acme.deaf", &listeners("acme.deaf"), &tracing("acme.deaf", "1"));
+            let reading = format!("[permissions]\nfiles = {{ read = [\"project\"] }}\n\n{}", listeners("acme.ears"));
+            write_plugin(global, "acme.ears", &reading, &tracing("acme.ears", "1"));
+        }),
+        ..Options::default()
+    });
+    world.wait_for("acme.deaf", Origin::Global, |state| *state == PluginState::Registered);
+    world.wait_for("acme.ears", Origin::Global, |state| *state == PluginState::Registered);
+    let deaf = world.status("acme.deaf", Origin::Global).unwrap();
+    let problems: Vec<(String, Option<String>)> = deaf
+        .problems
+        .iter()
+        .map(|problem| (problem.code.clone(), problem.source.as_ref().map(ToString::to_string)))
+        .collect();
+    assert_eq!(
+        problems,
+        [
+            ("plugin.reads-no-files".to_owned(), Some("plugin.toml:10:1".to_owned())),
+            ("plugin.reads-no-files".to_owned(), Some("plugin.toml:13:1".to_owned())),
+        ],
+        "a problem at the line of each contribution that would hear nothing: {:#?}",
+        deaf.problems
+    );
+    assert!(deaf.problems[0].fix.contains("[permissions]"), "{}", deaf.problems[0].fix);
+    let ears = world.status("acme.ears", Origin::Global).unwrap();
+    assert_eq!(ears.problems, [], "it may read the files of the project");
+    assert_eq!(
+        world.told_codes(),
+        ["plugin.reads-no-files", "plugin.reads-no-files"],
+        "told once"
+    );
+    // Woken, its version keeps saying so.
+    world.plugins.first_frame();
+    world.run("acme.deaf.go").unwrap();
+    let deaf = world.status("acme.deaf", Origin::Global).unwrap();
+    let unheard = deaf.problems.iter().filter(|problem| problem.code == "plugin.reads-no-files");
+    assert_eq!(unheard.count(), 2, "{:#?}", deaf.problems);
+}
+
+/// PL-3, AR-4 (review B, finding 4): plugins with code that sleep cost no engine and no converter, also after the
+/// first frame; the first call makes both; the converter, needed only to load a draft, is let go when no draft was
+/// converted for a while, and made again by the next edit.
+#[test]
+fn pl3_ar4_a_plugin_that_sleeps_makes_no_engine_and_no_converter() {
+    let id = "acme.sleepy";
+    let world = World::with(Options {
+        prepare: false,
+        converter_idle: Some(Duration::from_millis(400)),
+        before: Box::new(move |global, _| {
+            write_plugin(global, id, &command(id), &tracing(id, "1"));
+        }),
+        ..Options::default()
+    });
+    world.wait_for(id, Origin::Global, |state| *state == PluginState::Registered);
+    world.plugins.first_frame();
+    std::thread::sleep(Duration::from_millis(600));
+    assert_eq!(
+        world.process.made(),
+        (false, false),
+        "(engine, converter) made for a plugin that sleeps"
+    );
+    world.run("acme.sleepy.go").unwrap();
+    assert_eq!(world.process.made(), (true, true), "the first call makes both");
+    eventually(|| world.process.made() == (true, false));
+    assert_eq!(
+        world.log(),
+        ["refresh top acme.sleepy", "refresh ran acme.sleepy.go 1"]
+    );
+    // An edit: the converter comes back for the new version, and goes again.
+    write(&world.global().join("acme.sleepy/src/main.ts"), &tracing(id, "2"));
+    eventually(|| world.status(id, Origin::Global).unwrap().account.reloads == 1);
+    world.log();
+    world.run("acme.sleepy.go").unwrap();
+    assert_eq!(world.log(), ["refresh ran acme.sleepy.go 2"]);
+    eventually(|| world.process.made() == (true, false));
 }

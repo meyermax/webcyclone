@@ -203,6 +203,12 @@ impl SystemProcesses {
         let ended: Vec<_> = running
             .iter()
             .map(|child| {
+                // Only a built-in plugin gets the time to finish when the application quits (`git` cleans up its
+                // `index.lock`, docs/decisions/0064); a process of a third-party plugin ends with the application,
+                // whatever it asked (review B, finding 3).
+                if !self.inner.is_built_in(child.contribution) {
+                    child.forget_finishing();
+                }
                 child.quit();
                 child.ended()
             })
@@ -270,6 +276,13 @@ impl Inner {
 
     fn running(&self) -> Vec<Arc<Child>> {
         lock(&self.state).children.values().cloned().collect()
+    }
+
+    /// Whether the contribution that owns a process is a built-in plugin's.
+    fn is_built_in(&self, contribution: ContributionId) -> bool {
+        let owner = self.registry.get::<Process>(contribution);
+        let info = owner.and_then(|entry| self.registry.plugin(entry.plugin.as_str()));
+        info.is_some_and(|info| info.trust == TrustLevel::BuiltIn)
     }
 
     /// The checks that need no disk.

@@ -789,3 +789,42 @@ fn pl11_pl21_a_frozen_plugin_colours_with_the_grammar_of_its_snapshot(cx: &mut T
         colours(running) > numbers
     });
 }
+
+/// PL-11, PL-21 (review B, untested combination): a plugin with a language, its grammar and a language server whose
+/// program is in its folder works frozen as it worked as a draft: the file is coloured by the grammar of the
+/// snapshot and the server runs and says what is wrong with the file.
+#[gpui_kit::test]
+fn pl11_pl21_a_frozen_plugin_with_a_language_a_grammar_and_a_server_works(cx: &mut TestAppContext) {
+    let profile = Profile::new();
+    let root = profile.project().canonicalize().unwrap();
+    std::fs::write(root.join("data.jsonl"), lines_of_json(20)).unwrap();
+    LanguagePlugin {
+        id: "acme.lines",
+        language: "jsonl",
+        extension: "jsonl",
+        module: "json",
+        highlights: &query_of("json"),
+        folds: None,
+        server: Some(server(&root, "data.jsonl")),
+    }
+    .write(&profile.plugins());
+    let running = start(&profile, cx);
+    registered(&running, "acme.lines");
+    let plugin = [Argument::new("plugin", "acme.lines")];
+    running.execute("plugins.freeze", plugin.to_vec());
+    settle_until(&running, "frozen", |running| {
+        status_of(running, "acme.lines")
+            .is_some_and(|status| status.frozen && status.state == PluginState::Registered)
+    });
+    running.open_file("data.jsonl");
+    assert_eq!(language_of(&running, "data.jsonl"), "jsonl");
+    settle_until(&running, "the colours of the grammar of the snapshot", |running| {
+        is_coloured(running, "data.jsonl")
+    });
+    settle_until(&running, "the server of the frozen plugin", |running| {
+        let published = running.app.services.diagnostics.of("data.jsonl");
+        published
+            .iter()
+            .any(|published| !published.diagnostics.is_empty())
+    });
+}
