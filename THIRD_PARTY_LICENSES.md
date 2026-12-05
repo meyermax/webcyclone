@@ -1117,13 +1117,13 @@ PERFORMANCE OF THIS SOFTWARE.
 
 ### Apache License 2.0 (`Apache-2.0`)
 
-- [cranelift-bforest 0.138.0](https://github.com/bytecodealliance/wasmtime) by The Cranelift Project Developers
-- [cranelift-codegen-shared 0.138.0](https://github.com/bytecodealliance/wasmtime) by The Cranelift Project Developers
-- [cranelift-codegen 0.138.0](https://github.com/bytecodealliance/wasmtime) by The Cranelift Project Developers
-- [cranelift-control 0.138.0](https://github.com/bytecodealliance/wasmtime) by The Cranelift Project Developers
-- [cranelift-entity 0.138.0](https://github.com/bytecodealliance/wasmtime) by The Cranelift Project Developers
-- [cranelift-frontend 0.138.0](https://github.com/bytecodealliance/wasmtime) by The Cranelift Project Developers
-- [cranelift-native 0.138.0](https://github.com/bytecodealliance/wasmtime) by The Cranelift Project Developers
+- [cranelift-bforest 0.138.1](https://github.com/bytecodealliance/wasmtime) by The Cranelift Project Developers
+- [cranelift-codegen-shared 0.138.1](https://github.com/bytecodealliance/wasmtime) by The Cranelift Project Developers
+- [cranelift-codegen 0.138.1](https://github.com/bytecodealliance/wasmtime) by The Cranelift Project Developers
+- [cranelift-control 0.138.1](https://github.com/bytecodealliance/wasmtime) by The Cranelift Project Developers
+- [cranelift-entity 0.138.1](https://github.com/bytecodealliance/wasmtime) by The Cranelift Project Developers
+- [cranelift-frontend 0.138.1](https://github.com/bytecodealliance/wasmtime) by The Cranelift Project Developers
+- [cranelift-native 0.138.1](https://github.com/bytecodealliance/wasmtime) by The Cranelift Project Developers
 - [linux-raw-sys 0.12.1](https://github.com/sunfishcode/linux-raw-sys) by Dan Gohman <dev@sunfishcode.online>
 - [regalloc2 0.15.4](https://github.com/bytecodealliance/regalloc2) by Chris Fallin <chris@cfallin.org>, Mozilla SpiderMonkey Developers
 - [rustix-linux-procfs 0.1.1](https://github.com/sunfishcode/rustix-linux-procfs) by Dan Gohman <dev@sunfishcode.online>
@@ -1134,13 +1134,13 @@ PERFORMANCE OF THIS SOFTWARE.
 - [wasm-metadata 0.263.0](https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wasm-metadata)
 - [wasmparser 0.263.0](https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wasmparser) by Yury Delendik <ydelendik@mozilla.com>
 - [wasmprinter 0.263.0](https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wasmprinter) by Alex Crichton <alex@alexcrichton.com>
-- [wasmtime-environ 51.0.0](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
-- [wasmtime-internal-cache 51.0.0](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
-- [wasmtime-internal-cranelift 51.0.0](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
-- [wasmtime-internal-fiber 51.0.0](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
-- [wasmtime-internal-unwinder 51.0.0](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
-- [wasmtime-wasi 51.0.0](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
-- [wasmtime 51.0.0](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
+- [wasmtime-environ 51.0.1](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
+- [wasmtime-internal-cache 51.0.1](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
+- [wasmtime-internal-cranelift 51.0.1](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
+- [wasmtime-internal-fiber 51.0.1](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
+- [wasmtime-internal-unwinder 51.0.1](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
+- [wasmtime-wasi 51.0.1](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
+- [wasmtime 51.0.1](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
 - [wit-component 0.263.0](https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wit-component) by Peter Huene <peter@huene.dev>
 - [wit-parser 0.263.0](https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wit-parser) by Alex Crichton <alex@alexcrichton.com>
 
@@ -10423,8 +10423,8 @@ limitations under the License.
 - [anyhow 1.0.105](https://github.com/dtolnay/anyhow) by David Tolnay <dtolnay@gmail.com>
 - [arraydeque 0.5.1](https://github.com/andylokandy/arraydeque) by andylokandy
 - [async-trait 0.1.92](https://github.com/dtolnay/async-trait) by David Tolnay <dtolnay@gmail.com>
-- [cranelift-assembler-x64 0.138.0](https://crates.io/crates/cranelift-assembler-x64)
-- [cranelift-bitset 0.138.0](https://github.com/bytecodealliance/wasmtime) by The Cranelift Project Developers
+- [cranelift-assembler-x64 0.138.1](https://crates.io/crates/cranelift-assembler-x64)
+- [cranelift-bitset 0.138.1](https://github.com/bytecodealliance/wasmtime) by The Cranelift Project Developers
 - [directories 6.0.0](https://github.com/soc/directories-rs) by Simon Ochsenreither <simon@ochsenreither.de>
 - [dirs-sys 0.4.1](https://github.com/dirs-dev/dirs-sys-rs) by Simon Ochsenreither <simon@ochsenreither.de>
 - [dirs-sys 0.5.0](https://github.com/dirs-dev/dirs-sys-rs) by Simon Ochsenreither <simon@ochsenreither.de>
@@ -10534,8 +10534,8 @@ limitations under the License.
 - [proc-macro2 1.0.107](https://github.com/dtolnay/proc-macro2) by David Tolnay <dtolnay@gmail.com>, Alex Crichton <alex@alexcrichton.com>
 - [profiling-procmacros 1.0.18](https://github.com/aclysma/profiling) by Philip Degarmo <aclysma@gmail.com>
 - [profiling 1.0.18](https://github.com/aclysma/profiling) by Philip Degarmo <aclysma@gmail.com>
-- [pulley-interpreter 51.0.0](https://github.com/bytecodealliance/wasmtime/tree/main/pulley) by The Pulley Project Developers
-- [pulley-macros 51.0.0](https://github.com/bytecodealliance/wasmtime/tree/main/pulley/macros)
+- [pulley-interpreter 51.0.1](https://github.com/bytecodealliance/wasmtime/tree/main/pulley) by The Pulley Project Developers
+- [pulley-macros 51.0.1](https://github.com/bytecodealliance/wasmtime/tree/main/pulley/macros)
 - [quote 1.0.47](https://github.com/dtolnay/quote) by David Tolnay <dtolnay@gmail.com>
 - [rand 0.10.4](https://github.com/rust-random/rand) by The Rand Project Developers, The Rust Project Developers
 - [rand 0.9.5](https://github.com/rust-random/rand) by The Rand Project Developers, The Rust Project Developers
@@ -10576,13 +10576,13 @@ limitations under the License.
 - [usvg 0.46.0](https://github.com/linebender/resvg)
 - [utf-8 0.7.6](https://github.com/SimonSapin/rust-utf8) by Simon Sapin <simon.sapin@exyr.org>
 - [vte 0.15.0](https://github.com/alacritty/vte) by Joe Wilm <joe@jwilm.com>, Christian Duerr <contact@christianduerr.com>
-- [wasmtime-internal-component-macro 51.0.0](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
-- [wasmtime-internal-component-util 51.0.0](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
-- [wasmtime-internal-core 51.0.0](https://crates.io/crates/wasmtime-internal-core) by The Wasmtime Project Developers
-- [wasmtime-internal-jit-icache-coherence 51.0.0](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
-- [wasmtime-internal-versioned-export-macros 51.0.0](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
-- [wasmtime-internal-wit-bindgen 51.0.0](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
-- [wasmtime-wasi-io 51.0.0](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
+- [wasmtime-internal-component-macro 51.0.1](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
+- [wasmtime-internal-component-util 51.0.1](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
+- [wasmtime-internal-core 51.0.1](https://crates.io/crates/wasmtime-internal-core) by The Wasmtime Project Developers
+- [wasmtime-internal-jit-icache-coherence 51.0.1](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
+- [wasmtime-internal-versioned-export-macros 51.0.1](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
+- [wasmtime-internal-wit-bindgen 51.0.1](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
+- [wasmtime-wasi-io 51.0.1](https://github.com/bytecodealliance/wasmtime) by The Wasmtime Project Developers
 - [wgpu-core-deps-apple 30.0.2](https://github.com/gfx-rs/wgpu) by gfx-rs developers
 - [wgpu-core-deps-windows-linux-android 30.0.2](https://github.com/gfx-rs/wgpu) by gfx-rs developers
 - [wgpu-core 30.0.2](https://github.com/gfx-rs/wgpu) by gfx-rs developers
