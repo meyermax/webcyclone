@@ -1,0 +1,18 @@
+# The inputs of the modules of grammars of the tests and the modules, SHA-256. Written by
+# scripts/build-grammar-modules.sh; a test of webcyclone-plugin-host compares the files with it.
+crates.io tree-sitter-json 0.24.8 4d727acca406c0020cffc6cf35516764f36c8e3dc4408e5ebe2cb35a947ec471
+crates.io tree-sitter-css 0.23.2 5ad6489794d41350d12a7fbe520e5199f688618f43aace5443980d1ddcf1b29e
+wasi-sdk 34.0
+edbe580745c3761c7e85bd17b58a871fc23d1a6c7437d7f3e5e7b5c3dff18813  plugin-sdk/grammar/Cargo.lock
+8785980f44a894b78b63c60c8512825526a340947df8569fc694e162fc32a3a9  plugin-sdk/grammar/Cargo.toml
+c9da577220065b2cce06c894a88726a7d7c77ce0467ba8a7b962cad258acd96b  plugin-sdk/grammar/src/colours.rs
+07e03e6c51c76bf90cf7a2b2ba933ea2291db24408dd0c1b89ebb7a061269ec7  plugin-sdk/grammar/src/lib.rs
+4e69c37be147330c566c971e9819ebf5fb03d2071a32144396db1dfaef44fdb4  plugin-sdk/grammar/src/protocol.rs
+9332ed1f0cf4c156da0bff6cb52c4e854f29410fbe7b87934a8b7e6f54f3879f  plugin-sdk/grammar/src/tests.rs
+29cc831bfea45dde89e01d9f2c0a6fe80dabe308f4292b25b4458635cdf96dfc  crates/plugin_host/tests/grammars/hostile.c
+af6bcd0e4ed05ad086f954558f95dc94379a9ffd2b93bf0d5af487b50878f77d  plugin-sdk/build-grammar.sh
+91832c3b71001c71fafbc29d7ca4851cca991c11efc182d178fc02b769d279b9  scripts/build-grammar-modules.sh
+a921a3e0e157bbc4e9d73cd384c6fd00250409b08edb739626416140ba2e1463  rust-toolchain.toml
+1ae6236adff1f84de2886825081c5ff6d178b49ed3d621525babf2bece6f5d24  crates/plugin_host/tests/grammars/json.wasm
+224eedeeda12f0cc80561a33e620500015970a6fbc712d4b4b6e4caa4acc0e4a  crates/plugin_host/tests/grammars/css.wasm
+94e1fb07e5283cca0abd20f13fc77ec5d4a6dbbd8acac2e4677caded2cdfda1a  crates/plugin_host/tests/grammars/hostile.wasm

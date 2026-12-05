@@ -2,8 +2,9 @@
 //!
 //! `frozen/` of the folder of a plugin holds `frozen.toml` — the format, the version of the plugin, the version of
 //! the API, the permissions its manifest asked for, the entry, the modules and the fingerprint — and the snapshot
-//! of what the plugin was made of: `plugin.toml`, `strings/<locale>.toml` and the TypeScript of the modules of its
-//! graph, at their paths. A frozen plugin is registered and run from the snapshot only: edits of its sources and
+//! of what the plugin was made of: `plugin.toml`, `strings/<locale>.toml`, the TypeScript of the modules of its
+//! graph and the files of the grammars of its languages (the module and the queries, docs/decisions/0080), at their
+//! paths. A frozen plugin is registered and run from the snapshot only: edits of its sources and
 //! of its `plugin.toml` do not reach it. Its bytecode is not here: it is a cache in the data of the application
 //! (`super::bytecode`), made again from the snapshot.
 //!
@@ -66,6 +67,8 @@ pub(crate) struct Snapshot {
 pub(crate) struct Material {
     pub(crate) read: ReadManifest,
     pub(crate) manifest_files: ManifestFiles,
+    /// The files of the grammars of its languages, as the folder has them (docs/decisions/0080).
+    pub(crate) grammars: GrammarFiles,
     pub(crate) modules: BTreeMap<String, String>,
     /// The modules in the order of the graph, the entry last.
     pub(crate) order: Vec<String>,
@@ -75,13 +78,85 @@ pub(crate) struct Material {
 impl Material {
     /// The fingerprint `frozen.toml` gets (docs/decisions/0072, section 8).
     pub(crate) fn fingerprint(&self) -> String {
-        snapshot_fingerprint(&self.modules, &self.manifest_files)
+        snapshot_fingerprint(&self.modules, &self.manifest_files, &self.grammars)
     }
 }
 
-fn snapshot_fingerprint(modules: &BTreeMap<String, String>, manifest: &ManifestFiles) -> String {
-    let files = modules.iter().chain(manifest.iter());
-    fingerprint(files.map(|(path, text)| (path.as_str(), text.as_bytes())))
+/// The files of the grammars of the languages of a plugin by their paths: modules of WASM and queries.
+pub(crate) type GrammarFiles = BTreeMap<String, Vec<u8>>;
+
+/// The largest file of a grammar a snapshot takes: the limit of a module of the host of grammars.
+const GRAMMAR_FILE_BYTES: u64 = 32 << 20;
+
+fn snapshot_fingerprint(
+    modules: &BTreeMap<String, String>,
+    manifest: &ManifestFiles,
+    grammars: &GrammarFiles,
+) -> String {
+    let texts = modules.iter().chain(manifest.iter());
+    let texts = texts.map(|(path, text)| (path.as_str(), text.as_bytes()));
+    let grammars = grammars
+        .iter()
+        .map(|(path, bytes)| (path.as_str(), bytes.as_slice()));
+    fingerprint(texts.chain(grammars))
+}
+
+/// The files of the grammars of the languages of `manifest` in `folder`: regular files inside of it, at most
+/// [`GRAMMAR_FILE_BYTES`] each (docs/decisions/0080). Reads the disk.
+pub(crate) fn grammar_files(
+    folder: &Path,
+    manifest: &api::manifest::Manifest,
+) -> io::Result<GrammarFiles> {
+    let mut files = GrammarFiles::new();
+    for contribution in &manifest.contributions {
+        let api::manifest::Contribution::Language(language) = contribution else {
+            continue;
+        };
+        let Some(grammar) = &language.grammar else {
+            continue;
+        };
+        for path in [
+            Some(&grammar.module),
+            Some(&grammar.highlights),
+            grammar.folds.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let inside = Path::new(path)
+                .components()
+                .all(|component| matches!(component, Component::Normal(_)));
+            if !inside || path.contains('\\') {
+                return Err(io::Error::other(format!(
+                    "`{path}` is not a path inside the folder"
+                )));
+            }
+            let file = folder.join(path);
+            let metadata = fs::symlink_metadata(&file)?;
+            if !metadata.file_type().is_file() || metadata.len() > GRAMMAR_FILE_BYTES {
+                return Err(io::Error::other(format!(
+                    "`{path}` is not a file of at most {GRAMMAR_FILE_BYTES} bytes"
+                )));
+            }
+            files.insert(path.clone(), fs::read(&file)?);
+        }
+    }
+    Ok(files)
+}
+
+/// The same for a freeze: its error is the one of a freeze.
+pub(crate) fn grammar_files_to_freeze(
+    folder: &Path,
+    id: &str,
+    manifest: &api::manifest::Manifest,
+) -> Result<GrammarFiles, ApiError> {
+    grammar_files(folder, manifest).map_err(|error| {
+        failed(
+            id,
+            format!("the files of a grammar cannot be read: {error}"),
+            "build the grammar into the folder of the plugin, then freeze it again",
+        )
+    })
 }
 
 /// A path of the snapshot, from the folder of the plugin: `frozen/src/main.ts`. The engine names the modules of a
@@ -219,7 +294,9 @@ pub(crate) fn read(folder: &Path, id: &str) -> Result<Snapshot, ApiError> {
             wrapped.source = error.source;
             wrapped
         })?;
-    if snapshot_fingerprint(&modules, &files) != recorded {
+    let grammars = grammar_files(&frozen, &read.manifest)
+        .map_err(|error| mismatch(id, format!("a file of a grammar of {FROZEN}/: {error}")))?;
+    if snapshot_fingerprint(&modules, &files, &grammars) != recorded {
         return Err(mismatch(
             id,
             "the snapshot is not the one that was frozen: a file of frozen/ was changed, added or removed",
@@ -273,7 +350,10 @@ pub(crate) fn draft_differs(folder: &Path, id: &str, snapshot: &Snapshot) -> boo
             Err(_) => return true,
         };
     }
-    snapshot_fingerprint(&modules, &files) != snapshot.fingerprint
+    let Ok(grammars) = grammar_files(folder, &snapshot.read.manifest) else {
+        return true;
+    };
+    snapshot_fingerprint(&modules, &files, &grammars) != snapshot.fingerprint
 }
 
 /// A path of a module as the converter makes it: relative, with `/`, inside the folder, a `.ts` file.
@@ -389,14 +469,21 @@ pub(crate) fn write(
             .iter()
             .map(|(path, text)| (path.clone(), text.as_str())),
     );
+    let grammars = material.grammars.iter();
+    let files = files
+        .iter()
+        .map(|(path, text)| (path.as_str(), text.as_bytes()));
+    let files: Vec<(&str, &[u8])> = files
+        .chain(grammars.map(|(path, bytes)| (path.as_str(), bytes.as_slice())))
+        .collect();
     let written = (|| -> io::Result<()> {
         fs::create_dir(&temporary)?;
-        for (path, text) in &files {
+        for (path, bytes) in &files {
             let file = temporary.join(path);
             if let Some(parent) = file.parent() {
                 fs::create_dir_all(parent)?;
             }
-            write_file(&file, text.as_bytes())?;
+            write_file(&file, bytes)?;
             if let Some(seam) = seam {
                 seam(path)?;
             }

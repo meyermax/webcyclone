@@ -85,6 +85,15 @@ pub struct Desk {
 
 /// The project has these files.
 pub fn open(files: &[(&str, &[u8])], cx: &mut TestAppContext) -> Desk {
+    open_with(files, None, cx)
+}
+
+/// The same with the grammars of the languages of plugins (PL-11).
+pub fn open_with(
+    files: &[(&str, &[u8])],
+    grammars: Option<Arc<dyn webcyclone_editor::Grammars>>,
+    cx: &mut TestAppContext,
+) -> Desk {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     for (path, bytes) in files {
@@ -116,6 +125,9 @@ pub fn open(files: &[(&str, &[u8])], cx: &mut TestAppContext) -> Desk {
     );
     let decorations = DecorationsStore::new(registry.clone(), paths.clone(), &*runtime);
     webcyclone_editor::connect_decorations(&mut editor, decorations.clone());
+    if let Some(grammars) = grammars {
+        webcyclone_editor::connect_grammars(&mut editor, grammars);
+    }
     let heard = Listener::default();
     let listener = testing::plugin(
         "listener",

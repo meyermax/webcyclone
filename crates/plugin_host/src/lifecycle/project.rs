@@ -45,6 +45,9 @@ use crate::{
     permissions::ProjectFiles,
 };
 
+/// Where the folder of a plugin is, by its id.
+pub type FolderOf = Arc<dyn Fn(&str) -> Option<PathBuf> + Send + Sync>;
+
 /// What a project gives its plugins.
 pub struct ProjectParts {
     pub registry: Registry,
@@ -78,6 +81,9 @@ pub(super) struct Project {
     decision: Arc<dyn LoadDecision>,
     context: Arc<Context>,
     members: Mutex<BTreeMap<(String, Origin), Member>>,
+    /// The fingerprint of the files of the grammars of each registered plugin: a plugin whose grammar changed is
+    /// registered again, so its documents take the new one (docs/decisions/0080).
+    grammars: Mutex<BTreeMap<(String, Origin), Vec<u8>>>,
     languages: Arc<LanguageWatch>,
     /// The commands Freeze Plugin and Unfreeze Plugin in the registry of the project.
     commands: Option<Arc<Commands>>,
@@ -158,6 +164,7 @@ impl ProjectPlugins {
                 decision: decision.clone(),
                 context: context.clone(),
                 members: Mutex::default(),
+                grammars: Mutex::default(),
                 languages: Arc::new(languages),
                 commands,
                 jobs: jobs.clone(),
@@ -269,6 +276,20 @@ impl ProjectPlugins {
     /// A signal whenever a status changes.
     pub fn subscribe(&self) -> async_channel::Receiver<()> {
         self.0.context.statuses.subscribe()
+    }
+
+    /// The grammars of the languages of plugins, those of the process (docs/decisions/0080).
+    pub fn grammars(&self) -> &crate::grammar::GrammarHost {
+        self.0.process.grammars()
+    }
+
+    /// Where the folder of a plugin in the registry of this project is, for the files its contributions name in
+    /// it: the program of a language server of the place `plugin`, the grammar of a language (PL-11,
+    /// docs/decisions/0077, 0080). `None` for a plugin that is not registered, such as a built-in one. The
+    /// function holds the project weakly: once it is closed, it knows no folder.
+    pub fn folders(&self) -> FolderOf {
+        let project = Arc::downgrade(&self.0);
+        Arc::new(move |id| project.upgrade()?.registered_folder(id))
     }
 
     /// The project is closed: its plugins go from its registry, their instances with the last of their calls.
@@ -406,9 +427,12 @@ impl Project {
         let draft = draft.as_ref().and_then(|version| version.draft.as_ref());
         let (reading, name) = (folder.clone(), id.to_owned());
         let read = in_thread("plugin files", move || {
-            manifest::read_with_files(&reading, &name, "")
+            let (read, files) = manifest::read_with_files(&reading, &name, "")?;
+            let grammars = frozen::grammar_files_to_freeze(&reading, &name, &read.manifest)?;
+            Ok((read, files, grammars))
         });
-        let (read, manifest_files) = read.await.unwrap_or_else(|| Err(closed_error(id)))?;
+        let (read, manifest_files, grammars) =
+            read.await.unwrap_or_else(|| Err(closed_error(id)))?;
         if read.manifest != registered.manifest {
             return Err(ErrorCode::PluginFreezeFailed.error(
                 format!("plugin {id}, {MANIFEST}"),
@@ -420,6 +444,7 @@ impl Project {
         let material = Material {
             read,
             manifest_files,
+            grammars,
             modules: draft.map(|draft| draft.sources.clone()).unwrap_or_default(),
             order: draft.map(|draft| draft.order.clone()).unwrap_or_default(),
             main: draft.map(|draft| draft.main.clone()),
@@ -777,6 +802,25 @@ impl Project {
             .is_some_and(|folder| folder.join(id).is_dir())
     }
 
+    /// The folder of the plugin of this id that is in the registry.
+    fn registered_folder(&self, id: &str) -> Option<PathBuf> {
+        let origin = {
+            let members = lock(&self.members);
+            let registered = |origin: &Origin| {
+                let member = members.get(&(id.to_owned(), *origin));
+                member.is_some_and(|member| member.lazy.is_some())
+            };
+            [Origin::Global, Origin::Project]
+                .into_iter()
+                .find(registered)?
+        };
+        let statuses = self.context.statuses.all().into_iter();
+        let mut status = statuses.filter(|status| status.id == id && status.origin == origin);
+        status
+            .next()
+            .map(|status| grammar_folder(&status.folder, status.frozen))
+    }
+
     fn lazy(&self, id: &str, origin: Origin) -> Option<Arc<Lazy>> {
         let members = lock(&self.members);
         members.get(&(id.to_owned(), origin))?.lazy.clone()
@@ -811,6 +855,9 @@ impl Project {
         }
         // What a person allowed holds from its first call (docs/decisions/0078).
         self.registry.set_granted(id, granted.clone());
+        let grammars =
+            crate::grammar::fingerprint(&grammar_folder(&folder, frozen), &read.manifest);
+        lock(&self.grammars).insert((id.to_owned(), origin), grammars);
         let version = read.manifest.version.clone();
         self.set(id, origin, &folder, |status| {
             status.state = PluginState::Registered;
@@ -845,7 +892,10 @@ impl Project {
         let frozen = source.is_frozen();
         lazy.set_source(source);
         let before = lazy.read();
-        if before.manifest != read.manifest {
+        let grammars = crate::grammar::fingerprint(&grammar_folder(folder, frozen), &read.manifest);
+        let known = (id.to_owned(), origin);
+        let other_grammar = lock(&self.grammars).insert(known, grammars.clone()) != Some(grammars);
+        if before.manifest != read.manifest || other_grammar {
             let _ = self.registry.unregister(id);
             lazy.set_read(read.clone());
             let plugin = Plugin {
@@ -911,6 +961,7 @@ impl Project {
         if let Some(lazy) = lazy {
             lazy.close();
             let _ = self.registry.unregister(id);
+            lock(&self.grammars).remove(&(id.to_owned(), origin));
             self.listen_to_languages();
         }
     }
@@ -1089,4 +1140,13 @@ fn name_of(manifest: &Manifest) -> Option<String> {
         table = found.as_table();
     }
     value.map(str::to_owned)
+}
+
+/// Where the files a manifest names are: the folder of the plugin, or its snapshot when it is frozen — a frozen
+/// plugin colours with the grammar it was frozen with (docs/decisions/0079, 0080).
+fn grammar_folder(folder: &Path, frozen: bool) -> PathBuf {
+    match frozen {
+        true => folder.join(FROZEN),
+        false => folder.to_owned(),
+    }
 }

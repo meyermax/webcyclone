@@ -38,6 +38,23 @@ pub fn no_folders() -> FolderOf {
     Arc::new(|_| None)
 }
 
+/// The folders of the plugins of a project, from the host of plugins once it is there: the clients of the
+/// servers are made before the host of the project starts (docs/decisions/0080).
+#[derive(Clone, Default)]
+pub struct LateFolders(Arc<std::sync::OnceLock<FolderOf>>);
+
+impl LateFolders {
+    /// Asks the folders given by [`LateFolders::set`]; none before.
+    pub fn folder_of(&self) -> FolderOf {
+        let folders = self.0.clone();
+        Arc::new(move |id| folders.get().and_then(|folder_of| folder_of(id)))
+    }
+
+    pub fn set(&self, folder_of: FolderOf) {
+        let _ = self.0.set(folder_of);
+    }
+}
+
 #[cfg(feature = "builtin-lsp")]
 mod clients {
     use std::{collections::BTreeMap, sync::Arc};

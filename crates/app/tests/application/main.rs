@@ -35,6 +35,7 @@ mod npm_real;
 mod permissions;
 mod pick_lists;
 mod played_shells;
+mod plugin_grammar;
 mod plugin_services;
 mod project_switcher;
 mod project_windows;

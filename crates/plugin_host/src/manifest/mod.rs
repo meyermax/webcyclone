@@ -21,7 +21,7 @@ use webcyclone_core::{
     ErrorCode,
     api::{
         errors::{ApiError, SourcePlace},
-        manifest::{Manifest, StringResource},
+        manifest::{Contribution, Manifest, StringResource},
         text::Position,
     },
     contribution_place,
@@ -84,7 +84,16 @@ impl ReadManifest {
 /// Reads `plugin.toml` and the texts of the folder of a plugin. Reads the disk: not for the thread that draws
 /// (AR-4). `id` is what the plugin is called in errors: the name of its folder.
 pub fn read_folder(folder: &Path, id: &str) -> Result<ReadManifest, ApiError> {
-    read_with_files(folder, id, "").map(|(read, _)| read)
+    let (read, _) = read_with_files(folder, id, "")?;
+    // The module and the queries of a grammar are files of the folder (PL-11, docs/decisions/0080): the registry
+    // reads no disk. The snapshot of a frozen plugin has no files of grammars (docs/decisions/0079): only a draft.
+    for contribution in &read.manifest.contributions {
+        if let Contribution::Language(language) = contribution {
+            webcyclone_core::check_grammar_files(folder, id, language)
+                .map_err(|error| read.locate(error))?;
+        }
+    }
+    Ok(read)
 }
 
 /// [`read_folder`] with the texts it read. `shown` is put before the names of the files in the places of the

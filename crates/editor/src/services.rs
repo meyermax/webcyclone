@@ -39,6 +39,8 @@ pub(crate) struct Services {
     pub vcs: Option<VcsStore>,
     /// What plugins mark in the text, if the application connected it (PL-8).
     pub decorations: Option<DecorationsStore>,
+    /// The grammars of the languages of plugins, if the application connected them (PL-11).
+    pub grammars: Option<Arc<dyn crate::plugin_grammar::Grammars>>,
     /// The document of the editor that has the focus or had it last.
     active: RefCell<Option<WeakEntity<Document>>>,
     /// Counts the changes of the documents: what a provider said about one may be other now (NAV-8).
@@ -72,6 +74,7 @@ impl Services {
             language: None,
             vcs: None,
             decorations: None,
+            grammars: None,
             active: RefCell::default(),
             generation: Cell::default(),
             unwritten: RefCell::default(),
@@ -95,6 +98,14 @@ impl Services {
             decorations,
             ..self
         }
+    }
+
+    /// With the grammars of the languages of plugins.
+    pub(crate) fn with_grammars(
+        self,
+        grammars: Option<Arc<dyn crate::plugin_grammar::Grammars>>,
+    ) -> Self {
+        Self { grammars, ..self }
     }
 
     /// Tells the plugins that listen to documents of the language, after the snapshot is there.

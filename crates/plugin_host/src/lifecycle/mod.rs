@@ -40,12 +40,16 @@ pub use commands::{FREEZE, PLUGINS_PLUGIN, UNFREEZE, UNFREEZE_CONFIRMED};
 pub use decision::{Answers, Asking, Decision, GrantAsked, LoadDecision};
 pub use frozen::FreezeSeam;
 pub use global::{Changed, PAUSE};
-pub use project::{ProjectParts, ProjectPlugins};
+pub use project::{FolderOf, ProjectParts, ProjectPlugins};
 pub use status::{Account, Origin, PluginState, PluginStatus};
 
 use webcyclone_core::api::errors::ApiError;
 
-use crate::{PluginHost, Settings, lock};
+use crate::{
+    PluginHost, Settings,
+    grammar::{GrammarHost, GrammarLimits, GrammarSettings},
+    lock,
+};
 use bytecode::BytecodeCache;
 use draft::Drafts;
 use global::GlobalFolder;
@@ -78,6 +82,8 @@ pub struct ProcessPlugins(Arc<ProcessShared>);
 struct ProcessShared {
     settings: ProcessSettings,
     host: PluginHost,
+    /// The grammars of the languages of plugins (docs/decisions/0080).
+    grammars: GrammarHost,
     drafts: Arc<Drafts>,
     /// What a person answered about the permissions of the plugins of every project of the process.
     answers: Answers,
@@ -98,6 +104,10 @@ impl ProcessPlugins {
         let drafts = Arc::new(Drafts::new(
             cache.as_ref().map(|cache| cache.join("typescript")),
         ));
+        let grammars = GrammarHost::new(GrammarSettings {
+            cache: cache.as_ref().map(|cache| cache.join("grammar")),
+            limits: GrammarLimits::default(),
+        });
         let bytecode = Arc::new(BytecodeCache::new(
             cache.map(|cache| cache.join("bytecode")),
         ));
@@ -110,6 +120,7 @@ impl ProcessPlugins {
         Self(Arc::new(ProcessShared {
             settings,
             host,
+            grammars,
             drafts,
             answers,
             bytecode,
@@ -144,6 +155,11 @@ impl ProcessPlugins {
 
     pub fn host(&self) -> &PluginHost {
         &self.0.host
+    }
+
+    /// The grammars of the languages of plugins, one engine for the process (PL-11, docs/decisions/0080).
+    pub fn grammars(&self) -> &GrammarHost {
+        &self.0.grammars
     }
 
     /// What a person answered about the permissions of the plugins (PL-15): the product's decision, and where the

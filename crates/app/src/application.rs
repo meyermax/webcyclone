@@ -476,6 +476,18 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
     webcyclone_editor::connect_vcs(&mut editor, services.vcs.clone());
     // PL-8: what plugins mark in the text (docs/decisions/0075).
     webcyclone_editor::connect_decorations(&mut editor, services.decorations.clone());
+    // PL-11: the grammars of the languages of plugins run in the host of plugins of the process, the files are in
+    // the folders of the plugins of this project, known once its plugins start below (docs/decisions/0080).
+    let of_process = projects::plugins(&plugins, paths.as_ref(), watch_the_disk, cx);
+    let folders = crate::language_servers::LateFolders::default();
+    let telling = messages.clone();
+    let grammars = crate::grammars::PluginGrammars::new(
+        of_process.grammars().clone(),
+        registry.clone(),
+        folders.folder_of(),
+        Arc::new(move |error| telling.not_used(vec![error])),
+    );
+    webcyclone_editor::connect_grammars(&mut editor, Arc::new(grammars));
     // NAV-3, NAV-5: Find Usages and Problems of the editor (docs/decisions/0033).
     let diagnostics = services.diagnostics.clone();
     webcyclone_editor::connect_language(
@@ -559,8 +571,9 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
     // PL-11: a client of the plugin `lsp` for every language server that a plugin describes (docs/decisions/0077).
     let report = messages.clone();
     let problems_of_servers = Arc::new(move |error| report.not_used(vec![error]));
-    let folders = crate::language_servers::no_folders();
-    crate::language_servers::follow(&registry, &host, folders, problems_of_servers, &*runtime);
+    // The folder of a plugin is the host's, which starts below (docs/decisions/0080).
+    let folder_of = folders.folder_of();
+    crate::language_servers::follow(&registry, &host, folder_of, problems_of_servers, &*runtime);
     problems.extend(register_plugins(&registry, &host));
     let with_views = register_plugins_with_views(&registry, &host);
     problems.extend(with_views.errors);
@@ -592,7 +605,6 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
     };
     // The third-party plugins (docs/decisions/0076): found in the background, registered as data of their
     // manifests; their code runs after the first frame, when something needs it.
-    let of_process = projects::plugins(&plugins, paths.as_ref(), watch_the_disk, cx);
     let telling = messages.clone();
     let third_party = ProjectPlugins::start(
         &of_process,
@@ -610,6 +622,7 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
             tell: Arc::new(move |errors| telling.not_used(errors)),
         },
     );
+    folders.set(third_party.folders());
 
     // A third-party plugin that asks for permissions: a notification, then a question of the window (PL-15).
     let plugin_permissions = crate::permissions::PluginPermissions {
