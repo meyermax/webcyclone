@@ -68,7 +68,7 @@ impl PluginHost {
     /// A plugin with its code and the services the core gives it. Nothing runs before its first call or
     /// [`RunningPlugin::activate`].
     pub fn plugin(&self, id: &str, code: Code, services: api::Host) -> RunningPlugin {
-        let plugin = Plugin::new(id, Some(code), services, self.runtime.clone());
+        let plugin = Plugin::new(id, Some(code), Vec::new(), services, self.runtime.clone());
         RunningPlugin {
             bridge: Bridge {
                 plugin: Arc::new(plugin),
@@ -81,15 +81,18 @@ impl PluginHost {
         self.runtime.ready().await.map(|_| ())
     }
 
-    /// Compiles a plugin to bytecode in an instance of its own: nothing of the plugin runs (PL-21).
+    /// Compiles a plugin to bytecode in an instance of its own: nothing of the plugin runs (PL-21). `links`: how
+    /// its modules name each other (what the converter of TypeScript resolved); the bytecode keeps them, and the
+    /// JavaScript of its modules for the places of exceptions.
     pub async fn compile(
         &self,
         id: &str,
         services: api::Host,
         files: Vec<SourceFile>,
         main: &str,
+        links: Vec<Link>,
     ) -> Result<Vec<u8>, api::errors::ApiError> {
-        let plugin = Plugin::new(id, None, services, self.runtime.clone());
+        let plugin = Plugin::new(id, None, links, services, self.runtime.clone());
         let bridge = Bridge {
             plugin: Arc::new(plugin),
         };

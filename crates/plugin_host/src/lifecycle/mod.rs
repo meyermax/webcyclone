@@ -10,32 +10,43 @@
 //! Nothing of a plugin runs when it is found and registered: its commands, windows, settings, themes and the
 //! initial texts of its status items are data of its manifest. Its code is loaded by what needs it (`lazy`), not
 //! before the first frame of the window of the project ([`ProjectPlugins::first_frame`]).
+//!
+//! A plugin is a draft or frozen (PL-21, docs/decisions/0079): `frozen/` of its folder is the snapshot it runs from
+//! ([`frozen`]), its bytecode a cache in the data of the application (`bytecode`). The built-in plugin `plugins`
+//! of the host has the commands Freeze Plugin and Unfreeze Plugin (`commands`).
 
 use std::{
     path::PathBuf,
     sync::{
-        Arc, OnceLock,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
     },
+    thread,
 };
 
 mod activation;
+mod bytecode;
+mod commands;
 mod decision;
 mod draft;
+pub mod frozen;
 mod global;
 mod lazy;
 mod project;
 mod status;
 
 pub use activation::ACTIVATION_PLUGIN;
+pub use commands::{FREEZE, PLUGINS_PLUGIN, UNFREEZE, UNFREEZE_CONFIRMED};
 pub use decision::{AskedForNothing, Decision, GrantAsked, LoadDecision};
+pub use frozen::FreezeSeam;
 pub use global::{Changed, PAUSE};
 pub use project::{ProjectParts, ProjectPlugins};
 pub use status::{Account, Origin, PluginState, PluginStatus};
 
 use webcyclone_core::api::errors::ApiError;
 
-use crate::{PluginHost, Settings};
+use crate::{PluginHost, Settings, lock};
+use bytecode::BytecodeCache;
 use draft::Drafts;
 use global::GlobalFolder;
 pub(crate) use status::Statuses;
@@ -64,6 +75,10 @@ struct ProcessShared {
     settings: ProcessSettings,
     host: PluginHost,
     drafts: Arc<Drafts>,
+    /// The bytecode of frozen plugins: `<cache>/bytecode`.
+    bytecode: Arc<BytecodeCache>,
+    /// For tests: between the files a freeze writes.
+    freeze_seam: Mutex<Option<FreezeSeam>>,
     /// Started by the first project that looks for global plugins.
     folder: OnceLock<GlobalFolder>,
 }
@@ -74,13 +89,40 @@ impl ProcessPlugins {
         let cache = settings.cache.clone();
         settings.host.cache = cache.as_ref().map(|cache| cache.join("engine"));
         let host = PluginHost::new(settings.host.clone());
-        let drafts = Arc::new(Drafts::new(cache.map(|cache| cache.join("typescript"))));
+        let drafts = Arc::new(Drafts::new(
+            cache.as_ref().map(|cache| cache.join("typescript")),
+        ));
+        let bytecode = Arc::new(BytecodeCache::new(
+            cache.map(|cache| cache.join("bytecode")),
+        ));
         Self(Arc::new(ProcessShared {
             settings,
             host,
             drafts,
+            bytecode,
+            freeze_seam: Mutex::default(),
             folder: OnceLock::new(),
         }))
+    }
+
+    /// For tests: as if the engine module were another build. The bytecode of frozen plugins in the cache is bound
+    /// to the SHA-256 of the engine module; with another one it is made again from the snapshots (PL-21).
+    pub fn pretend_engine(&self, sha256: &str) {
+        self.0.bytecode.pretend_engine(sha256);
+    }
+
+    /// For tests: `seam` is called after each file a freeze writes into its hidden folder, with its path in
+    /// `frozen/`; an error stops the freeze there, as a failed write would.
+    pub fn between_frozen_files(&self, seam: Option<FreezeSeam>) {
+        *lock(&self.0.freeze_seam) = seam;
+    }
+
+    pub(crate) fn freeze_seam(&self) -> Option<FreezeSeam> {
+        lock(&self.0.freeze_seam).clone()
+    }
+
+    pub(crate) fn bytecode(&self) -> &Arc<BytecodeCache> {
+        &self.0.bytecode
     }
 
     pub fn is_safe_mode(&self) -> bool {
@@ -135,6 +177,20 @@ impl ProcessPlugins {
     }
 }
 
+/// `work` on a thread of its own (AR-4): the disk is never read on the thread that asks. `None` when no thread
+/// could be made.
+pub(crate) async fn in_thread<T: Send + 'static>(
+    name: &str,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    let (sender, receiver) = async_channel::bounded(1);
+    let spawned = thread::Builder::new().name(name.into()).spawn(move || {
+        let _ = sender.send_blocking(work());
+    });
+    spawned.ok()?;
+    receiver.recv().await.ok()
+}
+
 /// Opened once: before it, nothing of a third-party plugin runs.
 #[derive(Clone)]
 pub(crate) struct Gate(Arc<GateState>);
@@ -180,6 +236,7 @@ pub(crate) fn found(id: &str, origin: Origin, folder: PathBuf) -> PluginStatus {
         version: None,
         problems: Vec::new(),
         frozen: false,
+        draft_differs: false,
         granted: None,
         account: Account::default(),
     }

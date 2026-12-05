@@ -18,7 +18,7 @@ use crate::support::{
 const PLATFORMS: [Platform; 3] = [Platform::Macos, Platform::Windows, Platform::Linux];
 
 /// Actions without a shortcut by default, and why.
-const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 45] = [
+const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 47] = [
     // The actions of stage 3 that the keymap data of OpenIDEA (commit 5006e1934da26a991b6369120aef39681755a997,
     // src/platform/keymaps, see NOTICE) has no keys for (step 11 of stage 3, docs/decisions/0061); the others
     // are bound by their plugins (crates/builtin/git/src/keys.rs, the terminal) and the core.
@@ -244,6 +244,14 @@ const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 45] = [
         &PLATFORMS,
         "the same as Include All Changes in Commit",
     ),
+    // The commands of the host for third-party plugins (docs/decisions/0079): rare, from Find Action and the window
+    // Plugins.
+    (
+        "plugins.freeze",
+        &PLATFORMS,
+        "a plugin is frozen once, when its draft is ready; Find Action and the window Plugins run it",
+    ),
+    ("plugins.unfreeze", &PLATFORMS, "the same as Freeze Plugin"),
 ];
 
 /// Keys of the system or of typing that the default keymaps take as the source does, and why

@@ -119,6 +119,13 @@ impl PluginInfo {
     }
 }
 
+/// Whether a plugin written for the API version `api_version` works with the API of this build (PL-4): what
+/// the registry asks of a manifest. A version that is not semver does not.
+pub(super) fn supports_api(api_version: &str) -> bool {
+    let host = Version::parse(api::VERSION).expect("the version of the WIT package is semver");
+    Version::parse(api_version).is_ok_and(|required| is_compatible(&required, &host))
+}
+
 /// Whether a plugin written for the API version `required` works with the version `host` (PL-4):
 /// the same rule as Cargo's `^required`.
 fn is_compatible(required: &Version, host: &Version) -> bool {

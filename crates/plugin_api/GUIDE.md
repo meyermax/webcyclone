@@ -1659,6 +1659,58 @@ fn todo_manifest() -> Manifest {
 }
 ```
 
+## Черновик и замороженный плагин (PL-21)
+
+У стороннего плагина два состояния (`docs/decisions/0079`):
+
+| | Черновик | Заморожен |
+| --- | --- | --- |
+| Из чего исполняется | Исходники TypeScript папки плагина: каждая правка — новая версия через 60–75 мс (горячая перезагрузка) | Снимок в `frozen/` и байткод QuickJS из кэша в каталоге данных приложения |
+| Вклады | `plugin.toml` папки | `frozen/plugin.toml` снимка |
+| Правка исходников и `plugin.toml` | Видна сразу | Не видна, пока плагин не разморожен; окно Plugins говорит «черновик отличается от замороженного» (`PluginStatus::draft_differs`) |
+| Запрошенные разрешения | Из `plugin.toml` | Из манифеста снимка: правка `[permissions]` замороженному ничего не добавляет и не отнимает; выданное хранит хост разрешений, как у черновика |
+
+Команды Find Action — встроенный плагин хоста `plugins`: **Freeze Plugin** (`plugins.freeze`) и **Unfreeze Plugin** (`plugins.unfreeze`). Без аргумента команда показывает список плагинов, к которым применима, с аргументом `plugin` (идентификатор) — действует на этот плагин; так их зовёт окно Plugins. Unfreeze сначала спрашивает подтверждение ядра: замороженной версии после неё нет, даже если черновик сейчас с ошибкой; ответ — `plugins.unfreeze-confirmed` с обязательным `plugin`.
+
+**Заморозка** берёт черновик, каким его видит папка сейчас, и загружает его, если он ещё не загружен (код верхнего уровня исполняется, как при пробуждении). Черновик с ошибкой преобразования или загрузки не замораживается: ответ команды — его ошибка с местом (`typescript.syntax`, `plugin.exception`). Затем байткод — внутри экземпляра движка, без исполнения кода плагина — и запись `frozen/` целиком: в скрытую папку `.frozen-…` и переименованием; оборванная заморозка оставляет только скрытую папку, которую ничто не читает, а следующая заморозка убирает. Замороженный плагин заморозить снова нельзя (`plugin.already-frozen`): разморозьте, затем заморозьте.
+
+**Разморозка** переименовывает `frozen/` в скрытую папку и удаляет её, убирает байткод плагина из кэша; плагин снова собирается из папки, с правками, сделанными за время заморозки.
+
+Раскладка `frozen/`:
+
+```text
+<папка плагина>/
+  plugin.toml, strings/, src/        черновик: его правят
+  frozen/
+    frozen.toml                      что заморожено, см. ниже
+    plugin.toml                      манифест на момент заморозки
+    strings/en.toml, …               тексты на момент заморозки
+    src/main.ts, src/scan.ts, …      исходники TypeScript графа модулей (то, что импортирует вход)
+```
+
+```toml
+# The plugin is frozen (docs/decisions/0079): it runs from the snapshot in this folder, not from its sources.
+# Unfreeze it to run its sources again. Do not edit these files: a snapshot that does not match its
+# fingerprint is not loaded.
+api-version = "0.4.0"
+fingerprint = "6b0c…"
+format = 1
+id = "acme.todo"
+main = "src/main.ts"
+modules = ["src/scan.ts", "src/main.ts"]
+version = "0.2.0"
+
+[permissions]
+clipboard = ["write"]
+secrets = true
+```
+
+`fingerprint` — `plugin_typescript::fingerprint` модулей, `plugin.toml` и `strings/*.toml` снимка (пути без `frozen/`): SHA-256 строк «SHA-256 файла, два пробела, путь», упорядоченных по пути. При каждом чтении снимок сверяется с отпечатком, а поля `frozen.toml` — с манифестом снимка. Не сходится — плагин не регистрируется и не исполняется: `plugin.frozen-mismatch`; `format` или `api-version`, которых эта сборка не понимает, — `plugin.frozen-unsupported`. Что делать, говорит `fix`: разморозить (исполнится черновик) и при желании заморозить снова. Не правьте файлы `frozen/` руками.
+
+**Байткод** не лежит в папке плагина: он привязан к сборке модуля-движка. Кэш — `<каталог данных>/plugin-cache/bytecode/<id>/<движок>-<отпечаток>.wcbc`, ключ — SHA-256 модуля-движка (`engine_sha256()`) и отпечаток снимка; файл начинается со своего заголовка (движок, отпечаток, SHA-256 байткода). Нет файла, другой движок, испорченный или обрезанный файл — байткод собирается из снимка заново (преобразователь и `compile`) в фоне, первый вызов ждёт его в пределах своего срока; байткод из кэша, который движок отверг или на котором экземпляр упал, — тоже, один раз. У плагина в кэше один файл; разморозка и удаление папки плагина убирают его, папку, которой не пользовались 30 дней, убирает следующая запись.
+
+Модули замороженного плагина называются путями снимка: исключение говорит `frozen/src/scan.ts:5:13`, и `api-error.source` указывает в снимок — те строка и столбец, что были в черновике при заморозке. Контейнер байткода (формат 2) хранит связи модулей (`import "./scan"` → `src/scan.ts`) и их JavaScript для мест ошибок; `load-bytecode` берёт связи из него.
+
 ## Что открыто сторонним (0.4)
 
 Уровень доверия точки — `ExtensionPoint::required_trust`, вклада — `contribution_trust`; реестр берёт большее и отвечает `contribution.trust` раньше любой другой ошибки вкладов (тесты `ar5_*` реестра и `contract.rs`: каждая открытая точка принимает стороннего, каждая закрытая отказывает).
@@ -2141,7 +2193,8 @@ fn todo_manifest() -> Manifest {
 | `plugin.short-id`, `.reserved-id` | Реестр (готово) |
 | `plugin.folder-mismatch` (имя папки — не идентификатор), `.duplicate` (тот же идентификатор глобально и в проекте), `.untrusted-project`, `.safe-mode` | Поиск плагинов (шаг 4) |
 | `typescript.syntax`, `plugin.unsupported-syntax`, `.npm-import`, `.missing-file`, `.outside`, `.not-text`, `.too-big`, `.too-deep`, `.too-slow`, `.unreadable-file`, `.converter-failed` | Преобразователь TypeScript в WASM (`crates/plugin_typescript`, `plugin_typescript::Code`, `docs/decisions/0072`), с местом в исходнике (`source` заполняет `Problem::api_error`); все ошибки всех файлов разом |
-| `plugin.exception` | Исключение обработчика; место — верхний кадр стека в коде плагина (шаг 3) |
+| `plugin.exception` | Исключение обработчика; место — верхний кадр стека в коде плагина (шаг 3), у замороженного — в снимке `frozen/` |
+| `plugin.frozen-mismatch` (снимок не сходится со своим отпечатком или `frozen.toml`), `.frozen-unsupported` (формат или версия API, которых сборка не понимает), `.already-frozen`, `.not-frozen`, `.not-found`, `.freeze-failed` (папку не записать, `frozen/` без `frozen.toml`, плагин не зарегистрирован) | Заморозка (шаг 10, `docs/decisions/0079`) |
 | `plugin.missing-handler` | Реестр — у встроенного; у стороннего — вызов обработчика, которого нет в его коде (шаг 3) |
 | `permissions.invalid-path`, `.invalid-host`, `.invalid-program`, `.invalid-command` | Реестр (готово): разрешение записано не в своей форме |
 | `permissions.not-granted`, `.foreign-contribution`, `.foreign-setting`, `.unknown-file` | Проверка вызова (шаг 5) |
@@ -2210,6 +2263,7 @@ fn todo_manifest() -> Manifest {
 | Таблица, форма, флажки (`table-rows`, `form`, `checked`); подпись-сообщение узла и строки | `core::Calls`, `ui::tool_windows` | Готово (шаг 7) | — |
 | `decorations.set`, событие `selection-changed` из редактора, слияние действий поставщиков | `core::DecorationsStore`, `Calls::code_actions`, `editor` | Готово (шаг 8, `docs/decisions/0075`) | — |
 | `language-server` по манифесту, грамматика из плагина | `builtin/lsp`, `app`, `editor`, `plugin_host` | Шаг 9 | Вклад регистрируется, сервер не запускается |
+| Замороженный плагин: снимок `frozen/`, байткод в кэше каталога данных, команды Freeze Plugin и Unfreeze Plugin, `PluginStatus::draft_differs` | `plugin_host::lifecycle` (`frozen`, `bytecode`, `commands`) | Готово (шаг 10, `docs/decisions/0079`) | — |
 
 Изменения реестра читает `registry.subscribe()`, настроек — `SettingsStore::subscribe()`, раскладки — `KeymapStore::subscribe()`: в интерфейсе это задача переднего плана с циклом `while let Some(change) = changes.next().await`. Все методы `Registry` и `Calls` возвращаются сразу, их можно звать из главного потока; ждать `Call` в нём нельзя — результат забирает задача.
 

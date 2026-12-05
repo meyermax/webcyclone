@@ -94,7 +94,8 @@ interface engine {
   configure: func(limits: limits);
 
   /// The links of the modules for the next `load-source` and `compile`: an `import` they name gets its target;
-  /// any other one is the path it names. Empty: none.
+  /// any other one is the path it names. Empty: none. Bytecode keeps the links it was compiled with, and
+  /// `load-bytecode` uses those (docs/decisions/0079).
   links: func(links: list<link>);
 
   /// Runs the module `main` of the plugin and keeps what it exports by default: the handlers. The other files
@@ -107,10 +108,12 @@ interface engine {
   handlers: async func() -> result<list<string>, api-error>;
 
   /// Compiles the plugin to bytecode without running it: every module that `main` imports, with the
-  /// places of its lines for the stacks. The container starts with `WCBC` and the version of its format.
+  /// places of its lines for the stacks. The container starts with `WCBC` and the version of its format; it
+  /// keeps the links of `links` and the JavaScript of the modules, for the places of exceptions.
   compile: async func(files: list<source-file>, main: string) -> result<list<u8>, api-error>;
 
-  /// Runs a plugin from what `compile` gave, like `load-source`.
+  /// Runs a plugin from what `compile` gave, like `load-source`: its `import`s by the links it was compiled
+  /// with, the places of its exceptions in its JavaScript.
   load-bytecode: async func(bytecode: list<u8>) -> result<_, api-error>;
 }
 

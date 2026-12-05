@@ -124,6 +124,13 @@ pub enum ErrorCode {
     PluginNpmImport,
     PluginMissingFile,
     PluginOutside,
+    // The frozen plugin (docs/decisions/0079).
+    PluginFrozenMismatch,
+    PluginFrozenUnsupported,
+    PluginAlreadyFrozen,
+    PluginNotFrozen,
+    PluginNotFound,
+    PluginFreezeFailed,
     TypescriptSyntax,
     PermissionsInvalidPath,
     PermissionsInvalidHost,
@@ -159,7 +166,7 @@ pub enum ErrorCode {
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 150] = [
+    pub const ALL: [Self; 156] = [
         Self::PluginInvalidId,
         Self::PluginInvalidVersion,
         Self::PluginIncompatibleApi,
@@ -278,6 +285,12 @@ impl ErrorCode {
         Self::PluginNpmImport,
         Self::PluginMissingFile,
         Self::PluginOutside,
+        Self::PluginFrozenMismatch,
+        Self::PluginFrozenUnsupported,
+        Self::PluginAlreadyFrozen,
+        Self::PluginNotFrozen,
+        Self::PluginNotFound,
+        Self::PluginFreezeFailed,
         Self::TypescriptSyntax,
         Self::PermissionsInvalidPath,
         Self::PermissionsInvalidHost,
@@ -434,6 +447,12 @@ impl ErrorCode {
             Self::PluginNpmImport => "plugin.npm-import",
             Self::PluginMissingFile => "plugin.missing-file",
             Self::PluginOutside => "plugin.outside",
+            Self::PluginFrozenMismatch => "plugin.frozen-mismatch",
+            Self::PluginFrozenUnsupported => "plugin.frozen-unsupported",
+            Self::PluginAlreadyFrozen => "plugin.already-frozen",
+            Self::PluginNotFrozen => "plugin.not-frozen",
+            Self::PluginNotFound => "plugin.not-found",
+            Self::PluginFreezeFailed => "plugin.freeze-failed",
             Self::TypescriptSyntax => "typescript.syntax",
             Self::PermissionsInvalidPath => "permissions.invalid-path",
             Self::PermissionsInvalidHost => "permissions.invalid-host",
