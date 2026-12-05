@@ -98,12 +98,18 @@ pub fn plugin(script: String) -> Plugin {
     }
 }
 
-/// The built-in plugins and the plugin of TOML, as the host of plugins would register it.
+/// The built-in plugins and the plugin of TOML, as the host of plugins would register it once a person allowed what
+/// it asks for: to run `sh` (docs/decisions/0078).
 fn with_toml(script: Rc<RefCell<String>>) -> impl FnOnce(&Registry, &Host) -> Vec<ApiError> {
     move |registry, host| {
         let mut errors = built_in(registry, host);
         let plugin = plugin(script.take());
+        let (id, asked) = (
+            plugin.manifest.id.clone(),
+            plugin.manifest.permissions.clone(),
+        );
         errors.extend(registry.register(plugin, TrustLevel::ThirdParty).err());
+        registry.set_granted(&id, asked.unwrap_or_default());
         errors
     }
 }

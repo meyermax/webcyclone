@@ -101,7 +101,7 @@ refused = "<64 hex: SHA-256 строк отказанного запроса>"  
 
 | Шаг | Что |
 | --- | --- |
-| 9. Языки | Точка `app::language_servers::clients::permitted(registry, владелец, Asked)` ветки `s4-languages` (`0077`, раздел 4) вызывает `Registry::may_run(владелец, программа)` для `Asked::Program` и `Registry::may_reach(владелец, адрес)` для `Asked::Download`; сейчас она разрешает всё |
+| 9. Языки | Сделано после слияния `main`: точка `app::language_servers::clients::permitted(registry, владелец, Asked)` (`0077`, раздел 4) зовёт `Registry::may_run(владелец, программа)` для `Asked::Program` и `Registry::may_reach(владелец, адрес)` для `Asked::Download`. Папка плагина для программы места `plugin` (`FolderOf`) — по-прежнему `no_folders()` (не задача шага 5) |
 | 10. Заморозка | `frozen.toml` закрепляет запрошенные разрешения: замороженный плагин просит то, что записано при заморозке; вопрос и отпечаток — те же. Байткод компилируется с `Caller::nobody` |
 | 11. Окно Plugins | `PluginStatus.requested`, `granted`, `asking`, `place`, `name`; кнопки — команды `app.plugin-permissions` и `app.revoke-plugin-permissions` с аргументом `plugin` |
 | Этап 5 | Подпись файла ответов; API управления не получает ни одной функции, которая выдаёт разрешения (AG-5) |
