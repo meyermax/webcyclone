@@ -140,7 +140,7 @@ fn git2_rel1_a_stopped_commit_leaves_the_window_commit_free() {
     );
     std::fs::remove_file(root.join(".git/hooks/pre-commit")).unwrap();
     running
-        .command("git.stop-confirmed", vec![Argument::new("operation", "1")])
+        .confirmed("git.confirm-stop", vec![Argument::new("operation", "1")])
         .unwrap();
     assert!(
         running
@@ -997,7 +997,7 @@ fn git4_rel1_a_stopped_operation_is_over_when_its_git_is() {
     let stop = running
         .host
         .calls
-        .run_command("git.stop-confirmed", vec![Argument::new("operation", "1")])
+        .run_confirmed("git.confirm-stop", vec![Argument::new("operation", "1")])
         .unwrap();
     wait(stop).unwrap();
     running.operated();

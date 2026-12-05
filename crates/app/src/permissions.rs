@@ -81,6 +81,16 @@ pub struct PermissionLine {
 
 /// The lines of what a plugin asks for, in the order of their kinds; `new` are the ones a person has not allowed.
 pub fn lines(requested: &Permissions, new: &BTreeSet<Permission>) -> Vec<PermissionLine> {
+    lines_with_programs(requested, new, &[])
+}
+
+/// The same, where `programs` are the ones that come with the plugin, with their arguments: a language server it
+/// runs from its own folder is its own code, and the line says so (docs/decisions/0084).
+pub fn lines_with_programs(
+    requested: &Permissions,
+    new: &BTreeSet<Permission>,
+    programs: &[(String, Vec<String>)],
+) -> Vec<PermissionLine> {
     let scope = |scope: &Scope| match scope {
         Scope::Project => None,
         Scope::Path(path) => Some(path.clone()),
@@ -98,10 +108,21 @@ pub fn lines(requested: &Permissions, new: &BTreeSet<Permission>) -> Vec<Permiss
                     Some(path) => t!("permissions.files_write_path", path = path).into_owned(),
                 },
                 Permission::Network(host) => t!("permissions.network", host = host).into_owned(),
-                Permission::Process(program) => match permission.is_dangerous() {
-                    true => t!("permissions.process_any_code", program = program).into_owned(),
-                    false => t!("permissions.process", program = program).into_owned(),
-                },
+                Permission::Process(program) => {
+                    let own = programs.iter().find(|(own, _)| own == program);
+                    match own {
+                        Some((_, arguments)) => {
+                            let arguments = arguments.join(" ");
+                            t!(
+                                "permissions.process_of_plugin",
+                                program = program,
+                                arguments = arguments
+                            )
+                            .into_owned()
+                        }
+                        None => t!("permissions.process", program = program).into_owned(),
+                    }
+                }
                 Permission::ReadClipboard => t!("permissions.clipboard_read").into_owned(),
                 Permission::WriteClipboard => t!("permissions.clipboard_write").into_owned(),
                 Permission::Secrets => t!("permissions.secrets").into_owned(),
@@ -254,7 +275,7 @@ impl PluginPermissions {
             true => t!("permissions.note_first").into_owned(),
             false => t!("permissions.note_more").into_owned(),
         });
-        let lines = lines(&requested, &new);
+        let lines = lines_with_programs(&requested, &new, &status.programs);
         asking.set(true);
         let this = self.clone();
         let id = status.id.clone();

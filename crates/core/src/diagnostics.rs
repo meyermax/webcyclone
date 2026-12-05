@@ -12,6 +12,7 @@ use crate::{
         languages::LanguageProvider,
     },
     call::unknown_provider,
+    error::ErrorCode,
     id::ContributionId,
     lock,
     point::ExtensionPoint,
@@ -23,6 +24,13 @@ use crate::{
 
 /// More diagnostics of one file than this are not kept (REL-1).
 const MAX_OF_A_FILE: usize = 10_000;
+
+/// Of how many files one provider keeps diagnostics: a provider that publishes about more is refused
+/// (`diagnostics.too-many`, docs/decisions/0084) — its diagnostics do not take the memory of the process.
+pub const MAX_FILES_OF_A_PROVIDER: usize = 5_000;
+
+/// How many bytes of text — messages, codes, sources, explanations — the diagnostics of one provider keep at most.
+pub const MAX_TEXT_OF_A_PROVIDER: usize = 32 * 1024 * 1024;
 
 /// The diagnostics of all files, by the provider that published them. A clone is the same store.
 ///
@@ -125,6 +133,7 @@ impl Diagnostics for DiagnosticsStore {
             diagnostics: diagnostics.into(),
         };
         let mut state = lock(&self.state);
+        state.check_room(&path, id, &published)?;
         let replaced = state.replace(path, id, published);
         // It may have been removed since it was found, and nobody would take back what it published.
         if self.registry.get::<LanguageProvider>(id).is_none() {
@@ -136,7 +145,57 @@ impl Diagnostics for DiagnosticsStore {
     }
 }
 
+/// The bytes of text of diagnostics.
+fn text_of(diagnostics: &[Diagnostic]) -> usize {
+    diagnostics
+        .iter()
+        .map(|diagnostic| {
+            let related = diagnostic.related.iter();
+            diagnostic.message.len()
+                + diagnostic.code.as_ref().map_or(0, String::len)
+                + diagnostic.source.as_ref().map_or(0, String::len)
+                + related
+                    .map(|related| related.message.len() + related.location.path.len())
+                    .sum::<usize>()
+        })
+        .sum()
+}
+
 impl State {
+    /// What the provider keeps with this publication is within [`MAX_FILES_OF_A_PROVIDER`] and
+    /// [`MAX_TEXT_OF_A_PROVIDER`].
+    fn check_room(
+        &self,
+        path: &str,
+        id: ContributionId,
+        published: &Published,
+    ) -> Result<(), ApiError> {
+        if published.diagnostics.is_empty() {
+            return Ok(());
+        }
+        let others = self
+            .files
+            .iter()
+            .filter(|(file, _)| file.as_str() != path)
+            .filter_map(|(_, of_file)| of_file.get(&id));
+        let (files, text) = others.fold(
+            (1, text_of(&published.diagnostics)),
+            |(files, text), other| (files + 1, text + text_of(&other.diagnostics)),
+        );
+        if files <= MAX_FILES_OF_A_PROVIDER && text <= MAX_TEXT_OF_A_PROVIDER {
+            return Ok(());
+        }
+        Err(ErrorCode::DiagnosticsTooMany.error(
+            format!("language provider {}, file {path}", published.provider),
+            format!("the provider would keep diagnostics of {files} files with {text} bytes of text"),
+            format!(
+                "diagnostics of at most {MAX_FILES_OF_A_PROVIDER} files with at most {MAX_TEXT_OF_A_PROVIDER} \
+                 bytes of text"
+            ),
+            "publish about the files a person works with, and take back what is not needed with an empty list",
+        ))
+    }
+
     fn replace(
         &mut self,
         path: String,

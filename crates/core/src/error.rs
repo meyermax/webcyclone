@@ -167,10 +167,21 @@ pub enum ErrorCode {
     LanguagesInvalidGrammar,
     LanguageServersInvalidServer,
     LanguageServersInvalidProgram,
+    ContributionForeignCommand,
+    CommandsConfirmationOnly,
+    CallTooMany,
+    DialogsNotAsked,
+    DiagnosticsTooMany,
+    DecorationsTooMany,
+    ProcessesForbiddenEnvironment,
+    ProcessesOutsideProject,
+    PluginInvalidName,
+    KeymapTaken,
+    ManifestNotAFile,
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 159] = [
+    pub const ALL: [Self; 170] = [
         Self::PluginInvalidId,
         Self::PluginInvalidVersion,
         Self::PluginIncompatibleApi,
@@ -330,6 +341,17 @@ impl ErrorCode {
         Self::LanguagesInvalidGrammar,
         Self::LanguageServersInvalidServer,
         Self::LanguageServersInvalidProgram,
+        Self::ContributionForeignCommand,
+        Self::CommandsConfirmationOnly,
+        Self::CallTooMany,
+        Self::DialogsNotAsked,
+        Self::DiagnosticsTooMany,
+        Self::DecorationsTooMany,
+        Self::ProcessesForbiddenEnvironment,
+        Self::ProcessesOutsideProject,
+        Self::PluginInvalidName,
+        Self::KeymapTaken,
+        Self::ManifestNotAFile,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -495,6 +517,17 @@ impl ErrorCode {
             Self::LanguagesInvalidGrammar => "languages.invalid-grammar",
             Self::LanguageServersInvalidServer => "language-servers.invalid-server",
             Self::LanguageServersInvalidProgram => "language-servers.invalid-program",
+            Self::ContributionForeignCommand => "contribution.foreign-command",
+            Self::CommandsConfirmationOnly => "commands.confirmation-only",
+            Self::CallTooMany => "call.too-many",
+            Self::DialogsNotAsked => "dialogs.not-asked",
+            Self::DiagnosticsTooMany => "diagnostics.too-many",
+            Self::DecorationsTooMany => "decorations.too-many",
+            Self::ProcessesForbiddenEnvironment => "processes.forbidden-environment",
+            Self::ProcessesOutsideProject => "processes.outside-project",
+            Self::PluginInvalidName => "plugin.invalid-name",
+            Self::KeymapTaken => "keymap.taken",
+            Self::ManifestNotAFile => "manifest.not-a-file",
         }
     }
 

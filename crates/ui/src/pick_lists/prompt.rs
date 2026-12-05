@@ -163,7 +163,7 @@ impl TextPromptView {
         let _ = self
             .services
             .commands
-            .execute(self.prompt.command.clone(), arguments);
+            .execute_by_person(self.prompt.command.clone(), arguments);
     }
 
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {

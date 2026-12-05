@@ -299,6 +299,7 @@ pub(crate) fn found(id: &str, origin: Origin, folder: PathBuf) -> PluginStatus {
         granted: None,
         name: None,
         requested: None,
+        programs: Vec::new(),
         place: None,
         asking: None,
         account: Account::default(),

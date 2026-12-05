@@ -7,9 +7,7 @@ use std::{
     time::Duration,
 };
 
-use webcyclone_builtin_plugins::{
-    Action, DETAILS, LIST, PLUGIN, REVOKE_CONFIRMED, TOGGLE, UNFREEZE_CONFIRMED, plugin,
-};
+use webcyclone_builtin_plugins::{Action, DETAILS, LIST, PLUGIN, TOGGLE, plugin};
 use webcyclone_core::{
     Runtime, TrustLevel,
     api::{
@@ -274,6 +272,11 @@ impl World {
 
     fn run(&self, command: &str, args: Vec<Argument>) -> Result<(), ApiError> {
         wait(self.test.calls.run_command(command, args)?)
+    }
+
+    /// The button of a question of the core: the one way to run the answer of a confirmation (docs/decisions/0084).
+    fn confirmed(&self, confirmation: &str, args: Vec<Argument>) -> Result<(), ApiError> {
+        wait(self.test.calls.run_confirmed(confirmation, args)?)
     }
 
     fn notifications(&self) -> Vec<String> {
@@ -545,12 +548,12 @@ fn pl18_each_action_asks_the_service_for_its_plugin() {
     );
     assert_eq!(world.service.asked(), [""; 0]);
     world
-        .run(UNFREEZE_CONFIRMED, plugin("acme.frozen"))
+        .confirmed("plugins.confirm-unfreeze", plugin("acme.frozen"))
         .unwrap();
     assert_eq!(world.service.asked(), ["unfreeze acme.frozen"]);
     // The command of the application that only a person runs takes it back, not the service: this core has none.
     let error = world
-        .run(REVOKE_CONFIRMED, plugin("acme.granted"))
+        .confirmed("plugins.confirm-revoke", plugin("acme.granted"))
         .unwrap_err();
     assert_eq!(error.code, "commands.unknown", "{error}");
     assert!(

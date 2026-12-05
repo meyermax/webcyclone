@@ -1284,8 +1284,13 @@ fn ar5_a_third_party_plugin_cannot_contribute_to_the_closed_points(cx: &mut Test
                 assert_eq!(error.expected, "a built-in plugin");
                 refused.push(point);
             }
+            // Open, but the ids are not its own, or it names a command that is not its own (docs/decisions/0084).
             Err(error) => {
-                assert_eq!(error.code, "contribution.foreign-id", "{point}: {error}");
+                assert!(
+                    ["contribution.foreign-id", "contribution.foreign-command"]
+                        .contains(&error.code.as_str()),
+                    "{point}: {error}"
+                );
                 open.push(point);
             }
         }

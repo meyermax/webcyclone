@@ -65,6 +65,9 @@ pub struct ShownNotification {
     pub id: String,
     pub severity: Severity,
     pub text: String,
+    /// Which third-party plugin shows it, `Name (id)`: the card says so, a plugin does not speak as WebCyclone
+    /// (docs/decisions/0084). `None` for the core and the built-in plugins.
+    pub from: Option<String>,
     pub actions: Vec<ShownAction>,
     /// It only informs, so it hides by itself after [`HIDES_AFTER`] ([`NotificationStore::hide_shown`]).
     pub hides_by_itself: bool,
@@ -145,10 +148,18 @@ impl NotificationStore {
             title: self.registry.text(plugin, &action.title_key, locale),
             command: action.command.clone(),
         });
+        let info = self.registry.plugin(plugin);
+        let from = info
+            .filter(|info| info.trust == crate::point::TrustLevel::ThirdParty)
+            .map(|info| {
+                let name = self.registry.text(plugin, &info.name_key, locale);
+                format!("{name} ({plugin})")
+            });
         Some(ShownNotification {
             id: entry.value.id.clone(),
             severity: entry.value.severity,
             text: self.registry.message(plugin, &text, locale),
+            from,
             actions: actions.collect(),
             hides_by_itself: hides_by_itself(&entry.value),
             show,

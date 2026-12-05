@@ -313,7 +313,12 @@ fn pl21_a_plugin_frozen_from_find_action_runs_from_its_snapshot(cx: &mut TestApp
     });
     assert!(!notifications(&running).contains(&"Said: two".to_owned()));
 
-    running.execute("plugins.unfreeze-confirmed", plugin.to_vec());
+    // The button of the question of the core answers it (docs/decisions/0084).
+    running
+        .app
+        .runner
+        .run_confirmed("plugins.confirm-unfreeze", plugin.to_vec());
+    running.settle();
     settle_until(&running, |running| {
         is_frozen(running, "acme.icy") == Some((false, false))
     });

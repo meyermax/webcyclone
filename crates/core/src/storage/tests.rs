@@ -332,6 +332,7 @@ fn pl13_a_store_that_is_not_read_says_so() {
     let runtime = crate::testing::ManualRuntime::new();
     let store = Arc::new(Store {
         plugin: "acme.a".into(),
+        owner: None,
         project: None,
         directory: Some(f.data()),
         work: Arc::new(Work {

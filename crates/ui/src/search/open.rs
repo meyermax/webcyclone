@@ -26,8 +26,9 @@ pub(crate) fn open_result(target: &SearchTarget, runner: &CommandRunner) -> Resu
     match target {
         SearchTarget::File(path) => open_file(runner, path, None),
         SearchTarget::Location(location) => open_file(runner, &location.path, Some(location.range)),
+        // A person chose the result (docs/decisions/0084).
         SearchTarget::Command(command) => {
-            runner.execute(command.command.clone(), command.arguments.clone())
+            runner.execute_by_person(command.command.clone(), command.arguments.clone())
         }
     }
 }

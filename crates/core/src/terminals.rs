@@ -57,6 +57,10 @@ struct Run {
     /// The contribution of the provider, and its own id, which `ended` names.
     provider: ContributionId,
     provider_key: String,
+    /// The third-party plugin that runs it and its program as written: it runs while a person allows it
+    /// (docs/decisions/0084).
+    plugin: Option<String>,
+    program: String,
     /// The exit code once the program ended; absent in it when it was killed.
     code: Option<Option<i32>>,
     waiters: Vec<Waker>,
@@ -72,6 +76,31 @@ impl TerminalService {
             trust,
             state: Mutex::default(),
         });
+        // A person took back what a third-party plugin had: its runs without it stop (docs/decisions/0084).
+        let narrowed = inner.calls.registry().subscribe_narrowed();
+        let watching: Weak<Inner> = Arc::downgrade(&inner);
+        runtime.spawn(Box::pin(async move {
+            while let Ok(plugin) = narrowed.recv().await {
+                let Some(inner) = watching.upgrade() else {
+                    return;
+                };
+                let registry = inner.calls.registry().clone();
+                let stopped: Vec<(u32, ContributionId)> = {
+                    let state = lock(&inner.state);
+                    let runs = state.runs.iter().filter(|(_, run)| {
+                        run.code.is_none()
+                            && run.plugin.as_deref() == Some(plugin.as_str())
+                            && registry.may_run(plugin.as_str(), &run.program).is_err()
+                    });
+                    runs.map(|(number, run)| (*number, run.provider)).collect()
+                };
+                for (number, provider) in stopped {
+                    if let Some(provider) = registry.look_up_by_id::<TerminalProvider>(provider) {
+                        inner.calls.terminal_stop(provider, number).detach();
+                    }
+                }
+            }
+        }));
         let watched: Weak<Inner> = Arc::downgrade(&inner);
         runtime.spawn(Box::pin(async move {
             while let Some(change) = changes.next().await {
@@ -136,10 +165,34 @@ impl Terminals for TerminalService {
                 .as_ref()
                 .and_then(|caller| registry.plugin(caller.as_str()));
             let mut command = command;
-            if caller.is_some_and(|caller| caller.trust == TrustLevel::ThirdParty) {
+            let third_party = caller
+                .filter(|caller| caller.trust == TrustLevel::ThirdParty)
+                .map(|caller| caller.id.as_str().to_owned());
+            if third_party.is_some() {
+                // The environment and the directory of a program of a third-party plugin (docs/decisions/0084).
+                crate::processes::third_party_rules(
+                    &place,
+                    &self.inner.trust,
+                    &command.environment,
+                    command.directory.as_deref(),
+                )?;
+                // Relative to the root of the project, without `..` (`third_party_rules`): in the project.
+                if let Some(directory) = &command.directory {
+                    let inside =
+                        !std::path::Path::new(directory).has_root() && !directory.starts_with('~');
+                    if !inside {
+                        return Err(ErrorCode::ProcessesOutsideProject.error(
+                            place,
+                            format!("the directory {directory} is not in the project"),
+                            "the root of the project or a directory in it",
+                            "run the program in the project",
+                        ));
+                    }
+                }
                 let changes = std::mem::take(&mut command.environment);
                 command.environment = clean_environment(changes, &TERMINAL_VARIABLES);
             }
+            let program = command.program.clone();
             let provider = registry
                 .look_up_all::<TerminalProvider>()
                 .into_iter()
@@ -159,6 +212,8 @@ impl Terminals for TerminalService {
                 let run = Run {
                     provider: provider.entry.id,
                     provider_key: provider.entry.value.id.clone(),
+                    plugin: third_party,
+                    program,
                     code: None,
                     waiters: Vec::new(),
                 };
@@ -341,6 +396,63 @@ mod tests {
         fn asked(&self) -> Vec<String> {
             std::mem::take(&mut self.provider.0.lock().unwrap())
         }
+    }
+
+    /// Review A, findings A-6 and A-9 (PL-12, PL-14, docs/decisions/0084): a run of a third-party plugin in the
+    /// terminal sets no variable that changes what a program runs and stays in the project; a built-in plugin is not
+    /// held to it; a run whose program a person takes back is stopped.
+    #[test]
+    fn pl12_pl15_a_run_of_a_third_party_plugin_is_as_asked_and_ends_with_its_permission() {
+        use crate::api::processes::EnvironmentVariable;
+
+        let f = Fixture::new();
+        f.add_provider();
+        f.trust.set(true);
+        f.registry
+            .register(plugin("acme.tasks", Vec::new()), TrustLevel::ThirdParty)
+            .unwrap();
+        let granted = crate::api::manifest::Permissions {
+            processes: vec!["make".into()],
+            ..Default::default()
+        };
+        f.registry.set_granted("acme.tasks", granted);
+        let refused = |command: ProcessCommand| {
+            f.run_as(&f.service.of("acme.tasks"), command)
+                .map(drop)
+                .map_err(|error| error.code)
+        };
+        let with = |name: &str| ProcessCommand {
+            environment: vec![EnvironmentVariable::set(name, "x")],
+            ..ProcessCommand::new("make", ["lint"])
+        };
+        assert_eq!(
+            refused(with("NODE_OPTIONS")),
+            Err("processes.forbidden-environment".to_owned())
+        );
+        for directory in ["/", "~/work", "../other"] {
+            let command = ProcessCommand {
+                directory: Some(directory.into()),
+                ..ProcessCommand::new("make", ["lint"])
+            };
+            assert_eq!(
+                refused(command),
+                Err("processes.outside-project".to_owned()),
+                "{directory}"
+            );
+        }
+        let run = f
+            .run_as(
+                &f.service.of("acme.tasks"),
+                ProcessCommand::new("make", ["lint"]),
+            )
+            .unwrap();
+        f.registry
+            .set_granted("acme.tasks", crate::api::manifest::Permissions::default());
+        f.runtime.run();
+        assert!(
+            f.asked().contains(&format!("stop term.terminal {run}")),
+            "the run of the program taken back is stopped"
+        );
     }
 
     /// PL-12, SEC-1: what a third-party plugin runs in the terminal gets of the environment of the application

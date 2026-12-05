@@ -40,26 +40,6 @@ pub enum Scope {
     Path(String),
 }
 
-/// The programs that run any code they are given: a person is warned about them (`sh -c …`, `node -e …`).
-pub const INTERPRETERS: [&str; 16] = [
-    "sh",
-    "bash",
-    "zsh",
-    "fish",
-    "dash",
-    "ksh",
-    "csh",
-    "tcsh",
-    "node",
-    "deno",
-    "bun",
-    "python",
-    "python3",
-    "ruby",
-    "perl",
-    "osascript",
-];
-
 impl Permission {
     /// Every one that `permissions` names.
     pub fn all(permissions: &Permissions) -> BTreeSet<Permission> {
@@ -140,16 +120,19 @@ impl Permission {
         }
     }
 
-    /// What a person is warned about (PL-15): a program that runs any code, files outside of the project,
-    /// writing to the project, secrets.
+    /// What a person is warned about (PL-15, docs/decisions/0084): any program — it runs whatever the plugin
+    /// passes to it in its arguments, `git -c alias.x=!sh` and `env sh` alike —, files outside of the project,
+    /// writing files, secrets, the clipboard written — what a person pastes next is what the plugin chose — and a
+    /// command of another plugin, which acts with the rights of that one.
     pub fn is_dangerous(&self) -> bool {
         match self {
-            Self::Process(program) => {
-                let name = program.rsplit('/').next().unwrap_or(program);
-                INTERPRETERS.contains(&name)
-            }
-            Self::ReadFiles(Scope::Path(_)) | Self::WriteFiles(_) | Self::Secrets => true,
-            _ => false,
+            Self::Process(_)
+            | Self::ReadFiles(Scope::Path(_))
+            | Self::WriteFiles(_)
+            | Self::Secrets
+            | Self::WriteClipboard
+            | Self::Command(_) => true,
+            Self::ReadFiles(Scope::Project) | Self::Network(_) | Self::ReadClipboard => false,
         }
     }
 

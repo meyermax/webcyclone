@@ -83,6 +83,10 @@ const QUIT_SILENCE: Duration = Duration::from_millis(150);
 pub(super) struct Child {
     pub(super) number: u32,
     pub(super) contribution: ContributionId,
+    /// The program as the command wrote it, and the third-party plugin that started it: it runs while a person
+    /// allows it (docs/decisions/0084).
+    pub(super) program: String,
+    pub(super) plugin: Option<String>,
     /// The pseudoterminal of a process that has one (`process-command.terminal`).
     pub(super) terminal: Option<terminal::Terminal>,
     started: Instant,
@@ -162,14 +166,16 @@ impl Shared {
 impl Child {
     fn new(
         number: u32,
-        contribution: ContributionId,
+        plan: &Plan,
         terminal: Option<terminal::Terminal>,
         started: Instant,
         timing: Timing,
     ) -> Self {
         Self {
             number,
-            contribution,
+            contribution: plan.contribution,
+            program: plan.written.clone(),
+            plugin: plan.third_party.clone(),
             terminal,
             started,
             timing,
@@ -800,10 +806,8 @@ fn run(inner: &Arc<Inner>, plan: Plan, slot: &Slot) {
         process.stdout.take(),
         process.stderr.take(),
     );
-    let contribution = plan.contribution;
     let timing = inner.timing();
-    let child =
-        inner.register(|number| Arc::new(Child::new(number, contribution, None, started, timing)));
+    let child = inner.register(|number| Arc::new(Child::new(number, &plan, None, started, timing)));
     let (Some(stdin), Some(stdout), Some(stderr)) = pipes else {
         child.kill();
         let message = "the process has no pipes".to_owned();
@@ -856,16 +860,9 @@ fn run_in_terminal(
     };
     let started = Instant::now();
     let end_of_input = terminal.end_of_input();
-    let contribution = plan.contribution;
     let child = inner.register(|number| {
         let timing = inner.timing();
-        Arc::new(Child::new(
-            number,
-            contribution,
-            Some(terminal),
-            started,
-            timing,
-        ))
+        Arc::new(Child::new(number, plan, Some(terminal), started, timing))
     });
     // Both outputs of the program are on the screen: the error output of the service is never used.
     child.shared().outputs[1].ended = true;

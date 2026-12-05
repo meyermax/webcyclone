@@ -323,7 +323,7 @@ impl PickListView {
         let CommandTarget { command, arguments } = item.target.clone();
         self.close(window, cx);
         // Its error is shown to the user by the runner.
-        let _ = self.services.commands.execute(command, arguments);
+        let _ = self.services.commands.execute_by_person(command, arguments);
     }
 
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {

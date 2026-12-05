@@ -38,6 +38,11 @@ pub fn notification_action_id(id: &str, index: usize) -> SharedString {
     format!("notification-action:{id}:{index}").into()
 }
 
+/// Element id of the line that says which third-party plugin shows a notification (docs/decisions/0084).
+pub fn notification_from_id(id: &str) -> SharedString {
+    format!("notification-from:{id}").into()
+}
+
 /// Element id of the cross that closes a notification.
 pub fn notification_close_id(id: &str) -> SharedString {
     format!("notification-close:{id}").into()
@@ -136,6 +141,18 @@ fn card(
                 .child(div().flex_1().min_w_0().child(text))
                 .child(close),
         )
+        // A third-party plugin does not speak as WebCyclone: the card says whose it is.
+        .when_some(notification.from.clone(), |card, from| {
+            card.child(
+                div()
+                    .id(notification_from_id(&id))
+                    .test_support()
+                    .aria_label(SharedString::from(from.clone()))
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(from),
+            )
+        })
         // The buttons in a row under the text.
         .when(!actions.is_empty(), |card| {
             card.child(h_flex().pl_6().gap_2().children(actions))

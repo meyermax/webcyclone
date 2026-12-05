@@ -17,11 +17,14 @@
 //!
 //! The commands that give or take back permissions are refused to every plugin, whatever it is allowed (AG-5).
 
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicU32, Ordering},
+};
 
 use webcyclone_core::{
-    Allowed, ErrorCode, Need, PERSON_ONLY_COMMANDS, Permission, Registry, SHOWING_COMMANDS, Scope,
-    allows_command, allows_host, allows_program,
+    ASKED_BY_PERSON_WITHIN, Allowed, ErrorCode, Need, Permission, Registry, Scope, allows_host,
+    allows_program,
     api::{
         self as api, BoxFuture,
         commands::Argument,
@@ -57,6 +60,9 @@ struct Inner {
     plugin: String,
     /// `None`: the plugin may do nothing, such as one compiled to bytecode, of which nothing runs.
     project: Option<Project>,
+    /// How deep the call whose code runs now is in a chain of commands that the plugin starts from its calls, as
+    /// its instance last said (docs/decisions/0084).
+    depth: AtomicU32,
 }
 
 struct Project {
@@ -76,6 +82,7 @@ impl Caller {
         Self(Arc::new(Inner {
             plugin: plugin.to_owned(),
             project: Some(Project { registry, files }),
+            depth: AtomicU32::new(0),
         }))
     }
 
@@ -84,11 +91,78 @@ impl Caller {
         Self(Arc::new(Inner {
             plugin: plugin.to_owned(),
             project: None,
+            depth: AtomicU32::new(0),
         }))
     }
 
     pub fn plugin(&self) -> &str {
         &self.0.plugin
+    }
+
+    /// The call whose code runs now is `depth` deep: the instance says so when it learns which call runs.
+    pub(crate) fn set_depth(&self, depth: u32) {
+        self.0.depth.store(depth, Ordering::SeqCst);
+    }
+
+    /// Whether the plugin may name `command` — run it, or give it to the core to run when a person presses
+    /// something (PL-14, AG-5, docs/decisions/0084): `Registry::may_name_command`.
+    pub(crate) fn names_command(&self, command: &str, function: &str) -> Result<(), ApiError> {
+        match &self.0.project {
+            Some(project) => project
+                .registry
+                .may_name_command(&self.0.plugin, command, function),
+            None => Err(not_granted(
+                &self.0.plugin,
+                function,
+                &format!("command {command}"),
+                &format!("run the command {command}"),
+                None,
+                false,
+            )),
+        }
+    }
+
+    /// A dialog of the plugin is shown only shortly after a person started its command or did something in its
+    /// window: what they type never goes into a dialog they did not open (docs/decisions/0084).
+    fn asked_by_person(&self, function: &str) -> Result<(), ApiError> {
+        let asked = self.0.project.as_ref().is_some_and(|project| {
+            project
+                .registry
+                .asked_by_person(&self.0.plugin, ASKED_BY_PERSON_WITHIN)
+        });
+        match asked {
+            true => Ok(()),
+            false => Err(ErrorCode::DialogsNotAsked.error(
+                format!("plugin {}, {function}", self.0.plugin),
+                format!(
+                    "no person started a command of the plugin or did something in its window in the last {} s",
+                    ASKED_BY_PERSON_WITHIN.as_secs()
+                ),
+                "a dialog shown while a person waits for it: in a command they started",
+                "show a notification with a button that runs a command of the plugin, and ask in that command",
+            )),
+        }
+    }
+
+    /// The file a call names is one the plugin may read, by its name and the places a person allowed, without the
+    /// disk: for what only adds to what the editor shows about a file, such as diagnostics and decorations
+    /// (docs/decisions/0084).
+    fn names_readable_file(&self, function: &str, path: &str) -> Result<(), ApiError> {
+        let granted = self.granted().granted;
+        let readable = self.files().is_some_and(|files| {
+            files.covers_by_name(&scopes(&granted, false), path, self.plugin())
+        });
+        match readable {
+            true => Ok(()),
+            false => Err(not_granted(
+                &self.0.plugin,
+                function,
+                &format!("file {path}"),
+                "name a file it may not read",
+                None,
+                false,
+            )),
+        }
     }
 
     /// What a person allowed: nothing for a plugin that is not registered as a third-party one — code that runs
@@ -123,7 +197,10 @@ impl Caller {
             // It may read no file: nothing to find on the disk.
             return Box::pin(async {});
         }
-        let open = open.into_iter().map(|document| document.path).collect();
+        let open = open
+            .into_iter()
+            .map(|document| (document.path, document.version))
+            .collect();
         files.refresh(open, granted)
     }
 
@@ -245,7 +322,7 @@ impl Caller {
                 let allowed = file
                     .real
                     .as_ref()
-                    .is_ok_and(|real| files.covers(&scopes, real));
+                    .is_ok_and(|real| files.allows(&scopes, real, write, this.plugin()));
                 if !allowed {
                     return Err(this.file_error(function, &files, write, &asked, file));
                 }
@@ -275,15 +352,12 @@ impl Caller {
                 );
             }
         };
-        if files.is_protected(real) {
+        if let Some(why) = files.closed(real, write, self.plugin()) {
             return not_granted(
                 &self.0.plugin,
                 function,
                 &named,
-                &format!(
-                    "{kind} this file: {} is in the data directory of WebCyclone, which no plugin reaches",
-                    real.display()
-                ),
+                &format!("{kind} this file: {} {why}", real.display()),
                 None,
                 false,
             );
@@ -343,16 +417,32 @@ impl Caller {
         )
     }
 
-    /// Whether the plugin may read an open document, by the real path found when it was first seen open.
-    pub(crate) fn may_read_document(&self, path: &str) -> bool {
+    /// Whether the plugin may read an open document at `version`, by the real path found for that version: a
+    /// document that has another version by now, such as one read again from the disk through a link, is not shown
+    /// until its real path is found again before the next call (docs/decisions/0084).
+    pub(crate) fn may_read_document(&self, path: &str, version: u32) -> bool {
         let Some(files) = self.files() else {
             return false;
         };
         let granted = self.granted().granted;
         let scopes = scopes(&granted, false);
-        match files.document(path) {
-            Some(Some(real)) => files.covers(&scopes, &real),
-            // Not known yet, or without a real path: not shown.
+        match files.document(path, version) {
+            Some(Some(real)) => files.allows(&scopes, &real, false, self.plugin()),
+            // Not known at this version, or without a real path: not shown.
+            _ => false,
+        }
+    }
+
+    /// Whether the plugin could read a document that was open, by what was found while it was: for the event of
+    /// its closing.
+    pub(crate) fn may_read_closed_document(&self, path: &str) -> bool {
+        let Some(files) = self.files() else {
+            return false;
+        };
+        let granted = self.granted().granted;
+        let scopes = scopes(&granted, false);
+        match files.last_known(path) {
+            Some(Some(real)) => files.allows(&scopes, &real, false, self.plugin()),
             _ => false,
         }
     }
@@ -372,7 +462,7 @@ impl Caller {
         let readable = found.iter().map(|file| {
             file.real
                 .as_ref()
-                .is_ok_and(|real| files.covers(&scopes, real))
+                .is_ok_and(|real| files.allows(&scopes, real, false, self.plugin()))
         });
         let mut readable: Vec<bool> = readable.collect();
         readable.resize(count, false);
@@ -413,13 +503,13 @@ impl Checks for Caller {
         }
         answer
             .into_iter()
-            .filter(|document| self.may_read_document(&document.path))
+            .filter(|document| self.may_read_document(&document.path, document.version))
             .collect()
     }
 
     fn documents_active(&self, answer: Option<ActiveEditor>) -> Option<ActiveEditor> {
         self.rule("documents.active", &[Need::ReadFiles]).ok()?;
-        answer.filter(|active| self.may_read_document(&active.path))
+        answer.filter(|active| self.may_read_document(&active.path, active.version))
     }
 
     fn documents_language_of(&self, _path: &str, answer: String) -> String {
@@ -431,7 +521,7 @@ impl Checks for Caller {
 
     fn documents_text(&self, path: &str, answer: Option<DocumentText>) -> Option<DocumentText> {
         self.rule("documents.text", &[Need::ReadFiles]).ok()?;
-        answer.filter(|_| self.may_read_document(path))
+        answer.filter(|text| self.may_read_document(path, text.version))
     }
 
     fn documents_read(&self, path: &str) -> BoxFuture<'static, Result<(), ApiError>> {
@@ -450,52 +540,22 @@ impl Checks for Caller {
     fn diagnostics_publish(
         &self,
         _provider: &str,
-        _path: &str,
+        path: &str,
         _version: &Option<u32>,
         _diagnostics: &[Diagnostic],
     ) -> Result<(), ApiError> {
-        self.own("diagnostics.publish")
+        self.own("diagnostics.publish")?;
+        self.names_readable_file("diagnostics.publish", path)
     }
 
     fn commands_execute(&self, command: &str, _args: &[Argument]) -> Result<(), ApiError> {
         const FUNCTION: &str = "commands.execute";
         self.rule(FUNCTION, &[Need::CommandOfOthers])?;
-        if PERSON_ONLY_COMMANDS.contains(&command) {
-            return Err(not_granted(
-                &self.0.plugin,
-                FUNCTION,
-                &format!("command {command}"),
-                &format!(
-                    "run {command}: it gives or takes back permissions, and only a person does that (AG-5)"
-                ),
-                None,
-                false,
-            ));
-        }
-        if SHOWING_COMMANDS.contains(&command) {
-            return Ok(());
-        }
-        let owner = self.0.project.as_ref().and_then(|project| {
-            let entry = project.registry.find::<api::commands::Command>(command)?;
-            Some(entry.plugin.as_str().to_owned())
-        });
-        if owner.as_deref() == Some(self.0.plugin.as_str()) {
-            return Ok(());
-        }
-        match allows_command(&self.granted().granted, command) {
-            true => Ok(()),
-            false => Err(self.refuse(
-                FUNCTION,
-                &format!("command {command}"),
-                &format!(
-                    "run the command {command} of {}",
-                    owner.map_or("another plugin".to_owned(), |owner| format!(
-                        "the plugin {owner}"
-                    ))
-                ),
-                &Permission::Command(command.to_owned()),
-            )),
-        }
+        self.names_command(command, FUNCTION)?;
+        // The command is one deeper than the call that starts it; the core ends the chain (`call.too-many`).
+        let depth = self.0.depth.load(Ordering::SeqCst).saturating_add(1);
+        webcyclone_core::set_next_call_depth(depth);
+        Ok(())
     }
 
     fn settings_get(&self, key: &str) -> Result<(), ApiError> {
@@ -555,12 +615,24 @@ impl Checks for Caller {
         self.nothing("project.is-trusted") && answer
     }
 
-    fn search_add(&self, _run: u32, _results: &[SearchResult]) -> Result<(), ApiError> {
-        self.own("search.add")
+    fn search_add(&self, _run: u32, results: &[SearchResult]) -> Result<(), ApiError> {
+        const FUNCTION: &str = "search.add";
+        self.own(FUNCTION)?;
+        for result in results {
+            if let api::search::SearchTarget::Command(target) = &result.target {
+                self.names_command(&target.command, FUNCTION)?;
+            }
+        }
+        Ok(())
     }
 
-    fn status_bar_update(&self, _item: &str, _status: &Option<Status>) -> Result<(), ApiError> {
-        self.own("status-bar.update")
+    fn status_bar_update(&self, _item: &str, status: &Option<Status>) -> Result<(), ApiError> {
+        const FUNCTION: &str = "status-bar.update";
+        self.own(FUNCTION)?;
+        match status.as_ref().and_then(|status| status.command.as_deref()) {
+            Some(command) => self.names_command(command, FUNCTION),
+            None => Ok(()),
+        }
     }
 
     fn notifications_show(
@@ -668,9 +740,29 @@ impl Checks for Caller {
         &self,
         _list: &str,
         _context: &Option<String>,
-        _anchor: &PickAnchor,
+        anchor: &PickAnchor,
     ) -> Result<(), ApiError> {
-        self.own("pick-lists.show")
+        const FUNCTION: &str = "pick-lists.show";
+        self.own(FUNCTION)?;
+        // Over its own item of the status bar: a list over the branch of git is not of git.
+        if let PickAnchor::StatusItem(item) = anchor {
+            let owner = self.0.project.as_ref().and_then(|project| {
+                let entry = project.registry.find::<api::status_bar::StatusItem>(item)?;
+                Some(entry.plugin.as_str().to_owned())
+            });
+            if owner.as_deref().is_some_and(|owner| owner != self.0.plugin) {
+                return Err(ErrorCode::PermissionsForeignContribution.error(
+                    format!("plugin {}, {FUNCTION}, status item {item}", self.0.plugin),
+                    format!(
+                        "the status item {item} is of the plugin {}",
+                        owner.unwrap_or_default()
+                    ),
+                    "a status item of the plugin, or the middle of the window",
+                    "anchor the list over a status item of the plugin",
+                ));
+            }
+        }
+        self.asked_by_person(FUNCTION)
     }
 
     fn dialogs_ask_text(
@@ -680,7 +772,8 @@ impl Checks for Caller {
         _error: &Option<Message>,
         _arguments: &[Argument],
     ) -> Result<(), ApiError> {
-        self.own("dialogs.ask-text")
+        self.own("dialogs.ask-text")?;
+        self.asked_by_person("dialogs.ask-text")
     }
 
     fn dialogs_confirm(
@@ -689,7 +782,8 @@ impl Checks for Caller {
         _texts: &[MessageArgument],
         _arguments: &[Argument],
     ) -> Result<(), ApiError> {
-        self.own("dialogs.confirm")
+        self.own("dialogs.confirm")?;
+        self.asked_by_person("dialogs.confirm")
     }
 
     fn terminals_run(
@@ -816,11 +910,22 @@ impl Checks for Caller {
     fn decorations_set(
         &self,
         _source: &str,
-        _path: &str,
+        path: &str,
         _version: &Option<u32>,
-        _decorations: &[Decoration],
+        decorations: &[Decoration],
     ) -> Result<(), ApiError> {
-        self.own("decorations.set")
+        const FUNCTION: &str = "decorations.set";
+        self.own(FUNCTION)?;
+        self.names_readable_file(FUNCTION, path)?;
+        // A click on its icon runs a command the plugin may name (docs/decisions/0084).
+        for decoration in decorations {
+            if let api::decorations::DecorationKind::GutterIcon(icon) = &decoration.kind
+                && let Some(target) = &icon.command
+            {
+                self.names_command(&target.command, FUNCTION)?;
+            }
+        }
+        Ok(())
     }
 
     // What a person does to plugins (docs/decisions/0081): never a third-party plugin.
