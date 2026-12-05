@@ -174,7 +174,9 @@ fn ag6_pl16_a_limit_says_where_the_code_ran_and_what_to_do() {
         }),
         ..Options::default()
     });
-    world.wait_for(id, Origin::Global, |state| *state == PluginState::Registered);
+    world.wait_for(id, Origin::Global, |state| {
+        *state == PluginState::Registered
+    });
     world.plugins.first_frame();
     let error = world.run("acme.slow.go").unwrap_err();
     assert_eq!(error.code, "call.timeout", "{error}");
@@ -212,7 +214,9 @@ fn ag6_pl18_a_rejection_nobody_awaits_is_an_error_and_a_line_of_the_log() {
         }),
         ..Options::default()
     });
-    world.wait_for(id, Origin::Global, |state| *state == PluginState::Registered);
+    world.wait_for(id, Origin::Global, |state| {
+        *state == PluginState::Registered
+    });
     world.plugins.first_frame();
     let error = world
         .run("acme.lost.go")
@@ -228,8 +232,16 @@ fn ag6_pl18_a_rejection_nobody_awaits_is_an_error_and_a_line_of_the_log() {
         let lines = world.plugins.console(id, 100).unwrap_or_default();
         lines.into_iter().any(|line| line.text.contains(text))
     };
-    assert!(console("Uncaught (in promise) Error: lost"), "{:?}", world.plugins.console(id, 100));
-    assert!(console("src/main.ts:6"), "the stack: {:?}", world.plugins.console(id, 100));
+    assert!(
+        console("Uncaught (in promise) Error: lost"),
+        "{:?}",
+        world.plugins.console(id, 100)
+    );
+    assert!(
+        console("src/main.ts:6"),
+        "the stack: {:?}",
+        world.plugins.console(id, 100)
+    );
     let status = world.status(id, Origin::Global).unwrap();
     assert_eq!(status.account.errors, 1, "in the account");
 
@@ -262,7 +274,9 @@ fn pl18_ag6_a_listener_that_does_not_keep_up_is_said_once() {
         }),
         ..Options::default()
     });
-    world.wait_for(id, Origin::Global, |state| *state == PluginState::Registered);
+    world.wait_for(id, Origin::Global, |state| {
+        *state == PluginState::Registered
+    });
     world.plugins.first_frame();
     world.run("acme.behind.go").unwrap();
     let documents = &world.test.documents;
@@ -270,7 +284,11 @@ fn pl18_ag6_a_listener_that_does_not_keep_up_is_said_once() {
     documents.open("a.ts");
     let too_slow = |world: &World| {
         let status = world.status(id, Origin::Global).unwrap();
-        status.problems.iter().filter(|problem| problem.code == "plugin.too-slow").count()
+        status
+            .problems
+            .iter()
+            .filter(|problem| problem.code == "plugin.too-slow")
+            .count()
     };
     // Edits one after another, each a slow event, until the plugin is said not to keep up.
     let mut round = 0;
@@ -284,10 +302,17 @@ fn pl18_ag6_a_listener_that_does_not_keep_up_is_said_once() {
         std::thread::sleep(Duration::from_millis(150));
         round += 1;
     }
-    let told: Vec<String> = world.told_codes().into_iter().filter(|code| code == "plugin.too-slow").collect();
+    let told: Vec<String> = world
+        .told_codes()
+        .into_iter()
+        .filter(|code| code == "plugin.too-slow")
+        .collect();
     assert_eq!(told, ["plugin.too-slow"], "said once");
     let problem = world.status(id, Origin::Global).unwrap().problems;
-    let problem = problem.iter().find(|problem| problem.code == "plugin.too-slow").unwrap();
+    let problem = problem
+        .iter()
+        .find(|problem| problem.code == "plugin.too-slow")
+        .unwrap();
     assert!(problem.message.contains("does not keep up"), "{problem}");
 
     // In time again: the problem goes, and nothing more is said.
@@ -296,8 +321,14 @@ fn pl18_ag6_a_listener_that_does_not_keep_up_is_said_once() {
         "a.ts",
         &[webcyclone_core::api::text::TextEdit {
             range: webcyclone_core::api::text::Range {
-                start: webcyclone_core::api::text::Position { line: 0, character: 0 },
-                end: webcyclone_core::api::text::Position { line: 1, character: 0 },
+                start: webcyclone_core::api::text::Position {
+                    line: 0,
+                    character: 0,
+                },
+                end: webcyclone_core::api::text::Position {
+                    line: 1,
+                    character: 0,
+                },
             },
             new_text: "let b = 2;\n".into(),
         }],

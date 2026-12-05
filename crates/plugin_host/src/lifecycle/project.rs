@@ -681,7 +681,8 @@ impl Project {
     }
 
     fn run(&self, job: Job) {
-        self.asked.store(matches!(job, Job::Act(_)), Ordering::SeqCst);
+        self.asked
+            .store(matches!(job, Job::Act(_)), Ordering::SeqCst);
         match job {
             Job::Scan(origin) => self.scan(origin),
             Job::Refresh(id, origin) => self.refresh(&id, origin),
@@ -1118,7 +1119,9 @@ impl Project {
     /// What is wrong with a plugin that works on with what it had; told once, as [`Project::failed`].
     fn problem(&self, id: &str, origin: Origin, folder: &Path, error: ApiError) {
         let telling = self.is_news(id, origin, folder, &error);
-        self.set(id, origin, folder, |status| status.problems = vec![error.clone()]);
+        self.set(id, origin, folder, |status| {
+            status.problems = vec![error.clone()]
+        });
         if telling {
             (self.context.tell)(vec![error]);
         }

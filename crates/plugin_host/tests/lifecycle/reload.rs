@@ -244,7 +244,9 @@ fn pl18_pl21_rel1_a_call_right_after_reload_is_answered_by_a_new_version() {
         }),
         ..Options::default()
     });
-    world.wait_for(id, Origin::Global, |state| *state == PluginState::Registered);
+    world.wait_for(id, Origin::Global, |state| {
+        *state == PluginState::Registered
+    });
     world.plugins.first_frame();
     world.run("acme.again.go").unwrap();
     let mut failed = Vec::new();
@@ -276,7 +278,9 @@ fn pl21_ui1_a_new_version_is_asked_for_its_windows() {
         }),
         ..Options::default()
     });
-    world.wait_for(id, Origin::Global, |state| *state == PluginState::Registered);
+    world.wait_for(id, Origin::Global, |state| {
+        *state == PluginState::Registered
+    });
     world.plugins.first_frame();
     world.run("acme.shown.go").unwrap();
     assert_eq!(
@@ -285,7 +289,10 @@ fn pl21_ui1_a_new_version_is_asked_for_its_windows() {
         "the first version is not a replacement: nothing is asked again"
     );
 
-    write(&world.global().join("acme.shown/src/main.ts"), &tracing(id, "2"));
+    write(
+        &world.global().join("acme.shown/src/main.ts"),
+        &tracing(id, "2"),
+    );
     eventually(|| world.status(id, Origin::Global).unwrap().account.reloads == 1);
     let asked = |what: &str| {
         let mut log = Vec::new();

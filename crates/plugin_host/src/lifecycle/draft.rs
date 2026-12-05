@@ -182,8 +182,6 @@ fn let_go_when_idle(slot: &Mutex<Slot>, idle: Duration) {
 }
 
 impl Drafts {
-
-
     /// The draft of the plugin in `folder` from `main`; `None` when its files are the ones of `unchanged`, a
     /// fingerprint of a draft before. Reads the disk and converts on threads of their own (AR-4). Every problem
     /// of every file comes back.

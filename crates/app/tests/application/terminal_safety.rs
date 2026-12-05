@@ -421,7 +421,9 @@ fn ar4_rel1_the_output_cannot_make_the_frame_or_the_memory_grow_without_end(
 /// marked for the question before leaving, followed while it runs, and when it is over the terminal is quiet
 /// again.
 #[gpui_kit::test]
-fn ar4_run1_a_terminal_nobody_uses_wakes_nothing_and_marks_a_running_program(cx: &mut TestAppContext) {
+fn ar4_run1_a_terminal_nobody_uses_wakes_nothing_and_marks_a_running_program(
+    cx: &mut TestAppContext,
+) {
     use std::time::Duration;
     use webcyclone_editor::{KEEP_WORKING_ID, QUIT_MARKS_ID};
 
@@ -431,12 +433,21 @@ fn ar4_run1_a_terminal_nobody_uses_wakes_nothing_and_marks_a_running_program(cx:
     running.open_file(FILE);
     running.draw_once();
     // The shell starts and says its prompt: reasons to look, then nothing.
-    running.cx.borrow().executor().advance_clock(Duration::from_secs(5));
+    running
+        .cx
+        .borrow()
+        .executor()
+        .advance_clock(Duration::from_secs(5));
     running.settle();
-    let wakes = |running: &Running| running.read_window(|terminal| (terminal.looks, terminal.blink_wakes));
+    let wakes =
+        |running: &Running| running.read_window(|terminal| (terminal.looks, terminal.blink_wakes));
     let quiet = |running: &Running, what: &str| {
         let before = wakes(running);
-        running.cx.borrow().executor().advance_clock(Duration::from_secs(30));
+        running
+            .cx
+            .borrow()
+            .executor()
+            .advance_clock(Duration::from_secs(30));
         running.settle();
         assert_eq!(
             wakes(running),
@@ -451,9 +462,16 @@ fn ar4_run1_a_terminal_nobody_uses_wakes_nothing_and_marks_a_running_program(cx:
     played().set_foreground(Some("vim"));
     running.type_text("vim");
     running.press("enter");
-    running.cx.borrow().executor().advance_clock(Duration::from_secs(1));
+    running
+        .cx
+        .borrow()
+        .executor()
+        .advance_clock(Duration::from_secs(1));
     running.settle();
-    running.app.runner.run(webcyclone_app::CLOSE_PROJECT, &running.context());
+    running
+        .app
+        .runner
+        .run(webcyclone_app::CLOSE_PROJECT, &running.context());
     running.settle();
     let marks = running.update(|window, _| {
         let found = window.try_find(QUIT_MARKS_ID)?;
@@ -471,7 +489,11 @@ fn ar4_run1_a_terminal_nobody_uses_wakes_nothing_and_marks_a_running_program(cx:
     played().say("$ ");
     running.open_file(FILE);
     running.draw_once();
-    running.cx.borrow().executor().advance_clock(Duration::from_secs(2));
+    running
+        .cx
+        .borrow()
+        .executor()
+        .advance_clock(Duration::from_secs(2));
     running.settle();
     quiet(&running, "after the program ended");
 }

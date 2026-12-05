@@ -694,7 +694,9 @@ fn pl16_ar4_a_plugin_that_loops_is_stopped_by_its_limit_while_the_editor_takes_t
 /// loops for ever at each edit, and the editor takes the keys: what is typed is in the document while the events of
 /// the plugin end by their limit, and the account of the plugin says so.
 #[gpui_kit::test]
-fn pl16_ar4_the_editor_takes_the_keys_while_the_listener_of_every_edit_loops(cx: &mut TestAppContext) {
+fn pl16_ar4_the_editor_takes_the_keys_while_the_listener_of_every_edit_loops(
+    cx: &mut TestAppContext,
+) {
     let profile = Profile::new();
     let endless =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/application/plugins/acme.endless");
@@ -725,7 +727,9 @@ fn pl16_ar4_the_editor_takes_the_keys_while_the_listener_of_every_edit_loops(cx:
 /// their events ends by the limit, and what they show is right after the edits — a mark and a call typed in the
 /// middle, a call moved down by a line typed above it.
 #[gpui_kit::test]
-fn pl16_qa2_ar4_the_examples_follow_typing_in_a_long_file_within_the_limit(cx: &mut TestAppContext) {
+fn pl16_qa2_ar4_the_examples_follow_typing_in_a_long_file_within_the_limit(
+    cx: &mut TestAppContext,
+) {
     const LONG: &str = "src/long.ts";
     let profile = Profile::new();
     install(&profile.plugins(), TODO);
@@ -735,7 +739,9 @@ fn pl16_qa2_ar4_the_examples_follow_typing_in_a_long_file_within_the_limit(cx: &
         match line {
             100 => text.push_str("// TODO: the first mark\n"),
             5000 => text.push_str("console.log(\"late\");\n"),
-            _ => text.push_str(&format!("export const value{line} = {line} + 1; // a line of the file\n")),
+            _ => text.push_str(&format!(
+                "export const value{line} = {line} + 1; // a line of the file\n"
+            )),
         }
     }
     std::fs::write(profile.project().join(LONG), &text).unwrap();
@@ -746,9 +752,13 @@ fn pl16_qa2_ar4_the_examples_follow_typing_in_a_long_file_within_the_limit(cx: &
     let calls = |running: &Running| -> Vec<u32> {
         let published = running.app.services.diagnostics.of(LONG).into_iter();
         let diagnostics = published.flat_map(|published| published.diagnostics.to_vec());
-        diagnostics.map(|diagnostic| diagnostic.range.start.line).collect()
+        diagnostics
+            .map(|diagnostic| diagnostic.range.start.line)
+            .collect()
     };
-    settle_until(&running, "the call of the file marked", |running| calls(running) == [5000]);
+    settle_until(&running, "the call of the file marked", |running| {
+        calls(running) == [5000]
+    });
     settle_until(&running, "the mark of the file counted", |running| {
         status_items(running).contains(&"TODO: 1".to_owned())
     });
@@ -758,18 +768,24 @@ fn pl16_qa2_ar4_the_examples_follow_typing_in_a_long_file_within_the_limit(cx: &
     let tab = running.tab(LONG).expect("open");
     running.update(|_, cx| {
         let editor = tab.read(cx).editor().clone();
-        editor.update(cx, |editor, cx| editor.set_selected_range(middle..middle, cx));
+        editor.update(cx, |editor, cx| {
+            editor.set_selected_range(middle..middle, cx)
+        });
     });
     running.type_text("// TODO: typed in the middle\nconsole.log(1);\n");
     running.type_text("const typed = 1; ");
     settle_until(&running, "the typed mark counted", |running| {
         status_items(running).contains(&"TODO: 2".to_owned())
     });
-    settle_until(&running, "the typed call and the late one moved down", |running| {
-        let mut lines = calls(running);
-        lines.sort();
-        lines == [3001, 5002]
-    });
+    settle_until(
+        &running,
+        "the typed call and the late one moved down",
+        |running| {
+            let mut lines = calls(running);
+            lines.sort();
+            lines == [3001, 5002]
+        },
+    );
     for id in [TODO, NO_CONSOLE] {
         let account = status_of(&running, id).unwrap().account;
         assert_eq!(
@@ -793,7 +809,11 @@ fn ed5_pl7_pl21_a_quick_fix_keeps_the_unsaved_edits_of_the_person(cx: &mut TestA
     running.open_file(FILE);
     settle_until(&running, "the call marked", |running| {
         let published = running.app.services.diagnostics.of(FILE);
-        published.iter().map(|published| published.diagnostics.len()).sum::<usize>() == 1
+        published
+            .iter()
+            .map(|published| published.diagnostics.len())
+            .sum::<usize>()
+            == 1
     });
     // The person types at the end, and does not save.
     running.select(LOGGED.len()..LOGGED.len());
@@ -819,14 +839,23 @@ fn ed5_pl7_pl21_a_quick_fix_keeps_the_unsaved_edits_of_the_person(cx: &mut TestA
     running.select(at..at);
     running.press_shortcut(SHOW_INTENTIONS);
     settle_until(&running, "the quick fix offered", |running| {
-        running.tools().first().is_some_and(|row| row.contains("Remove console.log"))
+        running
+            .tools()
+            .first()
+            .is_some_and(|row| row.contains("Remove console.log"))
     });
     running.press("enter");
     let fixed = format!("{FIXED}// mine\n");
-    settle_until(&running, "the line removed, the edit of the person kept", |running| {
-        file_text_of(running, FILE) == fixed
-    });
-    let modified = running.documents().into_iter().find(|(name, ..)| name == FILE).map(|(_, _, modified, _)| modified);
+    settle_until(
+        &running,
+        "the line removed, the edit of the person kept",
+        |running| file_text_of(running, FILE) == fixed,
+    );
+    let modified = running
+        .documents()
+        .into_iter()
+        .find(|(name, ..)| name == FILE)
+        .map(|(_, _, modified, _)| modified);
     assert_eq!(modified, Some(true), "the document stays not saved");
     assert_eq!(
         std::fs::read_to_string(running.project().join(FILE)).unwrap(),
@@ -835,7 +864,11 @@ fn ed5_pl7_pl21_a_quick_fix_keeps_the_unsaved_edits_of_the_person(cx: &mut TestA
     );
     running.update(|window, cx| window.dispatch_action(Box::new(Undo), cx));
     running.settle();
-    assert_eq!(file_text_of(&running, FILE), typed, "one undo takes back the removal only");
+    assert_eq!(
+        file_text_of(&running, FILE),
+        typed,
+        "one undo takes back the removal only"
+    );
 }
 
 fn file_text_of(running: &Running, path: &str) -> String {

@@ -277,19 +277,42 @@ fn looks_after_a_pause(world: &World) -> u64 {
 fn ar4_rel1_an_attribute_on_a_folder_of_plugins_reads_no_plugin_again() {
     let world = World::with(Options {
         before: Box::new(|global, project| {
-            write_plugin(global, "acme.one", &command("acme.one"), &tracing("acme.one", "1"));
+            write_plugin(
+                global,
+                "acme.one",
+                &command("acme.one"),
+                &tracing("acme.one", "1"),
+            );
             let broken = write_plugin(global, "acme.broken", "", &tracing("acme.broken", "1"));
-            write(&broken.join("plugin.toml"), "id = \"acme.broken\"\nname-key = 3\n");
-            write_plugin(project, "acme.local", &command("acme.local"), &tracing("acme.local", "1"));
+            write(
+                &broken.join("plugin.toml"),
+                "id = \"acme.broken\"\nname-key = 3\n",
+            );
+            write_plugin(
+                project,
+                "acme.local",
+                &command("acme.local"),
+                &tracing("acme.local", "1"),
+            );
         }),
         ..Options::default()
     });
-    world.wait_for("acme.one", Origin::Global, |state| *state == PluginState::Registered);
-    world.wait_for("acme.local", Origin::Project, |state| *state == PluginState::Registered);
-    world.wait_for("acme.broken", Origin::Global, |state| matches!(state, PluginState::Failed(_)));
+    world.wait_for("acme.one", Origin::Global, |state| {
+        *state == PluginState::Registered
+    });
+    world.wait_for("acme.local", Origin::Project, |state| {
+        *state == PluginState::Registered
+    });
+    world.wait_for("acme.broken", Origin::Global, |state| {
+        matches!(state, PluginState::Failed(_))
+    });
     world.plugins.first_frame();
     wait(world.plugins.freeze("acme.one")).unwrap();
-    eventually(|| world.status("acme.one", Origin::Global).is_some_and(|status| status.frozen));
+    eventually(|| {
+        world
+            .status("acme.one", Origin::Global)
+            .is_some_and(|status| status.frozen)
+    });
     let one = world.global().join("acme.one");
     let paths = [
         world.global(),
@@ -308,14 +331,19 @@ fn ar4_rel1_an_attribute_on_a_folder_of_plugins_reads_no_plugin_again() {
         attribute(path, "first");
     }
     let before = looks_after_a_pause(&world);
-    assert_eq!(world.told_codes(), ["manifest.wrong-type"], "the broken plugin, told once");
+    assert_eq!(
+        world.told_codes(),
+        ["manifest.wrong-type"],
+        "the broken plugin, told once"
+    );
     for round in 0..3 {
         for path in &paths {
             attribute(path, &round.to_string());
         }
         let after = looks_after_a_pause(&world);
         assert_eq!(
-            after, before,
+            after,
+            before,
             "round {round}: attributes on folders and files of plugins read plugins again ({} reads)",
             after - before
         );
@@ -326,10 +354,17 @@ fn ar4_rel1_an_attribute_on_a_folder_of_plugins_reads_no_plugin_again() {
     wait(world.plugins.set_enabled("acme.local", false)).unwrap();
     eventually(|| world.plugins.looks_at_folders() > before);
     std::thread::sleep(Duration::from_millis(300));
-    assert_eq!(world.told_codes(), [""; 0], "the same error, read again, is not told again");
+    assert_eq!(
+        world.told_codes(),
+        [""; 0],
+        "the same error, read again, is not told again"
+    );
 
     // Its file changes, the error stays: told again, the person edited it.
-    write(&world.global().join("acme.broken/plugin.toml"), "id = \"acme.broken\"\nname-key = 4\n");
+    write(
+        &world.global().join("acme.broken/plugin.toml"),
+        "id = \"acme.broken\"\nname-key = 4\n",
+    );
     eventually(|| !world.told.lock().unwrap().is_empty());
     assert_eq!(world.told_codes(), ["manifest.wrong-type"]);
 }

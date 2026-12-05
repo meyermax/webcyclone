@@ -355,10 +355,17 @@ fn shown_rows(running: &Running) -> Option<Vec<String>> {
     use gpui_kit::{Role, test::TestWindowExt as _};
     let id = webcyclone_ui::tool_window_element_id(ROWS_LIST);
     running.update(|window, _| {
-        let shown = window.try_find(id.clone()).is_some_and(|panel| panel.visible());
+        let shown = window
+            .try_find(id.clone())
+            .is_some_and(|panel| panel.visible());
         shown.then(|| {
-            let items = window.within(id).find_all_by_role(Role::ListItem).into_iter();
-            items.map(|item| item.label().unwrap_or_default().to_owned()).collect()
+            let items = window
+                .within(id)
+                .find_all_by_role(Role::ListItem)
+                .into_iter();
+            items
+                .map(|item| item.label().unwrap_or_default().to_owned())
+                .collect()
         })
     })
 }
@@ -380,7 +387,9 @@ fn reload_rows(running: &Running) {
 /// UI-1, PL-21 (review B, findings 9 and 12): the shown window of a plugin shows what its new version says after
 /// Reload, and stays shown when its `plugin.toml` changes — the plugin is registered again with its windows.
 #[gpui_kit::test]
-fn ui1_pl21_the_window_of_a_plugin_follows_a_new_version_and_an_edit_of_its_manifest(cx: &mut TestAppContext) {
+fn ui1_pl21_the_window_of_a_plugin_follows_a_new_version_and_an_edit_of_its_manifest(
+    cx: &mut TestAppContext,
+) {
     let profile = Profile::new();
     let folder = profile.plugins().join(ROWS);
     std::fs::create_dir_all(folder.join("src")).unwrap();
@@ -397,19 +406,31 @@ fn ui1_pl21_the_window_of_a_plugin_follows_a_new_version_and_an_edit_of_its_mani
     startup.plugins.decision = Some(std::sync::Arc::new(GrantAsked));
     let running = profile.start_with(startup, cx);
     running.cx.borrow().executor().allow_parking();
-    settle_until(&running, |running| state(running, ROWS) == Some(PluginState::Registered));
+    settle_until(&running, |running| {
+        state(running, ROWS) == Some(PluginState::Registered)
+    });
     first_frame(&running);
     running.execute("acme.rows.toggle", Vec::new());
-    settle_until(&running, |running| shown_rows(running) == Some(vec!["v1 row".to_owned()]));
+    settle_until(&running, |running| {
+        shown_rows(running) == Some(vec!["v1 row".to_owned()])
+    });
 
     std::fs::write(folder.join("src/main.ts"), rows_source("v2")).unwrap();
     reload_rows(&running);
-    settle_until(&running, |running| shown_rows(running) == Some(vec!["v2 row".to_owned()]));
+    settle_until(&running, |running| {
+        shown_rows(running) == Some(vec!["v2 row".to_owned()])
+    });
 
     let extra = "[[command]]\nid = \"acme.rows.extra\"\ntitle-key = \"extra\"\n\n";
     std::fs::write(folder.join("plugin.toml"), rows_manifest(extra)).unwrap();
     reload_rows(&running);
-    settle_until(&running, |running| running.app.registry.find::<webcyclone_core::api::commands::Command>("acme.rows.extra").is_some());
+    settle_until(&running, |running| {
+        running
+            .app
+            .registry
+            .find::<webcyclone_core::api::commands::Command>("acme.rows.extra")
+            .is_some()
+    });
     for _ in 0..20 {
         running.update(|window, cx| window.simulate_next_frame(cx));
         running.settle();

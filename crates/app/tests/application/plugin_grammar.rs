@@ -818,9 +818,11 @@ fn pl11_pl21_a_frozen_plugin_with_a_language_a_grammar_and_a_server_works(cx: &m
     });
     running.open_file("data.jsonl");
     assert_eq!(language_of(&running, "data.jsonl"), "jsonl");
-    settle_until(&running, "the colours of the grammar of the snapshot", |running| {
-        is_coloured(running, "data.jsonl")
-    });
+    settle_until(
+        &running,
+        "the colours of the grammar of the snapshot",
+        |running| is_coloured(running, "data.jsonl"),
+    );
     settle_until(&running, "the server of the frozen plugin", |running| {
         let published = running.app.services.diagnostics.of("data.jsonl");
         published

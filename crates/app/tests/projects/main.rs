@@ -37,6 +37,13 @@ fn startup(project: &Path, config: &Path) -> Startup {
                 std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
                     .join("plugin-lifecycle-cache"),
             ),
+            // The first command makes the engine and the converter (review B, finding 4): in a debug build with
+            // nothing compiled yet that takes longer than a command may. The subject here is memory, not time.
+            limits: webcyclone_plugin_host::Limits {
+                command: Duration::from_secs(60),
+                load: Duration::from_secs(60),
+                ..webcyclone_plugin_host::Limits::default()
+            },
             ..PluginStartup::default()
         },
         ..Startup::new(project.to_owned())

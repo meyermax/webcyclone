@@ -59,7 +59,9 @@ fn settle_until(run: &Run, what: &str, done: impl Fn(&Run) -> bool) {
 }
 
 #[gpui_kit::test]
-fn rel3_pl3_pl18_projects_open_again_with_their_plugins_asleep_and_as_they_were_left(cx: &mut TestAppContext) {
+fn rel3_pl3_pl18_projects_open_again_with_their_plugins_asleep_and_as_they_were_left(
+    cx: &mut TestAppContext,
+) {
     let user = User::new();
     let a = Project::new(&[("a.ts", "let a = 1;\n")]);
     user.trust(&[&a.root]);
@@ -72,7 +74,10 @@ fn rel3_pl3_pl18_projects_open_again_with_their_plugins_asleep_and_as_they_were_
     first.cx.executor().allow_parking();
     let registered = |run: &Run| {
         let states = states(run, &a.root);
-        states.len() == 3 && states.iter().all(|(_, _, state)| *state == PluginState::Registered)
+        states.len() == 3
+            && states
+                .iter()
+                .all(|(_, _, state)| *state == PluginState::Registered)
     };
     settle_until(&first, "registered", registered);
     let app = first.app(&a.root);
@@ -93,13 +98,27 @@ fn rel3_pl3_pl18_projects_open_again_with_their_plugins_asleep_and_as_they_were_
 
     let second = user.launch(None, &cx.clone());
     second.cx.executor().allow_parking();
-    assert_eq!(second.roots(), [a.root.clone()], "the project opens again");
-    settle_until(&second, "the plugins found again", |run| states(run, &a.root) == left);
+    assert_eq!(
+        second.roots(),
+        std::slice::from_ref(&a.root),
+        "the project opens again"
+    );
+    settle_until(&second, "the plugins found again", |run| {
+        states(run, &a.root) == left
+    });
     assert_eq!(
         left,
         [
-            ("acme.global".to_owned(), Origin::Global, PluginState::Registered),
-            ("acme.local".to_owned(), Origin::Project, PluginState::Registered),
+            (
+                "acme.global".to_owned(),
+                Origin::Global,
+                PluginState::Registered
+            ),
+            (
+                "acme.local".to_owned(),
+                Origin::Project,
+                PluginState::Registered
+            ),
             ("acme.off".to_owned(), Origin::Global, PluginState::Disabled),
         ]
     );
@@ -119,7 +138,12 @@ fn rel3_pl3_pl18_projects_open_again_with_their_plugins_asleep_and_as_they_were_
     second.execute(&app, "acme.local.go", Vec::new());
     settle_until(&second, "the project plugin ran", |run| ran(run) == 1);
     settle_until(&second, "the project plugin running", |run| {
-        states(run, &a.root)[1] == ("acme.local".to_owned(), Origin::Project, PluginState::Running)
+        states(run, &a.root)[1]
+            == (
+                "acme.local".to_owned(),
+                Origin::Project,
+                PluginState::Running,
+            )
     });
     assert_eq!(ran(&second), 1, "only the plugin of the command ran");
     second.quit(&app);

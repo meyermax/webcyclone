@@ -407,14 +407,14 @@ impl Store {
         loop {
             let waited = !lock(&self.state).flushes.is_empty();
             match self.write() {
-                Err((error, Some(failure)))
-                    if !waited && writes::is_news(Place::Data, failure) =>
-                {
+                Err((error, Some(failure))) if !waited && writes::is_news(Place::Data, failure) => {
                     // Nobody waits to hear it: the user is told, once for each reason (docs/decisions/0047).
                     (self.work.tell)(error);
                 }
                 // A file that no longer reads is the person's to correct: told once, whoever waits.
-                Err((error, None)) if !std::mem::replace(&mut lock(&self.state).told_unreadable, true) => {
+                Err((error, None))
+                    if !std::mem::replace(&mut lock(&self.state).told_unreadable, true) =>
+                {
                     (self.work.tell)(error);
                 }
                 _ => {}
@@ -573,7 +573,9 @@ impl Store {
                         let failure = Failure::found_in(&error).unwrap_or(Failure::Other);
                         Err((self.unwritable(&error, failure, &file), Some(failure)))
                     }
-                    Unwritten::Unreadable(reason) => Err((self.unreadable_now(&file, &reason), None)),
+                    Unwritten::Unreadable(reason) => {
+                        Err((self.unreadable_now(&file, &reason), None))
+                    }
                 }
             }
         };

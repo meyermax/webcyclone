@@ -95,7 +95,11 @@ pub(crate) fn unheard(read: &ReadManifest) -> Vec<ApiError> {
         Contribution::ProjectListener(listener) => listener.file_changes,
         _ => false,
     };
-    let contributions = read.manifest.contributions.iter().filter(|contribution| hears(contribution));
+    let contributions = read
+        .manifest
+        .contributions
+        .iter()
+        .filter(|contribution| hears(contribution));
     contributions
         .map(|contribution| {
             read.locate(ApiError::new(

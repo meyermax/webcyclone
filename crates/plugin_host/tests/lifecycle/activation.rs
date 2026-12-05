@@ -220,30 +220,57 @@ fn ag6_pl14_a_listener_of_a_plugin_that_reads_no_file_is_told() {
     };
     let world = World::with(Options {
         before: Box::new(move |global, _| {
-            write_plugin(global, "acme.deaf", &listeners("acme.deaf"), &tracing("acme.deaf", "1"));
-            let reading = format!("[permissions]\nfiles = {{ read = [\"project\"] }}\n\n{}", listeners("acme.ears"));
+            write_plugin(
+                global,
+                "acme.deaf",
+                &listeners("acme.deaf"),
+                &tracing("acme.deaf", "1"),
+            );
+            let reading = format!(
+                "[permissions]\nfiles = {{ read = [\"project\"] }}\n\n{}",
+                listeners("acme.ears")
+            );
             write_plugin(global, "acme.ears", &reading, &tracing("acme.ears", "1"));
         }),
         ..Options::default()
     });
-    world.wait_for("acme.deaf", Origin::Global, |state| *state == PluginState::Registered);
-    world.wait_for("acme.ears", Origin::Global, |state| *state == PluginState::Registered);
+    world.wait_for("acme.deaf", Origin::Global, |state| {
+        *state == PluginState::Registered
+    });
+    world.wait_for("acme.ears", Origin::Global, |state| {
+        *state == PluginState::Registered
+    });
     let deaf = world.status("acme.deaf", Origin::Global).unwrap();
     let problems: Vec<(String, Option<String>)> = deaf
         .problems
         .iter()
-        .map(|problem| (problem.code.clone(), problem.source.as_ref().map(ToString::to_string)))
+        .map(|problem| {
+            (
+                problem.code.clone(),
+                problem.source.as_ref().map(ToString::to_string),
+            )
+        })
         .collect();
     assert_eq!(
         problems,
         [
-            ("plugin.reads-no-files".to_owned(), Some("plugin.toml:10:1".to_owned())),
-            ("plugin.reads-no-files".to_owned(), Some("plugin.toml:13:1".to_owned())),
+            (
+                "plugin.reads-no-files".to_owned(),
+                Some("plugin.toml:10:1".to_owned())
+            ),
+            (
+                "plugin.reads-no-files".to_owned(),
+                Some("plugin.toml:13:1".to_owned())
+            ),
         ],
         "a problem at the line of each contribution that would hear nothing: {:#?}",
         deaf.problems
     );
-    assert!(deaf.problems[0].fix.contains("[permissions]"), "{}", deaf.problems[0].fix);
+    assert!(
+        deaf.problems[0].fix.contains("[permissions]"),
+        "{}",
+        deaf.problems[0].fix
+    );
     let ears = world.status("acme.ears", Origin::Global).unwrap();
     assert_eq!(ears.problems, [], "it may read the files of the project");
     assert_eq!(
@@ -255,7 +282,10 @@ fn ag6_pl14_a_listener_of_a_plugin_that_reads_no_file_is_told() {
     world.plugins.first_frame();
     world.run("acme.deaf.go").unwrap();
     let deaf = world.status("acme.deaf", Origin::Global).unwrap();
-    let unheard = deaf.problems.iter().filter(|problem| problem.code == "plugin.reads-no-files");
+    let unheard = deaf
+        .problems
+        .iter()
+        .filter(|problem| problem.code == "plugin.reads-no-files");
     assert_eq!(unheard.count(), 2, "{:#?}", deaf.problems);
 }
 
@@ -273,7 +303,9 @@ fn pl3_ar4_a_plugin_that_sleeps_makes_no_engine_and_no_converter() {
         }),
         ..Options::default()
     });
-    world.wait_for(id, Origin::Global, |state| *state == PluginState::Registered);
+    world.wait_for(id, Origin::Global, |state| {
+        *state == PluginState::Registered
+    });
     world.plugins.first_frame();
     std::thread::sleep(Duration::from_millis(600));
     assert_eq!(
@@ -282,14 +314,21 @@ fn pl3_ar4_a_plugin_that_sleeps_makes_no_engine_and_no_converter() {
         "(engine, converter) made for a plugin that sleeps"
     );
     world.run("acme.sleepy.go").unwrap();
-    assert_eq!(world.process.made(), (true, true), "the first call makes both");
+    assert_eq!(
+        world.process.made(),
+        (true, true),
+        "the first call makes both"
+    );
     eventually(|| world.process.made() == (true, false));
     assert_eq!(
         world.log(),
         ["refresh top acme.sleepy", "refresh ran acme.sleepy.go 1"]
     );
     // An edit: the converter comes back for the new version, and goes again.
-    write(&world.global().join("acme.sleepy/src/main.ts"), &tracing(id, "2"));
+    write(
+        &world.global().join("acme.sleepy/src/main.ts"),
+        &tracing(id, "2"),
+    );
     eventually(|| world.status(id, Origin::Global).unwrap().account.reloads == 1);
     world.log();
     world.run("acme.sleepy.go").unwrap();

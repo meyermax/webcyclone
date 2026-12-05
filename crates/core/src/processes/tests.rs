@@ -696,7 +696,13 @@ fn rel1_pl12_a_process_of_a_third_party_plugin_that_was_to_finish_ends_with_the_
     let f = Fixture::new("third-party-finishing");
     let tool = plugin("acme.keeper", vec![process("acme.keeper.proc").into()]);
     f.registry.register(tool, TrustLevel::ThirdParty).unwrap();
-    let mut command = command("/bin/sh", &["-c", "trap '' TERM; echo started; while :; do sleep 0.05; done"]);
+    let mut command = command(
+        "/bin/sh",
+        &[
+            "-c",
+            "trap '' TERM; echo started; while :; do sleep 0.05; done",
+        ],
+    );
     command.environment = Vec::new();
     let number = wait(f.processes.start("acme.keeper.proc".into(), command)).unwrap();
     assert_eq!(

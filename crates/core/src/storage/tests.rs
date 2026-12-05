@@ -325,11 +325,17 @@ fn pl13_rel1_a_file_that_stops_being_readable_is_not_written_over() {
     let _ = block_on(a.flush(Which::Global));
     let began = Instant::now();
     while lock(&f.told).is_empty() {
-        assert!(began.elapsed() < Duration::from_secs(20), "the person is never told");
+        assert!(
+            began.elapsed() < Duration::from_secs(20),
+            "the person is never told"
+        );
         std::thread::sleep(Duration::from_millis(5));
     }
     std::thread::sleep(Duration::from_millis(100));
-    let told: Vec<String> = lock(&f.told).iter().map(|error| error.code.clone()).collect();
+    let told: Vec<String> = lock(&f.told)
+        .iter()
+        .map(|error| error.code.clone())
+        .collect();
     assert_eq!(told, ["storage.unreadable"], "told once");
 
     // Corrected: what waited is written over what the file has.

@@ -682,7 +682,9 @@ impl Lazy {
             *state = (0, told);
             drop(state);
             if in_a_row >= SLOW_IN_A_ROW {
-                self.change_problems(|problems| problems.retain(|problem| problem.code != TOO_SLOW));
+                self.change_problems(|problems| {
+                    problems.retain(|problem| problem.code != TOO_SLOW)
+                });
             }
             return;
         }
@@ -906,11 +908,13 @@ impl PickListHandler for LazyHandlers {
 /// A document of the language of its listener wakes the plugin (PL-3).
 impl DocumentHandler for LazyHandlers {
     fn event(&self, event: DocumentEvent) -> BoxFuture<'_, Result<(), ApiError>> {
-        Box::pin(self.event("documentHandler.event", async |version: Arc<Version>| {
-            let handler = version.handlers.document_handler.clone();
-            let handler = handler.ok_or_else(|| self.missing("document_handler"))?;
-            handler.event(event).await
-        }))
+        Box::pin(
+            self.event("documentHandler.event", async |version: Arc<Version>| {
+                let handler = version.handlers.document_handler.clone();
+                let handler = handler.ok_or_else(|| self.missing("document_handler"))?;
+                handler.event(event).await
+            }),
+        )
     }
 }
 
@@ -937,7 +941,8 @@ impl ProjectHandler for LazyHandlers {
             };
             let handler = version.handlers.project_handler.clone();
             let handler = handler.ok_or_else(|| self.missing("project_handler"))?;
-            self.watched("projectHandler.event", handler.event(event)).await
+            self.watched("projectHandler.event", handler.event(event))
+                .await
         })
     }
 }

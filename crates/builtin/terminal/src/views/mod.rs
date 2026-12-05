@@ -509,11 +509,7 @@ impl TerminalWindow {
     /// once more [`LEAVING_INTERVAL`] later, since a program the shell starts comes a moment after its key; and
     /// every interval while a program other than the shell runs, to see it end (review B, finding 5). What runs is
     /// asked of the core on a thread that may wait, the mark changes when what runs does.
-    fn follow_what_runs(
-        host: &Host,
-        reasons: Arc<Signal>,
-        cx: &mut Context<Self>,
-    ) -> Task<()> {
+    fn follow_what_runs(host: &Host, reasons: Arc<Signal>, cx: &mut Context<Self>) -> Task<()> {
         let (processes, leaving) = (host.processes.clone(), host.leaving.clone());
         cx.spawn(async move |this, cx| {
             let mut marked: Vec<String> = Vec::new();
