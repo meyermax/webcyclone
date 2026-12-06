@@ -116,8 +116,9 @@ struct Redo {
 }
 
 /// Starts the queue of the repository of the configuration of the files of the user; `create`: makes the
-/// repository in the background if there is none, as when the control API starts (docs/decisions/0094; question 3
-/// of 0091 to the owner). Returns at once.
+/// repository in the background if there is none, as the server of the control API does when it starts
+/// (docs/decisions/0094; question 3 of 0091 to the owner). The start of the application opens it without `create`:
+/// with the API off or `--safe-mode` none is made, and the person still rolls back what is there. Returns at once.
 pub fn start(paths: &Paths, create: bool, cx: &mut App) -> Changes {
     // Once a process: a second start (the control API after the start of the application) makes it if asked.
     if let Some(changes) = started(cx) {

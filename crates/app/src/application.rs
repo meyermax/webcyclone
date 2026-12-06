@@ -232,10 +232,10 @@ pub fn run(project: Option<PathBuf>, reports: Reports, safe_mode: bool) {
         let at_start = std::iter::from_fn(|| from_the_system.try_recv().ok());
         let at_start: Vec<String> = at_start.flatten().collect();
         let paths = Paths::of_user();
-        // The repository of the configuration, made in the background when the control API starts
-        // (docs/decisions/0094); `--safe-mode` changes nothing, so it makes none.
+        // The repository of the configuration (docs/decisions/0094): one that is there is opened for the person; the
+        // server of the control API makes it when it starts, unless `--safe-mode`.
         if let Ok(paths) = &paths {
-            crate::agent_changes::start(paths, !safe_mode, cx);
+            crate::agent_changes::start(paths, false, cx);
         }
         // What an older build kept with the settings moves to the directory of the data before anything reads
         // it there (docs/decisions/0073): on a thread that may wait for the disk, before the first window.
@@ -248,8 +248,9 @@ pub fn run(project: Option<PathBuf>, reports: Reports, safe_mode: bool) {
         // The control API, at the same time (docs/decisions/0093): a failure is told with what else the start says.
         let control = paths.as_ref().ok().map(|paths| {
             let settings = Some(paths.settings());
-            let startup =
+            let mut startup =
                 control::ControlStartup::new(paths.data_dir().to_owned(), settings, safe_mode);
+            startup.configuration = Some(paths.clone());
             control::start(startup, cx)
         });
         cx.spawn(async move |cx| {

@@ -14,6 +14,9 @@
 //! - A server that cannot start (a path that fits nowhere, a directory of another user) leaves the application
 //!   working: the person is told once, with what to do, and the API is off.
 //! - Quitting answers the requests in flight with `app.quitting` and removes the socket.
+//! - The repository of the configuration (docs/decisions/0094) is made when the server starts, before an agent can
+//!   change anything, unless `--safe-mode`: with the API off nothing is made, and one that is there is opened and read
+//!   (`crate::agent_changes`); turning the API on without a restart makes it with the server.
 
 use std::{
     collections::BTreeSet,
@@ -27,9 +30,9 @@ use webcyclone_control_api::{
     server::{self, Gone, Job, Limits, MainThread, Options, Running},
     socket,
 };
-use webcyclone_core::api::errors::ApiError;
+use webcyclone_core::{Paths, api::errors::ApiError};
 
-use crate::{projects, session};
+use crate::{agent_changes, projects, session};
 
 /// The setting that turns the control API off: on unless the settings of the user say `false`.
 pub const SETTING: &str = "app.control-api";
@@ -45,6 +48,9 @@ pub struct ControlStartup {
     /// Where the socket goes when the data directory is too deep; `None`: `$TMPDIR/webcyclone-<uid>`.
     pub short_dir: Option<PathBuf>,
     pub limits: Limits,
+    /// The files of the user whose repository of the configuration the server makes when it starts, unless
+    /// `safe_mode` (docs/decisions/0094); `None`: none, as in the tests of the channel alone.
+    pub configuration: Option<Paths>,
 }
 
 impl ControlStartup {
@@ -55,6 +61,7 @@ impl ControlStartup {
             safe_mode,
             short_dir: None,
             limits: Limits::default(),
+            configuration: None,
         }
     }
 }
@@ -279,6 +286,11 @@ fn started_or_told(started: Result<Running, ApiError>, cx: &mut App) {
             // The projects may have changed while it started.
             running.publish(control.roots.clone());
             control.running = Some(running);
+            // Before the first call of an agent can come: its job is the first of the queue of the repository.
+            let startup = control.startup.clone();
+            if let Some(paths) = &startup.configuration {
+                agent_changes::start(paths, !startup.safe_mode, cx);
+            }
         }
         // Each start the setting asked for that fails is told; the window shows the same message once.
         Err(error) => tell(error, cx),
