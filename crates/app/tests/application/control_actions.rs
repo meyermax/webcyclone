@@ -791,8 +791,24 @@ fn ag3_ag4_a_setting_set_and_reset_is_a_change_each_and_rolls_back(cx: &mut Test
 #[gpui_kit::test]
 fn ag5_ag6_a_setting_is_checked_before_anything_is_committed(cx: &mut TestAppContext) {
     let (profile, running) = start_with_pick(cx);
+    // An edit of the person on the disk: a refusal after the turn of the repository would commit it as found.
+    write(&profile.keymap(), "# the person's\n");
     let before = history(&running);
     let original = std::fs::read_to_string(profile.settings()).unwrap();
+    // The handler refuses a setting only a person changes itself, without the check of the server.
+    let handlers = webcyclone_app::control::handlers();
+    let handler = handlers.get("settings.set").unwrap();
+    let Run::Long(run) = &handler.run else {
+        panic!("settings.set runs long")
+    };
+    let input = (handler.read)(json!({"key": "app.control-api", "value": false})).unwrap();
+    let (agent, _cancel) = agent_call_until(&running, Instant::now() + Duration::from_secs(60));
+    let pending = running.cx.borrow().update(|cx| run(cx, agent, input));
+    let refused = match wait(&running, pending) {
+        Ok(_) => panic!("app.control-api was set by an agent"),
+        Err(error) => error,
+    };
+    assert_eq!(refused.code, "control.person-only", "{refused}");
     let refusals = [
         (
             json!({"key": "editor.autosave", "value": "yes"}),
