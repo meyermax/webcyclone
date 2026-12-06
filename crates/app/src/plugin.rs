@@ -23,6 +23,7 @@ use crate::{
         UNDO_AGENT_CHANGES,
     },
     permissions::{PLUGIN_ARGUMENT, PLUGIN_PERMISSIONS, PLUGINS_ASK, REVOKE_PLUGIN_PERMISSIONS},
+    plugin_tests::{NO_PLUGIN_TESTS, PLUGIN_TESTS_FAILED, PLUGIN_TESTS_PASSED, RUN_PLUGIN_TESTS},
     recordings::{RECORDING, RECORDING_KEPT, RECORDING_LOST, STOP_RECORDING},
     session::REOPEN_PROJECTS,
     trust::TRUST_PROJECT,
@@ -107,6 +108,8 @@ pub(crate) fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
         };
         for (id, title_key, required) in [
             (PLUGIN_PERMISSIONS, "commands.plugin_permissions", false),
+            // The tests of the plugins (AG-11, docs/decisions/0098): of the one named, or of each one with recordings.
+            (RUN_PLUGIN_TESTS, "commands.run_plugin_tests", false),
             (
                 REVOKE_PLUGIN_PERMISSIONS,
                 "commands.revoke_plugin_permissions",
@@ -151,6 +154,21 @@ pub(crate) fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
             .into(),
         );
         for (id, severity, text_key) in [
+            (
+                PLUGIN_TESTS_PASSED,
+                Severity::Information,
+                "notifications.plugin_tests_passed",
+            ),
+            (
+                PLUGIN_TESTS_FAILED,
+                Severity::Warning,
+                "notifications.plugin_tests_failed",
+            ),
+            (
+                NO_PLUGIN_TESTS,
+                Severity::Information,
+                "notifications.no_plugin_tests",
+            ),
             (
                 RECORDING_KEPT,
                 Severity::Information,

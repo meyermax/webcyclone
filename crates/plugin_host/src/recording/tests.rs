@@ -68,7 +68,7 @@ fn recorded(
 ) -> RunningPlugin {
     let extras = Extras {
         recording: Some(recorder.clone()),
-        clock: None,
+        ..Extras::default()
     };
     host.plugin_with(
         "acme.every",
@@ -409,7 +409,7 @@ fn measure_the_cost_of_a_recording() {
             let recorder = recorder(project.path(), folder.path());
             let extras = Extras {
                 recording: recorded.then(|| recorder.clone()),
-                clock: None,
+                ..Extras::default()
             };
             let running = host.plugin_with(
                 "acme.every",

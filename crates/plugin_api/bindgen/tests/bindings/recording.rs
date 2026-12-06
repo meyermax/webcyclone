@@ -8,8 +8,11 @@
 //!   `crates/plugin_api/recording-classes.txt`. A function without a class, or a class of a function the world does
 //!   not have, stops the generation with the names: a new function of the contract is never recorded without a
 //!   decision about what of it may be kept;
-//! - for the tests of the host, which call every function: an empty value of every type, every handler called with
-//!   them, and the JavaScript of a plugin that calls every service.
+//! - for a replay (AG-11, docs/decisions/0098): the check that the arguments and the answers of a recording are values
+//!   of the types of their functions, every handler called with the arguments of a recording, and an empty value of
+//!   every type — what a call the recording does not have gets;
+//! - for the tests of the host, which call every function: every handler called with empty values, and the
+//!   JavaScript of a plugin that calls every service.
 //!
 //! The recording itself is written into each function of the bridge by the loop that writes its check
 //! (`bridge.rs`).
@@ -186,6 +189,8 @@ pub fn generate(world: &World, classes: &str) -> Result<String, String> {
     }
     write_functions(world, &classes, &mut source);
     write_read_back(world, &mut source);
+    write_check(world, &mut source);
+    write_dispatch(world, &mut source);
     write_every_handler(world, &mut source);
     write_every_service(world, &mut source);
     Ok(format(&source))
@@ -330,14 +335,15 @@ fn write_from_json(
     writeln!(source, "}}\n}}\n").unwrap();
 }
 
-/// An empty value of the type, for the tests that call every function.
+/// An empty value of the type: what a replay gives the plugin for a call the recording does not have, and what the
+/// tests that call every function give.
 fn write_zero(world: &World, interface: InterfaceId, id: TypeId, source: &mut String) {
     let def = &world.resolve.types[id];
     let name = def.name.as_deref().expect("a named type");
     let path = path(world, interface, name);
     writeln!(
         source,
-        "#[cfg(test)]\nimpl super::json::Zero for {path} {{\nfn zero() -> Self {{"
+        "impl super::json::Zero for {path} {{\nfn zero() -> Self {{"
     )
     .unwrap();
     match &def.kind {
@@ -492,6 +498,107 @@ fn write_read_back(world: &World, source: &mut String) {
     writeln!(
         source,
         "other => Err(format!(\"{{other}}: not a function of the contract\")),\n}}\n}}\n"
+    )
+    .unwrap();
+}
+
+/// Whether the arguments and the answer of a recorded call of `function` are values of its types, before anything of
+/// the recording runs: an error says where one is not.
+fn write_check(world: &World, source: &mut String) {
+    writeln!(
+        source,
+        "/// Whether `args` and `answer` of a recorded call of `function` are values of the types of the contract; an \
+         error says where one is not. Without `answer`: the call has none (cancelled, unanswered)."
+    )
+    .unwrap();
+    writeln!(
+        source,
+        "pub(crate) fn check_values(function: &str, args: &Json, answer: Option<&Json>) -> Result<(), String> {{"
+    )
+    .unwrap();
+    writeln!(
+        source,
+        "let map = object(args, \"args\")?;\nmatch function {{"
+    )
+    .unwrap();
+    for (name, _, function, _, _) in all_functions(world) {
+        writeln!(source, "{name:?} => {{").unwrap();
+        for param in &function.params {
+            writeln!(
+                source,
+                "let _: {} = field(map, \"{}\", \"args\")?;",
+                rust_type(world, &param.ty),
+                lower_camel(&param.name)
+            )
+            .unwrap();
+        }
+        writeln!(
+            source,
+            "if let Some(answer) = answer {{ let _: {} = FromJson::from_json(answer, \"answer\")?; }}\nOk(())\n}}",
+            result_type(world, function)
+        )
+        .unwrap();
+    }
+    writeln!(
+        source,
+        "other => Err(format!(\"{{other}}: not a function of the contract\")),\n}}\n}}\n"
+    )
+    .unwrap();
+}
+
+/// Calls a handler with the arguments of a recording: what a replay gives the plugin (AG-11).
+fn write_dispatch(world: &World, source: &mut String) {
+    writeln!(
+        source,
+        "/// Calls the handler `function` of `handlers` with the arguments of a recording; its answer as a recording \
+         keeps it. An error says why it cannot be called: no such handler, arguments that are not of its types."
+    )
+    .unwrap();
+    writeln!(
+        source,
+        "pub(crate) fn dispatch(handlers: &api::Handlers, function: &str, args: &Json) -> \
+         Result<api::BoxFuture<'static, Json>, String> {{"
+    )
+    .unwrap();
+    writeln!(
+        source,
+        "let map = object(args, \"args\")?;\nmatch function {{"
+    )
+    .unwrap();
+    for &interface in &world.exports {
+        let interface_name = world.name(interface);
+        let module = snake(interface_name);
+        for (name, function, _) in world.functions(interface) {
+            writeln!(
+                source,
+                "\"{interface_name}.{name}\" => {{\nlet handler = handlers.{module}.clone().ok_or(\"the plugin has no \
+                 handler {interface_name}\")?;"
+            )
+            .unwrap();
+            let mut names = Vec::new();
+            for param in &function.params {
+                let param_name = format!("p_{}", snake(&param.name));
+                writeln!(
+                    source,
+                    "let {param_name}: {} = field(map, \"{}\", \"args\")?;",
+                    rust_type(world, &param.ty),
+                    lower_camel(&param.name)
+                )
+                .unwrap();
+                names.push(param_name);
+            }
+            writeln!(
+                source,
+                "Ok(Box::pin(async move {{ handler.{}({}).await.to_json() }}))\n}}",
+                snake(name),
+                names.join(", ")
+            )
+            .unwrap();
+        }
+    }
+    writeln!(
+        source,
+        "other => Err(format!(\"{{other}}: not a handler of the contract\")),\n}}\n}}\n"
     )
     .unwrap();
 }

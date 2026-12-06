@@ -33,23 +33,38 @@ fn copy_folder(from: &Path, to: &Path) {
 }
 
 impl World {
-    fn example(id: &'static str, files: &'static [(&'static str, &'static str)]) -> Self {
-        let world = World::new(Box::new(move |global, project| {
-            copy_folder(
-                &repository().join("plugins/examples").join(id),
-                &global.join(id),
-            );
-            for (path, text) in files {
-                write(&project.join(path), text);
-            }
-        }));
+    pub(crate) fn example(
+        id: &'static str,
+        files: &'static [(&'static str, &'static str)],
+    ) -> Self {
+        Self::example_with(id, files, webcyclone_plugin_host::Limits::default())
+    }
+
+    /// The same with the limits of calls `limits`.
+    pub(crate) fn example_with(
+        id: &'static str,
+        files: &'static [(&'static str, &'static str)],
+        limits: webcyclone_plugin_host::Limits,
+    ) -> Self {
+        let world = World::with_limits(
+            Box::new(move |global, project| {
+                copy_folder(
+                    &repository().join("plugins/examples").join(id),
+                    &global.join(id),
+                );
+                for (path, text) in files {
+                    write(&project.join(path), text);
+                }
+            }),
+            limits,
+        );
         world.ready(id);
         world
     }
 
     /// Waits until the calls of the plugin have stopped coming for a while: the events it gets come through the
     /// queue of the core, the commands it starts itself later.
-    fn settle(&self, id: &str) {
+    pub(crate) fn settle(&self, id: &str) {
         let deadline = Instant::now() + Duration::from_secs(30);
         let mut quiet = 0;
         let mut calls = u64::MAX;
@@ -134,7 +149,7 @@ fn record(
 }
 
 /// `acme.hello`: ten greetings, another name in the settings, ten more.
-fn hello(world: &World) {
+pub(crate) fn hello(world: &World) {
     for _ in 0..10 {
         world.run("acme.hello.greet").expect("greets");
     }
@@ -148,7 +163,7 @@ fn hello(world: &World) {
     }
 }
 
-const TODO_FILES: &[(&str, &str)] = &[
+pub(crate) const TODO_FILES: &[(&str, &str)] = &[
     (
         "src/main.ts",
         "// TODO: split the module\nexport function main() {\n  return 1; // FIXME: a real value\n}\n",
@@ -163,7 +178,7 @@ const TODO_FILES: &[(&str, &str)] = &[
 ];
 
 /// `acme.todo`: the window shown, its list, a file opened, a line with a mark typed, saved, a refresh, closed.
-fn todo(world: &World) {
+pub(crate) fn todo(world: &World) {
     world.run("acme.todo.toggle").expect("toggles");
     world.list("acme.todo.list");
     world.settle("acme.todo");
@@ -184,14 +199,14 @@ fn todo(world: &World) {
     world.list("acme.todo.list");
 }
 
-const NO_CONSOLE_FILES: &[(&str, &str)] = &[(
+pub(crate) const NO_CONSOLE_FILES: &[(&str, &str)] = &[(
     "src/app.ts",
     "import { run } from \"./run\";\n\nconsole.log(\"start\");\nexport function app(): number {\n  const value = run();\n  console.log(value);\n  return value;\n}\n",
 )];
 
 /// `acme.no-console`: the file opened, a minute of typing (300 characters with two calls of `console.log`), the
 /// quick fix asked for and applied, the icon on the margin clicked, the file closed.
-fn no_console(world: &World) {
+pub(crate) fn no_console(world: &World) {
     let path = "src/app.ts";
     let document = world.test.documents.open(path);
     world.settle("acme.no-console");

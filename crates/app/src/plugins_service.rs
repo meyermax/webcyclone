@@ -437,6 +437,11 @@ impl Plugins for PluginsService {
     fn stop_recording(&self, plugin: String) -> BoxFuture<'_, Result<String, ApiError>> {
         Box::pin(async move {
             let kept = self.0.acting_on(&plugin)?.stop_recording(&plugin).await?;
+            // A recording a person stops is theirs, as a file they saved: the repository of the configuration takes
+            // it apart from the changes of agents, and no rollback of an agent takes it (docs/decisions/0098).
+            if let Some(saves) = self.0.saves.get() {
+                saves(&kept.file);
+            }
             Ok(kept.file.display().to_string())
         })
     }

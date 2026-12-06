@@ -541,7 +541,7 @@ impl Lazy {
         match recorder {
             Some(recorder) if recorder.version(fingerprint) => Extras {
                 recording: Some(recorder),
-                clock: None,
+                ..Extras::default()
             },
             Some(_) => {
                 self.end_recording(Ended::CodeChanged);

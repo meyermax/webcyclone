@@ -550,6 +550,41 @@ pub const ABOUT: &[About] = &[
         expected: "a plugin with recordings",
         fix: "record its calls with recording.start and recording.stop first",
     },
+    About {
+        code: ErrorCode::RecordingInvalid,
+        place: "plugins.test: the file and line of the recording",
+        meaning: "the recording cannot be replayed: not JSON, a call that is not of the contract, a value not of its type; nothing of it ran",
+        expected: "a recording as WebCyclone writes it, with the values of the types of webcyclone.d.ts",
+        fix: "correct the place the message names, or record the scenario again",
+    },
+    About {
+        code: ErrorCode::RecordingOtherVersion,
+        place: "plugins.test: the file of the recording",
+        meaning: "the recording is of another format or of another contract than this application; nothing of it ran",
+        expected: "a recording of the format and the contract of this application",
+        fix: "record the scenario again",
+    },
+    About {
+        code: ErrorCode::RecordingTooLarge,
+        place: "plugins.test: the file of the recording",
+        meaning: "the file is larger than a recording can be; it was not read",
+        expected: "a recording of at most 8 MiB",
+        fix: "record a shorter scenario",
+    },
+    About {
+        code: ErrorCode::RecordingOutside,
+        place: "plugins.test: the file of the recording",
+        meaning: "the recording is a link, or its folder leads out of the folder of the plugin; it was not read",
+        expected: "a file in `recordings/` of the folder of the plugin",
+        fix: "put the recording itself into `recordings/` of the plugin",
+    },
+    About {
+        code: ErrorCode::RecordingTooMany,
+        place: "plugins.test: `recordings`",
+        meaning: "more recordings, or more bytes of them, than one call replays; nothing was replayed",
+        expected: "at most 32 recordings and 32 MiB of them at a time",
+        fix: "name fewer recordings with `recordings`",
+    },
 ];
 
 /// What the reference says about `code`, when it is a code of the control API.

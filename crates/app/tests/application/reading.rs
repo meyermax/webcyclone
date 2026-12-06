@@ -907,6 +907,8 @@ fn ag1_ag7_every_method_answers_as_its_schema_and_its_example_say(cx: &mut TestA
     );
     call("recording.list", json!({"plugin": "acme.shape"}));
     call("recording.stop", json!({"plugin": "acme.shape"}));
+    // The tests of the plugin: the recording just kept, replayed (step 8 of stage 5, docs/decisions/0098).
+    call("plugins.test", json!({"plugin": "acme.shape"}));
     call("contract.list", json!({}));
     call("contract.get", json!({"name": "tool-window"}));
     // The methods of step 5 were merged next to this test (docs/decisions/0097): their handlers are tested without

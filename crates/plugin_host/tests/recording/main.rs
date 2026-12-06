@@ -39,6 +39,7 @@ use webcyclone_plugin_host::{
 mod entries;
 mod examples;
 mod kept_out;
+mod replay;
 
 /// What the tests share: the compiled engine and converter are kept between them, each test is a process.
 fn cache() -> PathBuf {
@@ -375,7 +376,7 @@ fn write_plugin(global: &Path, permissions: &str, main: &str) {
 }
 
 /// The commands of the plugin of the tests without parameters.
-const COMMANDS: [&str; 14] = [
+const COMMANDS: [&str; 17] = [
     "go",
     "read",
     "peek",
@@ -390,6 +391,9 @@ const COMMANDS: [&str; 14] = [
     "ask",
     "sleep",
     "copy",
+    "write",
+    "later",
+    "count-later",
 ];
 
 /// The code of `acme.rec`: a command for each thing a recording keeps or keeps out.
@@ -467,6 +471,21 @@ export default {
         case "acme.rec.copy":
           say("copy", storage.get("global", "copy of the token") ?? "");
           return;
+        case "acme.rec.count-later":
+          // What it says depends on the calls that ran while it waited.
+          await background.sleep(300);
+          say("count after a wait", String(count));
+          return;
+        case "acme.rec.later":
+          // Its answer comes first; the notification after it, by the code of the call.
+          void background.sleep(5).then(() => say("later", "after the answer"));
+          return;
+        case "acme.rec.write": {
+          const at = { line: 0, character: 0 };
+          await documents.apply([{ path: "src/a.ts", edits: [{ range: { start: at, end: at }, newText: "// written\n" }] }]);
+          say("written", (await documents.read("src/a.ts")).split("\n")[0] ?? "");
+          return;
+        }
         case "acme.rec.trap":
           // The engine converts a long array for a service without calling JavaScript: only the epoch stops it.
           processes.write(1, new Array(3000000).fill(0) as unknown as Uint8Array);

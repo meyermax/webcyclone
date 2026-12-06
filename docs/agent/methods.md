@@ -3404,6 +3404,274 @@ Answer:
 }
 ```
 
+### `plugins.test`
+
+Replays the recordings of a plugin against its current code and gives every difference.
+
+The tests of a plugin are its recordings (`recording.start`, `recording.stop`). Each is replayed in a new instance of the plugin, apart from the one that runs, which is not reloaded: it gets the recorded calls in order — the calls that ran at once begin where they began —, the recording answers its calls of services, with the recorded time and random numbers, and the permissions it had: no real service is called and nothing is written. The code is the one of its folder now: its sources, or its snapshot when it is frozen (`code`). Read a difference by `place`: `recordings/<name>.json:<line>` is the file in the folder of the plugin and the line where the call begins, `calls[<n>]` the call into the plugin with its command, `host[<m>]` the call of a service its code made; `expected` is what the recording has, `found` what the plugin did — an exception has its place in the code in `found.error.source`. Kinds: `other-answer`, `other-arguments`, `extra-call`, `missing-call`, `out-of-order`; `not-comparable` — the plugin got a mark instead of a secret, the clipboard, typed text, a file outside of the project or a long text, and what it made of it is not compared (put a value in place of the mark in the recording to check it); `stopped` — the last one, where the replay stopped and why. One difference does not hide the next. If the new behaviour is right, change the recording where `fix` says, or record again. A recording that is not one — another version, damaged, too large, a link — is refused before anything runs. At most 32 recordings at a time.
+
+- Kind: acts: replays recordings in a new instance; refused in `--safe-mode`.
+- Scope: of a project.
+- Limits: request 64 KiB, answer 4 MiB, 300 s.
+- Since: 0.1.0.
+- Errors: `plugin.not-found`, `plugin.not-now`, `recording.none`, `recording.not-found`, `recording.invalid-name`, `recording.invalid`, `recording.other-version`, `recording.too-large`, `recording.outside`, `recording.too-many`.
+
+Example: `webcyclone ctl plugins.test --json '{"plugin":"acme.word-count"}'` answers
+
+```json
+{
+  "code": "draft",
+  "passed": false,
+  "plugin": "acme.word-count",
+  "recordings": [
+    {
+      "calls": 4,
+      "differences": [
+        {
+          "call": 2,
+          "expected": {
+            "arguments": [
+              {
+                "name": "count",
+                "value": "120"
+              }
+            ],
+            "notification": "acme.word-count.counted"
+          },
+          "fix": "if the new arguments are right, write them into calls[2].host[1].args, or record the scenario again; else change the plugin",
+          "found": {
+            "arguments": [
+              {
+                "name": "count",
+                "value": "119"
+              }
+            ],
+            "notification": "acme.word-count.counted"
+          },
+          "host": 1,
+          "kind": "other-arguments",
+          "line": 22,
+          "message": "the plugin calls notifications.show with other arguments",
+          "place": "recordings/count-words.json:22: calls[2] command-handler.run acme.word-count.count, host[1] notifications.show"
+        }
+      ],
+      "name": "count-words",
+      "passed": false,
+      "replayed": 4
+    }
+  ]
+}
+```
+
+Parameters:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "plugin": {
+      "description": "The id of a plugin with recordings.",
+      "type": "string"
+    },
+    "project": {
+      "description": "The root of an open project, as app.info lists it. Without it: the only open project.",
+      "type": "string"
+    },
+    "recordings": {
+      "default": null,
+      "description": "The names of its recordings to replay, as `recording.list` gives them. Without it: every one.",
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "plugin"
+  ],
+  "title": "PluginsTestInput",
+  "type": "object"
+}
+```
+
+Answer:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "What the replay of the recordings found.",
+  "properties": {
+    "code": {
+      "description": "What was replayed: `draft` — its sources as its folder has them now; `frozen` — its snapshot, which it runs from.",
+      "enum": [
+        "draft",
+        "frozen"
+      ],
+      "type": "string"
+    },
+    "passed": {
+      "description": "Every recording replayed without a difference that fails: `not-comparable` does not.",
+      "type": "boolean"
+    },
+    "plugin": {
+      "type": "string"
+    },
+    "recordings": {
+      "description": "Each recording, in the order of their names or as asked.",
+      "items": {
+        "description": "One recording replayed against the current code of the plugin.",
+        "properties": {
+          "calls": {
+            "description": "The calls into the plugin the recording has, `activate` and `reload` too.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "differences": {
+            "description": "Each one, in the order found; at most a few per recording, the one that says where the replay stopped always.",
+            "items": {
+              "description": "Where the plugin did something other than the recording has.",
+              "properties": {
+                "call": {
+                  "description": "The number of the call into the plugin in `calls` of the recording, from 0.",
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "expected": {
+                  "description": "What the recording has; absent for a call it does not have. Long texts are cut."
+                },
+                "fix": {
+                  "description": "What to do: change the plugin, or the recording when the new behaviour is right.",
+                  "type": "string"
+                },
+                "found": {
+                  "description": "What the plugin did; absent for a call it did not make. An error of the plugin has its place in the code of\nthe plugin in `source`."
+                },
+                "host": {
+                  "description": "The number of the call of a service in `host` of that call, from 0, when the difference is about one.",
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "kind": {
+                  "description": "The kinds of differences, one list for the replay and for its answer.",
+                  "oneOf": [
+                    {
+                      "const": "other-answer",
+                      "description": "The plugin answered a call into it with another value or another error (an error by its code and texts, an\nerror of the engine by its code).",
+                      "type": "string"
+                    },
+                    {
+                      "const": "other-arguments",
+                      "description": "It called a service where the recording has the call next, with other arguments.",
+                      "type": "string"
+                    },
+                    {
+                      "const": "extra-call",
+                      "description": "It called a service where the recording has no such call; it got an empty value or `replay.not-recorded`.",
+                      "type": "string"
+                    },
+                    {
+                      "const": "missing-call",
+                      "description": "It did not make a call of a service the recording has.",
+                      "type": "string"
+                    },
+                    {
+                      "const": "out-of-order",
+                      "description": "It made a recorded call of a service later than calls the recording has after it.",
+                      "type": "string"
+                    },
+                    {
+                      "const": "not-comparable",
+                      "description": "A difference in a call where the plugin got a mark instead of a value the recording keeps out — a secret, the\nclipboard, what a person typed, a file outside of the project, a long text: what it made of the mark cannot be\ncompared. It does not fail the test; put a value in place of the mark to check it.",
+                      "type": "string"
+                    },
+                    {
+                      "const": "stopped",
+                      "description": "The replay stopped here, and the message says why: a call ran into its limit or broke the instance, the plugin\ndid not load, the time ran out, too many differences, a cancellation.",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "line": {
+                  "description": "The line of the file of the recording, from 1.",
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "message": {
+                  "description": "The difference in a sentence.",
+                  "type": "string"
+                },
+                "place": {
+                  "description": "`recordings/<name>.json:<line>: calls[<n>] <handler> [<command>][, host[<m>] <service>]`: the file of the\nrecording in the folder of the plugin and the line where the call begins, the call into the plugin, and the\ncall of a service its code made.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "place",
+                "call",
+                "message",
+                "fix"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "not_shown": {
+            "description": "The differences found that are not in `differences`: past the limit of what an answer shows.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "passed": {
+            "type": "boolean"
+          },
+          "replayed": {
+            "description": "The ones replayed: all of them, unless the replay stopped — then its last difference is `stopped`.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "passed",
+          "calls",
+          "replayed",
+          "differences"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "plugin",
+    "passed",
+    "code",
+    "recordings"
+  ],
+  "title": "PluginsTestAnswer",
+  "type": "object"
+}
+```
+
 ### `commands.list`
 
 The commands of a project with their parameters, their keys and whether an agent may run them.

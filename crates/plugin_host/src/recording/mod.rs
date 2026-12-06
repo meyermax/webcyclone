@@ -36,11 +36,12 @@ mod generated;
 mod json;
 mod marks;
 mod places;
+pub mod replay;
 
 pub use clock::Clock;
 pub use file::{
-    FORMAT, KEY_FILE, LONGEST_NAME, RECORDINGS, RecordingFile, check_name, is_recording_path, list,
-    name_of_time, recording_file, recordings_folder, rfc3339,
+    FORMAT, KEY_FILE, LONGEST_NAME, RECORDINGS, RecordingFile, check_name, existing_key,
+    is_recording_path, list, name_of_time, recording_file, recordings_folder, rfc3339,
 };
 pub use marks::LONGEST_TEXT;
 
@@ -145,6 +146,8 @@ struct Tape {
     entries: Vec<Entry>,
     /// The entry of each call of each instance.
     by_call: BTreeMap<(u32, u64), usize>,
+    /// The calls whose code ended in their instance, before or after their answers reach the recording.
+    done: BTreeSet<(u32, u64)>,
     instances: u32,
     /// The bytes of the values so far.
     bytes: usize,
@@ -163,6 +166,10 @@ struct Entry {
     function: Option<&'static Function>,
     /// For `reload`: the code of what ended the instance before.
     after: Option<String>,
+    /// The calls of the same instance in flight when it began, each with the call of a service it waited for —
+    /// the one begun last and not answered, else its last one when that one waits: where a replay starts it
+    /// (docs/decisions/0098).
+    during: Vec<(usize, usize)>,
     args: Option<Json>,
     /// The readings of the clocks of WASI by its code: `wall` in microseconds since 1970, `monotonic` in nanoseconds.
     time: Vec<(&'static str, u64)>,
@@ -280,23 +287,23 @@ impl Recorder {
     /// The core calls a handler of the plugin: an entry, placed when the call starts in an instance.
     pub(crate) fn handler(self: &Arc<Self>, name: &'static str, args: Args) -> Opened {
         let Some(function) = function(name) else {
-            return Opened(None);
+            return Opened::Off;
         };
         let mut args = object(args);
         let mut tape = lock(&self.tape);
         if tape.ended || tape.full {
-            return Opened(None);
+            return Opened::Off;
         }
         let condition = args.clone();
         tape.keep_out(function, &self.places, &condition, Side::Args, &mut args);
         drop(tape);
-        Opened(Some(Arc::new(OpenedCall {
+        Opened::Recorded(Arc::new(OpenedCall {
             recorder: self.clone(),
             function,
             args: Mutex::new(Some(args)),
             entry: Mutex::new(None),
             answered: AtomicBool::new(false),
-        })))
+        }))
     }
 
     /// A service is called by the code of the call `call` of `instance`.
@@ -418,6 +425,37 @@ impl Tape {
         self.entries.len() - 1
     }
 
+    /// The calls into the plugin of `instance` in flight now: each with the call of a service it waits for, the one
+    /// begun last that has not answered, else its last one when that one waits, else the number past its calls.
+    fn in_flight(&self, instance: u32) -> Vec<(usize, usize)> {
+        let mut flying: Vec<(usize, usize)> = self
+            .by_call
+            .iter()
+            .filter(|(call, _)| call.0 == instance && !self.done.contains(call))
+            .map(|(_, entry)| *entry)
+            .filter_map(|entry| {
+                let call = self.entries.get(entry)?;
+                if call.function.is_none() || call.answer.is_some() {
+                    return None;
+                }
+                // The call of a service that waits it waits for; else the last one it made, when that one waits — its
+                // answer came and its code has not gone on; else none (the number past its calls).
+                let host = &call.host;
+                let waits = host
+                    .iter()
+                    .rposition(|service| service.answer.is_none() && service.function.is_async)
+                    .or_else(|| {
+                        host.len()
+                            .checked_sub(1)
+                            .filter(|last| host[*last].function.is_async)
+                    });
+                Some((entry, waits.unwrap_or(host.len())))
+            })
+            .collect();
+        flying.sort_unstable();
+        flying
+    }
+
     /// The entry of the call whose code runs; a call that is not known — code that runs after every call of the
     /// instance ended — is put with the last entry.
     fn entry_of(&self, instance: u32, call: Option<u64>) -> Option<usize> {
@@ -457,6 +495,7 @@ impl Entry {
             call,
             function: None,
             after,
+            during: Vec::new(),
             args: None,
             time: Vec::new(),
             host: Vec::new(),
@@ -473,6 +512,10 @@ impl Entry {
         }
         if self.call == RELOAD {
             return Json::Object(map);
+        }
+        if !self.during.is_empty() {
+            let during = self.during.iter().map(|(entry, host)| json!([entry, host]));
+            map.insert("during".into(), Json::Array(during.collect()));
         }
         if let Some(args) = &self.args {
             map.insert("args".into(), args.clone());
@@ -556,6 +599,11 @@ impl InstanceRecording {
         self.instance
     }
 
+    /// The call `call` ended in the instance: it is no longer in flight for the calls that begin after it.
+    pub(crate) fn ended(&self, call: u64) {
+        lock(&self.recorder.tape).done.insert((self.instance, call));
+    }
+
     /// The engine said that the code of `call` runs.
     pub(crate) fn runs(&self, call: u64) {
         self.current.store(call, Ordering::Relaxed);
@@ -636,10 +684,34 @@ pub(crate) fn refused(recorded: Option<Begun>, error: &ApiError) {
     }
 }
 
+/// What the bridge does with a call of a service by the plugin, which it asks first (`State::record`): nothing, record
+/// it, or — at a replay — give the answer of the recording before the check and the service (AG-11).
+pub(crate) enum Hook {
+    Off,
+    Record(Begun),
+    Answer(replay::Given),
+}
+
+impl Hook {
+    /// The call being recorded, if it is.
+    pub(crate) fn begun(self) -> Option<Begun> {
+        match self {
+            Self::Record(begun) => Some(begun),
+            Self::Off | Self::Answer(_) => None,
+        }
+    }
+}
+
 /// A call of a handler being recorded: placed in the recording when it starts in an instance, answered when it
-/// ends. `None`: nothing is recorded.
+/// ends; at a replay, the recorded call it replays.
 #[derive(Clone)]
-pub(crate) struct Opened(Option<Arc<OpenedCall>>);
+pub(crate) enum Opened {
+    /// Nothing is recorded.
+    Off,
+    Recorded(Arc<OpenedCall>),
+    /// The recorded call at this index of the recording.
+    Replayed(Arc<replay::Player>, usize),
+}
 
 pub(crate) struct OpenedCall {
     recorder: Arc<Recorder>,
@@ -652,13 +724,15 @@ pub(crate) struct OpenedCall {
 impl Opened {
     /// Nothing is recorded.
     pub(crate) fn none() -> Self {
-        Self(None)
+        Self::Off
     }
 
     /// The call starts in `instance` as its call `call`: its entry is placed now, after the ones that started before.
     pub(crate) fn place(&self, instance: u32, call: u64) {
-        let Some(opened) = &self.0 else {
-            return;
+        let opened = match self {
+            Self::Off => return,
+            Self::Replayed(player, entry) => return player.place(*entry, instance, call),
+            Self::Recorded(opened) => opened,
         };
         let mut tape = lock(&opened.recorder.tape);
         if tape.ended || tape.full {
@@ -670,6 +744,7 @@ impl Opened {
         let full = tape.grow(size(&args) + opened.function.name.len() + ENTRY);
         let mut entry = Entry::marker(opened.function.name, None);
         entry.function = Some(opened.function);
+        entry.during = tape.in_flight(instance);
         entry.args = Some(args);
         let index = tape.push(entry);
         tape.by_call.insert((instance, call), index);
@@ -682,7 +757,7 @@ impl Opened {
 
     /// The answer of the call, the plugin's — or the host's, for a call that never started.
     pub(crate) fn answer<T: ToJson>(&self, answer: &T) {
-        if let Some(opened) = &self.0 {
+        if let Self::Recorded(opened) = self {
             opened.answered.store(true, Ordering::SeqCst);
             opened.end(answer.to_json());
         }
@@ -690,7 +765,7 @@ impl Opened {
 
     /// The core stopped waiting: a call that started is recorded as cancelled, one that did not is not recorded.
     pub(crate) fn dropped(&self) {
-        if let Some(opened) = &self.0
+        if let Self::Recorded(opened) = self
             && !opened.answered.swap(true, Ordering::SeqCst)
             && lock(&opened.entry).is_some()
         {

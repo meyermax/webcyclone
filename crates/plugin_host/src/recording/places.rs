@@ -12,6 +12,8 @@ pub(crate) struct Places {
     pairs: Vec<(String, &'static str)>,
     /// The spellings of the root of the project.
     roots: Vec<PathBuf>,
+    /// Each name and the path it stands for here, as it was given: what a replay gives the plugin (AG-11).
+    shown: Vec<(&'static str, String)>,
 }
 
 impl Places {
@@ -22,6 +24,22 @@ impl Places {
         home: Option<&Path>,
     ) -> Self {
         let mut pairs = Vec::new();
+        let mut shown = Vec::new();
+        let given = [
+            Some((project, "$PROJECT")),
+            Some((plugin, "$PLUGIN")),
+            data.map(|data| (data, "$DATA")),
+        ];
+        for (path, name) in given
+            .into_iter()
+            .flatten()
+            .chain(home.map(|home| (home, "~")))
+        {
+            let text = path.to_string_lossy().trim_end_matches('/').to_owned();
+            if !text.is_empty() {
+                shown.push((name, text));
+            }
+        }
         let add = |path: &Path, name: &'static str, pairs: &mut Vec<(String, &'static str)>| {
             // `/var/folders/…` is `/private/var/folders/…` on macOS: both spellings.
             let spellings = [Some(path.to_owned()), std::fs::canonicalize(path).ok()];
@@ -42,7 +60,11 @@ impl Places {
             add(home, "~", &mut pairs);
         }
         pairs.sort_by_key(|(text, _)| std::cmp::Reverse(text.len()));
-        Self { pairs, roots }
+        Self {
+            pairs,
+            roots,
+            shown,
+        }
     }
 
     /// Whether a path that a call names is outside of the project: absolute and not under its root.
@@ -70,6 +92,30 @@ impl Places {
                 .any(|(real, _)| text.contains(real.as_str()))
             {
                 *text = self.hide(text);
+            }
+        });
+    }
+}
+
+impl Places {
+    /// The names of the places in a text as the paths they stand for here: what a replay gives the plugin, which
+    /// [`Places::hide`] turns back into the names (AG-11). A name is one where a path starts — at the start of the
+    /// text or after a character that cannot be in a name — and ends — at the end, at `/` or before such a
+    /// character.
+    pub(crate) fn show(&self, text: &str) -> String {
+        let mut text = text.to_owned();
+        for (name, real) in &self.shown {
+            if text.contains(name) {
+                text = replace_prefixes(&text, name, real);
+            }
+        }
+        text
+    }
+
+    pub(crate) fn show_all(&self, value: &mut Json) {
+        strings(value, &mut |text| {
+            if self.shown.iter().any(|(name, _)| text.contains(name)) {
+                *text = self.show(text);
             }
         });
     }
@@ -108,7 +154,7 @@ pub(crate) fn strings(value: &mut Json, change: &mut dyn FnMut(&mut String)) {
 mod tests {
     use super::*;
 
-    /// AG-9: the places of this machine are names in a recording; a path that only begins like one is not.
+    /// AG-9, AG-11: the places of this machine are names in a recording; a path that only begins like one is not.
     #[test]
     fn ag9_paths_are_names_of_places() {
         let places = Places::new(
@@ -124,6 +170,15 @@ mod tests {
             "$PROJECT/src/a.ts and ~/notes.txt and $PLUGIN/data and /w/home/meow and $DATA/x and \"$PROJECT\""
         );
         assert!(places.is_outside("/w/home/me/notes.txt"));
+        // A replay gives the plugin the places of this machine for the names, and takes them back the same way.
+        let named = "$PROJECT/src/a.ts and ~/notes.txt and $PLUGIN/data and $DATA/x and $PROJECTED and \"$PROJECT\"";
+        let shown = places.show(named);
+        assert_eq!(
+            shown,
+            "/w/home/me/project/src/a.ts and /w/home/me/notes.txt and /w/config/plugins/acme.x/data and /w/data/x and \
+             $PROJECTED and \"/w/home/me/project\""
+        );
+        assert_eq!(places.hide(&shown), named);
         assert!(!places.is_outside("/w/home/me/project/src/a.ts"));
         assert!(!places.is_outside("src/a.ts"));
     }

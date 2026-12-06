@@ -30,6 +30,8 @@ roll_back_agent_change = "Roll Back Last Agent Change"
 undo_agent_changes = "Undo Agent Changes"
 redo_agent_changes = "Redo Agent Changes"
 show_agent_changes = "Show Agent Changes"
+# The tests of a plugin: its recordings replayed against its code (docs/decisions/0098).
+run_plugin_tests = "Run Plugin Tests"
 
 [notifications]
 # A third-party plugin asks for permissions (PL-15, docs/decisions/0078): the question does not jump up by itself.
@@ -53,6 +55,10 @@ recording = "Recording %{plugins}: what it reads from %{project} is kept in its 
 stop_recording = "Stop"
 recording_kept = "%{plugin}: the recording %{recording} is kept in %{file}%{why}"
 recording_lost = "%{plugin}: the recording could not be written: %{message}"
+# The tests of plugins (docs/decisions/0098): the summary is made of [plugin_tests].
+plugin_tests_passed = "Plugin tests passed: %{summary}"
+plugin_tests_failed = "Plugin tests failed: %{summary}. %{first}"
+no_plugin_tests = "No plugin of %{project} has recordings to replay: record one with Record Plugin Calls"
 
 [projects]
 # The title of the window of a project whose directory has the name of another open one's.
@@ -182,6 +188,12 @@ unknown_expected = "the id of a third-party plugin of the project"
 unknown_fix = "pass the id of the plugin in the argument `plugin`"
 
 # The service of the window Plugins (docs/decisions/0081): what a person may not do to a plugin.
+[plugin_tests]
+# The parts of the notifications of Run Plugin Tests: how many recordings of a plugin passed, and the first difference.
+of = "%{plugin} %{passed} of %{total}"
+not_run = "%{plugin} not run (%{message})"
+first = "The first difference: %{plugin}, %{place}: %{message}"
+
 [recording]
 # Why a recording ended, after the file in the notification.
 ended_code_changed = "; it ended because the code of the plugin changed"

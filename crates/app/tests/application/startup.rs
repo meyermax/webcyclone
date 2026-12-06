@@ -162,6 +162,8 @@ fn ar1_the_application_starts_without_built_in_plugins(cx: &mut TestAppContext) 
         "Undo Agent Changes",
         "Redo Agent Changes",
         "Show Agent Changes",
+        // The tests of plugins, their recordings replayed (AG-11, docs/decisions/0098).
+        "Run Plugin Tests",
     ];
     // The actions of the editor (docs/decisions/0029) are a part of the core too.
     let registry = &running.app.registry;

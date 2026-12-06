@@ -3,10 +3,22 @@
 //! (`crate::recordings`). The agent records only a global plugin: the recordings of a plugin of a project would be
 //! written into the repository of the project (`control.project-plugin`). Nothing here gives the agent more than the
 //! plugin got with its permissions.
+//!
+//! The file a `recording.stop` of an agent writes is a change of the agent (AG-4, docs/decisions/0094, 0098): it is
+//! written inside the change, and its commit is the bytes of the file; `changes.rollback` takes it away. A recording a
+//! person stops is theirs (`plugins_service`), one that ends on its own is found on the disk by the next change.
 
-use std::path::{Path, PathBuf};
+use std::{
+    future::Future,
+    path::{Path, PathBuf},
+    pin::pin,
+    sync::Arc,
+    task::{Context, Poll, Wake, Waker},
+};
 
 use gpui_kit::App;
+use webcyclone_config_repository::Written;
+use webcyclone_control_api::table::Effect;
 use webcyclone_control_api::{
     Call, Handlers, Pending,
     methods::recording::{
@@ -20,7 +32,7 @@ use webcyclone_plugin_host::{
     recording,
 };
 
-use crate::{application::Application, projects};
+use crate::{agent_changes, application::Application, projects};
 
 pub(super) fn register(handlers: &mut Handlers<App>) {
     handlers.long::<RecordingStart>(start);
@@ -46,21 +58,71 @@ fn stop(cx: &mut App, call: Call, input: RecordingInput) -> Pending<RecordingSto
         Ok(plugins) => plugins,
         Err(error) => return Pending::ready(Err(error)),
     };
+    let declared: Vec<String> = Effect::Recording
+        .configuration()
+        .iter()
+        .map(|path| path.replace("<plugin>", &plugin))
+        .collect();
+    let (kept_sender, kept) = async_channel::bounded(1);
+    let id = plugin.clone();
+    // On the thread of the repository, in the turn of the change: the recording ends and its file is written, and
+    // the commit is the bytes of that file.
+    let write = move |root: &Path| -> Result<Vec<Written>, ApiError> {
+        let ended = block_on(plugins.stop_recording(&id))?;
+        let file = &ended.file;
+        let relative = file
+            .strip_prefix(root)
+            .ok()
+            .map(|path| path.to_string_lossy().replace('\\', "/"));
+        let bytes = std::fs::read(file).ok();
+        let _ = kept_sender.try_send(ended.clone());
+        Ok(relative
+            .map(|path| Written { path, bytes })
+            .into_iter()
+            .collect())
+    };
+    let subject = format!("recording {plugin}");
+    let applied = agent_changes::change(cx, &call, "recording.stop", &subject, declared, write);
     Pending::new(async move {
-        let kept = plugins.stop_recording(&plugin).await?;
+        let applied = applied.await;
+        // The recording ended and is kept even when the repository could not commit it: the answer says so.
+        let kept = kept.recv().await.map_err(|_| match &applied {
+            Err(error) => error.clone(),
+            Ok(_) => refusals::not_read(&plugin),
+        })?;
+        let applied = applied?;
         let recording = Recording {
             name: kept.name,
             calls: kept.calls,
             bytes: kept.bytes,
             ended: Some(kept.ended),
         };
-        // The commit of the file in the repository of the configuration comes with step 6.
         Ok(RecordingStopAnswer {
             plugin,
             recording,
-            change: None,
+            change: applied.commit,
         })
     })
+}
+
+/// Waits for `future` on this thread: the thread of the repository waits for the end of the recording, which other
+/// threads write.
+fn block_on<F: Future>(future: F) -> F::Output {
+    struct Unpark(std::thread::Thread);
+    impl Wake for Unpark {
+        fn wake(self: Arc<Self>) {
+            self.0.unpark();
+        }
+    }
+    let mut future = pin!(future);
+    let waker = Waker::from(Arc::new(Unpark(std::thread::current())));
+    let mut context = Context::from_waker(&waker);
+    loop {
+        if let Poll::Ready(output) = future.as_mut().poll(&mut context) {
+            return output;
+        }
+        std::thread::park();
+    }
 }
 
 /// The recordings in the folder of the plugin — of an open project where it is, the global one first, else of the
