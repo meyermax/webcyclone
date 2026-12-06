@@ -1,0 +1,16 @@
+# Says that something would be lost: after "Upload: Start" the question before the project closes or WebCyclone quits
+# says "An upload runs"; "Upload: Done" takes it back.
+id = "author.upload"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[[command]]
+id = "author.upload.start"
+title-key = "commands.start"
+
+[[command]]
+id = "author.upload.done"
+title-key = "commands.done"

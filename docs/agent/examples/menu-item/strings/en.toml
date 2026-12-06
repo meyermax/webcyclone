@@ -1,0 +1,7 @@
+name = "Menu"
+
+[commands]
+hello = "Menu: Say Hello"
+
+[notifications]
+said = "Hello from the menu"

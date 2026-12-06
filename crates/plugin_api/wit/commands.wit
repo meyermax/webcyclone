@@ -5,6 +5,8 @@ interface commands {
   use values.{value, value-kind};
 
   record command {
+    /// The id of the contribution: the id of the plugin, a dot and a name of lowercase letters, digits and
+    /// single dashes, such as `acme.hello.greet`; unique in the plugin.
     id: string,
     /// Key of the title in the string resources.
     title-key: string,

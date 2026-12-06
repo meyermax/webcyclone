@@ -1,0 +1,12 @@
+# A source of the tab Symbols of Search Everywhere: typing "api" finds "API" of the glossary, whose choice opens
+# GLOSSARY.md at its line. The search wakes the plugin.
+id = "author.glossary"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[[search-source]]
+id = "author.glossary.terms"
+kind = "symbols"

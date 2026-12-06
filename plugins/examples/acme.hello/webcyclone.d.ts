@@ -6,9 +6,9 @@
 //     import { documents, type Plugin } from "webcyclone:plugin";
 //     export default { commandHandler: { async run(command, args) { … } } } satisfies Plugin;
 //
-// Only what a third-party plugin may use is declared. Names: types in upper camel case, functions and fields
-// in lower camel case, cases of enums and tags of variants as in WIT. A variant is `{ tag, val }`; `s64` is a
-// number, and a value beyond 2^53 is refused; a service that may fail throws `ApiError`.
+// Only what a third-party plugin may use is declared. Names: types in upper camel case, functions and fields in
+// lower camel case, cases of enums and tags of variants as the contract writes them. A variant is `{ tag, val }`;
+// `s64` is a number, and a value beyond 2^53 is refused; a service that may fail throws `ApiError`.
 
 /** Lines in the log of the plugin. A value that is not a string is written as JSON. */
 declare var console: {
@@ -248,6 +248,7 @@ declare module "webcyclone:plugin" {
    * of a listener are only about the files it may read.
    */
   export const documents: {
+    /** The documents that are open in the editor, each once whatever the number of its tabs. From memory. */
     openDocuments(): Document[];
     /** The editor that has the focus, or had it last. */
     active(): ActiveEditor | undefined;
@@ -292,7 +293,7 @@ declare module "webcyclone:plugin" {
      * next, such as git for a commit, reads what the user sees. A file that is not open or has nothing to save
      * is nothing to do. A document that is not written — the file changed on the disk meanwhile, the system
      * refused the write — is `documents.not-saved` with its path; the others are written anyway. It goes on
-     * when the call is dropped. Added in 0.3.0 by step 6 of stage 3 (the window Commit).
+     * when the call is dropped. Added in 0.3.0.
      *
      * @throws {ApiError}
      */
@@ -834,6 +835,8 @@ declare module "webcyclone:plugin" {
      */
     show(notification: string, arguments: readonly MessageArgument[]): void;
     /**
+     * Hides the notification if it is shown. Returns at once.
+     *
      * @throws {ApiError}
      */
     hide(notification: string): void;
@@ -907,6 +910,10 @@ declare module "webcyclone:plugin" {
    * process gets a clean environment: of the application's variables only `PATH`, `HOME`, `USER`, `LOGNAME`,
    * `SHELL`, `TMPDIR`, `LANG`, `LC_ALL`, `LC_CTYPE` and `TERM`, with `PATH` the one of the shell of the user (see
    * `start`), then the changes of the command. The contribution owns the process, the call names the program.
+   *
+   * What a process reads and writes is bytes, `Uint8Array` in TypeScript. The engine of a third-party plugin has no
+   * `TextEncoder` and no `TextDecoder`: a plugin turns ASCII into bytes with `Uint8Array.from(text, (c) =>
+   * c.charCodeAt(0))` and bytes into ASCII with `String.fromCharCode(...bytes)`, and decodes UTF-8 itself.
    *
    * A process belongs to a contribution. When that is removed and when the application quits, the core
    * closes the input of the process and 50 ms later ends it; a process with a pseudoterminal is ended without the
@@ -1252,8 +1259,8 @@ declare module "webcyclone:plugin" {
    */
   export const leaving: {
     /**
-     * `some` while there is something to lose, what the question says of the plugin, such as "npm run dev
-     * runs in the terminal"; `none` when it is over. A plugin has one mark: a call replaces the one before.
+     * A message while there is something to lose: what the question says of the plugin, such as "npm run
+     * dev runs in the terminal"; absent when it is over. A plugin has one mark: a call replaces the one before.
      * The mark ends with the plugin. Returns at once.
      *
      * @throws {ApiError}
@@ -1346,8 +1353,19 @@ declare module "webcyclone:plugin" {
 
   /**
    * What a plugin with tool windows implements. The core calls the function of the content kind of
-   * the window; a plugin answers the other ones with an error. A plugin whose windows are all `native`
-   * needs none.
+   * the window, the key `content` of its `[[tool-window]]` in `plugin.toml`; a plugin answers the other ones with
+   * an error. A plugin whose windows are all `native` needs none.
+   *
+   * - `content = "tree"`: `tree-children`, a level at a time.
+   * - `content = "list"`: `list-items`.
+   * - `content = "text"`: `text`.
+   * - `content = { table = { columns = [{ id = "name", title-key = "columns.name", kind = "text" }, { id = "size",
+   *   title-key = "columns.size", kind = "number", sortable = true }] } }`: `table-rows`, whose rows have a cell
+   *   for each column in the order of `columns`, of the kind of the column: `{ tag: "label", val: … }` for
+   *   `text`, `{ tag: "number", val: … }`, `{ tag: "check", val: … }`, `{ tag: "icon", val: … }`.
+   * - `content = "form"`: `form`.
+   *
+   * Each kind may get `event`: what the person did in the window.
    */
   export interface ToolWindowHandler {
     /**

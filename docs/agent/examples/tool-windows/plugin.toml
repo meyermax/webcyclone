@@ -1,0 +1,24 @@
+# Shows its window from code: "Clock: Show" shows the window "Clock" with the focus and makes the core ask for its text
+# again, which says how many times it was shown.
+id = "author.clock-window"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[[command]]
+id = "author.clock-window.show"
+title-key = "commands.show"
+
+[[command]]
+id = "author.clock-window.toggle"
+title-key = "commands.toggle"
+
+[[tool-window]]
+id = "author.clock-window.window"
+title-key = "windows.clock"
+location = "right"
+toggle-command = "author.clock-window.toggle"
+content = "text"
+open-at-start = false

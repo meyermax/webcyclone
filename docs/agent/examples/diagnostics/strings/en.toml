@@ -1,0 +1,4 @@
+name = "Long Lines"
+
+[commands]
+check = "Long Lines: Check"

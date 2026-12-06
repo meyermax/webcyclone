@@ -1,6 +1,16 @@
-//! `contract.*`: the handlers step 9 of stage 5 makes (docs/decisions/0092).
+//! `contract.*`: the extension points of the contract of plugins (AG-2, AG-7; docs/decisions/0099). Both answer on
+//! the thread of the server from what the binary carries — the data the generator makes of the WIT files, the
+//! permissions of the core and the examples of `docs/agent/examples` — and touch nothing of the application.
 
 use gpui_kit::App;
-use webcyclone_control_api::Handlers;
+use webcyclone_control_api::{
+    Handlers,
+    contract::{ContractGet, ContractList},
+    points,
+};
 
-pub(super) fn register(_handlers: &mut Handlers<App>) {}
+pub(super) fn register(handlers: &mut Handlers<App>) {
+    handlers
+        .server::<ContractList>(|_, _| Ok(points::list()))
+        .server::<ContractGet>(|_, input| points::get(&input.name));
+}

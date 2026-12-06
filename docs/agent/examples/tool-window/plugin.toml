@@ -1,0 +1,21 @@
+# A tool window with a list, at the bottom: "Notes: Toggle Window" or its button shows it, with two notes. The core
+# draws the list and asks the plugin for its items when it shows it.
+id = "author.notes"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[[command]]
+id = "author.notes.toggle"
+title-key = "commands.toggle"
+
+[[tool-window]]
+id = "author.notes.list"
+title-key = "windows.list"
+location = "bottom"
+icon = { action = "find" }
+toggle-command = "author.notes.toggle"
+content = "list"
+open-at-start = false

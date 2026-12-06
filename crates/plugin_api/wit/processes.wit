@@ -5,6 +5,10 @@
 /// `SHELL`, `TMPDIR`, `LANG`, `LC_ALL`, `LC_CTYPE` and `TERM`, with `PATH` the one of the shell of the user (see
 /// `start`), then the changes of the command. The contribution owns the process, the call names the program.
 ///
+/// What a process reads and writes is bytes, `Uint8Array` in TypeScript. The engine of a third-party plugin has no
+/// `TextEncoder` and no `TextDecoder`: a plugin turns ASCII into bytes with `Uint8Array.from(text, (c) =>
+/// c.charCodeAt(0))` and bytes into ASCII with `String.fromCharCode(...bytes)`, and decodes UTF-8 itself.
+///
 /// A process belongs to a contribution. When that is removed and when the application quits, the core
 /// closes the input of the process and 50 ms later ends it; a process with a pseudoterminal is ended without the
 /// end of its input, which would end a shell that does not pass its hang-up on to its jobs.
@@ -23,6 +27,8 @@ interface processes {
   use texts.{message};
 
   record process {
+    /// The id of the contribution: the id of the plugin, a dot and a name of lowercase letters, digits and
+    /// single dashes, such as `acme.hello.greet`; unique in the plugin.
     id: string,
   }
 

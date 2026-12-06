@@ -1,0 +1,18 @@
+# A language provider that publishes diagnostics: in a Markdown document every line with "TODO" is a warning, in the
+# editor and in the window Problems. It has no feature, so the core asks it nothing; the provider is who publishes.
+id = "author.todos"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[permissions]
+files = { read = ["project"] }
+
+[[language-provider]]
+id = "author.todos.checks"
+languages = ["markdown"]
+
+[[document-listener]]
+languages = ["markdown"]

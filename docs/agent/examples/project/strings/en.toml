@@ -1,0 +1,7 @@
+name = "Where"
+
+[commands]
+show = "Where: Show the Project"
+
+[notifications]
+said = "Project %{name}, %{trust}"

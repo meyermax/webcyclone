@@ -11,6 +11,8 @@ interface decorations {
   use themes.{color-role};
 
   record decoration-source {
+    /// The id of the contribution: the id of the plugin, a dot and a name of lowercase letters, digits and
+    /// single dashes, such as `acme.hello.greet`; unique in the plugin.
     id: string,
   }
 

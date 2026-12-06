@@ -1,0 +1,18 @@
+# Changes an item of the status bar: "Busy: Toggle" switches it between "Working" with the busy mark and "Idle";
+# pressing the item runs the same command.
+id = "author.busy"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[[command]]
+id = "author.busy.toggle"
+title-key = "commands.toggle"
+
+[[status-item]]
+id = "author.busy.state"
+side = "left"
+order = 100
+initial = { text = { key = "status.idle" }, level = "normal", command = "author.busy.toggle" }

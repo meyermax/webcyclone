@@ -1,0 +1,22 @@
+# Reads a setting: "Margin: Show" says "The margin is 80 columns", or what a person set in `author.margin.columns`.
+id = "author.margin"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[[setting]]
+key = "author.margin.columns"
+kind = "integer"
+default = 80
+description-key = "settings.columns"
+
+[[command]]
+id = "author.margin.show"
+title-key = "commands.show"
+
+[[notification]]
+id = "author.margin.said"
+severity = "information"
+text-key = "notifications.said"

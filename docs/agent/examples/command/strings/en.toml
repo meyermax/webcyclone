@@ -1,0 +1,7 @@
+name = "Hello"
+
+[commands]
+say = "Hello: Say Hello"
+
+[notifications]
+said = "Hello from a command"

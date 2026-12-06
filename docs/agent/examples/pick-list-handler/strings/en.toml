@@ -1,0 +1,15 @@
+name = "Pets"
+
+[lists]
+pets = "Pets"
+young = "Young"
+old = "Old"
+any = "Any"
+
+[commands]
+cats = "Pets: Choose a Cat"
+dogs = "Pets: Choose a Dog"
+chosen = "Pets: Chosen"
+
+[notifications]
+said = "You chose %{pet}"

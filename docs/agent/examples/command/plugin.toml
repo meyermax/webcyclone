@@ -1,0 +1,16 @@
+# A command: Find Action has "Hello: Say Hello", and running it shows the notification "Hello from a command".
+id = "author.hello"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[[command]]
+id = "author.hello.say"
+title-key = "commands.say"
+
+[[notification]]
+id = "author.hello.said"
+severity = "information"
+text-key = "notifications.said"

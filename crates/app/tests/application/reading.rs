@@ -907,6 +907,8 @@ fn ag1_ag7_every_method_answers_as_its_schema_and_its_example_say(cx: &mut TestA
     );
     call("recording.list", json!({"plugin": "acme.shape"}));
     call("recording.stop", json!({"plugin": "acme.shape"}));
+    call("contract.list", json!({}));
+    call("contract.get", json!({"name": "tool-window"}));
     // The methods of step 5 were merged next to this test (docs/decisions/0097): their handlers are tested without
     // the socket (control_actions.rs), their calls here are owed with the tests of every method through the three
     // faces (docs/backlog.md). A method of this list that is called here fails the test, so the list only shrinks.

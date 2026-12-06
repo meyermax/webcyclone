@@ -1,0 +1,28 @@
+# A text prompt: "Ask: Your Name" asks for a name; Enter runs "author.ask.answer" with what the person typed, which
+# says "Nice to meet you, <name>".
+id = "author.ask"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[[text-prompt]]
+id = "author.ask.name"
+title-key = "prompts.name"
+placeholder-key = "prompts.hint"
+command = "author.ask.answer"
+
+[[command]]
+id = "author.ask.start"
+title-key = "commands.start"
+
+[[command]]
+id = "author.ask.answer"
+title-key = "commands.answer"
+parameters = [{ name = "text", kind = "text", required = true }]
+
+[[notification]]
+id = "author.ask.met"
+severity = "information"
+text-key = "notifications.met"

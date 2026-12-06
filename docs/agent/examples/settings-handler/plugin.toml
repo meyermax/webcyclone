@@ -1,0 +1,28 @@
+# Follows its setting: the status bar says "Speed: slow" once "Speed: Show" woke the plugin, and "Speed: fast" as
+# soon as a person sets `author.speed.mode` to "fast". A plugin that sleeps is not told: it reads the setting when
+# its code is loaded.
+id = "author.speed"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[[setting]]
+key = "author.speed.mode"
+kind = "text"
+default = "slow"
+description-key = "settings.mode"
+choices = [
+  { value = "slow", title-key = "settings.slow" },
+  { value = "fast", title-key = "settings.fast" },
+]
+
+[[status-item]]
+id = "author.speed.state"
+side = "right"
+order = 100
+
+[[command]]
+id = "author.speed.show"
+title-key = "commands.show"

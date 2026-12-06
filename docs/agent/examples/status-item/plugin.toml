@@ -1,0 +1,12 @@
+# An item of the status bar that needs no code: it says "Ready" on the right from the start, and its tooltip
+# "Nothing to do". A plugin with code changes it with `statusBar.update`.
+id = "author.ready"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+
+[[status-item]]
+id = "author.ready.state"
+side = "right"
+order = 100
+initial = { text = { key = "status.ready" }, tooltip = { key = "status.idle" }, level = "normal" }

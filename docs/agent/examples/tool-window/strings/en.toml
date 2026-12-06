@@ -1,0 +1,7 @@
+name = "Notes"
+
+[commands]
+toggle = "Notes: Toggle Window"
+
+[windows]
+list = "Notes"

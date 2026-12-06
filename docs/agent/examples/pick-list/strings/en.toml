@@ -1,0 +1,12 @@
+name = "Colors"
+
+[lists]
+colors = "Colors"
+type = "Type a color"
+
+[commands]
+pick = "Colors: Pick a Color"
+chosen = "Colors: Chosen"
+
+[notifications]
+picked = "You picked %{color}"
