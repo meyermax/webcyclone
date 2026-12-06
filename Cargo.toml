@@ -112,6 +112,12 @@ alacritty_terminal = { version = "=0.26.0", default-features = false }
 keyring-core = "=1.1.0"
 apple-native-keyring-store = { version = "=1.0.3", default-features = false, features = ["keychain"] }
 
+# The table of methods of the control API (stage 5, docs/decisions/0092): the types of its requests and answers and
+# their JSON Schema 2020-12. The versions the GPUI tree already has; schemars exactly: the reference of the methods
+# is generated from its schemas.
+serde = { version = "1.0.229", features = ["derive"] }
+schemars = { version = "=1.2.3", default-features = false, features = ["derive", "std"] }
+
 # Tests only.
 serde_json = "1"
 tempfile = "3"

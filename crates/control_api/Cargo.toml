@@ -1,6 +1,6 @@
 [package]
 name = "webcyclone-control-api"
-description = "Control API for external agents (placeholder until stage 5)"
+description = "The control API for external agents: the table of methods, their types, errors and policy"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,3 +9,15 @@ rust-version.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+# The cancellation of a call: a channel that closes (no executor needed).
+async-channel.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# The error of the contract, its codes and what may be shown as one line (`shown_text_problem`).
+webcyclone-core.workspace = true
+
+[dev-dependencies]
+futures-lite.workspace = true

@@ -1,0 +1,496 @@
+//! The table of methods: each method is described once — its name, a line and a text for an agent, whether it reads
+//! or acts and what, where it runs, the Rust types of its input and of its answer, its limits, examples and the
+//! version of the API it came with (AG-1, plan of stage 5, decision 1). The socket, the tools of MCP, the help of
+//! `ctl` and the reference page come from here, and nothing else names the methods.
+//!
+//! A method is a type that implements [`Spec`]; the groups in `methods/` declare them with [`methods!`]. The
+//! schemas are JSON Schema 2020-12 made by `schemars` from the types: an object, every subschema inline (no `$ref`),
+//! and an input refuses a field it does not know.
+
+use std::time::Duration;
+
+use schemars::{
+    JsonSchema,
+    generate::{Contract, SchemaSettings},
+};
+use serde::{Serialize, de::DeserializeOwned};
+use serde_json::{Map, Value};
+use webcyclone_core::{ErrorCode, api::errors::ApiError};
+
+/// The version of the control API: its own, not the one of the contract of plugins. Semantic: a method added, an
+/// optional field added to an input or to an answer, a new value of an answer an old client may skip — the minor
+/// number; anything an old client or an old agent breaks on — the major one, or a new name for the method
+/// (`plugins.list2`). `methods.stamp` keeps the shapes of the methods of this version; a test fails when a shape
+/// changes and this does not (docs/decisions/0092).
+pub const API_VERSION: &str = "0.1.0";
+
+/// The property of the input of a method of a project that names it; the server takes it out before the input is
+/// read (see [`Scope::Project`]).
+pub const PROJECT: &str = "project";
+
+/// One method.
+#[derive(Clone, Copy, Debug)]
+pub struct Method {
+    /// `<group>.<verb>`: lowercase Latin letters, digits and dashes, one dot. The name of the request of
+    /// JSON-RPC, of the tool of MCP and of the subcommand of `ctl`.
+    pub name: &'static str,
+    /// One line: the description of the tool and the first line of the reference.
+    pub summary: &'static str,
+    /// What an agent that has no sources needs: what the method does, what has to be done before it, what it
+    /// answers, which errors come and what to do about them.
+    pub text: &'static str,
+    pub kind: Kind,
+    pub scope: Scope,
+    pub runs: Runs,
+    /// The schemas and the reader of the examples, made from the types of [`Spec`].
+    pub types: Types,
+    pub limits: Limits,
+    pub example: Example,
+    /// The codes this method itself answers with, besides the ones of every method (the reference lists those
+    /// once).
+    pub errors: &'static [ErrorCode],
+    /// The version of the API the method came with.
+    pub since: &'static str,
+}
+
+/// A method as a type: the types of its input and of its answer, and its row. [`methods!`] writes the impls.
+pub trait Spec: 'static {
+    /// Without `project`: the server takes it out (see [`Scope::Project`]).
+    type Input: DeserializeOwned + JsonSchema + Send + 'static;
+    type Output: Serialize + DeserializeOwned + JsonSchema + Send + 'static;
+    const METHOD: Method;
+}
+
+/// Whether a method reads or acts, and on what. Both lists are closed (AG-5): no source is a secret of a plugin or
+/// the clipboard, no effect gives a permission, trusts a project, turns on a plugin a person turned off or
+/// answers a question of a person. A method that needs one of those cannot be described here; adding a variant is a
+/// decision of the owner (docs/decisions/0092).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// Changes nothing: it answers in `--safe-mode` too.
+    Read(&'static [Source]),
+    /// Changes something: refused in `--safe-mode` (decision of the owner 0089).
+    Act(&'static [Effect]),
+}
+
+impl Kind {
+    pub fn is_read(self) -> bool {
+        matches!(self, Self::Read(_))
+    }
+}
+
+/// What a method that reads looks at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Source {
+    /// The process: its id, versions, the open projects, the safe mode.
+    Application,
+    /// The pages of `docs/agent` in the binary.
+    Documentation,
+    /// The description of the contract of plugins that the generator makes from the WIT files.
+    Contract,
+    /// The registry of a project: its commands with their keys, its settings with their values.
+    Registry,
+    /// The open documents of a project: paths, versions, the selection, the texts that are not saved.
+    Documents,
+    /// What the providers of a project published about its files.
+    Diagnostics,
+    /// The plugins of a project: states, what they ask for and whether a person allowed it, the costs of their
+    /// calls, their console.
+    Plugins,
+    /// The history of the repository of the configuration.
+    History,
+    /// The recordings of the calls of a plugin.
+    Recordings,
+}
+
+impl Source {
+    pub const ALL: [Self; 9] = [
+        Self::Application,
+        Self::Documentation,
+        Self::Contract,
+        Self::Registry,
+        Self::Documents,
+        Self::Diagnostics,
+        Self::Plugins,
+        Self::History,
+        Self::Recordings,
+    ];
+
+    /// For the reference.
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::Application => "the process",
+            Self::Documentation => "the documentation",
+            Self::Contract => "the contract of plugins",
+            Self::Registry => "the registry of the project",
+            Self::Documents => "the open documents",
+            Self::Diagnostics => "the diagnostics",
+            Self::Plugins => "the plugins",
+            Self::History => "the history of the configuration",
+            Self::Recordings => "the recordings of a plugin",
+        }
+    }
+}
+
+/// What a method that acts changes. Each change of a file is in the directory of the settings and is a commit of
+/// the repository of the configuration (AG-4, step 6): [`Effect::configuration`] says where.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Effect {
+    /// Writes `settings.toml` of the user.
+    SettingsFile,
+    /// Writes `keymap.toml` of the user.
+    KeymapFile,
+    /// Writes the folder of a global plugin, `plugins/<id>/`: its files, or its snapshot `frozen/`.
+    PluginFolder,
+    /// Commits what the agent changed itself in the folder of a global plugin or in the files of the settings;
+    /// writes nothing.
+    AgentEdits,
+    /// Writes back the files of the configuration as they were before changes of an agent: a commit of its own.
+    Rollback,
+    /// Loads the code of a plugin again in the running application; writes nothing.
+    PluginCode,
+    /// Runs a command of the registry, as Find Action does, except the ones closed to an agent (step 5); what the
+    /// command changes is the command's.
+    Command,
+    /// Starts or stops the recording of the calls of a plugin. Where the recordings are kept is decided by step 7.
+    Recording,
+    /// Runs the code of a plugin in a new instance against its recordings; no service is really called.
+    Replay,
+}
+
+impl Effect {
+    pub const ALL: [Self; 9] = [
+        Self::SettingsFile,
+        Self::KeymapFile,
+        Self::PluginFolder,
+        Self::AgentEdits,
+        Self::Rollback,
+        Self::PluginCode,
+        Self::Command,
+        Self::Recording,
+        Self::Replay,
+    ];
+
+    /// What may change in the directory of the settings, relative to it; `<plugin>` is the plugin the method
+    /// names. Empty: no file of the configuration. A command may change the settings or the keymap through the
+    /// service `settings` (report of the probe of the repository, section 7). The recordings: empty until step 7
+    /// decides where they are; in the folder of the plugin they would be `plugins/<plugin>/recordings/`.
+    pub fn configuration(self) -> &'static [&'static str] {
+        match self {
+            Self::SettingsFile => &["settings.toml"],
+            Self::KeymapFile => &["keymap.toml"],
+            Self::PluginFolder => &["plugins/<plugin>/"],
+            Self::AgentEdits => &["plugins/<plugin>/", "settings.toml", "keymap.toml"],
+            Self::Rollback => &["plugins/", "settings.toml", "keymap.toml"],
+            Self::Command => &["settings.toml", "keymap.toml"],
+            Self::PluginCode | Self::Recording | Self::Replay => &[],
+        }
+    }
+
+    /// For the reference.
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::SettingsFile => "the settings file of the user",
+            Self::KeymapFile => "the keymap file of the user",
+            Self::PluginFolder => "the folder of a global plugin",
+            Self::AgentEdits => "commits the edits of the agent",
+            Self::Rollback => "rolls back changes of agents",
+            Self::PluginCode => "loads the code of a plugin again",
+            Self::Command => "runs a command",
+            Self::Recording => "the recording of a plugin",
+            Self::Replay => "replays recordings in a new instance",
+        }
+    }
+}
+
+/// What a method is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scope {
+    /// The process or the configuration of the user.
+    Application,
+    /// One open project: the input has the optional property `project`, the root of an open project as
+    /// `app.info` lists it; without it, the only open project. The server takes it out of the input, finds the
+    /// project ([`crate::project::resolve`]) and gives it to the handler in [`crate::Call`]; the call ends with
+    /// `project.closed` when the project closes.
+    Project,
+}
+
+/// Where a method runs (plan of stage 5, report of the probe of the channel, question 3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Runs {
+    /// On the main thread, with the registry, and answers there in microseconds (AR-4). A call the main thread
+    /// did not take before its time is never done.
+    Main,
+    /// On the thread of the server, from what the main thread last told it: answers while the application is busy.
+    Snapshot,
+    /// On the thread of the server, without the state of the application: what is in the binary.
+    Server,
+    /// Starts on the main thread and answers later without holding a thread: waits for a plugin, the disk, `git`
+    /// or a copy of a large text. Ends with a cancellation, the end of the application and the closing of its
+    /// project.
+    Long,
+}
+
+impl Runs {
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::Main => "the main thread",
+            Self::Snapshot => "the thread of the server, from a snapshot",
+            Self::Server => "the thread of the server",
+            Self::Long => "starts on the main thread, answers later",
+        }
+    }
+}
+
+/// The limits of a method: a longer request is refused before it is read (`control.too-large`), a longer answer
+/// becomes an error that says how to ask for less (`control.answer-too-large`), a longer call ends with
+/// `call.timeout` and what did not start is never done.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limits {
+    /// Bytes of the line of the request.
+    pub input: usize,
+    /// Bytes of the answer.
+    pub output: usize,
+    pub time: Duration,
+}
+
+pub const KIB: usize = 1024;
+pub const MIB: usize = 1024 * KIB;
+
+impl Limits {
+    /// What most methods need.
+    pub const SMALL: Self = Self {
+        input: 4 * KIB,
+        output: 64 * KIB,
+        time: Duration::from_secs(2),
+    };
+}
+
+/// An example of a call: on the reference page, and a test reads both with the types of the method.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Example {
+    /// The parameters, without `project`.
+    pub input: &'static str,
+    pub output: &'static str,
+}
+
+/// What the table knows of the types of a method.
+#[derive(Clone, Copy)]
+pub struct Types {
+    /// The schema of the input as the type has it, without `project`: see [`Method::input_schema`].
+    pub input: fn() -> Value,
+    pub output: fn() -> Value,
+    /// Reads the example of the method with its types: `Err` says what does not fit.
+    pub check: fn(&Example) -> Result<(), String>,
+}
+
+impl std::fmt::Debug for Types {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Types")
+    }
+}
+
+impl Types {
+    pub const fn of<I, O>() -> Self
+    where
+        I: DeserializeOwned + JsonSchema,
+        O: Serialize + DeserializeOwned + JsonSchema,
+    {
+        Self {
+            input: input_schema::<I>,
+            output: output_schema::<O>,
+            check: check_example::<I, O>,
+        }
+    }
+}
+
+/// JSON Schema 2020-12 with every subschema inline: a client of MCP need not follow `$ref`.
+fn settings(contract: Contract) -> SchemaSettings {
+    SchemaSettings::draft2020_12().with(|settings| {
+        settings.inline_subschemas = true;
+        settings.contract = contract;
+    })
+}
+
+/// How an input is read.
+pub fn input_schema<T: JsonSchema>() -> Value {
+    settings(Contract::Deserialize)
+        .into_generator()
+        .into_root_schema_for::<T>()
+        .to_value()
+}
+
+/// How an answer is written: a field that is left out when it is absent is not required.
+pub fn output_schema<T: JsonSchema>() -> Value {
+    settings(Contract::Serialize)
+        .into_generator()
+        .into_root_schema_for::<T>()
+        .to_value()
+}
+
+fn check_example<I, O>(example: &Example) -> Result<(), String>
+where
+    I: DeserializeOwned,
+    O: Serialize + DeserializeOwned,
+{
+    let input: Value =
+        serde_json::from_str(example.input).map_err(|error| format!("input: {error}"))?;
+    serde_json::from_value::<I>(input).map_err(|error| format!("input: {error}"))?;
+    let output: Value =
+        serde_json::from_str(example.output).map_err(|error| format!("output: {error}"))?;
+    let read: O =
+        serde_json::from_value(output.clone()).map_err(|error| format!("output: {error}"))?;
+    // A field the type does not have would be dropped on the way: the example would show an answer that never comes.
+    let written = serde_json::to_value(read).map_err(|error| format!("output: {error}"))?;
+    if written != output {
+        return Err(format!(
+            "output: the type writes {written}, the example is {output}"
+        ));
+    }
+    Ok(())
+}
+
+impl Method {
+    /// The schema of the input an agent sends: the one of the type, with `project` for a method of a project.
+    pub fn input_schema(&self) -> Value {
+        let mut schema = (self.types.input)();
+        if self.scope == Scope::Project
+            && let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut)
+        {
+            properties.insert(
+                PROJECT.to_owned(),
+                serde_json::json!({
+                    "description": "The root of an open project, as app.info lists it. Without it: the only open \
+                                    project.",
+                    "type": "string",
+                }),
+            );
+        }
+        schema
+    }
+
+    pub fn output_schema(&self) -> Value {
+        (self.types.output)()
+    }
+
+    pub fn is_project(&self) -> bool {
+        self.scope == Scope::Project
+    }
+
+    /// Takes `project` out of the parameters of a method of a project; the rest is the input of the type. A
+    /// method of the application leaves them as they are: its type refuses `project` as any unknown field.
+    pub fn take_project(&self, params: &mut Value) -> Result<Option<String>, ApiError> {
+        if self.scope != Scope::Project {
+            return Ok(None);
+        }
+        let Some(object) = params.as_object_mut() else {
+            return Ok(None);
+        };
+        match object.remove(PROJECT) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(root)) => Ok(Some(root)),
+            Some(other) => Err(crate::errors::invalid_params(
+                self.name,
+                format!("params.{PROJECT} is {other}, not a string"),
+            )),
+        }
+    }
+}
+
+/// Reads the parameters of `method` into its input: an object (by name), or nothing for `{}`.
+pub fn parse<T: DeserializeOwned>(method: &str, params: Value) -> Result<T, ApiError> {
+    let params = match params {
+        Value::Null => Value::Object(Map::new()),
+        params @ Value::Object(_) => params,
+        // serde would read a struct from an array too: the API names its parameters.
+        other => {
+            let shown = match other {
+                Value::Array(_) => "an array",
+                Value::String(_) => "a string",
+                Value::Number(_) => "a number",
+                _ => "a boolean",
+            };
+            return Err(crate::errors::invalid_params(
+                method,
+                format!("the parameters are {shown}, not an object"),
+            ));
+        }
+    };
+    serde_json::from_value(params)
+        .map_err(|error| crate::errors::invalid_params(method, error.to_string()))
+}
+
+/// Declares the methods of a group: for each, a type that implements [`Spec`] with its row, and the constant
+/// `METHODS` of the group, in the order of the reference.
+macro_rules! methods {
+    ($(
+        $(#[$meta:meta])*
+        $marker:ident($input:ty) -> $output:ty {
+            $($field:ident: $value:expr,)*
+        }
+    )*) => {
+        $(
+            $(#[$meta])*
+            #[derive(Clone, Copy, Debug)]
+            pub struct $marker;
+
+            impl $crate::table::Spec for $marker {
+                type Input = $input;
+                type Output = $output;
+                const METHOD: $crate::table::Method = $crate::table::Method {
+                    types: $crate::table::Types::of::<$input, $output>(),
+                    $($field: $value,)*
+                };
+            }
+        )*
+
+        /// The methods of this group, in the order of the reference.
+        pub const METHODS: &[$crate::table::Method] =
+            &[$(<$marker as $crate::table::Spec>::METHOD),*];
+    };
+}
+
+pub(crate) use methods;
+
+/// Every method, group after group in the order of the reference and of `tools/list` (MCP asks for a stable order).
+pub fn all() -> impl Iterator<Item = &'static Method> {
+    crate::methods::GROUPS.iter().flat_map(|group| group.iter())
+}
+
+pub fn find(name: &str) -> Option<&'static Method> {
+    all().find(|method| method.name == name)
+}
+
+/// The methods that answer: the ones with a handler, that is every one that is not in [`crate::NOT_YET`]. The
+/// reference, the tools of MCP and the help of `ctl` name only these: an agent never sees a method that does not
+/// answer.
+pub fn answering() -> impl Iterator<Item = &'static Method> {
+    all().filter(|method| !crate::not_yet::is_waiting(method.name))
+}
+
+/// Why `name` is not a name of a method: lowercase Latin letters, digits and single dashes in two parts joined by
+/// a dot, each part starting with a letter, at most 64 characters. It fits the names of the tools of MCP (1–128 of
+/// `A-Za-z0-9_.-`) and leaves the mangling of a client (`.` to `_`) unique.
+pub fn name_problem(name: &str) -> Option<String> {
+    if name.len() > 64 {
+        return Some(format!("{name}: longer than 64 characters"));
+    }
+    let parts: Vec<&str> = name.split('.').collect();
+    if parts.len() != 2 {
+        return Some(format!("{name}: not `<group>.<verb>`"));
+    }
+    for part in parts {
+        let words_valid = part.split('-').all(|word| {
+            !word.is_empty()
+                && word
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+        });
+        if !words_valid || !part.starts_with(|first: char| first.is_ascii_lowercase()) {
+            return Some(format!(
+                "{name}: `{part}` is not lowercase Latin letters, digits and single dashes starting with a letter"
+            ));
+        }
+    }
+    None
+}
