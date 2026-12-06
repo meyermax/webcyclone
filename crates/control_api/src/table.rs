@@ -249,7 +249,7 @@ impl Runs {
 /// `call.timeout` and what did not start is never done.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
-    /// Bytes of the line of the request.
+    /// Bytes of the parameters of the request as one line of JSON, without `_meta`: the same through every face.
     pub input: usize,
     /// Bytes of the answer.
     pub output: usize,
@@ -438,8 +438,51 @@ pub fn parse<T: DeserializeOwned>(method: &str, params: Value) -> Result<T, ApiE
             ));
         }
     };
+    out_of_range(method, &params)?;
     serde_json::from_value(params)
         .map_err(|error| crate::errors::invalid_params(method, error.to_string()))
+}
+
+/// A number of the parameters outside the range the input schema of `method` names (`minimum`, `maximum` of a
+/// parameter): serde reads any number of the type, and the schema the agent reads promises the range — each method
+/// has it checked here, before its handler, in the same words (`changes.list` took `limit: 0` before).
+fn out_of_range(method: &str, params: &Value) -> Result<(), ApiError> {
+    static RANGES: std::sync::OnceLock<Vec<(&'static str, String, f64, f64)>> =
+        std::sync::OnceLock::new();
+    let ranges = RANGES.get_or_init(|| {
+        let mut ranges = Vec::new();
+        for method in all() {
+            let schema = method.input_schema();
+            let Some(properties) = schema.get("properties").and_then(Value::as_object) else {
+                continue;
+            };
+            for (name, property) in properties {
+                let least = property.get("minimum").and_then(Value::as_f64);
+                let most = property.get("maximum").and_then(Value::as_f64);
+                if least.is_some() || most.is_some() {
+                    let least = least.unwrap_or(f64::NEG_INFINITY);
+                    let most = most.unwrap_or(f64::INFINITY);
+                    ranges.push((method.name, name.clone(), least, most));
+                }
+            }
+        }
+        ranges
+    });
+    for (_, name, least, most) in ranges.iter().filter(|(of, ..)| *of == method) {
+        let Some(number) = params.get(name).filter(|value| value.is_number()) else {
+            continue;
+        };
+        if number
+            .as_f64()
+            .is_some_and(|value| value < *least || value > *most)
+        {
+            return Err(crate::errors::invalid_params(
+                method,
+                format!("`{name}` is {number}, not {least} to {most}"),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Declares the methods of a group: for each, a type that implements [`Spec`] with its row, and the constant

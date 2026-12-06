@@ -1,6 +1,6 @@
 # Этап 5, шаг 9, часть Б: обзор, рецепты, ошибки, закрытое, `docs.*` и ресурсы MCP
 
-Дата: 2026-12-06. Ветка `s5-docs`, начата на `a289d32` (`main`), слит `main` `ada1752` (часть А, `0099`). Запись решения — `docs/decisions/0100-agent-docs.md`. Требования: AG-7, AG-8, AG-1, AG-2, AG-3, AG-4, AG-5, AG-6, AG-9, AG-10, AG-11, AR-4, QA-1, QA-2.
+Дата: 2026-12-06. Ветка `s5-docs`, начата на `a289d32` (`main`), слит `main` `ada1752` (часть А, `0099`), затем `d2afdc3` (долг «три лица» шагов 5–8). Запись решения — `docs/decisions/0100-agent-docs.md`. Требования: AG-7, AG-8, AG-1, AG-2, AG-3, AG-4, AG-5, AG-6, AG-9, AG-10, AG-11, AR-4, QA-1, QA-2.
 
 ## Вывод
 
@@ -13,7 +13,7 @@
 | Контракт (WIT), ядро, хост, движок | Нет |
 | `control_api` | Новые `build.rs` (вложение `docs/agent`), `documentation.rs` (страницы, `docs.get`, ссылки, URI), `codes.rs` (данные ошибок: `CORE` — 174 кода ядра, `OTHER` — 67 кодов вне ядра), `pages.rs` (генераторы `errors.md`, `closed.md`); `mcp.rs` — ресурсы; `methods/docs.rs` — поле `about` у `DocPage`, тексты методов; `table.rs` — `API_VERSION` 0.3.0 → **0.4.0**; `not_yet.rs` — после слияния пуст, `name` и `m` убраны; `errors.rs` — из текста `control.person-only` убрано «(AG-5)» |
 | Приложение | `control/docs.rs` — обработчики `docs.list`, `docs.get` (`Runs::Server`) |
-| Тесты | `control_api/tests/agent_docs.rs` (8), `app/tests/application/recipes.rs` (13), `app/tests/policy/error_codes.rs` (2), `app/tests/control/main.rs` (+1, и правка `ag1_mcp_serves_a_client_of_either_era`: ресурсы теперь объявлены), `reading.rs` (вызовы `docs.list`, `docs.get` в тесте каждого метода) |
+| Тесты | `control_api/tests/agent_docs.rs` (8), `app/tests/application/recipes.rs` (14: 10 рецептов, разбор, сравнение, список страниц и `docs.*` через три лица — строки `docs.list`, `docs.get` в `THROUGH` `faces.rs`), `app/tests/policy/error_codes.rs` (2), `app/tests/control/main.rs` (+1, и правка `ag1_mcp_serves_a_client_of_either_era`: ресурсы теперь объявлены), `reading.rs` (вызовы `docs.list`, `docs.get` в тесте каждого метода) |
 | `plugin-sdk/template/plugin.toml` | Комментарий называет и документацию для агента (`docs.get`): агент получает файл из `plugins.create` и не видит путей репозитория |
 | Общие файлы | `scripts/update-plugin-api.sh` — строка `agent_docs matches_the_`; `crates/app/tests/application/main.rs`, `crates/app/tests/policy/main.rs` — по строке `mod`; `docs/backlog.md` — 4 строки в конце. `Cargo.toml`, `Cargo.lock`, `crates/app/Cargo.toml`, `deny.toml`, `scripts/ci.sh`, `architecture.rs` не менялись |
 
@@ -111,9 +111,12 @@
 | 2 | Упал `plugin-host::recording replay::examples::ag11_qa2_no_console_replays_without_a_difference` (шаг 8, под нагрузкой; отдельно 3 из 3) — строка в `docs/backlog.md` |
 | 3 | **Все шаги прошли: 2913 тестов, 16 пропущено**; `cargo deny`, лицензии, модули движка и грамматик, сборка и clippy без каждого встроенного плагина и без всех (AR-1). Коммит `61c9ea8` |
 | 4 (после `git merge main`, часть А) | Снова тот же тест шага 8 (последним из 2974, при загрузке ~16) |
-| 5 | **Все шаги прошли: 2974 теста, 16 пропущено**; те же шаги после тестов прошли |
+| 5 | **Все шаги прошли: 2974 теста, 16 пропущено**; те же шаги после тестов прошли. Коммит `9671fef` |
+| 6 (после второго `git merge main`, `d2afdc3`) | Упал мой `recipes::ag7_ag8_recipe_ide_settings`: первый `settings.set` страницы — `call.timeout` 15 с, он ждал в очереди создания репозитория конфигурации под нагрузкой. Тест теперь ждёт создания репозитория (`changes.list`) до первого шага страницы; 14 из 14 тестов рецептов |
+| 7 | Снова тест шага 8 `ag11_qa2_no_console_replays_without_a_difference` (строка в backlog) |
+| 8 (финальный) | **Все шаги прошли: 2984 теста, 16 пропущено**; `cargo deny --locked check` — advisories ok, bans ok, licenses ok, sources ok; лицензии, модули движка и грамматик, сборка и clippy без каждого встроенного плагина и без всех (AR-1) |
 
-Тесты рецептов отдельно после последних правок — 3 прогона по 13 из 13; при параллельной нагрузке два из ~20 прогонов ловили гонки продукта (раздел 6), рецепты перестроены, после этого падений рецептов нет. Процессов станции после работы нет (`ps` по пути рабочей копии и scratchpad).
+Тест шага 8 упал в 3 из 8 полных прогонов при загрузке ~16 — стоит поднять его приоритет в backlog. Тесты рецептов отдельно после последних правок — 3 прогона по 13 из 13; при параллельной нагрузке два из ~20 прогонов ловили гонки продукта (раздел 6), рецепты перестроены, после этого падений рецептов нет. Процессов станции после работы нет (`ps` по пути рабочей копии и scratchpad).
 
 ## 9. Что не сделано и не проверено
 

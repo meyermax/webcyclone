@@ -491,6 +491,41 @@ fn too_large(max: usize) -> ApiError {
     )
 }
 
+/// The bytes of the parameters of a request as one line of JSON, without `_meta`: what the limit of a method measures.
+/// The same parameters measure the same through every face — `ctl` and the bridge of MCP write the line themselves and
+/// add `_meta` of their agent, an agent on the socket writes its own, spaces and all.
+fn size_of(params: &Value) -> usize {
+    struct Counted(usize);
+    impl std::io::Write for Counted {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0 += bytes.len();
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut counted = Counted(0);
+    match serde_json::to_writer(&mut counted, params) {
+        Ok(()) => counted.0,
+        Err(_) => usize::MAX,
+    }
+}
+
+/// The parameters of a request are more than the limit of its method.
+fn too_large_for(method: &Method, size: usize) -> ApiError {
+    let max = method.limits.input;
+    ErrorCode::ControlTooLarge.error(
+        format!("method {}, params", method.name),
+        format!(
+            "the parameters are {size} bytes, more than the {max} of {}",
+            method.name
+        ),
+        format!("parameters of at most {max} bytes as one line of JSON, without `_meta`"),
+        "send less in one request: docs/agent/methods.md names the limit of each method",
+    )
+}
+
 /// WebCyclone quits: what is in flight ends with this, and nothing new starts.
 pub fn quitting() -> ApiError {
     ErrorCode::AppQuitting.error(
@@ -569,12 +604,11 @@ fn take_line<Cx: 'static>(
                 answer(out, wire::failure(&id, &error));
                 return;
             }
-            let size = line.len();
             let task = tokio::spawn({
                 let (shared, in_flight, out, key) =
                     (shared.clone(), in_flight.clone(), out.clone(), key.clone());
                 async move {
-                    let line = match dispatch(&shared, &method, params, size).await {
+                    let line = match dispatch(&shared, &method, params).await {
                         Ok(result) => wire::success(&id, result),
                         Err(error) => wire::failure(&id, &error),
                     };
@@ -605,7 +639,6 @@ async fn dispatch<Cx: 'static>(
     shared: &Arc<Shared<Cx>>,
     name: &str,
     mut params: Value,
-    size: usize,
 ) -> Result<Value, ApiError> {
     let handlers = &shared.handlers;
     let Some(handler) = handlers.get(name) else {
@@ -613,11 +646,12 @@ async fn dispatch<Cx: 'static>(
         return Err(errors::unknown_method_among(name, answering));
     };
     let method = handler.method;
+    let caller = wire::take_meta(name, &mut params)?;
+    let size = size_of(&params);
     if size > method.limits.input {
-        return Err(too_large(method.limits.input));
+        return Err(too_large_for(method, size));
     }
     policy::allow(method, shared.safe_mode)?;
-    let caller = wire::take_meta(name, &mut params)?;
     let requested = method.take_project(&mut params)?;
     // The parameters first: what does not fit is said before which project.
     let input = (handler.read)(params)?;

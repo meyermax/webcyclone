@@ -547,6 +547,10 @@ impl Run {
         let config = self.profile.settings().parent().unwrap().to_owned();
         let mut shown = Shown::new(&config, self.profile.project());
         let api = control_calls::api(&self.profile, &self.running).with_threads();
+        // Behind the making of the repository of the configuration in its queue: on a busy machine a first method
+        // that writes would otherwise wait for it within its own time.
+        api.call("changes.list", json!({}))
+            .expect("the repository of the configuration is made");
         let mut folder: Option<PathBuf> = None;
         let mut plugin = String::new();
         let mut answers: Vec<(Block, Value)> = Vec::new();
@@ -714,6 +718,42 @@ fn notifications(run: &Run) -> Vec<String> {
         .history("en")
         .into_iter();
     shown.map(|shown| shown.text).collect()
+}
+
+/// AG-1, AG-7: the documentation by each face of the running application — the socket, `ctl` and the bridge of MCP:
+/// `docs.list` lists the pages the binary has, `docs.get` gives the overview and a recipe with the texts of the
+/// binary; an unknown page, a path out of the documentation and a parameter `docs.list` does not take are refused
+/// alike.
+#[gpui_kit::test]
+fn ag1_ag7_the_documentation_by_each_face(cx: &mut TestAppContext) {
+    use webcyclone_control_api::documentation;
+    let profile = Profile::new();
+    let running = profile.start(cx);
+    let api = control_calls::api(&profile, &running);
+    let listed = api.faces("docs.list", json!({})).expect("the pages");
+    assert_eq!(listed, json!({"pages": documentation::pages()}));
+    assert_eq!(
+        listed["pages"][0]["path"], "README.md",
+        "the overview first"
+    );
+    let overview = api.faces("docs.get", json!({})).expect("the overview");
+    assert_eq!(
+        overview["text"],
+        json!(documentation::file("README.md").unwrap())
+    );
+    let recipe = api
+        .faces("docs.get", json!({"path": "recipes/first-command.md"}))
+        .expect("a recipe");
+    assert!(
+        recipe["text"].as_str().unwrap().starts_with("# Recipe: "),
+        "{recipe}"
+    );
+    let unknown = api.refused("docs.get", json!({"path": "recipes/first-comand.md"}));
+    assert!(unknown.code == "docs.not-found", "{unknown:?}");
+    let outside = api.refused("docs.get", json!({"path": "../../Cargo.toml"}));
+    assert!(outside.code == "control.invalid-params", "{outside:?}");
+    let extra = api.refused("docs.list", json!({"path": "README.md"}));
+    assert!(extra.code == "control.invalid-params", "{extra:?}");
 }
 
 /// AG-7, AG-8: every page of the folder is a recipe this test runs, and every recipe has its page.
