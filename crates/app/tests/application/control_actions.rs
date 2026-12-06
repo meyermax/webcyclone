@@ -871,15 +871,26 @@ fn ag5_ag6_a_setting_is_checked_before_anything_is_committed(cx: &mut TestAppCon
     )
     .unwrap();
     assert_eq!(size["value"], 15.0, "{size}");
-    // A path of a program, the working assumption of question 3 of the report of step 2.
-    let long = "/opt/".to_owned() + &"g".repeat(50_000);
-    let path = call(
+    // A long text: within the limit of the input.
+    let long = "Mono".to_owned() + &"g".repeat(50_000);
+    let font = call(
         &running,
         "settings.set",
-        json!({"key": "git.path", "value": long}),
+        json!({"key": "terminal.font-family", "value": long}),
     )
     .unwrap();
-    assert!(path["change"].is_string(), "{}", path["key"]);
+    assert!(font["change"].is_string(), "{}", font["key"]);
+    // A path of a program is the person's (docs/decisions/0102; it was an assumption of question 3 of the report of
+    // step 2): refused before anything is committed.
+    let before = history(&running);
+    let refused = call(
+        &running,
+        "settings.set",
+        json!({"key": "git.path", "value": "/opt/git"}),
+    )
+    .unwrap_err();
+    assert_eq!(refused.code, "control.person-only", "{refused}");
+    assert_eq!(history(&running), before);
 }
 
 /// AG-3: the file of the project is not written (it is in the repository of the project): the user's is, and the

@@ -8,7 +8,7 @@ use webcyclone_core::ErrorCode;
 
 use crate::{
     codes,
-    policy::{CLOSED, CLOSED_SETTINGS, WHEN_UNSAVED},
+    policy::{CLOSED, CLOSED_SETTINGS, PROGRAM_SETTINGS, WHEN_UNSAVED},
 };
 
 /// Where the page of the error codes is, from the root of the repository.
@@ -195,6 +195,11 @@ pub fn closed_page() -> String {
     for setting in CLOSED_SETTINGS {
         let _ = writeln!(page, "| `{}` | {} |", setting.key, setting.why);
     }
+    let _ = writeln!(
+        page,
+        "\nAnd {PROGRAM_SETTINGS}. `settings.list` says `closed` of each. A `changes.commit` of `settings.toml` that \
+         changes one of them, and a `changes.rollback` that would, are refused the same way; edit the file back."
+    );
     page.push_str(
         "\n## Keys for a closed command\n\n\
          `keymap.bind` gives keys to a command closed to an agent only when the person could not press them meaning \

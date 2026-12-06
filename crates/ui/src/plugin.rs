@@ -120,6 +120,7 @@ pub fn plugin(registry: Registry, settings: SettingsStore) -> (Plugin, MainThrea
                 default: "".into(),
                 description_key: "settings.theme".into(),
                 choices: Vec::new(),
+                program: false,
             }
             .into(),
             Setting {
@@ -128,6 +129,7 @@ pub fn plugin(registry: Registry, settings: SettingsStore) -> (Plugin, MainThrea
                 default: DOUBLE_TAP_INTERVAL_DEFAULT.into(),
                 description_key: "settings.double_tap_interval".into(),
                 choices: Vec::new(),
+                program: false,
             }
             .into(),
             Command {

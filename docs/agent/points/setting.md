@@ -21,8 +21,13 @@ The keys of one entry; a key that is not here is an error (`manifest.unknown-key
 
     The value of a setting or of a command argument.
   - `title-key` (string, required): Key of its name in the string resources.
+- `program` (boolean): The value names a program that WebCyclone or the plugin starts, its arguments or its environment (`git.path`, `terminal.shell-path`): only a person changes it, and an agent of the control API is refused (`control.person-only`). In `plugin.toml`: `program = true`; absent, false.
 
 The same as the JSON Schema of one entry, which `contract.get` gives as `manifest.schema`, is at the end of this page.
+
+## Errors
+
+What the text names: `control.person-only`. What each code means: [errors](../errors.md).
 
 ## Example
 
@@ -158,6 +163,10 @@ hello = "Hello, %{who}!"
         ],
         "additionalProperties": false
       }
+    },
+    "program": {
+      "description": "The value names a program that WebCyclone or the plugin starts, its arguments or its environment (`git.path`, `terminal.shell-path`): only a person changes it, and an agent of the control API is refused (`control.person-only`). In `plugin.toml`: `program = true`; absent, false.",
+      "type": "boolean"
     }
   },
   "required": [

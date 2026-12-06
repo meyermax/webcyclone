@@ -162,3 +162,86 @@ fn ag4_ag5_a_git_path_an_agent_writes_runs_nothing_and_rolls_back() {
     Repository::searching(layout, None).record_found().unwrap();
     assert!(agent_log.exists());
 }
+
+/// AG-5, AG-4 (docs/decisions/0102): an agent does not get a setting only a person changes into `settings.toml` by
+/// `changes.commit` of a file it edited, nor back by a rollback; the file stays as it is, and the person rolls back.
+#[test]
+fn ag5_ag4_a_setting_only_a_person_changes_is_not_committed_or_rolled_back_by_an_agent() {
+    let world = super::support::World::new();
+    world.write(
+        "settings.toml",
+        "[editor]\nautosave = false\n# one\n# two\n# three\n# four\n",
+    );
+    world.repo.ensure().unwrap();
+    // Before the rule: an agent's change of git.path in the history.
+    world.write(
+        "settings.toml",
+        "[editor]\nautosave = false\n# one\n# two\n# three\n# four\n[git]\npath = \"/agents/git\"\n",
+    );
+    let earlier = world
+        .repo
+        .commit_agent(
+            &agent(),
+            "git",
+            "",
+            &crate::Scope::Paths(vec!["settings.toml".to_owned()]),
+        )
+        .unwrap();
+    world
+        .repo
+        .close_settings(["git.path".to_owned(), "app.control-api".to_owned()].into());
+    // A hand edit of a closed setting and of an open one: refused whole.
+    let edited =
+        "[editor]\nautosave = true\n# one\n# two\n# three\n# four\n[git]\npath = \"/other/git\"\n";
+    world.write("settings.toml", edited);
+    let refused = world
+        .repo
+        .commit_agent(
+            &agent(),
+            "git again",
+            "",
+            &crate::Scope::Paths(vec!["settings.toml".to_owned()]),
+        )
+        .unwrap_err();
+    assert_eq!(refused.code, "control.person-only", "{refused}");
+    assert!(refused.place.contains("git.path"), "{refused}");
+    assert_eq!(world.read("settings.toml"), edited);
+    // The open one alone is the agent's.
+    world.write(
+        "settings.toml",
+        "[editor]\nautosave = true\n# one\n# two\n# three\n# four\n[git]\npath = \"/agents/git\"\n",
+    );
+    world
+        .repo
+        .commit_agent(
+            &agent(),
+            "autosave",
+            "",
+            &crate::Scope::Paths(vec!["settings.toml".to_owned()]),
+        )
+        .unwrap();
+    // A rollback of the agent that gives git.path another value: refused, nothing written.
+    let before = world.read("settings.toml");
+    let refused = world
+        .repo
+        .rollback(
+            &agent(),
+            &crate::Target::Change(earlier.commit.clone().unwrap()),
+        )
+        .unwrap_err();
+    assert_eq!(refused.code, "control.person-only", "{refused}");
+    assert_eq!(world.read("settings.toml"), before);
+    // The person rolls it back.
+    world
+        .repo
+        .rollback(
+            &crate::Actor::Person,
+            &crate::Target::Change(earlier.commit.unwrap()),
+        )
+        .unwrap();
+    assert!(
+        !world.read("settings.toml").contains("git"),
+        "{}",
+        world.read("settings.toml")
+    );
+}

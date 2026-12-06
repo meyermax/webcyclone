@@ -243,6 +243,7 @@ fn manifest() -> Manifest {
                 default: Value::Boolean(true),
                 description_key: "settings.autosave".into(),
                 choices: Vec::new(),
+                program: false,
             }
             .into(),
         ]

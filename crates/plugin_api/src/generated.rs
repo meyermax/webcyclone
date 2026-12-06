@@ -2226,6 +2226,10 @@ pub mod settings {
         /// The values it may have, `default` among them; empty means any. A value in a settings file that is
         /// not one of them is not used.
         pub choices: Vec<SettingChoice>,
+        /// The value names a program that WebCyclone or the plugin starts, its arguments or its environment
+        /// (`git.path`, `terminal.shell-path`): only a person changes it, and an agent of the control API is refused
+        /// (`control.person-only`). In `plugin.toml`: `program = true`; absent, false.
+        pub program: bool,
     }
 
     pub trait Settings: Send + Sync + 'static {

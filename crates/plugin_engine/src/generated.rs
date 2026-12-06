@@ -825,6 +825,7 @@ impl<'js> IntoJs<'js> for wit::settings::Setting {
             "choices",
             cv::from_list(ctx, self.choices, |ctx, value| value.into_js(ctx))?,
         )?;
+        object.set("program", self.program.into_js(ctx)?)?;
         Ok(object.into_value())
     }
 }
@@ -3328,6 +3329,9 @@ pub mod from_js {
                 cv::to_list(ctx, value, |ctx, value| {
                     from_js::settings_setting_choice(ctx, value)
                 })
+            })?,
+            program: cv::field(ctx, &object, "program", |ctx, value| {
+                cv::to_bool(ctx, value)
             })?,
         })
     }

@@ -227,6 +227,8 @@ fn contributions() -> Vec<Contribution> {
             default: Value::Text(String::new()),
             description_key: "settings.path".into(),
             choices: Vec::new(),
+            // The program that runs: only a person names it (docs/decisions/0102).
+            program: true,
         }
         .into(),
         notification(MISSING, "notifications.missing"),

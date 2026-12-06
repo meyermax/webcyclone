@@ -46,6 +46,7 @@ fn acme() -> Plugin {
         default,
         description_key: description.into(),
         choices: Vec::new(),
+        program: false,
     };
     let choice = |value: &str, title: &str| SettingChoice {
         value: value.into(),

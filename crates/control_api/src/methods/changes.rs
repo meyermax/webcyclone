@@ -193,6 +193,7 @@ methods! {
             ErrorCode::ChangesTooBig,
             ErrorCode::PluginNotFound,
             ErrorCode::ControlProjectPlugin,
+            ErrorCode::ControlPersonOnly,
         ],
         since: "0.1.0",
     }
@@ -221,6 +222,7 @@ methods! {
             ErrorCode::ChangesNothingToRollBack,
             ErrorCode::ChangesRollbackConflict,
             ErrorCode::ChangesChangedMeanwhile,
+            ErrorCode::ControlPersonOnly,
         ],
         since: "0.1.0",
     }

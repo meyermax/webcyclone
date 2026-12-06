@@ -6,7 +6,7 @@ Every call below is a call of `webcyclone ctl`; through MCP it is the tool of th
 
 ## 1. A setting
 
-`settings.list` gives every setting of the core and of the plugins of the project — `prefix` narrows it — with its kind, its default, the value in force and where that comes from (`origin`: `default`, `user` or `project`).
+`settings.list` gives every setting of the core and of the plugins of the project — `prefix` narrows it — with its kind, its default, the value in force and where that comes from (`origin`: `default`, `user` or `project`). A setting with `closed` only the person changes: `settings.set` refuses it with that code — among them every setting that names a program WebCyclone starts, such as `git.path` or `terminal.shell-path`.
 
 ```sh
 webcyclone ctl settings.list --json '{"prefix": "editor."}'

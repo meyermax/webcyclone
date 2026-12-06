@@ -190,6 +190,7 @@ where
     };
     let agent = call.agent().name().to_owned();
     let writes = agent_writes(cx);
+    close_settings(&changes, cx);
     // What the write makes run — the plugins told of a setting, of a file — is the agent's (docs/decisions/0102).
     let asked = changes.change(
         Actor::Agent(agent.clone()),
@@ -199,6 +200,30 @@ where
         move |root: &Path| webcyclone_core::for_agent(|| write(root)),
     );
     finish_with(asked, Some(agent), writes, cx)
+}
+
+/// Before an operation of an agent is queued: the settings only a person changes, as the open projects describe them —
+/// the ones of `policy::CLOSED_SETTINGS` and every one whose description names a program (`program`) —, so that the
+/// repository refuses a `changes.commit` or a rollback of an agent that would change one in `settings.toml`
+/// (docs/decisions/0102).
+pub(crate) fn close_settings(changes: &Changes, cx: &App) {
+    let mut keys: std::collections::BTreeSet<String> =
+        webcyclone_control_api::policy::CLOSED_SETTINGS
+            .iter()
+            .map(|closed| closed.key.to_owned())
+            .collect();
+    for app in projects::projects_in_open_order(cx) {
+        let settings = app
+            .registry
+            .all::<webcyclone_core::api::settings::Setting>();
+        keys.extend(
+            settings
+                .iter()
+                .filter(|entry| entry.value.program)
+                .map(|entry| entry.value.key.clone()),
+        );
+    }
+    changes.close_settings(keys);
 }
 
 /// Before an operation of an agent is queued: what changes in the folder of the global plugins until it is followed

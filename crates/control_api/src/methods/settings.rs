@@ -137,8 +137,10 @@ methods! {
         text: "The value is checked first: of the kind of the setting (`settings.wrong-kind`) and one of its choices \
                (`settings.not-a-choice`); an integer is taken where a number is expected. It has an effect at once in \
                every project; a value in the file of a project still wins there (see `origin`). The answer comes when \
-               the file is written and committed: `change` rolls it back. Only a person changes `app.control-api` and \
-               `terminal.programs-write-the-clipboard` (`control.person-only`).",
+               the file is written and committed: `change` rolls it back. Only a person changes `app.control-api`, \
+               `terminal.programs-write-the-clipboard` and the settings that name a program WebCyclone or a plugin \
+               starts — `git.path`, `terminal.shell-path`, `terminal.shell-arguments`, `lsp.node`: `closed` in \
+               `settings.list` (`control.person-only`).",
         kind: Kind::Act(&[Effect::SettingsFile]),
         scope: Scope::Project,
         runs: Runs::Long,

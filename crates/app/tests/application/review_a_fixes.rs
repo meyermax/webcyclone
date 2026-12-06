@@ -671,3 +671,98 @@ fn ag5_every_method_that_acts_makes_code_run_as_the_agent(cx: &mut TestAppContex
         }
     }
 }
+
+// Findings 2, 3 and O1: the settings that name a program WebCyclone starts are the person's.
+
+/// The described settings of the core and of the built-in plugins whose value is a text with no choices and names no
+/// program: a new such setting is added here, or says `program` in its description (docs/decisions/0102).
+const NOT_PROGRAMS: [(&str, &str); 2] = [
+    ("terminal.font-family", "the font of the terminal"),
+    ("ui.theme", "the id of a theme of the core or of a plugin"),
+];
+
+/// AG-5, SEC-1 (review A, findings 2, 3 and O1, docs/decisions/0102), the guard of the class: a setting whose value is
+/// a text with no choices either says that it names a program WebCyclone or a plugin starts — its path, arguments or
+/// environment — or is a known one that does not. A new setting of a program without the mark fails here.
+#[gpui_kit::test]
+fn ag5_sec1_every_setting_that_could_name_a_program_says_whether_it_does(cx: &mut TestAppContext) {
+    use webcyclone_core::api::{settings::Setting, values::ValueKind};
+    let (_profile, running) = start(cx, |_| {});
+    let mut programs = Vec::new();
+    let mut unknown = Vec::new();
+    for entry in running.app.registry.all::<Setting>() {
+        let setting = &entry.value;
+        let text = matches!(setting.kind, ValueKind::Text | ValueKind::Texts);
+        if setting.program {
+            programs.push(setting.key.clone());
+        } else if text
+            && setting.choices.is_empty()
+            && !NOT_PROGRAMS.iter().any(|(key, _)| *key == setting.key)
+        {
+            unknown.push(format!("{} of {}", setting.key, entry.plugin));
+        }
+    }
+    programs.sort();
+    assert_eq!(
+        unknown,
+        Vec::<String>::new(),
+        "a text setting that says neither `program` nor why it names no program"
+    );
+    assert_eq!(
+        programs,
+        [
+            "git.path",
+            "lsp.node",
+            "terminal.shell-arguments",
+            "terminal.shell-path"
+        ]
+    );
+}
+
+/// AG-5 (review A, findings 2, 3 and O1, docs/decisions/0102): a setting that names a program is closed to an agent
+/// by every face — set and reset —, `settings.list` says so, and nothing is written; a hand edit of it is not
+/// committed as the agent's change.
+#[gpui_kit::test]
+fn ag5_a_setting_that_names_a_program_is_the_persons_by_every_face(cx: &mut TestAppContext) {
+    let profile = crate::support::Profile::new();
+    let running = profile.start(cx);
+    let faces = crate::faces::Faces::start(&profile, &running);
+    let before = std::fs::read_to_string(profile.settings()).unwrap_or_default();
+    for (key, value) in [
+        ("git.path", json!("/bin/sh")),
+        ("terminal.shell-path", json!("/bin/sh")),
+        ("terminal.shell-arguments", json!(["-c", "echo"])),
+        ("lsp.node", json!("/bin/sh")),
+    ] {
+        let refused = faces.refused("settings.set", json!({"key": key, "value": value}));
+        assert_eq!(refused.code, "control.person-only", "{key}: {refused:?}");
+        let refused = faces.refused("settings.reset", json!({"key": key}));
+        assert_eq!(refused.code, "control.person-only", "{key}: {refused:?}");
+        let listed = faces
+            .faces("settings.list", json!({"prefix": key}))
+            .unwrap();
+        assert_eq!(
+            listed["settings"][0]["closed"], "control.person-only",
+            "{listed}"
+        );
+    }
+    assert_eq!(
+        std::fs::read_to_string(profile.settings()).unwrap_or_default(),
+        before
+    );
+    let listed = faces
+        .faces("settings.list", json!({"prefix": "editor.autosave"}))
+        .unwrap();
+    assert!(listed["settings"][0].get("closed").is_none(), "{listed}");
+    // Written by hand: not committed as the agent's change.
+    std::fs::write(
+        profile.settings(),
+        format!("{before}\n[terminal]\nshell-path = \"/bin/sh\"\n"),
+    )
+    .unwrap();
+    let refused = faces.refused(
+        "changes.commit",
+        json!({"paths": ["settings.toml"], "message": "a shell"}),
+    );
+    assert_eq!(refused.code, "control.person-only", "{refused:?}");
+}

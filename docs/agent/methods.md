@@ -4402,7 +4402,7 @@ Answer:
 
 Sets a setting in the settings file of the user; the rest of the file stays as it is.
 
-The value is checked first: of the kind of the setting (`settings.wrong-kind`) and one of its choices (`settings.not-a-choice`); an integer is taken where a number is expected. It has an effect at once in every project; a value in the file of a project still wins there (see `origin`). The answer comes when the file is written and committed: `change` rolls it back. Only a person changes `app.control-api` and `terminal.programs-write-the-clipboard` (`control.person-only`).
+The value is checked first: of the kind of the setting (`settings.wrong-kind`) and one of its choices (`settings.not-a-choice`); an integer is taken where a number is expected. It has an effect at once in every project; a value in the file of a project still wins there (see `origin`). The answer comes when the file is written and committed: `change` rolls it back. Only a person changes `app.control-api`, `terminal.programs-write-the-clipboard` and the settings that name a program WebCyclone or a plugin starts — `git.path`, `terminal.shell-path`, `terminal.shell-arguments`, `lsp.node`: `closed` in `settings.list` (`control.person-only`).
 
 - Kind: acts: the settings file of the user; refused in `--safe-mode`.
 - Scope: of a project.
@@ -5180,7 +5180,7 @@ Call it after you edit the files of a plugin (or `settings.toml`, `keymap.toml`)
 - Scope: of the application.
 - Limits: request 64 KiB, answer 256 KiB, 30 s.
 - Since: 0.1.0.
-- Errors: `changes.nothing`, `changes.not-configuration`, `changes.nested-repository`, `changes.too-big`, `plugin.not-found`, `control.project-plugin` and the refusals of the repository.
+- Errors: `changes.nothing`, `changes.not-configuration`, `changes.nested-repository`, `changes.too-big`, `plugin.not-found`, `control.project-plugin`, `control.person-only` and the refusals of the repository.
 
 Example: `webcyclone ctl changes.commit --json '{"plugin":"acme.word-count","message":"count words of the selection"}'` answers
 
@@ -5279,7 +5279,7 @@ Writes the files back as they were before the change, as a new commit; the histo
 - Scope: of the application.
 - Limits: request 4 KiB, answer 256 KiB, 60 s.
 - Since: 0.1.0.
-- Errors: `changes.unknown-change`, `changes.not-rollable`, `changes.already-rolled-back`, `changes.nothing-to-roll-back`, `changes.rollback-conflict`, `changes.changed-meanwhile` and the refusals of the repository.
+- Errors: `changes.unknown-change`, `changes.not-rollable`, `changes.already-rolled-back`, `changes.nothing-to-roll-back`, `changes.rollback-conflict`, `changes.changed-meanwhile`, `control.person-only` and the refusals of the repository.
 
 Example: `webcyclone ctl changes.rollback --json '{"change":"9a41be7"}'` answers
 

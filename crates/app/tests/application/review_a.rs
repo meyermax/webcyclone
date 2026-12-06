@@ -97,7 +97,6 @@ fn ag4_ag5_review_a_the_undo_of_the_person_runs_no_program_an_agent_named(cx: &m
 /// make WebCyclone start any program with any arguments, in the root of the project, without the person: an agent
 /// that reaches only the socket runs what it likes as WebCyclone.
 #[gpui_kit::test]
-#[ignore = "review A: an agent makes WebCyclone start a program and arguments of its own (terminal.shell-path)"]
 fn ag5_review_a_no_program_an_agent_names_starts_without_the_person(cx: &mut TestAppContext) {
     let (_profile, running) = start(cx, |_| {});
     running.open_file(crate::support::FILE);

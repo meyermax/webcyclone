@@ -78,6 +78,12 @@ impl Changes {
         drop(spawned);
     }
 
+    /// The keys of the settings only a person changes, as the caller knows them now ([`Repository::close_settings`]).
+    /// Waits for nothing.
+    pub fn close_settings(&self, keys: std::collections::BTreeSet<String>) {
+        self.shared.repository.close_settings(keys);
+    }
+
     /// Makes the repository if there is none: when the control API starts, before an agent can change anything.
     pub fn ensure(&self) -> Answer<()> {
         self.run(Repository::ensure)

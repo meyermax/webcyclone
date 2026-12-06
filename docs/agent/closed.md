@@ -111,6 +111,8 @@ A command that answers a question of a plugin (its confirmation) runs only from 
 | `app.control-api` | turns the control API on and off: what agents may do at all is the person's to say |
 | `terminal.programs-write-the-clipboard` | lets the programs in the terminal write the clipboard of the system |
 
+And every setting whose description says it names a program that WebCyclone or a plugin starts — its path, its arguments or its environment —, such as `git.path`, `terminal.shell-path`, `terminal.shell-arguments` and `lsp.node`: WebCyclone would start what an agent named, and the Undo of the person would run it. `settings.list` says `closed` of each. A `changes.commit` of `settings.toml` that changes one of them, and a `changes.rollback` that would, are refused the same way; edit the file back.
+
 ## Keys for a closed command
 
 `keymap.bind` gives keys to a command closed to an agent only when the person could not press them meaning something else: Cmd or Ctrl in every keystroke, keys no other binding and no shortcut of the system uses — also keys of the default keymap or of a plugin that `keymap.unbind` or the person took away: the person knows them for that. Other keys are `keymap.invalid-keys`: the person would run the closed command without wanting to. A command only a person runs never takes keys a binding of the default keymap or of a plugin has: a plugin that binds the keys later keeps them, and `commands.list` gives the command none.

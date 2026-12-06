@@ -86,6 +86,9 @@ impl Settings {
                 default,
                 description_key: description.into(),
                 choices: Vec::new(),
+                // The program of the shell of a new tab and its arguments: only a person names them
+                // (docs/decisions/0102).
+                program: key == SHELL_PATH || key == SHELL_ARGUMENTS,
             }
             .into()
         };

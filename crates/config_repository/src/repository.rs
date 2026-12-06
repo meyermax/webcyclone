@@ -232,6 +232,9 @@ pub struct Repository {
     git_path: Mutex<Option<Option<String>>>,
     /// The person saved `settings.toml` since `git_path` was read.
     git_path_saved: std::sync::atomic::AtomicBool,
+    /// The settings only a person changes (`Changes::close_settings`): a commit or a rollback of an agent that would
+    /// change one in `settings.toml` is refused (docs/decisions/0102).
+    closed_settings: Mutex<BTreeSet<String>>,
     layout: Layout,
     limits: Limits,
     /// One operation at a time in this process, besides the queue.
@@ -276,6 +279,7 @@ impl Repository {
             found: Mutex::new(None),
             git_path: Mutex::new(None),
             git_path_saved: std::sync::atomic::AtomicBool::new(false),
+            closed_settings: Mutex::default(),
             layout,
             limits,
             queue: Mutex::new(()),
@@ -349,6 +353,45 @@ impl Repository {
             return;
         };
         let _ = saves::note(&self.layout.git_dir, &self.layout.work_tree, &relative);
+    }
+
+    /// The keys of the settings only a person changes, as the caller knows them now: `changes.commit` and a rollback
+    /// of an agent that would change one in `settings.toml` are refused (`control.person-only`, docs/decisions/0102).
+    pub fn close_settings(&self, keys: BTreeSet<String>) {
+        *lock(&self.closed_settings) = keys;
+    }
+
+    /// Refused when `after` — the text `settings.toml` would have — gives a setting only a person changes another value
+    /// than `before`, the one of `HEAD`.
+    fn keeps_closed_settings(
+        &self,
+        before: Option<&[u8]>,
+        after: Option<&[u8]>,
+    ) -> Result<(), ApiError> {
+        let closed = lock(&self.closed_settings).clone();
+        let table = |bytes: Option<&[u8]>| -> toml::Table {
+            bytes
+                .and_then(|bytes| std::str::from_utf8(bytes).ok())
+                .and_then(|text| text.parse().ok())
+                .unwrap_or_default()
+        };
+        let (before, after) = (table(before), table(after));
+        let value = |table: &toml::Table, key: &str| -> Option<toml::Value> {
+            let mut parts = key.split('.');
+            let first = table.get(parts.next()?)?;
+            parts
+                .try_fold(first, |value, part| value.get(part))
+                .cloned()
+        };
+        match closed.iter().find(|key| value(&before, key) != value(&after, key)) {
+            None => Ok(()),
+            Some(key) => Err(ErrorCode::ControlPersonOnly.error(
+                format!("setting {key} in settings.toml"),
+                format!("the change gives {key} another value, and only a person changes it"),
+                "a change of settings.toml that leaves the settings only a person changes as they are",
+                format!("put {key} back as it was in settings.toml, then commit; ask the person to change it"),
+            )),
+        }
     }
 
     /// Where the editor tells about its saves.
@@ -572,6 +615,11 @@ impl Repository {
             }
             return Err(error);
         }
+        if own.iter().any(|path| path == "settings.toml") {
+            let committed = self.blob(&turn.git, "HEAD", "settings.toml")?;
+            let file = fs::read(self.layout.work_tree.join("settings.toml")).ok();
+            self.keeps_closed_settings(committed.as_deref(), file.as_deref())?;
+        }
         let before = self.head()?;
         self.add(&turn.git, &own)?;
         let marks = Marks {
@@ -714,6 +762,12 @@ impl Repository {
             .input(message),
         )?;
         let rollback = made.text().trim().to_owned();
+        // An agent does not give back, by a rollback, a value of a setting only a person changes.
+        if by.is_agent() {
+            let now = self.blob(git, &head, "settings.toml")?;
+            let after = self.blob(git, &rollback, "settings.toml")?;
+            self.keeps_closed_settings(now.as_deref(), after.as_deref())?;
+        }
         #[cfg(test)]
         if let Some(hook) = &*lock(&self.before_writing) {
             hook();

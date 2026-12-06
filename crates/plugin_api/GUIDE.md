@@ -142,6 +142,7 @@ impl CommandHandler for Sample {
             default: false.into(),
             description_key: "settings.show-hidden".into(),
             choices: Vec::new(),
+            program: false,
         }
         .into(),
 ```
@@ -160,7 +161,7 @@ impl SettingsHandler for Sample {
 
 Записи настроек в API нет: значение меняет команда ядра (например, `ui.select-theme` пишет `ui.theme` в файл пользователя).
 
-У настройки — `choices`: допустимые значения с ключами названий, пусто — любое; значение по умолчанию среди них (`settings.not-a-choice`, `settings.invalid-choices`), значение файла не из списка не действует и попадает в `settings.diagnostics`.
+У настройки — `choices`: допустимые значения с ключами названий, пусто — любое; значение по умолчанию среди них (`settings.not-a-choice`, `settings.invalid-choices`), значение файла не из списка не действует и попадает в `settings.diagnostics`. `program = true` — значение называет программу, которую запускает WebCyclone или плагин, её аргументы или окружение (`git.path`, `terminal.shell-path`): её меняет только человек, агенту API управления — `control.person-only` (`docs/decisions/0102`); без поля — `false`.
 
 ## Окна инструментов: `tool-windows`
 

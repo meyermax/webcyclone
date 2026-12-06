@@ -200,6 +200,7 @@ pub(crate) fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
             default: Value::Boolean(true),
             description_key: "settings.reopen_projects".into(),
             choices: Vec::new(),
+            program: false,
         }
         .into(),
     );
@@ -212,6 +213,7 @@ pub(crate) fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
             default: Value::Boolean(true),
             description_key: "settings.control_api".into(),
             choices: Vec::new(),
+            program: false,
         }
         .into(),
     );
