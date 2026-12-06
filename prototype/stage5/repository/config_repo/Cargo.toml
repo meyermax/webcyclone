@@ -1,0 +1,26 @@
+[package]
+name = "webcyclone-stage5-config-repo"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Throwaway probe of stage 5, step 1: the directory of the settings as a git repository of the system git, a commit for every change of an agent, the edits of a person in commits of their own, a rollback by one command (AG-3, AG-4, AG-5, AG-6, SEC-2, REL-1, AR-1, AR-4, QA-1)"
+
+# Reference code with its own Cargo.lock, not a member of the workspace in the root.
+[workspace]
+
+[lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+# Only the standard library: what the product takes from here needs no new dependency.
+[dependencies]
+
+[dev-dependencies]
+tempfile = "3.27"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

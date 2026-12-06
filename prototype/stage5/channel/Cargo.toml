@@ -1,0 +1,35 @@
+# Throwaway probe of stage 5, step 1, "the channel": the socket of the control API with JSON-RPC, the ctl command
+# and the MCP bridge in two variants (U1 rmcp, U2 our own), from one table of methods (AG-1, AG-5, AG-6, SEC-1,
+# REL-1, AR-4, QA-1, QA-3). Reference code with its own Cargo.lock, not a member of the workspace in the root: it
+# starts from the Cargo.lock of the root, so the versions are the ones of the product.
+[workspace]
+resolver = "3"
+members = ["control", "bridge-rmcp", "gpui-host"]
+default-members = ["control", "bridge-rmcp"]
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+# As in the product: `ApiError` is five strings, and it is the error of everything.
+[workspace.lints.clippy]
+result_large_err = "allow"
+
+# As in the product: debug information cut (QA-1).
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.dev.package]
+gpui-pre = { opt-level = 3 }
+gpui-pre-platform = { opt-level = 3 }
+gpui-component = { opt-level = 3 }
+gpui-kit = { opt-level = 3 }
+
+# The same copies of the fork as the product (docs/decisions/0020, 0043). The probe does not change them.
+[patch.crates-io]
+gpui-base = { path = "../../../third_party/gpui-base" }
+gpui-component = { path = "../../../third_party/gpui-component" }
+gpui-pre-macos = { path = "../../../third_party/gpui-pre-macos" }
