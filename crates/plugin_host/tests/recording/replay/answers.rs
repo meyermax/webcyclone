@@ -202,3 +202,19 @@ fn ag11_calls_that_ran_at_once_replay_as_they_ran() {
     let tested = world.test("acme.rec", Some(&["at-once"]), 20).unwrap();
     assert_eq!(shown(&tested), "", "{text}");
 }
+
+/// AG-11: a recording of a plugin that never woke while it was recorded has no calls — WebCyclone writes it so —, and
+/// its replay passes with nothing replayed.
+#[test]
+fn ag11_a_recording_without_calls_passes() {
+    let world = world("");
+    let text = record(&world, "quiet", &[]);
+    let recording: Json = serde_json::from_str(&text).unwrap();
+    assert_eq!(recording["calls"], json!([]), "{text}");
+    let tested = world.test("acme.rec", Some(&["quiet"]), 1).unwrap();
+    assert!(tested.passed(), "{}", shown(&tested));
+    assert_eq!(
+        (tested.recordings[0].calls, tested.recordings[0].replayed),
+        (0, 0)
+    );
+}

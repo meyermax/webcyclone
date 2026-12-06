@@ -278,7 +278,7 @@ fn microseconds(time: std::time::Duration) -> u64 {
 }
 
 /// A status of the host as the contract says it.
-fn summary(status: PluginStatus) -> PluginSummary {
+pub(crate) fn summary(status: PluginStatus) -> PluginSummary {
     let state = match status.state {
         HostState::Found => PluginState::Found,
         HostState::WaitsForPermissions => PluginState::WaitsForPermissions,
@@ -407,7 +407,11 @@ impl Plugins for PluginsService {
 
     fn freeze(&self, plugin: String) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
-            let done = self.0.acting_on(&plugin)?.freeze(&plugin).await;
+            let plugins = self.0.acting_on(&plugin)?;
+            // Before too: the status says frozen while this waits, and an operation of the repository may come
+            // between (a race of the tests under load, step 5 of stage 5).
+            self.0.wrote_frozen(&plugin);
+            let done = plugins.freeze(&plugin).await;
             self.0.wrote_frozen(&plugin);
             done
         })
@@ -415,7 +419,9 @@ impl Plugins for PluginsService {
 
     fn unfreeze(&self, plugin: String) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
-            let done = self.0.acting_on(&plugin)?.unfreeze(&plugin).await;
+            let plugins = self.0.acting_on(&plugin)?;
+            self.0.wrote_frozen(&plugin);
+            let done = plugins.unfreeze(&plugin).await;
             self.0.wrote_frozen(&plugin);
             done
         })

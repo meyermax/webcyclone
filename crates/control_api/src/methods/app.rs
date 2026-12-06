@@ -40,7 +40,7 @@ methods! {
         limits: Limits { output: 256 * crate::table::KIB, ..Limits::SMALL },
         example: crate::table::Example {
             input: "{}",
-            output: r#"{"pid":4242,"version":"0.1.0","api_version":"0.1.0","contract_version":"0.4.0","safe_mode":false,"projects":["/Users/me/projects/shop"]}"#,
+            output: r#"{"pid":4242,"version":"0.1.0","api_version":"<API_VERSION>","contract_version":"<CONTRACT_VERSION>","safe_mode":false,"projects":["/Users/me/projects/shop"]}"#,
         },
         errors: &[],
         since: "0.1.0",

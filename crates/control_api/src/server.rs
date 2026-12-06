@@ -621,6 +621,8 @@ async fn dispatch<Cx: 'static>(
     let requested = method.take_project(&mut params)?;
     // The parameters first: what does not fit is said before which project.
     let input = (handler.read)(params)?;
+    // What no agent runs or changes (AG-5): refused before anything else looks at it.
+    policy::check_input(&input)?;
     let project = match method.scope {
         Scope::Project => {
             let open = shared.projects.borrow().clone();

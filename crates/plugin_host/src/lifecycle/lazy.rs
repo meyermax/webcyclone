@@ -1153,14 +1153,14 @@ macro_rules! waking {
     ($handler:ident: $( fn $method:ident(&self $(, $arg:ident: $type:ty)*) -> $out:ty; )*) => {
         $(
             fn $method(&self $(, $arg: $type)*) -> BoxFuture<'_, Result<$out, ApiError>> {
-                // The depth of the call goes with it to the version that wakes (docs/decisions/0084).
-                let depth = webcyclone_core::call_depth();
+                // The origin of the call goes with it to the version that wakes (docs/decisions/0084, 0097).
+                let origin = webcyclone_core::call_origin();
                 Box::pin(async move {
                     let version = self.0.wake().await?;
                     let handler = version.handlers.$handler.clone();
                     let handler = handler.ok_or_else(|| self.missing(stringify!($handler)))?;
                     let call =
-                        webcyclone_core::with_call_depth(depth, || handler.$method($($arg),*));
+                        webcyclone_core::with_call_origin(origin, || handler.$method($($arg),*));
                     call.await
                 })
             }

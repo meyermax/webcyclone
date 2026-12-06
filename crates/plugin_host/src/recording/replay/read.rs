@@ -263,13 +263,7 @@ pub(crate) fn parse(
             ..entry
         });
     }
-    if entries.is_empty() {
-        return Err(invalid(
-            shown,
-            None,
-            "`calls` is empty: a recording begins with `activate`".into(),
-        ));
-    }
+    // A recording of a plugin that never woke while it was recorded has no calls: nothing to replay, and it passes.
     Ok(Recorded {
         name: name.to_owned(),
         plugin: plugin.to_owned(),

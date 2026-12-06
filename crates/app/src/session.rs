@@ -877,6 +877,12 @@ pub(crate) fn build(window: AnyWindowHandle, cx: &mut App) -> Option<Application
     }
 }
 
+/// Whether the tabs of the project of the window are still being opened again (REL-3): what its editor has is not all
+/// it will have.
+pub(crate) fn is_restoring(window: WindowId, cx: &App) -> bool {
+    session(cx).is_some_and(|session| session.borrow().restoring.contains_key(&window))
+}
+
 /// Where the window of a project that opens was when it was closed, if that is known.
 pub(crate) fn place_of(root: &Path, cx: &App) -> Option<WindowPlace> {
     let session = session(cx)?;

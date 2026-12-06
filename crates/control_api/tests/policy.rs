@@ -7,10 +7,14 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use webcyclone_control_api::{
     Effect, Kind, Runs, Scope, Source,
-    policy::{allow, table_problems},
+    policy::{
+        CLOSED, CLOSED_SETTINGS, Facts, WHEN_UNSAVED, allow, closed, may_change_setting,
+        may_execute, table_problems,
+    },
     table::{self, Example, Limits, Method, Types},
     types::Nothing,
 };
+use webcyclone_core::{ErrorCode, PERSON_ONLY_COMMANDS};
 
 #[test]
 fn ag5_safe_mode_allows_only_the_methods_that_read() {
@@ -235,4 +239,135 @@ fn ag5_a_method_added_to_grant_trust_switch_on_answer_or_read_a_secret_is_caught
     // A method that reads may say what a plugin asks for and whether a person allowed it: reading is not granting.
     let reads_permissions = fake("plugins.peek", Kind::Read(&[Source::Plugins]), nothing);
     assert!(table_problems([&reads_permissions]).is_empty());
+}
+
+/// AG-5: the commands only a person runs are the rows of `policy::CLOSED` with `control.person-only`, and the other
+/// way round: a command the core adds to `PERSON_ONLY_COMMANDS` without its row here, or a row the core does not
+/// know, fails here (docs/decisions/0097).
+#[test]
+fn ag5_every_command_only_a_person_runs_has_its_row_and_no_other_does() {
+    for command in PERSON_ONLY_COMMANDS {
+        let row = CLOSED.iter().find(|row| row.command == command);
+        let Some(row) = row else {
+            panic!("{command} is only a person's in the core and has no row in policy::CLOSED")
+        };
+        assert_eq!(row.code, ErrorCode::ControlPersonOnly, "{command}");
+    }
+    for row in CLOSED {
+        if row.code == ErrorCode::ControlPersonOnly {
+            assert!(
+                PERSON_ONLY_COMMANDS.contains(&row.command),
+                "{} is closed as the person's and the core does not say so",
+                row.command
+            );
+        }
+    }
+}
+
+/// AG-5: a row is one command with its code, why and what to do instead; the codes are the ones the method names.
+#[test]
+fn ag5_ag6_a_closed_command_says_why_and_what_to_do_instead() {
+    let execute = table::find("commands.execute").unwrap();
+    let mut seen = std::collections::BTreeSet::new();
+    for row in CLOSED {
+        assert!(seen.insert(row.command), "{} has two rows", row.command);
+        assert!(
+            [
+                ErrorCode::ControlPersonOnly,
+                ErrorCode::ControlClipboard,
+                ErrorCode::DialogsNotAsked
+            ]
+            .contains(&row.code),
+            "{}: {:?}",
+            row.command,
+            row.code
+        );
+        assert!(execute.errors.contains(&row.code), "{:?}", row.code);
+        assert!(
+            !row.why.is_empty() && !row.instead.is_empty(),
+            "{}",
+            row.command
+        );
+        let error = may_execute(row.command, Facts::default()).unwrap_err();
+        assert_eq!(error.code, row.code.as_str(), "{}", row.command);
+        assert_eq!(
+            error.place,
+            format!("commands.execute: command {}", row.command)
+        );
+        assert!(error.message.contains(row.why), "{error}");
+        assert_eq!(error.fix, row.instead);
+    }
+    for command in [
+        "editor.cut",
+        "editor.copy",
+        "editor.paste",
+        "terminal.copy",
+        "terminal.paste",
+    ] {
+        let row = CLOSED.iter().find(|row| row.command == command);
+        assert_eq!(
+            row.map(|row| row.code),
+            Some(ErrorCode::ControlClipboard),
+            "{command}"
+        );
+    }
+    assert_eq!(
+        may_execute("editor.duplicate-line", Facts::default()),
+        Ok(())
+    );
+}
+
+/// AG-5: the answer of a confirmation is closed whatever its id; closing a tab is closed while a document is not
+/// saved, and runs otherwise.
+#[test]
+fn ag5_the_answers_of_confirmations_and_closing_unsaved_documents_are_closed() {
+    let answer = Facts {
+        confirmation_answer: true,
+        ..Facts::default()
+    };
+    let Err(error) = may_execute("acme.todo.delete-confirmed", answer) else {
+        panic!("an agent may run the answer of a confirmation")
+    };
+    assert_eq!(error.code, "commands.confirmation-only", "{error}");
+    assert_eq!(
+        may_execute("acme.todo.delete-confirmed", Facts::default()),
+        Ok(())
+    );
+    let unsaved = Facts {
+        unsaved: true,
+        ..Facts::default()
+    };
+    for command in WHEN_UNSAVED {
+        assert_eq!(may_execute(command, Facts::default()), Ok(()), "{command}");
+        let Err(error) = may_execute(command, unsaved) else {
+            panic!("{command} runs while a document is not saved: it would ask the person")
+        };
+        assert_eq!(error.code, "dialogs.not-asked", "{error}");
+        assert!(error.fix.contains("editor.save-all"), "{error}");
+    }
+    assert_eq!(closed("editor.save", unsaved), None);
+}
+
+/// AG-5: the settings only a person changes are refused with what they do; the others pass.
+#[test]
+fn ag5_the_settings_only_a_person_changes_are_refused() {
+    for setting in CLOSED_SETTINGS {
+        let Err(error) = may_change_setting(setting.key) else {
+            panic!(
+                "{} is only a person's and an agent may change it",
+                setting.key
+            )
+        };
+        assert_eq!(error.code, "control.person-only", "{error}");
+        assert_eq!(error.place, format!("setting {}", setting.key));
+        assert!(error.message.contains(setting.why), "{error}");
+    }
+    for open in [
+        "git.path",
+        "editor.autosave",
+        "ui.theme",
+        "acme.hello.greeting",
+    ] {
+        assert_eq!(may_change_setting(open), Ok(()), "{open}");
+    }
 }

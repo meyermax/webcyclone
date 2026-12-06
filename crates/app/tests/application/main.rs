@@ -7,6 +7,8 @@ mod after_quit;
 mod agent_changes;
 mod benchmark;
 mod control;
+mod control_actions;
+mod control_calls;
 // Needs the crate of the built-in plugin git: not in a build without it (AR-1).
 #[cfg(feature = "builtin-git")]
 mod branches;
@@ -47,6 +49,7 @@ mod plugins_window;
 mod project_switcher;
 mod project_windows;
 mod projects;
+mod reading;
 #[cfg(feature = "builtin-plugins")]
 mod recording;
 mod refused;

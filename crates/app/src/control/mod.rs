@@ -12,6 +12,7 @@
 use gpui_kit::App;
 use webcyclone_control_api::Handlers;
 
+mod acting;
 mod app;
 mod changes;
 mod channel;
@@ -20,8 +21,10 @@ mod contract;
 mod diagnostics;
 mod docs;
 mod documents;
+mod inside;
 mod keymap;
 mod plugins;
+mod project;
 mod recording;
 mod settings;
 

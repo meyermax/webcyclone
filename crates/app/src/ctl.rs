@@ -133,7 +133,7 @@ pub fn method_help(method: &Method) -> String {
         t!("ctl.example"),
         method.name,
         method.example.input,
-        method.example.output,
+        method.example.answer(),
     );
     text
 }
@@ -164,7 +164,8 @@ mod tests {
         let one = method_help(&AppInfo::METHOD);
         assert!(one.starts_with("Usage: webcyclone ctl app.info"), "{one}");
         assert!(one.contains(AppInfo::METHOD.text), "{one}");
-        assert!(one.contains(AppInfo::METHOD.example.output), "{one}");
+        assert!(one.contains(&AppInfo::METHOD.example.answer()), "{one}");
+        assert!(one.contains(webcyclone_control_api::API_VERSION), "{one}");
         assert!(!one.contains("ctl."), "a key of the resources shows: {one}");
     }
 }

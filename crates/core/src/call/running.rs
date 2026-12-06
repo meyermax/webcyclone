@@ -31,8 +31,9 @@ pub(super) type Handle<T> = Box<
 
 /// A call that has not ended. It ends once, with whatever happens first.
 pub(super) struct Running<T> {
-    /// How deep in a chain of commands that a plugin starts from its calls (docs/decisions/0084).
-    depth: u32,
+    /// How deep in a chain of commands that a plugin starts from its calls, and whether an agent started it
+    /// (docs/decisions/0084, 0097).
+    origin: super::CallOrigin,
     record: Arc<PluginRecord>,
     place: String,
     /// How long the handler may run, if there is a limit.
@@ -86,12 +87,12 @@ impl<T: Send + 'static> Running<T> {
         limit: Option<Duration>,
         limits: &Limits,
         runtime: Arc<dyn Runtime>,
-        depth: u32,
+        origin: super::CallOrigin,
     ) -> (Arc<Self>, Receiver<Result<T, ApiError>>) {
         let (result, receiver) = async_channel::bounded(1);
         let (end, ended) = async_channel::bounded(1);
         let call = Arc::new(Self {
-            depth,
+            origin,
             record,
             place,
             limit,
@@ -163,8 +164,9 @@ impl<T: Send + 'static> Running<T> {
             if !call.begin(number, first_turn.is_some()) {
                 return None;
             }
-            // The handler of a third-party plugin keeps the depth with its call (docs/decisions/0084).
-            let made = super::origin::with_call_depth(call.depth, || handle(&call.record.handlers));
+            // The handler of a third-party plugin keeps the origin with its call (docs/decisions/0084, 0097).
+            let made =
+                super::origin::with_call_origin(call.origin, || handle(&call.record.handlers));
             let Some(mut handler) = made else {
                 return Some(Err(call.missing_handler_error()));
             };
@@ -441,7 +443,7 @@ impl WaitingNotice {
             limit,
             &calls.limits,
             calls.runtime.clone(),
-            0,
+            super::CallOrigin::default(),
         );
         Self {
             calls,

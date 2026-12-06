@@ -55,7 +55,9 @@ fn main() {
         };
         start(startup, App::quit, cx).expect("the project opens");
         let data = paths.data_dir().to_owned();
-        let channel = ControlStartup::new(data, Some(paths.settings()), false);
+        let mut channel = ControlStartup::new(data, Some(paths.settings()), false);
+        // As the product: the repository of the configuration comes with the server (docs/decisions/0094).
+        channel.configuration = Some(paths.clone());
         let started = control::start(channel, cx);
         cx.spawn(async move |cx| {
             started.await;

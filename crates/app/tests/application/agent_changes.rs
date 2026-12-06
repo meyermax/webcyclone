@@ -21,7 +21,8 @@ use webcyclone_app::agent_changes::{
     NOTHING_TO_UNDO, REDO_AGENT_CHANGES, ROLL_BACK_AGENT_CHANGE, SHOW_AGENT_CHANGES,
     UNDO_AGENT_CHANGES,
 };
-use webcyclone_config_repository::{Applied, Written};
+use webcyclone_app::control::{self, ControlStartup};
+use webcyclone_config_repository::{Applied, Changes, Layout, Repository, Written};
 use webcyclone_control_api::{Agent, Call, Face, Run};
 use webcyclone_core::{
     ErrorCode, Paths, SettingsLayer,
@@ -1058,4 +1059,124 @@ fn ag4_a_freeze_of_the_person_is_theirs(cx: &mut TestAppContext) {
     );
     call(&running, "changes.rollback", json!({})).unwrap();
     assert!(folder.join("frozen/frozen.toml").exists());
+}
+
+/// The directory of git of the repository of the configuration of a profile (docs/decisions/0094).
+fn git_dir(profile: &Profile) -> PathBuf {
+    webcyclone_config_repository::Layout::of(&Paths::new(config_of(profile))).git_dir
+}
+
+/// The channel of the control API as the product starts it: with the repository of the configuration of the files of
+/// the user (`ControlStartup::configuration`).
+fn start_control(running: &Running, profile: &Profile, safe_mode: bool) {
+    let paths = Paths::new(config_of(profile));
+    let data = paths.data_dir().to_owned();
+    let mut startup = ControlStartup::new(data, Some(paths.settings()), safe_mode);
+    startup.configuration = Some(paths);
+    let task = running.cx.borrow().update(|cx| control::start(startup, cx));
+    task.detach();
+    running.settle();
+}
+
+fn socket_of(running: &Running) -> Option<PathBuf> {
+    running.cx.borrow().read(control::socket_path)
+}
+
+/// The start of the application opens the repository that is there, without making one (`application::run`).
+fn open_as_the_application_does(running: &Running, profile: &Profile) {
+    let paths = Paths::new(config_of(profile));
+    running.cx.borrow().update(|cx| {
+        agent_changes::start(&paths, false, cx);
+    });
+}
+
+/// AG-4: the repository of the configuration is made when the server of the control API starts, before an agent can
+/// change anything: its job is the first of the queue, so a list behind it sees the first commit.
+#[gpui_kit::test]
+fn ag4_the_repository_is_made_when_the_control_api_starts(cx: &mut TestAppContext) {
+    let profile = Profile::new();
+    let running = profile.start(cx);
+    running.cx.borrow().executor().allow_parking();
+    open_as_the_application_does(&running, &profile);
+    let listed = call(&running, "changes.list", json!({})).unwrap();
+    assert_eq!(listed, json!({"changes": []}));
+    assert!(!git_dir(&profile).exists(), "nothing before the server");
+    start_control(&running, &profile, false);
+    assert!(socket_of(&running).is_some(), "the server runs");
+    let listed = call(&running, "changes.list", json!({})).unwrap();
+    assert!(
+        git_dir(&profile).join("HEAD").exists(),
+        "the server made the repository: {listed}"
+    );
+    assert_eq!(listed["changes"][0]["kind"], "initial", "{listed}");
+}
+
+/// AG-4, AG-5: with `--safe-mode` the server runs and reads, and no repository is made (question 8 of the report of
+/// step 6).
+#[gpui_kit::test]
+fn ag4_ag5_with_safe_mode_the_control_api_makes_no_repository(cx: &mut TestAppContext) {
+    let profile = Profile::new();
+    let running = profile.start(cx);
+    running.cx.borrow().executor().allow_parking();
+    open_as_the_application_does(&running, &profile);
+    start_control(&running, &profile, true);
+    assert!(
+        socket_of(&running).is_some(),
+        "the server runs in safe mode"
+    );
+    let listed = call(&running, "changes.list", json!({})).unwrap();
+    assert_eq!(listed, json!({"changes": []}));
+    assert!(
+        !git_dir(&profile).exists(),
+        "--safe-mode makes no repository"
+    );
+}
+
+/// AG-4: with `app.control-api = false` no repository is made, and turning the setting on without a restart makes it
+/// together with the server.
+#[gpui_kit::test]
+fn ag4_with_the_control_api_off_no_repository_is_made_and_turning_it_on_makes_it(
+    cx: &mut TestAppContext,
+) {
+    let profile = Profile::new();
+    std::fs::write(profile.settings(), "[app]\ncontrol-api = false\n").unwrap();
+    let running = profile.start(cx);
+    running.cx.borrow().executor().allow_parking();
+    open_as_the_application_does(&running, &profile);
+    start_control(&running, &profile, false);
+    assert_eq!(socket_of(&running), None, "off");
+    let listed = call(&running, "changes.list", json!({})).unwrap();
+    assert_eq!(listed, json!({"changes": []}));
+    assert!(!git_dir(&profile).exists(), "off: no repository");
+
+    std::fs::write(profile.settings(), "[app]\ncontrol-api = true\n").unwrap();
+    running.read_files_again();
+    settle_until(&running, "the server runs", |running| {
+        socket_of(running).is_some()
+    });
+    let listed = call(&running, "changes.list", json!({})).unwrap();
+    assert!(git_dir(&profile).join("HEAD").exists(), "{listed}");
+    assert_eq!(listed["changes"][0]["kind"], "initial", "{listed}");
+}
+
+/// AG-4: with the control API off, a repository that is there is opened and read — the person rolls back what agents
+/// did before — and nothing is made.
+#[gpui_kit::test]
+fn ag4_with_the_control_api_off_a_repository_that_is_there_is_read(cx: &mut TestAppContext) {
+    let profile = Profile::new();
+    let paths = Paths::new(config_of(&profile));
+    let made = Changes::start(Repository::searching(
+        Layout::of(&paths),
+        std::env::var_os("PATH"),
+    ));
+    block_on(made.ensure()).unwrap();
+    drop(made);
+    std::fs::write(profile.settings(), "[app]\ncontrol-api = false\n").unwrap();
+    let running = profile.start(cx);
+    running.cx.borrow().executor().allow_parking();
+    open_as_the_application_does(&running, &profile);
+    start_control(&running, &profile, false);
+    assert_eq!(socket_of(&running), None, "off");
+    let listed = call(&running, "changes.list", json!({})).unwrap();
+    assert_eq!(listed["changes"][0]["kind"], "initial", "{listed}");
 }

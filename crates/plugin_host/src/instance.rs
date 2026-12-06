@@ -145,7 +145,7 @@ impl State {
     /// The engine says that the code of `call` runs.
     fn runs(&mut self, call: u64) {
         self.calls.current = Some(call);
-        self.checks.set_depth(self.calls.depth(call));
+        self.checks.set_origin(self.calls.origin(call));
         match &self.taping {
             Taping::Off => {}
             Taping::Recording(recording) => recording.runs(call),
@@ -232,8 +232,9 @@ struct Deadlines {
     abandoned: BTreeMap<u64, u64>,
     /// The call whose JavaScript runs, as far as the engine said.
     current: Option<u64>,
-    /// How deep each active call is in a chain of commands that the plugin starts (docs/decisions/0084).
-    depths: BTreeMap<u64, u32>,
+    /// Where each active call is in a chain of commands that the plugin starts, and whether an agent started it
+    /// (docs/decisions/0084, 0097).
+    origins: BTreeMap<u64, webcyclone_core::CallOrigin>,
 }
 
 /// How many abandoned calls an instance remembers.
@@ -247,21 +248,21 @@ struct Deadline {
 }
 
 impl Deadlines {
-    fn begin(&mut self, call: u64, limit: Option<Duration>, depth: u32) {
+    fn begin(&mut self, call: u64, limit: Option<Duration>, origin: webcyclone_core::CallOrigin) {
         let soft = limit.and_then(|limit| Instant::now().checked_add(limit));
         self.active.insert(call, Deadline { soft, overtime: 0 });
-        self.depths.insert(call, depth);
+        self.origins.insert(call, origin);
         self.starting = Some(call);
     }
 
-    /// The depth of a call, 0 for one that is not known.
-    fn depth(&self, call: u64) -> u32 {
-        self.depths.get(&call).copied().unwrap_or(0)
+    /// The origin of a call: 0 deep and of no agent for one that is not known.
+    fn origin(&self, call: u64) -> webcyclone_core::CallOrigin {
+        self.origins.get(&call).copied().unwrap_or_default()
     }
 
     fn end(&mut self, call: u64, abandoned: bool) {
         self.active.remove(&call);
-        self.depths.remove(&call);
+        self.origins.remove(&call);
         if abandoned {
             self.abandoned.insert(call, 0);
             while self.abandoned.len() > ABANDONED {
@@ -371,8 +372,9 @@ pub(crate) type Job = Box<
 pub(crate) struct Request {
     /// `<interface>.<function>`.
     name: &'static str,
-    /// How deep the call is in a chain of commands that the plugin starts from its calls (docs/decisions/0084).
-    depth: u32,
+    /// Where the call is in a chain of commands that the plugin starts from its calls, and whether an agent started
+    /// it (docs/decisions/0084, 0097).
+    origin: webcyclone_core::CallOrigin,
     job: Job,
     abort: AbortRegistration,
     /// Set when the instance ends the call itself: its limit is over while it waits.
@@ -843,7 +845,12 @@ async fn load(
     methods: &Mutex<Option<Vec<String>>>,
 ) -> Result<(), Ended> {
     const LOAD: u64 = 1;
-    accessor.with(|mut access| access.get().calls.begin(LOAD, Some(limit), 0));
+    accessor.with(|mut access| {
+        access
+            .get()
+            .calls
+            .begin(LOAD, Some(limit), Default::default())
+    });
     let exports = engine.webcyclone_engine_engine();
     let loaded = match code {
         Code::Source { files, main, .. } => {
@@ -864,7 +871,12 @@ async fn load(
         Err(trap) => return Err(Ended::Trap(trap)),
     }
     // The same call: one more export of the engine that may run code of the plugin, within the same limit.
-    accessor.with(|mut access| access.get().calls.begin(LOAD, Some(limit), 0));
+    accessor.with(|mut access| {
+        access
+            .get()
+            .calls
+            .begin(LOAD, Some(limit), Default::default())
+    });
     let found = exports.call_handlers(accessor).await;
     accessor.with(|mut access| access.get().calls.end(LOAD, false));
     match found {
@@ -940,7 +952,7 @@ async fn serve(
             }
             Event::Request(Request {
                 name,
-                depth,
+                origin,
                 job,
                 abort,
                 ended,
@@ -961,7 +973,7 @@ async fn serve(
                 let limit = limit_of(limits, name).unwrap_or(Some(limits.command));
                 accessor.with(|mut access| {
                     let state = access.get();
-                    state.calls.begin(call, limit, depth);
+                    state.calls.begin(call, limit, origin);
                     // Its entry follows the ones of the calls that started before it.
                     match &state.taping {
                         Taping::Off => {}
@@ -1108,8 +1120,8 @@ impl Bridge {
         R: ToJson + Send + 'static,
     {
         let plugin = self.plugin.clone();
-        // Made in the core while it starts the call: the depth of the call is the one of the thread now.
-        let depth = webcyclone_core::call_depth();
+        // Made in the core while it starts the call: the origin of the call is the one of the thread now.
+        let origin = webcyclone_core::call_origin();
         Box::pin(async move {
             let answering = Answering(recorded.clone());
             // What answers from memory is checked by the real paths of the open documents: known before the
@@ -1131,7 +1143,7 @@ impl Bridge {
             let ended = Arc::new(OnceLock::new());
             let request = Request {
                 name,
-                depth,
+                origin,
                 job,
                 abort,
                 ended: ended.clone(),

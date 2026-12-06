@@ -270,3 +270,45 @@ fn ag1_the_methods_that_wait_are_methods_of_the_table_by_their_steps() {
     }
     assert_eq!(seen.len() + answering.len(), table::all().count());
 }
+
+/// AG-1, AG-7: an example names the versions of this build — the one of the control API and the one of the contract of
+/// plugins — by the names `Example::VERSIONS` replaces, never by a number that goes stale when the version grows.
+#[test]
+fn ag1_ag7_an_example_names_the_versions_of_this_build() {
+    fn versions(value: &serde_json::Value, found: &mut Vec<(String, serde_json::Value)>) {
+        match value {
+            serde_json::Value::Object(map) => {
+                for (key, value) in map {
+                    if key == "api_version" || key == "contract_version" {
+                        found.push((key.clone(), value.clone()));
+                    }
+                    versions(value, found);
+                }
+            }
+            serde_json::Value::Array(items) => items.iter().for_each(|item| versions(item, found)),
+            _ => {}
+        }
+    }
+    let mut problems = Vec::new();
+    let mut named = 0;
+    for method in table::all() {
+        let answer: serde_json::Value = serde_json::from_str(&method.example.answer()).unwrap();
+        let mut found = Vec::new();
+        versions(&answer, &mut found);
+        for (key, value) in found {
+            named += 1;
+            let expected = match key.as_str() {
+                "api_version" => webcyclone_control_api::API_VERSION,
+                _ => webcyclone_core::api::VERSION,
+            };
+            if value != expected {
+                problems.push(format!(
+                    "{}: {key} is {value}, the build has {expected}",
+                    method.name
+                ));
+            }
+        }
+    }
+    assert!(problems.is_empty(), "{problems:#?}");
+    assert!(named >= 2, "the example of app.info names both versions");
+}

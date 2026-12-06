@@ -16,15 +16,21 @@
 //! - the interfaces for built-in plugins only: refused.
 //!
 //! The commands that give or take back permissions are refused to every plugin, whatever it is allowed (AG-5).
+//!
+//! In a call an agent of the control API started (`CallOrigin::by_agent`, docs/decisions/0097) the plugin does not do
+//! with its hands what is closed to the agent: no dialog and no list (`dialogs.not-asked`), no file opened and no link
+//! — the focus stays where the person has it —, neither the clipboard (`control.clipboard`) nor the secrets
+//! (`control.person-only`), whatever a person allowed; what it starts is the agent's, and the core refuses what is
+//! closed to the agent (`Registry::set_agent_rule`).
 
 use std::sync::{
     Arc,
-    atomic::{AtomicU32, Ordering},
+    atomic::{AtomicBool, AtomicU32, Ordering},
 };
 
 use webcyclone_core::{
-    ASKED_BY_PERSON_WITHIN, Allowed, ErrorCode, Need, Permission, Registry, Scope, allows_host,
-    allows_program,
+    ASKED_BY_PERSON_WITHIN, Allowed, CallOrigin, ErrorCode, Need, Permission, Registry, Scope,
+    allows_host, allows_program,
     api::{
         self as api, BoxFuture,
         commands::Argument,
@@ -63,6 +69,8 @@ struct Inner {
     /// How deep the call whose code runs now is in a chain of commands that the plugin starts from its calls, as
     /// its instance last said (docs/decisions/0084).
     depth: AtomicU32,
+    /// An agent of the control API started the call whose code runs now (docs/decisions/0097).
+    by_agent: AtomicBool,
 }
 
 struct Project {
@@ -83,6 +91,7 @@ impl Caller {
             plugin: plugin.to_owned(),
             project: Some(Project { registry, files }),
             depth: AtomicU32::new(0),
+            by_agent: AtomicBool::new(false),
         }))
     }
 
@@ -92,6 +101,7 @@ impl Caller {
             plugin: plugin.to_owned(),
             project: None,
             depth: AtomicU32::new(0),
+            by_agent: AtomicBool::new(false),
         }))
     }
 
@@ -99,9 +109,44 @@ impl Caller {
         &self.0.plugin
     }
 
-    /// The call whose code runs now is `depth` deep: the instance says so when it learns which call runs.
-    pub(crate) fn set_depth(&self, depth: u32) {
-        self.0.depth.store(depth, Ordering::SeqCst);
+    /// The call whose code runs now has `origin`: the instance says so when it learns which call runs.
+    pub(crate) fn set_origin(&self, origin: CallOrigin) {
+        self.0.depth.store(origin.depth, Ordering::SeqCst);
+        self.0.by_agent.store(origin.by_agent, Ordering::SeqCst);
+    }
+
+    /// An agent of the control API started the call whose code runs now.
+    fn by_agent(&self) -> bool {
+        self.0.by_agent.load(Ordering::SeqCst)
+    }
+
+    /// What is closed to the plugin in a call an agent started (docs/decisions/0097): `code` and why.
+    fn closed_to_agents(&self, function: &str, code: ErrorCode, why: &str) -> Result<(), ApiError> {
+        if !self.by_agent() {
+            return Ok(());
+        }
+        Err(code.error(
+            format!("plugin {}, {function}", self.0.plugin),
+            format!("an agent of the control API started the call, and {why}"),
+            "the call in a command a person started",
+            "do it in a command that a person runs, from a key, Find Action or a button of a notification",
+        ))
+    }
+
+    fn clipboard_of_agents(&self, function: &str) -> Result<(), ApiError> {
+        self.closed_to_agents(
+            function,
+            ErrorCode::ControlClipboard,
+            "the clipboard of the system is the person's: the control API does not touch it",
+        )
+    }
+
+    fn secrets_of_agents(&self, function: &str) -> Result<(), ApiError> {
+        self.closed_to_agents(
+            function,
+            ErrorCode::ControlPersonOnly,
+            "the secrets of a plugin are used only in what a person started",
+        )
     }
 
     /// Whether the plugin may name `command` — run it, or give it to the core to run when a person presses
@@ -139,7 +184,9 @@ impl Caller {
         }
     }
 
-    /// Whether a person started a command of the plugin or did something in its window lately.
+    /// Whether a person started a command of the plugin or did something in its window lately. In a call an agent
+    /// started each check refuses first, with its own words ([`Caller::closed_to_agents`]): a person may have done
+    /// something with the plugin while the agent's call waited (docs/decisions/0097).
     fn person_waits(&self) -> bool {
         self.0.project.as_ref().is_some_and(|project| {
             project
@@ -152,7 +199,15 @@ impl Caller {
     /// waits for the plugin, as a dialog is shown (docs/decisions/0087): a file opened without them would take the
     /// keys they meant for another one, and the selection the plugin chose there.
     fn moves_focus(&self, function: &str, command: &str) -> Result<(), ApiError> {
-        if !webcyclone_core::SHOWING_COMMANDS.contains(&command) || self.person_waits() {
+        if !webcyclone_core::SHOWING_COMMANDS.contains(&command) {
+            return Ok(());
+        }
+        self.closed_to_agents(
+            function,
+            ErrorCode::DialogsNotAsked,
+            "the focus stays where the person has it: a file opened now would take the keys they type",
+        )?;
+        if self.person_waits() {
             return Ok(());
         }
         Err(ErrorCode::DialogsNotAsked.error(
@@ -170,6 +225,11 @@ impl Caller {
     /// A dialog of the plugin is shown only shortly after a person started its command or did something in its
     /// window: what they type never goes into a dialog they did not open (docs/decisions/0084).
     fn asked_by_person(&self, function: &str) -> Result<(), ApiError> {
+        self.closed_to_agents(
+            function,
+            ErrorCode::DialogsNotAsked,
+            "nobody waits for a dialog: an agent never shows one to the person",
+        )?;
         let asked = self.person_waits();
         match asked {
             true => Ok(()),
@@ -615,9 +675,13 @@ impl Checks for Caller {
         self.rule(FUNCTION, &[Need::CommandOfOthers])?;
         self.names_command(command, FUNCTION)?;
         self.moves_focus(FUNCTION, command)?;
-        // The command is one deeper than the call that starts it; the core ends the chain (`call.too-many`).
-        let depth = self.0.depth.load(Ordering::SeqCst).saturating_add(1);
-        webcyclone_core::set_next_call_depth(depth);
+        // The command is one deeper than the call that starts it; the core ends the chain (`call.too-many`). In a call
+        // of an agent it is the agent's: the core refuses what is closed to the agent (docs/decisions/0097).
+        let origin = CallOrigin {
+            depth: self.0.depth.load(Ordering::SeqCst),
+            by_agent: self.by_agent(),
+        };
+        webcyclone_core::set_next_call_origin(origin.next());
         Ok(())
     }
 
@@ -880,6 +944,11 @@ impl Checks for Caller {
     fn system_open_url(&self, url: &str) -> BoxFuture<'static, Result<(), ApiError>> {
         const FUNCTION: &str = "system.open-url";
         let checked = self.rule(FUNCTION, &[Need::Network]).and_then(|_| {
+            self.closed_to_agents(
+                FUNCTION,
+                ErrorCode::DialogsNotAsked,
+                "a link opens another application in front of the person, who does not wait for it",
+            )?;
             let host = host_of(url);
             match host.as_deref() {
                 Some(host) if allows_host(&self.granted().granted, host) => Ok(()),
@@ -925,6 +994,9 @@ impl Checks for Caller {
     }
 
     fn clipboard_read_text(&self) -> BoxFuture<'static, Result<(), ApiError>> {
+        if let Err(error) = self.clipboard_of_agents("clipboard.read-text") {
+            return Box::pin(async move { Err(error) });
+        }
         self.simple(
             "clipboard.read-text",
             Need::ReadClipboard,
@@ -934,6 +1006,9 @@ impl Checks for Caller {
     }
 
     fn clipboard_write_text(&self, _text: &str) -> BoxFuture<'static, Result<(), ApiError>> {
+        if let Err(error) = self.clipboard_of_agents("clipboard.write-text") {
+            return Box::pin(async move { Err(error) });
+        }
         self.simple(
             "clipboard.write-text",
             Need::WriteClipboard,
@@ -943,6 +1018,9 @@ impl Checks for Caller {
     }
 
     fn secrets_get(&self, _name: &str) -> BoxFuture<'static, Result<(), ApiError>> {
+        if let Err(error) = self.secrets_of_agents("secrets.get") {
+            return Box::pin(async move { Err(error) });
+        }
         self.simple(
             "secrets.get",
             Need::Secrets,
@@ -952,6 +1030,9 @@ impl Checks for Caller {
     }
 
     fn secrets_set(&self, _name: &str, _value: &str) -> BoxFuture<'static, Result<(), ApiError>> {
+        if let Err(error) = self.secrets_of_agents("secrets.set") {
+            return Box::pin(async move { Err(error) });
+        }
         self.simple(
             "secrets.set",
             Need::Secrets,
@@ -961,6 +1042,9 @@ impl Checks for Caller {
     }
 
     fn secrets_delete(&self, _name: &str) -> BoxFuture<'static, Result<(), ApiError>> {
+        if let Err(error) = self.secrets_of_agents("secrets.delete") {
+            return Box::pin(async move { Err(error) });
+        }
         self.simple(
             "secrets.delete",
             Need::Secrets,

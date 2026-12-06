@@ -20,34 +20,6 @@ const fn name<M: Spec>() -> &'static str {
 }
 
 pub const NOT_YET: &[Waiting] = &[
-    // Step 4: reading (AG-2).
-    Waiting {
-        step: 4,
-        methods: &[
-            name::<m::documents::DocumentsList>(),
-            name::<m::documents::DocumentsText>(),
-            name::<m::diagnostics::DiagnosticsList>(),
-            name::<m::plugins::PluginsList>(),
-            name::<m::plugins::PluginsLog>(),
-        ],
-    },
-    // Step 5: actions and what is closed (AG-3, AG-5).
-    Waiting {
-        step: 5,
-        methods: &[
-            name::<m::commands::CommandsList>(),
-            name::<m::commands::CommandsExecute>(),
-            name::<m::settings::SettingsList>(),
-            name::<m::settings::SettingsSet>(),
-            name::<m::settings::SettingsReset>(),
-            name::<m::keymap::KeymapBind>(),
-            name::<m::keymap::KeymapUnbind>(),
-            name::<m::plugins::PluginsCreate>(),
-            name::<m::plugins::PluginsReload>(),
-            name::<m::plugins::PluginsFreeze>(),
-            name::<m::plugins::PluginsUnfreeze>(),
-        ],
-    },
     // Step 9: the documentation (AG-7, AG-8).
     Waiting {
         step: 9,

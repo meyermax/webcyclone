@@ -1,7 +1,13 @@
 //! What an agent may not do, in one place for every face (AG-5). The socket, `ctl` and the bridge of MCP are all
 //! clients of the socket: the server asks [`allow`] before every method, so a new face or a program of its own
-//! passes here too. The refusals of `commands.execute` (`core::PERSON_ONLY_COMMANDS`, the answers of
-//! confirmations, the clipboard) are added here by step 5.
+//! passes here too.
+//!
+//! What `commands.execute` refuses (step 5, docs/decisions/0097) is data here as well: [`CLOSED`] — a row per command
+//! with its code, why, and what to do instead: the commands only a person runs (`core::PERSON_ONLY_COMMANDS`, a test
+//! compares the lists), the clipboard, the windows where a person chooses, types or confirms —, the answers of
+//! confirmations and the commands that ask about unsaved documents ([`closed`]). The server refuses the rows before a
+//! handler runs ([`check_input`]); the handler and the core, for what a plugin runs in a call an agent started, ask
+//! [`may_execute`] with what they know of the project. [`CLOSED_SETTINGS`]: the settings only a person changes.
 //!
 //! What is not in the table cannot be called at all, and the table cannot get a method that grants a permission,
 //! trusts a project, turns on a plugin a person turned off, answers a question of a person, reads a secret or the
@@ -17,7 +23,13 @@
 use serde_json::Value;
 use webcyclone_core::{ErrorCode, api::errors::ApiError};
 
-use crate::table::{Kind, Method};
+use crate::{
+    handler::Input,
+    methods::{
+        commands::CommandsExecuteInput, settings::SettingsResetInput, settings::SettingsSetInput,
+    },
+    table::{Kind, Method},
+};
 
 /// May this call run `method`? In `--safe-mode` only the methods that read (decision of the owner 0089).
 pub fn allow(method: &Method, safe_mode: bool) -> Result<(), ApiError> {
@@ -108,4 +120,389 @@ fn properties(schema: &Value, at: &str, found: &mut Vec<(String, String)>) {
         }
         _ => {}
     }
+}
+
+/// Why `commands.execute` refuses a command, and what an agent does instead (AG-5, docs/decisions/0097).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Closed {
+    pub command: &'static str,
+    /// `control.person-only`, `control.clipboard` or `dialogs.not-asked`.
+    pub code: ErrorCode,
+    /// What the command does, after "the command".
+    pub why: &'static str,
+    /// What an agent does instead.
+    pub instead: &'static str,
+}
+
+const fn person(command: &'static str, why: &'static str, instead: &'static str) -> Closed {
+    Closed {
+        command,
+        code: ErrorCode::ControlPersonOnly,
+        why,
+        instead,
+    }
+}
+
+const fn clipboard(command: &'static str) -> Closed {
+    Closed {
+        command,
+        code: ErrorCode::ControlClipboard,
+        why: "reads or writes the clipboard of the system",
+        instead: "change texts in the files, or with the commands of the editor that do not use the clipboard",
+    }
+}
+
+const fn asks(command: &'static str, why: &'static str, instead: &'static str) -> Closed {
+    Closed {
+        command,
+        code: ErrorCode::DialogsNotAsked,
+        why,
+        instead,
+    }
+}
+
+const ASK: &str = "ask the person to do it in WebCyclone";
+const CHOOSE: &str = "opens a list where a person chooses";
+const TYPE: &str = "opens a field where a person types";
+
+/// The commands closed to an agent, a row each (docs/decisions/0097, section 2):
+///
+/// - only a person runs them: every command of `core::PERSON_ONLY_COMMANDS` (a test compares the two lists, so a
+///   new one in the core without its row here fails);
+/// - the clipboard of the system;
+/// - a window of the core or of a built-in plugin where a person chooses, types or confirms: nothing is chosen or
+///   confirmed for the person, and no question jumps up in front of them because of an agent.
+///
+/// The answers of confirmations, which plugins contribute, are closed as well ([`closed`]); so are the commands that
+/// ask about unsaved documents while one is open ([`WHEN_UNSAVED`]).
+pub const CLOSED: [Closed; 54] = [
+    // Only a person (core::PERSON_ONLY_COMMANDS: 0078, 0081, 0084, 0094, 0095).
+    person(
+        "app.plugin-permissions",
+        "shows the question about the permissions of a plugin, which only a person answers",
+        "tell the person what the plugin asks for: plugins.list says `waits-for-permissions`",
+    ),
+    person(
+        "app.revoke-plugin-permissions",
+        "takes back what a person allowed a plugin",
+        ASK,
+    ),
+    person(
+        "app.trust-project",
+        "asks the person to trust the project",
+        ASK,
+    ),
+    person(
+        "plugins.reload",
+        "is the button Reload of the window Plugins",
+        "call the method plugins.reload",
+    ),
+    person("plugins.disable", "turns a plugin off", ASK),
+    person("plugins.enable", "turns a plugin on", ASK),
+    person(
+        "plugins.freeze",
+        "is the button Freeze of the window Plugins",
+        "call the method plugins.freeze: its change rolls back",
+    ),
+    person(
+        "plugins.unfreeze",
+        "asks the person to unfreeze a plugin",
+        "call the method plugins.unfreeze: its change rolls back",
+    ),
+    person(
+        "plugins.unfreeze-confirmed",
+        "is the answer of the question of Unfreeze",
+        "call the method plugins.unfreeze",
+    ),
+    person(
+        "plugins.review-permissions",
+        "shows the question about the permissions of a plugin",
+        "read them in plugins.list",
+    ),
+    person(
+        "plugins.revoke-permissions",
+        "takes back what a person allowed a plugin",
+        ASK,
+    ),
+    person(
+        "plugins.revoke-confirmed",
+        "is the answer of the question of Revoke",
+        ASK,
+    ),
+    person(
+        "plugins.show-folder",
+        "opens the folder of a plugin in the system",
+        "plugins.list gives the folder",
+    ),
+    person(
+        "app.roll-back-agent-change",
+        "rolls back as the person",
+        "call changes.rollback",
+    ),
+    person(
+        "app.undo-agent-changes",
+        "rolls back as the person",
+        "call changes.rollback with `since`",
+    ),
+    person(
+        "app.redo-agent-changes",
+        "rolls back a rollback of the person",
+        "call changes.rollback with the change of a rollback of an agent",
+    ),
+    person(
+        "plugins.record",
+        "is the command Record of a person",
+        "call recording.start",
+    ),
+    person(
+        "plugins.stop-recording",
+        "is the command Stop Recording of a person",
+        "call recording.stop",
+    ),
+    // The clipboard.
+    clipboard("editor.cut"),
+    clipboard("editor.copy"),
+    clipboard("editor.paste"),
+    clipboard("terminal.copy"),
+    clipboard("terminal.paste"),
+    // A window for a person.
+    asks(
+        "ui.find-action",
+        CHOOSE,
+        "commands.list names the commands and commands.execute runs one",
+    ),
+    asks(
+        "ui.search-everywhere",
+        TYPE,
+        "read the files of the project yourself; editor.open-file opens one",
+    ),
+    asks(
+        "ui.go-to-file",
+        TYPE,
+        "editor.open-file with `path` opens a file",
+    ),
+    asks(
+        "ui.go-to-symbol",
+        TYPE,
+        "read the files of the project yourself; editor.open-file with `line` opens one at a place",
+    ),
+    asks(
+        "ui.find-in-files",
+        TYPE,
+        "read the files of the project yourself",
+    ),
+    asks(
+        "navigation.recent-files",
+        CHOOSE,
+        "documents.list names the open documents; editor.open-file opens one",
+    ),
+    asks(
+        "navigation.switcher",
+        CHOOSE,
+        "documents.list names the open documents; editor.open-file opens one",
+    ),
+    asks(
+        "navigation.file-structure",
+        CHOOSE,
+        "read the file yourself; editor.open-file with `line` opens it at a place",
+    ),
+    asks(
+        "app.open-project",
+        "opens the window of the system where a person chooses a directory",
+        ASK,
+    ),
+    asks("app.recent-projects", CHOOSE, ASK),
+    asks(
+        "app.quit",
+        "ends WebCyclone, asking the person about unsaved documents and work that is not finished",
+        ASK,
+    ),
+    asks(
+        "app.close-project",
+        "closes the project, asking the person about unsaved documents and work that is not finished",
+        ASK,
+    ),
+    asks(
+        "ui.open-settings",
+        "opens the window Settings for a person",
+        "settings.list and settings.set",
+    ),
+    asks(
+        "ui.open-settings-file",
+        "opens the settings file of the user in the editor for a person, making it if there is none",
+        "settings.set, or edit the file yourself and call changes.commit",
+    ),
+    asks(
+        "ui.open-keymap-file",
+        "opens the keymap file of the user in the editor for a person, making it if there is none",
+        "keymap.bind and keymap.unbind, or edit the file yourself and call changes.commit",
+    ),
+    asks(
+        "editor.go-to-line",
+        TYPE,
+        "editor.open-file with `path` and `line`",
+    ),
+    asks("editor.find", TYPE, "read the file yourself"),
+    asks("editor.replace", TYPE, "edit the file yourself"),
+    asks(
+        "editor.rename",
+        "opens a field where a person types the new name",
+        "edit the files yourself",
+    ),
+    asks(
+        "editor.show-intentions",
+        CHOOSE,
+        "edit the file yourself; diagnostics.list says what is wrong",
+    ),
+    asks("editor.complete", CHOOSE, "edit the file yourself"),
+    asks(
+        "editor.show-usages",
+        CHOOSE,
+        "read the files of the project yourself",
+    ),
+    asks(
+        "git.branches",
+        CHOOSE,
+        "git.checkout, git.merge, git.rebase or git.delete-branch with `branch`",
+    ),
+    asks(
+        "git.branch-actions",
+        CHOOSE,
+        "git.checkout, git.merge, git.rebase or git.delete-branch with `branch`",
+    ),
+    asks(
+        "git.new-branch",
+        TYPE,
+        "git.create-branch with `text`, the name",
+    ),
+    asks(
+        "git.stash",
+        TYPE,
+        "git.stash-create with `text`, the message",
+    ),
+    asks(
+        "git.unstash",
+        CHOOSE,
+        "git.stash-apply or git.stash-pop with `stash`",
+    ),
+    asks(
+        "git.stash-actions",
+        CHOOSE,
+        "git.stash-apply or git.stash-pop with `stash`",
+    ),
+    asks(
+        "git.stash-drop",
+        "asks the person to confirm that a stash is dropped for good",
+        ASK,
+    ),
+    asks(
+        "git.cancel",
+        "asks the person to confirm that an operation of git is stopped",
+        ASK,
+    ),
+    asks(
+        "git.abort",
+        "asks the person to confirm that a merge or a rebase is aborted",
+        ASK,
+    ),
+];
+
+/// The commands that ask the person what to do with a document that is not saved: closed while one is open, run
+/// without a window otherwise (docs/decisions/0097).
+pub const WHEN_UNSAVED: [&str; 2] = ["editor.close-tab", "editor.close-other-tabs"];
+
+/// What [`closed`] needs to know about the project of the call.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Facts {
+    /// The command is the answer of a confirmation (`Registry::is_confirmation_answer`).
+    pub confirmation_answer: bool,
+    /// A document of the project has changes that are not on the disk.
+    pub unsaved: bool,
+}
+
+/// The code `commands.execute` refuses `command` with, and why; `None`: an agent may run it.
+pub fn closed(command: &str, facts: Facts) -> Option<(ErrorCode, &'static str, &'static str)> {
+    if let Some(row) = CLOSED.iter().find(|row| row.command == command) {
+        return Some((row.code, row.why, row.instead));
+    }
+    if facts.confirmation_answer {
+        return Some((
+            ErrorCode::CommandsConfirmationOnly,
+            "is the answer of a question, which only the button a person presses runs",
+            "run the command that asks the question, and let the person answer",
+        ));
+    }
+    if facts.unsaved && WHEN_UNSAVED.contains(&command) {
+        return Some((
+            ErrorCode::DialogsNotAsked,
+            "asks the person what to do with a document that is not saved",
+            "save the documents first with editor.save-all, then close",
+        ));
+    }
+    None
+}
+
+/// Whether an agent may run `command` (AG-5): the refusal says why and what to do instead. `commands.execute` asks it
+/// before the command runs; so does the core for a command a plugin starts in a call an agent started.
+pub fn may_execute(command: &str, facts: Facts) -> Result<(), ApiError> {
+    match closed(command, facts) {
+        None => Ok(()),
+        Some((code, why, instead)) => Err(code.error(
+            format!("commands.execute: command {command}"),
+            format!("the command {command} {why}: an agent of the control API does not run it"),
+            "a command without `closed` in commands.list",
+            instead,
+        )),
+    }
+}
+
+/// A setting only a person changes (AG-5, docs/decisions/0097, section 4): its value gives, turns on or lets what is
+/// closed to an agent. The rest of the described settings of the core and of the plugins an agent changes — paths
+/// of programs such as `git.path` too: the agent is the same user and runs any program itself (question 3 of the
+/// report of step 2, a working assumption until the owner answers).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClosedSetting {
+    pub key: &'static str,
+    /// What the setting does, after "the setting".
+    pub why: &'static str,
+}
+
+pub const CLOSED_SETTINGS: [ClosedSetting; 2] = [
+    ClosedSetting {
+        key: "app.control-api",
+        why: "turns the control API on and off: what agents may do at all is the person's to say",
+    },
+    ClosedSetting {
+        key: "terminal.programs-write-the-clipboard",
+        why: "lets the programs in the terminal write the clipboard of the system",
+    },
+];
+
+/// Whether an agent may set or reset the setting `key` (AG-5).
+pub fn may_change_setting(key: &str) -> Result<(), ApiError> {
+    match CLOSED_SETTINGS.iter().find(|closed| closed.key == key) {
+        None => Ok(()),
+        Some(closed) => Err(ErrorCode::ControlPersonOnly.error(
+            format!("setting {key}"),
+            format!("the setting {key} {}: only a person changes it", closed.why),
+            "a setting of settings.list that is not closed to an agent",
+            "ask the person to change it in the window Settings",
+        )),
+    }
+}
+
+/// What the server refuses from the input of a method before its handler runs, for every face: a command of
+/// [`CLOSED`] for `commands.execute`, a setting of [`CLOSED_SETTINGS`] for `settings.set` and `settings.reset`. What
+/// needs the project — the answers of confirmations, unsaved documents — the handler asks.
+pub fn check_input(input: &Input) -> Result<(), ApiError> {
+    if let Some(execute) = input.downcast_ref::<CommandsExecuteInput>() {
+        return may_execute(&execute.command, Facts::default());
+    }
+    if let Some(set) = input.downcast_ref::<SettingsSetInput>() {
+        return may_change_setting(&set.key);
+    }
+    if let Some(reset) = input.downcast_ref::<SettingsResetInput>() {
+        return may_change_setting(&reset.key);
+    }
+    Ok(())
 }

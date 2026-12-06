@@ -1367,7 +1367,28 @@ pub(super) fn third_party_id(info: &PluginInfo) -> Result<(), ApiError> {
     if info.trust != TrustLevel::ThirdParty {
         return Ok(());
     }
-    let id = info.id.as_str();
+    id_of_a_third_party(info.id.as_str())
+}
+
+/// The id of a new third-party plugin by the rules of the core, before it is made: what `plugins.create` of the
+/// control API checks (docs/decisions/0097), the same as the registry checks when the plugin is registered.
+pub fn third_party_plugin_id(id: &str) -> Result<(), ApiError> {
+    if !id::is_valid(id) {
+        return Err(super::plugin::invalid_id(id));
+    }
+    id_of_a_third_party(id)
+}
+
+/// The name of a new third-party plugin by the rule of what the core shows (`plugin.invalid-name`, PL-15), before it
+/// is written into its texts: what `plugins.create` checks (docs/decisions/0097).
+pub fn third_party_plugin_name(name: &str, place: &str) -> Result<(), ApiError> {
+    match name_problem(name) {
+        Some(problem) => Err(invalid_name(name, place, &problem)),
+        None => Ok(()),
+    }
+}
+
+fn id_of_a_third_party(id: &str) -> Result<(), ApiError> {
     let Some((first, _)) = id.split_once('.') else {
         return Err(ErrorCode::PluginShortId.error(
             format!("plugin {id}"),
@@ -1625,7 +1646,15 @@ pub(super) fn shown_name(record: &PluginRecord, place: &str, key: &str) -> Resul
     let Some(name) = record.strings.text(key, "en") else {
         return Ok(());
     };
-    let problem = if let Some(problem) = crate::shown::shown_text_problem(name) {
+    match name_problem(name) {
+        Some(problem) => Err(invalid_name(name, place, &problem)),
+        None => Ok(()),
+    }
+}
+
+/// Why a name of a third-party plugin cannot be shown, if it cannot.
+fn name_problem(name: &str) -> Option<String> {
+    if let Some(problem) = crate::shown::shown_text_problem(name) {
         Some(problem)
     } else if name.chars().count() > MAX_NAME {
         Some(format!("it is longer than {MAX_NAME} characters"))
@@ -1633,17 +1662,17 @@ pub(super) fn shown_name(record: &PluginRecord, place: &str, key: &str) -> Resul
         Some("it says WebCyclone, the name of the product".to_owned())
     } else {
         None
-    };
-    match problem {
-        Some(problem) => Err(ErrorCode::PluginInvalidName.error(
-            place,
-            format!("the name `{}` cannot be shown: {problem}", name.escape_debug()),
-            format!(
-                "one line of at most {MAX_NAME} printable characters and ordinary spaces, which does not say \
-                 WebCyclone"
-            ),
-            "write the name of the plugin as people should see it in the questions of WebCyclone",
-        )),
-        None => Ok(()),
     }
+}
+
+fn invalid_name(name: &str, place: &str, problem: &str) -> ApiError {
+    ErrorCode::PluginInvalidName.error(
+        place,
+        format!("the name `{}` cannot be shown: {problem}", name.escape_debug()),
+        format!(
+            "one line of at most {MAX_NAME} printable characters and ordinary spaces, which does not say \
+             WebCyclone"
+        ),
+        "write the name of the plugin as people should see it in the questions of WebCyclone",
+    )
 }

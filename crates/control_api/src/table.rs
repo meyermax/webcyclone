@@ -273,7 +273,27 @@ impl Limits {
 pub struct Example {
     /// The parameters, without `project`.
     pub input: &'static str,
+    /// The answer as written in the row: a version the build knows is named by [`Example::VERSIONS`]; read it with
+    /// [`Example::answer`].
     pub output: &'static str,
+}
+
+impl Example {
+    /// The names an example writes for the versions of this build, and the versions: an example never names a
+    /// version that went stale (step 4 of stage 5, docs/decisions/0096).
+    pub const VERSIONS: [(&str, &str); 2] = [
+        ("<API_VERSION>", API_VERSION),
+        ("<CONTRACT_VERSION>", webcyclone_core::api::VERSION),
+    ];
+
+    /// The answer of the example as an agent reads it: with the versions of this build.
+    pub fn answer(&self) -> String {
+        Self::VERSIONS
+            .iter()
+            .fold(self.output.to_owned(), |answer, (name, version)| {
+                answer.replace(name, version)
+            })
+    }
 }
 
 /// What the table knows of the types of a method.
@@ -339,7 +359,7 @@ where
         serde_json::from_str(example.input).map_err(|error| format!("input: {error}"))?;
     serde_json::from_value::<I>(input).map_err(|error| format!("input: {error}"))?;
     let output: Value =
-        serde_json::from_str(example.output).map_err(|error| format!("output: {error}"))?;
+        serde_json::from_str(&example.answer()).map_err(|error| format!("output: {error}"))?;
     let read: O =
         serde_json::from_value(output.clone()).map_err(|error| format!("output: {error}"))?;
     // A field the type does not have would be dropped on the way: the example would show an answer that never comes.

@@ -99,8 +99,9 @@ pub struct SettingsChangeAnswer {
     pub change: Option<String>,
 }
 
-const CHANGE_ERRORS: [ErrorCode; 5] = [
+const CHANGE_ERRORS: [ErrorCode; 6] = [
     ErrorCode::SettingsUnknown,
+    ErrorCode::ControlPersonOnly,
     ErrorCode::SettingsNoFile,
     ErrorCode::SettingsUnwritableFile,
     ErrorCode::SettingsInvalidFile,
@@ -132,7 +133,8 @@ methods! {
         text: "The value is checked first: of the kind of the setting (`settings.wrong-kind`) and one of its choices \
                (`settings.not-a-choice`); an integer is taken where a number is expected. It has an effect at once in \
                every project; a value in the file of a project still wins there (see `origin`). The answer comes when \
-               the file is written and committed: `change` rolls it back.",
+               the file is written and committed: `change` rolls it back. Only a person changes `app.control-api` and \
+               `terminal.programs-write-the-clipboard` (`control.person-only`).",
         kind: Kind::Act(&[Effect::SettingsFile]),
         scope: Scope::Project,
         runs: Runs::Long,
@@ -143,6 +145,7 @@ methods! {
         },
         errors: &[
             ErrorCode::SettingsUnknown,
+            ErrorCode::ControlPersonOnly,
             ErrorCode::SettingsWrongKind,
             ErrorCode::SettingsNotAChoice,
             ErrorCode::SettingsNoFile,

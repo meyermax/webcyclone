@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use webcyclone_core::ErrorCode;
+use webcyclone_core::{ErrorCode, api::errors::ApiError};
 
 use crate::{
     table::{Effect, Example, KIB, Kind, Limits, MIB, Runs, Scope, Source, methods},
@@ -160,6 +160,43 @@ pub enum Level {
     Info,
     Warn,
     Error,
+}
+
+/// The lines `plugins.log` gives when `count` is not.
+pub const DEFAULT_COUNT: u32 = 100;
+/// The most `count` may be: the lines an instance keeps.
+pub const MOST_COUNT: u32 = 1000;
+
+impl PluginsLogInput {
+    /// How many of the last lines to give: `count`, which is 1 to [`MOST_COUNT`].
+    pub fn count(&self) -> Result<u32, ApiError> {
+        match self.count.unwrap_or(DEFAULT_COUNT) {
+            count @ 1..=MOST_COUNT => Ok(count),
+            count => Err(crate::errors::invalid_params(
+                <PluginsLog as crate::table::Spec>::METHOD.name,
+                format!("`count` is {count}, not 1 to {MOST_COUNT}"),
+            )),
+        }
+    }
+}
+
+/// The refusals of `plugins.list` and `plugins.log`, in the words of the control API.
+pub mod log_refusals {
+    use super::{ApiError, ErrorCode};
+
+    /// The last `count` lines would make an answer longer than the method may give; `fits` of them would not.
+    pub fn too_large(plugin: &str, count: u32, bytes: usize, most: usize, fits: usize) -> ApiError {
+        ErrorCode::ControlAnswerTooLarge.error(
+            format!("plugins.log, plugin {plugin}"),
+            format!("the last {count} lines would make an answer of {bytes} bytes, more than {most}"),
+            format!("an answer of at most {most} bytes"),
+            match fits {
+                0 => "the last line alone is too long to give: ask the person to look at the window Plugins"
+                    .to_owned(),
+                fits => format!("ask for fewer lines: `count` {fits} fits"),
+            },
+        )
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -314,7 +351,9 @@ methods! {
                plugins of the project. A plugin that `failed` has `error` with the place in its files. \
                `waits-for-permissions`, `disabled` and `untrusted-project` wait for a person: the control API \
                cannot grant permissions, turn a plugin on or trust a project, so tell the person what the plugin \
-               needs. `account` is per project: calls, errors, time in microseconds, memory.",
+               needs. `account` is per project: calls, errors, time in microseconds, memory. A plugin whose calls \
+               are being recorded is in `recording.list` with a recording without `ended`. A project the person \
+               does not trust is read as they see it: its plugins are `untrusted-project`. Reading changes nothing.",
         kind: Kind::Read(&[Source::Plugins]),
         scope: Scope::Project,
         runs: Runs::Main,
@@ -330,8 +369,11 @@ methods! {
     PluginsLog(PluginsLogInput) -> PluginsLogAnswer {
         name: "plugins.log",
         summary: "The last lines a plugin wrote with console, and the exceptions it did not catch.",
-        text: "From the instance of the plugin in the project, at most 1000 lines are kept; it starts anew when the \
-               plugin is loaded again. Empty while the plugin's code is not loaded, and for a built-in plugin.",
+        text: "What the window Plugins shows of its console: the lines the instance of the plugin in the project \
+               wrote with `console` and the exceptions it did not catch, the oldest first, the last `count` (1 to \
+               1000). The instance keeps the last 1000 lines and 1 MiB of their text; it starts anew when the plugin \
+               is loaded again. Empty while the plugin's code is not loaded, and for a built-in plugin. The lines \
+               are the plugin's own: the control API adds nothing to them. Reading changes nothing.",
         kind: Kind::Read(&[Source::Plugins]),
         scope: Scope::Project,
         runs: Runs::Main,
@@ -340,7 +382,7 @@ methods! {
             input: r#"{"plugin":"acme.word-count","count":2}"#,
             output: r#"{"plugin":"acme.word-count","lines":[{"level":"info","text":"counted 120 words"},{"level":"error","text":"Uncaught TypeError: x is undefined\n    at count (src/main.ts:14:9)"}]}"#,
         },
-        errors: &[ErrorCode::PluginNotFound],
+        errors: &[ErrorCode::PluginNotFound, ErrorCode::ControlAnswerTooLarge],
         since: "0.1.0",
     }
 
@@ -472,5 +514,109 @@ methods! {
             ErrorCode::RecordingTooMany,
         ],
         since: "0.1.0",
+    }
+}
+
+impl Plugin {
+    /// A plugin as the service `plugins` of the contract says it (docs/decisions/0081): the state and its error apart.
+    pub fn of(summary: webcyclone_core::api::plugins::PluginSummary) -> Self {
+        use webcyclone_core::api::plugins::{PluginOrigin, PluginState};
+        let (state, error) = match summary.state {
+            PluginState::Found => (State::Found, None),
+            PluginState::Sleeping => (State::Sleeping, None),
+            PluginState::Running => (State::Running, None),
+            PluginState::WaitsForPermissions => (State::WaitsForPermissions, None),
+            PluginState::Failed(error) => (State::Failed, Some(Error::from(error))),
+            PluginState::Disabled => (State::Disabled, None),
+            PluginState::SafeMode => (State::SafeMode, None),
+            PluginState::UntrustedProject => (State::UntrustedProject, None),
+        };
+        let account = summary.account;
+        Self {
+            id: summary.id,
+            name: summary.name,
+            version: summary.version,
+            origin: match summary.origin {
+                PluginOrigin::BuiltIn => Origin::BuiltIn,
+                PluginOrigin::Global => Origin::Global,
+                PluginOrigin::Project => Origin::Project,
+            },
+            state,
+            error,
+            frozen: summary.frozen,
+            draft_differs: summary.draft_differs,
+            folder: summary.folder,
+            owner: summary.owner,
+            problems: summary.problems.into_iter().map(Error::from).collect(),
+            permissions: summary
+                .permissions
+                .into_iter()
+                .map(|line| Permission {
+                    text: line.text,
+                    granted: line.granted,
+                    new: line.new,
+                    dangerous: line.dangerous,
+                })
+                .collect(),
+            asking: summary.asking,
+            account: Account {
+                calls: account.calls,
+                errors: account.errors,
+                total_microseconds: account.total_microseconds,
+                worst_microseconds: account.worst_microseconds,
+                memory_bytes: account.memory_bytes,
+                reloads: account.reloads,
+                last_error: account.last_error.map(Error::from),
+            },
+        }
+    }
+}
+
+/// What the handlers of the methods that act on plugins refuse with: the texts for agents are in this crate (QA-4).
+pub mod acting {
+    use webcyclone_core::{ErrorCode, api::errors::ApiError};
+
+    /// The folder of the global plugins has a folder with this id.
+    pub fn exists(id: &str, folder: &std::path::Path) -> ApiError {
+        ErrorCode::PluginExists.error(
+            format!("plugins.create: id {id}"),
+            format!(
+                "the folder {} is there already; nothing was written",
+                folder.display()
+            ),
+            "an id no global plugin has",
+            "choose another id, or edit the plugin that is there and call changes.commit",
+        )
+    }
+
+    /// No third-party plugin of this id in the project.
+    pub fn not_found(id: &str) -> ApiError {
+        ErrorCode::PluginNotFound.error(
+            format!("plugin {id}"),
+            format!("no third-party plugin `{id}` is in the project"),
+            "the id of a plugin of plugins.list",
+            "check the id: it is the name of the folder of the plugin",
+        )
+    }
+
+    /// A built-in plugin is a part of the application.
+    pub fn built_in(id: &str) -> ApiError {
+        ErrorCode::PluginBuiltIn.error(
+            format!("plugin {id}"),
+            "the plugin is a part of the application: it is not reloaded, frozen or unfrozen",
+            "a third-party plugin, `global` or `project` in plugins.list",
+            "act on a third-party plugin",
+        )
+    }
+
+    /// A plugin of the project: its folder is in the repository of the project.
+    pub fn of_a_project(id: &str) -> ApiError {
+        ErrorCode::ControlProjectPlugin.error(
+            format!("plugin {id}"),
+            "the plugin is a plugin of the project: its snapshot would be written into the repository of the project, \
+             which the rollback of the configuration does not reach",
+            "a global plugin, in the folder of the settings",
+            "freeze a global plugin; a person freezes a plugin of a project in the window Plugins",
+        )
     }
 }

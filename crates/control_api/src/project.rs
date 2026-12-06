@@ -4,6 +4,37 @@ use std::path::{Path, PathBuf};
 
 use webcyclone_core::{ErrorCode, api::errors::ApiError};
 
+/// The project of a call is not open any more: it closed after the server took the call.
+pub fn closed(root: &Path) -> ApiError {
+    ErrorCode::ProjectClosed.error(
+        format!("project {}", root.display()),
+        "the project closed before the method started",
+        "an open project",
+        "call app.info for the open projects",
+    )
+}
+
+/// The project of the last run that waits for the person to look at it (REL-3) could not be put together.
+pub fn not_put_together(root: &Path) -> ApiError {
+    ErrorCode::ProjectNotOpen.error(
+        format!("project {}", root.display()),
+        "the project of the last run waits for the person to look at it and could not be put together now",
+        "an open project",
+        "ask the person to bring the project to the front; its window says what is wrong",
+    )
+}
+
+/// The project of the last run is being put together (REL-3): its documents are opening again, and what the editor has
+/// now is not all it will have.
+pub fn opening(root: &Path) -> ApiError {
+    ErrorCode::ProjectOpening.error(
+        format!("project {}", root.display()),
+        "the project of the last run is being put together: its documents are opening again",
+        "a project whose documents are open",
+        "call again in a moment",
+    )
+}
+
 /// The open project `requested` names — its root as `app.info` lists it, also with a `/` at the end — or, when
 /// nothing is named, the only open one.
 pub fn resolve(requested: Option<&str>, open: &[PathBuf]) -> Result<PathBuf, ApiError> {

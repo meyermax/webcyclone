@@ -269,3 +269,55 @@ fn ag4_a_recording_a_person_stops_is_theirs(cx: &mut TestAppContext) {
     assert!(file.exists(), "the recording of the person stays");
     assert!(!folder.join("src/extra.ts").exists());
 }
+
+/// AG-11, AG-1: a recording the running application made — started and stopped through the socket of the control
+/// API — replays through each face alike: the socket, `webcyclone ctl` and the bridge of MCP give the same answer,
+/// that it passes, and after a change of the code the same difference at the same place. A replay changes nothing, so
+/// the method may run three times.
+#[gpui_kit::test]
+fn ag11_ag1_a_recording_of_the_application_replays_through_the_three_faces(
+    cx: &mut TestAppContext,
+) {
+    let (profile, running) = start(cx);
+    let api = crate::control_calls::api(&profile, &running).with_threads();
+    api.call(
+        "recording.start",
+        json!({ "plugin": "acme.counter", "name": "faces" }),
+    )
+    .unwrap();
+    running.execute("acme.counter.go", Vec::new());
+    settle_until(&running, "counted", |running| {
+        notifications(running).contains(&"Counted 1".to_owned())
+    });
+    let stopped = api
+        .call("recording.stop", json!({ "plugin": "acme.counter" }))
+        .unwrap();
+    assert!(stopped["change"].is_string(), "{stopped}");
+    let tested = api
+        .faces("plugins.test", json!({ "plugin": "acme.counter" }))
+        .unwrap();
+    assert_eq!(tested["passed"], true, "{tested}");
+    assert_eq!(tested["recordings"][0]["name"], "faces", "{tested}");
+    std::fs::write(
+        profile.plugins().join("acme.counter/src/main.ts"),
+        COUNTING.replace("count += 1;", "count += 3;"),
+    )
+    .unwrap();
+    let tested = api
+        .faces(
+            "plugins.test",
+            json!({ "plugin": "acme.counter", "recordings": ["faces"] }),
+        )
+        .unwrap();
+    assert_eq!(tested["passed"], false, "{tested}");
+    let first = &tested["recordings"][0]["differences"][0];
+    assert_eq!(first["kind"], "other-arguments", "{tested}");
+    assert_eq!(first["found"]["arguments"][0]["value"], "3", "{tested}");
+    let refused = api
+        .faces(
+            "plugins.test",
+            json!({ "plugin": "acme.counter", "recordings": ["none-such"] }),
+        )
+        .unwrap_err();
+    assert_eq!(refused.code, "recording.not-found", "{refused:?}");
+}

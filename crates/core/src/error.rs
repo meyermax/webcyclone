@@ -211,6 +211,7 @@ pub enum ErrorCode {
     ProjectClosed,
     ProjectNotOpen,
     ProjectAmbiguous,
+    ProjectOpening,
     DocsNotFound,
     ContractUnknownPoint,
     DocumentsNotOpen,
@@ -241,6 +242,8 @@ pub enum ErrorCode {
     RecordingInvalidName,
     RecordingExists,
     RecordingUnwritable,
+    // Step 5 of stage 5: the keymap file of the user written by keymap.bind and keymap.unbind (docs/decisions/0097).
+    KeymapUnwritableFile,
     // The replay of recordings (AG-11, docs/decisions/0098): a recording is an untrusted file.
     RecordingInvalid,
     RecordingOtherVersion,
@@ -252,7 +255,7 @@ pub enum ErrorCode {
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 237] = [
+    pub const ALL: [Self; 239] = [
         Self::PluginInvalidId,
         Self::PluginInvalidVersion,
         Self::PluginIncompatibleApi,
@@ -454,6 +457,7 @@ impl ErrorCode {
         Self::ProjectClosed,
         Self::ProjectNotOpen,
         Self::ProjectAmbiguous,
+        Self::ProjectOpening,
         Self::DocsNotFound,
         Self::ContractUnknownPoint,
         Self::DocumentsNotOpen,
@@ -484,6 +488,7 @@ impl ErrorCode {
         Self::RecordingInvalidName,
         Self::RecordingExists,
         Self::RecordingUnwritable,
+        Self::KeymapUnwritableFile,
         Self::RecordingInvalid,
         Self::RecordingOtherVersion,
         Self::RecordingTooLarge,
@@ -697,6 +702,7 @@ impl ErrorCode {
             Self::ProjectClosed => "project.closed",
             Self::ProjectNotOpen => "project.not-open",
             Self::ProjectAmbiguous => "project.ambiguous",
+            Self::ProjectOpening => "project.opening",
             Self::DocsNotFound => "docs.not-found",
             Self::ContractUnknownPoint => "contract.unknown-point",
             Self::DocumentsNotOpen => "documents.not-open",
@@ -727,6 +733,7 @@ impl ErrorCode {
             Self::RecordingInvalidName => "recording.invalid-name",
             Self::RecordingExists => "recording.exists",
             Self::RecordingUnwritable => "recording.unwritable",
+            Self::KeymapUnwritableFile => "keymap.unwritable-file",
             Self::RecordingInvalid => "recording.invalid",
             Self::RecordingOtherVersion => "recording.other-version",
             Self::RecordingTooLarge => "recording.too-large",

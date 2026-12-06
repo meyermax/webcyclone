@@ -218,9 +218,9 @@ pub struct Conn {
 impl Conn {
     pub fn to(socket: &Path) -> Self {
         let stream = UnixStream::connect(socket).expect("connects");
-        stream
-            .set_read_timeout(Some(Duration::from_secs(20)))
-            .expect("a timeout");
+        // A connection the server refused may be closed by now, and macOS refuses a timeout on it (EINVAL): what the
+        // server wrote is there to read, and the end comes after it, so the read does not wait.
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(20)));
         let reader = BufReader::new(stream.try_clone().expect("a clone"));
         Self { stream, reader }
     }

@@ -726,3 +726,182 @@ fn ag1_mcp_a_call_cancelled_together_with_its_sending_is_not_done() {
     drop(bridge);
     assert_eq!(server.sample.done(), Vec::<String>::new());
 }
+
+/// AG-5 (step 5 of stage 5, docs/decisions/0097): every command closed to an agent — the ones only a person runs, the
+/// clipboard, the windows where a person chooses, types or confirms — is refused on every face with the same error,
+/// its code from the table, and none of them runs; the check is in the server, before any handler, so a program of
+/// its own on the socket gets the same.
+#[test]
+fn ag5_every_command_closed_to_an_agent_is_refused_on_every_face() {
+    use webcyclone_control_api::policy::CLOSED;
+    let dir = temp();
+    let server = TestServer::start(dir.path(), |_| {});
+    let mut bridge = Bridge::start(dir.path(), &[]);
+    for (id, row) in CLOSED.iter().enumerate() {
+        let command = row.command;
+        let params = json!({"command": command, "project": PROJECT_A});
+        let socket = socket_call(&server, "commands.execute", params.clone());
+        assert_eq!(code(&socket), row.code.as_str(), "{command}: {socket}");
+        assert_eq!(
+            socket["error"]["data"]["fix"],
+            json!(row.instead),
+            "{socket}"
+        );
+        let (status, by_ctl) = ctl(
+            dir.path(),
+            &[
+                "commands.execute",
+                "--command",
+                command,
+                "--project",
+                PROJECT_A,
+            ],
+        );
+        assert_eq!(
+            (status, &by_ctl["error"]),
+            (1, &socket["error"]),
+            "{command}"
+        );
+        let by_mcp = bridge.call(id as u64 + 1, "commands.execute", params);
+        assert_eq!(by_mcp["result"]["isError"], json!(true), "{by_mcp}");
+        let text = by_mcp["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(
+            text.starts_with(&format!("error {}\n", row.code.as_str())),
+            "{command}: {text}"
+        );
+    }
+    drop(bridge);
+    assert_eq!(server.sample.done(), Vec::<String>::new(), "nothing ran");
+    // What is not closed runs.
+    let open = socket_call(
+        &server,
+        "commands.execute",
+        json!({"command": "sample.go", "project": PROJECT_A}),
+    );
+    assert_eq!(code(&open), "", "{open}");
+}
+
+/// The methods step 5 of stage 5 makes, each with parameters that are wrong in a way the server sees before the
+/// main thread (docs/decisions/0097).
+fn garbage() -> Vec<(&'static str, Value)> {
+    let huge = "x".repeat(70 * 1024);
+    vec![
+        ("commands.list", json!({"plugin": 5})),
+        ("commands.list", json!({"plugins": "acme"})),
+        ("commands.execute", json!({})),
+        ("commands.execute", json!({"command": ["ui.find-action"]})),
+        (
+            "commands.execute",
+            json!({"command": "a.b", "arguments": [1, 2]}),
+        ),
+        (
+            "commands.execute",
+            json!({"command": "a.b", "arguments": {"x": {"nested": true}}}),
+        ),
+        ("commands.execute", json!({"command": huge})),
+        ("settings.list", json!({"prefix": {}})),
+        ("settings.set", json!({"key": "editor.autosave"})),
+        (
+            "settings.set",
+            json!({"key": "editor.autosave", "value": null}),
+        ),
+        (
+            "settings.set",
+            json!({"key": "editor.autosave", "value": {"a": 1}}),
+        ),
+        ("settings.set", json!({"key": "git.path", "value": huge})),
+        ("settings.reset", json!({"key": 1})),
+        ("keymap.bind", json!({"command": "a.b"})),
+        (
+            "keymap.bind",
+            json!({"command": "a.b", "keys": "f5", "platforms": ["amiga"]}),
+        ),
+        ("keymap.bind", json!({"command": "a.b", "keys": huge})),
+        ("keymap.unbind", json!({"keys": "f5"})),
+        ("plugins.create", json!({"id": 7})),
+        ("plugins.create", json!({"id": "acme.x", "name": huge})),
+        ("plugins.reload", json!({})),
+        ("plugins.freeze", json!({"plugin": null})),
+        (
+            "plugins.unfreeze",
+            json!({"plugin": "acme.x", "force": true}),
+        ),
+    ]
+}
+
+/// AG-5, AG-6, REL-1: with the handlers of the application, every method that acts is refused in --safe-mode before
+/// anything of it runs, and the parameters of the methods of step 5 that are garbage or too large are refused with
+/// their place before the main thread — which answers nothing here: a call that reached it would end with
+/// `app.quitting`.
+#[test]
+fn ag5_ag6_rel1_methods_that_act_refuse_safe_mode_and_garbage_before_the_main_thread() {
+    let dir = temp();
+    let handlers = Arc::new(webcyclone_app::control::handlers());
+    let mut options = Options::new(dir.path().to_owned(), true);
+    options.projects = vec![PathBuf::from(PROJECT_A)];
+    let safe = server::start(options, handlers.clone(), Arc::new(NoMain)).expect("starts");
+    let mut acting = 0;
+    for method in handlers.methods().filter(|method| !method.kind.is_read()) {
+        acting += 1;
+        let answer = webcyclone_control_api::testing::Conn::to(safe.socket()).call(
+            1,
+            method.name,
+            json!({}),
+        );
+        assert_eq!(
+            code(&answer),
+            "control.safe-mode",
+            "{}: {answer}",
+            method.name
+        );
+    }
+    assert!(acting >= 13, "{acting} methods that act");
+    safe.stop();
+
+    let other = temp();
+    let mut options = Options::new(other.path().to_owned(), false);
+    options.projects = vec![PathBuf::from(PROJECT_A)];
+    let running = server::start(options, handlers, Arc::new(NoMain)).expect("starts");
+    for (method, mut params) in garbage() {
+        if table::find(method).unwrap().scope == webcyclone_control_api::Scope::Project {
+            params
+                .as_object_mut()
+                .unwrap()
+                .insert("project".into(), json!(PROJECT_A));
+        }
+        let answer = webcyclone_control_api::testing::Conn::to(running.socket()).call(
+            1,
+            method,
+            params.clone(),
+        );
+        let code = code(&answer);
+        assert!(
+            code == "control.invalid-params" || code == "control.too-large",
+            "{method} {}: {answer}",
+            params.to_string().chars().take(120).collect::<String>()
+        );
+        assert!(
+            !answer["error"]["data"]["place"]
+                .as_str()
+                .unwrap_or_default()
+                .is_empty(),
+            "{answer}"
+        );
+    }
+    // The settings only a person changes: refused by the server before the main thread too.
+    for (method, params) in [
+        (
+            "settings.set",
+            json!({"key": "app.control-api", "value": false, "project": PROJECT_A}),
+        ),
+        (
+            "settings.reset",
+            json!({"key": "terminal.programs-write-the-clipboard", "project": PROJECT_A}),
+        ),
+    ] {
+        let answer =
+            webcyclone_control_api::testing::Conn::to(running.socket()).call(1, method, params);
+        assert_eq!(code(&answer), "control.person-only", "{method}: {answer}");
+    }
+    running.stop();
+}
