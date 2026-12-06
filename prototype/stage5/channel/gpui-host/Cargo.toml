@@ -1,0 +1,20 @@
+[package]
+name = "webcyclone-stage5-gpui-host-probe"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Throwaway probe of stage 5, step 1: the socket server of the control API next to GPUI, the jobs of the main thread through a task of GPUI, the cost at rest"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "webcyclone-probe-gpui"
+path = "src/main.rs"
+
+[dependencies]
+webcyclone-stage5-control-probe = { path = "../control" }
+# The exact version of the product (docs/decisions/0002).
+gpui-kit = "=0.11.0"
+async-channel = "2.5.0"

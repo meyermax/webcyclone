@@ -1,0 +1,404 @@
+//! Question 4: whose edits a commit holds. A change of an agent is only what the agent made; everything else found
+//! on the disk is a commit of its own before it, and no rollback of an agent takes it along.
+
+mod support;
+
+use std::{fs, io::Write as _, sync::mpsc, thread, time::Duration};
+
+use support::{World, agent, copy_example};
+use webcyclone_stage5_config_repo::{Kind, Scope, Target, codes, repository::write_file};
+
+/// AG-4: a call of an action method is one commit of the agent with exactly what the method wrote.
+#[test]
+fn ag4_a_change_of_a_method_is_one_commit_of_the_agent() {
+    let world = World::new();
+    world.write("settings.toml", "ui.theme = \"dark\"\n");
+    let applied = world.set("editor.fontSize", "14").unwrap();
+    assert_eq!(world.kinds(), [Kind::Agent, Kind::Initial]);
+    assert_eq!(applied.paths, ["settings.toml"]);
+    assert_eq!(
+        applied.found, None,
+        "the first commit took the file as it was"
+    );
+    let commit = applied.commit.unwrap();
+    assert_eq!(world.paths_of(&commit), ["settings.toml"]);
+    assert_eq!(
+        world.show(&commit, "settings.toml"),
+        "ui.theme = \"dark\"\neditor.fontSize = 14\n"
+    );
+    let change = &world.changes()[0];
+    let marks = change.marks.as_ref().unwrap();
+    assert_eq!(marks.method.as_deref(), Some("settings.set"));
+    assert_eq!(marks.by, agent());
+    assert_eq!(world.dirty(), "", "the disk is the commit");
+}
+
+/// AG-4: a person saved `keymap.toml`, then the agent set a setting: two commits, the person's first.
+#[test]
+fn ag4_edits_found_before_a_change_are_a_commit_of_their_own() {
+    let world = World::new();
+    world.repo.ensure().unwrap();
+    world.write("keymap.toml", "\"cmd-k\" = \"app.find-action\"\n");
+    let applied = world.set("editor.fontSize", "14").unwrap();
+    assert_eq!(world.kinds(), [Kind::Agent, Kind::Found, Kind::Initial]);
+    assert_eq!(applied.found_paths, ["keymap.toml"]);
+    assert_eq!(
+        world.paths_of(applied.found.as_deref().unwrap()),
+        ["keymap.toml"]
+    );
+    assert_eq!(
+        world.paths_of(applied.commit.as_deref().unwrap()),
+        ["settings.toml"]
+    );
+
+    world.repo.rollback(&agent(), &Target::Last).unwrap();
+    assert_eq!(
+        world.read("keymap.toml"),
+        "\"cmd-k\" = \"app.find-action\"\n",
+        "the person's edit stays"
+    );
+    assert!(
+        !world.exists("settings.toml"),
+        "the agent's file is gone: it was not there before"
+    );
+}
+
+/// AG-4: `changes.commit` of a plugin takes the files of that plugin; a key binding a person saved meanwhile is
+/// found and committed before it.
+#[test]
+fn ag4_changes_commit_takes_the_plugin_of_the_agent_and_nothing_else() {
+    let world = World::new();
+    world.create_plugin("acme.mine", "acme.hello").unwrap();
+    // The agent edits its plugin with its own tools; a person edits the key bindings.
+    let main = "plugins/acme.mine/src/main.ts";
+    let text = world.read(main) + "// the agent greets shorter\n";
+    world.write(main, &text);
+    world.write("plugins/acme.mine/src/extra.ts", "export const x = 1;\n");
+    world.write("keymap.toml", "\"cmd-j\" = \"acme.mine.hello\"\n");
+
+    let applied = world
+        .repo
+        .commit_agent(
+            &agent(),
+            "Greet shorter",
+            "The greeting says Hi.",
+            &Scope::Plugin("acme.mine".into()),
+            &[],
+        )
+        .unwrap();
+    assert_eq!(
+        applied.paths,
+        [main.replace("main", "extra"), main.to_owned()]
+    );
+    assert_eq!(applied.found_paths, ["keymap.toml"]);
+    assert_eq!(
+        world.kinds(),
+        [Kind::Agent, Kind::Found, Kind::Agent, Kind::Initial]
+    );
+    let marks = world.changes()[0].marks.clone().unwrap();
+    assert_eq!(marks.method.as_deref(), Some("changes.commit"));
+
+    world.repo.rollback(&agent(), &Target::Last).unwrap();
+    assert_eq!(
+        world.read("keymap.toml"),
+        "\"cmd-j\" = \"acme.mine.hello\"\n"
+    );
+    assert!(
+        !world.read(main).contains("shorter"),
+        "the agent's edit is gone"
+    );
+    assert!(!world.exists("plugins/acme.mine/src/extra.ts"));
+}
+
+/// AG-4: an edit a person has not saved is not on the disk: no commit holds it, and a rollback of the agent leaves
+/// the file the person edits alone when the change of the agent was elsewhere. When it is saved, the next commit
+/// finds it.
+#[test]
+fn ag4_an_unsaved_edit_of_a_person_is_in_no_commit_until_it_is_saved() {
+    let world = World::new();
+    world.write("keymap.toml", "\"cmd-1\" = \"a\"\n");
+    world.set("editor.fontSize", "14").unwrap();
+    // The person types in the editor of WebCyclone: the text is in memory only.
+    let unsaved = "\"cmd-1\" = \"a\"\n\"cmd-2\" = \"b\"\n";
+    world.repo.rollback(&agent(), &Target::Last).unwrap();
+    assert_eq!(world.read("keymap.toml"), "\"cmd-1\" = \"a\"\n");
+    assert_eq!(world.kinds(), [Kind::Rollback, Kind::Agent, Kind::Initial]);
+    // Saved now.
+    world.write("keymap.toml", unsaved);
+    let applied = world.set("editor.tabSize", "4").unwrap();
+    assert_eq!(applied.found_paths, ["keymap.toml"]);
+    world.repo.rollback(&agent(), &Target::Last).unwrap();
+    assert_eq!(world.read("keymap.toml"), unsaved);
+}
+
+/// AG-4: a file a person's editor is writing while the agent changes something else: the half that is on the disk
+/// is found, the rest is found by the next commit; no change of the agent holds a byte of it.
+#[test]
+fn ag4_a_file_half_written_by_a_person_is_found_not_taken_by_the_agent() {
+    let world = World::new();
+    world.repo.ensure().unwrap();
+    let file = world.path("keymap.toml");
+    let (half, written) = mpsc::channel();
+    let (go_on, wait) = mpsc::channel::<()>();
+    let writer = thread::spawn(move || {
+        let mut out = fs::File::create(&file).unwrap();
+        out.write_all(b"\"cmd-1\" = \"first\"\n").unwrap();
+        out.flush().unwrap();
+        half.send(()).unwrap();
+        wait.recv().unwrap();
+        out.write_all(b"\"cmd-2\" = \"second\"\n").unwrap();
+    });
+    written.recv().unwrap();
+    let applied = world.set("editor.fontSize", "14").unwrap();
+    go_on.send(()).unwrap();
+    writer.join().unwrap();
+    assert_eq!(applied.found_paths, ["keymap.toml"]);
+    assert_eq!(
+        world.show(applied.found.as_deref().unwrap(), "keymap.toml"),
+        "\"cmd-1\" = \"first\"\n"
+    );
+    assert_eq!(
+        world.paths_of(applied.commit.as_deref().unwrap()),
+        ["settings.toml"]
+    );
+
+    world.repo.rollback(&agent(), &Target::Last).unwrap();
+    let whole = "\"cmd-1\" = \"first\"\n\"cmd-2\" = \"second\"\n";
+    assert_eq!(
+        world.read("keymap.toml"),
+        whole,
+        "the rest of the save stays"
+    );
+    let found = world.changes()[1].clone();
+    assert_eq!(
+        found.marks.unwrap().kind,
+        Kind::Found,
+        "the rollback found the rest first"
+    );
+    assert_eq!(world.show(&found.id, "keymap.toml"), whole);
+}
+
+/// AG-4: a person and the agent change one file, the person first: the person's line is found, the agent's
+/// commit holds only its own line, and its rollback leaves the person's.
+#[test]
+fn ag4_the_agent_after_a_person_in_one_file_rolls_back_only_its_line() {
+    let world = World::new();
+    world.write("settings.toml", "a = 1\n");
+    world.repo.ensure().unwrap();
+    world.write("settings.toml", "a = 1\nperson = true\n");
+    let applied = world.set("agent", "true").unwrap();
+    assert_eq!(applied.found_paths, ["settings.toml"]);
+    let commit = applied.commit.unwrap();
+    let diff = world.git(&[
+        "diff",
+        &format!("{commit}^"),
+        &commit,
+        "--",
+        "settings.toml",
+    ]);
+    assert!(
+        diff.contains("+agent = true") && !diff.contains("+person"),
+        "{diff}"
+    );
+    world.repo.rollback(&agent(), &Target::Last).unwrap();
+    assert_eq!(world.read("settings.toml"), "a = 1\nperson = true\n");
+}
+
+/// AG-4: the same key: the person's value is found, the agent's replaces it, the rollback brings the person's back.
+#[test]
+fn ag4_the_agent_after_a_person_on_one_key_brings_the_persons_value_back() {
+    let world = World::new();
+    world.write("settings.toml", "editor.fontSize = 12\n");
+    world.repo.ensure().unwrap();
+    world.write("settings.toml", "editor.fontSize = 13\n");
+    world.set("editor.fontSize", "20").unwrap();
+    assert_eq!(world.read("settings.toml"), "editor.fontSize = 20\n");
+    world.repo.rollback(&agent(), &Target::Last).unwrap();
+    assert_eq!(
+        world.read("settings.toml"),
+        "editor.fontSize = 13\n",
+        "the person's value, not the first"
+    );
+}
+
+/// AG-4: the agent edits a file of its plugin with its own tools and a person saves the same file in the editor
+/// of WebCyclone before `changes.commit`: the file is the person's too, so it is found, and the agent is told.
+#[test]
+fn ag4_ag6_a_file_of_the_scope_a_person_saved_is_found_and_the_agent_is_told() {
+    let world = World::new();
+    world.create_plugin("acme.mine", "acme.hello").unwrap();
+    let main = "plugins/acme.mine/src/main.ts";
+    world.write(main, "// the agent\n// the person\n");
+    let refusal = world
+        .repo
+        .commit_agent(
+            &agent(),
+            "Edit",
+            "",
+            &Scope::Plugin("acme.mine".into()),
+            &[main.to_owned()],
+        )
+        .unwrap_err();
+    assert_eq!(refusal.code, codes::NOTHING, "{refusal}");
+    assert!(refusal.message.contains(main), "{refusal}");
+    assert_eq!(world.kinds(), [Kind::Found, Kind::Agent, Kind::Initial]);
+    // The creation of the plugin cannot be rolled back now: its file holds the person's edit.
+    let refusal = world.repo.rollback(&agent(), &Target::Last).unwrap_err();
+    assert_eq!(refusal.code, codes::CONFLICT, "{refusal}");
+    assert!(
+        refusal.place.contains(main) && refusal.message.contains("edits found"),
+        "{refusal}"
+    );
+    assert_eq!(world.read(main), "// the agent\n// the person\n");
+}
+
+/// AG-4, what the rule cannot see: a person edits a file of the scope in another editor and the agent commits
+/// the scope: one file, one commit of the agent. The person's line is in the history, but the rollback takes it.
+#[test]
+fn ag4_a_person_editing_the_same_file_of_the_scope_outside_of_webcyclone_is_not_seen() {
+    let world = World::new();
+    world.create_plugin("acme.mine", "acme.hello").unwrap();
+    let main = "plugins/acme.mine/src/main.ts";
+    world.write(main, "// the agent\n// the person in vim\n");
+    let applied = world
+        .repo
+        .commit_agent(
+            &agent(),
+            "Edit",
+            "",
+            &Scope::Plugin("acme.mine".into()),
+            &[],
+        )
+        .unwrap();
+    assert_eq!(applied.paths, [main]);
+    world.repo.rollback(&agent(), &Target::Last).unwrap();
+    assert!(
+        !world.read(main).contains("vim"),
+        "taken along: the known limit of the rule"
+    );
+    let commit = applied.commit.unwrap();
+    assert!(
+        world.show(&commit, main).contains("vim"),
+        "but kept in the history"
+    );
+}
+
+/// AG-4: the agent edited its plugin and left without `changes.commit`. The next change finds the edit and
+/// commits it as found: no agent can roll it back, and the rollback of the next change leaves it.
+#[test]
+fn ag4_ag5_edits_an_agent_did_not_commit_are_found_and_cannot_be_rolled_back_by_an_agent() {
+    let world = World::new();
+    world.create_plugin("acme.mine", "acme.hello").unwrap();
+    let main = "plugins/acme.mine/src/main.ts";
+    world.write(main, "// left behind\n");
+    let applied = world.set("editor.fontSize", "14").unwrap();
+    assert_eq!(applied.found_paths, [main]);
+    world.repo.rollback(&agent(), &Target::Last).unwrap();
+    assert_eq!(world.read(main), "// left behind\n");
+    let found = applied.found.unwrap();
+    let refusal = world
+        .repo
+        .rollback(&agent(), &Target::Change(found.clone()))
+        .unwrap_err();
+    assert_eq!(refusal.code, codes::NOT_ROLLABLE, "{refusal}");
+    let refusal = world
+        .repo
+        .rollback(
+            &webcyclone_stage5_config_repo::Actor::Person,
+            &Target::Change(found),
+        )
+        .unwrap_err();
+    assert_eq!(
+        refusal.code,
+        codes::NOT_ROLLABLE,
+        "a person changes the files by hand: {refusal}"
+    );
+}
+
+/// AG-4: the data of the application in the same directory (`WEBCYCLONE_CONFIG_DIR`) is in no commit: the answers
+/// about permissions are never rolled back or brought back (AG-5).
+#[test]
+fn ag4_ag5_the_data_of_the_application_is_in_no_commit() {
+    let world = World::new();
+    for data in [
+        "plugin-permissions.toml",
+        "plugin-permissions.toml.lock",
+        "trusted-projects.toml",
+        "plugin-cache/bytecode/acme.hello/x.wcbc",
+        "plugin-data/acme.hello/global.json",
+        "downloads/typescript/package.json",
+        "session.toml",
+        ".settings.toml.1-0.tmp",
+        "plugins/acme.hello/.DS_Store",
+        "plugins/acme.hello/.frozen-new-1/frozen.toml",
+        "plugins/acme.hello/node_modules/x/index.js",
+    ] {
+        world.write(data, "x");
+    }
+    copy_example(&world, "acme.hello");
+    world.set("editor.fontSize", "14").unwrap();
+    let tracked = world.git(&["ls-files"]);
+    assert!(
+        !tracked.contains("permissions")
+            && !tracked.contains("plugin-cache")
+            && !tracked.contains(".DS_Store")
+    );
+    assert!(
+        !tracked.contains("node_modules")
+            && !tracked.contains(".frozen-new")
+            && !tracked.contains(".tmp")
+    );
+    assert!(
+        tracked.contains("plugins/acme.hello/plugin.toml"),
+        "{tracked}"
+    );
+    let applied = world
+        .record_found_after(|| world.write("plugin-permissions.toml", "granted = [\"secrets\"]"));
+    assert_eq!(
+        applied.found, None,
+        "a new answer is not an edit of the configuration"
+    );
+}
+
+trait AfterEdit {
+    fn record_found_after(&self, edit: impl FnOnce()) -> webcyclone_stage5_config_repo::Applied;
+}
+
+impl AfterEdit for World {
+    fn record_found_after(&self, edit: impl FnOnce()) -> webcyclone_stage5_config_repo::Applied {
+        edit();
+        thread::sleep(Duration::from_millis(5));
+        self.repo.record_found().unwrap()
+    }
+}
+
+/// AG-4: a write of a person that lands in the file right after the method wrote it is not in the commit of the
+/// agent: the commit holds the bytes the method wrote, and the person's write is found by the next commit.
+#[test]
+fn ag4_the_commit_of_a_method_holds_the_bytes_it_wrote_not_a_later_write() {
+    let world = World::new();
+    world.repo.ensure().unwrap();
+    let applied = world
+        .repo
+        .change(
+            &agent(),
+            "settings.set",
+            "a = 1",
+            &["settings.toml"],
+            |root| {
+                let written = write_file(root, "settings.toml", b"a = 1\n")?;
+                // The person's editor, a moment later.
+                fs::write(root.join("settings.toml"), "a = 1\nperson = 1\n").unwrap();
+                Ok(vec![written])
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        world.show(applied.commit.as_deref().unwrap(), "settings.toml"),
+        "a = 1\n"
+    );
+    assert_eq!(world.read("settings.toml"), "a = 1\nperson = 1\n");
+    let found = world.repo.record_found().unwrap();
+    assert_eq!(found.found_paths, ["settings.toml"]);
+    assert_eq!(world.show("HEAD", "settings.toml"), "a = 1\nperson = 1\n");
+}
