@@ -37,7 +37,7 @@ use gpui_kit::{App, TestAppContext};
 use serde_json::{Value, json};
 use webcyclone_app::control::{self, ControlStartup};
 use webcyclone_control_api::{
-    mcp,
+    ctl, mcp,
     server::{Gone, Job, MainThread},
     types::Error,
 };
@@ -62,7 +62,29 @@ pub enum Face {
 
 impl Face {
     pub const ALL: [Self; 3] = [Self::Socket, Self::Ctl, Self::Mcp];
+
+    /// The agent a call through this face is of: no face here names one, so the socket and `ctl` are named after the
+    /// way they came and the bridge of MCP after its client ([`CLIENT`]).
+    pub fn agent(self) -> &'static str {
+        match self {
+            Self::Socket => "socket",
+            Self::Ctl => "ctl",
+            Self::Mcp => CLIENT,
+        }
+    }
+
+    /// The face after this one, the last followed by the first: the one that rolls back what this one did.
+    pub fn next(self) -> Self {
+        match self {
+            Self::Socket => Self::Ctl,
+            Self::Ctl => Self::Mcp,
+            Self::Mcp => Self::Socket,
+        }
+    }
 }
+
+/// The name the client of MCP of these tests gives itself: the bridge names its agent after it.
+pub const CLIENT: &str = "test-client";
 
 /// What a face answered: the result of the method, or its error as the control API gives it.
 pub type Answered = Result<Value, Error>;
@@ -168,6 +190,18 @@ impl<'a> Api<'a> {
         socket
     }
 
+    /// The refusal of a method by each face: the same error — code, place and words, by MCP its text — from the socket,
+    /// `ctl` and the bridge of MCP, and no face answers. The error of the socket. Not for a call that would act if it
+    /// were not refused.
+    pub fn refused(&self, method: &str, params: Value) -> Error {
+        match self.faces(method, params.clone()) {
+            Ok(answer) => {
+                panic!("{method} {params}: answered {answer}, where each face must refuse")
+            }
+            Err(error) => error,
+        }
+    }
+
     /// The answer of a method by one face. MCP gives the text of an error, not its fields: its error here is that
     /// text in `message`.
     pub fn by(&self, face: Face, method: &str, params: Value) -> Answered {
@@ -251,12 +285,18 @@ impl<'a> Api<'a> {
                     let code = output.status.code();
                     match value.get("error") {
                         Some(_) => {
+                            // Whose error it is: the method's, the command line's, no process.
+                            let refused = answered(&value);
+                            let class = refused
+                                .as_ref()
+                                .err()
+                                .map(|error| ctl::exit_for(&error.code));
                             assert_eq!(
                                 code,
-                                Some(1),
-                                "ctl {method}: a method that refuses: {value}"
+                                class.map(i32::from),
+                                "ctl {method}: the code of the exit of a refusal: {value}"
                             );
-                            answered(&value)
+                            refused
                         }
                         None => {
                             assert_eq!(code, Some(0), "ctl {method}: {value}");
@@ -290,7 +330,7 @@ impl<'a> Api<'a> {
                 .spawn()
                 .expect("the bridge starts");
             let meta = json!({"io.modelcontextprotocol/protocolVersion": "2026-07-28",
-                              "io.modelcontextprotocol/clientInfo": {"name": "test-client", "version": "0"},
+                              "io.modelcontextprotocol/clientInfo": {"name": CLIENT, "version": "0"},
                               "io.modelcontextprotocol/clientCapabilities": {}});
             let call = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
                               "params": {"name": method, "arguments": params, "_meta": meta}});

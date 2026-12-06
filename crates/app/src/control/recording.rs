@@ -17,6 +17,7 @@ use std::{
 };
 
 use gpui_kit::App;
+use rust_i18n::t;
 use webcyclone_config_repository::Written;
 use webcyclone_control_api::table::Effect;
 use webcyclone_control_api::{
@@ -81,7 +82,7 @@ fn stop(cx: &mut App, call: Call, input: RecordingInput) -> Pending<RecordingSto
             .into_iter()
             .collect())
     };
-    let subject = format!("recording {plugin}");
+    let subject = t!("agent_changes.recorded", plugin = plugin).into_owned();
     let applied = agent_changes::change(cx, &call, "recording.stop", &subject, declared, write);
     Pending::new(async move {
         let applied = applied.await;
