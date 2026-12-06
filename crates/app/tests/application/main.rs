@@ -53,6 +53,8 @@ mod reading;
 #[cfg(feature = "builtin-plugins")]
 mod recording;
 mod refused;
+#[cfg(feature = "builtin-plugins")]
+mod replay;
 mod sample_vcs;
 mod scenario;
 mod seams;

@@ -313,6 +313,14 @@ pub(crate) fn key(data: Option<&Path>) -> [u8; 32] {
     }
 }
 
+/// The key of the fingerprints of marked values when it is in the data of the application, else the one of the
+/// process: never written — what a replay compares with (AG-11). Reads the disk: not on a thread that draws (AR-4).
+pub fn existing_key(data: Option<&Path>) -> [u8; 32] {
+    let read = data.and_then(|data| fs::read(data.join(KEY_FILE)).ok());
+    read.and_then(|bytes| <[u8; 32]>::try_from(bytes.as_slice()).ok())
+        .unwrap_or_else(|| *process_key())
+}
+
 fn process_key() -> &'static [u8; 32] {
     static KEY: std::sync::OnceLock<[u8; 32]> = std::sync::OnceLock::new();
     KEY.get_or_init(random_bytes)

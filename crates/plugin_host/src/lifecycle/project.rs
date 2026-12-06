@@ -45,7 +45,7 @@ use crate::{
     LogLine, lock,
     manifest::{self, MANIFEST, ReadManifest},
     permissions::ProjectFiles,
-    recording::{self, Ended, Header, Kept, RecordingEnd, Where},
+    recording::{self, Ended, Header, Kept, RecordingEnd, Where, replay},
 };
 
 /// Where the folder of a plugin is, by its id.
@@ -89,9 +89,9 @@ impl WeakProjectPlugins {
 }
 
 pub(super) struct Project {
-    process: ProcessPlugins,
+    pub(super) process: ProcessPlugins,
     registry: Registry,
-    root: PathBuf,
+    pub(super) root: PathBuf,
     /// The real path of the root, found by the task of the project: where the answers for its plugins are kept.
     real_root: OnceLock<PathBuf>,
     trust: ProjectTrust,
@@ -489,6 +489,37 @@ impl ProjectPlugins {
             .into_iter()
             .filter_map(|origin| self.0.lazy(id, origin))
             .find_map(|lazy| lazy.recording_now())
+    }
+
+    /// Replays the recordings of the plugin — every one of its folder, or the ones `names` names — against its code
+    /// as its folder has it now, each `repeat` times (one for a test; more look for what does not repeat), and says
+    /// what differs (AG-11, docs/decisions/0098). Nothing is written and the plugin that runs is not touched: the
+    /// replay runs on a host of its own and on threads of its own; `bounds` say when it stops. A recording that cannot
+    /// be replayed — damaged, of another version, too large, a link — is refused before anything runs.
+    pub fn test(
+        &self,
+        id: &str,
+        names: Option<Vec<String>>,
+        bounds: replay::Bounds,
+        repeat: u32,
+    ) -> impl Future<Output = Result<super::Tested, ApiError>> + Send + 'static {
+        let (sender, receiver) = async_channel::bounded(1);
+        let (project, id) = (self.0.clone(), id.to_owned());
+        let named = id.clone();
+        let spawned = std::thread::Builder::new()
+            .name("plugin tests".into())
+            .spawn(move || {
+                let tested =
+                    futures_lite::future::block_on(project.test(id, names, bounds, repeat));
+                let _ = sender.send_blocking(tested);
+            });
+        async move {
+            if spawned.is_err() {
+                return Err(refused(&named, "no thread could be made for its tests"));
+            }
+            let answer = receiver.recv().await;
+            answer.unwrap_or_else(|_| Err(closed_error(&named)))
+        }
     }
 
     /// The ends of the recordings of the plugins of the project from now on, each with why and where it is kept —

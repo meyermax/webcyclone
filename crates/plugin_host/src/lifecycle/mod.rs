@@ -33,6 +33,7 @@ pub mod frozen;
 mod global;
 mod lazy;
 mod project;
+mod replays;
 mod status;
 
 pub use activation::ACTIVATION_PLUGIN;
@@ -40,6 +41,7 @@ pub use decision::{Answers, Asking, Decision, GrantAsked, LoadDecision};
 pub use frozen::FreezeSeam;
 pub use global::{Changed, PAUSE};
 pub use project::{FolderOf, ProjectParts, ProjectPlugins, WeakProjectPlugins};
+pub use replays::{MOST_BYTES, MOST_RECORDINGS, Tested};
 pub use status::{Account, Origin, PluginState, PluginStatus};
 
 use webcyclone_core::api::errors::ApiError;

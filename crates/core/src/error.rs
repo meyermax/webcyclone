@@ -244,10 +244,18 @@ pub enum ErrorCode {
     RecordingUnwritable,
     // Step 5 of stage 5: the keymap file of the user written by keymap.bind and keymap.unbind (docs/decisions/0097).
     KeymapUnwritableFile,
+    // The replay of recordings (AG-11, docs/decisions/0098): a recording is an untrusted file.
+    RecordingInvalid,
+    RecordingOtherVersion,
+    RecordingTooLarge,
+    RecordingOutside,
+    RecordingTooMany,
+    /// What a plugin gets at a replay for a call of a service that the recording does not have.
+    ReplayNotRecorded,
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 233] = [
+    pub const ALL: [Self; 239] = [
         Self::PluginInvalidId,
         Self::PluginInvalidVersion,
         Self::PluginIncompatibleApi,
@@ -481,6 +489,12 @@ impl ErrorCode {
         Self::RecordingExists,
         Self::RecordingUnwritable,
         Self::KeymapUnwritableFile,
+        Self::RecordingInvalid,
+        Self::RecordingOtherVersion,
+        Self::RecordingTooLarge,
+        Self::RecordingOutside,
+        Self::RecordingTooMany,
+        Self::ReplayNotRecorded,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -720,6 +734,12 @@ impl ErrorCode {
             Self::RecordingExists => "recording.exists",
             Self::RecordingUnwritable => "recording.unwritable",
             Self::KeymapUnwritableFile => "keymap.unwritable-file",
+            Self::RecordingInvalid => "recording.invalid",
+            Self::RecordingOtherVersion => "recording.other-version",
+            Self::RecordingTooLarge => "recording.too-large",
+            Self::RecordingOutside => "recording.outside",
+            Self::RecordingTooMany => "recording.too-many",
+            Self::ReplayNotRecorded => "replay.not-recorded",
         }
     }
 

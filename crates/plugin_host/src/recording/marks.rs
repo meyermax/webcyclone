@@ -277,7 +277,7 @@ fn paths(value: &Json, found: &mut dyn FnMut(&str)) {
 
 /// The strings of `value` at `keys`: `*` is every element of a list, `*[typed]` every argument in it named in
 /// `typed`.
-fn walk<'v>(
+pub(crate) fn walk<'v>(
     value: &'v mut Json,
     keys: &[&str],
     typed: &BTreeSet<String>,

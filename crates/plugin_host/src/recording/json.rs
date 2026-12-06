@@ -36,8 +36,8 @@ pub(crate) trait FromJson: Sized {
     }
 }
 
-/// An empty value, for the tests that call every function of the contract.
-#[cfg(test)]
+/// An empty value: what a replay gives the plugin for a call of a function without an error that the recording does
+/// not have (AG-11), and what the tests that call every function of the contract give.
 pub(crate) trait Zero {
     fn zero() -> Self;
 }
@@ -62,7 +62,6 @@ macro_rules! integer {
                     .ok_or_else(|| format!("{at}: expected an integer of {}", stringify!($ty)))
             }
         }
-        #[cfg(test)]
         impl Zero for $ty {
             fn zero() -> Self {
                 0
@@ -109,7 +108,6 @@ impl FromJson for u8 {
     }
 }
 
-#[cfg(test)]
 impl Zero for u8 {
     fn zero() -> Self {
         0
@@ -147,14 +145,12 @@ impl FromJson for f64 {
     }
 }
 
-#[cfg(test)]
 impl Zero for f32 {
     fn zero() -> Self {
         0.0
     }
 }
 
-#[cfg(test)]
 impl Zero for f64 {
     fn zero() -> Self {
         0.0
@@ -175,7 +171,6 @@ impl FromJson for bool {
     }
 }
 
-#[cfg(test)]
 impl Zero for bool {
     fn zero() -> Self {
         false
@@ -216,10 +211,19 @@ impl FromJson for String {
     }
 }
 
-#[cfg(test)]
 impl Zero for String {
     fn zero() -> Self {
         String::new()
+    }
+}
+
+impl Zero for () {
+    fn zero() -> Self {}
+}
+
+impl Zero for char {
+    fn zero() -> Self {
+        ' '
     }
 }
 
@@ -250,7 +254,6 @@ impl<T: FromJson> FromJson for Vec<T> {
     }
 }
 
-#[cfg(test)]
 impl<T> Zero for Vec<T> {
     fn zero() -> Self {
         Vec::new()
@@ -273,7 +276,6 @@ impl<T: FromJson> FromJson for Option<T> {
     }
 }
 
-#[cfg(test)]
 impl<T> Zero for Option<T> {
     fn zero() -> Self {
         None

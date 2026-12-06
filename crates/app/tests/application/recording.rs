@@ -14,16 +14,16 @@ use webcyclone_plugin_host::{lifecycle::PluginState, recording};
 use crate::support::{Profile, Running};
 
 /// The engine and the converter compiled once for the tests of a run.
-fn cache() -> PathBuf {
+pub(crate) fn cache() -> PathBuf {
     PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("plugin-lifecycle-cache")
 }
 
-const COUNTING: &str = "import { notifications, type Plugin } from \"webcyclone:plugin\";\nlet count = 0;\n\
+pub(crate) const COUNTING: &str = "import { notifications, type Plugin } from \"webcyclone:plugin\";\nlet count = 0;\n\
     export default { commandHandler: { run(): void {\n  count += 1;\n  \
     notifications.show(\"acme.counter.counted\", [{ name: \"count\", value: String(count) }]);\n} } } \
     satisfies Plugin;\n";
 
-fn start(cx: &mut TestAppContext) -> (std::rc::Rc<Profile>, Running) {
+pub(crate) fn start(cx: &mut TestAppContext) -> (std::rc::Rc<Profile>, Running) {
     let profile = Profile::new();
     let plugin = profile.plugins().join("acme.counter");
     std::fs::create_dir_all(plugin.join("src")).unwrap();
@@ -54,7 +54,7 @@ fn start(cx: &mut TestAppContext) -> (std::rc::Rc<Profile>, Running) {
     (profile, running)
 }
 
-fn settle_until(running: &Running, what: &str, done: impl Fn(&Running) -> bool) {
+pub(crate) fn settle_until(running: &Running, what: &str, done: impl Fn(&Running) -> bool) {
     for _ in 0..2000 {
         if done(running) {
             return;
@@ -73,12 +73,12 @@ fn settle_until(running: &Running, what: &str, done: impl Fn(&Running) -> bool) 
     );
 }
 
-fn notifications(running: &Running) -> Vec<String> {
+pub(crate) fn notifications(running: &Running) -> Vec<String> {
     let shown = running.app.services.notifications.shown("en").into_iter();
     shown.map(|shown| shown.text).collect()
 }
 
-fn recording_of(running: &Running) -> Option<String> {
+pub(crate) fn recording_of(running: &Running) -> Option<String> {
     let statuses = running.app.plugins.statuses().into_iter();
     statuses
         .filter(|status| status.id == "acme.counter")
@@ -116,8 +116,11 @@ fn ag9_ui1_a_person_records_a_plugin_and_sees_it(cx: &mut TestAppContext) {
     });
     // The button of the notification runs Stop Recording Plugin Calls without a plugin: the one recorded.
     running.execute("plugins.stop-recording", Vec::new());
-    settle_until(&running, "kept", |running| recording_of(running).is_none());
     let folder = profile.plugins().join("acme.counter");
+    // The mark of the window goes when the recording ends; its file is written on a thread of its own a moment later.
+    settle_until(&running, "kept", |running| {
+        recording_of(running).is_none() && !recording::list(&folder).is_empty()
+    });
     let kept = recording::list(&folder);
     assert_eq!(kept.len(), 1, "{kept:?}");
     let file = recording::recording_file(&folder, &kept[0].name);
@@ -145,7 +148,7 @@ fn ag9_ui1_a_person_records_a_plugin_and_sees_it(cx: &mut TestAppContext) {
 }
 
 /// The answer of the method `name` with these parameters, run as the server of the control API runs it.
-fn call_method(
+pub(crate) fn call_method(
     running: &Running,
     name: &str,
     params: Value,

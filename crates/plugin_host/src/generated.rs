@@ -3340,14 +3340,26 @@ impl wit::texts::Host for State {}
 
 impl wit::documents::Host for State {
     fn open_documents(&mut self) -> wasmtime::Result<Vec<wit::documents::Document>> {
-        let recorded = self.record("documents.open-documents", Vec::new);
+        let recorded = match self.record("documents.open-documents", Vec::new) {
+            recording::Hook::Answer(given) => {
+                let answer: Vec<api::documents::Document> = given.value();
+                return Ok(answer.into_iter().map(|value| value.into()).collect());
+            }
+            hook => hook.begun(),
+        };
         let answer = self.services.documents.open_documents();
         let answer = self.checks.documents_open_documents(answer);
         recording::answered(recorded, &answer);
         Ok(answer.into_iter().map(|value| value.into()).collect())
     }
     fn active(&mut self) -> wasmtime::Result<Option<wit::documents::ActiveEditor>> {
-        let recorded = self.record("documents.active", Vec::new);
+        let recorded = match self.record("documents.active", Vec::new) {
+            recording::Hook::Answer(given) => {
+                let answer: Option<api::documents::ActiveEditor> = given.value();
+                return Ok(answer.map(|value| value.into()));
+            }
+            hook => hook.begun(),
+        };
         let answer = self.services.documents.active();
         let answer = self.checks.documents_active(answer);
         recording::answered(recorded, &answer);
@@ -3355,7 +3367,14 @@ impl wit::documents::Host for State {
     }
     fn language_of(&mut self, path: String) -> wasmtime::Result<String> {
         let path: String = path;
-        let recorded = self.record("documents.language-of", || vec![("path", path.to_json())]);
+        let recorded = match self.record("documents.language-of", || vec![("path", path.to_json())])
+        {
+            recording::Hook::Answer(given) => {
+                let answer: String = given.value();
+                return Ok(answer);
+            }
+            hook => hook.begun(),
+        };
         let answer = self.services.documents.language_of(path.clone());
         let answer = self.checks.documents_language_of(&path, answer);
         recording::answered(recorded, &answer);
@@ -3363,7 +3382,13 @@ impl wit::documents::Host for State {
     }
     fn text(&mut self, path: String) -> wasmtime::Result<Option<wit::documents::DocumentText>> {
         let path: String = path;
-        let recorded = self.record("documents.text", || vec![("path", path.to_json())]);
+        let recorded = match self.record("documents.text", || vec![("path", path.to_json())]) {
+            recording::Hook::Answer(given) => {
+                let answer: Option<api::documents::DocumentText> = given.value();
+                return Ok(answer.map(|value| value.into()));
+            }
+            hook => hook.begun(),
+        };
         let answer = self.services.documents.text(path.clone());
         let answer = self.checks.documents_text(&path, answer);
         recording::answered(recorded, &answer);
@@ -3377,16 +3402,25 @@ impl wit::documents::HostWithStore<State> for HasSelf<State> {
         path: String,
     ) -> impl Future<Output = wasmtime::Result<Result<String, wit::errors::ApiError>>> + Send {
         let path: String = path;
-        let (service, check, recorded) = accessor.with(|mut access| {
+        let begun = accessor.with(|mut access| {
             let state = access.get();
-            let recorded = state.record("documents.read", || vec![("path", path.to_json())]);
-            (
-                state.services.documents.clone(),
-                state.checks.documents_read(&path),
-                recorded,
-            )
+            match state.record("documents.read", || vec![("path", path.to_json())]) {
+                recording::Hook::Answer(given) => Err(given),
+                hook => Ok((
+                    state.services.documents.clone(),
+                    state.checks.documents_read(&path),
+                    hook.begun(),
+                )),
+            }
         });
         async move {
+            let (service, check, recorded) = match begun {
+                Err(given) => {
+                    let answer = given.wait_result::<String>().await;
+                    return Ok(answer.map_err(|value| value.into()));
+                }
+                Ok(begun) => begun,
+            };
             if let Err(error) = check.await {
                 recording::refused(recorded, &error);
                 return Ok(Err(error.into()));
@@ -3402,16 +3436,25 @@ impl wit::documents::HostWithStore<State> for HasSelf<State> {
     ) -> impl Future<Output = wasmtime::Result<Result<(), wit::errors::ApiError>>> + Send {
         let edits: Vec<api::documents::DocumentEdits> =
             edits.into_iter().map(|value| value.into()).collect();
-        let (service, check, recorded) = accessor.with(|mut access| {
+        let begun = accessor.with(|mut access| {
             let state = access.get();
-            let recorded = state.record("documents.apply", || vec![("edits", edits.to_json())]);
-            (
-                state.services.documents.clone(),
-                state.checks.documents_apply(&edits),
-                recorded,
-            )
+            match state.record("documents.apply", || vec![("edits", edits.to_json())]) {
+                recording::Hook::Answer(given) => Err(given),
+                hook => Ok((
+                    state.services.documents.clone(),
+                    state.checks.documents_apply(&edits),
+                    hook.begun(),
+                )),
+            }
         });
         async move {
+            let (service, check, recorded) = match begun {
+                Err(given) => {
+                    let answer = given.wait_result::<()>().await;
+                    return Ok(answer.map_err(|value| value.into()));
+                }
+                Ok(begun) => begun,
+            };
             if let Err(error) = check.await {
                 recording::refused(recorded, &error);
                 return Ok(Err(error.into()));
@@ -3426,16 +3469,25 @@ impl wit::documents::HostWithStore<State> for HasSelf<State> {
         paths: Vec<String>,
     ) -> impl Future<Output = wasmtime::Result<Result<(), wit::errors::ApiError>>> + Send {
         let paths: Vec<String> = paths;
-        let (service, check, recorded) = accessor.with(|mut access| {
+        let begun = accessor.with(|mut access| {
             let state = access.get();
-            let recorded = state.record("documents.save", || vec![("paths", paths.to_json())]);
-            (
-                state.services.documents.clone(),
-                state.checks.documents_save(&paths),
-                recorded,
-            )
+            match state.record("documents.save", || vec![("paths", paths.to_json())]) {
+                recording::Hook::Answer(given) => Err(given),
+                hook => Ok((
+                    state.services.documents.clone(),
+                    state.checks.documents_save(&paths),
+                    hook.begun(),
+                )),
+            }
         });
         async move {
+            let (service, check, recorded) = match begun {
+                Err(given) => {
+                    let answer = given.wait_result::<()>().await;
+                    return Ok(answer.map_err(|value| value.into()));
+                }
+                Ok(begun) => begun,
+            };
             if let Err(error) = check.await {
                 recording::refused(recorded, &error);
                 return Ok(Err(error.into()));
@@ -3462,14 +3514,20 @@ impl wit::diagnostics::Host for State {
         let version: Option<u32> = version;
         let diagnostics: Vec<api::diagnostics::Diagnostic> =
             diagnostics.into_iter().map(|value| value.into()).collect();
-        let recorded = self.record("diagnostics.publish", || {
+        let recorded = match self.record("diagnostics.publish", || {
             vec![
                 ("provider", provider.to_json()),
                 ("path", path.to_json()),
                 ("version", version.to_json()),
                 ("diagnostics", diagnostics.to_json()),
             ]
-        });
+        }) {
+            recording::Hook::Answer(given) => {
+                let answer = given.result::<()>();
+                return Ok(answer.map_err(|value| value.into()));
+            }
+            hook => hook.begun(),
+        };
         if let Err(error) =
             self.checks
                 .diagnostics_publish(&provider, &path, &version, &diagnostics)
@@ -3497,9 +3555,15 @@ impl wit::commands::Host for State {
         let command: String = command;
         let args: Vec<api::commands::Argument> =
             args.into_iter().map(|value| value.into()).collect();
-        let recorded = self.record("commands.execute", || {
+        let recorded = match self.record("commands.execute", || {
             vec![("command", command.to_json()), ("args", args.to_json())]
-        });
+        }) {
+            recording::Hook::Answer(given) => {
+                let answer = given.result::<()>();
+                return Ok(answer.map_err(|value| value.into()));
+            }
+            hook => hook.begun(),
+        };
         if let Err(error) = self.checks.commands_execute(&command, &args) {
             recording::refused(recorded, &error);
             return Ok(Err(error.into()));
@@ -3516,7 +3580,15 @@ impl wit::settings::Host for State {
         key: String,
     ) -> wasmtime::Result<Result<wit::values::Value, wit::errors::ApiError>> {
         let key: String = key;
-        let recorded = self.record("settings.get", || vec![("key", key.to_json())]);
+        let recorded = match self.record("settings.get", || vec![("key", key.to_json())]) {
+            recording::Hook::Answer(given) => {
+                let answer = given.result::<api::values::Value>();
+                return Ok(answer
+                    .map(|value| value.into())
+                    .map_err(|value| value.into()));
+            }
+            hook => hook.begun(),
+        };
         if let Err(error) = self.checks.settings_get(&key) {
             recording::refused(recorded, &error);
             return Ok(Err(error.into()));
@@ -3537,9 +3609,15 @@ impl wit::tool_windows::Host for State {
     ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
         let window: String = window;
         let parent: Option<String> = parent;
-        let recorded = self.record("tool-windows.refresh", || {
+        let recorded = match self.record("tool-windows.refresh", || {
             vec![("window", window.to_json()), ("parent", parent.to_json())]
-        });
+        }) {
+            recording::Hook::Answer(given) => {
+                let answer = given.result::<()>();
+                return Ok(answer.map_err(|value| value.into()));
+            }
+            hook => hook.begun(),
+        };
         if let Err(error) = self.checks.tool_windows_refresh(&window, &parent) {
             recording::refused(recorded, &error);
             return Ok(Err(error.into()));
@@ -3555,9 +3633,15 @@ impl wit::tool_windows::Host for State {
     ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
         let window: String = window;
         let focus: bool = focus;
-        let recorded = self.record("tool-windows.show", || {
+        let recorded = match self.record("tool-windows.show", || {
             vec![("window", window.to_json()), ("focus", focus.to_json())]
-        });
+        }) {
+            recording::Hook::Answer(given) => {
+                let answer = given.result::<()>();
+                return Ok(answer.map_err(|value| value.into()));
+            }
+            hook => hook.begun(),
+        };
         if let Err(error) = self.checks.tool_windows_show(&window, focus) {
             recording::refused(recorded, &error);
             return Ok(Err(error.into()));
@@ -3568,7 +3652,14 @@ impl wit::tool_windows::Host for State {
     }
     fn toggle(&mut self, window: String) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
         let window: String = window;
-        let recorded = self.record("tool-windows.toggle", || vec![("window", window.to_json())]);
+        let recorded =
+            match self.record("tool-windows.toggle", || vec![("window", window.to_json())]) {
+                recording::Hook::Answer(given) => {
+                    let answer = given.result::<()>();
+                    return Ok(answer.map_err(|value| value.into()));
+                }
+                hook => hook.begun(),
+            };
         if let Err(error) = self.checks.tool_windows_toggle(&window) {
             recording::refused(recorded, &error);
             return Ok(Err(error.into()));
@@ -3584,9 +3675,15 @@ impl wit::tool_windows::Host for State {
     ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
         let window: String = window;
         let node: String = node;
-        let recorded = self.record("tool-windows.select", || {
+        let recorded = match self.record("tool-windows.select", || {
             vec![("window", window.to_json()), ("node", node.to_json())]
-        });
+        }) {
+            recording::Hook::Answer(given) => {
+                let answer = given.result::<()>();
+                return Ok(answer.map_err(|value| value.into()));
+            }
+            hook => hook.begun(),
+        };
         if let Err(error) = self.checks.tool_windows_select(&window, &node) {
             recording::refused(recorded, &error);
             return Ok(Err(error.into()));
@@ -3599,7 +3696,13 @@ impl wit::tool_windows::Host for State {
 
 impl wit::project::Host for State {
     fn is_trusted(&mut self) -> wasmtime::Result<bool> {
-        let recorded = self.record("project.is-trusted", Vec::new);
+        let recorded = match self.record("project.is-trusted", Vec::new) {
+            recording::Hook::Answer(given) => {
+                let answer: bool = given.value();
+                return Ok(answer);
+            }
+            hook => hook.begun(),
+        };
         let answer = self.services.project.is_trusted();
         let answer = self.checks.project_is_trusted(answer);
         recording::answered(recorded, &answer);
@@ -3611,16 +3714,25 @@ impl wit::project::HostWithStore<State> for HasSelf<State> {
     fn root(
         accessor: &Accessor<State, Self>,
     ) -> impl Future<Output = wasmtime::Result<String>> + Send {
-        let (service, checks, recorded) = accessor.with(|mut access| {
+        let begun = accessor.with(|mut access| {
             let state = access.get();
-            let recorded = state.record("project.root", Vec::new);
-            (
-                state.services.project.clone(),
-                state.checks.clone(),
-                recorded,
-            )
+            match state.record("project.root", Vec::new) {
+                recording::Hook::Answer(given) => Err(given),
+                hook => Ok((
+                    state.services.project.clone(),
+                    state.checks.clone(),
+                    hook.begun(),
+                )),
+            }
         });
         async move {
+            let (service, checks, recorded) = match begun {
+                Err(given) => {
+                    let answer: String = given.wait_value().await;
+                    return Ok(answer);
+                }
+                Ok(begun) => begun,
+            };
             let answer = service.root().await;
             let answer = checks.project_root(answer);
             recording::answered(recorded, &answer);
@@ -3634,17 +3746,29 @@ impl wit::project::HostWithStore<State> for HasSelf<State> {
         Output = wasmtime::Result<Result<Vec<wit::project::DirectoryEntry>, wit::errors::ApiError>>,
     > + Send {
         let path: String = path;
-        let (service, check, recorded) = accessor.with(|mut access| {
+        let begun = accessor.with(|mut access| {
             let state = access.get();
-            let recorded =
-                state.record("project.read-directory", || vec![("path", path.to_json())]);
-            (
-                state.services.project.clone(),
-                state.checks.project_read_directory(&path),
-                recorded,
-            )
+            match state.record("project.read-directory", || vec![("path", path.to_json())]) {
+                recording::Hook::Answer(given) => Err(given),
+                hook => Ok((
+                    state.services.project.clone(),
+                    state.checks.project_read_directory(&path),
+                    hook.begun(),
+                )),
+            }
         });
         async move {
+            let (service, check, recorded) = match begun {
+                Err(given) => {
+                    let answer = given
+                        .wait_result::<Vec<api::project::DirectoryEntry>>()
+                        .await;
+                    return Ok(answer
+                        .map(|value| value.into_iter().map(|value| value.into()).collect())
+                        .map_err(|value| value.into()));
+                }
+                Ok(begun) => begun,
+            };
             if let Err(error) = check.await {
                 recording::refused(recorded, &error);
                 return Ok(Err(error.into()));
@@ -3667,9 +3791,15 @@ impl wit::search::Host for State {
         let run: u32 = run;
         let results: Vec<api::search::SearchResult> =
             results.into_iter().map(|value| value.into()).collect();
-        let recorded = self.record("search.add", || {
+        let recorded = match self.record("search.add", || {
             vec![("run", run.to_json()), ("results", results.to_json())]
-        });
+        }) {
+            recording::Hook::Answer(given) => {
+                let answer = given.result::<bool>();
+                return Ok(answer.map_err(|value| value.into()));
+            }
+            hook => hook.begun(),
+        };
         if let Err(error) = self.checks.search_add(run, &results) {
             recording::refused(recorded, &error);
             return Ok(Err(error.into()));
@@ -3688,9 +3818,15 @@ impl wit::status_bar::Host for State {
     ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
         let item: String = item;
         let status: Option<api::status_bar::Status> = status.map(|value| value.into());
-        let recorded = self.record("status-bar.update", || {
+        let recorded = match self.record("status-bar.update", || {
             vec![("item", item.to_json()), ("status", status.to_json())]
-        });
+        }) {
+            recording::Hook::Answer(given) => {
+                let answer = given.result::<()>();
+                return Ok(answer.map_err(|value| value.into()));
+            }
+            hook => hook.begun(),
+        };
         if let Err(error) = self.checks.status_bar_update(&item, &status) {
             recording::refused(recorded, &error);
             return Ok(Err(error.into()));
@@ -3710,12 +3846,18 @@ impl wit::notifications::Host for State {
         let notification: String = notification;
         let arguments: Vec<api::texts::MessageArgument> =
             arguments.into_iter().map(|value| value.into()).collect();
-        let recorded = self.record("notifications.show", || {
+        let recorded = match self.record("notifications.show", || {
             vec![
                 ("notification", notification.to_json()),
                 ("arguments", arguments.to_json()),
             ]
-        });
+        }) {
+            recording::Hook::Answer(given) => {
+                let answer = given.result::<()>();
+                return Ok(answer.map_err(|value| value.into()));
+            }
+            hook => hook.begun(),
+        };
         if let Err(error) = self.checks.notifications_show(&notification, &arguments) {
             recording::refused(recorded, &error);
             return Ok(Err(error.into()));
@@ -3729,9 +3871,15 @@ impl wit::notifications::Host for State {
         notification: String,
     ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
         let notification: String = notification;
-        let recorded = self.record("notifications.hide", || {
+        let recorded = match self.record("notifications.hide", || {
             vec![("notification", notification.to_json())]
-        });
+        }) {
+            recording::Hook::Answer(given) => {
+                let answer = given.result::<()>();
+                return Ok(answer.map_err(|value| value.into()));
+            }
+            hook => hook.begun(),
+        };
         if let Err(error) = self.checks.notifications_hide(&notification) {
             recording::refused(recorded, &error);
             return Ok(Err(error.into()));
@@ -3745,7 +3893,13 @@ impl wit::notifications::Host for State {
 impl wit::background::Host for State {
     fn start(&mut self, task: String) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
         let task: String = task;
-        let recorded = self.record("background.start", || vec![("task", task.to_json())]);
+        let recorded = match self.record("background.start", || vec![("task", task.to_json())]) {
+            recording::Hook::Answer(given) => {
+                let answer = given.result::<()>();
+                return Ok(answer.map_err(|value| value.into()));
+            }
+            hook => hook.begun(),
+        };
         if let Err(error) = self.checks.background_start(&task) {
             recording::refused(recorded, &error);
             return Ok(Err(error.into()));
@@ -3761,9 +3915,15 @@ impl wit::background::Host for State {
     ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
         let task: String = task;
         let doing: Option<api::texts::Message> = doing.map(|value| value.into());
-        let recorded = self.record("background.finish-before-leaving", || {
+        let recorded = match self.record("background.finish-before-leaving", || {
             vec![("task", task.to_json()), ("doing", doing.to_json())]
-        });
+        }) {
+            recording::Hook::Answer(given) => {
+                let answer = given.result::<()>();
+                return Ok(answer.map_err(|value| value.into()));
+            }
+            hook => hook.begun(),
+        };
         if let Err(error) = self.checks.background_finish_before_leaving(&task, &doing) {
             recording::refused(recorded, &error);
             return Ok(Err(error.into()));
@@ -3780,15 +3940,26 @@ impl wit::background::HostWithStore<State> for HasSelf<State> {
         milliseconds: u32,
     ) -> impl Future<Output = wasmtime::Result<()>> + Send {
         let milliseconds: u32 = milliseconds;
-        let (service, recorded) = accessor.with(|mut access| {
+        let begun = accessor.with(|mut access| {
             let state = access.get();
-            let recorded = state.record("background.sleep", || {
+            match state.record("background.sleep", || {
                 vec![("milliseconds", milliseconds.to_json())]
-            });
-            state.checks.background_sleep(milliseconds);
-            (state.services.background.clone(), recorded)
+            }) {
+                recording::Hook::Answer(given) => Err(given),
+                hook => {
+                    state.checks.background_sleep(milliseconds);
+                    Ok((state.services.background.clone(), hook.begun()))
+                }
+            }
         });
         async move {
+            let (service, recorded) = match begun {
+                Err(given) => {
+                    given.wait_value::<()>().await;
+                    return Ok(());
+                }
+                Ok(begun) => begun,
+            };
             service.sleep(milliseconds).await;
             recording::answered(recorded, &());
             Ok(())
@@ -3804,9 +3975,15 @@ impl wit::processes::Host for State {
     ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
         let process: u32 = process;
         let data: Vec<u8> = data;
-        let recorded = self.record("processes.write", || {
+        let recorded = match self.record("processes.write", || {
             vec![("process", process.to_json()), ("data", data.to_json())]
-        });
+        }) {
+            recording::Hook::Answer(given) => {
+                let answer = given.result::<()>();
+                return Ok(answer.map_err(|value| value.into()));
+            }
+            hook => hook.begun(),
+        };
         if let Err(error) = self.checks.processes_write(process, &data) {
             recording::refused(recorded, &error);
             return Ok(Err(error.into()));
@@ -3817,9 +3994,15 @@ impl wit::processes::Host for State {
     }
     fn close_input(&mut self, process: u32) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
         let process: u32 = process;
-        let recorded = self.record("processes.close-input", || {
+        let recorded = match self.record("processes.close-input", || {
             vec![("process", process.to_json())]
-        });
+        }) {
+            recording::Hook::Answer(given) => {
+                let answer = given.result::<()>();
+                return Ok(answer.map_err(|value| value.into()));
+            }
+            hook => hook.begun(),
+        };
         if let Err(error) = self.checks.processes_close_input(process) {
             recording::refused(recorded, &error);
             return Ok(Err(error.into()));
@@ -3830,7 +4013,14 @@ impl wit::processes::Host for State {
     }
     fn kill(&mut self, process: u32) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
         let process: u32 = process;
-        let recorded = self.record("processes.kill", || vec![("process", process.to_json())]);
+        let recorded = match self.record("processes.kill", || vec![("process", process.to_json())])
+        {
+            recording::Hook::Answer(given) => {
+                let answer = given.result::<()>();
+                return Ok(answer.map_err(|value| value.into()));
+            }
+            hook => hook.begun(),
+        };
         if let Err(error) = self.checks.processes_kill(process) {
             recording::refused(recorded, &error);
             return Ok(Err(error.into()));
@@ -3846,9 +4036,15 @@ impl wit::processes::Host for State {
     ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
         let process: u32 = process;
         let doing: api::texts::Message = doing.into();
-        let recorded = self.record("processes.finish-before-leaving", || {
+        let recorded = match self.record("processes.finish-before-leaving", || {
             vec![("process", process.to_json()), ("doing", doing.to_json())]
-        });
+        }) {
+            recording::Hook::Answer(given) => {
+                let answer = given.result::<()>();
+                return Ok(answer.map_err(|value| value.into()));
+            }
+            hook => hook.begun(),
+        };
         if let Err(error) = self.checks.processes_finish_before_leaving(process, &doing) {
             recording::refused(recorded, &error);
             return Ok(Err(error.into()));
@@ -3867,9 +4063,15 @@ impl wit::processes::Host for State {
     ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
         let process: u32 = process;
         let size: api::processes::TerminalSize = size.into();
-        let recorded = self.record("processes.resize", || {
+        let recorded = match self.record("processes.resize", || {
             vec![("process", process.to_json()), ("size", size.to_json())]
-        });
+        }) {
+            recording::Hook::Answer(given) => {
+                let answer = given.result::<()>();
+                return Ok(answer.map_err(|value| value.into()));
+            }
+            hook => hook.begun(),
+        };
         if let Err(error) = self.checks.processes_resize(process, &size) {
             recording::refused(recorded, &error);
             return Ok(Err(error.into()));
@@ -3884,9 +4086,17 @@ impl wit::processes::Host for State {
     ) -> wasmtime::Result<Result<Option<wit::processes::ForegroundGroup>, wit::errors::ApiError>>
     {
         let process: u32 = process;
-        let recorded = self.record("processes.foreground", || {
+        let recorded = match self.record("processes.foreground", || {
             vec![("process", process.to_json())]
-        });
+        }) {
+            recording::Hook::Answer(given) => {
+                let answer = given.result::<Option<api::processes::ForegroundGroup>>();
+                return Ok(answer
+                    .map(|value| value.map(|value| value.into()))
+                    .map_err(|value| value.into()));
+            }
+            hook => hook.begun(),
+        };
         if let Err(error) = self.checks.processes_foreground(process) {
             recording::refused(recorded, &error);
             return Ok(Err(error.into()));
@@ -3907,21 +4117,30 @@ impl wit::processes::HostWithStore<State> for HasSelf<State> {
     ) -> impl Future<Output = wasmtime::Result<Result<u32, wit::errors::ApiError>>> + Send {
         let process: String = process;
         let command: api::processes::ProcessCommand = command.into();
-        let (service, check, recorded) = accessor.with(|mut access| {
+        let begun = accessor.with(|mut access| {
             let state = access.get();
-            let recorded = state.record("processes.start", || {
+            match state.record("processes.start", || {
                 vec![
                     ("process", process.to_json()),
                     ("command", command.to_json()),
                 ]
-            });
-            (
-                state.services.processes.clone(),
-                state.checks.processes_start(&process, &command),
-                recorded,
-            )
+            }) {
+                recording::Hook::Answer(given) => Err(given),
+                hook => Ok((
+                    state.services.processes.clone(),
+                    state.checks.processes_start(&process, &command),
+                    hook.begun(),
+                )),
+            }
         });
         async move {
+            let (service, check, recorded) = match begun {
+                Err(given) => {
+                    let answer = given.wait_result::<u32>().await;
+                    return Ok(answer.map_err(|value| value.into()));
+                }
+                Ok(begun) => begun,
+            };
             if let Err(error) = check.await {
                 recording::refused(recorded, &error);
                 return Ok(Err(error.into()));
@@ -3938,16 +4157,27 @@ impl wit::processes::HostWithStore<State> for HasSelf<State> {
         Output = wasmtime::Result<Result<wit::processes::ProcessOutput, wit::errors::ApiError>>,
     > + Send {
         let process: u32 = process;
-        let (service, check, recorded) = accessor.with(|mut access| {
+        let begun = accessor.with(|mut access| {
             let state = access.get();
-            let recorded = state.record("processes.read", || vec![("process", process.to_json())]);
-            (
-                state.services.processes.clone(),
-                state.checks.processes_read(process),
-                recorded,
-            )
+            match state.record("processes.read", || vec![("process", process.to_json())]) {
+                recording::Hook::Answer(given) => Err(given),
+                hook => Ok((
+                    state.services.processes.clone(),
+                    state.checks.processes_read(process),
+                    hook.begun(),
+                )),
+            }
         });
         async move {
+            let (service, check, recorded) = match begun {
+                Err(given) => {
+                    let answer = given.wait_result::<api::processes::ProcessOutput>().await;
+                    return Ok(answer
+                        .map(|value| value.into())
+                        .map_err(|value| value.into()));
+                }
+                Ok(begun) => begun,
+            };
             if let Err(error) = check.await {
                 recording::refused(recorded, &error);
                 return Ok(Err(error.into()));
@@ -3969,17 +4199,25 @@ impl wit::downloads::HostWithStore<State> for HasSelf<State> {
         download: String,
     ) -> impl Future<Output = wasmtime::Result<Result<String, wit::errors::ApiError>>> + Send {
         let download: String = download;
-        let (service, check, recorded) = accessor.with(|mut access| {
+        let begun = accessor.with(|mut access| {
             let state = access.get();
-            let recorded =
-                state.record("downloads.fetch", || vec![("download", download.to_json())]);
-            (
-                state.services.downloads.clone(),
-                state.checks.downloads_fetch(&download),
-                recorded,
-            )
+            match state.record("downloads.fetch", || vec![("download", download.to_json())]) {
+                recording::Hook::Answer(given) => Err(given),
+                hook => Ok((
+                    state.services.downloads.clone(),
+                    state.checks.downloads_fetch(&download),
+                    hook.begun(),
+                )),
+            }
         });
         async move {
+            let (service, check, recorded) = match begun {
+                Err(given) => {
+                    let answer = given.wait_result::<String>().await;
+                    return Ok(answer.map_err(|value| value.into()));
+                }
+                Ok(begun) => begun,
+            };
             if let Err(error) = check.await {
                 recording::refused(recorded, &error);
                 return Ok(Err(error.into()));
@@ -3995,17 +4233,25 @@ impl wit::downloads::HostWithStore<State> for HasSelf<State> {
     ) -> impl Future<Output = wasmtime::Result<Result<Option<String>, wit::errors::ApiError>>> + Send
     {
         let download: String = download;
-        let (service, check, recorded) = accessor.with(|mut access| {
+        let begun = accessor.with(|mut access| {
             let state = access.get();
-            let recorded =
-                state.record("downloads.find", || vec![("download", download.to_json())]);
-            (
-                state.services.downloads.clone(),
-                state.checks.downloads_find(&download),
-                recorded,
-            )
+            match state.record("downloads.find", || vec![("download", download.to_json())]) {
+                recording::Hook::Answer(given) => Err(given),
+                hook => Ok((
+                    state.services.downloads.clone(),
+                    state.checks.downloads_find(&download),
+                    hook.begun(),
+                )),
+            }
         });
         async move {
+            let (service, check, recorded) = match begun {
+                Err(given) => {
+                    let answer = given.wait_result::<Option<String>>().await;
+                    return Ok(answer.map_err(|value| value.into()));
+                }
+                Ok(begun) => begun,
+            };
             if let Err(error) = check.await {
                 recording::refused(recorded, &error);
                 return Ok(Err(error.into()));
@@ -4027,13 +4273,19 @@ impl wit::native_views::Host for State {
         let view: String = view;
         let key: String = key;
         let focus: bool = focus;
-        let recorded = self.record("native-views.open", || {
+        let recorded = match self.record("native-views.open", || {
             vec![
                 ("view", view.to_json()),
                 ("key", key.to_json()),
                 ("focus", focus.to_json()),
             ]
-        });
+        }) {
+            recording::Hook::Answer(given) => {
+                let answer = given.result::<()>();
+                return Ok(answer.map_err(|value| value.into()));
+            }
+            hook => hook.begun(),
+        };
         if let Err(error) = self.checks.native_views_open(&view, &key, focus) {
             recording::refused(recorded, &error);
             return Ok(Err(error.into()));
@@ -4049,9 +4301,15 @@ impl wit::native_views::Host for State {
     ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
         let view: String = view;
         let key: String = key;
-        let recorded = self.record("native-views.close", || {
+        let recorded = match self.record("native-views.close", || {
             vec![("view", view.to_json()), ("key", key.to_json())]
-        });
+        }) {
+            recording::Hook::Answer(given) => {
+                let answer = given.result::<()>();
+                return Ok(answer.map_err(|value| value.into()));
+            }
+            hook => hook.begun(),
+        };
         if let Err(error) = self.checks.native_views_close(&view, &key) {
             recording::refused(recorded, &error);
             return Ok(Err(error.into()));
@@ -4071,12 +4329,18 @@ impl wit::vcs::Host for State {
         let provider: String = provider;
         let statuses: Vec<api::vcs::FileStatus> =
             statuses.into_iter().map(|value| value.into()).collect();
-        let recorded = self.record("vcs.set-statuses", || {
+        let recorded = match self.record("vcs.set-statuses", || {
             vec![
                 ("provider", provider.to_json()),
                 ("statuses", statuses.to_json()),
             ]
-        });
+        }) {
+            recording::Hook::Answer(given) => {
+                let answer = given.result::<()>();
+                return Ok(answer.map_err(|value| value.into()));
+            }
+            hook => hook.begun(),
+        };
         if let Err(error) = self.checks.vcs_set_statuses(&provider, &statuses) {
             recording::refused(recorded, &error);
             return Ok(Err(error.into()));
@@ -4092,9 +4356,15 @@ impl wit::vcs::Host for State {
     ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
         let provider: String = provider;
         let paths: Option<Vec<String>> = paths;
-        let recorded = self.record("vcs.bases-changed", || {
+        let recorded = match self.record("vcs.bases-changed", || {
             vec![("provider", provider.to_json()), ("paths", paths.to_json())]
-        });
+        }) {
+            recording::Hook::Answer(given) => {
+                let answer = given.result::<()>();
+                return Ok(answer.map_err(|value| value.into()));
+            }
+            hook => hook.begun(),
+        };
         if let Err(error) = self.checks.vcs_bases_changed(&provider, &paths) {
             recording::refused(recorded, &error);
             return Ok(Err(error.into()));
@@ -4110,12 +4380,18 @@ impl wit::vcs::Host for State {
     ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
         let provider: String = provider;
         let directories: Vec<String> = directories;
-        let recorded = self.record("vcs.watch", || {
+        let recorded = match self.record("vcs.watch", || {
             vec![
                 ("provider", provider.to_json()),
                 ("directories", directories.to_json()),
             ]
-        });
+        }) {
+            recording::Hook::Answer(given) => {
+                let answer = given.result::<()>();
+                return Ok(answer.map_err(|value| value.into()));
+            }
+            hook => hook.begun(),
+        };
         if let Err(error) = self.checks.vcs_watch(&provider, &directories) {
             recording::refused(recorded, &error);
             return Ok(Err(error.into()));
@@ -4136,13 +4412,19 @@ impl wit::pick_lists::Host for State {
         let list: String = list;
         let context: Option<String> = context;
         let anchor: api::pick_lists::PickAnchor = anchor.into();
-        let recorded = self.record("pick-lists.show", || {
+        let recorded = match self.record("pick-lists.show", || {
             vec![
                 ("list", list.to_json()),
                 ("context", context.to_json()),
                 ("anchor", anchor.to_json()),
             ]
-        });
+        }) {
+            recording::Hook::Answer(given) => {
+                let answer = given.result::<()>();
+                return Ok(answer.map_err(|value| value.into()));
+            }
+            hook => hook.begun(),
+        };
         if let Err(error) = self.checks.pick_lists_show(&list, &context, &anchor) {
             recording::refused(recorded, &error);
             return Ok(Err(error.into()));
@@ -4166,14 +4448,20 @@ impl wit::dialogs::Host for State {
         let error: Option<api::texts::Message> = error.map(|value| value.into());
         let arguments: Vec<api::commands::Argument> =
             arguments.into_iter().map(|value| value.into()).collect();
-        let recorded = self.record("dialogs.ask-text", || {
+        let recorded = match self.record("dialogs.ask-text", || {
             vec![
                 ("prompt", prompt.to_json()),
                 ("initial", initial.to_json()),
                 ("error", error.to_json()),
                 ("arguments", arguments.to_json()),
             ]
-        });
+        }) {
+            recording::Hook::Answer(given) => {
+                let answer = given.result::<()>();
+                return Ok(answer.map_err(|value| value.into()));
+            }
+            hook => hook.begun(),
+        };
         if let Err(error) = self
             .checks
             .dialogs_ask_text(&prompt, &initial, &error, &arguments)
@@ -4199,13 +4487,19 @@ impl wit::dialogs::Host for State {
             texts.into_iter().map(|value| value.into()).collect();
         let arguments: Vec<api::commands::Argument> =
             arguments.into_iter().map(|value| value.into()).collect();
-        let recorded = self.record("dialogs.confirm", || {
+        let recorded = match self.record("dialogs.confirm", || {
             vec![
                 ("confirmation", confirmation.to_json()),
                 ("texts", texts.to_json()),
                 ("arguments", arguments.to_json()),
             ]
-        });
+        }) {
+            recording::Hook::Answer(given) => {
+                let answer = given.result::<()>();
+                return Ok(answer.map_err(|value| value.into()));
+            }
+            hook => hook.begun(),
+        };
         if let Err(error) = self
             .checks
             .dialogs_confirm(&confirmation, &texts, &arguments)
@@ -4225,7 +4519,13 @@ impl wit::dialogs::Host for State {
 impl wit::terminals::Host for State {
     fn stop(&mut self, run: u32) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
         let run: u32 = run;
-        let recorded = self.record("terminals.stop", || vec![("run", run.to_json())]);
+        let recorded = match self.record("terminals.stop", || vec![("run", run.to_json())]) {
+            recording::Hook::Answer(given) => {
+                let answer = given.result::<()>();
+                return Ok(answer.map_err(|value| value.into()));
+            }
+            hook => hook.begun(),
+        };
         if let Err(error) = self.checks.terminals_stop(run) {
             recording::refused(recorded, &error);
             return Ok(Err(error.into()));
@@ -4243,13 +4543,19 @@ impl wit::terminals::Host for State {
         let provider: String = provider;
         let run: u32 = run;
         let code: Option<i32> = code;
-        let recorded = self.record("terminals.ended", || {
+        let recorded = match self.record("terminals.ended", || {
             vec![
                 ("provider", provider.to_json()),
                 ("run", run.to_json()),
                 ("code", code.to_json()),
             ]
-        });
+        }) {
+            recording::Hook::Answer(given) => {
+                let answer = given.result::<()>();
+                return Ok(answer.map_err(|value| value.into()));
+            }
+            hook => hook.begun(),
+        };
         if let Err(error) = self.checks.terminals_ended(&provider, run, &code) {
             recording::refused(recorded, &error);
             return Ok(Err(error.into()));
@@ -4268,18 +4574,27 @@ impl wit::terminals::HostWithStore<State> for HasSelf<State> {
     ) -> impl Future<Output = wasmtime::Result<Result<u32, wit::errors::ApiError>>> + Send {
         let title: String = title;
         let command: api::processes::ProcessCommand = command.into();
-        let (service, check, recorded) = accessor.with(|mut access| {
+        let begun = accessor.with(|mut access| {
             let state = access.get();
-            let recorded = state.record("terminals.run", || {
+            match state.record("terminals.run", || {
                 vec![("title", title.to_json()), ("command", command.to_json())]
-            });
-            (
-                state.services.terminals.clone(),
-                state.checks.terminals_run(&title, &command),
-                recorded,
-            )
+            }) {
+                recording::Hook::Answer(given) => Err(given),
+                hook => Ok((
+                    state.services.terminals.clone(),
+                    state.checks.terminals_run(&title, &command),
+                    hook.begun(),
+                )),
+            }
         });
         async move {
+            let (service, check, recorded) = match begun {
+                Err(given) => {
+                    let answer = given.wait_result::<u32>().await;
+                    return Ok(answer.map_err(|value| value.into()));
+                }
+                Ok(begun) => begun,
+            };
             if let Err(error) = check.await {
                 recording::refused(recorded, &error);
                 return Ok(Err(error.into()));
@@ -4295,16 +4610,25 @@ impl wit::terminals::HostWithStore<State> for HasSelf<State> {
     ) -> impl Future<Output = wasmtime::Result<Result<Option<i32>, wit::errors::ApiError>>> + Send
     {
         let run: u32 = run;
-        let (service, check, recorded) = accessor.with(|mut access| {
+        let begun = accessor.with(|mut access| {
             let state = access.get();
-            let recorded = state.record("terminals.wait", || vec![("run", run.to_json())]);
-            (
-                state.services.terminals.clone(),
-                state.checks.terminals_wait(run),
-                recorded,
-            )
+            match state.record("terminals.wait", || vec![("run", run.to_json())]) {
+                recording::Hook::Answer(given) => Err(given),
+                hook => Ok((
+                    state.services.terminals.clone(),
+                    state.checks.terminals_wait(run),
+                    hook.begun(),
+                )),
+            }
         });
         async move {
+            let (service, check, recorded) = match begun {
+                Err(given) => {
+                    let answer = given.wait_result::<Option<i32>>().await;
+                    return Ok(answer.map_err(|value| value.into()));
+                }
+                Ok(begun) => begun,
+            };
             if let Err(error) = check.await {
                 recording::refused(recorded, &error);
                 return Ok(Err(error.into()));
@@ -4324,16 +4648,25 @@ impl wit::system::HostWithStore<State> for HasSelf<State> {
         url: String,
     ) -> impl Future<Output = wasmtime::Result<Result<(), wit::errors::ApiError>>> + Send {
         let url: String = url;
-        let (service, check, recorded) = accessor.with(|mut access| {
+        let begun = accessor.with(|mut access| {
             let state = access.get();
-            let recorded = state.record("system.open-url", || vec![("url", url.to_json())]);
-            (
-                state.services.system.clone(),
-                state.checks.system_open_url(&url),
-                recorded,
-            )
+            match state.record("system.open-url", || vec![("url", url.to_json())]) {
+                recording::Hook::Answer(given) => Err(given),
+                hook => Ok((
+                    state.services.system.clone(),
+                    state.checks.system_open_url(&url),
+                    hook.begun(),
+                )),
+            }
         });
         async move {
+            let (service, check, recorded) = match begun {
+                Err(given) => {
+                    let answer = given.wait_result::<()>().await;
+                    return Ok(answer.map_err(|value| value.into()));
+                }
+                Ok(begun) => begun,
+            };
             if let Err(error) = check.await {
                 recording::refused(recorded, &error);
                 return Ok(Err(error.into()));
@@ -4353,9 +4686,15 @@ impl wit::storage::Host for State {
     ) -> wasmtime::Result<Result<Option<String>, wit::errors::ApiError>> {
         let store: api::storage::Store = store.into();
         let key: String = key;
-        let recorded = self.record("storage.get", || {
+        let recorded = match self.record("storage.get", || {
             vec![("store", store.to_json()), ("key", key.to_json())]
-        });
+        }) {
+            recording::Hook::Answer(given) => {
+                let answer = given.result::<Option<String>>();
+                return Ok(answer.map_err(|value| value.into()));
+            }
+            hook => hook.begun(),
+        };
         if let Err(error) = self.checks.storage_get(&store, &key) {
             recording::refused(recorded, &error);
             return Ok(Err(error.into()));
@@ -4371,9 +4710,15 @@ impl wit::storage::Host for State {
     ) -> wasmtime::Result<Result<Vec<String>, wit::errors::ApiError>> {
         let store: api::storage::Store = store.into();
         let prefix: String = prefix;
-        let recorded = self.record("storage.keys", || {
+        let recorded = match self.record("storage.keys", || {
             vec![("store", store.to_json()), ("prefix", prefix.to_json())]
-        });
+        }) {
+            recording::Hook::Answer(given) => {
+                let answer = given.result::<Vec<String>>();
+                return Ok(answer.map_err(|value| value.into()));
+            }
+            hook => hook.begun(),
+        };
         if let Err(error) = self.checks.storage_keys(&store, &prefix) {
             recording::refused(recorded, &error);
             return Ok(Err(error.into()));
@@ -4391,13 +4736,19 @@ impl wit::storage::Host for State {
         let store: api::storage::Store = store.into();
         let key: String = key;
         let value: Option<String> = value;
-        let recorded = self.record("storage.set", || {
+        let recorded = match self.record("storage.set", || {
             vec![
                 ("store", store.to_json()),
                 ("key", key.to_json()),
                 ("value", value.to_json()),
             ]
-        });
+        }) {
+            recording::Hook::Answer(given) => {
+                let answer = given.result::<()>();
+                return Ok(answer.map_err(|value| value.into()));
+            }
+            hook => hook.begun(),
+        };
         if let Err(error) = self.checks.storage_set(&store, &key, &value) {
             recording::refused(recorded, &error);
             return Ok(Err(error.into()));
@@ -4414,16 +4765,25 @@ impl wit::storage::HostWithStore<State> for HasSelf<State> {
         store: wit::storage::Store,
     ) -> impl Future<Output = wasmtime::Result<Result<(), wit::errors::ApiError>>> + Send {
         let store: api::storage::Store = store.into();
-        let (service, check, recorded) = accessor.with(|mut access| {
+        let begun = accessor.with(|mut access| {
             let state = access.get();
-            let recorded = state.record("storage.flush", || vec![("store", store.to_json())]);
-            (
-                state.services.storage.clone(),
-                state.checks.storage_flush(&store),
-                recorded,
-            )
+            match state.record("storage.flush", || vec![("store", store.to_json())]) {
+                recording::Hook::Answer(given) => Err(given),
+                hook => Ok((
+                    state.services.storage.clone(),
+                    state.checks.storage_flush(&store),
+                    hook.begun(),
+                )),
+            }
         });
         async move {
+            let (service, check, recorded) = match begun {
+                Err(given) => {
+                    let answer = given.wait_result::<()>().await;
+                    return Ok(answer.map_err(|value| value.into()));
+                }
+                Ok(begun) => begun,
+            };
             if let Err(error) = check.await {
                 recording::refused(recorded, &error);
                 return Ok(Err(error.into()));
@@ -4442,16 +4802,25 @@ impl wit::clipboard::HostWithStore<State> for HasSelf<State> {
         accessor: &Accessor<State, Self>,
     ) -> impl Future<Output = wasmtime::Result<Result<Option<String>, wit::errors::ApiError>>> + Send
     {
-        let (service, check, recorded) = accessor.with(|mut access| {
+        let begun = accessor.with(|mut access| {
             let state = access.get();
-            let recorded = state.record("clipboard.read-text", Vec::new);
-            (
-                state.services.clipboard.clone(),
-                state.checks.clipboard_read_text(),
-                recorded,
-            )
+            match state.record("clipboard.read-text", Vec::new) {
+                recording::Hook::Answer(given) => Err(given),
+                hook => Ok((
+                    state.services.clipboard.clone(),
+                    state.checks.clipboard_read_text(),
+                    hook.begun(),
+                )),
+            }
         });
         async move {
+            let (service, check, recorded) = match begun {
+                Err(given) => {
+                    let answer = given.wait_result::<Option<String>>().await;
+                    return Ok(answer.map_err(|value| value.into()));
+                }
+                Ok(begun) => begun,
+            };
             if let Err(error) = check.await {
                 recording::refused(recorded, &error);
                 return Ok(Err(error.into()));
@@ -4466,16 +4835,25 @@ impl wit::clipboard::HostWithStore<State> for HasSelf<State> {
         text: String,
     ) -> impl Future<Output = wasmtime::Result<Result<(), wit::errors::ApiError>>> + Send {
         let text: String = text;
-        let (service, check, recorded) = accessor.with(|mut access| {
+        let begun = accessor.with(|mut access| {
             let state = access.get();
-            let recorded = state.record("clipboard.write-text", || vec![("text", text.to_json())]);
-            (
-                state.services.clipboard.clone(),
-                state.checks.clipboard_write_text(&text),
-                recorded,
-            )
+            match state.record("clipboard.write-text", || vec![("text", text.to_json())]) {
+                recording::Hook::Answer(given) => Err(given),
+                hook => Ok((
+                    state.services.clipboard.clone(),
+                    state.checks.clipboard_write_text(&text),
+                    hook.begun(),
+                )),
+            }
         });
         async move {
+            let (service, check, recorded) = match begun {
+                Err(given) => {
+                    let answer = given.wait_result::<()>().await;
+                    return Ok(answer.map_err(|value| value.into()));
+                }
+                Ok(begun) => begun,
+            };
             if let Err(error) = check.await {
                 recording::refused(recorded, &error);
                 return Ok(Err(error.into()));
@@ -4496,16 +4874,25 @@ impl wit::secrets::HostWithStore<State> for HasSelf<State> {
     ) -> impl Future<Output = wasmtime::Result<Result<Option<String>, wit::errors::ApiError>>> + Send
     {
         let name: String = name;
-        let (service, check, recorded) = accessor.with(|mut access| {
+        let begun = accessor.with(|mut access| {
             let state = access.get();
-            let recorded = state.record("secrets.get", || vec![("name", name.to_json())]);
-            (
-                state.services.secrets.clone(),
-                state.checks.secrets_get(&name),
-                recorded,
-            )
+            match state.record("secrets.get", || vec![("name", name.to_json())]) {
+                recording::Hook::Answer(given) => Err(given),
+                hook => Ok((
+                    state.services.secrets.clone(),
+                    state.checks.secrets_get(&name),
+                    hook.begun(),
+                )),
+            }
         });
         async move {
+            let (service, check, recorded) = match begun {
+                Err(given) => {
+                    let answer = given.wait_result::<Option<String>>().await;
+                    return Ok(answer.map_err(|value| value.into()));
+                }
+                Ok(begun) => begun,
+            };
             if let Err(error) = check.await {
                 recording::refused(recorded, &error);
                 return Ok(Err(error.into()));
@@ -4522,18 +4909,27 @@ impl wit::secrets::HostWithStore<State> for HasSelf<State> {
     ) -> impl Future<Output = wasmtime::Result<Result<(), wit::errors::ApiError>>> + Send {
         let name: String = name;
         let value: String = value;
-        let (service, check, recorded) = accessor.with(|mut access| {
+        let begun = accessor.with(|mut access| {
             let state = access.get();
-            let recorded = state.record("secrets.set", || {
+            match state.record("secrets.set", || {
                 vec![("name", name.to_json()), ("value", value.to_json())]
-            });
-            (
-                state.services.secrets.clone(),
-                state.checks.secrets_set(&name, &value),
-                recorded,
-            )
+            }) {
+                recording::Hook::Answer(given) => Err(given),
+                hook => Ok((
+                    state.services.secrets.clone(),
+                    state.checks.secrets_set(&name, &value),
+                    hook.begun(),
+                )),
+            }
         });
         async move {
+            let (service, check, recorded) = match begun {
+                Err(given) => {
+                    let answer = given.wait_result::<()>().await;
+                    return Ok(answer.map_err(|value| value.into()));
+                }
+                Ok(begun) => begun,
+            };
             if let Err(error) = check.await {
                 recording::refused(recorded, &error);
                 return Ok(Err(error.into()));
@@ -4548,16 +4944,25 @@ impl wit::secrets::HostWithStore<State> for HasSelf<State> {
         name: String,
     ) -> impl Future<Output = wasmtime::Result<Result<(), wit::errors::ApiError>>> + Send {
         let name: String = name;
-        let (service, check, recorded) = accessor.with(|mut access| {
+        let begun = accessor.with(|mut access| {
             let state = access.get();
-            let recorded = state.record("secrets.delete", || vec![("name", name.to_json())]);
-            (
-                state.services.secrets.clone(),
-                state.checks.secrets_delete(&name),
-                recorded,
-            )
+            match state.record("secrets.delete", || vec![("name", name.to_json())]) {
+                recording::Hook::Answer(given) => Err(given),
+                hook => Ok((
+                    state.services.secrets.clone(),
+                    state.checks.secrets_delete(&name),
+                    hook.begun(),
+                )),
+            }
         });
         async move {
+            let (service, check, recorded) = match begun {
+                Err(given) => {
+                    let answer = given.wait_result::<()>().await;
+                    return Ok(answer.map_err(|value| value.into()));
+                }
+                Ok(begun) => begun,
+            };
             if let Err(error) = check.await {
                 recording::refused(recorded, &error);
                 return Ok(Err(error.into()));
@@ -4575,7 +4980,13 @@ impl wit::leaving::Host for State {
         doing: Option<wit::texts::Message>,
     ) -> wasmtime::Result<Result<(), wit::errors::ApiError>> {
         let doing: Option<api::texts::Message> = doing.map(|value| value.into());
-        let recorded = self.record("leaving.mark", || vec![("doing", doing.to_json())]);
+        let recorded = match self.record("leaving.mark", || vec![("doing", doing.to_json())]) {
+            recording::Hook::Answer(given) => {
+                let answer = given.result::<()>();
+                return Ok(answer.map_err(|value| value.into()));
+            }
+            hook => hook.begun(),
+        };
         if let Err(error) = self.checks.leaving_mark(&doing) {
             recording::refused(recorded, &error);
             return Ok(Err(error.into()));
@@ -4601,14 +5012,20 @@ impl wit::decorations::Host for State {
         let version: Option<u32> = version;
         let decorations: Vec<api::decorations::Decoration> =
             decorations.into_iter().map(|value| value.into()).collect();
-        let recorded = self.record("decorations.set", || {
+        let recorded = match self.record("decorations.set", || {
             vec![
                 ("source", source.to_json()),
                 ("path", path.to_json()),
                 ("version", version.to_json()),
                 ("decorations", decorations.to_json()),
             ]
-        });
+        }) {
+            recording::Hook::Answer(given) => {
+                let answer = given.result::<()>();
+                return Ok(answer.map_err(|value| value.into()));
+            }
+            hook => hook.begun(),
+        };
         if let Err(error) = self
             .checks
             .decorations_set(&source, &path, &version, &decorations)
@@ -4629,7 +5046,15 @@ impl wit::plugins::Host for State {
     fn all(
         &mut self,
     ) -> wasmtime::Result<Result<Vec<wit::plugins::PluginSummary>, wit::errors::ApiError>> {
-        let recorded = self.record("plugins.all", Vec::new);
+        let recorded = match self.record("plugins.all", Vec::new) {
+            recording::Hook::Answer(given) => {
+                let answer = given.result::<Vec<api::plugins::PluginSummary>>();
+                return Ok(answer
+                    .map(|value| value.into_iter().map(|value| value.into()).collect())
+                    .map_err(|value| value.into()));
+            }
+            hook => hook.begun(),
+        };
         if let Err(error) = self.checks.plugins_all() {
             recording::refused(recorded, &error);
             return Ok(Err(error.into()));
@@ -4647,9 +5072,17 @@ impl wit::plugins::Host for State {
     ) -> wasmtime::Result<Result<Vec<wit::plugins::ConsoleEntry>, wit::errors::ApiError>> {
         let plugin: String = plugin;
         let count: u32 = count;
-        let recorded = self.record("plugins.console", || {
+        let recorded = match self.record("plugins.console", || {
             vec![("plugin", plugin.to_json()), ("count", count.to_json())]
-        });
+        }) {
+            recording::Hook::Answer(given) => {
+                let answer = given.result::<Vec<api::plugins::ConsoleEntry>>();
+                return Ok(answer
+                    .map(|value| value.into_iter().map(|value| value.into()).collect())
+                    .map_err(|value| value.into()));
+            }
+            hook => hook.begun(),
+        };
         if let Err(error) = self.checks.plugins_console(&plugin, count) {
             recording::refused(recorded, &error);
             return Ok(Err(error.into()));
@@ -4668,16 +5101,25 @@ impl wit::plugins::HostWithStore<State> for HasSelf<State> {
         after: u64,
     ) -> impl Future<Output = wasmtime::Result<Result<u64, wit::errors::ApiError>>> + Send {
         let after: u64 = after;
-        let (service, check, recorded) = accessor.with(|mut access| {
+        let begun = accessor.with(|mut access| {
             let state = access.get();
-            let recorded = state.record("plugins.changed", || vec![("after", after.to_json())]);
-            (
-                state.services.plugins.clone(),
-                state.checks.plugins_changed(after),
-                recorded,
-            )
+            match state.record("plugins.changed", || vec![("after", after.to_json())]) {
+                recording::Hook::Answer(given) => Err(given),
+                hook => Ok((
+                    state.services.plugins.clone(),
+                    state.checks.plugins_changed(after),
+                    hook.begun(),
+                )),
+            }
         });
         async move {
+            let (service, check, recorded) = match begun {
+                Err(given) => {
+                    let answer = given.wait_result::<u64>().await;
+                    return Ok(answer.map_err(|value| value.into()));
+                }
+                Ok(begun) => begun,
+            };
             if let Err(error) = check.await {
                 recording::refused(recorded, &error);
                 return Ok(Err(error.into()));
@@ -4692,16 +5134,25 @@ impl wit::plugins::HostWithStore<State> for HasSelf<State> {
         plugin: String,
     ) -> impl Future<Output = wasmtime::Result<Result<(), wit::errors::ApiError>>> + Send {
         let plugin: String = plugin;
-        let (service, check, recorded) = accessor.with(|mut access| {
+        let begun = accessor.with(|mut access| {
             let state = access.get();
-            let recorded = state.record("plugins.reload", || vec![("plugin", plugin.to_json())]);
-            (
-                state.services.plugins.clone(),
-                state.checks.plugins_reload(&plugin),
-                recorded,
-            )
+            match state.record("plugins.reload", || vec![("plugin", plugin.to_json())]) {
+                recording::Hook::Answer(given) => Err(given),
+                hook => Ok((
+                    state.services.plugins.clone(),
+                    state.checks.plugins_reload(&plugin),
+                    hook.begun(),
+                )),
+            }
         });
         async move {
+            let (service, check, recorded) = match begun {
+                Err(given) => {
+                    let answer = given.wait_result::<()>().await;
+                    return Ok(answer.map_err(|value| value.into()));
+                }
+                Ok(begun) => begun,
+            };
             if let Err(error) = check.await {
                 recording::refused(recorded, &error);
                 return Ok(Err(error.into()));
@@ -4718,18 +5169,27 @@ impl wit::plugins::HostWithStore<State> for HasSelf<State> {
     ) -> impl Future<Output = wasmtime::Result<Result<(), wit::errors::ApiError>>> + Send {
         let plugin: String = plugin;
         let enabled: bool = enabled;
-        let (service, check, recorded) = accessor.with(|mut access| {
+        let begun = accessor.with(|mut access| {
             let state = access.get();
-            let recorded = state.record("plugins.set-enabled", || {
+            match state.record("plugins.set-enabled", || {
                 vec![("plugin", plugin.to_json()), ("enabled", enabled.to_json())]
-            });
-            (
-                state.services.plugins.clone(),
-                state.checks.plugins_set_enabled(&plugin, enabled),
-                recorded,
-            )
+            }) {
+                recording::Hook::Answer(given) => Err(given),
+                hook => Ok((
+                    state.services.plugins.clone(),
+                    state.checks.plugins_set_enabled(&plugin, enabled),
+                    hook.begun(),
+                )),
+            }
         });
         async move {
+            let (service, check, recorded) = match begun {
+                Err(given) => {
+                    let answer = given.wait_result::<()>().await;
+                    return Ok(answer.map_err(|value| value.into()));
+                }
+                Ok(begun) => begun,
+            };
             if let Err(error) = check.await {
                 recording::refused(recorded, &error);
                 return Ok(Err(error.into()));
@@ -4744,16 +5204,25 @@ impl wit::plugins::HostWithStore<State> for HasSelf<State> {
         plugin: String,
     ) -> impl Future<Output = wasmtime::Result<Result<(), wit::errors::ApiError>>> + Send {
         let plugin: String = plugin;
-        let (service, check, recorded) = accessor.with(|mut access| {
+        let begun = accessor.with(|mut access| {
             let state = access.get();
-            let recorded = state.record("plugins.freeze", || vec![("plugin", plugin.to_json())]);
-            (
-                state.services.plugins.clone(),
-                state.checks.plugins_freeze(&plugin),
-                recorded,
-            )
+            match state.record("plugins.freeze", || vec![("plugin", plugin.to_json())]) {
+                recording::Hook::Answer(given) => Err(given),
+                hook => Ok((
+                    state.services.plugins.clone(),
+                    state.checks.plugins_freeze(&plugin),
+                    hook.begun(),
+                )),
+            }
         });
         async move {
+            let (service, check, recorded) = match begun {
+                Err(given) => {
+                    let answer = given.wait_result::<()>().await;
+                    return Ok(answer.map_err(|value| value.into()));
+                }
+                Ok(begun) => begun,
+            };
             if let Err(error) = check.await {
                 recording::refused(recorded, &error);
                 return Ok(Err(error.into()));
@@ -4768,16 +5237,25 @@ impl wit::plugins::HostWithStore<State> for HasSelf<State> {
         plugin: String,
     ) -> impl Future<Output = wasmtime::Result<Result<(), wit::errors::ApiError>>> + Send {
         let plugin: String = plugin;
-        let (service, check, recorded) = accessor.with(|mut access| {
+        let begun = accessor.with(|mut access| {
             let state = access.get();
-            let recorded = state.record("plugins.unfreeze", || vec![("plugin", plugin.to_json())]);
-            (
-                state.services.plugins.clone(),
-                state.checks.plugins_unfreeze(&plugin),
-                recorded,
-            )
+            match state.record("plugins.unfreeze", || vec![("plugin", plugin.to_json())]) {
+                recording::Hook::Answer(given) => Err(given),
+                hook => Ok((
+                    state.services.plugins.clone(),
+                    state.checks.plugins_unfreeze(&plugin),
+                    hook.begun(),
+                )),
+            }
         });
         async move {
+            let (service, check, recorded) = match begun {
+                Err(given) => {
+                    let answer = given.wait_result::<()>().await;
+                    return Ok(answer.map_err(|value| value.into()));
+                }
+                Ok(begun) => begun,
+            };
             if let Err(error) = check.await {
                 recording::refused(recorded, &error);
                 return Ok(Err(error.into()));
@@ -4792,17 +5270,25 @@ impl wit::plugins::HostWithStore<State> for HasSelf<State> {
         plugin: String,
     ) -> impl Future<Output = wasmtime::Result<Result<(), wit::errors::ApiError>>> + Send {
         let plugin: String = plugin;
-        let (service, check, recorded) = accessor.with(|mut access| {
+        let begun = accessor.with(|mut access| {
             let state = access.get();
-            let recorded =
-                state.record("plugins.show-folder", || vec![("plugin", plugin.to_json())]);
-            (
-                state.services.plugins.clone(),
-                state.checks.plugins_show_folder(&plugin),
-                recorded,
-            )
+            match state.record("plugins.show-folder", || vec![("plugin", plugin.to_json())]) {
+                recording::Hook::Answer(given) => Err(given),
+                hook => Ok((
+                    state.services.plugins.clone(),
+                    state.checks.plugins_show_folder(&plugin),
+                    hook.begun(),
+                )),
+            }
         });
         async move {
+            let (service, check, recorded) = match begun {
+                Err(given) => {
+                    let answer = given.wait_result::<()>().await;
+                    return Ok(answer.map_err(|value| value.into()));
+                }
+                Ok(begun) => begun,
+            };
             if let Err(error) = check.await {
                 recording::refused(recorded, &error);
                 return Ok(Err(error.into()));
@@ -4817,18 +5303,27 @@ impl wit::plugins::HostWithStore<State> for HasSelf<State> {
         plugin: String,
     ) -> impl Future<Output = wasmtime::Result<Result<String, wit::errors::ApiError>>> + Send {
         let plugin: String = plugin;
-        let (service, check, recorded) = accessor.with(|mut access| {
+        let begun = accessor.with(|mut access| {
             let state = access.get();
-            let recorded = state.record("plugins.start-recording", || {
+            match state.record("plugins.start-recording", || {
                 vec![("plugin", plugin.to_json())]
-            });
-            (
-                state.services.plugins.clone(),
-                state.checks.plugins_start_recording(&plugin),
-                recorded,
-            )
+            }) {
+                recording::Hook::Answer(given) => Err(given),
+                hook => Ok((
+                    state.services.plugins.clone(),
+                    state.checks.plugins_start_recording(&plugin),
+                    hook.begun(),
+                )),
+            }
         });
         async move {
+            let (service, check, recorded) = match begun {
+                Err(given) => {
+                    let answer = given.wait_result::<String>().await;
+                    return Ok(answer.map_err(|value| value.into()));
+                }
+                Ok(begun) => begun,
+            };
             if let Err(error) = check.await {
                 recording::refused(recorded, &error);
                 return Ok(Err(error.into()));
@@ -4843,18 +5338,27 @@ impl wit::plugins::HostWithStore<State> for HasSelf<State> {
         plugin: String,
     ) -> impl Future<Output = wasmtime::Result<Result<String, wit::errors::ApiError>>> + Send {
         let plugin: String = plugin;
-        let (service, check, recorded) = accessor.with(|mut access| {
+        let begun = accessor.with(|mut access| {
             let state = access.get();
-            let recorded = state.record("plugins.stop-recording", || {
+            match state.record("plugins.stop-recording", || {
                 vec![("plugin", plugin.to_json())]
-            });
-            (
-                state.services.plugins.clone(),
-                state.checks.plugins_stop_recording(&plugin),
-                recorded,
-            )
+            }) {
+                recording::Hook::Answer(given) => Err(given),
+                hook => Ok((
+                    state.services.plugins.clone(),
+                    state.checks.plugins_stop_recording(&plugin),
+                    hook.begun(),
+                )),
+            }
         });
         async move {
+            let (service, check, recorded) = match begun {
+                Err(given) => {
+                    let answer = given.wait_result::<String>().await;
+                    return Ok(answer.map_err(|value| value.into()));
+                }
+                Ok(begun) => begun,
+            };
             if let Err(error) = check.await {
                 recording::refused(recorded, &error);
                 return Ok(Err(error.into()));

@@ -20,11 +20,6 @@ const fn name<M: Spec>() -> &'static str {
 }
 
 pub const NOT_YET: &[Waiting] = &[
-    // Step 8: the replay, the tests of a plugin (AG-11).
-    Waiting {
-        step: 8,
-        methods: &[name::<m::plugins::PluginsTest>()],
-    },
     // Step 9: the documentation (AG-7, AG-8).
     Waiting {
         step: 9,
