@@ -10,6 +10,7 @@ mod contract_points;
 mod control;
 mod control_actions;
 mod control_calls;
+mod control_person;
 // Needs the crate of the built-in plugin git: not in a build without it (AR-1).
 #[cfg(feature = "builtin-git")]
 mod branches;
@@ -58,6 +59,7 @@ mod recording;
 mod refused;
 #[cfg(feature = "builtin-plugins")]
 mod replay;
+mod review_b;
 mod sample_vcs;
 mod scenario;
 mod seams;

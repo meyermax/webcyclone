@@ -1309,3 +1309,23 @@ fn ui1_the_default_keymaps_do_not_clash() {
         assert_eq!(clashes(&keymap), accepted, "{platform:?}");
     }
 }
+
+/// AG-6 (review B of stage 5): keys written as people write them are refused with a fix whose keys are keys. The fix
+/// of `Ctrl+Alt+D` is "write `ctrl+alt+d`", which `keymap.bind` refuses again: an agent that follows the fix of an
+/// error must not end in another one.
+#[test]
+#[ignore = "review B: the fix of `Ctrl+Alt+D` proposes `ctrl+alt+d`, which is refused too; keys join with dashes"]
+fn ag6_the_fix_of_keys_written_as_people_write_them_names_keys() {
+    for written in ["Ctrl+Alt+D", "Cmd+Shift+K", "ctrl+alt+d"] {
+        let refused = Keys::parse(written).expect_err(written);
+        let proposed = refused.fix.split('`').nth(1);
+        let proposed = proposed
+            .unwrap_or_else(|| panic!("{written}: the fix names no keys: {:?}", refused.fix));
+        let again = Keys::parse(proposed).err().map(|error| error.message);
+        assert!(
+            again.is_none(),
+            "{written}: refused with the fix {:?}; the keys it proposes, `{proposed}`, are refused too: {again:?}",
+            refused.fix
+        );
+    }
+}
