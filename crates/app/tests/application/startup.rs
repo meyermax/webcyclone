@@ -157,6 +157,11 @@ fn ar1_the_application_starts_without_built_in_plugins(cx: &mut TestAppContext) 
         // The permissions of third-party plugins (PL-15, step 5 of stage 4); the rest of what a person does to a
         // plugin is the built-in plugin `plugins` (docs/decisions/0081).
         "Answer Plugin Permission Requests…",
+        // The changes of agents to the configuration (AG-4, docs/decisions/0094).
+        "Roll Back Last Agent Change",
+        "Undo Agent Changes",
+        "Redo Agent Changes",
+        "Show Agent Changes",
     ];
     // The actions of the editor (docs/decisions/0029) are a part of the core too.
     let registry = &running.app.registry;

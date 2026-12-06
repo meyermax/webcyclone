@@ -41,6 +41,8 @@ pub(crate) struct Services {
     pub decorations: Option<DecorationsStore>,
     /// The grammars of the languages of plugins, if the application connected them (PL-11).
     pub grammars: Option<Arc<dyn crate::plugin_grammar::Grammars>>,
+    /// Who hears of the files saved, if the application connected it.
+    pub saves: Option<crate::plugin::SavedFile>,
     /// The document of the editor that has the focus or had it last.
     active: RefCell<Option<WeakEntity<Document>>>,
     /// Counts the changes of the documents: what a provider said about one may be other now (NAV-8).
@@ -75,6 +77,7 @@ impl Services {
             vcs: None,
             decorations: None,
             grammars: None,
+            saves: None,
             active: RefCell::default(),
             generation: Cell::default(),
             unwritten: RefCell::default(),
@@ -106,6 +109,11 @@ impl Services {
         grammars: Option<Arc<dyn crate::plugin_grammar::Grammars>>,
     ) -> Self {
         Self { grammars, ..self }
+    }
+
+    /// With who hears of the files saved.
+    pub(crate) fn with_saves(self, saves: Option<crate::plugin::SavedFile>) -> Self {
+        Self { saves, ..self }
     }
 
     /// Tells the plugins that listen to documents of the language, after the snapshot is there.

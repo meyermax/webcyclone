@@ -99,7 +99,14 @@ struct Shared {
     file_subscribers: Mutex<FileSubscribers>,
     /// The watch of the files ends: the application is gone.
     stopped: AtomicBool,
+    /// Hears of the file of the user written by `set` and `reset`: not by a change of an agent, which says what it
+    /// wrote itself (`set_written`). The repository of the configuration takes it as the person's
+    /// (docs/decisions/0094).
+    heard: Mutex<Option<HearWrites>>,
 }
+
+/// Who hears of the writes of the file of the user ([`SettingsStore::hear_user_writes`]).
+pub type HearWrites = Arc<dyn Fn(&Path) + Send + Sync>;
 
 /// Only for a moment: what is under this lock answers `get`.
 struct Layers {
@@ -147,6 +154,7 @@ impl SettingsStore {
             last_operation: Mutex::default(),
             file_subscribers: Mutex::default(),
             stopped: AtomicBool::new(false),
+            heard: Mutex::default(),
         }));
         let shared = Arc::downgrade(&store.0);
         runtime.spawn(Box::pin(async move {
@@ -201,7 +209,35 @@ impl SettingsStore {
         key: &str,
         value: impl Into<Value>,
     ) -> Result<Call<()>, ApiError> {
-        let value = value.into();
+        let value = self.checked(key, value.into())?;
+        self.change(layer, key, Some(value), None)
+    }
+
+    /// [`SettingsStore::set`] that also says what it wrote: the call ends with the text of the file as it was
+    /// written, `None` when the file stayed as it was. The repository of the configuration commits exactly these
+    /// bytes as the change of an agent, not the file as it is a moment later (docs/decisions/0094).
+    pub fn set_written(
+        &self,
+        layer: SettingsLayer,
+        key: &str,
+        value: impl Into<Value>,
+    ) -> Result<Call<Option<String>>, ApiError> {
+        let value = self.checked(key, value.into())?;
+        self.change_written(layer, key, Some(value))
+    }
+
+    /// [`SettingsStore::reset`] that says what it wrote, as [`SettingsStore::set_written`] does.
+    pub fn reset_written(
+        &self,
+        layer: SettingsLayer,
+        key: &str,
+    ) -> Result<Call<Option<String>>, ApiError> {
+        self.0.find(key)?;
+        self.change_written(layer, key, None)
+    }
+
+    /// The value, if a setting with the key takes it.
+    fn checked(&self, key: &str, value: Value) -> Result<Value, ApiError> {
         let place = format!("setting {key}");
         let setting = self.0.find(key)?;
         let kind = setting.value.kind;
@@ -221,8 +257,7 @@ impl SettingsStore {
                 "pass one of the choices",
             ));
         }
-
-        self.change(layer, key, Some(value))
+        Ok(value)
     }
 
     /// Removes the value of a setting from a layer: the next layer or the default counts again (UI-6). It
@@ -232,15 +267,38 @@ impl SettingsStore {
     /// A setting that the layer does not set is not an error; the file is not touched then.
     pub fn reset(&self, layer: SettingsLayer, key: &str) -> Result<Call<()>, ApiError> {
         self.0.find(key)?;
-        self.change(layer, key, None)
+        self.change(layer, key, None, None)
     }
 
-    /// Sets or removes a value; `value` has been checked.
+    /// Tells `hear` the path of the file of the user each time `set` or `reset` wrote it: what a person changes in
+    /// the window Settings or with a command. A change of an agent (`set_written`) is not told. `hear` runs on a
+    /// thread of the disk and waits for nothing.
+    pub fn hear_user_writes(&self, hear: HearWrites) {
+        *lock(&self.0.heard) = Some(hear);
+    }
+
+    /// [`SettingsStore::change`] whose call ends with the text written.
+    fn change_written(
+        &self,
+        layer: SettingsLayer,
+        key: &str,
+        value: Option<Value>,
+    ) -> Result<Call<Option<String>>, ApiError> {
+        let (told, written) = async_channel::bounded(1);
+        let call = self.change(layer, key, value, Some(told))?;
+        Ok(Call(Box::pin(async move {
+            call.0.await?;
+            Ok(written.try_recv().ok().flatten())
+        })))
+    }
+
+    /// Sets or removes a value; `value` has been checked. `told` gets the text written.
     fn change(
         &self,
         layer: SettingsLayer,
         key: &str,
         value: Option<Value>,
+        told: Option<async_channel::Sender<Option<String>>>,
     ) -> Result<Call<()>, ApiError> {
         let place = format!("setting {key}");
         // Held until the operation is started: the last change is the last one to be written.
@@ -262,7 +320,20 @@ impl SettingsStore {
             change,
         };
         let call = self.start(&mut last_operation, &place, move |shared| {
-            shared.write(layer, &file, &pending.key, value.as_ref())
+            let written = shared.write(layer, &file, &pending.key, value.as_ref())?;
+            match told {
+                Some(told) => {
+                    let _ = told.try_send(written);
+                }
+                None if written.is_some() && layer == SettingsLayer::User => {
+                    let hear = lock(&shared.heard).clone();
+                    if let Some(hear) = hear {
+                        hear(&file);
+                    }
+                }
+                None => {}
+            }
+            Ok(())
         });
         drop(last_operation);
         self.0.report();
@@ -475,14 +546,15 @@ impl Shared {
     }
 
     /// Runs the operation that sets a value in a file. The file is read again: it may have been
-    /// changed elsewhere, and that must not be lost.
+    /// changed elsewhere, and that must not be lost. Returns the text written, `None` when the file stayed as it
+    /// was.
     fn write(
         &self,
         layer: SettingsLayer,
         file: &Path,
         key: &str,
         value: Option<&Value>,
-    ) -> Result<(), ApiError> {
+    ) -> Result<Option<String>, ApiError> {
         let error = |problem: Problem| problem.in_file(SettingsSeverity::Error, layer, file).error;
         let text = self.read(layer, file).map_err(error)?;
         let edited = match value {
@@ -501,17 +573,18 @@ impl Shared {
             Ok((
                 Contents::parse(&edited)?,
                 is_changed.then(|| Stamp::of(file)),
+                is_changed.then_some(edited),
             ))
         });
         match written {
-            Ok((contents, stamp)) => {
+            Ok((contents, stamp, edited)) => {
                 self.update(layer, |layer| {
                     layer.contents = contents;
                     layer.write_problem = None;
                     // What the application wrote itself is not a change to read again.
                     layer.stamp = stamp.or(layer.stamp);
                 });
-                Ok(())
+                Ok(edited)
             }
             Err(problem) => {
                 let key = Some(key.to_owned());

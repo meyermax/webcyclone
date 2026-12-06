@@ -4,13 +4,20 @@
 //! `changes.rollback`, which never writes over what a person did. What a person saved meanwhile is committed first,
 //! as found edits no agent rolls back.
 
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use webcyclone_core::ErrorCode;
+use webcyclone_config_repository::{self as repository, Actor};
+use webcyclone_core::{ErrorCode, api::errors::ApiError};
 
-use crate::table::{Effect, Example, KIB, Kind, Limits, MIB, Runs, Scope, Source, methods};
+use crate::{
+    errors::invalid_params,
+    table::{Effect, Example, KIB, Kind, Limits, MIB, Runs, Scope, Source, Spec, methods},
+};
+
+/// The longest message of `changes.commit`, in characters.
+pub const MESSAGE_LIMIT: usize = 200;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -167,7 +174,10 @@ methods! {
                the edit is a change you can roll back. Only the scope you name is yours: other edits on the disk are \
                committed before it as found edits. `found` names files of your scope a person saved meanwhile. \
                Nothing of yours to commit is `changes.nothing`. A plugin folder with its own `.git` cannot be \
-               committed (`changes.nested-repository`); a file bigger than 32 MiB neither (`changes.too-big`).",
+               committed (`changes.nested-repository`); a file bigger than 32 MiB neither (`changes.too-big`). \
+               Commit right after you edit: an edit a person makes to the same file in another program before your \
+               commit cannot be told from yours, is committed with it and rolls back with it (an edit saved in \
+               WebCyclone is told).",
         kind: Kind::Act(&[Effect::AgentEdits]),
         scope: Scope::Application,
         runs: Runs::Long,
@@ -214,4 +224,116 @@ methods! {
         ],
         since: "0.1.0",
     }
+}
+
+impl ChangesListInput {
+    /// How many changes to read.
+    pub fn count(&self) -> usize {
+        self.limit.unwrap_or(20).clamp(1, 1000) as usize
+    }
+}
+
+impl ChangesCommitInput {
+    /// What the agent names: the folder of a plugin or files, and its message as one line.
+    pub fn read(&self) -> Result<(repository::Scope, String), ApiError> {
+        let method = <ChangesCommit as Spec>::METHOD.name;
+        let scope = match (&self.plugin, &self.paths) {
+            (Some(plugin), None) => repository::Scope::Plugin(plugin.clone()),
+            (None, Some(paths)) if !paths.is_empty() => repository::Scope::Paths(paths.clone()),
+            (None, Some(_)) => return Err(invalid_params(method, "`paths` is empty")),
+            (Some(_), Some(_)) => {
+                return Err(invalid_params(method, "name `plugin` or `paths`, not both"));
+            }
+            (None, None) => return Err(invalid_params(method, "name `plugin` or `paths`")),
+        };
+        let message = self.message.trim();
+        if message.is_empty() || message.contains('\n') {
+            return Err(invalid_params(
+                method,
+                "`message` is one line that says what you changed and why",
+            ));
+        }
+        if message.chars().count() > MESSAGE_LIMIT {
+            return Err(invalid_params(
+                method,
+                format!("`message` is longer than {MESSAGE_LIMIT} characters"),
+            ));
+        }
+        Ok((scope, message.to_owned()))
+    }
+}
+
+impl ChangesRollbackInput {
+    /// What to roll back: a change, everything after one, or the last change of an agent.
+    pub fn target(&self) -> Result<repository::Target, ApiError> {
+        match (&self.change, &self.since) {
+            (Some(change), None) => Ok(repository::Target::Change(change.clone())),
+            (None, Some(since)) => Ok(repository::Target::Since(since.clone())),
+            (None, None) => Ok(repository::Target::Last),
+            (Some(_), Some(_)) => Err(invalid_params(
+                <ChangesRollback as Spec>::METHOD.name,
+                "name `change`, `since` or neither, not both",
+            )),
+        }
+    }
+}
+
+impl Change {
+    /// A commit of the history as the list says it.
+    pub fn of(change: &repository::Change) -> Self {
+        let marks = change.marks.as_ref();
+        let kind = match marks.map(|marks| marks.kind) {
+            Some(repository::Kind::Initial) => ChangeKind::Initial,
+            Some(repository::Kind::Agent) => ChangeKind::Agent,
+            Some(repository::Kind::Rollback) => ChangeKind::Rollback,
+            // A commit WebCyclone did not make is an edit somebody else made.
+            Some(repository::Kind::Found) | None => ChangeKind::Found,
+        };
+        let (by, agent) = match marks.map(|marks| &marks.by) {
+            Some(Actor::Agent(name)) => (Author::Agent, Some(name.clone())),
+            Some(Actor::Person) => (Author::Person, None),
+            Some(Actor::WebCyclone) | None => (Author::Webcyclone, None),
+        };
+        Self {
+            id: change.id.clone(),
+            time: rfc3339(change.time),
+            kind,
+            by,
+            agent,
+            method: marks.and_then(|marks| marks.method.clone()),
+            subject: change.subject.clone(),
+            paths: change.paths.clone(),
+            rolled_back_by: change.rolled_back_by.clone(),
+        }
+    }
+}
+
+/// A time in UTC as RFC 3339 says it, to the second: `2026-12-06T10:15:00Z`.
+pub fn rfc3339(time: SystemTime) -> String {
+    let seconds = time
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map(|since| since.as_secs())
+        .unwrap_or(0);
+    let (days, rest) = (seconds / 86_400, seconds % 86_400);
+    // The civil date of a count of days (H. Hinnant, "chrono-Compatible Low-Level Date Algorithms").
+    let shifted = days as i64 + 719_468;
+    let era = shifted.div_euclid(146_097);
+    let day_of_era = shifted.rem_euclid(146_097);
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_shifted = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_shifted + 2) / 5 + 1;
+    let month = if month_shifted < 10 {
+        month_shifted + 3
+    } else {
+        month_shifted - 9
+    };
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        rest / 3600,
+        rest / 60 % 60,
+        rest % 60
+    )
 }

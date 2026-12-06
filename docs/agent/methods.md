@@ -20,4 +20,383 @@ A method of a project has the parameter `project`: the root of an open project a
 
 ## Methods
 
-No method answers in this version yet.
+### `changes.list`
+
+The latest changes of the configuration: who, which method, which files, what rolled them back.
+
+The history of the repository of the configuration: changes of agents, edits found on the disk, rollbacks. Take the `id` of a change of an agent to `changes.rollback`. It reads also while the repository is in the middle of a merge of somebody else.
+
+- Kind: reads the history of the configuration.
+- Scope: of the application.
+- Limits: request 4 KiB, answer 4 MiB, 30 s.
+- Since: 0.1.0.
+- Errors: `changes.no-git`, `changes.broken-repository`.
+
+Example: `webcyclone ctl changes.list --json '{"limit":2}'` answers
+
+```json
+{
+  "changes": [
+    {
+      "agent": "claude-code",
+      "by": "agent",
+      "id": "9a41be7",
+      "kind": "agent",
+      "method": "settings.set",
+      "paths": [
+        "settings.toml"
+      ],
+      "subject": "editor.font-size",
+      "time": "2026-12-06T10:15:00Z"
+    },
+    {
+      "by": "webcyclone",
+      "id": "77c1e05",
+      "kind": "found",
+      "paths": [
+        "keymap.toml"
+      ],
+      "subject": "edits found",
+      "time": "2026-12-06T10:14:58Z"
+    }
+  ]
+}
+```
+
+Parameters:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "limit": {
+      "default": null,
+      "description": "The last changes, at most this many: 20 without it.",
+      "format": "uint32",
+      "maximum": 1000,
+      "minimum": 1,
+      "type": [
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "title": "ChangesListInput",
+  "type": "object"
+}
+```
+
+Answer:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The history of the configuration.",
+  "properties": {
+    "changes": {
+      "description": "The latest first.",
+      "items": {
+        "description": "A commit of the repository of the configuration.",
+        "properties": {
+          "agent": {
+            "description": "The name of the agent, one line, for the changes of an agent.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "by": {
+            "description": "Who made it.",
+            "oneOf": [
+              {
+                "enum": [
+                  "agent",
+                  "person"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "webcyclone",
+                "description": "WebCyclone itself: the first snapshot, found edits.",
+                "type": "string"
+              }
+            ]
+          },
+          "id": {
+            "description": "What `changes.rollback` takes: the id of the commit, at least 7 characters.",
+            "type": "string"
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "const": "initial",
+                "description": "The configuration as it was when the repository was made.",
+                "type": "string"
+              },
+              {
+                "const": "found",
+                "description": "Edits found on the disk before an operation: of a person, or an agent's own that it did not commit. No agent\nrolls them back.",
+                "type": "string"
+              },
+              {
+                "const": "agent",
+                "description": "A change of an agent.",
+                "type": "string"
+              },
+              {
+                "const": "rollback",
+                "description": "A rollback.",
+                "type": "string"
+              }
+            ]
+          },
+          "method": {
+            "description": "The method that made it: `settings.set`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "paths": {
+            "description": "The files, relative to the directory of the settings.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rolled_back_by": {
+            "description": "The change that rolled this one back.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subject": {
+            "description": "What changed, in a line: `editor.font-size`, `plugin acme.word-count`, or the message of `changes.commit`.",
+            "type": "string"
+          },
+          "time": {
+            "description": "In UTC, RFC 3339: `2026-12-06T10:15:00Z`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "time",
+          "kind",
+          "by",
+          "subject",
+          "paths"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "changes"
+  ],
+  "title": "ChangesListAnswer",
+  "type": "object"
+}
+```
+
+### `changes.commit`
+
+Commits what you changed with your own tools in the folder of a global plugin or in named files.
+
+Call it after you edit the files of a plugin (or `settings.toml`, `keymap.toml`) yourself, so that the edit is a change you can roll back. Only the scope you name is yours: other edits on the disk are committed before it as found edits. `found` names files of your scope a person saved meanwhile. Nothing of yours to commit is `changes.nothing`. A plugin folder with its own `.git` cannot be committed (`changes.nested-repository`); a file bigger than 32 MiB neither (`changes.too-big`). Commit right after you edit: an edit a person makes to the same file in another program before your commit cannot be told from yours, is committed with it and rolls back with it (an edit saved in WebCyclone is told).
+
+- Kind: acts: commits the edits of the agent; refused in `--safe-mode`.
+- Scope: of the application.
+- Limits: request 64 KiB, answer 256 KiB, 30 s.
+- Since: 0.1.0.
+- Errors: `changes.nothing`, `changes.not-configuration`, `changes.nested-repository`, `changes.too-big`, `plugin.not-found`, `control.project-plugin` and the refusals of the repository.
+
+Example: `webcyclone ctl changes.commit --json '{"plugin":"acme.word-count","message":"count words of the selection"}'` answers
+
+```json
+{
+  "change": "3e8f2a0",
+  "found": [],
+  "paths": [
+    "plugins/acme.word-count/src/main.ts"
+  ]
+}
+```
+
+Parameters:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "message": {
+      "description": "What you changed and why, one line of at most 200 characters. WebCyclone adds who made it.",
+      "type": "string"
+    },
+    "paths": {
+      "default": null,
+      "description": "Files of the configuration, relative to the directory of the settings: `settings.toml`,\n`plugins/acme.word-count/src/main.ts`. Names, not patterns.",
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "plugin": {
+      "default": null,
+      "description": "The id of a global plugin: commit what changed in its folder. Name this or `paths`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "message"
+  ],
+  "title": "ChangesCommitInput",
+  "type": "object"
+}
+```
+
+Answer:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The commit.",
+  "properties": {
+    "change": {
+      "description": "What `changes.rollback` takes.",
+      "type": "string"
+    },
+    "found": {
+      "description": "Files of the scope a person saved in WebCyclone since your last change: committed before yours as found\nedits, not as yours. Look at them before you go on.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "paths": {
+      "description": "The files in it.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "change",
+    "paths",
+    "found"
+  ],
+  "title": "ChangesCommitAnswer",
+  "type": "object"
+}
+```
+
+### `changes.rollback`
+
+Rolls back a change of an agent, or every one after a change, without touching what a person did.
+
+Writes the files back as they were before the change, as a new commit; the history is not rewritten, and a rollback rolls back too. Plugins follow: a created one is removed, a frozen one unfrozen, a changed one loaded again. Refused, with nothing written: when the lines of the change were changed later (`changes.rollback-conflict`, with the paths and the later changes), when a file changes while it is written (`changes.changed-meanwhile`), for found edits and the first snapshot (`changes.not-rollable`).
+
+- Kind: acts: rolls back changes of agents; refused in `--safe-mode`.
+- Scope: of the application.
+- Limits: request 4 KiB, answer 256 KiB, 60 s.
+- Since: 0.1.0.
+- Errors: `changes.unknown-change`, `changes.not-rollable`, `changes.already-rolled-back`, `changes.nothing-to-roll-back`, `changes.rollback-conflict`, `changes.changed-meanwhile` and the refusals of the repository.
+
+Example: `webcyclone ctl changes.rollback --json '{"change":"9a41be7"}'` answers
+
+```json
+{
+  "change": "d0c4f19",
+  "paths": [
+    "settings.toml"
+  ],
+  "plugins": [],
+  "rolled_back": [
+    "9a41be7"
+  ]
+}
+```
+
+Parameters:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "change": {
+      "default": null,
+      "description": "The id of one change of an agent to roll back. Name this, `since` or neither: then the last change of an\nagent that is not rolled back.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "since": {
+      "default": null,
+      "description": "Roll back every change of an agent after this one, the latest first.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "title": "ChangesRollbackInput",
+  "type": "object"
+}
+```
+
+Answer:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The rollback.",
+  "properties": {
+    "change": {
+      "description": "The commit of the rollback: a rollback is a change too, and rolls back.",
+      "type": "string"
+    },
+    "paths": {
+      "description": "The files written.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "plugins": {
+      "description": "The plugins loaded again, created ones removed, frozen ones unfrozen.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "rolled_back": {
+      "description": "The changes rolled back.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "change",
+    "rolled_back",
+    "paths",
+    "plugins"
+  ],
+  "title": "ChangesRollbackAnswer",
+  "type": "object"
+}
+```

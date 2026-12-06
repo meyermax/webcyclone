@@ -1258,3 +1258,64 @@ fn ar4_the_watch_waits_for_the_first_reading() {
     f.reload();
     assert_eq!(f.get("a.integer"), 5.into());
 }
+
+/// AG-4 (docs/decisions/0094): a change says the text it wrote, byte for byte — the repository of the configuration
+/// commits exactly that as the change of an agent — and `None` when the file stayed as it was. A wrong value is
+/// refused as by `set`.
+#[test]
+fn ag4_a_change_says_the_text_it_wrote() {
+    let fixture = Fixture::with_plugin();
+    fixture.load(User, "# mine\na.text = \"x\"\n");
+    let mut call = fixture.store.set_written(User, "a.integer", 2).unwrap();
+    let written = fixture.runtime.result(&mut call).expect("the call ended");
+    assert_eq!(
+        written,
+        Ok(Some("# mine\na.text = \"x\"\na.integer = 2\n".to_owned()))
+    );
+    assert_eq!(Ok(Some(fixture.read(User))), written);
+    let mut call = fixture.store.set_written(User, "a.integer", 2).unwrap();
+    let written = fixture.runtime.result(&mut call).expect("the call ended");
+    assert_eq!(written, Ok(None), "nothing changed");
+    let mut call = fixture.store.reset_written(User, "a.integer").unwrap();
+    let written = fixture.runtime.result(&mut call).expect("the call ended");
+    assert_eq!(written, Ok(Some("# mine\na.text = \"x\"\n".to_owned())));
+    let wrong = fixture.store.set_written(User, "a.integer", "two").err();
+    assert_eq!(
+        wrong.map(|error| error.code),
+        Some(ErrorCode::SettingsWrongKind.as_str().to_owned())
+    );
+}
+
+/// AG-4 (docs/decisions/0094): a write of the file of the user by `set` or `reset` — a person in the window Settings,
+/// a command — is told; a change of an agent (`set_written`), a write of the file of the project and a value that
+/// leaves the file as it was are not.
+#[test]
+fn ag4_a_write_of_the_user_file_that_is_not_an_agents_is_told() {
+    let fixture = Fixture::with_plugin();
+    fixture.load(User, "a.text = \"x\"\n");
+    fixture.load(Project, "");
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let hearing = heard.clone();
+    fixture.store.hear_user_writes(Arc::new(move |path: &Path| {
+        hearing.lock().unwrap().push(path.to_owned())
+    }));
+    fixture.set(User, "a.integer", 2).unwrap();
+    fixture.set(User, "a.integer", 2).unwrap();
+    fixture.set(Project, "a.integer", 3).unwrap();
+    let mut call = fixture.store.set_written(User, "a.integer", 4).unwrap();
+    fixture
+        .runtime
+        .result(&mut call)
+        .expect("the call ended")
+        .unwrap();
+    let mut call = fixture.store.reset(User, "a.text").unwrap();
+    fixture
+        .runtime
+        .result(&mut call)
+        .expect("the call ended")
+        .unwrap();
+    assert_eq!(
+        *heard.lock().unwrap(),
+        [fixture.file(User), fixture.file(User)]
+    );
+}

@@ -18,7 +18,29 @@ use crate::support::{
 const PLATFORMS: [Platform; 3] = [Platform::Macos, Platform::Windows, Platform::Linux];
 
 /// Actions without a shortcut by default, and why.
-const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 57] = [
+const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 61] = [
+    // The changes of agents to the configuration (AG-4, docs/decisions/0094): what WebCyclone has and the data of
+    // the keymaps does not; the notification of a change has Undo, Redo and Show Changes as its buttons.
+    (
+        "app.roll-back-agent-change",
+        &PLATFORMS,
+        "the data has no agents; Find Action and the button Undo of the notification",
+    ),
+    (
+        "app.undo-agent-changes",
+        &PLATFORMS,
+        "the button Undo of the notification of a change of an agent",
+    ),
+    (
+        "app.redo-agent-changes",
+        &PLATFORMS,
+        "the button Redo of the notification of a rollback",
+    ),
+    (
+        "app.show-agent-changes",
+        &PLATFORMS,
+        "the button Show Changes of the notification of a change of an agent",
+    ),
     // The actions of stage 3 that the keymap data of OpenIDEA (commit 5006e1934da26a991b6369120aef39681755a997,
     // src/platform/keymaps, see NOTICE) has no keys for (step 11 of stage 3, docs/decisions/0061); the others
     // are bound by their plugins (crates/builtin/git/src/keys.rs, the terminal) and the core.

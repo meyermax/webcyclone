@@ -1,6 +1,72 @@
-//! `changes.*`: the handlers step 6 of stage 5 makes (docs/decisions/0092).
+//! `changes.*`: the repository of the configuration (stage 5, step 6, AG-4; docs/decisions/0094). Every method runs
+//! in the queue of the repository of the process (`crate::agent_changes`), never on the main thread (AR-4): the
+//! list reads the latest N commits, a rollback the commits from its target on. A commit and a rollback of an agent
+//! are told to the person, and the plugins whose folders a rollback wrote follow it.
 
+use crate::agent_changes::{finish, no_settings, plugins_of, queue};
 use gpui_kit::App;
-use webcyclone_control_api::Handlers;
+use webcyclone_config_repository::Actor;
+use webcyclone_control_api::{
+    Handlers, Pending,
+    changes::{
+        Change, ChangesCommit, ChangesCommitAnswer, ChangesList, ChangesListAnswer,
+        ChangesRollback, ChangesRollbackAnswer,
+    },
+};
 
-pub(super) fn register(_handlers: &mut Handlers<App>) {}
+pub(super) fn register(handlers: &mut Handlers<App>) {
+    handlers.long::<ChangesList>(|cx, _call, input| {
+        let Some(changes) = queue(cx) else {
+            return Pending::ready(Err(no_settings()));
+        };
+        let listed = changes.list(input.count());
+        Pending::new(async move {
+            let changes = listed.await?;
+            Ok(ChangesListAnswer {
+                changes: changes.iter().map(Change::of).collect(),
+            })
+        })
+    });
+    handlers.long::<ChangesCommit>(|cx, call, input| {
+        let (scope, message) = match input.read() {
+            Ok(read) => read,
+            Err(error) => return Pending::ready(Err(error)),
+        };
+        let Some(changes) = queue(cx) else {
+            return Pending::ready(Err(no_settings()));
+        };
+        let agent = call.agent().name().to_owned();
+        let asked = changes.commit(Actor::Agent(agent.clone()), &message, "", scope);
+        let done = finish(asked, Some(agent), cx);
+        Pending::new(async move {
+            let applied = done.await?;
+            Ok(ChangesCommitAnswer {
+                change: applied.commit.unwrap_or_default(),
+                paths: applied.paths,
+                found: applied.saved_by_person,
+            })
+        })
+    });
+    handlers.long::<ChangesRollback>(|cx, call, input| {
+        let target = match input.target() {
+            Ok(target) => target,
+            Err(error) => return Pending::ready(Err(error)),
+        };
+        let Some(changes) = queue(cx) else {
+            return Pending::ready(Err(no_settings()));
+        };
+        let agent = call.agent().name().to_owned();
+        let asked = changes.rollback(Actor::Agent(agent.clone()), target);
+        let done = finish(asked, Some(agent), cx);
+        Pending::new(async move {
+            let applied = done.await?;
+            let plugins = plugins_of(&applied);
+            Ok(ChangesRollbackAnswer {
+                change: applied.commit.unwrap_or_default(),
+                rolled_back: applied.rolled_back,
+                paths: applied.paths,
+                plugins,
+            })
+        })
+    });
+}

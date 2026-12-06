@@ -16,6 +16,12 @@ use webcyclone_core::api::{
 use webcyclone_ui::commands::{MainThreadCommands, MainThreadRequests, main_thread_commands};
 
 use crate::{
+    agent_changes::{
+        AGENT_CHANGED, AGENT_CHANGES_LISTED, AGENT_CHANGES_MADE_AGAIN, AGENT_CHANGES_ROLLED_BACK,
+        CONFIGURATION_REPOSITORY, NO_AGENT_CHANGES, NOTHING_TO_REDO, NOTHING_TO_ROLL_BACK,
+        NOTHING_TO_UNDO, REDO_AGENT_CHANGES, ROLL_BACK_AGENT_CHANGE, SHOW_AGENT_CHANGES,
+        UNDO_AGENT_CHANGES,
+    },
     permissions::{PLUGIN_ARGUMENT, PLUGIN_PERMISSIONS, PLUGINS_ASK, REVOKE_PLUGIN_PERMISSIONS},
     session::REOPEN_PROJECTS,
     trust::TRUST_PROJECT,
@@ -60,11 +66,24 @@ pub(crate) fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
         (CLOSE_PROJECT, "commands.close_project"),
         (NEXT_PROJECT, "commands.next_project"),
         (PREVIOUS_PROJECT, "commands.previous_project"),
+        // The changes of agents to the configuration (docs/decisions/0094): the window of a project shows them.
+        (ROLL_BACK_AGENT_CHANGE, "commands.roll_back_agent_change"),
+        (UNDO_AGENT_CHANGES, "commands.undo_agent_changes"),
+        (REDO_AGENT_CHANGES, "commands.redo_agent_changes"),
+        (SHOW_AGENT_CHANGES, "commands.show_agent_changes"),
     ];
-    // The trust is of a project that is put together.
-    let of_project = of_project
-        .iter()
-        .filter(|(id, _)| scope == Scope::Project || *id != TRUST_PROJECT);
+    // The trust and the changes of agents are of a project that is put together.
+    let of_project = of_project.iter().filter(|(id, _)| {
+        scope == Scope::Project
+            || ![
+                TRUST_PROJECT,
+                ROLL_BACK_AGENT_CHANGE,
+                UNDO_AGENT_CHANGES,
+                REDO_AGENT_CHANGES,
+                SHOW_AGENT_CHANGES,
+            ]
+            .contains(id)
+    });
     let commands = of_process.iter().chain(of_project);
     let mut contributions: Vec<Contribution> = commands
         .map(|(id, title_key)| {
@@ -115,6 +134,7 @@ pub(crate) fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
             }
             .into(),
         );
+        contributions.extend(agent_change_notifications().into_iter().map(Into::into));
     }
     // Read at the start from the settings of the user only (REL-3, docs/decisions/0041); known in the window
     // without a project too, whose store reads the same file.
@@ -148,6 +168,61 @@ pub(crate) fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
         ..Handlers::default()
     };
     (Plugin { manifest, handlers }, requests)
+}
+
+/// What the person sees of the changes of agents to the configuration (docs/decisions/0094).
+fn agent_change_notifications() -> Vec<Notification> {
+    let button = |title_key: &str, command: &str| NotificationAction {
+        title_key: title_key.into(),
+        command: command.into(),
+    };
+    let undo = button("notifications.undo", UNDO_AGENT_CHANGES);
+    let show = button("notifications.show_changes", SHOW_AGENT_CHANGES);
+    let redo = button("notifications.redo", REDO_AGENT_CHANGES);
+    let with_buttons = [
+        (
+            AGENT_CHANGED,
+            "notifications.agent_changes",
+            vec![undo.clone(), show],
+        ),
+        (
+            AGENT_CHANGES_LISTED,
+            "notifications.agent_changes",
+            vec![undo],
+        ),
+        (
+            AGENT_CHANGES_ROLLED_BACK,
+            "notifications.agent_changes_rolled_back",
+            vec![redo],
+        ),
+    ];
+    let without = [
+        (
+            AGENT_CHANGES_MADE_AGAIN,
+            "notifications.agent_changes_made_again",
+        ),
+        (NOTHING_TO_ROLL_BACK, "notifications.nothing_to_roll_back"),
+        (NOTHING_TO_UNDO, "notifications.nothing_to_undo"),
+        (NOTHING_TO_REDO, "notifications.nothing_to_redo"),
+        (NO_AGENT_CHANGES, "notifications.no_agent_changes"),
+    ];
+    let without = without.map(|(id, text_key)| (id, text_key, Vec::new()));
+    let informing = with_buttons.into_iter().chain(without);
+    let mut notifications: Vec<Notification> = informing
+        .map(|(id, text_key, actions)| Notification {
+            id: id.into(),
+            severity: Severity::Information,
+            text_key: text_key.into(),
+            actions,
+        })
+        .collect();
+    notifications.push(Notification {
+        id: CONFIGURATION_REPOSITORY.into(),
+        severity: Severity::Warning,
+        text_key: "notifications.configuration_repository".into(),
+        actions: Vec::new(),
+    });
+    notifications
 }
 
 struct AppCommands(MainThreadCommands);

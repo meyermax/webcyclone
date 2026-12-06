@@ -1,5 +1,6 @@
 //! The WebCyclone application: the command line, the windows and the set of built-in plugins.
 
+pub mod agent_changes;
 mod application;
 mod benchmark;
 mod builtin;

@@ -72,6 +72,9 @@ struct Inner {
     owners: Owners,
     mark: Mutex<Mark>,
     reveal: async_channel::Sender<PathBuf>,
+    /// Hears of the folders a freeze or an unfreeze wrote for the person: the repository of the configuration takes
+    /// them as the person's (docs/decisions/0094).
+    saves: OnceLock<webcyclone_editor::SavedFile>,
 }
 
 #[derive(Default)]
@@ -81,6 +84,11 @@ struct Mark {
 }
 
 impl PluginsService {
+    /// Who hears of the snapshots a person's freeze and unfreeze wrote.
+    pub(crate) fn tell_saves(&self, saves: webcyclone_editor::SavedFile) {
+        let _ = self.0.saves.set(saves);
+    }
+
     /// The service of a project with this registry; the folders it shows go to `reveal`.
     pub(crate) fn new(
         registry: &Registry,
@@ -98,6 +106,7 @@ impl PluginsService {
                 waiting: Vec::new(),
             }),
             reveal,
+            saves: OnceLock::new(),
         }));
         // A plugin comes or goes; a call ends, and so an account changes.
         let mut changes = registry.subscribe();
@@ -226,6 +235,17 @@ impl Inner {
     }
 
     /// The plugin a person acts on: a third-party one of the project.
+    /// The snapshot of a plugin a person froze or unfroze is theirs, also if the freeze failed half way.
+    fn wrote_frozen(&self, id: &str) {
+        if let (Some(saves), Some(status)) = (self.saves.get(), self.status(id)) {
+            saves(
+                &status
+                    .folder
+                    .join(webcyclone_plugin_host::lifecycle::frozen::FROZEN),
+            );
+        }
+    }
+
     fn acting_on(&self, id: &str) -> Result<ProjectPlugins, ApiError> {
         let is_built_in = self
             .registry
@@ -384,11 +404,19 @@ impl Plugins for PluginsService {
     }
 
     fn freeze(&self, plugin: String) -> BoxFuture<'_, Result<(), ApiError>> {
-        Box::pin(async move { self.0.acting_on(&plugin)?.freeze(&plugin).await })
+        Box::pin(async move {
+            let done = self.0.acting_on(&plugin)?.freeze(&plugin).await;
+            self.0.wrote_frozen(&plugin);
+            done
+        })
     }
 
     fn unfreeze(&self, plugin: String) -> BoxFuture<'_, Result<(), ApiError>> {
-        Box::pin(async move { self.0.acting_on(&plugin)?.unfreeze(&plugin).await })
+        Box::pin(async move {
+            let done = self.0.acting_on(&plugin)?.unfreeze(&plugin).await;
+            self.0.wrote_frozen(&plugin);
+            done
+        })
     }
 
     fn show_folder(&self, plugin: String) -> BoxFuture<'_, Result<(), ApiError>> {

@@ -20,6 +20,8 @@ const PLUGIN_HOST: &str = "webcyclone-plugin-host";
 /// The converter of TypeScript of third-party plugins (docs/decisions/0072): the host of plugins uses it.
 const PLUGIN_TYPESCRIPT: &str = "webcyclone-plugin-typescript";
 const CONTROL_API: &str = "webcyclone-control-api";
+/// The repository of the configuration (docs/decisions/0094).
+const CONFIG_REPOSITORY: &str = "webcyclone-config-repository";
 const APP: &str = "webcyclone-app";
 const APP_BENCHMARK: &str = "webcyclone-app-benchmark";
 
@@ -86,7 +88,9 @@ fn allowed(krate: &Crate) -> Option<Allowed> {
         // The converter of TypeScript makes the JavaScript of a draft (docs/decisions/0076).
         PLUGIN_HOST => Allowed::Only(&[PLUGIN_API, CORE, PLUGIN_TYPESCRIPT]),
         // The control API (docs/decisions/0092): the error, the codes and the rules of the core; not the host (AR-1).
-        CONTROL_API => Allowed::Only(&[CORE]),
+        CONTROL_API => Allowed::Only(&[CORE, CONFIG_REPOSITORY]),
+        // The repository of the configuration on the system git (docs/decisions/0094): the error and the codes.
+        CONFIG_REPOSITORY => Allowed::Only(&[CORE]),
         // The error of the contract and its positions; the core does not see it (AR-1).
         PLUGIN_TYPESCRIPT => Allowed::Only(&[PLUGIN_API]),
         APP => Allowed::Everything,
