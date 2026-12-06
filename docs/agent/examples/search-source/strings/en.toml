@@ -1,0 +1,7 @@
+name = "Bookmarks"
+
+[commands]
+show = "Bookmarks: Show"
+
+[notifications]
+chosen = "Bookmark: %{url}"

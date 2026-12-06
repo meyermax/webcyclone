@@ -1,0 +1,17 @@
+# A notification with a button: "Greeting: Greet" shows "Hello, World!" with the button "Again", which greets again.
+id = "author.greeting"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[[command]]
+id = "author.greeting.greet"
+title-key = "commands.greet"
+
+[[notification]]
+id = "author.greeting.hello"
+severity = "information"
+text-key = "notifications.hello"
+actions = [{ title-key = "notifications.again", command = "author.greeting.greet" }]

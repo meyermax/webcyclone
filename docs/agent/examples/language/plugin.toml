@@ -1,0 +1,15 @@
+# A language without code: files `*.ini` and `.editorconfig` are in the language "ini"; Comment Line writes `;`, the
+# editor pairs the brackets. Without a grammar the text has no colors.
+id = "author.ini"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+
+[[language]]
+id = "ini"
+name-key = "languages.ini"
+extensions = ["ini"]
+file-names = [".editorconfig"]
+comment = ";"
+brackets = [{ open = "[", close = "]" }]
+auto-closing = [{ open = "[", close = "]" }, { open = "\"", close = "\"" }]

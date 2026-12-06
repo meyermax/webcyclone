@@ -142,6 +142,20 @@ pub const THROUGH: &[(&str, &[&str])] = &[
         "recording.list",
         &["control_calls::ag1_a_method_of_the_running_application_answers_through_the_three_faces"],
     ),
+    (
+        "contract.list",
+        &[
+            "contract_points::ag2_ag6_ag7_the_extension_points_by_each_face",
+            "faces::ag1_ag2_what_reads_answers_alike_by_each_face",
+        ],
+    ),
+    (
+        "contract.get",
+        &[
+            "contract_points::ag2_ag6_ag7_the_extension_points_by_each_face",
+            "faces::ag1_ag2_what_reads_answers_alike_by_each_face",
+        ],
+    ),
 ];
 
 /// The engine and the converter compiled once for the tests of a run.
@@ -554,6 +568,10 @@ fn ag1_ag2_what_reads_answers_alike_by_each_face(cx: &mut TestAppContext) {
     assert_eq!(refused.code, "control.invalid-params", "{refused:?}");
     let refused = faces.refused("app.info", json!({"verbose": true}));
     assert_eq!(refused.code, "control.invalid-params", "{refused:?}");
+    let refused = faces.refused("contract.list", json!({"verbose": true}));
+    assert_eq!(refused.code, "control.invalid-params", "{refused:?}");
+    let refused = faces.refused("contract.get", json!({"name": "commandHandler"}));
+    assert_eq!(refused.code, "contract.unknown-point", "{refused:?}");
 }
 
 /// AG-1, AG-3, AG-4, AG-6: a command that writes the settings, a setting set and reset, keys bound and taken away —

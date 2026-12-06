@@ -1,0 +1,9 @@
+name = "Reminder"
+
+[commands]
+remind = "Reminder: Remind"
+dismiss = "Reminder: Dismiss"
+
+[notifications]
+water = "Drink some water"
+done = "Done"

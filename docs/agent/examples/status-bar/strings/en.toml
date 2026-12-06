@@ -1,0 +1,8 @@
+name = "Busy"
+
+[commands]
+toggle = "Busy: Toggle"
+
+[status]
+idle = "Idle"
+working = "Working"

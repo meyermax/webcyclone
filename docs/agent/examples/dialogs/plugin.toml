@@ -1,0 +1,27 @@
+# Asks for a line of text and checks it: "New Note: Create" asks for a title; an empty one is asked again with the
+# error "A title is needed" under the field; a title says "Note created: <title>".
+id = "author.new-note"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[[text-prompt]]
+id = "author.new-note.title"
+title-key = "prompts.title"
+command = "author.new-note.answer"
+
+[[command]]
+id = "author.new-note.create"
+title-key = "commands.create"
+
+[[command]]
+id = "author.new-note.answer"
+title-key = "commands.answer"
+parameters = [{ name = "text", kind = "text", required = true }]
+
+[[notification]]
+id = "author.new-note.created"
+severity = "information"
+text-key = "notifications.created"

@@ -67,14 +67,14 @@ pub const THIRD_PARTY: [&str; 30] = [
 ];
 
 /// Whether a function of an interface is open to third-party plugins.
-fn is_open(interface: &str, function: &str) -> bool {
+pub fn is_open(interface: &str, function: &str) -> bool {
     THIRD_PARTY
         .iter()
         .any(|entry| *entry == interface || *entry == format!("{interface}.{function}"))
 }
 
 /// Whether anything of an interface is open.
-fn is_open_interface(interface: &str) -> bool {
+pub fn is_open_interface(interface: &str) -> bool {
     THIRD_PARTY.iter().any(|entry| {
         *entry == interface
             || entry
@@ -92,10 +92,30 @@ const HEADER: &str = "\
 //     import { documents, type Plugin } from \"webcyclone:plugin\";
 //     export default { commandHandler: { async run(command, args) { … } } } satisfies Plugin;
 //
-// Only what a third-party plugin may use is declared. Names: types in upper camel case, functions and fields
-// in lower camel case, cases of enums and tags of variants as in WIT. A variant is `{ tag, val }`; `s64` is a
-// number, and a value beyond 2^53 is refused; a service that may fail throws `ApiError`.
 ";
+
+/// How the names and the values of the contract are in TypeScript: the end of the header of `webcyclone.d.ts`, and
+/// what the pages of the extension points say (`points.rs`).
+pub const NAMES: &str = "Only what a third-party plugin may use is declared. Names: types in upper camel case, \
+functions and fields in lower camel case, cases of enums and tags of variants as the contract writes them. A variant is `{ tag, val }`; \
+`s64` is a number, and a value beyond 2^53 is refused; a service that may fail throws `ApiError`.";
+
+/// `NAMES` as lines of a comment of at most 116 characters.
+fn names_comment() -> String {
+    let mut lines = vec![String::new()];
+    for word in NAMES.split(' ') {
+        let line = lines.last_mut().expect("one line at least");
+        if !line.is_empty() && line.len() + 1 + word.len() > 113 {
+            lines.push(word.to_owned());
+        } else {
+            if !line.is_empty() {
+                line.push(' ');
+            }
+            line.push_str(word);
+        }
+    }
+    lines.iter().map(|line| format!("// {line}\n")).collect()
+}
 
 /// What the engine gives a plugin besides the module: `console`, whose lines go to the log of the plugin.
 const CONSOLE: &str = "
@@ -109,8 +129,15 @@ declare var console: {
 };
 ";
 
-/// The source of `webcyclone.d.ts`.
-pub fn generate(world: &World) -> String {
+/// What of the world the SDK declares: the open interfaces, the record `api-error` and the names of the types.
+pub struct Declared {
+    pub open: Vec<InterfaceId>,
+    pub api_error: Option<TypeId>,
+    pub names: Names,
+}
+
+/// What the SDK declares, checked against the world.
+pub fn declared(world: &World) -> Declared {
     let open: Vec<InterfaceId> = world
         .imports
         .iter()
@@ -158,9 +185,22 @@ pub fn generate(world: &World) -> String {
         }
     }
     reached.retain(|&id| world.owner(id).1 != "api-error");
-    let names = Names::new(world, reached);
+    Declared {
+        open,
+        api_error,
+        names: Names::new(world, reached),
+    }
+}
 
+/// The source of `webcyclone.d.ts`.
+pub fn generate(world: &World) -> String {
+    let Declared {
+        open,
+        api_error,
+        names,
+    } = declared(world);
     let mut source = HEADER.to_owned();
+    source.push_str(&names_comment());
     source.push_str(CONSOLE);
     writeln!(source, "\ndeclare module \"webcyclone:plugin\" {{").unwrap();
     writeln!(
@@ -261,12 +301,53 @@ impl Names {
     }
 }
 
-struct Ts<'a> {
-    world: &'a World<'a>,
-    names: &'a Names,
+pub struct Ts<'a> {
+    pub world: &'a World<'a>,
+    pub names: &'a Names,
 }
 
 impl Ts<'_> {
+    /// The declaration of a type with its documentation, as `webcyclone.d.ts` has it, without the indentation of
+    /// the module.
+    pub fn type_declaration(&self, id: TypeId) -> String {
+        let mut source = String::new();
+        self.write_type(id, &mut source);
+        let lines = source.trim_end().lines();
+        let lines = lines.map(|line| line.strip_prefix("  ").unwrap_or(line));
+        lines.collect::<Vec<_>>().join("\n")
+    }
+
+    /// A function of a service as its object declares it: `execute(command: string, …): void;`.
+    pub fn service_function(&self, name: &str, function: &Function, is_async: bool) -> String {
+        let (result, _) = self.result(function);
+        let result = if is_async {
+            format!("Promise<{result}>")
+        } else {
+            result
+        };
+        format!(
+            "{}({}): {result};",
+            lower_camel(name),
+            self.params(function)
+        )
+    }
+
+    /// A method of a handler as its interface declares it; `optional` when the interface has more than one.
+    pub fn handler_function(&self, name: &str, function: &Function, optional: bool) -> String {
+        let (result, _) = self.result(function);
+        let optional = if optional { "?" } else { "" };
+        format!(
+            "{}{optional}({}): Promise<{result}> | {result};",
+            lower_camel(name),
+            self.params(function)
+        )
+    }
+
+    /// Whether a function of a service throws `ApiError`.
+    pub fn throws(&self, function: &Function) -> bool {
+        self.result(function).1
+    }
+
     fn write_type(&self, id: TypeId, source: &mut String) {
         let def = &self.world.resolve.types[id];
         let name = &self.names.names[&id];
@@ -317,6 +398,15 @@ impl Ts<'_> {
 
     /// The class `ApiError`: the fields of the record `api-error` of the contract, read only; `message` is the one
     /// of `Error`.
+    /// The declaration of the class `ApiError`, without the indentation of the module.
+    pub fn api_error_declaration(&self, api_error: Option<TypeId>) -> String {
+        let mut source = String::new();
+        self.write_api_error(api_error, &mut source);
+        let lines = source.trim_end().lines();
+        let lines = lines.map(|line| line.strip_prefix("  ").unwrap_or(line));
+        lines.collect::<Vec<_>>().join("\n")
+    }
+
     fn write_api_error(&self, api_error: Option<TypeId>, source: &mut String) {
         let mut fields = Vec::new();
         let mut options = vec!["code: string".to_owned(), "message: string".to_owned()];
@@ -379,19 +469,16 @@ impl Ts<'_> {
             if !is_open(world.name(interface), name) {
                 continue;
             }
-            let (result, throws) = self.result(function);
-            let result = if is_async {
-                format!("Promise<{result}>")
+            let tags: &[&str] = if self.throws(function) {
+                &["@throws {ApiError}"]
             } else {
-                result
+                &[]
             };
-            let tags: &[&str] = if throws { &["@throws {ApiError}"] } else { &[] };
             write_jsdoc("    ", &function.docs, tags, source);
             writeln!(
                 source,
-                "    {}({}): {result};",
-                lower_camel(name),
-                self.params(function)
+                "    {}",
+                self.service_function(name, function, is_async)
             )
             .unwrap();
         }
@@ -402,7 +489,7 @@ impl Ts<'_> {
         let world = self.world;
         let mut functions = world.functions(interface);
         functions.retain(|(name, _, _)| is_open(world.name(interface), name));
-        let optional = if functions.len() > 1 { "?" } else { "" };
+        let optional = functions.len() > 1;
         write_jsdoc("  ", &world.interface(interface).docs, &[], source);
         writeln!(
             source,
@@ -411,7 +498,6 @@ impl Ts<'_> {
         )
         .unwrap();
         for (name, function, _) in functions {
-            let (result, _) = self.result(function);
             write_jsdoc(
                 "    ",
                 &function.docs,
@@ -420,9 +506,8 @@ impl Ts<'_> {
             );
             writeln!(
                 source,
-                "    {}{optional}({}): Promise<{result}> | {result};",
-                lower_camel(name),
-                self.params(function)
+                "    {}",
+                self.handler_function(name, function, optional)
             )
             .unwrap();
         }

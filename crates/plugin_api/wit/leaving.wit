@@ -6,8 +6,8 @@ interface leaving {
   use errors.{api-error};
   use texts.{message};
 
-  /// `some` while there is something to lose, what the question says of the plugin, such as "npm run dev
-  /// runs in the terminal"; `none` when it is over. A plugin has one mark: a call replaces the one before.
+  /// A message while there is something to lose: what the question says of the plugin, such as "npm run
+  /// dev runs in the terminal"; absent when it is over. A plugin has one mark: a call replaces the one before.
   /// The mark ends with the plugin. Returns at once.
   mark: func(doing: option<message>) -> result<_, api-error>;
 }

@@ -1,0 +1,8 @@
+name = "Upload"
+
+[commands]
+start = "Upload: Start"
+done = "Upload: Done"
+
+[leaving]
+upload = "An upload runs"

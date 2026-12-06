@@ -1,0 +1,4 @@
+name = "Docs Link"
+
+[commands]
+open = "Docs: Open"

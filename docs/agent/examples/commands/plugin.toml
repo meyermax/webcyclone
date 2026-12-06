@@ -1,0 +1,22 @@
+# Runs a command from code: "Chain: Start" runs "author.chain.step" with the argument `step` = 2, which says "Step 2".
+# Its own commands and `editor.open-file` need no permission; a command of another plugin needs `commands`.
+id = "author.chain"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[[command]]
+id = "author.chain.start"
+title-key = "commands.start"
+
+[[command]]
+id = "author.chain.step"
+title-key = "commands.step"
+parameters = [{ name = "step", kind = "integer", required = true }]
+
+[[notification]]
+id = "author.chain.said"
+severity = "information"
+text-key = "notifications.said"

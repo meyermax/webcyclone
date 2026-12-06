@@ -1,0 +1,23 @@
+# A setting: `author.salute.name` in the table `[author.salute]` of the settings, "World" by default. "Salute: Greet"
+# shows "Hello, World!", or the name the person set.
+id = "author.salute"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[[setting]]
+key = "author.salute.name"
+kind = "text"
+default = "World"
+description-key = "settings.name"
+
+[[command]]
+id = "author.salute.greet"
+title-key = "commands.greet"
+
+[[notification]]
+id = "author.salute.hello"
+severity = "information"
+text-key = "notifications.hello"

@@ -1,0 +1,20 @@
+# Reads the open documents: "Open Files: Count" says "Open documents: 2, the active one is notes.md". The list has
+# only the files the plugin may read, so it asks for them.
+id = "author.open-files"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[permissions]
+files = { read = ["project"] }
+
+[[command]]
+id = "author.open-files.count"
+title-key = "commands.count"
+
+[[notification]]
+id = "author.open-files.said"
+severity = "information"
+text-key = "notifications.said"

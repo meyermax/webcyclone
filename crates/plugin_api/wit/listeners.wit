@@ -1,5 +1,8 @@
 /// Extension points "document listeners" and "project listeners": which events a plugin is told about.
 interface listeners {
+  /// The plugin is told about the documents of some languages: opened, changed, saved, closed
+  /// (`document-handler.event`). Without one a plugin hears nothing of documents. A document of its languages that
+  /// opens wakes a plugin that sleeps.
   record document-listener {
     /// The languages of the documents, see `documents`; empty means all of them.
     languages: list<string>,
@@ -8,6 +11,10 @@ interface listeners {
     selections: bool,
   }
 
+  /// The plugin is told about the project: that it is trusted or not any more, which files changed on the disk
+  /// (with `file-changes`), what to look at again (`project-handler.event`). These events do not wake a plugin that
+  /// sleeps: it hears them from the time something else wakes it — its command, its window, a file of the project
+  /// that `activation` names — and reads the state then.
   record project-listener {
     /// Whether the plugin is told about changes of files. It is told about the rest anyway.
     file-changes: bool,

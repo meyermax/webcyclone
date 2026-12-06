@@ -1,0 +1,19 @@
+# A quick fix: in a Markdown document "teh" is a warning, and Alt+Enter on it offers "Replace with 'the'", which the
+# core applies. The fix changes the file, so the plugin asks to write the files of the project.
+id = "author.spelling"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[permissions]
+files = { read = ["project"], write = ["project"] }
+
+[[language-provider]]
+id = "author.spelling.checks"
+languages = ["markdown"]
+features = ["code-actions"]
+
+[[document-listener]]
+languages = ["markdown"]

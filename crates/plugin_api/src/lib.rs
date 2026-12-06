@@ -10,6 +10,7 @@ use std::pin::Pin;
 
 mod conversions;
 mod generated;
+pub mod points;
 pub mod positions;
 
 pub use generated::plugin::{Exports as Handlers, Imports as Host};

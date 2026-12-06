@@ -1,0 +1,4 @@
+name = "Opened"
+
+[status]
+opened = "Opened: %{path}"

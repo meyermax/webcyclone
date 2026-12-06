@@ -1,0 +1,24 @@
+# Talks to a program: "Line Count: Count" gives `wc -l` the text of the active document on its input and says
+# "3 lines". The program is one that a person allows (`processes`); the text is one of a file the plugin may read.
+id = "author.line-count"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[permissions]
+files = { read = ["project"] }
+processes = ["wc"]
+
+[[process]]
+id = "author.line-count.wc"
+
+[[command]]
+id = "author.line-count.count"
+title-key = "commands.count"
+
+[[notification]]
+id = "author.line-count.said"
+severity = "information"
+text-key = "notifications.said"

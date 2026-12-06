@@ -1,0 +1,5 @@
+name = "Trusted"
+
+[status]
+trusted = "Project: trusted"
+untrusted = "Project: not trusted"

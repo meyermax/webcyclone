@@ -1,0 +1,21 @@
+# Keys for a command: Ctrl+Alt+Shift+Y runs "Keys: Say Hello", which shows "Hello from the keys". A binding that
+# takes keys of WebCyclone is not registered: the plugin is, with a problem at the line of the binding.
+id = "author.keys"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[[command]]
+id = "author.keys.hello"
+title-key = "commands.hello"
+
+[[key-binding]]
+command = "author.keys.hello"
+keys = "ctrl-alt-shift-y"
+
+[[notification]]
+id = "author.keys.said"
+severity = "information"
+text-key = "notifications.said"

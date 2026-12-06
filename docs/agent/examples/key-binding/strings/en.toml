@@ -1,0 +1,7 @@
+name = "Keys"
+
+[commands]
+hello = "Keys: Say Hello"
+
+[notifications]
+said = "Hello from the keys"

@@ -1,0 +1,8 @@
+name = "Chain"
+
+[commands]
+start = "Chain: Start"
+step = "Chain: Step"
+
+[notifications]
+said = "Step %{step}"

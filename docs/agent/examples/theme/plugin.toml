@@ -1,0 +1,16 @@
+# A color theme without code: "Dusk" among the themes of Settings and of the command that picks a theme. A role that
+# is not listed keeps the color of the dark theme of WebCyclone.
+id = "author.dusk"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+
+[[theme]]
+id = "author.dusk.theme"
+name-key = "themes.dusk"
+appearance = "dark"
+colors = [
+  { role = "background", color = { red = 30, green = 27, blue = 46, alpha = 255 } },
+  { role = "foreground", color = { red = 230, green = 225, blue = 240, alpha = 255 } },
+  { role = "accent", color = { red = 255, green = 140, blue = 90, alpha = 255 } },
+]

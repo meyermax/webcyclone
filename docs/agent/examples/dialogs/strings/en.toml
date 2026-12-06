@@ -1,0 +1,12 @@
+name = "New Note"
+
+[prompts]
+title = "Title of the note"
+empty = "A title is needed"
+
+[commands]
+create = "New Note: Create"
+answer = "New Note: Answer"
+
+[notifications]
+created = "Note created: %{title}"

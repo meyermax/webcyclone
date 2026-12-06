@@ -1,0 +1,5 @@
+name = "Ready"
+
+[status]
+ready = "Ready"
+idle = "Nothing to do"
