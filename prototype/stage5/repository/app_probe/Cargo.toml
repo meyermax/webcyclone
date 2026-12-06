@@ -1,0 +1,43 @@
+[package]
+name = "webcyclone-stage5-repository-app-probe"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Throwaway probe of stage 5, step 1: the repository of the configuration beside the real application — no round of events, the life of plugins after a rollback (AG-4, AG-5, AR-4, REL-1)"
+
+# Reference code with its own Cargo.lock, not a member of the workspace in the root.
+[workspace]
+
+[lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[dependencies]
+webcyclone-app = { path = "../../../../crates/app" }
+webcyclone-core = { path = "../../../../crates/core" }
+webcyclone-plugin-host = { path = "../../../../crates/plugin_host" }
+webcyclone-stage5-config-repo = { path = "../config_repo" }
+gpui-kit = "=0.11.0"
+keyring-core = "=1.1.0"
+
+# As in the root: the same copies of third_party, the same profile.
+[patch.crates-io]
+gpui-base = { path = "../../../../third_party/gpui-base" }
+gpui-component = { path = "../../../../third_party/gpui-component" }
+gpui-pre-macos = { path = "../../../../third_party/gpui-pre-macos" }
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.dev.package]
+gpui-pre = { opt-level = 3 }
+gpui-pre-platform = { opt-level = 3 }
+gpui-component = { opt-level = 3 }
+gpui-kit = { opt-level = 3 }
+taffy = { opt-level = 3 }
+ropey = { opt-level = 3 }
+tree-sitter = { opt-level = 3 }
