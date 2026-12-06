@@ -91,7 +91,9 @@ fn ran(home: &Path) -> Vec<String> {
     ran
 }
 
-/// The operations of an agent every case runs: a method, `changes.commit` of a new plugin, a rollback, the list.
+/// The operations of an agent every case runs: a method, `changes.commit` of a new plugin, a rollback of a setting, a
+/// rollback of a file of the plugin — git writes it; the settings are written whole by WebCyclone (docs/decisions/0102)
+/// —, the list.
 fn operate(world: &World) -> Result<(), String> {
     world
         .set("editor.fontSize", "14")
@@ -109,6 +111,18 @@ fn operate(world: &World) -> Result<(), String> {
         .map_err(|r| r.to_string())?;
     world
         .set("editor.tabSize", "4")
+        .map_err(|r| r.to_string())?;
+    world
+        .repo
+        .rollback(&agent(), &Target::Last)
+        .map_err(|r| r.to_string())?;
+    world.write(
+        "plugins/acme.new/src/main.ts",
+        "export default { edited: true };\n",
+    );
+    world
+        .repo
+        .commit_agent(&agent(), "Edit", "", &Scope::Plugin("acme.new".into()))
         .map_err(|r| r.to_string())?;
     world
         .repo
@@ -139,9 +153,11 @@ fn harmless(world: &World, home: &Path) -> Result<(), String> {
             return Err(format!("an encoding: {line}"));
         }
     }
-    let settings = fs::read(world.path("settings.toml")).map_err(|e| e.to_string())?;
-    if settings.contains(&b'\r') {
-        return Err("CR in settings.toml".into());
+    for file in ["settings.toml", "plugins/acme.new/src/main.ts"] {
+        let bytes = fs::read(world.path(file)).map_err(|e| e.to_string())?;
+        if bytes.contains(&b'\r') {
+            return Err(format!("CR in {file}"));
+        }
     }
     let tracked = world.git(&["ls-files"]);
     if !tracked.contains("plugins/acme.new/src/main.ts") {

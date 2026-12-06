@@ -198,11 +198,18 @@ pub fn closed_page() -> String {
     page.push_str(
         "\n## Keys for a closed command\n\n\
          `keymap.bind` gives keys to a command closed to an agent only when the person could not press them meaning \
-         something else: Cmd or Ctrl in every keystroke, keys no other binding and no shortcut of the system uses. \
-         Other keys are `keymap.invalid-keys`: the person would run the closed command without wanting to.\n\n\
+         something else: Cmd or Ctrl in every keystroke, keys no other binding and no shortcut of the system uses — \
+         also keys of the default keymap or of a plugin that `keymap.unbind` or the person took away: the person \
+         knows them for that. Other keys are `keymap.invalid-keys`: the person would run the closed command without \
+         wanting to. A command only a person runs never takes keys a binding of the default keymap or of a plugin \
+         has: a plugin that binds the keys later keeps them, and `commands.list` gives the command none.\n\n\
          ## A plugin in a call an agent started\n\n\
-         A command of a plugin that `commands.execute` runs — and what that command runs in turn — is the agent's \
-         call. Whatever the person allowed the plugin, in that call:\n\n\
+         A call of an agent is every call of a plugin that a method of the control API makes run: the command \
+         `commands.execute` runs — and what that command runs in turn —, the events of the documents a command of \
+         the editor changes, the top level of its code when `plugins.reload`, `plugins.freeze`, `plugins.unfreeze`, \
+         `recording.start`, `plugins.test`, `changes.commit` or `changes.rollback` loads it again, its handler of \
+         settings after `settings.set` and `settings.reset`. Whatever the person allowed the plugin, in that \
+         call:\n\n\
          | The plugin calls | It gets |\n| --- | --- |\n\
          | `clipboard.readText`, `clipboard.writeText` | `control.clipboard` |\n\
          | `secrets.get`, `secrets.set`, `secrets.delete` | `control.person-only` |\n\

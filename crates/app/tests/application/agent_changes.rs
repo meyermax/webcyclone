@@ -489,9 +489,14 @@ fn ag6_ui1_a_repository_that_does_not_work_is_told_once_after_an_agent_tried(
         "{told:?}"
     );
 
-    // No git at all.
+    // No git at all: the person names one that is not there, in WebCyclone — the repository takes `git.path` when the
+    // person saved the settings there, not when the file changed otherwise (docs/decisions/0102).
     std::fs::remove_file(git_dir.join("MERGE_HEAD")).unwrap();
     std::fs::write(profile.settings(), "[git]\npath = \"/nowhere/git\"\n").unwrap();
+    running.cx.borrow().update(|cx| {
+        let queue = webcyclone_app::agent_changes::queue(cx).expect("the queue");
+        queue.saved_by_person(&profile.settings());
+    });
     let error = call(
         &running,
         "changes.commit",

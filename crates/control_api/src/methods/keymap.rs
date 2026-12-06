@@ -66,7 +66,9 @@ methods! {
         text: "Adds a binding to `keymap.toml` of the user: the strongest layer, so it wins over the default keymap \
                and the plugins. The keys are checked (`keymap.invalid-keys`), the command must be an action \
                (`keymap.not-an-action`), the context must parse (`conditions.syntax`). `notes` names conflicts and \
-               keys the system takes: such a binding is written but may not run. `change` rolls it back.",
+               keys the system takes: such a binding is written but may not run. `change` rolls it back. Keys for a \
+               command closed to an agent (`closed` in `commands.list`) must be free: no binding in force, and none \
+               of the default keymap or of a plugin, also one taken away by `keymap.unbind` (closed.md).",
         kind: Kind::Act(&[Effect::KeymapFile]),
         scope: Scope::Project,
         runs: Runs::Long,
@@ -147,7 +149,8 @@ pub mod refusals {
             format!("keymap.bind: keys {keys}"),
             format!(
                 "the command {command} is closed to an agent, and the person would run it with `{keys}` while meaning \
-                 something else: the keys are without Cmd or Ctrl, run another command, or are a shortcut of the \
+                 something else: the keys are without Cmd or Ctrl, run another command — or did, by the default \
+                 keymap or a plugin, before the keymap file of the user took them away —, or are a shortcut of the \
                  system"
             ),
             "keys with Cmd or Ctrl in every keystroke that nothing else uses",

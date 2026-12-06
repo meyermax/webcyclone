@@ -64,12 +64,12 @@ fn list(cx: &mut App, call: &Call, _: Nothing) -> Result<DocumentsListAnswer, Ap
 
 fn text(cx: &mut App, call: Call, input: DocumentsTextInput) -> Pending<DocumentsTextAnswer> {
     match snapshot(cx, &call, &input.path) {
-        Ok((paths, open)) => {
+        Ok((paths, open, alike)) => {
             let (reply, pending) = Pending::reply();
             cx.background_spawn(async move {
                 // A call that ended meanwhile is not worked for: nobody waits for its answer.
                 if call.may_start() {
-                    reply.send(answer(&paths, &input.path, open));
+                    reply.send(answer(&paths, &input.path, open, alike));
                 }
             })
             .detach();
@@ -79,30 +79,82 @@ fn text(cx: &mut App, call: Call, input: DocumentsTextInput) -> Pending<Document
     }
 }
 
-/// The open document of the project named `path`, as it is now.
+/// The open document of the project named `path`, as it is now, and whether it was found by a name that only looks
+/// like the one of the document — in another case: then it is the document only if both names are one file on the
+/// disk (a file system that ignores the case), which [`answer`] looks at off the main thread. `./`, `.` and doubled
+/// `/` between the names of a relative path are left out (review A of stage 5, docs/decisions/0102).
 fn snapshot(
     cx: &mut App,
     call: &Call,
     path: &str,
-) -> Result<(std::sync::Arc<ProjectPaths>, Snapshot), ApiError> {
+) -> Result<(std::sync::Arc<ProjectPaths>, Snapshot, Option<String>), ApiError> {
     let app = project::with_documents(cx, call)?;
-    let name = app.paths.name(path)?;
+    let given = tidy(path);
+    let mut name = app.paths.name(&given)?;
+    let mut alike = None;
     if !inside::by_name(&name) {
-        return Err(refusals::outside_root(
-            path,
-            "it is outside of the root of the project",
-        ));
+        // The root in another case: the name of the project after it.
+        let roots = [Some(app.paths.root()), app.paths.real_root()];
+        let rest = roots.into_iter().flatten().find_map(|root| {
+            let root = root.to_string_lossy();
+            name.get(..root.len())
+                .filter(|start| start.eq_ignore_ascii_case(&root))
+                .and_then(|_| name[root.len()..].strip_prefix('/'))
+                .filter(|rest| !rest.is_empty())
+                .map(str::to_owned)
+        });
+        let Some(rest) = rest else {
+            return Err(refusals::outside_root(
+                path,
+                "it is outside of the root of the project",
+            ));
+        };
+        alike = Some(name.clone());
+        name = rest;
     }
-    let open = app.documents.store().get(&name);
-    let open = open.ok_or_else(|| refusals::not_open(path))?;
-    Ok((app.paths.clone(), open))
+    let store = app.documents.store();
+    let open = match store.get(&name) {
+        Some(open) => open,
+        None => {
+            // The name in another case: one open document whose name it is.
+            let lower = name.to_lowercase();
+            let mut same = store
+                .documents()
+                .into_iter()
+                .filter(|document| document.path.to_lowercase() == lower);
+            let found = same.next().filter(|_| same.next().is_none());
+            let open = found.and_then(|document| store.get(&document.path));
+            let open = open.ok_or_else(|| refusals::not_open(path))?;
+            alike.get_or_insert(name);
+            open
+        }
+    };
+    Ok((app.paths.clone(), open, alike))
 }
 
-/// On a thread of the executor: the real path, the copy of the text, its size.
+/// A relative path without `./`, `.` and empty names between its `/`: `./src//main.ts` is `src/main.ts`. An absolute
+/// one, and one that would be empty, as it is.
+fn tidy(path: &str) -> String {
+    if std::path::Path::new(path).is_absolute() {
+        return path.to_owned();
+    }
+    let names: Vec<&str> = path
+        .split('/')
+        .filter(|name| !name.is_empty() && *name != ".")
+        .collect();
+    match names.is_empty() {
+        true => path.to_owned(),
+        false => names.join("/"),
+    }
+}
+
+/// On a thread of the executor: the real path, the copy of the text, its size. `alike`: the name the agent gave, when
+/// it is not the name of the document — it must be the same file.
 fn answer(
     paths: &ProjectPaths,
     given: &str,
     open: Snapshot,
+    alike: Option<String>,
 ) -> Result<DocumentsTextAnswer, ApiError> {
     let name = open.document.path.clone();
     if !inside::by_real_path(paths, &name) {
@@ -110,6 +162,20 @@ fn answer(
             given,
             "its real path leads out of the root of the project",
         ));
+    }
+    if let Some(alike) = alike {
+        let file = |name: &str| {
+            let path = std::path::Path::new(name);
+            let path = match path.is_absolute() {
+                true => path.to_owned(),
+                false => paths.root().join(path),
+            };
+            path.canonicalize().ok()
+        };
+        let same = file(&alike).is_some_and(|alike| Some(alike) == file(&name));
+        if !same {
+            return Err(refusals::not_open(given));
+        }
     }
     let text = open.text.text();
     let most = DocumentsText::METHOD.limits.output;

@@ -59,6 +59,9 @@ pub(super) fn resolve(layers: &Layers<'_>, registry: &Registry) -> Keymap {
             }
         }
     }
+    // Keys of the default keymap and of the plugins, also the ones the file of the user takes away: a person presses
+    // them for what these layers bind, and may get it back (AG-5, review A of stage 5).
+    let occupied: Vec<Keys> = lower.iter().map(|binding| binding.keys.clone()).collect();
     lower.retain(|binding| {
         !layers.user.unbind.iter().any(|unbind| {
             unbind.command == binding.command
@@ -66,7 +69,24 @@ pub(super) fn resolve(layers: &Layers<'_>, registry: &Registry) -> Keymap {
                 && is_here(&unbind.platforms)
         })
     });
-    let user = file_bindings(layers.user, |line| Source::User { line }, is_here);
+    let mut user = file_bindings(layers.user, |line| Source::User { line }, is_here);
+    // A command only a person runs does not take keys that a lower layer binds in force: a plugin or a new default
+    // keymap that binds them later keeps them, so that the person never runs it meaning another command — whoever
+    // wrote the binding (AG-5, review A of stage 5). The person unbinds the lower binding first to have it there.
+    user.retain(|binding| {
+        let person_only =
+            crate::permissions::PERSON_ONLY_COMMANDS.contains(&binding.command.as_str());
+        let below = lower.iter().find(|lower| {
+            lower.keys.starts_with(&binding.keys) || binding.keys.starts_with(&lower.keys)
+        });
+        match (person_only, below) {
+            (true, Some(below)) => {
+                problems.push(yields(binding, below, layers.user_file));
+                false
+            }
+            _ => true,
+        }
+    });
 
     let commands: HashMap<_, _> = registry
         .all::<Command>()
@@ -93,6 +113,7 @@ pub(super) fn resolve(layers: &Layers<'_>, registry: &Registry) -> Keymap {
     }
 
     Keymap {
+        occupied,
         conflicts: conflicts(&bindings),
         clashes: clashes(&bindings, layers.platform),
         shortcuts: shortcuts(&bindings),
@@ -157,6 +178,25 @@ fn contributed(entry: &Entry<KeyBinding>) -> Result<Binding, ApiError> {
         when: None,
         source: Source::Plugin(entry.plugin.clone()),
     })
+}
+
+/// A binding of the user to a command only a person runs whose keys a lower layer binds in force.
+fn yields(binding: &Binding, below: &Binding, user_file: &str) -> ApiError {
+    let Binding { command, keys, .. } = binding;
+    let place = match &binding.source {
+        Source::User { line } => format!("file {user_file}, line {line}"),
+        source => format!("{source}, key binding {keys} of {command}"),
+    };
+    ErrorCode::KeymapInvalidKeys.error(
+        place,
+        format!(
+            "{keys} of {command}, which only a person runs, are bound to {} by the {}: the person would run \
+             {command} meaning that",
+            below.command, below.source
+        ),
+        "keys that no binding of the default keymap or of a plugin uses",
+        format!("unbind {} from {} first with [[unbind]], or bind other keys", below.keys, below.command),
+    )
 }
 
 fn not_an_action(binding: &Binding, user_file: &str) -> ApiError {

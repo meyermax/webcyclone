@@ -174,10 +174,12 @@ impl PluginPermissions {
 
     fn tell_who_asks(&self) {
         let statuses = self.plugins.statuses();
+        // The id with the name, and whether an agent made it: a name alone may read as anything (PL-15, review A of
+        // stage 5, docs/decisions/0102).
         let asking: Vec<String> = statuses
             .iter()
             .filter(|status| status.asking.is_some())
-            .map(|status| status.name.clone().unwrap_or_else(|| status.id.clone()))
+            .map(|status| self.asking_plugin(status))
             .collect();
         let told = match asking.is_empty() {
             true => self.notifications.hide(PLUGINS_ASK.into()),
@@ -192,6 +194,25 @@ impl PluginPermissions {
         if let Err(error) = told {
             self.messages.not_used(vec![error]);
         }
+    }
+
+    /// How the notification names a plugin that asks: its name and id, and that an agent made it.
+    fn asking_plugin(&self, status: &PluginStatus) -> String {
+        let name = status.name.clone().unwrap_or_else(|| status.id.clone());
+        match self.made_by_agent(status) {
+            true => t!("permissions.asking_of_agent", name = name, id = status.id).into_owned(),
+            false => t!("permissions.asking", name = name, id = status.id).into_owned(),
+        }
+    }
+
+    /// Whether an agent of the control API made the plugin (`plugins.create`).
+    fn made_by_agent(&self, status: &PluginStatus) -> bool {
+        let Some(place) = &status.place else {
+            return false;
+        };
+        self.answers
+            .agent_mark(&status.id, place)
+            .is_some_and(|mark| mark.created)
     }
 
     /// The commands of the window of the project.
@@ -252,15 +273,22 @@ impl PluginPermissions {
             false => t!("permissions.question_more", name = name).into_owned(),
         });
         let version = status.version.clone().unwrap_or_default();
-        let who = SharedString::from(
-            t!(
+        // Who asks: the name, the id, and that an agent made it (PL-15, docs/decisions/0102).
+        let who = match self.made_by_agent(&status) {
+            true => t!(
+                "permissions.who_of_agent",
+                name = name,
+                id = status.id,
+                version = version
+            ),
+            false => t!(
                 "permissions.who",
                 name = name,
                 id = status.id,
                 version = version
-            )
-            .into_owned(),
-        );
+            ),
+        };
+        let who = SharedString::from(who.into_owned());
         // The home directory as people write it.
         let folder =
             match std::env::home_dir().and_then(|home| status.folder.strip_prefix(home).ok()) {

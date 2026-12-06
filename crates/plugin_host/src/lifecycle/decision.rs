@@ -14,7 +14,8 @@ use std::{
 };
 
 use webcyclone_core::{
-    Grant, GrantPlace, GrantsFile, Permission, PermissionAnswer,
+    AGENT_MARKS_FILE, AgentMark, AgentMarksFile, Grant, GrantPlace, GrantsFile, Permission,
+    PermissionAnswer,
     api::{
         errors::ApiError,
         manifest::{Manifest, Permissions},
@@ -84,6 +85,10 @@ struct AnswersState {
     subscribers: Mutex<Vec<async_channel::Sender<()>>>,
     /// Who wants to know that a person turned a plugin off or on (docs/decisions/0081).
     switched: Mutex<Vec<async_channel::Sender<()>>>,
+    /// What agents did to the plugins, next to the answers (docs/decisions/0102).
+    marks_file: Option<AgentMarksFile>,
+    /// `None` until the file is read.
+    marks: Mutex<Option<Vec<AgentMark>>>,
 }
 
 #[derive(Default)]
@@ -99,12 +104,74 @@ struct Known {
 impl Answers {
     /// The answers kept in `file`; nothing is read until the first decision.
     pub fn new(file: Option<PathBuf>) -> Self {
+        let marks_file = file
+            .as_ref()
+            .map(|file| AgentMarksFile::new(file.with_file_name(AGENT_MARKS_FILE)));
         Self(Arc::new(AnswersState {
             file: file.map(GrantsFile::new),
             known: Mutex::default(),
             subscribers: Mutex::default(),
             switched: Mutex::default(),
+            marks_file,
+            marks: Mutex::default(),
         }))
+    }
+
+    /// What agents did to the plugin `id` in `place`, read from the file the first time: on a task that may wait for
+    /// the disk; then from memory.
+    pub fn agent_mark(&self, id: &str, place: &GrantPlace) -> Option<AgentMark> {
+        let mut marks = lock(&self.0.marks);
+        let marks = marks.get_or_insert_with(|| {
+            self.0
+                .marks_file
+                .as_ref()
+                .map(AgentMarksFile::read)
+                .unwrap_or_default()
+        });
+        marks
+            .iter()
+            .find(|mark| mark.id == id && mark.place == *place)
+            .cloned()
+    }
+
+    /// An agent of the control API made the plugin (`plugins.create`): the questions about its permissions say so
+    /// (PL-15, AG-5, docs/decisions/0102). Writes the file: not on the thread that draws. Holds in this run also when
+    /// the file is not written.
+    pub fn note_created_by_agent(&self, id: &str, place: &GrantPlace) -> Result<(), ApiError> {
+        self.mark(id, place, |mark| mark.created = true)
+    }
+
+    fn mark(
+        &self,
+        id: &str,
+        place: &GrantPlace,
+        change: impl Fn(&mut AgentMark),
+    ) -> Result<(), ApiError> {
+        self.agent_mark(id, place);
+        let written = match &self.0.marks_file {
+            Some(file) => file.change(id, place, &change).map(Some),
+            None => Ok(None),
+        };
+        let mut held = lock(&self.0.marks);
+        let marks = held.get_or_insert_with(Vec::new);
+        match &written {
+            // What another process wrote comes with it.
+            Ok(Some(all)) => marks.clone_from(all),
+            _ => {
+                let index = marks
+                    .iter()
+                    .position(|mark| mark.id == id && mark.place == *place);
+                let mut mark = match index {
+                    Some(index) => marks.remove(index),
+                    None => AgentMark::new(id, place.clone()),
+                };
+                change(&mut mark);
+                marks.push(mark);
+            }
+        }
+        drop(held);
+        notify(&self.0.subscribers);
+        written.map(|_| ())
     }
 
     /// The answers, read from the file the first time: on a task that may wait for the disk.

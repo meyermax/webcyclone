@@ -112,7 +112,7 @@ Areas: `app`, `background`, `call`, `changes`, `clipboard`, `commands`, `conditi
 - `control.safe-mode`: WebCyclone runs with --safe-mode: the control API only reads. Where: any method that acts. Fix: ask the person to start WebCyclone without --safe-mode.
 - `control.socket-unavailable`: the socket of the control API could not be made or reached. Where: WebCyclone at start, `ctl`. Fix: see the message; the rest of WebCyclone works without the API.
 - `control.too-large`: the request was skipped without being read. Where: the socket: a request longer than the limit of its method or than 1 MiB. Fix: send less: fewer paths, a shorter value.
-- `control.too-many`: more requests wait for their answers than a connection may have. Where: the socket: requests of one connection in flight. Fix: wait for answers before sending more.
+- `control.too-many`: more requests wait for their answers than a connection may have, or the answers that wait for their clients to read them hold more bytes than the process or the connection may keep. Where: the socket: requests of one connection in flight. Fix: read the answers before sending more, and ask for less at once.
 - `control.too-many-connections`: the process has as many connections as it takes. Where: the socket: connecting. Fix: close connections you do not use; try again.
 - `control.too-slow`: the connection is closed. Where: the socket: a message that did not end within 10 s. Fix: write the request in one go and connect again.
 - `control.unknown-error`: the error has no ApiError in `data`: the other end is not WebCyclone. Where: `ctl`, the bridge of MCP: reading a response. Fix: check that the socket is the one of WebCyclone.

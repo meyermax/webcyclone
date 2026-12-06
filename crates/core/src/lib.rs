@@ -72,8 +72,9 @@ pub mod writes;
 pub use background::BackgroundTasks;
 pub use call::{
     ACTIONS_PATIENCE, ANNOTATIONS_LIMIT, ASKED_BY_PERSON_WITHIN, Answer, BASE_LIMIT, Call,
-    CallOrigin, Calls, Limits, MAX_CALL_DEPTH, MAX_COMMANDS_IN_FLIGHT, Request,
-    TOO_MANY_COMMANDS_FIX, call_origin, set_next_call_origin, with_call_origin,
+    CallOrigin, Calls, ForAgent, Limits, MAX_CALL_DEPTH, MAX_COMMANDS_IN_FLIGHT, Request,
+    TOO_MANY_COMMANDS_FIX, call_origin, for_agent, is_for_agent, set_next_call_origin,
+    with_call_origin,
 };
 pub use clipboard::{
     ClipboardRequest, ClipboardRequests, ClipboardService, TEXT_LIMIT as CLIPBOARD_TEXT_LIMIT,
@@ -103,10 +104,10 @@ pub use notifications::{HIDES_AFTER, HISTORY, NotificationStore, ShownAction, Sh
 pub use own::{NoCaller, OwnServices};
 pub use paths::{CONFIG_DIR_VARIABLE, MOVED_DATA, Paths, lock_for_writing, write_whole};
 pub use permissions::{
-    Answer as PermissionAnswer, GRANTS_FILE, Grant, GrantPlace, GrantsFile, Need,
-    PERSON_ONLY_COMMANDS, Permission, RULES as PERMISSION_RULES, SHOWING_COMMANDS, Scope,
-    allows_command, allows_host, allows_program, decide as decide_permissions, fingerprint,
-    granted_of, host_of, line_of, need_of, not_granted,
+    AGENT_MARKS_FILE, AgentMark, AgentMarksFile, Answer as PermissionAnswer, GRANTS_FILE, Grant,
+    GrantPlace, GrantsFile, Need, PERSON_ONLY_COMMANDS, Permission, RULES as PERMISSION_RULES,
+    SHOWING_COMMANDS, Scope, allows_command, allows_host, allows_program,
+    decide as decide_permissions, fingerprint, granted_of, host_of, line_of, need_of, not_granted,
 };
 pub use pick_lists::{PickListService, PickRequest, PickRequests, pick_lists};
 pub use point::{ExtensionPoint, TrustLevel, contribution_trust};

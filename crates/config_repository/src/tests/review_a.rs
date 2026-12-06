@@ -13,7 +13,6 @@ use crate::{Kind, Layout, Repository, Scope};
 /// a process hears are kept in its memory: the agent of the first process commits the person's save of the second as
 /// its own, and its rollback takes it away.
 #[test]
-#[ignore = "review A: a save of the person in another process of WebCyclone is committed as the agent's"]
 fn ag4_review_a_a_save_of_the_person_in_another_process_is_theirs() {
     let world = World::new();
     world.create_plugin("acme.mine", "acme.hello").unwrap();

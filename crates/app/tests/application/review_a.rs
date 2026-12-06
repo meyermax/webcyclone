@@ -14,7 +14,6 @@ use crate::control_actions::{call, start};
 /// its own rollback: a path that is not there leaves the change with no way back but an edit of the file by hand.
 /// After the fix the agent may not set it, or its change rolls back.
 #[gpui_kit::test]
-#[ignore = "review A: the rollback of git.path set by an agent runs that git (changes.no-git)"]
 fn ag4_review_a_a_change_of_git_path_rolls_back(cx: &mut TestAppContext) {
     let (profile, running) = start(cx, |_| {});
     let original = std::fs::read_to_string(profile.settings()).unwrap();
@@ -45,7 +44,6 @@ fn ag4_review_a_a_change_of_git_path_rolls_back(cx: &mut TestAppContext) {
 /// An agent that sets `git.path` to a program of its own has it run by the rollback of the person (and by every
 /// operation after), with the directory of the settings as its work tree.
 #[gpui_kit::test]
-#[ignore = "review A: the Undo of the person runs the git an agent set in git.path"]
 fn ag4_ag5_review_a_the_undo_of_the_person_runs_no_program_an_agent_named(cx: &mut TestAppContext) {
     use std::os::unix::fs::PermissionsExt as _;
     let (profile, running) = start(cx, |_| {});
@@ -75,8 +73,17 @@ fn ag4_ag5_review_a_the_undo_of_the_person_runs_no_program_an_agent_named(cx: &m
         webcyclone_app::agent_changes::UNDO_AGENT_CHANGES,
         Vec::new(),
     );
-    crate::control_actions::settle_until(&running, "the undo of the person", |_| {
-        std::fs::read_to_string(profile.settings()).unwrap() == original || runs.exists()
+    // The end of the Undo, which the person is told, not its first file (docs/decisions/0102): the task that tells
+    // must not outlive the test.
+    crate::control_actions::settle_until(&running, "the undo of the person", |running| {
+        let told = running
+            .app
+            .services
+            .notifications
+            .shown("en")
+            .iter()
+            .any(|shown| shown.id == webcyclone_app::agent_changes::AGENT_CHANGES_ROLLED_BACK);
+        (std::fs::read_to_string(profile.settings()).unwrap() == original && told) || runs.exists()
     });
     assert!(
         !runs.exists(),
@@ -131,7 +138,6 @@ fn ag5_review_a_no_program_an_agent_names_starts_without_the_person(cx: &mut Tes
 /// for nothing else. Keys an agent has just taken away from another command with `keymap.unbind` are keys the person
 /// presses for that command.
 #[gpui_kit::test]
-#[ignore = "review A: keys an agent took away with keymap.unbind are bound to a closed command"]
 fn ag5_review_a_keys_an_agent_took_away_are_not_free_for_a_closed_command(cx: &mut TestAppContext) {
     let (_profile, running) = start(cx, |_| {});
     let undo = running.shortcut("editor.undo");
@@ -248,7 +254,6 @@ fn log_of(running: &crate::support::Running, plugin: &str) -> Vec<String> {
 /// the module loaded again by `plugins.reload`, the handler of a setting `settings.set` changed. A plugin the person
 /// allowed the clipboard reads it there and writes it to its console — and the agent reads it with `plugins.log`.
 #[gpui_kit::test]
-#[ignore = "review A: code an agent's method makes run reads the clipboard; plugins.log gives it to the agent"]
 fn ag5_review_a_code_an_agent_makes_run_gets_no_clipboard(cx: &mut TestAppContext) {
     const COPIED: &str = "copied by the person";
     let (_profile, running) = start_leak(cx);
@@ -616,7 +621,6 @@ export default {
 /// for permissions: …"); the name of a third-party plugin may not say WebCyclone. An agent names its plugin with a
 /// space or a capital I for the l, and the question reads as one of the product.
 #[gpui_kit::test]
-#[ignore = "review A: a plugin of an agent may be named like the product (Web Cyclone, WebCycIone)"]
 fn ag5_pl15_review_a_a_plugin_is_not_named_like_the_product(cx: &mut TestAppContext) {
     let (_profile, running) = start(cx, |_| {});
     for (id, name) in [

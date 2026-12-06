@@ -141,7 +141,9 @@ methods! {
                are `\\n` whatever the file has; the positions of the other answers count lines and UTF-16 code units \
                of this text. Only a document of the project, by its real path: a file outside of its root, or a link \
                of the project that leads out of it, is `project.outside-root`. A path that is not open is \
-               `documents.not-open`: read a closed file from the disk. A text whose answer would be over 16 MiB is \
+               `documents.not-open`: read a closed file from the disk. A path with `./` or a doubled `/`, and one in \
+               another case where the file system ignores the case, names the same document: the answer names it as \
+               `documents.list` does. A text whose answer would be over 16 MiB is \
                `control.answer-too-large` with its size: read a saved file from the disk (the editor opens files of at \
                most 32 MiB). Reading changes nothing: \
                not the focus, not the selection.",

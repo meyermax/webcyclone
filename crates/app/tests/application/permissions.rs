@@ -88,7 +88,7 @@ impl Running {
     }
 
     /// Who asks, and the lines of what it asks for, with their marks.
-    fn permissions_lines(&self) -> (String, Vec<String>) {
+    pub(crate) fn permissions_lines(&self) -> (String, Vec<String>) {
         self.update(|window, _| {
             let who = window.try_find(PERMISSIONS_WHO_ID);
             let who = who
@@ -145,7 +145,7 @@ fn pl15_a_person_answers_in_the_window_and_only_on_purpose(cx: &mut TestAppConte
     settle_until(&running, |running| !notifications(running).is_empty());
     assert_eq!(
         notifications(&running),
-        ["Plugins ask for permissions: Asker"]
+        ["Plugins ask for permissions: Asker (acme.asker)"]
     );
     assert_eq!(
         running.permissions_question(),

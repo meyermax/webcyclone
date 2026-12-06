@@ -25,7 +25,7 @@ use webcyclone_control_api::{
     },
 };
 use webcyclone_core::{
-    TrustLevel, api::errors::ApiError, third_party_plugin_id, third_party_plugin_name,
+    GrantPlace, TrustLevel, api::errors::ApiError, third_party_plugin_id, third_party_plugin_name,
 };
 use webcyclone_plugin_host::lifecycle::{
     Origin, PluginState, PluginStatus, ProjectPlugins, frozen::FROZEN,
@@ -65,6 +65,12 @@ fn create(cx: &mut App, call: Call, input: PluginsCreateInput) -> Pending<Plugin
     };
     let files = template::files(&id, &name);
     let names: Vec<String> = files.iter().map(|(path, _)| (*path).to_owned()).collect();
+    // The question about its permissions says that an agent made it (PL-15, docs/decisions/0102).
+    let answers = projects::process(cx)
+        .plugins
+        .borrow()
+        .as_ref()
+        .map(|plugins| plugins.answers().clone());
     let subject = t!("agent_changes.created", plugin = id).into_owned();
     let waiting = call.clone();
     let made = id.clone();
@@ -83,6 +89,10 @@ fn create(cx: &mut App, call: Call, input: PluginsCreateInput) -> Pending<Plugin
             std::fs::create_dir_all(&plugins).map_err(|_| acting::exists(&made, &folder))?;
             // Never over a folder that is there: one that came meanwhile is not touched.
             std::fs::create_dir(&folder).map_err(|_| acting::exists(&made, &folder))?;
+            // Before the plugin is registered: a mark that cannot be written holds in this run.
+            if let Some(answers) = &answers {
+                let _ = answers.note_created_by_agent(&made, &GrantPlace::Global);
+            }
             files
                 .iter()
                 .map(|(path, text)| {
@@ -138,25 +148,19 @@ fn answer(status: PluginStatus) -> Plugin {
 
 fn reload(cx: &mut App, call: Call, input: PluginInput) -> Pending<PluginAnswer> {
     let PluginInput { plugin: id } = input;
-    let (plugins, before) = match third_party(cx, &call, &id) {
+    let (plugins, _) = match third_party(cx, &call, &id) {
         Ok(found) => found,
         Err(error) => return Pending::ready(Err(error)),
     };
-    // Its code was loaded: the answer waits for the new version, or for what keeps it from loading.
-    let loaded = before.account.memory_bytes.is_some();
     Pending::new(async move {
-        let changes = plugins.subscribe();
+        // Ends when the code of a woken plugin is loaded anew or failed, with its status told; at once for one that
+        // sleeps: the status after it is the answer (item 8 of the fixes of review A, docs/decisions/0102).
         plugins.reload(&id).await?;
+        let changes = plugins.subscribe();
         loop {
             let status = status_of(&plugins, &id).ok_or_else(|| acting::not_found(&id))?;
-            let settled = match &status.state {
-                PluginState::Found => false,
-                PluginState::Failed(_) => true,
-                _ if !loaded => true,
-                PluginState::Running => status.account.memory_bytes.is_some(),
-                _ => !status.problems.is_empty(),
-            };
-            if settled {
+            // A folder read again is registered by the task of the project a moment later.
+            if status.state != PluginState::Found {
                 return Ok(PluginAnswer {
                     plugin: answer(status),
                     change: None,

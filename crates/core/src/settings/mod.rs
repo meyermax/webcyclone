@@ -418,12 +418,18 @@ impl SettingsStore {
         let (end, ended) = async_channel::bounded::<()>(1);
         let previous = last_operation.replace(ended);
         let shared = self.0.clone();
+        // What a method of an agent asked: the plugins told of the values it reads are told by the agent
+        // (docs/decisions/0102).
+        let for_agent = crate::is_for_agent();
         self.0.runtime.spawn(Box::pin(async move {
             if let Some(previous) = previous {
                 // Nothing is ever sent.
                 let _ = previous.recv().await;
             }
-            let ended = operation(&shared);
+            let ended = match for_agent {
+                true => crate::for_agent(|| operation(&shared)),
+                false => operation(&shared),
+            };
             // The caller may have dropped the other side.
             let _ = result.try_send(ended);
             drop(end);

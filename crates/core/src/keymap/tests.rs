@@ -1309,3 +1309,64 @@ fn ui1_the_default_keymaps_do_not_clash() {
         assert_eq!(clashes(&keymap), accepted, "{platform:?}");
     }
 }
+
+// Keys of a command only a person runs (AG-5, review A of stage 5, docs/decisions/0102).
+
+/// A registry with the commands of [`registry`] and `app.trust-project`, which only a person runs.
+fn with_person_only() -> Registry {
+    let registry = registry();
+    register(&registry, "app", vec![command("app.trust-project", None)]);
+    registry
+}
+
+#[test]
+fn ag5_keys_a_lower_layer_binds_stay_occupied_when_the_user_takes_them_away() {
+    let registry = with_person_only();
+    registry.contribute("b", binding("cmd-2", "a.two")).unwrap();
+    let default = bind("cmd-1", "a.one") + &bind("cmd-k cmd-9", "a.three");
+    let user = unbind("cmd-1", "a.one") + &unbind("cmd-2", "a.two") + &bind("cmd-4", "a.four");
+    let keymap = resolved(&default, &registry, &user);
+    assert_eq!(list(&keymap), ["cmd-k cmd-9 a.three", "cmd-4 a.four"]);
+    for keys in [
+        "cmd-1",
+        "cmd-2",
+        "cmd-4",
+        "cmd-k",
+        "cmd-k cmd-9",
+        "cmd-k cmd-9 cmd-8",
+    ] {
+        assert!(keymap.is_occupied(&Keys::parse(keys).unwrap()), "{keys}");
+    }
+    for keys in ["cmd-3", "cmd-k cmd-8", "ctrl-1"] {
+        assert!(!keymap.is_occupied(&Keys::parse(keys).unwrap()), "{keys}");
+    }
+}
+
+#[test]
+fn ag5_a_command_only_a_person_runs_does_not_take_keys_a_lower_layer_binds_in_force() {
+    let registry = with_person_only();
+    // Bound while the keys were free; then a plugin binds them.
+    let user = bind("cmd-5", "app.trust-project") + &bind("cmd-6", "app.trust-project");
+    registry.contribute("b", binding("cmd-5", "a.two")).unwrap();
+    let keymap = resolved(&bind("cmd-6 cmd-7", "a.one"), &registry, &user);
+    assert_eq!(list(&keymap), ["cmd-6 cmd-7 a.one", "cmd-5 a.two"]);
+    assert_eq!(codes(keymap.problems()), ["keymap.invalid-keys"; 2]);
+    let problem = &keymap.problems()[0];
+    assert_eq!(problem.place, "file test.toml, line 1");
+    assert!(
+        problem.message.contains("bound to a.two by the plugin b"),
+        "{problem}"
+    );
+    // Once the person unbinds the lower binding, the command has the keys; other commands of the user take keys
+    // of lower layers as before.
+    let user = unbind("cmd-5", "a.two") + &user + &bind("cmd-6 cmd-7", "a.three");
+    let keymap = resolved(&bind("cmd-6 cmd-7", "a.one"), &registry, &user);
+    assert_eq!(
+        list(&keymap),
+        [
+            "cmd-6 cmd-7 a.one",
+            "cmd-5 app.trust-project",
+            "cmd-6 cmd-7 a.three"
+        ]
+    );
+}

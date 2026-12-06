@@ -379,11 +379,12 @@ fn pl18_every_action_of_the_window_on_the_selected_plugin(cx: &mut TestAppContex
         state(running, "acme.one") == Some(PluginState::Running)
     });
     running.execute(Action::Reload.command(), element());
+    // The person is told when the new version is loaded (item 8 of the fixes of review A, docs/decisions/0102).
     settle_until(running, "reloaded", |running| {
         let statuses = running.app.plugins.statuses();
         statuses.iter().any(|status| status.account.reloads == 1)
+            && notifications(running).contains(&"Acme one is loaded again.".to_owned())
     });
-    assert!(notifications(running).contains(&"Acme one is loaded again.".to_owned()));
 
     running.execute(Action::RevokePermissions.command(), element());
     running.settle();

@@ -11,6 +11,7 @@
 //! - [`layout`]: where the directory of git is — one decision in one place.
 //! - [`repository`]: the operations — a change of a method, `changes.commit`, a rollback, the list.
 //! - [`queue`]: [`Changes`], the operations on one thread of their own, in the order they come (AR-4).
+//! - [`saves`]: the saves of a person that every process with this directory of the settings sees.
 //!
 //! It depends on the core only: its error and codes (AR-1). The control API and the application use it.
 
@@ -21,6 +22,7 @@ pub mod message;
 pub mod queue;
 pub mod repository;
 pub mod rules;
+pub mod saves;
 
 #[cfg(test)]
 mod tests;

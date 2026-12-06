@@ -150,25 +150,30 @@ fn execute(
     let (ended, end) = async_channel::bounded::<Result<u64, ApiError>>(1);
     let window = app.window;
     let running = id.clone();
+    // Every step on the main thread is the agent's: what the command makes run there — the events of the documents it
+    // edits, a plugin it wakes — is a call of the agent (docs/decisions/0102).
     cx.spawn(async move |cx| {
-        if turn.recv().await.is_err() {
-            return; // its turn never came: nothing runs
-        }
-        let began = Instant::now();
-        let started = cx.update(|cx| {
-            window.update(cx, |_, window, cx| {
-                let context = webcyclone_ui::commands::context_keys(window);
-                run_for_agent(&running, args, &context, window, cx)
-            })
-        });
-        let result = match started {
-            Ok(Ok(AgentRun::Done(done))) => done,
-            Ok(Ok(AgentRun::Started(call))) => call.await,
-            Ok(Err(error)) => Err(error),
-            Err(_) => Err(acting::gone(&format!("command {running}"))),
-        };
-        let milliseconds = u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX);
-        let _ = ended.send(result.map(|()| milliseconds)).await;
+        webcyclone_core::ForAgent::new(async move {
+            if turn.recv().await.is_err() {
+                return; // its turn never came: nothing runs
+            }
+            let began = Instant::now();
+            let started = cx.update(|cx| {
+                window.update(cx, |_, window, cx| {
+                    let context = webcyclone_ui::commands::context_keys(window);
+                    run_for_agent(&running, args, &context, window, cx)
+                })
+            });
+            let result = match started {
+                Ok(Ok(AgentRun::Done(done))) => done,
+                Ok(Ok(AgentRun::Started(call))) => call.await,
+                Ok(Err(error)) => Err(error),
+                Err(_) => Err(acting::gone(&format!("command {running}"))),
+            };
+            let milliseconds = u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX);
+            let _ = ended.send(result.map(|()| milliseconds)).await;
+        })
+        .await
     })
     .detach();
 

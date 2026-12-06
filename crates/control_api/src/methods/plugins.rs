@@ -419,8 +419,8 @@ methods! {
         summary: "Loads a third-party plugin of a project again, from its files or its snapshot, and answers its state.",
         text: "Its `plugin.toml` is read again; its code, when it was loaded, is loaded anew in a new instance, also \
                when the files did not change and when it failed. Edits of a draft are loaded by themselves within a \
-               second: use this to try a failed plugin again. The answer is the plugin after the reload: `failed` \
-               with `error` says what to fix. Refused for built-in, disabled and untrusted plugins and in \
+               second: use this to try a failed plugin again. The answer comes when the code is loaded anew, or failed: \
+               the plugin after the reload, `running`, or `failed` with `error` that says what to fix. Refused for built-in, disabled and untrusted plugins and in \
                `--safe-mode` (`plugin.not-now`).",
         kind: Kind::Act(&[Effect::PluginCode]),
         scope: Scope::Project,

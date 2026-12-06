@@ -68,6 +68,9 @@ pub(super) fn register(handlers: &mut Handlers<App>) {
                         })
                         .collect(),
                     plugin: plugin.to_owned(),
+                    closed: policy::may_change_setting(&setting.key)
+                        .err()
+                        .map(|refused| refused.code),
                 }
             })
             .collect();

@@ -1658,11 +1658,44 @@ fn name_problem(name: &str) -> Option<String> {
         Some(problem)
     } else if name.chars().count() > MAX_NAME {
         Some(format!("it is longer than {MAX_NAME} characters"))
-    } else if name.to_lowercase().contains("webcyclone") {
+    } else if says_the_product(name) {
         Some("it says WebCyclone, the name of the product".to_owned())
     } else {
         None
     }
+}
+
+/// Whether a name reads as the name of the product (PL-15, review A of stage 5): compared without spaces, dashes and
+/// other signs, in one case, with the letters that look alike taken as one — `I`, `1` and `|` for `l`, `0` for `o`,
+/// the Cyrillic and Greek letters that look like Latin ones, the letters of full width —: `Web Cyclone`,
+/// `WebCycIone`, `Web-Cyclone Updates` and `WеbСусlоnе` all do.
+pub(crate) fn says_the_product(name: &str) -> bool {
+    let mut seen = String::new();
+    for character in name.chars() {
+        // Full width: `Ｗ` is `W`.
+        let character = match u32::from(character) {
+            code @ 0xFF01..=0xFF5E => char::from_u32(code - 0xFEE0).unwrap_or(character),
+            _ => character,
+        };
+        let alike = match character {
+            'I' | 'l' | '1' | '|' | '!' | 'і' | 'І' | 'ӏ' | 'Ӏ' | 'ι' | 'Ι' | 'ł' | 'Ł' => {
+                'l'
+            }
+            '0' | 'о' | 'О' | 'ο' | 'Ο' | 'σ' | 'ө' => 'o',
+            'е' | 'Е' | 'ε' | 'Ε' | 'ё' | 'Ё' | '3' => 'e',
+            'с' | 'С' | 'ϲ' | 'Ϲ' | '(' => 'c',
+            'у' | 'У' | 'ү' | 'Ү' | 'γ' | 'Υ' => 'y',
+            'в' | 'В' | 'ь' | 'Ь' | 'β' | 'Β' | '6' => 'b',
+            'ԝ' | 'Ԝ' | 'ω' | 'ѡ' | 'Ѡ' => 'w',
+            'п' | 'П' | 'η' | 'Ν' | 'ո' => 'n',
+            other => other,
+        };
+        if alike.is_alphanumeric() {
+            seen.extend(alike.to_lowercase());
+        }
+    }
+    // Two letters `v` read as `w`.
+    seen.replace("vv", "w").contains("webcyclone")
 }
 
 fn invalid_name(name: &str, place: &str, problem: &str) -> ApiError {

@@ -182,6 +182,9 @@ struct State {
     replaced: bool,
     /// The project is closed or the plugin removed.
     closed: bool,
+    /// A method of an agent asked for the next version — a reload, a call it started, a change of the files it made:
+    /// its load is a call of the agent (AG-5, docs/decisions/0102).
+    for_agent: bool,
     source: Source,
     /// What the woken plugin did not get while no version of it answered.
     owed: Owed,
@@ -227,6 +230,7 @@ impl Lazy {
                 reloads: 0,
                 replaced: false,
                 closed: false,
+                for_agent: false,
                 source,
                 owed: Owed::default(),
             }),
@@ -342,8 +346,12 @@ impl Lazy {
         lock(&self.state).reloads
     }
 
-    /// Its code, loaded now if it is not: the caller waits until it is or it cannot be.
-    pub(crate) async fn wake(self: &Arc<Self>) -> Result<Arc<Version>, ApiError> {
+    /// Its code, loaded now if it is not: the caller waits until it is or it cannot be. `by_agent`: an agent's method
+    /// caused the call, and the load it starts is the agent's (docs/decisions/0102).
+    pub(crate) async fn wake_for(
+        self: &Arc<Self>,
+        by_agent: bool,
+    ) -> Result<Arc<Version>, ApiError> {
         let answer = {
             let mut state = lock(&self.state);
             if let Some(version) = &state.version {
@@ -356,6 +364,7 @@ impl Lazy {
                 return Err(self.gone());
             }
             state.woken = true;
+            state.for_agent |= by_agent;
             let (sender, answer) = async_channel::bounded(1);
             state.waiters.push(sender);
             answer
@@ -365,11 +374,12 @@ impl Lazy {
         answer.recv().await.unwrap_or_else(|_| Err(self.gone()))
     }
 
-    /// Wakes it without waiting: an event of `activation` (PL-3).
+    /// Wakes it without waiting: an event of `activation` (PL-3). What an agent's method caused is the agent's.
     pub(crate) fn wake_in_background(self: &Arc<Self>) {
         let this = self.clone();
+        let by_agent = webcyclone_core::is_for_agent();
         self.context.runtime.spawn(Box::pin(async move {
-            let _ = this.wake().await;
+            let _ = this.wake_for(by_agent).await;
         }));
     }
 
@@ -382,6 +392,7 @@ impl Lazy {
                 return Err(self.gone());
             }
             state.woken = true;
+            state.for_agent |= webcyclone_core::is_for_agent();
             let (sender, answer) = async_channel::bounded(1);
             state.fresh.push(sender);
             answer
@@ -394,11 +405,12 @@ impl Lazy {
     /// Its files may have changed: a woken plugin gets a new version if they did, also one whose code failed;
     /// the next wake of a sleeping one reads them anyway. A frozen plugin gets one when its snapshot changed.
     pub(crate) fn reload(&self) {
-        let state = lock(&self.state);
+        let mut state = lock(&self.state);
         if state.closed {
             return;
         }
         let woken = state.woken;
+        state.for_agent |= woken && webcyclone_core::is_for_agent();
         drop(state);
         if woken {
             let _ = self.jobs.try_send(());
@@ -410,6 +422,16 @@ impl Lazy {
     /// files or its snapshot at once, also when they did not change, and the next call waits for it. A sleeping
     /// plugin is loaded by the next call anyway.
     pub(crate) fn restart(&self) {
+        self.restart_answering(None);
+    }
+
+    /// [`Self::restart`], and `answer` hears the version the step it starts makes, or its error, once its status is
+    /// told: what `plugins.reload` answers with (item 8 of the fixes of review A, docs/decisions/0102). A sleeping
+    /// plugin makes no step: `answer` is dropped.
+    pub(crate) fn restart_answering(
+        &self,
+        answer: Option<async_channel::Sender<Result<Arc<Version>, ApiError>>>,
+    ) {
         let mut state = lock(&self.state);
         if state.closed {
             return;
@@ -420,6 +442,10 @@ impl Lazy {
         }
         state.failed = None;
         let woken = state.woken;
+        state.for_agent |= woken && webcyclone_core::is_for_agent();
+        if woken && let Some(answer) = answer {
+            state.fresh.push(answer);
+        }
         drop(state);
         if woken {
             let _ = self.jobs.try_send(());
@@ -589,11 +615,12 @@ impl Lazy {
 
     /// Makes a version, if the plugin is woken, and answers the ones who wait.
     async fn step(self: &Arc<Self>) {
-        let (folder, main, unchanged, source, fresh) = {
+        let (folder, main, unchanged, source, fresh, for_agent) = {
             let mut state = lock(&self.state);
             if !state.woken || state.closed {
                 return;
             }
+            let for_agent = std::mem::take(&mut state.for_agent);
             let main = state.read.manifest.main.clone().unwrap_or_default();
             let failed = state.failed.as_ref().and_then(|(_, files)| files.clone());
             let version = state.version.as_ref();
@@ -602,13 +629,28 @@ impl Lazy {
                 .or(failed);
             let fresh = std::mem::take(&mut state.fresh);
             let source = state.source.clone();
-            (state.folder.clone(), main, unchanged, source, fresh)
+            (
+                state.folder.clone(),
+                main,
+                unchanged,
+                source,
+                fresh,
+                for_agent,
+            )
         };
         // Nothing of a third-party plugin runs before the first frame of the window (PL-3).
         self.context.gate.wait().await;
-        let made = match source {
-            Source::Draft => self.make(folder.clone(), main, unchanged).await,
-            Source::Frozen(snapshot) => self.make_frozen(snapshot, unchanged).await,
+        let making = async {
+            match source {
+                Source::Draft => self.make(folder.clone(), main, unchanged).await,
+                Source::Frozen(snapshot) => self.make_frozen(snapshot, unchanged).await,
+            }
+        };
+        // The load of a version an agent's method asked for — the top level of its module — is a call of the agent:
+        // the request that makes the instance carries it (docs/decisions/0102).
+        let made = match for_agent {
+            true => webcyclone_core::ForAgent::new(making).await,
+            false => making.await,
         };
         // Before the lock of the state: reading the manifest takes it.
         let unheard = self.manifest_problems();
@@ -1095,7 +1137,12 @@ impl LazyHandlers {
     /// An event of documents: delivered to the plugin that is awake; one that wakes it waits for that most of its
     /// limit. An event the plugin does not get — it is not loaded in time, or its code failed — is not lost silently:
     /// the plugin hears `document-event.lost` in the turn of its events when a version answers (docs/decisions/0090).
-    async fn event<F>(&self, handler: &'static str, deliver: F) -> Result<(), ApiError>
+    async fn event_of<F>(
+        &self,
+        handler: &'static str,
+        origin: webcyclone_core::CallOrigin,
+        deliver: F,
+    ) -> Result<(), ApiError>
     where
         F: AsyncFnOnce(Arc<Version>) -> Result<(), ApiError>,
     {
@@ -1103,7 +1150,7 @@ impl LazyHandlers {
             return self.watched(handler, deliver(version)).await;
         }
         let timer = self.0.context.runtime.timer(self.0.context.event_wait);
-        let waking = async { Some(self.0.wake().await) };
+        let waking = async { Some(self.0.wake_for(origin.by_agent).await) };
         let late = async {
             timer.await;
             None
@@ -1156,7 +1203,7 @@ macro_rules! waking {
                 // The origin of the call goes with it to the version that wakes (docs/decisions/0084, 0097).
                 let origin = webcyclone_core::call_origin();
                 Box::pin(async move {
-                    let version = self.0.wake().await?;
+                    let version = self.0.wake_for(origin.by_agent).await?;
                     let handler = version.handlers.$handler.clone();
                     let handler = handler.ok_or_else(|| self.missing(stringify!($handler)))?;
                     let call =
@@ -1217,13 +1264,19 @@ impl PickListHandler for LazyHandlers {
 /// A document of the language of its listener wakes the plugin (PL-3).
 impl DocumentHandler for LazyHandlers {
     fn event(&self, event: DocumentEvent) -> BoxFuture<'_, Result<(), ApiError>> {
-        Box::pin(
-            self.event("documentHandler.event", async |version: Arc<Version>| {
+        // The origin of the event goes with it to the version that hears it: an event an agent's method caused is the
+        // agent's (docs/decisions/0097, 0102).
+        let origin = webcyclone_core::call_origin();
+        Box::pin(self.event_of(
+            "documentHandler.event",
+            origin,
+            async move |version: Arc<Version>| {
                 let handler = version.handlers.document_handler.clone();
                 let handler = handler.ok_or_else(|| self.missing("document_handler"))?;
-                handler.event(event).await
-            }),
-        )
+                let call = webcyclone_core::with_call_origin(origin, || handler.event(event));
+                call.await
+            },
+        ))
     }
 }
 
@@ -1231,6 +1284,8 @@ impl DocumentHandler for LazyHandlers {
 /// version yet gets the change again when one answers (docs/decisions/0090).
 impl SettingsHandler for LazyHandlers {
     fn changed(&self, key: String, value: Value) -> BoxFuture<'_, Result<(), ApiError>> {
+        // A setting an agent's method changed is told by the agent (docs/decisions/0102).
+        let origin = webcyclone_core::call_origin();
         Box::pin(async move {
             let owed = (key.clone(), value.clone());
             let version = self.0.current_or_owe(move |owed_now| {
@@ -1242,7 +1297,8 @@ impl SettingsHandler for LazyHandlers {
             };
             let handler = version.handlers.settings_handler.clone();
             let handler = handler.ok_or_else(|| self.missing("settings_handler"))?;
-            handler.changed(key, value).await
+            let call = webcyclone_core::with_call_origin(origin, || handler.changed(key, value));
+            call.await
         })
     }
 }
@@ -1251,14 +1307,16 @@ impl SettingsHandler for LazyHandlers {
 /// version yet hears `rescan` when one answers (docs/decisions/0090).
 impl ProjectHandler for LazyHandlers {
     fn event(&self, event: ProjectEvent) -> BoxFuture<'_, Result<(), ApiError>> {
+        // A change an agent's method caused is told by the agent (docs/decisions/0102).
+        let origin = webcyclone_core::call_origin();
         Box::pin(async move {
             let Some(version) = self.0.current_or_owe(|owed| owed.project = true) else {
                 return Ok(());
             };
             let handler = version.handlers.project_handler.clone();
             let handler = handler.ok_or_else(|| self.missing("project_handler"))?;
-            self.watched("projectHandler.event", handler.event(event))
-                .await
+            let call = webcyclone_core::with_call_origin(origin, || handler.event(event));
+            self.watched("projectHandler.event", call).await
         })
     }
 }

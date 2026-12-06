@@ -13,6 +13,8 @@ workspace = true
 [dependencies]
 # The answer of an operation of the queue: a channel that closes (no executor needed).
 async-channel.workspace = true
+# The fingerprints of the saves of a person that every process sees (docs/decisions/0102).
+sha2.workspace = true
 # Reads `git.path` of the settings of the user.
 toml.workspace = true
 # The error of the contract and its codes `changes.*` (AG-6), and nothing else of the core (docs/decisions/0094).

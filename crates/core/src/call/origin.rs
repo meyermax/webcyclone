@@ -54,6 +54,8 @@ impl CallOrigin {
 }
 
 thread_local! {
+    /// What runs on this thread now is a part of what a method of an agent does ([`for_agent`]).
+    static FOR_AGENT: Cell<bool> = const { Cell::new(false) };
     /// The origin of the call whose handler is being made or whose code runs on this thread.
     static ORIGIN: Cell<CallOrigin> = const { Cell::new(CallOrigin { depth: 0, by_agent: false }) };
     /// The origin that the next call started on this thread gets: told by the host of plugins just before a
@@ -69,10 +71,16 @@ pub fn call_origin() -> CallOrigin {
 
 /// Runs `work` with the origin of a call: the handler it makes reads it with [`call_origin`].
 pub fn with_call_origin<R>(origin: CallOrigin, work: impl FnOnce() -> R) -> R {
-    let before = ORIGIN.with(|current| current.replace(origin));
-    let result = work();
-    ORIGIN.with(|current| current.set(before));
-    result
+    /// Puts back what was there, also when `work` panics: a panic of the code of a plugin is caught further up, and
+    /// the thread runs other calls after it.
+    struct Back(CallOrigin);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            ORIGIN.with(|current| current.set(self.0));
+        }
+    }
+    let _back = Back(ORIGIN.with(|current| current.replace(origin)));
+    work()
 }
 
 /// The next call that this thread starts has `origin`: the host of plugins says so just before a plugin starts a
@@ -83,4 +91,77 @@ pub fn set_next_call_origin(origin: CallOrigin) {
 
 pub(crate) fn take_next_call_origin() -> CallOrigin {
     NEXT_ORIGIN.with(Cell::take).unwrap_or_default()
+}
+
+/// Runs `work` as a part of what a method of an agent of the control API does (AG-5, review A of stage 5,
+/// docs/decisions/0102): every call of a plugin that starts on this thread meanwhile — a command, a request, an event
+/// it queues, the load of a plugin it asks for — is a call of the agent, whatever started it in the core. A call of
+/// the agent reaches neither the clipboard nor the secrets, asks nobody anything and moves no focus. Nested runs stay
+/// the agent's.
+pub fn for_agent<R>(work: impl FnOnce() -> R) -> R {
+    /// Puts back what was there, also when `work` panics.
+    struct Back(bool);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            FOR_AGENT.with(|now| now.set(self.0));
+        }
+    }
+    let _back = Back(FOR_AGENT.with(|now| now.replace(true)));
+    work()
+}
+
+/// Whether what runs on this thread now is a part of what a method of an agent does: inside [`for_agent`] or
+/// [`ForAgent`], or while the handler of a call an agent started is made.
+pub fn is_for_agent() -> bool {
+    FOR_AGENT.with(Cell::get) || ORIGIN.with(Cell::get).by_agent
+}
+
+/// A future whose every step runs with the origin of a call ([`with_call_origin`]).
+pub(crate) struct WithOrigin<F> {
+    origin: CallOrigin,
+    future: std::pin::Pin<Box<F>>,
+}
+
+impl<F: std::future::Future> WithOrigin<F> {
+    pub(crate) fn new(origin: CallOrigin, future: F) -> Self {
+        Self {
+            origin,
+            future: Box::pin(future),
+        }
+    }
+}
+
+impl<F: std::future::Future> std::future::Future for WithOrigin<F> {
+    type Output = F::Output;
+
+    fn poll(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Self::Output> {
+        let origin = self.origin;
+        let future = self.future.as_mut();
+        with_call_origin(origin, || future.poll(cx))
+    }
+}
+
+/// A future whose every step is a part of what a method of an agent does ([`for_agent`]): the work an agent's method
+/// leaves to a task of the main thread or of an executor.
+pub struct ForAgent<F>(std::pin::Pin<Box<F>>);
+
+impl<F: std::future::Future> ForAgent<F> {
+    pub fn new(future: F) -> Self {
+        Self(Box::pin(future))
+    }
+}
+
+impl<F: std::future::Future> std::future::Future for ForAgent<F> {
+    type Output = F::Output;
+
+    fn poll(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Self::Output> {
+        let future = self.0.as_mut();
+        for_agent(|| future.poll(cx))
+    }
 }

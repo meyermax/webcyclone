@@ -189,14 +189,23 @@ where
         return Pending::ready(Err(no_settings()));
     };
     let agent = call.agent().name().to_owned();
+    let writes = agent_writes(cx);
+    // What the write makes run — the plugins told of a setting, of a file — is the agent's (docs/decisions/0102).
     let asked = changes.change(
         Actor::Agent(agent.clone()),
         method,
         subject,
         declared,
-        write,
+        move |root: &Path| webcyclone_core::for_agent(|| write(root)),
     );
-    finish(asked, Some(agent), cx)
+    finish_with(asked, Some(agent), writes, cx)
+}
+
+/// Before an operation of an agent is queued: what changes in the folder of the global plugins until it is followed
+/// loads as the agent's, also when the system tells of a file first (docs/decisions/0102).
+pub(crate) fn agent_writes(cx: &mut App) -> Option<webcyclone_plugin_host::lifecycle::AgentWrites> {
+    let plugins = projects::process(cx).plugins.borrow().clone()?;
+    plugins.agent_writes()
 }
 
 /// Awaits an operation of an agent (`agent`) or of the person (`None`) off the main thread, then tells the host of
@@ -206,26 +215,86 @@ pub(crate) fn finish(
     agent: Option<String>,
     cx: &mut App,
 ) -> Pending<Applied> {
+    finish_with(asked, agent, None, cx)
+}
+
+/// [`finish`] of an operation of an agent; `writes` ([`agent_writes`]) drops when the plugins have followed it.
+pub(crate) fn finish_with(
+    asked: webcyclone_config_repository::queue::Answer<Applied>,
+    agent: Option<String>,
+    writes: Option<webcyclone_plugin_host::lifecycle::AgentWrites>,
+    cx: &mut App,
+) -> Pending<Applied> {
     let (reply, pending) = Pending::reply();
     cx.spawn(async move |cx| {
         let result = asked.await;
-        cx.update(|cx| match &result {
+        // What an agent's change makes run — its plugins loaded again, the settings read again and told — is the
+        // agent's; what the person's rollback does is theirs (docs/decisions/0102).
+        let by_agent = agent.is_some();
+        let follow = |applied: &Applied, cx: &mut App| {
+            follow_plugins(applied, cx);
+            read_files_again(applied, cx)
+        };
+        let read_again = cx.update(|cx| match &result {
             Ok(applied) => {
-                follow_plugins(applied, cx);
+                let read_again = match by_agent {
+                    true => webcyclone_core::for_agent(|| follow(applied, cx)),
+                    false => follow(applied, cx),
+                };
                 if let Some(agent) = &agent {
                     agent_changed(agent, applied, cx);
                 }
+                read_again
             }
             Err(error) => {
                 if agent.is_some() {
                     not_working(error, cx);
                 }
+                Vec::new()
             }
         });
+        // The answer comes when the settings and the keys of every project are what the files say: the agent that
+        // reads them next sees the change, a rollback too (item 8 of the fixes of review A, docs/decisions/0102).
+        for reading in read_again {
+            reading.await;
+        }
+        // The plugins were told of what it wrote; the system tells later only of the same content (`core::Seen`).
+        drop(writes);
         reply.send(result);
     })
     .detach();
     pending
+}
+
+/// The stores of the settings and of the keymap of every open project read again the files a change or a rollback
+/// wrote, on their own threads: nothing else tells them where the system does not (the tests), and the system tells
+/// later than the answer. Returns what to wait for.
+fn read_files_again(
+    applied: &Applied,
+    cx: &mut App,
+) -> Vec<std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>> {
+    let wrote = |file: &str| applied.paths.iter().any(|path| path == file);
+    let (settings, keymap) = (wrote("settings.toml"), wrote("keymap.toml"));
+    let mut readings: Vec<std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>> =
+        Vec::new();
+    if !settings && !keymap {
+        return readings;
+    }
+    for app in projects::projects_in_open_order(cx) {
+        if settings {
+            let reading = app.settings.reload();
+            readings.push(Box::pin(async move {
+                let _ = reading.await;
+            }));
+        }
+        if keymap {
+            let reading = app.keymap.reload();
+            readings.push(Box::pin(async move {
+                let _ = reading.await;
+            }));
+        }
+    }
+    readings
 }
 
 /// The ids of the global plugins whose folders the change wrote.

@@ -73,6 +73,13 @@ pub struct Limits {
     pub write_timeout: Duration,
     /// How long a quitting application waits for the last answers to be written.
     pub quit_flush: Duration,
+    /// The bytes of the answers of the process that are made or wait for their clients to read them: a request whose
+    /// method could answer more than what is left is refused before its answer is made (`control.too-many`). A
+    /// request takes the limit of the answer of its method when it starts, and the size of its answer when that is
+    /// made, until the answer is written to the socket (review A of stage 5, O5, docs/decisions/0102).
+    pub max_answer_bytes: usize,
+    /// The same for one connection; a connection may always have one request, whatever its method answers.
+    pub max_connection_answer_bytes: usize,
 }
 
 impl Default for Limits {
@@ -87,6 +94,9 @@ impl Default for Limits {
             write_timeout: Duration::from_secs(10),
             // GPUI gives the handlers of quitting 200 ms in all; the server waits at most twice this.
             quit_flush: Duration::from_millis(100),
+            // Four answers of the largest method (`documents.text`, 16 MiB) for the process, two for a connection.
+            max_answer_bytes: 64 * crate::table::MIB,
+            max_connection_answer_bytes: 32 * crate::table::MIB,
         }
     }
 }
@@ -125,6 +135,8 @@ struct Shared<Cx: 'static> {
     limits: Limits,
     own_uid: u32,
     connections: AtomicUsize,
+    /// The bytes the answers of the process hold ([`Limits::max_answer_bytes`]).
+    answer_bytes: Arc<AtomicUsize>,
     stop: watch::Receiver<bool>,
     /// The open projects, as the main thread last told: the snapshot methods answer from here without the main
     /// thread, so `ctl` picks a process while the application is busy.
@@ -138,6 +150,7 @@ pub struct Running {
     projects: watch::Sender<Vec<PathBuf>>,
     thread: Option<thread::JoinHandle<()>>,
     wakeups: Arc<AtomicU64>,
+    answer_bytes: Arc<AtomicUsize>,
     /// Sockets of crashed processes removed at the start.
     pub stale_removed: usize,
 }
@@ -161,6 +174,12 @@ impl Running {
             *open = projects;
             changed
         });
+    }
+
+    /// The bytes the answers of the process hold now: taken by the requests that run, and the answers that wait for
+    /// their clients to read them ([`Limits::max_answer_bytes`]).
+    pub fn answer_bytes(&self) -> usize {
+        self.answer_bytes.load(Ordering::SeqCst)
     }
 
     /// How many times the thread of the server woke from waiting: for the test of the idle socket.
@@ -245,6 +264,7 @@ pub fn start<Cx: 'static>(
     }
     let (stop, stop_seen) = watch::channel(false);
     let (projects, projects_seen) = watch::channel(options.projects);
+    let answer_bytes = Arc::new(AtomicUsize::new(0));
     let shared = Arc::new(Shared {
         handlers,
         main,
@@ -252,6 +272,7 @@ pub fn start<Cx: 'static>(
         limits: options.limits,
         own_uid: options.own_uid,
         connections: AtomicUsize::new(0),
+        answer_bytes: answer_bytes.clone(),
         stop: stop_seen,
         projects: projects_seen,
     });
@@ -268,6 +289,7 @@ pub fn start<Cx: 'static>(
         projects,
         thread: Some(thread),
         wakeups,
+        answer_bytes,
         stale_removed,
     })
 }
@@ -361,7 +383,8 @@ async fn connection<Cx: 'static>(stream: UnixStream, shared: &Arc<Shared<Cx>>) {
     }
     let limits = &shared.limits;
     let (mut reader, writer) = stream.into_split();
-    let (out, lines) = mpsc::channel::<String>(limits.max_in_flight + 8);
+    let (out, lines) = mpsc::channel::<Line>(limits.max_in_flight + 8);
+    let connection_bytes = Arc::new(AtomicUsize::new(0));
     let (broken_tx, mut broken) = watch::channel(false);
     let writer = tokio::spawn(write_lines(writer, lines, limits.write_timeout, broken_tx));
     let in_flight: InFlight = Arc::default();
@@ -418,7 +441,7 @@ async fn connection<Cx: 'static>(stream: UnixStream, shared: &Arc<Shared<Cx>>) {
             let line = std::mem::take(&mut buffer);
             let line = line.strip_suffix(b"\r").unwrap_or(&line);
             if !line.iter().all(u8::is_ascii_whitespace) {
-                take_line(line, shared, &in_flight, &out);
+                take_line(line, shared, &connection_bytes, &in_flight, &out);
             }
         }
         if !rest.is_empty() {
@@ -457,27 +480,110 @@ async fn connection<Cx: 'static>(stream: UnixStream, shared: &Arc<Shared<Cx>>) {
     let _ = tokio::time::timeout(limits.quit_flush, writer).await;
 }
 
+/// A line to write, with the bytes of the budget of answers it holds until it is written or dropped.
+struct Line {
+    text: String,
+    _held: Option<Held>,
+}
+
+/// Bytes of the budget of answers of the process and of a connection ([`Limits::max_answer_bytes`]), given back when
+/// dropped.
+struct Held {
+    process: Arc<AtomicUsize>,
+    connection: Arc<AtomicUsize>,
+    bytes: usize,
+}
+
+impl Held {
+    /// Takes `bytes` if both budgets have them — a connection with nothing held may take any — or says how much is
+    /// held.
+    fn take(
+        process: &Arc<AtomicUsize>,
+        connection: &Arc<AtomicUsize>,
+        bytes: usize,
+        limits: &Limits,
+    ) -> Result<Self, (usize, usize)> {
+        let taken = process.try_update(Ordering::SeqCst, Ordering::SeqCst, |held| {
+            (held.saturating_add(bytes) <= limits.max_answer_bytes).then(|| held + bytes)
+        });
+        let held_by_process = match taken {
+            Ok(_) => process.load(Ordering::SeqCst),
+            Err(held) => return Err((held, connection.load(Ordering::SeqCst))),
+        };
+        let taken = connection.try_update(Ordering::SeqCst, Ordering::SeqCst, |held| {
+            (held == 0 || held.saturating_add(bytes) <= limits.max_connection_answer_bytes)
+                .then(|| held + bytes)
+        });
+        if let Err(held) = taken {
+            process.fetch_sub(bytes, Ordering::SeqCst);
+            return Err((held_by_process.saturating_sub(bytes), held));
+        }
+        Ok(Self {
+            process: process.clone(),
+            connection: connection.clone(),
+            bytes,
+        })
+    }
+
+    /// Holds `bytes` from now on, at most what it held: the answer is made and its size known.
+    fn shrink(&mut self, bytes: usize) {
+        let given_back = self.bytes.saturating_sub(bytes);
+        self.process.fetch_sub(given_back, Ordering::SeqCst);
+        self.connection.fetch_sub(given_back, Ordering::SeqCst);
+        self.bytes -= given_back;
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.process.fetch_sub(self.bytes, Ordering::SeqCst);
+        self.connection.fetch_sub(self.bytes, Ordering::SeqCst);
+    }
+}
+
+/// The answers that wait for the clients to read them hold too much: a request is refused before its answer is made.
+fn too_many_answer_bytes(
+    method: &str,
+    (process, connection): (usize, usize),
+    limits: &Limits,
+) -> ApiError {
+    ErrorCode::ControlTooMany.error(
+        format!("method {method}"),
+        format!(
+            "the answers being made or waiting for their clients to read them hold {process} bytes of the process \
+             and {connection} of this connection; the answer of {method} may need more than is left"
+        ),
+        format!(
+            "at most {} bytes of answers in the process and {} in one connection",
+            limits.max_answer_bytes, limits.max_connection_answer_bytes
+        ),
+        "read the answers you asked for before you ask for more, and ask for less at once: a `path`, a `limit`",
+    )
+}
+
 /// Queues a line without waiting: a client that reads nothing fills the queue, and its connection is closed by
 /// the writer's timeout.
-fn answer(out: &mpsc::Sender<String>, line: String) {
-    let _ = out.try_send(line);
+fn answer(out: &mpsc::Sender<Line>, text: String) {
+    let _ = out.try_send(Line { text, _held: None });
 }
 
 async fn write_lines(
     mut writer: OwnedWriteHalf,
-    mut lines: mpsc::Receiver<String>,
+    mut lines: mpsc::Receiver<Line>,
     timeout: Duration,
     broken: watch::Sender<bool>,
 ) {
-    while let Some(mut line) = lines.recv().await {
-        line.push('\n');
-        match tokio::time::timeout(timeout, writer.write_all(line.as_bytes())).await {
+    while let Some(line) = lines.recv().await {
+        let Line { mut text, _held } = line;
+        text.push('\n');
+        match tokio::time::timeout(timeout, writer.write_all(text.as_bytes())).await {
             Ok(Ok(())) => {}
             _ => {
                 let _ = broken.send(true);
                 return;
             }
         }
+        // The bytes are given back when the line is written: `_held` drops here.
     }
     let _ = writer.shutdown().await;
 }
@@ -548,8 +654,9 @@ fn cancelled() -> ApiError {
 fn take_line<Cx: 'static>(
     line: &[u8],
     shared: &Arc<Shared<Cx>>,
+    connection_bytes: &Arc<AtomicUsize>,
     in_flight: &InFlight,
-    out: &mpsc::Sender<String>,
+    out: &mpsc::Sender<Line>,
 ) {
     match wire::parse(line) {
         Incoming::Invalid { id, class, error } => answer(out, wire::failure_of(&id, class, &error)),
@@ -604,14 +711,31 @@ fn take_line<Cx: 'static>(
                 answer(out, wire::failure(&id, &error));
                 return;
             }
+            // Before anything of the method runs: the most its answer may be, of the budget of answers. A method that
+            // is not there answers an error of a few bytes.
+            let most_bytes = shared
+                .handlers
+                .get(&method)
+                .map_or(crate::table::KIB, |handler| handler.method.limits.output);
+            let limits = &shared.limits;
+            let mut held =
+                match Held::take(&shared.answer_bytes, connection_bytes, most_bytes, limits) {
+                    Ok(held) => held,
+                    Err(held) => {
+                        let error = too_many_answer_bytes(&method, held, limits);
+                        answer(out, wire::failure(&id, &error));
+                        return;
+                    }
+                };
             let task = tokio::spawn({
                 let (shared, in_flight, out, key) =
                     (shared.clone(), in_flight.clone(), out.clone(), key.clone());
                 async move {
-                    let line = match dispatch(&shared, &method, params).await {
+                    let text = match dispatch(&shared, &method, params).await {
                         Ok(result) => wire::success(&id, result),
                         Err(error) => wire::failure(&id, &error),
                     };
+                    held.shrink(text.len() + 1);
                     // A place in the queue first, while the request still counts in flight: a client that reads
                     // nothing holds at most `max_in_flight` answers, not one a request it sends.
                     let Ok(place) = out.reserve().await else {
@@ -623,7 +747,10 @@ fn take_line<Cx: 'static>(
                         .map(|mut map| map.remove(&key).is_some())
                         .unwrap_or(false);
                     if mine {
-                        place.send(line);
+                        place.send(Line {
+                            text,
+                            _held: Some(held),
+                        });
                     }
                 }
             });
@@ -694,7 +821,8 @@ async fn dispatch<Cx: 'static>(
     // Whatever ended the call, what has not started must not start.
     cancel.cancel();
     let value = answer?.into_value()?;
-    let size = serde_json::to_string(&value).map_or(0, |text| text.len());
+    // Counted, not written: no copy of a large answer only to measure it.
+    let size = size_of(&value);
     let most = method.limits.output;
     if size > most {
         return Err(ErrorCode::ControlAnswerTooLarge.error(

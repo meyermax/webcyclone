@@ -7,7 +7,9 @@
 //! Keys may be bound to a command closed to an agent: a person presses them, and the command is theirs. Only keys the
 //! person would press for nothing else — with Cmd or Ctrl, free in the keymap, not the system's: otherwise a key they
 //! press for something else, or while they type, would run what only a person runs without them meaning it
-//! (docs/decisions/0097, section 5).
+//! (docs/decisions/0097, section 5). Keys of the default keymap and of the plugins stay taken when the file of the user
+//! unbinds them, and a command only a person runs never takes keys a lower layer binds in force — also when a plugin
+//! or a new default keymap binds them after the agent did (docs/decisions/0102).
 
 use gpui_kit::App;
 use rust_i18n::t;
@@ -117,8 +119,9 @@ fn bind(cx: &mut App, call: Call, input: KeymapBindInput) -> Pending<KeymapAnswe
     )
 }
 
-/// Keys for a command closed to an agent: with Cmd or Ctrl in every keystroke, bound to nothing else, not a shortcut
-/// of the system; otherwise the person would run it while meaning something else.
+/// Keys for a command closed to an agent: with Cmd or Ctrl in every keystroke, bound to nothing else — in force, or by
+/// the default keymap or a plugin and taken away by the file of the user —, not a shortcut of the system; otherwise
+/// the person would run it while meaning something else.
 fn pressed_for_nothing_else(
     keymap: &Keymap,
     command: &str,
@@ -129,10 +132,9 @@ fn pressed_for_nothing_else(
         && strokes
             .iter()
             .all(|stroke| stroke.modifiers.cmd || stroke.modifiers.ctrl);
-    let taken = keymap.bindings().iter().any(|binding| {
-        let (left, right) = (binding.keys.keystrokes(), strokes);
-        left.starts_with(right) || right.starts_with(left)
-    });
+    // Also keys the file of the user takes away from the default keymap or a plugin: the person presses them for
+    // that, and an agent that unbinds them first does not free them (review A of stage 5, finding 4).
+    let taken = keymap.is_occupied(keys);
     let system = system_shortcuts(current_platform())
         .iter()
         .any(|(shortcut, _)| shortcut == keys);

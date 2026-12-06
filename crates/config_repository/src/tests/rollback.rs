@@ -398,3 +398,85 @@ fn ag4_a_rollback_after_a_save_of_a_person_in_the_same_file_keeps_their_lines() 
         [Kind::Rollback, Kind::Found, Kind::Agent]
     );
 }
+
+/// AG-4, REL-1 (item 10 of the fixes of review A, docs/decisions/0102): a reader of the settings and of the keymap
+/// while rollbacks write them sees the old text or the new one — never no file and never an empty one, as it would
+/// while git writes a file by removing it and making it anew; a rollback of a file of a plugin is still written by
+/// git.
+#[test]
+fn ag4_rel1_a_reader_never_sees_the_settings_missing_during_a_rollback() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    };
+    let world = World::new();
+    let padding = "# a comment that makes the file long enough to be read in more than one piece\n"
+        .repeat(200);
+    world.write("settings.toml", &format!("{padding}editor.fontSize = 12\n"));
+    world.write("keymap.toml", &format!("{padding}\"cmd-1\" = \"a.one\"\n"));
+    world.repo.ensure().unwrap();
+    let done = Arc::new(AtomicBool::new(false));
+    let (missing, empty, reads) = (
+        Arc::new(AtomicUsize::new(0)),
+        Arc::new(AtomicUsize::new(0)),
+        Arc::new(AtomicUsize::new(0)),
+    );
+    let readers: Vec<_> = ["settings.toml", "keymap.toml"]
+        .into_iter()
+        .map(|name| {
+            let file = world.path(name);
+            let (done, missing, empty, reads) =
+                (done.clone(), missing.clone(), empty.clone(), reads.clone());
+            std::thread::spawn(move || {
+                while !done.load(Ordering::SeqCst) {
+                    match fs::read(&file) {
+                        Ok(bytes) if bytes.is_empty() => empty.fetch_add(1, Ordering::SeqCst),
+                        Ok(_) => reads.fetch_add(1, Ordering::SeqCst),
+                        Err(_) => missing.fetch_add(1, Ordering::SeqCst),
+                    };
+                }
+            })
+        })
+        .collect();
+    for size in 13..33 {
+        world.set("editor.fontSize", &size.to_string()).unwrap();
+        world.bind("\"cmd-1\"", "\"a.two\"").unwrap();
+        world.repo.rollback(&agent(), &Target::Last).unwrap();
+        world.repo.rollback(&agent(), &Target::Last).unwrap();
+    }
+    done.store(true, Ordering::SeqCst);
+    for reader in readers {
+        reader.join().unwrap();
+    }
+    assert!(reads.load(Ordering::SeqCst) > 0);
+    assert_eq!(
+        (missing.load(Ordering::SeqCst), empty.load(Ordering::SeqCst)),
+        (0, 0),
+        "reads that found no file, and an empty one, of {}",
+        reads.load(Ordering::SeqCst)
+    );
+    assert!(
+        world
+            .read("settings.toml")
+            .ends_with("editor.fontSize = 12\n")
+    );
+    assert!(
+        world
+            .read("keymap.toml")
+            .ends_with("\"cmd-1\" = \"a.one\"\n")
+    );
+    // Nothing is left of the partial files, and the index agrees with the disk.
+    let names: Vec<String> = fs::read_dir(&world.settings)
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(
+        names.iter().all(|name| !name.ends_with(".tmp")),
+        "{names:?}"
+    );
+    assert_eq!(
+        world.git(&["status", "--porcelain", "--untracked-files=no"]),
+        ""
+    );
+}

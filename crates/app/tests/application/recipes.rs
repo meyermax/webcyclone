@@ -63,13 +63,16 @@ const SHOWN_PID: u64 = 4242;
 /// The first time a page shows; the next ones follow it by a second each, in their order.
 const SHOWN_TIME: (u32, u32, u32) = (10, 0, 0);
 
-/// Values of these fields are measured, not decided: compared by their kind.
-const MEASURED: [&str; 5] = [
+/// Values of these fields are measured, not decided: compared by their kind. `reloads` counts the loads of a plugin
+/// again, one or two after `changes.commit` and `plugins.reload`: the look of the watcher of the folder after the
+/// commit may come before the reload or after it (docs/decisions/0102).
+const MEASURED: [&str; 6] = [
     "bytes",
     "milliseconds",
     "total_microseconds",
     "worst_microseconds",
     "memory_bytes",
+    "reloads",
 ];
 
 /// How long a method that reads may take to give the answer of the page.

@@ -508,7 +508,8 @@ impl Plugin {
         &self.runtime.settings().limits
     }
 
-    /// Sends a call to the instance, which is made if there is none.
+    /// Sends a call to the instance, which is made if there is none: its load — the top level of the module — has the
+    /// origin of that call (docs/decisions/0102).
     async fn submit(&self, request: Request) -> Result<Arc<Death>, api::errors::ApiError> {
         if let Some(error) = self.failed.get() {
             return Err(error.clone());
@@ -532,7 +533,7 @@ impl Plugin {
                     let error = instance.death.error.get();
                     error.map_or_else(|| "plugin.trap".to_owned(), |error| error.code.clone())
                 });
-                *slot = Some(self.spawn(&ready, after));
+                *slot = Some(self.spawn(&ready, after, request.origin));
             }
             let instance = slot.as_ref().expect("an instance was made");
             (instance.requests.clone(), instance.death.clone())
@@ -555,7 +556,12 @@ impl Plugin {
         )
     }
 
-    fn spawn(&self, ready: &Arc<Ready>, after: Option<String>) -> Instance {
+    fn spawn(
+        &self,
+        ready: &Arc<Ready>,
+        after: Option<String>,
+        load_origin: webcyclone_core::CallOrigin,
+    ) -> Instance {
         let (requests, receiver) = async_channel::unbounded();
         let death = Arc::new(Death::default());
         self.instances.fetch_add(1, Ordering::SeqCst);
@@ -580,6 +586,7 @@ impl Plugin {
             memory: self.memory.clone(),
             taping,
             clock: self.clock.clone(),
+            load_origin,
         };
         let driver = drive(setup, ready.clone(), receiver, death.clone());
         let on_panic = {
@@ -616,6 +623,8 @@ struct Setup {
     memory: Arc<AtomicUsize>,
     taping: Taping,
     clock: Option<Arc<dyn Clock>>,
+    /// The origin of the call that made the instance: the one of its load.
+    load_origin: webcyclone_core::CallOrigin,
 }
 
 fn host_error(
@@ -768,7 +777,17 @@ async fn drive(
                     }
                 }
                 let loading = async {
-                    Some(load(accessor, &engine, code, limits.load, &setup.methods).await)
+                    Some(
+                        load(
+                            accessor,
+                            &engine,
+                            code,
+                            limits.load,
+                            &setup.methods,
+                            setup.load_origin,
+                        )
+                        .await,
+                    )
                 };
                 let over = async {
                     let _ = alarm.recv().await;
@@ -843,14 +862,10 @@ async fn load(
     code: &Code,
     limit: Duration,
     methods: &Mutex<Option<Vec<String>>>,
+    origin: webcyclone_core::CallOrigin,
 ) -> Result<(), Ended> {
     const LOAD: u64 = 1;
-    accessor.with(|mut access| {
-        access
-            .get()
-            .calls
-            .begin(LOAD, Some(limit), Default::default())
-    });
+    accessor.with(|mut access| access.get().calls.begin(LOAD, Some(limit), origin));
     let exports = engine.webcyclone_engine_engine();
     let loaded = match code {
         Code::Source { files, main, .. } => {
@@ -871,12 +886,7 @@ async fn load(
         Err(trap) => return Err(Ended::Trap(trap)),
     }
     // The same call: one more export of the engine that may run code of the plugin, within the same limit.
-    accessor.with(|mut access| {
-        access
-            .get()
-            .calls
-            .begin(LOAD, Some(limit), Default::default())
-    });
+    accessor.with(|mut access| access.get().calls.begin(LOAD, Some(limit), origin));
     let found = exports.call_handlers(accessor).await;
     accessor.with(|mut access| access.get().calls.end(LOAD, false));
     match found {
@@ -1120,8 +1130,10 @@ impl Bridge {
         R: ToJson + Send + 'static,
     {
         let plugin = self.plugin.clone();
-        // Made in the core while it starts the call: the origin of the call is the one of the thread now.
-        let origin = webcyclone_core::call_origin();
+        // Made in the core while it starts the call: the origin of the call is the one of the thread now; a call made
+        // while the core does what a method of an agent asked is the agent's (docs/decisions/0102).
+        let mut origin = webcyclone_core::call_origin();
+        origin.by_agent |= webcyclone_core::is_for_agent();
         Box::pin(async move {
             let answering = Answering(recorded.clone());
             // What answers from memory is checked by the real paths of the open documents: known before the

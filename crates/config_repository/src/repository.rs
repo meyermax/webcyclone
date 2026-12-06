@@ -45,7 +45,7 @@ use crate::{
     git::{Git, Output, Run},
     layout::Layout,
     message::{self, Actor, Kind, Marks},
-    rules,
+    rules, saves,
 };
 
 /// The file in the directory of git that says the repository is ours.
@@ -209,6 +209,9 @@ impl Change {
     }
 }
 
+/// A top-level file a rollback wrote whole, and its bytes before (`None`: there was none).
+type Replaced = (String, Option<Vec<u8>>);
+
 /// Where the `git` of the repository comes from.
 enum Source {
     /// Found once by the caller: the tests.
@@ -222,6 +225,13 @@ pub struct Repository {
     source: Source,
     /// The `git` found and the value of `git.path` it was found with.
     found: Mutex<Option<(Option<String>, Git)>>,
+    /// The value of `git.path` the repository goes by: read at the first operation and again when the person saved
+    /// `settings.toml` in WebCyclone — never because the file changed otherwise, so that no change an agent makes
+    /// decides which program its rollback, or the Undo of the person, runs (review A of stage 5, findings 2 and 3,
+    /// docs/decisions/0102). `None` until read.
+    git_path: Mutex<Option<Option<String>>>,
+    /// The person saved `settings.toml` since `git_path` was read.
+    git_path_saved: std::sync::atomic::AtomicBool,
     layout: Layout,
     limits: Limits,
     /// One operation at a time in this process, besides the queue.
@@ -264,6 +274,8 @@ impl Repository {
         Self {
             source,
             found: Mutex::new(None),
+            git_path: Mutex::new(None),
+            git_path_saved: std::sync::atomic::AtomicBool::new(false),
             layout,
             limits,
             queue: Mutex::new(()),
@@ -294,10 +306,49 @@ impl Repository {
 
     /// WebCyclone wrote this file, or the files of this folder, for a person — the editor saved it, the window
     /// Plugins froze a plugin, the window Settings changed a setting: if it is configuration, it is theirs until the
-    /// next operation commits it as found, also when it is in the scope of `changes.commit`. Any thread; waits for
+    /// next operation commits it as found, also when it is in the scope of `changes.commit`. This process knows at
+    /// once; the others when the save is written into the directory of git under the lock of the repository, with the
+    /// fingerprint of its bytes ([`crate::saves`], review A of stage 5): reads the file and may wait for an operation
+    /// of another process — not on the thread that draws; [`Changes::saved_by_person`](crate::Changes) waits for
     /// nothing.
     pub fn saved_by_person(&self, path: &Path) {
+        self.saved_in_memory(path);
+        self.note_save(path);
+    }
+
+    /// The save, for this process only: at once. A save of `settings.toml` by the person may name another `git`
+    /// (`git.path`): the next operation reads it.
+    pub(crate) fn saved_in_memory(&self, path: &Path) {
         lock(&self.saved).insert(path.to_path_buf());
+        let named = path.file_name().is_some_and(|name| name == "settings.toml");
+        if named
+            && path.parent().is_some_and(|parent| {
+                parent == self.layout.work_tree || parent == self.real_work_tree()
+            })
+        {
+            self.git_path_saved
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    /// The save, for the other processes: written into the directory of git under the lock of the repository. Nothing
+    /// when there is no repository yet (the first commit holds what is there) or the path is not configuration.
+    pub(crate) fn note_save(&self, path: &Path) {
+        let Some(relative) = relative_to(path, self.real_work_tree(), &self.layout.work_tree)
+        else {
+            return;
+        };
+        let is_folder = is_plugin_folder(&relative)
+            || relative
+                .strip_prefix("plugins/")
+                .is_some_and(|rest| rest.contains('/'));
+        if !(rules::is_configuration(&relative) || is_folder) || !self.layout.git_dir.is_dir() {
+            return;
+        }
+        let Ok(_lock) = lock_between_processes(&self.layout.git_dir.join(LOCK), saves::WAIT) else {
+            return;
+        };
+        let _ = saves::note(&self.layout.git_dir, &self.layout.work_tree, &relative);
     }
 
     /// Where the editor tells about its saves.
@@ -667,6 +718,10 @@ impl Repository {
         if let Some(hook) = &*lock(&self.before_writing) {
             hook();
         }
+        // The settings and the keymap first, whole, by a rename: git writes a file by removing it and making it
+        // anew, and the stores that read them would see no file or an empty one for a moment (item 10 of the fixes of
+        // review A, docs/decisions/0102). With the index at the new text git leaves them as they are.
+        let replaced = self.replace_whole(git, &head, &rollback)?;
         // The files: from the tree of HEAD to the tree of the rollback; a file that is not as the index says (a
         // write after the found commit) stops it before anything is written.
         let updated = git.run(
@@ -674,6 +729,7 @@ impl Repository {
             Run::write(["read-tree", "-m", "-u", &head, &rollback]),
         )?;
         if updated.code != Some(0) {
+            self.put_back(git, replaced);
             return Err(errors::changed_meanwhile(&updated.error_text()));
         }
         git.ok(
@@ -700,6 +756,95 @@ impl Repository {
         })
     }
 
+    /// Writes the top-level files of the configuration that a rollback from `head` to `rollback` changes and keeps,
+    /// each whole by a rename, and gives the index their new text. Returns what they were, for [`Self::put_back`]. A
+    /// file that is not what `head` has is a write after the found commit: nothing is written.
+    fn replace_whole(
+        &self,
+        git: &Git,
+        head: &str,
+        rollback: &str,
+    ) -> Result<Vec<Replaced>, ApiError> {
+        let mut changed = vec![
+            "diff-tree",
+            "--name-only",
+            "-r",
+            "--no-renames",
+            head,
+            rollback,
+            "--",
+        ];
+        changed.extend(rules::FILES);
+        let changed = git.ok(&self.layout, Run::read(changed))?.text();
+        let mut replaced = Vec::new();
+        for name in changed.lines().filter(|name| rules::FILES.contains(name)) {
+            let Some(after) = self.blob(git, rollback, name)? else {
+                // Removed: a reader sees the file or none, as with a rename.
+                continue;
+            };
+            let before = self.blob(git, head, name)?;
+            let file = self.layout.work_tree.join(name);
+            if fs::read(&file).ok() != before {
+                self.put_back(git, replaced);
+                return Err(errors::changed_meanwhile(&format!(
+                    "{name} is not as the last commit has it"
+                )));
+            }
+            let partial = self
+                .layout
+                .work_tree
+                .join(format!(".{name}.webcyclone-{}.tmp", std::process::id()));
+            let written = webcyclone_core::write_whole(&file, &partial, &after)
+                .map_err(|error| errors::cannot_write(&file, &error));
+            if let Err(error) = written {
+                self.put_back(git, replaced);
+                return Err(error);
+            }
+            replaced.push((name.to_owned(), before));
+            git.ok(
+                &self.layout,
+                Run::write(["update-index", "--add", "--", name]),
+            )?;
+        }
+        Ok(replaced)
+    }
+
+    /// The bytes of `name` in `commit`; `None` when it has no such file.
+    fn blob(&self, git: &Git, commit: &str, name: &str) -> Result<Option<Vec<u8>>, ApiError> {
+        let found = git.run(
+            &self.layout,
+            Run::read(["cat-file", "blob", &format!("{commit}:{name}")]),
+        )?;
+        Ok((found.code == Some(0)).then_some(found.stdout))
+    }
+
+    /// The files [`Self::replace_whole`] wrote, back as they were, whole, with the index: the rollback is not made.
+    fn put_back(&self, git: &Git, replaced: Vec<Replaced>) {
+        for (name, before) in replaced {
+            let file = self.layout.work_tree.join(&name);
+            match before {
+                Some(bytes) => {
+                    let partial = self
+                        .layout
+                        .work_tree
+                        .join(format!(".{name}.webcyclone-{}.tmp", std::process::id()));
+                    let _ = webcyclone_core::write_whole(&file, &partial, &bytes);
+                    let _ = git.ok(
+                        &self.layout,
+                        Run::write(["update-index", "--add", "--", &name]),
+                    );
+                }
+                None => {
+                    let _ = fs::remove_file(&file);
+                    let _ = git.ok(
+                        &self.layout,
+                        Run::write(["update-index", "--remove", "--", &name]),
+                    );
+                }
+            }
+        }
+    }
+
     /// The latest `limit` changes, the latest first. A rollback is newer than what it rolls back: the latest
     /// commits say all about themselves, nothing older is read.
     pub fn changes(&self, limit: usize) -> Result<Vec<Change>, ApiError> {
@@ -718,13 +863,22 @@ impl Repository {
 
     // ---- the steps ----
 
-    /// The `git` to run: the one given, or the one found with the current `git.path`.
+    /// The `git` to run: the one given, or the one found with the `git.path` the repository goes by ([`Self::git_path`]).
     fn git(&self) -> Result<Git, ApiError> {
         let path_variable = match &self.source {
             Source::Given(git) => return Ok(git.clone()),
             Source::Search { path_variable } => path_variable,
         };
-        let setting = git_path_setting(&self.layout.work_tree);
+        let setting = {
+            let mut accepted = lock(&self.git_path);
+            let saved = self
+                .git_path_saved
+                .swap(false, std::sync::atomic::Ordering::SeqCst);
+            if accepted.is_none() || saved {
+                *accepted = Some(git_path_setting(&self.layout.work_tree));
+            }
+            accepted.clone().flatten()
+        };
         let mut found = lock(&self.found);
         if let Some((with, git)) = &*found
             && *with == setting
@@ -819,19 +973,27 @@ impl Repository {
         Ok(())
     }
 
+    /// The working tree without symbolic links, found once.
+    fn real_work_tree(&self) -> &Path {
+        self.real_work_tree.get_or_init(|| {
+            fs::canonicalize(&self.layout.work_tree)
+                .unwrap_or_else(|_| self.layout.work_tree.clone())
+        })
+    }
+
     /// The files of the configuration a person saved since the last operation, relative to the working tree; the
     /// list is empty after it.
     fn take_saved(&self) -> BTreeSet<String> {
         let saved = std::mem::take(&mut *lock(&self.saved));
-        let root = self.real_work_tree.get_or_init(|| {
-            fs::canonicalize(&self.layout.work_tree)
-                .unwrap_or_else(|_| self.layout.work_tree.clone())
-        });
-        saved
+        let root = self.real_work_tree();
+        let mut taken: BTreeSet<String> = saved
             .into_iter()
             .filter_map(|path| relative_to(&path, root, &self.layout.work_tree))
             .filter(|path| rules::is_configuration(path))
-            .collect()
+            .collect();
+        // The saves of every process, with the bytes they saved (the caller holds the lock of the repository).
+        taken.extend(saves::take(&self.layout.git_dir, &self.layout.work_tree));
+        taken
     }
 
     /// The paths of configuration that differ from `HEAD`: changed, new, removed; also the ones a `.gitignore`
@@ -1250,6 +1412,35 @@ impl Repository {
         }
     }
 
+    /// The name of a file or a folder of the configuration that `path` writes another way: absolute in the working
+    /// tree, with `.` or empty names between its `/`. Never one with `..`. Reads the disk only for the real path of the
+    /// working tree.
+    fn name_of(&self, path: &str) -> Option<String> {
+        let given = Path::new(path);
+        let relative = match given.is_absolute() {
+            true => {
+                let real = self.real_work_tree();
+                given
+                    .strip_prefix(&self.layout.work_tree)
+                    .or_else(|_| given.strip_prefix(real))
+                    .ok()?
+                    .to_owned()
+            }
+            false => given.to_owned(),
+        };
+        let mut names = Vec::new();
+        for part in relative.components() {
+            match part {
+                Component::Normal(name) => names.push(name.to_str()?),
+                Component::CurDir => {}
+                _ => return None,
+            }
+        }
+        let name = names.join("/");
+        let named = rules::is_configuration(&name) || is_plugin_folder(&name);
+        (named && name != path).then_some(name)
+    }
+
     /// A path the method declares: it must not lead out of the directory through a symbolic link.
     fn check_inside(&self, path: &str) -> Result<(), ApiError> {
         let relative = Path::new(path);
@@ -1259,7 +1450,10 @@ impl Repository {
                 .any(|part| !matches!(part, Component::Normal(_)))
             || !(rules::is_configuration(path) || is_plugin_folder(path))
         {
-            return Err(errors::not_configuration(path));
+            return Err(match self.name_of(path) {
+                Some(name) => errors::not_configuration_but(path, &name),
+                None => errors::not_configuration(path),
+            });
         }
         let root = fs::canonicalize(&self.layout.work_tree)
             .unwrap_or_else(|_| self.layout.work_tree.clone());

@@ -11,9 +11,11 @@
 
 use std::fmt;
 
+mod agents;
 mod grants;
 mod model;
 
+pub use agents::{AGENT_MARKS_FILE, AgentMark, AgentMarksFile};
 pub use grants::{Answer, GRANTS_FILE, Grant, GrantPlace, GrantsFile, decide};
 pub use model::{
     Permission, Scope, allows_command, allows_host, allows_program, fingerprint, granted_of,
