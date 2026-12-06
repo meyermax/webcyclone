@@ -10,7 +10,11 @@
 //!   permissions of a third-party plugin (PL-14, docs/decisions/0078). A new function of the contract has a new
 //!   method there, and the host does not build until `permissions.rs` decides it;
 //! - the handlers of `webcyclone_plugin_api::Handlers` that call the exports of the instance;
-//! - [`HANDLERS`]: every handler function, so that each has a limit.
+//! - [`HANDLERS`]: every handler function, so that each has a limit;
+//! - the recording of the calls of the plugin (AG-9, docs/decisions/0095), written by the same loop as the check of
+//!   each function: a service records its arguments before its check and its answer after it, a refusal too; a
+//!   handler records its arguments before the call and its answer, which is the plugin's. While nothing is
+//!   recorded it is one check of an `Option` per call (`State::record`, `Bridge::record`).
 
 use std::fmt::Write as _;
 
@@ -18,7 +22,7 @@ use wit_parser::{Function, InterfaceId, Type, TypeDefKind, TypeId};
 
 use crate::{
     generator::{camel, format, snake},
-    world::{World, original},
+    world::{World, lower_camel, original},
 };
 
 const HEADER: &str = "\
@@ -36,6 +40,7 @@ use webcyclone_plugin_api as api;
 use crate::{
     bindings::webcyclone::plugin as wit,
     instance::{Bridge, State},
+    recording::{self, ToJson as _},
 };
 ";
 
@@ -170,26 +175,37 @@ fn write_services(world: &World, interface: InterfaceId, source: &mut String) {
         let check_arguments = check_arguments(function);
         let names = names(function, has_error(world, function));
         let call = format!("self.services.{module}.{}({names})", snake(name));
+        let full = format!("{}.{name}", world.name(interface));
+        writeln!(
+            source,
+            "let recorded = self.record(\"{full}\", {});",
+            recorded_arguments(function)
+        )
+        .unwrap();
         if has_error(world, function) {
             writeln!(
                 source,
-                "if let Err(error) = self.checks.{check}({check_arguments}) {{ return Ok(Err(error.into())); }}"
+                "if let Err(error) = self.checks.{check}({check_arguments}) {{ recording::refused(recorded, &error); \
+                 return Ok(Err(error.into())); }}"
             )
             .unwrap();
-            writeln!(source, "Ok({})\n}}", result_value(world, function, &call)).unwrap();
+            writeln!(source, "let answer = {call};").unwrap();
         } else {
             writeln!(source, "let answer = {call};").unwrap();
-            let checked = format!(
-                "self.checks.{check}({}answer)",
-                with_comma(&check_arguments)
-            );
             writeln!(
                 source,
-                "Ok({})\n}}",
-                result_value(world, function, &checked)
+                "let answer = self.checks.{check}({}answer);",
+                with_comma(&check_arguments)
             )
             .unwrap();
         }
+        writeln!(source, "recording::answered(recorded, &answer);").unwrap();
+        writeln!(
+            source,
+            "Ok({})\n}}",
+            result_value(world, function, "answer")
+        )
+        .unwrap();
     }
     writeln!(source, "}}\n").unwrap();
     if !functions.iter().any(|(_, _, is_async)| *is_async) {
@@ -214,49 +230,80 @@ fn write_services(world: &World, interface: InterfaceId, source: &mut String) {
         let check_arguments = check_arguments(function);
         let names = names(function, has_error(world, function));
         let call = format!("service.{}({names}).await", snake(name));
+        // The arguments are recorded before the check, with the call of the plugin that runs now.
+        let record = format!(
+            "let recorded = state.record(\"{}.{name}\", {});",
+            world.name(interface),
+            recorded_arguments(function)
+        );
+        let answered = "recording::answered(recorded, &answer);";
         match (&function.result, has_error(world, function)) {
             (_, true) => {
                 writeln!(
                     source,
-                    "let (service, check) = accessor.with(|mut access| {{ let state = access.get(); \
-                     (state.services.{module}.clone(), state.checks.{check}({check_arguments})) }});"
+                    "let (service, check, recorded) = accessor.with(|mut access| {{ let state = access.get(); \
+                     {record} (state.services.{module}.clone(), state.checks.{check}({check_arguments}), recorded) }});"
                 )
                 .unwrap();
                 writeln!(
                     source,
-                    "async move {{ if let Err(error) = check.await {{ return Ok(Err(error.into())); }}\n\
-                     Ok({}) }}\n}}",
-                    result_value(world, function, &call)
+                    "async move {{ if let Err(error) = check.await {{ recording::refused(recorded, &error); \
+                     return Ok(Err(error.into())); }}\nlet answer = {call};\n{answered}\nOk({}) }}\n}}",
+                    result_value(world, function, "answer")
                 )
                 .unwrap();
             }
             (Some(_), false) => {
                 writeln!(
                     source,
-                    "let (service, checks) = accessor.with(|mut access| {{ let state = access.get(); \
-                     (state.services.{module}.clone(), state.checks.clone()) }});"
+                    "let (service, checks, recorded) = accessor.with(|mut access| {{ let state = access.get(); \
+                     {record} (state.services.{module}.clone(), state.checks.clone(), recorded) }});"
                 )
                 .unwrap();
                 let checked = format!("checks.{check}({}answer)", with_comma(&check_arguments));
                 writeln!(
                     source,
-                    "async move {{ let answer = {call};\nOk({}) }}\n}}",
-                    result_value(world, function, &checked)
+                    "async move {{ let answer = {call};\nlet answer = {checked};\n{answered}\nOk({}) }}\n}}",
+                    result_value(world, function, "answer")
                 )
                 .unwrap();
             }
             (None, false) => {
                 writeln!(
                     source,
-                    "let service = accessor.with(|mut access| {{ let state = access.get(); \
-                     state.checks.{check}({check_arguments}); state.services.{module}.clone() }});"
+                    "let (service, recorded) = accessor.with(|mut access| {{ let state = access.get(); \
+                     {record} state.checks.{check}({check_arguments}); (state.services.{module}.clone(), recorded) }});"
                 )
                 .unwrap();
-                writeln!(source, "async move {{ {call};\nOk(()) }}\n}}").unwrap();
+                writeln!(
+                    source,
+                    "async move {{ {call};\nrecording::answered(recorded, &());\nOk(()) }}\n}}"
+                )
+                .unwrap();
             }
         }
     }
     writeln!(source, "}}\n").unwrap();
+}
+
+/// What makes the arguments of a call as a recording keeps them, by their names in the TypeScript of the SDK: called
+/// only when the plugin is recorded.
+fn recorded_arguments(function: &Function) -> String {
+    let arguments: Vec<String> = function
+        .params
+        .iter()
+        .map(|param| {
+            format!(
+                "(\"{}\", {}.to_json())",
+                lower_camel(&param.name),
+                snake(&param.name)
+            )
+        })
+        .collect();
+    match arguments.is_empty() {
+        true => "Vec::new".to_owned(),
+        false => format!("|| vec![{}]", arguments.join(", ")),
+    }
 }
 
 /// `let name: <type of the API> = <conversion>;` for each parameter.
@@ -479,6 +526,12 @@ fn write_handlers(world: &World, source: &mut String) {
                 snake(name)
             )
             .unwrap();
+            writeln!(
+                source,
+                "let recorded = self.record(\"{interface_name}.{name}\", {});",
+                recorded_arguments(function)
+            )
+            .unwrap();
             let mut arguments = Vec::new();
             for param in &function.params {
                 let param_name = snake(&param.name);
@@ -505,7 +558,7 @@ fn write_handlers(world: &World, source: &mut String) {
             };
             writeln!(
                 source,
-                "self.call(\"{interface_name}.{name}\", move |accessor, engine| Box::pin(async move {{ engine.webcyclone_plugin_{module}().call_{}(accessor{}).await }}), |value| {ok})",
+                "self.call(\"{interface_name}.{name}\", recorded, move |accessor, engine| Box::pin(async move {{ engine.webcyclone_plugin_{module}().call_{}(accessor{}).await }}), |value| {ok})",
                 snake(name),
                 arguments.iter().map(|argument| format!(", {argument}")).collect::<String>()
             )

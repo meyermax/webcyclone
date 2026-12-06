@@ -81,6 +81,8 @@ pub struct PluginStatus {
     /// What a person is asked about it now (PL-15): the window shows a notification with a button.
     pub asking: Option<Asking>,
     pub account: Account,
+    /// The name of the recording of its calls being made in the project (AG-9, docs/decisions/0095).
+    pub recording: Option<String>,
 }
 
 /// What a plugin costs (PL-18). The calls are counted by the core (`Registry::stats`), the rest by the host.

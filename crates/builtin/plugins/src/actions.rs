@@ -52,11 +52,14 @@ pub enum Action {
     RevokePermissions,
     ShowFolder,
     ShowLog,
+    /// Records the calls of the plugin in the project as its test (AG-9, docs/decisions/0095).
+    Record,
+    StopRecording,
 }
 
 impl Action {
     /// In the order of the buttons of the window.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 11] = [
         Self::Reload,
         Self::Disable,
         Self::Enable,
@@ -66,6 +69,8 @@ impl Action {
         Self::RevokePermissions,
         Self::ShowLog,
         Self::ShowFolder,
+        Self::Record,
+        Self::StopRecording,
     ];
 
     /// The name of the action in its ids.
@@ -80,6 +85,8 @@ impl Action {
             Self::RevokePermissions => "revoke-permissions",
             Self::ShowFolder => "show-folder",
             Self::ShowLog => "show-log",
+            Self::Record => "record",
+            Self::StopRecording => "stop-recording",
         }
     }
 
@@ -95,6 +102,8 @@ impl Action {
             Self::RevokePermissions => "plugins.revoke-permissions",
             Self::ShowFolder => "plugins.show-folder",
             Self::ShowLog => "plugins.show-log",
+            Self::Record => "plugins.record",
+            Self::StopRecording => "plugins.stop-recording",
         }
     }
 
@@ -110,6 +119,8 @@ impl Action {
             Self::RevokePermissions => "plugins.choose-revoke-permissions",
             Self::ShowFolder => "plugins.choose-show-folder",
             Self::ShowLog => "plugins.choose-show-log",
+            Self::Record => "plugins.choose-record",
+            Self::StopRecording => "plugins.choose-stop-recording",
         }
     }
 
@@ -124,6 +135,8 @@ impl Action {
             Self::RevokePermissions => "commands.revoke-permissions",
             Self::ShowFolder => "commands.show-folder",
             Self::ShowLog => "commands.show-log",
+            Self::Record => "commands.record",
+            Self::StopRecording => "commands.stop-recording",
         }
     }
 
@@ -138,6 +151,8 @@ impl Action {
             Self::RevokePermissions => "choose.revoke-permissions",
             Self::ShowFolder => "choose.show-folder",
             Self::ShowLog => "choose.show-log",
+            Self::Record => "choose.record",
+            Self::StopRecording => "choose.stop-recording",
         }
     }
 
@@ -158,6 +173,8 @@ impl Action {
             Self::RevokePermissions => ActionIcon::Stop,
             Self::ShowFolder => return Icon::Directory,
             Self::ShowLog => ActionIcon::Script,
+            Self::Record => ActionIcon::History,
+            Self::StopRecording => ActionIcon::Stop,
         })
     }
 
@@ -191,6 +208,11 @@ impl Action {
             Self::RevokePermissions => summary.permissions.iter().any(|line| line.granted),
             Self::ShowFolder => summary.folder.is_some(),
             Self::ShowLog => !is_out_of_reach(summary),
+            Self::Record => {
+                summary.recording.is_none()
+                    && matches!(summary.state, PluginState::Sleeping | PluginState::Running)
+            }
+            Self::StopRecording => summary.recording.is_some(),
         }
     }
 }
@@ -229,6 +251,13 @@ impl Plugins {
             let known = rows.iter().any(|row| row.summary.id == id);
             known.then(|| id.to_owned())
         });
+        // The button Stop of the notification of a recording names no plugin: the one recorded, when it is one.
+        let only = || {
+            let mut fitting = rows.iter().filter(|row| action.fits(&row.summary));
+            let first = fitting.next()?;
+            fitting.next().is_none().then(|| first.summary.id.clone())
+        };
+        let id = id.or_else(|| (action == Action::StopRecording).then(only).flatten());
         let Some(id) = id else {
             return self.choose_for(action, &rows);
         };
@@ -262,6 +291,10 @@ impl Plugins {
                 .execute(ASK_PERMISSIONS.into(), vec![Argument::new(PLUGIN, id)]),
             Action::RevokePermissions => self.confirm(CONFIRM_REVOKE, &id, &name),
             Action::ShowFolder => plugins.show_folder(id).await,
+            // The window of the project tells the person that the plugin is recorded, and where the recording is
+            // kept when it ends, also for a recording an agent started (docs/decisions/0095).
+            Action::Record => plugins.start_recording(id).await.map(|_| ()),
+            Action::StopRecording => plugins.stop_recording(id).await.map(|_| ()),
             // The window Plugin with the lines of its console.
             Action::ShowLog => {
                 self.choose(&id);

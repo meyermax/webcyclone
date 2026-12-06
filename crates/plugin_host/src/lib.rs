@@ -29,6 +29,7 @@ mod limits;
 mod log;
 pub mod manifest;
 pub mod permissions;
+pub mod recording;
 mod runtime;
 
 pub use instance::{Code, Link, SourceFile};
@@ -36,7 +37,7 @@ pub use limits::Limits;
 pub use log::{Exception, Level, LogLine};
 pub use runtime::{ENGINE_MODULE, Settings};
 
-use instance::{Bridge, Plugin};
+use instance::{Bridge, Extras, Plugin};
 use runtime::Runtime;
 
 /// The world of the engine module: the contract and `webcyclone:engine` (`crates/plugin_engine/wit`).
@@ -82,6 +83,34 @@ impl PluginHost {
         services: api::Host,
         caller: permissions::Caller,
     ) -> RunningPlugin {
+        self.plugin_with(id, code, services, caller, Extras::default())
+    }
+
+    /// The same plugin whose instances read the time and their random bytes from `clock` instead of the system:
+    /// what a replay of a recording gives them (AG-11, step 8 of stage 5).
+    pub fn plugin_with_clock(
+        &self,
+        id: &str,
+        code: Code,
+        services: api::Host,
+        caller: permissions::Caller,
+        clock: Arc<dyn recording::Clock>,
+    ) -> RunningPlugin {
+        let extras = Extras {
+            recording: None,
+            clock: Some(clock),
+        };
+        self.plugin_with(id, code, services, caller, extras)
+    }
+
+    pub(crate) fn plugin_with(
+        &self,
+        id: &str,
+        code: Code,
+        services: api::Host,
+        caller: permissions::Caller,
+        extras: Extras,
+    ) -> RunningPlugin {
         let plugin = Plugin::new(
             id,
             Some(code),
@@ -89,6 +118,7 @@ impl PluginHost {
             services,
             caller,
             self.runtime.clone(),
+            extras,
         );
         RunningPlugin {
             bridge: Bridge {
@@ -115,7 +145,15 @@ impl PluginHost {
     ) -> Result<Vec<u8>, api::errors::ApiError> {
         // Nothing of it runs, and it may do nothing.
         let caller = permissions::Caller::nobody(id);
-        let plugin = Plugin::new(id, None, links, services, caller, self.runtime.clone());
+        let plugin = Plugin::new(
+            id,
+            None,
+            links,
+            services,
+            caller,
+            self.runtime.clone(),
+            Extras::default(),
+        );
         let bridge = Bridge {
             plugin: Arc::new(plugin),
         };

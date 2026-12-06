@@ -22,14 +22,14 @@
 //! back to it.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     sync::{Arc, Mutex, OnceLock, Weak},
     time::Duration,
 };
 
 use webcyclone_core::{
-    Calls, Registry, Runtime,
+    Calls, ErrorCode, Registry, Runtime,
     api::{
         self as api, BoxFuture, Handlers,
         command_handler::CommandHandler,
@@ -58,7 +58,7 @@ use webcyclone_core::{
 };
 
 use super::{
-    Gate, Origin, PluginState, Statuses,
+    Gate, Origin, PluginState, RecordingEnds, Statuses,
     activation::{missing_handlers, unheard},
     bytecode::BytecodeCache,
     draft::{Drafts, Failed},
@@ -67,9 +67,12 @@ use super::{
     in_thread,
 };
 use crate::{
-    Code, PluginHost, RunningPlugin, lock,
+    Code, PluginHost, RunningPlugin,
+    instance::Extras,
+    lock,
     manifest::ReadManifest,
     permissions::{Caller, ProjectFiles},
+    recording::{Ended, Header, Kept, Recorder, RecordingEnd, Where},
 };
 
 /// What the plugins of a project share.
@@ -95,6 +98,8 @@ pub(crate) struct Context {
     /// The files of the project by their real paths, for the checks of the calls (PL-14); `None` when the root
     /// is not a path: the plugins may use no files.
     pub(crate) files: Option<Arc<ProjectFiles>>,
+    /// Who hears that a recording ended (docs/decisions/0095).
+    pub(crate) recording_ends: Arc<RecordingEnds>,
 }
 
 /// A loaded version of the code of a plugin.
@@ -106,6 +111,8 @@ pub(crate) struct Version {
     missing: Vec<ApiError>,
     /// What a draft was made of, for a freeze; none for a frozen plugin.
     pub(crate) draft: Option<DraftOf>,
+    /// The recording it was made with (AG-9).
+    recorded: Option<Arc<Recorder>>,
 }
 
 /// What a version of a draft was made of: what a freeze keeps (PL-21).
@@ -152,6 +159,8 @@ pub(crate) struct Lazy {
     /// What of its manifest the registry did not take while it took the rest: key bindings that cannot be given on
     /// this platform, each at its line (review C, finding C-8).
     refused: Mutex<Vec<ApiError>>,
+    /// The recording of its calls in the project, while it is recorded (AG-9, docs/decisions/0095).
+    recording: Mutex<Option<Arc<Recorder>>>,
 }
 
 struct State {
@@ -223,6 +232,7 @@ impl Lazy {
             }),
             jobs,
             refused: Mutex::default(),
+            recording: Mutex::default(),
         });
         let weak = Arc::downgrade(&lazy);
         context.runtime.spawn(Box::pin(work(weak, received)));
@@ -416,8 +426,145 @@ impl Lazy {
         }
     }
 
+    /// Starts recording its calls (AG-9, docs/decisions/0095): the version that answers goes, so that the recording
+    /// starts with a new instance and its entry `activate` (question 9 of docs/decisions/0091).
+    pub(crate) fn start_recording(
+        self: &Arc<Self>,
+        header: Header,
+        at: &Where,
+        key: [u8; 32],
+    ) -> Result<String, ApiError> {
+        let name = header.name.clone();
+        {
+            let mut slot = lock(&self.recording);
+            if slot.is_some() {
+                return Err(ErrorCode::RecordingAlreadyOn.error(
+                    format!("plugin {}", self.id),
+                    "the plugin is being recorded in this project already",
+                    "a plugin that is not being recorded",
+                    "stop the recording first",
+                ));
+            }
+            let typed = text_prompts(&self.read());
+            // Told when the recording is full, on whatever thread recorded the last call: it ends on its own.
+            let weak = Arc::downgrade(self);
+            let on_full = Box::new(move || {
+                let weak = weak.clone();
+                let _ = std::thread::Builder::new()
+                    .name("plugin recording".into())
+                    .spawn(move || {
+                        if let Some(lazy) = weak.upgrade() {
+                            lazy.end_recording(Ended::Full);
+                        }
+                    });
+            });
+            *slot = Some(Recorder::new(header, at, key, typed, on_full));
+        }
+        self.set_recording_status(Some(name.clone()));
+        self.restart();
+        Ok(name)
+    }
+
+    /// Ends the recording of its calls, if one runs, and keeps it: written on a thread of its own (AR-4), then told
+    /// to whoever listens to the ends of recordings; the receiver gets where it is kept. `None`: nothing was
+    /// recorded.
+    pub(crate) fn end_recording(
+        &self,
+        why: Ended,
+    ) -> Option<async_channel::Receiver<Result<Kept, ApiError>>> {
+        let recorder = lock(&self.recording).take()?;
+        let finished = recorder.finish()?;
+        self.set_recording_status(None);
+        let (sender, receiver) = async_channel::bounded(1);
+        let ends = self.context.recording_ends.clone();
+        let plugin = self.id.clone();
+        let keep = move || {
+            let kept = finished.write();
+            ends.tell(&RecordingEnd {
+                plugin,
+                why,
+                kept: kept.clone(),
+            });
+            let _ = sender.try_send(kept);
+        };
+        let keep = Arc::new(Mutex::new(Some(keep)));
+        let on_thread = keep.clone();
+        let spawned = std::thread::Builder::new()
+            .name("plugin recording".into())
+            .spawn(move || {
+                if let Some(keep) = lock(&on_thread).take() {
+                    keep();
+                }
+            });
+        // No thread: the recording is not lost.
+        if spawned.is_err()
+            && let Some(keep) = lock(&keep).take()
+        {
+            keep();
+        }
+        Some(receiver)
+    }
+
+    /// The name of the recording being made.
+    pub(crate) fn recording_name(&self) -> Option<String> {
+        lock(&self.recording)
+            .as_ref()
+            .map(|recorder| recorder.name().to_owned())
+    }
+
+    /// The recording being made, and how far.
+    pub(crate) fn recording_now(&self) -> Option<crate::recording::RecordingNow> {
+        let recording = lock(&self.recording);
+        let recorder = recording.as_ref()?;
+        let (calls, bytes) = recorder.progress();
+        Some(crate::recording::RecordingNow {
+            name: recorder.name().to_owned(),
+            calls: u32::try_from(calls).unwrap_or(u32::MAX),
+            bytes: bytes as u64,
+        })
+    }
+
+    /// What it may do changed: a recording of what it did with the permissions before ends.
+    pub(crate) fn permissions_changed(&self, granted: &[String]) {
+        let differs = lock(&self.recording)
+            .as_ref()
+            .is_some_and(|recorder| recorder.granted() != granted);
+        if differs {
+            self.end_recording(Ended::PermissionsChanged);
+        }
+    }
+
+    /// The recording a version made from the code with this fingerprint is made with: the one that runs, unless the
+    /// code is another one than the recording is of — then the recording ends.
+    fn recording_for(&self, fingerprint: &str) -> Extras {
+        let recorder = lock(&self.recording).clone();
+        match recorder {
+            Some(recorder) if recorder.version(fingerprint) => Extras {
+                recording: Some(recorder),
+                clock: None,
+            },
+            Some(_) => {
+                self.end_recording(Ended::CodeChanged);
+                Extras::default()
+            }
+            None => Extras::default(),
+        }
+    }
+
+    fn set_recording_status(&self, name: Option<String>) {
+        let (id, origin) = (self.id.as_str(), self.origin);
+        let folder = self.folder();
+        self.context.statuses.change(
+            id,
+            origin,
+            || found(id, origin, folder),
+            |status| status.recording = name,
+        );
+    }
+
     /// The plugin is gone from the registry: its calls end, its instances go with the last of them.
     pub(crate) fn close(&self) {
+        self.end_recording(Ended::Removed);
         let mut state = lock(&self.state);
         state.closed = true;
         state.version = None;
@@ -492,6 +639,22 @@ impl Lazy {
         };
         let mut told = Vec::new();
         let mut refresh = false;
+        // A recording started while this version was made without it: it starts with a version of its own.
+        if let Ok(Some(version)) = &made {
+            let recording = lock(&self.recording).clone();
+            let without = recording.is_some_and(|recording| {
+                !version
+                    .recorded
+                    .as_ref()
+                    .is_some_and(|recorded| Arc::ptr_eq(recorded, &recording))
+            });
+            if without {
+                state.fresh.extend(fresh);
+                drop(state);
+                let _ = self.jobs.try_send(());
+                return;
+            }
+        }
         let answer = match made {
             Ok(Some(version)) => {
                 if state.version.is_some() {
@@ -593,10 +756,15 @@ impl Lazy {
         let Some(draft) = draft else {
             return Ok(None);
         };
-        let running =
-            self.context
-                .host
-                .plugin(&self.id, draft.code.clone(), self.services(), self.caller());
+        let extras = self.recording_for(&draft.fingerprint);
+        let recorded = extras.recording.clone();
+        let running = self.context.host.plugin_with(
+            &self.id,
+            draft.code.clone(),
+            self.services(),
+            self.caller(),
+            extras,
+        );
         if let Err(error) = running.activate().await {
             return Err(Failed {
                 fingerprint: Some(draft.fingerprint),
@@ -616,6 +784,7 @@ impl Lazy {
                 main,
                 code: draft.code,
             }),
+            recorded,
         };
         Ok(Some(Arc::new(version)))
     }
@@ -660,14 +829,17 @@ impl Lazy {
             .await
             .flatten();
         if let Some(bytecode) = cached {
-            let running = self.context.host.plugin(
+            let extras = self.recording_for(&fingerprint);
+            let recorded = extras.recording.clone();
+            let running = self.context.host.plugin_with(
                 &self.id,
                 Code::Bytecode(bytecode),
                 services.clone(),
                 self.caller(),
+                extras,
             );
             match running.activate().await {
-                Ok(()) => return Ok(Some(self.frozen_version(running, fingerprint))),
+                Ok(()) => return Ok(Some(self.frozen_version(running, fingerprint, recorded))),
                 // What the plugin did at its top level, not what the cache did.
                 Err(error) if !is_broken(&error) => return Err(failed(vec![error])),
                 Err(_) => {}
@@ -702,15 +874,20 @@ impl Lazy {
             bytecode.clone(),
         );
         in_thread("plugin bytecode", move || cache.write(&id, &key, &kept)).await;
-        let running =
-            self.context
-                .host
-                .plugin(&self.id, Code::Bytecode(bytecode), services, self.caller());
+        let extras = self.recording_for(&fingerprint);
+        let recorded = extras.recording.clone();
+        let running = self.context.host.plugin_with(
+            &self.id,
+            Code::Bytecode(bytecode),
+            services,
+            self.caller(),
+            extras,
+        );
         running
             .activate()
             .await
             .map_err(|error| failed(vec![error]))?;
-        Ok(Some(self.frozen_version(running, fingerprint)))
+        Ok(Some(self.frozen_version(running, fingerprint, recorded)))
     }
 
     /// Its services, one host for all its versions, draft or frozen: its store, secrets and marks are its own
@@ -734,7 +911,12 @@ impl Lazy {
         }
     }
 
-    fn frozen_version(&self, running: RunningPlugin, fingerprint: String) -> Arc<Version> {
+    fn frozen_version(
+        &self,
+        running: RunningPlugin,
+        fingerprint: String,
+        recorded: Option<Arc<Recorder>>,
+    ) -> Arc<Version> {
         let read = self.read();
         let missing = missing_handlers(&read, running.methods().unwrap_or_default());
         Arc::new(Version {
@@ -743,6 +925,7 @@ impl Lazy {
             fingerprint,
             missing,
             draft: None,
+            recorded,
         })
     }
 
@@ -819,6 +1002,22 @@ impl Lazy {
 
 /// The code of the problem of a plugin whose events keep ending by their limit.
 const TOO_SLOW: &str = "plugin.too-slow";
+
+/// The commands of the text prompts of a plugin, each with its argument `text`: what a person types there is kept
+/// out of a recording (AG-10, question 6 of docs/decisions/0091).
+fn text_prompts(read: &ReadManifest) -> BTreeMap<String, BTreeSet<String>> {
+    let prompts =
+        read.manifest
+            .contributions
+            .iter()
+            .filter_map(|contribution| match contribution {
+                api::manifest::Contribution::TextPrompt(prompt) => Some(prompt.command.clone()),
+                _ => None,
+            });
+    prompts
+        .map(|command| (command, BTreeSet::from(["text".to_owned()])))
+        .collect()
+}
 
 /// Says that an event did not end in time when it is dropped first: the core drops the handler of an event past its
 /// limit.

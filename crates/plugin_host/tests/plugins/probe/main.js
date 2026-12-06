@@ -102,6 +102,8 @@ const calls = {
   "plugins.freeze": (plugin) => plugins.freeze(plugin),
   "plugins.unfreeze": (plugin) => plugins.unfreeze(plugin),
   "plugins.show-folder": (plugin) => plugins.showFolder(plugin),
+  "plugins.start-recording": (plugin) => plugins.startRecording(plugin),
+  "plugins.stop-recording": (plugin) => plugins.stopRecording(plugin),
 };
 
 export default {

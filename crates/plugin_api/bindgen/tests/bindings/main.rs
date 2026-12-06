@@ -11,6 +11,7 @@ mod bridge;
 mod engine;
 mod generator;
 mod manifest;
+mod recording;
 mod typescript;
 mod world;
 
@@ -50,6 +51,114 @@ fn ar2_pl1_the_conversions_of_the_host_match_the_wit_files() {
     let (resolve, package) = generator::read_package(&plugin_api().join("wit"));
     let expected = bridge::generate(&world::World::new(&resolve, package));
     check_or_update("crates/plugin_host/src/generated.rs", &expected);
+}
+
+/// AG-9, AG-10: the values of the contract as a recording keeps them, and what it keeps of each function: a
+/// function without a class in `recording-classes.txt` fails here with its name (docs/decisions/0095).
+#[test]
+fn ar2_ag9_ag10_the_values_of_a_recording_match_the_wit_files() {
+    let (resolve, package) = generator::read_package(&plugin_api().join("wit"));
+    let classes = recording::classes_file(&plugin_api());
+    let expected = recording::generate(&world::World::new(&resolve, package), &classes)
+        .unwrap_or_else(|problem| panic!("{problem}"));
+    check_or_update("crates/plugin_host/src/recording/generated.rs", &expected);
+}
+
+/// The WIT files with `what` replaced by `with` in `file`, in a temporary directory.
+fn changed_wit(file: &str, what: &str, with: &str) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    for entry in std::fs::read_dir(plugin_api().join("wit")).expect("the WIT files") {
+        let entry = entry.expect("an entry of wit");
+        let mut text = std::fs::read_to_string(entry.path()).expect("a WIT file");
+        if entry.file_name() == file {
+            assert!(text.contains(what), "{file} has no {what:?}");
+            text = text.replacen(what, with, 1);
+        }
+        std::fs::write(dir.path().join(entry.file_name()), text).expect("a copy of a WIT file");
+    }
+    dir
+}
+
+/// AG-10: a new function of the contract is never recorded before a person decides what of it a recording keeps.
+#[test]
+fn ag10_a_new_function_without_a_class_stops_the_generation() {
+    let delete = "  delete: async func(name: string) -> result<_, api-error>;";
+    let peek = "\n  peek: async func(name: string) -> result<option<string>, api-error>;";
+    let dir = changed_wit("secrets.wit", delete, &format!("{delete}{peek}"));
+    let (resolve, package) = generator::read_package(dir.path());
+    let classes = recording::classes_file(&plugin_api());
+    let problem = recording::generate(&world::World::new(&resolve, package), &classes)
+        .expect_err("a function without a class");
+    assert!(problem.contains("without a class"), "{problem}");
+    assert!(problem.contains("[\"secrets.peek\"]"), "{problem}");
+}
+
+#[test]
+fn ag10_a_class_of_a_function_the_contract_does_not_have_stops_the_generation() {
+    let (resolve, package) = generator::read_package(&plugin_api().join("wit"));
+    let classes = format!(
+        "{}secrets.forget withheld secret answer.ok\n",
+        recording::classes_file(&plugin_api())
+    );
+    let problem = recording::generate(&world::World::new(&resolve, package), &classes)
+        .expect_err("a class of no function");
+    assert!(problem.contains("[\"secrets.forget\"]"), "{problem}");
+}
+
+#[test]
+fn ag10_a_class_that_keeps_something_out_names_what_and_where() {
+    let classes = recording::classes_file(&plugin_api());
+    for (line, wrong, says) in [
+        (
+            "secrets.get",
+            "secrets.get withheld secret",
+            "names the parts",
+        ),
+        ("secrets.get", "secrets.get withheld", "needs a kind"),
+        (
+            "secrets.get",
+            "secrets.get withheld password answer.ok",
+            "the kind is one of",
+        ),
+        ("secrets.get", "secrets.get kept", "the class is one of"),
+        (
+            "secrets.get",
+            "secrets.get withheld secret value",
+            "starts with args. or answer",
+        ),
+        (
+            "secrets.delete",
+            "secrets.delete whole args.name",
+            "names nothing more",
+        ),
+    ] {
+        let replaced: String = classes
+            .lines()
+            .map(|text| match text.split_whitespace().next() == Some(line) {
+                true => wrong.to_owned(),
+                false => text.to_owned(),
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let problem = recording::read_classes(&replaced).expect_err(wrong);
+        assert!(problem.contains(says), "{wrong}: {problem}");
+    }
+    let read = recording::read_classes(&classes).unwrap_or_else(|problem| panic!("{problem}"));
+    let withheld: Vec<&str> = read
+        .iter()
+        .filter(|(_, class)| class.class == "withheld")
+        .map(|(name, _)| name.as_str())
+        .collect();
+    assert_eq!(
+        withheld,
+        [
+            "clipboard.read-text",
+            "clipboard.write-text",
+            "command-handler.run",
+            "secrets.get",
+            "secrets.set"
+        ]
+    );
 }
 
 /// PL-1: the declarations of TypeScript of the SDK, and their copies in the template of a plugin and in the

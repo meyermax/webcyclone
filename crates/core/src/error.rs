@@ -238,10 +238,13 @@ pub enum ErrorCode {
     RecordingNotOn,
     RecordingNotFound,
     RecordingNone,
+    RecordingInvalidName,
+    RecordingExists,
+    RecordingUnwritable,
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 228] = [
+    pub const ALL: [Self; 231] = [
         Self::PluginInvalidId,
         Self::PluginInvalidVersion,
         Self::PluginIncompatibleApi,
@@ -470,6 +473,9 @@ impl ErrorCode {
         Self::RecordingNotOn,
         Self::RecordingNotFound,
         Self::RecordingNone,
+        Self::RecordingInvalidName,
+        Self::RecordingExists,
+        Self::RecordingUnwritable,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -704,6 +710,9 @@ impl ErrorCode {
             Self::RecordingNotOn => "recording.not-on",
             Self::RecordingNotFound => "recording.not-found",
             Self::RecordingNone => "recording.none",
+            Self::RecordingInvalidName => "recording.invalid-name",
+            Self::RecordingExists => "recording.exists",
+            Self::RecordingUnwritable => "recording.unwritable",
         }
     }
 

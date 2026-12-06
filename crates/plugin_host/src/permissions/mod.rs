@@ -1030,6 +1030,14 @@ impl Checks for Caller {
     fn plugins_show_folder(&self, _plugin: &str) -> BoxFuture<'static, Result<(), ApiError>> {
         self.built_in_later("plugins.show-folder")
     }
+
+    fn plugins_start_recording(&self, _plugin: &str) -> BoxFuture<'static, Result<(), ApiError>> {
+        self.built_in_later("plugins.start-recording")
+    }
+
+    fn plugins_stop_recording(&self, _plugin: &str) -> BoxFuture<'static, Result<(), ApiError>> {
+        self.built_in_later("plugins.stop-recording")
+    }
 }
 
 fn foreign_setting(plugin: &str, key: &str, owner: &str) -> ApiError {

@@ -12,7 +12,9 @@
 //! It prints the lines `--benchmark` prints (`startup wasm …` and `benchmark …`), then what they say: the keystrokes
 //! (p50, p95, p99 and the longest, of the latency and of its parts), the activations, the edits. With `--memory` it
 //! waits 5 s after the scenario and looks at its memory three times, 1 s apart, as `footprint` of the system says
-//! (`phys_footprint`, MiB); their median is the number.
+//! (`phys_footprint`, MiB); their median is the number. With `--record <plugin>` the calls of that third-party plugin
+//! are recorded while the scenario runs (AG-9, docs/decisions/0095): the recording starts once the plugin is
+//! registered, before the scenario, and its size is printed at the end.
 
 use std::{process::Command, time::Duration};
 
@@ -35,9 +37,18 @@ fn main() {
         }
         args.push(arg);
     }
-    let usage = "usage: benchmark_without_focus <config> <project> <scenario> [--memory] -NSAppSleepDisabled YES";
+    let usage = "usage: benchmark_without_focus <config> <project> <scenario> [--memory] [--record <plugin>] \
+                 -NSAppSleepDisabled YES";
     let with_memory = args.iter().any(|arg| arg == "--memory");
     args.retain(|arg| arg != "--memory");
+    let record = args.iter().position(|arg| arg == "--record").map(|at| {
+        let plugin = args
+            .get(at + 1)
+            .cloned()
+            .unwrap_or_else(|| panic!("{usage}"));
+        args.drain(at..at + 2);
+        plugin
+    });
     let [config, project, scenario] = args.as_slice() else {
         panic!("{usage}");
     };
@@ -62,15 +73,38 @@ fn main() {
             cx,
         );
         let (said, measurements) = async_channel::unbounded();
-        benchmark_without_focus(
-            &app,
-            scenario,
-            move |measurement| {
-                let _ = said.try_send(measurement);
-            },
-            cx,
-        );
+        let plugins = app.plugins.clone();
         cx.spawn(async move |cx| {
+            if let Some(id) = &record {
+                // The plugin is registered in the background; its recording starts before the scenario.
+                let registered = |plugins: &webcyclone_plugin_host::lifecycle::ProjectPlugins| {
+                    plugins.statuses().iter().any(|status| {
+                        status.id == *id
+                            && matches!(
+                                status.state,
+                                webcyclone_plugin_host::lifecycle::PluginState::Registered
+                                    | webcyclone_plugin_host::lifecycle::PluginState::Running
+                            )
+                    })
+                };
+                while !registered(&plugins) {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(20))
+                        .await;
+                }
+                let name = plugins.start_recording(id, Some("typing".into())).await;
+                println!("recording {id}: {name:?}");
+            }
+            cx.update(|cx| {
+                benchmark_without_focus(
+                    &app,
+                    scenario,
+                    move |measurement| {
+                        let _ = said.try_send(measurement);
+                    },
+                    cx,
+                )
+            });
             let mut all = Vec::new();
             while let Ok(measurement) = measurements.recv().await {
                 println!("{measurement}");
@@ -84,6 +118,17 @@ fn main() {
                 }
             }
             print!("{}", summary(&all));
+            if let Some(id) = &record {
+                match plugins.stop_recording(id).await {
+                    Ok(kept) => println!(
+                        "recording kept: {} calls into the plugin, {} bytes, {}",
+                        kept.calls,
+                        kept.bytes,
+                        kept.file.display()
+                    ),
+                    Err(error) => println!("recording: {error}"),
+                }
+            }
             if with_memory {
                 let looks = cx
                     .background_spawn(async {

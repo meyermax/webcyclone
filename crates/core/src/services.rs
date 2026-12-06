@@ -346,6 +346,14 @@ impl Plugins for NotConnected {
     fn show_folder(&self, _plugin: String) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async { Self::error("plugins") })
     }
+
+    fn start_recording(&self, _plugin: String) -> BoxFuture<'_, Result<String, ApiError>> {
+        Box::pin(async { Self::error("plugins") })
+    }
+
+    fn stop_recording(&self, _plugin: String) -> BoxFuture<'_, Result<String, ApiError>> {
+        Box::pin(async { Self::error("plugins") })
+    }
 }
 
 impl Terminals for NotConnected {

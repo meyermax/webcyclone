@@ -16,6 +16,7 @@ mod plugin;
 mod plugins_service;
 mod projects;
 mod recent;
+pub mod recordings;
 mod runtime;
 mod session;
 mod startup_report;

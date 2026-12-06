@@ -1722,6 +1722,9 @@ pub mod plugins {
         /// A person is asked about its permissions now.
         pub asking: bool,
         pub account: PluginAccount,
+        /// The name of the recording of its calls being made in this project (AG-9): when it ends it is kept in
+        /// `recordings/<name>.json` of the folder of the plugin. Added in 0.4 with step 7 of stage 5.
+        pub recording: Option<String>,
     }
 
     /// How much a line of `console` says.
@@ -1788,6 +1791,23 @@ pub mod plugins {
             &self,
             plugin: String,
         ) -> crate::BoxFuture<'_, Result<(), super::errors::ApiError>>;
+        /// Starts recording the calls of a third-party plugin in this project, to replay them as its test (AG-9): what it
+        /// gets, what it answers, and what it asks the services with their answers. Its secrets, the clipboard, what a
+        /// person types into its windows and the content of files outside of the project are kept out (AG-10). The
+        /// plugin is loaded again, so that the recording starts with a new instance. The answer is the name of the
+        /// recording, made of the time. A plugin that is recorded already: `recording.already-on`. Added in 0.4 with
+        /// step 7 of stage 5.
+        fn start_recording(
+            &self,
+            plugin: String,
+        ) -> crate::BoxFuture<'_, Result<String, super::errors::ApiError>>;
+        /// Stops recording a third-party plugin in this project and keeps the recording in `recordings/` of its folder;
+        /// the answer is the file, absolute. A plugin that is not recorded: `recording.not-on`. Added in 0.4 with step 7
+        /// of stage 5.
+        fn stop_recording(
+            &self,
+            plugin: String,
+        ) -> crate::BoxFuture<'_, Result<String, super::errors::ApiError>>;
     }
 }
 

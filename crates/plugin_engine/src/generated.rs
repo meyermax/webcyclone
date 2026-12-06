@@ -2066,6 +2066,12 @@ impl<'js> IntoJs<'js> for wit::plugins::PluginSummary {
         )?;
         object.set("asking", self.asking.into_js(ctx)?)?;
         object.set("account", self.account.into_js(ctx)?)?;
+        if let value @ Some(_) = self.recording {
+            object.set(
+                "recording",
+                cv::from_option(ctx, value, |ctx, value| value.into_js(ctx))?,
+            )?;
+        }
         Ok(object.into_value())
     }
 }
@@ -5077,6 +5083,9 @@ pub mod from_js {
             account: cv::field(ctx, &object, "account", |ctx, value| {
                 from_js::plugins_plugin_account(ctx, value)
             })?,
+            recording: cv::field(ctx, &object, "recording", |ctx, value| {
+                cv::to_option(ctx, value, |ctx, value| cv::to_string(ctx, value))
+            })?,
         })
     }
 
@@ -6944,6 +6953,60 @@ pub fn services<'js>(
                 },
             )?
             .with_name("showFolder")?,
+        )?;
+        object.set(
+            "startRecording",
+            Function::new(
+                ctx.clone(),
+                |ctx: Ctx<'js>, args: Rest<Value<'js>>| -> rquickjs::Result<Value<'js>> {
+                    let ctx = &ctx;
+                    let budget = cv::Budget::start();
+                    let a_plugin = cv::arg(
+                        ctx,
+                        &args,
+                        "plugins.startRecording",
+                        0,
+                        "plugin",
+                        |ctx, value| cv::to_string(ctx, value),
+                    )?;
+                    drop(budget);
+                    crate::calls::import(ctx, async move {
+                        let result = wit::plugins::start_recording(a_plugin).await;
+                        crate::calls::Settle::new(move |ctx| match result {
+                            Ok(value) => Ok(Ok(value.into_js(ctx)?)),
+                            Err(error) => Ok(Err(cv::api_error(ctx, error)?)),
+                        })
+                    })
+                },
+            )?
+            .with_name("startRecording")?,
+        )?;
+        object.set(
+            "stopRecording",
+            Function::new(
+                ctx.clone(),
+                |ctx: Ctx<'js>, args: Rest<Value<'js>>| -> rquickjs::Result<Value<'js>> {
+                    let ctx = &ctx;
+                    let budget = cv::Budget::start();
+                    let a_plugin = cv::arg(
+                        ctx,
+                        &args,
+                        "plugins.stopRecording",
+                        0,
+                        "plugin",
+                        |ctx, value| cv::to_string(ctx, value),
+                    )?;
+                    drop(budget);
+                    crate::calls::import(ctx, async move {
+                        let result = wit::plugins::stop_recording(a_plugin).await;
+                        crate::calls::Settle::new(move |ctx| match result {
+                            Ok(value) => Ok(Ok(value.into_js(ctx)?)),
+                            Err(error) => Ok(Err(cv::api_error(ctx, error)?)),
+                        })
+                    })
+                },
+            )?
+            .with_name("stopRecording")?,
         )?;
         exports.export("plugins", object)?;
     }

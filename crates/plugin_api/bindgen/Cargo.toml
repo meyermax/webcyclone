@@ -13,3 +13,5 @@ workspace = true
 # Only dev-dependencies: the tool is a test and is not a part of the product.
 [dev-dependencies]
 wit-parser.workspace = true
+# The WIT files with a change, for the tests of what the generators refuse.
+tempfile.workspace = true

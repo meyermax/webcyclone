@@ -254,6 +254,25 @@ impl ProcessPlugins {
     }
 }
 
+/// Who hears that a recording of the calls of a plugin of a project ended and where it is kept: the window of the
+/// project tells the person (docs/decisions/0095).
+#[derive(Default)]
+pub(crate) struct RecordingEnds(Mutex<Vec<async_channel::Sender<crate::recording::RecordingEnd>>>);
+
+impl RecordingEnds {
+    pub(crate) fn subscribe(&self) -> async_channel::Receiver<crate::recording::RecordingEnd> {
+        let (sender, receiver) = async_channel::unbounded();
+        let mut subscribers = lock(&self.0);
+        subscribers.retain(|subscriber| !subscriber.is_closed());
+        subscribers.push(sender);
+        receiver
+    }
+
+    pub(crate) fn tell(&self, end: &crate::recording::RecordingEnd) {
+        lock(&self.0).retain(|subscriber| subscriber.try_send(end.clone()).is_ok());
+    }
+}
+
 /// `work` on a thread of its own (AR-4): the disk is never read on the thread that asks. `None` when no thread
 /// could be made.
 pub(crate) async fn in_thread<T: Send + 'static>(
@@ -321,5 +340,6 @@ pub(crate) fn found(id: &str, origin: Origin, folder: PathBuf) -> PluginStatus {
         place: None,
         asking: None,
         account: Account::default(),
+        recording: None,
     }
 }

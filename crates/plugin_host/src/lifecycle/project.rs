@@ -16,10 +16,11 @@ use std::{
         Arc, Mutex, OnceLock, Weak,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
+    time::SystemTime,
 };
 
 use webcyclone_core::{
-    Calls, ErrorCode, GrantPlace, Paths, ProjectTrust, Registry, Runtime, TrustLevel,
+    Calls, ErrorCode, GrantPlace, Paths, Permission, ProjectTrust, Registry, Runtime, TrustLevel,
     WatchedChanges,
     api::{
         self as api, Plugin,
@@ -31,7 +32,8 @@ use webcyclone_core::{
 };
 
 use super::{
-    Decision, Gate, LoadDecision, Origin, PluginState, PluginStatus, ProcessPlugins, Statuses,
+    Decision, Gate, LoadDecision, Origin, PluginState, PluginStatus, ProcessPlugins, RecordingEnds,
+    Statuses,
     activation::{self, LanguageWatch},
     found,
     frozen::{self, FROZEN, FROZEN_TOML, Material},
@@ -43,6 +45,7 @@ use crate::{
     LogLine, lock,
     manifest::{self, MANIFEST, ReadManifest},
     permissions::ProjectFiles,
+    recording::{self, Ended, Header, Kept, RecordingEnd, Where},
 };
 
 /// Where the folder of a plugin is, by its id.
@@ -171,6 +174,7 @@ impl ProjectPlugins {
             tell,
             event_wait: limits.event * 4 / 5,
             files: files.map(Arc::new),
+            recording_ends: Arc::new(RecordingEnds::default()),
         });
         let (jobs, received) = async_channel::unbounded();
         let project = Arc::new_cyclic(|weak: &Weak<Project>| {
@@ -453,6 +457,46 @@ impl ProjectPlugins {
             .in_task(id, |project, id| async move { project.freeze(&id).await })
     }
 
+    /// Starts recording the calls of a third-party plugin of the project (AG-9, docs/decisions/0095): the plugin is
+    /// loaded again, and the recording starts with its new instance. `name`: of the file, checked as one
+    /// ([`recording::check_name`]); without it, one made of the time. A recording of that name that is there,
+    /// another recording of the plugin that runs, a plugin that is not registered: an error that says so. The
+    /// answer is the name of the recording.
+    pub fn start_recording(
+        &self,
+        id: &str,
+        name: Option<String>,
+    ) -> impl Future<Output = Result<String, ApiError>> + Send + 'static {
+        self.0.in_task(id, move |project, id| async move {
+            project.start_recording(&id, name).await
+        })
+    }
+
+    /// Stops recording the plugin and keeps the recording in `recordings/` of its folder, written on a thread of
+    /// its own (AR-4). A plugin that is not recorded: `recording.not-on`.
+    pub fn stop_recording(
+        &self,
+        id: &str,
+    ) -> impl Future<Output = Result<Kept, ApiError>> + Send + 'static {
+        self.0.in_task(id, |project, id| async move {
+            project.stop_recording(&id).await
+        })
+    }
+
+    /// The recording of the plugin being made in the project, and how far.
+    pub fn recording_now(&self, id: &str) -> Option<recording::RecordingNow> {
+        [Origin::Global, Origin::Project]
+            .into_iter()
+            .filter_map(|origin| self.0.lazy(id, origin))
+            .find_map(|lazy| lazy.recording_now())
+    }
+
+    /// The ends of the recordings of the plugins of the project from now on, each with why and where it is kept —
+    /// also the ones that end on their own: the code changed, the recording is full (docs/decisions/0095).
+    pub fn recording_ends(&self) -> async_channel::Receiver<RecordingEnd> {
+        self.0.context.recording_ends.subscribe()
+    }
+
     /// Unfreezes the plugin (PL-21): `frozen/` goes, and the plugin runs from its sources again, with the edits
     /// made while it was frozen; their error is its error, the frozen version is gone. Its bytecode leaves the
     /// cache.
@@ -504,14 +548,15 @@ fn closed_error(id: &str) -> ApiError {
 
 impl Project {
     /// `work` in a task of the project: it goes on when the one who waits goes away, and then its error is told.
-    pub(super) fn in_task<F, Fut>(
+    pub(super) fn in_task<F, Fut, T>(
         self: &Arc<Self>,
         id: &str,
         work: F,
-    ) -> impl Future<Output = Result<(), ApiError>> + Send + 'static + use<F, Fut>
+    ) -> impl Future<Output = Result<T, ApiError>> + Send + 'static + use<F, Fut, T>
     where
         F: FnOnce(Arc<Project>, String) -> Fut + Send + 'static,
-        Fut: Future<Output = Result<(), ApiError>> + Send + 'static,
+        Fut: Future<Output = Result<T, ApiError>> + Send + 'static,
+        T: Send + 'static,
     {
         let (sender, receiver) = async_channel::bounded(1);
         let (project, id) = (self.clone(), id.to_owned());
@@ -563,6 +608,105 @@ impl Project {
             "the id of a plugin of the window Plugins",
             "check the id: it is the name of the folder of the plugin",
         )
+    }
+
+    /// See [`ProjectPlugins::start_recording`].
+    pub(super) async fn start_recording(
+        self: Arc<Self>,
+        id: &str,
+        name: Option<String>,
+    ) -> Result<String, ApiError> {
+        if let Some(name) = &name {
+            recording::check_name(name)?;
+        }
+        let name = name.unwrap_or_else(|| recording::name_of_time(SystemTime::now()));
+        let Some((origin, lazy)) = self.registered(id) else {
+            let (_, state) = self.known(id)?;
+            return Err(refused(id, &not_registered(&state)));
+        };
+        let folder = lazy.folder();
+        let data = self.process.data().cloned();
+        let looked = {
+            let (folder, name, data) = (folder.clone(), name.clone(), data.clone());
+            in_thread("plugin recording", move || {
+                (
+                    recording::key(data.as_deref()),
+                    recording::exists(&folder, &name),
+                )
+            })
+        };
+        let (key, taken) = looked.await.ok_or_else(|| {
+            refused(
+                id,
+                "no thread could be made to read the folder of the plugin",
+            )
+        })?;
+        if taken {
+            return Err(ErrorCode::RecordingExists.error(
+                format!("plugin {id}, recording {name}"),
+                format!("the plugin has a recording `{name}` already: it is not written over"),
+                "a name no recording of the plugin has",
+                "give the recording another name, or remove the file of the one that is there",
+            ));
+        }
+        let granted = self
+            .statuses()
+            .into_iter()
+            .find(|status| status.id == id && status.origin == origin)
+            .and_then(|status| status.granted)
+            .unwrap_or_default();
+        let granted = Permission::all(&granted)
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        let project = self
+            .root
+            .file_name()
+            .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+        let header = Header {
+            plugin: id.to_owned(),
+            version: lazy.read().manifest.version,
+            name,
+            project,
+            granted,
+        };
+        let at = Where {
+            project: self.root.clone(),
+            plugin_folder: folder,
+            data,
+        };
+        lazy.start_recording(header, &at, key)
+    }
+
+    /// See [`ProjectPlugins::stop_recording`].
+    pub(super) async fn stop_recording(self: Arc<Self>, id: &str) -> Result<Kept, ApiError> {
+        let not_on = || {
+            ErrorCode::RecordingNotOn.error(
+                format!("plugin {id}"),
+                "the plugin is not being recorded in this project",
+                "a plugin whose recording was started",
+                "start a recording first",
+            )
+        };
+        let lazies = [Origin::Global, Origin::Project]
+            .into_iter()
+            .filter_map(|origin| self.lazy(id, origin));
+        let recorded = lazies
+            .into_iter()
+            .find(|lazy| lazy.recording_name().is_some());
+        let Some(lazy) = recorded else {
+            self.known(id)?;
+            return Err(not_on());
+        };
+        let kept = lazy.end_recording(Ended::Stopped).ok_or_else(not_on)?;
+        kept.recv().await.unwrap_or_else(|_| {
+            Err(ErrorCode::RecordingUnwritable.error(
+                format!("plugin {id}"),
+                "the recording was not written: its thread ended",
+                "a recording written to the folder of the plugin",
+                "record again",
+            ))
+        })
     }
 
     /// See [`ProjectPlugins::freeze`].
@@ -1146,6 +1290,11 @@ impl Project {
         }
         // From its next call on: more after an answer, less after one that took it back.
         self.registry.set_granted(id, granted.clone());
+        let as_said: Vec<String> = Permission::all(&granted)
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        lazy.permissions_changed(&as_said);
         lock(&self.told).remove(&(id.to_owned(), origin));
         let version = read.manifest.version.clone();
         let unheard = lazy.manifest_problems();
@@ -1331,8 +1480,11 @@ impl Project {
             match inside.map(|rest| rest.trim_start_matches('/')) {
                 Some("") => everything = true,
                 Some(rest) => {
-                    let id = rest.split('/').next().unwrap_or_default();
-                    plugins.insert(id.to_owned());
+                    let (id, inside) = rest.split_once('/').unwrap_or((rest, ""));
+                    // The recordings of a plugin are not its code (docs/decisions/0095).
+                    if !crate::recording::is_recording_path(Path::new(inside)) {
+                        plugins.insert(id.to_owned());
+                    }
                 }
                 None if path.is_empty() || prefix.starts_with(&format!("{path}/")) => {
                     everything = true
@@ -1358,6 +1510,7 @@ impl Project {
         let members = std::mem::take(&mut *lock(&self.members));
         for ((id, _), member) in members {
             if let Some(lazy) = member.lazy {
+                lazy.end_recording(Ended::Closed);
                 lazy.close();
                 let _ = self.registry.unregister(&id);
             }

@@ -131,6 +131,12 @@ impl Shared {
                 continue;
             };
             let id = id.as_os_str().to_string_lossy().into_owned();
+            // The recordings of a plugin are not its code: writing one reads and loads nothing again
+            // (docs/decisions/0095).
+            let inside = relative.components().skip(1).collect::<PathBuf>();
+            if crate::recording::is_recording_path(&inside) {
+                continue;
+            }
             if seen.is_news(&path, fs::symlink_metadata(&path).ok().as_ref()) {
                 ids.insert(id);
             }

@@ -30,8 +30,12 @@ async-channel.workspace = true
 futures-lite.workspace = true
 async-executor = "1.14"
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
-# The fingerprint of the engine module, which bytecode is bound to (PL-21).
+# The fingerprint of the engine module, which bytecode is bound to (PL-21), and the keyed fingerprints of a
+# recording (AG-10).
 sha2.workspace = true
+# The recordings of the calls of plugins (AG-9, docs/decisions/0095): JSON with the keys in the order they are
+# written, so that the file of a recording is the same for the same calls.
+serde_json = { workspace = true, features = ["preserve_order"] }
 
 [dev-dependencies]
 # A plugin of the host in the registry of the core and its calls; the limits of the core.

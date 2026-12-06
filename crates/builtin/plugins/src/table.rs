@@ -247,9 +247,14 @@ pub fn state_text(summary: &PluginSummary) -> String {
             &[("state", &state), ("count", &count.to_string())],
         ),
     };
-    match summary.asking && summary.state != PluginState::WaitsForPermissions {
+    let state = match summary.asking && summary.state != PluginState::WaitsForPermissions {
         true => message("state.asking", &[("state", &state)]),
         false => state,
+    };
+    // Its calls are being recorded: what it reads from the project goes into its folder (AG-9).
+    match &summary.recording {
+        Some(name) => message("state.recording", &[("state", &state), ("name", name)]),
+        None => state,
     }
 }
 

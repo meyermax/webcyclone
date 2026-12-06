@@ -17,6 +17,7 @@ use webcyclone_ui::commands::{MainThreadCommands, MainThreadRequests, main_threa
 
 use crate::{
     permissions::{PLUGIN_ARGUMENT, PLUGIN_PERMISSIONS, PLUGINS_ASK, REVOKE_PLUGIN_PERMISSIONS},
+    recordings::{RECORDING, RECORDING_KEPT, RECORDING_LOST, STOP_RECORDING},
     session::REOPEN_PROJECTS,
     trust::TRUST_PROJECT,
 };
@@ -115,6 +116,42 @@ pub(crate) fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
             }
             .into(),
         );
+        // The recordings of the calls of plugins (AG-9, docs/decisions/0095): while one runs, with Stop; when one
+        // ends, its file.
+        contributions.push(
+            Notification {
+                id: RECORDING.into(),
+                severity: Severity::Warning,
+                text_key: "notifications.recording".into(),
+                actions: vec![NotificationAction {
+                    title_key: "notifications.stop_recording".into(),
+                    command: STOP_RECORDING.into(),
+                }],
+            }
+            .into(),
+        );
+        for (id, severity, text_key) in [
+            (
+                RECORDING_KEPT,
+                Severity::Information,
+                "notifications.recording_kept",
+            ),
+            (
+                RECORDING_LOST,
+                Severity::Error,
+                "notifications.recording_lost",
+            ),
+        ] {
+            contributions.push(
+                Notification {
+                    id: id.into(),
+                    severity,
+                    text_key: text_key.into(),
+                    actions: Vec::new(),
+                }
+                .into(),
+            );
+        }
     }
     // Read at the start from the settings of the user only (REL-3, docs/decisions/0041); known in the window
     // without a project too, whose store reads the same file.
