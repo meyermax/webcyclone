@@ -217,6 +217,79 @@ fn ag1_a_method_of_a_project_takes_project_and_a_method_of_the_application_refus
     assert!(error.message.contains("project"), "{}", error.message);
 }
 
+/// The values of `format` in a schema, with where they are.
+fn formats(value: &Value, at: &str, found: &mut Vec<String>) {
+    match value {
+        Value::Object(object) => {
+            if let Some(format) = object.get("format") {
+                found.push(format!("{at}: {format}"));
+            }
+            for (key, value) in object {
+                formats(value, &format!("{at}.{key}"), found);
+            }
+        }
+        Value::Array(items) => {
+            for (index, item) in items.iter().enumerate() {
+                formats(item, &format!("{at}[{index}]"), found);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// AG-1 (review B of stage 5): a client of MCP checks the schemas of the tools by JSON Schema, whose validators warn
+/// about a `format` it does not define — `uint32`, `uint64`, `int64`, `double`, which `schemars` writes for the
+/// numbers of Rust. A schema names no `format` at all (none of the types has a string of a defined format); the
+/// range of a number of 32 bits stays in `minimum` and `maximum`.
+#[test]
+fn ag1_the_schemas_name_no_format_json_schema_does_not_define() {
+    let mut found = Vec::new();
+    for method in table::all() {
+        formats(
+            &method.input_schema(),
+            &format!("{} input", method.name),
+            &mut found,
+        );
+        formats(
+            &method.output_schema(),
+            &format!("{} output", method.name),
+            &mut found,
+        );
+    }
+    assert!(
+        found.is_empty(),
+        "{} formats, the first ones: {:?}",
+        found.len(),
+        &found[..found.len().min(8)]
+    );
+    let pid = &table::find("app.info").unwrap().output_schema()["properties"]["pid"];
+    assert_eq!(
+        (&pid["type"], &pid["minimum"], &pid["maximum"]),
+        (&json!("integer"), &json!(0), &json!(u32::MAX)),
+        "{pid}"
+    );
+}
+
+/// AG-1, AG-2 (review B of stage 5): a method of a project without parameters of its own still takes `project`, and
+/// its schema says so — `additionalProperties: false` without `properties` would make a client that checks its
+/// arguments refuse the project.
+#[test]
+fn ag1_ag2_a_method_of_a_project_without_parameters_names_project() {
+    let list = table::find("plugins.list").expect("plugins.list");
+    let schema = list.input_schema();
+    assert_eq!(
+        schema["properties"]["project"]["type"], "string",
+        "{schema}"
+    );
+    assert_eq!(schema["additionalProperties"], false, "{schema}");
+    assert_eq!(
+        schema["description"], "No parameters but `project`.",
+        "{schema}"
+    );
+    let info = table::find("app.info").expect("app.info");
+    assert_eq!(info.input_schema()["description"], "No parameters.");
+}
+
 /// AG-6: parameters are an object by name; a field the method does not know, a missing one, a value of another
 /// type: an error with the place and how to fix it.
 #[test]

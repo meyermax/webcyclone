@@ -1,4 +1,4 @@
-# Methods of the control API 0.4.0
+# Methods of the control API 0.5.0
 
 Generated from the table of methods of WebCyclone; do not edit.
 
@@ -44,7 +44,7 @@ Example: `webcyclone ctl app.info --json '{}'` answers
 
 ```json
 {
-  "api_version": "0.4.0",
+  "api_version": "0.5.0",
   "contract_version": "0.4.0",
   "pid": 4242,
   "projects": [
@@ -84,7 +84,7 @@ Answer:
     },
     "pid": {
       "description": "The id of the process: what `--pid` of `webcyclone ctl` names.",
-      "format": "uint32",
+      "maximum": 4294967295,
       "minimum": 0,
       "type": "integer"
     },
@@ -142,7 +142,7 @@ Example: `webcyclone ctl docs.list --json '{}'` answers
     {
       "about": "Each method is a request of JSON-RPC 2.0 on the socket of WebCyclone, a tool of MCP with the same name (`webcyclone ctl mcp`) and a command, `webcyclone ctl <method>`.",
       "path": "methods.md",
-      "title": "Methods of the control API 0.4.0"
+      "title": "Methods of the control API 0.5.0"
     }
   ]
 }
@@ -676,7 +676,13 @@ Parameters:
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "No parameters.",
+  "description": "No parameters but `project`.",
+  "properties": {
+    "project": {
+      "description": "The root of an open project, as app.info lists it. Without it: the only open project.",
+      "type": "string"
+    }
+  },
   "title": "Nothing",
   "type": "object"
 }
@@ -698,12 +704,12 @@ Answer:
           "properties": {
             "character": {
               "description": "UTF-16 code units from the start of the line.",
-              "format": "uint32",
+              "maximum": 4294967295,
               "minimum": 0,
               "type": "integer"
             },
             "line": {
-              "format": "uint32",
+              "maximum": 4294967295,
               "minimum": 0,
               "type": "integer"
             }
@@ -727,12 +733,12 @@ Answer:
               "properties": {
                 "character": {
                   "description": "UTF-16 code units from the start of the line.",
-                  "format": "uint32",
+                  "maximum": 4294967295,
                   "minimum": 0,
                   "type": "integer"
                 },
                 "line": {
-                  "format": "uint32",
+                  "maximum": 4294967295,
                   "minimum": 0,
                   "type": "integer"
                 }
@@ -749,12 +755,12 @@ Answer:
               "properties": {
                 "character": {
                   "description": "UTF-16 code units from the start of the line.",
-                  "format": "uint32",
+                  "maximum": 4294967295,
                   "minimum": 0,
                   "type": "integer"
                 },
                 "line": {
-                  "format": "uint32",
+                  "maximum": 4294967295,
                   "minimum": 0,
                   "type": "integer"
                 }
@@ -774,7 +780,7 @@ Answer:
         },
         "version": {
           "description": "The version of the text the positions belong to.",
-          "format": "uint32",
+          "maximum": 4294967295,
           "minimum": 0,
           "type": "integer"
         }
@@ -809,7 +815,7 @@ Answer:
           },
           "version": {
             "description": "Grows with every change of its text.",
-            "format": "uint32",
+            "maximum": 4294967295,
             "minimum": 0,
             "type": "integer"
           }
@@ -901,7 +907,7 @@ Answer:
     },
     "version": {
       "description": "The version of this text: the one `documents.list` gives while nothing changed.",
-      "format": "uint32",
+      "maximum": 4294967295,
       "minimum": 0,
       "type": "integer"
     }
@@ -972,7 +978,6 @@ Parameters:
     "limit": {
       "default": null,
       "description": "At most this many diagnostics, the files in the order of their paths: 1000 without it, at most 10000.",
-      "format": "uint32",
       "maximum": 10000,
       "minimum": 1,
       "type": [
@@ -1062,12 +1067,12 @@ Answer:
                       "properties": {
                         "character": {
                           "description": "UTF-16 code units from the start of the line.",
-                          "format": "uint32",
+                          "maximum": 4294967295,
                           "minimum": 0,
                           "type": "integer"
                         },
                         "line": {
-                          "format": "uint32",
+                          "maximum": 4294967295,
                           "minimum": 0,
                           "type": "integer"
                         }
@@ -1084,12 +1089,12 @@ Answer:
                       "properties": {
                         "character": {
                           "description": "UTF-16 code units from the start of the line.",
-                          "format": "uint32",
+                          "maximum": 4294967295,
                           "minimum": 0,
                           "type": "integer"
                         },
                         "line": {
-                          "format": "uint32",
+                          "maximum": 4294967295,
                           "minimum": 0,
                           "type": "integer"
                         }
@@ -1128,12 +1133,12 @@ Answer:
                             "properties": {
                               "character": {
                                 "description": "UTF-16 code units from the start of the line.",
-                                "format": "uint32",
+                                "maximum": 4294967295,
                                 "minimum": 0,
                                 "type": "integer"
                               },
                               "line": {
-                                "format": "uint32",
+                                "maximum": 4294967295,
                                 "minimum": 0,
                                 "type": "integer"
                               }
@@ -1150,12 +1155,12 @@ Answer:
                             "properties": {
                               "character": {
                                 "description": "UTF-16 code units from the start of the line.",
-                                "format": "uint32",
+                                "maximum": 4294967295,
                                 "minimum": 0,
                                 "type": "integer"
                               },
                               "line": {
-                                "format": "uint32",
+                                "maximum": 4294967295,
                                 "minimum": 0,
                                 "type": "integer"
                               }
@@ -1238,7 +1243,7 @@ Answer:
           },
           "version": {
             "description": "The version of the open document the ranges belong to; absent when they are about the file on the disk.",
-            "format": "uint32",
+            "maximum": 4294967295,
             "minimum": 0,
             "type": [
               "integer",
@@ -1337,7 +1342,13 @@ Parameters:
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "No parameters.",
+  "description": "No parameters but `project`.",
+  "properties": {
+    "project": {
+      "description": "The root of an open project, as app.info lists it. Without it: the only open project.",
+      "type": "string"
+    }
+  },
   "title": "Nothing",
   "type": "object"
 }
@@ -1359,13 +1370,11 @@ Answer:
             "description": "What the calls of the handlers of a plugin cost since it was registered in the project.",
             "properties": {
               "calls": {
-                "format": "uint64",
                 "minimum": 0,
                 "type": "integer"
               },
               "errors": {
                 "description": "The calls that ended with an error, a panic or a timeout.",
-                "format": "uint64",
                 "minimum": 0,
                 "type": "integer"
               },
@@ -1405,12 +1414,12 @@ Answer:
                         "properties": {
                           "character": {
                             "description": "UTF-16 code units from the start of the line.",
-                            "format": "uint32",
+                            "maximum": 4294967295,
                             "minimum": 0,
                             "type": "integer"
                           },
                           "line": {
-                            "format": "uint32",
+                            "maximum": 4294967295,
                             "minimum": 0,
                             "type": "integer"
                           }
@@ -1446,7 +1455,6 @@ Answer:
               },
               "memory_bytes": {
                 "description": "Of the instance of a third-party plugin whose code is loaded.",
-                "format": "uint64",
                 "minimum": 0,
                 "type": [
                   "integer",
@@ -1455,17 +1463,14 @@ Answer:
               },
               "reloads": {
                 "description": "How many times a new version of its code replaced the one that answered.",
-                "format": "uint64",
                 "minimum": 0,
                 "type": "integer"
               },
               "total_microseconds": {
-                "format": "uint64",
                 "minimum": 0,
                 "type": "integer"
               },
               "worst_microseconds": {
-                "format": "uint64",
                 "minimum": 0,
                 "type": "integer"
               }
@@ -1523,12 +1528,12 @@ Answer:
                     "properties": {
                       "character": {
                         "description": "UTF-16 code units from the start of the line.",
-                        "format": "uint32",
+                        "maximum": 4294967295,
                         "minimum": 0,
                         "type": "integer"
                       },
                       "line": {
-                        "format": "uint32",
+                        "maximum": 4294967295,
                         "minimum": 0,
                         "type": "integer"
                       }
@@ -1678,12 +1683,12 @@ Answer:
                       "properties": {
                         "character": {
                           "description": "UTF-16 code units from the start of the line.",
-                          "format": "uint32",
+                          "maximum": 4294967295,
                           "minimum": 0,
                           "type": "integer"
                         },
                         "line": {
-                          "format": "uint32",
+                          "maximum": 4294967295,
                           "minimum": 0,
                           "type": "integer"
                         }
@@ -1834,7 +1839,6 @@ Parameters:
     "count": {
       "default": null,
       "description": "The last lines, at most this many: 100 without it.",
-      "format": "uint32",
       "maximum": 1000,
       "minimum": 1,
       "type": [
@@ -2003,7 +2007,7 @@ Answer:
 
 Loads a third-party plugin of a project again, from its files or its snapshot, and answers its state.
 
-Its `plugin.toml` is read again; its code, when it was loaded, is loaded anew in a new instance, also when the files did not change and when it failed. Edits of a draft are loaded by themselves within a second: use this to try a failed plugin again. The answer is the plugin after the reload: `failed` with `error` says what to fix. Refused for built-in, disabled and untrusted plugins and in `--safe-mode` (`plugin.not-now`).
+Its `plugin.toml` is read again; its code, when it was loaded, is loaded anew in a new instance, also when the files did not change and when it failed. Edits of a draft are loaded by themselves within a second: use this to try a failed plugin again. The answer is the plugin after the reload: `failed` with `error` says what to fix; a plugin that waits for the person's answer about its permissions is answered with `waits-for-permissions`, and only the person changes that. Refused for a built-in plugin (`plugin.built-in`), and for one that is turned off, of a project that is not trusted or in `--safe-mode` (`plugin.not-now`, whose `fix` says who acts).
 
 - Kind: acts: loads the code of a plugin again; refused in `--safe-mode`.
 - Scope: of a project.
@@ -2085,13 +2089,11 @@ Answer:
           "description": "What the calls of the handlers of a plugin cost since it was registered in the project.",
           "properties": {
             "calls": {
-              "format": "uint64",
               "minimum": 0,
               "type": "integer"
             },
             "errors": {
               "description": "The calls that ended with an error, a panic or a timeout.",
-              "format": "uint64",
               "minimum": 0,
               "type": "integer"
             },
@@ -2131,12 +2133,12 @@ Answer:
                       "properties": {
                         "character": {
                           "description": "UTF-16 code units from the start of the line.",
-                          "format": "uint32",
+                          "maximum": 4294967295,
                           "minimum": 0,
                           "type": "integer"
                         },
                         "line": {
-                          "format": "uint32",
+                          "maximum": 4294967295,
                           "minimum": 0,
                           "type": "integer"
                         }
@@ -2172,7 +2174,6 @@ Answer:
             },
             "memory_bytes": {
               "description": "Of the instance of a third-party plugin whose code is loaded.",
-              "format": "uint64",
               "minimum": 0,
               "type": [
                 "integer",
@@ -2181,17 +2182,14 @@ Answer:
             },
             "reloads": {
               "description": "How many times a new version of its code replaced the one that answered.",
-              "format": "uint64",
               "minimum": 0,
               "type": "integer"
             },
             "total_microseconds": {
-              "format": "uint64",
               "minimum": 0,
               "type": "integer"
             },
             "worst_microseconds": {
-              "format": "uint64",
               "minimum": 0,
               "type": "integer"
             }
@@ -2249,12 +2247,12 @@ Answer:
                   "properties": {
                     "character": {
                       "description": "UTF-16 code units from the start of the line.",
-                      "format": "uint32",
+                      "maximum": 4294967295,
                       "minimum": 0,
                       "type": "integer"
                     },
                     "line": {
-                      "format": "uint32",
+                      "maximum": 4294967295,
                       "minimum": 0,
                       "type": "integer"
                     }
@@ -2404,12 +2402,12 @@ Answer:
                     "properties": {
                       "character": {
                         "description": "UTF-16 code units from the start of the line.",
-                        "format": "uint32",
+                        "maximum": 4294967295,
                         "minimum": 0,
                         "type": "integer"
                       },
                       "line": {
-                        "format": "uint32",
+                        "maximum": 4294967295,
                         "minimum": 0,
                         "type": "integer"
                       }
@@ -2522,7 +2520,7 @@ Answer:
 
 Freezes a global plugin: its draft, loaded without an error, becomes the snapshot it runs from.
 
-Writes `frozen/` in its folder with the bytecode, the version of the API and its permissions (PL-21); it runs from there until `plugins.unfreeze`. A draft with an error is not frozen: the error comes with its place. Only a global plugin: the folder of a plugin of a project is not in the repository of the configuration (`control.project-plugin`). The answer's `change` rolls it back.
+Writes `frozen/` in its folder with the bytecode, the version of the API and its permissions; it runs from there until `plugins.unfreeze`. A draft with an error is not frozen: the error comes with its place. Only a global plugin: the folder of a plugin of a project is not in the repository of the configuration (`control.project-plugin`). The answer's `change` rolls it back.
 
 - Kind: acts: the folder of a global plugin; refused in `--safe-mode`.
 - Scope: of a project.
@@ -2604,13 +2602,11 @@ Answer:
           "description": "What the calls of the handlers of a plugin cost since it was registered in the project.",
           "properties": {
             "calls": {
-              "format": "uint64",
               "minimum": 0,
               "type": "integer"
             },
             "errors": {
               "description": "The calls that ended with an error, a panic or a timeout.",
-              "format": "uint64",
               "minimum": 0,
               "type": "integer"
             },
@@ -2650,12 +2646,12 @@ Answer:
                       "properties": {
                         "character": {
                           "description": "UTF-16 code units from the start of the line.",
-                          "format": "uint32",
+                          "maximum": 4294967295,
                           "minimum": 0,
                           "type": "integer"
                         },
                         "line": {
-                          "format": "uint32",
+                          "maximum": 4294967295,
                           "minimum": 0,
                           "type": "integer"
                         }
@@ -2691,7 +2687,6 @@ Answer:
             },
             "memory_bytes": {
               "description": "Of the instance of a third-party plugin whose code is loaded.",
-              "format": "uint64",
               "minimum": 0,
               "type": [
                 "integer",
@@ -2700,17 +2695,14 @@ Answer:
             },
             "reloads": {
               "description": "How many times a new version of its code replaced the one that answered.",
-              "format": "uint64",
               "minimum": 0,
               "type": "integer"
             },
             "total_microseconds": {
-              "format": "uint64",
               "minimum": 0,
               "type": "integer"
             },
             "worst_microseconds": {
-              "format": "uint64",
               "minimum": 0,
               "type": "integer"
             }
@@ -2768,12 +2760,12 @@ Answer:
                   "properties": {
                     "character": {
                       "description": "UTF-16 code units from the start of the line.",
-                      "format": "uint32",
+                      "maximum": 4294967295,
                       "minimum": 0,
                       "type": "integer"
                     },
                     "line": {
-                      "format": "uint32",
+                      "maximum": 4294967295,
                       "minimum": 0,
                       "type": "integer"
                     }
@@ -2923,12 +2915,12 @@ Answer:
                     "properties": {
                       "character": {
                         "description": "UTF-16 code units from the start of the line.",
-                        "format": "uint32",
+                        "maximum": 4294967295,
                         "minimum": 0,
                         "type": "integer"
                       },
                       "line": {
-                        "format": "uint32",
+                        "maximum": 4294967295,
                         "minimum": 0,
                         "type": "integer"
                       }
@@ -3123,13 +3115,11 @@ Answer:
           "description": "What the calls of the handlers of a plugin cost since it was registered in the project.",
           "properties": {
             "calls": {
-              "format": "uint64",
               "minimum": 0,
               "type": "integer"
             },
             "errors": {
               "description": "The calls that ended with an error, a panic or a timeout.",
-              "format": "uint64",
               "minimum": 0,
               "type": "integer"
             },
@@ -3169,12 +3159,12 @@ Answer:
                       "properties": {
                         "character": {
                           "description": "UTF-16 code units from the start of the line.",
-                          "format": "uint32",
+                          "maximum": 4294967295,
                           "minimum": 0,
                           "type": "integer"
                         },
                         "line": {
-                          "format": "uint32",
+                          "maximum": 4294967295,
                           "minimum": 0,
                           "type": "integer"
                         }
@@ -3210,7 +3200,6 @@ Answer:
             },
             "memory_bytes": {
               "description": "Of the instance of a third-party plugin whose code is loaded.",
-              "format": "uint64",
               "minimum": 0,
               "type": [
                 "integer",
@@ -3219,17 +3208,14 @@ Answer:
             },
             "reloads": {
               "description": "How many times a new version of its code replaced the one that answered.",
-              "format": "uint64",
               "minimum": 0,
               "type": "integer"
             },
             "total_microseconds": {
-              "format": "uint64",
               "minimum": 0,
               "type": "integer"
             },
             "worst_microseconds": {
-              "format": "uint64",
               "minimum": 0,
               "type": "integer"
             }
@@ -3287,12 +3273,12 @@ Answer:
                   "properties": {
                     "character": {
                       "description": "UTF-16 code units from the start of the line.",
-                      "format": "uint32",
+                      "maximum": 4294967295,
                       "minimum": 0,
                       "type": "integer"
                     },
                     "line": {
-                      "format": "uint32",
+                      "maximum": 4294967295,
                       "minimum": 0,
                       "type": "integer"
                     }
@@ -3442,12 +3428,12 @@ Answer:
                     "properties": {
                       "character": {
                         "description": "UTF-16 code units from the start of the line.",
-                        "format": "uint32",
+                        "maximum": 4294967295,
                         "minimum": 0,
                         "type": "integer"
                       },
                       "line": {
-                        "format": "uint32",
+                        "maximum": 4294967295,
                         "minimum": 0,
                         "type": "integer"
                       }
@@ -3679,7 +3665,7 @@ Answer:
         "properties": {
           "calls": {
             "description": "The calls into the plugin the recording has, `activate` and `reload` too.",
-            "format": "uint32",
+            "maximum": 4294967295,
             "minimum": 0,
             "type": "integer"
           },
@@ -3690,7 +3676,7 @@ Answer:
               "properties": {
                 "call": {
                   "description": "The number of the call into the plugin in `calls` of the recording, from 0.",
-                  "format": "uint32",
+                  "maximum": 4294967295,
                   "minimum": 0,
                   "type": "integer"
                 },
@@ -3706,7 +3692,7 @@ Answer:
                 },
                 "host": {
                   "description": "The number of the call of a service in `host` of that call, from 0, when the difference is about one.",
-                  "format": "uint32",
+                  "maximum": 4294967295,
                   "minimum": 0,
                   "type": [
                     "integer",
@@ -3755,7 +3741,7 @@ Answer:
                 },
                 "line": {
                   "description": "The line of the file of the recording, from 1.",
-                  "format": "uint32",
+                  "maximum": 4294967295,
                   "minimum": 0,
                   "type": [
                     "integer",
@@ -3787,7 +3773,7 @@ Answer:
           },
           "not_shown": {
             "description": "The differences found that are not in `differences`: past the limit of what an answer shows.",
-            "format": "uint32",
+            "maximum": 4294967295,
             "minimum": 0,
             "type": "integer"
           },
@@ -3796,7 +3782,7 @@ Answer:
           },
           "replayed": {
             "description": "The ones replayed: all of them, unless the replay stopped — then its last difference is `stopped`.",
-            "format": "uint32",
+            "maximum": 4294967295,
             "minimum": 0,
             "type": "integer"
           }
@@ -3961,7 +3947,7 @@ Answer:
                 },
                 "line": {
                   "description": "For the layer `user`: the line of `keymap.toml`, from one.",
-                  "format": "uint32",
+                  "maximum": 4294967295,
                   "minimum": 0,
                   "type": [
                     "integer",
@@ -4050,13 +4036,13 @@ Answer:
 
 Runs a command of a project, as Find Action does, and answers when it ends.
 
-The command runs in the window of the project with `arguments`, and the answer comes when it ends: its error is the error of this method. Refused before it runs, with what to do instead: the commands only a person runs (`control.person-only`: permissions, trust, turning plugins on and off, rolling back as the person), the answers of confirmations (`commands.confirmation-only`), the clipboard (`control.clipboard`), and the commands that open a window where a person chooses, types or confirms (`dialogs.not-asked`; closing a tab while a document is not saved too). `commands.list` names them in `closed`. A command of a plugin an agent started shows no dialog, does not move the focus and reaches neither the clipboard nor the secrets; what it runs is the agent's as well. A command that changes the settings or the keymap is a change of the configuration: `change` rolls it back.
+The command runs in the window of the project with `arguments`, and the answer comes when it ends: its error is the error of this method. Refused before it runs, with what to do instead: the commands only a person runs (`control.person-only`: permissions, trust, turning plugins on and off, rolling back as the person), the answers of confirmations (`commands.confirmation-only`), the clipboard (`control.clipboard`), and the commands that open a window where a person chooses, types or confirms (`dialogs.not-asked`; closing a tab while a document is not saved too). `commands.list` names them in `closed`. A command of a plugin an agent started shows no dialog, does not move the focus and reaches neither the clipboard nor the secrets; what it runs is the agent's as well. A command that changes the settings or the keymap is a change of the configuration: `change` rolls it back. A command of a plugin that is not registered — it waits for the person's answer about its permissions, is turned off, failed to load — is `plugin.not-now` with that state and who acts; an unknown id is `commands.unknown` with the nearest ids; a command not available here is `commands.unavailable` (a command of the editor: open a file with `editor.open-file` first).
 
 - Kind: acts: runs a command; refused in `--safe-mode`.
 - Scope: of a project.
 - Limits: request 64 KiB, answer 4 KiB, 15 s.
 - Since: 0.1.0.
-- Errors: `commands.unknown`, `commands.unavailable`, `commands.invalid-arguments`, `control.person-only`, `commands.confirmation-only`, `control.clipboard`, `dialogs.not-asked`, `call.too-many` and the refusals of the repository.
+- Errors: `commands.unknown`, `plugin.not-now`, `commands.unavailable`, `commands.invalid-arguments`, `control.person-only`, `commands.confirmation-only`, `control.clipboard`, `dialogs.not-asked`, `call.too-many` and the refusals of the repository.
 
 Example: `webcyclone ctl commands.execute --json '{"command":"acme.hello.say-hello"}'` answers
 
@@ -4081,11 +4067,9 @@ Parameters:
             "type": "boolean"
           },
           {
-            "format": "int64",
             "type": "integer"
           },
           {
-            "format": "double",
             "type": "number"
           },
           {
@@ -4140,7 +4124,6 @@ Answer:
     },
     "milliseconds": {
       "description": "From its start to its end.",
-      "format": "uint64",
       "minimum": 0,
       "type": "integer"
     }
@@ -4166,7 +4149,7 @@ Every setting the core and the plugins of the project contribute, with the value
 - Since: 0.1.0.
 - Errors: only the ones of every method.
 
-Example: `webcyclone ctl settings.list --json '{"prefix":"editor.font"}'` answers
+Example: `webcyclone ctl settings.list --json '{"prefix":"ui.double-tap"}'` answers
 
 ```json
 {
@@ -4174,13 +4157,13 @@ Example: `webcyclone ctl settings.list --json '{"prefix":"editor.font"}'` answer
   "settings": [
     {
       "choices": [],
-      "default": 13,
-      "description": "The size of the font of the editor",
-      "key": "editor.font-size",
+      "default": 500,
+      "description": "How fast a modifier has to be pressed twice for a shortcut such as Shift Shift: milliseconds from the first press to the second release, from 100 to 2000",
+      "key": "ui.double-tap-interval",
       "kind": "integer",
       "origin": "user",
-      "plugin": "editor",
-      "value": 14
+      "plugin": "ui",
+      "value": 400
     }
   ]
 }
@@ -4245,11 +4228,9 @@ Answer:
                       "type": "boolean"
                     },
                     {
-                      "format": "int64",
                       "type": "integer"
                     },
                     {
-                      "format": "double",
                       "type": "number"
                     },
                     {
@@ -4279,11 +4260,9 @@ Answer:
                 "type": "boolean"
               },
               {
-                "format": "int64",
                 "type": "integer"
               },
               {
-                "format": "double",
                 "type": "number"
               },
               {
@@ -4348,11 +4327,9 @@ Answer:
                 "type": "boolean"
               },
               {
-                "format": "int64",
                 "type": "integer"
               },
               {
-                "format": "double",
                 "type": "number"
               },
               {
@@ -4403,14 +4380,14 @@ The value is checked first: of the kind of the setting (`settings.wrong-kind`) a
 - Since: 0.1.0.
 - Errors: `settings.unknown`, `control.person-only`, `settings.wrong-kind`, `settings.not-a-choice`, `settings.no-file`, `settings.unwritable-file`, `settings.invalid-file`, `settings.conflict` and the refusals of the repository.
 
-Example: `webcyclone ctl settings.set --json '{"key":"editor.font-size","value":15}'` answers
+Example: `webcyclone ctl settings.set --json '{"key":"ui.double-tap-interval","value":400}'` answers
 
 ```json
 {
   "change": "9a41be7",
-  "key": "editor.font-size",
+  "key": "ui.double-tap-interval",
   "origin": "user",
-  "value": 15
+  "value": 400
 }
 ```
 
@@ -4435,11 +4412,9 @@ Parameters:
           "type": "boolean"
         },
         {
-          "format": "int64",
           "type": "integer"
         },
         {
-          "format": "double",
           "type": "number"
         },
         {
@@ -4508,11 +4483,9 @@ Answer:
           "type": "boolean"
         },
         {
-          "format": "int64",
           "type": "integer"
         },
         {
-          "format": "double",
           "type": "number"
         },
         {
@@ -4550,14 +4523,14 @@ The line goes from `settings.toml` of the user, the rest of the file stays. A se
 - Since: 0.1.0.
 - Errors: `settings.unknown`, `control.person-only`, `settings.no-file`, `settings.unwritable-file`, `settings.invalid-file`, `settings.conflict` and the refusals of the repository.
 
-Example: `webcyclone ctl settings.reset --json '{"key":"editor.font-size"}'` answers
+Example: `webcyclone ctl settings.reset --json '{"key":"ui.double-tap-interval"}'` answers
 
 ```json
 {
   "change": "c3d09e2",
-  "key": "editor.font-size",
+  "key": "ui.double-tap-interval",
   "origin": "default",
-  "value": 13
+  "value": 500
 }
 ```
 
@@ -4629,11 +4602,9 @@ Answer:
           "type": "boolean"
         },
         {
-          "format": "int64",
           "type": "integer"
         },
         {
-          "format": "double",
           "type": "number"
         },
         {
@@ -4793,7 +4764,7 @@ Answer:
           },
           "line": {
             "description": "For the layer `user`: the line of `keymap.toml`, from one.",
-            "format": "uint32",
+            "maximum": 4294967295,
             "minimum": 0,
             "type": [
               "integer",
@@ -4939,7 +4910,7 @@ Answer:
           },
           "line": {
             "description": "For the layer `user`: the line of `keymap.toml`, from one.",
-            "format": "uint32",
+            "maximum": 4294967295,
             "minimum": 0,
             "type": [
               "integer",
@@ -5007,7 +4978,7 @@ Example: `webcyclone ctl changes.list --json '{"limit":2}'` answers
       "paths": [
         "settings.toml"
       ],
-      "subject": "editor.font-size",
+      "subject": "set ui.double-tap-interval to 400",
       "time": "2026-12-06T10:15:00Z"
     },
     {
@@ -5034,7 +5005,6 @@ Parameters:
     "limit": {
       "default": null,
       "description": "The last changes, at most this many: 20 without it.",
-      "format": "uint32",
       "maximum": 1000,
       "minimum": 1,
       "type": [
@@ -5134,7 +5104,7 @@ Answer:
             ]
           },
           "subject": {
-            "description": "What changed, in a line: `editor.font-size`, `plugin acme.word-count`, or the message of `changes.commit`.",
+            "description": "What changed, in a line: `set editor.autosave to false`, `created the plugin acme.word-count`, or the message of\n`changes.commit`.",
             "type": "string"
           },
           "time": {
@@ -5442,7 +5412,7 @@ Answer:
 
 Stops recording a plugin in a project and keeps the recording as its test.
 
-The recording is kept in `recordings/<name>.json` of the folder of the plugin, written when it ends and never over another one: a file of that name that came meanwhile gives the recording the name `<name>-2`, which the answer says. `plugins.test` replays it. A plugin that is not being recorded is `recording.not-on`.
+The recording is kept in `recordings/<name>.json` of the folder of the plugin, written when it ends and never over another one: a file of that name that came meanwhile gives the recording the name `<name>-2`, which the answer says. `plugins.test` replays it. A plugin that is not being recorded is `recording.not-on`. The file is JSON to read and edit: each call into the plugin with the calls of services its code made, the values as `webcyclone.d.ts` declares them — bytes are a string when they are UTF-8 text and `{"base64": "…"}` when not; the recipe record-and-test describes it whole.
 
 - Kind: acts: keeps the recording of a plugin in its folder; refused in `--safe-mode`.
 - Scope: of a project.
@@ -5510,13 +5480,12 @@ Answer:
       "description": "A recording.",
       "properties": {
         "bytes": {
-          "format": "uint64",
           "minimum": 0,
           "type": "integer"
         },
         "calls": {
           "description": "The calls of the plugin it has.",
-          "format": "uint32",
+          "maximum": 4294967295,
           "minimum": 0,
           "type": "integer"
         },
@@ -5613,13 +5582,12 @@ Answer:
         "description": "A recording.",
         "properties": {
           "bytes": {
-            "format": "uint64",
             "minimum": 0,
             "type": "integer"
           },
           "calls": {
             "description": "The calls of the plugin it has.",
-            "format": "uint32",
+            "maximum": 4294967295,
             "minimum": 0,
             "type": "integer"
           },

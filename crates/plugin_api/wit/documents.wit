@@ -9,7 +9,7 @@
 /// `javascriptreact`, `json`, `jsonc`, `css`, `scss`, `html`, `markdown` and `plaintext`, which is
 /// everything else, or the id of a language that a plugin contributes (`languages.language`).
 ///
-/// PL-14: a third-party plugin reads the documents and the texts of the files it may read, and changes the
+/// A third-party plugin reads the documents and the texts of the files it may read, and changes the
 /// ones it may change (`permissions.files`), by their real paths. The list of open documents and the events
 /// of a listener are only about the files it may read.
 interface documents {

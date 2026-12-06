@@ -144,7 +144,9 @@ pub fn closed_page() -> String {
         "# What is closed to an agent\n\n\
          Generated from the rules of the control API; do not edit.\n\n\
          An agent changes the files of the configuration, runs commands, creates, reloads, freezes, records and \
-         tests plugins — and every such change rolls back with `changes.rollback`. What a person must decide stays \
+         tests plugins. What changes the configuration — settings, keys, the folders of plugins, recordings — is a \
+         change that rolls back with `changes.rollback`; what a command does outside of it — a file of the project, \
+         a branch of git — is not. What a person must decide stays \
          the person's: no method does it, and the commands that would are refused on every way in (the socket, \
          `webcyclone ctl` and MCP) before they run, with the code and a `fix` that says what to do instead.\n\n\
          ## What no method does\n\n\
@@ -154,7 +156,7 @@ pub fn closed_page() -> String {
          | Allow a permission a plugin asks for | `plugins.list`: the plugin `waits-for-permissions` (it never ran), or `asking: true` with the new permission `granted: false, new: true` (it runs with what was allowed before); its call without the permission throws `permissions.not-granted` | Tell the person which plugin asks for what: they answer in the window Plugins |\n\
          | Trust a project | `plugins.list`: the plugins of the project are `untrusted-project`; `plugins.reload` of one is `plugin.not-now` | Ask the person to trust the project |\n\
          | Turn on a plugin the person turned off | `plugins.list`: `disabled`; `plugins.reload` is `plugin.not-now` | Ask the person to turn it on in the window Plugins |\n\
-         | Answer a question or a confirmation | `commands.confirmation-only` for the command of an answer | Run the command that asks, and let the person answer |\n\
+         | Answer a question or a confirmation | `commands.confirmation-only` for the command of an answer; a question a plugin asks in a call of an agent is `dialogs.not-asked` | Ask the person to run the command that asks, and to answer it |\n\
          | Read a secret or the clipboard | `control.person-only` and `control.clipboard`; no method reads them, and a plugin gets the same refusals in a call an agent started | Pass values in parameters and files |\n\
          | Change what the control API may do | `settings.set` of `app.control-api` is `control.person-only` | Ask the person |\n\n\
          The person sees each change of an agent in a notification with Undo, named by the name of the agent (`--agent` \
@@ -183,7 +185,8 @@ pub fn closed_page() -> String {
          has changes that are not on the disk, run without a window otherwise. Save first with `editor.save-all`.\n\n\
          ### The answers of questions: `commands.confirmation-only`\n\n\
          A command that answers a question of a plugin (its confirmation) runs only from the button the person \
-         presses. Run the command that asks the question, and let the person answer.\n\n",
+         presses. The command that asks the question does not ask it when an agent runs it (`dialogs.not-asked`): \
+         ask the person to run it and to answer.\n\n",
         unsaved.join(" and ")
     );
     page.push_str(

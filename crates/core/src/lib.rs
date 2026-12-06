@@ -33,6 +33,7 @@ mod labels;
 mod languages;
 mod leaving;
 pub mod line_changes;
+pub mod nearest;
 mod notifications;
 mod own;
 mod paths;

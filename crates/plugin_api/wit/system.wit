@@ -1,4 +1,10 @@
-/// The operating system.
+/// The operating system, and what the sandbox of a third-party plugin has of it.
+///
+/// The code of a third-party plugin runs in a sandbox of JavaScript without a browser and without Node: no
+/// `fetch`, no `Intl`, no `TextEncoder` or `TextDecoder`, no `require` or `process`; bytes are `Uint8Array`.
+/// `Date` gives the real time in UTC whatever zone the person is in: `getTimezoneOffset()` is `0` and
+/// `getHours()` is the hour in UTC. The offset of the person is not given: ask for it in a setting of the
+/// plugin, or show UTC and say so.
 interface system {
   use errors.{api-error};
 
@@ -7,7 +13,7 @@ interface system {
   /// a file is opened by the editor (`editor.open-file`). Ends when the system has taken the link
   /// (`system.cannot-open`).
   ///
-  /// PL-14: a third-party plugin needs the permission `network` with the host of the link, since what is in
+  /// A third-party plugin needs the permission `network` with the host of the link, since what is in
   /// the link goes out with it; `mailto` is not for third-party plugins.
   open-url: async func(url: string) -> result<_, api-error>;
 }

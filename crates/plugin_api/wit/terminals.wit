@@ -1,7 +1,7 @@
 /// Extension point "terminal providers": a program in a tab of the terminal, such as a script of
 /// `package.json` that the user watches and answers. One plugin gives the terminal, others run programs in
-/// it through the core: a plugin never calls another one (AR-3), and a build without the terminal works,
-/// with an error for the ones that ask (`terminals.no-provider`, AR-1).
+/// it through the core: a plugin never calls another one, and a build without the terminal works,
+/// with an error for the ones that ask (`terminals.no-provider`).
 ///
 /// The provider is a built-in plugin, one in a registry (`contribution.only-one`). `run`, `wait` and `stop` are
 /// open to third-party plugins since 0.4: the program is one that the permission `processes` names, and its
@@ -20,7 +20,7 @@ interface terminals {
   /// may start through the shell of the user, so that it finds what the files of the shell put into `PATH`. Its
   /// `terminal` is the size of the tab, whatever `command` says. The tab stays after the end, with the code.
   ///
-  /// While the project is not trusted, nothing is run (`terminals.untrusted`, SEC-2): a plugin runs nothing
+  /// While the project is not trusted, nothing is run (`terminals.untrusted`): a plugin runs nothing
   /// the project brings. What the user types into a shell is not a call. Without a provider:
   /// `terminals.no-provider`. The environment and the directory of a run of a third-party plugin follow the
   /// rules of `processes.start`, and so does its program: the core finds a name in the `PATH` of the shell of the

@@ -487,7 +487,7 @@ fn too_large(max: usize) -> ApiError {
         "the message",
         format!("the message is longer than {max} bytes and was skipped without being read"),
         format!("a line of at most {max} bytes"),
-        "send less in one request: docs/agent/methods.md names the limit of each method",
+        "send less in one request: the page methods.md (`docs.get`) names the limit of each method",
     )
 }
 
@@ -522,7 +522,7 @@ fn too_large_for(method: &Method, size: usize) -> ApiError {
             method.name
         ),
         format!("parameters of at most {max} bytes as one line of JSON, without `_meta`"),
-        "send less in one request: docs/agent/methods.md names the limit of each method",
+        "send less in one request: the page methods.md (`docs.get`) names the limit of each method",
     )
 }
 

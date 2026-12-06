@@ -266,3 +266,45 @@ fn ag7_the_check_becomes_an_update_only_on_purpose() {
         assert!(!only(value), "`{value}`");
     }
 }
+
+/// AG-7 (review B of stage 5, section 7): the page of a contribution stands alone — the handler its plugin implements
+/// is on it with its functions and types: the reader of `[[document-listener]]` sees `DocumentEvent`, the one of
+/// `[[search-source]]` the functions of `searchHandler`; a contribution without code has no such section.
+#[test]
+fn ag7_the_page_of_a_contribution_has_its_handler_and_its_types() {
+    let page_of = |name: &str| points::page(&points::get(name).unwrap());
+    let listener = page_of("document-listener");
+    assert!(
+        listener.contains("## Its handler: `documentHandler`")
+            && listener.contains("export type DocumentEvent"),
+        "{listener}"
+    );
+    let source = page_of("search-source");
+    assert!(
+        source.contains("## Its handler: `searchHandler`"),
+        "{source}"
+    );
+    let theme = page_of("theme");
+    assert!(!theme.contains("## Its handler"), "{theme}");
+}
+
+/// AG-7 (review B of stage 5, finding B8): a function that does not throw does not name `permissions.not-granted`
+/// among its errors: without the permission it leaves out what the plugin may not read — `documents.text` is
+/// `undefined`, as the host test of permissions checks.
+#[test]
+fn ag7_a_function_that_does_not_throw_names_no_refusal_of_a_permission() {
+    let page = points::page(&points::get("documents").unwrap());
+    let text = page.split("### `documents.text`").nth(1).unwrap();
+    let text = text.split("### ").next().unwrap();
+    assert!(text.contains("- Does not throw."), "{text}");
+    assert!(!text.contains("permissions.not-granted"), "{text}");
+    assert!(text.contains("Without the permission: no error"), "{text}");
+    let read = page.split("### `documents.read`").nth(1).unwrap();
+    let read = read.split("### ").next().unwrap();
+    assert!(
+        read.contains(
+            "Errors: `documents.not-text`, `documents.too-big`, `permissions.not-granted`."
+        ),
+        "{read}"
+    );
+}

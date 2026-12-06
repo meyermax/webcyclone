@@ -18,6 +18,206 @@ The keys of one entry; a key that is not here is an error (`manifest.unknown-key
 
 The same as the JSON Schema of one entry, which `contract.get` gives as `manifest.schema`, is at the end of this page.
 
+## Its handler: `documentHandler`
+
+The code of the plugin implements `documentHandler` of its default export, the handler [`document-handler`](document-handler.md); these are its functions and types, from `webcyclone.d.ts`.
+
+```ts
+event(event: DocumentEvent): Promise<void> | void;
+
+/** Where the user is. */
+export interface ActiveEditor {
+  path: string;
+  version: number;
+  /** Empty when nothing is selected. */
+  selection: Range;
+  /** The end of the selection that moves. */
+  caret: Position;
+}
+
+/** An open file. */
+export interface Document {
+  path: string;
+  language: string;
+  /**
+   * Grows with every change of the text. A path never gets the same version twice while the
+   * application runs, also when the file is closed and opened again.
+   */
+  version: number;
+  /** How the file is indented: what `.editorconfig` and the settings say. */
+  indentation: Indentation;
+}
+
+/**
+ * The change of a text from one version to another. Changes are joined while the plugin handles an
+ * earlier event, so the versions may be more than one apart.
+ *
+ * A plugin with a copy of the text compares the versions. `version` not newer than its copy: it has
+ * the change already, because `text` gave it. `previous-version` other than the one of its copy: it
+ * missed something and takes the text anew.
+ */
+export interface DocumentChange {
+  path: string;
+  previousVersion: number;
+  version: number;
+  /**
+   * One after another: each range is in the text that the edits before it left. Absent when there
+   * are too many of them: take the text with `text`.
+   */
+  edits?: TextEdit[];
+}
+
+/**
+ * Something that happened to an open document, see `document-handler.event`.
+ *
+ * When its file gets another name on the disk, the document is closed and opened with that name; when
+ * the file is deleted, the document stays open, with changes that are not saved.
+ */
+export type DocumentEvent =
+  /** It is open now. `text` gives its text. */
+  | { tag: "opened"; val: Document }
+  | { tag: "changed"; val: DocumentChange }
+  /** It is indented in another way now. The text is the same. */
+  | { tag: "indentation-changed"; val: Document }
+  /** Its text is on the disk now. */
+  | { tag: "saved"; val: Document }
+  /** The payload is the path. */
+  | { tag: "closed"; val: string }
+  /**
+   * Some events did not reach the plugin: too many were waiting, a handler did not end in time, or the plugin
+   * was being loaded — an event waits for a third-party plugin that it wakes no longer than 40 ms. What is open
+   * is in `open-documents`, the texts are in `text`.
+   */
+  | { tag: "lost" }
+  /**
+   * The caret or the selection of the editor that has the focus moved, or another editor got the focus:
+   * for a listener with `selections`. While the plugin handles an earlier event, these are joined: the last
+   * one stays. Added in 0.4.
+   */
+  | { tag: "selection-changed"; val: ActiveEditor };
+
+export interface Indentation {
+  /** Columns. */
+  size: number;
+  tabs: boolean;
+}
+
+export interface Position {
+  line: number;
+  /** UTF-16 code units from the start of the line. */
+  character: number;
+}
+
+/** From `start` up to and not including `end`, which is not before `start`. */
+export interface Range {
+  start: Position;
+  end: Position;
+}
+
+/** A place in a file of a plugin. */
+export interface SourcePlace {
+  /** Relative to the folder of the plugin, `/` between the names: `plugin.toml`, `src/main.ts`. */
+  path: string;
+  /** See `text`: from zero, the column in UTF-16 code units. A person reads one more of each. */
+  position: Position;
+}
+
+/**
+ * A replacement of a range; an empty range is an insertion, an empty text a deletion. Where the core
+ * makes an edit, the line breaks of the new text, whatever they are, become the ones of the file.
+ */
+export interface TextEdit {
+  range: Range;
+  newText: string;
+}
+```
+
+## Its handler: `languageHandler`
+
+The code of the plugin implements `languageHandler` of its default export, the handler [`language-handler`](language-handler.md); these are its functions and types, from `webcyclone.d.ts`.
+
+```ts
+codeActions?(provider: string, document: Document, range: Range, kind: CodeActionKind | undefined): Promise<CodeAction[]> | CodeAction[];
+
+resolveCodeAction?(provider: string, document: Document, data: string): Promise<DocumentEdits[]> | DocumentEdits[];
+
+export interface CodeAction {
+  /** In the language of the provider. */
+  title: string;
+  kind: CodeActionKind;
+  /** The one that is suggested for the problem. */
+  preferred: boolean;
+  /** Of the provider, for `resolve-code-action`. */
+  data: string;
+}
+
+export type CodeActionKind = "quick-fix" | "refactoring" | "organize-imports" | "source";
+
+/** An open file. */
+export interface Document {
+  path: string;
+  language: string;
+  /**
+   * Grows with every change of the text. A path never gets the same version twice while the
+   * application runs, also when the file is closed and opened again.
+   */
+  version: number;
+  /** How the file is indented: what `.editorconfig` and the settings say. */
+  indentation: Indentation;
+}
+
+/**
+ * The edits of one file. All ranges are in the same text, the one before the edits; the edits do not
+ * overlap. Insertions at the same position are made in the order of the list, and before a replacement
+ * that starts there.
+ */
+export interface DocumentEdits {
+  path: string;
+  /**
+   * The version of the open document the ranges belong to: if it is another one by now or the file is
+   * not open any more, the edits are refused (`documents.stale`). Absent when they belong to the text
+   * on the disk: if the file is open and has changes that are not saved, the edits are refused too.
+   */
+  version?: number;
+  edits: TextEdit[];
+}
+
+export interface Indentation {
+  /** Columns. */
+  size: number;
+  tabs: boolean;
+}
+
+export interface Position {
+  line: number;
+  /** UTF-16 code units from the start of the line. */
+  character: number;
+}
+
+/** From `start` up to and not including `end`, which is not before `start`. */
+export interface Range {
+  start: Position;
+  end: Position;
+}
+
+/** A place in a file of a plugin. */
+export interface SourcePlace {
+  /** Relative to the folder of the plugin, `/` between the names: `plugin.toml`, `src/main.ts`. */
+  path: string;
+  /** See `text`: from zero, the column in UTF-16 code units. A person reads one more of each. */
+  position: Position;
+}
+
+/**
+ * A replacement of a range; an empty range is an insertion, an empty text a deletion. Where the core
+ * makes an edit, the line breaks of the new text, whatever they are, become the ones of the file.
+ */
+export interface TextEdit {
+  range: Range;
+  newText: string;
+}
+```
+
 ## Example
 
 The smallest plugin that uses `language-provider` and does something a person sees: every file of its folder, [`examples/language-provider`](../examples/language-provider/). A plugin is a folder named by its id, here `author.todos`, among the plugins of WebCyclone: `plugins.create` of the control API makes one, or copy these files into it. Its comments say what it does and how to see it.
@@ -92,7 +292,7 @@ export default {
 name = "Todos"
 ```
 
-A person allows what `[permissions]` asks for, in WebCyclone; an agent cannot. Until a person answers, the plugin is not loaded: `plugins.list` of the control API gives it `"state": "waits-for-permissions"` and `"asking": true`. A call without the permission ends with `permissions.not-granted`.
+A person allows what `[permissions]` asks for, in WebCyclone; an agent cannot. Until a person answers, the plugin is not loaded: `plugins.list` of the control API gives it `"state": "waits-for-permissions"` and `"asking": true`. A call without the permission throws `permissions.not-granted`, except a function that does not throw: it leaves out what the plugin may not read.
 
 ## JSON Schema of an entry of `[[language-provider]]`
 

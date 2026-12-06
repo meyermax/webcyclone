@@ -1,5 +1,5 @@
 /// Text on the clipboard of the system. A third-party plugin needs the permission `clipboard` with `read` or
-/// `write` (PL-14).
+/// `write`.
 interface clipboard {
   use errors.{api-error};
 

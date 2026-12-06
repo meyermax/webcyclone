@@ -116,8 +116,14 @@ fn third_party(
     {
         return Err(acting::built_in(id));
     }
-    let status = status_of(&app.plugins, id).ok_or_else(|| acting::not_found(id))?;
+    let status = status_of(&app.plugins, id).ok_or_else(|| not_found(&app.plugins, id))?;
     Ok((app.plugins.clone(), status))
+}
+
+/// No third-party plugin `id` in the project: the refusal names the nearest ids of the ones that are (AG-6).
+fn not_found(plugins: &ProjectPlugins, id: &str) -> ApiError {
+    let statuses = plugins.statuses();
+    acting::not_found(id, statuses.iter().map(|status| status.id.as_str()))
 }
 
 /// The status of the plugin `id` in the project: the global one when both have the id (PL-20).
@@ -148,7 +154,7 @@ fn reload(cx: &mut App, call: Call, input: PluginInput) -> Pending<PluginAnswer>
         let changes = plugins.subscribe();
         plugins.reload(&id).await?;
         loop {
-            let status = status_of(&plugins, &id).ok_or_else(|| acting::not_found(&id))?;
+            let status = status_of(&plugins, &id).ok_or_else(|| not_found(&plugins, &id))?;
             let settled = match &status.state {
                 PluginState::Found => false,
                 PluginState::Failed(_) => true,
@@ -229,7 +235,7 @@ fn frozen(cx: &mut App, call: Call, input: PluginInput, freeze: bool) -> Pending
     );
     Pending::new(async move {
         let applied = changed.await?;
-        let status = status_of(&plugins, &id).ok_or_else(|| acting::not_found(&id))?;
+        let status = status_of(&plugins, &id).ok_or_else(|| not_found(&plugins, &id))?;
         Ok(PluginAnswer {
             plugin: answer(status),
             change: applied.commit,

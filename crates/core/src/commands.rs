@@ -127,7 +127,7 @@ impl CommandCatalog {
     pub fn check(&self, command: &str, context: &ContextKeys) -> Result<(), ApiError> {
         match self.registry().find::<Command>(command) {
             Some(entry) => check(&entry, context),
-            None => Err(unknown_command(command)),
+            None => Err(unknown_command(command, self.registry())),
         }
     }
 

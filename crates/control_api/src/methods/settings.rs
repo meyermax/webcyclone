@@ -120,8 +120,8 @@ methods! {
         runs: Runs::Main,
         limits: Limits { output: 4 * MIB, ..Limits::SMALL },
         example: Example {
-            input: r#"{"prefix":"editor.font"}"#,
-            output: r#"{"settings":[{"key":"editor.font-size","kind":"integer","default":13,"value":14,"origin":"user","description":"The size of the font of the editor","choices":[],"plugin":"editor"}],"file":"/Users/me/Library/Application Support/webcyclone/settings.toml"}"#,
+            input: r#"{"prefix":"ui.double-tap"}"#,
+            output: r#"{"settings":[{"key":"ui.double-tap-interval","kind":"integer","default":500,"value":400,"origin":"user","description":"How fast a modifier has to be pressed twice for a shortcut such as Shift Shift: milliseconds from the first press to the second release, from 100 to 2000","choices":[],"plugin":"ui"}],"file":"/Users/me/Library/Application Support/webcyclone/settings.toml"}"#,
         },
         errors: &[],
         since: "0.1.0",
@@ -140,8 +140,8 @@ methods! {
         runs: Runs::Long,
         limits: Limits { input: 64 * KIB, output: 64 * KIB, time: Duration::from_secs(15) },
         example: Example {
-            input: r#"{"key":"editor.font-size","value":15}"#,
-            output: r#"{"key":"editor.font-size","value":15,"origin":"user","change":"9a41be7"}"#,
+            input: r#"{"key":"ui.double-tap-interval","value":400}"#,
+            output: r#"{"key":"ui.double-tap-interval","value":400,"origin":"user","change":"9a41be7"}"#,
         },
         errors: &[
             ErrorCode::SettingsUnknown,
@@ -166,8 +166,8 @@ methods! {
         runs: Runs::Long,
         limits: Limits { input: 4 * KIB, output: 64 * KIB, time: Duration::from_secs(15) },
         example: Example {
-            input: r#"{"key":"editor.font-size"}"#,
-            output: r#"{"key":"editor.font-size","value":13,"origin":"default","change":"c3d09e2"}"#,
+            input: r#"{"key":"ui.double-tap-interval"}"#,
+            output: r#"{"key":"ui.double-tap-interval","value":500,"origin":"default","change":"c3d09e2"}"#,
         },
         errors: &CHANGE_ERRORS,
         since: "0.1.0",

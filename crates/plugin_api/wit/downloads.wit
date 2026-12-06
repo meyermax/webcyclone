@@ -1,4 +1,4 @@
-/// Extension point "downloads": files that the application gets from a pinned place (SEC-3). Built-in
+/// Extension point "downloads": files that the application gets from a pinned place. Built-in
 /// plugins only; the server of a third-party plugin is downloaded as its `language-server` says.
 interface downloads {
   use errors.{api-error};

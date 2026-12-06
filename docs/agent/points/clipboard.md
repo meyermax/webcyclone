@@ -41,7 +41,7 @@ Puts a text on the clipboard in place of what is there; at most 4 MiB (`clipboar
 - Throws `ApiError` when it fails.
 - Errors: `clipboard.too-big`, `permissions.not-granted`.
 
-A person allows what `[permissions]` asks for, in WebCyclone; an agent cannot. Until a person answers, the plugin is not loaded: `plugins.list` of the control API gives it `"state": "waits-for-permissions"` and `"asking": true`. A call without the permission ends with `permissions.not-granted`.
+A person allows what `[permissions]` asks for, in WebCyclone; an agent cannot. Until a person answers, the plugin is not loaded: `plugins.list` of the control API gives it `"state": "waits-for-permissions"` and `"asking": true`. A call without the permission throws `permissions.not-granted`, except a function that does not throw: it leaves out what the plugin may not read.
 
 ## Types
 
@@ -63,15 +63,15 @@ export interface SourcePlace {
 }
 
 /**
- * An error that a person or an agent can act on (AG-6). A service throws it; a handler throws it to end
+ * An error that a person or an agent can act on. A service throws it; a handler throws it to end
  * with an error. Anything else a handler throws ends it with the error `plugin.exception` and the place
  * in the source.
  */
 export class ApiError extends Error {
   constructor(error: { code: string; message: string; place?: string; expected?: string; fix?: string; source?: SourcePlace });
   /**
-   * Stable identifier of the kind of error, `<area>.<reason>`: `commands.unknown`. The codes of the core
-   * are listed in the guide.
+   * Stable identifier of the kind of error, `<area>.<reason>`: `commands.unknown`. Every code of WebCyclone,
+   * with what to do about it, is on the page `errors.md` of the documentation for agents (`docs.get`).
    */
   readonly code: string;
   /** Where it happened: `plugin themes, command themes.toggle`. */
@@ -150,5 +150,5 @@ copy = "Copy Path: Copy"
 copied = "Copied %{path}"
 ```
 
-A person allows what `[permissions]` asks for, in WebCyclone; an agent cannot. Until a person answers, the plugin is not loaded: `plugins.list` of the control API gives it `"state": "waits-for-permissions"` and `"asking": true`. A call without the permission ends with `permissions.not-granted`.
+A person allows what `[permissions]` asks for, in WebCyclone; an agent cannot. Until a person answers, the plugin is not loaded: `plugins.list` of the control API gives it `"state": "waits-for-permissions"` and `"asking": true`. A call without the permission throws `permissions.not-granted`, except a function that does not throw: it leaves out what the plugin may not read.
 

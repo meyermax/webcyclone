@@ -65,30 +65,17 @@ const NAMED: [&str; 18] = [
 ];
 
 impl Keys {
+    /// Reads keys as WebCyclone writes them. A refusal of keys as people write them — `Ctrl+Alt+D`, `Cmd-Shift-K`,
+    /// `control-a`, `⌘⇧P` — proposes the same keys written so that they are read: "write `ctrl-alt-d`". Keys that
+    /// a refusal names in backticks are always read without an error: an agent that follows the fix does not end in
+    /// another refusal (AG-6, review B of stage 5).
     pub fn parse(text: &str) -> Result<Self, SyntaxError> {
-        let mut sources = Vec::new();
-        let mut at = 0;
-        while let Some(start) = text[at..].find(|c: char| !c.is_whitespace()) {
-            let start = at + start;
-            let rest = &text[start..];
-            let length = rest.find(char::is_whitespace).unwrap_or(rest.len());
-            sources.push((start, &rest[..length]));
-            at = start + length;
-        }
-        if let Some(modifier) = doubled_modifier(text, &sources)? {
-            let tap = Keystroke {
-                modifiers: Modifiers::default(),
-                key: modifier.to_owned(),
-            };
-            return Ok(Self(vec![tap.clone(), tap]));
-        }
-        let keystrokes = sources.into_iter();
-        let keystrokes = keystrokes.map(|(start, source)| keystroke(text, start, source));
-        let keystrokes = keystrokes.collect::<Result<Vec<_>, _>>()?;
-        if keystrokes.is_empty() {
-            return Err(error(text, 0, "there are no keys", "correct the keys"));
-        }
-        Ok(Self(keystrokes))
+        as_written(text).map_err(|mut error| {
+            if let Some(keys) = corrected(text) {
+                error.fix = format!("write `{keys}`");
+            }
+            error
+        })
     }
 
     /// The modifier that is pressed and released twice in a row: `shift` of `shift shift`.
@@ -112,6 +99,132 @@ impl Keys {
     }
 }
 
+/// [`Keys::parse`] without the guess of what was meant.
+fn as_written(text: &str) -> Result<Keys, SyntaxError> {
+    let mut sources = Vec::new();
+    let mut at = 0;
+    while let Some(start) = text[at..].find(|c: char| !c.is_whitespace()) {
+        let start = at + start;
+        let rest = &text[start..];
+        let length = rest.find(char::is_whitespace).unwrap_or(rest.len());
+        sources.push((start, &rest[..length]));
+        at = start + length;
+    }
+    if let Some(modifier) = doubled_modifier(text, &sources)? {
+        let tap = Keystroke {
+            modifiers: Modifiers::default(),
+            key: modifier.to_owned(),
+        };
+        return Ok(Keys(vec![tap.clone(), tap]));
+    }
+    let keystrokes = sources.into_iter();
+    let keystrokes = keystrokes.map(|(start, source)| keystroke(text, start, source));
+    let keystrokes = keystrokes.collect::<Result<Vec<_>, _>>()?;
+    if keystrokes.is_empty() {
+        return Err(error(text, 0, "there are no keys", "correct the keys"));
+    }
+    Ok(Keys(keystrokes))
+}
+
+/// What other programs and people call the modifiers, and the name WebCyclone gives each.
+const MODIFIER_NAMES: [(&str, &str); 19] = [
+    ("fn", "fn"),
+    ("function", "fn"),
+    ("ctrl", "ctrl"),
+    ("control", "ctrl"),
+    ("ctl", "ctrl"),
+    ("⌃", "ctrl"),
+    ("alt", "alt"),
+    ("option", "alt"),
+    ("opt", "alt"),
+    ("⌥", "alt"),
+    ("cmd", "cmd"),
+    ("command", "cmd"),
+    ("super", "cmd"),
+    ("win", "cmd"),
+    ("windows", "cmd"),
+    ("meta", "cmd"),
+    ("⌘", "cmd"),
+    ("shift", "shift"),
+    ("⇧", "shift"),
+];
+
+/// What other programs and people call some keys, and the name WebCyclone gives each.
+const KEY_NAMES: [(&str, &str); 22] = [
+    ("return", "enter"),
+    ("↵", "enter"),
+    ("⏎", "enter"),
+    ("esc", "escape"),
+    ("del", "delete"),
+    ("ins", "insert"),
+    ("pgup", "pageup"),
+    ("pgdn", "pagedown"),
+    ("pgdown", "pagedown"),
+    ("page_up", "pageup"),
+    ("page_down", "pagedown"),
+    ("spacebar", "space"),
+    ("arrowup", "up"),
+    ("arrowdown", "down"),
+    ("arrowleft", "left"),
+    ("arrowright", "right"),
+    ("↑", "up"),
+    ("↓", "down"),
+    ("←", "left"),
+    ("→", "right"),
+    ("⌫", "backspace"),
+    ("⇥", "tab"),
+];
+
+/// The keys that `text`, as a person or another program writes them, most likely means, written as WebCyclone reads
+/// them: `Ctrl+Alt+D` → `ctrl-alt-d`, `⌘⇧P` → `cmd-shift-p`, `Control-Return` → `ctrl-enter`. `None` when the guess
+/// is not keys either, or is the text itself.
+fn corrected(text: &str) -> Option<String> {
+    let words: Vec<String> = text
+        .split_whitespace()
+        .map(corrected_keystroke)
+        .collect::<Option<_>>()?;
+    let guess = words.join(" ");
+    let keys = as_written(&guess).ok()?.to_string();
+    (keys != text).then_some(keys)
+}
+
+/// One keystroke of [`corrected`]: modifiers by any of their names, joined by `+`, `-` or nothing (`⌘⇧p`), then a
+/// key by any of its names, in any case.
+fn corrected_keystroke(word: &str) -> Option<String> {
+    let lower = word.to_lowercase();
+    let mut rest = lower.as_str();
+    let mut parts: Vec<&str> = Vec::new();
+    'modifiers: loop {
+        for (name, ours) in MODIFIER_NAMES {
+            let Some(after) = rest.strip_prefix(name) else {
+                continue;
+            };
+            let is_symbol = !name.is_ascii();
+            let after = match after.strip_prefix(['+', '-']) {
+                Some(after) => after,
+                None if is_symbol => after,
+                None => continue,
+            };
+            if after.is_empty() {
+                continue;
+            }
+            parts.push(ours);
+            rest = after;
+            continue 'modifiers;
+        }
+        break;
+    }
+    let key = KEY_NAMES
+        .iter()
+        .find(|(name, _)| *name == rest)
+        .map_or(rest, |(_, ours)| ours);
+    if key.is_empty() {
+        return None;
+    }
+    parts.push(key);
+    Some(parts.join("-"))
+}
+
 /// The modifier of keys that are nothing but a modifier, twice. In other keys one without a key has no
 /// meaning: a chord cannot contain it.
 fn doubled_modifier<'a>(
@@ -132,7 +245,7 @@ fn doubled_modifier<'a>(
                 *start,
                 "a modifier alone can only be doubled",
                 match *modifier {
-                    "fn" => "add a key: `fn` cannot be doubled".to_owned(),
+                    "fn" => "add a key: fn cannot be doubled".to_owned(),
                     modifier => {
                         format!("write `{modifier} {modifier}` and nothing else, or add a key")
                     }
@@ -194,11 +307,24 @@ fn is_function_key(key: &str) -> bool {
         .is_some_and(|number: u8| (1..=35).contains(&number))
 }
 
+/// Why `key` is not a key, and how to write what was meant. The fix names in backticks only keys that are read
+/// (`is_read`): what it cannot correct it says in words.
 fn wrong_key(text: &str, offset: usize, key: &str) -> SyntaxError {
+    let is_read = |keys: &str| as_written(keys).is_ok();
+    let one_key = || {
+        format!(
+            "a single character, `f1` to `f35` or one of: {}",
+            NAMED.join(", ")
+        )
+    };
     let lower = key.to_lowercase();
     if lower != key {
         let message = format!("`{key}` is not lowercase");
-        return error(text, offset, message, format!("write `{lower}`"));
+        let fix = match is_read(&lower) {
+            true => format!("write `{lower}`"),
+            false => format!("write the key in lowercase: {}", one_key()),
+        };
+        return error(text, offset, message, fix);
     }
     let without_dash = key.strip_suffix('-').unwrap_or(key);
     if is_modifier(without_dash) {
@@ -206,17 +332,20 @@ fn wrong_key(text: &str, offset: usize, key: &str) -> SyntaxError {
         return error(text, offset, message, "add a key");
     }
     let fix = match key.split_once('-') {
-        Some(("super" | "win" | "meta" | "command", key)) => format!("write `cmd-{key}`"),
-        Some(("control", key)) => format!("write `ctrl-{key}`"),
-        Some(("option" | "opt", key)) => format!("write `alt-{key}`"),
+        Some(("secondary", rest))
+            if is_read(&format!("cmd-{rest}")) && is_read(&format!("ctrl-{rest}")) =>
+        {
+            format!(
+                "write `cmd-{rest}` for macOS and `ctrl-{rest}` for Windows and Linux, and list the platforms of each \
+             binding"
+            )
+        }
         Some(("secondary", _)) => {
-            "write `cmd` or `ctrl` and list the platforms of the binding".to_owned()
+            "write cmd or ctrl instead of secondary and list the platforms of the binding"
+                .to_owned()
         }
         Some(_) => "join modifiers and one key with dashes, separate keystrokes with spaces".into(),
-        None => format!(
-            "use a single character, `f1` to `f35` or one of: {}",
-            NAMED.join(", ")
-        ),
+        None => format!("use {}", one_key()),
     };
     error(text, offset, format!("`{key}` is not a key"), fix)
 }
@@ -402,12 +531,23 @@ mod tests {
                 "`a-b` is not a key",
                 "join modifiers and one key",
             ),
-            ("cmd-A", 5, "`A` is not lowercase", "write `a`"),
+            ("cmd-A", 5, "`A` is not lowercase", "write `cmd-a`"),
             ("Cmd-a", 1, "`Cmd-a` is not lowercase", "write `cmd-a`"),
-            ("cmd-Enter", 5, "`Enter` is not lowercase", "write `enter`"),
-            ("cmd-Ж", 5, "`Ж` is not lowercase", "write `ж`"),
+            (
+                "cmd-Enter",
+                5,
+                "`Enter` is not lowercase",
+                "write `cmd-enter`",
+            ),
+            ("cmd-Ж", 5, "`Ж` is not lowercase", "write `cmd-ж`"),
+            ("cmd-Foo", 5, "`Foo` is not lowercase", "a single character"),
             ("super-a", 1, "`super-a` is not a key", "write `cmd-a`"),
-            ("shift-win-a", 7, "`win-a` is not a key", "write `cmd-a`"),
+            (
+                "shift-win-a",
+                7,
+                "`win-a` is not a key",
+                "write `cmd-shift-a`",
+            ),
             ("control-a", 1, "`control-a` is not a key", "write `ctrl-a`"),
             ("option-a", 1, "`option-a` is not a key", "write `alt-a`"),
             (
@@ -416,11 +556,42 @@ mod tests {
                 "`secondary-a` is not a key",
                 "list the platforms",
             ),
-            ("cmd-return", 5, "`return` is not a key", "pageup"),
+            (
+                "cmd-return",
+                5,
+                "`return` is not a key",
+                "write `cmd-enter`",
+            ),
+            ("cmd-retour", 5, "`retour` is not a key", "pageup"),
             ("f0", 1, "`f0` is not a key", "`f1` to `f35`"),
             ("f36", 1, "`f36` is not a key", "`f1` to `f35`"),
             ("f05", 1, "`f05` is not a key", "`f1` to `f35`"),
-            ("cmd+a", 1, "`cmd+a` is not a key", "use a single character"),
+            ("cmd+a", 1, "`cmd+a` is not a key", "write `cmd-a`"),
+            (
+                "Ctrl+Alt+D",
+                1,
+                "`Ctrl+Alt+D` is not lowercase",
+                "write `ctrl-alt-d`",
+            ),
+            (
+                "ctrl+alt+d",
+                1,
+                "`ctrl+alt+d` is not a key",
+                "write `ctrl-alt-d`",
+            ),
+            ("⌘⇧P", 1, "`⌘⇧P` is not lowercase", "write `cmd-shift-p`"),
+            (
+                "Control-Return",
+                1,
+                "`Control-Return` is not lowercase",
+                "write `ctrl-enter`",
+            ),
+            (
+                "Ctrl+K Ctrl+S",
+                1,
+                "`Ctrl+K` is not lowercase",
+                "write `ctrl-k ctrl-s`",
+            ),
             (
                 "ctrl-k  ctrl-",
                 9,
@@ -442,6 +613,114 @@ mod tests {
         let error = Keys::parse("cmd-A").unwrap_err().at("plugin a");
         assert_eq!(error.code, "keymap.invalid-keys");
         assert_eq!(error.place, "plugin a, column 5");
+    }
+
+    /// AG-6 (review B of stage 5): whatever keys the fix of a refusal names in backticks are read without an error —
+    /// for keys as people and other programs write them, and for any text at all. The texts are made by a small
+    /// generator with a fixed seed: the same ones on every run.
+    #[test]
+    fn ag6_every_keys_a_fix_proposes_are_read() {
+        let modifiers = [
+            "",
+            "ctrl",
+            "Ctrl",
+            "CTRL",
+            "control",
+            "Control",
+            "ctl",
+            "alt",
+            "Alt",
+            "option",
+            "Opt",
+            "cmd",
+            "Cmd",
+            "command",
+            "Super",
+            "win",
+            "Meta",
+            "shift",
+            "Shift",
+            "fn",
+            "function",
+            "⌘",
+            "⇧",
+            "⌥",
+            "⌃",
+            "secondary",
+        ];
+        let separators = ["-", "+", "", " ", "--", "++"];
+        let keys = [
+            "a",
+            "A",
+            "d",
+            "K",
+            "1",
+            "-",
+            "+",
+            "[",
+            "Enter",
+            "return",
+            "Esc",
+            "PgUp",
+            "Space",
+            "spacebar",
+            "F5",
+            "f36",
+            "Left",
+            "ArrowLeft",
+            "←",
+            "Tab",
+            "Ж",
+            "é",
+            "Foo",
+            "",
+        ];
+        let mut texts = Vec::new();
+        for first in modifiers {
+            for second in modifiers {
+                for separator in separators {
+                    for key in keys {
+                        let parts: Vec<&str> = [first, second, key]
+                            .into_iter()
+                            .filter(|part| !part.is_empty())
+                            .collect();
+                        texts.push(parts.join(separator));
+                    }
+                }
+            }
+        }
+        // Any text of these characters, of up to 12 of them.
+        let alphabet: Vec<char> = "aAdK1-+ ⌘⇧ctrlCTRLshiftSHIFTmdnfe5[".chars().collect();
+        let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
+        for _ in 0..20_000 {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            let length = (state % 13) as usize;
+            let text: String = (0..length)
+                .map(|index| {
+                    let at = (state >> (index * 5 % 59)) as usize % alphabet.len();
+                    alphabet[at]
+                })
+                .collect();
+            texts.push(text);
+        }
+        let mut refused = 0;
+        for text in &texts {
+            let Err(error) = Keys::parse(text) else {
+                continue;
+            };
+            refused += 1;
+            for proposed in error.fix.split('`').skip(1).step_by(2) {
+                assert!(
+                    Keys::parse(proposed).is_ok(),
+                    "`{text}`: the fix {:?} names `{proposed}`, which is refused: {:?}",
+                    error.fix,
+                    Keys::parse(proposed).err()
+                );
+            }
+        }
+        assert!(refused > 10_000, "the texts are mostly refused: {refused}");
     }
 
     #[test]

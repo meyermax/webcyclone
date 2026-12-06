@@ -20,6 +20,41 @@ The keys of one entry; a key that is not here is an error (`manifest.unknown-key
 
 The same as the JSON Schema of one entry, which `contract.get` gives as `manifest.schema`, is at the end of this page.
 
+## Its handler: `commandHandler`
+
+The code of the plugin implements `commandHandler` of its default export, the handler [`command-handler`](command-handler.md); these are its functions and types, from `webcyclone.d.ts`.
+
+```ts
+run(command: string, args: readonly Argument[]): Promise<void> | void;
+
+export interface Argument {
+  name: string;
+  value: Value;
+}
+
+export interface Position {
+  line: number;
+  /** UTF-16 code units from the start of the line. */
+  character: number;
+}
+
+/** A place in a file of a plugin. */
+export interface SourcePlace {
+  /** Relative to the folder of the plugin, `/` between the names: `plugin.toml`, `src/main.ts`. */
+  path: string;
+  /** See `text`: from zero, the column in UTF-16 code units. A person reads one more of each. */
+  position: Position;
+}
+
+/** The value of a setting or of a command argument. */
+export type Value =
+  | { tag: "boolean"; val: boolean }
+  | { tag: "integer"; val: number }
+  | { tag: "number"; val: number }
+  | { tag: "text"; val: string }
+  | { tag: "texts"; val: string[] };
+```
+
 ## Example
 
 The smallest plugin that uses `command` and does something a person sees: every file of its folder, [`examples/command`](../examples/command/). A plugin is a folder named by its id, here `author.hello`, among the plugins of WebCyclone: `plugins.create` of the control API makes one, or copy these files into it. Its comments say what it does and how to see it.

@@ -343,17 +343,10 @@ impl ProjectPlugins {
     pub fn reload(&self, id: &str) -> impl Future<Output = Result<(), ApiError>> + Send + 'static {
         self.act(id, |project, id| {
             let (origin, state) = project.known(id)?;
-            match state {
-                PluginState::SafeMode => {
-                    return Err(refused(id, "the application runs in safe mode"));
-                }
-                PluginState::UntrustedProject => {
-                    return Err(refused(id, "the project is not trusted"));
-                }
-                PluginState::Disabled => {
-                    return Err(refused(id, "it is turned off: turn it on first"));
-                }
-                _ => {}
+            if let PluginState::SafeMode | PluginState::UntrustedProject | PluginState::Disabled =
+                state
+            {
+                return Err(refused_in(id, &state));
             }
             // The version goes first: the step that the look at the folder starts makes a new one, and none
             // started before compares the files with the version that went (review B, finding 7).
@@ -377,7 +370,7 @@ impl ProjectPlugins {
         self.act(id, move |project, id| {
             let (origin, state) = project.known(id)?;
             if state == PluginState::SafeMode {
-                return Err(refused(id, "the application runs in safe mode"));
+                return Err(refused_in(id, &state));
             }
             let place = project.place(origin);
             let written = project.process.answers().set_enabled(id, &place, enabled);
@@ -540,29 +533,55 @@ impl ProjectPlugins {
     }
 }
 
-/// Why a plugin is not in the registry, as a person reads it.
-fn not_registered(state: &PluginState) -> String {
+/// Why a plugin does not run in this state, and what to do about it: each state where its code does not run says who
+/// acts and how (AG-6, review B of stage 5). The words are for a person and for an agent alike: what only a person
+/// may do says so.
+pub(super) fn waits_for(state: &PluginState) -> (String, &'static str) {
     match state {
-        PluginState::WaitsForPermissions => {
-            "it waits for a person to grant its permissions".to_owned()
-        }
-        PluginState::Failed(error) => format!("{} ({})", error.message, error.code),
-        PluginState::Disabled => "it is turned off".to_owned(),
-        PluginState::SafeMode => "the application runs in safe mode".to_owned(),
-        PluginState::UntrustedProject => "the project is not trusted".to_owned(),
+        PluginState::WaitsForPermissions => (
+            "it waits for a person to answer the question about its permissions".to_owned(),
+            "answer the question about its permissions in WebCyclone (the window Plugins): only a person can",
+        ),
+        PluginState::Failed(error) => (
+            format!("{} ({})", error.message, error.code),
+            "fix the error in the files of the plugin and save them: it is loaded again",
+        ),
+        PluginState::Disabled => (
+            "it is turned off".to_owned(),
+            "turn it on in the window Plugins: only a person can",
+        ),
+        PluginState::SafeMode => (
+            "the application runs in safe mode".to_owned(),
+            "start WebCyclone without --safe-mode: only a person can",
+        ),
+        PluginState::UntrustedProject => (
+            "the project is not trusted".to_owned(),
+            "trust the project: only a person can",
+        ),
         PluginState::Found | PluginState::Registered | PluginState::Running => {
-            "it is being read".to_owned()
+            ("it is being read".to_owned(), "try again in a moment")
         }
     }
 }
 
-/// What a person may not do to the plugin now, and why.
+/// What may not be done to the plugin in this state, why, and what to do.
+fn refused_in(id: &str, state: &PluginState) -> ApiError {
+    let (why, fix) = waits_for(state);
+    ErrorCode::PluginNotNow.error(
+        format!("plugin {id}"),
+        format!("the plugin cannot be changed now: {why}"),
+        "a plugin that the application looks at",
+        fix,
+    )
+}
+
+/// What may not be done to the plugin now for a reason that is not its state.
 fn refused(id: &str, why: &str) -> ApiError {
     ErrorCode::PluginNotNow.error(
         format!("plugin {id}"),
         format!("the plugin cannot be changed now: {why}"),
         "a plugin that the application looks at",
-        "change what the message says first",
+        "try again in a moment",
     )
 }
 
@@ -653,7 +672,7 @@ impl Project {
         let name = name.unwrap_or_else(|| recording::name_of_time(SystemTime::now()));
         let Some((origin, lazy)) = self.registered(id) else {
             let (_, state) = self.known(id)?;
-            return Err(refused(id, &not_registered(&state)));
+            return Err(refused_in(id, &state));
         };
         let folder = lazy.folder();
         let data = self.process.data().cloned();
@@ -745,15 +764,15 @@ impl Project {
         let Some((origin, lazy)) = self.registered(id) else {
             let known = self.statuses().into_iter().find(|status| status.id == id);
             return Err(match known {
-                Some(status) => ErrorCode::PluginFreezeFailed.error(
-                    format!("plugin {id}"),
-                    format!(
-                        "the plugin is not registered: {}",
-                        not_registered(&status.state)
-                    ),
-                    "a plugin that is registered and runs from its sources",
-                    "fix what its status says, then freeze it",
-                ),
+                Some(status) => {
+                    let (why, fix) = waits_for(&status.state);
+                    ErrorCode::PluginFreezeFailed.error(
+                        format!("plugin {id}"),
+                        format!("the plugin is not registered: {why}"),
+                        "a plugin that is registered and runs from its sources",
+                        format!("{fix}, then freeze it"),
+                    )
+                }
                 None => Self::not_found(id, "is found"),
             });
         };

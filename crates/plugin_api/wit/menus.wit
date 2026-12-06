@@ -1,4 +1,4 @@
-/// Extension point "menu items": commands in the menus that the right button opens (PL-5).
+/// Extension point "menu items": commands in the menus that the right button opens.
 interface menus {
   record menu-item {
     /// A command of the plugin or `editor.open-file` for a third-party plugin (`contribution.foreign-command`),

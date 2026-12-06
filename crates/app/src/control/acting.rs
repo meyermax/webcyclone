@@ -10,7 +10,14 @@ use webcyclone_control_api::{
     commands::acting,
     policy::{self, Facts},
 };
-use webcyclone_core::{AgentRule, ContextKeys, api::errors::ApiError, documents::DocumentStore};
+use webcyclone_core::{
+    AgentRule, ContextKeys,
+    api::{
+        errors::ApiError,
+        plugins::{PluginState, Plugins as _},
+    },
+    documents::DocumentStore,
+};
 
 use crate::{application::Application, projects};
 
@@ -24,6 +31,34 @@ pub(super) fn project_of(cx: &App, call: &Call) -> Result<Application, ApiError>
             given == root || projects::real_path(given) == root
         })
         .ok_or_else(|| acting::project_closed(root))
+}
+
+/// The refusal of a command or a setting `id` that is not in the registry (AG-6, review B of stage 5): when its id
+/// starts with the id of a plugin of the project that is not registered now — it waits for the person's answer about
+/// its permissions, is off, failed to load, is of an untrusted project —, the refusal names that state and who acts;
+/// otherwise `unknown` as it is. `what` is "command" or "setting", `listed` the method that lists the registered ones.
+pub(super) fn unless_not_registered(
+    app: &Application,
+    what: &str,
+    id: &str,
+    listed: &str,
+    unknown: ApiError,
+) -> ApiError {
+    let Ok(plugins) = app.plugins_service.all() else {
+        return unknown;
+    };
+    let owner = plugins
+        .into_iter()
+        .filter(|plugin| {
+            id.strip_prefix(plugin.id.as_str())
+                .is_some_and(|rest| rest.starts_with('.'))
+        })
+        .filter(|plugin| !matches!(plugin.state, PluginState::Sleeping | PluginState::Running))
+        .max_by_key(|plugin| plugin.id.len());
+    match owner {
+        Some(plugin) => acting::of_a_plugin_not_registered(what, id, listed, &plugin),
+        None => unknown,
+    }
 }
 
 /// The context keys of the window of the project where the focus is now: what a command needs to be available, read

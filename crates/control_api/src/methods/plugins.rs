@@ -420,8 +420,10 @@ methods! {
         text: "Its `plugin.toml` is read again; its code, when it was loaded, is loaded anew in a new instance, also \
                when the files did not change and when it failed. Edits of a draft are loaded by themselves within a \
                second: use this to try a failed plugin again. The answer is the plugin after the reload: `failed` \
-               with `error` says what to fix. Refused for built-in, disabled and untrusted plugins and in \
-               `--safe-mode` (`plugin.not-now`).",
+               with `error` says what to fix; a plugin that waits for the person's answer about its permissions is \
+               answered with `waits-for-permissions`, and only the person changes that. Refused for a built-in \
+               plugin (`plugin.built-in`), and for one that is turned off, of a project that is not trusted or in \
+               `--safe-mode` (`plugin.not-now`, whose `fix` says who acts).",
         kind: Kind::Act(&[Effect::PluginCode]),
         scope: Scope::Project,
         runs: Runs::Long,
@@ -434,7 +436,7 @@ methods! {
     PluginsFreeze(PluginInput) -> PluginAnswer {
         name: "plugins.freeze",
         summary: "Freezes a global plugin: its draft, loaded without an error, becomes the snapshot it runs from.",
-        text: "Writes `frozen/` in its folder with the bytecode, the version of the API and its permissions (PL-21); \
+        text: "Writes `frozen/` in its folder with the bytecode, the version of the API and its permissions; \
                it runs from there until `plugins.unfreeze`. A draft with an error is not frozen: the error comes \
                with its place. Only a global plugin: the folder of a plugin of a project is not in the repository \
                of the configuration (`control.project-plugin`). The answer's `change` rolls it back.",
@@ -589,13 +591,26 @@ pub mod acting {
         )
     }
 
-    /// No third-party plugin of this id in the project.
-    pub fn not_found(id: &str) -> ApiError {
+    /// No third-party plugin of this id in the project; `known` are the ids of the plugins that are, of which the
+    /// fix names the nearest (AG-6, review B of stage 5).
+    pub fn not_found<'a>(id: &str, known: impl IntoIterator<Item = &'a str>) -> ApiError {
+        let near = webcyclone_core::nearest::nearest(id, known, 3);
+        let fix = match near.is_empty() {
+            true => {
+                "take the id from plugins.list, where the project has no third-party plugin now: \
+                     plugins.create makes one"
+                    .to_owned()
+            }
+            false => format!(
+                "take the id from plugins.list — it is the name of the folder of the plugin; {}",
+                webcyclone_core::nearest::the_nearest(&near)
+            ),
+        };
         ErrorCode::PluginNotFound.error(
             format!("plugin {id}"),
             format!("no third-party plugin `{id}` is in the project"),
             "the id of a plugin of plugins.list",
-            "check the id: it is the name of the folder of the plugin",
+            fix,
         )
     }
 

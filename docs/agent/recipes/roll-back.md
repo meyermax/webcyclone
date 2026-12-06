@@ -218,6 +218,8 @@ webcyclone ctl changes.list --json '{"limit": 3}'
 
 Without `change` and `since`, `changes.rollback` takes back the last change of an agent that is not rolled back yet — a rollback too, so calling it twice brings the change back.
 
+The answer comes when the files are written. WebCyclone reads the settings and the keymap from the disk again a moment later: a `settings.list` or `commands.list` right after the rollback may still show the old values — ask again after a few seconds.
+
 ## When a rollback is refused
 
 Nothing is written then, and the error says why:
@@ -227,4 +229,6 @@ Nothing is written then, and the error says why:
 - `changes.not-rollable` — the change is an edit found on the disk or the first snapshot: they are the person's.
 - `changes.no-git` — WebCyclone found no `git` on this machine; every method that changes the configuration needs it, reading does not.
 
-Edit files of a plugin yourself? Commit them with `changes.commit` right after: until then they are not your change, and an edit of the person to the same file in another program before your commit would be taken as yours.
+Edit files of a plugin yourself? Commit them with `changes.commit` right after, before you run anything: a committed edit is your change and rolls back with the rest; until then it is not yours, and another change may keep it as an edit found on the disk (`found`), which is the person's.
+
+To take back everything you did, call `changes.rollback` with `since` the change right before your first one in `changes.list` — the change of kind `initial` when nothing came before: `since` rolls back what came after the change it names, not that change itself.

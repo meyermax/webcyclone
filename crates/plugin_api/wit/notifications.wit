@@ -1,4 +1,4 @@
-/// Extension point "notifications": messages that the user can act on (PL-9).
+/// Extension point "notifications": messages that the user can act on.
 interface notifications {
   use diagnostics.{severity};
   use errors.{api-error};
@@ -25,8 +25,10 @@ interface notifications {
     command: string,
   }
 
-  /// Shows the notification until the user closes it or `hide` is called; if it is shown already, with
-  /// these arguments from now on. The arguments replace `%{name}` in the text. Returns at once.
+  /// Shows the notification until the user closes it or `hide` is called. One that only informs — the
+  /// severity `information` and no buttons — hides by itself 10 s after it was shown, counted while the
+  /// pointer is not over it; every notification stays in the history of the window. If it is shown already,
+  /// with these arguments from now on. The arguments replace `%{name}` in the text. Returns at once.
   show: func(notification: string, arguments: list<message-argument>) -> result<_, api-error>;
 
   /// Hides the notification if it is shown. Returns at once.

@@ -1,8 +1,8 @@
 /// Extension point "language providers": what a plugin knows about the code in some languages. The core
 /// asks, draws the answers and applies the edits. Built-in plugins only, but for a provider whose features
 /// are `code-actions` or none: such a provider is open to third-party plugins, for the diagnostics it
-/// publishes and the quick fixes of them (PL-8). Extension point "languages": a language of documents that
-/// the core does not have (PL-11), open to third-party plugins.
+/// publishes and the quick fixes of them. Extension point "languages": a language of documents that
+/// the core does not have, open to third-party plugins.
 ///
 /// For a document the core asks the providers of its language that have the feature, in the order they
 /// were registered, until one has something to say: an empty list or an absent value means that it has
@@ -37,7 +37,7 @@ interface languages {
     signature-triggers: list<string>,
   }
 
-  /// A language of documents that the core does not have, such as TOML (PL-11). A file gets it by its name,
+  /// A language of documents that the core does not have, such as TOML. A file gets it by its name,
   /// see `documents.language-of`; the editor colors it with the grammar, the language servers of it and the
   /// listeners to it are told about it.
   record language {
@@ -72,9 +72,11 @@ interface languages {
 
   /// A grammar of tree-sitter and its queries in the folder of the plugin; paths relative to the folder, `/`
   /// between the names, without `.` and `..` (`languages.invalid-grammar`). The host runs it in WASM with the
-  /// limits of a plugin: no code of a plugin runs natively (SEC-1).
+  /// limits of a plugin: no code of a plugin runs natively.
   record grammar {
-    /// The module: the runtime of tree-sitter with the grammar, built to WASM (`wasm32-wasip1`) by the SDK.
+    /// The module: the runtime of tree-sitter with the grammar, built to WASM (`wasm32-wasip1`). Neither
+    /// WebCyclone nor its control API builds one: it is made from the grammar outside of WebCyclone, with the
+    /// tools of tree-sitter and a compiler for WASI. Without a grammar the language works, without colors.
     module: string,
     /// The query of the highlights, `.scm`, with the captures of tree-sitter such as `@keyword`, `@string`.
     highlights: string,
@@ -268,7 +270,7 @@ interface languages {
     selection: range,
   }
 
-  /// What a mark before the number of a line says about the declaration whose name is on the line (NAV-8).
+  /// What a mark before the number of a line says about the declaration whose name is on the line.
   /// The ones below lead to `locate` with `implementation` at the name, the ones above to their targets.
   enum line-mark-kind {
     /// An interface, an abstract class or a member of them that is implemented below.

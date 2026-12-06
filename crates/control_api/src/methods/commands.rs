@@ -145,7 +145,11 @@ methods! {
                (`dialogs.not-asked`; closing a tab while a document is not saved too). `commands.list` names them in \
                `closed`. A command of a plugin an agent started shows no dialog, does not move the focus and reaches \
                neither the clipboard nor the secrets; what it runs is the agent's as well. A command that changes \
-               the settings or the keymap is a change of the configuration: `change` rolls it back.",
+               the settings or the keymap is a change of the configuration: `change` rolls it back. A command of a \
+               plugin that is not registered — it waits for the person's answer about its permissions, is turned \
+               off, failed to load — is `plugin.not-now` with that state and who acts; an unknown id is \
+               `commands.unknown` with the nearest ids; a command not available here is `commands.unavailable` \
+               (a command of the editor: open a file with `editor.open-file` first).",
         kind: Kind::Act(&[Effect::Command]),
         scope: Scope::Project,
         runs: Runs::Long,
@@ -156,6 +160,7 @@ methods! {
         },
         errors: &[
             ErrorCode::CommandsUnknown,
+            ErrorCode::PluginNotNow,
             ErrorCode::CommandsUnavailable,
             ErrorCode::CommandsInvalidArguments,
             ErrorCode::ControlPersonOnly,
@@ -217,6 +222,93 @@ pub mod acting {
             "a call that waits for its turn",
             "call again, with nothing else in flight",
         )
+    }
+
+    /// `id` — a command or a setting, `what` says which — is a contribution of `plugin` by its id, and the plugin is
+    /// not registered now, so the contribution is not there: the refusal names the state of the plugin and who acts —
+    /// what it asks the person to allow, that only the person turns it on or trusts the project, where its error is
+    /// (AG-6, review B of stage 5). `listed` is the method that lists the registered ones.
+    pub fn of_a_plugin_not_registered(
+        what: &str,
+        id: &str,
+        listed: &str,
+        plugin: &webcyclone_core::api::plugins::PluginSummary,
+    ) -> ApiError {
+        use webcyclone_core::api::plugins::PluginState;
+        let name = &plugin.id;
+        let asked: Vec<&str> = plugin
+            .permissions
+            .iter()
+            .filter(|line| !line.granted)
+            .map(|line| line.text.as_str())
+            .collect();
+        let (why, fix) = match &plugin.state {
+            PluginState::WaitsForPermissions => (
+                format!(
+                    "it waits for the person to answer the question about its permissions: {}",
+                    asked.join("; ")
+                ),
+                format!(
+                    "tell the person to allow the plugin {name} in WebCyclone, in the window Plugins: {}; only a \
+                     person allows permissions. Call again after that",
+                    asked.join("; ")
+                ),
+            ),
+            PluginState::Disabled => (
+                "the person turned it off".to_owned(),
+                "ask the person to turn it on in the window Plugins: only a person can".to_owned(),
+            ),
+            PluginState::Failed(error) => (
+                format!("it failed to load: {}: {}", error.code, error.message),
+                "fix the error in the files of the plugin (`source` says where) and save them; plugins.reload \
+                 answers whether it loads now"
+                    .to_owned(),
+            ),
+            PluginState::SafeMode => (
+                "WebCyclone runs with --safe-mode, where no third-party plugin is registered".to_owned(),
+                "ask the person to start WebCyclone without --safe-mode".to_owned(),
+            ),
+            PluginState::UntrustedProject => (
+                "it is a plugin of the project, and the project is not trusted".to_owned(),
+                "ask the person to trust the project: only a person can".to_owned(),
+            ),
+            PluginState::Found | PluginState::Sleeping | PluginState::Running => (
+                "it is being read".to_owned(),
+                "call again in a moment".to_owned(),
+            ),
+        };
+        let mut error = ErrorCode::PluginNotNow.error(
+            format!("{what} {id}"),
+            format!("the {what} {id} is of the plugin {name}, which is not registered: {why}"),
+            format!("a {what} of a registered plugin, as {listed} lists them"),
+            fix,
+        );
+        if let PluginState::Failed(failed) = &plugin.state {
+            error.source = failed.source.clone();
+        }
+        error
+    }
+
+    /// `commands.unavailable` of the core for a command whose `condition` is not true in the window now, with the
+    /// fix an agent can follow (AG-6, review B of stage 5): a command of the editor needs an editor with the focus,
+    /// which `editor.open-file` gives; the focus elsewhere is the person's to move.
+    pub fn unavailable(mut error: ApiError, condition: Option<&str>) -> ApiError {
+        let needs_an_editor = condition.is_some_and(|condition| {
+            condition
+                .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '.'))
+                .any(|key| key == "editor")
+        });
+        error.fix = match needs_an_editor {
+            true => "open a file with commands.execute of `editor.open-file` and `{\"path\": …}` — its editor gets \
+                     the focus — and run the command again"
+                .to_owned(),
+            false => format!(
+                "the command works where `{}` holds: run it when the window is there, or ask the person to move \
+                 the focus there",
+                condition.unwrap_or_default()
+            ),
+        };
+        error
     }
 
     /// The window or the application went away while the command ran.

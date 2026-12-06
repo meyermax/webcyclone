@@ -10,8 +10,9 @@
 use std::time::Duration;
 
 use schemars::{
-    JsonSchema,
+    JsonSchema, Schema,
     generate::{Contract, SchemaSettings},
+    transform::RecursiveTransform,
 };
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
@@ -22,7 +23,7 @@ use webcyclone_core::{ErrorCode, api::errors::ApiError};
 /// number; anything an old client or an old agent breaks on — the major one, or a new name for the method
 /// (`plugins.list2`). `methods.stamp` keeps the shapes of the methods of this version; a test fails when a shape
 /// changes and this does not (docs/decisions/0092).
-pub const API_VERSION: &str = "0.4.0";
+pub const API_VERSION: &str = "0.5.0";
 
 /// The property of the input of a method of a project that names it; the server takes it out before the input is
 /// read (see [`Scope::Project`]).
@@ -326,12 +327,64 @@ impl Types {
     }
 }
 
-/// JSON Schema 2020-12 with every subschema inline: a client of MCP need not follow `$ref`.
+/// JSON Schema 2020-12 with every subschema inline: a client of MCP need not follow `$ref`. A `format` is only one
+/// JSON Schema defines ([`standard_formats`]).
 fn settings(contract: Contract) -> SchemaSettings {
-    SchemaSettings::draft2020_12().with(|settings| {
-        settings.inline_subschemas = true;
-        settings.contract = contract;
-    })
+    SchemaSettings::draft2020_12()
+        .with(|settings| {
+            settings.inline_subschemas = true;
+            settings.contract = contract;
+        })
+        .with_transform(RecursiveTransform(standard_formats))
+}
+
+/// The values of `format` that JSON Schema 2020-12 defines (its section "Vocabularies for Semantic Content With
+/// format").
+const STANDARD_FORMATS: [&str; 19] = [
+    "date-time",
+    "date",
+    "time",
+    "duration",
+    "email",
+    "idn-email",
+    "hostname",
+    "idn-hostname",
+    "ipv4",
+    "ipv6",
+    "uri",
+    "uri-reference",
+    "iri",
+    "iri-reference",
+    "uuid",
+    "uri-template",
+    "json-pointer",
+    "relative-json-pointer",
+    "regex",
+];
+
+/// Takes out a `format` JSON Schema does not define: `schemars` names the Rust type of a number (`uint32`, `uint64`,
+/// `int64`, `double`), and the validators of clients of MCP warn about each (review B of stage 5). The range of
+/// the type stays in `minimum` and `maximum`, which every validator knows.
+fn standard_formats(schema: &mut Schema) {
+    let Some(object) = schema.as_object_mut() else {
+        return;
+    };
+    let Some(format) = object.get("format").and_then(Value::as_str) else {
+        return;
+    };
+    if STANDARD_FORMATS.contains(&format) {
+        return;
+    }
+    let range: Option<(i64, i64)> = match format {
+        "uint32" => Some((0, i64::from(u32::MAX))),
+        "int32" => Some((i64::from(i32::MIN), i64::from(i32::MAX))),
+        _ => None,
+    };
+    object.remove("format");
+    if let Some((least, most)) = range {
+        object.entry("minimum").or_insert(least.into());
+        object.entry("maximum").or_insert(most.into());
+    }
 }
 
 /// How an input is read.
@@ -377,8 +430,22 @@ impl Method {
     pub fn input_schema(&self) -> Value {
         let mut schema = (self.types.input)();
         if self.scope == Scope::Project
-            && let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut)
+            && let Some(object) = schema.as_object_mut()
         {
+            // An input of no parameters of its own still takes `project`: the schema says so (review B of stage 5).
+            if !object.contains_key("properties") {
+                object.insert("properties".to_owned(), Value::Object(Map::new()));
+                if object.get("description").and_then(Value::as_str) == Some("No parameters.") {
+                    object.insert(
+                        "description".to_owned(),
+                        "No parameters but `project`.".into(),
+                    );
+                }
+            }
+            let Some(properties) = object.get_mut("properties").and_then(Value::as_object_mut)
+            else {
+                return schema;
+            };
             properties.insert(
                 PROJECT.to_owned(),
                 serde_json::json!({

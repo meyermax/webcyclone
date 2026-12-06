@@ -312,3 +312,84 @@ fn ag7_rel1_docs_get_gives_every_file_within_its_limit() {
     assert_eq!(outside.code, "control.invalid-params");
     assert!(outside.fix.contains("`README.md`"), "{outside}");
 }
+
+/// What a reader of the documentation for agents cannot follow: an id of a requirement of the specification, "the
+/// guide", a path of the repository of WebCyclone or a record of its decisions.
+fn names_the_unseen(line: &str) -> bool {
+    let requirement = line
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+        .any(|word| {
+            let Some((letters, number)) = word.split_once('-') else {
+                return false;
+            };
+            (2..=4).contains(&letters.len())
+                && letters.chars().all(|c| c.is_ascii_uppercase())
+                && letters != "UTF"
+                && !number.is_empty()
+                && number.chars().all(|c| c.is_ascii_digit())
+        });
+    requirement
+        || line.contains("the guide")
+        || line.contains("GUIDE.md")
+        || line.contains("crates/")
+        || line.contains("plugin-sdk/")
+        || line.contains("docs/decisions")
+        || line.contains("scripts/")
+}
+
+/// AG-7 (review B of stage 5, finding C1, its class): every file `plugins.create` writes into the folder of a new
+/// plugin — the first files an agent reads after the documentation, `webcyclone.d.ts` among them — names nothing the
+/// agent cannot see; nor does any page of the documentation, with or without parentheses around an id.
+#[test]
+fn ag7_the_files_of_a_new_plugin_and_the_pages_name_nothing_the_reader_cannot_see() {
+    let mut found = Vec::new();
+    let template = repository().join("plugin-sdk/template");
+    let mut files = Vec::new();
+    let mut folders = vec![template.clone()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).unwrap() {
+            let path = entry.unwrap().path();
+            match path.is_dir() {
+                true => folders.push(path),
+                false => files.push(path),
+            }
+        }
+    }
+    assert!(files.len() >= 5, "the template: {files:?}");
+    for file in files {
+        let text = std::fs::read_to_string(&file).unwrap();
+        let shown = file.strip_prefix(&template).unwrap().display().to_string();
+        for (number, line) in text.lines().enumerate() {
+            if names_the_unseen(line) {
+                found.push(format!("template {shown}:{}: {}", number + 1, line.trim()));
+            }
+        }
+    }
+    for (path, text) in documentation::files() {
+        for (number, line) in text.lines().enumerate() {
+            if names_the_unseen(line) {
+                found.push(format!("docs/agent/{path}:{}: {}", number + 1, line.trim()));
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "{} lines, the first ones:\n{}",
+        found.len(),
+        found
+            .iter()
+            .take(12)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    for (line, unseen) in [
+        ("A third-party plugin (PL-14) reads", true),
+        ("PL-14: a plugin", true),
+        ("see crates/plugin_api/GUIDE.md", true),
+        ("UTF-16 code units", false),
+        ("the key `ctrl-alt-d`", false),
+    ] {
+        assert_eq!(names_the_unseen(line), unseen, "{line}");
+    }
+}

@@ -1,6 +1,6 @@
 /// Something of the plugin would be lost if its project closed or the application quit now, such as a
 /// program that runs in the foreground of a terminal. The core asks the user before it closes the project or
-/// quits by its command, with every mark in one question, and calls no plugin then (AR-4). A process that
+/// quits by its command, with every mark in one question, and calls no plugin then. A process that
 /// changes files and must not be cut waits instead: `processes.finish-before-leaving`.
 interface leaving {
   use errors.{api-error};

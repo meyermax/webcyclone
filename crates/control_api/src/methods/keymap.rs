@@ -121,13 +121,21 @@ pub mod refusals {
         error.at(&format!("{method}: {part}"))
     }
 
-    /// No command of this id in the registry of the project.
-    pub fn unknown_command(command: &str) -> ApiError {
+    /// No command of this id in the registry of the project; `known` are the ids of the ones that are, of which the
+    /// fix names the nearest (AG-6, review B of stage 5).
+    pub fn unknown_command<'a>(
+        command: &str,
+        known: impl IntoIterator<Item = &'a str>,
+    ) -> ApiError {
+        let near = webcyclone_core::nearest::nearest(command, known, 3);
         ErrorCode::CommandsUnknown.error(
             format!("command {command}"),
             format!("there is no command `{command}` in the project"),
             "the id of a command of commands.list",
-            "take the id from commands.list",
+            format!(
+                "take the id from commands.list; {}",
+                webcyclone_core::nearest::the_nearest(&near)
+            ),
         )
     }
 

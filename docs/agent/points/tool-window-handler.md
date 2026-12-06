@@ -138,7 +138,7 @@ export type FieldKind =
   | { tag: "choice"; val: ChoiceField };
 
 /**
- * Fields that the user fills and a button that runs a command of the plugin with them (PL-9). The core
+ * Fields that the user fills and a button that runs a command of the plugin with them. The core
  * checks what is required, the numbers and their limits while the user types, and calls the plugin only
  * for the button.
  */
@@ -176,7 +176,7 @@ export interface FormSubmit {
   command: string;
 }
 
-/** What an icon stands for. Which picture it is, the core decides (UI-5). */
+/** What an icon stands for. Which picture it is, the core decides. */
 export type Icon =
   /** The type of a file. The payload is its name or its path. */
   | { tag: "file"; val: string }
@@ -185,7 +185,7 @@ export type Icon =
   | { tag: "severity"; val: Severity }
   | { tag: "action"; val: ActionIcon };
 
-/** What a node of a tree, an item of a list, a cell of a table or a choice says (QA-4). */
+/** What a node of a tree, an item of a list, a cell of a table or a choice says. */
 export type Label =
   /**
    * A text of the string resources of the plugin, such as an action or a note: "No package.json in the
@@ -341,15 +341,15 @@ export interface TreeNode {
 }
 
 /**
- * An error that a person or an agent can act on (AG-6). A service throws it; a handler throws it to end
+ * An error that a person or an agent can act on. A service throws it; a handler throws it to end
  * with an error. Anything else a handler throws ends it with the error `plugin.exception` and the place
  * in the source.
  */
 export class ApiError extends Error {
   constructor(error: { code: string; message: string; place?: string; expected?: string; fix?: string; source?: SourcePlace });
   /**
-   * Stable identifier of the kind of error, `<area>.<reason>`: `commands.unknown`. The codes of the core
-   * are listed in the guide.
+   * Stable identifier of the kind of error, `<area>.<reason>`: `commands.unknown`. Every code of WebCyclone,
+   * with what to do about it, is on the page `errors.md` of the documentation for agents (`docs.get`).
    */
   readonly code: string;
   /** Where it happened: `plugin themes, command themes.toggle`. */

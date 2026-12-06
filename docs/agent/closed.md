@@ -2,7 +2,7 @@
 
 Generated from the rules of the control API; do not edit.
 
-An agent changes the files of the configuration, runs commands, creates, reloads, freezes, records and tests plugins — and every such change rolls back with `changes.rollback`. What a person must decide stays the person's: no method does it, and the commands that would are refused on every way in (the socket, `webcyclone ctl` and MCP) before they run, with the code and a `fix` that says what to do instead.
+An agent changes the files of the configuration, runs commands, creates, reloads, freezes, records and tests plugins. What changes the configuration — settings, keys, the folders of plugins, recordings — is a change that rolls back with `changes.rollback`; what a command does outside of it — a file of the project, a branch of git — is not. What a person must decide stays the person's: no method does it, and the commands that would are refused on every way in (the socket, `webcyclone ctl` and MCP) before they run, with the code and a `fix` that says what to do instead.
 
 ## What no method does
 
@@ -13,7 +13,7 @@ The control API has no method that does these, and none can be added without a d
 | Allow a permission a plugin asks for | `plugins.list`: the plugin `waits-for-permissions` (it never ran), or `asking: true` with the new permission `granted: false, new: true` (it runs with what was allowed before); its call without the permission throws `permissions.not-granted` | Tell the person which plugin asks for what: they answer in the window Plugins |
 | Trust a project | `plugins.list`: the plugins of the project are `untrusted-project`; `plugins.reload` of one is `plugin.not-now` | Ask the person to trust the project |
 | Turn on a plugin the person turned off | `plugins.list`: `disabled`; `plugins.reload` is `plugin.not-now` | Ask the person to turn it on in the window Plugins |
-| Answer a question or a confirmation | `commands.confirmation-only` for the command of an answer | Run the command that asks, and let the person answer |
+| Answer a question or a confirmation | `commands.confirmation-only` for the command of an answer; a question a plugin asks in a call of an agent is `dialogs.not-asked` | Ask the person to run the command that asks, and to answer it |
 | Read a secret or the clipboard | `control.person-only` and `control.clipboard`; no method reads them, and a plugin gets the same refusals in a call an agent started | Pass values in parameters and files |
 | Change what the control API may do | `settings.set` of `app.control-api` is `control.person-only` | Ask the person |
 
@@ -62,11 +62,11 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 
 | Command | What it does | What to do instead |
 | --- | --- | --- |
-| `ui.find-action` | opens a list where a person chooses | commands.list names the commands and commands.execute runs one |
-| `ui.search-everywhere` | opens a field where a person types | read the files of the project yourself; editor.open-file opens one |
+| `ui.find-action` | opens a list where a person chooses | find the command in commands.list (its `id`, `title` and `available`) and run it with commands.execute |
+| `ui.search-everywhere` | opens a field where a person types | read the files of the project yourself; editor.open-file opens one. To see what a search source of a plugin finds, ask the person to search, or log what the source gives with console.log and read plugins.log |
 | `ui.go-to-file` | opens a field where a person types | editor.open-file with `path` opens a file |
 | `ui.go-to-symbol` | opens a field where a person types | read the files of the project yourself; editor.open-file with `line` opens one at a place |
-| `ui.find-in-files` | opens a field where a person types | read the files of the project yourself |
+| `ui.find-in-files` | opens a field where a person types | read the files of the project yourself. To see what a search source of a plugin finds, ask the person to search, or log what the source gives with console.log and read plugins.log |
 | `navigation.recent-files` | opens a list where a person chooses | documents.list names the open documents; editor.open-file opens one |
 | `navigation.switcher` | opens a list where a person chooses | documents.list names the open documents; editor.open-file opens one |
 | `navigation.file-structure` | opens a list where a person chooses | read the file yourself; editor.open-file with `line` opens it at a place |
@@ -100,7 +100,7 @@ Nothing is chosen or confirmed for the person, and no window jumps up in front o
 
 ### The answers of questions: `commands.confirmation-only`
 
-A command that answers a question of a plugin (its confirmation) runs only from the button the person presses. Run the command that asks the question, and let the person answer.
+A command that answers a question of a plugin (its confirmation) runs only from the button the person presses. The command that asks the question does not ask it when an agent runs it (`dialogs.not-asked`): ask the person to run it and to answer.
 
 ## Settings only a person changes
 

@@ -444,3 +444,43 @@ fn pl14_a_document_that_changes_while_a_call_runs_is_not_read_in_it() {
         ["refresh before a note of the project | after undefined"]
     );
 }
+
+/// AG-7 (review B of stage 5, finding B1): what the overview of `docs/agent` and the page of the service `system` say
+/// of the sandbox, as the code of a plugin finds it — no `Intl`, no `TextEncoder` or `TextDecoder`, no `fetch`, nothing
+/// of Node; `Date` is the real time in UTC, whatever zone the machine has: an agent that shows the local time must ask
+/// the person for their offset.
+#[test]
+fn ag7_the_sandbox_has_utc_time_and_no_intl_text_encoding_fetch_or_node() {
+    let id = "acme.sandbox";
+    let main = "import type { Plugin } from \"webcyclone:plugin\";\n\
+                export default { commandHandler: { run(): void {\n  \
+                const now = new Date();\n  \
+                console.log([\n    \
+                `Intl=${typeof Intl}`, `TextEncoder=${typeof TextEncoder}`, `TextDecoder=${typeof TextDecoder}`,\n    \
+                `fetch=${typeof fetch}`, `require=${typeof require}`, `process=${typeof process}`,\n    \
+                `offset=${now.getTimezoneOffset()}`, `utc=${now.getHours() === now.getUTCHours()}`,\n    \
+                `year=${now.getUTCFullYear() >= 2026}`, `epoch=${new Date(0).toISOString()}`,\n  \
+                ].join(\" \"));\n\
+                } } } satisfies Plugin;\n";
+    let world = World::with(Options {
+        before: Box::new(move |global, _| {
+            write_plugin(global, id, &command(id), main);
+        }),
+        ..Options::default()
+    });
+    world.wait_for(id, Origin::Global, |state| {
+        *state == PluginState::Registered
+    });
+    world.plugins.first_frame();
+    world.run("acme.sandbox.go").unwrap();
+    let lines = world.plugins.console(id, 10).unwrap_or_default();
+    let said: Vec<&str> = lines.iter().map(|line| line.text.as_str()).collect();
+    assert_eq!(
+        said,
+        [
+            "Intl=undefined TextEncoder=undefined TextDecoder=undefined fetch=undefined require=undefined \
+             process=undefined offset=0 utc=true year=true epoch=1970-01-01T00:00:00.000Z"
+        ],
+        "what the sandbox has"
+    );
+}
