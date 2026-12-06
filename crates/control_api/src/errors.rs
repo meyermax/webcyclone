@@ -334,6 +334,13 @@ pub const ABOUT: &[About] = &[
         fix: "pass `project`; the message lists the open ones",
     },
     About {
+        code: ErrorCode::ProjectOpening,
+        place: "documents.list, documents.text: `project`",
+        meaning: "the project of the last run is being put together: its documents are opening again",
+        expected: "a project whose documents are open",
+        fix: "call again in a moment",
+    },
+    About {
         code: ErrorCode::DocsNotFound,
         place: "docs.get: `path`",
         meaning: "there is no page with this path",

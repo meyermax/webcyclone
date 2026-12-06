@@ -112,6 +112,7 @@ fn of_the_control_api(code: ErrorCode) -> bool {
                 | "project.closed"
                 | "project.not-open"
                 | "project.ambiguous"
+                | "project.opening"
                 | "docs.not-found"
                 | "documents.not-open"
                 | "plugin.exists"

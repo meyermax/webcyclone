@@ -44,7 +44,7 @@ Example: `webcyclone ctl app.info --json '{}'` answers
 
 ```json
 {
-  "api_version": "0.1.0",
+  "api_version": "0.2.0",
   "contract_version": "0.4.0",
   "pid": 4242,
   "projects": [
@@ -113,6 +113,1286 @@ Answer:
     "projects"
   ],
   "title": "AppInfoAnswer",
+  "type": "object"
+}
+```
+
+### `documents.list`
+
+The files open in the editor of a project, which are not saved, and the selection.
+
+The documents of the project only: a file outside of its root that is open in its window (the settings, a file of another project) is not named. `active` is the editor that has the focus, or had it last, when it shows a document of the project: its selection and caret in lines and UTF-16 code units from zero, as the contract of plugins counts them (`👋` is 2). The selections of other editors and other carets are not known. `version` grows with every change of a text: the selection and the text of `documents.text` are of one version when their versions are equal. `modified`: the text is not the file on the disk — take it with `documents.text`; a saved file is on the disk. A project of the last run that waits for the person to look at it is put together as when they look at it, without coming to the front; while its documents are opening again the answer is `project.opening`: call again in a moment. Reading changes nothing.
+
+- Kind: reads the open documents.
+- Scope: of a project.
+- Limits: request 4 KiB, answer 1 MiB, 2 s.
+- Since: 0.1.0.
+- Errors: `project.opening`.
+
+Example: `webcyclone ctl documents.list --json '{}'` answers
+
+```json
+{
+  "active": {
+    "caret": {
+      "character": 9,
+      "line": 4
+    },
+    "path": "src/cart.ts",
+    "selection": {
+      "end": {
+        "character": 9,
+        "line": 4
+      },
+      "start": {
+        "character": 2,
+        "line": 4
+      }
+    },
+    "version": 17
+  },
+  "documents": [
+    {
+      "language": "typescript",
+      "modified": true,
+      "path": "src/cart.ts",
+      "version": 17
+    }
+  ]
+}
+```
+
+Parameters:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "No parameters.",
+  "title": "Nothing",
+  "type": "object"
+}
+```
+
+Answer:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The open documents of the project.",
+  "properties": {
+    "active": {
+      "description": "The editor that has the focus, or had it last; absent when none was focused or it shows a file outside of\nthe project.",
+      "properties": {
+        "caret": {
+          "additionalProperties": false,
+          "description": "The end of the selection that moves.",
+          "properties": {
+            "character": {
+              "description": "UTF-16 code units from the start of the line.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "line": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "line",
+            "character"
+          ],
+          "type": "object"
+        },
+        "path": {
+          "type": "string"
+        },
+        "selection": {
+          "additionalProperties": false,
+          "description": "Empty when nothing is selected.",
+          "properties": {
+            "end": {
+              "additionalProperties": false,
+              "description": "A place in a text: the line and the column in UTF-16 code units, both from zero, as in the contract of plugins.\nA person reads one more of each.",
+              "properties": {
+                "character": {
+                  "description": "UTF-16 code units from the start of the line.",
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "line": {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "line",
+                "character"
+              ],
+              "type": "object"
+            },
+            "start": {
+              "additionalProperties": false,
+              "description": "A place in a text: the line and the column in UTF-16 code units, both from zero, as in the contract of plugins.\nA person reads one more of each.",
+              "properties": {
+                "character": {
+                  "description": "UTF-16 code units from the start of the line.",
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "line": {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "line",
+                "character"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "type": "object"
+        },
+        "version": {
+          "description": "The version of the text the positions belong to.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "path",
+        "version",
+        "selection",
+        "caret"
+      ],
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "documents": {
+      "description": "By path.",
+      "items": {
+        "description": "A file of the project open in the editor.",
+        "properties": {
+          "language": {
+            "description": "`typescript`, `json`, …, `plaintext`, or the id of a language of a plugin.",
+            "type": "string"
+          },
+          "modified": {
+            "description": "It has changes that are not on the disk, or its file is gone.",
+            "type": "boolean"
+          },
+          "path": {
+            "description": "Relative to the root of the project with `/`.",
+            "type": "string"
+          },
+          "version": {
+            "description": "Grows with every change of its text.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "language",
+          "version",
+          "modified"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "documents"
+  ],
+  "title": "DocumentsListAnswer",
+  "type": "object"
+}
+```
+
+### `documents.text`
+
+The current text of a document open in a project, with the changes that are not saved.
+
+The text as the editor has it, what is not saved too (`modified`), with its `version`. Line breaks are `\n` whatever the file has; the positions of the other answers count lines and UTF-16 code units of this text. Only a document of the project, by its real path: a file outside of its root, or a link of the project that leads out of it, is `project.outside-root`. A path that is not open is `documents.not-open`: read a closed file from the disk. A text whose answer would be over 16 MiB is `control.answer-too-large` with its size: read a saved file from the disk (the editor opens files of at most 32 MiB). Reading changes nothing: not the focus, not the selection.
+
+- Kind: reads the open documents.
+- Scope: of a project.
+- Limits: request 4 KiB, answer 16 MiB, 5 s.
+- Since: 0.1.0.
+- Errors: `documents.not-open`, `project.outside-root`, `project.invalid-path`, `control.answer-too-large`, `project.opening`.
+
+Example: `webcyclone ctl documents.text --json '{"path":"src/cart.ts"}'` answers
+
+```json
+{
+  "modified": true,
+  "path": "src/cart.ts",
+  "text": "export const total = 0;\n",
+  "version": 17
+}
+```
+
+Parameters:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "path": {
+      "description": "The path of an open document of the project, as `documents.list` gives it.",
+      "type": "string"
+    },
+    "project": {
+      "description": "The root of an open project, as app.info lists it. Without it: the only open project.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "path"
+  ],
+  "title": "DocumentsTextInput",
+  "type": "object"
+}
+```
+
+Answer:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The text of an open document, with the changes that are not saved.",
+  "properties": {
+    "modified": {
+      "description": "The text is not the file on the disk.",
+      "type": "boolean"
+    },
+    "path": {
+      "description": "Relative to the root of the project with `/`, as `documents.list` gives it.",
+      "type": "string"
+    },
+    "text": {
+      "description": "Its line breaks may be other ones than the file has; positions are the same. Without a byte order mark.",
+      "type": "string"
+    },
+    "version": {
+      "description": "The version of this text: the one `documents.list` gives while nothing changed.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "path",
+    "version",
+    "modified",
+    "text"
+  ],
+  "title": "DocumentsTextAnswer",
+  "type": "object"
+}
+```
+
+### `diagnostics.list`
+
+The diagnostics the language providers of a project published: errors, warnings, hints.
+
+What the window Problems and the editor show, by file and provider, the ranges in lines and UTF-16 code units from zero of the version of the document named (`version`; without it, of the file on the disk). A file with nothing to say is not listed. The files of the project only: what a provider published about a file outside of its root, or behind a link of the project that leads out of it, is not given, and such a `path` is `project.outside-root`. `limit` is 1 to 10000; `truncated` says that it, or the size of the answer (16 MiB), cut the list: narrow it with `path` or `severity`. The diagnostics of a plugin under development appear when its provider publishes them for an open document. Reading changes nothing.
+
+- Kind: reads the diagnostics.
+- Scope: of a project.
+- Limits: request 4 KiB, answer 16 MiB, 5 s.
+- Since: 0.1.0.
+- Errors: `project.outside-root`, `project.invalid-path`.
+
+Example: `webcyclone ctl diagnostics.list --json '{"path":"src/cart.ts","severity":"warning"}'` answers
+
+```json
+{
+  "files": [
+    {
+      "diagnostics": [
+        {
+          "code": "2304",
+          "message": "Cannot find name 'totl'.",
+          "range": {
+            "end": {
+              "character": 11,
+              "line": 3
+            },
+            "start": {
+              "character": 6,
+              "line": 3
+            }
+          },
+          "severity": "error",
+          "source": "ts"
+        }
+      ],
+      "path": "src/cart.ts",
+      "provider": "lsp-typescript.diagnostics",
+      "version": 17
+    }
+  ],
+  "truncated": false
+}
+```
+
+Parameters:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "limit": {
+      "default": null,
+      "description": "At most this many diagnostics, the files in the order of their paths: 1000 without it, at most 10000.",
+      "format": "uint32",
+      "maximum": 10000,
+      "minimum": 1,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "path": {
+      "default": null,
+      "description": "Only this file: relative to the root of the project, or absolute. Without it: every file.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "project": {
+      "description": "The root of an open project, as app.info lists it. Without it: the only open project.",
+      "type": "string"
+    },
+    "severity": {
+      "anyOf": [
+        {
+          "description": "How bad a diagnostic is, the worst first.",
+          "oneOf": [
+            {
+              "enum": [
+                "error",
+                "warning",
+                "information"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "hint",
+              "description": "Shown in the editor only.",
+              "type": "string"
+            }
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The least severe to give: `error` gives errors only. Without it: `hint`, everything."
+    }
+  },
+  "title": "DiagnosticsListInput",
+  "type": "object"
+}
+```
+
+Answer:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The diagnostics.",
+  "properties": {
+    "files": {
+      "description": "By path, then by provider.",
+      "items": {
+        "description": "What one provider published about one file.",
+        "properties": {
+          "diagnostics": {
+            "items": {
+              "description": "A diagnostic.",
+              "properties": {
+                "code": {
+                  "description": "`2304`.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "message": {
+                  "description": "In the language of the provider.",
+                  "type": "string"
+                },
+                "range": {
+                  "additionalProperties": false,
+                  "description": "From `start` up to and not including `end`.",
+                  "properties": {
+                    "end": {
+                      "additionalProperties": false,
+                      "description": "A place in a text: the line and the column in UTF-16 code units, both from zero, as in the contract of plugins.\nA person reads one more of each.",
+                      "properties": {
+                        "character": {
+                          "description": "UTF-16 code units from the start of the line.",
+                          "format": "uint32",
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "line": {
+                          "format": "uint32",
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "line",
+                        "character"
+                      ],
+                      "type": "object"
+                    },
+                    "start": {
+                      "additionalProperties": false,
+                      "description": "A place in a text: the line and the column in UTF-16 code units, both from zero, as in the contract of plugins.\nA person reads one more of each.",
+                      "properties": {
+                        "character": {
+                          "description": "UTF-16 code units from the start of the line.",
+                          "format": "uint32",
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "line": {
+                          "format": "uint32",
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "line",
+                        "character"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "start",
+                    "end"
+                  ],
+                  "type": "object"
+                },
+                "related": {
+                  "description": "Other places that explain it.",
+                  "items": {
+                    "description": "A place that explains a diagnostic.",
+                    "properties": {
+                      "message": {
+                        "type": "string"
+                      },
+                      "path": {
+                        "type": "string"
+                      },
+                      "range": {
+                        "additionalProperties": false,
+                        "description": "From `start` up to and not including `end`.",
+                        "properties": {
+                          "end": {
+                            "additionalProperties": false,
+                            "description": "A place in a text: the line and the column in UTF-16 code units, both from zero, as in the contract of plugins.\nA person reads one more of each.",
+                            "properties": {
+                              "character": {
+                                "description": "UTF-16 code units from the start of the line.",
+                                "format": "uint32",
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "line": {
+                                "format": "uint32",
+                                "minimum": 0,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "line",
+                              "character"
+                            ],
+                            "type": "object"
+                          },
+                          "start": {
+                            "additionalProperties": false,
+                            "description": "A place in a text: the line and the column in UTF-16 code units, both from zero, as in the contract of plugins.\nA person reads one more of each.",
+                            "properties": {
+                              "character": {
+                                "description": "UTF-16 code units from the start of the line.",
+                                "format": "uint32",
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "line": {
+                                "format": "uint32",
+                                "minimum": 0,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "line",
+                              "character"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "start",
+                          "end"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "range",
+                      "message"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "severity": {
+                  "description": "How bad a diagnostic is, the worst first.",
+                  "oneOf": [
+                    {
+                      "enum": [
+                        "error",
+                        "warning",
+                        "information"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "const": "hint",
+                      "description": "Shown in the editor only.",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "source": {
+                  "description": "Who found it: `ts`.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "tags": {
+                  "description": "`unnecessary` (faded), `deprecated` (struck out).",
+                  "items": {
+                    "enum": [
+                      "unnecessary",
+                      "deprecated"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "range",
+                "severity",
+                "message"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "path": {
+            "type": "string"
+          },
+          "provider": {
+            "description": "The id of the language provider that published them.",
+            "type": "string"
+          },
+          "version": {
+            "description": "The version of the open document the ranges belong to; absent when they are about the file on the disk.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "path",
+          "provider",
+          "diagnostics"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "truncated": {
+      "description": "There were more: `limit`, or the size of the answer, cut the list.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "files",
+    "truncated"
+  ],
+  "title": "DiagnosticsListAnswer",
+  "type": "object"
+}
+```
+
+### `plugins.list`
+
+The plugins of a project with their state, what they ask for, the costs of their calls.
+
+What the window Plugins shows: built-in plugins, global plugins (the folder of the settings) and the plugins of the project. A plugin that `failed` has `error` with the place in its files. `waits-for-permissions`, `disabled` and `untrusted-project` wait for a person: the control API cannot grant permissions, turn a plugin on or trust a project, so tell the person what the plugin needs. `account` is per project: calls, errors, time in microseconds, memory. A plugin whose calls are being recorded is in `recording.list` with a recording without `ended`. A project the person does not trust is read as they see it: its plugins are `untrusted-project`. Reading changes nothing.
+
+- Kind: reads the plugins.
+- Scope: of a project.
+- Limits: request 4 KiB, answer 4 MiB, 2 s.
+- Since: 0.1.0.
+- Errors: only the ones of every method.
+
+Example: `webcyclone ctl plugins.list --json '{}'` answers
+
+```json
+{
+  "plugins": [
+    {
+      "account": {
+        "calls": 0,
+        "errors": 0,
+        "reloads": 0,
+        "total_microseconds": 0,
+        "worst_microseconds": 0
+      },
+      "asking": false,
+      "draft_differs": false,
+      "error": {
+        "code": "typescript.syntax",
+        "expected": "TypeScript that parses",
+        "fix": "correct the syntax at the place",
+        "message": "Expected ';'",
+        "place": "plugin acme.word-count, src/main.ts",
+        "source": {
+          "path": "src/main.ts",
+          "position": {
+            "character": 4,
+            "line": 11
+          }
+        }
+      },
+      "folder": "/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count",
+      "frozen": false,
+      "id": "acme.word-count",
+      "name": "Word Count",
+      "origin": "global",
+      "permissions": [
+        {
+          "dangerous": false,
+          "granted": true,
+          "new": false,
+          "text": "Read the files of the project"
+        }
+      ],
+      "problems": [],
+      "state": "failed",
+      "version": "0.1.0"
+    }
+  ]
+}
+```
+
+Parameters:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "No parameters.",
+  "title": "Nothing",
+  "type": "object"
+}
+```
+
+Answer:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The plugins of a project.",
+  "properties": {
+    "plugins": {
+      "description": "The built-in ones first, then by id.",
+      "items": {
+        "description": "A plugin as the window Plugins shows it.",
+        "properties": {
+          "account": {
+            "description": "What the calls of the handlers of a plugin cost since it was registered in the project.",
+            "properties": {
+              "calls": {
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "errors": {
+                "description": "The calls that ended with an error, a panic or a timeout.",
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "last_error": {
+                "description": "An error to act on: the `data` of an error of JSON-RPC, and an error of a plugin in an answer; the same\n`ApiError` as in the contract of plugins.",
+                "properties": {
+                  "code": {
+                    "description": "`<area>.<reason>`, stable, never given to another error: `plugin.not-found`.",
+                    "type": "string"
+                  },
+                  "expected": {
+                    "description": "What was expected instead.",
+                    "type": "string"
+                  },
+                  "fix": {
+                    "description": "How to fix it.",
+                    "type": "string"
+                  },
+                  "message": {
+                    "description": "What happened.",
+                    "type": "string"
+                  },
+                  "place": {
+                    "description": "Where it happened: `method plugins.reload, params.plugin`.",
+                    "type": "string"
+                  },
+                  "source": {
+                    "description": "Where in the files of a third-party plugin: absent for an error of the control API itself.",
+                    "properties": {
+                      "path": {
+                        "description": "Relative to the folder of the plugin: `src/main.ts`, `plugin.toml`.",
+                        "type": "string"
+                      },
+                      "position": {
+                        "additionalProperties": false,
+                        "description": "A place in a text: the line and the column in UTF-16 code units, both from zero, as in the contract of plugins.\nA person reads one more of each.",
+                        "properties": {
+                          "character": {
+                            "description": "UTF-16 code units from the start of the line.",
+                            "format": "uint32",
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "line": {
+                            "format": "uint32",
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "line",
+                          "character"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "position"
+                    ],
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "code",
+                  "place",
+                  "message",
+                  "expected",
+                  "fix"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "memory_bytes": {
+                "description": "Of the instance of a third-party plugin whose code is loaded.",
+                "format": "uint64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "reloads": {
+                "description": "How many times a new version of its code replaced the one that answered.",
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "total_microseconds": {
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "worst_microseconds": {
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "calls",
+              "errors",
+              "total_microseconds",
+              "worst_microseconds",
+              "reloads"
+            ],
+            "type": "object"
+          },
+          "asking": {
+            "description": "A person is being asked about its permissions now.",
+            "type": "boolean"
+          },
+          "draft_differs": {
+            "description": "Frozen, and its sources were edited since.",
+            "type": "boolean"
+          },
+          "error": {
+            "description": "Why it failed, with the place in its files: for the state `failed`.",
+            "properties": {
+              "code": {
+                "description": "`<area>.<reason>`, stable, never given to another error: `plugin.not-found`.",
+                "type": "string"
+              },
+              "expected": {
+                "description": "What was expected instead.",
+                "type": "string"
+              },
+              "fix": {
+                "description": "How to fix it.",
+                "type": "string"
+              },
+              "message": {
+                "description": "What happened.",
+                "type": "string"
+              },
+              "place": {
+                "description": "Where it happened: `method plugins.reload, params.plugin`.",
+                "type": "string"
+              },
+              "source": {
+                "description": "Where in the files of a third-party plugin: absent for an error of the control API itself.",
+                "properties": {
+                  "path": {
+                    "description": "Relative to the folder of the plugin: `src/main.ts`, `plugin.toml`.",
+                    "type": "string"
+                  },
+                  "position": {
+                    "additionalProperties": false,
+                    "description": "A place in a text: the line and the column in UTF-16 code units, both from zero, as in the contract of plugins.\nA person reads one more of each.",
+                    "properties": {
+                      "character": {
+                        "description": "UTF-16 code units from the start of the line.",
+                        "format": "uint32",
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "line": {
+                        "format": "uint32",
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "line",
+                      "character"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "path",
+                  "position"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "code",
+              "place",
+              "message",
+              "expected",
+              "fix"
+            ],
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "folder": {
+            "description": "The folder of a third-party plugin, absolute.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "frozen": {
+            "description": "It runs from its snapshot `frozen/`.",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "`<author>.<name>` of a third-party plugin, one word of a built-in one.",
+            "type": "string"
+          },
+          "name": {
+            "description": "In the language of the interface; the id while its manifest is not read.",
+            "type": "string"
+          },
+          "origin": {
+            "description": "Where a plugin comes from.",
+            "oneOf": [
+              {
+                "const": "built-in",
+                "description": "A part of the application.",
+                "type": "string"
+              },
+              {
+                "const": "global",
+                "description": "The folder of the settings: in every project.",
+                "type": "string"
+              },
+              {
+                "const": "project",
+                "description": "`.webcyclone/plugins` of the project, while it is trusted.",
+                "type": "string"
+              }
+            ]
+          },
+          "owner": {
+            "description": "A plugin the application made for another one, such as the client of a language server a plugin\ndescribes: the id of that one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "permissions": {
+            "description": "What a third-party plugin asks for, as the question to the person says it.",
+            "items": {
+              "description": "One thing a plugin asks to be allowed.",
+              "properties": {
+                "dangerous": {
+                  "description": "It reaches beyond the project or runs any code.",
+                  "type": "boolean"
+                },
+                "granted": {
+                  "description": "The person allowed it.",
+                  "type": "boolean"
+                },
+                "new": {
+                  "description": "The person has not answered for it yet.",
+                  "type": "boolean"
+                },
+                "text": {
+                  "description": "As the question says it: \"Read the files of the project\".",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text",
+                "granted",
+                "new",
+                "dangerous"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "problems": {
+            "description": "What is wrong while it works on: a new version that does not load while the one before answers, a\nhandler its contributions need that its code does not have.",
+            "items": {
+              "description": "An error to act on: the `data` of an error of JSON-RPC, and an error of a plugin in an answer; the same\n`ApiError` as in the contract of plugins.",
+              "properties": {
+                "code": {
+                  "description": "`<area>.<reason>`, stable, never given to another error: `plugin.not-found`.",
+                  "type": "string"
+                },
+                "expected": {
+                  "description": "What was expected instead.",
+                  "type": "string"
+                },
+                "fix": {
+                  "description": "How to fix it.",
+                  "type": "string"
+                },
+                "message": {
+                  "description": "What happened.",
+                  "type": "string"
+                },
+                "place": {
+                  "description": "Where it happened: `method plugins.reload, params.plugin`.",
+                  "type": "string"
+                },
+                "source": {
+                  "description": "Where in the files of a third-party plugin: absent for an error of the control API itself.",
+                  "properties": {
+                    "path": {
+                      "description": "Relative to the folder of the plugin: `src/main.ts`, `plugin.toml`.",
+                      "type": "string"
+                    },
+                    "position": {
+                      "additionalProperties": false,
+                      "description": "A place in a text: the line and the column in UTF-16 code units, both from zero, as in the contract of plugins.\nA person reads one more of each.",
+                      "properties": {
+                        "character": {
+                          "description": "UTF-16 code units from the start of the line.",
+                          "format": "uint32",
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "line": {
+                          "format": "uint32",
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "line",
+                        "character"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "position"
+                  ],
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "code",
+                "place",
+                "message",
+                "expected",
+                "fix"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "state": {
+            "description": "Where a plugin is in its life.",
+            "oneOf": [
+              {
+                "const": "found",
+                "description": "Its folder is found; its manifest is being read.",
+                "type": "string"
+              },
+              {
+                "const": "sleeping",
+                "description": "Registered; none of its code has run. The first event that needs it wakes it.",
+                "type": "string"
+              },
+              {
+                "const": "running",
+                "description": "Its code is loaded and answers.",
+                "type": "string"
+              },
+              {
+                "const": "waits-for-permissions",
+                "description": "It asks for permissions and the person has not answered: nothing of it runs. Only a person answers, in\nWebCyclone.",
+                "type": "string"
+              },
+              {
+                "const": "failed",
+                "description": "It cannot be registered or its code cannot be loaded: see `error`.",
+                "type": "string"
+              },
+              {
+                "const": "disabled",
+                "description": "A person turned it off. Only a person turns it on.",
+                "type": "string"
+              },
+              {
+                "const": "safe-mode",
+                "description": "WebCyclone runs with `--safe-mode`.",
+                "type": "string"
+              },
+              {
+                "const": "untrusted-project",
+                "description": "A plugin of a project that is not trusted.",
+                "type": "string"
+              }
+            ]
+          },
+          "version": {
+            "description": "Absent while its manifest is not read.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "origin",
+          "state",
+          "frozen",
+          "draft_differs",
+          "problems",
+          "permissions",
+          "asking",
+          "account"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "plugins"
+  ],
+  "title": "PluginsListAnswer",
+  "type": "object"
+}
+```
+
+### `plugins.log`
+
+The last lines a plugin wrote with console, and the exceptions it did not catch.
+
+What the window Plugins shows of its console: the lines the instance of the plugin in the project wrote with `console` and the exceptions it did not catch, the oldest first, the last `count` (1 to 1000). The instance keeps the last 1000 lines and 1 MiB of their text; it starts anew when the plugin is loaded again. Empty while the plugin's code is not loaded, and for a built-in plugin. The lines are the plugin's own: the control API adds nothing to them. Reading changes nothing.
+
+- Kind: reads the plugins.
+- Scope: of a project.
+- Limits: request 4 KiB, answer 4 MiB, 2 s.
+- Since: 0.1.0.
+- Errors: `plugin.not-found`, `control.answer-too-large`.
+
+Example: `webcyclone ctl plugins.log --json '{"plugin":"acme.word-count","count":2}'` answers
+
+```json
+{
+  "lines": [
+    {
+      "level": "info",
+      "text": "counted 120 words"
+    },
+    {
+      "level": "error",
+      "text": "Uncaught TypeError: x is undefined\n    at count (src/main.ts:14:9)"
+    }
+  ],
+  "plugin": "acme.word-count"
+}
+```
+
+Parameters:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "count": {
+      "default": null,
+      "description": "The last lines, at most this many: 100 without it.",
+      "format": "uint32",
+      "maximum": 1000,
+      "minimum": 1,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "plugin": {
+      "description": "The id of a plugin of the project.",
+      "type": "string"
+    },
+    "project": {
+      "description": "The root of an open project, as app.info lists it. Without it: the only open project.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "plugin"
+  ],
+  "title": "PluginsLogInput",
+  "type": "object"
+}
+```
+
+Answer:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The console of a plugin.",
+  "properties": {
+    "lines": {
+      "description": "The oldest first. Empty while its code is not loaded; it starts anew when the plugin is loaded again.",
+      "items": {
+        "description": "A line a plugin wrote with `console`, or an exception it did not catch.",
+        "properties": {
+          "level": {
+            "enum": [
+              "debug",
+              "info",
+              "warn",
+              "error"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "level",
+          "text"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "plugin": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "plugin",
+    "lines"
+  ],
+  "title": "PluginsLogAnswer",
   "type": "object"
 }
 ```

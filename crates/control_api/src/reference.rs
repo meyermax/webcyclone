@@ -186,7 +186,7 @@ pub fn page<'a>(methods: impl IntoIterator<Item = &'a Method>) -> String {
             time = method.limits.time.as_secs(),
             since = method.since,
             example = method.example.input,
-            answer = pretty(serde_json::from_str(method.example.output).unwrap_or(Value::Null)),
+            answer = pretty(serde_json::from_str(&method.example.answer()).unwrap_or(Value::Null)),
             input_schema = pretty(method.input_schema()),
             output_schema = pretty(method.output_schema()),
         );

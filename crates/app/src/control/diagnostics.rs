@@ -1,6 +1,193 @@
-//! `diagnostics.*`: the handlers step 4 of stage 5 makes (docs/decisions/0092).
+//! `diagnostics.list` (step 4 of stage 5, AG-2; docs/decisions/0096): what the language providers of a project
+//! published, as the window Problems and the editor show it (`core::DiagnosticsStore`).
+//!
+//! The main thread only finds the project and checks the parameters (AR-4). The store keeps the diagnostics of
+//! every provider behind its own lock and is read on a thread of the executor: one look, one snapshot of everything
+//! published; there the files outside of the project are left out — by their names, and by their real paths, as for
+//! plugins — and the answer is cut at `limit` and at the size the method may give, which `truncated` says.
 
-use gpui_kit::App;
-use webcyclone_control_api::Handlers;
+use std::collections::BTreeMap;
 
-pub(super) fn register(_handlers: &mut Handlers<App>) {}
+use gpui_kit::{App, AppContext as _};
+use webcyclone_control_api::{
+    Call, Handlers, Pending,
+    diagnostics::{
+        Diagnostic, DiagnosticsList, DiagnosticsListAnswer, DiagnosticsListInput, FileDiagnostics,
+        Related, Severity, Tag, refusals,
+    },
+    table::Spec,
+};
+use webcyclone_core::{
+    DiagnosticsStore, ProjectPaths,
+    api::{diagnostics as core, errors::ApiError},
+};
+
+use super::{inside, project};
+
+pub(super) fn register(handlers: &mut Handlers<App>) {
+    handlers.long::<DiagnosticsList>(list);
+}
+
+/// What the main thread hands over: where to look and what to give.
+struct Asked {
+    store: DiagnosticsStore,
+    paths: std::sync::Arc<ProjectPaths>,
+    /// The name the core gives the file of `path`.
+    only: Option<String>,
+    severity: Severity,
+    limit: usize,
+}
+
+fn list(cx: &mut App, call: Call, input: DiagnosticsListInput) -> Pending<DiagnosticsListAnswer> {
+    match asked(cx, &call, &input) {
+        Ok(asked) => {
+            let (reply, pending) = Pending::reply();
+            cx.background_spawn(async move {
+                if call.may_start() {
+                    reply.send(Ok(answer(asked)));
+                }
+            })
+            .detach();
+            pending
+        }
+        Err(error) => Pending::ready(Err(error)),
+    }
+}
+
+fn asked(cx: &mut App, call: &Call, input: &DiagnosticsListInput) -> Result<Asked, ApiError> {
+    let limit = input.limit()?;
+    let app = project::of_call(cx, call)?;
+    let only = match &input.path {
+        Some(path) => {
+            let name = app.paths.name(path)?;
+            if !inside::by_name(&name) {
+                return Err(refusals::outside_root(path));
+            }
+            Some(name)
+        }
+        None => None,
+    };
+    Ok(Asked {
+        store: app.services.diagnostics.clone(),
+        paths: app.paths.clone(),
+        only,
+        severity: input.severity(),
+        limit,
+    })
+}
+
+/// On a thread of the executor.
+fn answer(asked: Asked) -> DiagnosticsListAnswer {
+    let Asked {
+        store,
+        paths,
+        only,
+        severity,
+        limit,
+    } = asked;
+    let files: BTreeMap<String, Vec<webcyclone_core::Published>> = match &only {
+        Some(name) => BTreeMap::from([(name.clone(), store.of(name))]),
+        None => store.files(),
+    };
+    let most = DiagnosticsList::METHOD.limits.output;
+    // `{"files":[],"truncated":false}` and a margin.
+    let mut bytes = 64;
+    let mut given = 0;
+    let mut truncated = false;
+    let mut answered = Vec::new();
+    'files: for (path, mut published) in files {
+        if !inside::by_name(&path) || !inside::by_real_path(&paths, &path) {
+            continue;
+        }
+        published.sort_by(|a, b| a.provider.cmp(&b.provider));
+        for published in published {
+            let wanted = published
+                .diagnostics
+                .iter()
+                .filter(|diagnostic| of(diagnostic.severity) <= severity);
+            let mut file = FileDiagnostics {
+                path: path.clone(),
+                provider: published.provider.clone(),
+                version: published.version,
+                diagnostics: Vec::new(),
+            };
+            let mut file_bytes =
+                96 + inside::json_length(&path) + inside::json_length(&published.provider);
+            for diagnostic in wanted {
+                let length = length_at_most(diagnostic);
+                if given == limit || bytes + file_bytes + length > most {
+                    truncated = true;
+                    if !file.diagnostics.is_empty() {
+                        answered.push(file);
+                    }
+                    break 'files;
+                }
+                given += 1;
+                file_bytes += length;
+                file.diagnostics.push(converted(diagnostic));
+            }
+            if !file.diagnostics.is_empty() {
+                bytes += file_bytes + 1;
+                answered.push(file);
+            }
+        }
+    }
+    DiagnosticsListAnswer {
+        files: answered,
+        truncated,
+    }
+}
+
+/// At least as many bytes as a diagnostic takes in the answer, with the comma after it: the ranges with numbers of
+/// ten digits, every field there.
+fn length_at_most(diagnostic: &core::Diagnostic) -> usize {
+    const RANGE: usize = 110;
+    let text = |text: &Option<String>| text.as_deref().map_or(0, inside::json_length);
+    let related = diagnostic.related.iter().map(|related| {
+        40 + RANGE
+            + inside::json_length(&related.location.path)
+            + inside::json_length(&related.message)
+    });
+    100 + RANGE
+        + inside::json_length(&diagnostic.message)
+        + text(&diagnostic.code)
+        + text(&diagnostic.source)
+        + 40
+        + related.sum::<usize>()
+}
+
+fn of(severity: core::Severity) -> Severity {
+    match severity {
+        core::Severity::Error => Severity::Error,
+        core::Severity::Warning => Severity::Warning,
+        core::Severity::Information => Severity::Information,
+        core::Severity::Hint => Severity::Hint,
+    }
+}
+
+fn converted(diagnostic: &core::Diagnostic) -> Diagnostic {
+    Diagnostic {
+        range: diagnostic.range.into(),
+        severity: of(diagnostic.severity),
+        message: diagnostic.message.clone(),
+        code: diagnostic.code.clone(),
+        source: diagnostic.source.clone(),
+        tags: diagnostic
+            .tags
+            .iter()
+            .map(|tag| match tag {
+                core::DiagnosticTag::Unnecessary => Tag::Unnecessary,
+                core::DiagnosticTag::Deprecated => Tag::Deprecated,
+            })
+            .collect(),
+        related: diagnostic
+            .related
+            .iter()
+            .map(|related| Related {
+                path: related.location.path.clone(),
+                range: related.location.range.into(),
+                message: related.message.clone(),
+            })
+            .collect(),
+    }
+}
