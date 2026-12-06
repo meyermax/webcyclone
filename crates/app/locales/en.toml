@@ -85,6 +85,7 @@ no_prompt_fix = "start WebCyclone with the path of the directory"
 
 [settings]
 reopen_projects = "Open the projects that were open when WebCyclone quit, each as it was left. Only the settings of the user count; off, a project that is opened again is still the way it was left"
+control_api = "Let agents and other programs of this user control WebCyclone through its socket, `webcyclone ctl` and MCP. Only the settings of the user count; a change works at once. With --safe-mode they only read"
 
 [session]
 waiting = "The project opens when this window is in front"
@@ -173,6 +174,8 @@ closed_fix = "open the project again"
 [cli]
 help = """
 Usage: webcyclone [OPTIONS] [PROJECT_DIR]
+       webcyclone ctl ...    control the WebCyclone that runs (webcyclone ctl --help);
+                             a directory named ctl opens as ./ctl
 
   PROJECT_DIR    project directory to open, in front of the projects that were
                  open when WebCyclone quit (default: those projects; with none,
@@ -197,6 +200,44 @@ error = "error: %{reason}"
 unknown_option = "unknown option `%{option}`"
 too_many_arguments = "expected at most one argument, got %{count}"
 unknown_scenario = "`%{scenario}` is not typing:KEYSTROKES:PATH, open:PATH, search:QUERY, one of the first two after server:, or another one after git:, terminal:, stream:yes: or stream:cat:PATH:"
+
+[ctl]
+help = """
+Usage: webcyclone ctl [--pid PID] [--project ROOT] [--agent NAME] METHOD [--PARAMETER VALUE]... [--json '{...}']
+       webcyclone ctl [--pid PID] [--project ROOT] [--agent NAME] mcp
+
+Calls a method of the WebCyclone of this user that runs, and prints its answer
+as one line of JSON. An error is one line of JSON too: {"error": {...}}, with
+code, place, message, expected and fix in error.data. ctl starts nothing.
+
+Options, before the method:
+  --pid PID        the process with this id, when several run (app.info)
+  --project ROOT   the process with this project open; a method of a project
+                   is about it unless its parameters name another
+  --agent NAME     who calls, as the person sees it with the changes made
+                   (default: $WEBCYCLONE_AGENT, else ctl)
+Parameters, after the method:
+  --PARAMETER VALUE  a value of the input of the method; some-name is some_name
+  --json '{...}'     parameters as a JSON object
+
+Exit: 0 an answer, 1 the method refused or failed, 2 the command line is wrong,
+3 no WebCyclone to talk to.
+
+webcyclone ctl METHOD --help describes a method. webcyclone ctl mcp serves the
+same methods as tools of MCP on the standard input and output; for a client of
+MCP, a name of its own wins over $WEBCYCLONE_AGENT.
+
+Methods:"""
+no_methods = "  none in this version"
+method_usage = "Usage: webcyclone ctl %{method}%{parameters} [--json '{...}']"
+reads = "Reads %{what}; answers in --safe-mode too."
+acts = "Acts: %{what}; refused in --safe-mode."
+of_project = "A method of a project: the parameter project, or --project of ctl, names it; without them, the only open project."
+parameters = "Parameters:"
+no_parameters = "  none"
+required = "required"
+optional = "optional"
+example = "Example and its answer:"
 
 [unwritten]
 # A file of the data of the user that is not written (docs/decisions/0047): what to do follows from why.

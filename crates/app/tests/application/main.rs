@@ -5,6 +5,7 @@
 mod acceptance_3;
 mod after_quit;
 mod benchmark;
+mod control;
 // Needs the crate of the built-in plugin git: not in a build without it (AR-1).
 #[cfg(feature = "builtin-git")]
 mod branches;

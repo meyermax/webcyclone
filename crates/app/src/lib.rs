@@ -5,6 +5,7 @@ mod benchmark;
 mod builtin;
 pub mod cli;
 pub mod control;
+pub mod ctl;
 mod downloads;
 mod finishing;
 pub mod grammars;

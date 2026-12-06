@@ -20,11 +20,6 @@ const fn name<M: Spec>() -> &'static str {
 }
 
 pub const NOT_YET: &[Waiting] = &[
-    // Step 3: the channel.
-    Waiting {
-        step: 3,
-        methods: &[name::<m::app::AppInfo>()],
-    },
     // Step 4: reading (AG-2).
     Waiting {
         step: 4,

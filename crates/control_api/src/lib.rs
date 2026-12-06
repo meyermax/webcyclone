@@ -9,18 +9,32 @@
 //! - [`policy`]: what an agent may not do, one check for every face (AG-5).
 //! - [`reference`]: the page `docs/agent/methods.md`.
 //!
-//! This crate depends on the core only: its errors, codes and the rule of what can be shown in a line (AR-1). The
-//! channel itself — the socket, `ctl`, MCP — is step 3.
+//! - The channel (step 3, docs/decisions/0093): [`socket`] — where the socket is and who may connect; [`wire`] —
+//!   the lines of JSON-RPC; [`server`] — the thread that reads, checks and answers them; [`client`] and [`ctl`] —
+//!   `webcyclone ctl`; [`mcp`] — the bridge of MCP.
+//!
+//! This crate depends on the core only: its errors, codes and the rule of what can be shown in a line (AR-1).
 
+pub mod client;
+pub mod ctl;
 pub mod errors;
 pub mod handler;
+pub mod mcp;
 pub mod methods;
 mod not_yet;
 pub mod policy;
 pub mod project;
 pub mod reference;
+pub mod server;
+pub mod socket;
 pub mod table;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 pub mod types;
+pub mod wire;
+
+#[cfg(test)]
+mod channel_tests;
 
 pub use handler::{
     Agent, Answer, Call, Cancel, Face, Handler, Handlers, Input, IntoValue, Pending, Reply, Run,
