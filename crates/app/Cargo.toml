@@ -116,6 +116,7 @@ webcyclone-builtin-project-tree = { workspace = true, optional = true }
 webcyclone-builtin-search = { workspace = true, optional = true }
 webcyclone-builtin-terminal = { workspace = true, optional = true }
 webcyclone-builtin-themes = { workspace = true, optional = true }
+webcyclone-config-repository.workspace = true
 webcyclone-control-api.workspace = true
 webcyclone-core.workspace = true
 webcyclone-editor.workspace = true

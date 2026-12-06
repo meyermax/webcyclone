@@ -10333,6 +10333,7 @@ dependencies = [
  "webcyclone-builtin-search",
  "webcyclone-builtin-terminal",
  "webcyclone-builtin-themes",
+ "webcyclone-config-repository",
  "webcyclone-control-api",
  "webcyclone-core",
  "webcyclone-editor",
@@ -10418,6 +10419,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "webcyclone-config-repository"
+version = "0.1.0"
+dependencies = [
+ "async-channel",
+ "futures-lite",
+ "tempfile",
+ "toml 1.2.2+spec-1.1.0",
+ "webcyclone-core",
+]
+
+[[package]]
 name = "webcyclone-control-api"
 version = "0.1.0"
 dependencies = [
@@ -10430,6 +10442,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "webcyclone-config-repository",
  "webcyclone-core",
 ]
 

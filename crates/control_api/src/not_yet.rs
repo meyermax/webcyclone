@@ -48,15 +48,6 @@ pub const NOT_YET: &[Waiting] = &[
             name::<m::plugins::PluginsUnfreeze>(),
         ],
     },
-    // Step 6: the repository of the configuration (AG-4).
-    Waiting {
-        step: 6,
-        methods: &[
-            name::<m::changes::ChangesList>(),
-            name::<m::changes::ChangesCommit>(),
-            name::<m::changes::ChangesRollback>(),
-        ],
-    },
     // Step 7: the recording (AG-9, AG-10).
     Waiting {
         step: 7,

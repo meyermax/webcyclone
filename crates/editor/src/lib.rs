@@ -57,7 +57,8 @@ pub use language::{
 };
 pub use plugin::{
     AUTOSAVE, CLOSE_OTHER_TABS, CLOSE_TAB, EditorPlugin, ForWindow, KEEP_CHANGES, OPEN_FILE,
-    RELOAD_FROM_DISK, SAVE, SAVE_ALL, connect_decorations, connect_grammars, connect_vcs, plugin,
+    RELOAD_FROM_DISK, SAVE, SAVE_ALL, SavedFile, connect_decorations, connect_grammars,
+    connect_saves, connect_vcs, plugin,
 };
 pub use plugin_grammar::{Colours, ColoursFuture, GrammarSession, Grammars, TextChange};
 pub use plugin_languages::PLUGIN_LANGUAGE_PREFIX;

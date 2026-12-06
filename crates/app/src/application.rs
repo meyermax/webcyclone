@@ -232,6 +232,11 @@ pub fn run(project: Option<PathBuf>, reports: Reports, safe_mode: bool) {
         let at_start = std::iter::from_fn(|| from_the_system.try_recv().ok());
         let at_start: Vec<String> = at_start.flatten().collect();
         let paths = Paths::of_user();
+        // The repository of the configuration, made in the background when the control API starts
+        // (docs/decisions/0094); `--safe-mode` changes nothing, so it makes none.
+        if let Ok(paths) = &paths {
+            crate::agent_changes::start(paths, !safe_mode, cx);
+        }
         // What an older build kept with the settings moves to the directory of the data before anything reads
         // it there (docs/decisions/0073): on a thread that may wait for the disk, before the first window.
         let moving_paths = paths.clone();
@@ -498,6 +503,10 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
     webcyclone_editor::connect_vcs(&mut editor, services.vcs.clone());
     // PL-8: what plugins mark in the text (docs/decisions/0075).
     webcyclone_editor::connect_decorations(&mut editor, services.decorations.clone());
+    // AG-4: a file of the configuration the editor saved, or the settings a person changed, is the person's
+    // (docs/decisions/0094).
+    webcyclone_editor::connect_saves(&mut editor, crate::agent_changes::saves(cx));
+    settings.hear_user_writes(crate::agent_changes::saves(cx));
     // PL-11: the grammars of the languages of plugins run in the host of plugins of the process, the files are in
     // the folders of the plugins of this project, known once its plugins start below (docs/decisions/0080).
     let of_process = projects::plugins(&plugins, paths.as_ref(), watch_the_disk, cx);
@@ -567,6 +576,7 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
         owners.clone(),
         reveal,
     );
+    plugins_service.tell_saves(crate::agent_changes::saves(cx));
     let host = Host {
         commands: Arc::new(runner.clone()),
         settings: Arc::new(settings.clone()),
@@ -772,6 +782,7 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
     settings_window::init(here, settings_window, cx);
     trust_of_project.add_command(here, cx);
     plugin_permissions.add_commands(here, cx);
+    crate::agent_changes::add_commands(here, cx);
     let tabs = window.update(cx, |_, window, cx| {
         commands::serve(quit_requests, window, cx);
         commands::serve(navigation_requests, window, cx);

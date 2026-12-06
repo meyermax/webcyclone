@@ -25,11 +25,28 @@ next_project = "Next Project"
 previous_project = "Previous Project"
 plugin_permissions = "Answer Plugin Permission Requests…"
 revoke_plugin_permissions = "Revoke Plugin Permissions"
+# The changes of agents to the configuration (docs/decisions/0094).
+roll_back_agent_change = "Roll Back Last Agent Change"
+undo_agent_changes = "Undo Agent Changes"
+redo_agent_changes = "Redo Agent Changes"
+show_agent_changes = "Show Agent Changes"
 
 [notifications]
 # A third-party plugin asks for permissions (PL-15, docs/decisions/0078): the question does not jump up by itself.
 plugins_ask = "Plugins ask for permissions: %{names}"
 review_permissions = "Review…"
+# The changes of agents to the configuration (docs/decisions/0094): the text is one of [agent_changes].
+agent_changes = "%{text}"
+agent_changes_rolled_back = "Rolled back: %{what}"
+agent_changes_made_again = "Made again: %{what}"
+nothing_to_roll_back = "No change of an agent to roll back."
+nothing_to_undo = "No changes of agents to undo."
+nothing_to_redo = "No rollback to redo."
+no_agent_changes = "No agent has changed the settings or plugins since WebCyclone started."
+undo = "Undo"
+show_changes = "Show Changes"
+redo = "Redo"
+configuration_repository = "Changes of agents to the settings and plugins cannot be recorded: %{reason}. %{fix}"
 
 [projects]
 # The title of the window of a project whose directory has the name of another open one's.
@@ -258,3 +275,15 @@ quit_title = "Waiting before the application quits"
 waiting = "This changes the files of the project and would leave them half-changed if it were stopped now:\n%{doing}\nIt goes on when it ends, %{seconds} s at most."
 close_now = "Close Now"
 quit_now = "Quit Now"
+
+# The changes of agents to the configuration and their rollback (docs/decisions/0094).
+[agent_changes]
+changed = "%{agent} changed the settings or plugins: %{what}"
+changed_many = "%{agent} made %{count} changes to the settings or plugins, the last: %{what}"
+changed_by_agents = "Agents made %{count} changes to the settings or plugins, the last: %{what}"
+line = "%{agent}: %{what}"
+listed = "Changes of agents:\n%{lines}"
+no_settings_place = "the directory of the settings"
+no_settings = "WebCyclone has no directory of the settings: there is nothing to commit the change into"
+no_settings_expected = "a home directory or WEBCYCLONE_CONFIG_DIR"
+no_settings_fix = "start WebCyclone with a home directory, or set WEBCYCLONE_CONFIG_DIR"

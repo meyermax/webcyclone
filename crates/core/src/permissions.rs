@@ -76,9 +76,10 @@ impl fmt::Display for Need {
 pub const SHOWING_COMMANDS: [&str; 1] = ["editor.open-file"];
 
 /// The commands that only a person runs: they give and take back permissions and the trust, switch plugins on and
-/// off, freeze, reload and show them, so a plugin never runs them or names them, whatever it is allowed (AG-5,
-/// docs/decisions/0078, 0081, 0084). The windows of the application have them.
-pub const PERSON_ONLY_COMMANDS: [&str; 13] = [
+/// off, freeze, reload and show them, and roll back the changes of agents as the person, so a plugin never runs them
+/// or names them, whatever it is allowed (AG-5, docs/decisions/0078, 0081, 0084, 0094). The windows of the
+/// application have them.
+pub const PERSON_ONLY_COMMANDS: [&str; 16] = [
     "app.plugin-permissions",
     "app.revoke-plugin-permissions",
     "app.trust-project",
@@ -92,6 +93,11 @@ pub const PERSON_ONLY_COMMANDS: [&str; 13] = [
     "plugins.revoke-permissions",
     "plugins.revoke-confirmed",
     "plugins.show-folder",
+    // A rollback of the person in the repository of the configuration: an agent may roll back the changes of agents
+    // as itself, never as the person (docs/decisions/0094).
+    "app.roll-back-agent-change",
+    "app.undo-agent-changes",
+    "app.redo-agent-changes",
 ];
 
 /// `interface.function` and what it needs, in the order of the interfaces of the world. The handlers are not

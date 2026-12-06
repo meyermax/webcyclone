@@ -1,0 +1,26 @@
+[package]
+name = "webcyclone-config-repository"
+description = "The repository of the configuration: every change of an agent to the settings, the key bindings and the global plugins is a commit of the system git, and rolls back without touching what a person did"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# The answer of an operation of the queue: a channel that closes (no executor needed).
+async-channel.workspace = true
+# Reads `git.path` of the settings of the user.
+toml.workspace = true
+# The error of the contract and its codes `changes.*` (AG-6), and nothing else of the core (docs/decisions/0094).
+webcyclone-core.workspace = true
+
+[dev-dependencies]
+futures-lite.workspace = true
+tempfile.workspace = true
+# A real change of the directory of the settings that the core makes: the service of the settings with threads of
+# its own (`testing::ThreadRuntime`).
+webcyclone-core = { workspace = true, features = ["testing"] }

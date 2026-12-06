@@ -907,6 +907,9 @@ impl Document {
                 record.version = version;
                 self.services
                     .tell(&self.language.id, DocumentEvent::Saved(record));
+                if let Some(saves) = &self.services.saves {
+                    saves(&self.file);
+                }
                 Ok(())
             }
             Ok(Err(now)) => {

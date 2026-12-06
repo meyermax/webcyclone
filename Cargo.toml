@@ -4,6 +4,7 @@ members = [
     "crates/app",
     "crates/app/benchmark",
     "crates/builtin/*",
+    "crates/config_repository",
     "crates/control_api",
     "crates/core",
     "crates/editor",
@@ -36,6 +37,7 @@ webcyclone-builtin-project-tree = { version = "0.1.0", path = "crates/builtin/pr
 webcyclone-builtin-search = { version = "0.1.0", path = "crates/builtin/search" }
 webcyclone-builtin-terminal = { version = "0.1.0", path = "crates/builtin/terminal" }
 webcyclone-builtin-themes = { version = "0.1.0", path = "crates/builtin/themes" }
+webcyclone-config-repository = { version = "0.1.0", path = "crates/config_repository" }
 webcyclone-control-api = { version = "0.1.0", path = "crates/control_api" }
 webcyclone-core = { version = "0.1.0", path = "crates/core" }
 webcyclone-editor = { version = "0.1.0", path = "crates/editor" }

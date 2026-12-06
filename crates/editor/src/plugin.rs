@@ -85,7 +85,13 @@ pub struct ForWindow {
     pub(crate) decorations: Option<DecorationsStore>,
     /// The grammars of the languages of plugins, once the application connected them (`connect_grammars`).
     pub(crate) grammars: Option<Arc<dyn crate::plugin_grammar::Grammars>>,
+    /// Who hears of the files the editor saved, once the application connected it (`connect_saves`).
+    pub(crate) saves: Option<SavedFile>,
 }
+
+/// Hears of a file the editor saved, on the main thread, right after the bytes are on the disk: the absolute
+/// path the document has. Waits for nothing.
+pub type SavedFile = Arc<dyn Fn(&std::path::Path) + Send + Sync>;
 
 /// The plugin for this project. Made before the plugins are registered; the documents are there when the
 /// window serves [`EditorPlugin::window`].
@@ -137,6 +143,7 @@ pub fn plugin(
             vcs: None,
             decorations: None,
             grammars: None,
+            saves: None,
         },
     }
 }
@@ -161,6 +168,13 @@ pub fn connect_grammars(
     grammars: Arc<dyn crate::plugin_grammar::Grammars>,
 ) {
     editor.window.grammars = Some(grammars);
+}
+
+/// What the application gives the editor to hear of its saves: the repository of the configuration takes a file
+/// of the settings the editor saved as a person's edit, never as an agent's (AG-4, docs/decisions/0094). The editor
+/// does not know what it is for.
+pub fn connect_saves(editor: &mut EditorPlugin, saves: SavedFile) {
+    editor.window.saves = Some(saves);
 }
 
 fn manifest() -> Manifest {

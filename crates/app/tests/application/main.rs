@@ -4,6 +4,7 @@
 #[cfg(all(feature = "builtin-git", feature = "builtin-search"))]
 mod acceptance_3;
 mod after_quit;
+mod agent_changes;
 mod benchmark;
 mod control;
 // Needs the crate of the built-in plugin git: not in a build without it (AR-1).

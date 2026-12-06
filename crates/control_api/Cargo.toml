@@ -28,6 +28,8 @@ serde.workspace = true
 serde_json.workspace = true
 # The server of the socket on a thread of its own; the user of the peer (`UnixStream::peer_cred`).
 tokio.workspace = true
+# The scope and the target of the methods `changes.*`, and a change of the history (docs/decisions/0094).
+webcyclone-config-repository.workspace = true
 # The error of the contract, its codes and what may be shown as one line (`shown_text_problem`).
 webcyclone-core.workspace = true
 
