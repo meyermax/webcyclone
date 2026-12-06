@@ -71,9 +71,9 @@ pub mod writes;
 
 pub use background::BackgroundTasks;
 pub use call::{
-    ACTIONS_PATIENCE, ANNOTATIONS_LIMIT, ASKED_BY_PERSON_WITHIN, Answer, BASE_LIMIT, Call, Calls,
-    Limits, MAX_CALL_DEPTH, MAX_COMMANDS_IN_FLIGHT, Request, TOO_MANY_COMMANDS_FIX, call_depth,
-    set_next_call_depth, with_call_depth,
+    ACTIONS_PATIENCE, ANNOTATIONS_LIMIT, ASKED_BY_PERSON_WITHIN, Answer, BASE_LIMIT, Call,
+    CallOrigin, Calls, Limits, MAX_CALL_DEPTH, MAX_COMMANDS_IN_FLIGHT, Request,
+    TOO_MANY_COMMANDS_FIX, call_origin, set_next_call_origin, with_call_origin,
 };
 pub use clipboard::{
     ClipboardRequest, ClipboardRequests, ClipboardService, TEXT_LIMIT as CLIPBOARD_TEXT_LIMIT,
@@ -94,8 +94,8 @@ pub use id::{ContributionId, PluginId, RESERVED as RESERVED_IDS};
 pub use keymap::{
     Binding, Clash, Conflict, DOUBLE_TAP_INTERVAL_DEFAULT, DOUBLE_TAP_INTERVAL_SETTING,
     DOUBLE_TAP_INTERVALS, DOUBLE_TAP_MODIFIERS, Keymap, KeymapChanges, KeymapStore, Keys,
-    Keystroke, Modifiers, Reason, Reload, Reserved, Source, SystemShortcut, current_platform,
-    double_tap_interval, platform_name, system_shortcuts, typing_context_keys,
+    Keystroke, Modifiers, NewBinding, Reason, Reload, Reserved, Source, SystemShortcut,
+    current_platform, double_tap_interval, platform_name, system_shortcuts, typing_context_keys,
 };
 pub use languages::{LANGUAGES, check_grammar_files, language_of};
 pub use leaving::{LeavingMarks, PluginLeaving, SHOWN_DOING, ShownMark};
@@ -117,8 +117,9 @@ pub use processes::{
 pub use project::LocalProject;
 pub use project_paths::ProjectPaths;
 pub use registry::{
-    Allowed, Change, Changes, Contributed, Entry, PluginCode, PluginInfo, PluginStats,
-    REQUESTED_DEPTH_HOLDS, Registry, contribution_place,
+    AgentRule, Allowed, Change, Changes, Contributed, Entry, PluginCode, PluginInfo, PluginStats,
+    REQUESTED_DEPTH_HOLDS, Registry, contribution_place, third_party_plugin_id,
+    third_party_plugin_name,
 };
 pub use runtime::Runtime;
 pub use search::{PluginSearch, SearchResults, SearchRun, SearchUpdate};

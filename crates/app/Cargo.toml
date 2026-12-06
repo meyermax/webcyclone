@@ -102,6 +102,8 @@ builtin-themes = ["dep:webcyclone-builtin-themes"]
 
 [dependencies]
 async-channel.workspace = true
+# The methods of the control API that act wait for the core on the thread of the repository (step 5 of stage 5).
+futures-lite.workspace = true
 gpui-kit.workspace = true
 rust-i18n.workspace = true
 # The list of recent projects and the file of the projects that were open (UI-8, REL-3).

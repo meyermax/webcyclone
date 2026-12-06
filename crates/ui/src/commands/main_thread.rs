@@ -207,6 +207,42 @@ pub fn run(id: &str, context: &ContextKeys, window: &mut Window, cx: &mut App) {
     }
 }
 
+/// How a command an agent of the control API started goes ([`run_for_agent`]).
+pub enum AgentRun {
+    /// The core did it here and now: how it ended.
+    Done(Result<(), ApiError>),
+    /// A command of a plugin runs: it ends with the call.
+    Started(webcyclone_core::Call<()>),
+}
+
+/// Runs a command for an agent of the control API in the window of a project (AG-3, docs/decisions/0097): with its
+/// arguments, if it is available in `context` — the keys of the window where the person is, which the agent does not
+/// move —; here and now if the core does it itself, otherwise the command of its plugin, which asks nobody anything
+/// (`CommandCatalog::run_by_agent`). Nobody else is told, and Find Action does not count it as the person's: the
+/// error is the agent's. Whether the agent may run the command at all the control API decides first.
+pub fn run_for_agent(
+    id: &str,
+    args: Vec<Argument>,
+    context: &ContextKeys,
+    window: &mut Window,
+    cx: &mut App,
+) -> Result<AgentRun, ApiError> {
+    let here = window.window_handle().window_id();
+    let Some(runner) = runner(here, cx) else {
+        return Err(unknown(id)); // before `init`
+    };
+    match find(id, here, cx) {
+        Some(command) => {
+            let catalog = runner.catalog();
+            let done = catalog.run_here(id, args, context, |args| command(args, window, cx))?;
+            Ok(AgentRun::Done(done))
+        }
+        None => Ok(AgentRun::Started(
+            runner.catalog().run_by_agent(id, args, context)?,
+        )),
+    }
+}
+
 /// Runs a command of a plugin with arguments for the user, as the button of a form does (PL-9): in the
 /// background, as a plugin runs one (`commands.execute`), and the user is told why it did not run or what went
 /// wrong with it (REL-1). The runner is the one of this window.

@@ -31,23 +31,6 @@ pub const NOT_YET: &[Waiting] = &[
             name::<m::plugins::PluginsLog>(),
         ],
     },
-    // Step 5: actions and what is closed (AG-3, AG-5).
-    Waiting {
-        step: 5,
-        methods: &[
-            name::<m::commands::CommandsList>(),
-            name::<m::commands::CommandsExecute>(),
-            name::<m::settings::SettingsList>(),
-            name::<m::settings::SettingsSet>(),
-            name::<m::settings::SettingsReset>(),
-            name::<m::keymap::KeymapBind>(),
-            name::<m::keymap::KeymapUnbind>(),
-            name::<m::plugins::PluginsCreate>(),
-            name::<m::plugins::PluginsReload>(),
-            name::<m::plugins::PluginsFreeze>(),
-            name::<m::plugins::PluginsUnfreeze>(),
-        ],
-    },
     // Step 8: the replay, the tests of a plugin (AG-11).
     Waiting {
         step: 8,

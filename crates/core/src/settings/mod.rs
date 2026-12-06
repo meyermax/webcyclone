@@ -236,6 +236,12 @@ impl SettingsStore {
         self.change_written(layer, key, None)
     }
 
+    /// The value, if a setting with the key takes it: its kind and its choices — what `set` checks before anything is
+    /// written, for a caller that checks first (`settings.set` of the control API, docs/decisions/0097).
+    pub fn check(&self, key: &str, value: Value) -> Result<Value, ApiError> {
+        self.checked(key, value)
+    }
+
     /// The value, if a setting with the key takes it.
     fn checked(&self, key: &str, value: Value) -> Result<Value, ApiError> {
         let place = format!("setting {key}");

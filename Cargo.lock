@@ -10315,6 +10315,7 @@ version = "0.1.0"
 dependencies = [
  "async-channel",
  "block2 0.6.2",
+ "futures-lite",
  "gpui-kit",
  "image",
  "lsp-types",

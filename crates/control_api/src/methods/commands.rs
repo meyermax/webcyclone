@@ -49,7 +49,8 @@ pub struct Command {
     /// The keys that run it now, the strongest first.
     pub keys: Vec<Binding>,
     /// The code `commands.execute` refuses it with: `control.person-only`, `commands.confirmation-only`,
-    /// `control.clipboard`. Absent: an agent may run it.
+    /// `control.clipboard`, or `dialogs.not-asked` for a window where a person chooses, types or confirms. Absent: an
+    /// agent may run it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closed: Option<String>,
 }
@@ -137,11 +138,14 @@ methods! {
         name: "commands.execute",
         summary: "Runs a command of a project, as Find Action does, and answers when it ends.",
         text: "The command runs in the window of the project with `arguments`, and the answer comes when it ends: \
-               its error is the error of this method. Refused: the commands only a person runs \
-               (`control.person-only`: permissions, trust, turning plugins on and off), the answers of confirmations \
-               (`commands.confirmation-only`) and the clipboard (`control.clipboard`). A command an agent started \
-               does not show dialogs or move the focus (`dialogs.not-asked`). A command that changes the settings is \
-               a change of the configuration: `change` rolls it back.",
+               its error is the error of this method. Refused before it runs, with what to do instead: the commands \
+               only a person runs (`control.person-only`: permissions, trust, turning plugins on and off, rolling \
+               back as the person), the answers of confirmations (`commands.confirmation-only`), the clipboard \
+               (`control.clipboard`), and the commands that open a window where a person chooses, types or confirms \
+               (`dialogs.not-asked`; closing a tab while a document is not saved too). `commands.list` names them in \
+               `closed`. A command of a plugin an agent started shows no dialog, does not move the focus and reaches \
+               neither the clipboard nor the secrets; what it runs is the agent's as well. A command that changes \
+               the settings or the keymap is a change of the configuration: `change` rolls it back.",
         kind: Kind::Act(&[Effect::Command]),
         scope: Scope::Project,
         runs: Runs::Long,
@@ -161,5 +165,67 @@ methods! {
             ErrorCode::CallTooMany,
         ],
         since: "0.1.0",
+    }
+}
+
+impl CommandsExecuteInput {
+    /// The arguments as the core takes them: an integer where the parameter of that name is a number is that number
+    /// (`kind_of` gives the kind of a parameter of the command); the core checks the rest (`commands.invalid-arguments`).
+    pub fn arguments(
+        &self,
+        kind_of: impl Fn(&str) -> Option<webcyclone_core::api::values::ValueKind>,
+    ) -> Vec<webcyclone_core::api::commands::Argument> {
+        use webcyclone_core::api::values::{Value as Core, ValueKind};
+        self.arguments
+            .iter()
+            .map(|(name, value)| {
+                let value = match (value, kind_of(name)) {
+                    (Value::Integer(integer), Some(ValueKind::Number)) => {
+                        Core::Number(*integer as f64)
+                    }
+                    (value, _) => value.clone().into(),
+                };
+                webcyclone_core::api::commands::Argument::new(name, value)
+            })
+            .collect()
+    }
+}
+
+/// What the handlers of `commands.*` and of the other methods that act answer when the application cannot do what
+/// was asked: the texts for agents are in this crate (QA-4).
+pub mod acting {
+    use std::path::Path;
+
+    use webcyclone_core::{ErrorCode, api::errors::ApiError};
+
+    /// The project of the call is not open any more.
+    pub fn project_closed(root: &Path) -> ApiError {
+        ErrorCode::ProjectClosed.error(
+            format!("project {}", root.display()),
+            "the project closed before the method could do anything",
+            "an open project",
+            "call app.info for the open projects",
+        )
+    }
+
+    /// The call ended, by its deadline or a cancellation, before its turn in the queue of the repository of the
+    /// configuration: what had not started is not done.
+    pub fn not_started(what: &str) -> ApiError {
+        ErrorCode::ControlCancelled.error(
+            what.to_owned(),
+            "the call ended before its turn came: nothing was done",
+            "a call that waits for its turn",
+            "call again, with nothing else in flight",
+        )
+    }
+
+    /// The window or the application went away while the command ran.
+    pub fn gone(what: &str) -> ApiError {
+        ErrorCode::ProjectClosed.error(
+            what.to_owned(),
+            "the window of the project closed while the command was to run",
+            "an open project",
+            "call app.info for the open projects",
+        )
     }
 }
