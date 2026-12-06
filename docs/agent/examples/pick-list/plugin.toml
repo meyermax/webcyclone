@@ -1,0 +1,27 @@
+# A pick list: "Colors: Pick a Color" shows three colors over the window; the one a person picks runs
+# "author.colors.chosen", which says "You picked red".
+id = "author.colors"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[[pick-list]]
+id = "author.colors.list"
+title-key = "lists.colors"
+placeholder-key = "lists.type"
+
+[[command]]
+id = "author.colors.pick"
+title-key = "commands.pick"
+
+[[command]]
+id = "author.colors.chosen"
+title-key = "commands.chosen"
+parameters = [{ name = "color", kind = "text", required = true }]
+
+[[notification]]
+id = "author.colors.picked"
+severity = "information"
+text-key = "notifications.picked"

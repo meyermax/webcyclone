@@ -1,0 +1,7 @@
+name = "Open Files"
+
+[commands]
+count = "Open Files: Count"
+
+[notifications]
+said = "Open documents: %{count}, the active one is %{active}"

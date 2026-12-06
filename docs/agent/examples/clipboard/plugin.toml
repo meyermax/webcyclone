@@ -1,0 +1,21 @@
+# Puts a text on the clipboard: "Copy Path: Copy" copies the path of the active document and says "Copied". Writing
+# the clipboard is something a person allows (`clipboard`).
+id = "author.copy-path"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[permissions]
+clipboard = ["write"]
+files = { read = ["project"] }
+
+[[command]]
+id = "author.copy-path.copy"
+title-key = "commands.copy"
+
+[[notification]]
+id = "author.copy-path.copied"
+severity = "information"
+text-key = "notifications.copied"

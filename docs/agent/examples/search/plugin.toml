@@ -1,0 +1,15 @@
+# A source of Find in Files: searching for "todo" finds the lines with "TODO" of the open documents, each opened at
+# its place when chosen. It hears only of the files it may read, so it asks for them.
+id = "author.find-todo"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[permissions]
+files = { read = ["project"] }
+
+[[search-source]]
+id = "author.find-todo.lines"
+kind = "text"

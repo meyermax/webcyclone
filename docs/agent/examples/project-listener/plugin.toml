@@ -1,0 +1,20 @@
+# Listens to the files of the project: the status bar says "Changed: <path>" for the last file changed on the disk. A
+# project with a README.md wakes the plugin (`activation`): changes of files do not wake a plugin that sleeps.
+id = "author.changes"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+activation = [{ project-file = "README.md" }]
+
+[permissions]
+files = { read = ["project"] }
+
+[[project-listener]]
+file-changes = true
+
+[[status-item]]
+id = "author.changes.last"
+side = "left"
+order = 100

@@ -1,0 +1,27 @@
+# A pick list over the status bar: pressing the item "Mood" shows three moods above it; a choice puts it into the
+# item. A list shows only while the person waits for the plugin: here they pressed its item.
+id = "author.mood"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[[pick-list]]
+id = "author.mood.list"
+title-key = "lists.mood"
+
+[[command]]
+id = "author.mood.pick"
+title-key = "commands.pick"
+
+[[command]]
+id = "author.mood.set"
+title-key = "commands.set"
+parameters = [{ name = "mood", kind = "text", required = true }]
+
+[[status-item]]
+id = "author.mood.item"
+side = "right"
+order = 100
+initial = { text = { key = "status.mood", arguments = [{ name = "mood", value = "?" }] }, level = "normal", command = "author.mood.pick" }

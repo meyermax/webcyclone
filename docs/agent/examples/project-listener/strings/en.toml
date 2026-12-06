@@ -1,0 +1,4 @@
+name = "Changes"
+
+[status]
+changed = "Changed: %{path}"

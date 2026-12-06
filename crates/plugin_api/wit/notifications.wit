@@ -5,6 +5,8 @@ interface notifications {
   use texts.{message-argument};
 
   record notification {
+    /// The id of the contribution: the id of the plugin, a dot and a name of lowercase letters, digits and
+    /// single dashes, such as `acme.hello.greet`; unique in the plugin.
     id: string,
     severity: severity,
     /// Key of the text in the string resources.
@@ -27,5 +29,6 @@ interface notifications {
   /// these arguments from now on. The arguments replace `%{name}` in the text. Returns at once.
   show: func(notification: string, arguments: list<message-argument>) -> result<_, api-error>;
 
+  /// Hides the notification if it is shown. Returns at once.
   hide: func(notification: string) -> result<_, api-error>;
 }

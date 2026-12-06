@@ -1,0 +1,10 @@
+name = "Fruits"
+
+[commands]
+toggle = "Fruits: Toggle Window"
+
+[windows]
+tree = "Fruits"
+
+[notifications]
+chosen = "You chose %{fruit}"

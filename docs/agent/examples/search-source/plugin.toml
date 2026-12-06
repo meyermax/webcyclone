@@ -1,0 +1,22 @@
+# A source of Search Everywhere, the tab Actions: typing "home" finds "Bookmark: Home Page", whose choice says
+# "Bookmark: https://example.com/". The search wakes the plugin.
+id = "author.bookmarks"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[[search-source]]
+id = "author.bookmarks.actions"
+kind = "actions"
+
+[[command]]
+id = "author.bookmarks.show"
+title-key = "commands.show"
+parameters = [{ name = "url", kind = "text", required = true }]
+
+[[notification]]
+id = "author.bookmarks.chosen"
+severity = "information"
+text-key = "notifications.chosen"

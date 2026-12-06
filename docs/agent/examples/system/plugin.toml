@@ -1,0 +1,15 @@
+# Opens a link in the browser: "Docs: Open" opens https://example.com/docs. What is in a link goes out with it, so
+# the host is one that a person allows (`network`).
+id = "author.docs-link"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[permissions]
+network = ["example.com"]
+
+[[command]]
+id = "author.docs-link.open"
+title-key = "commands.open"

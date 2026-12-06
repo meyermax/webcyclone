@@ -1,0 +1,11 @@
+name = "Mood"
+
+[lists]
+mood = "Mood"
+
+[commands]
+pick = "Mood: Pick"
+set = "Mood: Set"
+
+[status]
+mood = "Mood: %{mood}"

@@ -1,0 +1,30 @@
+# A pick list whose items depend on what shows it: "Pets: Choose a Cat" and "Pets: Choose a Dog" show the same list
+# with the cats or the dogs, grouped, "Any" pinned on top. A choice says "You chose Tom".
+id = "author.pets"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[[pick-list]]
+id = "author.pets.list"
+title-key = "lists.pets"
+
+[[command]]
+id = "author.pets.cats"
+title-key = "commands.cats"
+
+[[command]]
+id = "author.pets.dogs"
+title-key = "commands.dogs"
+
+[[command]]
+id = "author.pets.chosen"
+title-key = "commands.chosen"
+parameters = [{ name = "pet", kind = "text", required = true }]
+
+[[notification]]
+id = "author.pets.said"
+severity = "information"
+text-key = "notifications.said"

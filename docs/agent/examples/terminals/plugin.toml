@@ -1,0 +1,20 @@
+# Runs a program in a tab of the terminal: "Tests: Run" runs `npm test` in a tab "Tests", where the person watches and
+# answers it. The program is one that a person allows (`processes`), and a project that is not trusted runs none.
+id = "author.tests"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[permissions]
+processes = ["npm"]
+
+[[command]]
+id = "author.tests.run"
+title-key = "commands.run"
+
+[[notification]]
+id = "author.tests.started"
+severity = "information"
+text-key = "notifications.started"

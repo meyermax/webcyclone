@@ -1,0 +1,28 @@
+# A confirmation: "Reset: Reset the Counter" asks "Reset the counter of 3 clicks?"; the button "Reset" runs
+# "author.reset.confirmed", which says "The counter is reset". Cancel runs nothing.
+id = "author.reset"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[[confirmation]]
+id = "author.reset.ask"
+title-key = "questions.title"
+text-key = "questions.text"
+confirm-key = "questions.confirm"
+command = "author.reset.confirmed"
+
+[[command]]
+id = "author.reset.start"
+title-key = "commands.start"
+
+[[command]]
+id = "author.reset.confirmed"
+title-key = "commands.confirmed"
+
+[[notification]]
+id = "author.reset.done"
+severity = "information"
+text-key = "notifications.done"

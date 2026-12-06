@@ -20,7 +20,13 @@ interface languages {
   use text.{position, range, span, text-edit};
   use texts.{message};
 
+  /// What a plugin knows about the code in some languages; the core asks it with the functions of
+  /// `language-handler` that its features name. A provider of a third-party plugin has no feature or only
+  /// `code-actions`: it publishes diagnostics (`diagnostics.publish`) as the id of the provider and gives the quick
+  /// fixes of them; completions, navigation and the rest come from language servers (`language-server`).
   record language-provider {
+    /// The id of the contribution: the id of the plugin, a dot and a name of lowercase letters, digits and
+    /// single dashes, such as `acme.hello.greet`; unique in the plugin.
     id: string,
     /// See `documents`; empty means all of them.
     languages: list<string>,

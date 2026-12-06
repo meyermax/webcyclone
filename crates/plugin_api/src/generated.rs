@@ -158,6 +158,8 @@ pub mod commands {
 
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct Command {
+        /// The id of the contribution: the id of the plugin, a dot and a name of lowercase letters, digits and
+        /// single dashes, such as `acme.hello.greet`; unique in the plugin.
         pub id: String,
         /// Key of the title in the string resources.
         pub title_key: String,
@@ -218,6 +220,8 @@ pub mod commands {
 pub mod decorations {
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct DecorationSource {
+        /// The id of the contribution: the id of the plugin, a dot and a name of lowercase letters, digits and
+        /// single dashes, such as `acme.hello.greet`; unique in the plugin.
         pub id: String,
     }
 
@@ -337,8 +341,13 @@ pub mod diagnostics {
 /// Open to third-party plugins since 0.4: the core writes the name of the plugin that asks in the dialog, so
 /// that a plugin does not pass for the application.
 pub mod dialogs {
+    /// A field where the user types one line, such as the name of a new branch: `ask-text` shows it, and Enter
+    /// runs a command of the plugin with what the user typed. The core writes the name of the plugin in the
+    /// dialog.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct TextPrompt {
+        /// The id of the contribution: the id of the plugin, a dot and a name of lowercase letters, digits and
+        /// single dashes, such as `acme.hello.greet`; unique in the plugin.
         pub id: String,
         /// Key of the title in the string resources.
         pub title_key: String,
@@ -349,9 +358,13 @@ pub mod dialogs {
         pub command: String,
     }
 
-    /// A question whether to do something. Added in 0.4.
+    /// A question whether to do something that cannot be undone, such as deleting a stash: `confirm` shows it,
+    /// and its button runs a command of the plugin. The core writes the name of the plugin in the dialog. Added
+    /// in 0.4.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct Confirmation {
+        /// The id of the contribution: the id of the plugin, a dot and a name of lowercase letters, digits and
+        /// single dashes, such as `acme.hello.greet`; unique in the plugin.
         pub id: String,
         /// Key of the title in the string resources.
         pub title_key: String,
@@ -511,6 +524,7 @@ pub mod documents {
     }
 
     pub trait Documents: Send + Sync + 'static {
+        /// The documents that are open in the editor, each once whatever the number of its tabs. From memory.
         fn open_documents(&self) -> Vec<Document>;
         /// The editor that has the focus, or had it last.
         fn active(&self) -> Option<ActiveEditor>;
@@ -548,7 +562,7 @@ pub mod documents {
         /// next, such as git for a commit, reads what the user sees. A file that is not open or has nothing to save
         /// is nothing to do. A document that is not written — the file changed on the disk meanwhile, the system
         /// refused the write — is `documents.not-saved` with its path; the others are written anyway. It goes on
-        /// when the call is dropped. Added in 0.3.0 by step 6 of stage 3 (the window Commit).
+        /// when the call is dropped. Added in 0.3.0.
         fn save(
             &self,
             paths: Vec<String>,
@@ -662,7 +676,7 @@ pub mod icons {
         Commit,
         /// The history of a version control system: its commits, as a log shows them.
         History,
-        /// A plugin, and the window of the plugins. Added in 0.4 with step 11 of stage 4, as the ones below.
+        /// A plugin, and the window of the plugins. Added in 0.4, as the ones below.
         Plugin,
         /// Waits for the first thing that needs it, such as a plugin whose code has not run.
         Sleeping,
@@ -911,6 +925,8 @@ pub mod language_servers {
 
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct LanguageServer {
+        /// The id of the contribution: the id of the plugin, a dot and a name of lowercase letters, digits and
+        /// single dashes, such as `acme.hello.greet`; unique in the plugin.
         pub id: String,
         /// Key of its name in the string resources: the status bar and the errors say it.
         pub title_key: String,
@@ -1028,8 +1044,14 @@ pub mod languages {
         LineMarks,
     }
 
+    /// What a plugin knows about the code in some languages; the core asks it with the functions of
+    /// `language-handler` that its features name. A provider of a third-party plugin has no feature or only
+    /// `code-actions`: it publishes diagnostics (`diagnostics.publish`) as the id of the provider and gives the quick
+    /// fixes of them; completions, navigation and the rest come from language servers (`language-server`).
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct LanguageProvider {
+        /// The id of the contribution: the id of the plugin, a dot and a name of lowercase letters, digits and
+        /// single dashes, such as `acme.hello.greet`; unique in the plugin.
         pub id: String,
         /// See `documents`; empty means all of them.
         pub languages: Vec<String>,
@@ -1272,8 +1294,8 @@ pub mod languages {
 /// changes files and must not be cut waits instead: `processes.finish-before-leaving`.
 pub mod leaving {
     pub trait Leaving: Send + Sync + 'static {
-        /// `some` while there is something to lose, what the question says of the plugin, such as "npm run dev
-        /// runs in the terminal"; `none` when it is over. A plugin has one mark: a call replaces the one before.
+        /// A message while there is something to lose: what the question says of the plugin, such as "npm run
+        /// dev runs in the terminal"; absent when it is over. A plugin has one mark: a call replaces the one before.
         /// The mark ends with the plugin. Returns at once.
         fn mark(&self, doing: Option<super::texts::Message>)
         -> Result<(), super::errors::ApiError>;
@@ -1282,6 +1304,9 @@ pub mod leaving {
 
 /// Extension points "document listeners" and "project listeners": which events a plugin is told about.
 pub mod listeners {
+    /// The plugin is told about the documents of some languages: opened, changed, saved, closed
+    /// (`document-handler.event`). Without one a plugin hears nothing of documents. A document of its languages that
+    /// opens wakes a plugin that sleeps.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct DocumentListener {
         /// The languages of the documents, see `documents`; empty means all of them.
@@ -1291,6 +1316,10 @@ pub mod listeners {
         pub selections: bool,
     }
 
+    /// The plugin is told about the project: that it is trusted or not any more, which files changed on the disk
+    /// (with `file-changes`), what to look at again (`project-handler.event`). These events do not wake a plugin that
+    /// sleeps: it hears them from the time something else wakes it — its command, its window, a file of the project
+    /// that `activation` names — and reads the state then.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub struct ProjectListener {
         /// Whether the plugin is told about changes of files. It is told about the rest anyway.
@@ -1532,6 +1561,8 @@ pub mod notifications {
 
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct Notification {
+        /// The id of the contribution: the id of the plugin, a dot and a name of lowercase letters, digits and
+        /// single dashes, such as `acme.hello.greet`; unique in the plugin.
         pub id: String,
         pub severity: super::diagnostics::Severity,
         /// Key of the text in the string resources.
@@ -1548,6 +1579,7 @@ pub mod notifications {
             notification: String,
             arguments: Vec<super::texts::MessageArgument>,
         ) -> Result<(), super::errors::ApiError>;
+        /// Hides the notification if it is shown. Returns at once.
         fn hide(&self, notification: String) -> Result<(), super::errors::ApiError>;
     }
 }
@@ -1573,6 +1605,8 @@ pub mod pick_list_handler {
 pub mod pick_lists {
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct PickList {
+        /// The id of the contribution: the id of the plugin, a dot and a name of lowercase letters, digits and
+        /// single dashes, such as `acme.hello.greet`; unique in the plugin.
         pub id: String,
         /// Key of the title in the string resources: a list in the middle of the window shows it, a screen
         /// reader says it.
@@ -1818,6 +1852,10 @@ pub mod plugins {
 /// `SHELL`, `TMPDIR`, `LANG`, `LC_ALL`, `LC_CTYPE` and `TERM`, with `PATH` the one of the shell of the user (see
 /// `start`), then the changes of the command. The contribution owns the process, the call names the program.
 ///
+/// What a process reads and writes is bytes, `Uint8Array` in TypeScript. The engine of a third-party plugin has no
+/// `TextEncoder` and no `TextDecoder`: a plugin turns ASCII into bytes with `Uint8Array.from(text, (c) =>
+/// c.charCodeAt(0))` and bytes into ASCII with `String.fromCharCode(...bytes)`, and decodes UTF-8 itself.
+///
 /// A process belongs to a contribution. When that is removed and when the application quits, the core
 /// closes the input of the process and 50 ms later ends it; a process with a pseudoterminal is ended without the
 /// end of its input, which would end a shell that does not pass its hang-up on to its jobs.
@@ -1834,6 +1872,8 @@ pub mod plugins {
 pub mod processes {
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct Process {
+        /// The id of the contribution: the id of the plugin, a dot and a name of lowercase letters, digits and
+        /// single dashes, such as `acme.hello.greet`; unique in the plugin.
         pub id: String,
     }
 
@@ -2049,6 +2089,8 @@ pub mod search {
 
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct SearchSource {
+        /// The id of the contribution: the id of the plugin, a dot and a name of lowercase letters, digits and
+        /// single dashes, such as `acme.hello.greet`; unique in the plugin.
         pub id: String,
         pub kind: SearchKind,
     }
@@ -2241,6 +2283,8 @@ pub mod status_bar {
 
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct StatusItem {
+        /// The id of the contribution: the id of the plugin, a dot and a name of lowercase letters, digits and
+        /// single dashes, such as `acme.hello.greet`; unique in the plugin.
         pub id: String,
         pub side: Side,
         /// Of the items of one side the ones with a smaller number are closer to the edge of the window; the
@@ -2573,6 +2617,8 @@ pub mod themes {
 
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct Theme {
+        /// The id of the contribution: the id of the plugin, a dot and a name of lowercase letters, digits and
+        /// single dashes, such as `acme.hello.greet`; unique in the plugin.
         pub id: String,
         /// Key of the name in the string resources.
         pub name_key: String,
@@ -2584,8 +2630,19 @@ pub mod themes {
 }
 
 /// What a plugin with tool windows implements. The core calls the function of the content kind of
-/// the window; a plugin answers the other ones with an error. A plugin whose windows are all `native`
-/// needs none.
+/// the window, the key `content` of its `[[tool-window]]` in `plugin.toml`; a plugin answers the other ones with
+/// an error. A plugin whose windows are all `native` needs none.
+///
+/// - `content = "tree"`: `tree-children`, a level at a time.
+/// - `content = "list"`: `list-items`.
+/// - `content = "text"`: `text`.
+/// - `content = { table = { columns = [{ id = "name", title-key = "columns.name", kind = "text" }, { id = "size",
+///   title-key = "columns.size", kind = "number", sortable = true }] } }`: `table-rows`, whose rows have a cell
+///   for each column in the order of `columns`, of the kind of the column: `{ tag: "label", val: … }` for
+///   `text`, `{ tag: "number", val: … }`, `{ tag: "check", val: … }`, `{ tag: "icon", val: … }`.
+/// - `content = "form"`: `form`.
+///
+/// Each kind may get `event`: what the person did in the window.
 pub mod tool_window_handler {
     pub trait ToolWindowHandler: Send + Sync + 'static {
         /// The children of a tree node in the order they are shown; without `parent` the top level.
@@ -2715,7 +2772,7 @@ pub mod tool_windows {
         Number,
         /// A check box: the user checks it at once, and the plugin is told (`tool-window-event.checked`).
         Check,
-        /// An icon, such as the state of something. Added in 0.4 with step 7 of stage 4.
+        /// An icon, such as the state of something. Added in 0.4.
         Icon,
     }
 
@@ -2754,8 +2811,7 @@ pub mod tool_windows {
         /// `form`. Added in 0.4.
         Form,
         /// None: a built-in plugin draws the window itself. It gives the core the view of the window with
-        /// the id of the contribution, in Rust, not in this contract (`webcyclone-view-api`); the core shows
-        /// it where the window is. `refresh` and `select` do not apply to it (`tool-windows.wrong-content`);
+        /// the id of the contribution outside of this contract; the core shows it where the window is. `refresh` and `select` do not apply to it (`tool-windows.wrong-content`);
         /// `show`, `toggle`, the button and the place are the same as for any window. Built-in plugins only
         /// (`contribution.trust`, AR-5).
         Native(NativeContent),
@@ -2763,6 +2819,8 @@ pub mod tool_windows {
 
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct ToolWindow {
+        /// The id of the contribution: the id of the plugin, a dot and a name of lowercase letters, digits and
+        /// single dashes, such as `acme.hello.greet`; unique in the plugin.
         pub id: String,
         /// Key of the title in the string resources.
         pub title_key: String,

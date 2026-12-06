@@ -11,6 +11,7 @@ mod bridge;
 mod engine;
 mod generator;
 mod manifest;
+mod points;
 mod recording;
 mod typescript;
 mod world;
@@ -176,6 +177,35 @@ fn ar2_pl1_the_sdk_declarations_match_the_wit_files() {
     for folder in folders {
         check_or_update(&format!("{folder}/webcyclone.d.ts"), &expected);
     }
+}
+
+/// AG-2, AG-7: the extension points that a third-party plugin uses, as data: what the methods `contract.*` of the
+/// control API answer and what the pages of `docs/agent/points` are made of (`points.rs`). A text that names what an
+/// agent does not see stops it with the place.
+#[test]
+fn ar2_ag7_the_extension_points_match_the_wit_files() {
+    let (resolve, package) = generator::read_package(&plugin_api().join("wit"));
+    let expected = points::generate(&world::World::new(&resolve, package))
+        .unwrap_or_else(|problem| panic!("{problem}"));
+    check_or_update("crates/plugin_api/src/points.rs", &expected);
+}
+
+/// AG-7: a text of a point that names the code of the core is refused with its place.
+#[test]
+fn ag7_a_point_whose_text_names_the_code_of_the_core_stops_the_generation() {
+    let said = "  /// Shows the notification until the user closes it";
+    let dir = changed_wit(
+        "notifications.wit",
+        said,
+        "  /// See `core::NotificationStore`.\n  /// Shows the notification until the user closes it",
+    );
+    let (resolve, package) = generator::read_package(dir.path());
+    let problem =
+        points::generate(&world::World::new(&resolve, package)).expect_err("a text of the core");
+    assert!(
+        problem.contains("notifications.show: the text names `::`"),
+        "{problem}"
+    );
 }
 
 /// The folders of plugins of the repository: the template of the SDK and every example with a `plugin.toml`.

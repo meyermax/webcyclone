@@ -1,0 +1,22 @@
+# An item of the menu of the editor, which the right button opens: "Menu: Say Hello" shows "Hello from the menu".
+id = "author.menu"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[[command]]
+id = "author.menu.hello"
+title-key = "commands.hello"
+
+[[menu-item]]
+command = "author.menu.hello"
+menu = "editor"
+group = 100
+order = 1
+
+[[notification]]
+id = "author.menu.said"
+severity = "information"
+text-key = "notifications.said"

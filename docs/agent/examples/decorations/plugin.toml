@@ -1,0 +1,18 @@
+# Marks words in the editor on demand: "Underline: FIXME" underlines every FIXME of the open documents with a wavy
+# line in the color of warnings, and marks it on the scroll bar.
+id = "author.underline"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[permissions]
+files = { read = ["project"] }
+
+[[decoration-source]]
+id = "author.underline.fixme"
+
+[[command]]
+id = "author.underline.mark"
+title-key = "commands.mark"

@@ -1,0 +1,16 @@
+# Says in the status bar whether the project is trusted: "Project: trusted", "Project: not trusted" as soon as that
+# changes. A project with a package.json wakes it (`activation`); the events of the project do not wake a plugin.
+id = "author.trusted"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+activation = [{ project-file = "package.json" }]
+
+[[project-listener]]
+
+[[status-item]]
+id = "author.trusted.state"
+side = "right"
+order = 100

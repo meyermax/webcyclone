@@ -1,0 +1,7 @@
+name = "System"
+
+[commands]
+name = "System: Name the System"
+
+[notifications]
+said = "System: %{name}"
