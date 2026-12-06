@@ -888,5 +888,20 @@ fn ag5_ag6_rel1_methods_that_act_refuse_safe_mode_and_garbage_before_the_main_th
             "{answer}"
         );
     }
+    // The settings only a person changes: refused by the server before the main thread too.
+    for (method, params) in [
+        (
+            "settings.set",
+            json!({"key": "app.control-api", "value": false, "project": PROJECT_A}),
+        ),
+        (
+            "settings.reset",
+            json!({"key": "terminal.programs-write-the-clipboard", "project": PROJECT_A}),
+        ),
+    ] {
+        let answer =
+            webcyclone_control_api::testing::Conn::to(running.socket()).call(1, method, params);
+        assert_eq!(code(&answer), "control.person-only", "{method}: {answer}");
+    }
     running.stop();
 }
