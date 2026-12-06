@@ -126,7 +126,7 @@ impl World {
         let told = Arc::<Mutex<Vec<ApiError>>>::default();
         let telling = told.clone();
         let parts = ProjectParts {
-            registry: test.registry.clone(),
+            calls: test.calls.clone(),
             services: test.host(),
             runtime,
             root: project.path().to_owned(),

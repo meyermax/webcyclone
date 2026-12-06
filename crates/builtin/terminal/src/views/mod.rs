@@ -673,7 +673,8 @@ impl TerminalWindow {
                     title,
                     command,
                 } => {
-                    // Through the shell of the user, with its PATH (docs/decisions/0060).
+                    // By its name through the shell of the user, with its PATH (docs/decisions/0060); by its
+                    // absolute path, as every program of a third-party plugin comes, as it is (docs/decisions/0090).
                     let settings = self.shared.settings();
                     let not_found = Message::new("tab.not_found")
                         .with("program", command.program.clone())

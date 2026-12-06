@@ -575,6 +575,35 @@ impl Calls {
         }
     }
 
+    /// Tells a plugin that events meant for it did not reach it — its host could not give them, such as a third-party
+    /// plugin that was not loaded yet when they came (docs/decisions/0090) —, as when its events pile up: its listener
+    /// of documents gets `document-event.lost` (`documents`), its listener of the project `project-event.rescan` of
+    /// the whole project (`project`), each in its turn among its events and joined with the ones that wait. Returns at
+    /// once; a plugin without such a listener, or one that is not registered, is told nothing.
+    pub fn tell_lost(&self, plugin: &str, documents: bool, project: bool) {
+        if documents
+            && let Some(found) = self
+                .registry
+                .look_up_all::<DocumentListener>()
+                .into_iter()
+                .find(|found| found.entry.plugin.as_str() == plugin)
+        {
+            self.notify(found.record, Notice::document(DocumentEvent::Lost));
+        }
+        if project
+            && let Some(found) = self
+                .registry
+                .look_up_all::<ProjectListener>()
+                .into_iter()
+                .find(|found| found.entry.plugin.as_str() == plugin)
+        {
+            self.notify(
+                found.record,
+                Notice::project(ProjectEvent::Rescan(Vec::new())),
+            );
+        }
+    }
+
     fn notify(&self, record: Arc<PluginRecord>, notice: Notice) {
         let event = WaitingNotice::new(self.clone(), record.clone(), notice);
         Events::add(&record, Box::new(event), self.limits.waiting_events);

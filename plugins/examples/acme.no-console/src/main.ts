@@ -132,6 +132,10 @@ function removal(path: string, line: number): DocumentEdits {
   return { path, version: text.version, edits: [{ range: { start, end }, newText: "" }] };
 }
 
+// Woken, it checks the documents that are open already: the event that woke it may have come before it was loaded,
+// and then it hears only that events were lost (README, "Woken, it reads the state").
+checkOpenDocuments();
+
 export default {
   documentHandler: {
     event(event) {

@@ -35,6 +35,8 @@ interface settings-handler {
   use errors.{api-error};
   use values.{value};
 
-  /// Event: the value of a setting of this plugin changed. The limit is 50 ms.
+  /// Event: the value of a setting of this plugin changed. The limit is 50 ms. A third-party plugin that is woken and
+  /// not loaded yet gets the last value of each setting that changed meanwhile once it is loaded; one that sleeps is
+  /// not told and reads its settings when it wakes.
   changed: async func(key: string, value: value) -> result<_, api-error>;
 }

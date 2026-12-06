@@ -50,6 +50,18 @@ files = { read = ["project"], write = ["project"] }
 
 Если строка изменилась между Alt+Enter и выбором исправления, плагин отвечает ошибкой `acme.no-console.moved` с подсказкой нажать Alt+Enter снова.
 
+## Приём: проснувшись, прочитать состояние
+
+Плагин будит открытый документ его языков, но событие `opened` ждёт загрузки не дольше 40 мс; загрузка дольше — и плагин получает не само событие, а `lost`, когда загрузится (`docs/decisions/0090`). Поэтому верхний уровень модуля сам проверяет уже открытые документы, а не полагается на первое событие:
+
+```ts
+// Woken, it checks the documents that are open already: the event that woke it may have come before it was loaded,
+// and then it hears only that events were lost (README, "Woken, it reads the state").
+checkOpenDocuments();
+```
+
+Документ, который уже читается, второй раз не читается (`toRead` в `src/lines.ts`): `lost` после этого не удваивает работу.
+
 ## Попробовать
 
 Скопируйте папку в каталог плагинов, разрешите плагину чтение и запись файлов проекта и откройте файл с `console.log("x");`.

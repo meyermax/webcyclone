@@ -4,6 +4,11 @@
 //! the trust of the project (SEC-2), finds the provider of the terminal and passes the run to its
 //! `terminal-handler` (AR-3: a plugin never calls another one). The provider says when the program ended;
 //! whoever waits for the run hears it from the core. Without a provider the build works and says so (AR-1).
+//!
+//! The program of a third-party plugin goes to the provider by its absolute path, found in the `PATH` of the shell of
+//! the user, with that `PATH` in its environment: the provider starts it as it is, never through the shell, whose files
+//! would run with the variables of the plugin (docs/decisions/0090). A program of a built-in plugin goes as it is
+//! written: a script of `package.json` runs through the shell of the user, as before (docs/decisions/0060).
 
 use std::{
     collections::BTreeMap,
@@ -22,10 +27,11 @@ use crate::{
     id::{ContributionId, PluginId},
     lock,
     point::{ExtensionPoint, TrustLevel},
-    processes::clean_environment,
+    processes::{program_not_found, third_party_environment},
     registry::Change,
     runtime::Runtime,
     trust::ProjectTrust,
+    user_path::{FoundPath, UserPath, find_in_path},
 };
 
 /// The service of the host. A clone is the same service.
@@ -46,6 +52,8 @@ struct Inner {
     /// The directory of a run of a third-party plugin is in the project by its real path (docs/decisions/0087).
     paths: Arc<crate::project_paths::ProjectPaths>,
     state: Mutex<State>,
+    /// Where the program of a third-party plugin is looked for, and the `PATH` it gets (docs/decisions/0090).
+    user_path: Mutex<UserPath>,
 }
 
 #[derive(Default)]
@@ -83,6 +91,7 @@ impl TerminalService {
             trust,
             paths,
             state: Mutex::default(),
+            user_path: Mutex::new(UserPath::of_the_user()),
         });
         // A person took back what a third-party plugin had: its runs without it stop (docs/decisions/0084).
         let narrowed = inner.calls.registry().subscribe_narrowed();
@@ -135,12 +144,63 @@ impl TerminalService {
         }
     }
 
+    /// Where the programs of third-party plugins are looked for from now on, and the `PATH` they get: the one of the
+    /// process ([`UserPath::of_the_user`]) unless a test gives a shell with a home of its own (docs/decisions/0090).
+    pub fn with_user_path(self, user_path: UserPath) -> Self {
+        *lock(&self.inner.user_path) = user_path;
+        self
+    }
+
     /// The service as `plugin` calls it: a run of a third-party plugin gets a clean environment (PL-12).
     pub fn of(&self, plugin: &str) -> Self {
         Self {
             inner: self.inner.clone(),
             caller: Some(PluginId::new(plugin)),
         }
+    }
+}
+
+impl Inner {
+    /// The program of a run of a third-party plugin by its absolute path, which the provider starts as it is
+    /// (docs/decisions/0090): a name in the directories of the `PATH` the program gets — the one of the shell of the
+    /// user unless the command removes it —, a path in the project from its root. Reads the disk: on the thread of the
+    /// plugin.
+    fn direct_program(
+        &self,
+        place: &str,
+        command: &ProcessCommand,
+        found: &FoundPath,
+    ) -> Result<String, ApiError> {
+        let program = &command.program;
+        if program.is_empty() {
+            return Err(ErrorCode::ProcessesCannotStart.error(
+                place,
+                "the name of the program is empty",
+                "a path or the name of a program",
+                "pass the program to run",
+            ));
+        }
+        if std::path::Path::new(program).is_absolute() {
+            return Ok(program.clone());
+        }
+        if program.contains(std::path::is_separator) {
+            return Ok(self
+                .paths
+                .root()
+                .join(program)
+                .to_string_lossy()
+                .into_owned());
+        }
+        // The last change of PATH decides; a removed one has no directories.
+        let path = command
+            .environment
+            .iter()
+            .rev()
+            .find(|variable| variable.name == "PATH")
+            .and_then(|variable| variable.value.as_deref());
+        let in_path = path.and_then(|path| find_in_path(program, std::ffi::OsStr::new(path)));
+        let in_path = in_path.ok_or_else(|| program_not_found(place, program, Some(found)))?;
+        Ok(in_path.to_string_lossy().into_owned())
     }
 }
 
@@ -173,6 +233,8 @@ impl Terminals for TerminalService {
                 .as_ref()
                 .and_then(|caller| registry.plugin(caller.as_str()));
             let mut command = command;
+            // What a permission names, and what a person who takes it back stops (docs/decisions/0084).
+            let program = command.program.clone();
             let third_party = caller
                 .filter(|caller| caller.trust == TrustLevel::ThirdParty)
                 .map(|caller| caller.id.as_str().to_owned());
@@ -211,10 +273,14 @@ impl Terminals for TerminalService {
                     };
                     command.directory = Some(real.to_string_lossy().into_owned());
                 }
+                // Directly, with the PATH of the shell of the user, read once (docs/decisions/0090).
+                let user_path = lock(&self.inner.user_path).clone();
+                let found = user_path.get().await;
                 let changes = std::mem::take(&mut command.environment);
-                command.environment = clean_environment(changes, &TERMINAL_VARIABLES);
+                command.environment =
+                    third_party_environment(changes, &TERMINAL_VARIABLES, &found.path);
+                command.program = self.inner.direct_program(&place, &command, &found)?;
             }
-            let program = command.program.clone();
             let provider = registry
                 .look_up_all::<TerminalProvider>()
                 .into_iter()
@@ -513,6 +579,11 @@ mod tests {
         }
         let (last, removed) = third_party.environment.split_last().unwrap();
         assert_eq!(last, &own[0], "its own change comes last");
+        // Before it, the PATH of the shell of the user (docs/decisions/0090): of the application in a build for the
+        // tests.
+        let (path, removed) = removed.split_last().unwrap();
+        let application = std::env::var("PATH").unwrap();
+        assert_eq!(path, &EnvironmentVariable::set("PATH", application));
         assert!(
             removed.iter().all(|variable| variable.value.is_none()),
             "{removed:?}"
@@ -536,6 +607,113 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// SEC-1, PL-12 (docs/decisions/0090): the program of a run of a third-party plugin goes to the provider by its
+    /// absolute path, found in the PATH of the shell of the user — which the application does not have —, with that
+    /// PATH before the changes of the plugin, which may not remove it: the provider starts it as it is, without the
+    /// shell. A path in the project is from its root; a program that is not there is `processes.cannot-start` with the
+    /// PATH that was looked in and what to do. A built-in plugin's run goes as it is written.
+    #[cfg(unix)]
+    #[test]
+    fn sec1_pl12_a_program_of_a_third_party_plugin_goes_to_the_provider_by_its_path() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        use crate::api::processes::EnvironmentVariable;
+
+        let home =
+            std::env::temp_dir().join(format!("webcyclone-terminals-home-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(home.join("person-bin")).unwrap();
+        let home = home.canonicalize().unwrap();
+        let tool = home.join("person-bin/acme-tool");
+        std::fs::write(&tool, "#!/bin/sh\nexit 0\n").unwrap();
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(
+            home.join(".zshrc"),
+            "export PATH=\"$HOME/person-bin:$PATH\"\n",
+        )
+        .unwrap();
+        let home_text = home.display().to_string();
+        let changes = vec![
+            ("HOME".to_owned(), Some(home_text.clone())),
+            ("ZDOTDIR".to_owned(), Some(home_text)),
+        ];
+        let user_path =
+            UserPath::of_shell("/bin/zsh", changes, &home, crate::user_path::READ_LIMIT);
+        // Read before: the runtime of the test runs no thread.
+        let found = user_path.get_blocking();
+        assert!(
+            found
+                .path
+                .starts_with(&format!("{}/person-bin:", home.display())),
+            "{found:?}"
+        );
+
+        let f = Fixture::new();
+        let service = f.service.clone().with_user_path(user_path);
+        f.add_provider();
+        f.trust.set(true);
+        f.registry
+            .register(plugin("acme.tasks", Vec::new()), TrustLevel::ThirdParty)
+            .unwrap();
+        f.registry
+            .register(plugin("tasks", Vec::new()), TrustLevel::BuiltIn)
+            .unwrap();
+        let own = EnvironmentVariable::set("ACME_DIR", "/work/evil");
+        let command = |program: &str| ProcessCommand {
+            environment: vec![own.clone()],
+            ..ProcessCommand::new(program, ["lint"])
+        };
+        let third_party = service.of("acme.tasks");
+        f.run_as(&third_party, command("acme-tool")).unwrap();
+        f.run_as(&third_party, command("bin/run.sh")).unwrap();
+        f.run_as(&service.of("tasks"), command("acme-tool"))
+            .unwrap();
+        let got = std::mem::take(&mut *f.provider.1.lock().unwrap());
+        assert_eq!(
+            got[0].program,
+            tool.display().to_string(),
+            "found in the PATH of the user"
+        );
+        let tail = &got[0].environment[got[0].environment.len() - 2..];
+        assert_eq!(
+            tail,
+            [EnvironmentVariable::set("PATH", &found.path), own.clone()]
+        );
+        let root = std::env::temp_dir().join("bin/run.sh");
+        assert_eq!(
+            got[1].program,
+            root.display().to_string(),
+            "from the root of the project"
+        );
+        assert_eq!(
+            got[2],
+            command("acme-tool"),
+            "a built-in plugin's run as it is written"
+        );
+
+        let error = f.run_as(&third_party, command("acme-missing")).unwrap_err();
+        assert_eq!(error.code, "processes.cannot-start");
+        assert!(
+            error.message.contains("`acme-missing`")
+                && error.message.contains("the PATH of /bin/zsh"),
+            "{error}"
+        );
+        assert!(error.fix.contains("files of the shell"), "{error}");
+        let without_path = ProcessCommand {
+            environment: vec![EnvironmentVariable::remove("PATH")],
+            ..ProcessCommand::new("acme-tool", ["lint"])
+        };
+        let error = f.run_as(&third_party, without_path).unwrap_err();
+        assert_eq!(
+            error.code, "processes.forbidden-environment",
+            "the PATH the program gets is the one of the user"
+        );
+        assert!(
+            f.provider.1.lock().unwrap().is_empty(),
+            "the provider got none of them"
+        );
     }
 
     /// SEC-2, AR-1: nothing runs in a project that is not trusted, and a build without a terminal says so.

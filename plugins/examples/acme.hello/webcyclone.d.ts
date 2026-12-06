@@ -219,8 +219,9 @@ declare module "webcyclone:plugin" {
     /** The payload is the path. */
     | { tag: "closed"; val: string }
     /**
-     * Some events did not reach the plugin: too many were waiting or a handler did not end in time.
-     * What is open is in `open-documents`, the texts are in `text`.
+     * Some events did not reach the plugin: too many were waiting, a handler did not end in time, or the plugin
+     * was being loaded — an event waits for a third-party plugin that it wakes no longer than 40 ms. What is open
+     * is in `open-documents`, the texts are in `text`.
      */
     | { tag: "lost" }
     /**
@@ -683,9 +684,9 @@ declare module "webcyclone:plugin" {
      */
     | { tag: "files-changed"; val: FileChange[] }
     /**
-     * Too much changed to list it, or some events did not reach the plugin: look again at these files
-     * and directories, at the directories with everything in them. Empty means the whole project, and
-     * `is-trusted` too.
+     * Too much changed to list it, or some events did not reach the plugin, also while a third-party plugin
+     * that is woken was being loaded: look again at these files and directories, at the directories with
+     * everything in them. Empty means the whole project, and `is-trusted` too.
      */
     | { tag: "rescan"; val: string[] };
 
@@ -904,8 +905,8 @@ declare module "webcyclone:plugin" {
    * third-party plugins since 0.4, with two rules (PL-14): the program of `start` is one that the permission
    * `processes` names, compared as `process-command.program` writes it (`permissions.not-granted`), and the
    * process gets a clean environment: of the application's variables only `PATH`, `HOME`, `USER`, `LOGNAME`,
-   * `SHELL`, `TMPDIR`, `LANG`, `LC_ALL`, `LC_CTYPE` and `TERM`, then the changes of the command. The
-   * contribution owns the process, the call names the program.
+   * `SHELL`, `TMPDIR`, `LANG`, `LC_ALL`, `LC_CTYPE` and `TERM`, with `PATH` the one of the shell of the user (see
+   * `start`), then the changes of the command. The contribution owns the process, the call names the program.
    *
    * A process belongs to a contribution. When that is removed and when the application quits, the core
    * closes the input of the process and 50 ms later ends it; a process with a pseudoterminal is ended without the
@@ -934,7 +935,11 @@ declare module "webcyclone:plugin" {
      * `LOGNAME`, `TMPDIR`, `LANG`, `LC_*`, `TERM`, `XDG_*` and the like — and sets or removes none of the ones
      * that change what a program runs, such as `NODE_OPTIONS`, `DYLD_*`, `GIT_*`
      * (`processes.forbidden-environment`); its other names are its own. Its directory is in the project by its
-     * real path (`processes.outside-project`).
+     * real path (`processes.outside-project`). Its program by its name is looked for in the directories of the
+     * `PATH` of the shell of the user, which the program gets: the login shell of the user, interactive, with the
+     * environment of the application, prints it once a process, when a program of a third-party plugin starts for the
+     * first time. A shell that does not answer within 5 s, or answers with something that is not a `PATH`, leaves the
+     * `PATH` of the application, and `processes.cannot-start` of a program that is not there says why.
      *
      * @throws {ApiError}
      */
@@ -1096,14 +1101,17 @@ declare module "webcyclone:plugin" {
     /**
      * Runs a program in a new tab of the terminal and returns the number of the run, when the provider has
      * taken it. `title` is the title of the tab, data shown as it is, such as the name of a script. The
-     * program runs in the pseudoterminal of the tab, not typed into a shell; how it is started, directly or
-     * through the shell of the user, is up to the provider. Its `terminal` is the size of the tab, whatever
-     * `command` says. The tab stays after the end, with the code.
+     * program runs in the pseudoterminal of the tab, not typed into a shell; a program by its name the provider
+     * may start through the shell of the user, so that it finds what the files of the shell put into `PATH`. Its
+     * `terminal` is the size of the tab, whatever `command` says. The tab stays after the end, with the code.
      *
      * While the project is not trusted, nothing is run (`terminals.untrusted`, SEC-2): a plugin runs nothing
      * the project brings. What the user types into a shell is not a call. Without a provider:
      * `terminals.no-provider`. The environment and the directory of a run of a third-party plugin follow the
-     * rules of `processes.start`; the shell of the user, with the home of the user, reads the files of the user.
+     * rules of `processes.start`, and so does its program: the core finds a name in the `PATH` of the shell of the
+     * user (`processes.cannot-start` when it is not there) and gives the provider the program by its absolute path
+     * with that `PATH`; the provider starts it as it is, never through the shell, whose files would run with the
+     * variables of the plugin.
      *
      * @throws {ApiError}
      */
@@ -1327,7 +1335,9 @@ declare module "webcyclone:plugin" {
   /** What a plugin that reacts to changes of its settings implements. */
   export interface SettingsHandler {
     /**
-     * Event: the value of a setting of this plugin changed. The limit is 50 ms.
+     * Event: the value of a setting of this plugin changed. The limit is 50 ms. A third-party plugin that is woken and
+     * not loaded yet gets the last value of each setting that changed meanwhile once it is loaded; one that sleeps is
+     * not told and reads its settings when it wakes.
      *
      * Throw `ApiError` to end with an error.
      */

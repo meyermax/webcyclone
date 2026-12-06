@@ -16,14 +16,17 @@ interface terminals {
 
   /// Runs a program in a new tab of the terminal and returns the number of the run, when the provider has
   /// taken it. `title` is the title of the tab, data shown as it is, such as the name of a script. The
-  /// program runs in the pseudoterminal of the tab, not typed into a shell; how it is started, directly or
-  /// through the shell of the user, is up to the provider. Its `terminal` is the size of the tab, whatever
-  /// `command` says. The tab stays after the end, with the code.
+  /// program runs in the pseudoterminal of the tab, not typed into a shell; a program by its name the provider
+  /// may start through the shell of the user, so that it finds what the files of the shell put into `PATH`. Its
+  /// `terminal` is the size of the tab, whatever `command` says. The tab stays after the end, with the code.
   ///
   /// While the project is not trusted, nothing is run (`terminals.untrusted`, SEC-2): a plugin runs nothing
   /// the project brings. What the user types into a shell is not a call. Without a provider:
   /// `terminals.no-provider`. The environment and the directory of a run of a third-party plugin follow the
-  /// rules of `processes.start`; the shell of the user, with the home of the user, reads the files of the user.
+  /// rules of `processes.start`, and so does its program: the core finds a name in the `PATH` of the shell of the
+  /// user (`processes.cannot-start` when it is not there) and gives the provider the program by its absolute path
+  /// with that `PATH`; the provider starts it as it is, never through the shell, whose files would run with the
+  /// variables of the plugin.
   run: async func(title: string, command: process-command) -> result<u32, api-error>;
 
   /// Completes when the program of the run has ended: its exit code, none when it was killed. Answers at
@@ -43,7 +46,9 @@ interface terminal-handler {
   use processes.{process-command};
 
   /// Opens a tab and starts the program of `terminals.run` in it, with the number of the run; the core has
-  /// checked the trust. Says `terminals.ended` when the program ends. The limit is 5 s.
+  /// checked the trust. A program by its absolute path — every program of a third-party plugin — is started as it
+  /// is, with the environment of the command, without the shell of the user. Says `terminals.ended` when the
+  /// program ends. The limit is 5 s.
   run: async func(provider: string, run: u32, title: string, command: process-command) -> result<_, api-error>;
 
   /// Ends the program of a run. The limit is 5 s.

@@ -768,6 +768,8 @@ pub(super) fn start(inner: Arc<Inner>, plan: Plan, slot: Slot) -> io::Result<()>
 }
 
 fn run(inner: &Arc<Inner>, plan: Plan, slot: &Slot) {
+    let mut plan = plan;
+    inner.give_user_path(&mut plan);
     let program = match inner.find(&plan) {
         Ok(program) => program,
         Err(error) => return slot.deliver(inner, Err(error)),

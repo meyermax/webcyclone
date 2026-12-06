@@ -1,10 +1,11 @@
 //! The places around the editors as the user left them, and putting them back in the next run (REL-3,
-//! docs/decisions/0041): which place is shown, how big it is, which tool window is in front of it.
+//! docs/decisions/0041): which place is shown, how big it is, which tool window is in front of it; and the tool
+//! windows the project has had, whose `open-at-start` does not count any more (docs/decisions/0090).
 
-use gpui_kit::{App, Context, Window, component::dock::DockPlacement, px};
+use gpui_kit::{App, Context, Window};
 use webcyclone_core::api::tool_windows::Dock;
 
-use super::{EDITORS_AT_LEAST, MainWindow, placement};
+use super::{KNOWN_WINDOWS, MainWindow, fitting_size, placement};
 
 /// A place around the editors that has tool windows.
 #[derive(Clone, Debug, PartialEq)]
@@ -21,13 +22,18 @@ pub struct PlaceState {
 const LOCATIONS: [Dock; 3] = [Dock::Left, Dock::Right, Dock::Bottom];
 
 impl MainWindow {
-    /// The places that have tool windows now, on the left, on the right and at the bottom.
+    /// The places that have tool windows now, on the left, on the right and at the bottom; a place that has none
+    /// as it was when it had them last (docs/decisions/0090).
     pub fn place_states(&self, cx: &App) -> Vec<PlaceState> {
         let dock = self.dock.read(cx);
         let places = LOCATIONS.into_iter().filter_map(|location| {
             let placement = placement(location);
             if !dock.has_dock(placement) {
-                return None;
+                let left = self.left_places.iter();
+                return left
+                    .into_iter()
+                    .find(|left| left.location == location)
+                    .cloned();
             }
             let front = self.front_panel(placement, cx).and_then(|front| {
                 let mut shown = self.tool_windows.iter();
@@ -44,32 +50,42 @@ impl MainWindow {
         places.collect()
     }
 
+    /// The ids of the tool windows the project has had, the one seen last at the end: their `open-at-start` does
+    /// not count any more (docs/decisions/0090).
+    pub fn known_tool_windows(&self) -> Vec<String> {
+        self.known_windows.clone()
+    }
+
     /// Puts the places back as `places` says, as far as the tool windows of the plugins are there: a tool
-    /// window that is gone, or that is in another place now, is not brought to the front, and a place that
-    /// has no tool windows stays without them. A size that does not leave the editors their room is made
-    /// smaller; one that is not a size is not taken.
+    /// window that is gone, or that is in another place now, is not brought to the front. A place that has no
+    /// tool windows yet keeps what `places` says of it for the windows that come into it later — the ones of
+    /// third-party plugins are registered after this (docs/decisions/0090). A size that does not leave the editors
+    /// their room is made smaller; one that is not a size is not taken. `known` are the tool windows the project
+    /// had in that run: they are not new to it.
     pub fn restore_places(
         &mut self,
         places: &[PlaceState],
+        known: &[String],
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let room = window.viewport_size();
+        let now = std::mem::take(&mut self.known_windows);
+        let earlier = known.iter().filter(|id| !now.contains(id)).cloned();
+        let mut all: Vec<String> = earlier.collect();
+        all.extend(now);
+        all.drain(..all.len().saturating_sub(KNOWN_WINDOWS));
+        self.known_windows = all;
         for state in places {
             let placement = placement(state.location);
             if !self.dock.read(cx).has_dock(placement) {
+                self.leave_place(state.clone());
                 continue;
             }
             let front = state.front.as_deref().and_then(|id| {
                 let shown = self.find_tool_window(id, cx)?;
                 (shown.placement == placement).then(|| shown.panel_id())
             });
-            let most = match placement {
-                DockPlacement::Bottom => room.height,
-                DockPlacement::Left | DockPlacement::Right | DockPlacement::Center => room.width,
-            } - EDITORS_AT_LEAST;
-            let size = (state.size.is_finite() && state.size > 0.)
-                .then(|| px(state.size).min(most.max(px(0.))));
+            let size = fitting_size(state.size, placement, window);
             self.dock.update(cx, |dock, cx| {
                 if let Some(front) = front {
                     dock.select_panel(front, window, cx);

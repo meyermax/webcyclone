@@ -95,6 +95,9 @@ pub struct PluginStartup {
     /// Shows the folder of a plugin instead of the file manager of the system: the tests see what Show Plugin
     /// Folder would show (docs/decisions/0081).
     pub reveal: Option<crate::plugins_service::RevealFolder>,
+    /// Where the programs of third-party plugins are looked for and the `PATH` they get; `None`: the shell of the
+    /// user, read once a process (docs/decisions/0090). Tests give a shell with a home of their own.
+    pub user_path: Option<webcyclone_core::UserPath>,
 }
 
 impl Startup {
@@ -446,12 +449,15 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
 
     // Programs, downloads and the trust of the project (step 6 of stage 2, docs/decisions/0025).
     let paths_of_project = project.paths().clone();
+    let user_path = plugins.user_path.clone();
+    let user_path = user_path.unwrap_or_else(webcyclone_core::UserPath::of_the_user);
     let processes = SystemProcesses::new(
         registry.clone(),
         paths_of_project.clone(),
         trust.clone(),
         &*runtime,
-    );
+    )
+    .with_user_path(user_path.clone());
     let downloads = paths.as_ref().map(Paths::downloads);
     let downloads: Arc<dyn Downloads> = Arc::new(OneAtATime {
         downloads: NetworkDownloads::new(registry.clone(), downloads, fetch),
@@ -522,7 +528,8 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
         trust.clone(),
         project_paths.clone(),
         &*runtime,
-    );
+    )
+    .with_user_path(user_path);
     // The services that act for one plugin: each one gets them made for its id from the registry, before it
     // is created (docs/decisions/0073).
     let own = Arc::new(OwnServices {
@@ -638,7 +645,7 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
     let third_party = ProjectPlugins::start(
         &of_process,
         ProjectParts {
-            registry: registry.clone(),
+            calls: calls.clone(),
             services: host.clone(),
             runtime: runtime.clone(),
             root: root.clone(),

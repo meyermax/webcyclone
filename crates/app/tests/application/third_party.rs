@@ -446,3 +446,140 @@ fn ui1_pl21_the_window_of_a_plugin_follows_a_new_version_and_an_edit_of_its_mani
         "the window stays shown when plugin.toml changes"
     );
 }
+
+// --- A window open at the start that a person closed (docs/decisions/0090, review B, finding B-3) ---
+
+const WIN: &str = "acme.win";
+const WIN_LIST: &str = "acme.win.list";
+
+fn win_manifest(extra: &str) -> String {
+    format!(
+        "id = \"{WIN}\"\nname-key = \"name\"\nversion = \"1.0.0\"\napi-version = \"0.4.0\"\n\
+         implementation = \"ts\"\nmain = \"src/main.ts\"\n\n\
+         [[command]]\nid = \"acme.win.toggle\"\ntitle-key = \"toggle\"\n\n{extra}\
+         [[tool-window]]\nid = \"{WIN_LIST}\"\ntitle-key = \"list\"\nlocation = \"right\"\n\
+         icon = {{ action = \"find\" }}\ntoggle-command = \"acme.win.toggle\"\ncontent = \"list\"\n\
+         open-at-start = true\n"
+    )
+}
+
+fn right_open(running: &Running) -> bool {
+    use webcyclone_core::api::tool_windows::Dock;
+    let cx = running.cx.borrow();
+    cx.read(|cx| {
+        running
+            .app
+            .main_window
+            .read(cx)
+            .is_place_open(Dock::Right, cx)
+    })
+}
+
+fn win_registered(running: &Running) -> bool {
+    use webcyclone_core::api::tool_windows::ToolWindow;
+    running.app.registry.find::<ToolWindow>(WIN_LIST).is_some()
+}
+
+/// Frames for a while: what the registry changed reaches the window, and a window that would open opens.
+fn frames(running: &Running) {
+    for _ in 0..20 {
+        running.update(|window, cx| window.simulate_next_frame(cx));
+        running.settle();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// What a person does to the window: the focus in it, then the keys of Hide Active Tool Window (Shift+Escape).
+fn close_by_person(running: &Running) {
+    running.focus_tool_window(WIN_LIST);
+    running.press_shortcut(webcyclone_ui::HIDE_ACTIVE_TOOL_WINDOW);
+    frames(running);
+    assert!(!right_open(running), "the person closed the window");
+}
+
+/// Waits for an action of the window Plugins.
+fn act(
+    running: &Running,
+    action: impl Future<Output = Result<(), webcyclone_core::api::errors::ApiError>> + Send + 'static,
+) {
+    let (sender, receiver) = async_channel::bounded(1);
+    running
+        .cx
+        .borrow()
+        .executor()
+        .spawn(async move {
+            let _ = sender.send(action.await).await;
+        })
+        .detach();
+    settle_until(running, |_| !receiver.is_empty());
+    assert!(matches!(receiver.try_recv(), Ok(Ok(()))));
+}
+
+/// UI-2, PL-3, PL-21 (docs/decisions/0090, review B, finding B-3): a window with `open-at-start` that a person
+/// closed stays closed when its plugin is registered again — its `plugin.toml` edited and read again by Reload, the
+/// plugin turned off and on. It opened at its first appearance in the project; freezing and unfreezing do not open
+/// it either.
+#[gpui_kit::test]
+fn ui2_pl3_a_window_a_person_closed_stays_closed_when_its_plugin_is_registered_again(
+    cx: &mut TestAppContext,
+) {
+    let profile = Profile::new();
+    let folder = profile.plugins().join(WIN);
+    std::fs::create_dir_all(folder.join("src")).unwrap();
+    std::fs::create_dir_all(folder.join("strings")).unwrap();
+    std::fs::write(folder.join("plugin.toml"), win_manifest("")).unwrap();
+    std::fs::write(
+        folder.join("strings/en.toml"),
+        "name = \"Win\"\ntoggle = \"Toggle Win\"\nlist = \"Win\"\nextra = \"Extra\"\n",
+    )
+    .unwrap();
+    let main = format!(
+        "import {{ toolWindows, type ListItem, type Plugin }} from \"webcyclone:plugin\";\n\
+         export default {{\n  commandHandler: {{ run(): void {{ toolWindows.toggle(\"{WIN_LIST}\"); }} }},\n  \
+         toolWindowHandler: {{ listItems(): ListItem[] {{ return []; }} }},\n}} satisfies Plugin;\n"
+    );
+    std::fs::write(folder.join("src/main.ts"), main).unwrap();
+    let mut startup = profile.startup();
+    startup.plugins.cache = Some(cache());
+    startup.plugins.decision = Some(std::sync::Arc::new(GrantAsked));
+    let running = profile.start_with(startup, cx);
+    running.cx.borrow().executor().allow_parking();
+    settle_until(&running, |running| {
+        state(running, WIN) == Some(PluginState::Registered)
+    });
+    first_frame(&running);
+    frames(&running);
+    assert!(
+        right_open(&running),
+        "open at its first appearance in the project"
+    );
+
+    close_by_person(&running);
+    let extra = "[[command]]\nid = \"acme.win.extra\"\ntitle-key = \"extra\"\n\n";
+    std::fs::write(folder.join("plugin.toml"), win_manifest(extra)).unwrap();
+    act(&running, running.app.plugins.reload(WIN));
+    settle_until(&running, |running| {
+        let commands = &running.app.registry;
+        commands
+            .find::<webcyclone_core::api::commands::Command>("acme.win.extra")
+            .is_some()
+    });
+    frames(&running);
+    assert!(
+        !right_open(&running),
+        "plugin.toml edited and read again: still closed"
+    );
+
+    act(&running, running.app.plugins.set_enabled(WIN, false));
+    settle_until(&running, |running| !win_registered(running));
+    act(&running, running.app.plugins.set_enabled(WIN, true));
+    settle_until(&running, win_registered);
+    frames(&running);
+    assert!(!right_open(&running), "turned off and on: still closed");
+
+    act(&running, running.app.plugins.freeze(WIN));
+    frames(&running);
+    act(&running, running.app.plugins.unfreeze(WIN));
+    frames(&running);
+    assert!(!right_open(&running), "frozen and unfrozen: still closed");
+}

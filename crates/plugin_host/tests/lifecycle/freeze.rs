@@ -147,7 +147,7 @@ impl Another {
         let plugins = ProjectPlugins::start(
             &world.process,
             ProjectParts {
-                registry: test.registry.clone(),
+                calls: test.calls.clone(),
                 services: test.host(),
                 runtime,
                 root: project.path().to_owned(),

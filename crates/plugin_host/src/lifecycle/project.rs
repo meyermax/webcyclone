@@ -19,7 +19,8 @@ use std::{
 };
 
 use webcyclone_core::{
-    ErrorCode, GrantPlace, Paths, ProjectTrust, Registry, Runtime, TrustLevel, WatchedChanges,
+    Calls, ErrorCode, GrantPlace, Paths, ProjectTrust, Registry, Runtime, TrustLevel,
+    WatchedChanges,
     api::{
         self as api, Plugin,
         errors::{ApiError, SourcePlace},
@@ -49,7 +50,9 @@ pub type FolderOf = Arc<dyn Fn(&str) -> Option<PathBuf> + Send + Sync>;
 
 /// What a project gives its plugins.
 pub struct ProjectParts {
-    pub registry: Registry,
+    /// The calls of the plugins of the project, with its registry: the plugins are registered there, and a plugin that
+    /// did not get the events that came while it was loaded is told that they are lost (docs/decisions/0090).
+    pub calls: Calls,
     /// The services the plugins get; each plugin gets them from `Registry::host_of`, and its calls are checked
     /// against what a person allowed it (docs/decisions/0078).
     pub services: api::Host,
@@ -137,7 +140,7 @@ impl ProjectPlugins {
     /// Starts looking for the plugins of the project in the background.
     pub fn start(process: &ProcessPlugins, parts: ProjectParts) -> Self {
         let ProjectParts {
-            registry,
+            calls,
             services,
             runtime,
             root,
@@ -146,6 +149,7 @@ impl ProjectPlugins {
             decision,
             tell,
         } = parts;
+        let registry = calls.registry().clone();
         let limits = process.host().limits();
         // No plugin reaches the data and the settings of WebCyclone: the folder of the global plugins is in the
         // directory of the settings (docs/decisions/0078, 0084).
@@ -159,6 +163,7 @@ impl ProjectPlugins {
             drafts: process.0.drafts.clone(),
             bytecode: process.bytecode().clone(),
             registry: registry.clone(),
+            calls,
             services,
             runtime: runtime.clone(),
             statuses: Statuses::default(),

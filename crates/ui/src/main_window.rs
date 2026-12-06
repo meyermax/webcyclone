@@ -123,6 +123,15 @@ pub struct MainWindow {
     /// The tool windows that went while they were shown, and when: a plugin registered again with a changed
     /// manifest gives them back under the same id, shown again (review B, finding 12).
     went_shown: Vec<(String, std::time::Instant)>,
+    /// The ids of the tool windows the project has had, the one seen last at the end, at most [`KNOWN_WINDOWS`]:
+    /// `open-at-start` shows a window at its first appearance in the project only (docs/decisions/0090). Kept with
+    /// the places from run to run (REL-3).
+    known_windows: Vec<String>,
+    /// What each place without tool windows was when it had them last, or what the places of the last run say of
+    /// it: a window that comes into it again — its plugin registered again, turned on, installed again, or
+    /// registered after the layout of the last run was put back — finds it as the person left it
+    /// (docs/decisions/0090).
+    left_places: Vec<PlaceState>,
     /// The places that Hide All Tool Windows hid, to show them again.
     hidden_by_all: Vec<DockPlacement>,
     /// What the application shows in the title bar (UI-9): the button of the project.
@@ -143,6 +152,10 @@ struct Anchored {
 /// A contribution and its panel.
 /// How long a tool window that went while shown is waited for to come back under its id.
 const WENT_SHOWN_FOR: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// How many ids of the tool windows a project has had it keeps (`MainWindow::known_windows`): the ones seen longest
+/// ago are forgotten first.
+pub const KNOWN_WINDOWS: usize = 100;
 
 /// The id of the window of a shown tool window, as its plugin names it.
 fn entry_id(shown: &ShownToolWindow, cx: &App) -> String {
@@ -241,6 +254,8 @@ impl MainWindow {
             hovered_notification: None,
             last_tool_window: None,
             went_shown: Vec::new(),
+            known_windows: Vec::new(),
+            left_places: Vec::new(),
             hidden_by_all: Vec::new(),
             title: None,
             anchored: None,
@@ -776,6 +791,7 @@ impl MainWindow {
         let entries = self.registry.all::<ToolWindow>();
         let is_contributed =
             |shown: &ShownToolWindow| entries.iter().any(|entry| entry.id == shown.contribution);
+        let before = self.place_states(cx);
         let gone = self
             .tool_windows
             .extract_if(.., |shown| !is_contributed(shown));
@@ -785,6 +801,13 @@ impl MainWindow {
                 self.went_shown.push((id, std::time::Instant::now()));
             }
             self.remove_tool_window(shown, window, cx);
+        }
+        // A place that has no windows any more keeps what it was for the windows that come into it again
+        // (docs/decisions/0090).
+        for state in before {
+            if !self.dock.read(cx).has_dock(placement(state.location)) {
+                self.leave_place(state);
+            }
         }
         // A window that comes back under its id soon after it went while shown — its plugin registered again — is
         // shown again; one that does not come back is forgotten.
@@ -819,8 +842,9 @@ impl MainWindow {
         cx.notify();
     }
 
-    /// The panel that is in front stays there. A window that is not open at the start does not open a
-    /// place that has no other one.
+    /// The panel that is in front stays there. A place that has no other window is shown when its window is open
+    /// at the start and appears in the project for the first time; a window the project has had finds the place as
+    /// the person left it, hidden when nothing says that (docs/decisions/0090).
     fn add_tool_window(
         &mut self,
         shown: &ShownToolWindow,
@@ -829,28 +853,68 @@ impl MainWindow {
         cx: &mut Context<Self>,
     ) {
         let placement = shown.placement;
+        let id = entry_id(shown, cx);
         let in_front = self.front_panel(placement, cx);
-        let size = match placement {
+        let had_place = self.dock.read(cx).has_dock(placement);
+        let left = match had_place {
+            true => None,
+            false => self.take_left_place(placement),
+        };
+        let first_time = !self.known_windows.contains(&id);
+        self.know_window(id);
+        let default_size = match placement {
             DockPlacement::Bottom => BOTTOM_DOCK_SIZE,
             DockPlacement::Left | DockPlacement::Right | DockPlacement::Center => SIDE_DOCK_SIZE,
         };
+        let left_size = left
+            .as_ref()
+            .and_then(|left| fitting_size(left.size, placement, window));
+        let size = left_size.unwrap_or(default_size);
+        // A place keeps being shown or hidden. A new one: `open-at-start` decides at the first appearance of its
+        // window in the project, what the person left decides after it.
+        let wanted_new = match (first_time, &left) {
+            (true, _) => open_at_start,
+            (false, Some(left)) => left.is_open,
+            (false, None) => false,
+        };
         self.dock.update(cx, |dock, cx| {
-            let had_place = dock.has_dock(placement);
             let was_open = had_place && dock.is_dock_open(placement);
             let view = panel_handle(shown.panel.clone());
             dock.add_panel_view(view, placement, Some(size), window, cx);
             if let Some(in_front) = in_front {
                 dock.select_panel(in_front, window, cx);
             }
-            // A place keeps being shown or hidden; a new one is shown if its window is.
             let wanted = match in_front {
                 Some(_) => was_open,
-                None => open_at_start,
+                None => wanted_new,
             };
             if dock.is_dock_open(placement) != wanted {
                 dock.toggle_dock(placement, window, cx);
             }
         });
+    }
+
+    /// The window is one the project has had, the last one seen.
+    fn know_window(&mut self, id: String) {
+        self.known_windows.retain(|known| *known != id);
+        self.known_windows.push(id);
+        let over = self.known_windows.len().saturating_sub(KNOWN_WINDOWS);
+        self.known_windows.drain(..over);
+    }
+
+    /// What a place without windows was, kept until a window comes into it.
+    fn leave_place(&mut self, state: PlaceState) {
+        self.left_places
+            .retain(|left| left.location != state.location);
+        self.left_places.push(state);
+    }
+
+    fn take_left_place(&mut self, placement_of: DockPlacement) -> Option<PlaceState> {
+        let at = self
+            .left_places
+            .iter()
+            .position(|left| placement(left.location) == placement_of)?;
+        Some(self.left_places.remove(at))
     }
 
     fn remove_tool_window(
@@ -1132,6 +1196,16 @@ impl MainWindow {
         });
         buttons.collect()
     }
+}
+
+/// A size of a place that leaves the editors their room, or none when `size` is not one.
+fn fitting_size(size: f32, placement: DockPlacement, window: &Window) -> Option<Pixels> {
+    let room = window.viewport_size();
+    let most = match placement {
+        DockPlacement::Bottom => room.height,
+        DockPlacement::Left | DockPlacement::Right | DockPlacement::Center => room.width,
+    } - EDITORS_AT_LEAST;
+    (size.is_finite() && size > 0.).then(|| px(size).min(most.max(px(0.))))
 }
 
 fn placement(location: Dock) -> DockPlacement {

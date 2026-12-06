@@ -23,9 +23,9 @@ interface project {
     /// Files and directories changed on the disk, whoever changed them. What is inside `.git` is left
     /// out. The plugin may have seen some of it already.
     files-changed(list<file-change>),
-    /// Too much changed to list it, or some events did not reach the plugin: look again at these files
-    /// and directories, at the directories with everything in them. Empty means the whole project, and
-    /// `is-trusted` too.
+    /// Too much changed to list it, or some events did not reach the plugin, also while a third-party plugin
+    /// that is woken was being loaded: look again at these files and directories, at the directories with
+    /// everything in them. Empty means the whole project, and `is-trusted` too.
     rescan(list<string>),
   }
 
