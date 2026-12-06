@@ -409,3 +409,107 @@ methods! {
         since: "0.1.0",
     }
 }
+
+impl Plugin {
+    /// A plugin as the service `plugins` of the contract says it (docs/decisions/0081): the state and its error apart.
+    pub fn of(summary: webcyclone_core::api::plugins::PluginSummary) -> Self {
+        use webcyclone_core::api::plugins::{PluginOrigin, PluginState};
+        let (state, error) = match summary.state {
+            PluginState::Found => (State::Found, None),
+            PluginState::Sleeping => (State::Sleeping, None),
+            PluginState::Running => (State::Running, None),
+            PluginState::WaitsForPermissions => (State::WaitsForPermissions, None),
+            PluginState::Failed(error) => (State::Failed, Some(Error::from(error))),
+            PluginState::Disabled => (State::Disabled, None),
+            PluginState::SafeMode => (State::SafeMode, None),
+            PluginState::UntrustedProject => (State::UntrustedProject, None),
+        };
+        let account = summary.account;
+        Self {
+            id: summary.id,
+            name: summary.name,
+            version: summary.version,
+            origin: match summary.origin {
+                PluginOrigin::BuiltIn => Origin::BuiltIn,
+                PluginOrigin::Global => Origin::Global,
+                PluginOrigin::Project => Origin::Project,
+            },
+            state,
+            error,
+            frozen: summary.frozen,
+            draft_differs: summary.draft_differs,
+            folder: summary.folder,
+            owner: summary.owner,
+            problems: summary.problems.into_iter().map(Error::from).collect(),
+            permissions: summary
+                .permissions
+                .into_iter()
+                .map(|line| Permission {
+                    text: line.text,
+                    granted: line.granted,
+                    new: line.new,
+                    dangerous: line.dangerous,
+                })
+                .collect(),
+            asking: summary.asking,
+            account: Account {
+                calls: account.calls,
+                errors: account.errors,
+                total_microseconds: account.total_microseconds,
+                worst_microseconds: account.worst_microseconds,
+                memory_bytes: account.memory_bytes,
+                reloads: account.reloads,
+                last_error: account.last_error.map(Error::from),
+            },
+        }
+    }
+}
+
+/// What the handlers of the methods that act on plugins refuse with: the texts for agents are in this crate (QA-4).
+pub mod acting {
+    use webcyclone_core::{ErrorCode, api::errors::ApiError};
+
+    /// The folder of the global plugins has a folder with this id.
+    pub fn exists(id: &str, folder: &std::path::Path) -> ApiError {
+        ErrorCode::PluginExists.error(
+            format!("plugins.create: id {id}"),
+            format!(
+                "the folder {} is there already; nothing was written",
+                folder.display()
+            ),
+            "an id no global plugin has",
+            "choose another id, or edit the plugin that is there and call changes.commit",
+        )
+    }
+
+    /// No third-party plugin of this id in the project.
+    pub fn not_found(id: &str) -> ApiError {
+        ErrorCode::PluginNotFound.error(
+            format!("plugin {id}"),
+            format!("no third-party plugin `{id}` is in the project"),
+            "the id of a plugin of plugins.list",
+            "check the id: it is the name of the folder of the plugin",
+        )
+    }
+
+    /// A built-in plugin is a part of the application.
+    pub fn built_in(id: &str) -> ApiError {
+        ErrorCode::PluginBuiltIn.error(
+            format!("plugin {id}"),
+            "the plugin is a part of the application: it is not reloaded, frozen or unfrozen",
+            "a third-party plugin, `global` or `project` in plugins.list",
+            "act on a third-party plugin",
+        )
+    }
+
+    /// A plugin of the project: its folder is in the repository of the project.
+    pub fn of_a_project(id: &str) -> ApiError {
+        ErrorCode::ControlProjectPlugin.error(
+            format!("plugin {id}"),
+            "the plugin is a plugin of the project: its snapshot would be written into the repository of the project, \
+             which the rollback of the configuration does not reach",
+            "a global plugin, in the folder of the settings",
+            "freeze a global plugin; a person freezes a plugin of a project in the window Plugins",
+        )
+    }
+}

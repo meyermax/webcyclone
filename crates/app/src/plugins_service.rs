@@ -278,7 +278,7 @@ fn microseconds(time: std::time::Duration) -> u64 {
 }
 
 /// A status of the host as the contract says it.
-fn summary(status: PluginStatus) -> PluginSummary {
+pub(crate) fn summary(status: PluginStatus) -> PluginSummary {
     let state = match status.state {
         HostState::Found => PluginState::Found,
         HostState::WaitsForPermissions => PluginState::WaitsForPermissions,

@@ -1120,3 +1120,358 @@ fn ag5_keys_for_a_closed_command_are_only_keys_pressed_for_nothing_else(cx: &mut
     assert_eq!(refused.code, "control.person-only");
     assert!(running.trust_question().is_none());
 }
+
+/// The status of a third-party plugin of the project, the global one first.
+fn status(running: &Running, id: &str) -> Option<webcyclone_plugin_host::lifecycle::PluginStatus> {
+    let mut statuses: Vec<_> = running
+        .app
+        .plugins
+        .statuses()
+        .into_iter()
+        .filter(|status| status.id == id)
+        .collect();
+    statuses.sort_by_key(|status| status.origin);
+    statuses.into_iter().next()
+}
+
+fn registered(running: &Running, id: &str) {
+    settle_until(running, &format!("{id} registered"), |running| {
+        running.app.registry.plugin(id).is_some()
+    });
+}
+
+/// Runs a command as an agent and waits until the plugin said `said`.
+fn said_after(running: &Running, command: &str, said: &str) {
+    call(running, "commands.execute", json!({"command": command})).unwrap();
+    settle_until(running, &format!("{said:?} said"), |running| {
+        notifications_said(running).iter().any(|text| text == said)
+    });
+}
+
+/// AG-3, AG-5, AG-6: `plugins.create` writes the template of the SDK with the id and the name of the agent into the
+/// folder of the global plugins: one change; every project registers it at once, its command runs, nothing is granted.
+/// A folder that is there is not touched, an id or a name the core would not take is refused before anything is
+/// written.
+#[gpui_kit::test]
+fn ag3_ag5_ag6_a_plugin_is_created_from_the_template_and_runs(cx: &mut TestAppContext) {
+    let (profile, running) = start(cx, |_| {});
+    first_frame(&running);
+    let created = call(
+        &running,
+        "plugins.create",
+        json!({"id": "acme.word-count", "name": "Word Count"}),
+    )
+    .unwrap();
+    let folder = profile.plugins().join("acme.word-count");
+    assert_eq!(created["folder"], json!(folder.display().to_string()));
+    assert_eq!(
+        created["files"],
+        json!([
+            "plugin.toml",
+            "src/main.ts",
+            "strings/en.toml",
+            "tsconfig.json",
+            "webcyclone.d.ts"
+        ])
+    );
+    assert!(created["change"].is_string(), "{created}");
+    let manifest = std::fs::read_to_string(folder.join("plugin.toml")).unwrap();
+    assert!(manifest.contains("id = \"acme.word-count\""), "{manifest}");
+    registered(&running, "acme.word-count");
+    let created_status = status(&running, "acme.word-count").unwrap();
+    assert!(!created_status.frozen);
+    assert_eq!(
+        created_status.granted.unwrap_or_default(),
+        Default::default(),
+        "nothing granted"
+    );
+    let list = call(
+        &running,
+        "commands.list",
+        json!({"plugin": "acme.word-count"}),
+    )
+    .unwrap();
+    assert_eq!(
+        list["commands"][0]["title"], "Word Count: Say Hello",
+        "{list}"
+    );
+    said_after(&running, "acme.word-count.hello", "Hello from Word Count");
+    assert_eq!(
+        history(&running)[0],
+        "agent test-agent created the plugin acme.word-count"
+    );
+
+    let written = std::fs::read_to_string(folder.join("src/main.ts")).unwrap();
+    let before = history(&running);
+    let refusals = [
+        (json!({"id": "acme.word-count"}), "plugin.exists"),
+        (json!({"id": "Acme.x"}), "plugin.invalid-id"),
+        (json!({"id": "acme"}), "plugin.short-id"),
+        (json!({"id": "ui.helper"}), "plugin.reserved-id"),
+        (json!({"id": "lsp-x.helper"}), "plugin.reserved-id"),
+        (
+            json!({"id": "acme.other", "name": "WebCyclone Helper"}),
+            "plugin.invalid-name",
+        ),
+        (
+            json!({"id": "acme.other", "name": "two\nlines"}),
+            "plugin.invalid-name",
+        ),
+    ];
+    for (params, code) in refusals {
+        let refused = call(&running, "plugins.create", params.clone()).unwrap_err();
+        assert_eq!(refused.code, code, "{params}: {refused}");
+    }
+    assert_eq!(
+        std::fs::read_to_string(folder.join("src/main.ts")).unwrap(),
+        written
+    );
+    assert!(!profile.plugins().join("acme.other").exists());
+    assert_eq!(history(&running), before, "nothing was committed");
+}
+
+/// AG-3, AG-4, AG-5 (item 8 of the step): the agent edits the files of its plugin itself, commits them, reloads the
+/// plugin, and its new command runs; the rollback takes the command away and then the plugin. A `plugin.toml` that asks
+/// for a new permission leaves the plugin waiting for the person: the person is asked, the agent sees
+/// `waits-for-permissions`, and no method of any face answers for the person.
+#[gpui_kit::test]
+fn ag3_ag4_ag5_an_agent_edits_its_plugin_commits_reloads_and_rolls_back(cx: &mut TestAppContext) {
+    let (profile, running) = start(cx, |_| {});
+    first_frame(&running);
+    let created = call(&running, "plugins.create", json!({"id": "acme.count"})).unwrap();
+    let mark = created["change"].as_str().unwrap().to_owned();
+    registered(&running, "acme.count");
+    let folder = profile.plugins().join("acme.count");
+    let manifest = std::fs::read_to_string(folder.join("plugin.toml")).unwrap();
+    let edited = format!(
+        "{manifest}\n[[command]]\nid = \"acme.count.count\"\ntitle-key = \"commands.count\"\n\n\
+         [[notification]]\nid = \"acme.count.counted\"\nseverity = \"information\"\ntext-key = \"notifications.counted\"\n"
+    );
+    write(&folder.join("plugin.toml"), &edited);
+    let strings = std::fs::read_to_string(folder.join("strings/en.toml")).unwrap();
+    let strings = strings
+        .replace("[commands]\n", "[commands]\ncount = \"Count\"\n")
+        .replace(
+            "[notifications]\n",
+            "[notifications]\ncounted = \"Counted 3\"\n",
+        );
+    write(&folder.join("strings/en.toml"), &strings);
+    let main = std::fs::read_to_string(folder.join("src/main.ts")).unwrap().replace(
+        "      if (command === \"acme.count.hello\") {",
+        "      if (command === \"acme.count.count\") {\n        notifications.show(\"acme.count.counted\", []);\n      }\n      if (command === \"acme.count.hello\") {",
+    );
+    write(&folder.join("src/main.ts"), &main);
+    let committed = call(
+        &running,
+        "changes.commit",
+        json!({"plugin": "acme.count", "message": "a command that counts"}),
+    )
+    .unwrap();
+    assert_eq!(
+        committed["paths"],
+        json!([
+            "plugins/acme.count/plugin.toml",
+            "plugins/acme.count/src/main.ts",
+            "plugins/acme.count/strings/en.toml"
+        ])
+    );
+    let reloaded = call(&running, "plugins.reload", json!({"plugin": "acme.count"})).unwrap();
+    assert_eq!(reloaded["plugin"]["id"], "acme.count", "{reloaded}");
+    assert!(reloaded.get("change").is_none());
+    said_after(&running, "acme.count.count", "Counted 3");
+
+    // Asks for more: the person is asked, the agent waits.
+    write(
+        &folder.join("plugin.toml"),
+        &format!("{edited}\n[permissions]\nclipboard = [\"read\"]\n"),
+    );
+    call(
+        &running,
+        "changes.commit",
+        json!({"plugin": "acme.count", "message": "read the clipboard"}),
+    )
+    .unwrap();
+    let waiting = call(&running, "plugins.reload", json!({"plugin": "acme.count"})).unwrap();
+    // It runs with what was granted; the new permission waits for the person.
+    assert_eq!(waiting["plugin"]["asking"], true, "{waiting}");
+    assert_eq!(
+        waiting["plugin"]["permissions"],
+        json!([{"text": "Read the clipboard", "granted": false, "new": true, "dangerous": false}]),
+        "{waiting}"
+    );
+    settle_until(&running, "the person is asked", |running| {
+        running
+            .app
+            .services
+            .notifications
+            .shown("en")
+            .iter()
+            .any(|shown| shown.id == webcyclone_app::PLUGINS_ASK)
+    });
+    // A plugin that asks before a person ever answered for it waits, and runs no line.
+    let asker = profile.plugins().join("acme.asker");
+    write(
+        &asker.join("plugin.toml"),
+        &format!(
+            "{}\n[permissions]\nsecrets = true\n",
+            PICK.replace("acme.pick", "acme.asker")
+        ),
+    );
+    write(
+        &asker.join("strings/en.toml"),
+        "name = \"Asker\"\ncolor = \"c\"\nred = \"r\"\nblue = \"b\"\n",
+    );
+    write(&asker.join("src/main.ts"), "export default {};\n");
+    call(
+        &running,
+        "changes.commit",
+        json!({"plugin": "acme.asker", "message": "a plugin that asks"}),
+    )
+    .unwrap();
+    settle_until(&running, "acme.asker found", |running| {
+        status(running, "acme.asker").is_some()
+    });
+    let asker_state = call(&running, "plugins.reload", json!({"plugin": "acme.asker"})).unwrap();
+    assert_eq!(
+        asker_state["plugin"]["state"], "waits-for-permissions",
+        "{asker_state}"
+    );
+    assert!(
+        running.app.registry.plugin("acme.asker").is_none(),
+        "not registered"
+    );
+    for method in webcyclone_app::control::handlers().methods() {
+        let name = method.name;
+        assert!(
+            !["permission", "grant", "answer", "trust", "enable"]
+                .iter()
+                .any(|word| name.contains(word)),
+            "{name} would answer for the person"
+        );
+    }
+
+    // Everything since the creation, then the creation.
+    call(&running, "changes.rollback", json!({"since": mark})).unwrap();
+    call(&running, "plugins.reload", json!({"plugin": "acme.count"})).unwrap();
+    registered(&running, "acme.count");
+    let refused = call(
+        &running,
+        "commands.execute",
+        json!({"command": "acme.count.count"}),
+    )
+    .unwrap_err();
+    assert_eq!(
+        refused.code, "commands.unknown",
+        "the command is gone: {refused}"
+    );
+    said_after(&running, "acme.count.hello", "Hello from acme.count");
+    call(&running, "changes.rollback", json!({"change": mark})).unwrap();
+    assert!(!folder.exists());
+    settle_until(&running, "acme.count gone", |running| {
+        status(running, "acme.count").is_none()
+    });
+}
+
+/// AG-3, AG-4, PL-21: an agent freezes a global plugin and unfreezes it, each one change of `frozen/`; the rollbacks
+/// bring the snapshot back and take it away again. A plugin of the project is refused (`control.project-plugin`), a
+/// built-in one and an unknown id too; a reload of a plugin of a project that is not trusted is not now.
+#[gpui_kit::test]
+fn ag3_ag4_pl21_freeze_and_unfreeze_are_changes_and_roll_back(cx: &mut TestAppContext) {
+    let (profile, running) = start(cx, |_| {});
+    let project_plugin = profile.project().join(".webcyclone/plugins/acme.mine");
+    std::fs::create_dir_all(project_plugin.join("strings")).unwrap();
+    std::fs::create_dir_all(project_plugin.join("src")).unwrap();
+    running.write(
+        ".webcyclone/plugins/acme.mine/strings/en.toml",
+        "name = \"Mine\"\ncolor = \"c\"\nred = \"r\"\nblue = \"b\"\n",
+    );
+    running.write(
+        ".webcyclone/plugins/acme.mine/src/main.ts",
+        "export default {};\n",
+    );
+    running.write(
+        ".webcyclone/plugins/acme.mine/plugin.toml",
+        &PICK.replace("acme.pick", "acme.mine"),
+    );
+    first_frame(&running);
+    call(&running, "plugins.create", json!({"id": "acme.frost"})).unwrap();
+    registered(&running, "acme.frost");
+    let snapshot = profile.plugins().join("acme.frost/frozen");
+
+    let frozen = call(&running, "plugins.freeze", json!({"plugin": "acme.frost"})).unwrap();
+    assert_eq!(frozen["plugin"]["frozen"], true, "{frozen}");
+    let freeze = frozen["change"].as_str().unwrap().to_owned();
+    assert!(snapshot.join("frozen.toml").exists());
+    let thawed = call(
+        &running,
+        "plugins.unfreeze",
+        json!({"plugin": "acme.frost"}),
+    )
+    .unwrap();
+    assert_eq!(thawed["plugin"]["frozen"], false, "{thawed}");
+    assert!(!snapshot.exists());
+    let listed = history(&running);
+    assert_eq!(
+        &listed[..2],
+        [
+            "agent test-agent unfroze the plugin acme.frost",
+            "agent test-agent froze the plugin acme.frost"
+        ],
+        "{listed:?}"
+    );
+    call(&running, "changes.rollback", json!({})).unwrap();
+    assert!(snapshot.join("frozen.toml").exists(), "frozen again");
+    settle_until(&running, "acme.frost frozen", |running| {
+        status(running, "acme.frost").is_some_and(|status| status.frozen)
+    });
+    call(&running, "changes.rollback", json!({"change": freeze})).unwrap();
+    assert!(!snapshot.exists(), "a draft again");
+    settle_until(&running, "acme.frost a draft", |running| {
+        status(running, "acme.frost").is_some_and(|status| !status.frozen)
+    });
+
+    settle_until(&running, "acme.mine found", |running| {
+        status(running, "acme.mine").is_some()
+    });
+    let refusals = [
+        ("plugins.freeze", "acme.mine", "control.project-plugin"),
+        ("plugins.unfreeze", "acme.mine", "control.project-plugin"),
+        ("plugins.reload", "acme.mine", "plugin.not-now"),
+        ("plugins.freeze", "git", "plugin.built-in"),
+        ("plugins.reload", "themes", "plugin.built-in"),
+        ("plugins.freeze", "acme.none", "plugin.not-found"),
+        ("plugins.unfreeze", "acme.frost", "plugin.not-frozen"),
+    ];
+    for (method, plugin, code) in refusals {
+        let refused = call(&running, method, json!({"plugin": plugin})).unwrap_err();
+        assert_eq!(refused.code, code, "{method} {plugin}: {refused}");
+    }
+    assert!(!project_plugin.join("frozen").exists());
+}
+
+/// AG-3, AG-6: a reload of a plugin whose code was loaded answers when the new code is loaded, or with its error and
+/// the place — what an agent fixes next.
+#[gpui_kit::test]
+fn ag3_ag6_a_reload_answers_the_error_of_the_new_code(cx: &mut TestAppContext) {
+    let (profile, running) = start(cx, |_| {});
+    first_frame(&running);
+    call(&running, "plugins.create", json!({"id": "acme.typo"})).unwrap();
+    registered(&running, "acme.typo");
+    said_after(&running, "acme.typo.hello", "Hello from acme.typo");
+    let main = profile.plugins().join("acme.typo/src/main.ts");
+    let text = std::fs::read_to_string(&main).unwrap();
+    write(
+        &main,
+        &text.replace("export default {", "export default {{"),
+    );
+    let reloaded = call(&running, "plugins.reload", json!({"plugin": "acme.typo"})).unwrap();
+    let plugin = &reloaded["plugin"];
+    let failed = plugin["state"] == "failed" || !plugin["problems"].as_array().unwrap().is_empty();
+    assert!(failed, "{reloaded}");
+    let error = if plugin["state"] == "failed" {
+        &plugin["error"]
+    } else {
+        &plugin["problems"][0]
+    };
+    assert_eq!(error["source"]["path"], "src/main.ts", "{reloaded}");
+}
