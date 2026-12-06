@@ -849,8 +849,8 @@ fn registered(running: &Running, id: &str) {
 
 /// AG-1, AG-7: the real answer of every method that answers in this build fits the schema of the answer the agent
 /// reads, and so does the example of its row, which names the versions the application gives — the methods of the
-/// steps before this one too (`app.info`, `changes.*`, `recording.*`). A method that answers and is not called here
-/// fails the test: the step that makes it adds its call.
+/// other steps too (`app.info`, `changes.*`, `recording.*`, the methods that act, `plugins.test`). A method that
+/// answers and is not called here fails the test: the step that makes it adds its call.
 #[gpui_kit::test]
 fn ag1_ag7_every_method_answers_as_its_schema_and_its_example_say(cx: &mut TestAppContext) {
     use std::collections::BTreeMap;
@@ -868,6 +868,9 @@ fn ag1_ag7_every_method_answers_as_its_schema_and_its_example_say(cx: &mut TestA
         .borrow()
         .update(|cx| webcyclone_app::agent_changes::start(&config, true, cx));
     let api = api(&profile, &running).with_threads();
+    // The code of a third-party plugin runs after the first frame of the window (PL-3): a freeze loads it.
+    running.update(|window, cx| window.simulate_next_frame(cx));
+    running.settle();
     registered(&running, "acme.shape");
     running.open_file(FILE);
     running.select(0..3);
@@ -909,35 +912,40 @@ fn ag1_ag7_every_method_answers_as_its_schema_and_its_example_say(cx: &mut TestA
     call("recording.stop", json!({"plugin": "acme.shape"}));
     // The tests of the plugin: the recording just kept, replayed (step 8 of stage 5, docs/decisions/0098).
     call("plugins.test", json!({"plugin": "acme.shape"}));
+    // The contract of the plugins (step 9 of stage 5, docs/decisions/0099).
     call("contract.list", json!({}));
     call("contract.get", json!({"name": "tool-window"}));
-    // The methods of step 5 were merged next to this test (docs/decisions/0097): their handlers are tested without
-    // the socket (control_actions.rs), their calls here are owed with the tests of every method through the three
-    // faces (docs/backlog.md). A method of this list that is called here fails the test, so the list only shrinks.
-    const OWED: [&str; 11] = [
-        "commands.list",
+    // The methods that act (step 5 of stage 5, docs/decisions/0097).
+    call("commands.list", json!({}));
+    call(
         "commands.execute",
-        "settings.list",
+        json!({"command": "ui.select-theme", "arguments": {"theme": "themes.dark"}}),
+    );
+    call("settings.list", json!({"prefix": "editor."}));
+    call(
         "settings.set",
+        json!({"key": "editor.complete-while-typing", "value": false}),
+    );
+    call(
         "settings.reset",
+        json!({"key": "editor.complete-while-typing"}),
+    );
+    call(
         "keymap.bind",
+        json!({"command": "editor.duplicate-line", "keys": "ctrl-alt-shift-d"}),
+    );
+    call(
         "keymap.unbind",
-        "plugins.create",
-        "plugins.reload",
-        "plugins.freeze",
-        "plugins.unfreeze",
-    ];
+        json!({"command": "editor.duplicate-line", "keys": "ctrl-alt-shift-d"}),
+    );
+    call("plugins.create", json!({"id": "acme.made"}));
+    call("plugins.reload", json!({"plugin": "acme.shape"}));
+    call("plugins.freeze", json!({"plugin": "acme.shape"}));
+    call("plugins.unfreeze", json!({"plugin": "acme.shape"}));
     let mut problems = Vec::new();
-    for owed in OWED {
-        if answers.contains_key(owed) {
-            problems.push(format!("{owed}: is called here and is still in OWED"));
-        }
-    }
     for method in table::answering() {
         let Some(answer) = answers.get(method.name) else {
-            if !OWED.contains(&method.name) {
-                problems.push(format!("{}: answers and is not called here", method.name));
-            }
+            problems.push(format!("{}: answers and is not called here", method.name));
             continue;
         };
         let schema = method.output_schema();

@@ -253,6 +253,74 @@ fn ag6_parameters_that_do_not_fit_are_refused_with_the_place_and_the_fix() {
     assert!(read(Value::Null).unwrap_err().message.contains("plugin"));
 }
 
+/// AG-6, AG-1 (task "Three faces", item 4): every range the input schema of a method names — the one the agent reads
+/// in the reference, the tool of MCP and the help of `ctl` — is the range the method takes: a number below or above it
+/// is refused with the place, the range and the fix before any handler runs, the bounds themselves are read.
+/// `changes.list` took `limit: 0` and gave a change.
+#[test]
+fn ag6_ag1_a_number_outside_the_range_its_schema_names_is_refused() {
+    let mut ranges = 0;
+    for method in table::all() {
+        let schema = method.input_schema();
+        let Some(properties) = schema["properties"].as_object() else {
+            continue;
+        };
+        for (name, property) in properties {
+            let (Some(least), Some(most)) =
+                (property["minimum"].as_i64(), property["maximum"].as_i64())
+            else {
+                assert!(
+                    property.get("minimum").is_none() && property.get("maximum").is_none(),
+                    "{}: {name} has one bound: test it here",
+                    method.name
+                );
+                continue;
+            };
+            ranges += 1;
+            // Before its type reads it: any method, whatever else its parameters need.
+            let refused = |value: i64| parse::<Value>(method.name, json!({name.clone(): value}));
+            for value in [least - 1, most + 1] {
+                let error = refused(value).expect_err(&format!(
+                    "{} took {name} {value} outside {least} to {most}",
+                    method.name
+                ));
+                assert_eq!(
+                    error.code, "control.invalid-params",
+                    "{}: {error:?}",
+                    method.name
+                );
+                assert_eq!(error.place, format!("method {}, params", method.name));
+                assert!(
+                    error
+                        .message
+                        .contains(&format!("`{name}` is {value}, not {least} to {most}")),
+                    "{}: {}",
+                    method.name,
+                    error.message
+                );
+            }
+            for value in [least, most] {
+                if let Err(error) = refused(value) {
+                    panic!(
+                        "{} refused {name} {value} inside its range: {error:?}",
+                        method.name
+                    );
+                }
+            }
+        }
+    }
+    assert_eq!(
+        ranges, 3,
+        "the ranges of diagnostics.list, plugins.log and changes.list"
+    );
+    // As the handler reads it.
+    use webcyclone_control_api::changes::ChangesListInput;
+    let error = parse::<ChangesListInput>("changes.list", json!({"limit": 0})).unwrap_err();
+    assert_eq!(error.code, "control.invalid-params", "{error:?}");
+    let read = parse::<ChangesListInput>("changes.list", json!({"limit": 1000})).unwrap();
+    assert_eq!(read.count(), 1000);
+}
+
 /// The list of what does not answer yet names methods of the table, each once, by the steps 3 to 9 of the plan.
 #[test]
 fn ag1_the_methods_that_wait_are_methods_of_the_table_by_their_steps() {

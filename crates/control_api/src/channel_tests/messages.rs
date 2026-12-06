@@ -338,13 +338,19 @@ fn rel1_a_thousand_connections_get_a_refusal_beyond_the_limit_and_the_server_goe
     }
     assert_eq!((open.len(), refused), (limit, 1000 - limit));
     open.clear();
-    // The server sees the closes in its own time.
+    // The server sees the closes in its own time: until then a new connection is refused, without an id.
     let started = Instant::now();
     loop {
-        let answer = server.connect().call(1, "app.info", json!({}));
+        let mut conn = server.connect();
+        let _ = conn
+            .stream
+            .write_all(b"{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"app.info\"}\n");
+        let answer = conn.answer();
         if code(&answer).is_empty() {
+            assert_eq!(answer["id"], json!(1), "{answer}");
             break;
         }
+        assert_eq!(code(&answer), "control.too-many-connections", "{answer}");
         assert!(started.elapsed() < Duration::from_secs(5), "{answer}");
         std::thread::sleep(Duration::from_millis(20));
     }
