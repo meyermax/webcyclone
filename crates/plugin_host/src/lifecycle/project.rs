@@ -441,6 +441,24 @@ impl ProjectPlugins {
         self.0.close();
     }
 
+    /// Ends every recording of the plugins of the project now and keeps it: the application quits
+    /// (docs/decisions/0101). Each is written on a thread of its own, into a file that is whole or not there; the
+    /// answer is what [`recording::Writing::wait`] waits for.
+    pub fn end_recordings(&self, why: Ended) -> recording::Writing {
+        let lazies: Vec<Arc<Lazy>> = {
+            let members = lock(&self.0.members);
+            members
+                .values()
+                .filter_map(|member| member.lazy.clone())
+                .collect()
+        };
+        let ends = lazies
+            .into_iter()
+            .filter_map(|lazy| lazy.end_recording(why))
+            .collect();
+        recording::Writing::new(ends)
+    }
+
     /// Freezes the plugin (PL-21): its draft as its folder has it now, loaded without an error, becomes the
     /// snapshot in `frozen/` that it runs from; its bytecode goes into the cache. A draft with an error is not
     /// frozen: the answer is the error with its place. Runs in a task of the project, which ends its work also
@@ -720,10 +738,16 @@ impl Project {
             project,
             granted,
         };
+        // A file is outside of the project by its real path, as the checks of the files of the plugins found it: a
+        // link in the project that leads out of it too (AG-10, docs/decisions/0101).
+        let in_project = self.context.files.clone().map(|files| {
+            Arc::new(move |path: &str| files.known_in_project(path)) as crate::recording::InProject
+        });
         let at = Where {
             project: self.root.clone(),
             plugin_folder: folder,
             data,
+            in_project,
         };
         lazy.start_recording(header, &at, key)
     }

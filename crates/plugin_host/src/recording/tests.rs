@@ -55,6 +55,7 @@ fn recorder(project: &Path, folder: &Path) -> Arc<Recorder> {
         project: project.to_owned(),
         plugin_folder: folder.to_owned(),
         data: None,
+        in_project: None,
     };
     Recorder::new(header, &at, [7; 32], BTreeMap::new(), Box::new(|| {}))
 }
@@ -350,6 +351,7 @@ fn ag10_a_recording_of_many_small_calls_is_full_at_the_size_of_its_file() {
         project: project.path().to_owned(),
         plugin_folder: folder.path().to_owned(),
         data: None,
+        in_project: None,
     };
     let on_full = Box::new(move || told.store(true, std::sync::atomic::Ordering::SeqCst));
     let recorder = Recorder::new(header, &at, [7; 32], BTreeMap::new(), on_full);

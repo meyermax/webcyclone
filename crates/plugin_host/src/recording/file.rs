@@ -179,6 +179,11 @@ fn write_call(call: &Json, text: &mut String) {
 /// Writes the recording `name` into the folder of a plugin; a recording of that name that is there already is
 /// kept, and the new one gets the first free name `<name>-2`, `<name>-3`…: the name it got, its file and its size.
 /// `text` is the text of the file with a name.
+///
+/// The file is whole or not there: the text goes into a hidden file of the folder first, which then gets the name of
+/// the recording as a hard link — that fails, and writes over nothing, when a file of that name came meanwhile. A
+/// process that ends in the middle (the application quits, docs/decisions/0101) leaves no recording cut short; only
+/// the hidden file, which no list shows and the next write of the folder removes.
 pub(crate) fn write(
     plugin_folder: &Path,
     name: &str,
@@ -194,33 +199,90 @@ pub(crate) fn write(
         )
     };
     fs::create_dir_all(&folder).map_err(|error| failed(error, &folder))?;
+    remove_cut(&folder);
     for number in 1..=1000 {
         let candidate = match number {
             1 => name.to_owned(),
             number => format!("{name}-{number}"),
         };
         let path = folder.join(format!("{candidate}.json"));
-        // `create_new`: what is there is never written over, also when it came a moment ago.
-        let file = fs::OpenOptions::new()
+        if fs::symlink_metadata(&path).is_ok() {
+            continue;
+        }
+        let text = text(&candidate);
+        let hidden = folder.join(format!(
+            ".{candidate}-{}-{}{WRITING}",
+            std::process::id(),
+            hex(&random_bytes()[..4])
+        ));
+        let written = fs::OpenOptions::new()
             .write(true)
             .create_new(true)
-            .open(&path);
-        match file {
-            Ok(mut file) => {
-                let text = text(&candidate);
-                file.write_all(text.as_bytes())
-                    .and_then(|()| file.sync_all())
-                    .map_err(|error| failed(error, &path))?;
-                return Ok((candidate, path, text.len() as u64));
-            }
+            .open(&hidden)
+            .and_then(|mut file| {
+                file.write_all(text.as_bytes())?;
+                file.sync_all()
+            });
+        if let Err(error) = written {
+            let _ = fs::remove_file(&hidden);
+            return Err(failed(error, &hidden));
+        }
+        // A hard link writes over nothing: what is there is kept, also when it came a moment ago.
+        let named = fs::hard_link(&hidden, &path);
+        let _ = fs::remove_file(&hidden);
+        match named {
+            Ok(()) => return Ok((candidate, path, text.len() as u64)),
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(failed(error, &path)),
+            // A disk without hard links: the file itself, made new.
+            Err(_) => {
+                let file = fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&path);
+                match file {
+                    Ok(mut file) => {
+                        file.write_all(text.as_bytes())
+                            .and_then(|()| file.sync_all())
+                            .map_err(|error| failed(error, &path))?;
+                        return Ok((candidate, path, text.len() as u64));
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                    Err(error) => return Err(failed(error, &path)),
+                }
+            }
         }
     }
     Err(failed(
         std::io::Error::other("a thousand recordings with this name"),
         &folder,
     ))
+}
+
+/// The end of the name of the hidden file a recording is written into before it gets its name.
+const WRITING: &str = ".writing";
+
+/// Removes the hidden files of writes a process did not finish: older than a minute, so not one being written now.
+fn remove_cut(folder: &Path) {
+    let Ok(entries) = fs::read_dir(folder) else {
+        return;
+    };
+    for entry in entries.filter_map(Result::ok) {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        let old = entry
+            .metadata()
+            .and_then(|metadata| metadata.modified())
+            .ok()
+            .and_then(|modified| modified.elapsed().ok())
+            .is_some_and(|age| age > Duration::from_secs(60));
+        if name.starts_with('.') && name.ends_with(WRITING) && old {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// A recording kept in the folder of a plugin.
@@ -396,6 +458,56 @@ mod tests {
         assert_eq!(
             fs::read_to_string(other).expect("written"),
             "second, greet-2"
+        );
+    }
+
+    /// AG-9, REL-1 (docs/decisions/0101): a recording is written whole or not at all — a write cut by the end of the
+    /// process leaves a hidden file, which no list shows and the next write removes once it is a minute old; one that
+    /// is younger may be another process writing, and stays.
+    #[test]
+    fn ag9_rel1_a_recording_is_whole_or_not_there() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let recordings = recordings_folder(folder.path());
+        fs::create_dir_all(&recordings).expect("the folder");
+        let cut = recordings.join(format!(".greet-1-00000000{WRITING}"));
+        let fresh = recordings.join(format!(".other-2-00000000{WRITING}"));
+        fs::write(
+            &cut,
+            "{\"format\": \"webcyclone-recording/1\", \"calls\": [",
+        )
+        .expect("a cut write");
+        fs::write(&fresh, "{").expect("a write that goes on");
+        let old = SystemTime::now() - Duration::from_secs(120);
+        fs::File::options()
+            .write(true)
+            .open(&cut)
+            .and_then(|file| file.set_modified(old))
+            .expect("an old file");
+        assert!(
+            list(folder.path()).is_empty(),
+            "a hidden file is no recording"
+        );
+        let (name, file, _) =
+            write(folder.path(), "greet", |_| "{\"format\": 1}".into()).expect("written");
+        assert_eq!(name, "greet");
+        assert_eq!(fs::read_to_string(file).expect("whole"), "{\"format\": 1}");
+        let mut left: Vec<String> = fs::read_dir(&recordings)
+            .expect("the folder")
+            .map(|entry| {
+                entry
+                    .expect("an entry")
+                    .file_name()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        left.sort();
+        assert_eq!(
+            left,
+            [
+                format!(".other-2-00000000{WRITING}"),
+                "greet.json".to_owned()
+            ]
         );
     }
 

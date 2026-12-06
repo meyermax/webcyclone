@@ -199,7 +199,6 @@ export default {
 /// such a call is put into the recording when the host takes it, not when its code starts: the replay runs the calls
 /// in an order the plugin never ran them in, and finds differences in a plugin that did nothing wrong.
 #[test]
-#[ignore = "review A: entries of calls the core ended before their code started are out of the order of the code"]
 fn ag9_ag11_review_a_a_recording_made_while_events_are_ended_replays_without_a_difference() {
     let world = World::with_limits(
         Box::new(|global, project| {

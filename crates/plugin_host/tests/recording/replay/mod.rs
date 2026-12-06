@@ -21,7 +21,12 @@ mod untrusted;
 
 impl World {
     /// Replays the recordings of the plugin, every one or the ones named, `repeat` times each.
-    fn test(&self, id: &str, names: Option<&[&str]>, repeat: u32) -> Result<Tested, ApiError> {
+    pub(crate) fn test(
+        &self,
+        id: &str,
+        names: Option<&[&str]>,
+        repeat: u32,
+    ) -> Result<Tested, ApiError> {
         let (_waiting, stop) = async_channel::bounded::<()>(1);
         let bounds = Bounds {
             deadline: Instant::now() + Duration::from_secs(600),
@@ -34,7 +39,7 @@ impl World {
 }
 
 /// The differences of every replay, as an agent reads them.
-fn shown(tested: &Tested) -> String {
+pub(crate) fn shown(tested: &Tested) -> String {
     let mut text = String::new();
     for replayed in &tested.recordings {
         for difference in &replayed.differences {

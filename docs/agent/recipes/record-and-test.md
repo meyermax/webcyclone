@@ -118,7 +118,7 @@ webcyclone ctl plugins.reload --json '{"plugin": "acme.tally"}'
 
 ## 2. Record
 
-`recording.start` loads the plugin again and records every call of it in the project from then on: what it was given, its calls of services with their answers, what it answered. Secrets, the clipboard, what a person types into its windows and files outside of the project are kept out of the recording.
+`recording.start` loads the plugin again and records every call of it in the project from then on, in the order its code ran: what it was given, its calls of services with their answers, what it answered. Secrets and the clipboard — the plugin's own and the ones another plugin got and passed on to it —, what a person types into its windows and files outside of the project (by their real paths: a link in the project that leads out of it counts as outside) are kept out of the recording. A call the plugin never saw — an event that waited past its limit while the plugin was busy — is not in it.
 
 ```sh
 webcyclone ctl recording.start --json '{"plugin": "acme.tally", "name": "counts-twice"}'
@@ -155,7 +155,7 @@ webcyclone ctl commands.execute --json '{"command": "acme.tally.count"}'
 }
 ```
 
-`recording.stop` keeps the recording in `recordings/counts-twice.json` of the folder of the plugin. Its file is your change: it rolls back.
+`recording.stop` keeps the recording in `recordings/counts-twice.json` of the folder of the plugin. Its file is your change: it rolls back. A recording that still runs when WebCyclone quits is kept too, as if it were stopped.
 
 ```sh
 webcyclone ctl recording.stop --json '{"plugin": "acme.tally"}'

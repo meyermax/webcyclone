@@ -23,7 +23,7 @@ use std::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
-    time::SystemTime,
+    time::{Duration, Instant, SystemTime},
 };
 
 use serde_json::{Map, Value as Json, json};
@@ -37,6 +37,7 @@ mod json;
 mod marks;
 mod places;
 pub mod replay;
+mod seen;
 
 pub use clock::Clock;
 pub use file::{
@@ -52,6 +53,7 @@ pub(crate) use json::ToJson;
 use crate::lock;
 use functions::{Function, function};
 use marks::{Marks, Side};
+pub(crate) use places::InProject;
 use places::Places;
 
 /// The longest recording, in bytes of its file, about: past it the recording ends and is kept (question 5 of
@@ -123,11 +125,13 @@ pub(crate) struct Header {
 }
 
 /// Where a recording is made.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub(crate) struct Where {
     pub(crate) project: PathBuf,
     pub(crate) plugin_folder: PathBuf,
     pub(crate) data: Option<PathBuf>,
+    /// Whether a file is in the project by its real path, as far as the checks of the files found it (AG-10).
+    pub(crate) in_project: Option<InProject>,
 }
 
 /// A recording being made of one plugin in one project, for all its versions and instances.
@@ -139,6 +143,9 @@ pub(crate) struct Recorder {
     tape: Mutex<Tape>,
     /// Told once, when the recording is full: the life of the plugin ends it.
     on_full: Box<dyn Fn() + Send + Sync>,
+    /// It counts among the recordings of the process while it runs: the secrets and the clipboard every plugin gets
+    /// meanwhile are kept out of it too ([`seen`]).
+    running: seen::Running,
 }
 
 #[derive(Default)]
@@ -183,6 +190,8 @@ struct Entry {
 struct Service {
     function: &'static Function,
     args: Json,
+    /// Its arguments are as the plugin gave them until what its class keeps out of them is decided.
+    pending_args: bool,
     answer: Option<Json>,
     /// Begun while a service that waits, called by the same call, had not answered: its place among the calls that
     /// follow that answer depends on the time the service took.
@@ -212,7 +221,8 @@ impl Recorder {
             &at.plugin_folder,
             at.data.as_deref(),
             home.as_deref(),
-        );
+        )
+        .with_real_paths(at.in_project.clone());
         Arc::new(Self {
             header,
             places,
@@ -223,6 +233,7 @@ impl Recorder {
                 ..Tape::default()
             }),
             on_full,
+            running: seen::begin(),
         })
     }
 
@@ -302,6 +313,7 @@ impl Recorder {
             function,
             args: Mutex::new(Some(args)),
             entry: Mutex::new(None),
+            early: Mutex::new(None),
             answered: AtomicBool::new(false),
         }))
     }
@@ -316,13 +328,32 @@ impl Recorder {
     ) -> Option<Begun> {
         let function = function(name)?;
         let mut args = object(args);
+        // Another recording of the process keeps out what this plugin gets and gives as a secret or the clipboard,
+        // also after this one ended.
+        seen::note(function, "args", &args);
+        let seen_only = || {
+            seen::noted(function).then_some(Begun {
+                recorded: None,
+                function,
+                done: false,
+            })
+        };
         let mut tape = lock(&self.tape);
         if tape.ended || tape.full {
-            return None;
+            return seen_only();
         }
-        let entry = tape.entry_of(instance, call)?;
-        let condition = args.clone();
-        tape.keep_out(function, &self.places, &condition, Side::Args, &mut args);
+        let Some(entry) = tape.entry_of(instance, call) else {
+            return seen_only();
+        };
+        // Whether its arguments name a file outside of the project is known by the real paths the check of the call
+        // finds: decided when it answers (docs/decisions/0101). A long text is a mark at once.
+        let pending_args = function.kind == Some(functions::Kind::Outside);
+        if pending_args {
+            tape.shorten(&mut args);
+        } else {
+            let condition = args.clone();
+            tape.keep_out(function, &self.places, &condition, Side::Args, &mut args);
+        }
         // The line of the call in the file: `{"fn":…,"args":…,"answer":…}` and its indentation.
         let size = size(&args) + function.name.len() + LINE;
         let late = tape.entries[entry].answer.is_some();
@@ -334,6 +365,7 @@ impl Recorder {
         host.push(Service {
             function,
             args,
+            pending_args,
             answer: None,
             concurrent,
             late,
@@ -345,9 +377,8 @@ impl Recorder {
             (self.on_full)();
         }
         Some(Begun {
-            recorder: self.clone(),
-            entry,
-            service,
+            recorded: Some((self.clone(), entry, service)),
+            function,
             done: false,
         })
     }
@@ -369,6 +400,7 @@ impl Recorder {
         if tape.ended {
             return;
         }
+        tape.decide_args(entry, service, &self.places);
         tape.keep_out(
             function,
             &self.places,
@@ -404,9 +436,19 @@ impl Recorder {
             return None;
         }
         tape.ended = true;
+        // The calls without an answer: what is outside is decided by what is known now.
+        for entry in 0..tape.entries.len() {
+            for service in 0..tape.entries[entry].host.len() {
+                tape.decide_args(entry, service, &self.places);
+            }
+        }
         let entries = std::mem::take(&mut tape.entries);
-        let marks = tape.marks.take()?;
+        let mut marks = tape.marks.take()?;
         drop(tape);
+        // What any plugin of the process got as a secret or the clipboard while it ran is kept out of it too.
+        for (kind, value) in self.running.end() {
+            marks.withheld(kind, &value);
+        }
         Some(Finished {
             header: self.header.clone(),
             places: self.places.clone(),
@@ -476,6 +518,32 @@ impl Tape {
         };
         marks.keep_out(function, places, condition, side, value);
         marks.shorten(value);
+    }
+
+    /// A text longer than the limit is a mark.
+    fn shorten(&mut self, value: &mut Json) {
+        if let Some(marks) = &mut self.marks {
+            marks.shorten(value);
+        }
+    }
+
+    /// What the class of a call of a service keeps out of its arguments, once the real paths it names are known: when
+    /// it answers, or when the recording ends without its answer.
+    fn decide_args(&mut self, entry: usize, service: usize, places: &Places) {
+        let Some(called) = self
+            .entries
+            .get_mut(entry)
+            .and_then(|entry| entry.host.get_mut(service))
+            .filter(|called| called.pending_args)
+        else {
+            return;
+        };
+        called.pending_args = false;
+        let function = called.function;
+        let mut args = std::mem::take(&mut called.args);
+        let condition = args.clone();
+        self.keep_out(function, places, &condition, Side::Args, &mut args);
+        self.entries[entry].host[service].args = args;
     }
 
     /// Whether the recording became full by `size` more bytes: it is then, once.
@@ -601,7 +669,11 @@ impl InstanceRecording {
 
     /// The call `call` ended in the instance: it is no longer in flight for the calls that begin after it.
     pub(crate) fn ended(&self, call: u64) {
-        lock(&self.recorder.tape).done.insert((self.instance, call));
+        let mut tape = lock(&self.recorder.tape);
+        // A call whose code never ran has no entry and is in flight for nobody.
+        if tape.by_call.contains_key(&(self.instance, call)) {
+            tape.done.insert((self.instance, call));
+        }
     }
 
     /// The engine said that the code of `call` runs.
@@ -646,41 +718,66 @@ impl InstanceRecording {
 }
 
 /// A call of a service being recorded; dropped without an answer, it is recorded as cancelled: the plugin stopped
-/// waiting for it.
+/// waiting for it. Or, of a plugin that is not recorded, a call whose answer is a secret or the clipboard while a
+/// recording runs in the process: the answer is noted ([`seen`]).
 pub(crate) struct Begun {
-    recorder: Arc<Recorder>,
-    entry: usize,
-    service: usize,
+    recorded: Option<(Arc<Recorder>, usize, usize)>,
+    function: &'static Function,
     done: bool,
 }
 
 impl Drop for Begun {
     fn drop(&mut self) {
-        if !self.done {
-            self.recorder
-                .service_end(self.entry, self.service, json!({ "cancelled": true }));
+        if !self.done
+            && let Some((recorder, entry, service)) = &self.recorded
+        {
+            recorder.service_end(*entry, *service, json!({ "cancelled": true }));
+        }
+    }
+}
+
+impl Begun {
+    fn end(mut self, answer: Json) {
+        self.done = true;
+        // Another recording keeps it out, also when the one of this plugin ended meanwhile.
+        seen::note(self.function, "answer", &answer);
+        if let Some((recorder, entry, service)) = &self.recorded {
+            recorder.service_end(*entry, *service, answer);
         }
     }
 }
 
 /// The answer of a service: the one the plugin gets, after its check.
 pub(crate) fn answered<T: ToJson>(recorded: Option<Begun>, answer: &T) {
-    if let Some(mut begun) = recorded {
-        begun.done = true;
-        begun
-            .recorder
-            .service_end(begun.entry, begun.service, answer.to_json());
+    if let Some(begun) = recorded {
+        begun.end(answer.to_json());
     }
 }
 
 /// A call of a service its check refused: the plugin gets the error.
 pub(crate) fn refused(recorded: Option<Begun>, error: &ApiError) {
-    if let Some(mut begun) = recorded {
-        begun.done = true;
-        let answer = json!({ "error": error.to_json() });
-        begun
-            .recorder
-            .service_end(begun.entry, begun.service, answer);
+    if let Some(begun) = recorded {
+        begun.end(json!({ "error": error.to_json() }));
+    }
+}
+
+/// A call of a service by a plugin that is not recorded: its values are noted if a recording runs in the process
+/// and its class withholds them as a secret or the clipboard ([`seen`]); else nothing — one load of an atomic number.
+#[inline]
+pub(crate) fn seen_by_others(name: &'static str, args: impl FnOnce() -> Args) -> Hook {
+    if !seen::recording() {
+        return Hook::Off;
+    }
+    match function(name).filter(|function| seen::noted(function)) {
+        Some(function) => {
+            seen::note(function, "args", &object(args()));
+            Hook::Record(Begun {
+                recorded: None,
+                function,
+                done: false,
+            })
+        }
+        None => Hook::Off,
     }
 }
 
@@ -702,8 +799,9 @@ impl Hook {
     }
 }
 
-/// A call of a handler being recorded: placed in the recording when it starts in an instance, answered when it
-/// ends; at a replay, the recorded call it replays.
+/// A call of a handler being recorded: placed in the recording when its code begins in an instance — the first time
+/// the engine asks whether it may run and it may — and answered when it ends; a call whose code never ran is not in
+/// the recording (docs/decisions/0101). At a replay, the recorded call it replays.
 #[derive(Clone)]
 pub(crate) enum Opened {
     /// Nothing is recorded.
@@ -718,6 +816,9 @@ pub(crate) struct OpenedCall {
     function: &'static Function,
     args: Mutex<Option<Json>>,
     entry: Mutex<Option<usize>>,
+    /// The answer that came before its code ran — the core gave it up, the host ended it: put with its entry if its
+    /// code runs after all, else nowhere.
+    early: Mutex<Option<Json>>,
     answered: AtomicBool,
 }
 
@@ -727,7 +828,13 @@ impl Opened {
         Self::Off
     }
 
-    /// The call starts in `instance` as its call `call`: its entry is placed now, after the ones that started before.
+    /// Whether nothing is recorded.
+    pub(crate) fn is_off(&self) -> bool {
+        matches!(self, Self::Off)
+    }
+
+    /// The code of the call begins in `instance` as its call `call`: its entry is placed now, after the ones whose
+    /// code began before.
     pub(crate) fn place(&self, instance: u32, call: u64) {
         let opened = match self {
             Self::Off => return,
@@ -741,11 +848,14 @@ impl Opened {
         let Some(args) = lock(&opened.args).take() else {
             return;
         };
-        let full = tape.grow(size(&args) + opened.function.name.len() + ENTRY);
+        let early = lock(&opened.early).take();
+        let early_size = early.as_ref().map_or(0, size);
+        let full = tape.grow(size(&args) + opened.function.name.len() + ENTRY + early_size);
         let mut entry = Entry::marker(opened.function.name, None);
         entry.function = Some(opened.function);
         entry.during = tape.in_flight(instance);
         entry.args = Some(args);
+        entry.answer = early;
         let index = tape.push(entry);
         tape.by_call.insert((instance, call), index);
         *lock(&opened.entry) = Some(index);
@@ -755,7 +865,8 @@ impl Opened {
         }
     }
 
-    /// The answer of the call, the plugin's — or the host's, for a call that never started.
+    /// The answer of the call: the plugin's, or the host's for a call it ended — kept for its entry until its code
+    /// runs, if it ever does.
     pub(crate) fn answer<T: ToJson>(&self, answer: &T) {
         if let Self::Recorded(opened) = self {
             opened.answered.store(true, Ordering::SeqCst);
@@ -763,11 +874,11 @@ impl Opened {
         }
     }
 
-    /// The core stopped waiting: a call that started is recorded as cancelled, one that did not is not recorded.
+    /// The core stopped waiting: the call is recorded as cancelled if its code runs; one whose code never runs is not
+    /// recorded.
     pub(crate) fn dropped(&self) {
         if let Self::Recorded(opened) = self
             && !opened.answered.swap(true, Ordering::SeqCst)
-            && lock(&opened.entry).is_some()
         {
             opened.end(json!({ "cancelled": true }));
         }
@@ -795,22 +906,14 @@ impl OpenedCall {
         {
             marks.learn_form(&answer);
         }
-        let full = tape.grow(size(&answer));
-        let index = match *lock(&self.entry) {
-            Some(index) => index,
-            // The host answered without starting it — the instance was lost, too many commands wait: what the core
-            // got is an answer of the plugin all the same.
-            None if !tape.full || full => {
-                let Some(args) = lock(&self.args).take() else {
-                    return;
-                };
-                let mut entry = Entry::marker(self.function.name, None);
-                entry.function = Some(self.function);
-                entry.args = Some(args);
-                tape.push(entry)
-            }
-            None => return,
+        let Some(index) = *lock(&self.entry) else {
+            // Its code has not run: the core gave it up or the host ended it — too many commands wait, the instance
+            // was lost. Its entry gets this answer if its code runs after all; else the recording has none of it, as
+            // the plugin saw none of it (docs/decisions/0101).
+            *lock(&self.early) = Some(answer);
+            return;
         };
+        let full = tape.grow(size(&answer));
         if let Some(entry) = tape.entries.get_mut(index) {
             entry.answer = Some(answer);
         }
@@ -885,6 +988,54 @@ impl Finished {
     pub(crate) fn text(mut self) -> String {
         let name = self.header.name.clone();
         file::text(&self.json(&name))
+    }
+}
+
+/// Recordings that ended at once and are being written, each on a thread of its own: what waits for their files when
+/// the application quits (docs/decisions/0101).
+#[derive(Default)]
+pub struct Writing(Vec<async_channel::Receiver<Result<Kept, ApiError>>>);
+
+impl Writing {
+    pub(crate) fn new(ends: Vec<async_channel::Receiver<Result<Kept, ApiError>>>) -> Self {
+        Self(ends)
+    }
+
+    /// How many recordings are being written.
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// These and the ones of `other`.
+    pub fn and(mut self, other: Writing) -> Writing {
+        self.0.extend(other.0);
+        self
+    }
+
+    /// Waits on this thread until each is written, or until `deadline`: what each became, in no order, and how many
+    /// were not written by then — a file of a recording is whole or not there, so one that is cut is not there. For
+    /// the end of the process, where nothing waits for this thread: it looks every millisecond.
+    pub fn wait(self, deadline: Instant) -> (Vec<Result<Kept, ApiError>>, usize) {
+        let mut left = self.0;
+        let mut written = Vec::new();
+        loop {
+            left.retain(|receiver| match receiver.try_recv() {
+                Ok(kept) => {
+                    written.push(kept);
+                    false
+                }
+                Err(async_channel::TryRecvError::Empty) => true,
+                Err(async_channel::TryRecvError::Closed) => false,
+            });
+            if left.is_empty() || Instant::now() >= deadline {
+                return (written, left.len());
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
     }
 }
 

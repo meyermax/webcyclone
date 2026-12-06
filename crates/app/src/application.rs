@@ -367,6 +367,8 @@ pub fn launch_any(
 
 /// GPUI as the product runs it.
 pub fn gpui_application() -> gpui_kit::Application {
+    // `SIGTERM` quits as the system does: the recordings of plugins are kept (docs/decisions/0101).
+    crate::terminate::listen();
     application()
         // Our icons, the ones of Lucide we use, and the ones of gpui-kit (UI-5).
         .with_assets(UiAssets)
