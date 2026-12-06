@@ -41,7 +41,7 @@
 
 ## 3. Требование или пункт задания → чем проверено
 
-Команды — из корня рабочей копии. Тесты приложения: `cargo nextest run -p webcyclone-app --test application -E 'test(/control_actions::|agent_changes::/)'` — 24 + 4 новых, все проходят (~40 с); лица: `cargo nextest run -p webcyclone-app --test control` — 12 из 12 (2 новых); `cargo test -p webcyclone-control-api --test policy` — 8 (4 новых); ядро `cargo test -p webcyclone-core --lib -- sandbox::ag5 keymap::edit` — 4 новых; `cargo test -p webcyclone-app --lib template` — 2 новых.
+Команды — из корня рабочей копии. Тесты приложения: `cargo nextest run -p webcyclone-app --test application -E 'test(/control_actions::|agent_changes::/)'` — 24 + 4 новых, все проходят (~40 с); лица: `cargo nextest run -p webcyclone-app --test control` — 11 из 11 и вспомогательный пропущенный (2 новых); `cargo test -p webcyclone-control-api --test policy` — 8 (4 новых); ядро `cargo test -p webcyclone-core --lib -- sandbox::ag5 keymap::edit` — 4 новых; `cargo test -p webcyclone-app --lib template` — 2 новых.
 
 | Пункт или требование | Чем проверено | Итог |
 | --- | --- | --- |
@@ -197,4 +197,12 @@
 
 ## 12. CI
 
-Заполняется после последнего прогона.
+`git merge main` — «Already up to date» (`main` = `d30af27`: шагов 4 и 8 в нём нет, записи `0096` нет). `sh scripts/ci.sh` из корня:
+
+| Прогон | Итог |
+| --- | --- |
+| 1 (перед коммитом пункта 0) | Упал `agent_changes::ag4_a_freeze_of_the_person_is_theirs` (шаг 6) под нагрузкой: гонка теста и службы Plugins — исправлено (раздел 10); отдельно — 3 из 3 и 15 из 15 тестов `agent_changes` |
+| 2 | Шаг «tests» не собрался: `Operation not permitted` при чтении `.d` и копировании примеров в `target` (агенты защиты, `0046`) при 6,3 ГиБ свободного места на диске; `cargo clean -p webcyclone-app` своей рабочей копии вернул 22,7 ГиБ (своё; чужие каталоги не трогал) |
+| 3 | **Все шаги прошли: 2831 тест, 15 пропущено**; `cargo deny --locked check` — advisories ok, bans ok, licenses ok, sources ok; модули преобразователя, движка и грамматик — из своих исходников; сборка и clippy приложения без каждого встроенного плагина и без всех (AR-1) — прошли. Загрузка 7–27 |
+
+Между прогонами — целевые прогоны после каждого коммита (`cargo nextest run` по пакетам и фильтрам, clippy рабочего пространства). Процессов станции после работы нет: `ps` по пути рабочей копии — только чужие станции (`s5-reading`, `s5-replay`).
