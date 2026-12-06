@@ -92,7 +92,7 @@ fn main() {
                         .timer(Duration::from_millis(20))
                         .await;
                 }
-                let name = plugins.start_recording(id, Some("typing".into())).await;
+                let name = plugins.start_recording(id, None).await;
                 println!("recording {id}: {name:?}");
             }
             cx.update(|cx| {

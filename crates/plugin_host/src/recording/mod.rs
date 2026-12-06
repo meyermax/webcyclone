@@ -53,7 +53,7 @@ use functions::{Function, function};
 use marks::{Marks, Side};
 use places::Places;
 
-/// The longest recording, in bytes of its values: past it the recording ends and is kept (question 5 of
+/// The longest recording, in bytes of its file, about: past it the recording ends and is kept (question 5 of
 /// docs/decisions/0091).
 pub const LONGEST_RECORDING: usize = 4 * 1024 * 1024;
 
@@ -316,7 +316,8 @@ impl Recorder {
         let entry = tape.entry_of(instance, call)?;
         let condition = args.clone();
         tape.keep_out(function, &self.places, &condition, Side::Args, &mut args);
-        let size = size(&args);
+        // The line of the call in the file: `{"fn":…,"args":…,"answer":…}` and its indentation.
+        let size = size(&args) + function.name.len() + LINE;
         let late = tape.entries[entry].answer.is_some();
         let concurrent = tape.entries[entry].pending > 0;
         if function.is_async {
@@ -516,6 +517,11 @@ fn object(args: Args) -> Json {
     )
 }
 
+/// The bytes of the file around a call of a service, besides its values: the keys, the quotes, the indentation.
+const LINE: usize = 40;
+/// The same around a call into the plugin.
+const ENTRY: usize = 80;
+
 /// The bytes a value takes in the file, about.
 fn size(value: &Json) -> usize {
     match value {
@@ -661,7 +667,7 @@ impl Opened {
         let Some(args) = lock(&opened.args).take() else {
             return;
         };
-        let full = tape.grow(size(&args));
+        let full = tape.grow(size(&args) + opened.function.name.len() + ENTRY);
         let mut entry = Entry::marker(opened.function.name, None);
         entry.function = Some(opened.function);
         entry.args = Some(args);

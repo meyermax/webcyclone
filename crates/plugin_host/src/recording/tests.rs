@@ -332,6 +332,47 @@ fn ag9_the_readings_of_the_clocks_and_the_seed_are_in_the_recording() {
     );
 }
 
+/// AG-10, question 5 of docs/decisions/0091: the limit of a recording is the size of its file, also of one made of
+/// many small calls, whose keys and names are most of it.
+#[test]
+fn ag10_a_recording_of_many_small_calls_is_full_at_the_size_of_its_file() {
+    let (project, folder) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let full = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let told = full.clone();
+    let header = Header {
+        plugin: "acme.every".to_owned(),
+        version: "1.0.0".to_owned(),
+        name: "small".to_owned(),
+        project: "project".to_owned(),
+        granted: Vec::new(),
+    };
+    let at = Where {
+        project: project.path().to_owned(),
+        plugin_folder: folder.path().to_owned(),
+        data: None,
+    };
+    let on_full = Box::new(move || told.store(true, std::sync::atomic::Ordering::SeqCst));
+    let recorder = Recorder::new(header, &at, [7; 32], BTreeMap::new(), on_full);
+    let test = TestHost::new(Arc::new(ThreadRuntime));
+    let running = recorded(&host(), &test, javascript(BENCH), &recorder);
+    let mut commands = 0;
+    while !full.load(std::sync::atomic::Ordering::SeqCst) {
+        assert!(
+            commands < 200,
+            "the recording of {commands} commands of 1000 calls is not full"
+        );
+        timed(&running, "services");
+        commands += 1;
+    }
+    let text = recorder.finish().expect("it runs").text();
+    let size = text.len();
+    println!("full after {commands} commands of 1000 calls: {size} bytes");
+    assert!(
+        size > super::LONGEST_RECORDING * 9 / 10 && size < super::LONGEST_RECORDING * 11 / 10,
+        "the file is {size} bytes"
+    );
+}
+
 const BENCH: &str = "import { documents } from \"webcyclone:plugin\";\nexport default {\n  commandHandler: {\n    \
     run(command) {\n      if (command === \"services\") {\n        for (let index = 0; index < 1000; index++) \
     documents.openDocuments();\n      }\n    },\n  },\n};\n";
