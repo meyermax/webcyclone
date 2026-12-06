@@ -1,0 +1,7 @@
+name = "Tests"
+
+[commands]
+run = "Tests: Run"
+
+[notifications]
+started = "The tests run in the terminal"

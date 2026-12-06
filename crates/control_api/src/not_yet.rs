@@ -5,8 +5,6 @@
 //! application fails while a method here has a handler or a method elsewhere has none
 //! (`crates/app/src/control`). After step 9 the list is empty (docs/decisions/0092).
 
-use crate::{methods as m, table::Spec};
-
 /// Methods waiting for the handlers of one step.
 #[derive(Clone, Copy, Debug)]
 pub struct Waiting {
@@ -15,20 +13,9 @@ pub struct Waiting {
     pub methods: &'static [&'static str],
 }
 
-const fn name<M: Spec>() -> &'static str {
-    M::METHOD.name
-}
-
-pub const NOT_YET: &[Waiting] = &[
-    // Step 9: the documentation (AG-7, AG-8).
-    Waiting {
-        step: 9,
-        methods: &[
-            name::<m::contract::ContractList>(),
-            name::<m::contract::ContractGet>(),
-        ],
-    },
-];
+/// Empty since step 9: every method of the table answers. The next method that waits for its handler comes back
+/// here with its step, as a full path of its type.
+pub const NOT_YET: &[Waiting] = &[];
 
 /// Whether `method` waits for its handler.
 pub fn is_waiting(method: &str) -> bool {

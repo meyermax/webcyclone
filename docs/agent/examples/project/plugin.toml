@@ -1,0 +1,17 @@
+# Reads the project: "Where: Show the Project" says "Project shop, trusted" with the name of the folder of the
+# project and whether a person trusts it.
+id = "author.where"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[[command]]
+id = "author.where.show"
+title-key = "commands.show"
+
+[[notification]]
+id = "author.where.said"
+severity = "information"
+text-key = "notifications.said"

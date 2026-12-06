@@ -6,6 +6,7 @@ mod acceptance_3;
 mod after_quit;
 mod agent_changes;
 mod benchmark;
+mod contract_points;
 mod control;
 mod control_actions;
 mod control_calls;

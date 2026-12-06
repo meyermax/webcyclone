@@ -2586,6 +2586,10 @@ pub mod from_js {
         }
     }
 
+    /// What a plugin knows about the code in some languages; the core asks it with the functions of
+    /// `language-handler` that its features name. A provider of a third-party plugin has no feature or only
+    /// `code-actions`: it publishes diagnostics (`diagnostics.publish`) as the id of the provider and gives the quick
+    /// fixes of them; completions, navigation and the rest come from language servers (`language-server`).
     pub fn languages_language_provider<'js>(
         ctx: &Ctx<'js>,
         value: Value<'js>,
@@ -4568,6 +4572,9 @@ pub mod from_js {
         }
     }
 
+    /// A field where the user types one line, such as the name of a new branch: `ask-text` shows it, and Enter
+    /// runs a command of the plugin with what the user typed. The core writes the name of the plugin in the
+    /// dialog.
     pub fn dialogs_text_prompt<'js>(
         ctx: &Ctx<'js>,
         value: Value<'js>,
@@ -4587,7 +4594,9 @@ pub mod from_js {
         })
     }
 
-    /// A question whether to do something. Added in 0.4.
+    /// A question whether to do something that cannot be undone, such as deleting a stash: `confirm` shows it,
+    /// and its button runs a command of the plugin. The core writes the name of the plugin in the dialog. Added
+    /// in 0.4.
     pub fn dialogs_confirmation<'js>(
         ctx: &Ctx<'js>,
         value: Value<'js>,

@@ -50,7 +50,7 @@ name = "Capitals"
 capitalize = "Capitals: Capitalize the Selection"
 ```
 
-`documents.active()` is the editor that has the focus, or had it last: its path, the version of its text and the selection, in lines and UTF-16 code units from zero. `documents.apply` changes the document as typing does — it stays unsaved, one step of undo — and refuses the edit if the text is no longer of that version.
+`documents.active()` is the editor that has the focus, or had it last: its path, the version of its text and the selection, in lines and UTF-16 code units from zero. It shows only a file the plugin may read: until the person allows reading the files of the project (writing includes reading), it gives nothing. `documents.apply` changes the document as typing does — it stays unsaved, one step of undo — and refuses the edit if the text is no longer of that version.
 
 ```ts src/main.ts
 import { documents, type Plugin, type Position } from "webcyclone:plugin";

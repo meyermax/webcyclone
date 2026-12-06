@@ -1,0 +1,10 @@
+name = "Margin"
+
+[settings]
+columns = "Where the margin is, in columns"
+
+[commands]
+show = "Margin: Show"
+
+[notifications]
+said = "The margin is %{columns} columns"

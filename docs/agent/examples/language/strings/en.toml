@@ -1,0 +1,4 @@
+name = "INI Files"
+
+[languages]
+ini = "INI"

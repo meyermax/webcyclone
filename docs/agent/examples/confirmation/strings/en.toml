@@ -1,0 +1,13 @@
+name = "Reset"
+
+[questions]
+title = "Reset the Counter"
+text = "Reset the counter of %{count} clicks?"
+confirm = "Reset"
+
+[commands]
+start = "Reset: Reset the Counter"
+confirmed = "Reset: Confirmed"
+
+[notifications]
+done = "The counter is reset"

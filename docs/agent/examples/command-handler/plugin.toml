@@ -1,0 +1,18 @@
+# A command with a parameter: "Counter: Add" adds 1 and shows "Count: 1", "Count: 2"…; run by other code with the
+# argument `step` it adds that many. The count lives as long as the code of the plugin.
+id = "author.counter"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[[command]]
+id = "author.counter.add"
+title-key = "commands.add"
+parameters = [{ name = "step", kind = "integer", required = false }]
+
+[[notification]]
+id = "author.counter.count"
+severity = "information"
+text-key = "notifications.count"

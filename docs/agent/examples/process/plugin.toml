@@ -1,0 +1,23 @@
+# A process: "System: Name the System" runs `uname -s` and shows what it printed, "System: Darwin" on macOS. The
+# program is one that a person allows (`processes`).
+id = "author.system"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[permissions]
+processes = ["uname"]
+
+[[process]]
+id = "author.system.uname"
+
+[[command]]
+id = "author.system.name"
+title-key = "commands.name"
+
+[[notification]]
+id = "author.system.said"
+severity = "information"
+text-key = "notifications.said"

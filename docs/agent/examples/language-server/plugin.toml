@@ -1,0 +1,17 @@
+# A language server without code: the core starts `marksman server` for Markdown documents and asks it for completions,
+# hover, definitions and the rest it says it can. The program is one that a person allows (`processes`) and is
+# installed on the machine.
+id = "author.marksman"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+
+[permissions]
+processes = ["marksman"]
+
+[[language-server]]
+id = "author.marksman.server"
+title-key = "servers.marksman"
+languages = ["markdown"]
+program = { command = { program = "marksman", place = "system", arguments = ["server"] } }
+features = ["completion", "hover", "declaration", "usages", "rename", "document-symbols"]

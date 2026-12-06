@@ -7,7 +7,7 @@ d7c164dff2a75b2b  changes.commit
 0d6b8fad483e67ae  changes.rollback
 1a659f3f1df906a6  commands.execute
 649537a80a7fc153  commands.list
-5e0080a19222d0bc  contract.get
+f106bebe1390f519  contract.get
 dcadd597be417d52  contract.list
 1e213c9d850cc595  diagnostics.list
 3e01476be612ff30  docs.get

@@ -12,6 +12,8 @@ interface tool-windows {
   use texts.{label};
 
   record tool-window {
+    /// The id of the contribution: the id of the plugin, a dot and a name of lowercase letters, digits and
+    /// single dashes, such as `acme.hello.greet`; unique in the plugin.
     id: string,
     /// Key of the title in the string resources.
     title-key: string,
@@ -63,8 +65,7 @@ interface tool-windows {
     /// `form`. Added in 0.4.
     form,
     /// None: a built-in plugin draws the window itself. It gives the core the view of the window with
-    /// the id of the contribution, in Rust, not in this contract (`webcyclone-view-api`); the core shows
-    /// it where the window is. `refresh` and `select` do not apply to it (`tool-windows.wrong-content`);
+    /// the id of the contribution outside of this contract; the core shows it where the window is. `refresh` and `select` do not apply to it (`tool-windows.wrong-content`);
     /// `show`, `toggle`, the button and the place are the same as for any window. Built-in plugins only
     /// (`contribution.trust`, AR-5).
     native(native-content),
@@ -144,7 +145,7 @@ interface tool-windows {
     number,
     /// A check box: the user checks it at once, and the plugin is told (`tool-window-event.checked`).
     check,
-    /// An icon, such as the state of something. Added in 0.4 with step 7 of stage 4.
+    /// An icon, such as the state of something. Added in 0.4.
     icon,
   }
 
@@ -300,8 +301,19 @@ interface tool-windows {
 }
 
 /// What a plugin with tool windows implements. The core calls the function of the content kind of
-/// the window; a plugin answers the other ones with an error. A plugin whose windows are all `native`
-/// needs none.
+/// the window, the key `content` of its `[[tool-window]]` in `plugin.toml`; a plugin answers the other ones with
+/// an error. A plugin whose windows are all `native` needs none.
+///
+/// - `content = "tree"`: `tree-children`, a level at a time.
+/// - `content = "list"`: `list-items`.
+/// - `content = "text"`: `text`.
+/// - `content = { table = { columns = [{ id = "name", title-key = "columns.name", kind = "text" }, { id = "size",
+///   title-key = "columns.size", kind = "number", sortable = true }] } }`: `table-rows`, whose rows have a cell
+///   for each column in the order of `columns`, of the kind of the column: `{ tag: "label", val: … }` for
+///   `text`, `{ tag: "number", val: … }`, `{ tag: "check", val: … }`, `{ tag: "icon", val: … }`.
+/// - `content = "form"`: `form`.
+///
+/// Each kind may get `event`: what the person did in the window.
 interface tool-window-handler {
   use errors.{api-error};
   use tool-windows.{form-content, list-item, table-page, table-sort, tool-window-event, tree-node};

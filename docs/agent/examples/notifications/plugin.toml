@@ -1,0 +1,22 @@
+# Shows and hides a notification: "Reminder: Remind" shows "Drink some water" with the button "Done", which hides it,
+# and so does "Reminder: Dismiss". A warning stays until it is hidden; an information hides by itself.
+id = "author.reminder"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[[command]]
+id = "author.reminder.remind"
+title-key = "commands.remind"
+
+[[command]]
+id = "author.reminder.dismiss"
+title-key = "commands.dismiss"
+
+[[notification]]
+id = "author.reminder.water"
+severity = "warning"
+text-key = "notifications.water"
+actions = [{ title-key = "notifications.done", command = "author.reminder.dismiss" }]

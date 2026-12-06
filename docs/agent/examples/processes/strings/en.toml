@@ -1,0 +1,7 @@
+name = "Line Count"
+
+[commands]
+count = "Line Count: Count"
+
+[notifications]
+said = "%{count} lines"

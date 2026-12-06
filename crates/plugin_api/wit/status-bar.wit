@@ -5,6 +5,8 @@ interface status-bar {
   use texts.{message};
 
   record status-item {
+    /// The id of the contribution: the id of the plugin, a dot and a name of lowercase letters, digits and
+    /// single dashes, such as `acme.hello.greet`; unique in the plugin.
     id: string,
     side: side,
     /// Of the items of one side the ones with a smaller number are closer to the edge of the window; the

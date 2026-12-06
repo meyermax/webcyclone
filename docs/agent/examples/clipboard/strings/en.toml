@@ -1,0 +1,7 @@
+name = "Copy Path"
+
+[commands]
+copy = "Copy Path: Copy"
+
+[notifications]
+copied = "Copied %{path}"

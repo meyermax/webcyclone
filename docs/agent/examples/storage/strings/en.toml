@@ -1,0 +1,7 @@
+name = "Visits"
+
+[commands]
+count = "Visits: Count"
+
+[notifications]
+said = "Visit %{count}"

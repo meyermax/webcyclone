@@ -1,0 +1,9 @@
+name = "Greeting"
+
+[commands]
+greet = "Greeting: Greet"
+
+[notifications]
+# `%{who}` is replaced with the argument `who` of `notifications.show`.
+hello = "Hello, %{who}!"
+again = "Again"

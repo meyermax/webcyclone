@@ -1,0 +1,10 @@
+name = "Salute"
+
+[settings]
+name = "Whom Salute greets"
+
+[commands]
+greet = "Salute: Greet"
+
+[notifications]
+hello = "Hello, %{who}!"

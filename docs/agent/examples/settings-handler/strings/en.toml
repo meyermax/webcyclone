@@ -1,0 +1,12 @@
+name = "Speed"
+
+[settings]
+mode = "How fast"
+slow = "Slow"
+fast = "Fast"
+
+[status]
+speed = "Speed: %{mode}"
+
+[commands]
+show = "Speed: Show"

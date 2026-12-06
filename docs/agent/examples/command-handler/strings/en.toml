@@ -1,0 +1,7 @@
+name = "Counter"
+
+[commands]
+add = "Counter: Add"
+
+[notifications]
+count = "Count: %{count}"

@@ -1,0 +1,25 @@
+# A tree in a tool window on the left: "Fruits" with "Apple" and "Pear" under it. The core asks for one level at a
+# time; double-clicking a fruit or pressing Enter on it says "You chose apple".
+id = "author.fruits"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[[command]]
+id = "author.fruits.toggle"
+title-key = "commands.toggle"
+
+[[tool-window]]
+id = "author.fruits.tree"
+title-key = "windows.tree"
+location = "left"
+toggle-command = "author.fruits.toggle"
+content = "tree"
+open-at-start = true
+
+[[notification]]
+id = "author.fruits.chosen"
+severity = "information"
+text-key = "notifications.chosen"

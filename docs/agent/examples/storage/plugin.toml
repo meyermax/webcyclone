@@ -1,0 +1,17 @@
+# Keeps a value between the runs of WebCyclone: "Visits: Count" says "Visit 1", "Visit 2"… and goes on after a
+# restart. The store is the plugin's own and needs no permission.
+id = "author.visits"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[[command]]
+id = "author.visits.count"
+title-key = "commands.count"
+
+[[notification]]
+id = "author.visits.said"
+severity = "information"
+text-key = "notifications.said"
