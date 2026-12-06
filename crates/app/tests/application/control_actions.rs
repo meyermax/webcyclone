@@ -1475,3 +1475,243 @@ fn ag3_ag6_a_reload_answers_the_error_of_the_new_code(cx: &mut TestAppContext) {
     };
     assert_eq!(error["source"]["path"], "src/main.ts", "{reloaded}");
 }
+
+/// The notification of the changes of agents on the screen, if any.
+fn agent_changed(running: &Running) -> Option<String> {
+    let shown = running.app.services.notifications.shown("en").into_iter();
+    shown
+        .filter(|shown| shown.id == agent_changes::AGENT_CHANGED)
+        .map(|shown| shown.text)
+        .next()
+}
+
+/// AG-4, UI-1 (item 9 of the step): the person sees every change an agent makes with the methods of step 5, a series
+/// as one notification; its Undo takes all of them back as the person — the settings, the keymap, the plugin.
+#[gpui_kit::test]
+fn ag4_ui1_a_series_of_changes_is_one_notification_and_undo_takes_all_back(
+    cx: &mut TestAppContext,
+) {
+    let (profile, running) = start(cx, |_| {});
+    let settings = std::fs::read_to_string(profile.settings()).unwrap();
+    call(
+        &running,
+        "settings.set",
+        json!({"key": "editor.autosave", "value": true}),
+    )
+    .unwrap();
+    assert_eq!(
+        agent_changed(&running).as_deref(),
+        Some("test-agent changed the settings or plugins: set editor.autosave to true")
+    );
+    call(
+        &running,
+        "keymap.bind",
+        json!({"command": "editor.duplicate-line", "keys": "ctrl-alt-shift-d"}),
+    )
+    .unwrap();
+    call(&running, "plugins.create", json!({"id": "acme.series"})).unwrap();
+    assert_eq!(
+        agent_changed(&running).as_deref(),
+        Some(
+            "test-agent made 3 changes to the settings or plugins, the last: created the plugin \
+             acme.series"
+        )
+    );
+    running.execute(agent_changes::UNDO_AGENT_CHANGES, Vec::new());
+    settle_until(&running, "undone", |_| {
+        !profile.plugins().join("acme.series").exists()
+    });
+    assert_eq!(
+        std::fs::read_to_string(profile.settings()).unwrap(),
+        settings
+    );
+    assert!(
+        !profile.keymap().exists()
+            || !std::fs::read_to_string(profile.keymap())
+                .unwrap()
+                .contains("ctrl-alt-shift-d")
+    );
+    assert_eq!(
+        history(&running)[0].split(' ').next(),
+        Some("rollback"),
+        "{:?}",
+        history(&running)
+    );
+}
+
+/// AG-3 (item 10): two projects are open: a command runs in the one the call names, and a setting of the user is the
+/// same file for both.
+#[gpui_kit::test]
+fn ag3_with_two_projects_a_command_runs_in_the_one_named(cx: &mut TestAppContext) {
+    let (profile, first) = start(cx, |_| {});
+    let other = profile.of_the_same_user();
+    let second = other.open_in(&first);
+    second.open_file(FILE);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let (in_second, _cancel) = agent_call_until(&second, deadline);
+    call_as(
+        &first,
+        "commands.execute",
+        json!({"command": "editor.duplicate-line"}),
+        in_second,
+    )
+    .unwrap();
+    second.settle();
+    assert_eq!(text_of_file(&second), "let a;\nlet a;\n");
+    assert!(first.tab(FILE).is_none(), "nothing in the first project");
+    let (in_first, _cancel) = agent_call_until(&first, deadline);
+    let refused = call_as(
+        &first,
+        "commands.execute",
+        json!({"command": "editor.duplicate-line"}),
+        in_first,
+    )
+    .unwrap_err();
+    assert_eq!(
+        refused.code, "commands.unavailable",
+        "no editor there: {refused}"
+    );
+    let (in_second, _cancel) = agent_call_until(&second, deadline);
+    call_as(
+        &first,
+        "settings.set",
+        json!({"key": "editor.autosave", "value": true}),
+        in_second,
+    )
+    .unwrap();
+    first.read_files_again();
+    assert_eq!(
+        first.setting("editor.autosave"),
+        true.into(),
+        "one file of the user"
+    );
+}
+
+/// AR-4, AG-4 (item 10, the lesson of docs/decisions/0066): after a series of changes of every kind the application
+/// rests — no look at the folders of the plugins, no commit, no notification comes while nothing happens.
+#[gpui_kit::test]
+fn ar4_ag4_after_a_series_of_changes_nothing_wakes(cx: &mut TestAppContext) {
+    let (_profile, running) = start(cx, |_| {});
+    first_frame(&running);
+    call(
+        &running,
+        "settings.set",
+        json!({"key": "editor.autosave", "value": true}),
+    )
+    .unwrap();
+    call(
+        &running,
+        "keymap.bind",
+        json!({"command": "editor.duplicate-line", "keys": "ctrl-alt-shift-d"}),
+    )
+    .unwrap();
+    call(&running, "plugins.create", json!({"id": "acme.rest"})).unwrap();
+    registered(&running, "acme.rest");
+    call(&running, "plugins.freeze", json!({"plugin": "acme.rest"})).unwrap();
+    call(
+        &running,
+        "commands.execute",
+        json!({"command": "ui.select-theme", "arguments": {"theme": "themes.dark"}}),
+    )
+    .unwrap();
+    for _ in 0..20 {
+        running.settle();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let looks = running.app.plugins.looks_at_folders();
+    let changes = history(&running);
+    let said = notifications_said(&running).len();
+    let began = Instant::now();
+    while began.elapsed() < Duration::from_millis(1500) {
+        running.settle();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(
+        running.app.plugins.looks_at_folders(),
+        looks,
+        "a look at the folders"
+    );
+    assert_eq!(history(&running), changes, "a commit");
+    assert_eq!(notifications_said(&running).len(), said, "a notification");
+}
+
+/// AR-4, AG-4 (item 10): every method that writes does nothing for a call past its deadline: nothing written, nothing
+/// committed.
+#[gpui_kit::test]
+fn ar4_a_call_past_its_deadline_writes_nothing_in_any_method(cx: &mut TestAppContext) {
+    let (profile, running) = start(cx, |_| {});
+    call(&running, "plugins.create", json!({"id": "acme.late"})).unwrap();
+    registered(&running, "acme.late");
+    let before = history(&running);
+    let settings = std::fs::read_to_string(profile.settings()).unwrap();
+    let late = [
+        (
+            "settings.set",
+            json!({"key": "editor.autosave", "value": true}),
+        ),
+        ("settings.reset", json!({"key": "editor.autosave"})),
+        (
+            "keymap.bind",
+            json!({"command": "editor.duplicate-line", "keys": "f5"}),
+        ),
+        (
+            "keymap.unbind",
+            json!({"command": "editor.duplicate-line", "keys": "cmd-d"}),
+        ),
+        ("plugins.create", json!({"id": "acme.never"})),
+        ("plugins.freeze", json!({"plugin": "acme.late"})),
+    ];
+    for (method, params) in late {
+        let (expired, _cancel) =
+            agent_call_until(&running, Instant::now() - Duration::from_millis(1));
+        let refused = call_as(&running, method, params, expired).unwrap_err();
+        assert_eq!(refused.code, "control.cancelled", "{method}: {refused}");
+    }
+    assert_eq!(
+        std::fs::read_to_string(profile.settings()).unwrap(),
+        settings
+    );
+    assert!(!profile.keymap().exists());
+    assert!(!profile.plugins().join("acme.never").exists());
+    assert!(!profile.plugins().join("acme.late/frozen").exists());
+    assert_eq!(history(&running), before, "nothing was committed");
+}
+
+/// AG-5, REL-1 (item 10, a race of two calls): two creations of one plugin asked at once — one makes it, the other is
+/// `plugin.exists` and touches nothing; the queue of the repository orders them.
+#[gpui_kit::test]
+fn rel1_two_creations_at_once_make_one_plugin(cx: &mut TestAppContext) {
+    let (profile, running) = start(cx, |_| {});
+    let handlers = webcyclone_app::control::handlers();
+    let handler = handlers.get("plugins.create").unwrap();
+    let Run::Long(run) = &handler.run else {
+        panic!("plugins.create runs long")
+    };
+    let pendings: Vec<_> = (0..2)
+        .map(|_| {
+            let input = (handler.read)(json!({"id": "acme.twice"})).unwrap();
+            // The call stays open while it is awaited: a dropped `Cancel` cancels it.
+            let (agent, cancel) =
+                agent_call_until(&running, Instant::now() + Duration::from_secs(60));
+            (
+                running.cx.borrow().update(|cx| run(cx, agent, input)),
+                cancel,
+            )
+        })
+        .collect();
+    let answers: Vec<_> = pendings
+        .into_iter()
+        .map(|(pending, _cancel)| {
+            wait(&running, pending)
+                .map(|_| ())
+                .map_err(|error| error.code)
+        })
+        .collect();
+    let made = answers.iter().filter(|answer| answer.is_ok()).count();
+    assert_eq!(made, 1, "{answers:?}");
+    assert!(
+        answers.contains(&Err("plugin.exists".to_owned())),
+        "{answers:?}"
+    );
+    assert!(profile.plugins().join("acme.twice/plugin.toml").exists());
+}
