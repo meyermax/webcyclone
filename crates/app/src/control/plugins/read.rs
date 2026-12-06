@@ -151,7 +151,9 @@ mod tests {
         let plain: Vec<LogLine> = (0..1000).map(|_| line("x".repeat(1024))).collect();
         assert!(super::within_the_answer("acme.chatty", 1000, &plain, most).is_ok());
         let control: Vec<LogLine> = (0..1000).map(|_| line("\u{1}".repeat(1024))).collect();
-        let refused = super::within_the_answer("acme.chatty", 1000, &control, most).unwrap_err();
+        let refused = super::within_the_answer("acme.chatty", 1000, &control, most).expect_err(
+            "1000 lines of 1 KiB of control characters make an answer of 6 MiB, over 4 MiB",
+        );
         assert_eq!(refused.code, "control.answer-too-large", "{refused:?}");
         let fits: usize = refused
             .fix

@@ -265,6 +265,47 @@ fn ag2_rel1_a_document_or_a_project_closed_during_a_call_gives_an_answer(cx: &mu
     assert_eq!(gone.unwrap_err().code, "project.closed");
 }
 
+/// REL-1, AG-6: a handler of a method that reads, called for a project that is not open any more — the server took the
+/// call, the project closed before its job ran — refuses with `project.closed` itself, and reads no other project.
+#[gpui_kit::test]
+fn rel1_ag6_a_handler_refuses_a_project_that_closed_itself(cx: &mut TestAppContext) {
+    use std::{future::Future as _, task::Poll};
+    use webcyclone_control_api::{Agent, Call, Face, Run};
+
+    let (_profile, running) = start(cx);
+    running.open_file(FILE);
+    let handlers = webcyclone_app::control::handlers();
+    for (method, params) in [
+        ("documents.list", json!({})),
+        ("documents.text", json!({"path": FILE})),
+        ("diagnostics.list", json!({})),
+        ("plugins.list", json!({})),
+        ("plugins.log", json!({"plugin": "editor"})),
+    ] {
+        let handler = handlers.get(method).expect("a handler");
+        let input = (handler.read)(params).unwrap();
+        let gone = Some(std::path::PathBuf::from("/a/project/that/closed"));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let (call, _cancel) = Call::new(Agent::new("test").unwrap(), Face::Socket, gone, deadline);
+        let answer = running.cx.borrow().update(|cx| match &handler.run {
+            Run::Main(run) => run(cx, &call, input).map(|_| ()),
+            Run::Long(run) => {
+                let mut pending = run(cx, call.clone(), input);
+                let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+                match std::pin::Pin::new(&mut pending).poll(&mut context) {
+                    Poll::Ready(answer) => answer.map(|_| ()),
+                    Poll::Pending => Ok(()),
+                }
+            }
+            _ => panic!("{method} runs on the main thread"),
+        });
+        let Err(refused) = answer else {
+            panic!("{method} answered for a project that is not open: it read another one")
+        };
+        assert_eq!(refused.code, "project.closed", "{method}: {refused:?}");
+    }
+}
+
 /// The provider of diagnostics of the tests: a built-in plugin with a language provider for TypeScript that answers
 /// nothing.
 fn provide_diagnostics(running: &Running) {
@@ -491,6 +532,10 @@ fn ag2_ag6_the_plugins_of_the_project_and_their_consoles(cx: &mut TestAppContext
         .iter()
         .map(|plugin| plugin["origin"].as_str().unwrap())
         .collect();
+    assert!(
+        origins.len() > 2 && origins[0] == "built-in",
+        "the built-in plugins first: {listed}"
+    );
     let first_global = origins.iter().position(|origin| *origin != "built-in");
     assert_eq!(
         first_global,

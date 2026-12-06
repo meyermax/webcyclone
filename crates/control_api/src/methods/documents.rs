@@ -142,7 +142,8 @@ methods! {
                of this text. Only a document of the project, by its real path: a file outside of its root, or a link \
                of the project that leads out of it, is `project.outside-root`. A path that is not open is \
                `documents.not-open`: read a closed file from the disk. A text whose answer would be over 16 MiB is \
-               `control.answer-too-large` with its size: read a saved file from the disk. Reading changes nothing: \
+               `control.answer-too-large` with its size: read a saved file from the disk (the editor opens files of at \
+               most 32 MiB). Reading changes nothing: \
                not the focus, not the selection.",
         kind: Kind::Read(&[Source::Documents]),
         scope: Scope::Project,

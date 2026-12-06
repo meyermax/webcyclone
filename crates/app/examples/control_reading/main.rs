@@ -7,12 +7,13 @@
 //!   WEBCYCLONE_CONFIG_DIR=<work>/config target/release/examples/control_reading <work> <part> -NSAppSleepDisabled YES
 //!
 //! The work directory gets `config/` and `project/` with the files of the measure: a small file, a text of 15 MiB, one
-//! of 40 MiB, a thousand small files, the file that is typed into, a global plugin that fills its console. The main
+//! of 30 MiB (the editor opens at most 32), a thousand small files, the file that is typed into, a global plugin that fills its console. The main
 //! thread is the one of the product with a clock around each job the server sends it (`ControlStartup::main_thread`);
 //! the agent is a thread of this process on the real socket, one request at a time.
 //!
 //! `<part>`: `methods` — each method 30 times on the small and on the large, the time of the main thread and of the
-//! whole call; `typing` — 2000 keystrokes alone, then 2000 while the agent reads the five methods in a loop.
+//! whole call; `typing` — 2000 keystrokes alone, then 2000 while the agent reads the five methods in a loop; `idle` —
+//! the time of the processor of the process in 60 s of rest before the reads of `methods` and in 60 s after them.
 
 use std::{
     io::{BufRead as _, BufReader, Write as _},
@@ -76,12 +77,15 @@ fn main() {
         }
         args.push(arg);
     }
-    let usage = "usage: control_reading <work> methods|typing -NSAppSleepDisabled YES";
+    let usage = "usage: control_reading <work> methods|typing|idle -NSAppSleepDisabled YES";
     let [work, part] = args.as_slice() else {
         panic!("{usage}");
     };
     let part = part.clone();
-    assert!(part == "methods" || part == "typing", "{usage}");
+    assert!(
+        ["methods", "typing", "idle"].contains(&part.as_str()),
+        "{usage}"
+    );
     let work = PathBuf::from(work);
     let (config, project) = (work.join("config"), work.join("project"));
     prepare(&config, &project);
@@ -115,12 +119,18 @@ fn main() {
         let started = control::start(channel, cx);
         cx.spawn(async move |cx| {
             started.await;
-            let socket = cx
-                .update(|cx| control::socket_path(cx))
-                .expect("the socket");
-            fill(&app, cx).await;
+            // The name in the data directory may be a link to a shorter path: a socket path has at most 103 bytes.
+            let socket = cx.update(|cx| control::socket_path(cx)).expect("the socket");
+            let socket = std::fs::canonicalize(&socket).unwrap_or(socket);
+            fill(&app, part != "typing", cx).await;
             match part.as_str() {
                 "methods" => methods(socket, times, cx).await,
+                "idle" => {
+                    let before = rest(cx).await;
+                    methods(socket, times, cx).await;
+                    let after = rest(cx).await;
+                    println!("rest of 60 s: processor {before:.2} s before the reads, {after:.2} s after them");
+                }
                 _ => typing(&app, socket, times, cx).await,
             }
             println!("DONE");
@@ -147,7 +157,8 @@ fn prepare(config: &Path, project: &Path) {
     );
     write(
         project.join("huge.txt"),
-        &line.repeat(40 * 1024 * 1024 / line.len()),
+        // The editor opens a file of at most 32 MiB (`core::documents::disk::TEXT_LIMIT`).
+        &line.repeat(30 * 1024 * 1024 / line.len()),
     );
     for file in 0..MANY {
         write(
@@ -175,24 +186,29 @@ fn prepare(config: &Path, project: &Path) {
     );
 }
 
-/// Opens the documents, publishes the diagnostics and fills the console of the plugin.
-async fn fill(app: &Application, cx: &mut gpui_kit::AsyncApp) {
+/// Opens the documents — the thousand small ones with `many` — publishes the diagnostics and fills the console of the plugin.
+async fn fill(app: &Application, many: bool, cx: &mut gpui_kit::AsyncApp) {
     let open = |path: String, cx: &mut gpui_kit::AsyncApp| {
         let argument = webcyclone_core::api::commands::Argument::new("path", path.as_str());
-        let _ = app
+        if let Err(error) = app
             .runner
-            .execute("editor.open-file".into(), vec![argument]);
+            .execute("editor.open-file".into(), vec![argument])
+        {
+            eprintln!("open-file: {error:?}");
+        }
         let _ = cx;
     };
     for path in ["src/small.ts", "large.txt", "huge.txt", "src/typing.ts"] {
         open(path.to_owned(), cx);
     }
-    for file in 0..MANY {
+    // A thousand tabs make every keystroke slow by themselves (about 50 ms, report of step 4): not for the typing.
+    let many = if many { MANY } else { 0 };
+    for file in 0..many {
         open(format!("many/f{file:04}.ts"), cx);
     }
     let store = app.documents.store().clone();
     wait("the documents open", cx, || {
-        store.documents().len() == MANY + 4
+        store.documents().len() == many + 4
     })
     .await;
     // A provider of diagnostics: 3 on the small file, 3 × 10 000 on three of the many.
@@ -242,6 +258,32 @@ async fn fill(app: &Application, cx: &mut gpui_kit::AsyncApp) {
     .await;
 }
 
+/// How long a rest lasts.
+const REST: Duration = Duration::from_secs(60);
+
+/// The time of the processor this process used in a rest in which nothing is asked of it, as `ps` says it (to
+/// 10 ms).
+async fn rest(cx: &mut gpui_kit::AsyncApp) -> f64 {
+    let used = || {
+        let pid = std::process::id().to_string();
+        let output = std::process::Command::new("/bin/ps")
+            .args(["-o", "time=", "-p", &pid])
+            .output()
+            .expect("ps");
+        let text = String::from_utf8_lossy(&output.stdout);
+        let (minutes, seconds) = text.trim().split_once(':').unwrap_or(("0", "0"));
+        minutes.parse::<f64>().unwrap_or_default() * 60.0
+            + seconds.parse::<f64>().unwrap_or_default()
+    };
+    // Whatever the step before left settles first.
+    cx.background_executor().timer(Duration::from_secs(5)).await;
+    let before = used();
+    cx.background_executor().timer(REST).await;
+    let after = used();
+    println!("  ps: {before:.2} s, then {after:.2} s");
+    after - before
+}
+
 async fn wait(what: &str, cx: &mut gpui_kit::AsyncApp, done: impl Fn() -> bool) {
     let started = Instant::now();
     while !done() {
@@ -264,7 +306,7 @@ fn calls() -> Vec<(&'static str, &'static str, Value)> {
         ("documents.text", "15 MiB", json!({"path": "large.txt"})),
         (
             "documents.text",
-            "40 MiB, refused",
+            "30 MiB, refused",
             json!({"path": "huge.txt"}),
         ),
         ("diagnostics.list", "small", json!({"path": "src/small.ts"})),
