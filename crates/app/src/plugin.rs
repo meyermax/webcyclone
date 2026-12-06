@@ -128,6 +128,18 @@ pub(crate) fn plugin(scope: Scope) -> (Plugin, MainThreadRequests) {
         }
         .into(),
     );
+    // The control API (docs/decisions/0093): read from the settings of the user only, as the one above; a change
+    // works at once.
+    contributions.push(
+        Setting {
+            key: crate::control::SETTING.into(),
+            kind: ValueKind::Boolean,
+            default: Value::Boolean(true),
+            description_key: "settings.control_api".into(),
+            choices: Vec::new(),
+        }
+        .into(),
+    );
     let manifest = Manifest {
         id: "app".into(),
         name_key: "plugin.name".into(),

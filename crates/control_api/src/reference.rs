@@ -93,6 +93,24 @@ pub fn page<'a>(methods: impl IntoIterator<Item = &'a Method>) -> String {
          Each method is a request of JSON-RPC 2.0 on the socket of WebCyclone, a tool of MCP with the same name \
          (`webcyclone ctl mcp`) and a command, `webcyclone ctl <method>`. The parameters are an object by name, \
          the answer is an object. Only the methods that answer in this version are here.\n\n\
+         ## Connecting\n\n\
+         A running WebCyclone listens on `<data directory>/control/<pid>.sock`, which only the user who runs it can \
+         reach; the data directory is `~/Library/Application Support/webcyclone-data` on macOS, or \
+         `$WEBCYCLONE_CONFIG_DIR` when it is set. `webcyclone ctl` and its bridge of MCP find the process themselves: \
+         `--pid` or `--project` choose one when several run. The API is on unless the person set `app.control-api` \
+         to `false`.\n\n\
+         On the socket every message is one line of JSON: a request \
+         `{{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"app.info\", \"params\": {{}}}}` and its answer, in any \
+         order while several requests are in flight; batches are not taken. \
+         `{{\"jsonrpc\": \"2.0\", \"method\": \"rpc.cancel\", \"params\": {{\"id\": 1}}}}` cancels a request, which \
+         is then answered once with `control.cancelled`; closing the connection cancels its requests. A request that \
+         timed out, was cancelled or lost its connection before it started is never done. A line may be 1 MiB long, \
+         a connection may have 8 requests in flight and a process 16 connections; a message must end within 10 s \
+         and its answer be read within 10 s.\n\n\
+         Who calls goes in the parameters: `\"_meta\": {{\"agent\": \"<your name>\"}}`, one printable line of at \
+         most 64 characters that the person sees with the changes you make. `webcyclone ctl` takes it from \
+         `--agent` or `$WEBCYCLONE_AGENT`, the bridge of MCP from `--agent`, then the name its client gives, then \
+         `$WEBCYCLONE_AGENT`. Without it the agent is named after the way it came: `socket`, `ctl` or `mcp`.\n\n\
          ## Versions\n\n\
          `app.info` gives `api_version`. A new method, a new optional parameter, a new field of an answer or a new \
          value an answer may have raise the minor number: read answers so that a field you do not know does not \

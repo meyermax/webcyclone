@@ -10,14 +10,26 @@ rust-version.workspace = true
 [lints]
 workspace = true
 
+# A sample application with a server for the tests of the channel in other crates (`testing`). Not for the product.
+[features]
+testing = []
+
 [dependencies]
 # The cancellation of a call: a channel that closes (no executor needed).
 async-channel.workspace = true
+# The first of two futures, without the macros of tokio.
+futures-lite.workspace = true
+# The bridge of MCP (docs/decisions/0091, decision 4; 0093).
+rmcp.workspace = true
+# The effective user of this process (`geteuid`) and the limit of open descriptors, without `unsafe` in our code.
+rustix.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# The server of the socket on a thread of its own; the user of the peer (`UnixStream::peer_cred`).
+tokio.workspace = true
 # The error of the contract, its codes and what may be shown as one line (`shown_text_problem`).
 webcyclone-core.workspace = true
 
 [dev-dependencies]
-futures-lite.workspace = true
+tempfile.workspace = true

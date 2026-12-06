@@ -6,12 +6,15 @@
 //! its handler in the step that removes it from `webcyclone_control_api::NOT_YET`; the test below fails while the
 //! two disagree. The errors of a handler come from `webcyclone-control-api` and the core, in English for agents:
 //! the texts of `crates/app/src` are the person's and live in `locales` (QA-4).
+//!
+//! [`channel`] runs the server of the socket with these handlers (step 3, docs/decisions/0093).
 
 use gpui_kit::App;
 use webcyclone_control_api::Handlers;
 
 mod app;
 mod changes;
+mod channel;
 mod commands;
 mod contract;
 mod diagnostics;
@@ -21,6 +24,9 @@ mod keymap;
 mod plugins;
 mod recording;
 mod settings;
+
+pub(crate) use channel::projects_changed;
+pub use channel::{ControlStartup, SETTING, raise_descriptor_limit, socket_path, start};
 
 /// The handlers of every method that answers in this build: what the server of the control API serves, and so
 /// what its reference, the tools of MCP and the help of `ctl` name.

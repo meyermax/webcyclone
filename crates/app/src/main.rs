@@ -1,4 +1,4 @@
-use std::process::ExitCode;
+use std::{ffi::OsString, process::ExitCode};
 
 use webcyclone_app::{
     Milestone, Reports,
@@ -6,7 +6,13 @@ use webcyclone_app::{
 };
 
 fn main() -> ExitCode {
-    match cli::parse(std::env::args_os().skip(1)) {
+    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    // `webcyclone ctl` before anything else: it starts no GPUI, no wasmtime and no window (docs/decisions/0093). A
+    // directory named `ctl` opens as `./ctl`.
+    if args.first().is_some_and(|first| first == "ctl") {
+        return ExitCode::from(webcyclone_app::ctl::run(&args[1..]));
+    }
+    match cli::parse(args) {
         Ok(Parsed::Run(options)) => {
             let reports = Reports {
                 startup: options.report_startup,

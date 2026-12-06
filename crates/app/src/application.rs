@@ -40,6 +40,7 @@ use webcyclone_ui::{
 use crate::{
     benchmark::{Measurement, Scenario, benchmark},
     builtin::{RegisteredViews, register_builtin_plugins, register_builtin_views},
+    control,
     downloads::OneAtATime,
     open, plugin,
     projects::{self, WindowFor},
@@ -216,6 +217,8 @@ pub struct Reports {
 /// What the system sends meanwhile — `open -a`, a directory dropped on the icon in the Dock — opens too.
 /// `safe_mode`: without third-party plugins (PL-19).
 pub fn run(project: Option<PathBuf>, reports: Reports, safe_mode: bool) {
+    // The socket of the control API adds connections to the 256 files an application from Finder may open.
+    crate::control::raise_descriptor_limit();
     let application = gpui_application();
     // The system tells the application on its own thread of events: the directories wait for GPUI here.
     let (sent, from_the_system) = async_channel::unbounded::<Vec<String>>();
@@ -237,8 +240,18 @@ pub fn run(project: Option<PathBuf>, reports: Reports, safe_mode: bool) {
                 .map(|paths| paths.move_old_data())
                 .unwrap_or_default()
         });
+        // The control API, at the same time (docs/decisions/0093): a failure is told with what else the start says.
+        let control = paths.as_ref().ok().map(|paths| {
+            let settings = Some(paths.settings());
+            let startup =
+                control::ControlStartup::new(paths.data_dir().to_owned(), settings, safe_mode);
+            control::start(startup, cx)
+        });
         cx.spawn(async move |cx| {
             let not_moved = moving.await;
+            if let Some(control) = control {
+                control.await;
+            }
             cx.update(|cx| {
                 session::tell_later(not_moved, cx);
                 let launching = Launching {

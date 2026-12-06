@@ -417,6 +417,7 @@ pub(crate) fn add(app: Application, runtime: ProjectRuntime, remember: bool, cx:
     }
     tabs::retitle(cx);
     welcome::close(cx);
+    crate::control::projects_changed(cx);
     // The keys of the project are the ones of GPUI and of the menu from now on, not after its first key.
     commands::bind_keys_of(here, cx);
     menu::refresh_later(cx);
@@ -450,6 +451,7 @@ pub(crate) fn add_waiting(window: AnyWindowHandle, directory: Directory, cx: &mu
     tabs::join_front_group(window, false, cx);
     tabs::retitle(cx);
     welcome::close(cx);
+    crate::control::projects_changed(cx);
     menu::refresh_later(cx);
 }
 
@@ -916,6 +918,8 @@ fn teardown(window: WindowId, cx: &mut App) {
         welcome::open_without_project(cx);
     }
     let Open { built, window, .. } = cx.global_mut::<Projects>().open.remove(index);
+    // The requests of the project end now, with `project.closed`.
+    crate::control::projects_changed(cx);
     let Some(Built { app, runtime }) = built else {
         // A project that waits has nothing but its window.
         let _ = window.update(cx, |_, window, _| window.remove_window());

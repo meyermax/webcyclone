@@ -117,6 +117,11 @@ apple-native-keyring-store = { version = "=1.0.3", default-features = false, fea
 # is generated from its schemas.
 serde = { version = "1.0.229", features = ["derive"] }
 schemars = { version = "=1.2.3", default-features = false, features = ["derive", "std"] }
+# The channel of the control API (stage 5, docs/decisions/0091, 0093): the server of the socket on a runtime of one
+# thread and the user of a peer without `unsafe` in our code (in the tree through wasmtime-wasi, this version), and the
+# bridge of MCP on the official SDK, exactly the version the probe checked, without its default features.
+tokio = { version = "1.54.1", default-features = false, features = ["rt", "net", "io-util", "time", "sync"] }
+rmcp = { version = "=3.12.1", default-features = false, features = ["server", "transport-io"] }
 
 # Tests only.
 serde_json = "1"

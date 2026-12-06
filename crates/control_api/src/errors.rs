@@ -87,9 +87,12 @@ pub fn invalid_params(method: &str, problem: impl Into<String>) -> ApiError {
 
 /// No method with this name answers.
 pub fn unknown_method(name: &str) -> ApiError {
-    let names: Vec<&str> = crate::table::answering()
-        .map(|method| method.name)
-        .collect();
+    unknown_method_among(name, crate::table::answering().map(|method| method.name))
+}
+
+/// No method with this name answers; these do (the ones a server has handlers for).
+pub fn unknown_method_among<'a>(name: &str, answering: impl Iterator<Item = &'a str>) -> ApiError {
+    let names: Vec<&str> = answering.collect();
     let shown = if names.is_empty() {
         "none yet".to_owned()
     } else {

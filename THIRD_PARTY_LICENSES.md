@@ -10,8 +10,8 @@ Other third-party materials are described in `NOTICE`.
 
 | License | Crates |
 | --- | --- |
-| Apache License 2.0 (`Apache-2.0`) | 571 |
-| MIT License (`MIT`) | 161 |
+| Apache License 2.0 (`Apache-2.0`) | 574 |
+| MIT License (`MIT`) | 163 |
 | Unicode License v3 (`Unicode-3.0`) | 25 |
 | BSD 3-Clause "New" or "Revised" License (`BSD-3-Clause`) | 14 |
 | ISC License (`ISC`) | 4 |
@@ -3286,6 +3286,7 @@ Software.
 
 - [bit_field 0.10.4](https://github.com/phil-opp/rust-bit-field) by Philipp Oppermann <dev@phil-opp.com>
 - [notify-rust 4.19.0](https://github.com/hoodie/notify-rust) by Hendrik Sollich <hendrik@hoodie.de>
+- [unicode-general-category 1.1.0](https://github.com/yeslogic/unicode-general-category) by YesLogic Pty. Ltd. <info@yeslogic.com>
 - [winapi 0.3.9](https://github.com/retep998/winapi-rs) by Peter Atashian <retep998@gmail.com>
 - [wio 0.2.2](https://github.com/retep998/wio-rs) by Peter Atashian <retep998@gmail.com>
 
@@ -10526,6 +10527,7 @@ limitations under the License.
 - [objc2-uniform-type-identifiers 0.3.2](https://github.com/madsmtm/objc2)
 - [objc2-user-notifications 0.3.2](https://github.com/madsmtm/objc2)
 - [paste 1.0.15](https://github.com/dtolnay/paste) by David Tolnay <dtolnay@gmail.com>
+- [pastey 0.2.3](https://github.com/as1100k/pastey) by Aditya Kumar <git@adityais.dev>, David Tolnay <dtolnay@gmail.com>
 - [pathfinder_geometry 0.5.1](https://github.com/servo/pathfinder) by Patrick Walton <pcwalton@mimiga.net>
 - [pathfinder_simd 0.5.6](https://github.com/servo/pathfinder) by Patrick Walton <pcwalton@mimiga.net>
 - [pin-project-internal 1.2.0](https://github.com/taiki-e/pin-project)
@@ -10546,6 +10548,7 @@ limitations under the License.
 - [ref-cast 1.0.27](https://github.com/dtolnay/ref-cast) by David Tolnay <dtolnay@gmail.com>
 - [resvg 0.45.1](https://github.com/linebender/resvg)
 - [resvg 0.46.0](https://github.com/linebender/resvg)
+- [rmcp 3.12.1](https://github.com/modelcontextprotocol/rust-sdk/)
 - [rustc-hash 2.1.3](https://github.com/rust-lang/rustc-hash) by The Rust Project Developers
 - [rustversion 1.0.23](https://github.com/dtolnay/rustversion) by David Tolnay <dtolnay@gmail.com>
 - [ryu 1.0.23](https://github.com/dtolnay/ryu) by David Tolnay <dtolnay@gmail.com>
@@ -13764,6 +13767,36 @@ SOFTWARE.
 
 ### MIT License (`MIT`)
 
+- [tokio-macros 2.7.2](https://github.com/tokio-rs/tokio) by Tokio Contributors <team@tokio.rs>
+
+````text
+MIT License
+
+Copyright (c) 2019 Yoshua Wuyts
+Copyright (c) Tokio Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+````
+
+### MIT License (`MIT`)
+
 - [ashpd 0.13.13](https://github.com/bilelmoussaoui/ashpd) by Bilal Elmoussaoui <bil.elmoussaoui@gmail.com>
 
 ````text
@@ -14042,6 +14075,7 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### MIT License (`MIT`)
 
+- [tokio-util 0.7.20](https://github.com/tokio-rs/tokio) by Tokio Contributors <team@tokio.rs>
 - [tokio 1.54.1](https://github.com/tokio-rs/tokio) by Tokio Contributors <team@tokio.rs>
 
 ````text
