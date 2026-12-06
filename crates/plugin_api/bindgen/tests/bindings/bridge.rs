@@ -14,7 +14,10 @@
 //! - the recording of the calls of the plugin (AG-9, docs/decisions/0095), written by the same loop as the check of
 //!   each function: a service records its arguments before its check and its answer after it, a refusal too; a
 //!   handler records its arguments before the call and its answer, which is the plugin's. While nothing is
-//!   recorded it is one check of an `Option` per call (`State::record`, `Bridge::record`).
+//!   recorded it is one check of an `Option` per call (`State::record`, `Bridge::record`);
+//! - the replay of a recording (AG-11, docs/decisions/0098) at the same place: while an instance replays, the hook
+//!   answers each call of a service from the recording, read into the type of the function, before its check and
+//!   its service — neither runs.
 
 use std::fmt::Write as _;
 
@@ -176,10 +179,13 @@ fn write_services(world: &World, interface: InterfaceId, source: &mut String) {
         let names = names(function, has_error(world, function));
         let call = format!("self.services.{module}.{}({names})", snake(name));
         let full = format!("{}.{name}", world.name(interface));
+        // A replay answers from the recording before the check and the service (AG-11).
         writeln!(
             source,
-            "let recorded = self.record(\"{full}\", {});",
-            recorded_arguments(function)
+            "let recorded = match self.record(\"{full}\", {}) {{ recording::Hook::Answer(given) => {{ {} }} \
+             hook => hook.begun() }};",
+            recorded_arguments(function),
+            given_now(world, function)
         )
         .unwrap();
         if has_error(world, function) {
@@ -230,24 +236,28 @@ fn write_services(world: &World, interface: InterfaceId, source: &mut String) {
         let check_arguments = check_arguments(function);
         let names = names(function, has_error(world, function));
         let call = format!("service.{}({names}).await", snake(name));
-        // The arguments are recorded before the check, with the call of the plugin that runs now.
-        let record = format!(
-            "let recorded = state.record(\"{}.{name}\", {});",
+        // The arguments are recorded before the check, with the call of the plugin that runs now; a replay answers
+        // from the recording instead, before the check and the service (AG-11).
+        let hook = format!(
+            "state.record(\"{}.{name}\", {})",
             world.name(interface),
             recorded_arguments(function)
         );
+        let given = given_later(world, function);
         let answered = "recording::answered(recorded, &answer);";
         match (&function.result, has_error(world, function)) {
             (_, true) => {
                 writeln!(
                     source,
-                    "let (service, check, recorded) = accessor.with(|mut access| {{ let state = access.get(); \
-                     {record} (state.services.{module}.clone(), state.checks.{check}({check_arguments}), recorded) }});"
+                    "let begun = accessor.with(|mut access| {{ let state = access.get(); match {hook} {{ \
+                     recording::Hook::Answer(given) => Err(given), hook => Ok((state.services.{module}.clone(), \
+                     state.checks.{check}({check_arguments}), hook.begun())) }} }});"
                 )
                 .unwrap();
                 writeln!(
                     source,
-                    "async move {{ if let Err(error) = check.await {{ recording::refused(recorded, &error); \
+                    "async move {{ let (service, check, recorded) = match begun {{ Err(given) => {{ {given} }} \
+                     Ok(begun) => begun }};\nif let Err(error) = check.await {{ recording::refused(recorded, &error); \
                      return Ok(Err(error.into())); }}\nlet answer = {call};\n{answered}\nOk({}) }}\n}}",
                     result_value(world, function, "answer")
                 )
@@ -256,14 +266,16 @@ fn write_services(world: &World, interface: InterfaceId, source: &mut String) {
             (Some(_), false) => {
                 writeln!(
                     source,
-                    "let (service, checks, recorded) = accessor.with(|mut access| {{ let state = access.get(); \
-                     {record} (state.services.{module}.clone(), state.checks.clone(), recorded) }});"
+                    "let begun = accessor.with(|mut access| {{ let state = access.get(); match {hook} {{ \
+                     recording::Hook::Answer(given) => Err(given), hook => Ok((state.services.{module}.clone(), \
+                     state.checks.clone(), hook.begun())) }} }});"
                 )
                 .unwrap();
                 let checked = format!("checks.{check}({}answer)", with_comma(&check_arguments));
                 writeln!(
                     source,
-                    "async move {{ let answer = {call};\nlet answer = {checked};\n{answered}\nOk({}) }}\n}}",
+                    "async move {{ let (service, checks, recorded) = match begun {{ Err(given) => {{ {given} }} \
+                     Ok(begun) => begun }};\nlet answer = {call};\nlet answer = {checked};\n{answered}\nOk({}) }}\n}}",
                     result_value(world, function, "answer")
                 )
                 .unwrap();
@@ -271,19 +283,71 @@ fn write_services(world: &World, interface: InterfaceId, source: &mut String) {
             (None, false) => {
                 writeln!(
                     source,
-                    "let (service, recorded) = accessor.with(|mut access| {{ let state = access.get(); \
-                     {record} state.checks.{check}({check_arguments}); (state.services.{module}.clone(), recorded) }});"
+                    "let begun = accessor.with(|mut access| {{ let state = access.get(); match {hook} {{ \
+                     recording::Hook::Answer(given) => Err(given), hook => {{ state.checks.{check}({check_arguments}); \
+                     Ok((state.services.{module}.clone(), hook.begun())) }} }} }});"
                 )
                 .unwrap();
                 writeln!(
                     source,
-                    "async move {{ {call};\nrecording::answered(recorded, &());\nOk(()) }}\n}}"
+                    "async move {{ let (service, recorded) = match begun {{ Err(given) => {{ {given} }} \
+                     Ok(begun) => begun }};\n{call};\nrecording::answered(recorded, &());\nOk(()) }}\n}}"
                 )
                 .unwrap();
             }
         }
     }
     writeln!(source, "}}\n").unwrap();
+}
+
+/// What a function of a service gives the plugin from a recording at a replay, at once (a function that does not
+/// wait): `given` is the answer the recording has, or none when it has no such call.
+fn given_now(world: &World, function: &Function) -> String {
+    match (&function.result, has_error(world, function)) {
+        (_, true) => format!(
+            "let answer = given.result::<{}>(); return Ok({});",
+            ok_type(world, function),
+            result_value(world, function, "answer")
+        ),
+        (Some(result), false) => format!(
+            "let answer: {} = given.value(); return Ok({});",
+            rust_type(world, result, "api"),
+            result_value(world, function, "answer")
+        ),
+        (None, false) => "given.value::<()>(); return Ok(());".to_owned(),
+    }
+}
+
+/// The same for a function that waits: a call the recording has as cancelled never answers.
+fn given_later(world: &World, function: &Function) -> String {
+    match (&function.result, has_error(world, function)) {
+        (_, true) => format!(
+            "let answer = given.wait_result::<{}>().await; return Ok({});",
+            ok_type(world, function),
+            result_value(world, function, "answer")
+        ),
+        (Some(result), false) => format!(
+            "let answer: {} = given.wait_value().await; return Ok({});",
+            rust_type(world, result, "api"),
+            result_value(world, function, "answer")
+        ),
+        (None, false) => "given.wait_value::<()>().await; return Ok(());".to_owned(),
+    }
+}
+
+/// The type of the value of `result<T, api-error>` of the API: `T`, or `()`.
+fn ok_type(world: &World, function: &Function) -> String {
+    let Some(Type::Id(id)) = &function.result else {
+        unreachable!("has_error")
+    };
+    let TypeDefKind::Result(result) = &world.resolve.types[original(world.resolve, *id)].kind
+    else {
+        unreachable!("has_error")
+    };
+    result
+        .ok
+        .as_ref()
+        .map_or("()".to_owned(), |ty| rust_type(world, ty, "api"))
 }
 
 /// What makes the arguments of a call as a recording keeps them, by their names in the TypeScript of the SDK: called

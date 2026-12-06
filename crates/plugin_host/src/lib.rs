@@ -97,8 +97,8 @@ impl PluginHost {
         clock: Arc<dyn recording::Clock>,
     ) -> RunningPlugin {
         let extras = Extras {
-            recording: None,
             clock: Some(clock),
+            ..Extras::default()
         };
         self.plugin_with(id, code, services, caller, extras)
     }
@@ -125,6 +125,23 @@ impl PluginHost {
                 plugin: Arc::new(plugin),
             },
         }
+    }
+
+    /// A host of its own with the same settings and limits: its own threads and its own engine, made from the same
+    /// cache of wasmtime. Where a replay runs, so that it never takes the threads of the live plugins (AG-11,
+    /// docs/decisions/0098). Its threads end when it is dropped.
+    pub fn sibling(&self) -> PluginHost {
+        PluginHost::new(self.runtime.settings().clone())
+    }
+
+    /// A channel closed at `time`, by the thread that moves the epoch: no thread of its own waits for it. `None`
+    /// when the engine cannot be made.
+    pub(crate) async fn alarm(
+        &self,
+        time: std::time::Instant,
+    ) -> Option<async_channel::Receiver<()>> {
+        let ready = self.runtime.ready().await.ok()?;
+        Some(ready.ticker.alarm(time))
     }
 
     /// Makes the engine now, in the background, so that the first plugin does not wait for it.
@@ -208,6 +225,17 @@ impl RunningPlugin {
         // Its events and questions are only about the files it may read (PL-14).
         let documents = plugin.services.documents.clone();
         permissions::filtered(handlers, plugin.caller.clone(), documents)
+    }
+
+    /// Its handlers without the filter of what it may read: at a replay the recorded calls are the ones it got
+    /// (AG-11).
+    pub(crate) fn unchecked_handlers(&self) -> api::Handlers {
+        generated::handlers(&self.bridge)
+    }
+
+    /// Its instance goes: the next call makes a new one (the entry `reload` of a replay).
+    pub(crate) fn renew(&self) {
+        self.bridge.plugin.renew();
     }
 
     /// Loads the plugin into an instance if it is not loaded: its modules run. The error says why it could not.

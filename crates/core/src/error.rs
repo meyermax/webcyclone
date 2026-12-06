@@ -241,10 +241,18 @@ pub enum ErrorCode {
     RecordingInvalidName,
     RecordingExists,
     RecordingUnwritable,
+    // The replay of recordings (AG-11, docs/decisions/0098): a recording is an untrusted file.
+    RecordingInvalid,
+    RecordingOtherVersion,
+    RecordingTooLarge,
+    RecordingOutside,
+    RecordingTooMany,
+    /// What a plugin gets at a replay for a call of a service that the recording does not have.
+    ReplayNotRecorded,
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 231] = [
+    pub const ALL: [Self; 237] = [
         Self::PluginInvalidId,
         Self::PluginInvalidVersion,
         Self::PluginIncompatibleApi,
@@ -476,6 +484,12 @@ impl ErrorCode {
         Self::RecordingInvalidName,
         Self::RecordingExists,
         Self::RecordingUnwritable,
+        Self::RecordingInvalid,
+        Self::RecordingOtherVersion,
+        Self::RecordingTooLarge,
+        Self::RecordingOutside,
+        Self::RecordingTooMany,
+        Self::ReplayNotRecorded,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -713,6 +727,12 @@ impl ErrorCode {
             Self::RecordingInvalidName => "recording.invalid-name",
             Self::RecordingExists => "recording.exists",
             Self::RecordingUnwritable => "recording.unwritable",
+            Self::RecordingInvalid => "recording.invalid",
+            Self::RecordingOtherVersion => "recording.other-version",
+            Self::RecordingTooLarge => "recording.too-large",
+            Self::RecordingOutside => "recording.outside",
+            Self::RecordingTooMany => "recording.too-many",
+            Self::ReplayNotRecorded => "replay.not-recorded",
         }
     }
 

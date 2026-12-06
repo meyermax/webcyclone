@@ -31,7 +31,6 @@ impl FromJson for api::text::Position {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::text::Position {
     fn zero() -> Self {
         Self {
@@ -60,7 +59,6 @@ impl FromJson for api::text::Range {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::text::Range {
     fn zero() -> Self {
         Self {
@@ -89,7 +87,6 @@ impl FromJson for api::text::TextEdit {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::text::TextEdit {
     fn zero() -> Self {
         Self {
@@ -118,7 +115,6 @@ impl FromJson for api::text::Span {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::text::Span {
     fn zero() -> Self {
         Self {
@@ -147,7 +143,6 @@ impl FromJson for api::errors::SourcePlace {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::errors::SourcePlace {
     fn zero() -> Self {
         Self {
@@ -184,7 +179,6 @@ impl FromJson for api::errors::ApiError {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::errors::ApiError {
     fn zero() -> Self {
         Self {
@@ -228,7 +222,6 @@ impl FromJson for api::values::ValueKind {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::values::ValueKind {
     fn zero() -> Self {
         Self::Boolean
@@ -270,7 +263,6 @@ impl FromJson for api::values::Value {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::values::Value {
     fn zero() -> Self {
         Self::Boolean(super::json::Zero::zero())
@@ -296,7 +288,6 @@ impl FromJson for api::texts::MessageArgument {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::texts::MessageArgument {
     fn zero() -> Self {
         Self {
@@ -325,7 +316,6 @@ impl FromJson for api::texts::Message {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::texts::Message {
     fn zero() -> Self {
         Self {
@@ -358,7 +348,6 @@ impl FromJson for api::texts::Label {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::texts::Label {
     fn zero() -> Self {
         Self::Message(super::json::Zero::zero())
@@ -384,7 +373,6 @@ impl FromJson for api::documents::Indentation {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::documents::Indentation {
     fn zero() -> Self {
         Self {
@@ -417,7 +405,6 @@ impl FromJson for api::documents::Document {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::documents::Document {
     fn zero() -> Self {
         Self {
@@ -448,7 +435,6 @@ impl FromJson for api::documents::DocumentText {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::documents::DocumentText {
     fn zero() -> Self {
         Self {
@@ -481,7 +467,6 @@ impl FromJson for api::documents::DocumentChange {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::documents::DocumentChange {
     fn zero() -> Self {
         Self {
@@ -514,7 +499,6 @@ impl FromJson for api::documents::DocumentEdits {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::documents::DocumentEdits {
     fn zero() -> Self {
         Self {
@@ -548,7 +532,6 @@ impl FromJson for api::documents::ActiveEditor {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::documents::ActiveEditor {
     fn zero() -> Self {
         Self {
@@ -605,7 +588,6 @@ impl FromJson for api::documents::DocumentEvent {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::documents::DocumentEvent {
     fn zero() -> Self {
         Self::Opened(super::json::Zero::zero())
@@ -631,7 +613,6 @@ impl FromJson for api::languages::Delimiters {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::languages::Delimiters {
     fn zero() -> Self {
         Self {
@@ -662,7 +643,6 @@ impl FromJson for api::languages::Grammar {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::languages::Grammar {
     fn zero() -> Self {
         Self {
@@ -706,7 +686,6 @@ impl FromJson for api::languages::Language {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::languages::Language {
     fn zero() -> Self {
         Self {
@@ -767,7 +746,6 @@ impl FromJson for api::languages::Feature {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::languages::Feature {
     fn zero() -> Self {
         Self::Completion
@@ -807,7 +785,6 @@ impl FromJson for api::languages::LanguageProvider {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::languages::LanguageProvider {
     fn zero() -> Self {
         Self {
@@ -839,7 +816,6 @@ impl FromJson for api::languages::Place {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::languages::Place {
     fn zero() -> Self {
         Self {
@@ -868,7 +844,6 @@ impl FromJson for api::languages::Location {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::languages::Location {
     fn zero() -> Self {
         Self {
@@ -899,7 +874,6 @@ impl FromJson for api::languages::CompletionEdit {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::languages::CompletionEdit {
     fn zero() -> Self {
         Self {
@@ -931,7 +905,6 @@ impl FromJson for api::languages::CompletionDetails {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::languages::CompletionDetails {
     fn zero() -> Self {
         Self {
@@ -961,7 +934,6 @@ impl FromJson for api::languages::HoverText {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::languages::HoverText {
     fn zero() -> Self {
         Self {
@@ -990,7 +962,6 @@ impl FromJson for api::languages::SignatureParameter {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::languages::SignatureParameter {
     fn zero() -> Self {
         Self {
@@ -1021,7 +992,6 @@ impl FromJson for api::languages::Signature {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::languages::Signature {
     fn zero() -> Self {
         Self {
@@ -1053,7 +1023,6 @@ impl FromJson for api::languages::SignatureHelp {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::languages::SignatureHelp {
     fn zero() -> Self {
         Self {
@@ -1086,7 +1055,6 @@ impl FromJson for api::languages::SignatureReason {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::languages::SignatureReason {
     fn zero() -> Self {
         Self::Asked
@@ -1121,7 +1089,6 @@ impl FromJson for api::languages::Target {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::languages::Target {
     fn zero() -> Self {
         Self::Declaration
@@ -1147,7 +1114,6 @@ impl FromJson for api::languages::RenameTarget {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::languages::RenameTarget {
     fn zero() -> Self {
         Self {
@@ -1183,7 +1149,6 @@ impl FromJson for api::languages::RenameCheck {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::languages::RenameCheck {
     fn zero() -> Self {
         Self::Possible(super::json::Zero::zero())
@@ -1213,7 +1178,6 @@ impl FromJson for api::languages::RenameAnswer {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::languages::RenameAnswer {
     fn zero() -> Self {
         Self::Edits(super::json::Zero::zero())
@@ -1248,7 +1212,6 @@ impl FromJson for api::languages::CodeActionKind {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::languages::CodeActionKind {
     fn zero() -> Self {
         Self::QuickFix
@@ -1278,7 +1241,6 @@ impl FromJson for api::languages::CodeAction {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::languages::CodeAction {
     fn zero() -> Self {
         Self {
@@ -1318,7 +1280,6 @@ impl FromJson for api::languages::LineMarkKind {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::languages::LineMarkKind {
     fn zero() -> Self {
         Self::Implemented
@@ -1348,7 +1309,6 @@ impl FromJson for api::languages::LineMark {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::languages::LineMark {
     fn zero() -> Self {
         Self {
@@ -1414,7 +1374,6 @@ impl FromJson for api::languages::SymbolKind {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::languages::SymbolKind {
     fn zero() -> Self {
         Self::File
@@ -1456,7 +1415,6 @@ impl FromJson for api::languages::CompletionItem {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::languages::CompletionItem {
     fn zero() -> Self {
         Self {
@@ -1493,7 +1451,6 @@ impl FromJson for api::languages::CompletionList {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::languages::CompletionList {
     fn zero() -> Self {
         Self {
@@ -1530,7 +1487,6 @@ impl FromJson for api::languages::DocumentSymbol {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::languages::DocumentSymbol {
     fn zero() -> Self {
         Self {
@@ -1563,7 +1519,6 @@ impl FromJson for api::diagnostics::RelatedPlace {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::diagnostics::RelatedPlace {
     fn zero() -> Self {
         Self {
@@ -1601,7 +1556,6 @@ impl FromJson for api::diagnostics::Severity {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::diagnostics::Severity {
     fn zero() -> Self {
         Self::Error
@@ -1630,7 +1584,6 @@ impl FromJson for api::diagnostics::DiagnosticTag {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::diagnostics::DiagnosticTag {
     fn zero() -> Self {
         Self::Unnecessary
@@ -1666,7 +1619,6 @@ impl FromJson for api::diagnostics::Diagnostic {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::diagnostics::Diagnostic {
     fn zero() -> Self {
         Self {
@@ -1757,7 +1709,6 @@ impl FromJson for api::icons::ActionIcon {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::icons::ActionIcon {
     fn zero() -> Self {
         Self::Project
@@ -1799,7 +1750,6 @@ impl FromJson for api::icons::Icon {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::icons::Icon {
     fn zero() -> Self {
         Self::File(super::json::Zero::zero())
@@ -1827,7 +1777,6 @@ impl FromJson for api::commands::Parameter {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::commands::Parameter {
     fn zero() -> Self {
         Self {
@@ -1861,7 +1810,6 @@ impl FromJson for api::commands::Command {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::commands::Command {
     fn zero() -> Self {
         Self {
@@ -1892,7 +1840,6 @@ impl FromJson for api::commands::Argument {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::commands::Argument {
     fn zero() -> Self {
         Self {
@@ -1921,7 +1868,6 @@ impl FromJson for api::settings::SettingChoice {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::settings::SettingChoice {
     fn zero() -> Self {
         Self {
@@ -1956,7 +1902,6 @@ impl FromJson for api::settings::Setting {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::settings::Setting {
     fn zero() -> Self {
         Self {
@@ -1988,7 +1933,6 @@ impl FromJson for api::tool_windows::WindowAction {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::tool_windows::WindowAction {
     fn zero() -> Self {
         Self {
@@ -2022,7 +1966,6 @@ impl FromJson for api::tool_windows::Dock {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::tool_windows::Dock {
     fn zero() -> Self {
         Self::Left
@@ -2046,7 +1989,6 @@ impl FromJson for api::tool_windows::NativeContent {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::tool_windows::NativeContent {
     fn zero() -> Self {
         Self {
@@ -2090,7 +2032,6 @@ impl FromJson for api::tool_windows::TreeNode {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::tool_windows::TreeNode {
     fn zero() -> Self {
         Self {
@@ -2135,7 +2076,6 @@ impl FromJson for api::tool_windows::ListItem {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::tool_windows::ListItem {
     fn zero() -> Self {
         Self {
@@ -2175,7 +2115,6 @@ impl FromJson for api::tool_windows::CellKind {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::tool_windows::CellKind {
     fn zero() -> Self {
         Self::Text
@@ -2207,7 +2146,6 @@ impl FromJson for api::tool_windows::TableColumn {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::tool_windows::TableColumn {
     fn zero() -> Self {
         Self {
@@ -2237,7 +2175,6 @@ impl FromJson for api::tool_windows::TableContent {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::tool_windows::TableContent {
     fn zero() -> Self {
         Self {
@@ -2277,7 +2214,6 @@ impl FromJson for api::tool_windows::ContentKind {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::tool_windows::ContentKind {
     fn zero() -> Self {
         Self::Tree
@@ -2315,7 +2251,6 @@ impl FromJson for api::tool_windows::ToolWindow {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::tool_windows::ToolWindow {
     fn zero() -> Self {
         Self {
@@ -2350,7 +2285,6 @@ impl FromJson for api::tool_windows::CellIcon {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::tool_windows::CellIcon {
     fn zero() -> Self {
         Self {
@@ -2387,7 +2321,6 @@ impl FromJson for api::tool_windows::TableCell {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::tool_windows::TableCell {
     fn zero() -> Self {
         Self::Label(super::json::Zero::zero())
@@ -2413,7 +2346,6 @@ impl FromJson for api::tool_windows::TableRow {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::tool_windows::TableRow {
     fn zero() -> Self {
         Self {
@@ -2442,7 +2374,6 @@ impl FromJson for api::tool_windows::TableSort {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::tool_windows::TableSort {
     fn zero() -> Self {
         Self {
@@ -2473,7 +2404,6 @@ impl FromJson for api::tool_windows::TablePage {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::tool_windows::TablePage {
     fn zero() -> Self {
         Self {
@@ -2503,7 +2433,6 @@ impl FromJson for api::tool_windows::TextField {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::tool_windows::TextField {
     fn zero() -> Self {
         Self {
@@ -2536,7 +2465,6 @@ impl FromJson for api::tool_windows::NumberField {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::tool_windows::NumberField {
     fn zero() -> Self {
         Self {
@@ -2567,7 +2495,6 @@ impl FromJson for api::tool_windows::FieldChoice {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::tool_windows::FieldChoice {
     fn zero() -> Self {
         Self {
@@ -2596,7 +2523,6 @@ impl FromJson for api::tool_windows::ChoiceField {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::tool_windows::ChoiceField {
     fn zero() -> Self {
         Self {
@@ -2636,7 +2562,6 @@ impl FromJson for api::tool_windows::FieldKind {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::tool_windows::FieldKind {
     fn zero() -> Self {
         Self::Text(super::json::Zero::zero())
@@ -2670,7 +2595,6 @@ impl FromJson for api::tool_windows::FormField {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::tool_windows::FormField {
     fn zero() -> Self {
         Self {
@@ -2703,7 +2627,6 @@ impl FromJson for api::tool_windows::FormSubmit {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::tool_windows::FormSubmit {
     fn zero() -> Self {
         Self {
@@ -2732,7 +2655,6 @@ impl FromJson for api::tool_windows::FormContent {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::tool_windows::FormContent {
     fn zero() -> Self {
         Self {
@@ -2763,7 +2685,6 @@ impl FromJson for api::tool_windows::CheckChange {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::tool_windows::CheckChange {
     fn zero() -> Self {
         Self {
@@ -2810,7 +2731,6 @@ impl FromJson for api::tool_windows::ToolWindowEvent {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::tool_windows::ToolWindowEvent {
     fn zero() -> Self {
         Self::Expanded(super::json::Zero::zero())
@@ -2841,7 +2761,6 @@ impl FromJson for api::project::EntryKind {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::project::EntryKind {
     fn zero() -> Self {
         Self::File
@@ -2869,7 +2788,6 @@ impl FromJson for api::project::DirectoryEntry {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::project::DirectoryEntry {
     fn zero() -> Self {
         Self {
@@ -2904,7 +2822,6 @@ impl FromJson for api::project::ChangeKind {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::project::ChangeKind {
     fn zero() -> Self {
         Self::Created
@@ -2930,7 +2847,6 @@ impl FromJson for api::project::FileChange {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::project::FileChange {
     fn zero() -> Self {
         Self {
@@ -2971,7 +2887,6 @@ impl FromJson for api::project::ProjectEvent {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::project::ProjectEvent {
     fn zero() -> Self {
         Self::TrustChanged(super::json::Zero::zero())
@@ -3006,7 +2921,6 @@ impl FromJson for api::search::SearchKind {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::search::SearchKind {
     fn zero() -> Self {
         Self::Files
@@ -3032,7 +2946,6 @@ impl FromJson for api::search::SearchSource {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::search::SearchSource {
     fn zero() -> Self {
         Self {
@@ -3071,7 +2984,6 @@ impl FromJson for api::search::SearchOptions {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::search::SearchOptions {
     fn zero() -> Self {
         Self {
@@ -3107,7 +3019,6 @@ impl FromJson for api::search::SearchQuery {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::search::SearchQuery {
     fn zero() -> Self {
         Self {
@@ -3138,7 +3049,6 @@ impl FromJson for api::search::CommandTarget {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::search::CommandTarget {
     fn zero() -> Self {
         Self {
@@ -3176,7 +3086,6 @@ impl FromJson for api::search::SearchTarget {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::search::SearchTarget {
     fn zero() -> Self {
         Self::File(super::json::Zero::zero())
@@ -3210,7 +3119,6 @@ impl FromJson for api::search::SearchResult {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::search::SearchResult {
     fn zero() -> Self {
         Self {
@@ -3246,7 +3154,6 @@ impl FromJson for api::status_bar::Side {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::status_bar::Side {
     fn zero() -> Self {
         Self::Left
@@ -3281,7 +3188,6 @@ impl FromJson for api::status_bar::StatusLevel {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::status_bar::StatusLevel {
     fn zero() -> Self {
         Self::Normal
@@ -3313,7 +3219,6 @@ impl FromJson for api::status_bar::Status {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::status_bar::Status {
     fn zero() -> Self {
         Self {
@@ -3349,7 +3254,6 @@ impl FromJson for api::status_bar::StatusItem {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::status_bar::StatusItem {
     fn zero() -> Self {
         Self {
@@ -3380,7 +3284,6 @@ impl FromJson for api::notifications::NotificationAction {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::notifications::NotificationAction {
     fn zero() -> Self {
         Self {
@@ -3413,7 +3316,6 @@ impl FromJson for api::notifications::Notification {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::notifications::Notification {
     fn zero() -> Self {
         Self {
@@ -3444,7 +3346,6 @@ impl FromJson for api::background::BackgroundTask {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::background::BackgroundTask {
     fn zero() -> Self {
         Self {
@@ -3471,7 +3372,6 @@ impl FromJson for api::processes::Process {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::processes::Process {
     fn zero() -> Self {
         Self {
@@ -3499,7 +3399,6 @@ impl FromJson for api::processes::EnvironmentVariable {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::processes::EnvironmentVariable {
     fn zero() -> Self {
         Self {
@@ -3528,7 +3427,6 @@ impl FromJson for api::processes::TerminalSize {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::processes::TerminalSize {
     fn zero() -> Self {
         Self {
@@ -3565,7 +3463,6 @@ impl FromJson for api::processes::ProcessCommand {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::processes::ProcessCommand {
     fn zero() -> Self {
         Self {
@@ -3600,7 +3497,6 @@ impl FromJson for api::processes::ForegroundGroup {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::processes::ForegroundGroup {
     fn zero() -> Self {
         Self {
@@ -3639,7 +3535,6 @@ impl FromJson for api::processes::ProcessOutput {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::processes::ProcessOutput {
     fn zero() -> Self {
         Self::Standard(super::json::Zero::zero())
@@ -3668,7 +3563,6 @@ impl FromJson for api::downloads::DownloadContent {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::downloads::DownloadContent {
     fn zero() -> Self {
         Self::File
@@ -3698,7 +3592,6 @@ impl FromJson for api::downloads::Download {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::downloads::Download {
     fn zero() -> Self {
         Self {
@@ -3727,7 +3620,6 @@ impl FromJson for api::native_views::EditorView {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::native_views::EditorView {
     fn zero() -> Self {
         Self {
@@ -3763,7 +3655,6 @@ impl FromJson for api::vcs::VcsProvider {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::vcs::VcsProvider {
     fn zero() -> Self {
         Self {
@@ -3809,7 +3700,6 @@ impl FromJson for api::vcs::FileState {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::vcs::FileState {
     fn zero() -> Self {
         Self::Added
@@ -3835,7 +3725,6 @@ impl FromJson for api::vcs::FileStatus {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::vcs::FileStatus {
     fn zero() -> Self {
         Self {
@@ -3864,7 +3753,6 @@ impl FromJson for api::vcs::FileBase {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::vcs::FileBase {
     fn zero() -> Self {
         Self {
@@ -3899,7 +3787,6 @@ impl FromJson for api::vcs::Annotation {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::vcs::Annotation {
     fn zero() -> Self {
         Self {
@@ -3931,7 +3818,6 @@ impl FromJson for api::vcs::DirectoryChange {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::vcs::DirectoryChange {
     fn zero() -> Self {
         Self {
@@ -3967,7 +3853,6 @@ impl FromJson for api::vcs::VcsEvent {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::vcs::VcsEvent {
     fn zero() -> Self {
         Self::Changed(super::json::Zero::zero())
@@ -3995,7 +3880,6 @@ impl FromJson for api::pick_lists::PickList {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::pick_lists::PickList {
     fn zero() -> Self {
         Self {
@@ -4033,7 +3917,6 @@ impl FromJson for api::pick_lists::PickItem {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::pick_lists::PickItem {
     fn zero() -> Self {
         Self {
@@ -4070,7 +3953,6 @@ impl FromJson for api::pick_lists::PickAnchor {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::pick_lists::PickAnchor {
     fn zero() -> Self {
         Self::Center
@@ -4100,7 +3982,6 @@ impl FromJson for api::dialogs::TextPrompt {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::dialogs::TextPrompt {
     fn zero() -> Self {
         Self {
@@ -4137,7 +4018,6 @@ impl FromJson for api::dialogs::Confirmation {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::dialogs::Confirmation {
     fn zero() -> Self {
         Self {
@@ -4167,7 +4047,6 @@ impl FromJson for api::terminals::TerminalProvider {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::terminals::TerminalProvider {
     fn zero() -> Self {
         Self {
@@ -4198,7 +4077,6 @@ impl FromJson for api::storage::Store {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::storage::Store {
     fn zero() -> Self {
         Self::Global
@@ -4227,7 +4105,6 @@ impl FromJson for api::themes::Appearance {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::themes::Appearance {
     fn zero() -> Self {
         Self::Light
@@ -4257,7 +4134,6 @@ impl FromJson for api::themes::Color {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::themes::Color {
     fn zero() -> Self {
         Self {
@@ -4415,7 +4291,6 @@ impl FromJson for api::themes::ColorRole {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::themes::ColorRole {
     fn zero() -> Self {
         Self::Background
@@ -4441,7 +4316,6 @@ impl FromJson for api::themes::ThemeColor {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::themes::ThemeColor {
     fn zero() -> Self {
         Self {
@@ -4474,7 +4348,6 @@ impl FromJson for api::themes::Theme {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::themes::Theme {
     fn zero() -> Self {
         Self {
@@ -4503,7 +4376,6 @@ impl FromJson for api::decorations::DecorationSource {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::decorations::DecorationSource {
     fn zero() -> Self {
         Self {
@@ -4531,7 +4403,6 @@ impl FromJson for api::decorations::Underline {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::decorations::Underline {
     fn zero() -> Self {
         Self {
@@ -4562,7 +4433,6 @@ impl FromJson for api::decorations::GutterIcon {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::decorations::GutterIcon {
     fn zero() -> Self {
         Self {
@@ -4615,7 +4485,6 @@ impl FromJson for api::decorations::DecorationKind {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::decorations::DecorationKind {
     fn zero() -> Self {
         Self::Underline(super::json::Zero::zero())
@@ -4641,7 +4510,6 @@ impl FromJson for api::decorations::Decoration {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::decorations::Decoration {
     fn zero() -> Self {
         Self {
@@ -4675,7 +4543,6 @@ impl FromJson for api::plugins::PluginOrigin {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::plugins::PluginOrigin {
     fn zero() -> Self {
         Self::BuiltIn
@@ -4717,7 +4584,6 @@ impl FromJson for api::plugins::PluginState {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::plugins::PluginState {
     fn zero() -> Self {
         Self::Found
@@ -4761,7 +4627,6 @@ impl FromJson for api::plugins::PluginAccount {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::plugins::PluginAccount {
     fn zero() -> Self {
         Self {
@@ -4799,7 +4664,6 @@ impl FromJson for api::plugins::PermissionLine {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::plugins::PermissionLine {
     fn zero() -> Self {
         Self {
@@ -4854,7 +4718,6 @@ impl FromJson for api::plugins::PluginSummary {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::plugins::PluginSummary {
     fn zero() -> Self {
         Self {
@@ -4902,7 +4765,6 @@ impl FromJson for api::plugins::ConsoleLevel {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::plugins::ConsoleLevel {
     fn zero() -> Self {
         Self::Debug
@@ -4928,7 +4790,6 @@ impl FromJson for api::plugins::ConsoleEntry {
     }
 }
 
-#[cfg(test)]
 impl super::json::Zero for api::plugins::ConsoleEntry {
     fn zero() -> Self {
         Self {
@@ -6705,6 +6566,1199 @@ pub(crate) fn read_back(
             Ok((Json::Object(args), answer.to_json()))
         }
         other => Err(format!("{other}: not a function of the contract")),
+    }
+}
+
+/// Whether `args` and `answer` of a recorded call of `function` are values of the types of the contract; an error says where one is not. Without `answer`: the call has none (cancelled, unanswered).
+pub(crate) fn check_values(
+    function: &str,
+    args: &Json,
+    answer: Option<&Json>,
+) -> Result<(), String> {
+    let map = object(args, "args")?;
+    match function {
+        "documents.open-documents" => {
+            if let Some(answer) = answer {
+                let _: Vec<api::documents::Document> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "documents.active" => {
+            if let Some(answer) = answer {
+                let _: Option<api::documents::ActiveEditor> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "documents.language-of" => {
+            let _: String = field(map, "path", "args")?;
+            if let Some(answer) = answer {
+                let _: String = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "documents.text" => {
+            let _: String = field(map, "path", "args")?;
+            if let Some(answer) = answer {
+                let _: Option<api::documents::DocumentText> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "documents.read" => {
+            let _: String = field(map, "path", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<String, api::errors::ApiError> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "documents.apply" => {
+            let _: Vec<api::documents::DocumentEdits> = field(map, "edits", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "documents.save" => {
+            let _: Vec<String> = field(map, "paths", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "diagnostics.publish" => {
+            let _: String = field(map, "provider", "args")?;
+            let _: String = field(map, "path", "args")?;
+            let _: Option<u32> = field(map, "version", "args")?;
+            let _: Vec<api::diagnostics::Diagnostic> = field(map, "diagnostics", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "commands.execute" => {
+            let _: String = field(map, "command", "args")?;
+            let _: Vec<api::commands::Argument> = field(map, "args", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "settings.get" => {
+            let _: String = field(map, "key", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<api::values::Value, api::errors::ApiError> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "tool-windows.refresh" => {
+            let _: String = field(map, "window", "args")?;
+            let _: Option<String> = field(map, "parent", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "tool-windows.show" => {
+            let _: String = field(map, "window", "args")?;
+            let _: bool = field(map, "focus", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "tool-windows.toggle" => {
+            let _: String = field(map, "window", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "tool-windows.select" => {
+            let _: String = field(map, "window", "args")?;
+            let _: String = field(map, "node", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "project.root" => {
+            if let Some(answer) = answer {
+                let _: String = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "project.read-directory" => {
+            let _: String = field(map, "path", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<Vec<api::project::DirectoryEntry>, api::errors::ApiError> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "project.is-trusted" => {
+            if let Some(answer) = answer {
+                let _: bool = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "search.add" => {
+            let _: u32 = field(map, "run", "args")?;
+            let _: Vec<api::search::SearchResult> = field(map, "results", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<bool, api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "status-bar.update" => {
+            let _: String = field(map, "item", "args")?;
+            let _: Option<api::status_bar::Status> = field(map, "status", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "notifications.show" => {
+            let _: String = field(map, "notification", "args")?;
+            let _: Vec<api::texts::MessageArgument> = field(map, "arguments", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "notifications.hide" => {
+            let _: String = field(map, "notification", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "background.start" => {
+            let _: String = field(map, "task", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "background.sleep" => {
+            let _: u32 = field(map, "milliseconds", "args")?;
+            if let Some(answer) = answer {
+                let _: () = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "background.finish-before-leaving" => {
+            let _: String = field(map, "task", "args")?;
+            let _: Option<api::texts::Message> = field(map, "doing", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "processes.start" => {
+            let _: String = field(map, "process", "args")?;
+            let _: api::processes::ProcessCommand = field(map, "command", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<u32, api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "processes.write" => {
+            let _: u32 = field(map, "process", "args")?;
+            let _: Vec<u8> = field(map, "data", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "processes.close-input" => {
+            let _: u32 = field(map, "process", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "processes.read" => {
+            let _: u32 = field(map, "process", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<api::processes::ProcessOutput, api::errors::ApiError> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "processes.kill" => {
+            let _: u32 = field(map, "process", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "processes.finish-before-leaving" => {
+            let _: u32 = field(map, "process", "args")?;
+            let _: api::texts::Message = field(map, "doing", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "processes.resize" => {
+            let _: u32 = field(map, "process", "args")?;
+            let _: api::processes::TerminalSize = field(map, "size", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "processes.foreground" => {
+            let _: u32 = field(map, "process", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<Option<api::processes::ForegroundGroup>, api::errors::ApiError> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "downloads.fetch" => {
+            let _: String = field(map, "download", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<String, api::errors::ApiError> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "downloads.find" => {
+            let _: String = field(map, "download", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<Option<String>, api::errors::ApiError> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "native-views.open" => {
+            let _: String = field(map, "view", "args")?;
+            let _: String = field(map, "key", "args")?;
+            let _: bool = field(map, "focus", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "native-views.close" => {
+            let _: String = field(map, "view", "args")?;
+            let _: String = field(map, "key", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "vcs.set-statuses" => {
+            let _: String = field(map, "provider", "args")?;
+            let _: Vec<api::vcs::FileStatus> = field(map, "statuses", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "vcs.bases-changed" => {
+            let _: String = field(map, "provider", "args")?;
+            let _: Option<Vec<String>> = field(map, "paths", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "vcs.watch" => {
+            let _: String = field(map, "provider", "args")?;
+            let _: Vec<String> = field(map, "directories", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "pick-lists.show" => {
+            let _: String = field(map, "list", "args")?;
+            let _: Option<String> = field(map, "context", "args")?;
+            let _: api::pick_lists::PickAnchor = field(map, "anchor", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "dialogs.ask-text" => {
+            let _: String = field(map, "prompt", "args")?;
+            let _: String = field(map, "initial", "args")?;
+            let _: Option<api::texts::Message> = field(map, "error", "args")?;
+            let _: Vec<api::commands::Argument> = field(map, "arguments", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "dialogs.confirm" => {
+            let _: String = field(map, "confirmation", "args")?;
+            let _: Vec<api::texts::MessageArgument> = field(map, "texts", "args")?;
+            let _: Vec<api::commands::Argument> = field(map, "arguments", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "terminals.run" => {
+            let _: String = field(map, "title", "args")?;
+            let _: api::processes::ProcessCommand = field(map, "command", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<u32, api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "terminals.wait" => {
+            let _: u32 = field(map, "run", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<Option<i32>, api::errors::ApiError> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "terminals.stop" => {
+            let _: u32 = field(map, "run", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "terminals.ended" => {
+            let _: String = field(map, "provider", "args")?;
+            let _: u32 = field(map, "run", "args")?;
+            let _: Option<i32> = field(map, "code", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "system.open-url" => {
+            let _: String = field(map, "url", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "storage.get" => {
+            let _: api::storage::Store = field(map, "store", "args")?;
+            let _: String = field(map, "key", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<Option<String>, api::errors::ApiError> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "storage.keys" => {
+            let _: api::storage::Store = field(map, "store", "args")?;
+            let _: String = field(map, "prefix", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<Vec<String>, api::errors::ApiError> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "storage.set" => {
+            let _: api::storage::Store = field(map, "store", "args")?;
+            let _: String = field(map, "key", "args")?;
+            let _: Option<String> = field(map, "value", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "storage.flush" => {
+            let _: api::storage::Store = field(map, "store", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "clipboard.read-text" => {
+            if let Some(answer) = answer {
+                let _: Result<Option<String>, api::errors::ApiError> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "clipboard.write-text" => {
+            let _: String = field(map, "text", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "secrets.get" => {
+            let _: String = field(map, "name", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<Option<String>, api::errors::ApiError> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "secrets.set" => {
+            let _: String = field(map, "name", "args")?;
+            let _: String = field(map, "value", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "secrets.delete" => {
+            let _: String = field(map, "name", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "leaving.mark" => {
+            let _: Option<api::texts::Message> = field(map, "doing", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "decorations.set" => {
+            let _: String = field(map, "source", "args")?;
+            let _: String = field(map, "path", "args")?;
+            let _: Option<u32> = field(map, "version", "args")?;
+            let _: Vec<api::decorations::Decoration> = field(map, "decorations", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "plugins.all" => {
+            if let Some(answer) = answer {
+                let _: Result<Vec<api::plugins::PluginSummary>, api::errors::ApiError> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "plugins.console" => {
+            let _: String = field(map, "plugin", "args")?;
+            let _: u32 = field(map, "count", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<Vec<api::plugins::ConsoleEntry>, api::errors::ApiError> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "plugins.changed" => {
+            let _: u64 = field(map, "after", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<u64, api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "plugins.reload" => {
+            let _: String = field(map, "plugin", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "plugins.set-enabled" => {
+            let _: String = field(map, "plugin", "args")?;
+            let _: bool = field(map, "enabled", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "plugins.freeze" => {
+            let _: String = field(map, "plugin", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "plugins.unfreeze" => {
+            let _: String = field(map, "plugin", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "plugins.show-folder" => {
+            let _: String = field(map, "plugin", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "plugins.start-recording" => {
+            let _: String = field(map, "plugin", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<String, api::errors::ApiError> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "plugins.stop-recording" => {
+            let _: String = field(map, "plugin", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<String, api::errors::ApiError> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "command-handler.run" => {
+            let _: String = field(map, "command", "args")?;
+            let _: Vec<api::commands::Argument> = field(map, "args", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "settings-handler.changed" => {
+            let _: String = field(map, "key", "args")?;
+            let _: api::values::Value = field(map, "value", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "tool-window-handler.tree-children" => {
+            let _: String = field(map, "window", "args")?;
+            let _: Option<String> = field(map, "parent", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<Vec<api::tool_windows::TreeNode>, api::errors::ApiError> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "tool-window-handler.list-items" => {
+            let _: String = field(map, "window", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<Vec<api::tool_windows::ListItem>, api::errors::ApiError> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "tool-window-handler.text" => {
+            let _: String = field(map, "window", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<String, api::errors::ApiError> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "tool-window-handler.table-rows" => {
+            let _: String = field(map, "window", "args")?;
+            let _: Option<api::tool_windows::TableSort> = field(map, "sort", "args")?;
+            let _: u32 = field(map, "first", "args")?;
+            let _: u32 = field(map, "count", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<api::tool_windows::TablePage, api::errors::ApiError> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "tool-window-handler.form" => {
+            let _: String = field(map, "window", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<api::tool_windows::FormContent, api::errors::ApiError> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "tool-window-handler.event" => {
+            let _: String = field(map, "window", "args")?;
+            let _: api::tool_windows::ToolWindowEvent = field(map, "event", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "document-handler.event" => {
+            let _: api::documents::DocumentEvent = field(map, "event", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "project-handler.event" => {
+            let _: api::project::ProjectEvent = field(map, "event", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "language-handler.complete" => {
+            let _: String = field(map, "provider", "args")?;
+            let _: api::languages::Place = field(map, "place", "args")?;
+            let _: Option<String> = field(map, "trigger", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<api::languages::CompletionList, api::errors::ApiError> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "language-handler.resolve-completion" => {
+            let _: String = field(map, "provider", "args")?;
+            let _: api::documents::Document = field(map, "document", "args")?;
+            let _: String = field(map, "data", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<api::languages::CompletionDetails, api::errors::ApiError> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "language-handler.hover" => {
+            let _: String = field(map, "provider", "args")?;
+            let _: api::languages::Place = field(map, "place", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<Option<api::languages::HoverText>, api::errors::ApiError> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "language-handler.signatures" => {
+            let _: String = field(map, "provider", "args")?;
+            let _: api::languages::Place = field(map, "place", "args")?;
+            let _: api::languages::SignatureReason = field(map, "reason", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<Option<api::languages::SignatureHelp>, api::errors::ApiError> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "language-handler.locate" => {
+            let _: String = field(map, "provider", "args")?;
+            let _: api::languages::Place = field(map, "place", "args")?;
+            let _: api::languages::Target = field(map, "target", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<Vec<api::languages::Location>, api::errors::ApiError> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "language-handler.prepare-rename" => {
+            let _: String = field(map, "provider", "args")?;
+            let _: api::languages::Place = field(map, "place", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<Option<api::languages::RenameCheck>, api::errors::ApiError> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "language-handler.rename" => {
+            let _: String = field(map, "provider", "args")?;
+            let _: api::languages::Place = field(map, "place", "args")?;
+            let _: String = field(map, "newName", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<api::languages::RenameAnswer, api::errors::ApiError> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "language-handler.code-actions" => {
+            let _: String = field(map, "provider", "args")?;
+            let _: api::documents::Document = field(map, "document", "args")?;
+            let _: api::text::Range = field(map, "range", "args")?;
+            let _: Option<api::languages::CodeActionKind> = field(map, "kind", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<Vec<api::languages::CodeAction>, api::errors::ApiError> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "language-handler.resolve-code-action" => {
+            let _: String = field(map, "provider", "args")?;
+            let _: api::documents::Document = field(map, "document", "args")?;
+            let _: String = field(map, "data", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<Vec<api::documents::DocumentEdits>, api::errors::ApiError> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "language-handler.format" => {
+            let _: String = field(map, "provider", "args")?;
+            let _: api::documents::Document = field(map, "document", "args")?;
+            let _: Option<api::text::Range> = field(map, "range", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<Option<Vec<api::text::TextEdit>>, api::errors::ApiError> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "language-handler.document-symbols" => {
+            let _: String = field(map, "provider", "args")?;
+            let _: api::documents::Document = field(map, "document", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<Vec<api::languages::DocumentSymbol>, api::errors::ApiError> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "language-handler.line-marks" => {
+            let _: String = field(map, "provider", "args")?;
+            let _: api::documents::Document = field(map, "document", "args")?;
+            let _: api::text::Range = field(map, "lines", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<Vec<api::languages::LineMark>, api::errors::ApiError> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "search-handler.search" => {
+            let _: String = field(map, "source", "args")?;
+            let _: api::search::SearchQuery = field(map, "query", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "background-handler.run" => {
+            let _: String = field(map, "task", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "vcs-handler.base" => {
+            let _: String = field(map, "provider", "args")?;
+            let _: String = field(map, "path", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<Option<api::vcs::FileBase>, api::errors::ApiError> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "vcs-handler.annotations" => {
+            let _: String = field(map, "provider", "args")?;
+            let _: String = field(map, "path", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<Vec<api::vcs::Annotation>, api::errors::ApiError> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "vcs-handler.event" => {
+            let _: String = field(map, "provider", "args")?;
+            let _: api::vcs::VcsEvent = field(map, "event", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "pick-list-handler.items" => {
+            let _: String = field(map, "list", "args")?;
+            let _: Option<String> = field(map, "context", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<Vec<api::pick_lists::PickItem>, api::errors::ApiError> =
+                    FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "terminal-handler.run" => {
+            let _: String = field(map, "provider", "args")?;
+            let _: u32 = field(map, "run", "args")?;
+            let _: String = field(map, "title", "args")?;
+            let _: api::processes::ProcessCommand = field(map, "command", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        "terminal-handler.stop" => {
+            let _: String = field(map, "provider", "args")?;
+            let _: u32 = field(map, "run", "args")?;
+            if let Some(answer) = answer {
+                let _: Result<(), api::errors::ApiError> = FromJson::from_json(answer, "answer")?;
+            }
+            Ok(())
+        }
+        other => Err(format!("{other}: not a function of the contract")),
+    }
+}
+
+/// Calls the handler `function` of `handlers` with the arguments of a recording; its answer as a recording keeps it. An error says why it cannot be called: no such handler, arguments that are not of its types.
+pub(crate) fn dispatch(
+    handlers: &api::Handlers,
+    function: &str,
+    args: &Json,
+) -> Result<api::BoxFuture<'static, Json>, String> {
+    let map = object(args, "args")?;
+    match function {
+        "command-handler.run" => {
+            let handler = handlers
+                .command_handler
+                .clone()
+                .ok_or("the plugin has no handler command-handler")?;
+            let p_command: String = field(map, "command", "args")?;
+            let p_args: Vec<api::commands::Argument> = field(map, "args", "args")?;
+            Ok(Box::pin(async move {
+                handler.run(p_command, p_args).await.to_json()
+            }))
+        }
+        "settings-handler.changed" => {
+            let handler = handlers
+                .settings_handler
+                .clone()
+                .ok_or("the plugin has no handler settings-handler")?;
+            let p_key: String = field(map, "key", "args")?;
+            let p_value: api::values::Value = field(map, "value", "args")?;
+            Ok(Box::pin(async move {
+                handler.changed(p_key, p_value).await.to_json()
+            }))
+        }
+        "tool-window-handler.tree-children" => {
+            let handler = handlers
+                .tool_window_handler
+                .clone()
+                .ok_or("the plugin has no handler tool-window-handler")?;
+            let p_window: String = field(map, "window", "args")?;
+            let p_parent: Option<String> = field(map, "parent", "args")?;
+            Ok(Box::pin(async move {
+                handler.tree_children(p_window, p_parent).await.to_json()
+            }))
+        }
+        "tool-window-handler.list-items" => {
+            let handler = handlers
+                .tool_window_handler
+                .clone()
+                .ok_or("the plugin has no handler tool-window-handler")?;
+            let p_window: String = field(map, "window", "args")?;
+            Ok(Box::pin(async move {
+                handler.list_items(p_window).await.to_json()
+            }))
+        }
+        "tool-window-handler.text" => {
+            let handler = handlers
+                .tool_window_handler
+                .clone()
+                .ok_or("the plugin has no handler tool-window-handler")?;
+            let p_window: String = field(map, "window", "args")?;
+            Ok(Box::pin(
+                async move { handler.text(p_window).await.to_json() },
+            ))
+        }
+        "tool-window-handler.table-rows" => {
+            let handler = handlers
+                .tool_window_handler
+                .clone()
+                .ok_or("the plugin has no handler tool-window-handler")?;
+            let p_window: String = field(map, "window", "args")?;
+            let p_sort: Option<api::tool_windows::TableSort> = field(map, "sort", "args")?;
+            let p_first: u32 = field(map, "first", "args")?;
+            let p_count: u32 = field(map, "count", "args")?;
+            Ok(Box::pin(async move {
+                handler
+                    .table_rows(p_window, p_sort, p_first, p_count)
+                    .await
+                    .to_json()
+            }))
+        }
+        "tool-window-handler.form" => {
+            let handler = handlers
+                .tool_window_handler
+                .clone()
+                .ok_or("the plugin has no handler tool-window-handler")?;
+            let p_window: String = field(map, "window", "args")?;
+            Ok(Box::pin(
+                async move { handler.form(p_window).await.to_json() },
+            ))
+        }
+        "tool-window-handler.event" => {
+            let handler = handlers
+                .tool_window_handler
+                .clone()
+                .ok_or("the plugin has no handler tool-window-handler")?;
+            let p_window: String = field(map, "window", "args")?;
+            let p_event: api::tool_windows::ToolWindowEvent = field(map, "event", "args")?;
+            Ok(Box::pin(async move {
+                handler.event(p_window, p_event).await.to_json()
+            }))
+        }
+        "document-handler.event" => {
+            let handler = handlers
+                .document_handler
+                .clone()
+                .ok_or("the plugin has no handler document-handler")?;
+            let p_event: api::documents::DocumentEvent = field(map, "event", "args")?;
+            Ok(Box::pin(
+                async move { handler.event(p_event).await.to_json() },
+            ))
+        }
+        "project-handler.event" => {
+            let handler = handlers
+                .project_handler
+                .clone()
+                .ok_or("the plugin has no handler project-handler")?;
+            let p_event: api::project::ProjectEvent = field(map, "event", "args")?;
+            Ok(Box::pin(
+                async move { handler.event(p_event).await.to_json() },
+            ))
+        }
+        "language-handler.complete" => {
+            let handler = handlers
+                .language_handler
+                .clone()
+                .ok_or("the plugin has no handler language-handler")?;
+            let p_provider: String = field(map, "provider", "args")?;
+            let p_place: api::languages::Place = field(map, "place", "args")?;
+            let p_trigger: Option<String> = field(map, "trigger", "args")?;
+            Ok(Box::pin(async move {
+                handler
+                    .complete(p_provider, p_place, p_trigger)
+                    .await
+                    .to_json()
+            }))
+        }
+        "language-handler.resolve-completion" => {
+            let handler = handlers
+                .language_handler
+                .clone()
+                .ok_or("the plugin has no handler language-handler")?;
+            let p_provider: String = field(map, "provider", "args")?;
+            let p_document: api::documents::Document = field(map, "document", "args")?;
+            let p_data: String = field(map, "data", "args")?;
+            Ok(Box::pin(async move {
+                handler
+                    .resolve_completion(p_provider, p_document, p_data)
+                    .await
+                    .to_json()
+            }))
+        }
+        "language-handler.hover" => {
+            let handler = handlers
+                .language_handler
+                .clone()
+                .ok_or("the plugin has no handler language-handler")?;
+            let p_provider: String = field(map, "provider", "args")?;
+            let p_place: api::languages::Place = field(map, "place", "args")?;
+            Ok(Box::pin(async move {
+                handler.hover(p_provider, p_place).await.to_json()
+            }))
+        }
+        "language-handler.signatures" => {
+            let handler = handlers
+                .language_handler
+                .clone()
+                .ok_or("the plugin has no handler language-handler")?;
+            let p_provider: String = field(map, "provider", "args")?;
+            let p_place: api::languages::Place = field(map, "place", "args")?;
+            let p_reason: api::languages::SignatureReason = field(map, "reason", "args")?;
+            Ok(Box::pin(async move {
+                handler
+                    .signatures(p_provider, p_place, p_reason)
+                    .await
+                    .to_json()
+            }))
+        }
+        "language-handler.locate" => {
+            let handler = handlers
+                .language_handler
+                .clone()
+                .ok_or("the plugin has no handler language-handler")?;
+            let p_provider: String = field(map, "provider", "args")?;
+            let p_place: api::languages::Place = field(map, "place", "args")?;
+            let p_target: api::languages::Target = field(map, "target", "args")?;
+            Ok(Box::pin(async move {
+                handler
+                    .locate(p_provider, p_place, p_target)
+                    .await
+                    .to_json()
+            }))
+        }
+        "language-handler.prepare-rename" => {
+            let handler = handlers
+                .language_handler
+                .clone()
+                .ok_or("the plugin has no handler language-handler")?;
+            let p_provider: String = field(map, "provider", "args")?;
+            let p_place: api::languages::Place = field(map, "place", "args")?;
+            Ok(Box::pin(async move {
+                handler.prepare_rename(p_provider, p_place).await.to_json()
+            }))
+        }
+        "language-handler.rename" => {
+            let handler = handlers
+                .language_handler
+                .clone()
+                .ok_or("the plugin has no handler language-handler")?;
+            let p_provider: String = field(map, "provider", "args")?;
+            let p_place: api::languages::Place = field(map, "place", "args")?;
+            let p_new_name: String = field(map, "newName", "args")?;
+            Ok(Box::pin(async move {
+                handler
+                    .rename(p_provider, p_place, p_new_name)
+                    .await
+                    .to_json()
+            }))
+        }
+        "language-handler.code-actions" => {
+            let handler = handlers
+                .language_handler
+                .clone()
+                .ok_or("the plugin has no handler language-handler")?;
+            let p_provider: String = field(map, "provider", "args")?;
+            let p_document: api::documents::Document = field(map, "document", "args")?;
+            let p_range: api::text::Range = field(map, "range", "args")?;
+            let p_kind: Option<api::languages::CodeActionKind> = field(map, "kind", "args")?;
+            Ok(Box::pin(async move {
+                handler
+                    .code_actions(p_provider, p_document, p_range, p_kind)
+                    .await
+                    .to_json()
+            }))
+        }
+        "language-handler.resolve-code-action" => {
+            let handler = handlers
+                .language_handler
+                .clone()
+                .ok_or("the plugin has no handler language-handler")?;
+            let p_provider: String = field(map, "provider", "args")?;
+            let p_document: api::documents::Document = field(map, "document", "args")?;
+            let p_data: String = field(map, "data", "args")?;
+            Ok(Box::pin(async move {
+                handler
+                    .resolve_code_action(p_provider, p_document, p_data)
+                    .await
+                    .to_json()
+            }))
+        }
+        "language-handler.format" => {
+            let handler = handlers
+                .language_handler
+                .clone()
+                .ok_or("the plugin has no handler language-handler")?;
+            let p_provider: String = field(map, "provider", "args")?;
+            let p_document: api::documents::Document = field(map, "document", "args")?;
+            let p_range: Option<api::text::Range> = field(map, "range", "args")?;
+            Ok(Box::pin(async move {
+                handler
+                    .format(p_provider, p_document, p_range)
+                    .await
+                    .to_json()
+            }))
+        }
+        "language-handler.document-symbols" => {
+            let handler = handlers
+                .language_handler
+                .clone()
+                .ok_or("the plugin has no handler language-handler")?;
+            let p_provider: String = field(map, "provider", "args")?;
+            let p_document: api::documents::Document = field(map, "document", "args")?;
+            Ok(Box::pin(async move {
+                handler
+                    .document_symbols(p_provider, p_document)
+                    .await
+                    .to_json()
+            }))
+        }
+        "language-handler.line-marks" => {
+            let handler = handlers
+                .language_handler
+                .clone()
+                .ok_or("the plugin has no handler language-handler")?;
+            let p_provider: String = field(map, "provider", "args")?;
+            let p_document: api::documents::Document = field(map, "document", "args")?;
+            let p_lines: api::text::Range = field(map, "lines", "args")?;
+            Ok(Box::pin(async move {
+                handler
+                    .line_marks(p_provider, p_document, p_lines)
+                    .await
+                    .to_json()
+            }))
+        }
+        "search-handler.search" => {
+            let handler = handlers
+                .search_handler
+                .clone()
+                .ok_or("the plugin has no handler search-handler")?;
+            let p_source: String = field(map, "source", "args")?;
+            let p_query: api::search::SearchQuery = field(map, "query", "args")?;
+            Ok(Box::pin(async move {
+                handler.search(p_source, p_query).await.to_json()
+            }))
+        }
+        "background-handler.run" => {
+            let handler = handlers
+                .background_handler
+                .clone()
+                .ok_or("the plugin has no handler background-handler")?;
+            let p_task: String = field(map, "task", "args")?;
+            Ok(Box::pin(async move { handler.run(p_task).await.to_json() }))
+        }
+        "vcs-handler.base" => {
+            let handler = handlers
+                .vcs_handler
+                .clone()
+                .ok_or("the plugin has no handler vcs-handler")?;
+            let p_provider: String = field(map, "provider", "args")?;
+            let p_path: String = field(map, "path", "args")?;
+            Ok(Box::pin(async move {
+                handler.base(p_provider, p_path).await.to_json()
+            }))
+        }
+        "vcs-handler.annotations" => {
+            let handler = handlers
+                .vcs_handler
+                .clone()
+                .ok_or("the plugin has no handler vcs-handler")?;
+            let p_provider: String = field(map, "provider", "args")?;
+            let p_path: String = field(map, "path", "args")?;
+            Ok(Box::pin(async move {
+                handler.annotations(p_provider, p_path).await.to_json()
+            }))
+        }
+        "vcs-handler.event" => {
+            let handler = handlers
+                .vcs_handler
+                .clone()
+                .ok_or("the plugin has no handler vcs-handler")?;
+            let p_provider: String = field(map, "provider", "args")?;
+            let p_event: api::vcs::VcsEvent = field(map, "event", "args")?;
+            Ok(Box::pin(async move {
+                handler.event(p_provider, p_event).await.to_json()
+            }))
+        }
+        "pick-list-handler.items" => {
+            let handler = handlers
+                .pick_list_handler
+                .clone()
+                .ok_or("the plugin has no handler pick-list-handler")?;
+            let p_list: String = field(map, "list", "args")?;
+            let p_context: Option<String> = field(map, "context", "args")?;
+            Ok(Box::pin(async move {
+                handler.items(p_list, p_context).await.to_json()
+            }))
+        }
+        "terminal-handler.run" => {
+            let handler = handlers
+                .terminal_handler
+                .clone()
+                .ok_or("the plugin has no handler terminal-handler")?;
+            let p_provider: String = field(map, "provider", "args")?;
+            let p_run: u32 = field(map, "run", "args")?;
+            let p_title: String = field(map, "title", "args")?;
+            let p_command: api::processes::ProcessCommand = field(map, "command", "args")?;
+            Ok(Box::pin(async move {
+                handler
+                    .run(p_provider, p_run, p_title, p_command)
+                    .await
+                    .to_json()
+            }))
+        }
+        "terminal-handler.stop" => {
+            let handler = handlers
+                .terminal_handler
+                .clone()
+                .ok_or("the plugin has no handler terminal-handler")?;
+            let p_provider: String = field(map, "provider", "args")?;
+            let p_run: u32 = field(map, "run", "args")?;
+            Ok(Box::pin(async move {
+                handler.stop(p_provider, p_run).await.to_json()
+            }))
+        }
+        other => Err(format!("{other}: not a handler of the contract")),
     }
 }
 

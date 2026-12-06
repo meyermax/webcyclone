@@ -48,11 +48,6 @@ pub const NOT_YET: &[Waiting] = &[
             name::<m::plugins::PluginsUnfreeze>(),
         ],
     },
-    // Step 8: the replay, the tests of a plugin (AG-11).
-    Waiting {
-        step: 8,
-        methods: &[name::<m::plugins::PluginsTest>()],
-    },
     // Step 9: the documentation (AG-7, AG-8).
     Waiting {
         step: 9,

@@ -49,7 +49,9 @@ use crate::{
     lock,
     log::{Exception, Level, Log},
     permissions::Caller,
-    recording::{self, Args, Begun, Clock, InstanceRecording, Opened, Recorder, ToJson},
+    recording::{
+        self, Args, Clock, Hook, InstanceRecording, Opened, Recorder, ToJson, replay::Player,
+    },
     runtime::{Busy, Ready, Runtime, TICK, Ticker},
 };
 
@@ -97,30 +99,57 @@ pub(crate) struct State {
     pub(crate) checks: Caller,
     calls: Deadlines,
     log: Arc<Log>,
-    /// While the plugin is recorded (AG-9, docs/decisions/0095).
-    recording: Option<InstanceRecording>,
+    /// While the plugin is recorded (AG-9, docs/decisions/0095) or replayed (AG-11, docs/decisions/0098).
+    taping: Taping,
+}
+
+/// What an instance does with the calls at the border of the contract besides running them.
+#[derive(Clone)]
+pub(crate) enum Taping {
+    Off,
+    /// It is recorded.
+    Recording(InstanceRecording),
+    /// It replays a recording: its calls of services are answered from it, before their checks and services.
+    Replaying {
+        player: Arc<Player>,
+        instance: u32,
+    },
+}
+
+impl Taping {
+    fn recording(&self) -> Option<&InstanceRecording> {
+        match self {
+            Self::Recording(recording) => Some(recording),
+            Self::Off | Self::Replaying { .. } => None,
+        }
+    }
 }
 
 impl State {
-    /// A call of a service by the code of the plugin, recorded with the call whose code runs, while the plugin is
-    /// recorded; else nothing, and `args` is not made: one check of an `Option` (`generated.rs` calls it before the
-    /// check of the call).
+    /// A call of a service by the code of the plugin: recorded with the call whose code runs while the plugin is
+    /// recorded, answered from the recording while it replays one; else nothing, and `args` is not made: one check
+    /// (`generated.rs` calls it before the check of the call).
     #[inline]
-    pub(crate) fn record(
-        &self,
-        function: &'static str,
-        args: impl FnOnce() -> Args,
-    ) -> Option<Begun> {
-        let recording = self.recording.as_ref()?;
-        recording.service(self.calls.current, function, args())
+    pub(crate) fn record(&self, function: &'static str, args: impl FnOnce() -> Args) -> Hook {
+        match &self.taping {
+            Taping::Off => Hook::Off,
+            Taping::Recording(recording) => recording
+                .service(self.calls.current, function, args())
+                .map_or(Hook::Off, Hook::Record),
+            Taping::Replaying { player, instance } => {
+                Hook::Answer(player.service(*instance, self.calls.current, function, args()))
+            }
+        }
     }
 
     /// The engine says that the code of `call` runs.
     fn runs(&mut self, call: u64) {
         self.calls.current = Some(call);
         self.checks.set_depth(self.calls.depth(call));
-        if let Some(recording) = &self.recording {
-            recording.runs(call);
+        match &self.taping {
+            Taping::Off => {}
+            Taping::Recording(recording) => recording.runs(call),
+            Taping::Replaying { player, instance } => player.runs(*instance, call),
         }
     }
 }
@@ -373,6 +402,8 @@ pub(crate) struct Plugin {
     pub(crate) memory: Arc<AtomicUsize>,
     /// The recording of its calls, of each of its instances (AG-9, docs/decisions/0095).
     pub(crate) recording: Option<Arc<Recorder>>,
+    /// The recording it replays: its instances answer their calls of services from it (AG-11, docs/decisions/0098).
+    pub(crate) replay: Option<Arc<Player>>,
     /// Where its instances read the time and their random bytes instead of the system.
     clock: Option<Arc<dyn Clock>>,
 }
@@ -382,6 +413,7 @@ pub(crate) struct Plugin {
 pub(crate) struct Extras {
     pub(crate) recording: Option<Arc<Recorder>>,
     pub(crate) clock: Option<Arc<dyn Clock>>,
+    pub(crate) replay: Option<Arc<Player>>,
 }
 
 struct Instance {
@@ -460,8 +492,14 @@ impl Plugin {
             methods: Arc::default(),
             memory: Arc::default(),
             recording: extras.recording,
+            replay: extras.replay,
             clock: extras.clock,
         }
+    }
+
+    /// The instance goes: the next call makes a new one, whose memory is empty — the entry `reload` of a replay.
+    pub(crate) fn renew(&self) {
+        lock(&self.instance).take();
     }
 
     pub(crate) fn limits(&self) -> &Limits {
@@ -519,10 +557,14 @@ impl Plugin {
         let (requests, receiver) = async_channel::unbounded();
         let death = Arc::new(Death::default());
         self.instances.fetch_add(1, Ordering::SeqCst);
-        let recording = self
-            .recording
-            .as_ref()
-            .map(|recorder| recorder.instance(after));
+        let taping = match (&self.recording, &self.replay) {
+            (Some(recorder), _) => Taping::Recording(recorder.instance(after)),
+            (None, Some(player)) => Taping::Replaying {
+                player: player.clone(),
+                instance: player.instance(),
+            },
+            (None, None) => Taping::Off,
+        };
         let setup = Setup {
             id: self.id.clone(),
             code: self.code.clone(),
@@ -534,7 +576,7 @@ impl Plugin {
             failed: self.failed.clone(),
             methods: self.methods.clone(),
             memory: self.memory.clone(),
-            recording,
+            taping,
             clock: self.clock.clone(),
         };
         let driver = drive(setup, ready.clone(), receiver, death.clone());
@@ -570,7 +612,7 @@ struct Setup {
     failed: Arc<OnceLock<api::errors::ApiError>>,
     methods: Arc<Mutex<Option<Vec<String>>>>,
     memory: Arc<AtomicUsize>,
-    recording: Option<InstanceRecording>,
+    taping: Taping,
     clock: Option<Arc<dyn Clock>>,
 }
 
@@ -637,7 +679,7 @@ async fn drive(
     let stderr = MemoryOutputPipe::new(64 << 10);
     let mut wasi = WasiCtx::builder();
     wasi.stderr(stderr.clone());
-    recording::configure_clocks(&mut wasi, setup.recording.as_ref(), setup.clock.as_ref());
+    recording::configure_clocks(&mut wasi, setup.taping.recording(), setup.clock.as_ref());
     let limits = setup.limits;
     let state = State {
         wasi: wasi.build(),
@@ -656,7 +698,7 @@ async fn drive(
             ..Deadlines::default()
         },
         log: setup.log.clone(),
-        recording: setup.recording.clone(),
+        taping: setup.taping.clone(),
     };
     let mut store = Store::new(&ready.engine, state);
     store.limiter(|state| &mut state.limits);
@@ -712,9 +754,16 @@ async fn drive(
                 let alarm = ready
                     .ticker
                     .alarm(Instant::now() + limits.load + limits.grace);
-                // What the top level of the module does is the entry `activate` of a recording.
-                if let Some(recording) = &setup.recording {
-                    recording.activate();
+                // What the top level of the module does is the entry `activate` of a recording; at a replay, the one
+                // being replayed.
+                match &setup.taping {
+                    Taping::Off => {}
+                    Taping::Recording(recording) => recording.activate(),
+                    Taping::Replaying { player, instance } => {
+                        if let Some(entry) = player.dispatched() {
+                            player.place(entry, *instance, recording::LOAD_CALL);
+                        }
+                    }
                 }
                 let loading = async {
                     Some(load(accessor, &engine, code, limits.load, &setup.methods).await)
@@ -727,7 +776,7 @@ async fn drive(
                     Some(loaded) => loaded,
                     None => Err(Ended::Load(timeout_error(&setup.id, "engine.load").into())),
                 };
-                if let Some(recording) = &setup.recording {
+                if let Some(recording) = setup.taping.recording() {
                     recording.activated(loaded_answer(&setup.id, &loaded));
                 }
                 loaded?;
@@ -878,7 +927,13 @@ async fn serve(
                 commands.remove(&call);
                 // The task of a call whose future is dropped goes on in the instance.
                 let abandoned = !matches!(ended, Some(Ok(_)));
-                accessor.with(|mut access| access.get().calls.end(call, abandoned));
+                accessor.with(|mut access| {
+                    let state = access.get();
+                    state.calls.end(call, abandoned);
+                    if let Some(recording) = state.taping.recording() {
+                        recording.ended(call);
+                    }
+                });
                 if let Some(Ok(Err(trap))) = ended {
                     return Err(Ended::Trap(trap));
                 }
@@ -908,8 +963,10 @@ async fn serve(
                     let state = access.get();
                     state.calls.begin(call, limit, depth);
                     // Its entry follows the ones of the calls that started before it.
-                    if let Some(recording) = &state.recording {
-                        recorded.place(recording.instance(), call);
+                    match &state.taping {
+                        Taping::Off => {}
+                        Taping::Recording(recording) => recorded.place(recording.instance(), call),
+                        Taping::Replaying { instance, .. } => recorded.place(*instance, call),
                     }
                 });
                 // The code of a call that runs past its limit is stopped by the engine and the epoch; a call that
@@ -1020,9 +1077,13 @@ impl Bridge {
     /// `Option` (`generated.rs` calls it before the call).
     #[inline]
     pub(crate) fn record(&self, function: &'static str, args: impl FnOnce() -> Args) -> Opened {
-        match &self.plugin.recording {
-            Some(recorder) => recorder.handler(function, args()),
-            None => Opened::none(),
+        match (&self.plugin.recording, &self.plugin.replay) {
+            (Some(recorder), _) => recorder.handler(function, args()),
+            (None, Some(player)) => match player.dispatched() {
+                Some(entry) => Opened::Replayed(player.clone(), entry),
+                None => Opened::none(),
+            },
+            (None, None) => Opened::none(),
         }
     }
 
@@ -1052,9 +1113,11 @@ impl Bridge {
         Box::pin(async move {
             let answering = Answering(recorded.clone());
             // What answers from memory is checked by the real paths of the open documents: known before the
-            // code of the plugin runs (docs/decisions/0078).
-            let open = plugin.services.documents.open_documents();
-            plugin.caller.prepare(open).await;
+            // code of the plugin runs (docs/decisions/0078). A replay checks nothing and calls no service.
+            if plugin.replay.is_none() {
+                let open = plugin.services.documents.open_documents();
+                plugin.caller.prepare(open).await;
+            }
             let (sender, receiver) = async_channel::bounded(1);
             let job: Job = Box::new(move |accessor, engine| {
                 Box::pin(async move {

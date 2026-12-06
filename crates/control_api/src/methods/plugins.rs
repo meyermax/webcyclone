@@ -216,9 +216,19 @@ pub struct PluginsTestInput {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct PluginsTestAnswer {
     pub plugin: String,
-    /// Every recording replayed without a difference.
+    /// Every recording replayed without a difference that fails: `not-comparable` does not.
     pub passed: bool,
+    /// What was replayed: `draft` — its sources as its folder has them now; `frozen` — its snapshot, which it runs from.
+    pub code: TestedCode,
+    /// Each recording, in the order of their names or as asked.
     pub recordings: Vec<Replayed>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum TestedCode {
+    Draft,
+    Frozen,
 }
 
 /// One recording replayed against the current code of the plugin.
@@ -226,39 +236,72 @@ pub struct PluginsTestAnswer {
 pub struct Replayed {
     pub name: String,
     pub passed: bool,
-    /// The calls of the recording that were replayed.
+    /// The calls into the plugin the recording has, `activate` and `reload` too.
     pub calls: u32,
-    /// Each one, in the order of the recording.
+    /// The ones replayed: all of them, unless the replay stopped — then its last difference is `stopped`.
+    pub replayed: u32,
+    /// Each one, in the order found; at most a few per recording, the one that says where the replay stopped always.
     pub differences: Vec<Difference>,
+    /// The differences found that are not in `differences`: past the limit of what an answer shows.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub not_shown: u32,
+}
+
+fn is_zero(count: &u32) -> bool {
+    *count == 0
 }
 
 /// Where the plugin did something other than the recording has.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Difference {
     pub kind: DifferenceKind,
-    /// The place in the recording: the number of the call from zero, the step in it, the function.
+    /// `recordings/<name>.json:<line>: calls[<n>] <handler> [<command>][, host[<m>] <service>]`: the file of the
+    /// recording in the folder of the plugin and the line where the call begins, the call into the plugin, and the
+    /// call of a service its code made.
     pub place: String,
-    /// What the recording has; absent for a call the recording does not have.
+    /// The number of the call into the plugin in `calls` of the recording, from 0.
+    pub call: u32,
+    /// The number of the call of a service in `host` of that call, from 0, when the difference is about one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<u32>,
+    /// The line of the file of the recording, from 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<u32>,
+    /// What the recording has; absent for a call it does not have. Long texts are cut.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected: Option<serde_json::Value>,
-    /// What the plugin did; absent for a call it did not make.
+    /// What the plugin did; absent for a call it did not make. An error of the plugin has its place in the code of
+    /// the plugin in `source`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub found: Option<serde_json::Value>,
     /// The difference in a sentence.
     pub message: String,
+    /// What to do: change the plugin, or the recording when the new behaviour is right.
+    pub fix: String,
 }
 
+/// The kinds of differences, one list for the replay and for its answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum DifferenceKind {
-    /// The plugin answered the call with something else, or with another error.
+    /// The plugin answered a call into it with another value or another error (an error by its code and texts, an
+    /// error of the engine by its code).
     OtherAnswer,
-    /// It called another function of the host, or the same one with other arguments.
-    OtherCall,
-    /// It called the host where the recording has no call.
+    /// It called a service where the recording has the call next, with other arguments.
+    OtherArguments,
+    /// It called a service where the recording has no such call; it got an empty value or `replay.not-recorded`.
     ExtraCall,
-    /// It did not make a call the recording has.
+    /// It did not make a call of a service the recording has.
     MissingCall,
+    /// It made a recorded call of a service later than calls the recording has after it.
+    OutOfOrder,
+    /// A difference in a call where the plugin got a mark instead of a value the recording keeps out — a secret, the
+    /// clipboard, what a person typed, a file outside of the project, a long text: what it made of the mark cannot be
+    /// compared. It does not fail the test; put a value in place of the mark to check it.
+    NotComparable,
+    /// The replay stopped here, and the message says why: a call ran into its limit or broke the instance, the plugin
+    /// did not load, the time ran out, too many differences, a cancellation.
+    Stopped,
 }
 
 const PLUGIN_EXAMPLE: &str = r#"{"plugin":{"id":"acme.word-count","name":"Word Count","version":"0.1.0","origin":"global","state":"running","frozen":false,"draft_differs":false,"folder":"/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count","problems":[],"permissions":[],"asking":false,"account":{"calls":3,"errors":0,"total_microseconds":1840,"worst_microseconds":1210,"memory_bytes":1048576,"reloads":1}},"change":"5f2c0d1"}"#;
@@ -392,20 +435,42 @@ methods! {
     PluginsTest(PluginsTestInput) -> PluginsTestAnswer {
         name: "plugins.test",
         summary: "Replays the recordings of a plugin against its current code and gives every difference.",
-        text: "Each recording (made with `recording.start` and `recording.stop`) is replayed in a new instance of \
-               the plugin: it gets the recorded inputs, and the recording answers its calls of the host; no real \
-               service is called and nothing is written. A difference is an other answer, an other call, an extra \
-               call or a missing one, each with its place in the recording. A plugin without recordings is \
-               `recording.none`.",
+        text: "The tests of a plugin are its recordings (`recording.start`, `recording.stop`). Each is replayed in a \
+               new instance of the plugin, apart from the one that runs, which is not reloaded: it gets the recorded \
+               calls in order — the calls that ran at once begin where they began —, the recording answers its calls \
+               of services, with the recorded time and random numbers, and the permissions it had: no real service is \
+               called and nothing is written. The code is the one of its folder now: its sources, or its snapshot when \
+               it is frozen (`code`). Read a difference by `place`: `recordings/<name>.json:<line>` is the file in the \
+               folder of the plugin and the line where the call begins, `calls[<n>]` the call into the plugin with its \
+               command, `host[<m>]` the call of a service its code made; `expected` is what the recording has, `found` \
+               what the plugin did — an exception has its place in the code in `found.error.source`. Kinds: \
+               `other-answer`, `other-arguments`, `extra-call`, `missing-call`, `out-of-order`; `not-comparable` — the \
+               plugin got a mark instead of a secret, the clipboard, typed text, a file outside of the project or a \
+               long text, and what it made of it is not compared (put a value in place of the mark in the recording to \
+               check it); `stopped` — the last one, where the replay stopped and why. One difference does not hide the \
+               next. If the new behaviour is right, change the recording where `fix` says, or record again. A \
+               recording that is not one — another version, damaged, too large, a link — is refused before anything \
+               runs. At most 32 recordings at a time.",
         kind: Kind::Act(&[Effect::Replay]),
         scope: Scope::Project,
         runs: Runs::Long,
         limits: Limits { input: 64 * KIB, output: 4 * MIB, time: Duration::from_secs(300) },
         example: Example {
             input: r#"{"plugin":"acme.word-count"}"#,
-            output: r#"{"plugin":"acme.word-count","passed":false,"recordings":[{"name":"count-words","passed":false,"calls":4,"differences":[{"kind":"other-call","place":"call 2, step 1: notifications.show","expected":{"id":"acme.word-count.counted","arguments":["120"]},"found":{"id":"acme.word-count.counted","arguments":["119"]},"message":"notifications.show got other arguments"}]}]}"#,
+            output: r#"{"plugin":"acme.word-count","passed":false,"code":"draft","recordings":[{"name":"count-words","passed":false,"calls":4,"replayed":4,"differences":[{"kind":"other-arguments","place":"recordings/count-words.json:22: calls[2] command-handler.run acme.word-count.count, host[1] notifications.show","call":2,"host":1,"line":22,"expected":{"notification":"acme.word-count.counted","arguments":[{"name":"count","value":"120"}]},"found":{"notification":"acme.word-count.counted","arguments":[{"name":"count","value":"119"}]},"message":"the plugin calls notifications.show with other arguments","fix":"if the new arguments are right, write them into calls[2].host[1].args, or record the scenario again; else change the plugin"}]}]}"#,
         },
-        errors: &[ErrorCode::PluginNotFound, ErrorCode::RecordingNone, ErrorCode::RecordingNotFound, ErrorCode::PluginNotNow],
+        errors: &[
+            ErrorCode::PluginNotFound,
+            ErrorCode::PluginNotNow,
+            ErrorCode::RecordingNone,
+            ErrorCode::RecordingNotFound,
+            ErrorCode::RecordingInvalidName,
+            ErrorCode::RecordingInvalid,
+            ErrorCode::RecordingOtherVersion,
+            ErrorCode::RecordingTooLarge,
+            ErrorCode::RecordingOutside,
+            ErrorCode::RecordingTooMany,
+        ],
         since: "0.1.0",
     }
 }
