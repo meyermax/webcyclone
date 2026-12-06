@@ -10,6 +10,7 @@ mod history;
 mod isolation;
 mod person;
 mod queue;
+mod review_a;
 mod rollback;
 mod search;
 mod settings;

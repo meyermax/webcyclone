@@ -16,6 +16,7 @@ mod answers;
 mod differences;
 mod examples;
 mod nothing;
+mod review_a;
 mod untrusted;
 
 impl World {
