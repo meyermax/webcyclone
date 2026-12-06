@@ -132,7 +132,8 @@ impl State {
     #[inline]
     pub(crate) fn record(&self, function: &'static str, args: impl FnOnce() -> Args) -> Hook {
         match &self.taping {
-            Taping::Off => Hook::Off,
+            // Another plugin may be recorded: what this one gets as a secret or the clipboard is kept out of it.
+            Taping::Off => recording::seen_by_others(function, args),
             Taping::Recording(recording) => recording
                 .service(self.calls.current, function, args())
                 .map_or(Hook::Off, Hook::Record),
@@ -223,6 +224,11 @@ struct Deadlines {
     grace_ticks: u64,
     /// The call that was started and whose export has not asked `started` yet.
     starting: Option<u64>,
+    /// Whether the task of `starting` was handed to wasmtime — the first poll of the future of its call does that.
+    /// From then on it asks `started` whatever becomes of that future (wasmtime 51 does not cancel the task of a call
+    /// whose future is dropped), so the next call waits for it: else a task of a call the core gave up on would ask
+    /// `started` in place of the next one and run as that one (review A of stage 5, finding 7; docs/decisions/0101).
+    staged: bool,
     /// The task that waits until it has.
     waker: Option<Waker>,
     active: BTreeMap<u64, Deadline>,
@@ -235,6 +241,10 @@ struct Deadlines {
     /// Where each active call is in a chain of commands that the plugin starts, and whether an agent started it
     /// (docs/decisions/0084, 0097).
     origins: BTreeMap<u64, webcyclone_core::CallOrigin>,
+    /// The entries in a recording of the calls whose code has not run yet: one is placed when the engine first asks
+    /// whether its call may run JavaScript and it may — so the entries follow the order the code of the plugin ran
+    /// in; a call whose code never ran has none (docs/decisions/0101).
+    unplaced: BTreeMap<u64, Opened>,
 }
 
 /// How many abandoned calls an instance remembers.
@@ -253,6 +263,14 @@ impl Deadlines {
         self.active.insert(call, Deadline { soft, overtime: 0 });
         self.origins.insert(call, origin);
         self.starting = Some(call);
+        self.staged = false;
+    }
+
+    /// The task of `call` goes to wasmtime now.
+    fn stage(&mut self, call: u64) {
+        if self.starting == Some(call) {
+            self.staged = true;
+        }
     }
 
     /// The origin of a call: 0 deep and of no agent for one that is not known.
@@ -269,9 +287,15 @@ impl Deadlines {
                 self.abandoned.pop_first();
             }
         }
-        if self.starting == Some(call) {
+        // The task of a call the instance gave up on after its job was first polled may be in wasmtime yet: it asks
+        // `started` still, and the next call waits for that. A call that ended by itself asked it already or had no
+        // task (`engine.activate`); one given up before its job was polled never had one. A job hands the export it
+        // calls to wasmtime at its first poll, or ends there.
+        if self.starting == Some(call) && !(abandoned && self.staged) {
             self.starting = None;
         }
+        // Its code never ran, and it never will: it is not active, so the engine runs none of it.
+        self.unplaced.remove(&call);
         if self.current == Some(call) {
             self.current = None;
         }
@@ -328,6 +352,7 @@ impl engine_host::Host for State {
 
     fn started(&mut self) -> wasmtime::Result<u64> {
         let call = self.calls.starting.take().unwrap_or(0);
+        self.calls.staged = false;
         self.runs(call);
         if let Some(waker) = self.calls.waker.take() {
             waker.wake();
@@ -337,7 +362,17 @@ impl engine_host::Host for State {
 
     fn interrupted(&mut self, call: u64) -> wasmtime::Result<bool> {
         self.runs(call);
-        Ok(self.calls.is_over(call))
+        let over = self.calls.is_over(call);
+        // The engine asks this before any JavaScript of a call runs (`enter`): the first `false` of a call is where
+        // its code begins, and its entry in a recording is placed there.
+        if !over && let Some(opened) = self.calls.unplaced.remove(&call) {
+            match &self.taping {
+                Taping::Off => {}
+                Taping::Recording(recording) => opened.place(recording.instance(), call),
+                Taping::Replaying { instance, .. } => opened.place(*instance, call),
+            }
+        }
+        Ok(over)
     }
 
     fn exception(&mut self, _call: u64, exception: JsException) -> wasmtime::Result<()> {
@@ -379,7 +414,7 @@ pub(crate) struct Request {
     abort: AbortRegistration,
     /// Set when the instance ends the call itself: its limit is over while it waits.
     ended: Arc<OnceLock<api::errors::ApiError>>,
-    /// Its entry in the recording of the plugin, placed when the call starts.
+    /// Its entry in the recording of the plugin, placed when its code begins.
     recorded: Opened,
 }
 
@@ -974,17 +1009,22 @@ async fn serve(
                 accessor.with(|mut access| {
                     let state = access.get();
                     state.calls.begin(call, limit, origin);
-                    // Its entry follows the ones of the calls that started before it.
-                    match &state.taping {
-                        Taping::Off => {}
-                        Taping::Recording(recording) => recorded.place(recording.instance(), call),
-                        Taping::Replaying { instance, .. } => recorded.place(*instance, call),
+                    // Its entry is placed when its code begins (`interrupted`), after the ones whose code began
+                    // before it — not here: the core may give it up before its code runs, and its task may run
+                    // after the ones of calls taken later (docs/decisions/0101).
+                    if !recorded.is_off() {
+                        state.calls.unplaced.insert(call, recorded);
                     }
                 });
                 // The code of a call that runs past its limit is stopped by the engine and the epoch; a call that
                 // waits past it, for a promise that never settles, is dropped here.
                 let alarm = limit.map(|limit| ticker.alarm(Instant::now() + limit + limits.grace));
-                let job = Abortable::new(job(accessor, engine), abort);
+                let staged = async move {
+                    // The first poll hands the task of the call to wasmtime.
+                    accessor.with(|mut access| access.get().calls.stage(call));
+                    job(accessor, engine).await
+                };
+                let job = Abortable::new(staged, abort);
                 let timeout = timeout_error(id, name);
                 running.push(async move {
                     let outcome = match alarm {
@@ -1181,5 +1221,44 @@ impl Bridge {
         + 'static,
     ) -> api::BoxFuture<'static, Result<R, api::errors::ApiError>> {
         self.call(name, Opened::none(), start, |value| value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// AG-9, AG-11 (review A, Н7; docs/decisions/0101): the next call of an instance starts only when the one before
+    /// asked `started`, or when it never will. A call the instance gave up on after its job was first polled has its
+    /// task in wasmtime, which asks `started` yet: the gate stays shut for it, and `started` gives that task its own
+    /// number — not the one of a call taken after it. A call given up before its job was polled, and one that ended
+    /// by itself without asking (`engine.activate`), open the gate.
+    #[test]
+    fn ag9_ag11_a_call_given_up_after_its_task_went_to_wasmtime_keeps_the_gate_until_it_starts() {
+        let mut calls = Deadlines::default();
+        let origin = webcyclone_core::CallOrigin::default();
+        calls.begin(2, Some(Duration::from_millis(50)), origin);
+        calls.stage(2);
+        calls.end(2, true);
+        assert_eq!(calls.starting, Some(2), "its task asks `started` yet");
+        assert!(calls.is_over(2), "and runs none of its code");
+        // What `started` does: the task of call 2 gets 2.
+        assert_eq!(calls.starting.take(), Some(2));
+        calls.staged = false;
+
+        calls.begin(3, None, origin);
+        calls.end(3, true);
+        assert_eq!(
+            calls.starting, None,
+            "given up before its job was polled: no task"
+        );
+
+        calls.begin(4, None, origin);
+        calls.stage(4);
+        calls.end(4, false);
+        assert_eq!(
+            calls.starting, None,
+            "ended by itself without a task: `engine.activate`"
+        );
     }
 }

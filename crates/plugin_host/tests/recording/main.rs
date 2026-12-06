@@ -38,6 +38,7 @@ use webcyclone_plugin_host::{
 
 mod entries;
 mod examples;
+mod fixes_a;
 mod kept_out;
 mod replay;
 mod review_a;

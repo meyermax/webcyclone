@@ -51,6 +51,8 @@ mod plugins_window;
 mod project_switcher;
 mod project_windows;
 mod projects;
+#[cfg(feature = "builtin-plugins")]
+mod quit_recording;
 mod reading;
 mod recipes;
 #[cfg(feature = "builtin-plugins")]

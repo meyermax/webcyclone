@@ -128,6 +128,11 @@ webcyclone-plugin-typescript.workspace = true
 webcyclone-ui.workspace = true
 webcyclone-view-api.workspace = true
 
+# SIGTERM quits as the Quit of the system does, so that the recordings of plugins are kept (docs/decisions/0101); the
+# version the terminal has through alacritty_terminal, without unsafe code of ours.
+[target.'cfg(unix)'.dependencies]
+signal-hook = "0.4.6"
+
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }
 # The frame of the renderer as a PNG file, for the pictures of the window (examples/window_pictures); the

@@ -345,7 +345,6 @@ export default {
 /// gives it to a command of another plugin, which the agent records: the recording keeps the arguments of a command
 /// whole, and the clipboard of the person is in a file in the folder of the settings the agent reads.
 #[gpui_kit::test]
-#[ignore = "review A: the clipboard another plugin gives as an argument of a command is recorded whole"]
 fn ag10_review_a_the_clipboard_given_by_another_plugin_is_not_recorded(cx: &mut TestAppContext) {
     const COPIED: &str = "the person's password hunter2-hunter2";
     let profile = crate::support::Profile::new();

@@ -56,7 +56,14 @@ struct Known {
     documents: BTreeMap<String, (u32, Option<PathBuf>)>,
     /// The protected directories as given and, once they exist, by their real paths.
     protected: Vec<(PathBuf, Option<PathBuf>)>,
+    /// The real paths the last checks of files found, by the names of the files: what a recording of the calls of a
+    /// plugin decides `outside` by (AG-10, docs/decisions/0101). At most [`FOUND`].
+    found: BTreeMap<String, Option<PathBuf>>,
 }
+
+/// How many real paths found by checks are kept: past it they are forgotten all at once, and a recording keeps out
+/// the content of a file whose real path it does not know.
+const FOUND: usize = 1024;
 
 /// What a check of a file found.
 pub(crate) struct Found {
@@ -175,7 +182,18 @@ impl ProjectFiles {
                     real: Err(why),
                 },
             });
-            found.collect::<Vec<_>>()
+            let found = found.collect::<Vec<_>>();
+            let mut known = lock(&files.known);
+            if known.found.len() + found.len() > FOUND {
+                known.found.clear();
+            }
+            for file in &found {
+                known
+                    .found
+                    .insert(file.name.clone(), file.real.as_ref().ok().cloned());
+            }
+            drop(known);
+            found
         });
         Box::pin(async move { work.await.unwrap_or_default() })
     }
@@ -421,6 +439,21 @@ impl ProjectFiles {
                 .and_then(Option::as_ref)
                 .is_some_and(|named| real.starts_with(named)),
         })
+    }
+
+    /// Whether the file a call names is in the project by its real path, as far as it is known without the disk: the
+    /// real path found for an open document — at whatever version it was found —, else the one the last check of a
+    /// file of that name found. `None`: not known, or the file has no real path. A link in the project that leads
+    /// out of it is outside, as for the checks (AG-10, docs/decisions/0101).
+    pub(crate) fn known_in_project(&self, path: &str) -> Option<bool> {
+        let name = self.name(path).ok()?;
+        let known = lock(&self.known);
+        let root = known.real_root.as_ref()?;
+        let real = match known.documents.get(&name) {
+            Some((_, real)) => real.as_ref(),
+            None => known.found.get(&name)?.as_ref(),
+        }?;
+        Some(real.starts_with(root))
     }
 
     /// Whether the real path is in the project.
