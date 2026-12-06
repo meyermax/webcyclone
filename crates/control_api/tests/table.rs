@@ -1,0 +1,272 @@
+//! AG-1, AG-2, AG-3: the table describes every method of the stage once — a name, a text, schemas, limits, an
+//! example its types read — and nothing else names the methods.
+
+use std::{collections::BTreeSet, time::Duration};
+
+use serde_json::{Value, json};
+use webcyclone_control_api::{
+    API_VERSION, Effect, Kind, NOT_YET, Runs, Scope, Source,
+    table::{self, MIB, name_problem, parse},
+    types::Nothing,
+};
+
+fn version(text: &str) -> (u64, u64, u64) {
+    let parts: Vec<u64> = text
+        .split('.')
+        .map(|part| part.parse().unwrap_or_else(|_| panic!("a version: {text}")))
+        .collect();
+    assert_eq!(parts.len(), 3, "major.minor.patch: {text}");
+    (parts[0], parts[1], parts[2])
+}
+
+/// Whether a schema refers anywhere: a client of MCP need not follow `$ref`.
+fn refers(value: &Value) -> bool {
+    match value {
+        Value::Object(object) => object
+            .iter()
+            .any(|(key, value)| key == "$ref" || key == "$defs" || refers(value)),
+        Value::Array(items) => items.iter().any(refers),
+        _ => false,
+    }
+}
+
+#[test]
+fn ag1_every_method_has_a_text_object_schemas_limits_and_an_example_its_types_read() {
+    let mut problems = Vec::new();
+    let mut names = BTreeSet::new();
+    for method in table::all() {
+        let name = method.name;
+        if !names.insert(name) {
+            problems.push(format!("{name}: twice"));
+        }
+        if let Some(problem) = name_problem(name) {
+            problems.push(problem);
+        }
+        let summary_ok = !method.summary.is_empty()
+            && !method.summary.contains('\n')
+            && method.summary.len() <= 120
+            && method.summary.ends_with('.');
+        if !summary_ok {
+            problems.push(format!(
+                "{name}: the summary is not one sentence of at most 120 characters"
+            ));
+        }
+        if method.text.len() < 40 {
+            problems.push(format!(
+                "{name}: the text says too little for an agent without sources"
+            ));
+        }
+        for (part, schema) in [
+            ("input", method.input_schema()),
+            ("output", method.output_schema()),
+        ] {
+            if schema["$schema"] != "https://json-schema.org/draft/2020-12/schema" {
+                problems.push(format!("{name}: the {part} is not JSON Schema 2020-12"));
+            }
+            if schema["type"] != "object" {
+                problems.push(format!("{name}: the {part} is not an object"));
+            }
+            if refers(&schema) {
+                problems.push(format!("{name}: the {part} has `$ref`"));
+            }
+        }
+        if method.input_schema()["additionalProperties"] != false {
+            problems.push(format!("{name}: the input takes fields it does not know"));
+        }
+        if let Err(problem) = (method.types.check)(&method.example) {
+            problems.push(format!("{name}: the example does not fit: {problem}"));
+        }
+        let limits = method.limits;
+        if limits.input == 0 || limits.input > MIB || limits.output == 0 {
+            problems.push(format!("{name}: the limits of the sizes"));
+        }
+        let quick = matches!(method.runs, Runs::Main | Runs::Snapshot | Runs::Server);
+        let longest = if quick {
+            Duration::from_secs(2)
+        } else {
+            Duration::from_secs(600)
+        };
+        if limits.time.is_zero() || limits.time > longest {
+            problems.push(format!(
+                "{name}: {:?} for a method of {:?}",
+                limits.time, method.runs
+            ));
+        }
+        if version(method.since) > version(API_VERSION) {
+            problems.push(format!(
+                "{name}: since {} is after {API_VERSION}",
+                method.since
+            ));
+        }
+        // The thread of the server has no state of a project (report of the probe of the channel, question 3).
+        if !quick_and_of_the_application(method.runs, method.scope) {
+            problems.push(format!(
+                "{name}: {:?} for a method of a project",
+                method.runs
+            ));
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+    assert!(names.len() >= 20, "the methods of the stage: {names:?}");
+}
+
+fn quick_and_of_the_application(runs: Runs, scope: Scope) -> bool {
+    !matches!(runs, Runs::Snapshot | Runs::Server) || scope == Scope::Application
+}
+
+/// MCP: 1–128 characters of `A-Za-z0-9_.-`; Claude Code shows `plugins.list` as `plugins_list`, so the names stay
+/// apart with `.` and `-` read as `_`.
+#[test]
+fn ag1_the_names_fit_the_tools_of_mcp_and_wrong_ones_are_refused() {
+    let mut mangled = BTreeSet::new();
+    for method in table::all() {
+        let name = method.name;
+        assert!((1..=128).contains(&name.len()), "{name}");
+        let allowed = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-');
+        assert!(name.chars().all(allowed), "{name}");
+        assert!(
+            mangled.insert(name.replace(['.', '-'], "_")),
+            "{name} is another name mangled"
+        );
+    }
+    for (name, expected) in [
+        ("plugins", "not `<group>.<verb>`"),
+        ("plugins.list.all", "not `<group>.<verb>`"),
+        ("Plugins.list", "`Plugins` is not"),
+        ("plugins.list_all", "`list_all` is not"),
+        ("plugins.-list", "`-list` is not"),
+        ("plugins.list--all", "`list--all` is not"),
+        ("1plugins.list", "`1plugins` is not"),
+        ("plugins.", "`` is not"),
+    ] {
+        let problem = name_problem(name).unwrap_or_else(|| panic!("{name} passed"));
+        assert!(problem.contains(expected), "{name}: {problem}");
+    }
+    assert!(name_problem(&format!("a.{}", "b".repeat(70))).is_some());
+    assert_eq!(name_problem("plugins.list"), None);
+    assert_eq!(name_problem("recording.start-2"), None);
+}
+
+/// AG-2 and AG-3 by what the methods read and change: each source of the closed list is read by a method, each
+/// effect is had by one — the points of extension, commands and keys, documents and the selection, diagnostics,
+/// plugins with their log and costs; creating, reloading, running a command, testing, freezing, rolling back,
+/// the settings and the keymap.
+#[test]
+fn ag2_ag3_every_thing_to_read_and_every_action_has_a_method() {
+    let mut read = BTreeSet::new();
+    let mut done = BTreeSet::new();
+    for method in table::all() {
+        match method.kind {
+            Kind::Read(sources) => read.extend(sources.iter().copied()),
+            Kind::Act(effects) => done.extend(effects.iter().copied()),
+        }
+    }
+    for source in Source::ALL {
+        assert!(read.contains(&source), "nothing reads {source:?}");
+    }
+    for effect in Effect::ALL {
+        assert!(done.contains(&effect), "nothing does {effect:?}");
+    }
+}
+
+/// A method that changes files of the configuration answers the change it made, for `changes.rollback` (AG-4).
+#[test]
+fn ag3_ag4_a_method_that_writes_the_configuration_answers_its_change() {
+    for method in table::all() {
+        let Kind::Act(effects) = method.kind else {
+            continue;
+        };
+        if effects
+            .iter()
+            .all(|effect| effect.configuration().is_empty())
+        {
+            continue;
+        }
+        let output = method.output_schema();
+        assert!(
+            output["properties"].get("change").is_some(),
+            "{}: changes the configuration and does not say which change",
+            method.name
+        );
+    }
+}
+
+#[test]
+fn ag1_a_method_of_a_project_takes_project_and_a_method_of_the_application_refuses_it() {
+    let log = table::find("plugins.log").expect("plugins.log");
+    assert_eq!(log.scope, Scope::Project);
+    assert_eq!(
+        log.input_schema()["properties"]["project"]["type"],
+        "string"
+    );
+    let mut params = json!({"plugin": "acme.hello", "project": "/p"});
+    assert_eq!(log.take_project(&mut params), Ok(Some("/p".to_owned())));
+    assert_eq!(params, json!({"plugin": "acme.hello"}));
+    let mut wrong = json!({"plugin": "acme.hello", "project": 3});
+    let error = log.take_project(&mut wrong).unwrap_err();
+    assert_eq!(error.code, "control.invalid-params");
+    assert!(error.message.contains("project"), "{}", error.message);
+
+    let info = table::find("app.info").expect("app.info");
+    assert_eq!(info.scope, Scope::Application);
+    assert!(info.input_schema()["properties"].get("project").is_none());
+    let mut params = json!({"project": "/p"});
+    assert_eq!(info.take_project(&mut params), Ok(None));
+    let error = parse::<Nothing>("app.info", params).unwrap_err();
+    assert_eq!(error.code, "control.invalid-params");
+    assert!(error.message.contains("project"), "{}", error.message);
+}
+
+/// AG-6: parameters are an object by name; a field the method does not know, a missing one, a value of another
+/// type: an error with the place and how to fix it.
+#[test]
+fn ag6_parameters_that_do_not_fit_are_refused_with_the_place_and_the_fix() {
+    use webcyclone_control_api::plugins::PluginsLogInput;
+    let read = |params| parse::<PluginsLogInput>("plugins.log", params);
+    assert_eq!(
+        read(json!({"plugin": "acme.hello", "count": 5})).map(|input| input.count),
+        Ok(Some(5))
+    );
+    for (params, said) in [
+        (json!(["acme.hello"]), "an array, not an object"),
+        (json!("acme.hello"), "a string, not an object"),
+        (json!({}), "missing field `plugin`"),
+        (
+            json!({"plugin": "acme.hello", "lines": 3}),
+            "unknown field `lines`",
+        ),
+        (json!({"plugin": 7}), "invalid type"),
+    ] {
+        let error = match read(params.clone()) {
+            Ok(input) => panic!("{params} was read as {input:?}: it must be refused"),
+            Err(error) => error,
+        };
+        assert_eq!(error.code, "control.invalid-params", "{params}");
+        assert!(error.message.contains(said), "{params}: {}", error.message);
+        assert_eq!(error.place, "method plugins.log, params");
+        assert!(
+            error.fix.contains("webcyclone ctl plugins.log --help"),
+            "{}",
+            error.fix
+        );
+    }
+    assert!(read(Value::Null).unwrap_err().message.contains("plugin"));
+}
+
+/// The list of what does not answer yet names methods of the table, each once, by the steps 3 to 9 of the plan.
+#[test]
+fn ag1_the_methods_that_wait_are_methods_of_the_table_by_their_steps() {
+    let mut seen = BTreeSet::new();
+    for waiting in NOT_YET {
+        assert!((3..=9).contains(&waiting.step), "step {}", waiting.step);
+        for name in waiting.methods {
+            assert!(table::find(name).is_some(), "{name} is not in the table");
+            assert!(seen.insert(*name), "{name} waits twice");
+        }
+    }
+    let answering: Vec<&str> = table::answering().map(|method| method.name).collect();
+    for name in &answering {
+        assert!(!seen.contains(name), "{name}");
+    }
+    assert_eq!(seen.len() + answering.len(), table::all().count());
+}

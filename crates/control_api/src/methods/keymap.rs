@@ -1,0 +1,113 @@
+//! `keymap.*`: the keys of the user (AG-3). The bindings in force are in `commands.list`. These methods write
+//! `keymap.toml` of the user in the format the core reads (`core::keymap`: `[[bindings]]` and `[[unbind]]`), in the
+//! directory of the settings and so in the repository of the configuration (AG-4). The core reads the file and does
+//! not write it yet: step 5 writes it the way `core::SettingsStore` writes its file, keeping the rest.
+
+use std::time::Duration;
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use webcyclone_core::ErrorCode;
+
+use crate::{
+    methods::commands::Binding,
+    table::{Effect, Example, KIB, Kind, Limits, Runs, Scope, methods},
+};
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct KeymapBindInput {
+    /// An action: a command of `commands.list` with `action`.
+    pub command: String,
+    /// `cmd-shift-a`; a sequence is separated by a space, `cmd-k cmd-s`.
+    pub keys: String,
+    /// When the binding works, in the syntax of conditions: `editor && !read-only`. Without it: everywhere.
+    #[serde(default)]
+    pub context: Option<String>,
+    /// Where it works. Without it: on every platform.
+    #[serde(default)]
+    pub platforms: Option<Vec<Platform>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Platform {
+    Macos,
+    Linux,
+    Windows,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct KeymapUnbindInput {
+    /// The command the keys run.
+    pub command: String,
+    /// The keys, as `commands.list` gives them.
+    pub keys: String,
+}
+
+/// A command and its keys after the change.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct KeymapAnswer {
+    pub command: String,
+    /// The keys that run it now, the strongest first.
+    pub keys: Vec<Binding>,
+    /// What the keymap says about the keys now: another command that the same keys run where both work, keys the
+    /// system or typing takes. In English.
+    pub notes: Vec<String>,
+    /// The change of the repository of the configuration: what `changes.rollback` takes.
+    pub change: String,
+}
+
+methods! {
+    KeymapBind(KeymapBindInput) -> KeymapAnswer {
+        name: "keymap.bind",
+        summary: "Binds keys to an action in the keymap file of the user.",
+        text: "Adds a binding to `keymap.toml` of the user: the strongest layer, so it wins over the default keymap \
+               and the plugins. The keys are checked (`keymap.invalid-keys`), the command must be an action \
+               (`keymap.not-an-action`), the context must parse (`conditions.syntax`). `notes` names conflicts and \
+               keys the system takes: such a binding is written but may not run. `change` rolls it back.",
+        kind: Kind::Act(&[Effect::KeymapFile]),
+        scope: Scope::Project,
+        runs: Runs::Long,
+        limits: Limits { input: 4 * KIB, output: 64 * KIB, time: Duration::from_secs(15) },
+        example: Example {
+            input: r#"{"command":"acme.hello.say-hello","keys":"ctrl-alt-h"}"#,
+            output: r#"{"command":"acme.hello.say-hello","keys":[{"keys":"ctrl-alt-h","layer":"user","line":4}],"notes":[],"change":"0b7e113"}"#,
+        },
+        errors: &[
+            ErrorCode::CommandsUnknown,
+            ErrorCode::KeymapNotAnAction,
+            ErrorCode::KeymapInvalidKeys,
+            ErrorCode::ConditionsSyntax,
+            ErrorCode::KeymapInvalidFile,
+            ErrorCode::KeymapUnreadableFile,
+            ErrorCode::PathsNoConfigDirectory,
+        ],
+        since: "0.1.0",
+    }
+
+    KeymapUnbind(KeymapUnbindInput) -> KeymapAnswer {
+        name: "keymap.unbind",
+        summary: "Takes keys away from a command in the keymap file of the user.",
+        text: "A binding of the user is removed from `keymap.toml`; a binding of the default keymap or of a plugin is \
+               removed by an `[[unbind]]` entry there. Keys that do not run the command are `keymap.invalid-keys`. \
+               `change` rolls it back.",
+        kind: Kind::Act(&[Effect::KeymapFile]),
+        scope: Scope::Project,
+        runs: Runs::Long,
+        limits: Limits { input: 4 * KIB, output: 64 * KIB, time: Duration::from_secs(15) },
+        example: Example {
+            input: r#"{"command":"project-tree.toggle","keys":"cmd-1"}"#,
+            output: r#"{"command":"project-tree.toggle","keys":[],"notes":[],"change":"41aa0c2"}"#,
+        },
+        errors: &[
+            ErrorCode::CommandsUnknown,
+            ErrorCode::KeymapInvalidKeys,
+            ErrorCode::KeymapInvalidFile,
+            ErrorCode::KeymapUnreadableFile,
+            ErrorCode::PathsNoConfigDirectory,
+        ],
+        since: "0.1.0",
+    }
+}

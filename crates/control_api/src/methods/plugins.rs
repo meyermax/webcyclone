@@ -1,0 +1,411 @@
+//! `plugins.*`: the plugins of a project with their states, costs and console (AG-2, PL-18), and what an agent does
+//! to a plugin (AG-3): create it from the template of the SDK, load it again, freeze and unfreeze it, run its
+//! tests. The data is the one of the service `plugins` of the contract (`plugins.wit`, docs/decisions/0081), which
+//! the application makes over the host of plugins.
+//!
+//! An agent acts on global plugins only, `<directory of the settings>/plugins/<id>/`: their changes are commits of
+//! the repository of the configuration and roll back (AG-4). A plugin of a project is in the repository of the
+//! project (plan of stage 5, decision 2). Turning a plugin on or off, its permissions and the trust of a project
+//! are not here at all (AG-5).
+
+use std::time::Duration;
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use webcyclone_core::ErrorCode;
+
+use crate::{
+    table::{Effect, Example, KIB, Kind, Limits, MIB, Runs, Scope, Source, methods},
+    types::{Error, Nothing},
+};
+
+/// The plugins of a project.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PluginsListAnswer {
+    /// The built-in ones first, then by id.
+    pub plugins: Vec<Plugin>,
+}
+
+/// A plugin as the window Plugins shows it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Plugin {
+    /// `<author>.<name>` of a third-party plugin, one word of a built-in one.
+    pub id: String,
+    /// In the language of the interface; the id while its manifest is not read.
+    pub name: String,
+    /// Absent while its manifest is not read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    pub origin: Origin,
+    pub state: State,
+    /// Why it failed, with the place in its files: for the state `failed`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<Error>,
+    /// It runs from its snapshot `frozen/`.
+    pub frozen: bool,
+    /// Frozen, and its sources were edited since.
+    pub draft_differs: bool,
+    /// The folder of a third-party plugin, absolute.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+    /// A plugin the application made for another one, such as the client of a language server a plugin
+    /// describes: the id of that one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    /// What is wrong while it works on: a new version that does not load while the one before answers, a
+    /// handler its contributions need that its code does not have.
+    pub problems: Vec<Error>,
+    /// What a third-party plugin asks for, as the question to the person says it.
+    pub permissions: Vec<Permission>,
+    /// A person is being asked about its permissions now.
+    pub asking: bool,
+    pub account: Account,
+}
+
+/// Where a plugin comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Origin {
+    /// A part of the application.
+    BuiltIn,
+    /// The folder of the settings: in every project.
+    Global,
+    /// `.webcyclone/plugins` of the project, while it is trusted.
+    Project,
+}
+
+/// Where a plugin is in its life.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum State {
+    /// Its folder is found; its manifest is being read.
+    Found,
+    /// Registered; none of its code has run. The first event that needs it wakes it.
+    Sleeping,
+    /// Its code is loaded and answers.
+    Running,
+    /// It asks for permissions and the person has not answered: nothing of it runs. Only a person answers, in
+    /// WebCyclone.
+    WaitsForPermissions,
+    /// It cannot be registered or its code cannot be loaded: see `error`.
+    Failed,
+    /// A person turned it off. Only a person turns it on.
+    Disabled,
+    /// WebCyclone runs with `--safe-mode`.
+    SafeMode,
+    /// A plugin of a project that is not trusted.
+    UntrustedProject,
+}
+
+/// One thing a plugin asks to be allowed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Permission {
+    /// As the question says it: "Read the files of the project".
+    pub text: String,
+    /// The person allowed it.
+    pub granted: bool,
+    /// The person has not answered for it yet.
+    pub new: bool,
+    /// It reaches beyond the project or runs any code.
+    pub dangerous: bool,
+}
+
+/// What the calls of the handlers of a plugin cost since it was registered in the project.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Account {
+    pub calls: u64,
+    /// The calls that ended with an error, a panic or a timeout.
+    pub errors: u64,
+    pub total_microseconds: u64,
+    pub worst_microseconds: u64,
+    /// Of the instance of a third-party plugin whose code is loaded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_bytes: Option<u64>,
+    /// How many times a new version of its code replaced the one that answered.
+    pub reloads: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_error: Option<Error>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PluginsLogInput {
+    /// The id of a plugin of the project.
+    pub plugin: String,
+    /// The last lines, at most this many: 100 without it.
+    #[serde(default)]
+    #[schemars(range(min = 1, max = 1000))]
+    pub count: Option<u32>,
+}
+
+/// The console of a plugin.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PluginsLogAnswer {
+    pub plugin: String,
+    /// The oldest first. Empty while its code is not loaded; it starts anew when the plugin is loaded again.
+    pub lines: Vec<LogLine>,
+}
+
+/// A line a plugin wrote with `console`, or an exception it did not catch.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LogLine {
+    pub level: Level,
+    pub text: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Level {
+    Debug,
+    Info,
+    Warn,
+    Error,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PluginsCreateInput {
+    /// `<author>.<name>`: lowercase Latin letters, digits and single dashes, the first part not a name of
+    /// WebCyclone. Also the name of its folder.
+    pub id: String,
+    /// Its name in the window Plugins and in the titles of the template, one line. Without it: the id.
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
+/// The new plugin.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PluginsCreateAnswer {
+    pub id: String,
+    /// Its folder, absolute: edit its files there.
+    pub folder: String,
+    /// What was written, relative to the folder.
+    pub files: Vec<String>,
+    /// The change of the repository of the configuration: what `changes.rollback` takes.
+    pub change: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PluginInput {
+    /// The id of a plugin.
+    pub plugin: String,
+}
+
+/// A plugin after an action.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PluginAnswer {
+    /// As `plugins.list` gives it now.
+    pub plugin: Plugin,
+    /// The change of the repository of the configuration, when files changed: what `changes.rollback` takes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub change: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PluginsTestInput {
+    /// The id of a plugin with recordings.
+    pub plugin: String,
+    /// The names of its recordings to replay, as `recording.list` gives them. Without it: every one.
+    #[serde(default)]
+    pub recordings: Option<Vec<String>>,
+}
+
+/// What the replay of the recordings found.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PluginsTestAnswer {
+    pub plugin: String,
+    /// Every recording replayed without a difference.
+    pub passed: bool,
+    pub recordings: Vec<Replayed>,
+}
+
+/// One recording replayed against the current code of the plugin.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Replayed {
+    pub name: String,
+    pub passed: bool,
+    /// The calls of the recording that were replayed.
+    pub calls: u32,
+    /// Each one, in the order of the recording.
+    pub differences: Vec<Difference>,
+}
+
+/// Where the plugin did something other than the recording has.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Difference {
+    pub kind: DifferenceKind,
+    /// The place in the recording: the number of the call from zero, the step in it, the function.
+    pub place: String,
+    /// What the recording has; absent for a call the recording does not have.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected: Option<serde_json::Value>,
+    /// What the plugin did; absent for a call it did not make.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub found: Option<serde_json::Value>,
+    /// The difference in a sentence.
+    pub message: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum DifferenceKind {
+    /// The plugin answered the call with something else, or with another error.
+    OtherAnswer,
+    /// It called another function of the host, or the same one with other arguments.
+    OtherCall,
+    /// It called the host where the recording has no call.
+    ExtraCall,
+    /// It did not make a call the recording has.
+    MissingCall,
+}
+
+const PLUGIN_EXAMPLE: &str = r#"{"plugin":{"id":"acme.word-count","name":"Word Count","version":"0.1.0","origin":"global","state":"running","frozen":false,"draft_differs":false,"folder":"/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count","problems":[],"permissions":[],"asking":false,"account":{"calls":3,"errors":0,"total_microseconds":1840,"worst_microseconds":1210,"memory_bytes":1048576,"reloads":1}},"change":"5f2c0d1"}"#;
+
+methods! {
+    PluginsList(Nothing) -> PluginsListAnswer {
+        name: "plugins.list",
+        summary: "The plugins of a project with their state, what they ask for, the costs of their calls.",
+        text: "What the window Plugins shows: built-in plugins, global plugins (the folder of the settings) and the \
+               plugins of the project. A plugin that `failed` has `error` with the place in its files. \
+               `waits-for-permissions`, `disabled` and `untrusted-project` wait for a person: the control API \
+               cannot grant permissions, turn a plugin on or trust a project, so tell the person what the plugin \
+               needs. `account` is per project: calls, errors, time in microseconds, memory.",
+        kind: Kind::Read(&[Source::Plugins]),
+        scope: Scope::Project,
+        runs: Runs::Main,
+        limits: Limits { output: 4 * MIB, ..Limits::SMALL },
+        example: Example {
+            input: "{}",
+            output: r#"{"plugins":[{"id":"acme.word-count","name":"Word Count","version":"0.1.0","origin":"global","state":"failed","error":{"code":"typescript.syntax","place":"plugin acme.word-count, src/main.ts","message":"Expected ';'","expected":"TypeScript that parses","fix":"correct the syntax at the place","source":{"path":"src/main.ts","position":{"line":11,"character":4}}},"frozen":false,"draft_differs":false,"folder":"/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count","problems":[],"permissions":[{"text":"Read the files of the project","granted":true,"new":false,"dangerous":false}],"asking":false,"account":{"calls":0,"errors":0,"total_microseconds":0,"worst_microseconds":0,"reloads":0}}]}"#,
+        },
+        errors: &[],
+        since: "0.1.0",
+    }
+
+    PluginsLog(PluginsLogInput) -> PluginsLogAnswer {
+        name: "plugins.log",
+        summary: "The last lines a plugin wrote with console, and the exceptions it did not catch.",
+        text: "From the instance of the plugin in the project, at most 1000 lines are kept; it starts anew when the \
+               plugin is loaded again. Empty while the plugin's code is not loaded, and for a built-in plugin.",
+        kind: Kind::Read(&[Source::Plugins]),
+        scope: Scope::Project,
+        runs: Runs::Main,
+        limits: Limits { output: 4 * MIB, ..Limits::SMALL },
+        example: Example {
+            input: r#"{"plugin":"acme.word-count","count":2}"#,
+            output: r#"{"plugin":"acme.word-count","lines":[{"level":"info","text":"counted 120 words"},{"level":"error","text":"Uncaught TypeError: x is undefined\n    at count (src/main.ts:14:9)"}]}"#,
+        },
+        errors: &[ErrorCode::PluginNotFound],
+        since: "0.1.0",
+    }
+
+    PluginsCreate(PluginsCreateInput) -> PluginsCreateAnswer {
+        name: "plugins.create",
+        summary: "Creates a global plugin from the template of the SDK: a command and a notification in TypeScript.",
+        text: "Writes `plugins/<id>/` in the folder of the settings: `plugin.toml`, `src/main.ts`, `strings/en.toml`, \
+               `tsconfig.json` and `webcyclone.d.ts` with the types of the contract, the id of the template replaced \
+               by `id`. Every open project finds it within a second; see it with `plugins.list`. Then edit its files \
+               and record your edits with `changes.commit`; the answer's `change` rolls the creation back. A plugin \
+               that asks for permissions waits for a person. Refused: an invalid or reserved id, an existing folder \
+               (`plugin.exists`).",
+        kind: Kind::Act(&[Effect::PluginFolder]),
+        scope: Scope::Application,
+        runs: Runs::Long,
+        limits: Limits { input: 4 * KIB, output: 64 * KIB, time: Duration::from_secs(30) },
+        example: Example {
+            input: r#"{"id":"acme.word-count","name":"Word Count"}"#,
+            output: r#"{"id":"acme.word-count","folder":"/Users/me/Library/Application Support/webcyclone/plugins/acme.word-count","files":["plugin.toml","src/main.ts","strings/en.toml","tsconfig.json","webcyclone.d.ts"],"change":"5f2c0d1"}"#,
+        },
+        errors: &[
+            ErrorCode::PluginInvalidId,
+            ErrorCode::PluginShortId,
+            ErrorCode::PluginReservedId,
+            ErrorCode::PluginExists,
+            ErrorCode::PluginInvalidName,
+            ErrorCode::PathsNoConfigDirectory,
+        ],
+        since: "0.1.0",
+    }
+
+    PluginsReload(PluginInput) -> PluginAnswer {
+        name: "plugins.reload",
+        summary: "Loads a third-party plugin of a project again, from its files or its snapshot, and answers its state.",
+        text: "Its `plugin.toml` is read again; its code, when it was loaded, is loaded anew in a new instance, also \
+               when the files did not change and when it failed. Edits of a draft are loaded by themselves within a \
+               second: use this to try a failed plugin again. The answer is the plugin after the reload: `failed` \
+               with `error` says what to fix. Refused for built-in, disabled and untrusted plugins and in \
+               `--safe-mode` (`plugin.not-now`).",
+        kind: Kind::Act(&[Effect::PluginCode]),
+        scope: Scope::Project,
+        runs: Runs::Long,
+        limits: Limits { input: 4 * KIB, output: 256 * KIB, time: Duration::from_secs(60) },
+        example: Example { input: r#"{"plugin":"acme.word-count"}"#, output: PLUGIN_EXAMPLE },
+        errors: &[ErrorCode::PluginNotFound, ErrorCode::PluginBuiltIn, ErrorCode::PluginNotNow],
+        since: "0.1.0",
+    }
+
+    PluginsFreeze(PluginInput) -> PluginAnswer {
+        name: "plugins.freeze",
+        summary: "Freezes a global plugin: its draft, loaded without an error, becomes the snapshot it runs from.",
+        text: "Writes `frozen/` in its folder with the bytecode, the version of the API and its permissions (PL-21); \
+               it runs from there until `plugins.unfreeze`. A draft with an error is not frozen: the error comes \
+               with its place. Only a global plugin: the folder of a plugin of a project is not in the repository \
+               of the configuration (`control.project-plugin`). The answer's `change` rolls it back.",
+        kind: Kind::Act(&[Effect::PluginFolder]),
+        scope: Scope::Project,
+        runs: Runs::Long,
+        limits: Limits { input: 4 * KIB, output: 256 * KIB, time: Duration::from_secs(60) },
+        example: Example { input: r#"{"plugin":"acme.word-count"}"#, output: PLUGIN_EXAMPLE },
+        errors: &[
+            ErrorCode::PluginNotFound,
+            ErrorCode::PluginBuiltIn,
+            ErrorCode::ControlProjectPlugin,
+            ErrorCode::PluginNotNow,
+            ErrorCode::PluginAlreadyFrozen,
+            ErrorCode::PluginFreezeFailed,
+        ],
+        since: "0.1.0",
+    }
+
+    PluginsUnfreeze(PluginInput) -> PluginAnswer {
+        name: "plugins.unfreeze",
+        summary: "Unfreezes a global plugin: it runs from its sources again and its snapshot is removed.",
+        text: "Removes `frozen/` from its folder; the sources, edited since or not, are loaded. Only a global \
+               plugin (`control.project-plugin`). The answer's `change` rolls it back, the snapshot with it.",
+        kind: Kind::Act(&[Effect::PluginFolder]),
+        scope: Scope::Project,
+        runs: Runs::Long,
+        limits: Limits { input: 4 * KIB, output: 256 * KIB, time: Duration::from_secs(60) },
+        example: Example { input: r#"{"plugin":"acme.word-count"}"#, output: PLUGIN_EXAMPLE },
+        errors: &[
+            ErrorCode::PluginNotFound,
+            ErrorCode::PluginBuiltIn,
+            ErrorCode::ControlProjectPlugin,
+            ErrorCode::PluginNotNow,
+            ErrorCode::PluginNotFrozen,
+        ],
+        since: "0.1.0",
+    }
+
+    PluginsTest(PluginsTestInput) -> PluginsTestAnswer {
+        name: "plugins.test",
+        summary: "Replays the recordings of a plugin against its current code and gives every difference.",
+        text: "Each recording (made with `recording.start` and `recording.stop`) is replayed in a new instance of \
+               the plugin: it gets the recorded inputs, and the recording answers its calls of the host; no real \
+               service is called and nothing is written. A difference is an other answer, an other call, an extra \
+               call or a missing one, each with its place in the recording. A plugin without recordings is \
+               `recording.none`.",
+        kind: Kind::Act(&[Effect::Replay]),
+        scope: Scope::Project,
+        runs: Runs::Long,
+        limits: Limits { input: 64 * KIB, output: 4 * MIB, time: Duration::from_secs(300) },
+        example: Example {
+            input: r#"{"plugin":"acme.word-count"}"#,
+            output: r#"{"plugin":"acme.word-count","passed":false,"recordings":[{"name":"count-words","passed":false,"calls":4,"differences":[{"kind":"other-call","place":"call 2, step 1: notifications.show","expected":{"id":"acme.word-count.counted","arguments":["120"]},"found":{"id":"acme.word-count.counted","arguments":["119"]},"message":"notifications.show got other arguments"}]}]}"#,
+        },
+        errors: &[ErrorCode::PluginNotFound, ErrorCode::RecordingNone, ErrorCode::RecordingNotFound, ErrorCode::PluginNotNow],
+        since: "0.1.0",
+    }
+}

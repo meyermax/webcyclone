@@ -85,8 +85,8 @@ fn allowed(krate: &Crate) -> Option<Allowed> {
         // (a plugin of the host in the registry), and for the lifecycle of stage 4. The core does not depend on it.
         // The converter of TypeScript makes the JavaScript of a draft (docs/decisions/0076).
         PLUGIN_HOST => Allowed::Only(&[PLUGIN_API, CORE, PLUGIN_TYPESCRIPT]),
-        // A placeholder until stage 5.
-        CONTROL_API => Allowed::Only(&[]),
+        // The control API (docs/decisions/0092): the error, the codes and the rules of the core; not the host (AR-1).
+        CONTROL_API => Allowed::Only(&[CORE]),
         // The error of the contract and its positions; the core does not see it (AR-1).
         PLUGIN_TYPESCRIPT => Allowed::Only(&[PLUGIN_API]),
         APP => Allowed::Everything,

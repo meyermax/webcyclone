@@ -4,6 +4,7 @@ mod application;
 mod benchmark;
 mod builtin;
 pub mod cli;
+pub mod control;
 mod downloads;
 mod finishing;
 pub mod grammars;
@@ -65,7 +66,6 @@ pub use welcome::{
 };
 
 // The dependencies are part of the architecture before there is code that uses them.
-use webcyclone_control_api as _;
 use webcyclone_plugin_api as _;
 use webcyclone_plugin_typescript as _;
 

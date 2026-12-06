@@ -10370,6 +10370,14 @@ dependencies = [
 [[package]]
 name = "webcyclone-control-api"
 version = "0.1.0"
+dependencies = [
+ "async-channel",
+ "futures-lite",
+ "schemars",
+ "serde",
+ "serde_json",
+ "webcyclone-core",
+]
 
 [[package]]
 name = "webcyclone-core"
