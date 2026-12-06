@@ -201,7 +201,10 @@ impl Action {
             Self::Enable => disabled,
             Self::Freeze => {
                 !summary.frozen
-                    && matches!(summary.state, PluginState::Sleeping | PluginState::Running)
+                    && matches!(
+                        summary.state,
+                        PluginState::Sleeping | PluginState::WaitsForWindow | PluginState::Running
+                    )
             }
             Self::Unfreeze => summary.frozen,
             Self::ReviewPermissions => !summary.permissions.is_empty() && !is_out_of_reach(summary),
@@ -210,7 +213,10 @@ impl Action {
             Self::ShowLog => !is_out_of_reach(summary),
             Self::Record => {
                 summary.recording.is_none()
-                    && matches!(summary.state, PluginState::Sleeping | PluginState::Running)
+                    && matches!(
+                        summary.state,
+                        PluginState::Sleeping | PluginState::WaitsForWindow | PluginState::Running
+                    )
             }
             Self::StopRecording => summary.recording.is_some(),
         }

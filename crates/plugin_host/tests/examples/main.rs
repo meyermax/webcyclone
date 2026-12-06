@@ -154,6 +154,7 @@ impl World {
             // of the application.
             decision: Arc::new(GrantAsked),
             tell: Arc::new(move |errors| telling.lock().unwrap().extend(errors)),
+            withdraw: Arc::new(|_| {}),
         };
         let plugins = ProjectPlugins::start(&process, parts);
         let world = Self {

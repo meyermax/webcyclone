@@ -53,7 +53,14 @@ pub(super) fn unless_not_registered(
             id.strip_prefix(plugin.id.as_str())
                 .is_some_and(|rest| rest.starts_with('.'))
         })
-        .filter(|plugin| !matches!(plugin.state, PluginState::Sleeping | PluginState::Running))
+        .filter(|plugin| {
+            let registered = [
+                PluginState::Sleeping,
+                PluginState::WaitsForWindow,
+                PluginState::Running,
+            ];
+            !registered.contains(&plugin.state)
+        })
         .max_by_key(|plugin| plugin.id.len());
     match owner {
         Some(plugin) => acting::of_a_plugin_not_registered(what, id, listed, &plugin),

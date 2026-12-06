@@ -671,6 +671,7 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
     // The third-party plugins (docs/decisions/0076): found in the background, registered as data of their
     // manifests; their code runs after the first frame, when something needs it.
     let telling = messages.clone();
+    let withdrawing = messages.clone();
     let third_party = ProjectPlugins::start(
         &of_process,
         ProjectParts {
@@ -685,6 +686,7 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
                 .clone()
                 .unwrap_or_else(|| Arc::new(of_process.answers().clone())),
             tell: Arc::new(move |errors| telling.not_used(errors)),
+            withdraw: Arc::new(move |errors| withdrawing.withdraw(errors)),
         },
     );
     folders.set(third_party.folders());

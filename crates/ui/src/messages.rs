@@ -35,8 +35,12 @@ pub enum MessageKind {
     CommandRefused,
     /// A command ended with an error.
     CommandFailed,
-    /// A part of the application or of the configuration is not used. Stays until it is closed.
+    /// A part of the application or of the configuration is not used. Stays until it is closed, or until what it
+    /// says is not true any more ([`MessageKind::NotTrue`]).
     NotUsed,
+    /// Errors of [`MessageKind::NotUsed`] that are not true any more: a later version of a plugin loaded without them
+    /// (review B of stage 5, finding B3). They leave the card; the card goes when nothing is left in it.
+    NotTrue,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -74,6 +78,11 @@ impl Messages {
         self.send(MessageKind::NotUsed, errors);
     }
 
+    /// Takes back errors `not_used` showed: they are not true any more.
+    pub fn withdraw(&self, errors: Vec<ApiError>) {
+        self.send(MessageKind::NotTrue, errors);
+    }
+
     fn send(&self, kind: MessageKind, errors: Vec<ApiError>) {
         if !errors.is_empty() {
             // Nobody to tell without a window; what does not fit into a full queue is not told.
@@ -99,7 +108,7 @@ impl Message {
         match self.kind {
             MessageKind::CommandRefused => t!("messages.command_refused").into(),
             MessageKind::CommandFailed => t!("messages.command_failed").into(),
-            MessageKind::NotUsed => t!("messages.not_used").into(),
+            MessageKind::NotUsed | MessageKind::NotTrue => t!("messages.not_used").into(),
         }
     }
 }
@@ -124,6 +133,12 @@ pub fn show_messages(mut requests: MessageRequests, window: &Window, cx: &App) {
         .detach();
 }
 
+/// The card of a message: one for what is not used, one for each text of the others.
+struct Shown;
+
+/// The id of the card of what is not used.
+const NOT_USED: &str = "not-used";
+
 /// Shows messages in a window.
 #[derive(Default)]
 pub(crate) struct MessageCards {
@@ -134,11 +149,36 @@ pub(crate) struct MessageCards {
 
 impl MessageCards {
     pub(crate) fn show(&self, message: Message, window: &mut Window, cx: &mut App) {
-        struct Shown;
-
         let title = message.title();
         let kind = message.kind;
         let notification = match kind {
+            MessageKind::NotTrue => {
+                let mut not_used = self.not_used.borrow_mut();
+                let count =
+                    |shown: &[Message]| shown.iter().map(|one| one.errors.len()).sum::<usize>();
+                let before = count(&not_used);
+                for shown in not_used.iter_mut() {
+                    shown.errors.retain(|error| !message.errors.contains(error));
+                }
+                not_used.retain(|shown| !shown.errors.is_empty());
+                if count(&not_used) == before {
+                    return;
+                }
+                if not_used.is_empty() {
+                    drop(not_used);
+                    window.remove_notification1::<Shown>(NOT_USED, cx);
+                    window.refresh();
+                    return;
+                }
+                let closed = self.not_used.clone();
+                card(text(&not_used))
+                    .id1::<Shown>(NOT_USED)
+                    .autohide(false)
+                    .on_close(move |window, _| {
+                        closed.borrow_mut().clear();
+                        window.refresh();
+                    })
+            }
             MessageKind::NotUsed => {
                 let mut not_used = self.not_used.borrow_mut();
                 if !not_used.contains(&message) {
@@ -146,7 +186,7 @@ impl MessageCards {
                 }
                 let closed = self.not_used.clone();
                 card(text(&not_used))
-                    .id1::<Shown>("not-used")
+                    .id1::<Shown>(NOT_USED)
                     .autohide(false)
                     .on_close(move |window, _| {
                         closed.borrow_mut().clear();
@@ -166,7 +206,9 @@ impl MessageCards {
         };
         let notification = notification.title(title).with_type(match kind {
             MessageKind::CommandRefused => NotificationType::Warning,
-            MessageKind::CommandFailed | MessageKind::NotUsed => NotificationType::Error,
+            MessageKind::CommandFailed | MessageKind::NotUsed | MessageKind::NotTrue => {
+                NotificationType::Error
+            }
         });
         push_card(window, notification, cx);
     }

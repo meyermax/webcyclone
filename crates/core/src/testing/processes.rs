@@ -149,7 +149,7 @@ impl MemoryProcesses {
                 place,
                 "the program is in a project that is not trusted",
                 "a trusted project",
-                "run the command `app.trust-project`",
+                crate::processes::UNTRUSTED_FIX,
             ));
         }
         if !state.programs.contains(&program) {

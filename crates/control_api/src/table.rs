@@ -23,7 +23,7 @@ use webcyclone_core::{ErrorCode, api::errors::ApiError};
 /// number; anything an old client or an old agent breaks on — the major one, or a new name for the method
 /// (`plugins.list2`). `methods.stamp` keeps the shapes of the methods of this version; a test fails when a shape
 /// changes and this does not (docs/decisions/0092).
-pub const API_VERSION: &str = "0.5.0";
+pub const API_VERSION: &str = "0.6.0";
 
 /// The property of the input of a method of a project that names it; the server takes it out before the input is
 /// read (see [`Scope::Project`]).

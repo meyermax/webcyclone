@@ -181,7 +181,7 @@ webcyclone ctl changes.list --json '{"limit": 3}'
         "settings.toml"
       ],
       "subject": "Roll back: set editor.autosave to false",
-      "time": "2026-12-06T10:00:02Z"
+      "time": "2026-12-06T10:00:03Z"
     },
     {
       "agent": "ctl",
@@ -197,7 +197,7 @@ webcyclone ctl changes.list --json '{"limit": 3}'
         "plugins/acme.scratch/webcyclone.d.ts"
       ],
       "subject": "Roll back: created the plugin acme.scratch",
-      "time": "2026-12-06T10:00:02Z"
+      "time": "2026-12-06T10:00:03Z"
     },
     {
       "agent": "ctl",
@@ -224,11 +224,11 @@ The answer comes when the files are written. WebCyclone reads the settings and t
 
 Nothing is written then, and the error says why:
 
-- `changes.rollback-conflict` — lines of the change were changed later, by a person or another change; the error names the paths and the later changes. Roll back the later ones first, or leave it.
+- `changes.rollback-conflict` — lines of the change were changed later, by a person or another change; the error names the paths and the later changes, and its `fix` says what to do: later changes of agents roll back together with it (`since` the change before it), an edit the person saved is theirs — ask them, or write the lines back yourself and commit them.
 - `changes.changed-meanwhile` — a file changed while it was written; call again.
 - `changes.not-rollable` — the change is an edit found on the disk or the first snapshot: they are the person's.
 - `changes.no-git` — WebCyclone found no `git` on this machine; every method that changes the configuration needs it, reading does not.
 
-Edit files of a plugin yourself? Commit them with `changes.commit` right after, before you run anything: a committed edit is your change and rolls back with the rest; until then it is not yours, and another change may keep it as an edit found on the disk (`found`), which is the person's.
+Edit files of a plugin yourself? Commit them with `changes.commit` right after, before you run anything: each edit is then a change of its own and rolls back alone. An edit you have not committed in a plugin you made or changed last stays yours — running or reloading the plugin leaves it, and a rollback of a change of that plugin takes it along, committed as yours first — but a file of it the person saved in WebCyclone is theirs (`found`).
 
 To take back everything you did, call `changes.rollback` with `since` the change right before your first one in `changes.list` — the change of kind `initial` when nothing came before: `since` rolls back what came after the change it names, not that change itself.

@@ -213,6 +213,7 @@ impl World {
             // The plugins get what they ask for: what a person answers is the subject of other tests.
             decision: Arc::new(GrantAsked),
             tell: Arc::new(|_| {}),
+            withdraw: Arc::new(|_| {}),
         };
         let plugins = ProjectPlugins::start(&process, parts);
         let ends = plugins.recording_ends();

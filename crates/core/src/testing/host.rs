@@ -87,6 +87,13 @@ impl TestHost {
         Self::with_calls_at(root, calls, runtime)
     }
 
+    /// The same with the limits of the calls given.
+    pub fn at_with_limits(root: &Path, runtime: Arc<dyn Runtime>, limits: crate::Limits) -> Self {
+        let registry = Registry::new();
+        let calls = Calls::with_limits(registry.clone(), runtime.clone(), limits);
+        Self::with_calls_at(root, calls, runtime)
+    }
+
     fn with_calls_at(root: &Path, calls: Calls, runtime: Arc<dyn Runtime>) -> Self {
         let registry = calls.registry().clone();
         let paths = ProjectPaths::new(root).expect("an absolute path");

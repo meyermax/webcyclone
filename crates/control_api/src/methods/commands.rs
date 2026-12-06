@@ -272,6 +272,14 @@ pub mod acting {
                 "it is a plugin of the project, and the project is not trusted".to_owned(),
                 "ask the person to trust the project: only a person can".to_owned(),
             ),
+            PluginState::WaitsForWindow => (
+                "the window of its project has not drawn its first frame, and no code of a third-party plugin runs \
+                 before it"
+                    .to_owned(),
+                "call again in a moment; if plugins.list still says `waits-for-window`, ask the person to show the \
+                 window of the project"
+                    .to_owned(),
+            ),
             PluginState::Found | PluginState::Sleeping | PluginState::Running => (
                 "it is being read".to_owned(),
                 "call again in a moment".to_owned(),

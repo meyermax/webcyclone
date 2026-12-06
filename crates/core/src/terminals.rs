@@ -222,7 +222,7 @@ impl Terminals for TerminalService {
                     place,
                     "the project is not trusted: a plugin runs nothing in it",
                     "a trusted project",
-                    "run the command `app.trust-project`",
+                    crate::processes::UNTRUSTED_FIX,
                 ));
             }
             let registry = self.inner.calls.registry();
@@ -721,8 +721,13 @@ mod tests {
     fn sec2_ar1_a_run_needs_a_trusted_project_and_a_provider() {
         let f = Fixture::new();
         f.add_provider();
-        assert_eq!(f.run().unwrap_err().code, "terminals.untrusted");
+        let refused = f.run().unwrap_err();
+        assert_eq!(refused.code, "terminals.untrusted");
         assert!(f.asked().is_empty(), "the provider was not asked");
+        assert!(
+            refused.fix.contains("ask the person to trust the project"),
+            "what an agent can do (review B of stage 5, B2): {refused}"
+        );
 
         let without = Fixture::new();
         without.trust.set(true);

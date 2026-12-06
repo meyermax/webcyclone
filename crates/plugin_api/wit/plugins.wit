@@ -23,6 +23,9 @@ interface plugins {
     found,
     /// Registered: its contributions are there, none of its code has run; the first event that needs it wakes it.
     sleeping,
+    /// Registered, and the window of its project has not drawn its first frame: no code of a third-party plugin
+    /// runs before it. Added in 0.4 with the fixes of review B of stage 5.
+    waits-for-window,
     /// Its code is loaded and answers. A built-in plugin is always running.
     running,
     /// It asks for permissions and a person has not answered: nothing of it is registered or run.

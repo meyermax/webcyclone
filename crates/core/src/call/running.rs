@@ -1,7 +1,10 @@
 //! A call from its start to its end.
 
 use std::{
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -9,7 +12,9 @@ use async_channel::{Receiver, Sender};
 use futures_lite::future;
 
 use super::{
-    Calls, Limits, closed,
+    Calls, Limits,
+    clock::{self, HandlerClock, PREPARING_LIMIT},
+    closed,
     events::{Event, Refusal, Turn},
     notices::Notice,
     threads::{OnThread, Threads},
@@ -44,6 +49,8 @@ pub(super) struct Running<T> {
     threads: usize,
     runtime: Arc<dyn Runtime>,
     phase: Mutex<Phase>,
+    /// Grows each time the limit of the handler starts or is held: an alarm of an earlier one does nothing.
+    limit_generation: AtomicU64,
     result: Sender<Result<T, ApiError>>,
     /// Closed when the call ends.
     end: Sender<()>,
@@ -100,6 +107,7 @@ impl<T: Send + 'static> Running<T> {
             threads: limits.threads,
             runtime,
             phase: Mutex::new(Phase::Waiting),
+            limit_generation: AtomicU64::new(0),
             result,
             end,
             ended,
@@ -164,9 +172,20 @@ impl<T: Send + 'static> Running<T> {
             if !call.begin(number, first_turn.is_some()) {
                 return None;
             }
+            // A handler that waits for its code first takes the clock: its limit counts from the start of its code
+            // (docs/decisions/0104).
+            let clock = call.clock(number);
             // The handler of a third-party plugin keeps the origin with its call (docs/decisions/0084, 0097).
-            let made =
-                super::origin::with_call_origin(call.origin, || handle(&call.record.handlers));
+            let made = clock::with_handler_clock(&clock, || {
+                super::origin::with_call_origin(call.origin, || handle(&call.record.handlers))
+            });
+            if clock.made() {
+                call.alarm(PREPARING_LIMIT, move |call| {
+                    if !clock.has_started() {
+                        call.end(Err(call.not_prepared_error()));
+                    }
+                });
+            }
             let Some(mut handler) = made else {
                 return Some(Err(call.missing_handler_error()));
             };
@@ -237,16 +256,43 @@ impl<T: Send + 'static> Running<T> {
             // its thread before it waits for anything.
             self.alarm(self.start_limit, move |call| call.give_up(number));
         }
+        self.start_limit(number);
+        true
+    }
+
+    /// The limit of the handler counts from now; an alarm of an earlier start does nothing.
+    fn start_limit(self: &Arc<Self>, number: Option<u64>) {
         let Some(limit) = self.limit else {
-            return true;
+            return;
         };
+        let generation = self.limit_generation.fetch_add(1, Ordering::SeqCst) + 1;
         self.alarm(limit, move |call| {
+            if call.limit_generation.load(Ordering::SeqCst) != generation {
+                return;
+            }
             if call.end(Err(call.timeout_error(limit))) {
                 // Without the thread of the handler nothing more happens to it.
                 call.alarm(call.start_limit, move |call| call.give_up(number));
             }
         });
-        true
+    }
+
+    /// The clock of the call for the handler that is made now: it starts the limit again when the code starts, and
+    /// holds the one that started with the call while the handler waits.
+    fn clock(self: &Arc<Self>, number: Option<u64>) -> HandlerClock {
+        let (starting, holding) = (Arc::downgrade(self), Arc::downgrade(self));
+        HandlerClock::new(
+            move || {
+                if let Some(call) = starting.upgrade() {
+                    call.start_limit(number);
+                }
+            },
+            move || {
+                if let Some(call) = holding.upgrade() {
+                    call.limit_generation.fetch_add(1, Ordering::SeqCst);
+                }
+            },
+        )
     }
 
     /// `action` is not run if by then there is nothing left of the call.
@@ -349,6 +395,18 @@ impl<T: Send + 'static> Running<T> {
             format!("the handler did not answer within {} ms", limit.as_millis()),
             "an answer within the limit",
             "do less work in the handler; start a command for what takes longer than an event may",
+        )
+    }
+
+    fn not_prepared_error(&self) -> ApiError {
+        ErrorCode::CallTimeout.error(
+            self.place.clone(),
+            format!(
+                "the code of the handler did not start within {} ms: what it waited for did not come",
+                PREPARING_LIMIT.as_millis()
+            ),
+            "a handler whose code starts within the limit",
+            "repeat the call; if it ends so again, report it as a defect of WebCyclone",
         )
     }
 

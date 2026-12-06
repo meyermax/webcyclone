@@ -82,6 +82,10 @@ pub enum State {
     Found,
     /// Registered; none of its code has run. The first event that needs it wakes it.
     Sleeping,
+    /// Registered, and the window of the project has not drawn its first frame: no code of a third-party plugin
+    /// runs before it, and a call that needs its code is refused with `plugin.not-now` after a few seconds. Call
+    /// again later; if it stays so, ask the person to show the window of the project.
+    WaitsForWindow,
     /// Its code is loaded and answers.
     Running,
     /// It asks for permissions and the person has not answered: nothing of it runs. Only a person answers, in
@@ -351,7 +355,8 @@ methods! {
                plugins of the project. A plugin that `failed` has `error` with the place in its files. \
                `waits-for-permissions`, `disabled` and `untrusted-project` wait for a person: the control API \
                cannot grant permissions, turn a plugin on or trust a project, so tell the person what the plugin \
-               needs. `account` is per project: calls, errors, time in microseconds, memory. A plugin whose calls \
+               needs. `waits-for-window`: the window of the project has not drawn its first frame yet, and no code \
+               of a third-party plugin runs before it. `account` is per project: calls, errors, time in microseconds, memory. A plugin whose calls \
                are being recorded is in `recording.list` with a recording without `ended`. A project the person \
                does not trust is read as they see it: its plugins are `untrusted-project`. Reading changes nothing.",
         kind: Kind::Read(&[Source::Plugins]),
@@ -526,6 +531,7 @@ impl Plugin {
         let (state, error) = match summary.state {
             PluginState::Found => (State::Found, None),
             PluginState::Sleeping => (State::Sleeping, None),
+            PluginState::WaitsForWindow => (State::WaitsForWindow, None),
             PluginState::Running => (State::Running, None),
             PluginState::WaitsForPermissions => (State::WaitsForPermissions, None),
             PluginState::Failed(error) => (State::Failed, Some(Error::from(error))),

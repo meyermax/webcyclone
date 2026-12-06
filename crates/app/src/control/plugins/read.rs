@@ -99,6 +99,7 @@ fn plugin(summary: PluginSummary) -> Plugin {
     let (state, error) = match summary.state {
         PluginState::Found => (State::Found, None),
         PluginState::Sleeping => (State::Sleeping, None),
+        PluginState::WaitsForWindow => (State::WaitsForWindow, None),
         PluginState::Running => (State::Running, None),
         PluginState::WaitsForPermissions => (State::WaitsForPermissions, None),
         PluginState::Failed(error) => (State::Failed, Some(Error::from(error))),

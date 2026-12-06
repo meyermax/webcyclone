@@ -3157,6 +3157,7 @@ impl From<wit::plugins::PluginState> for api::plugins::PluginState {
         match value {
             wit::plugins::PluginState::Found => Self::Found,
             wit::plugins::PluginState::Sleeping => Self::Sleeping,
+            wit::plugins::PluginState::WaitsForWindow => Self::WaitsForWindow,
             wit::plugins::PluginState::Running => Self::Running,
             wit::plugins::PluginState::WaitsForPermissions => Self::WaitsForPermissions,
             wit::plugins::PluginState::Failed(value) => Self::Failed(value.into()),
@@ -3172,6 +3173,7 @@ impl From<api::plugins::PluginState> for wit::plugins::PluginState {
         match value {
             api::plugins::PluginState::Found => Self::Found,
             api::plugins::PluginState::Sleeping => Self::Sleeping,
+            api::plugins::PluginState::WaitsForWindow => Self::WaitsForWindow,
             api::plugins::PluginState::Running => Self::Running,
             api::plugins::PluginState::WaitsForPermissions => Self::WaitsForPermissions,
             api::plugins::PluginState::Failed(value) => Self::Failed(value.into()),

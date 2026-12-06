@@ -798,7 +798,7 @@ pub const CORE: &[CoreCode] = &[
     CoreCode {
         code: ErrorCode::ProcessesUntrusted,
         meaning: "the project is not trusted, so a third-party plugin runs no program in it, nor a program inside the project",
-        fix: "ask the person to trust the project with the command `app.trust-project` if they trust its code",
+        fix: "ask the person to trust the project if they trust its code: only a person can, with the command Trust Project (`app.trust-project`); `trusted` of app.info says which open projects are trusted",
     },
     CoreCode {
         code: ErrorCode::ProcessesNotRunning,
@@ -898,7 +898,7 @@ pub const CORE: &[CoreCode] = &[
     CoreCode {
         code: ErrorCode::TerminalsUntrusted,
         meaning: "`terminals.run` was called in a project that is not trusted: a plugin runs nothing in it",
-        fix: "ask the person to trust the project with the command `app.trust-project` if they trust its code",
+        fix: "ask the person to trust the project if they trust its code: only a person can, with the command Trust Project (`app.trust-project`); `trusted` of app.info says which open projects are trusted",
     },
     CoreCode {
         code: ErrorCode::ProcessesNotATerminal,
@@ -1100,6 +1100,11 @@ pub const CORE: &[CoreCode] = &[
         code: ErrorCode::PluginBuiltIn,
         meaning: "the plugin named is built into WebCyclone: it is not reloaded, frozen, unfrozen or recorded",
         fix: "name a third-party plugin: one whose `origin` in plugins.list is `global` or `project`",
+    },
+    CoreCode {
+        code: ErrorCode::PluginLoading,
+        meaning: "the code of the plugin is still being loaded — the engine of plugins compiled the first time, its TypeScript converted, the top level of its modules run — and the call did not wait longer: the loading goes on without it. Not an error of the plugin, and not in the limit of its handler",
+        fix: "run the call again in a moment: a call after the loading finds the code loaded",
     },
     CoreCode {
         code: ErrorCode::TypescriptSyntax,

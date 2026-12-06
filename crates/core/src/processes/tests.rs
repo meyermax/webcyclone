@@ -361,6 +361,31 @@ fn sec2_a_program_of_a_project_that_is_not_trusted_does_not_run() {
     }
 }
 
+/// AG-6, SEC-2 (review B of stage 5, B2, docs/decisions/0104): every refusal of a project that is not trusted — a
+/// program of the project, any program of a third-party plugin, a run in a terminal — says to ask the person to trust
+/// the project: an agent, whose control API does not trust projects, can act on it; the command alone was a dead end.
+#[test]
+fn ag6_sec2_a_refusal_of_an_untrusted_project_says_to_ask_the_person() {
+    let f = Fixture::new("untrusted-fix");
+    let tool = f.dir.join("project/bin/tool");
+    fs::write(&tool, "#!/bin/sh\necho tool\n").unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+    let started = wait(f.processes.start(SERVER.into(), command("bin/tool", &[])));
+    let refusals = [
+        started.unwrap_err(),
+        crate::untrusted_program("plugin acme.x, processes.start eslint"),
+    ];
+    for refused in refusals {
+        assert_eq!(refused.code, "processes.untrusted", "{refused}");
+        assert!(
+            refused.fix.contains("ask the person to trust the project")
+                && refused.fix.contains("only a person"),
+            "{refused}"
+        );
+    }
+}
+
 #[test]
 fn ag6_what_cannot_start_says_why() {
     let f = Fixture::new("cannot-start");

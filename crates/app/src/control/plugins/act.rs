@@ -138,8 +138,8 @@ fn status_of(plugins: &ProjectPlugins, id: &str) -> Option<PluginStatus> {
 }
 
 /// The plugin as `plugins.list` gives it.
-fn answer(status: PluginStatus) -> Plugin {
-    Plugin::of(summary(status))
+fn answer(plugins: &ProjectPlugins, status: PluginStatus) -> Plugin {
+    Plugin::of(summary(status, plugins.gate_is_open()))
 }
 
 fn reload(cx: &mut App, call: Call, input: PluginInput) -> Pending<PluginAnswer> {
@@ -164,7 +164,7 @@ fn reload(cx: &mut App, call: Call, input: PluginInput) -> Pending<PluginAnswer>
             };
             if settled {
                 return Ok(PluginAnswer {
-                    plugin: answer(status),
+                    plugin: answer(&plugins, status),
                     change: None,
                 });
             }
@@ -237,7 +237,7 @@ fn frozen(cx: &mut App, call: Call, input: PluginInput, freeze: bool) -> Pending
         let applied = changed.await?;
         let status = status_of(&plugins, &id).ok_or_else(|| not_found(&plugins, &id))?;
         Ok(PluginAnswer {
-            plugin: answer(status),
+            plugin: answer(&plugins, status),
             change: applied.commit,
         })
     })

@@ -78,6 +78,12 @@ pub(crate) fn notifications(running: &Running) -> Vec<String> {
     shown.map(|shown| shown.text).collect()
 }
 
+/// What the notifications said, also the ones that hid by themselves since, the latest first.
+pub(crate) fn said(running: &Running) -> Vec<String> {
+    let said = running.app.services.notifications.history("en").into_iter();
+    said.map(|shown| shown.text).collect()
+}
+
 pub(crate) fn recording_of(running: &Running) -> Option<String> {
     let statuses = running.app.plugins.statuses().into_iter();
     statuses

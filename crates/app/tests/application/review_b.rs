@@ -102,7 +102,6 @@ fn ag2_ag7_the_settings_the_examples_of_methods_name_exist(cx: &mut TestAppConte
 /// it, made a plugin from the template to compare, and told the person to restart WebCyclone. The refusal should say
 /// that the code waits for the window, not blame the handler.
 #[gpui_kit::test]
-#[ignore = "review B: a plugin waiting for the first frame of its window is refused as a handler too slow"]
 fn ag6_a_command_whose_plugin_waits_for_the_window_is_not_refused_as_a_slow_handler(
     cx: &mut TestAppContext,
 ) {
@@ -180,7 +179,6 @@ fn ag6_a_command_of_a_plugin_that_waits_for_permissions_says_so(cx: &mut TestApp
 /// of an agent in the folder of the plugin it made should stay the agent's, or the command should refuse until it
 /// is committed.
 #[gpui_kit::test]
-#[ignore = "review B: commands.execute commits an agent's own uncommitted plugin edit as the person's; rollback fails"]
 fn ag4_an_agents_edit_of_its_plugin_before_its_commit_rolls_back_with_the_rest(
     cx: &mut TestAppContext,
 ) {
