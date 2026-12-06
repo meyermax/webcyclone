@@ -1,0 +1,155 @@
+diff --git a/crates/plugin_host/src/runtime.rs b/crates/plugin_host/src/runtime.rs
+index 24b490b..f6c620b 100644
+--- a/crates/plugin_host/src/runtime.rs
++++ b/crates/plugin_host/src/runtime.rs
+@@ -48,9 +48,22 @@ pub(crate) struct Ready {
+     pub(crate) ticker: Arc<Ticker>,
+ }
+ 
++/// What the instances of a host read as the time and as random bytes (AG-11): the system's when there is none.
++/// A recording keeps what they read; a replay gives it back, so that `Date.now()`, `performance.now()` and
++/// `Math.random()` of a plugin are the ones of the recording.
++pub trait Clock: Send + Sync + 'static {
++    /// `wasi:clocks/wall-clock`: since 1970.
++    fn wall(&self) -> Duration;
++    /// `wasi:clocks/monotonic-clock`, in nanoseconds.
++    fn monotonic(&self) -> u64;
++    /// The bytes that `wasi:random` repeats for an instance: QuickJS seeds `Math.random` with them.
++    fn seed(&self) -> Vec<u8>;
++}
++
+ /// Made once, on the first use.
+ pub(crate) struct Runtime {
+     settings: Settings,
++    pub(crate) clock: Option<Arc<dyn Clock>>,
+     started: AtomicBool,
+     ready: OnceLock<Result<Arc<Ready>, String>>,
+     /// Closed when `ready` is set: every waiting `recv` ends then.
+@@ -83,8 +96,13 @@ impl Default for Settings {
+ 
+ impl Runtime {
+     pub(crate) fn new(settings: Settings) -> Self {
++        Self::with_clock(settings, None)
++    }
++
++    pub(crate) fn with_clock(settings: Settings, clock: Option<Arc<dyn Clock>>) -> Self {
+         Self {
+             settings,
++            clock,
+             started: AtomicBool::new(false),
+             ready: OnceLock::new(),
+             done: async_channel::bounded(1),
+diff --git a/crates/plugin_host/src/instance.rs b/crates/plugin_host/src/instance.rs
+index 7f1cdee..d85fa56 100644
+--- a/crates/plugin_host/src/instance.rs
++++ b/crates/plugin_host/src/instance.rs
+@@ -31,7 +31,12 @@ use wasmtime::{
+     ResourceLimiter, Store, StoreLimits, StoreLimitsBuilder, Trap, UpdateDeadline,
+     component::{Accessor, ResourceTable},
+ };
+-use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView, p2::pipe::MemoryOutputPipe};
++use wasmtime_wasi::{
++    WasiCtx, WasiCtxView, WasiView,
++    clocks::{HostMonotonicClock, HostWallClock},
++    p2::pipe::MemoryOutputPipe,
++    random::Deterministic,
++};
+ use webcyclone_plugin_api as api;
+ 
+ use crate::{
+@@ -49,9 +54,35 @@ use crate::{
+     lock,
+     log::{Exception, Level, Log},
+     permissions::Caller,
+-    runtime::{Busy, Ready, Runtime, TICK, Ticker},
++    runtime::{Busy, Clock, Ready, Runtime, TICK, Ticker},
+ };
+ 
++/// The wall clock of an instance from a [`Clock`].
++struct Wall(Arc<dyn Clock>);
++
++impl HostWallClock for Wall {
++    fn resolution(&self) -> Duration {
++        Duration::from_micros(1)
++    }
++
++    fn now(&self) -> Duration {
++        self.0.wall()
++    }
++}
++
++/// The monotonic clock of an instance from a [`Clock`].
++struct Monotonic(Arc<dyn Clock>);
++
++impl HostMonotonicClock for Monotonic {
++    fn resolution(&self) -> u64 {
++        1000
++    }
++
++    fn now(&self) -> u64 {
++        self.0.monotonic()
++    }
++}
++
+ /// The code of a plugin.
+ #[derive(Clone, Debug, PartialEq, Eq)]
+ pub enum Code {
+@@ -484,6 +515,7 @@ impl Plugin {
+             failed: self.failed.clone(),
+             methods: self.methods.clone(),
+             memory: self.memory.clone(),
++            clock: self.runtime.clock.clone(),
+         };
+         let driver = drive(setup, ready.clone(), receiver, death.clone());
+         let on_panic = {
+@@ -518,6 +550,7 @@ struct Setup {
+     failed: Arc<OnceLock<api::errors::ApiError>>,
+     methods: Arc<Mutex<Option<Vec<String>>>>,
+     memory: Arc<AtomicUsize>,
++    clock: Option<Arc<dyn Clock>>,
+ }
+ 
+ fn host_error(
+@@ -583,6 +616,14 @@ async fn drive(
+     let stderr = MemoryOutputPipe::new(64 << 10);
+     let mut wasi = WasiCtx::builder();
+     wasi.stderr(stderr.clone());
++    if let Some(clock) = &setup.clock {
++        wasi.wall_clock(Wall(clock.clone()));
++        wasi.monotonic_clock(Monotonic(clock.clone()));
++        let seed = clock.seed();
++        wasi.secure_random(Deterministic::new(seed.clone()));
++        wasi.insecure_random(Deterministic::new(seed));
++        wasi.insecure_random_seed(0);
++    }
+     let limits = setup.limits;
+     let state = State {
+         wasi: wasi.build(),
+diff --git a/crates/plugin_host/src/lib.rs b/crates/plugin_host/src/lib.rs
+index 4344b61..5954fdc 100644
+--- a/crates/plugin_host/src/lib.rs
++++ b/crates/plugin_host/src/lib.rs
+@@ -34,7 +34,7 @@ mod runtime;
+ pub use instance::{Code, Link, SourceFile};
+ pub use limits::Limits;
+ pub use log::{Exception, Level, LogLine};
+-pub use runtime::{ENGINE_MODULE, Settings};
++pub use runtime::{Clock, ENGINE_MODULE, Settings};
+ 
+ use instance::{Bridge, Plugin};
+ use runtime::Runtime;
+@@ -63,6 +63,14 @@ impl PluginHost {
+         }
+     }
+ 
++    /// A host whose instances read the time and the random bytes from `clock` (AG-11): the one of a recording or
++    /// of a replay.
++    pub fn with_clock(settings: Settings, clock: Arc<dyn Clock>) -> Self {
++        Self {
++            runtime: Arc::new(Runtime::with_clock(settings, Some(clock))),
++        }
++    }
++
+     pub fn limits(&self) -> &Limits {
+         &self.runtime.settings().limits
+     }

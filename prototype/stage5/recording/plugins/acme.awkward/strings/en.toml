@@ -1,0 +1,23 @@
+name = "Awkward"
+
+[commands]
+time = "Show the Time"
+random = "Show a Random Number"
+parallel = "Read Three Files at Once"
+race = "Two Waits at Once"
+paths = "Show the Root"
+versions = "Change the Open Document"
+order = "Show the Keys"
+big = "Read the Big File"
+secret = "Use the Token"
+clipboard = "Shout the Clipboard"
+outside = "Read a File Outside"
+sleep = "Sleep"
+peek = "Peek at a File"
+throw = "Throw"
+
+[notifications]
+said = "%{what}: %{value}"
+
+[settings]
+word = "A word the plugin reads when it loads"

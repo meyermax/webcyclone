@@ -1,0 +1,53 @@
+[package]
+name = "webcyclone-stage5-recording-probe"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Throwaway probe of stage 5, step 1: recording the calls of a plugin at the border of the API and replaying them (AG-9, AG-10, AG-11)"
+
+# Reference code with its own Cargo.lock, not a member of the workspace in the root. It starts from the
+# Cargo.lock of the root, so the versions are the ones of the product. The product is not changed: the probe
+# wraps the services and the handlers of a plugin of the host from outside.
+[workspace]
+
+[lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[dependencies]
+# The host of plugins, the services of the core for tests, the converter of TypeScript: the real ones. The
+# versions keep `cargo deny` happy: a path without a version is a wildcard.
+webcyclone-core = { version = "0.1.0", path = "../../../crates/core", features = ["testing"] }
+webcyclone-plugin-api = { version = "0.1.0", path = "../../../crates/plugin_api" }
+webcyclone-plugin-host = { version = "0.1.0", path = "../../../crates/plugin_host" }
+webcyclone-plugin-typescript = { version = "0.1.0", path = "../../../crates/plugin_typescript" }
+# The recording is JSON; the marks of AG-10 are keyed fingerprints. Both are in the tree of the product.
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.11"
+futures-lite = "2.6"
+tempfile = "3"
+
+[build-dependencies]
+# The recorder is generated from the WIT files of the contract, as the bridge of the host is (AR-2).
+wit-parser = { version = "0.263.0", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+wit-parser = { version = "0.263.0", default-features = false, features = ["std"] }
+
+# As in the product: debug information cut (QA-1), so that the target directory of the probe does not grow.
+# wasmtime and Cranelift are optimized: a debug Cranelift compiles the engine module for about ten seconds.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+opt-level = 2
+
+[profile.release]
+debug = "line-tables-only"
+
+[features]
+# Built only in a copy of the product with `patched/host.diff` applied (`patched/run.sh`): the instances read the
+# time and the random bytes from the recording (AG-11). Against the product as it is, the feature does not build.
+patched = []
