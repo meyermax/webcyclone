@@ -1,0 +1,28 @@
+[package]
+name = "webcyclone-stage5-control-probe"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Throwaway probe of stage 5, step 1: the socket server of the control API, the ctl client and the MCP bridge U2 (our own subset of MCP), from one table of methods"
+
+[lints]
+workspace = true
+
+[dependencies]
+# Every crate here is in the tree of the product already, at the version of the product (cargo tree).
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+# The schemas of the input and of the answer of each method (JSON Schema 2020-12, what MCP expects).
+schemars = { version = "=1.2.3", features = ["derive"] }
+# The server: one thread with a runtime of one thread, kqueue underneath; the peer of a Unix socket
+# (`UnixStream::peer_cred`: getpeereid and LOCAL_PEEREPID on macOS) without `unsafe` in our code. In the product
+# through wasmtime-wasi with these features.
+tokio = { version = "1.54.1", default-features = false, features = ["rt", "net", "io-util", "time", "sync"] }
+futures-lite = "2.6.1"
+# The effective user of this process (`geteuid`), without `unsafe` in our code. In the product through
+# alacritty_terminal and async-io with the feature `process`.
+rustix = { version = "1.1.6", features = ["process"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
