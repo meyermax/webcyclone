@@ -1,0 +1,83 @@
+# A plugin of the probe that does what does not repeat from one run to the next, and what a recording must not
+# keep (AG-9, AG-10, AG-11): time, random numbers, calls at the same time, absolute paths, versions, the order of
+# keys, big texts, a secret, the clipboard, a file outside the project. Each command shows what it got in a
+# notification, so that what it did with it is a call of a service in the recording.
+id = "acme.awkward"
+name-key = "name"
+version = "1.0.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[permissions]
+files = { read = ["project"], write = ["project"] }
+secrets = true
+clipboard = ["read", "write"]
+
+[[command]]
+id = "acme.awkward.time"
+title-key = "commands.time"
+
+[[command]]
+id = "acme.awkward.random"
+title-key = "commands.random"
+
+[[command]]
+id = "acme.awkward.parallel"
+title-key = "commands.parallel"
+
+[[command]]
+id = "acme.awkward.race"
+title-key = "commands.race"
+
+[[command]]
+id = "acme.awkward.paths"
+title-key = "commands.paths"
+
+[[command]]
+id = "acme.awkward.versions"
+title-key = "commands.versions"
+
+[[command]]
+id = "acme.awkward.order"
+title-key = "commands.order"
+
+[[command]]
+id = "acme.awkward.big"
+title-key = "commands.big"
+
+[[command]]
+id = "acme.awkward.secret"
+title-key = "commands.secret"
+
+[[command]]
+id = "acme.awkward.clipboard"
+title-key = "commands.clipboard"
+
+[[command]]
+id = "acme.awkward.outside"
+title-key = "commands.outside"
+parameters = [{ name = "path", kind = "text", required = true }]
+
+[[command]]
+id = "acme.awkward.sleep"
+title-key = "commands.sleep"
+
+[[command]]
+id = "acme.awkward.peek"
+title-key = "commands.peek"
+
+[[command]]
+id = "acme.awkward.throw"
+title-key = "commands.throw"
+
+[[notification]]
+id = "acme.awkward.said"
+severity = "information"
+text-key = "notifications.said"
+
+[[setting]]
+key = "acme.awkward.word"
+kind = "text"
+default = "word"
+description-key = "settings.word"
