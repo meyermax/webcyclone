@@ -1,0 +1,131 @@
+# What is closed to an agent
+
+Generated from the rules of the control API; do not edit.
+
+An agent changes the files of the configuration, runs commands, creates, reloads, freezes, records and tests plugins — and every such change rolls back with `changes.rollback`. What a person must decide stays the person's: no method does it, and the commands that would are refused on every way in (the socket, `webcyclone ctl` and MCP) before they run, with the code and a `fix` that says what to do instead.
+
+## What no method does
+
+The control API has no method that does these, and none can be added without a decision of the people who make WebCyclone. Tell the person what is needed; they do it in WebCyclone.
+
+| Not given | What you see instead | What to do |
+| --- | --- | --- |
+| Allow a permission a plugin asks for | `plugins.list`: the plugin `waits-for-permissions` (it never ran), or `asking: true` with the new permission `granted: false, new: true` (it runs with what was allowed before); its call without the permission throws `permissions.not-granted` | Tell the person which plugin asks for what: they answer in the window Plugins |
+| Trust a project | `plugins.list`: the plugins of the project are `untrusted-project`; `plugins.reload` of one is `plugin.not-now` | Ask the person to trust the project |
+| Turn on a plugin the person turned off | `plugins.list`: `disabled`; `plugins.reload` is `plugin.not-now` | Ask the person to turn it on in the window Plugins |
+| Answer a question or a confirmation | `commands.confirmation-only` for the command of an answer | Run the command that asks, and let the person answer |
+| Read a secret or the clipboard | `control.person-only` and `control.clipboard`; no method reads them, and a plugin gets the same refusals in a call an agent started | Pass values in parameters and files |
+| Change what the control API may do | `settings.set` of `app.control-api` is `control.person-only` | Ask the person |
+
+The person sees each change of an agent in a notification with Undo, named by the name of the agent (`--agent` of `webcyclone ctl`, the name of the client of MCP).
+
+## Commands `commands.execute` refuses
+
+`commands.list` names each with `closed`: the code below.
+
+### Only a person runs them: `control.person-only`
+
+| Command | What it does | What to do instead |
+| --- | --- | --- |
+| `app.plugin-permissions` | shows the question about the permissions of a plugin, which only a person answers | tell the person what the plugin asks for: plugins.list says `waits-for-permissions` |
+| `app.revoke-plugin-permissions` | takes back what a person allowed a plugin | ask the person to do it in WebCyclone |
+| `app.trust-project` | asks the person to trust the project | ask the person to do it in WebCyclone |
+| `plugins.reload` | is the button Reload of the window Plugins | call the method plugins.reload |
+| `plugins.disable` | turns a plugin off | ask the person to do it in WebCyclone |
+| `plugins.enable` | turns a plugin on | ask the person to do it in WebCyclone |
+| `plugins.freeze` | is the button Freeze of the window Plugins | call the method plugins.freeze: its change rolls back |
+| `plugins.unfreeze` | asks the person to unfreeze a plugin | call the method plugins.unfreeze: its change rolls back |
+| `plugins.unfreeze-confirmed` | is the answer of the question of Unfreeze | call the method plugins.unfreeze |
+| `plugins.review-permissions` | shows the question about the permissions of a plugin | read them in plugins.list |
+| `plugins.revoke-permissions` | takes back what a person allowed a plugin | ask the person to do it in WebCyclone |
+| `plugins.revoke-confirmed` | is the answer of the question of Revoke | ask the person to do it in WebCyclone |
+| `plugins.show-folder` | opens the folder of a plugin in the system | plugins.list gives the folder |
+| `app.roll-back-agent-change` | rolls back as the person | call changes.rollback |
+| `app.undo-agent-changes` | rolls back as the person | call changes.rollback with `since` |
+| `app.redo-agent-changes` | rolls back a rollback of the person | call changes.rollback with the change of a rollback of an agent |
+| `plugins.record` | is the command Record of a person | call recording.start |
+| `plugins.stop-recording` | is the command Stop Recording of a person | call recording.stop |
+
+### The clipboard of the system: `control.clipboard`
+
+| Command | What it does | What to do instead |
+| --- | --- | --- |
+| `editor.cut` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `editor.copy` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `editor.paste` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `terminal.copy` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+| `terminal.paste` | reads or writes the clipboard of the system | change texts in the files, or with the commands of the editor that do not use the clipboard |
+
+### A window where a person chooses, types or confirms: `dialogs.not-asked`
+
+Nothing is chosen or confirmed for the person, and no window jumps up in front of them because of an agent.
+
+| Command | What it does | What to do instead |
+| --- | --- | --- |
+| `ui.find-action` | opens a list where a person chooses | commands.list names the commands and commands.execute runs one |
+| `ui.search-everywhere` | opens a field where a person types | read the files of the project yourself; editor.open-file opens one |
+| `ui.go-to-file` | opens a field where a person types | editor.open-file with `path` opens a file |
+| `ui.go-to-symbol` | opens a field where a person types | read the files of the project yourself; editor.open-file with `line` opens one at a place |
+| `ui.find-in-files` | opens a field where a person types | read the files of the project yourself |
+| `navigation.recent-files` | opens a list where a person chooses | documents.list names the open documents; editor.open-file opens one |
+| `navigation.switcher` | opens a list where a person chooses | documents.list names the open documents; editor.open-file opens one |
+| `navigation.file-structure` | opens a list where a person chooses | read the file yourself; editor.open-file with `line` opens it at a place |
+| `app.open-project` | opens the window of the system where a person chooses a directory | ask the person to do it in WebCyclone |
+| `app.recent-projects` | opens a list where a person chooses | ask the person to do it in WebCyclone |
+| `app.quit` | ends WebCyclone, asking the person about unsaved documents and work that is not finished | ask the person to do it in WebCyclone |
+| `app.close-project` | closes the project, asking the person about unsaved documents and work that is not finished | ask the person to do it in WebCyclone |
+| `ui.open-settings` | opens the window Settings for a person | settings.list and settings.set |
+| `ui.open-settings-file` | opens the settings file of the user in the editor for a person, making it if there is none | settings.set, or edit the file yourself and call changes.commit |
+| `ui.open-keymap-file` | opens the keymap file of the user in the editor for a person, making it if there is none | keymap.bind and keymap.unbind, or edit the file yourself and call changes.commit |
+| `editor.go-to-line` | opens a field where a person types | editor.open-file with `path` and `line` |
+| `editor.find` | opens a field where a person types | read the file yourself |
+| `editor.replace` | opens a field where a person types | edit the file yourself |
+| `editor.rename` | opens a field where a person types the new name | edit the files yourself |
+| `editor.show-intentions` | opens a list where a person chooses | edit the file yourself; diagnostics.list says what is wrong |
+| `editor.complete` | opens a list where a person chooses | edit the file yourself |
+| `editor.show-usages` | opens a list where a person chooses | read the files of the project yourself |
+| `git.branches` | opens a list where a person chooses | git.checkout, git.merge, git.rebase or git.delete-branch with `branch` |
+| `git.branch-actions` | opens a list where a person chooses | git.checkout, git.merge, git.rebase or git.delete-branch with `branch` |
+| `git.new-branch` | opens a field where a person types | git.create-branch with `text`, the name |
+| `git.stash` | opens a field where a person types | git.stash-create with `text`, the message |
+| `git.unstash` | opens a list where a person chooses | git.stash-apply or git.stash-pop with `stash` |
+| `git.stash-actions` | opens a list where a person chooses | git.stash-apply or git.stash-pop with `stash` |
+| `git.stash-drop` | asks the person to confirm that a stash is dropped for good | ask the person to do it in WebCyclone |
+| `git.cancel` | asks the person to confirm that an operation of git is stopped | ask the person to do it in WebCyclone |
+| `git.abort` | asks the person to confirm that a merge or a rebase is aborted | ask the person to do it in WebCyclone |
+
+### While a document is not saved: `dialogs.not-asked`
+
+`editor.close-tab` and `editor.close-other-tabs` ask the person what to do with a document that is not saved: refused while a document of the project has changes that are not on the disk, run without a window otherwise. Save first with `editor.save-all`.
+
+### The answers of questions: `commands.confirmation-only`
+
+A command that answers a question of a plugin (its confirmation) runs only from the button the person presses. Run the command that asks the question, and let the person answer.
+
+## Settings only a person changes
+
+`settings.set` and `settings.reset` refuse them with `control.person-only`. Every other setting of `settings.list` an agent changes, and each change rolls back.
+
+| Setting | What it does |
+| --- | --- |
+| `app.control-api` | turns the control API on and off: what agents may do at all is the person's to say |
+| `terminal.programs-write-the-clipboard` | lets the programs in the terminal write the clipboard of the system |
+
+## Keys for a closed command
+
+`keymap.bind` gives keys to a command closed to an agent only when the person could not press them meaning something else: Cmd or Ctrl in every keystroke, keys no other binding and no shortcut of the system uses. Other keys are `keymap.invalid-keys`: the person would run the closed command without wanting to.
+
+## A plugin in a call an agent started
+
+A command of a plugin that `commands.execute` runs — and what that command runs in turn — is the agent's call. Whatever the person allowed the plugin, in that call:
+
+| The plugin calls | It gets |
+| --- | --- |
+| `clipboard.readText`, `clipboard.writeText` | `control.clipboard` |
+| `secrets.get`, `secrets.set`, `secrets.delete` | `control.person-only` |
+| `dialogs.askText`, `dialogs.confirm`, `pickLists.show` | `dialogs.not-asked`: no window opens |
+| `system.openUrl`, `commands.execute("editor.open-file", …)` | `dialogs.not-asked`: the focus and the editor stay where they are |
+| `commands.execute` of a command closed to an agent | the code of the command in the tables above |
+| `toolWindows.show` or `toolWindows.toggle` with the focus | the window shows, the focus stays where it was |
+
+The message of such a refusal says that an agent of the control API started the call. Everything else — documents, files and programs by the plugin's permissions, the status bar, notifications, its storage — works as when the person runs the command. To test the part of a plugin that asks the person, ask the person to run its command.

@@ -24,8 +24,6 @@ pub const NOT_YET: &[Waiting] = &[
     Waiting {
         step: 9,
         methods: &[
-            name::<m::docs::DocsList>(),
-            name::<m::docs::DocsGet>(),
             name::<m::contract::ContractList>(),
             name::<m::contract::ContractGet>(),
         ],

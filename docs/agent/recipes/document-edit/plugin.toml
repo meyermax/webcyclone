@@ -1,0 +1,13 @@
+id = "acme.capitals"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[permissions]
+files = { read = ["project"], write = ["project"] }
+
+[[command]]
+id = "acme.capitals.capitalize"
+title-key = "commands.capitalize"

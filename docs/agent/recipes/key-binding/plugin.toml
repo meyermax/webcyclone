@@ -1,0 +1,14 @@
+id = "acme.stamp"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[[command]]
+id = "acme.stamp.stamp"
+title-key = "commands.stamp"
+
+[[key-binding]]
+command = "acme.stamp.stamp"
+keys = "ctrl-alt-shift-y"

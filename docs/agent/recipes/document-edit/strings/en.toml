@@ -1,0 +1,4 @@
+name = "Capitals"
+
+[commands]
+capitalize = "Capitals: Capitalize the Selection"

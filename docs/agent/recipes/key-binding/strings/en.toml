@@ -1,0 +1,4 @@
+name = "Stamp"
+
+[commands]
+stamp = "Stamp: Stamp"

@@ -1,0 +1,4 @@
+name = "Typo"
+
+[commands]
+run = "Typo: Run"

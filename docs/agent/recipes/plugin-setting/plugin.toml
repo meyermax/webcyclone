@@ -1,0 +1,16 @@
+id = "acme.welcome"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[[command]]
+id = "acme.welcome.say"
+title-key = "commands.say"
+
+[[setting]]
+key = "acme.welcome.greeting"
+kind = "text"
+default = "Hello"
+description-key = "settings.greeting"

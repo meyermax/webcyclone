@@ -909,6 +909,9 @@ fn ag1_ag7_every_method_answers_as_its_schema_and_its_example_say(cx: &mut TestA
     call("recording.stop", json!({"plugin": "acme.shape"}));
     // The tests of the plugin: the recording just kept, replayed (step 8 of stage 5, docs/decisions/0098).
     call("plugins.test", json!({"plugin": "acme.shape"}));
+    // The documentation for agents in the binary (step 9 of stage 5, docs/decisions/0100).
+    call("docs.list", json!({}));
+    call("docs.get", json!({"path": "README.md"}));
     // The methods of step 5 were merged next to this test (docs/decisions/0097): their handlers are tested without
     // the socket (control_actions.rs), their calls here are owed with the tests of every method through the three
     // faces (docs/backlog.md). A method of this list that is called here fails the test, so the list only shrinks.

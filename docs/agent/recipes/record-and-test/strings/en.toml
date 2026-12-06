@@ -1,0 +1,7 @@
+name = "Tally"
+
+[commands]
+count = "Tally: Count"
+
+[notifications]
+counted = "Counted %{count}"

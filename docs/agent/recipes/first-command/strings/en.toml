@@ -1,0 +1,7 @@
+name = "Greeter"
+
+[commands]
+greet = "Greeter: Greet"
+
+[notifications]
+greeted = "Hello, %{name}!"

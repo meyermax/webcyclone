@@ -1,0 +1,15 @@
+id = "acme.tally"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[[command]]
+id = "acme.tally.count"
+title-key = "commands.count"
+
+[[notification]]
+id = "acme.tally.counted"
+severity = "information"
+text-key = "notifications.counted"
