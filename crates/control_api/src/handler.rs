@@ -245,6 +245,13 @@ impl<T> Reply<T> {
 /// The input of a method as the server read it, before the handler takes its type back.
 pub struct Input(Box<dyn Any + Send>);
 
+impl Input {
+    /// The input as its type, for the checks of `policy` before the handler.
+    pub(crate) fn downcast_ref<T: 'static>(&self) -> Option<&T> {
+        self.0.downcast_ref()
+    }
+}
+
 type MainFn<Cx> = dyn Fn(&mut Cx, &Call, Input) -> Result<Answer, ApiError> + Send + Sync;
 type LongFn<Cx> = dyn Fn(&mut Cx, Call, Input) -> Pending<Answer> + Send + Sync;
 type SnapshotFn = dyn Fn(&Snapshot, &Call, Input) -> Result<Answer, ApiError> + Send + Sync;

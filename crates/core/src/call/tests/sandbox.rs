@@ -133,3 +133,85 @@ fn pl14_ag5_a_third_party_plugin_names_its_own_and_allowed_commands() {
         "a built-in plugin names any; its run is refused by `Calls`"
     );
 }
+
+/// AG-5 (docs/decisions/0097): a command an agent of the control API starts is the agent's down its chain — its
+/// handler is made with the origin of an agent, nobody waits for the plugin (a command a person started a moment
+/// before does not count), and what the plugin starts from it is the agent's too: the rule the application sets
+/// refuses there what is closed to the agent, and nowhere else.
+#[test]
+fn ag5_a_command_an_agent_starts_is_the_agents_down_its_chain() {
+    let origins: Arc<Mutex<Vec<(String, CallOrigin)>>> = Arc::default();
+    let seen = origins.clone();
+    let plugin = Plugin {
+        handlers: handlers(move |command| {
+            seen.lock().unwrap().push((command, crate::call_origin()));
+            async { Ok(()) }
+        }),
+        ..plugin(
+            "b",
+            vec![command("b.ask").into(), command("b.closed").into()],
+        )
+    };
+    let registry = Registry::new();
+    registry.register(plugin, TrustLevel::BuiltIn).unwrap();
+    let calls = Calls::with_limits(registry.clone(), Arc::new(ThreadRuntime), LONG);
+    registry.set_agent_rule(Arc::new(|command: &str| match command {
+        "b.closed" => Err(ErrorCode::ControlPersonOnly.error("rule", command, "-", "-")),
+        _ => Ok(()),
+    }));
+    let within = Duration::from_secs(60);
+
+    wait(calls.run_command_by_person("b.ask", Vec::new()).unwrap()).unwrap();
+    assert!(registry.asked_by_person("b", within));
+    wait(calls.run_command_by_agent("b.ask", Vec::new()).unwrap()).unwrap();
+    assert!(
+        !registry.asked_by_person("b", within),
+        "an agent started it: nobody waits"
+    );
+    // What the plugin starts from a call of the agent: one deeper, the agent's.
+    crate::set_next_call_origin(CallOrigin {
+        depth: 1,
+        by_agent: true,
+    });
+    wait(calls.run_command("b.ask", Vec::new()).unwrap()).unwrap();
+    crate::set_next_call_origin(CallOrigin {
+        depth: 1,
+        by_agent: true,
+    });
+    let refused = calls.run_command("b.closed", Vec::new()).map(|_| ());
+    assert_eq!(
+        refused.map_err(|error| error.code),
+        Err("control.person-only".to_owned())
+    );
+    let refused = calls
+        .run_command_by_agent("b.closed", Vec::new())
+        .map(|_| ());
+    assert_eq!(
+        refused.map_err(|error| error.code),
+        Err("control.person-only".to_owned())
+    );
+    // The same command, of nobody's agent, runs: the rule is the agent's only.
+    wait(calls.run_command("b.closed", Vec::new()).unwrap()).unwrap();
+    let origins = origins.lock().unwrap().clone();
+    assert_eq!(
+        origins,
+        [
+            ("run b.ask".to_owned(), CallOrigin::default()),
+            (
+                "run b.ask".to_owned(),
+                CallOrigin {
+                    depth: 0,
+                    by_agent: true
+                }
+            ),
+            (
+                "run b.ask".to_owned(),
+                CallOrigin {
+                    depth: 1,
+                    by_agent: true
+                }
+            ),
+            ("run b.closed".to_owned(), CallOrigin::default()),
+        ]
+    );
+}

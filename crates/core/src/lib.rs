@@ -71,9 +71,9 @@ pub mod writes;
 
 pub use background::BackgroundTasks;
 pub use call::{
-    ACTIONS_PATIENCE, ANNOTATIONS_LIMIT, ASKED_BY_PERSON_WITHIN, Answer, BASE_LIMIT, Call, Calls,
-    Limits, MAX_CALL_DEPTH, MAX_COMMANDS_IN_FLIGHT, Request, TOO_MANY_COMMANDS_FIX, call_depth,
-    set_next_call_depth, with_call_depth,
+    ACTIONS_PATIENCE, ANNOTATIONS_LIMIT, ASKED_BY_PERSON_WITHIN, Answer, BASE_LIMIT, Call,
+    CallOrigin, Calls, Limits, MAX_CALL_DEPTH, MAX_COMMANDS_IN_FLIGHT, Request,
+    TOO_MANY_COMMANDS_FIX, call_origin, set_next_call_origin, with_call_origin,
 };
 pub use clipboard::{
     ClipboardRequest, ClipboardRequests, ClipboardService, TEXT_LIMIT as CLIPBOARD_TEXT_LIMIT,
@@ -117,8 +117,9 @@ pub use processes::{
 pub use project::LocalProject;
 pub use project_paths::ProjectPaths;
 pub use registry::{
-    Allowed, Change, Changes, Contributed, Entry, PluginCode, PluginInfo, PluginStats,
-    REQUESTED_DEPTH_HOLDS, Registry, contribution_place,
+    AgentRule, Allowed, Change, Changes, Contributed, Entry, PluginCode, PluginInfo, PluginStats,
+    REQUESTED_DEPTH_HOLDS, Registry, contribution_place, third_party_plugin_id,
+    third_party_plugin_name,
 };
 pub use runtime::Runtime;
 pub use search::{PluginSearch, SearchResults, SearchRun, SearchUpdate};

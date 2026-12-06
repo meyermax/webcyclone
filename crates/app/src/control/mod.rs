@@ -12,6 +12,7 @@
 use gpui_kit::App;
 use webcyclone_control_api::Handlers;
 
+mod acting;
 mod app;
 mod changes;
 mod channel;

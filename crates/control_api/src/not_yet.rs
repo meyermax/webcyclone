@@ -35,8 +35,6 @@ pub const NOT_YET: &[Waiting] = &[
     Waiting {
         step: 5,
         methods: &[
-            name::<m::commands::CommandsList>(),
-            name::<m::commands::CommandsExecute>(),
             name::<m::settings::SettingsList>(),
             name::<m::settings::SettingsSet>(),
             name::<m::settings::SettingsReset>(),

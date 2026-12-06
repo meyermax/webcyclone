@@ -64,12 +64,7 @@ impl PluginInfo {
     ) -> Result<Self, ApiError> {
         let place = format!("plugin {id}");
         if !id::is_valid(id) {
-            return Err(ErrorCode::PluginInvalidId.error(
-                place,
-                format!("`{id}` is not an id"),
-                "segments joined with dots; a segment is lowercase letters, digits and single dashes",
-                "change the id in the manifest, for example `acme.hello`",
-            ));
+            return Err(invalid_id(id));
         }
         let parse = |field: &str, text: &str| {
             Version::parse(text).map_err(|error| {
@@ -230,6 +225,11 @@ impl PluginRecord {
 
     pub(crate) fn note_person(&self) {
         *lock(&self.person) = Some(std::time::Instant::now());
+    }
+
+    /// An agent started a command of the plugin: nobody waits for it now (docs/decisions/0097).
+    pub(crate) fn forget_person(&self) {
+        *lock(&self.person) = None;
     }
 
     pub(super) fn asked_by_person(&self, within: Duration) -> bool {
@@ -399,6 +399,16 @@ impl Drop for Discarded {
         // One by one: a panic of one while another one unwinds would end the process.
         each_handler!(mem::take(&mut self.0), handler => drop_quietly(handler));
     }
+}
+
+/// `plugin.invalid-id`: the id is not segments of lowercase letters, digits and single dashes joined with dots.
+pub(super) fn invalid_id(id: &str) -> ApiError {
+    ErrorCode::PluginInvalidId.error(
+        format!("plugin {id}"),
+        format!("`{id}` is not an id"),
+        "segments joined with dots; a segment is lowercase letters, digits and single dashes",
+        "change the id in the manifest, for example `acme.hello`",
+    )
 }
 
 #[cfg(test)]

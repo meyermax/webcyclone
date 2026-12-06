@@ -30,6 +30,7 @@ mod tables;
 #[cfg(test)]
 mod tests;
 
+pub use check::{third_party_plugin_id, third_party_plugin_name};
 use plugin::CallsEnded;
 pub(crate) use plugin::PluginRecord;
 pub use plugin::{PluginCode, PluginInfo, PluginStats, REQUESTED_DEPTH_HOLDS};
@@ -65,7 +66,13 @@ pub struct Registry {
     /// Who wants to know that what a person allowed a plugin changed: what it started with the permissions it
     /// lost ends (docs/decisions/0084).
     granted_changed: Arc<Mutex<Vec<async_channel::Sender<PluginId>>>>,
+    /// What is closed to an agent of the control API, as the application says ([`Registry::set_agent_rule`]).
+    agent_rule: Arc<Mutex<Option<AgentRule>>>,
 }
+
+/// Whether an agent of the control API may run a command, and why not (AG-5, docs/decisions/0097): the rule of the
+/// control API, which the core does not know (AR-1).
+pub type AgentRule = Arc<dyn Fn(&str) -> Result<(), ApiError> + Send + Sync>;
 
 /// What a plugin may do beyond its contributions (PL-14).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -110,6 +117,7 @@ impl Registry {
             own: Arc::default(),
             calls: Arc::default(),
             granted_changed: Arc::default(),
+            agent_rule: Arc::default(),
         }
     }
 
@@ -552,6 +560,23 @@ impl Registry {
         confirmations
             .iter()
             .any(|entry| entry.value.command == command)
+    }
+
+    /// What is closed to an agent of the control API (AG-5, docs/decisions/0097): asked before a command runs that a
+    /// plugin started in a call of an agent (`Calls::run_command_by_agent`), so the plugin does not do with its hands
+    /// what the agent may not. The application sets it before an agent runs a command; until then nothing is.
+    pub fn set_agent_rule(&self, rule: AgentRule) {
+        *lock(&self.agent_rule) = Some(rule);
+    }
+
+    /// Whether an agent may run `command`, by the rule of [`Registry::set_agent_rule`]; an answer of a confirmation
+    /// never (`commands.confirmation-only`, refused to every plugin already).
+    pub(crate) fn may_agent_run(&self, command: &str) -> Result<(), ApiError> {
+        let rule = lock(&self.agent_rule).clone();
+        match rule {
+            Some(rule) => rule(command),
+            None => Ok(()),
+        }
     }
 
     /// Whether a person started a command of `plugin` or did something in its window at most `within` ago: a

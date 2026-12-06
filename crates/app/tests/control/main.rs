@@ -726,3 +726,57 @@ fn ag1_mcp_a_call_cancelled_together_with_its_sending_is_not_done() {
     drop(bridge);
     assert_eq!(server.sample.done(), Vec::<String>::new());
 }
+
+/// AG-5 (step 5 of stage 5, docs/decisions/0097): every command closed to an agent — the ones only a person runs, the
+/// clipboard, the windows where a person chooses, types or confirms — is refused on every face with the same error,
+/// its code from the table, and none of them runs; the check is in the server, before any handler, so a program of
+/// its own on the socket gets the same.
+#[test]
+fn ag5_every_command_closed_to_an_agent_is_refused_on_every_face() {
+    use webcyclone_control_api::policy::CLOSED;
+    let dir = temp();
+    let server = TestServer::start(dir.path(), |_| {});
+    let mut bridge = Bridge::start(dir.path(), &[]);
+    for (id, row) in CLOSED.iter().enumerate() {
+        let command = row.command;
+        let params = json!({"command": command, "project": PROJECT_A});
+        let socket = socket_call(&server, "commands.execute", params.clone());
+        assert_eq!(code(&socket), row.code.as_str(), "{command}: {socket}");
+        assert_eq!(
+            socket["error"]["data"]["fix"],
+            json!(row.instead),
+            "{socket}"
+        );
+        let (status, by_ctl) = ctl(
+            dir.path(),
+            &[
+                "commands.execute",
+                "--command",
+                command,
+                "--project",
+                PROJECT_A,
+            ],
+        );
+        assert_eq!(
+            (status, &by_ctl["error"]),
+            (1, &socket["error"]),
+            "{command}"
+        );
+        let by_mcp = bridge.call(id as u64 + 1, "commands.execute", params);
+        assert_eq!(by_mcp["result"]["isError"], json!(true), "{by_mcp}");
+        let text = by_mcp["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(
+            text.starts_with(&format!("error {}\n", row.code.as_str())),
+            "{command}: {text}"
+        );
+    }
+    drop(bridge);
+    assert_eq!(server.sample.done(), Vec::<String>::new(), "nothing ran");
+    // What is not closed runs.
+    let open = socket_call(
+        &server,
+        "commands.execute",
+        json!({"command": "sample.go", "project": PROJECT_A}),
+    );
+    assert_eq!(code(&open), "", "{open}");
+}

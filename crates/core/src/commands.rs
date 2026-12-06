@@ -154,6 +154,18 @@ impl CommandCatalog {
         self.run_as(command, args, context, crate::call::Starter::Person)
     }
 
+    /// The same for a command an agent of the control API started (AG-3, docs/decisions/0097): it must be available
+    /// in the context of the window of the project as a person's would; the plugin that has it asks nobody anything
+    /// ([`Calls::run_command_by_agent`]). Whether the agent may run it at all the control API decides first.
+    pub fn run_by_agent(
+        &self,
+        command: &str,
+        args: Vec<Argument>,
+        context: &ContextKeys,
+    ) -> Result<Call<()>, ApiError> {
+        self.run_as(command, args, context, crate::call::Starter::Agent)
+    }
+
     fn run_as(
         &self,
         command: &str,

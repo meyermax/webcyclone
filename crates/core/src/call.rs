@@ -69,8 +69,8 @@ pub(crate) use events::Events;
 pub(crate) use languages::unknown_provider;
 pub use languages::{ACTIONS_PATIENCE, Answer};
 pub use origin::{
-    ASKED_BY_PERSON_WITHIN, MAX_CALL_DEPTH, MAX_COMMANDS_IN_FLIGHT, call_depth,
-    set_next_call_depth, with_call_depth,
+    ASKED_BY_PERSON_WITHIN, CallOrigin, MAX_CALL_DEPTH, MAX_COMMANDS_IN_FLIGHT, call_origin,
+    set_next_call_origin, with_call_origin,
 };
 pub(crate) use threads::Threads;
 
@@ -233,6 +233,18 @@ impl Calls {
         self.run(self.command(command)?, args, Starter::Person)
     }
 
+    /// The same for a command an agent of the control API started (`commands.execute`, AG-3, AG-5,
+    /// docs/decisions/0097): nobody waits for the plugin that has it — what a person did with it a moment ago does not
+    /// count —, so it shows no dialog and takes no focus; it reaches neither the clipboard nor the secrets, and what it
+    /// starts from its calls is the agent's as well: [`Registry::set_agent_rule`] refuses what is closed to the agent.
+    pub fn run_command_by_agent(
+        &self,
+        command: &str,
+        args: Vec<Argument>,
+    ) -> Result<Call<()>, ApiError> {
+        self.run(self.command(command)?, args, Starter::Agent)
+    }
+
     /// Runs the command of a confirmation: the button of the question of the core that a person pressed. The one
     /// way to run the answer of a confirmation.
     pub fn run_confirmed(
@@ -281,20 +293,31 @@ impl Calls {
         starter: Starter,
     ) -> Result<Call<()>, ApiError> {
         let Found { entry, record } = command;
+        // Told by the host of plugins when a plugin starts it from one of its calls; 0 and no agent otherwise.
+        let mut origin = origin::take_next_call_origin();
         check_arguments(&entry.value, &args)?;
-        // A person waits for the plugin that has the command, and only for it (docs/decisions/0087).
-        if starter == Starter::Person {
-            record.note_person();
+        if starter == Starter::Agent {
+            origin.by_agent = true;
         }
         let id = entry.value.id.clone();
+        // What a plugin starts in a call of an agent is the agent's: what is closed to the agent is closed to it
+        // (AG-5, docs/decisions/0097).
+        if origin.by_agent {
+            self.registry.may_agent_run(&id)?;
+        }
+        match starter {
+            // A person waits for the plugin that has the command, and only for it (docs/decisions/0087).
+            Starter::Person => record.note_person(),
+            // Nobody waits: what the person did a moment ago does not let the plugin ask them or take the focus.
+            Starter::Agent => record.forget_person(),
+            Starter::Plugin => {}
+        }
         let place = format!("plugin {}, command {id}", entry.plugin);
-        // Told by the host of plugins when a plugin starts it from one of its calls; 0 otherwise.
-        let depth = origin::take_next_call_depth();
         let started = match record.info.trust {
             crate::point::TrustLevel::ThirdParty => Some(InFlight::take(
                 &record,
                 &place,
-                depth,
+                origin.depth,
                 self.limits.waiting_events,
             )?),
             crate::point::TrustLevel::BuiltIn => None,
@@ -308,8 +331,8 @@ impl Calls {
         });
         Ok(match self.listens_to_documents(&entry.plugin) {
             // It may look at the document where it was called, and the plugin has heard of that then.
-            true => self.start_after_events_at(record, place, self.limits.command, handle, depth),
-            false => self.start_at(record, place, handle, depth),
+            true => self.start_after_events_at(record, place, self.limits.command, handle, origin),
+            false => self.start_at(record, place, handle, origin),
         })
     }
 
@@ -718,18 +741,18 @@ impl Calls {
         place: String,
         handle: Handle<T>,
     ) -> Call<T> {
-        self.start_at(record, place, handle, 0)
+        self.start_at(record, place, handle, CallOrigin::default())
     }
 
-    /// The same for a call `depth` deep (docs/decisions/0084).
+    /// The same for a call of `origin` (docs/decisions/0084, 0097).
     fn start_at<T: Send + 'static>(
         &self,
         record: Arc<PluginRecord>,
         place: String,
         handle: Handle<T>,
-        depth: u32,
+        origin: CallOrigin,
     ) -> Call<T> {
-        let (call, result) = self.call_at(record, place, Some(self.limits.command), depth);
+        let (call, result) = self.call_at(record, place, Some(self.limits.command), origin);
         call.start(handle);
         result
     }
@@ -742,19 +765,19 @@ impl Calls {
         limit: Option<Duration>,
         handle: Handle<T>,
     ) -> Started<T> {
-        self.started_at(record, place, limit, handle, 0)
+        self.started_at(record, place, limit, handle, CallOrigin::default())
     }
 
-    /// The same for a request `depth` deep.
+    /// The same for a request of `origin`.
     fn started_at<T: Send + 'static>(
         &self,
         record: Arc<PluginRecord>,
         place: String,
         limit: Option<Duration>,
         handle: Handle<T>,
-        depth: u32,
+        origin: CallOrigin,
     ) -> Started<T> {
-        let (call, result) = self.call_at(record, place, limit, depth);
+        let (call, result) = self.call_at(record, place, limit, origin);
         call.clone().start(handle);
         Started { call, result }
     }
@@ -778,9 +801,9 @@ impl Calls {
         place: String,
         limit: Duration,
         handle: Handle<T>,
-        depth: u32,
+        origin: CallOrigin,
     ) -> Call<T> {
-        self.call_after_events_at(record, place, limit, handle, depth)
+        self.call_after_events_at(record, place, limit, handle, origin)
             .1
     }
 
@@ -791,7 +814,7 @@ impl Calls {
         limit: Duration,
         handle: Handle<T>,
     ) -> (Arc<Running<T>>, Call<T>) {
-        self.call_after_events_at(record, place, limit, handle, 0)
+        self.call_after_events_at(record, place, limit, handle, CallOrigin::default())
     }
 
     fn call_after_events_at<T: Send + 'static>(
@@ -800,9 +823,9 @@ impl Calls {
         place: String,
         limit: Duration,
         handle: Handle<T>,
-        depth: u32,
+        origin: CallOrigin,
     ) -> (Arc<Running<T>>, Call<T>) {
-        let (call, result) = self.call_at(record.clone(), place, Some(limit), depth);
+        let (call, result) = self.call_at(record.clone(), place, Some(limit), origin);
         call.do_not_wait_long();
         let request = WaitingRequest {
             call: call.clone(),
@@ -831,7 +854,7 @@ impl Calls {
         place: String,
         limit: Option<Duration>,
     ) -> (Arc<Running<T>>, Call<T>) {
-        self.call_at(record, place, limit, 0)
+        self.call_at(record, place, limit, CallOrigin::default())
     }
 
     fn call_at<T: Send + 'static>(
@@ -839,11 +862,11 @@ impl Calls {
         record: Arc<PluginRecord>,
         place: String,
         limit: Option<Duration>,
-        depth: u32,
+        origin: CallOrigin,
     ) -> (Arc<Running<T>>, Call<T>) {
         let runtime = self.runtime.clone();
         let (call, receiver) =
-            Running::new(record, place.clone(), limit, &self.limits, runtime, depth);
+            Running::new(record, place.clone(), limit, &self.limits, runtime, origin);
         let result = Call(Box::pin(async move {
             receiver.recv().await.unwrap_or_else(|_| {
                 Err(ErrorCode::CallCancelled.error(
@@ -859,10 +882,12 @@ impl Calls {
 }
 
 /// Who starts a command or tells a plugin about its window: a person — the plugin that has it may ask them
-/// something for a while — or code, a plugin or the core (docs/decisions/0087).
+/// something for a while —, an agent of the control API — nobody waits, and what the plugin starts is the agent's
+/// (docs/decisions/0097) — or code, a plugin or the core (docs/decisions/0087).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Starter {
     Person,
+    Agent,
     Plugin,
 }
 
@@ -927,9 +952,9 @@ pub(super) fn asked_depth(
     record: &PluginRecord,
     about: &str,
     place: &str,
-) -> Result<u32, ApiError> {
+) -> Result<CallOrigin, ApiError> {
     if record.info.trust != crate::point::TrustLevel::ThirdParty {
-        return Ok(0);
+        return Ok(CallOrigin::default());
     }
     let depth = record.requested_depth(about);
     if depth > origin::MAX_CALL_DEPTH {
@@ -943,7 +968,7 @@ pub(super) fn asked_depth(
             "refresh the window from a command or an event, not from its content; end the chain of commands",
         ));
     }
-    Ok(depth)
+    Ok(CallOrigin::at(depth))
 }
 
 /// Cancels a request when it is dropped, whoever waits for it.

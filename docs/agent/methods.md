@@ -117,6 +117,336 @@ Answer:
 }
 ```
 
+### `commands.list`
+
+The commands of a project with their parameters, their keys and whether an agent may run them.
+
+Every command of the registry: of the core, of the built-in plugins and of the third-party ones. `action` commands are in Find Action and have keys; the others need arguments. `keys` are the bindings that run the command now. A command with `closed` is refused by `commands.execute` with that code: a person runs it in WebCyclone.
+
+- Kind: reads the registry of the project.
+- Scope: of a project.
+- Limits: request 4 KiB, answer 4 MiB, 2 s.
+- Since: 0.1.0.
+- Errors: only the ones of every method.
+
+Example: `webcyclone ctl commands.list --json '{"plugin":"acme.hello"}'` answers
+
+```json
+{
+  "commands": [
+    {
+      "action": true,
+      "available": true,
+      "id": "acme.hello.say-hello",
+      "keys": [
+        {
+          "keys": "ctrl-alt-h",
+          "layer": "plugin",
+          "plugin": "acme.hello"
+        }
+      ],
+      "parameters": [],
+      "plugin": "acme.hello",
+      "title": "Hello: Say Hello"
+    }
+  ]
+}
+```
+
+Parameters:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "plugin": {
+      "default": null,
+      "description": "Only the commands of this plugin. Without it: every one.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "project": {
+      "description": "The root of an open project, as app.info lists it. Without it: the only open project.",
+      "type": "string"
+    }
+  },
+  "title": "CommandsListInput",
+  "type": "object"
+}
+```
+
+Answer:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The commands.",
+  "properties": {
+    "commands": {
+      "description": "In the order they were registered.",
+      "items": {
+        "description": "A command of the registry.",
+        "properties": {
+          "action": {
+            "description": "Find Action shows it and keys run it: it has no required parameter.",
+            "type": "boolean"
+          },
+          "available": {
+            "description": "Its condition holds in the window of the project now, as Find Action shows it.",
+            "type": "boolean"
+          },
+          "closed": {
+            "description": "The code `commands.execute` refuses it with: `control.person-only`, `commands.confirmation-only`,\n`control.clipboard`, or `dialogs.not-asked` for a window where a person chooses, types or confirms. Absent: an\nagent may run it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "condition": {
+            "description": "When it is available, as `plugin.toml` writes it; absent: always.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "What `commands.execute` takes: `acme.hello.say-hello`.",
+            "type": "string"
+          },
+          "keys": {
+            "description": "The keys that run it now, the strongest first.",
+            "items": {
+              "description": "Keys bound to a command.",
+              "properties": {
+                "context": {
+                  "description": "When the binding works, as it was written; absent: everywhere.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "keys": {
+                  "description": "As `keymap.toml` writes them: `cmd-shift-a`, `cmd-k cmd-s`.",
+                  "type": "string"
+                },
+                "layer": {
+                  "description": "Where a binding is declared, the weakest first.",
+                  "oneOf": [
+                    {
+                      "const": "default",
+                      "description": "The default keymap of the platform.",
+                      "type": "string"
+                    },
+                    {
+                      "const": "plugin",
+                      "description": "A contribution of a plugin.",
+                      "type": "string"
+                    },
+                    {
+                      "const": "user",
+                      "description": "`keymap.toml` of the user: what `keymap.bind` writes.",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "line": {
+                  "description": "For the layer `user`: the line of `keymap.toml`, from one.",
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "plugin": {
+                  "description": "For the layer `plugin`: which.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "keys",
+                "layer"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "parameters": {
+            "items": {
+              "description": "A parameter of a command.",
+              "properties": {
+                "kind": {
+                  "description": "The kind of a value.",
+                  "enum": [
+                    "boolean",
+                    "integer",
+                    "number",
+                    "text",
+                    "texts"
+                  ],
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "required": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name",
+                "kind",
+                "required"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "plugin": {
+            "description": "The plugin that has it, or the part of the core.",
+            "type": "string"
+          },
+          "title": {
+            "description": "In the language of the interface.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "plugin",
+          "parameters",
+          "available",
+          "action",
+          "keys"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "commands"
+  ],
+  "title": "CommandsListAnswer",
+  "type": "object"
+}
+```
+
+### `commands.execute`
+
+Runs a command of a project, as Find Action does, and answers when it ends.
+
+The command runs in the window of the project with `arguments`, and the answer comes when it ends: its error is the error of this method. Refused before it runs, with what to do instead: the commands only a person runs (`control.person-only`: permissions, trust, turning plugins on and off, rolling back as the person), the answers of confirmations (`commands.confirmation-only`), the clipboard (`control.clipboard`), and the commands that open a window where a person chooses, types or confirms (`dialogs.not-asked`; closing a tab while a document is not saved too). `commands.list` names them in `closed`. A command of a plugin an agent started shows no dialog, does not move the focus and reaches neither the clipboard nor the secrets; what it runs is the agent's as well. A command that changes the settings or the keymap is a change of the configuration: `change` rolls it back.
+
+- Kind: acts: runs a command; refused in `--safe-mode`.
+- Scope: of a project.
+- Limits: request 64 KiB, answer 4 KiB, 15 s.
+- Since: 0.1.0.
+- Errors: `commands.unknown`, `commands.unavailable`, `commands.invalid-arguments`, `control.person-only`, `commands.confirmation-only`, `control.clipboard`, `dialogs.not-asked`, `call.too-many` and the refusals of the repository.
+
+Example: `webcyclone ctl commands.execute --json '{"command":"acme.hello.say-hello"}'` answers
+
+```json
+{
+  "command": "acme.hello.say-hello",
+  "milliseconds": 3
+}
+```
+
+Parameters:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "arguments": {
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "boolean"
+          },
+          {
+            "format": "int64",
+            "type": "integer"
+          },
+          {
+            "format": "double",
+            "type": "number"
+          },
+          {
+            "type": "string"
+          },
+          {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        ],
+        "description": "The value of a setting or of an argument of a command: a boolean, an integer, a number, a text or a list of\ntexts. A whole number is an integer; where a number is expected, an integer is that number."
+      },
+      "default": {},
+      "description": "Its arguments by the names of its parameters, each of the kind the parameter has.",
+      "type": "object"
+    },
+    "command": {
+      "description": "The id of a command from `commands.list`.",
+      "type": "string"
+    },
+    "project": {
+      "description": "The root of an open project, as app.info lists it. Without it: the only open project.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "command"
+  ],
+  "title": "CommandsExecuteInput",
+  "type": "object"
+}
+```
+
+Answer:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "How the command ended.",
+  "properties": {
+    "change": {
+      "description": "The change of the repository of the configuration, when the command changed the settings or the keymap:\nwhat `changes.rollback` takes.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "command": {
+      "type": "string"
+    },
+    "milliseconds": {
+      "description": "From its start to its end.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "command",
+    "milliseconds"
+  ],
+  "title": "CommandsExecuteAnswer",
+  "type": "object"
+}
+```
+
 ### `changes.list`
 
 The latest changes of the configuration: who, which method, which files, what rolled them back.
