@@ -107,7 +107,7 @@ fn project(process: &ProcessPlugins) -> Project {
     let plugins = ProjectPlugins::start(
         process,
         ProjectParts {
-            registry: test.registry.clone(),
+            calls: test.calls.clone(),
             services: test.host(),
             runtime,
             root: root.path().to_owned(),

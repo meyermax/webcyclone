@@ -34,7 +34,10 @@ use crate::{
     registry::{Change, Registry},
     runtime::Runtime,
     trust::ProjectTrust,
+    user_path::{FoundPath, UserPath},
 };
+
+pub(crate) use crate::user_path::find_in_path;
 
 mod child;
 #[cfg(unix)]
@@ -47,6 +50,43 @@ mod terminal;
 pub const KEPT_VARIABLES: [&str; 10] = [
     "PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "TERM",
 ];
+
+/// The environment of a program of a third-party plugin: clean ([`clean_environment`]), with `PATH` the one of the
+/// shell of the user (`path`, docs/decisions/0090) before the changes of the command, which may remove it.
+pub(crate) fn third_party_environment(
+    changes: Vec<EnvironmentVariable>,
+    also_kept: &[&str],
+    path: &str,
+) -> Vec<EnvironmentVariable> {
+    let mut environment = clean_environment(Vec::new(), also_kept);
+    environment.push(EnvironmentVariable::set("PATH", path));
+    environment.extend(changes);
+    environment
+}
+
+/// `processes.cannot-start` of a program that is not in the directories of `PATH`; `found` is the `PATH` of a program
+/// of a third-party plugin and where it comes from (docs/decisions/0090).
+pub(crate) fn program_not_found(place: &str, name: &str, found: Option<&FoundPath>) -> ApiError {
+    let Some(found) = found else {
+        return ErrorCode::ProcessesCannotStart.error(
+            place,
+            format!("there is no program `{name}` in the directories of PATH"),
+            "a program that is installed",
+            "install the program or pass its path",
+        );
+    };
+    let why = match &found.why_not_the_shell {
+        Some(why) => format!(" — not the one of the shell of the user: {why}"),
+        None => String::new(),
+    };
+    ErrorCode::ProcessesCannotStart.error(
+        place,
+        format!("there is no program `{name}` in the directories of {}{why}", found.source),
+        "a program that the shell of the user finds",
+        "install the program, or name it by its path; a directory that the files of the shell add to PATH counts \
+         after WebCyclone starts again",
+    )
+}
 
 /// The changes of the environment that make it clean for a third-party plugin: every variable of the
 /// application but [`KEPT_VARIABLES`] and `also_kept` removed, then `changes` of the command in their order. A
@@ -121,6 +161,8 @@ struct Inner {
     state: Mutex<State>,
     /// The times between the soft signal and the hard one (`child::Timing`); other ones only in the tests.
     timing: Mutex<child::Timing>,
+    /// Where a program of a third-party plugin is looked for, and the `PATH` it gets (docs/decisions/0090).
+    user_path: Mutex<UserPath>,
 }
 
 #[derive(Default)]
@@ -144,6 +186,10 @@ struct Plan {
     directory: PathBuf,
     /// Set or, without a value, removed, in this order.
     environment: Vec<(String, Option<String>)>,
+    /// A program of a third-party plugin: where in `environment` the `PATH` of the shell of the user goes, before the
+    /// changes of the command (docs/decisions/0090); and that `PATH`, once it is there.
+    user_path_at: Option<usize>,
+    found_path: Option<Arc<FoundPath>>,
     argv0: Option<String>,
     /// The size of the pseudoterminal of a program that has one.
     terminal: Option<TerminalSize>,
@@ -170,6 +216,7 @@ impl SystemProcesses {
             trust,
             state: Mutex::default(),
             timing: Mutex::new(child::Timing::PRODUCT),
+            user_path: Mutex::new(UserPath::of_the_user()),
         });
         // A person took back what a third-party plugin had: what it runs without it ends (docs/decisions/0084).
         let narrowed = registry.subscribe_narrowed();
@@ -210,6 +257,13 @@ impl SystemProcesses {
             }
         }));
         Self { inner }
+    }
+
+    /// Where the programs of third-party plugins are looked for from now on, and the `PATH` they get: the one of the
+    /// process ([`UserPath::of_the_user`]) unless a test gives a shell with a home of its own (docs/decisions/0090).
+    pub fn with_user_path(self, user_path: UserPath) -> Self {
+        *lock(&self.inner.user_path) = user_path;
+        self
     }
 
     /// The application quits: no process starts any more, the running ones get their input closed and
@@ -352,10 +406,16 @@ impl Inner {
             Some(directory) => self.paths.absolute(&directory)?,
             None => root.to_owned(),
         };
-        // PL-12: a program of a third-party plugin gets a clean environment.
-        let environment = match third_party.is_some() {
-            true => clean_environment(environment, &[]),
-            false => environment,
+        // PL-12: a program of a third-party plugin gets a clean environment, and the PATH of the shell of the user
+        // before its own changes, once it is read (docs/decisions/0090).
+        let changes = environment.len();
+        let (environment, user_path_at) = match third_party.is_some() {
+            true => {
+                let clean = clean_environment(environment, &[]);
+                let at = clean.len() - changes;
+                (clean, Some(at))
+            }
+            false => (environment, None),
         };
         let environment = environment
             .into_iter()
@@ -372,9 +432,24 @@ impl Inner {
             arguments,
             directory,
             environment: environment.collect(),
+            user_path_at,
+            found_path: None,
             argv0,
             terminal,
         })
+    }
+
+    /// A program of a third-party plugin gets the `PATH` of the shell of the user, before the changes of its command,
+    /// and is looked for there (docs/decisions/0090). The first one waits for the read: for the thread of the process.
+    fn give_user_path(&self, plan: &mut Plan) {
+        let Some(at) = plan.user_path_at else {
+            return;
+        };
+        let user_path = lock(&self.user_path).clone();
+        let found = user_path.get_blocking();
+        let path = ("PATH".to_owned(), Some(found.path.clone()));
+        plan.environment.insert(at, path);
+        plan.found_path = Some(found);
     }
 
     /// SEC-2: nothing of a project that is not trusted runs. `name` is the name `ProjectPaths` gives.
@@ -461,14 +536,8 @@ impl Inner {
             None => env::var_os("PATH"),
         };
         let found = path.and_then(|path| find_in_path(name, &path));
-        let found = found.ok_or_else(|| {
-            ErrorCode::ProcessesCannotStart.error(
-                plan.place.clone(),
-                format!("there is no program `{name}` in the directories of PATH"),
-                "a program that is installed",
-                "install the program or pass its path",
-            )
-        })?;
+        let found = found
+            .ok_or_else(|| program_not_found(&plan.place, name, plan.found_path.as_deref()))?;
         // Through any symbolic link: the program is where it really is. It runs by the name it was found
         // by, which some programs look at.
         let real = found.canonicalize().unwrap_or_else(|_| found.clone());
@@ -533,28 +602,6 @@ impl Missing {
             ),
         }
     }
-}
-
-/// The first file with the name in the absolute directories of `path`; with the extensions of `PATHEXT` on
-/// Windows. Relative directories are skipped: what they name depends on the current directory.
-fn find_in_path(name: &str, path: &OsString) -> Option<PathBuf> {
-    let extensions: Vec<String> = if cfg!(windows) && Path::new(name).extension().is_none() {
-        let pathext = env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
-        pathext.split(';').map(str::to_owned).collect()
-    } else {
-        vec![String::new()]
-    };
-    env::split_paths(path)
-        .filter(|directory| directory.is_absolute())
-        .flat_map(|directory| {
-            let names = extensions
-                .iter()
-                .map(|extension| format!("{name}{extension}"));
-            names
-                .map(move |name| directory.join(name))
-                .collect::<Vec<_>>()
-        })
-        .find(|candidate| candidate.is_file())
 }
 
 /// The variables of the environment that change what a program runs or loads: a third-party plugin sets none of

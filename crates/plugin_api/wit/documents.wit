@@ -52,8 +52,9 @@ interface documents {
     saved(document),
     /// The payload is the path.
     closed(string),
-    /// Some events did not reach the plugin: too many were waiting or a handler did not end in time.
-    /// What is open is in `open-documents`, the texts are in `text`.
+    /// Some events did not reach the plugin: too many were waiting, a handler did not end in time, or the plugin
+    /// was being loaded — an event waits for a third-party plugin that it wakes no longer than 40 ms. What is open
+    /// is in `open-documents`, the texts are in `text`.
     lost,
     /// The caret or the selection of the editor that has the focus moved, or another editor got the focus:
     /// for a listener with `selections`. While the plugin handles an earlier event, these are joined: the last

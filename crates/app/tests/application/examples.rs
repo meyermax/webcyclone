@@ -449,8 +449,13 @@ fn pl21_qa2_the_list_example_frozen_lists_opens_and_follows(cx: &mut TestAppCont
     let running = start(&profile, granting(), cx);
     registered(&running, &[TODO]);
     first_frame(&running);
-    freeze(&running, TODO);
     todo_is_seen(&running);
+    freeze(&running, TODO);
+    // The freeze loaded the draft: its top level read the state of the project, as a woken plugin does
+    // (docs/decisions/0090).
+    settle_until(&running, "the marks counted at the top level", |running| {
+        status_items(running).contains(&"TODO: 2".to_owned())
+    });
     list_the_marks(&running);
     assert!(status_of(&running, TODO).unwrap().frozen);
     unfreeze(&running, TODO);

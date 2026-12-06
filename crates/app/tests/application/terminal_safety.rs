@@ -29,7 +29,7 @@ impl Running {
                     size: height,
                     front: Some("terminal.window".into()),
                 };
-                main_window.restore_places(&[place], window, cx);
+                main_window.restore_places(&[place], &[], window, cx);
             });
         });
     }
@@ -311,7 +311,7 @@ fn restore_the_terminal(running: &Running) {
                 size: 300.,
                 front: Some("terminal.window".into()),
             };
-            main_window.restore_places(&[place], window, cx);
+            main_window.restore_places(&[place], &[], window, cx);
         });
     });
     running.settle();

@@ -32,8 +32,8 @@ pub use clipboard::serve_clipboard;
 pub use file_statuses::show_file_statuses;
 pub use find_action::{ACTION_SHORTCUT_ID, FIND_ACTION_ID};
 pub use main_window::{
-    MAIN_WINDOW_ID, MainWindow, MainWindowServices, PlaceState, RESIZE_STEP, main_window_in,
-    main_window_options, open_main_window,
+    KNOWN_WINDOWS, MAIN_WINDOW_ID, MainWindow, MainWindowServices, PlaceState, RESIZE_STEP,
+    main_window_in, main_window_options, open_main_window,
 };
 pub use messages::{
     MESSAGE_ID, Message, MessageKind, MessageRequests, Messages, cards_width, messages,

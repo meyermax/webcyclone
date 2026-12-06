@@ -31,7 +31,11 @@
 /// - Events do not pile up. While one is handled, changes of the same document are joined, and so are
 ///   changes of files. When more than 1000 events wait, when a handler does not return, and when it
 ///   does not end within its limit or panics, the plugin gets one event that says that some are lost
-///   (`document-event.lost`, `project-event.rescan`) and takes what it needs from the services.
+///   (`document-event.lost`, `project-event.rescan`) and takes what it needs from the services. So does a
+///   third-party plugin that did not get events while it was being loaded: an event that wakes it waits for it no
+///   longer than 40 ms, and the plugin hears that it is lost once it is loaded; a change of its setting meanwhile
+///   comes again with the last value. What changed while a plugin slept it is never told: it reads the state at
+///   its top level.
 /// - Requests to a language provider, and commands of a plugin that listens to documents, keep their place
 ///   among the events: they start when the events before them are handled, and the next event waits until
 ///   the handler has reached its first `await`.

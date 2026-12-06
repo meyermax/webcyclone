@@ -99,6 +99,12 @@ impl Probe {
         test.documents.add_file("src/b.ts", "let b;\n");
         test.documents.open("a.ts");
         test.processes.add_program("lint");
+        // The terminal finds the program of a third-party plugin on the disk, in the PATH of the user
+        // (docs/decisions/0090).
+        std::fs::create_dir_all(real.join("bin")).unwrap();
+        std::fs::write(real.join("bin/lint"), "#!/bin/sh\n").unwrap();
+        let path = webcyclone_core::UserPath::given(real.join("bin").display().to_string());
+        let _ = test.terminals.clone().with_user_path(path);
 
         let own = Arc::new(OwnServices {
             storage: StorageService::new(

@@ -2,8 +2,8 @@
 /// third-party plugins since 0.4, with two rules (PL-14): the program of `start` is one that the permission
 /// `processes` names, compared as `process-command.program` writes it (`permissions.not-granted`), and the
 /// process gets a clean environment: of the application's variables only `PATH`, `HOME`, `USER`, `LOGNAME`,
-/// `SHELL`, `TMPDIR`, `LANG`, `LC_ALL`, `LC_CTYPE` and `TERM`, then the changes of the command. The
-/// contribution owns the process, the call names the program.
+/// `SHELL`, `TMPDIR`, `LANG`, `LC_ALL`, `LC_CTYPE` and `TERM`, with `PATH` the one of the shell of the user (see
+/// `start`), then the changes of the command. The contribution owns the process, the call names the program.
 ///
 /// A process belongs to a contribution. When that is removed and when the application quits, the core
 /// closes the input of the process and 50 ms later ends it; a process with a pseudoterminal is ended without the
@@ -89,7 +89,11 @@ interface processes {
   /// `LOGNAME`, `TMPDIR`, `LANG`, `LC_*`, `TERM`, `XDG_*` and the like — and sets or removes none of the ones
   /// that change what a program runs, such as `NODE_OPTIONS`, `DYLD_*`, `GIT_*`
   /// (`processes.forbidden-environment`); its other names are its own. Its directory is in the project by its
-  /// real path (`processes.outside-project`).
+  /// real path (`processes.outside-project`). Its program by its name is looked for in the directories of the
+  /// `PATH` of the shell of the user, which the program gets: the login shell of the user, interactive, with the
+  /// environment of the application, prints it once a process, when a program of a third-party plugin starts for the
+  /// first time. A shell that does not answer within 5 s, or answers with something that is not a `PATH`, leaves the
+  /// `PATH` of the application, and `processes.cannot-start` of a program that is not there says why.
   start: async func(process: string, command: process-command) -> result<u32, api-error>;
 
   /// Puts bytes into the queue of the input of the process and returns at once. When more than 16 MiB

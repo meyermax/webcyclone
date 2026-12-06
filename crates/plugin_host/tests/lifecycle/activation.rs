@@ -80,8 +80,9 @@ fn pl3_a_registered_plugin_runs_no_line_until_its_command() {
 }
 
 /// PL-3: a document of the language of a listener that is open before the first frame wakes the plugin after
-/// it, not before; a document of a language of `activation` wakes its plugin when it opens, without telling it
-/// about the document; a file of `activation` that appears in the project wakes its plugin.
+/// it, not before, and the plugin hears that the event of the document was lost (docs/decisions/0090); a document
+/// of a language of `activation` wakes its plugin when it opens, without telling it about the document; a file of
+/// `activation` that appears in the project wakes its plugin.
 #[test]
 fn pl3_documents_and_files_wake_plugins_after_the_first_frame() {
     let listener = "[[document-listener]]\nlanguages = [\"typescript\"]\n";
@@ -115,16 +116,21 @@ fn pl3_documents_and_files_wake_plugins_after_the_first_frame() {
     world.wait_for("acme.listener", Origin::Global, |state| {
         *state == PluginState::Running
     });
+    // The event of the document waited for the plugin no longer than 40 ms, before the first frame: the plugin
+    // hears that it lost it once it answers (docs/decisions/0090).
     eventually(|| {
         let log = world.test.log.lock().unwrap();
-        log.iter().any(|line| line == "refresh top acme.listener")
+        log.iter().any(|line| line == "refresh event lost")
     });
     assert_eq!(
         world.status("acme.json", Origin::Global).unwrap().state,
         PluginState::Registered,
         "no document of its language is open"
     );
-    world.log();
+    assert_eq!(
+        world.log(),
+        ["refresh top acme.listener", "refresh event lost"]
+    );
 
     documents.open("b.json");
     world.wait_for("acme.json", Origin::Global, |state| {
@@ -357,4 +363,218 @@ fn pl3_a_process_makes_no_module_of_wasm_until_a_plugin_needs_one() {
     assert_eq!(process.wasm_started(), [""; 0], "nothing yet");
     futures_lite::future::block_on(process.prepare()).expect("the engine and the converter start");
     assert_eq!(process.wasm_started(), ["engine", "converter"]);
+}
+
+/// A listener of every document that tells what it hears — `opened <path>`, `lost` — and reads nothing at its top
+/// level, which takes `top_ms` first.
+fn hearing(top_ms: u32) -> String {
+    format!(
+        "import {{ toolWindows, type DocumentEvent, type Plugin }} from \"webcyclone:plugin\";\n\
+         const until = Date.now() + {top_ms}; while (Date.now() < until) {{}}\n\
+         export default {{ documentHandler: {{ event(event: DocumentEvent): void {{\n  \
+         const path = event.tag === \"opened\" ? ` ${{event.val.path}}` : \"\";\n  \
+         toolWindows.refresh(`heard ${{event.tag}}${{path}}`, undefined);\n}} }} }} satisfies Plugin;\n"
+    )
+}
+
+/// Waits until the plugin heard the document `path` open or that events were lost, at most `limit`.
+fn heard_open_or_lost(world: &World, path: &str, limit: Duration) -> Option<String> {
+    let opened = format!("refresh heard opened {path}");
+    let deadline = std::time::Instant::now() + limit;
+    while std::time::Instant::now() < deadline {
+        let log = world.test.log.lock().unwrap().clone();
+        let heard = log
+            .into_iter()
+            .find(|line| *line == opened || line == "refresh heard lost");
+        if heard.is_some() {
+            return heard;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    None
+}
+
+/// PL-3, REL-1 (docs/decisions/0090, review B, finding B-2): an event of a document that wakes a plugin, or that comes
+/// while a version of it is made, reaches the plugin, or the plugin hears `lost` once a version answers — never
+/// neither, though an event waits for the plugin no longer than 40 ms. A hundred rounds: the first one wakes the plugin
+/// with the engine not made yet in the process, the others make a version anew (Reload) whose top level takes 0 to
+/// 72 ms, around the time an event waits. The plugin reads nothing at its top level: what it knows comes from events.
+/// A round whose handler began and was ended by the limit of an event — under the load of a full run of the tests —
+/// is not silent: the core counts it as an error of the plugin.
+#[test]
+fn pl3_rel1_an_event_that_wakes_a_plugin_reaches_it_or_is_told_lost() {
+    let id = "acme.woken";
+    let manifest = "[permissions]\nfiles = { read = [\"project\"] }\n\n[[document-listener]]\nlanguages = []\n";
+    let world = World::with(Options {
+        before: Box::new(move |global, _| {
+            write_plugin(global, id, manifest, &hearing(60));
+        }),
+        prepare: false,
+        ..Options::default()
+    });
+    world.wait_for(id, Origin::Global, |state| {
+        *state == PluginState::Registered
+    });
+    world.plugins.first_frame();
+    let documents = &world.test.documents;
+    let main = world.global().join(id).join("src/main.ts");
+    let errors = || {
+        let account = world
+            .status(id, Origin::Global)
+            .map(|status| status.account);
+        let account = account.unwrap_or_default();
+        (account.errors, account.last_error.map(|error| error.code))
+    };
+    // A version of the plugin answers: its instance has memory.
+    let answers = || {
+        let status = world.status(id, Origin::Global);
+        status.is_some_and(|status| status.account.memory_bytes.is_some())
+    };
+    let (mut delivered, mut lost, mut cut, mut silent) = (0, 0, 0, Vec::new());
+    for round in 0..100u32 {
+        if round > 0 {
+            write(&main, &hearing((round % 10) * 8));
+            wait(world.plugins.reload(id)).unwrap();
+        }
+        world.log();
+        let (errors_before, _) = errors();
+        let path = format!("f{round}.ts");
+        documents.add_file(&path, "let a = 1;\n");
+        documents.open(&path);
+        // A version answers — the first one makes the engine of the process, minutes when every test compiles
+        // at once —, then the plugin hears the event or its loss in its turn, at once.
+        let deadline = std::time::Instant::now() + Duration::from_secs(300);
+        while !answers() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "round {round}: no version answers"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        match heard_open_or_lost(&world, &path, Duration::from_secs(10)).as_deref() {
+            Some("refresh heard lost") => lost += 1,
+            Some(_) => delivered += 1,
+            None => match errors() {
+                (count, Some(code)) if count > errors_before && code == "call.timeout" => cut += 1,
+                (count, code) => silent.push(format!(
+                    "{round} (errors {errors_before} → {count}, last {code:?})"
+                )),
+            },
+        }
+        if silent.len() == 3 {
+            break;
+        }
+    }
+    eprintln!(
+        "delivered {delivered}, told lost {lost}, ended by the limit {cut}, silent {silent:?}"
+    );
+    assert!(
+        silent.is_empty(),
+        "the plugin heard neither the event that woke it nor that it was lost in the rounds {silent:?} \
+         (delivered {delivered}, told lost {lost}, ended by the limit {cut})"
+    );
+}
+
+/// PL-3, REL-1 (docs/decisions/0090, review B, finding B-2): what changes while a woken plugin is loaded — the files of
+/// the project, its setting — reaches it once it answers: the project as `rescan` of the whole project, the setting
+/// with its last value. A plugin that sleeps is told nothing: it reads the state when it wakes.
+#[test]
+fn pl3_rel1_what_changes_while_a_plugin_is_loaded_reaches_it_once_it_answers() {
+    use webcyclone_core::api::project::{ChangeKind, FileChange};
+
+    let id = "acme.slow";
+    let manifest = format!(
+        "{}[[setting]]\nkey = \"acme.slow.words\"\nkind = \"text\"\ndefault = \"TODO\"\ndescription-key = \"name\"\n\
+         [[setting]]\nkey = \"acme.slow.other\"\nkind = \"text\"\ndefault = \"\"\ndescription-key = \"name\"\n\
+         [[project-listener]]\nfile-changes = true\n\
+         [permissions]\nfiles = {{ read = [\"project\"] }}\n",
+        command(id)
+    );
+    let main = "import { toolWindows, type Plugin, type ProjectEvent, type Value } from \"webcyclone:plugin\";\n\
+        const until = Date.now() + 1000; while (Date.now() < until) {}\n\
+        export default {\n  commandHandler: { run(): void { toolWindows.refresh(\"ran\", undefined); } },\n  \
+        projectHandler: { event(event: ProjectEvent): void { toolWindows.refresh(`project ${event.tag}`, undefined); } },\n  \
+        settingsHandler: { changed(key: string, value: Value): void {\n    \
+        toolWindows.refresh(`setting ${key} ${String(value.val)}`, undefined);\n  } },\n} satisfies Plugin;\n";
+    let world = World::with(Options {
+        before: Box::new(move |global, _| {
+            write_plugin(global, id, &manifest, main);
+        }),
+        ..Options::default()
+    });
+    world.wait_for(id, Origin::Global, |state| {
+        *state == PluginState::Registered
+    });
+    world.plugins.first_frame();
+    let calls = &world.test.calls;
+    let setting = |key: &str, value: &str| {
+        let changed = calls.setting_changed(key, Value::Text(value.into()));
+        wait(changed.unwrap()).unwrap();
+    };
+    // Asleep: nothing is owed.
+    setting("acme.slow.other", "ASLEEP");
+    calls.project_event(ProjectEvent::Rescan(Vec::new()));
+
+    // Its command wakes it; its top level takes a second, and meanwhile the project and its setting change.
+    let woken = calls.run_command("acme.slow.go", Vec::new()).unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(
+        world.status(id, Origin::Global).unwrap().state,
+        PluginState::Registered,
+        "still loaded"
+    );
+    setting("acme.slow.words", "FIRST");
+    setting("acme.slow.words", "LAST");
+    let created = FileChange {
+        path: "a.txt".into(),
+        kind: ChangeKind::Created,
+    };
+    calls.project_event(ProjectEvent::FilesChanged(vec![created]));
+    wait(woken).unwrap();
+    eventually(|| {
+        let log = world.test.log.lock().unwrap();
+        log.contains(&"refresh project rescan".to_owned())
+            && log.contains(&"refresh setting acme.slow.words LAST".to_owned())
+    });
+    std::thread::sleep(Duration::from_millis(200));
+    let mut log = world.log();
+    log.sort();
+    assert_eq!(
+        log,
+        [
+            "refresh project rescan",
+            "refresh ran",
+            "refresh setting acme.slow.words LAST"
+        ],
+        "what changed while it was loaded, once; nothing of the time it slept"
+    );
+}
+
+/// REL-1 (docs/decisions/0090): an event of a document that the core ends at its limit while it waits for the plugin
+/// to be loaded — the wait of the host is longer here than the limit of the core, as on a busy machine where the
+/// timer of the core fires first — is told lost too, and so is the `lost` that the core sends after it.
+#[test]
+fn rel1_an_event_the_core_ends_while_the_plugin_is_loaded_is_told_lost() {
+    let id = "acme.cut";
+    let manifest = "[permissions]\nfiles = { read = [\"project\"] }\n\n[[document-listener]]\nlanguages = []\n";
+    let world = World::with(Options {
+        before: Box::new(move |global, _| {
+            write_plugin(global, id, manifest, &hearing(400));
+        }),
+        // The host waits 800 ms for the plugin; the core ends an event after 50 ms.
+        limits: Limits {
+            event: Duration::from_secs(1),
+            ..Limits::default()
+        },
+        ..Options::default()
+    });
+    world.wait_for(id, Origin::Global, |state| {
+        *state == PluginState::Registered
+    });
+    world.plugins.first_frame();
+    let documents = &world.test.documents;
+    documents.add_file("a.ts", "let a = 1;\n");
+    documents.open("a.ts");
+    let heard = heard_open_or_lost(&world, "a.ts", Duration::from_secs(30));
+    assert_eq!(heard.as_deref(), Some("refresh heard lost"));
 }

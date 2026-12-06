@@ -31,6 +31,7 @@ mod folders;
 mod lines;
 mod readmes;
 mod reload;
+mod waking;
 
 /// The id of the template of a new plugin (`plugin-sdk/template/plugin.toml`).
 const TEMPLATE: &str = "author.my-plugin";
@@ -99,6 +100,12 @@ struct World {
 impl World {
     /// The project has the files `files` on the disk and in the documents of the test.
     fn with(ids: &[&str], files: &[(&str, &str)]) -> Self {
+        Self::with_opened(ids, files, &[])
+    }
+
+    /// The same, with the documents `opened` open before the first frame of the window: their events wake the
+    /// plugins after it, and wait for them no longer than an event does.
+    fn with_opened(ids: &[&str], files: &[(&str, &str)], opened: &[&str]) -> Self {
         let config = tempfile::tempdir().unwrap();
         let project = tempfile::tempdir().unwrap();
         let global = config.path().join("plugins");
@@ -137,7 +144,7 @@ impl World {
         let told = Arc::<Mutex<Vec<ApiError>>>::default();
         let telling = told.clone();
         let parts = ProjectParts {
-            registry: test.registry.clone(),
+            calls: test.calls.clone(),
             services: test.host(),
             runtime,
             root: project.path().to_owned(),
@@ -162,6 +169,14 @@ impl World {
             world.wait_until(id, "registered", |status| {
                 status.state == PluginState::Registered
             });
+        }
+        for path in opened {
+            world.test.documents.open(path);
+        }
+        if !opened.is_empty() {
+            // Longer than an event waits for a plugin it wakes: the events of the documents are over before the
+            // frame lets the plugins load.
+            std::thread::sleep(Duration::from_millis(300));
         }
         world.plugins.first_frame();
         world

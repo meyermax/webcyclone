@@ -12,6 +12,7 @@
 //! window = { x = 240.0, y = 90.0, width = 1440.0, height = 900.0, display = "…" }
 //! tab = [{ path = "src/main.ts", line = 3, character = 4, scroll-x = 0.0, scroll-y = -120.0 }]
 //! place = [{ location = "left", open = true, size = 280.0, front = "project-tree.tree" }]
+//! tool-windows = ["project-tree.tree", "acme.todo.list"]
 //! ```
 //!
 //! Reading forgives what it can: an entry of a wrong kind is left out, and only a file that is not TOML, too
@@ -70,6 +71,9 @@ pub(crate) struct ProjectState {
     pub root: PathBuf,
     pub tabs: TabPlaces,
     pub places: Vec<PlaceState>,
+    /// The ids of the tool windows the project has had, the one seen last at the end: their `open-at-start` does
+    /// not count any more (docs/decisions/0090).
+    pub windows: Vec<String>,
     /// Unknown for a project whose window was never seen.
     pub window: Option<WindowPlace>,
 }
@@ -80,6 +84,7 @@ impl ProjectState {
             root,
             tabs: TabPlaces::default(),
             places: Vec::new(),
+            windows: Vec::new(),
             window: None,
         }
     }
@@ -279,6 +284,15 @@ fn project(table: &Table) -> Option<ProjectState> {
     let tabs = list("tab").filter_map(tab).take(TABS).collect();
     let active = table.get("active-tab").and_then(Value::as_str);
     let places = list("place").filter_map(place).collect();
+    let windows = table.get("tool-windows").and_then(Value::as_array);
+    let windows = windows.map(Vec::as_slice).unwrap_or_default().iter();
+    let windows: Vec<String> = windows
+        .filter_map(Value::as_str)
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
+        .collect();
+    let over = windows.len().saturating_sub(webcyclone_ui::KNOWN_WINDOWS);
+    let windows = windows[over..].to_vec();
     let window = table
         .get("window")
         .and_then(Value::as_table)
@@ -290,6 +304,7 @@ fn project(table: &Table) -> Option<ProjectState> {
             active: active.map(str::to_owned),
         },
         places,
+        windows,
         window,
     })
 }
@@ -310,6 +325,8 @@ fn project_table(state: &ProjectState) -> Option<Table> {
         "place".into(),
         Value::Array(places.map(Value::Table).collect()),
     );
+    let windows = state.windows.iter().map(|id| Value::String(id.clone()));
+    table.insert("tool-windows".into(), Value::Array(windows.collect()));
     Some(table)
 }
 
@@ -466,6 +483,7 @@ mod tests {
                 size: 210.,
                 front: Some("lsp.problems".into()),
             }],
+            windows: vec!["project-tree.tree".into(), "acme.todo.list".into()],
             window: Some(WindowPlace {
                 bounds: Bounds::new(point(px(10.), px(20.)), size(px(1200.), px(800.))),
                 display: Some("display".into()),

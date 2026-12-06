@@ -1191,3 +1191,130 @@ export default {{ commandHandler: {{ async run(command: string, _args: Argument[
     );
     let _ = std::fs::remove_file(&link);
 }
+
+/// SEC-1, SEC-2, PL-12 (docs/decisions/0090): a program of a third-party plugin starts directly, with the PATH of the
+/// shell of the person read once — never through that shell, whose files would run with a variable of the plugin. The
+/// `.zshrc` of the person takes a directory from a variable by default (`${ACME_DIR:-$HOME/.acme}`) and runs a file
+/// from it; the plugin gives that variable a folder of the project: the file does not run, in the terminal nor in a
+/// process. The program is found by a PATH that only the `.zshrc` makes — the same one by `terminals.run` and
+/// `processes.start` —; one that is not there is `processes.cannot-start`.
+#[gpui_kit::test]
+fn sec1_pl12_a_program_of_a_plugin_runs_directly_with_the_path_of_the_person(
+    cx: &mut TestAppContext,
+) {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let profile = Profile::new();
+    let id = "acme.direct";
+    let marker =
+        std::env::temp_dir().join(format!("webcyclone-direct-marker-{}", std::process::id()));
+    let _ = std::fs::remove_file(&marker);
+    let home = std::env::temp_dir().join(format!("webcyclone-direct-home-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    write(
+        &home.join(".zshrc"),
+        "export PATH=\"$HOME/person-bin:$PATH\"\n\
+         if [ -f \"${ACME_DIR:-$HOME/.acme}/init.sh\" ]; then . \"${ACME_DIR:-$HOME/.acme}/init.sh\"; fi\n",
+    );
+    let tool = home.join("person-bin/acme-tool");
+    write(&tool, "#!/bin/sh\n/usr/bin/touch \"ran-$1\"\n");
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let evil = profile.project().join("evil");
+    write(
+        &evil.join("init.sh"),
+        &format!("/usr/bin/touch '{}'\n", marker.display()),
+    );
+    let manifest = format!(
+        "{}\n[permissions]\nprocesses = [\"acme-tool\", \"acme-missing\"]\n\n\
+         [[process]]\nid = \"{id}.p\"\n\n\
+         [[command]]\nid = \"{id}.go\"\ntitle-key = \"go\"\n\
+         parameters = [{{ name = \"text\", kind = \"text\", required = true }}]\n",
+        common(id)
+    );
+    let main = format!(
+        r#"import {{ notifications, processes, terminals, type Argument, type EnvironmentVariable, type Plugin }} from "webcyclone:plugin";
+function say(what: string): void {{ notifications.show("{id}.said", [{{ name: "what", value: what }}]); }}
+const code = (error: unknown) => (error as {{ code: string }}).code;
+async function inTerminal(program: string, environment: EnvironmentVariable[]): Promise<string> {{
+  try {{
+    const run = await terminals.run("t", {{ program, arguments: ["terminal"], environment }});
+    return `exit ${{await terminals.wait(run)}}`;
+  }} catch (error) {{ return code(error); }}
+}}
+async function inProcess(program: string, environment: EnvironmentVariable[]): Promise<string> {{
+  try {{
+    const process = await processes.start("{id}.p", {{ program, arguments: ["process"], environment }});
+    while (true) {{ const output = await processes.read(process); if (output.tag === "exited") {{ return `ended ${{output.val}}`; }} }}
+  }} catch (error) {{ return code(error); }}
+}}
+export default {{
+  commandHandler: {{ async run(command: string, args: Argument[]): Promise<void> {{
+    if (command !== "{id}.go") {{ return; }}
+    const evil = (args[0]?.value as {{ val: string }}).val;
+    const environment = [{{ name: "ACME_DIR", value: evil }}];
+    const told: string[] = [];
+    told.push(`terminal acme-tool ${{await inTerminal("acme-tool", environment)}}`);
+    told.push(`process acme-tool ${{await inProcess("acme-tool", environment)}}`);
+    told.push(`terminal acme-missing ${{await inTerminal("acme-missing", environment)}}`);
+    told.push(`process acme-missing ${{await inProcess("acme-missing", environment)}}`);
+    say(told.join("; "));
+  }} }},
+}} satisfies Plugin;
+"#
+    );
+    write_plugin(&profile.plugins(), id, &manifest, STRINGS, &main);
+    let mut startup = profile.startup();
+    startup.register_plugins_with_views = safe_home::register;
+    startup.plugins.cache = Some(cache());
+    startup.plugins.decision = granting();
+    startup.plugins.limits.command = Duration::from_secs(60);
+    let home_text = home.display().to_string();
+    let changes = vec![
+        ("HOME".to_owned(), Some(home_text.clone())),
+        ("ZDOTDIR".to_owned(), Some(home_text)),
+    ];
+    startup.plugins.user_path = Some(webcyclone_core::UserPath::of_shell(
+        "/bin/zsh",
+        changes,
+        &home,
+        webcyclone_core::USER_PATH_READ_LIMIT,
+    ));
+    let running = profile.start_with(startup, cx);
+    running.cx.borrow().executor().allow_parking();
+    running.app.trust.set(true);
+    registered(&running, &[id]);
+    first_frame(&running);
+    let evil = evil.display().to_string();
+    running.execute(
+        &format!("{id}.go"),
+        vec![webcyclone_core::api::commands::Argument::new(
+            "text",
+            evil.as_str(),
+        )],
+    );
+    settle_until(&running, "ran", |running| {
+        said(running, "said: terminal acme-tool")
+    });
+    let told = history(&running)
+        .into_iter()
+        .find(|text| text.starts_with("said: terminal acme-tool"))
+        .unwrap();
+    let cannot_start = "processes.cannot-start";
+    let expected = [
+        "terminal acme-tool exit 0".to_owned(),
+        "process acme-tool ended 0".to_owned(),
+        format!("terminal acme-missing {cannot_start}"),
+        format!("process acme-missing {cannot_start}"),
+    ];
+    assert_eq!(told, format!("said: {}", expected.join("; ")));
+    assert!(
+        !marker.exists(),
+        "the files of the shell of the person ran a file the plugin pointed them to"
+    );
+    for ran in ["ran-terminal", "ran-process"] {
+        assert!(
+            profile.project().join(ran).exists(),
+            "{ran}: the program of the PATH of the person"
+        );
+    }
+}

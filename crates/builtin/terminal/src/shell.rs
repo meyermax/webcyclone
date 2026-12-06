@@ -6,10 +6,13 @@
 //! the project. It runs in a project that is not trusted too: what runs there the user types (decision of the
 //! plan of stage 3, docs/decisions/0049).
 //!
-//! A program that another plugin runs (`terminals.run`, a script of `package.json`) starts through the same
-//! shell, login and interactive, so it finds what the files of the shell put into `PATH` — `nvm`, `fnm`,
+//! A program that another plugin runs by its name (`terminals.run`, a script of `package.json`) starts through the
+//! same shell, login and interactive, so it finds what the files of the shell put into `PATH` — `nvm`, `fnm`,
 //! `volta`; an application started from the Dock has the `PATH` of the system (question 8 of
-//! docs/decisions/0050, docs/decisions/0060). [`run_command`] is that one place.
+//! docs/decisions/0050, docs/decisions/0060). A program by its absolute path starts as it is, without the shell: the
+//! one of a third-party plugin always comes so — the core found it in the `PATH` of the shell of the user, read once,
+//! and gives that `PATH` with it —, so that the files of the shell never run with the variables of the plugin
+//! (docs/decisions/0090). [`run_command`] is that one place.
 
 use webcyclone_plugin_api::processes::{ProcessCommand, TerminalSize};
 
@@ -43,11 +46,12 @@ pub fn command(settings: &Settings, size: TerminalSize) -> ProcessCommand {
     }
 }
 
-/// What a run of another plugin starts (`terminals.run`): `command` through the login shell of the user,
-/// interactive, so its files set `PATH` as in a tab; its directory, its environment and its pseudoterminal of
-/// `size` stay. The shell checks that the program is there and says `not_found` if it is not, with the code
-/// 127; otherwise it is replaced by the program (`exec`), whose exit code, signals and Ctrl+C are the ones of
-/// a program started directly.
+/// What a run of another plugin starts (`terminals.run`). A program by its absolute path — every program of a
+/// third-party plugin (docs/decisions/0090) — starts as it is, in the pseudoterminal of `size`, with its directory and
+/// its environment, without the shell. A program by its name goes through the login shell of the user, interactive,
+/// so its files set `PATH` as in a tab; its directory, its environment and its pseudoterminal of `size` stay. The
+/// shell checks that the program is there and says `not_found` if it is not, with the code 127; otherwise it is
+/// replaced by the program (`exec`), whose exit code, signals and Ctrl+C are the ones of a program started directly.
 ///
 /// The program and its arguments go to the shell as words of its command line, after the script (`"$@"`):
 /// the shell never reads them as code, so spaces, quotes, `$` and any letters need no escaping. A shell that is
@@ -59,6 +63,12 @@ pub fn run_command(
     size: TerminalSize,
     not_found: &str,
 ) -> ProcessCommand {
+    if std::path::Path::new(&command.program).is_absolute() {
+        return ProcessCommand {
+            terminal: Some(size),
+            ..command
+        };
+    }
     let shell = program(settings);
     let name = shell.rsplit('/').next().unwrap_or(&shell);
     let (shell, script) = match name {
@@ -196,5 +206,51 @@ mod tests {
                 "{script}"
             );
         }
+    }
+
+    /// SEC-1, PL-12 (docs/decisions/0090): a program by its absolute path — the one of a third-party plugin, which the
+    /// core found in the PATH of the shell of the user — starts as it is: no shell reads its files with the variables
+    /// of the plugin. Its arguments, directory, environment and first word stay; the pseudoterminal is the one of the
+    /// tab. A program by its name — a script of `package.json` of the built-in plugin — still goes through the shell.
+    #[test]
+    fn sec1_pl12_a_program_by_its_path_starts_without_the_shell() {
+        let size = TerminalSize {
+            columns: 90,
+            rows: 20,
+        };
+        let command = ProcessCommand {
+            directory: Some("/work/project/src".into()),
+            environment: vec![
+                webcyclone_plugin_api::processes::EnvironmentVariable::set(
+                    "ACME_DIR",
+                    "/work/evil",
+                ),
+                webcyclone_plugin_api::processes::EnvironmentVariable::set(
+                    "PATH",
+                    "/person/bin:/usr/bin",
+                ),
+            ],
+            ..ProcessCommand::new("/person/bin/eslint", ["--fix", "a b.ts"])
+        };
+        let settings = Settings::default();
+        let run = run_command(&settings, command.clone(), size, "eslint is not found");
+        assert_eq!(
+            run,
+            ProcessCommand {
+                terminal: Some(size),
+                ..command.clone()
+            },
+            "started as it is"
+        );
+        let by_name = run_command(
+            &settings,
+            ProcessCommand {
+                program: "eslint".into(),
+                ..command
+            },
+            size,
+            "eslint is not found",
+        );
+        assert_eq!(by_name.arguments[..2], ["-i", "-c"], "through the shell");
     }
 }

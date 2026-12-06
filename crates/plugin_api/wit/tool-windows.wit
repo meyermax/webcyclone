@@ -24,7 +24,9 @@ interface tool-windows {
     /// same; usually it calls `toggle`.
     toggle-command: string,
     content: content-kind,
-    /// Whether it is shown before the user or the plugin shows it for the first time.
+    /// Whether it is shown at its first appearance in the project, before the user or the plugin shows it. A
+    /// window the project had before — its plugin registered again, turned off and on, installed again, the
+    /// application started again — is shown or hidden as the person left it, hidden when nothing says that.
     open-at-start: bool,
     /// Buttons in the title of the window, in this order. A command that does not exist is not an error:
     /// the plugin that owns it may be absent, and the button is not shown. Where the command is not

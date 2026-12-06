@@ -595,3 +595,144 @@ fn pl9_a_plugin_selects_a_row_and_it_is_in_sight(cx: &mut TestAppContext) {
         .unwrap_err();
     assert_eq!(error.code, "tool-windows.unknown");
 }
+
+/// What `open-at-start` decides, and the places as the person left them (docs/decisions/0090, review B, finding
+/// B-3).
+mod first_appearance {
+    use gpui_kit::{App, TestAppContext};
+    use webcyclone_core::api::tool_windows::{ContentKind, Dock, ToolWindow};
+    use webcyclone_ui::{HIDE_ACTIVE_TOOL_WINDOW, PlaceState};
+
+    use crate::{
+        harness::{self, Shell},
+        sample::{self, toggled, tool_window, tree},
+    };
+
+    /// A window of the sample on the right, with its own command that shows and hides it.
+    fn on_the_right(
+        id: &str,
+        open_at_start: bool,
+        shell: &Shell,
+    ) -> webcyclone_core::ContributionId {
+        let window = ToolWindow {
+            open_at_start,
+            title_key: "tool_windows.list".into(),
+            ..toggled(tool_window(id, Dock::Right, ContentKind::List))
+        };
+        let toggle = window.toggle_command.clone();
+        if shell
+            .registry
+            .find::<webcyclone_core::api::commands::Command>(&toggle)
+            .is_none()
+        {
+            shell
+                .registry
+                .contribute("sample", sample::command(toggle))
+                .unwrap();
+        }
+        shell.registry.contribute("sample", window).unwrap()
+    }
+
+    fn right_open(shell: &Shell, cx: &mut TestAppContext) -> bool {
+        cx.read(|cx: &App| shell.main_window.read(cx).is_place_open(Dock::Right, cx))
+    }
+
+    fn right_state(shell: &Shell, cx: &mut TestAppContext) -> Option<PlaceState> {
+        let states = cx.read(|cx: &App| shell.main_window.read(cx).place_states(cx));
+        states
+            .into_iter()
+            .find(|state| state.location == Dock::Right)
+    }
+
+    /// UI-2, PL-3 (docs/decisions/0090): `open-at-start` shows a window at its first appearance in the project only.
+    /// One the person hid stays hidden when its plugin is registered again — its manifest edited, the plugin turned
+    /// off and on, removed and installed again —, also in a place that has no other window; one that comes for the
+    /// first time into the place the person left hidden is shown; the place keeps what it was for the window that
+    /// comes back, and the project knows the windows it had.
+    #[gpui_kit::test]
+    fn ui2_pl3_open_at_start_shows_a_window_at_its_first_appearance_in_the_project_only(
+        cx: &mut TestAppContext,
+    ) {
+        let shell = harness::open(vec![tree().into()], |_| {}, cx);
+        let extra = on_the_right("sample.extra", true, &shell);
+        shell.settle(cx);
+        assert!(right_open(&shell, cx), "shown at its first appearance");
+
+        // The person hides it, and its plugin is registered again.
+        shell.focus("sample.extra", cx);
+        shell.command(HIDE_ACTIVE_TOOL_WINDOW, cx);
+        assert!(!right_open(&shell, cx), "hidden by the person");
+        shell.registry.withdraw(extra).unwrap();
+        shell.settle(cx);
+        let left = right_state(&shell, cx).expect("the place without windows is remembered");
+        assert!(!left.is_open);
+        assert_eq!(left.front.as_deref(), Some("sample.extra"));
+        let extra = on_the_right("sample.extra", true, &shell);
+        shell.settle(cx);
+        assert!(
+            shell.panel("sample.extra", cx).is_none() && !right_open(&shell, cx),
+            "a window the person hid stays hidden when its plugin is registered again"
+        );
+
+        // A window that is new to the project, in the place the person left hidden.
+        shell.registry.withdraw(extra).unwrap();
+        on_the_right("sample.fresh", true, &shell);
+        shell.settle(cx);
+        assert!(
+            shell.panel("sample.fresh", cx).is_some(),
+            "a window new to the project is shown at its first appearance"
+        );
+        let known = cx.read(|cx: &App| shell.main_window.read(cx).known_tool_windows());
+        assert_eq!(known, ["sample.tree", "sample.extra", "sample.fresh"]);
+    }
+
+    /// UI-2, REL-3 (docs/decisions/0090): the places of the last run are put back before the windows of the
+    /// third-party plugins come: a window the project had finds its place as the person left it — shown with its
+    /// size even when it is not open at the start, hidden even when it is.
+    #[gpui_kit::test]
+    fn ui2_rel3_a_window_that_comes_after_the_places_were_put_back_finds_its_place(
+        cx: &mut TestAppContext,
+    ) {
+        let shell = harness::open(vec![tree().into()], |_| {}, cx);
+        let shown = PlaceState {
+            location: Dock::Right,
+            is_open: true,
+            size: 333.,
+            front: Some("sample.later".into()),
+        };
+        let known = ["sample.later".to_owned()];
+        shell.update(cx, |window, cx| {
+            shell.main_window.update(cx, |main_window, cx| {
+                main_window.restore_places(std::slice::from_ref(&shown), &known, window, cx)
+            })
+        });
+        assert_eq!(
+            right_state(&shell, cx),
+            Some(shown.clone()),
+            "kept for the window that comes later"
+        );
+        on_the_right("sample.later", false, &shell);
+        shell.settle(cx);
+        assert!(right_open(&shell, cx), "shown as the person left it");
+        let size = cx.read(|cx: &App| shell.main_window.read(cx).place_size(Dock::Right, cx));
+        assert_eq!(size, Some(gpui_kit::px(333.)));
+
+        // Another project of the same layout, whose window was hidden when it was left.
+        let shell = harness::open(vec![tree().into()], |_| {}, cx);
+        let hidden = PlaceState {
+            is_open: false,
+            ..shown
+        };
+        shell.update(cx, |window, cx| {
+            shell.main_window.update(cx, |main_window, cx| {
+                main_window.restore_places(std::slice::from_ref(&hidden), &known, window, cx)
+            })
+        });
+        on_the_right("sample.later", true, &shell);
+        shell.settle(cx);
+        assert!(
+            !right_open(&shell, cx),
+            "hidden as the person left it, open at the start or not"
+        );
+    }
+}

@@ -18,7 +18,7 @@ fn expected(text: &str) -> Vec<u32> {
         .collect()
 }
 
-fn published(world: &World, path: &str) -> Vec<u32> {
+pub(super) fn published(world: &World, path: &str) -> Vec<u32> {
     let all = world.test.services.diagnostics.of(path);
     let ours = all
         .into_iter()

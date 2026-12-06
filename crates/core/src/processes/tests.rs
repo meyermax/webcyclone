@@ -800,6 +800,60 @@ fn pl12_a_process_of_a_third_party_plugin_gets_a_clean_environment() {
     );
 }
 
+/// SEC-1, PL-12 (docs/decisions/0090): a program of a third-party plugin is found in the PATH of the shell of the
+/// user — where `terminals.run` finds it too — and gets that PATH; a built-in plugin looks in the PATH of the
+/// application, as before; a program that is not there is `processes.cannot-start` that says where it was looked for.
+#[test]
+fn sec1_pl12_a_program_of_a_third_party_plugin_is_found_in_the_path_of_the_user() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let f = Fixture::new("user-path");
+    f.trust.set(true);
+    let home = f.dir.join("home");
+    fs::create_dir_all(home.join("person-bin")).unwrap();
+    let tool = home.join("person-bin/acme-tool");
+    fs::write(&tool, "#!/bin/sh\nprintf 'PATH=%s\\n' \"$PATH\"\n").unwrap();
+    fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(
+        home.join(".zshrc"),
+        "export PATH=\"$HOME/person-bin:$PATH\"\n",
+    )
+    .unwrap();
+    let home_text = home.display().to_string();
+    let changes = vec![
+        ("HOME".to_owned(), Some(home_text.clone())),
+        ("ZDOTDIR".to_owned(), Some(home_text)),
+    ];
+    let user_path = crate::user_path::UserPath::of_shell(
+        "/bin/zsh",
+        changes,
+        &home,
+        crate::user_path::READ_LIMIT,
+    );
+    let processes = f.processes.clone().with_user_path(user_path);
+    third_party(&f, &["acme-tool", "acme-missing"]);
+    let number = wait(processes.start("acme.tool.run".into(), command("acme-tool", &[]))).unwrap();
+    let (standard, _, code) = f.read_all(number);
+    assert_eq!(code, Some(0));
+    let person_bin = format!("PATH={}/person-bin:", home.display());
+    let said = String::from_utf8_lossy(&standard);
+    assert!(
+        said.starts_with(&person_bin),
+        "the PATH of the user: {said}"
+    );
+
+    let error = f.start("acme-tool", &[]).unwrap_err();
+    assert_eq!(
+        error.code, "processes.cannot-start",
+        "a built-in plugin looks in the PATH of the application"
+    );
+    assert!(!error.message.contains("shell"), "{error}");
+    let missing = wait(processes.start("acme.tool.run".into(), command("acme-missing", &[])));
+    let error = missing.unwrap_err();
+    assert_eq!(error.code, "processes.cannot-start");
+    assert!(error.message.contains("the PATH of /bin/zsh"), "{error}");
+}
+
 /// Registers a third-party plugin `acme.tool` with the process `acme.tool.run`, allowed to run `programs`.
 fn third_party(f: &Fixture, programs: &[&str]) {
     let tool = plugin("acme.tool", vec![process("acme.tool.run").into()]);

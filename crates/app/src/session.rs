@@ -915,7 +915,7 @@ fn put_back(app: &Application, state: ProjectState, cx: &mut App) {
     let (main_window, tabs) = (app.main_window.clone(), app.tabs.clone());
     let reopening = app.window.update(cx, |_, window, cx| {
         main_window.update(cx, |main_window, cx| {
-            main_window.restore_places(&state.places, window, cx);
+            main_window.restore_places(&state.places, &state.windows, window, cx);
         });
         let reopening = EditorTabs::reopen(&tabs, state.tabs, window, cx);
         follow(&main_window, window, cx);
@@ -1303,6 +1303,7 @@ fn capture(app: &Application, here: WindowId, inner: &Inner, cx: &App) -> Projec
         root: root.to_owned(),
         tabs,
         places: app.main_window.read(cx).place_states(cx),
+        windows: app.main_window.read(cx).known_tool_windows(),
         window: place,
     }
 }

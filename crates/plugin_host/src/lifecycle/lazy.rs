@@ -4,8 +4,10 @@
 //! needs its code — a command, the content of a window, a search, a question to its language provider, a
 //! document of the language of its listener — wakes it: the draft is converted and loaded on threads of their
 //! own, and the call waits for that within its own limit. An event waits no longer than most of the limit of an
-//! event; then it is dropped, and the plugin, once awake, reads the state from the services. A change of a
-//! setting or of the files of the project does not wake a plugin: it is not told until it is awake.
+//! event; then it is not delivered, and the plugin hears `document-event.lost` in the turn of its events once a
+//! version of it answers (docs/decisions/0090). A change of a setting or of the files of the project does not wake a
+//! plugin: one that sleeps is not told, and reads the state when it wakes; one that is woken and has no version yet
+//! hears `project-event.rescan`, and the last value of each changed setting, once a version answers.
 //!
 //! One worker per plugin makes its versions, one at a time: the first one when it is woken, a new one when its
 //! files change after that. A new version answers the calls that begin after it is loaded; a call that has begun
@@ -27,7 +29,7 @@ use std::{
 };
 
 use webcyclone_core::{
-    Registry, Runtime,
+    Calls, Registry, Runtime,
     api::{
         self as api, BoxFuture, Handlers,
         command_handler::CommandHandler,
@@ -78,6 +80,9 @@ pub(crate) struct Context {
     pub(crate) bytecode: Arc<BytecodeCache>,
     /// Gives each plugin its own services, the ones that act for one plugin (docs/decisions/0073).
     pub(crate) registry: Registry,
+    /// The calls of the plugins of the project: what a plugin did not get while it was loaded, it is told in its turn
+    /// among its events (docs/decisions/0090).
+    pub(crate) calls: Calls,
     /// The services of the project; a plugin gets them with its own ones from the registry.
     pub(crate) services: api::Host,
     pub(crate) runtime: Arc<dyn Runtime>,
@@ -169,6 +174,21 @@ struct State {
     /// The project is closed or the plugin removed.
     closed: bool,
     source: Source,
+    /// What the woken plugin did not get while no version of it answered.
+    owed: Owed,
+}
+
+/// What a woken plugin did not get while no version of it answered — it was being loaded, made anew, or its code
+/// failed —, which it hears from the core in the turn of its events once one answers (docs/decisions/0090). A plugin
+/// that sleeps owes nothing: it reads the state from the services when it wakes.
+#[derive(Default)]
+struct Owed {
+    /// Events of documents: it hears `document-event.lost`.
+    documents: bool,
+    /// Events of the project: it hears `project-event.rescan` of the whole project.
+    project: bool,
+    /// Changes of its settings, the last value of each: it hears them again.
+    settings: Vec<(String, Value)>,
 }
 
 impl Lazy {
@@ -199,6 +219,7 @@ impl Lazy {
                 replaced: false,
                 closed: false,
                 source,
+                owed: Owed::default(),
             }),
             jobs,
             refused: Mutex::default(),
@@ -274,6 +295,33 @@ impl Lazy {
     /// What answers now, without waking it.
     fn current(&self) -> Option<Arc<Version>> {
         lock(&self.state).version.clone()
+    }
+
+    /// What answers now; when nothing does, `owe` writes down what the plugin does not get, if it is woken, and it
+    /// hears that when a version answers (docs/decisions/0090). One lock with the step that sets the version: either
+    /// the caller gets the version or the step finds the debt.
+    fn current_or_owe(&self, owe: impl FnOnce(&mut Owed)) -> Option<Arc<Version>> {
+        let mut state = lock(&self.state);
+        if let Some(version) = &state.version {
+            return Some(version.clone());
+        }
+        if state.woken && !state.closed {
+            owe(&mut state.owed);
+        }
+        None
+    }
+
+    /// Tells the plugin, in the turn of its events, what it did not get before the version that answers now.
+    fn pay(&self, owed: Owed) {
+        if owed.documents || owed.project {
+            let calls = &self.context.calls;
+            calls.tell_lost(&self.id, owed.documents, owed.project);
+        }
+        for (key, value) in owed.settings {
+            if let Ok(call) = self.context.calls.setting_changed(&key, value) {
+                call.detach();
+            }
+        }
     }
 
     pub(crate) fn running(&self) -> Option<RunningPlugin> {
@@ -496,7 +544,13 @@ impl Lazy {
                 }
             }
         };
+        // A version answers: it hears what the plugin did not get before it.
+        let owed = match &answer {
+            Ok(_) => std::mem::take(&mut state.owed),
+            Err(_) => Owed::default(),
+        };
         drop(state);
+        self.pay(owed);
         for waiter in waiters {
             let _ = waiter.try_send(answer.clone());
         }
@@ -782,6 +836,26 @@ impl Drop for Watched<'_> {
     }
 }
 
+/// An event of documents that waits for its plugin to be loaded. Dropped while it waits — the core ended the call at
+/// its limit before the event gave up waiting — it is not delivered: the plugin hears `lost`, now if a version answers
+/// already, else when one does (docs/decisions/0090).
+struct Waiting<'a> {
+    lazy: &'a Lazy,
+    armed: bool,
+}
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        let lazy = self.lazy;
+        if lazy.current_or_owe(|owed| owed.documents = true).is_some() {
+            lazy.context.calls.tell_lost(&lazy.id, true, false);
+        }
+    }
+}
+
 /// Bytecode the engine refused, that QuickJS could not read (`SyntaxError: checksum error`, with no place in the
 /// plugin) or that broke its instance: of the cache, not of the plugin.
 fn is_broken(error: &ApiError) -> bool {
@@ -819,7 +893,9 @@ impl LazyHandlers {
         )
     }
 
-    /// An event: delivered to the plugin that is awake; one that wakes it waits for that most of its limit.
+    /// An event of documents: delivered to the plugin that is awake; one that wakes it waits for that most of its
+    /// limit. An event the plugin does not get — it is not loaded in time, or its code failed — is not lost silently:
+    /// the plugin hears `document-event.lost` in the turn of its events when a version answers (docs/decisions/0090).
     async fn event<F>(&self, handler: &'static str, deliver: F) -> Result<(), ApiError>
     where
         F: AsyncFnOnce(Arc<Version>) -> Result<(), ApiError>,
@@ -833,12 +909,22 @@ impl LazyHandlers {
             timer.await;
             None
         };
-        match futures_lite::future::or(waking, late).await {
+        // The core may end the call while it waits, at its limit on a busy machine: the event is owed then too.
+        let mut waiting = Waiting {
+            lazy: &self.0,
+            armed: true,
+        };
+        let woke = futures_lite::future::or(waking, late).await;
+        waiting.armed = false;
+        match woke {
             Some(Ok(version)) => self.watched(handler, deliver(version)).await,
-            // The error is the one of its status and was told; an event is not a question to it.
-            Some(Err(_)) => Ok(()),
-            // It wakes on its own and reads the state from the services.
-            None => Ok(()),
+            // The error of its code is the one of its status and was told: an event is not a question to it. It is
+            // still being loaded: it goes on loading. Either way it gets the event now if a version answered
+            // meanwhile, or hears that it lost it.
+            Some(Err(_)) | None => match self.0.current_or_owe(|owed| owed.documents = true) {
+                Some(version) => self.watched(handler, deliver(version)).await,
+                None => Ok(()),
+            },
         }
     }
 }
@@ -942,11 +1028,17 @@ impl DocumentHandler for LazyHandlers {
     }
 }
 
-/// A change of a setting does not wake the plugin: it reads its settings when it is awake.
+/// A change of a setting does not wake the plugin: it reads its settings when it is awake. A woken plugin that has no
+/// version yet gets the change again when one answers (docs/decisions/0090).
 impl SettingsHandler for LazyHandlers {
     fn changed(&self, key: String, value: Value) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
-            let Some(version) = self.0.current() else {
+            let owed = (key.clone(), value.clone());
+            let version = self.0.current_or_owe(move |owed_now| {
+                owed_now.settings.retain(|(known, _)| *known != owed.0);
+                owed_now.settings.push(owed);
+            });
+            let Some(version) = version else {
                 return Ok(());
             };
             let handler = version.handlers.settings_handler.clone();
@@ -956,11 +1048,12 @@ impl SettingsHandler for LazyHandlers {
     }
 }
 
-/// A change of the project does not wake the plugin: a listener is told while it is awake.
+/// A change of the project does not wake the plugin: a listener is told while it is awake. A woken plugin that has no
+/// version yet hears `rescan` when one answers (docs/decisions/0090).
 impl ProjectHandler for LazyHandlers {
     fn event(&self, event: ProjectEvent) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
-            let Some(version) = self.0.current() else {
+            let Some(version) = self.0.current_or_owe(|owed| owed.project = true) else {
                 return Ok(());
             };
             let handler = version.handlers.project_handler.clone();

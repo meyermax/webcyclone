@@ -61,6 +61,7 @@ mod terminals;
 pub mod testing;
 mod trust;
 mod updates;
+mod user_path;
 mod vcs;
 mod vcs_watcher;
 mod version_control;
@@ -142,6 +143,7 @@ pub use system_programs::{find_system_program, open_url_with_the_system, open_wi
 pub use terminals::TerminalService;
 pub use trust::{ProjectTrust, TrustedProjects};
 pub use updates::Updates;
+pub use user_path::{FoundPath, READ_LIMIT as USER_PATH_READ_LIMIT, UserPath, user_shell};
 pub use vcs_watcher::{VcsWatcher, WatchingVcs};
 pub use version_control::{Statuses, VcsStore, VcsUpdate};
 pub use watcher::{ChangedFile, ProjectChanges, ProjectWatcher, WatchedChanges};

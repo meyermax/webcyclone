@@ -222,6 +222,11 @@ function result(mark: Mark, query: SearchQuery): SearchResult | undefined {
   };
 }
 
+// Woken, it looks at the project and its open documents: the event that woke it may have come before it was loaded,
+// and then it hears only that events were lost; what changed while it slept it was never told (README, "Woken, it
+// reads the state").
+startLooking();
+
 export default {
   commandHandler: {
     async run(command, args) {
