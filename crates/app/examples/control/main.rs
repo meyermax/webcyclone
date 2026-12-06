@@ -15,6 +15,7 @@
 //! then `allowed <plugin>`, or `waits <plugin> <permissions>` when the person leaves it waiting. `picture <file>` —
 //! and `search <text|files|symbols|actions> <text>` — not the person's — write a frame of the window to a PNG file
 //! and say what every source of a search finds (`found <source> <result>`, then `searched`), for the checks of a run.
+//! `plugins run after <ms> ms` says when the code of third-party plugins of the project may run (PL-3).
 
 mod person;
 
@@ -84,34 +85,11 @@ fn main() {
             ..Startup::new(project.clone())
         };
         let app = start(startup, App::quit, cx).expect("the project opens");
-        // The window of an application that did not activate itself gets no frames of the screen while it is covered,
-        // on another Space or the display sleeps (no display link for a window that is not visible), and the code of
-        // third-party plugins waits for its first frame (PL-3): a run of an agent would wait for ever. The example
-        // draws the first frame by hand and says it was drawn.
-        let _ = app.window.update(cx, |_, window, cx| {
-            window.refresh();
-            window.draw(cx).clear(cx);
-        });
-        app.plugins.first_frame();
-        // And it keeps drawing as the screen draws a window in sight: what a tool window or the status bar of a plugin
-        // shows is asked for when it is drawn. The harness of a run only; the product draws on frames of the screen.
-        let window = app.window;
-        cx.spawn(async move |cx| {
-            loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(500))
-                    .await;
-                let drawn = cx.update(|cx| {
-                    window.update(cx, |_, window, cx| {
-                        window.draw(cx).clear(cx);
-                    })
-                });
-                if drawn.is_err() {
-                    return;
-                }
-            }
-        })
-        .detach();
+        // Nothing is drawn by hand: the code of third-party plugins waits for the first frame of the window (PL-3),
+        // and a window the screen does not draw lets them run a second after it opens (docs/decisions/0104). The
+        // window is drawn only for `picture`, and the core asks a tool window for its rows when it is drawn, as for
+        // a person, who does not see a window that is not on the screen either.
+        report_the_gate(&app.plugins, cx);
         let data = paths.data_dir().to_owned();
         let mut channel = ControlStartup::new(data, Some(paths.settings()), false);
         // As the product: the repository of the configuration comes with the server (docs/decisions/0094).
@@ -190,6 +168,24 @@ fn main() {
         })
         .detach();
     });
+}
+
+/// Says `plugins run after <ms> ms` once the code of the plugins of the project may run: the first frame of the window
+/// came, or the window was not on the screen for a second without one. Woken by the statuses of the plugins, which
+/// change then; nothing polls.
+fn report_the_gate(plugins: &webcyclone_plugin_host::lifecycle::ProjectPlugins, cx: &mut App) {
+    let (plugins, began) = (plugins.clone(), std::time::Instant::now());
+    let changes = plugins.subscribe();
+    cx.spawn(async move |_| {
+        while !plugins.gate_is_open() {
+            if changes.recv().await.is_err() {
+                return;
+            }
+        }
+        println!("plugins run after {} ms", began.elapsed().as_millis());
+        let _ = std::io::stdout().flush();
+    })
+    .detach();
 }
 
 /// A frame of the renderer of the window into a PNG file, without the focus and without the screen: the checks of a run

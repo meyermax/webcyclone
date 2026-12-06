@@ -5,7 +5,7 @@
 
 use std::{cell::RefCell, path::Path, rc::Rc, time::Duration};
 
-use gpui_kit::TestAppContext;
+use gpui_kit::{TestAppContext, WindowVisibility};
 use serde_json::{Value, json};
 use webcyclone_control_api::Run;
 use webcyclone_core::api::errors::ApiError;
@@ -105,4 +105,50 @@ fn ag2_ag6_pl3_a_plugin_waits_for_the_window_until_its_first_frame_and_says_so(
     )
     .expect("after the first frame its code runs");
     assert_eq!(state_of(&running, "acme.gate"), json!("running"));
+}
+
+/// PL-3, AG-6 (review B of stage 5, A1(б), docs/decisions/0104): a window the screen shows keeps the plugins of its
+/// project waiting for its first frame, however long; one the screen does not show — covered, on another Space, the
+/// display asleep — gets no frame at all, and its plugins run a second after it is hidden: the command of a plugin
+/// that the agent runs runs though no frame was drawn.
+#[gpui_kit::test]
+fn pl3_ag6_a_window_the_screen_does_not_show_lets_its_plugins_run_a_second_after(
+    cx: &mut TestAppContext,
+) {
+    let (_profile, running) = start(cx, |config| plugin(config, "acme.unseen"));
+    settle_until(&running, "acme.unseen registered", |running| {
+        running.app.registry.plugin("acme.unseen").is_some()
+    });
+    let clock = |milliseconds| {
+        let executor = running.cx.borrow().executor();
+        executor.advance_clock(Duration::from_millis(milliseconds));
+        running.settle();
+    };
+    clock(5_000);
+    assert_eq!(
+        state_of(&running, "acme.unseen"),
+        json!("waits-for-window"),
+        "a window in sight waits for its frame"
+    );
+    running
+        .cx
+        .borrow()
+        .simulate_window_visibility_change(running.app.window, WindowVisibility::Hidden);
+    running.settle();
+    clock(999);
+    assert_eq!(state_of(&running, "acme.unseen"), json!("waits-for-window"));
+    clock(2);
+    assert_eq!(
+        state_of(&running, "acme.unseen"),
+        json!("sleeping"),
+        "hidden without a frame: its plugins may run"
+    );
+    call(
+        &running,
+        "commands.execute",
+        json!({"command": "acme.unseen.go"}),
+    )
+    .expect("its code runs without a frame");
+    let log = call(&running, "plugins.log", json!({"plugin": "acme.unseen"})).unwrap();
+    assert_eq!(log["lines"][0]["text"], json!("went"), "{log}");
 }

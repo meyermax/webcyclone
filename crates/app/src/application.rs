@@ -756,6 +756,8 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
     let _ = window.update(cx, |_, window, _| {
         window.on_next_frame(move |_, _| first_frame.first_frame());
     });
+    // A window the screen does not draw gets no first frame: its plugins run a second after (docs/decisions/0104).
+    crate::unseen::follow(window, &third_party, cx);
     // The colors of the statuses of version control in the trees (GIT-1).
     webcyclone_ui::show_file_statuses(window, services.vcs.clone(), cx);
     // One message for the window when the system refuses the process to write (docs/decisions/0047).
