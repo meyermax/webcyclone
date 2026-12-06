@@ -11,7 +11,7 @@ use crate::support::{Profile, Running};
 #[path = "../control_calls/mod.rs"]
 mod base;
 
-pub use base::{Answered, Api, Face};
+pub use base::{Answered, Api, Face, schema_problems};
 
 /// The channel of the control API of the application of `running`, with the files of the user of `profile`.
 pub fn api<'a>(profile: &Profile, running: &'a Running) -> Api<'a> {

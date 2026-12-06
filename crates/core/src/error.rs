@@ -211,6 +211,7 @@ pub enum ErrorCode {
     ProjectClosed,
     ProjectNotOpen,
     ProjectAmbiguous,
+    ProjectOpening,
     DocsNotFound,
     ContractUnknownPoint,
     DocumentsNotOpen,
@@ -244,7 +245,7 @@ pub enum ErrorCode {
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 231] = [
+    pub const ALL: [Self; 232] = [
         Self::PluginInvalidId,
         Self::PluginInvalidVersion,
         Self::PluginIncompatibleApi,
@@ -446,6 +447,7 @@ impl ErrorCode {
         Self::ProjectClosed,
         Self::ProjectNotOpen,
         Self::ProjectAmbiguous,
+        Self::ProjectOpening,
         Self::DocsNotFound,
         Self::ContractUnknownPoint,
         Self::DocumentsNotOpen,
@@ -683,6 +685,7 @@ impl ErrorCode {
             Self::ProjectClosed => "project.closed",
             Self::ProjectNotOpen => "project.not-open",
             Self::ProjectAmbiguous => "project.ambiguous",
+            Self::ProjectOpening => "project.opening",
             Self::DocsNotFound => "docs.not-found",
             Self::ContractUnknownPoint => "contract.unknown-point",
             Self::DocumentsNotOpen => "documents.not-open",

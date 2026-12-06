@@ -199,6 +199,9 @@ pub struct Application {
     pub messages: Messages,
     /// The third-party plugins of the project and their statuses (docs/decisions/0076).
     pub plugins: ProjectPlugins,
+    /// The service `plugins` of the project: what its window Plugins shows, and what the control API reads
+    /// (docs/decisions/0081, 0096).
+    pub(crate) plugins_service: crate::plugins_service::PluginsService,
     /// The services that act for one plugin (docs/decisions/0073): the registry gives them to the plugins and
     /// keeps them weakly, the project holds them.
     pub own: Arc<OwnServices>,
@@ -838,6 +841,7 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
         project_checked,
         messages,
         plugins: third_party,
+        plugins_service,
         own,
     };
     // The watcher has no other owner, and nothing here should depend on who else has one.

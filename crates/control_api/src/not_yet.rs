@@ -20,17 +20,6 @@ const fn name<M: Spec>() -> &'static str {
 }
 
 pub const NOT_YET: &[Waiting] = &[
-    // Step 4: reading (AG-2).
-    Waiting {
-        step: 4,
-        methods: &[
-            name::<m::documents::DocumentsList>(),
-            name::<m::documents::DocumentsText>(),
-            name::<m::diagnostics::DiagnosticsList>(),
-            name::<m::plugins::PluginsList>(),
-            name::<m::plugins::PluginsLog>(),
-        ],
-    },
     // Step 5: actions and what is closed (AG-3, AG-5).
     Waiting {
         step: 5,

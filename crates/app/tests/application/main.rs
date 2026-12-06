@@ -48,6 +48,7 @@ mod plugins_window;
 mod project_switcher;
 mod project_windows;
 mod projects;
+mod reading;
 #[cfg(feature = "builtin-plugins")]
 mod recording;
 mod refused;

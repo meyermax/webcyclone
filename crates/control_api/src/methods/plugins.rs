@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use webcyclone_core::ErrorCode;
+use webcyclone_core::{ErrorCode, api::errors::ApiError};
 
 use crate::{
     table::{Effect, Example, KIB, Kind, Limits, MIB, Runs, Scope, Source, methods},
@@ -162,6 +162,43 @@ pub enum Level {
     Error,
 }
 
+/// The lines `plugins.log` gives when `count` is not.
+pub const DEFAULT_COUNT: u32 = 100;
+/// The most `count` may be: the lines an instance keeps.
+pub const MOST_COUNT: u32 = 1000;
+
+impl PluginsLogInput {
+    /// How many of the last lines to give: `count`, which is 1 to [`MOST_COUNT`].
+    pub fn count(&self) -> Result<u32, ApiError> {
+        match self.count.unwrap_or(DEFAULT_COUNT) {
+            count @ 1..=MOST_COUNT => Ok(count),
+            count => Err(crate::errors::invalid_params(
+                <PluginsLog as crate::table::Spec>::METHOD.name,
+                format!("`count` is {count}, not 1 to {MOST_COUNT}"),
+            )),
+        }
+    }
+}
+
+/// The refusals of `plugins.list` and `plugins.log`, in the words of the control API.
+pub mod log_refusals {
+    use super::{ApiError, ErrorCode};
+
+    /// The last `count` lines would make an answer longer than the method may give; `fits` of them would not.
+    pub fn too_large(plugin: &str, count: u32, bytes: usize, most: usize, fits: usize) -> ApiError {
+        ErrorCode::ControlAnswerTooLarge.error(
+            format!("plugins.log, plugin {plugin}"),
+            format!("the last {count} lines would make an answer of {bytes} bytes, more than {most}"),
+            format!("an answer of at most {most} bytes"),
+            match fits {
+                0 => "the last line alone is too long to give: ask the person to look at the window Plugins"
+                    .to_owned(),
+                fits => format!("ask for fewer lines: `count` {fits} fits"),
+            },
+        )
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PluginsCreateInput {
@@ -271,7 +308,9 @@ methods! {
                plugins of the project. A plugin that `failed` has `error` with the place in its files. \
                `waits-for-permissions`, `disabled` and `untrusted-project` wait for a person: the control API \
                cannot grant permissions, turn a plugin on or trust a project, so tell the person what the plugin \
-               needs. `account` is per project: calls, errors, time in microseconds, memory.",
+               needs. `account` is per project: calls, errors, time in microseconds, memory. A plugin whose calls \
+               are being recorded is in `recording.list` with a recording without `ended`. A project the person \
+               does not trust is read as they see it: its plugins are `untrusted-project`. Reading changes nothing.",
         kind: Kind::Read(&[Source::Plugins]),
         scope: Scope::Project,
         runs: Runs::Main,
@@ -287,8 +326,11 @@ methods! {
     PluginsLog(PluginsLogInput) -> PluginsLogAnswer {
         name: "plugins.log",
         summary: "The last lines a plugin wrote with console, and the exceptions it did not catch.",
-        text: "From the instance of the plugin in the project, at most 1000 lines are kept; it starts anew when the \
-               plugin is loaded again. Empty while the plugin's code is not loaded, and for a built-in plugin.",
+        text: "What the window Plugins shows of its console: the lines the instance of the plugin in the project \
+               wrote with `console` and the exceptions it did not catch, the oldest first, the last `count` (1 to \
+               1000). The instance keeps the last 1000 lines and 1 MiB of their text; it starts anew when the plugin \
+               is loaded again. Empty while the plugin's code is not loaded, and for a built-in plugin. The lines \
+               are the plugin's own: the control API adds nothing to them. Reading changes nothing.",
         kind: Kind::Read(&[Source::Plugins]),
         scope: Scope::Project,
         runs: Runs::Main,
@@ -297,7 +339,7 @@ methods! {
             input: r#"{"plugin":"acme.word-count","count":2}"#,
             output: r#"{"plugin":"acme.word-count","lines":[{"level":"info","text":"counted 120 words"},{"level":"error","text":"Uncaught TypeError: x is undefined\n    at count (src/main.ts:14:9)"}]}"#,
         },
-        errors: &[ErrorCode::PluginNotFound],
+        errors: &[ErrorCode::PluginNotFound, ErrorCode::ControlAnswerTooLarge],
         since: "0.1.0",
     }
 

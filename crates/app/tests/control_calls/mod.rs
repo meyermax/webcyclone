@@ -152,7 +152,7 @@ impl<'a> Api<'a> {
         let socket = self.by(Face::Socket, method, params.clone());
         let ctl = self.by(Face::Ctl, method, params.clone());
         assert_eq!(ctl, socket, "{method} {params}: ctl and the socket");
-        let by_mcp = self.mcp(method, params.clone(), || {});
+        let by_mcp = self.mcp(method, params.clone(), || {}, || {});
         match &socket {
             Ok(answer) => assert_eq!(
                 by_mcp,
@@ -183,29 +183,56 @@ impl<'a> Api<'a> {
         params: Value,
         between: impl FnOnce(),
     ) -> Answered {
+        self.around(face, method, params, || {}, between)
+    }
+
+    /// The same, with `before` run when the first job of the call comes to the main thread, before it runs: a project
+    /// closed after the server took the call.
+    pub fn by_before(
+        &self,
+        face: Face,
+        method: &str,
+        params: Value,
+        before: impl FnOnce(),
+    ) -> Answered {
+        self.around(face, method, params, before, || {})
+    }
+
+    fn around(
+        &self,
+        face: Face,
+        method: &str,
+        params: Value,
+        before: impl FnOnce(),
+        between: impl FnOnce(),
+    ) -> Answered {
         match face {
-            Face::Mcp => self.mcp(method, params, between).map_err(|text| Error {
-                code: text
-                    .lines()
-                    .next()
-                    .and_then(|line| line.strip_prefix("error "))
-                    .unwrap_or_default()
-                    .to_owned(),
-                place: String::new(),
-                message: text,
-                expected: String::new(),
-                fix: String::new(),
-                source: None,
-            }),
+            Face::Mcp => self
+                .mcp(method, params, before, between)
+                .map_err(|text| Error {
+                    code: text
+                        .lines()
+                        .next()
+                        .and_then(|line| line.strip_prefix("error "))
+                        .unwrap_or_default()
+                        .to_owned(),
+                    place: String::new(),
+                    message: text,
+                    expected: String::new(),
+                    fix: String::new(),
+                    source: None,
+                }),
             Face::Socket => {
                 let socket = self.socket.clone();
                 let request =
                     json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
-                self.wait(between, move || answered(&socket_line(&socket, &request)))
+                self.wait(before, between, move || {
+                    answered(&socket_line(&socket, &request))
+                })
             }
             Face::Ctl => {
                 let (config, method) = (self.config.clone(), method.to_owned());
-                self.wait(between, move || {
+                self.wait(before, between, move || {
                     let output = Command::new(BINARY)
                         .arg("ctl")
                         .arg(&method)
@@ -242,9 +269,15 @@ impl<'a> Api<'a> {
     }
 
     /// The bridge of MCP: the result, or the text of the error.
-    fn mcp(&self, method: &str, params: Value, between: impl FnOnce()) -> Result<Value, String> {
+    fn mcp(
+        &self,
+        method: &str,
+        params: Value,
+        before: impl FnOnce(),
+        between: impl FnOnce(),
+    ) -> Result<Value, String> {
         let (config, method) = (self.config.clone(), method.to_owned());
-        let answered = self.wait(between, move || {
+        let answered = self.wait(before, between, move || {
             let mut child = Command::new(BINARY)
                 .arg("ctl")
                 .arg("mcp")
@@ -298,6 +331,7 @@ impl<'a> Api<'a> {
     /// each in `cx.update`, then everything it started.
     fn wait(
         &self,
+        before: impl FnOnce(),
         between: impl FnOnce(),
         call: impl FnOnce() -> Answered + Send + 'static,
     ) -> Answered {
@@ -318,7 +352,7 @@ impl<'a> Api<'a> {
                 let _ = answers.try_send(event);
             })
             .expect("a thread");
-        let mut between = Some(between);
+        let (mut before, mut between) = (Some(before), Some(between));
         let answer = loop {
             let event = if self.threads.get() {
                 let executor = self.cx.foreground_executor().clone();
@@ -328,6 +362,9 @@ impl<'a> Api<'a> {
             };
             match event.expect("the channel of the test is open") {
                 Event::Job(job) => {
+                    if let Some(before) = before.take() {
+                        before();
+                    }
                     self.cx.update(|cx| job(cx));
                     if let Some(between) = between.take() {
                         between();
@@ -365,4 +402,123 @@ fn answered(line: &Value) -> Answered {
     }
     let data = line["error"]["data"].clone();
     Err(serde_json::from_value(data).unwrap_or_else(|error| panic!("{error}: {line}")))
+}
+
+/// What does not fit in `value` by `schema`: the subset of JSON Schema 2020-12 the table writes with `schemars` (types,
+/// properties, required, additional properties, items, const, enum, oneOf, anyOf, minimum, maximum, the formats of
+/// whole numbers). Each problem with its place: `$.plugins[0].state`.
+pub fn schema_problems(schema: &Value, value: &Value) -> Vec<String> {
+    let mut problems = Vec::new();
+    check(schema, value, "$", &mut problems);
+    problems
+}
+
+fn check(schema: &Value, value: &Value, at: &str, problems: &mut Vec<String>) {
+    let Some(schema) = schema.as_object() else {
+        // `true` takes anything, `false` nothing.
+        if schema == &Value::Bool(false) {
+            problems.push(format!("{at}: nothing is allowed here"));
+        }
+        return;
+    };
+    if let Some(types) = schema.get("type") {
+        let names: Vec<&str> = match types {
+            Value::String(name) => vec![name.as_str()],
+            Value::Array(names) => names.iter().filter_map(Value::as_str).collect(),
+            _ => Vec::new(),
+        };
+        let is = |name: &str| match name {
+            "object" => value.is_object(),
+            "array" => value.is_array(),
+            "string" => value.is_string(),
+            "boolean" => value.is_boolean(),
+            "null" => value.is_null(),
+            "integer" => value.is_i64() || value.is_u64(),
+            "number" => value.is_number(),
+            _ => false,
+        };
+        if !names.iter().any(|name| is(name)) {
+            problems.push(format!("{at}: {value} is not of the type {types}"));
+            return;
+        }
+    }
+    if let Some(expected) = schema.get("const")
+        && expected != value
+    {
+        problems.push(format!("{at}: {value} is not {expected}"));
+    }
+    if let Some(Value::Array(choices)) = schema.get("enum")
+        && !choices.contains(value)
+    {
+        problems.push(format!("{at}: {value} is none of {choices:?}"));
+    }
+    if let Some(number) = value.as_f64() {
+        if let Some(least) = schema.get("minimum").and_then(Value::as_f64)
+            && number < least
+        {
+            problems.push(format!("{at}: {number} is less than {least}"));
+        }
+        if let Some(most) = schema.get("maximum").and_then(Value::as_f64)
+            && number > most
+        {
+            problems.push(format!("{at}: {number} is more than {most}"));
+        }
+        let most = match schema.get("format").and_then(Value::as_str) {
+            Some("uint8") => Some(f64::from(u8::MAX)),
+            Some("uint16") => Some(f64::from(u16::MAX)),
+            Some("uint32") => Some(f64::from(u32::MAX)),
+            _ => None,
+        };
+        if let Some(most) = most
+            && number > most
+        {
+            problems.push(format!("{at}: {number} does not fit its format"));
+        }
+    }
+    for (keyword, exactly_one) in [("oneOf", true), ("anyOf", false)] {
+        if let Some(Value::Array(choices)) = schema.get(keyword) {
+            let fitting = choices
+                .iter()
+                .filter(|choice| schema_problems(choice, value).is_empty())
+                .count();
+            if fitting == 0 || (exactly_one && fitting > 1) {
+                problems.push(format!(
+                    "{at}: {value} fits {fitting} of the choices of {keyword}"
+                ));
+            }
+        }
+    }
+    if let Value::Object(object) = value {
+        let properties = schema.get("properties").and_then(Value::as_object);
+        if let Some(Value::Array(required)) = schema.get("required") {
+            for name in required.iter().filter_map(Value::as_str) {
+                if !object.contains_key(name) {
+                    problems.push(format!("{at}: `{name}` is missing"));
+                }
+            }
+        }
+        for (name, field) in object {
+            let place = format!("{at}.{name}");
+            match properties.and_then(|properties| properties.get(name)) {
+                Some(property) => check(property, field, &place, problems),
+                None => match schema.get("additionalProperties") {
+                    Some(Value::Bool(false)) => {
+                        problems.push(format!("{place}: the schema has no such field"))
+                    }
+                    Some(other) if other.is_object() => check(other, field, &place, problems),
+                    // An answer is written by its type: a field the schema does not name is a field the agent
+                    // reads about nowhere.
+                    _ if properties.is_some() => {
+                        problems.push(format!("{place}: the schema has no such field"))
+                    }
+                    _ => {}
+                },
+            }
+        }
+    }
+    if let (Value::Array(items), Some(item)) = (value, schema.get("items")) {
+        for (index, element) in items.iter().enumerate() {
+            check(item, element, &format!("{at}[{index}]"), problems);
+        }
+    }
 }

@@ -5,11 +5,51 @@ use std::time::Duration;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use webcyclone_core::{ErrorCode, api::errors::ApiError};
 
 use crate::{
-    table::{Example, KIB, Kind, Limits, MIB, Runs, Scope, Source, methods},
+    errors::invalid_params,
+    table::{Example, KIB, Kind, Limits, MIB, Runs, Scope, Source, Spec, methods},
     types::Range,
 };
+
+/// The diagnostics given when `limit` is not.
+pub const DEFAULT_LIMIT: u32 = 1000;
+/// The most `limit` may be.
+pub const MOST_LIMIT: u32 = 10_000;
+
+impl DiagnosticsListInput {
+    /// How many diagnostics to give at most: `limit`, which is 1 to [`MOST_LIMIT`].
+    pub fn limit(&self) -> Result<usize, ApiError> {
+        match self.limit.unwrap_or(DEFAULT_LIMIT) {
+            limit @ 1..=MOST_LIMIT => Ok(limit as usize),
+            limit => Err(invalid_params(
+                <DiagnosticsList as Spec>::METHOD.name,
+                format!("`limit` is {limit}, not 1 to {MOST_LIMIT}"),
+            )),
+        }
+    }
+
+    /// The least severe diagnostic to give.
+    pub fn severity(&self) -> Severity {
+        self.severity.unwrap_or(Severity::Hint)
+    }
+}
+
+/// The refusals of `diagnostics.list`, in the words of the control API.
+pub mod refusals {
+    use super::{ApiError, ErrorCode};
+
+    /// `path` names a file outside of the project.
+    pub fn outside_root(path: &str) -> ApiError {
+        ErrorCode::ProjectOutsideRoot.error(
+            format!("diagnostics.list, params.path {path:?}"),
+            "the file is outside of the root of the project",
+            "a file of the project, relative to its root or absolute inside it",
+            "name a file of the project, or leave `path` out for every file",
+        )
+    }
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -44,7 +84,7 @@ pub enum Severity {
 pub struct DiagnosticsListAnswer {
     /// By path, then by provider.
     pub files: Vec<FileDiagnostics>,
-    /// There were more than `limit`.
+    /// There were more: `limit`, or the size of the answer, cut the list.
     pub truncated: bool,
 }
 
@@ -101,9 +141,13 @@ methods! {
         name: "diagnostics.list",
         summary: "The diagnostics the language providers of a project published: errors, warnings, hints.",
         text: "What the window Problems and the editor show, by file and provider, the ranges in lines and UTF-16 \
-               columns from zero of the version of the document named. A file with nothing to say is not listed. \
-               `truncated` says that `limit` cut the list: narrow it with `path` or `severity`. The diagnostics of a \
-               plugin under development appear when its provider publishes them for an open document.",
+               code units from zero of the version of the document named (`version`; without it, of the file on the \
+               disk). A file with nothing to say is not listed. The files of the project only: what a provider \
+               published about a file outside of its root, or behind a link of the project that leads out of it, is \
+               not given, and such a `path` is `project.outside-root`. `limit` is 1 to 10000; `truncated` says that \
+               it, or the size of the answer (16 MiB), cut the list: narrow it with `path` or `severity`. The \
+               diagnostics of a plugin under development appear when its provider publishes them for an open \
+               document. Reading changes nothing.",
         kind: Kind::Read(&[Source::Diagnostics]),
         scope: Scope::Project,
         runs: Runs::Long,
@@ -112,7 +156,7 @@ methods! {
             input: r#"{"path":"src/cart.ts","severity":"warning"}"#,
             output: r#"{"files":[{"path":"src/cart.ts","provider":"lsp-typescript.diagnostics","version":17,"diagnostics":[{"range":{"start":{"line":3,"character":6},"end":{"line":3,"character":11}},"severity":"error","message":"Cannot find name 'totl'.","code":"2304","source":"ts"}]}],"truncated":false}"#,
         },
-        errors: &[],
+        errors: &[ErrorCode::ProjectOutsideRoot, ErrorCode::ProjectInvalidPath],
         since: "0.1.0",
     }
 }
