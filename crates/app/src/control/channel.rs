@@ -45,6 +45,10 @@ pub struct ControlStartup {
     /// Where the socket goes when the data directory is too deep; `None`: `$TMPDIR/webcyclone-<uid>`.
     pub short_dir: Option<PathBuf>,
     pub limits: Limits,
+    /// Who runs the jobs the server sends to the main thread. `None` in the product: a task of GPUI takes them. A
+    /// test of the application gives its own and runs them itself between its steps: the executor of the tests of
+    /// GPUI refuses a task that a thread of the system wakes, as the thread of the server would.
+    pub main_thread: Option<Arc<dyn MainThread<App>>>,
 }
 
 impl ControlStartup {
@@ -55,6 +59,7 @@ impl ControlStartup {
             safe_mode,
             short_dir: None,
             limits: Limits::default(),
+            main_thread: None,
         }
     }
 }
@@ -72,6 +77,8 @@ struct Control {
     startup: Arc<ControlStartup>,
     handlers: Arc<Handlers<App>>,
     main: Arc<GpuiMain>,
+    /// What the server posts its jobs to: [`Control::main`], or the one of a test.
+    posts: Arc<dyn MainThread<App>>,
     running: Option<Running>,
     /// The roots of the open projects, as last told.
     roots: Vec<PathBuf>,
@@ -97,11 +104,13 @@ impl Drop for Control {
 
 /// Starts the channel of the process, once: the setting is read and the server started in the background; the task
 /// ends when that is done. The product calls it at its start; a test calls it after `start`.
-pub fn start(startup: ControlStartup, cx: &mut App) -> Task<()> {
+pub fn start(mut startup: ControlStartup, cx: &mut App) -> Task<()> {
     if cx.has_global::<Control>() {
         return Task::ready(());
     }
     let (jobs, taken) = async_channel::unbounded::<Job<App>>();
+    let main = Arc::new(GpuiMain(jobs));
+    let posts = startup.main_thread.take().unwrap_or_else(|| main.clone());
     cx.spawn(async move |cx| {
         while let Ok(job) = taken.recv().await {
             cx.update(job);
@@ -112,7 +121,8 @@ pub fn start(startup: ControlStartup, cx: &mut App) -> Task<()> {
     cx.set_global(Control {
         startup: Arc::new(startup),
         handlers: Arc::new(super::handlers()),
-        main: Arc::new(GpuiMain(jobs)),
+        main,
+        posts,
         running: None,
         roots,
         busy: false,
@@ -244,7 +254,7 @@ fn change(on: bool, cx: &mut App) -> Option<Task<()>> {
         (true, false) => {
             let startup = control.startup.clone();
             let handlers = control.handlers.clone();
-            let main: Arc<dyn MainThread<App>> = control.main.clone();
+            let main = control.posts.clone();
             let roots = control.roots.clone();
             let starting = cx.background_spawn(async move {
                 let mut options = Options::new(startup.data_dir.clone(), startup.safe_mode);
