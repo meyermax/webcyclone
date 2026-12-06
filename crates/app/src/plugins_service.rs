@@ -209,6 +209,7 @@ impl Inner {
                     problems: Vec::new(),
                     permissions: Vec::new(),
                     asking: false,
+                    recording: None,
                     account: PluginAccount {
                         calls: stats.calls,
                         errors: stats.errors,
@@ -324,6 +325,7 @@ fn summary(status: PluginStatus) -> PluginSummary {
         problems: status.problems,
         permissions,
         asking: status.asking.is_some(),
+        recording: status.recording,
         account: PluginAccount {
             calls: account.calls,
             errors: account.errors,
@@ -416,6 +418,20 @@ impl Plugins for PluginsService {
             let done = self.0.acting_on(&plugin)?.unfreeze(&plugin).await;
             self.0.wrote_frozen(&plugin);
             done
+        })
+    }
+
+    fn start_recording(&self, plugin: String) -> BoxFuture<'_, Result<String, ApiError>> {
+        Box::pin(async move {
+            let plugins = self.0.acting_on(&plugin)?;
+            plugins.start_recording(&plugin, None).await
+        })
+    }
+
+    fn stop_recording(&self, plugin: String) -> BoxFuture<'_, Result<String, ApiError>> {
+        Box::pin(async move {
+            let kept = self.0.acting_on(&plugin)?.stop_recording(&plugin).await?;
+            Ok(kept.file.display().to_string())
         })
     }
 

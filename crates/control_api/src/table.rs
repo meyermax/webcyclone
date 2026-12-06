@@ -22,7 +22,7 @@ use webcyclone_core::{ErrorCode, api::errors::ApiError};
 /// number; anything an old client or an old agent breaks on — the major one, or a new name for the method
 /// (`plugins.list2`). `methods.stamp` keeps the shapes of the methods of this version; a test fails when a shape
 /// changes and this does not (docs/decisions/0092).
-pub const API_VERSION: &str = "0.1.0";
+pub const API_VERSION: &str = "0.2.0";
 
 /// The property of the input of a method of a project that names it; the server takes it out before the input is
 /// read (see [`Scope::Project`]).
@@ -152,7 +152,8 @@ pub enum Effect {
     /// Runs a command of the registry, as Find Action does, except the ones closed to an agent (step 5); what the
     /// command changes is the command's.
     Command,
-    /// Starts or stops the recording of the calls of a plugin. Where the recordings are kept is decided by step 7.
+    /// Ends the recording of the calls of a plugin and keeps it in `recordings/` of the folder of the plugin
+    /// (docs/decisions/0095).
     Recording,
     /// Runs the code of a plugin in a new instance against its recordings; no service is really called.
     Replay,
@@ -173,8 +174,8 @@ impl Effect {
 
     /// What may change in the directory of the settings, relative to it; `<plugin>` is the plugin the method
     /// names. Empty: no file of the configuration. A command may change the settings or the keymap through the
-    /// service `settings` (report of the probe of the repository, section 7). The recordings: empty until step 7
-    /// decides where they are; in the folder of the plugin they would be `plugins/<plugin>/recordings/`.
+    /// service `settings` (report of the probe of the repository, section 7). A recording is kept in the folder of
+    /// its plugin (docs/decisions/0095).
     pub fn configuration(self) -> &'static [&'static str] {
         match self {
             Self::SettingsFile => &["settings.toml"],
@@ -183,7 +184,8 @@ impl Effect {
             Self::AgentEdits => &["plugins/<plugin>/", "settings.toml", "keymap.toml"],
             Self::Rollback => &["plugins/", "settings.toml", "keymap.toml"],
             Self::Command => &["settings.toml", "keymap.toml"],
-            Self::PluginCode | Self::Recording | Self::Replay => &[],
+            Self::Recording => &["plugins/<plugin>/recordings/"],
+            Self::PluginCode | Self::Replay => &[],
         }
     }
 
@@ -197,7 +199,7 @@ impl Effect {
             Self::Rollback => "rolls back changes of agents",
             Self::PluginCode => "loads the code of a plugin again",
             Self::Command => "runs a command",
-            Self::Recording => "the recording of a plugin",
+            Self::Recording => "keeps the recording of a plugin in its folder",
             Self::Replay => "replays recordings in a new instance",
         }
     }

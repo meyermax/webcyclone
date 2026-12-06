@@ -516,6 +516,9 @@ ways!(
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_70,
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_71,
     ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_72,
+    // The recording of the calls of a plugin (step 7 of stage 5, docs/decisions/0095).
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_73,
+    ui1_ui4_every_action_runs_from_the_palette_and_by_the_shortcuts_74,
 );
 
 /// In every place where an action is available, it is found by its title and runs from the palette, by

@@ -1,6 +1,6 @@
 # The shapes of the methods of the control API (docs/decisions/0092): written by sh scripts/update-plugin-api.sh,
 # compared by a test. A changed shape needs a new API_VERSION.
-api 0.1.0
+api 0.2.0
 03c400bc82886c1d  app.info
 d7c164dff2a75b2b  changes.commit
 74fbd4d34788d822  changes.list
@@ -24,7 +24,7 @@ bd73580c9f70748c  plugins.log
 392e10a8f9849aee  plugins.test
 d6b62f701153120d  plugins.unfreeze
 438d5c0833996eb6  recording.list
-82598f699b356b66  recording.start
+60805caccfa1da4f  recording.start
 4f1805bc704c1d33  recording.stop
 2e1c53701bbfa796  settings.list
 0e5d5278cc9a6b72  settings.reset

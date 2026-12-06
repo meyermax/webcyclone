@@ -10499,6 +10499,7 @@ version = "0.1.0"
 name = "webcyclone-plugin-api-bindgen"
 version = "0.1.0"
 dependencies = [
+ "tempfile",
  "wit-parser",
 ]
 
@@ -10511,6 +10512,7 @@ dependencies = [
  "futures-lite",
  "futures-util",
  "notify",
+ "serde_json",
  "sha2 0.11.1",
  "tempfile",
  "toml 1.2.2+spec-1.1.0",

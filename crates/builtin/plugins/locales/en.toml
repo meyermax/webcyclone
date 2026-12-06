@@ -34,6 +34,8 @@ revoke-permissions = "Revoke Plugin Permissions…"
 revoke-confirmed = "Revoke the Plugin Permissions Now"
 show-folder = "Show Plugin Folder"
 show-log = "Show Plugin Log"
+record = "Record Plugin Calls"
+stop-recording = "Stop Recording Plugin Calls"
 
 # The lists of Find Action: the plugins an action fits.
 [choose]
@@ -46,6 +48,8 @@ review-permissions = "Review Plugin Permissions"
 revoke-permissions = "Revoke Plugin Permissions"
 show-folder = "Show Plugin Folder"
 show-log = "Show Plugin Log"
+record = "Record Plugin Calls"
+stop-recording = "Stop Recording Plugin Calls"
 placeholder = "The plugin"
 
 [confirm]
@@ -81,6 +85,7 @@ safe-mode = "Not run: WebCyclone was started with --safe-mode"
 untrusted = "Not read: the project is not trusted"
 problems = "%{state}; %{count} problems"
 asking = "%{state}; asks for permissions"
+recording = "%{state}; its calls are being recorded as %{name}"
 
 [code]
 built-in = "A part of the application"

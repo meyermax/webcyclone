@@ -76,10 +76,10 @@ impl fmt::Display for Need {
 pub const SHOWING_COMMANDS: [&str; 1] = ["editor.open-file"];
 
 /// The commands that only a person runs: they give and take back permissions and the trust, switch plugins on and
-/// off, freeze, reload and show them, and roll back the changes of agents as the person, so a plugin never runs them
-/// or names them, whatever it is allowed (AG-5, docs/decisions/0078, 0081, 0084, 0094). The windows of the
-/// application have them.
-pub const PERSON_ONLY_COMMANDS: [&str; 16] = [
+/// off, freeze, reload, show and record them, and roll back the changes of agents as the person, so a plugin never
+/// runs them or names them, whatever it is allowed (AG-5, docs/decisions/0078, 0081, 0084, 0094, 0095). The windows
+/// of the application have them.
+pub const PERSON_ONLY_COMMANDS: [&str; 18] = [
     "app.plugin-permissions",
     "app.revoke-plugin-permissions",
     "app.trust-project",
@@ -98,11 +98,13 @@ pub const PERSON_ONLY_COMMANDS: [&str; 16] = [
     "app.roll-back-agent-change",
     "app.undo-agent-changes",
     "app.redo-agent-changes",
+    "plugins.record",
+    "plugins.stop-recording",
 ];
 
 /// `interface.function` and what it needs, in the order of the interfaces of the world. The handlers are not
 /// here: the core calls them, a plugin does not.
-pub const RULES: [(&str, Need); 66] = [
+pub const RULES: [(&str, Need); 68] = [
     ("commands.execute", Need::CommandOfOthers),
     ("settings.get", Need::SettingOfOthers),
     ("tool-windows.refresh", Need::Own),
@@ -174,6 +176,8 @@ pub const RULES: [(&str, Need); 66] = [
     ("plugins.freeze", Need::BuiltInOnly),
     ("plugins.unfreeze", Need::BuiltInOnly),
     ("plugins.show-folder", Need::BuiltInOnly),
+    ("plugins.start-recording", Need::BuiltInOnly),
+    ("plugins.stop-recording", Need::BuiltInOnly),
 ];
 
 /// What a function needs, by `interface.function`; absent for a function that is not one of the world.

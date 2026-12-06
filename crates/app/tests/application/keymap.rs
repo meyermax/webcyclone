@@ -18,7 +18,7 @@ use crate::support::{
 const PLATFORMS: [Platform; 3] = [Platform::Macos, Platform::Windows, Platform::Linux];
 
 /// Actions without a shortcut by default, and why.
-const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 61] = [
+const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 63] = [
     // The changes of agents to the configuration (AG-4, docs/decisions/0094): what WebCyclone has and the data of
     // the keymaps does not; the notification of a change has Undo, Redo and Show Changes as its buttons.
     (
@@ -304,6 +304,14 @@ const WITHOUT_SHORTCUT: [(&str, &[Platform], &str); 61] = [
         "the same as Freeze Plugin",
     ),
     ("plugins.show-log", &PLATFORMS, "the same as Freeze Plugin"),
+    // The recording of the calls of a plugin (docs/decisions/0095): rare, from Find Action, the window Plugins and
+    // the button of its notification.
+    ("plugins.record", &PLATFORMS, "the same as Freeze Plugin"),
+    (
+        "plugins.stop-recording",
+        &PLATFORMS,
+        "the same as Freeze Plugin",
+    ),
 ];
 
 /// Keys of the system or of typing that the default keymaps take as the source does, and why

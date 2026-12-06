@@ -573,6 +573,14 @@ fn permission_pairs() -> Vec<Pair> {
         ("plugins.freeze", "plugins.freeze|acme.probe"),
         ("plugins.unfreeze", "plugins.unfreeze|acme.probe"),
         ("plugins.show-folder", "plugins.show-folder|acme.probe"),
+        (
+            "plugins.start-recording",
+            "plugins.start-recording|acme.probe",
+        ),
+        (
+            "plugins.stop-recording",
+            "plugins.stop-recording|acme.probe",
+        ),
     ] {
         pairs.push(pair(
             function,

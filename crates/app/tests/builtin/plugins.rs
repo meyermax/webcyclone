@@ -105,6 +105,22 @@ impl Plugins for Service {
     fn show_folder(&self, plugin: String) -> BoxFuture<'_, Result<(), ApiError>> {
         self.ask(format!("show-folder {plugin}"))
     }
+
+    fn start_recording(&self, plugin: String) -> BoxFuture<'_, Result<String, ApiError>> {
+        Box::pin(async move {
+            self.ask(format!("start-recording {plugin}")).await?;
+            Ok("2026-12-06-102000".to_owned())
+        })
+    }
+
+    fn stop_recording(&self, plugin: String) -> BoxFuture<'_, Result<String, ApiError>> {
+        Box::pin(async move {
+            self.ask(format!("stop-recording {plugin}")).await?;
+            Ok(format!(
+                "/config/plugins/{plugin}/recordings/2026-12-06-102000.json"
+            ))
+        })
+    }
 }
 
 fn account(calls: u64) -> PluginAccount {
@@ -134,6 +150,7 @@ fn third_party(id: &str, state: PluginState) -> PluginSummary {
         permissions: Vec::new(),
         asking: false,
         account: account(0),
+        recording: None,
     }
 }
 
@@ -646,6 +663,91 @@ fn ui4_without_a_plugin_an_action_lists_the_plugins_it_fits() {
         "Reload Plugin: no third-party plugin of the project fits."
     );
     assert_eq!(other.service.asked(), [""; 0]);
+}
+
+/// AG-9: Record Plugin Calls and Stop Recording Plugin Calls ask the service; a plugin being recorded says so in its
+/// row; Stop without a plugin — the button of the notification of the window — stops the one being recorded, and
+/// lists them when there are more.
+#[test]
+fn ag9_the_window_records_a_plugin_and_stops_it() {
+    let plugin = |id: &str| vec![Argument::new(PLUGIN, id)];
+    let mut plugins = every_state();
+    let world = World::new(plugins.clone());
+    world
+        .run(Action::Record.command(), plugin("acme.granted"))
+        .unwrap();
+    assert_eq!(world.service.asked(), ["start-recording acme.granted"]);
+    world.run(Action::Record.command(), Vec::new()).unwrap();
+    let listed = world.test.take_log();
+    assert_eq!(
+        listed,
+        [format!("show-list {} - center", Action::Record.list())]
+    );
+    let items = wait(
+        world
+            .test
+            .calls
+            .pick_list_items(Action::Record.list(), None)
+            .unwrap(),
+    )
+    .unwrap();
+    let names: Vec<String> = items
+        .into_iter()
+        .map(|item| match item.label {
+            Label::Data(name) => name,
+            Label::Message(message) => message.key,
+        })
+        .collect();
+    assert_eq!(
+        names,
+        ["Name of acme.frozen", "Name of acme.granted"],
+        "running and sleeping ones"
+    );
+
+    for summary in &mut plugins {
+        if summary.id == "acme.frozen" {
+            summary.recording = Some("count-words".into());
+        }
+    }
+    let world = World::new(plugins.clone());
+    let row = world
+        .rows(None)
+        .into_iter()
+        .find(|row| row.starts_with("acme.frozen:"))
+        .unwrap();
+    assert!(
+        row.contains("| Running; its calls are being recorded as count-words |"),
+        "{row}"
+    );
+    world
+        .run(Action::StopRecording.command(), Vec::new())
+        .unwrap();
+    assert_eq!(
+        world.service.asked(),
+        ["stop-recording acme.frozen"],
+        "the one being recorded"
+    );
+    let error_free = world.test.take_log();
+    assert!(error_free.is_empty(), "no list for one: {error_free:?}");
+
+    for summary in &mut plugins {
+        if summary.id == "acme.granted" {
+            summary.recording = Some("another".into());
+        }
+    }
+    let world = World::new(plugins);
+    world
+        .run(Action::StopRecording.command(), Vec::new())
+        .unwrap();
+    assert_eq!(world.service.asked(), [""; 0]);
+    let listed = world.test.take_log();
+    assert_eq!(
+        listed,
+        [format!(
+            "show-list {} - center",
+            Action::StopRecording.list()
+        )]
+    );
 }
 
 /// PL-18: the window follows the service — a plugin that changes its state shows the rows again; the calls of the

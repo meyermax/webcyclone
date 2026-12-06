@@ -47,6 +47,12 @@ undo = "Undo"
 show_changes = "Show Changes"
 redo = "Redo"
 configuration_repository = "Changes of agents to the settings and plugins cannot be recorded: %{reason}. %{fix}"
+# The recording of the calls of a plugin (AG-9, docs/decisions/0095): what it reads goes into its folder, where an
+# agent reads it too.
+recording = "Recording %{plugins}: what it reads from %{project} is kept in its folder, where an agent can read it"
+stop_recording = "Stop"
+recording_kept = "%{plugin}: the recording %{recording} is kept in %{file}%{why}"
+recording_lost = "%{plugin}: the recording could not be written: %{message}"
 
 [projects]
 # The title of the window of a project whose directory has the name of another open one's.
@@ -176,6 +182,13 @@ unknown_expected = "the id of a third-party plugin of the project"
 unknown_fix = "pass the id of the plugin in the argument `plugin`"
 
 # The service of the window Plugins (docs/decisions/0081): what a person may not do to a plugin.
+[recording]
+# Why a recording ended, after the file in the notification.
+ended_code_changed = "; it ended because the code of the plugin changed"
+ended_permissions_changed = "; it ended because what the plugin may do changed"
+ended_full = "; it ended at its limit of 4 MiB"
+ended_removed = "; it ended because the plugin left the project"
+
 [plugins]
 place = "plugin %{plugin}"
 built_in = "%{plugin} is a built-in plugin, a part of the application"

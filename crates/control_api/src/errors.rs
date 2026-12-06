@@ -516,6 +516,27 @@ pub const ABOUT: &[About] = &[
         fix: "call recording.list",
     },
     About {
+        code: ErrorCode::RecordingInvalidName,
+        place: "recording.start: `name`",
+        meaning: "the name cannot be the name of the file of a recording",
+        expected: "lowercase Latin letters, digits and dashes, a letter or a digit first, at most 64 characters",
+        fix: "name the recording like `count-words`, or leave the name out",
+    },
+    About {
+        code: ErrorCode::RecordingExists,
+        place: "recording.start: `name`",
+        meaning: "the plugin has a recording of this name: it is never written over",
+        expected: "a name no recording of the plugin has (recording.list)",
+        fix: "give the recording another name",
+    },
+    About {
+        code: ErrorCode::RecordingUnwritable,
+        place: "recording.stop",
+        meaning: "the recording could not be written into the folder of the plugin; it is lost",
+        expected: "a folder of the plugin that can be written",
+        fix: "check the permissions and the free space of the disk, then record again",
+    },
+    About {
         code: ErrorCode::RecordingNone,
         place: "plugins.test",
         meaning: "the plugin has no recordings to replay",

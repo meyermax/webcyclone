@@ -47,6 +47,8 @@ mod plugins_window;
 mod project_switcher;
 mod project_windows;
 mod projects;
+#[cfg(feature = "builtin-plugins")]
+mod recording;
 mod refused;
 mod sample_vcs;
 mod scenario;

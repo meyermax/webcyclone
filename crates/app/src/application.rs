@@ -695,6 +695,15 @@ pub(crate) fn open_now(startup: Startup, window: WindowFor, cx: &mut App) -> Res
         notifications: services.notifications.clone(),
     };
     plugin_permissions.follow();
+    // While a plugin of the project is recorded, the person sees it (AG-9, docs/decisions/0095).
+    crate::recordings::PluginRecordings {
+        plugins: third_party.clone(),
+        messages: messages.clone(),
+        runtime: runtime.clone(),
+        notifications: services.notifications.clone(),
+        root: root.clone(),
+    }
+    .follow();
 
     let window_services = MainWindowServices {
         registry: registry.clone(),

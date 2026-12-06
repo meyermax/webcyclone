@@ -49,6 +49,7 @@ use crate::{
     lock,
     log::{Exception, Level, Log},
     permissions::Caller,
+    recording::{self, Args, Begun, Clock, InstanceRecording, Opened, Recorder, ToJson},
     runtime::{Busy, Ready, Runtime, TICK, Ticker},
 };
 
@@ -96,6 +97,32 @@ pub(crate) struct State {
     pub(crate) checks: Caller,
     calls: Deadlines,
     log: Arc<Log>,
+    /// While the plugin is recorded (AG-9, docs/decisions/0095).
+    recording: Option<InstanceRecording>,
+}
+
+impl State {
+    /// A call of a service by the code of the plugin, recorded with the call whose code runs, while the plugin is
+    /// recorded; else nothing, and `args` is not made: one check of an `Option` (`generated.rs` calls it before the
+    /// check of the call).
+    #[inline]
+    pub(crate) fn record(
+        &self,
+        function: &'static str,
+        args: impl FnOnce() -> Args,
+    ) -> Option<Begun> {
+        let recording = self.recording.as_ref()?;
+        recording.service(self.calls.current, function, args())
+    }
+
+    /// The engine says that the code of `call` runs.
+    fn runs(&mut self, call: u64) {
+        self.calls.current = Some(call);
+        self.checks.set_depth(self.calls.depth(call));
+        if let Some(recording) = &self.recording {
+            recording.runs(call);
+        }
+    }
 }
 
 impl WasiView for State {
@@ -271,8 +298,7 @@ impl engine_host::Host for State {
 
     fn started(&mut self) -> wasmtime::Result<u64> {
         let call = self.calls.starting.take().unwrap_or(0);
-        self.calls.current = Some(call);
-        self.checks.set_depth(self.calls.depth(call));
+        self.runs(call);
         if let Some(waker) = self.calls.waker.take() {
             waker.wake();
         }
@@ -280,8 +306,7 @@ impl engine_host::Host for State {
     }
 
     fn interrupted(&mut self, call: u64) -> wasmtime::Result<bool> {
-        self.calls.current = Some(call);
-        self.checks.set_depth(self.calls.depth(call));
+        self.runs(call);
         Ok(self.calls.is_over(call))
     }
 
@@ -323,6 +348,8 @@ pub(crate) struct Request {
     abort: AbortRegistration,
     /// Set when the instance ends the call itself: its limit is over while it waits.
     ended: Arc<OnceLock<api::errors::ApiError>>,
+    /// Its entry in the recording of the plugin, placed when the call starts.
+    recorded: Opened,
 }
 
 /// What makes the instances of a plugin and starts its calls. The handlers of the plugin hold it.
@@ -344,6 +371,17 @@ pub(crate) struct Plugin {
     pub(crate) methods: Arc<Mutex<Option<Vec<String>>>>,
     /// The memory of its last instance, in bytes.
     pub(crate) memory: Arc<AtomicUsize>,
+    /// The recording of its calls, of each of its instances (AG-9, docs/decisions/0095).
+    pub(crate) recording: Option<Arc<Recorder>>,
+    /// Where its instances read the time and their random bytes instead of the system.
+    clock: Option<Arc<dyn Clock>>,
+}
+
+/// What a plugin is made with besides its code, services and checks.
+#[derive(Clone, Default)]
+pub(crate) struct Extras {
+    pub(crate) recording: Option<Arc<Recorder>>,
+    pub(crate) clock: Option<Arc<dyn Clock>>,
 }
 
 struct Instance {
@@ -402,6 +440,7 @@ impl Plugin {
         services: api::Host,
         caller: Caller,
         runtime: Arc<Runtime>,
+        extras: Extras,
     ) -> Self {
         let links = match &code {
             Some(Code::Source { links, .. }) => links.clone(),
@@ -420,6 +459,8 @@ impl Plugin {
             instances: AtomicU64::new(0),
             methods: Arc::default(),
             memory: Arc::default(),
+            recording: extras.recording,
+            clock: extras.clock,
         }
     }
 
@@ -446,7 +487,12 @@ impl Plugin {
                 !instance.death.is_dead() && !instance.requests.is_closed()
             });
             if !alive {
-                *slot = Some(self.spawn(&ready));
+                // What ended the instance before: a recording says that the memory of the plugin is gone here.
+                let after = slot.as_ref().map(|instance| {
+                    let error = instance.death.error.get();
+                    error.map_or_else(|| "plugin.trap".to_owned(), |error| error.code.clone())
+                });
+                *slot = Some(self.spawn(&ready, after));
             }
             let instance = slot.as_ref().expect("an instance was made");
             (instance.requests.clone(), instance.death.clone())
@@ -469,10 +515,14 @@ impl Plugin {
         )
     }
 
-    fn spawn(&self, ready: &Arc<Ready>) -> Instance {
+    fn spawn(&self, ready: &Arc<Ready>, after: Option<String>) -> Instance {
         let (requests, receiver) = async_channel::unbounded();
         let death = Arc::new(Death::default());
         self.instances.fetch_add(1, Ordering::SeqCst);
+        let recording = self
+            .recording
+            .as_ref()
+            .map(|recorder| recorder.instance(after));
         let setup = Setup {
             id: self.id.clone(),
             code: self.code.clone(),
@@ -484,6 +534,8 @@ impl Plugin {
             failed: self.failed.clone(),
             methods: self.methods.clone(),
             memory: self.memory.clone(),
+            recording,
+            clock: self.clock.clone(),
         };
         let driver = drive(setup, ready.clone(), receiver, death.clone());
         let on_panic = {
@@ -518,6 +570,8 @@ struct Setup {
     failed: Arc<OnceLock<api::errors::ApiError>>,
     methods: Arc<Mutex<Option<Vec<String>>>>,
     memory: Arc<AtomicUsize>,
+    recording: Option<InstanceRecording>,
+    clock: Option<Arc<dyn Clock>>,
 }
 
 fn host_error(
@@ -583,6 +637,7 @@ async fn drive(
     let stderr = MemoryOutputPipe::new(64 << 10);
     let mut wasi = WasiCtx::builder();
     wasi.stderr(stderr.clone());
+    recording::configure_clocks(&mut wasi, setup.recording.as_ref(), setup.clock.as_ref());
     let limits = setup.limits;
     let state = State {
         wasi: wasi.build(),
@@ -601,6 +656,7 @@ async fn drive(
             ..Deadlines::default()
         },
         log: setup.log.clone(),
+        recording: setup.recording.clone(),
     };
     let mut store = Store::new(&ready.engine, state);
     store.limiter(|state| &mut state.limits);
@@ -656,6 +712,10 @@ async fn drive(
                 let alarm = ready
                     .ticker
                     .alarm(Instant::now() + limits.load + limits.grace);
+                // What the top level of the module does is the entry `activate` of a recording.
+                if let Some(recording) = &setup.recording {
+                    recording.activate();
+                }
                 let loading = async {
                     Some(load(accessor, &engine, code, limits.load, &setup.methods).await)
                 };
@@ -663,12 +723,14 @@ async fn drive(
                     let _ = alarm.recv().await;
                     None
                 };
-                match futures_lite::future::or(loading, over).await {
-                    Some(loaded) => loaded?,
-                    None => {
-                        return Err(Ended::Load(timeout_error(&setup.id, "engine.load").into()));
-                    }
+                let loaded = match futures_lite::future::or(loading, over).await {
+                    Some(loaded) => loaded,
+                    None => Err(Ended::Load(timeout_error(&setup.id, "engine.load").into())),
+                };
+                if let Some(recording) = &setup.recording {
+                    recording.activated(loaded_answer(&setup.id, &loaded));
                 }
+                loaded?;
             }
             let stopped = serve(
                 accessor,
@@ -694,6 +756,15 @@ async fn drive(
             fail(error);
         }
         Ok(Err(Ended::Trap(error))) | Err(error) => fail(trap_error(&id, &error, &stderr)),
+    }
+}
+
+/// What a recording says the load of the module answered.
+fn loaded_answer(id: &str, loaded: &Result<(), Ended>) -> Result<(), api::errors::ApiError> {
+    match loaded {
+        Ok(()) => Ok(()),
+        Err(Ended::Load(error)) => Err(in_place(id, error.clone().into())),
+        Err(Ended::Trap(trap)) => Err(trap_error(id, trap, &MemoryOutputPipe::new(0))),
     }
 }
 
@@ -818,6 +889,7 @@ async fn serve(
                 job,
                 abort,
                 ended,
+                recorded,
             }) => {
                 // A command begins here, when its code is about to run: one that waited for its turn — for the
                 // events before it, for the calls the instance has — was not in flight (docs/decisions/0087).
@@ -832,7 +904,14 @@ async fn serve(
                     commands.insert(call);
                 }
                 let limit = limit_of(limits, name).unwrap_or(Some(limits.command));
-                accessor.with(|mut access| access.get().calls.begin(call, limit, depth));
+                accessor.with(|mut access| {
+                    let state = access.get();
+                    state.calls.begin(call, limit, depth);
+                    // Its entry follows the ones of the calls that started before it.
+                    if let Some(recording) = &state.recording {
+                        recorded.place(recording.instance(), call);
+                    }
+                });
                 // The code of a call that runs past its limit is stopped by the engine and the epoch; a call that
                 // waits past it, for a promise that never settles, is dropped here.
                 let alarm = limit.map(|limit| ticker.alarm(Instant::now() + limit + limits.grace));
@@ -927,11 +1006,32 @@ impl Drop for AbortOnDrop {
     }
 }
 
+/// Records a call of a handler as cancelled when the core stops waiting for its answer.
+struct Answering(Opened);
+
+impl Drop for Answering {
+    fn drop(&mut self) {
+        self.0.dropped();
+    }
+}
+
 impl Bridge {
-    /// Calls an export of the instance: `start` gives the future of the call, `convert` the value for the core.
+    /// A call of a handler, while the plugin is recorded; else nothing, and `args` is not made: one check of an
+    /// `Option` (`generated.rs` calls it before the call).
+    #[inline]
+    pub(crate) fn record(&self, function: &'static str, args: impl FnOnce() -> Args) -> Opened {
+        match &self.plugin.recording {
+            Some(recorder) => recorder.handler(function, args()),
+            None => Opened::none(),
+        }
+    }
+
+    /// Calls an export of the instance: `start` gives the future of the call, `convert` the value for the core;
+    /// `recorded` is its entry in the recording of the plugin.
     pub(crate) fn call<W, R>(
         &self,
         name: &'static str,
+        recorded: Opened,
         start: impl for<'a> FnOnce(
             &'a Accessor<State>,
             &'a PluginEngine,
@@ -944,12 +1044,13 @@ impl Bridge {
     ) -> api::BoxFuture<'static, Result<R, api::errors::ApiError>>
     where
         W: Send + 'static,
-        R: Send + 'static,
+        R: ToJson + Send + 'static,
     {
         let plugin = self.plugin.clone();
         // Made in the core while it starts the call: the depth of the call is the one of the thread now.
         let depth = webcyclone_core::call_depth();
         Box::pin(async move {
+            let answering = Answering(recorded.clone());
             // What answers from memory is checked by the real paths of the open documents: known before the
             // code of the plugin runs (docs/decisions/0078).
             let open = plugin.services.documents.open_documents();
@@ -971,22 +1072,28 @@ impl Bridge {
                 job,
                 abort,
                 ended: ended.clone(),
+                recorded,
             };
-            let death = plugin.submit(request).await?;
-            let received = receiver.recv().await;
-            guard.0 = None;
-            match received {
-                Ok(result) => result.map_err(|error| in_place(&plugin.id, error.into())),
-                Err(_) => match ended.get() {
-                    Some(error) => Err(error.clone()),
-                    None => Err(death.wait().await.unwrap_or_else(|| plugin.lost())),
-                },
-            }
+            let answer = async {
+                let death = plugin.submit(request).await?;
+                let received = receiver.recv().await;
+                guard.0 = None;
+                match received {
+                    Ok(result) => result.map_err(|error| in_place(&plugin.id, error.into())),
+                    Err(_) => match ended.get() {
+                        Some(error) => Err(error.clone()),
+                        None => Err(death.wait().await.unwrap_or_else(|| plugin.lost())),
+                    },
+                }
+            };
+            let answer = answer.await;
+            answering.0.answer(&answer);
+            answer
         })
     }
 
     /// Calls an export of the engine itself.
-    pub(crate) fn call_engine<R: Send + 'static>(
+    pub(crate) fn call_engine<R: ToJson + Send + 'static>(
         &self,
         name: &'static str,
         start: impl for<'a> FnOnce(
@@ -998,6 +1105,6 @@ impl Bridge {
         > + Send
         + 'static,
     ) -> api::BoxFuture<'static, Result<R, api::errors::ApiError>> {
-        self.call(name, start, |value| value)
+        self.call(name, Opened::none(), start, |value| value)
     }
 }

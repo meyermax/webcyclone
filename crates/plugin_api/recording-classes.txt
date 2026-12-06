@@ -1,0 +1,123 @@
+# AG-10: what a recording of the calls of a plugin keeps of each function of the contract (docs/decisions/0095).
+# Data next to the WIT files, read by the generator (crates/plugin_api/bindgen/tests/bindings/recording.rs) into
+# crates/plugin_host/src/recording/generated.rs. A function of the contract without a line here, or a line of a
+# function the contract does not have, stops the generation with their names: a new function is never recorded
+# without a decision about what of it may be kept.
+#
+# A line per function:
+#   <interface>.<function>  whole
+#   <interface>.<function>  marked <kind> <part>...     the length and a keyed fingerprint instead of the value
+#   <interface>.<function>  withheld <kind> <part>...   nothing of the value: a placeholder
+#
+# kind, and when it applies:
+#   outside    the call names a path outside of the project: the content of a file outside of it
+#   secret     always: a secret of the plugin
+#   clipboard  always: the clipboard of the system
+#   typed      the command is the one of a text prompt of the plugin or of the button of its form: what a person
+#              typed into a window of the plugin
+#
+# A part is where the value is in the recorded call: `args.<parameter>` or `answer`, then the fields in
+# lowerCamelCase as webcyclone.d.ts names them; `*` is every element of a list, `*[typed]` the arguments a person
+# typed. A withheld or marked value is replaced wherever else it is in the recording too.
+
+# Services: what the plugin calls.
+documents.open-documents              whole
+documents.active                      whole
+documents.language-of                 whole
+documents.text                        marked outside answer.text
+documents.read                        marked outside answer.ok
+documents.apply                       marked outside args.edits.*.edits.*.newText
+documents.save                        whole
+diagnostics.publish                   whole
+commands.execute                      whole
+settings.get                          whole
+tool-windows.refresh                  whole
+tool-windows.show                     whole
+tool-windows.toggle                   whole
+tool-windows.select                   whole
+project.root                          whole
+project.read-directory                whole
+project.is-trusted                    whole
+search.add                            whole
+status-bar.update                     whole
+notifications.show                    whole
+notifications.hide                    whole
+background.start                      whole
+background.sleep                      whole
+background.finish-before-leaving      whole
+processes.start                       whole
+processes.write                       whole
+processes.close-input                 whole
+processes.read                        whole
+processes.kill                        whole
+processes.finish-before-leaving       whole
+processes.resize                      whole
+processes.foreground                  whole
+downloads.fetch                       whole
+downloads.find                        whole
+native-views.open                     whole
+native-views.close                    whole
+vcs.set-statuses                      whole
+vcs.bases-changed                     whole
+vcs.watch                             whole
+pick-lists.show                       whole
+dialogs.ask-text                      whole
+dialogs.confirm                       whole
+terminals.run                         whole
+terminals.wait                        whole
+terminals.stop                        whole
+terminals.ended                       whole
+system.open-url                       whole
+storage.get                           whole
+storage.keys                          whole
+storage.set                           whole
+storage.flush                         whole
+clipboard.read-text                   withheld clipboard answer.ok
+clipboard.write-text                  withheld clipboard args.text
+secrets.get                           withheld secret answer.ok
+secrets.set                           withheld secret args.value
+secrets.delete                        whole
+leaving.mark                          whole
+decorations.set                       whole
+plugins.all                           whole
+plugins.console                       whole
+plugins.changed                       whole
+plugins.reload                        whole
+plugins.set-enabled                   whole
+plugins.freeze                        whole
+plugins.unfreeze                      whole
+plugins.show-folder                   whole
+plugins.start-recording               whole
+plugins.stop-recording                whole
+
+# Handlers: what the core calls in the plugin.
+command-handler.run                   withheld typed args.args.*[typed].value.val
+settings-handler.changed              whole
+tool-window-handler.tree-children     whole
+tool-window-handler.list-items        whole
+tool-window-handler.text              whole
+tool-window-handler.table-rows        whole
+tool-window-handler.form              whole
+tool-window-handler.event             whole
+document-handler.event                marked outside args.event.val.edits.*.newText
+project-handler.event                 whole
+language-handler.complete             whole
+language-handler.resolve-completion   whole
+language-handler.hover                whole
+language-handler.signatures           whole
+language-handler.locate               whole
+language-handler.prepare-rename       whole
+language-handler.rename               whole
+language-handler.code-actions         whole
+language-handler.resolve-code-action  marked outside answer.ok.*.edits.*.newText
+language-handler.format               marked outside answer.ok.*.newText
+language-handler.document-symbols     whole
+language-handler.line-marks           whole
+search-handler.search                 whole
+background-handler.run                whole
+vcs-handler.base                      whole
+vcs-handler.annotations               whole
+vcs-handler.event                     whole
+pick-list-handler.items               whole
+terminal-handler.run                  whole
+terminal-handler.stop                 whole
