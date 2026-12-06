@@ -40,6 +40,7 @@ mod entries;
 mod examples;
 mod kept_out;
 mod replay;
+mod review_a;
 
 /// What the tests share: the compiled engine and converter are kept between them, each test is a process.
 fn cache() -> PathBuf {
