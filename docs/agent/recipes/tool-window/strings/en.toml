@@ -1,0 +1,8 @@
+name = "Tasks"
+
+[commands]
+toggle = "Tasks: Show or Hide"
+add = "Tasks: Add a Task"
+
+[windows]
+list = "Tasks"

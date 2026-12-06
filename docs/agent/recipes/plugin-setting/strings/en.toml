@@ -1,0 +1,7 @@
+name = "Welcome"
+
+[commands]
+say = "Welcome: Say the Greeting"
+
+[settings]
+greeting = "The greeting the command says"

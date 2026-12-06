@@ -1,0 +1,4 @@
+name = "Divider"
+
+[commands]
+divide = "Divider: Divide"

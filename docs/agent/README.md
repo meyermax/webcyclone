@@ -1,5 +1,93 @@
-# Документация для агентов
+# WebCyclone for agents
 
-Заготовка. Здесь будет описание API управления и точек расширения, по которому внешний агент создаёт плагин без правок человека.
+What an agent can do with a running WebCyclone and how: connect to it, read the IDE, write plugins, check them, and roll every change back.
 
-Каталог наполняется на этапе 5 (API управления, требования AG-1…AG-11).
+Read this page first. Every other page stands alone; this one says which to read next.
+
+## What WebCyclone is
+
+- WebCyclone is an IDE for JavaScript and TypeScript. A person works in its windows; you work through its **control API**.
+- Through the API you read what the IDE has — open documents and their selection, diagnostics, commands and their keys, settings, plugins with their state and log — and act: run commands, change settings and keys, create, edit, reload, freeze, record and test plugins.
+- A **plugin** is a folder with `plugin.toml`, texts and TypeScript code. Its code runs in a sandbox and reaches the IDE only through the services of the contract of plugins and only with the permissions a person allowed.
+- Every change you make to the configuration — settings, keys, plugins — is a commit of a repository WebCyclone keeps for it, and rolls back with one call. The person sees each change in a notification and can undo it too.
+- Some things only the person does: allow permissions, trust a project, turn a plugin back on, answer questions. You see that a plugin waits for them and tell the person; see [closed.md](closed.md).
+
+## Connect
+
+WebCyclone must be running; the API does not start it. Each method is reachable three ways, with the same names, parameters, answers and errors:
+
+| Way | How | A call |
+| --- | --- | --- |
+| MCP | Run `webcyclone ctl mcp` as a server of MCP on the standard streams. Each method is a tool; each page of this documentation is a resource `webcyclone://docs/<path>` | The tool `plugins.reload` with the arguments `{"plugin": "acme.hello"}` |
+| `webcyclone ctl` | A command: prints the answer as one line of JSON | `webcyclone ctl plugins.reload --json '{"plugin": "acme.hello"}'` |
+| The socket | JSON-RPC 2.0, one message per line, on `<data directory>/control/<pid>.sock` | `{"jsonrpc": "2.0", "id": 1, "method": "plugins.reload", "params": {"plugin": "acme.hello"}}` |
+
+A client of MCP is configured like this (the name after `--agent` is how the person sees you):
+
+```json
+{"mcpServers": {"webcyclone": {"command": "webcyclone", "args": ["ctl", "--agent", "my-agent", "mcp"]}}}
+```
+
+- **Which WebCyclone.** `ctl` and the bridge of MCP find the running process themselves. With several, choose with `--pid <pid>` or `--project <root>` before the method (`webcyclone ctl --project /path/to/project app.info`), or run `ctl` inside the directory of a project. `WEBCYCLONE_CONFIG_DIR`, when the person set it for WebCyclone, must be the same for `ctl`. Without a running WebCyclone the answer is `control.not-running`.
+- **Which project.** Call `app.info` first: it names the process, the versions and the roots of the open projects. A method of a project takes `project` — one of those roots; with one project open it may be left out. `project.opening` means the project is still opening: call again in a moment.
+- **Who you are.** `--agent <name>` of `ctl` (or `$WEBCYCLONE_AGENT`); in MCP the name the client gives, or `--agent` of the bridge. One printable line, at most 64 characters.
+- **Answers and errors.** An answer is a JSON object. An error has `code`, `place`, `message`, `expected` and `fix` — act on `code` and `fix`; an error in the files of a plugin also has `source`, the path and position in them. `ctl` prints `{"error": {"code": -32000, "message": "<code>: …", "data": {…the error…}}}` and exits with 1 (2: a wrong command line, 3: no WebCyclone or no connection); MCP gives a failed tool with the same text. Every code is in [errors.md](errors.md).
+- **Positions** are lines and UTF-16 code units, both from zero.
+- In `--safe-mode` the API only reads: a method that acts is `control.safe-mode`.
+
+Every method, with its parameters, answer, limits and errors, is in [methods.md](methods.md); `webcyclone ctl <method> --help` and the tools of MCP say the same.
+
+## A plugin
+
+A plugin you make is global: it is in every project the person opens. `plugins.create` makes its folder from a template and answers where it is: `<settings directory>/plugins/<id>/`.
+
+| File | What it is |
+| --- | --- |
+| `plugin.toml` | The manifest: `id`, `name-key`, `version`, `api-version` (the `contract_version` of `app.info`), `implementation = "ts"`, `main = "src/main.ts"`, then what it contributes — each kind an array of tables: `[[command]]`, `[[key-binding]]`, `[[setting]]`, `[[tool-window]]`, `[[status-item]]`, `[[notification]]`… — and `[permissions]`. An unknown key is an error with its line, so a typo never drops a contribution silently |
+| `strings/en.toml` | The texts the `*-key` fields name: `title-key = "commands.hello"` is `hello` under `[commands]` |
+| `src/main.ts` | The code: `import { … } from "webcyclone:plugin";` and `export default { commandHandler: { run(command, args) { … } }, … } satisfies Plugin;` — a handler object for each kind of contribution that needs one |
+| `webcyclone.d.ts`, `tsconfig.json` | The declarations of every service and handler, and the settings of TypeScript: read `webcyclone.d.ts` for what you can call |
+
+- **The id** is `<author>.<name>`: lowercase Latin letters, digits and single dashes; the first part is not a name of WebCyclone or of its built-in plugins (`plugin.reserved-id`). The ids of its contributions start with it: `acme.hello.greet`.
+- **The code** is TypeScript whose types can be erased: no `enum`, no namespaces with values, no decorators; no packages of npm — modules of the plugin import each other with relative paths. Services are objects of `webcyclone:plugin` (`documents`, `notifications`, `statusBar`, `toolWindows`, `settings`, `storage`…); one that refuses throws `ApiError` with a code. `console.log` writes the log of the plugin, which `plugins.log` reads: it is how you see what your plugin did.
+- **Limits.** An event handler has 50 ms, a command and the contents of a window 5 s; code past its limit is stopped (`call.timeout`), the next call works.
+- **Its life.** A plugin found in the folder is registered at once — its commands, windows and settings exist — and sleeps: none of its code runs until something needs it (its command runs, its window shows, a document of its language opens). Every save of its files is a new version within a second, without a restart; a version that fails keeps the one before answering and shows the error. `plugins.reload` reads its files again, loads its code again when it was loaded, and answers its state: `found`, `sleeping`, `running`, `failed` (with `error`), `waits-for-permissions`, `disabled`, `safe-mode`, `untrusted-project`. Code that never ran is read when it is first needed, so a mistake in it shows when you run its command.
+- **Permissions.** Whatever a plugin does beyond its own contributions — read or write the files of the project, run programs, reach the network, use other plugins' commands — it asks for in `[permissions]` of `plugin.toml`, and **only the person allows it** in WebCyclone. A plugin that asks before the person ever answered does not run (`waits-for-permissions`); one that asks for more runs with what was allowed and shows `asking: true`. A call that names a file without its permission throws `permissions.not-granted`; what lists files — the open documents, the active editor, the events of documents — shows only the files the plugin may read, so until the person allowed reading them (`files.read`, or `files.write`, which includes reading) it is empty instead of an error. Editing `plugin.toml` allows nothing.
+- **Frozen.** `plugins.freeze` makes a snapshot the plugin runs from, so that edits of its sources no longer change it; `plugins.unfreeze` returns to the sources.
+
+Each kind of contribution and service, with a minimal working plugin, is a page of [the extension points](points/README.md); `contract.list` and `contract.get` give the same as data.
+
+## The work cycle
+
+| Step | Call | What you get |
+| --- | --- | --- |
+| Create | `plugins.create` with `id` and `name` | `folder`, `files`, `change` |
+| Edit | Write the files in `folder` with your own tools | — |
+| Commit | `changes.commit` with `plugin` | `change`: your edit, which now rolls back |
+| Load | `plugins.reload` with `plugin` | The plugin: `running` or `sleeping`, or `failed` with `error.source` — the file and position to fix |
+| Check | `commands.execute` with its command, then `plugins.log`, `plugins.list`, `documents.text` | What it did and what it wrote |
+| Test | `recording.start`, run it, `recording.stop`; later `plugins.test` | A recording, replayed against the current code: `passed`, or each difference with its place |
+| Undo | `changes.rollback` with `change` (that change) or `since` (every change of an agent after that one) | The files as they were; plugins follow |
+
+`changes.list` shows the history: your changes, the person's edits found on the disk, rollbacks. A change of a setting or a key with `settings.set`, `keymap.bind` or `commands.execute` is a change too, and its answer names it.
+
+## Where next
+
+- [Recipes](#recipes): whole tasks, call by call, with the answers WebCyclone gave — the tests of WebCyclone run each page.
+- [The extension points](points/README.md): every kind of contribution and service, each with a minimal plugin.
+- [methods.md](methods.md): every method of the control API.
+- [errors.md](errors.md): every error code, what happened and what to do.
+- [closed.md](closed.md): what an agent may not do, and what to do instead.
+
+### Recipes
+
+1. [A first plugin with a command](recipes/first-command.md)
+2. [A setting of a plugin](recipes/plugin-setting.md)
+3. [Keys for a command](recipes/key-binding.md)
+4. [A tool window with a list](recipes/tool-window.md)
+5. [Reading the selection and editing a document](recipes/document-edit.md)
+6. [A plugin that asks for permissions](recipes/permissions.md)
+7. [Finding a mistake in a plugin](recipes/plugin-error.md)
+8. [Recording a plugin and testing it](recipes/record-and-test.md)
+9. [Rolling changes back](recipes/roll-back.md)
+10. [Settings and keys of the IDE](recipes/ide-settings.md)

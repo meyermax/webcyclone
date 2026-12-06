@@ -915,6 +915,9 @@ fn ag1_ag7_every_method_answers_as_its_schema_and_its_example_say(cx: &mut TestA
     // The contract of the plugins (step 9 of stage 5, docs/decisions/0099).
     call("contract.list", json!({}));
     call("contract.get", json!({"name": "tool-window"}));
+    // The documentation for agents in the binary (step 9 of stage 5, docs/decisions/0100).
+    call("docs.list", json!({}));
+    call("docs.get", json!({"path": "README.md"}));
     // The methods that act (step 5 of stage 5, docs/decisions/0097).
     call("commands.list", json!({}));
     call(

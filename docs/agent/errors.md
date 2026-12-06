@@ -1,0 +1,473 @@
+# Error codes
+
+Generated from the codes of WebCyclone; do not edit.
+
+Every error an agent meets has a `code` that never changes its meaning, and with it `place` — where it happened —, `message`, `expected` and `fix`. An error in the files of a plugin also has `source`: the path from the folder of the plugin and the position, line and character from zero. The control API gives the error as `error.data` of JSON-RPC, as `{"error": {…}}` from `webcyclone ctl` (exit code 1) and as the text of a failed tool in MCP; a plugin gets it as the `ApiError` a service throws. Act on `code` and `fix`: the `fix` of the error itself is usually more precise than the one below.
+
+The list is every code the control API, the core, the host and the engine of plugins, the converter of TypeScript, the application and its built-in plugins give: 305 codes. A plugin may throw codes of its own, which are not here. What an agent may not do at all, and the codes it gets then, is in [closed.md](closed.md).
+
+Areas: `app`, `background`, `call`, `changes`, `clipboard`, `commands`, `conditions`, `contract`, `contribution`, `control`, `decorations`, `diagnostics`, `dialogs`, `docs`, `documents`, `downloads`, `editor`, `git`, `grammar`, `host`, `keymap`, `language-servers`, `languages`, `lsp`, `manifest`, `native-views`, `navigation`, `notifications`, `npm`, `paths`, `permissions`, `plugin`, `plugins`, `processes`, `project`, `project-tree`, `recording`, `replay`, `search`, `secrets`, `settings`, `status-bar`, `storage`, `strings`, `system`, `terminal`, `terminals`, `themes`, `tool-windows`, `trust`, `typescript`, `ui`, `vcs`.
+
+## `app` — The application
+
+- `app.directory-late`: a directory WebCyclone was asked to open was not looked at in time. Fix: ask the person to open it again.
+- `app.project-gone`: a project that was open at the last quit is no longer on the disk, so it was not opened again. Fix: nothing to do; ask the person to open the project from its new place.
+- `app.project-late`: the directory of a project was not looked at in time, so the project waits in its window. Fix: call the method again in a moment.
+- `app.project-renamed`: the directory being opened is an open project that was renamed or moved while it was open. Fix: use the root app.info lists now.
+- `app.quitting`: WebCyclone quits: no new call starts, calls in flight end with this. Where: any method. Fix: wait for the person to start WebCyclone again.
+- `app.recent-unwritable`: the list of recent projects could not be written. Fix: ask the person to check the free space and the permissions of the data directory of WebCyclone.
+- `app.session-kept`: another running WebCyclone keeps the list of open projects, so this one does not. Fix: nothing to do; app.info of each process lists its projects.
+- `app.session-late`: the list of the projects open at the last quit was not read in time at the start. Fix: nothing to do; ask the person to open the projects again if they are missing.
+- `app.session-newer`: a newer WebCyclone wrote the list of the projects open at the last quit, so this one did not read it. Fix: ask the person to open the projects again or to use the newer WebCyclone.
+- `app.session-unreadable`: the list of the projects open at the last quit could not be read, so they were not opened again. Fix: ask the person to open the projects again.
+- `app.session-unwritable`: the projects that are open could not be remembered for the next start. Fix: ask the person to check the free space and the permissions of the data directory of WebCyclone.
+- `app.settings-late`: the settings were not read in time at the start, so WebCyclone started with the defaults. Fix: read the values with settings.list; ask the person to start WebCyclone again if they are wrong.
+
+## `background` — Background work
+
+- `background.unknown`: no background task with this id is registered; background tasks are for built-in plugins only. Fix: report it: it is a mistake of WebCyclone.
+
+## `call` — Calls of plugins and their limits
+
+- `call.busy`: the handler was not started: earlier events of the plugin are not handled yet, too many wait, or its handlers do not give their threads back. Fix: return from event handlers quickly and do the long work in one command; until the stuck handlers return, only a restart of WebCyclone helps.
+- `call.cancelled`: the call ended without an answer: nobody waits for it any more, its plugin was removed before it started, or the window of the project closed. Fix: repeat the call if it is still needed; nothing to do when WebCyclone quits or the project is closed.
+- `call.panic`: a built-in command or handler panicked. Fix: report it: it is a mistake of WebCyclone; call again.
+- `call.timeout`: a handler of a plugin or a method did not answer within its limit and was stopped: 50 ms for an event, 5 s for a command or the content of a window. Fix: do less in the handler and move longer work into a command started with `commands.execute`; after a method, check what was done before repeating it.
+- `call.too-big`: a value the plugin returned to WebCyclone is bigger than 16 MiB. Fix: give less at once: fewer items, shorter texts, smaller pages of a table.
+- `call.too-many`: the plugin started too many commands: more than 1000 not ended, more than 64 in flight, or chains deeper than 8, such as a window that refreshes itself. Fix: collect the work of events and do it in one command; refresh a window from a command or an event, not from its content.
+
+## `changes` — The repository of the configuration and its rollback
+
+- `changes.already-rolled-back`: the change is rolled back already; `rolled_back_by` in changes.list names the rollback. Where: changes.rollback. Fix: roll back the rollback to bring it back.
+- `changes.broken-repository`: the repository cannot be read: HEAD or its objects are broken; nothing was written. Where: the repository of the configuration. Fix: ask the person to move its directory away: the next change makes a new one, the files stay.
+- `changes.busy`: another process of WebCyclone changes the repository and did not finish in 10 s. Where: the repository of the configuration. Fix: call again a little later.
+- `changes.changed-meanwhile`: a file changed on the disk while the rollback wrote it; nothing was written. Where: changes.rollback. Fix: call again.
+- `changes.foreign-repository`: the directory of the settings has a `.git` of the person: WebCyclone writes nothing into it. Where: the repository of the configuration. Fix: ask the person; their repository is theirs.
+- `changes.git-failed`: `git` failed where it must not; its words are in the message. Where: the repository of the configuration. Fix: read the message; nothing was rolled back halfway.
+- `changes.git-timeout`: `git` did not end in 10 s and was ended. Where: the repository of the configuration. Fix: call again; a busy disk or a security agent may slow it down.
+- `changes.in-the-middle`: a merge, rebase, cherry-pick, revert or bisect of somebody else is not finished; reading works. Where: the repository of the configuration. Fix: ask the person to finish or abort it with the command the message names.
+- `changes.index-locked`: `index.lock` is there: a git of somebody else works in the repository, or one was killed; the message says how old it is. Where: the repository of the configuration. Fix: ask the person to remove the file if no git runs; WebCyclone does not remove it.
+- `changes.nested-repository`: the folder of the plugin is a git repository of its own: its files cannot be in the repository of the configuration. Where: changes.commit: `plugin`. Fix: commit it in its own repository; or remove its `.git`.
+- `changes.no-git`: no `git` 2.41.0 or newer that can write is found: methods that change files are refused, reading works. Where: every method that changes the configuration, changes.*. Fix: ask the person to install the developer tools (`xcode-select --install`) or git, or to set `git.path`.
+- `changes.not-configuration`: the path is not configuration: only `settings.toml`, `keymap.toml` and the folders of global plugins are. Where: changes.commit: `paths`. Fix: name files of the configuration only.
+- `changes.not-rollable`: the change is not one an agent rolls back: edits found on the disk, the first snapshot. Where: changes.rollback. Fix: roll back a change of an agent; found edits are the person's.
+- `changes.nothing`: nothing of the scope you named changed since the last commit; the message names files a person saved there. Where: changes.commit. Fix: check the paths; nothing has to be done when you changed nothing.
+- `changes.nothing-to-roll-back`: no change of an agent is in force. Where: changes.rollback without `change`. Fix: nothing to do.
+- `changes.outside`: the file is a symbolic link out of the directory of the settings: a change there would not roll back; nothing was written. Where: methods that change files of the configuration. Fix: ask the person; links to their dotfiles stay theirs.
+- `changes.rollback-conflict`: lines of the change were changed later: the rollback would take those along; nothing was written; the message names the paths and the later changes. Where: changes.rollback. Fix: roll back the later changes first, or change the files yourself and commit them.
+- `changes.too-big`: a file is bigger than 32 MiB, the limit of a change. Where: methods that change files of the configuration. Fix: keep big data out of the folder of the plugin.
+- `changes.unknown-change`: no change has this id. Where: changes.rollback: `change`, `since`. Fix: call changes.list.
+
+## `clipboard` — The clipboard (service of plugins)
+
+- `clipboard.too-big`: `clipboard.writeText` got a text bigger than 4 MiB. Fix: copy less text.
+- `clipboard.unavailable`: the window that reaches the clipboard is closed. Fix: try again in an open project.
+
+## `commands` — Commands
+
+- `commands.confirmation-only`: the command is the answer of a confirmation: it runs only when a person presses the button of the question. Fix: run the command that asks the question with `dialogs.confirm`, and let the person answer.
+- `commands.duplicate-parameter`: a `[[command]]` in plugin.toml lists two parameters with the same name. Fix: rename or remove one of them in `parameters` of the command.
+- `commands.invalid-arguments`: the arguments do not fit the parameters of the command: one given twice, one the command has not, a value of another kind, or a required one missing. Fix: pass the arguments the message lists, by name and of their kind; commands.list gives the parameters of every command.
+- `commands.invalid-parameter`: a parameter of a `[[command]]` in plugin.toml has no name. Fix: give every entry of `parameters` of the command a `name`.
+- `commands.unavailable`: the `condition` of the command does not hold where the focus is now, so the command is not available here. Fix: run the command where its condition holds, as the message says, or ask the person to move the focus there.
+- `commands.unknown`: no command with this id is registered in the project: a typo, or its plugin is off, not loaded or failed. Fix: take the id from commands.list; check the state of its plugin with plugins.list.
+
+## `conditions` — Conditions of keys and contributions
+
+- `conditions.syntax`: a condition does not parse: `context` of keymap.bind or of a `[[key-binding]]`, `condition` of a `[[command]]`, or one in `keymap.toml`. Fix: correct it at the place named: context keys with `==` or `!=`, joined with `&&`, `||`, `!` and parentheses, such as `editor && !read-only`.
+
+## `contract` — The extension points (`contract.*`)
+
+- `contract.unknown-point`: the contract has no extension point with this name. Where: contract.get: `name`. Fix: call contract.list.
+
+## `contribution` — Contributions of `plugin.toml`
+
+- `contribution.duplicate`: another plugin already contributes this id to the same extension point. Fix: choose another id for the contribution in plugin.toml.
+- `contribution.foreign-command`: a key binding, menu item, button or `initial` of a status item in plugin.toml names a command of another plugin, which no permission allows. Fix: contribute a command of the plugin that runs the other one with `commands.execute`, and ask for it in `commands` of `[permissions]`.
+- `contribution.foreign-id`: the id of a contribution does not start with the id of its plugin, or a pick list is shown over a status item of another plugin. Fix: name every contribution `<plugin id>.<name>`, and show a pick list over a status item of the same plugin or in the middle.
+- `contribution.invalid-id`: the id of a contribution in plugin.toml is not an id: segments of lowercase letters, digits and single dashes joined with dots. Fix: correct the id; the id of a contribution starts with the id of the plugin, such as `acme.hello.greet`.
+- `contribution.only-one`: the extension point takes one contribution in the whole application, such as the terminal or version control, and another plugin has it. Fix: report it: it is a mistake of WebCyclone.
+- `contribution.trust`: the plugin contributes to an extension point closed to its trust level, such as background tasks, downloads, editor views, native windows or version control for a third-party plugin. Fix: remove the contribution from plugin.toml: the point is not open to third-party plugins.
+- `contribution.unknown`: the call names a pick list, text prompt, confirmation, decoration source or other contribution that is not registered. Fix: correct the id, or add the contribution (`[[pick-list]]`, `[[text-prompt]]`, `[[confirmation]]`, `[[decoration-source]]`) to plugin.toml.
+
+## `control` — The control API itself
+
+- `control.answer-too-large`: the answer is longer than the limit of the method. Where: any method: its answer. Fix: ask for less: a `limit`, a `path`, a `prefix`, a narrower filter.
+- `control.batch`: batches of JSON-RPC are not taken. Where: the socket: a JSON array. Fix: send the requests one per line: they run at once anyway.
+- `control.cancelled`: the method ended without an answer; what had not started is not done. Where: any method: cancelled by `rpc.cancel` or by closing the connection. Fix: call it again if you still need it.
+- `control.clipboard`: the command, or the plugin in a command an agent started, reads or writes the clipboard of the system, which the control API does not touch. Where: commands.execute: `command`; a call of the clipboard by a plugin in a command an agent started. Fix: change texts with the files or the commands of the editor instead.
+- `control.disconnected`: the connection ended before the answer came: the process quit or crashed. Where: `ctl`, the bridge of MCP. Fix: check with app.info that WebCyclone runs, then call again.
+- `control.duplicate-id`: a request in flight on this connection has the same id. Where: the socket: `id`. Fix: give every request its own id.
+- `control.foreign-user`: the process on the other end runs as another user of the system. Where: the socket: connecting. Fix: run the agent as the user who runs WebCyclone.
+- `control.internal`: a mistake of WebCyclone: an answer that does not serialize, a method that ended without an answer. Where: any method. Fix: report it; call again.
+- `control.invalid-agent`: the name of the agent is not one line of printable characters of at most 64. Where: the socket, `ctl`, the bridge of MCP: the name of the agent. Fix: give another name; WebCyclone shows it to the person and in the history of the configuration.
+- `control.invalid-message`: the line is not JSON, or not a request of JSON-RPC 2.0. Where: the socket: any message. Fix: send one request per line; the connection keeps working.
+- `control.invalid-params`: the parameters are not an object, lack a required field, have a field the method does not know or a value of another type. Where: any method: `params`. Fix: read the schema in `webcyclone ctl <method> --help`, the tool of MCP or docs/agent/methods.md.
+- `control.many-processes`: several WebCyclone processes run and none was named. Where: `ctl`, the bridge of MCP. Fix: add --pid or --project; the message lists the processes with their projects.
+- `control.no-such-process`: no running WebCyclone has this id or this project open. Where: `ctl --pid`, `ctl --project`. Fix: run `webcyclone ctl app.info` without them to see the processes.
+- `control.not-running`: no WebCyclone of this user runs; `ctl` starts nothing. Where: `ctl`, the bridge of MCP. Fix: ask the person to start WebCyclone.
+- `control.path-too-long`: no path for the socket fits the 103 bytes of the system. Where: WebCyclone at start. Fix: set WEBCYCLONE_CONFIG_DIR to a shorter path.
+- `control.person-only`: the command or the setting gives or takes permissions or the trust, turns plugins or the control API on or off, answers or rolls back for the person; or a plugin reached its secrets in a command an agent started: only a person does it. Where: commands.execute: `command`; settings.set, settings.reset: `key`; a call of the secrets by a plugin in a command an agent started. Fix: ask the person to do it in WebCyclone; no setting allows it through the API.
+- `control.project-plugin`: the plugin is a plugin of a project: its folder is in the repository of the project, not of the configuration, and a change there would not roll back. Where: methods that change a plugin: `plugin`. Fix: change a plugin of a project with your own tools in the project; or create a global one with plugins.create.
+- `control.safe-mode`: WebCyclone runs with --safe-mode: the control API only reads. Where: any method that acts. Fix: ask the person to start WebCyclone without --safe-mode.
+- `control.socket-unavailable`: the socket of the control API could not be made or reached. Where: WebCyclone at start, `ctl`. Fix: see the message; the rest of WebCyclone works without the API.
+- `control.too-large`: the request was skipped without being read. Where: the socket: a request longer than the limit of its method or than 1 MiB. Fix: send less: fewer paths, a shorter value.
+- `control.too-many`: more requests wait for their answers than a connection may have. Where: the socket: requests of one connection in flight. Fix: wait for answers before sending more.
+- `control.too-many-connections`: the process has as many connections as it takes. Where: the socket: connecting. Fix: close connections you do not use; try again.
+- `control.too-slow`: the connection is closed. Where: the socket: a message that did not end within 10 s. Fix: write the request in one go and connect again.
+- `control.unknown-error`: the error has no ApiError in `data`: the other end is not WebCyclone. Where: `ctl`, the bridge of MCP: reading a response. Fix: check that the socket is the one of WebCyclone.
+- `control.unknown-method`: no method with this name answers in this version. Where: the socket: `method`. Fix: list the methods with `webcyclone ctl --help` or the tools of MCP.
+- `control.usage`: the command line is not one `ctl` understands. Where: `ctl`: the command line. Fix: see `webcyclone ctl --help`.
+
+## `decorations` — Decorations
+
+- `decorations.too-many`: the decoration source would keep decorations of more than 2000 files or more than 200000 in all. Fix: decorate only the files a person works with, and take the rest back with `decorations.set` of an empty list.
+
+## `diagnostics` — Diagnostics
+
+- `diagnostics.too-many`: the provider would keep diagnostics of more than 5000 files or 32 MiB of text. Fix: publish only about the files a person works with, and take the rest back with `diagnostics.publish` of an empty list.
+
+## `dialogs` — Dialogs and questions to the person
+
+- `dialogs.invalid-confirmation`: the `command` of a `[[confirmation]]` is not a command of the plugin. Fix: add the command that does what the person confirms to plugin.toml, or correct its id.
+- `dialogs.invalid-prompt`: the `command` of a `[[text-prompt]]` is not a command of the plugin with the parameter `text` of the kind text. Fix: add the command with a parameter `text` of the kind `text` to plugin.toml, or correct its id in the prompt.
+- `dialogs.not-asked`: a dialog, a pick list or a move of the focus was asked while no person waits: not within 5 s of their command or action, or in a command an agent started. Fix: show a notification with a button that runs a command of the plugin, and ask in that command; an agent asks the person to do it in WebCyclone.
+
+## `docs` — This documentation (`docs.*`)
+
+- `docs.not-found`: there is no page with this path. Where: docs.get: `path`. Fix: call docs.list.
+
+## `documents` — Documents
+
+- `documents.busy`: the person is composing a character with an input method, and the editor cannot be changed meanwhile. Fix: repeat the call in a moment.
+- `documents.not-found`: there is no file at this path: it was removed or renamed. Fix: read the directory again with `project.readDirectory` and pass a path it gives.
+- `documents.not-open`: no document with this path is open in the project. Where: documents.text: `path`. Fix: read a file that is not open from the disk.
+- `documents.not-saved`: `documents.save` could not write a document: the file changed on the disk meanwhile, or the system refused; the other documents were written. Fix: ask the person to save the document in the editor and see what it says.
+- `documents.not-text`: the file is not text the editor reads: a directory, not a regular file, neither UTF-8 nor UTF-16 with a byte order mark, or a link out of the project. Fix: pass the path of a text file of the project; convert the file to UTF-8 with another program.
+- `documents.overlapping-edits`: edits of one `documents.apply` overlap each other, or a file is listed twice; nothing was changed. Fix: join the overlapping edits into one and list each file once.
+- `documents.stale`: the edits were made for another text: the document has a new version, was closed, has unsaved changes, or the file changed on the disk; nothing was changed. Fix: read the text again with `documents.text` or `documents.read` and make the edits for it, with its `version`.
+- `documents.too-big`: the file is bigger than 32 MiB, the most a document may have. Fix: leave the file to another program, or split it.
+- `documents.unreadable`: the system cannot read the file. Fix: check the permissions of the file and the disk it is on.
+- `documents.unwritable`: the file cannot be written: the disk is full or read-only, or the directory may not be written; `documents.apply` changed none of the files. Fix: do what `fix` of the error says (room on the disk, the rights of the directory), then apply the edits again.
+
+## `downloads` — Downloads
+
+- `downloads.checksum`: the downloaded file does not have the sha512 the manifest pins, so it is not used. Fix: check that the address and `sha512` of the download name the same file: `sha512` is `dist.integrity` of the npm package without `sha512-`.
+- `downloads.failed`: a file, such as a language server, could not be downloaded or unpacked: no network, a refused address, a full disk. Fix: check the network and the disk, then repeat; for a `[[language-server]]` of your plugin, check the address of its download.
+- `downloads.invalid`: a download in a manifest is not pinned: its address is not https, or its sha512 is not one; downloads are for built-in plugins only. Fix: report it: it is a mistake of WebCyclone.
+- `downloads.unknown`: no download with this id is registered. Fix: report it: it is a mistake of WebCyclone.
+
+## `editor` — The editor
+
+- `editor.no-window`: the editor command needs a window of the project, and there is none. Fix: call again when the project is open in a window; app.info lists the open projects.
+- `editor.undo-incomplete`: an undo could not take back every edit of the step. Fix: read the document with documents.text and correct what is left.
+- `editor.unexpected-call`: the editor was called for something it does not contribute. Fix: report it: it is a mistake of WebCyclone.
+
+## `git` — The built-in git
+
+- `git.binary`: the file is binary, so git has no lines of history for it. Fix: name a text file.
+- `git.blame-failed`: git could not give the history of the lines of the file. Fix: read the message of git; check the repository with git yourself.
+- `git.changed-meanwhile`: the file changed after the view of changes read it, so nothing was reverted. Fix: look at the file again and run the command again.
+- `git.no-repository`: the project is not in a repository of git, or the repository is gone. Fix: run the command in a project with a repository of git.
+- `git.no-views`: this build of WebCyclone has no views of the built-in plugin git. Fix: report it: it is a mistake of WebCyclone.
+- `git.not-committed`: the file is not in the last commit, so it has no history yet. Fix: commit the file first.
+- `git.outside`: the file is not in the working tree of the repository. Fix: name a file of the repository of the project.
+- `git.timeout`: git took longer than its time limit. Fix: call again; a large repository may need the command run by git itself.
+- `git.unexpected-call`: the built-in plugin git was called for a command it does not have. Fix: report it: it is a mistake of WebCyclone.
+- `git.unreadable`: git could not read what the command needs: the branches, the stashes, a file of the last commit or its history. Fix: check the repository of the project with git yourself, then run the command again.
+
+## `grammar` — Grammars of languages
+
+- `grammar.failed`: the grammar stopped or refused before it answered. Fix: build the module of the grammar again; if it keeps failing, report it.
+- `grammar.imports`: the module of a grammar imports more than the system interface it may use. Fix: build the module of the grammar again with the tool of the SDK for grammars, without other imports.
+- `grammar.invalid-module`: the module of a grammar is not a valid module of WebAssembly with a grammar. Fix: build the module of the grammar again with the tool of the SDK for grammars.
+- `grammar.invalid-query`: a query file of a grammar is not UTF-8 or does not parse. Fix: correct the query at the place the error names.
+- `grammar.too-big`: the files of a grammar, its memory or the text it was given are past a limit. Fix: use a smaller module of the grammar or smaller queries.
+- `grammar.too-deep`: the grammar ran out of stack on the text. Fix: simplify the grammar: fewer nested rules.
+- `grammar.too-slow`: the grammar did not answer within its time limit. Fix: simplify the grammar or its queries.
+- `grammar.unreadable`: the module of a grammar or a file of its queries could not be read. Fix: check that the files the `grammar` of the language names exist in the folder of the plugin.
+
+## `host` — The host of plugins
+
+- `host.not-connected`: the service is not in this build of WebCyclone, or it was called through a host that belongs to no plugin. Fix: report it: it is a mistake of WebCyclone.
+
+## `keymap` — Keys and the keymap
+
+- `keymap.invalid-file`: the keymap file of the user, `keymap.toml`, has errors, or is laid out so that the change would touch more than one entry. Fix: correct the file at the place named, with each `[[bindings]]` and `[[unbind]]` entry a table of its own, then repeat.
+- `keymap.invalid-keys`: the keys are not written as keys, do not run the command (keymap.unbind), or are keys a person would press for something else on a command closed to agents. Fix: write lowercase modifiers and a key joined with dashes, sequences separated by spaces (`cmd-k cmd-s`); for keymap.unbind take `keys` from commands.list.
+- `keymap.not-an-action`: the command has required parameters, so keys have nothing to pass to it. Fix: bind a command that commands.list marks as `action`: one without required parameters.
+- `keymap.taken`: a `[[key-binding]]` takes keys of the core or of a built-in plugin, or keys that type text outside a window of the plugin; it is not used, the rest of the plugin is. Fix: choose other keys with Cmd or Ctrl, or limit the binding with `context = "tool-window == <its id>"`; a person may bind the keys in their keymap.
+- `keymap.too-many`: the plugin has more than 200 key bindings; the ones past the limit are not used. Fix: keep the bindings of the commands people use most; a person binds the others in their keymap.
+- `keymap.unreadable-file`: the keymap file of the user cannot be read. Fix: ask the person to fix the file or its permissions: it must be text in UTF-8, or absent.
+- `keymap.unwritable-file`: the keymap file of the user could not be written. Fix: ask the person to correct the permissions of `keymap.toml` and of its directory, then repeat.
+
+## `language-servers` — Language servers
+
+- `language-servers.invalid-program`: the program, runner or arguments of a `[[language-server]]` are not a program of their place, or cannot be shown to a person. Fix: name a program of the system (a name in PATH or an absolute path) or a path in the folder of the plugin, of printable characters on one line.
+- `language-servers.invalid-server`: a `[[language-server]]` is not valid: it has no languages, a trigger is not one character, or its download is not pinned by https and sha512. Fix: correct the server as the message says; a download needs an `https://` address and a sha512 of 88 characters of base64.
+
+## `languages` — Languages
+
+- `languages.invalid-grammar`: a file of the `grammar` of a `[[language]]` is not a `.wasm` module or `.scm` query in the folder of the plugin. Fix: build the grammar with the SDK into the folder of the plugin, or correct `module`, `highlights` or `folds`.
+- `languages.invalid-language`: a `[[language]]` in plugin.toml is not valid: its id is not one segment, an extension or a file name is wrong, or a comment or pair of delimiters is empty. Fix: correct the language as the message says, such as `id = "toml"` and `extensions = ["toml"]` without the dot.
+- `languages.invalid-provider`: a `[[language-provider]]` is inconsistent: the feature `line-marks` without `implementation`, or a trigger that is not one character. Fix: correct the features or the triggers of the provider as the message says.
+- `languages.no-provider`: no plugin gives this feature, such as symbols or completion, for the language of the document. Fix: turn on or add a plugin or a language server with the feature for the language; nothing to do if none is needed.
+- `languages.taken`: the name, an extension or a file name of a `[[language]]` belongs to a built-in language or to another plugin. Fix: take another name, or leave the extension to the language that has it.
+- `languages.unknown`: plugin.toml names a language that is neither built in nor contributed by a plugin. Fix: correct the name of the language, or contribute it with a `[[language]]`.
+- `languages.unknown-provider`: no language provider with this id is registered. Fix: correct the provider in `diagnostics.publish`, or add the `[[language-provider]]` to plugin.toml.
+
+## `lsp` — The built-in language servers and Prettier
+
+- `lsp.not-running`: the language server needed for the command is not running. Fix: open a file of its language and call again in a moment; diagnostics.list shows when it works.
+- `lsp.prettier-failed`: Prettier did not format the file: it ended with an error or was stopped. Fix: read the message for the line Prettier stopped at; correct the syntax of the file and format again.
+- `lsp.server-error`: the language server answered the request with an error. Fix: read the message of the server; correct the file it is about or call again.
+- `lsp.unexpected-call`: the built-in plugin of language servers was called for something it does not contribute. Fix: report it: it is a mistake of WebCyclone.
+- `lsp.unknown-folder`: the plugin that describes a language server has no folder WebCyclone knows, or it is frozen, so its program does not start. Fix: unfreeze the plugin or reload it with plugins.reload.
+- `lsp.unusable-answer`: the language server answered a rename with edits WebCyclone cannot apply to the files of the project. Fix: rename by editing the files yourself.
+
+## `manifest` — `plugin.toml` and the strings of a plugin
+
+- `manifest.activation-without-implementation`: plugin.toml has `activation` but no `implementation`: a plugin without code has nothing to wake. Fix: add `implementation = "ts"`, or remove `activation`.
+- `manifest.built-in-fields`: the manifest of a built-in plugin names `implementation`, `main`, `activation` or `permissions`, which only third-party plugins have. Fix: report it: it is a mistake of WebCyclone.
+- `manifest.invalid-activation`: a `project-file` of `activation` in plugin.toml is not a path in the project. Fix: write a path relative to the root of the project without `.`, `..` and patterns, such as `{ project-file = "package.json" }`.
+- `manifest.invalid-locale`: a file in `strings/` is not named after a language. Fix: name it after the language of its texts: `strings/en.toml`, `strings/ru.toml`, `strings/pt-BR.toml`.
+- `manifest.invalid-path`: `main` in plugin.toml is not a path of a file in the folder of the plugin. Fix: write `main` relative to the folder of the plugin with `/` and without `.` and `..`, such as `src/main.ts`.
+- `manifest.main-without-implementation`: plugin.toml has `main` but no `implementation`, so the plugin has no code to start. Fix: add `implementation = "ts"`, or remove `main`.
+- `manifest.missing-key`: a required key is missing in a table of plugin.toml, such as `id` of a `[[command]]`. Fix: add the key the message names to that table.
+- `manifest.missing-main`: the plugin has code but names no file it starts from. Fix: name the entry file in `main`, such as `main = "src/main.ts"`.
+- `manifest.not-a-file`: plugin.toml or a file of texts is a symbolic link, a directory, a device or a pipe. Fix: put the file itself into the folder of the plugin.
+- `manifest.not-utf8`: plugin.toml or a file of texts is not UTF-8; the place is the first wrong byte. Fix: save the file as UTF-8.
+- `manifest.syntax`: plugin.toml or a file `strings/<language>.toml` is not valid TOML; the error names the line and the column. Fix: correct the syntax at that place.
+- `manifest.too-big`: plugin.toml or a file of texts is bigger than 1 MiB, or the texts of all languages together are bigger than 2 MiB. Fix: keep only the manifest and the texts the plugin shows in these files.
+- `manifest.unknown-key`: plugin.toml has a key the manifest does not know, often a typo that would lose a permission or a contribution. Fix: correct the name of the key or remove it; the message lists the keys of that table.
+- `manifest.unknown-value`: a value in plugin.toml is not one of the cases its key takes. Fix: write one of the values the message lists, such as `location = "bottom"`.
+- `manifest.unsupported-implementation`: `implementation` names a language WebCyclone does not run plugins in yet. Fix: write the plugin in TypeScript with `implementation = "ts"`.
+- `manifest.wrong-type`: a value in plugin.toml is of another type than its key takes, an integer is out of range, or a case lacks the value it needs. Fix: write the value the message expects, such as a string, an array or `{ case = … }`.
+
+## `native-views` — Views of built-in plugins
+
+- `native-views.not-open`: the command works on a natively drawn view, a tool window or a tab, that is not open in this window. Fix: open the tool window or the tab of the view first, then run the command.
+- `native-views.unknown`: the natively drawn views of a built-in plugin do not match its contributions, or no editor view has this id. Fix: report it: it is a mistake of WebCyclone.
+
+## `navigation` — Navigation
+
+- `navigation.unexpected-call`: navigation was called for something it does not contribute. Fix: report it: it is a mistake of WebCyclone.
+
+## `notifications` — Notifications
+
+- `notifications.unknown`: no notification with this id is registered. Fix: correct the id in `notifications.show` or `notifications.hide`, or add the `[[notification]]` to plugin.toml.
+
+## `npm` — The built-in npm
+
+- `npm.no-script`: the script of package.json to run is not there, or the node is not a script. Fix: name a script that package.json of the project has.
+- `npm.unexpected-call`: the built-in plugin npm was called for something it does not contribute. Fix: report it: it is a mistake of WebCyclone.
+
+## `paths` — Directories of WebCyclone
+
+- `paths.data-not-moved`: a file an older WebCyclone kept could not move to the current data directory, so it is not used. Fix: ask the person to do what `fix` of the error says and start WebCyclone again, or to move the file while WebCyclone is not running.
+- `paths.no-config-directory`: there is no directory of the settings: the home directory is not known and WEBCYCLONE_CONFIG_DIR is not set. Fix: ask the person to start WebCyclone with a home directory, or with WEBCYCLONE_CONFIG_DIR set to a directory.
+
+## `permissions` — Permissions of plugins
+
+- `permissions.foreign-contribution`: the call names a contribution of another plugin (a window, status item, notification, provider…) or a number of a process, run or search the plugin did not get. Fix: name only the plugin's own contributions and the numbers its own calls returned.
+- `permissions.foreign-setting`: `settings.get` asked for a setting of another plugin. Fix: read only the plugin's own settings and the ones of the core.
+- `permissions.invalid-command`: an entry of `commands` in `[permissions]` is not the id of a command, or names a command only a person runs, which no plugin is allowed. Fix: remove it, or write the id of a command of another plugin or of the core, such as `git.fetch`.
+- `permissions.invalid-host`: an entry of `network` in `[permissions]` is not a host name. Fix: write the host alone, such as `registry.npmjs.org` or `*.example.com`, without a scheme, a port or a path.
+- `permissions.invalid-path`: a place in `files` of `[permissions]` is not `project`, an absolute path or one that starts with `~/`, or it cannot be shown to a person. Fix: write `"project"` or `{ path = "~/notes" }`: a full path without `.` and `..`, of printable characters on one line.
+- `permissions.invalid-program`: an entry of `processes` in `[permissions]` is not a program that can be shown to a person. Fix: name the program as the plugin starts it: `eslint` from PATH, `node_modules/.bin/eslint` in the project, or an absolute path, on one line.
+- `permissions.not-granted`: the plugin may not do this: plugin.toml does not ask for the permission, a person has not allowed it yet, or no permission allows it to a third-party plugin. Fix: add the line `fix` names under `[permissions]` in plugin.toml, then ask the person to allow it; when the line is there already, ask the person to answer.
+- `permissions.unknown-file`: the real path of the file cannot be found: its directory does not exist, or the path has `..`. Fix: name a file, or a new file in a directory that exists, without `..`.
+- `permissions.unreadable`: the file of the answers about the permissions of plugins cannot be read, so nothing is allowed, or cannot be written, so an answer lasts until WebCyclone quits. Fix: ask the person to remove the file and answer the questions again, or to check the rights of the data directory.
+
+## `plugin` — Plugins: loading, running, freezing
+
+- `plugin.already-frozen`: the plugin is frozen already: it runs from its snapshot. Fix: call plugins.unfreeze first to freeze its current sources.
+- `plugin.broken-bytecode`: the compiled code of a frozen plugin kept by WebCyclone could not be read; it is made again from the snapshot. Fix: call the plugin again; if it keeps failing, unfreeze it with plugins.unfreeze and freeze it again with plugins.freeze.
+- `plugin.built-in`: the plugin named is built into WebCyclone: it is not reloaded, frozen, unfrozen or recorded. Fix: name a third-party plugin: one whose `origin` in plugins.list is `global` or `project`.
+- `plugin.converter-failed`: the converter of TypeScript itself failed or did not start: a defect of WebCyclone, not of the plugin. Fix: call plugins.reload once; if it fails again, report it: it is a mistake of WebCyclone.
+- `plugin.duplicate`: another plugin with the same id is registered, or a global plugin has the id of this plugin of the project and is used instead. Fix: remove one of them, or change `id` in plugin.toml together with the name of its folder.
+- `plugin.engine`: the engine that runs plugins failed to start or to make a value: a defect of WebCyclone or of its installation. Fix: call plugins.reload once; if it fails again, ask the person to reinstall WebCyclone and report it.
+- `plugin.exception`: the code of the plugin threw something that is not an `ApiError`, such as a TypeError; the place is the top frame of the stack. Fix: correct the code at the place, the stack is in plugins.log; throw `ApiError` for a failure the plugin expects.
+- `plugin.exists`: the folder of the plugins already has a folder with this id. Where: plugins.create: `id`. Fix: choose another id, or edit the plugin that is there.
+- `plugin.folder-mismatch`: the name of the folder of the plugin is not the `id` in its plugin.toml. Fix: rename the folder after the id, or correct `id` in plugin.toml.
+- `plugin.freeze-failed`: the plugin could not be frozen: it is not registered (failed, off, waiting for permissions), plugin.toml changed meanwhile, or `frozen/` could not be written. Fix: fix what the message and the state in plugins.list say, then call plugins.freeze again.
+- `plugin.frozen-mismatch`: the snapshot in `frozen/` does not match its fingerprint in `frozen.toml`, its files were edited, so it is not loaded. Fix: call plugins.unfreeze to run the sources, then plugins.freeze again; never edit the files of `frozen/`.
+- `plugin.frozen-unsupported`: `frozen/frozen.toml` is of a format or a version of the API this build of WebCyclone does not understand. Fix: call plugins.unfreeze to run the sources with this build, then plugins.freeze again.
+- `plugin.incompatible-api`: the plugin is written for an `api-version` this application cannot run: a newer one, or an older minor version, which breaks before 1.0. Fix: adapt the code to the API of the application, then set `api-version` in plugin.toml to `contract_version` of app.info.
+- `plugin.invalid-id`: the id of the plugin is not an id: segments of lowercase letters, digits and single dashes joined with dots. Fix: use an id such as `acme.hello` in `id` of plugin.toml and as the name of its folder, or in `id` of plugins.create.
+- `plugin.invalid-name`: the name of the plugin cannot be shown in the questions of WebCyclone: not one line of printable characters, longer than 64, or it says WebCyclone. Fix: write the name as people should see it, in `name` of plugins.create or in the text `name-key` names in `strings/en.toml`.
+- `plugin.invalid-version`: `version` or `api-version` in plugin.toml is not a semver version. Fix: write a version such as `0.1.0`; `api-version` is `contract_version` of app.info.
+- `plugin.missing-file`: a file the plugin needs is not there or cannot be read: plugin.toml, `strings/en.toml`, the file of `main`, a file an `import` names, or the target of a link. Fix: create the file, or correct the path in `main` or in the `import`.
+- `plugin.missing-handler`: a contribution needs a handler that the default export of the entry module lacks, such as `commandHandler.run` for a `[[command]]`; the rest of the plugin works. Fix: add the method the message names to the object of `export default { … } satisfies Plugin`, or remove the contribution from plugin.toml.
+- `plugin.namespace`: the id of the plugin continues the id of another plugin or the other way round (`acme.hello` and `acme.hello.extra`), so the ids of their contributions could clash. Fix: change `id` in plugin.toml and the name of its folder so that neither id starts with the other, or remove the other plugin.
+- `plugin.no-default-export`: the entry file of the plugin exports no object by default, so it has no handlers. Fix: end `src/main.ts` with `export default { … } satisfies Plugin;` holding the handlers its contributions need.
+- `plugin.not-found`: no third-party plugin with this id is found in the project, or the folder of the settings has no global plugin with this id. Fix: take the id from plugins.list: it is the name of the folder of the plugin.
+- `plugin.not-frozen`: the plugin is not frozen: it runs from its sources. Fix: nothing to unfreeze; freeze it with plugins.freeze first if that was meant.
+- `plugin.not-now`: the plugin cannot be reloaded, frozen, tested or recorded now: safe mode, an untrusted project, it is off, waits for permissions or failed, or it has no code. Fix: deal with the reason the message names first: ask the person to turn the plugin on, grant its permissions or trust the project, or fix its error.
+- `plugin.not-text`: a file of the plugin is not UTF-8 text, or it holds the character NUL. Fix: save the file as UTF-8 text without NUL at the place the error names.
+- `plugin.npm-import`: the plugin imports a package of npm, a module of Node.js or a URL; a plugin has no npm packages. Fix: copy the code you need into the folder of the plugin and import it with a relative path, such as `./marks.ts`.
+- `plugin.out-of-memory`: the plugin used all of its memory; its instance is gone and the next call starts a new one. Fix: keep less in memory at the place the error names: smaller lists, no growing caches, read files in parts.
+- `plugin.outside`: a path of the plugin leads outside of its folder: an absolute import, an import with too many `..`, or a symbolic link out. Fix: keep every file of the plugin inside its folder, import it with `./` or `../`, and copy linked files in instead of linking them.
+- `plugin.panic`: a built-in plugin panicked while it was created. Fix: report it: it is a mistake of WebCyclone.
+- `plugin.reads-no-files`: a document listener, a listener of file changes or a language provider belongs to a plugin that asks to read no files, so it hears of none. Fix: add `files = { read = ["project"] }` under `[permissions]` in plugin.toml; the person must then allow it.
+- `plugin.reserved-id`: the first segment of the id is a name of the core or of a built-in plugin, such as `git`, `editor` or `webcyclone`, or starts with `lsp-`. Fix: start the id with the name of the author, such as `acme.git-tools`.
+- `plugin.safe-mode`: the application runs with --safe-mode: third-party plugins are not looked for and do not run. Fix: ask the person to start WebCyclone without --safe-mode.
+- `plugin.short-id`: the id of a third-party plugin has one segment. Fix: name it `<author>.<name>`, such as `acme.hello`, in `id` of plugin.toml and in the name of its folder.
+- `plugin.stack-overflow`: the code of the plugin called itself too deeply: its stack ran out and its instance is gone. Fix: find the recursion at the place the error names and make it a loop or give it an end.
+- `plugin.too-big`: a file of the plugin, the plugin or the number of its files is past a limit, or converting a file needs more memory than the plugin has. Fix: make the file or the plugin smaller: split a large file into modules, remove generated or bundled code.
+- `plugin.too-deep`: the source is nested deeper than the converter of TypeScript can follow. Fix: flatten the expression or the code at the place: fewer nested calls, brackets or literals.
+- `plugin.too-slow`: converting the plugin took longer than its limit; or the events of a running plugin ended at their time limit five times in a row, so it lags behind the edits. Fix: make the code smaller, or make the event handlers do less: collect the work of events and do it in one command of the plugin.
+- `plugin.trap`: the instance of the plugin stopped in the middle of a call; the next call starts a new instance. Fix: read plugins.log for the last lines before it; if the plugin did nothing unusual, report it: it is a mistake of WebCyclone.
+- `plugin.unhandled-rejection`: a promise of the plugin was rejected and nothing awaited or caught it; the log of the plugin has `Uncaught (in promise)` with the stack. Fix: `await` the promise or add `.catch(…)` at the place; read the stack with plugins.log.
+- `plugin.unknown`: no plugin with this id is registered in the project. Fix: take the id from plugins.list: it is the name of the folder of the plugin.
+- `plugin.unreadable-file`: a file or a folder of the plugin could not be read. Fix: check that the file at the place exists and is readable by the user, then call plugins.reload.
+- `plugin.unsupported-syntax`: the TypeScript has syntax that cannot just be erased: an `enum`, a namespace with values, parameter properties of a constructor, a decorator, `import x = require(…)`. Fix: rewrite it with plain types and values, such as a union of strings for an enum; `erasableSyntaxOnly` in tsconfig.json shows the places.
+- `plugin.untrusted-project`: the plugin belongs to a project that is not trusted, and plugins of a project run only in a trusted one. Fix: ask the person to trust the project, or make the plugin global with plugins.create.
+- `plugin.wrong-value`: a handler of the plugin returned a value that is not of the type its declaration says. Fix: return what `webcyclone.d.ts` declares for the handler at the place; check the field names and types.
+
+## `plugins` — The built-in plugin Plugins
+
+- `plugins.unexpected-call`: the built-in plugin Plugins was called for something it does not contribute. Fix: report it: it is a mistake of WebCyclone.
+
+## `processes` — Programs a plugin runs
+
+- `processes.cannot-start`: the program could not be started: it is not in the PATH of the shell of the person, its name is empty, or the system refused. Fix: install the program or name it by its path; a directory the files of the shell add to PATH counts after WebCyclone starts again.
+- `processes.ended`: `processes.read` was called after it gave `exited`: everything the process wrote was read. Fix: stop reading when `processes.read` gives `exited`.
+- `processes.forbidden-environment`: the command sets a variable the core gives the program itself (`HOME`, `PATH`, `LC_*`…) or one that changes what it runs or loads (`NODE_OPTIONS`, `DYLD_*`, `GIT_*`…). Fix: leave those variables out of `environment`; the ones the core gives may only be removed.
+- `processes.not-a-terminal`: `processes.resize` or `processes.foreground` was called for a process started without a pseudoterminal. Fix: start the program with a `terminal` in its command to resize it or to ask what runs in it.
+- `processes.not-running`: the process has ended, or the number is not one `processes.start` gave. Fix: pass the number `processes.start` returned; start the process again when it has ended.
+- `processes.outside-project`: the directory of `processes.start` or `terminals.run` is not in the project by its real path, or has `..`. Fix: run the program in the root of the project or a directory in it, without `..` and links that lead out.
+- `processes.queue-full`: more than 16 MiB wait to be written to the process: it does not read its input. Fix: kill the process with `processes.kill` and start it again, or write less.
+- `processes.unknown`: `processes.start` names a process that is not a registered `[[process]]`. Fix: add the `[[process]]` with this id to plugin.toml, or correct the id.
+- `processes.untrusted`: the project is not trusted, so a third-party plugin runs no program in it, nor a program inside the project. Fix: ask the person to trust the project with the command `app.trust-project` if they trust its code.
+
+## `project` — Projects and their files
+
+- `project.access-denied`: the system does not let WebCyclone read the directory. Fix: ask the person to give the user or WebCyclone the permission to read the directory.
+- `project.ambiguous`: several projects are open and none was named. Where: any method of a project: `project` left out. Fix: pass `project`; the message lists the open ones.
+- `project.closed`: the project closed while the method ran. Where: any method of a project. Fix: call app.info for the open projects.
+- `project.invalid-path`: the path is not names joined with `/`: it has `..`, `.`, a zero byte or an empty name. Fix: name a file relative to the root of the project with `/` (the root is the empty string), or by its absolute path inside the project.
+- `project.invalid-root`: the path of the project has no absolute form. Fix: give the absolute path of the directory of the project.
+- `project.not-a-directory`: the path is a file, not a directory: a project and `project.readDirectory` need a directory. Fix: pass an entry of the kind `directory`, or open the directory of the project rather than a file in it.
+- `project.not-found`: the directory does not exist: it was removed or renamed, or the project was opened with a path that is not there. Fix: read the parent directory again with `project.readDirectory` and pass an entry it gives, or open a directory that exists.
+- `project.not-open`: no project with this root is open in this process, or none is open at all. Where: any method of a project: `project`. Fix: pass a root app.info lists, or ask the person to open the project.
+- `project.opening`: the project of the last run is being put together: its documents are opening again. Where: documents.list, documents.text: `project`. Fix: call again in a moment.
+- `project.outside-root`: the path, or the real path of the document, leads out of the root of the project. Fix: name a file inside the project; documents.list and diagnostics.list name the ones there are.
+- `project.unreadable`: the system cannot read the directory, or cannot show the dialog that asks for a project. Fix: check the disk the directory is on; ask the person to open the project by its path.
+
+## `project-tree` — The project tree
+
+- `project-tree.unexpected-call`: the built-in project tree was called for something it does not contribute. Fix: report it: it is a mistake of WebCyclone.
+
+## `recording` — Recordings of the calls of a plugin
+
+- `recording.already-on`: the plugin is being recorded in this project already. Where: recording.start. Fix: stop it with recording.stop first.
+- `recording.exists`: the plugin has a recording of this name: it is never written over. Where: recording.start: `name`. Fix: give the recording another name.
+- `recording.invalid`: the recording cannot be replayed: not JSON, a call that is not of the contract, a value not of its type; nothing of it ran. Where: plugins.test: the file and line of the recording. Fix: correct the place the message names, or record the scenario again.
+- `recording.invalid-name`: the name cannot be the name of the file of a recording. Where: recording.start: `name`. Fix: name the recording like `count-words`, or leave the name out.
+- `recording.none`: the plugin has no recordings to replay. Where: plugins.test. Fix: record its calls with recording.start and recording.stop first.
+- `recording.not-found`: the plugin has no recording with this name. Where: plugins.test: `recordings`. Fix: call recording.list.
+- `recording.not-on`: the plugin is not being recorded in this project. Where: recording.stop. Fix: start a recording first.
+- `recording.other-version`: the recording is of another format or of another contract than this application; nothing of it ran. Where: plugins.test: the file of the recording. Fix: record the scenario again.
+- `recording.outside`: the recording is a link, or its folder leads out of the folder of the plugin; it was not read. Where: plugins.test: the file of the recording. Fix: put the recording itself into `recordings/` of the plugin.
+- `recording.too-large`: the file is larger than a recording can be; it was not read. Where: plugins.test: the file of the recording. Fix: record a shorter scenario.
+- `recording.too-many`: more recordings, or more bytes of them, than one call replays; nothing was replayed. Where: plugins.test: `recordings`. Fix: name fewer recordings with `recordings`.
+- `recording.unwritable`: the recording could not be written into the folder of the plugin; it is lost. Where: recording.stop. Fix: check the permissions and the free space of the disk, then record again.
+
+## `replay` — Replays of recordings (`plugins.test`)
+
+- `replay.not-recorded`: in a replay the plugin called a service that the recording has no call of at this point; a replay runs nothing real. Fix: add the call with its answer to the recording, or record the scenario again with recording.start and recording.stop.
+
+## `search` — Search
+
+- `search.invalid-expression`: the text of a search is not a valid regular expression. Fix: correct the regular expression, or search for the text as it is.
+- `search.too-many-results`: `search.add` got more than 1000 results at once. Fix: add the results in parts of at most 1000.
+- `search.unexpected-call`: the built-in search was called for something it does not contribute. Fix: report it: it is a mistake of WebCyclone.
+- `search.unknown`: the search source or the search named is not known. Fix: correct the id, or add the `[[search-source]]` to plugin.toml.
+
+## `secrets` — Secrets of plugins
+
+- `secrets.failed`: the keychain failed, or the thread for its calls has ended. Fix: ask the person to check the keychain in Keychain Access, or to start WebCyclone again.
+- `secrets.invalid-name`: the name of a secret is empty, longer than 128 bytes or has a control character. Fix: use a name of 1 to 128 bytes without control characters.
+- `secrets.no-access`: the keychain refused: it is locked, or does not let WebCyclone in. Fix: ask the person to unlock the keychain and allow WebCyclone when the system asks.
+- `secrets.timeout`: the keychain did not answer within 120 s, often because the system waits for the person in its own window. Fix: ask the person to answer the window of the system or unlock the keychain, then try again.
+- `secrets.too-big`: the secret is bigger than 16 KiB. Fix: keep big data elsewhere, such as in `storage`, and only its key in `secrets`.
+- `secrets.unsupported`: this build of WebCyclone keeps no secrets: there is no keychain it can use. Fix: ask the person for the secret each time it is needed, for example with `dialogs.askText`.
+
+## `settings` — Settings
+
+- `settings.conflict`: something in the settings file is in the way of the key: a value where a table must be, or a table where the value must be. Fix: remove or rename what is in the way at the line the error names in `settings.toml`, then call settings.set again.
+- `settings.default-kind`: the `default` of a `[[setting]]` in plugin.toml is not of its `kind`. Fix: make `kind` and `default` agree: `text` a string, `integer` an integer, `number` a number, `boolean` true or false, `texts` an array of strings.
+- `settings.invalid-choices`: the `choices` of a `[[setting]]` in plugin.toml are wrong: of another kind than the setting, listed twice, or without the `default`. Fix: make the choices of the kind of the setting, each once, with the default among them.
+- `settings.invalid-file`: a settings file, `settings.toml` of the user or of the project, is not valid TOML; the values from before the error are used. Fix: correct the syntax at the line the error names, then repeat the change.
+- `settings.no-file`: the layer has no settings file to write into: there is no place for the files of the user. Fix: set the value in another layer, or ask the person to start WebCyclone with WEBCYCLONE_CONFIG_DIR set to a directory.
+- `settings.not-a-choice`: the value is not one of the choices of the setting; in a settings file the value of the next layer is used instead. Fix: pass one of the choices settings.list gives for the key.
+- `settings.unknown`: no setting with this key is registered: a typo, or the plugin that contributes it is off or not loaded. Fix: take the key from settings.list.
+- `settings.unreadable-file`: a settings file cannot be read: it is not a file, is bigger than 1 MiB, is not UTF-8, or the system refuses; the values from before are used. Fix: make it a readable UTF-8 file of at most 1 MiB, then repeat the change.
+- `settings.unwritable-file`: the settings file could not be written: the disk is full or read-only, the file or its directory may not be written, or the system refused. Fix: do what `fix` of the error says (room on the disk, the rights of the file), then repeat; ask the person when the system refuses.
+- `settings.wrong-kind`: the value is not of the kind of the setting; in a settings file the value of the next layer is used instead. Fix: pass or write a value of the kind settings.list gives for the key; an integer is taken where a number is expected.
+
+## `status-bar` — The status bar
+
+- `status-bar.unknown`: no status item with this id is registered. Fix: correct the id in `statusBar.update` or in the anchor of `pickLists.show`, or add the `[[status-item]]` to plugin.toml.
+
+## `storage` — The storage of a plugin
+
+- `storage.invalid-key`: the key of `storage.set` is empty, longer than 256 bytes or has a control character. Fix: use a key of 1 to 256 bytes without control characters.
+- `storage.not-read`: the store of the plugin is still being read from the disk, at the start of the plugin. Fix: await `storage.flush(store)` before the first read of the store at the start of the plugin.
+- `storage.too-big`: the value is bigger than 1 MiB, or the store would be bigger than 8 MiB. Fix: keep less: remove the keys that are not needed with `storage.set(store, key, undefined)`.
+- `storage.unreadable`: the file of the data of the plugin cannot be read or is not the one WebCyclone writes; it is not written over. Fix: ask the person to correct or delete the file the error names, then open the project again.
+- `storage.unwritable`: the data of the plugin could not be written to the disk, or WebCyclone stopped writing it; the changes stay in memory. Fix: do what `fix` of the error says (room on the disk, the rights of the directory); the changes are written with the next one.
+
+## `strings` — Texts of plugins
+
+- `strings.invalid-resource`: a file `strings/<language>.toml` of the plugin is not valid: not TOML, a value that is not a string, a text given twice, or a language given twice. Fix: keep only tables and strings in the file, one text per key; a quoted key with dots is the same as a table.
+- `strings.missing-text`: a `*-key` in plugin.toml names a text that `strings/en.toml` lacks, or one that is empty in a language. Fix: add the text under that key to `strings/en.toml` and the other languages, or correct the key in plugin.toml.
+
+## `system` — The system
+
+- `system.cannot-open`: the system has no application to open the link, or it refused. Fix: ask the person to install or choose an application for links of this kind, then repeat.
+- `system.unsupported-url`: `system.openUrl` got a link that is not http, https or mailto, or that has spaces. Fix: encode spaces as %20; open a file with the command `editor.open-file` instead.
+
+## `terminal` — The built-in terminal
+
+- `terminal.unexpected-call`: the built-in plugin Terminal was called for a command it does not have. Fix: report it: it is a mistake of WebCyclone.
+
+## `terminals` — Terminals for plugins
+
+- `terminals.no-provider`: this build of WebCyclone has no terminal to run the program in. Fix: use a build that has the terminal, or run the program with `processes.start`.
+- `terminals.unknown-run`: `terminals.wait` or `terminals.stop` got a number that `terminals.run` did not give. Fix: pass the number `terminals.run` returned.
+- `terminals.untrusted`: `terminals.run` was called in a project that is not trusted: a plugin runs nothing in it. Fix: ask the person to trust the project with the command `app.trust-project` if they trust its code.
+
+## `themes` — Themes
+
+- `themes.unexpected-call`: the built-in plugin of themes was called for a command it does not have. Fix: report it: it is a mistake of WebCyclone.
+
+## `tool-windows` — Tool windows
+
+- `tool-windows.invalid-form`: the answer of `form` does not fit the command of its button: fields without ids of their own or not its parameters, a required one missing, a wrong choice or number. Fix: correct `form` of `toolWindowHandler` or the parameters of the command, as the message says.
+- `tool-windows.invalid-key-context`: the context key of a natively drawn tool window is not a valid name, or is a key of the core such as `editor`. Fix: report it: it is a mistake of WebCyclone.
+- `tool-windows.invalid-table`: a table window has no columns or columns without ids of their own in plugin.toml, or `tableRows` answered another page than was asked. Fix: give the `[[tool-window]]` columns with ids of their own; answer `tableRows` from `first`, at most `count` rows, a cell per column, an id per row.
+- `tool-windows.toggle-command`: `toggle-command` of a `[[tool-window]]` names no command of the plugin, or one with required parameters. Fix: add a `[[command]]` without required parameters that shows and hides the window, and name it in `toggle-command`.
+- `tool-windows.unknown`: no tool window with this id is registered. Fix: correct the id in `toolWindows.show`, `toggle`, `refresh` or `select`, or add the `[[tool-window]]` to plugin.toml.
+- `tool-windows.wrong-content`: the call does not fit the `content` of the tool window: a `parent` for a window that is not a tree, or content asked of a window drawn natively. Fix: refresh a list, text, table or form window without `parent`, and implement the method of `toolWindowHandler` that its `content` needs.
+
+## `trust` — Trust of projects
+
+- `trust.unreadable-file`: the list of trusted projects cannot be read. Fix: ask the person to correct or delete the file the error names, then trust the project again.
+- `trust.unwritable-file`: the project cannot be remembered as trusted: the list of trusted projects cannot be written, so the trust lasts until WebCyclone quits. Fix: ask the person to do what `fix` of the error says (room on the disk, the rights of the directory), then trust the project again.
+
+## `typescript` — TypeScript of a plugin
+
+- `typescript.syntax`: a TypeScript file of the plugin does not parse; the error names the file, the line and the column. Fix: correct the syntax at that place; `tsc -p .` in the folder of the plugin finds the same.
+
+## `ui` — The window
+
+- `ui.invalid-arguments`: `ui.select-theme` was run without the argument `theme`. Fix: pass `theme` with the id of a registered theme in `arguments` of commands.execute.
+- `ui.no-window`: the command needs a window of the project, and there is none. Fix: call again when the project is open in a window.
+- `ui.unknown-command`: the window was asked to run a command it does not know. Fix: take the id of the command from commands.list.
+- `ui.unknown-theme`: no registered theme has the id given to `ui.select-theme`. Fix: pass the id of a theme a plugin contributes; an empty id selects the default theme.
+
+## `vcs` — Version control
+
+- `vcs.invalid-provider`: a provider of version control has an invalid pattern of a path or names a command without the parameters it needs; it is for built-in plugins only. Fix: report it: it is a mistake of WebCyclone.

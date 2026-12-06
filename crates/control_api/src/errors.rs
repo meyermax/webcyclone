@@ -210,7 +210,7 @@ pub const ABOUT: &[About] = &[
     About {
         code: ErrorCode::ControlPersonOnly,
         place: "commands.execute: `command`; settings.set, settings.reset: `key`; a call of the secrets by a plugin in a command an agent started",
-        meaning: "the command or the setting gives or takes permissions or the trust, turns plugins or the control API on or off, answers or rolls back for the person; or a plugin reached its secrets in a command an agent started: only a person does it (AG-5)",
+        meaning: "the command or the setting gives or takes permissions or the trust, turns plugins or the control API on or off, answers or rolls back for the person; or a plugin reached its secrets in a command an agent started: only a person does it",
         expected: "a command without `closed` in commands.list, a setting that is not closed to an agent",
         fix: "ask the person to do it in WebCyclone; no setting allows it through the API",
     },

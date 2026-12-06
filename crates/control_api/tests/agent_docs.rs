@@ -1,0 +1,314 @@
+//! AG-6, AG-7: the documentation for agents (`docs/agent`, docs/decisions/0100) — the pages made from data are what
+//! the data gives, every file of the folder is in the binary as it is on the disk, every link of a page leads to a
+//! file of the documentation, every page says what it is, and `docs.get` gives each one within the limit of its
+//! answer. `sh scripts/update-plugin-api.sh` writes the made pages.
+
+use std::{
+    collections::BTreeSet,
+    ffi::OsStr,
+    path::{Path, PathBuf},
+};
+
+use webcyclone_control_api::{
+    codes,
+    documentation::{self, FOLDER, OVERVIEW},
+    pages::{CLOSED_PAGE, ERRORS_PAGE, closed_page, errors_page},
+    policy::{CLOSED, CLOSED_SETTINGS},
+    table,
+};
+use webcyclone_core::ErrorCode;
+
+/// Set to `1` by `scripts/update-plugin-api.sh`: write the files instead of checking them.
+const UPDATE: &str = "WEBCYCLONE_UPDATE_PLUGIN_API";
+
+fn is_update() -> bool {
+    std::env::var_os(UPDATE).is_some_and(|value| value == OsStr::new("1"))
+}
+
+fn repository() -> PathBuf {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    dir.ancestors()
+        .nth(2)
+        .expect("crates/control_api is two levels down")
+        .to_owned()
+}
+
+fn check_or_update(path: &str, expected: &str) {
+    let path = repository().join(path);
+    if is_update() {
+        std::fs::write(&path, expected).expect("the generated file is writable");
+        return;
+    }
+    let actual = std::fs::read_to_string(&path).unwrap_or_default();
+    let difference = expected
+        .lines()
+        .zip(actual.lines().chain(std::iter::repeat("")))
+        .enumerate()
+        .find(|(_, (expected, actual))| expected != actual);
+    if let Some((line, (expected, actual))) = difference {
+        panic!(
+            "{} is not what the data gives, run `sh scripts/update-plugin-api.sh`\nline {}:\n  expected: {expected}\n  \
+             found:    {actual}",
+            path.display(),
+            line + 1
+        );
+    }
+    assert_eq!(
+        expected,
+        actual,
+        "{}: only the ends of the files differ",
+        path.display()
+    );
+}
+
+/// AG-6, AG-7: every code of the core is explained once, no code is in two tables, every text is one line for an
+/// agent; and the page of the codes is what the tables give.
+#[test]
+fn ag6_ag7_every_code_is_explained_and_the_page_of_errors_matches_the_data() {
+    let problems = codes::problems();
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+    let page = errors_page();
+    for code in ErrorCode::ALL {
+        assert!(
+            page.contains(&format!("- `{}`: ", code.as_str())),
+            "{} is not on the page",
+            code.as_str()
+        );
+    }
+    for other in codes::OTHER {
+        assert!(
+            page.contains(&format!("- `{}`: ", other.code)),
+            "{} is not on the page",
+            other.code
+        );
+    }
+    check_or_update(ERRORS_PAGE, &page);
+}
+
+/// AG-6: the check of the texts finds what an agent could not use.
+#[test]
+fn ag6_a_text_about_the_sources_is_found() {
+    for text in [
+        "",
+        "two\nlines",
+        "see docs/decisions/0078",
+        "in crates/core",
+        "the field of plugins.wit",
+        "a trap of wasmtime",
+        "as PL-14 says",
+        "like IntelliJ",
+    ] {
+        assert!(codes::text_problem(text).is_some(), "{text:?}");
+    }
+    for text in [
+        "ask the person to trust the project",
+        "add `files.read` to plugin.toml",
+        "a call of AG",
+    ] {
+        assert_eq!(codes::text_problem(text), None, "{text:?}");
+    }
+}
+
+/// AG-5, AG-7: the page of what is closed names every closed command with its code, why and what instead, and every
+/// closed setting; it is what the rules give.
+#[test]
+fn ag5_ag7_the_page_of_what_is_closed_matches_the_rules() {
+    let page = closed_page();
+    for row in CLOSED {
+        let line = format!("| `{}` | {} | {} |", row.command, row.why, row.instead);
+        assert!(page.contains(&line), "{} is not on the page", row.command);
+    }
+    for setting in CLOSED_SETTINGS {
+        assert!(
+            page.contains(&format!("| `{}` |", setting.key)),
+            "{}",
+            setting.key
+        );
+    }
+    for code in [
+        "control.person-only",
+        "control.clipboard",
+        "dialogs.not-asked",
+        "commands.confirmation-only",
+    ] {
+        assert!(page.contains(code), "{code}");
+    }
+    check_or_update(CLOSED_PAGE, &page);
+}
+
+/// Every file of the folder, as the disk has it now: path from the folder and text.
+fn files_on_disk() -> Vec<(String, String)> {
+    fn walk(dir: &Path, prefix: &str, files: &mut Vec<(String, String)>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let entry = entry.unwrap();
+            let name = entry.file_name().into_string().unwrap();
+            if name.starts_with('.') {
+                continue;
+            }
+            let path = entry.path();
+            let relative = format!("{prefix}{name}");
+            if path.is_dir() {
+                walk(&path, &format!("{relative}/"), files);
+            } else {
+                let text = std::fs::read_to_string(&path)
+                    .unwrap_or_else(|error| panic!("{relative}: {error}"));
+                files.push((relative, text));
+            }
+        }
+    }
+    let mut files = Vec::new();
+    walk(&repository().join(FOLDER), "", &mut files);
+    files.sort();
+    files
+}
+
+/// AG-7: the binary has every file of `docs/agent` — the pages of every station and the files of their plugins —
+/// and each as the disk has it. Skipped while the made pages are being written: the binary has the old ones then.
+#[test]
+fn ag7_every_file_of_the_folder_is_in_the_binary_as_it_is() {
+    if is_update() {
+        return;
+    }
+    let disk = files_on_disk();
+    let binary: Vec<(String, String)> = documentation::files()
+        .map(|(path, text)| (path.to_owned(), text.to_owned()))
+        .collect();
+    let on_disk: Vec<&str> = disk.iter().map(|(path, _)| path.as_str()).collect();
+    let in_binary: Vec<&str> = binary.iter().map(|(path, _)| path.as_str()).collect();
+    assert_eq!(
+        in_binary, on_disk,
+        "the files of {FOLDER}: build again, the build script walks the folder"
+    );
+    for ((path, text), (_, disk)) in binary.iter().zip(&disk) {
+        assert!(
+            text == disk,
+            "{path}: the binary has another text than the disk"
+        );
+    }
+    assert!(
+        documentation::file(OVERVIEW).is_some(),
+        "the overview {OVERVIEW}"
+    );
+}
+
+/// The pages of the extension points and their examples are made by another part of the work on the documentation
+/// (`points/`, `examples/`): a link into them counts once the binary has any of them, so that this test passes before
+/// and after the two parts come together (docs/decisions/0100).
+fn of_a_part_not_here(link: &str) -> bool {
+    ["points/", "examples/"].iter().any(|folder| {
+        link.starts_with(folder)
+            && !documentation::files().any(|(path, _)| path.starts_with(folder))
+    })
+}
+
+/// AG-7: every relative link of every page leads to a file of the documentation: a page given alone by `docs.get`
+/// can be followed.
+#[test]
+fn ag7_every_link_of_a_page_leads_to_a_file_of_the_documentation() {
+    let mut problems = Vec::new();
+    for (path, text) in documentation::files() {
+        if !documentation::is_page(path) {
+            continue;
+        }
+        for link in documentation::links(path, text) {
+            let there =
+                documentation::file(&link).is_some() || !documentation::folder(&link).is_empty();
+            if !there && !of_a_part_not_here(&link) {
+                problems.push(format!(
+                    "{path}: the link to `{link}` leads to no file of {FOLDER}"
+                ));
+            }
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// AG-7: the test of the links finds a link that leads nowhere and one that leads out of the documentation.
+#[test]
+fn ag7_a_broken_link_is_found() {
+    let links = documentation::links(
+        "recipes/a.md",
+        "[x](../nope.md) [y](../../outside.md) [z](../README.md) [w](first-command/)",
+    );
+    let broken: Vec<&String> = links
+        .iter()
+        .filter(|link| {
+            documentation::file(link).is_none() && documentation::folder(link).is_empty()
+        })
+        .collect();
+    assert_eq!(broken, ["nope.md", "../outside.md"]);
+}
+
+/// AG-7: `docs.list` names every page once, the overview first, each with its title and a line about it; the names
+/// of the files are lowercase Latin letters, digits and dashes.
+#[test]
+fn ag7_every_page_is_listed_with_a_title_and_what_it_is_about() {
+    let pages = documentation::pages();
+    assert_eq!(pages.first().map(|page| page.path.as_str()), Some(OVERVIEW));
+    let listed: BTreeSet<&str> = pages.iter().map(|page| page.path.as_str()).collect();
+    assert_eq!(listed.len(), pages.len(), "a page listed twice");
+    let all: BTreeSet<&str> = documentation::files()
+        .map(|(path, _)| path)
+        .filter(|path| documentation::is_page(path))
+        .collect();
+    assert_eq!(listed, all);
+    for page in &pages {
+        let text = documentation::file(&page.path).unwrap();
+        assert!(
+            documentation::title(text).is_some(),
+            "{}: no heading `# …`",
+            page.path
+        );
+        assert!(
+            !page.about.is_empty() && !page.about.contains('\n'),
+            "{}: no line about it",
+            page.path
+        );
+        let name = page
+            .path
+            .rsplit('/')
+            .next()
+            .unwrap()
+            .trim_end_matches(".md");
+        let fits = name == "README"
+            || name
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+        assert!(
+            fits,
+            "{}: a name of a page is lowercase Latin letters, digits and dashes",
+            page.path
+        );
+    }
+}
+
+/// AG-7, REL-1: `docs.get` gives every file of the documentation within the limit of its answer, and the overview
+/// without a path; an unknown path is `docs.not-found` with the nearest paths.
+#[test]
+fn ag7_rel1_docs_get_gives_every_file_within_its_limit() {
+    let method = table::find("docs.get").unwrap();
+    for (path, text) in documentation::files() {
+        let answer = documentation::get(Some(path)).unwrap();
+        assert_eq!(answer.text, text);
+        let length = serde_json::to_string(&answer).unwrap().len();
+        assert!(
+            length <= method.limits.output,
+            "{path}: {length} bytes, more than the answer of docs.get takes"
+        );
+    }
+    assert_eq!(documentation::get(None).unwrap().path, OVERVIEW);
+    let missing = documentation::get(Some("eror.md")).unwrap_err();
+    assert_eq!(missing.code, "docs.not-found");
+    assert!(missing.fix.contains("`errors.md`"), "{missing}");
+    let elsewhere = documentation::get(Some("docs/agent/README.md")).unwrap_err();
+    assert!(elsewhere.fix.contains("`README.md`"), "{elsewhere}");
+    let recipes = documentation::get(Some("recipes/first-command/")).unwrap_err();
+    assert_eq!(recipes.code, "docs.not-found");
+    assert!(
+        recipes.fix.contains("`recipes/first-command/src/main.ts`"),
+        "{recipes}"
+    );
+    let outside = documentation::get(Some("../README.md")).unwrap_err();
+    assert_eq!(outside.code, "control.invalid-params");
+    assert!(outside.fix.contains("`README.md`"), "{outside}");
+}

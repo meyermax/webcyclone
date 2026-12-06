@@ -1,0 +1,4 @@
+name = "Census"
+
+[commands]
+count = "Census: Count the Entries of the Project"

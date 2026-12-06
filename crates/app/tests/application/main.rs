@@ -52,6 +52,7 @@ mod project_switcher;
 mod project_windows;
 mod projects;
 mod reading;
+mod recipes;
 #[cfg(feature = "builtin-plugins")]
 mod recording;
 mod refused;

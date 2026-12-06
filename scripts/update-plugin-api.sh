@@ -11,6 +11,8 @@
 # - from the table of methods of the control API, not from WIT (docs/decisions/0092): its reference
 #   docs/agent/methods.md and the shapes of its methods crates/control_api/methods.stamp, which is written only
 #   when the version of the control API moved with a changed shape;
+# - from the codes of errors and the rules of the control API (docs/decisions/0100): docs/agent/errors.md and
+#   docs/agent/closed.md;
 # - the extension points as data, crates/plugin_api/src/points.rs, and from them, the permissions of the core and the
 #   examples of docs/agent/examples (docs/decisions/0099): the pages docs/agent/points and the examples the binary
 #   carries, crates/control_api/src/points/examples.rs.
@@ -26,3 +28,5 @@ WEBCYCLONE_UPDATE_PLUGIN_API=1 cargo test --locked --quiet \
     -p webcyclone-control-api --test reference match_the_table
 WEBCYCLONE_UPDATE_PLUGIN_API=1 cargo test --locked --quiet \
     -p webcyclone-control-api --test points match_the_contract
+WEBCYCLONE_UPDATE_PLUGIN_API=1 cargo test --locked --quiet \
+    -p webcyclone-control-api --test agent_docs matches_the_

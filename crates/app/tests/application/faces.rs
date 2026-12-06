@@ -143,6 +143,14 @@ pub const THROUGH: &[(&str, &[&str])] = &[
         &["control_calls::ag1_a_method_of_the_running_application_answers_through_the_three_faces"],
     ),
     (
+        "docs.list",
+        &["recipes::ag1_ag7_the_documentation_by_each_face"],
+    ),
+    (
+        "docs.get",
+        &["recipes::ag1_ag7_the_documentation_by_each_face"],
+    ),
+    (
         "contract.list",
         &[
             "contract_points::ag2_ag6_ag7_the_extension_points_by_each_face",

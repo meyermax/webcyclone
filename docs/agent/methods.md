@@ -1,4 +1,4 @@
-# Methods of the control API 0.3.0
+# Methods of the control API 0.4.0
 
 Generated from the table of methods of WebCyclone; do not edit.
 
@@ -44,7 +44,7 @@ Example: `webcyclone ctl app.info --json '{}'` answers
 
 ```json
 {
-  "api_version": "0.3.0",
+  "api_version": "0.4.0",
   "contract_version": "0.4.0",
   "pid": 4242,
   "projects": [
@@ -113,6 +113,158 @@ Answer:
     "projects"
   ],
   "title": "AppInfoAnswer",
+  "type": "object"
+}
+```
+
+### `docs.list`
+
+The pages of the documentation for agents.
+
+The overview, a page for each extension point of plugins with a minimal working plugin, recipes, the list of the error codes, what is closed to an agent and the reference of these methods: each page with its path, its title and a line about it, the overview first, then in the order the pages link each other. Read `README.md` first with `docs.get`. The same pages are the resources of MCP of the bridge.
+
+- Kind: reads the documentation.
+- Scope: of the application.
+- Limits: request 4 KiB, answer 64 KiB, 2 s.
+- Since: 0.1.0.
+- Errors: only the ones of every method.
+
+Example: `webcyclone ctl docs.list --json '{}'` answers
+
+```json
+{
+  "pages": [
+    {
+      "about": "What an agent can do with a running WebCyclone and how.",
+      "path": "README.md",
+      "title": "WebCyclone for agents"
+    },
+    {
+      "about": "Each method is a request of JSON-RPC 2.0 on the socket of WebCyclone, a tool of MCP with the same name (`webcyclone ctl mcp`) and a command, `webcyclone ctl <method>`.",
+      "path": "methods.md",
+      "title": "Methods of the control API 0.4.0"
+    }
+  ]
+}
+```
+
+Parameters:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "No parameters.",
+  "title": "Nothing",
+  "type": "object"
+}
+```
+
+Answer:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The pages.",
+  "properties": {
+    "pages": {
+      "description": "In the order of reading: the overview first.",
+      "items": {
+        "description": "A page of the documentation.",
+        "properties": {
+          "about": {
+            "description": "What it is about: the first sentence of the page, on one line.",
+            "type": "string"
+          },
+          "path": {
+            "description": "What `docs.get` takes, from the root of the documentation: `README.md`, `recipes/first-command.md`.",
+            "type": "string"
+          },
+          "title": {
+            "description": "Its first heading.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "title",
+          "about"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "pages"
+  ],
+  "title": "DocsListAnswer",
+  "type": "object"
+}
+```
+
+### `docs.get`
+
+A page of the documentation for agents.
+
+The same text as the resource of MCP `webcyclone://docs/<path>`: a page, or a file of a plugin a page shows. Paths are from the root of the documentation: a link `../errors.md` of a page in `recipes/` is `errors.md`. A path with `..`, `.`, `\` or a leading `/` is `control.invalid-params`; a path the documentation does not have is `docs.not-found` with the nearest paths. The documentation is part of this build: nothing is read from the disk.
+
+- Kind: reads the documentation.
+- Scope: of the application.
+- Limits: request 4 KiB, answer 4 MiB, 2 s.
+- Since: 0.1.0.
+- Errors: `docs.not-found`.
+
+Example: `webcyclone ctl docs.get --json '{"path":"README.md"}'` answers
+
+```json
+{
+  "path": "README.md",
+  "text": "# WebCyclone for agents\n"
+}
+```
+
+Parameters:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "path": {
+      "default": null,
+      "description": "A path from `docs.list`, or the file of a plugin a page links, from the root of the documentation. Without\nit: `README.md`, the overview.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "title": "DocsGetInput",
+  "type": "object"
+}
+```
+
+Answer:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A page.",
+  "properties": {
+    "path": {
+      "type": "string"
+    },
+    "text": {
+      "description": "Its text: Markdown for a page.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "path",
+    "text"
+  ],
+  "title": "DocsGetAnswer",
   "type": "object"
 }
 ```

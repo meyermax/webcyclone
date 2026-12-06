@@ -8,7 +8,8 @@
 //! - [`errors`]: an `ApiError` in an error of JSON-RPC and the meaning of each code of this API (AG-6).
 //! - [`policy`]: what an agent may not do, one check for every face (AG-5).
 //! - [`reference`]: the page `docs/agent/methods.md`; [`points`]: the extension points of `contract.*` and their
-//!   pages, `docs/agent/points`.
+//!   pages, `docs/agent/points`; [`documentation`]: every page of `docs/agent` in the binary, for `docs.*` and the
+//!   resources of MCP; [`codes`] and [`pages`]: the pages of the error codes and of what is closed.
 //!
 //! - The channel (step 3, docs/decisions/0093): [`socket`] — where the socket is and who may connect; [`wire`] —
 //!   the lines of JSON-RPC; [`server`] — the thread that reads, checks and answers them; [`client`] and [`ctl`] —
@@ -17,12 +18,15 @@
 //! This crate depends on the core only: its errors, codes and the rule of what can be shown in a line (AR-1).
 
 pub mod client;
+pub mod codes;
 pub mod ctl;
+pub mod documentation;
 pub mod errors;
 pub mod handler;
 pub mod mcp;
 pub mod methods;
 mod not_yet;
+pub mod pages;
 pub mod points;
 pub mod policy;
 pub mod project;

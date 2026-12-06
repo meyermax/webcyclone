@@ -606,10 +606,8 @@ fn ag1_mcp_serves_a_client_of_either_era() {
         "{discovered}"
     );
     assert!(
-        discovered["result"]["capabilities"]
-            .get("resources")
-            .is_none(),
-        "step 9: {discovered}"
+        discovered["result"]["capabilities"]["resources"].is_object(),
+        "the pages of the documentation: {discovered}"
     );
     let tools = {
         modern.send(&json!({"jsonrpc": "2.0", "id": 5, "method": "tools/list", "params": {"_meta": meta()}}));
@@ -904,4 +902,114 @@ fn ag5_ag6_rel1_methods_that_act_refuse_safe_mode_and_garbage_before_the_main_th
         assert_eq!(code(&answer), "control.person-only", "{method}: {answer}");
     }
     running.stop();
+}
+
+/// AG-7, AG-1: the bridge of MCP gives the pages of the documentation for agents as resources — the ones `docs.list`
+/// lists, in its order, each with the text `docs.get` gives — to a client of either era, with what MCP 2026-07-28
+/// asks of every list and read (`resultType`, `ttlMs`, `cacheScope`) and none of it to an older one; also while no
+/// WebCyclone runs. An unknown resource is an error of the protocol with the nearest pages.
+#[test]
+fn ag7_ag1_mcp_gives_the_pages_of_the_documentation_as_resources() {
+    use webcyclone_control_api::documentation;
+    let dir = temp();
+    let mut modern = Bridge::start(dir.path(), &[]);
+    modern.send(&json!({"jsonrpc": "2.0", "id": 1, "method": "resources/list", "params": {"_meta": meta()}}));
+    let listed = modern.answer();
+    let result = &listed["result"];
+    assert_eq!(result["resultType"], json!("complete"), "{listed}");
+    // The pages are the binary's and nobody's own: anyone may keep them for an hour.
+    assert_eq!(result["ttlMs"], json!(3_600_000), "{listed}");
+    assert_eq!(result["cacheScope"], json!("public"), "{listed}");
+    let resources = result["resources"].as_array().expect("resources");
+    let pages = documentation::pages();
+    assert_eq!(resources.len(), pages.len(), "{listed}");
+    for (resource, page) in resources.iter().zip(&pages) {
+        assert_eq!(
+            resource["uri"],
+            json!(format!("webcyclone://docs/{}", page.path))
+        );
+        assert_eq!(resource["name"], json!(page.path));
+        assert_eq!(resource["title"], json!(page.title));
+        assert_eq!(resource["description"], json!(page.about));
+        assert_eq!(resource["mimeType"], json!("text/markdown"));
+    }
+    assert_eq!(
+        resources[0]["name"],
+        json!("README.md"),
+        "the overview first"
+    );
+    for (id, page) in pages.iter().enumerate() {
+        let uri = format!("webcyclone://docs/{}", page.path);
+        modern.send(
+            &json!({"jsonrpc": "2.0", "id": 10 + id, "method": "resources/read",
+                            "params": {"uri": uri, "_meta": meta()}}),
+        );
+        let read = modern.answer();
+        assert_eq!(read["result"]["resultType"], json!("complete"), "{uri}");
+        assert_eq!(read["result"]["ttlMs"], json!(3_600_000), "{uri}");
+        assert_eq!(read["result"]["cacheScope"], json!("public"), "{uri}");
+        let contents = &read["result"]["contents"][0];
+        assert_eq!(contents["uri"], json!(uri));
+        assert_eq!(contents["mimeType"], json!("text/markdown"));
+        let text = documentation::get(Some(&page.path)).unwrap().text;
+        assert!(
+            contents["text"] == json!(text),
+            "{uri}: the text of docs.get"
+        );
+    }
+    modern.send(
+        &json!({"jsonrpc": "2.0", "id": 2, "method": "resources/read",
+                        "params": {"uri": "webcyclone://docs/../secret.md", "_meta": meta()}}),
+    );
+    let refused = modern.answer();
+    assert_eq!(refused["error"]["code"], json!(-32602), "{refused}");
+    modern.send(
+        &json!({"jsonrpc": "2.0", "id": 3, "method": "resources/read",
+                        "params": {"uri": "webcyclone://docs/eror.md", "_meta": meta()}}),
+    );
+    let refused = modern.answer();
+    assert_eq!(refused["error"]["code"], json!(-32602), "{refused}");
+    assert!(
+        refused["error"]["data"]["nearest"]
+            .as_array()
+            .is_some_and(|nearest| nearest.contains(&json!("webcyclone://docs/errors.md"))),
+        "{refused}"
+    );
+    modern.send(&json!({"jsonrpc": "2.0", "id": 4, "method": "resources/templates/list", "params": {"_meta": meta()}}));
+    let templates = modern.answer();
+    assert_eq!(
+        templates["result"]["resourceTemplates"],
+        json!([]),
+        "{templates}"
+    );
+
+    let mut legacy = Bridge::start(dir.path(), &[]);
+    legacy.send(
+        &json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": "2025-06-18", "capabilities": {},
+        "clientInfo": {"name": "old-client", "version": "1"}}}),
+    );
+    let opened = legacy.answer();
+    assert!(
+        opened["result"]["capabilities"]["resources"].is_object(),
+        "{opened}"
+    );
+    legacy.send(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
+    legacy.send(
+        &json!({"jsonrpc": "2.0", "id": 2, "method": "resources/read",
+                        "params": {"uri": "webcyclone://docs/README.md"}}),
+    );
+    let read = legacy.answer();
+    assert!(
+        read["result"]["contents"][0]["text"]
+            .as_str()
+            .is_some_and(|text| text.starts_with("# ")),
+        "{read}"
+    );
+    for field in ["resultType", "ttlMs", "cacheScope"] {
+        assert!(
+            read["result"].get(field).is_none(),
+            "an older client gets its shape: {read}"
+        );
+    }
 }

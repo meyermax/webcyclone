@@ -9,8 +9,10 @@
 //! A method that refuses or fails is a result with `isError` and the text of its error (AG-6); a success is
 //! `structuredContent` and the same JSON as text. The bridge checks nothing a method may do: the server does.
 //!
-//! The pages of the documentation become resources of MCP in step 9 (decision 4 of the plan): the capability
-//! `resources` is not announced until then.
+//! The pages of the documentation for agents are resources (decision 4 of the plan; docs/decisions/0100):
+//! `webcyclone://docs/<path>`, the same text as `docs.get` with that path, from this binary — the bridge answers them
+//! itself, also while no WebCyclone runs. `resources/list` names the pages in the order of reading; `resources/read`
+//! also gives the files of the plugins the pages show.
 
 use std::{
     net::Shutdown,
@@ -24,8 +26,9 @@ use std::{
 use rmcp::{
     ErrorData as McpError, RoleServer, ServerHandler, ServiceExt as _,
     model::{
-        CallToolRequestParams, CallToolResponse, CallToolResult, ListToolsResult,
-        PaginatedRequestParams, ServerConfig,
+        CallToolRequestParams, CallToolResponse, CallToolResult, ListResourceTemplatesResult,
+        ListResourcesResult, ListToolsResult, PaginatedRequestParams, ReadResourceRequestParams,
+        ReadResourceResponse, ReadResourceResult, ServerConfig,
     },
     service::RequestContext,
 };
@@ -35,6 +38,7 @@ use webcyclone_core::{ErrorCode, api::errors::ApiError};
 use crate::{
     client,
     ctl::{self, Target},
+    documentation,
     errors::class,
     handler::Face,
     table::{self, API_VERSION, Method},
@@ -50,6 +54,15 @@ pub const INSTRUCTIONS: &str = "Controls a running WebCyclone, an IDE for JavaSc
 /// read from JSON without it has none, and `rmcp` does not add it; for a client of an older version `rmcp` takes it
 /// out (found with the trace of a real client, docs/decisions/0093).
 const RESULT_COMPLETE: &str = "complete";
+
+/// How long a client may keep the list or a page of the documentation, in milliseconds (`ttlMs` of MCP 2026-07-28,
+/// which every list and every read of a resource carries: `rmcp` puts 0 and `private` into a result without them and
+/// takes them out for a client of an older version). The pages are this binary's: they change with it, not while it
+/// runs.
+const FRESH_MS: u64 = 60 * 60 * 1000;
+
+/// Who may keep them (`cacheScope`): nothing in them is the person's.
+const CACHE_SCOPE: &str = "public";
 
 /// The tools: one for each method that answers in this build, in the order of the table.
 pub fn tools() -> Vec<Value> {
@@ -69,6 +82,36 @@ fn tool(method: &Method) -> Value {
         "outputSchema": method.output_schema(),
         "annotations": annotations,
     })
+}
+
+/// The resources: a page of the documentation each, in the order of reading.
+pub fn resources() -> Vec<Value> {
+    documentation::pages()
+        .into_iter()
+        .map(|page| {
+            let size = documentation::file(&page.path).map_or(0, str::len);
+            json!({
+                "uri": documentation::uri(&page.path),
+                "name": page.path,
+                "title": page.title,
+                "description": page.about,
+                "mimeType": documentation::mime_type(&page.path),
+                "size": size,
+            })
+        })
+        .collect()
+}
+
+/// The result of `resources/read` of `uri`; `None`: the documentation has no such file.
+pub fn resource(uri: &str) -> Option<Value> {
+    let path = documentation::path_of(uri)?;
+    let text = documentation::file(path)?;
+    Some(json!({
+        "resultType": RESULT_COMPLETE,
+        "ttlMs": FRESH_MS,
+        "cacheScope": CACHE_SCOPE,
+        "contents": [{"uri": uri, "mimeType": documentation::mime_type(path), "text": text}],
+    }))
 }
 
 /// The text a model reads in a failed tool: the parts of the error on their lines.
@@ -181,7 +224,7 @@ impl ServerHandler for Bridge {
     fn get_info(&self) -> ServerConfig {
         serde_json::from_value(json!({
             "protocolVersion": "2025-11-25",
-            "capabilities": {"tools": {}},
+            "capabilities": {"tools": {}, "resources": {}},
             "serverInfo": {"name": "webcyclone", "version": API_VERSION},
             "instructions": INSTRUCTIONS,
         }))
@@ -195,6 +238,49 @@ impl ServerHandler for Bridge {
     ) -> Result<ListToolsResult, McpError> {
         let listed = json!({"resultType": RESULT_COMPLETE, "tools": tools()});
         serde_json::from_value(listed).map_err(internal)
+    }
+
+    async fn list_resources(
+        &self,
+        _: Option<PaginatedRequestParams>,
+        _: RequestContext<RoleServer>,
+    ) -> Result<ListResourcesResult, McpError> {
+        let listed = json!({"resultType": RESULT_COMPLETE, "ttlMs": FRESH_MS, "cacheScope": CACHE_SCOPE,
+                            "resources": resources()});
+        serde_json::from_value(listed).map_err(internal)
+    }
+
+    async fn list_resource_templates(
+        &self,
+        _: Option<PaginatedRequestParams>,
+        _: RequestContext<RoleServer>,
+    ) -> Result<ListResourceTemplatesResult, McpError> {
+        // Every file is listed or linked by a page: no template.
+        let listed = json!({"resultType": RESULT_COMPLETE, "ttlMs": FRESH_MS, "cacheScope": CACHE_SCOPE,
+                            "resourceTemplates": []});
+        serde_json::from_value(listed).map_err(internal)
+    }
+
+    async fn read_resource(
+        &self,
+        request: ReadResourceRequestParams,
+        _: RequestContext<RoleServer>,
+    ) -> Result<ReadResourceResponse, McpError> {
+        let uri = request.uri;
+        let Some(result) = resource(&uri) else {
+            // 2026-07-28: an unknown resource is -32602 (clients of older versions also take it).
+            let path = uri.strip_prefix(documentation::URI_PREFIX).unwrap_or(&uri);
+            let nearest: Vec<String> = documentation::nearest(path, 3)
+                .into_iter()
+                .map(documentation::uri)
+                .collect();
+            return Err(McpError::invalid_params(
+                "Resource not found",
+                Some(json!({"uri": uri, "nearest": nearest})),
+            ));
+        };
+        let result: ReadResourceResult = serde_json::from_value(result).map_err(internal)?;
+        Ok(result.into())
     }
 
     async fn call_tool(

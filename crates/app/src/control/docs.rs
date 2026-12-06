@@ -1,6 +1,19 @@
-//! `docs.*`: the handlers step 9 of stage 5 makes (docs/decisions/0092).
+//! `docs.*`: the documentation for agents (step 9 of stage 5, docs/decisions/0100). The pages are part of the binary
+//! (`webcyclone_control_api::documentation`): the thread of the server answers from them, also while the application
+//! is busy, and reads nothing from the disk.
 
 use gpui_kit::App;
-use webcyclone_control_api::Handlers;
+use webcyclone_control_api::{
+    Handlers,
+    docs::{DocsGet, DocsList, DocsListAnswer},
+    documentation,
+};
 
-pub(super) fn register(_handlers: &mut Handlers<App>) {}
+pub(super) fn register(handlers: &mut Handlers<App>) {
+    handlers.server::<DocsList>(|_, _| {
+        Ok(DocsListAnswer {
+            pages: documentation::pages(),
+        })
+    });
+    handlers.server::<DocsGet>(|_, input| documentation::get(input.path.as_deref()));
+}

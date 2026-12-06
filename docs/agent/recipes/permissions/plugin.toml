@@ -1,0 +1,13 @@
+id = "acme.census"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[permissions]
+files = { read = ["project"] }
+
+[[command]]
+id = "acme.census.count"
+title-key = "commands.count"

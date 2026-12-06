@@ -1,0 +1,10 @@
+id = "acme.typo"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[[command]]
+id = "acme.typo.run"
+title-key = "commands.run"

@@ -1,0 +1,24 @@
+id = "acme.tasks"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[[command]]
+id = "acme.tasks.toggle"
+title-key = "commands.toggle"
+
+[[command]]
+id = "acme.tasks.add"
+title-key = "commands.add"
+
+[[tool-window]]
+id = "acme.tasks.list"
+title-key = "windows.list"
+location = "bottom"
+icon = { action = "plugin" }
+toggle-command = "acme.tasks.toggle"
+content = "list"
+open-at-start = false
+actions = [{ command = "acme.tasks.add", icon = { action = "run" } }]

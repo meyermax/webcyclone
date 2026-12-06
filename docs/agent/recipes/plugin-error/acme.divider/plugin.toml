@@ -1,0 +1,10 @@
+id = "acme.divider"
+name-key = "name"
+version = "0.1.0"
+api-version = "0.4.0"
+implementation = "ts"
+main = "src/main.ts"
+
+[[command]]
+id = "acme.divider.divide"
+title-key = "commands.divide"

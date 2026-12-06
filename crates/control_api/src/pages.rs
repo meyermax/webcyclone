@@ -1,0 +1,219 @@
+//! The pages of `docs/agent` made from data (AG-6, AG-7; docs/decisions/0100): `errors.md` from the codes of
+//! [`crate::codes`], `closed.md` from [`crate::policy`]. A test compares the pages in the repository with these, and
+//! `sh scripts/update-plugin-api.sh` writes them, like the reference of the methods.
+
+use std::{collections::BTreeMap, fmt::Write as _};
+
+use webcyclone_core::ErrorCode;
+
+use crate::{
+    codes,
+    policy::{CLOSED, CLOSED_SETTINGS, WHEN_UNSAVED},
+};
+
+/// Where the page of the error codes is, from the root of the repository.
+pub const ERRORS_PAGE: &str = "docs/agent/errors.md";
+
+/// Where the page of what is closed to an agent is.
+pub const CLOSED_PAGE: &str = "docs/agent/closed.md";
+
+/// What a code is about, by the part before its dot.
+fn area_title(area: &str) -> &'static str {
+    match area {
+        "api" => "The contract of plugins",
+        "app" => "The application",
+        "background" => "Background work",
+        "call" => "Calls of plugins and their limits",
+        "changes" => "The repository of the configuration and its rollback",
+        "clipboard" => "The clipboard (service of plugins)",
+        "commands" => "Commands",
+        "conditions" => "Conditions of keys and contributions",
+        "contract" => "The extension points (`contract.*`)",
+        "contribution" => "Contributions of `plugin.toml`",
+        "control" => "The control API itself",
+        "decorations" => "Decorations",
+        "diagnostics" => "Diagnostics",
+        "dialogs" => "Dialogs and questions to the person",
+        "docs" => "This documentation (`docs.*`)",
+        "documents" => "Documents",
+        "downloads" => "Downloads",
+        "editor" => "The editor",
+        "git" => "The built-in git",
+        "host" => "The host of plugins",
+        "grammar" => "Grammars of languages",
+        "keymap" => "Keys and the keymap",
+        "language-servers" => "Language servers",
+        "languages" => "Languages",
+        "lsp" => "The built-in language servers and Prettier",
+        "manifest" => "`plugin.toml` and the strings of a plugin",
+        "native-views" => "Views of built-in plugins",
+        "navigation" => "Navigation",
+        "notifications" => "Notifications",
+        "npm" => "The built-in npm",
+        "paths" => "Directories of WebCyclone",
+        "permissions" => "Permissions of plugins",
+        "pick-lists" => "Lists to choose from",
+        "plugin" => "Plugins: loading, running, freezing",
+        "plugins" => "The built-in plugin Plugins",
+        "processes" => "Programs a plugin runs",
+        "project" => "Projects and their files",
+        "project-tree" => "The project tree",
+        "recording" => "Recordings of the calls of a plugin",
+        "replay" => "Replays of recordings (`plugins.test`)",
+        "search" => "Search",
+        "secrets" => "Secrets of plugins",
+        "settings" => "Settings",
+        "status-bar" => "The status bar",
+        "storage" => "The storage of a plugin",
+        "strings" => "Texts of plugins",
+        "system" => "The system",
+        "terminal" => "The built-in terminal",
+        "terminals" => "Terminals for plugins",
+        "text" => "Positions in texts",
+        "themes" => "Themes",
+        "tool-windows" => "Tool windows",
+        "trust" => "Trust of projects",
+        "typescript" => "TypeScript of a plugin",
+        "ui" => "The window",
+        "vcs" => "Version control",
+        _ => "Other",
+    }
+}
+
+/// The page of every error code.
+pub fn errors_page() -> String {
+    let mut by_area: BTreeMap<&str, Vec<codes::Explained>> = BTreeMap::new();
+    for explained in codes::every() {
+        let area = explained
+            .code
+            .split_once('.')
+            .map_or(explained.code, |(area, _)| area);
+        by_area.entry(area).or_default().push(explained);
+    }
+    let count: usize = by_area.values().map(Vec::len).sum();
+    let mut page = String::new();
+    page.push_str(
+        "# Error codes\n\n\
+         Generated from the codes of WebCyclone; do not edit.\n\n\
+         Every error an agent meets has a `code` that never changes its meaning, and with it `place` — where it \
+         happened —, `message`, `expected` and `fix`. An error in the files of a plugin also has `source`: the path \
+         from the folder of the plugin and the position, line and character from zero. The control API gives the \
+         error as `error.data` of JSON-RPC, as `{\"error\": {…}}` from `webcyclone ctl` (exit code 1) and as the \
+         text of a failed tool in MCP; a plugin gets it as the `ApiError` a service throws. Act on `code` and \
+         `fix`: the `fix` of the error itself is usually more precise than the one below.\n\n\
+         The list is every code the control API, the core, the host and the engine of plugins, the converter of \
+         TypeScript, the application and its built-in plugins give: ",
+    );
+    let _ = write!(page, "{count} codes. ");
+    page.push_str(
+        "A plugin may throw codes of its own, which are not here. What an agent may not do at all, and the codes it \
+         gets then, is in [closed.md](closed.md).\n\n",
+    );
+    page.push_str("Areas: ");
+    let areas: Vec<String> = by_area.keys().map(|area| format!("`{area}`")).collect();
+    page.push_str(&areas.join(", "));
+    page.push_str(".\n");
+    for (area, explained) in by_area {
+        let _ = write!(page, "\n## `{area}` — {}\n\n", area_title(area));
+        for explained in explained {
+            let _ = write!(page, "- `{}`: {}.", explained.code, explained.meaning);
+            if let Some(place) = explained.place {
+                let _ = write!(page, " Where: {place}.");
+            }
+            let _ = writeln!(page, " Fix: {}.", explained.fix);
+        }
+    }
+    page
+}
+
+fn table_of(code: ErrorCode, page: &mut String) {
+    page.push_str("| Command | What it does | What to do instead |\n| --- | --- | --- |\n");
+    for row in CLOSED.iter().filter(|row| row.code == code) {
+        let _ = writeln!(
+            page,
+            "| `{}` | {} | {} |",
+            row.command, row.why, row.instead
+        );
+    }
+}
+
+/// The page of what is closed to an agent.
+pub fn closed_page() -> String {
+    let mut page = String::new();
+    page.push_str(
+        "# What is closed to an agent\n\n\
+         Generated from the rules of the control API; do not edit.\n\n\
+         An agent changes the files of the configuration, runs commands, creates, reloads, freezes, records and \
+         tests plugins — and every such change rolls back with `changes.rollback`. What a person must decide stays \
+         the person's: no method does it, and the commands that would are refused on every way in (the socket, \
+         `webcyclone ctl` and MCP) before they run, with the code and a `fix` that says what to do instead.\n\n\
+         ## What no method does\n\n\
+         The control API has no method that does these, and none can be added without a decision of the people who \
+         make WebCyclone. Tell the person what is needed; they do it in WebCyclone.\n\n\
+         | Not given | What you see instead | What to do |\n| --- | --- | --- |\n\
+         | Allow a permission a plugin asks for | `plugins.list`: the plugin `waits-for-permissions` (it never ran), or `asking: true` with the new permission `granted: false, new: true` (it runs with what was allowed before); its call without the permission throws `permissions.not-granted` | Tell the person which plugin asks for what: they answer in the window Plugins |\n\
+         | Trust a project | `plugins.list`: the plugins of the project are `untrusted-project`; `plugins.reload` of one is `plugin.not-now` | Ask the person to trust the project |\n\
+         | Turn on a plugin the person turned off | `plugins.list`: `disabled`; `plugins.reload` is `plugin.not-now` | Ask the person to turn it on in the window Plugins |\n\
+         | Answer a question or a confirmation | `commands.confirmation-only` for the command of an answer | Run the command that asks, and let the person answer |\n\
+         | Read a secret or the clipboard | `control.person-only` and `control.clipboard`; no method reads them, and a plugin gets the same refusals in a call an agent started | Pass values in parameters and files |\n\
+         | Change what the control API may do | `settings.set` of `app.control-api` is `control.person-only` | Ask the person |\n\n\
+         The person sees each change of an agent in a notification with Undo, named by the name of the agent (`--agent` \
+         of `webcyclone ctl`, the name of the client of MCP).\n\n\
+         ## Commands `commands.execute` refuses\n\n\
+         `commands.list` names each with `closed`: the code below.\n\n\
+         ### Only a person runs them: `control.person-only`\n\n",
+    );
+    table_of(ErrorCode::ControlPersonOnly, &mut page);
+    page.push_str("\n### The clipboard of the system: `control.clipboard`\n\n");
+    table_of(ErrorCode::ControlClipboard, &mut page);
+    page.push_str(
+        "\n### A window where a person chooses, types or confirms: `dialogs.not-asked`\n\n\
+         Nothing is chosen or confirmed for the person, and no window jumps up in front of them because of an \
+         agent.\n\n",
+    );
+    table_of(ErrorCode::DialogsNotAsked, &mut page);
+    let unsaved: Vec<String> = WHEN_UNSAVED
+        .iter()
+        .map(|command| format!("`{command}`"))
+        .collect();
+    let _ = write!(
+        page,
+        "\n### While a document is not saved: `dialogs.not-asked`\n\n\
+         {} ask the person what to do with a document that is not saved: refused while a document of the project \
+         has changes that are not on the disk, run without a window otherwise. Save first with `editor.save-all`.\n\n\
+         ### The answers of questions: `commands.confirmation-only`\n\n\
+         A command that answers a question of a plugin (its confirmation) runs only from the button the person \
+         presses. Run the command that asks the question, and let the person answer.\n\n",
+        unsaved.join(" and ")
+    );
+    page.push_str(
+        "## Settings only a person changes\n\n\
+         `settings.set` and `settings.reset` refuse them with `control.person-only`. Every other setting of \
+         `settings.list` an agent changes, and each change rolls back.\n\n\
+         | Setting | What it does |\n| --- | --- |\n",
+    );
+    for setting in CLOSED_SETTINGS {
+        let _ = writeln!(page, "| `{}` | {} |", setting.key, setting.why);
+    }
+    page.push_str(
+        "\n## Keys for a closed command\n\n\
+         `keymap.bind` gives keys to a command closed to an agent only when the person could not press them meaning \
+         something else: Cmd or Ctrl in every keystroke, keys no other binding and no shortcut of the system uses. \
+         Other keys are `keymap.invalid-keys`: the person would run the closed command without wanting to.\n\n\
+         ## A plugin in a call an agent started\n\n\
+         A command of a plugin that `commands.execute` runs — and what that command runs in turn — is the agent's \
+         call. Whatever the person allowed the plugin, in that call:\n\n\
+         | The plugin calls | It gets |\n| --- | --- |\n\
+         | `clipboard.readText`, `clipboard.writeText` | `control.clipboard` |\n\
+         | `secrets.get`, `secrets.set`, `secrets.delete` | `control.person-only` |\n\
+         | `dialogs.askText`, `dialogs.confirm`, `pickLists.show` | `dialogs.not-asked`: no window opens |\n\
+         | `system.openUrl`, `commands.execute(\"editor.open-file\", …)` | `dialogs.not-asked`: the focus and the editor stay where they are |\n\
+         | `commands.execute` of a command closed to an agent | the code of the command in the tables above |\n\
+         | `toolWindows.show` or `toolWindows.toggle` with the focus | the window shows, the focus stays where it was |\n\n\
+         The message of such a refusal says that an agent of the control API started the call. Everything else — \
+         documents, files and programs by the plugin's permissions, the status bar, notifications, its storage — \
+         works as when the person runs the command. To test the part of a plugin that asks the person, ask the \
+         person to run its command.\n",
+    );
+    page
+}
