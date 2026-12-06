@@ -15,12 +15,14 @@ use std::{
 use async_channel::{Receiver, Sender};
 
 use super::{
-    Keymap,
+    Keymap, Keys,
+    edit::{self, Edit, NewBinding},
     file::{self, KeymapFile, ParsedFile},
     resolve::{self, Layers, default_keymap},
 };
 use crate::{
     api::{BoxFuture, errors::ApiError, keymap::Platform},
+    call::Call,
     error::ErrorCode,
     lock,
     point::ExtensionPoint,
@@ -184,6 +186,72 @@ impl KeymapStore {
         self.0.stopped.store(true, Ordering::Relaxed);
     }
 
+    /// Adds `binding` to the keymap file of the user, the rest of the file as it is (AG-3, docs/decisions/0097): an
+    /// entry `[[bindings]]` at its end. The call ends with the text written, when the keymap has it in force; a file
+    /// with errors is not changed. The change of an agent of the control API: the repository of the configuration
+    /// commits exactly this text.
+    pub fn bind_written(&self, binding: NewBinding) -> Result<Call<String>, ApiError> {
+        self.edit_written(Edit::Bind(binding))
+    }
+
+    /// Takes `keys` away from `command` in the keymap file of the user: its bindings of the user are taken out, and a
+    /// binding of the default keymap or of a plugin in force is taken away by an entry `[[unbind]]`. Keys that do not
+    /// run the command are `keymap.invalid-keys`. The call ends with the text written, as [`KeymapStore::bind_written`].
+    pub fn unbind_written(&self, command: &str, keys: &Keys) -> Result<Call<String>, ApiError> {
+        let keymap = self.keymap();
+        let lower = keymap.bindings().iter().any(|binding| {
+            binding.command == command
+                && binding.keys == *keys
+                && !matches!(binding.source, super::Source::User { .. })
+        });
+        self.edit_written(Edit::Unbind {
+            command: command.to_owned(),
+            keys: keys.clone(),
+            lower,
+        })
+    }
+
+    fn edit_written(&self, edit: Edit) -> Result<Call<String>, ApiError> {
+        let Some(path) = self.0.user_path.clone() else {
+            return Err(ErrorCode::PathsNoConfigDirectory.error(
+                "the keymap file of the user",
+                "there is no place for the files of the user",
+                "a home directory, or the variable WEBCYCLONE_CONFIG_DIR",
+                "start the application with WEBCYCLONE_CONFIG_DIR set to a directory",
+            ));
+        };
+        let number = {
+            let mut user = lock(&self.0.user);
+            user.started += 1;
+            user.started
+        };
+        let (sender, receiver) = async_channel::bounded(1);
+        let inner = self.0.clone();
+        self.0.runtime.spawn(Box::pin(async move {
+            let name = path.display().to_string();
+            let written = write_edited(&path, &name, &edit);
+            if let Ok(text) = &written {
+                // In force at once, before the call ends: the watch would see it a moment later.
+                let stamp = Stamp::of(&path);
+                if inner.use_file(number, file::parse(text, &name), Some(stamp)) {
+                    inner.update();
+                }
+            }
+            let _ = sender.try_send(written);
+        }));
+        let place = self.0.user_file();
+        Ok(Call(Box::pin(async move {
+            receiver.recv().await.unwrap_or_else(|_| {
+                Err(ErrorCode::CallCancelled.error(
+                    format!("file {place}"),
+                    "the change was cancelled before it ended",
+                    "a runtime that runs its tasks to the end",
+                    "repeat it; nothing to do if the application is quitting",
+                ))
+            })
+        })))
+    }
+
     /// The changes of the keymap from now on.
     pub fn subscribe(&self) -> KeymapChanges {
         let (sender, receiver) = async_channel::bounded(1);
@@ -337,3 +405,30 @@ impl KeymapChanges {
 
 #[cfg(test)]
 mod tests;
+
+/// Reads the keymap file of the user, changes its text and writes it whole: the text written. Waits for the disk.
+fn write_edited(path: &Path, name: &str, edit: &Edit) -> Result<String, ApiError> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
+        Err(error) => {
+            return Err(ErrorCode::KeymapUnreadableFile.error(
+                format!("file {name}"),
+                format!("cannot read the file: {error}"),
+                "a readable text file in UTF-8, or no file",
+                "correct the file or its permissions",
+            ));
+        }
+    };
+    let edited = edit::edited(&text, name, edit)?;
+    let partial = path.with_extension(format!("toml.{}", std::process::id()));
+    crate::paths::write_whole(path, &partial, edited.as_bytes()).map_err(|error| {
+        ErrorCode::KeymapUnwritableFile.error(
+            format!("file {name}"),
+            format!("cannot write the file: {error}"),
+            "a keymap file WebCyclone may write",
+            "correct the permissions of the file and of its directory",
+        )
+    })?;
+    Ok(edited)
+}

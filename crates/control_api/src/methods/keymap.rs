@@ -111,3 +111,47 @@ methods! {
         since: "0.1.0",
     }
 }
+
+/// What the handlers of `keymap.*` refuse with: the texts for agents are in this crate (QA-4).
+pub mod refusals {
+    use webcyclone_core::{ErrorCode, SyntaxError, api::errors::ApiError};
+
+    /// Keys or a context that do not parse, in the input `part` of `method`.
+    pub fn syntax(error: SyntaxError, method: &str, part: &str) -> ApiError {
+        error.at(&format!("{method}: {part}"))
+    }
+
+    /// No command of this id in the registry of the project.
+    pub fn unknown_command(command: &str) -> ApiError {
+        ErrorCode::CommandsUnknown.error(
+            format!("command {command}"),
+            format!("there is no command `{command}` in the project"),
+            "the id of a command of commands.list",
+            "take the id from commands.list",
+        )
+    }
+
+    /// A command with required parameters: keys have nothing to pass.
+    pub fn not_an_action(command: &str) -> ApiError {
+        ErrorCode::KeymapNotAnAction.error(
+            format!("command {command}"),
+            format!("the command {command} has required parameters, keys have nothing to pass"),
+            "a command of commands.list with `action`",
+            "bind a command without required parameters",
+        )
+    }
+
+    /// Keys for a command closed to an agent that a person would press for something else.
+    pub fn closed_command_keys(command: &str, keys: &str) -> ApiError {
+        ErrorCode::KeymapInvalidKeys.error(
+            format!("keymap.bind: keys {keys}"),
+            format!(
+                "the command {command} is closed to an agent, and the person would run it with `{keys}` while meaning \
+                 something else: the keys are without Cmd or Ctrl, run another command, or are a shortcut of the \
+                 system"
+            ),
+            "keys with Cmd or Ctrl in every keystroke that nothing else uses",
+            "choose such keys, or leave the binding of this command to the person",
+        )
+    }
+}

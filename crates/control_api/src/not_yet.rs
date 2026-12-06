@@ -35,11 +35,6 @@ pub const NOT_YET: &[Waiting] = &[
     Waiting {
         step: 5,
         methods: &[
-            name::<m::settings::SettingsList>(),
-            name::<m::settings::SettingsSet>(),
-            name::<m::settings::SettingsReset>(),
-            name::<m::keymap::KeymapBind>(),
-            name::<m::keymap::KeymapUnbind>(),
             name::<m::plugins::PluginsCreate>(),
             name::<m::plugins::PluginsReload>(),
             name::<m::plugins::PluginsFreeze>(),

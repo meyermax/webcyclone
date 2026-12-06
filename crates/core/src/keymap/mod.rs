@@ -5,6 +5,7 @@
 //! priority. [`KeymapStore`] resolves them into a [`Keymap`] whenever something changes.
 
 mod double_tap;
+mod edit;
 mod file;
 mod keys;
 mod reserved;
@@ -25,6 +26,7 @@ pub use double_tap::{
     DOUBLE_TAP_INTERVAL_DEFAULT, DOUBLE_TAP_INTERVAL_SETTING, DOUBLE_TAP_INTERVALS,
     DOUBLE_TAP_MODIFIERS, double_tap_interval,
 };
+pub use edit::NewBinding;
 pub use keys::{Keys, Keystroke, Modifiers};
 pub(crate) use reserved::types_text;
 pub use reserved::{Reserved, SystemShortcut, system_shortcuts, typing_context_keys};

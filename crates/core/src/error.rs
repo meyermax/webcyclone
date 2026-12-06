@@ -241,10 +241,12 @@ pub enum ErrorCode {
     RecordingInvalidName,
     RecordingExists,
     RecordingUnwritable,
+    // Step 5 of stage 5: the keymap file of the user written by keymap.bind and keymap.unbind (docs/decisions/0097).
+    KeymapUnwritableFile,
 }
 
 impl ErrorCode {
-    pub const ALL: [Self; 231] = [
+    pub const ALL: [Self; 232] = [
         Self::PluginInvalidId,
         Self::PluginInvalidVersion,
         Self::PluginIncompatibleApi,
@@ -476,6 +478,7 @@ impl ErrorCode {
         Self::RecordingInvalidName,
         Self::RecordingExists,
         Self::RecordingUnwritable,
+        Self::KeymapUnwritableFile,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -713,6 +716,7 @@ impl ErrorCode {
             Self::RecordingInvalidName => "recording.invalid-name",
             Self::RecordingExists => "recording.exists",
             Self::RecordingUnwritable => "recording.unwritable",
+            Self::KeymapUnwritableFile => "keymap.unwritable-file",
         }
     }
 

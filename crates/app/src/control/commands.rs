@@ -17,6 +17,7 @@ use std::{
 };
 
 use gpui_kit::App;
+use rust_i18n::t;
 use webcyclone_config_repository::Written;
 use webcyclone_control_api::{
     Call, Handlers, Pending,
@@ -174,7 +175,7 @@ fn execute(
     let took = Arc::new(Mutex::new(0));
     let noted = took.clone();
     let waiting = call.clone();
-    let subject = format!("command {id}");
+    let subject = t!("agent_changes.ran", command = id).into_owned();
     let declared = WRITTEN.iter().map(|path| (*path).to_owned()).collect();
     let named = subject.clone();
     let changed = agent_changes::change(

@@ -281,7 +281,7 @@ fn ag3_ag4_a_command_that_writes_the_settings_is_a_change_that_rolls_back(cx: &m
     assert_eq!(running.setting("ui.theme"), "themes.dark".into());
     let listed = history(&running);
     assert_eq!(
-        listed[0], "agent test-agent command ui.select-theme",
+        listed[0], "agent test-agent ran ui.select-theme",
         "{listed:?}"
     );
     let rolled = call(&running, "changes.rollback", json!({"change": change})).unwrap();
@@ -629,4 +629,494 @@ fn ag5_a_person_who_acts_meanwhile_does_not_make_the_agents_command_theirs(
          open dialogs.not-asked by an agent; link dialogs.not-asked by an agent"
     );
     assert!(running.tab(FILE).is_none(), "no file was opened");
+}
+
+/// A third-party plugin with a setting of choices and nothing to ask for.
+const PICK: &str = r#"id = "acme.pick"
+name-key = "name"
+version = "1.0.0"
+api-version = "0.4.0"
+implementation = "ts"
+
+[[setting]]
+key = "acme.pick.color"
+kind = "text"
+default = "red"
+description-key = "color"
+choices = [{ value = "red", title-key = "red" }, { value = "blue", title-key = "blue" }]
+"#;
+
+/// The application with the plugin `acme.pick` registered.
+fn start_with_pick(cx: &TestAppContext) -> (Rc<Profile>, Running) {
+    let (profile, running) = start(cx, |config| {
+        let folder = config.join("plugins/acme.pick");
+        write(&folder.join("plugin.toml"), PICK);
+        write(
+            &folder.join("strings/en.toml"),
+            "name = \"Pick\"\ncolor = \"The color\"\nred = \"Red\"\nblue = \"Blue\"\n",
+        );
+        write(&folder.join("src/main.ts"), "export default {};\n");
+    });
+    first_frame(&running);
+    settle_until(&running, "acme.pick registered", |running| {
+        running.app.registry.plugin("acme.pick").is_some()
+    });
+    (profile, running)
+}
+
+fn setting<'a>(list: &'a Value, key: &str) -> &'a Value {
+    let settings = list["settings"].as_array().unwrap();
+    settings
+        .iter()
+        .find(|setting| setting["key"] == key)
+        .unwrap_or_else(|| panic!("no {key} in settings.list: {list}"))
+}
+
+/// AG-2: `settings.list` gives every setting of the project with its kind, default, value in force, the layer that
+/// gives it, its description and choices, and the file `settings.set` writes.
+#[gpui_kit::test]
+fn ag2_settings_list_gives_the_values_their_layers_and_the_file(cx: &mut TestAppContext) {
+    let (profile, running) = start_with_pick(cx);
+    let list = call(&running, "settings.list", json!({})).unwrap();
+    assert_eq!(
+        list["file"],
+        json!(profile.settings().display().to_string())
+    );
+    let autosave = setting(&list, "editor.autosave");
+    assert_eq!(autosave["kind"], "boolean");
+    assert_eq!(autosave["value"], false, "{autosave}");
+    assert_eq!(autosave["origin"], "user");
+    assert_eq!(autosave["plugin"], "editor");
+    assert!(!autosave["description"].as_str().unwrap().is_empty());
+    let color = setting(&list, "acme.pick.color");
+    assert_eq!(
+        color["choices"],
+        json!([{"value": "red", "title": "Red"}, {"value": "blue", "title": "Blue"}]),
+        "{color}"
+    );
+    assert_eq!(color["origin"], "default");
+    assert_eq!(color["plugin"], "acme.pick");
+    assert_eq!(color["description"], "The color");
+    let only_editor = call(&running, "settings.list", json!({"prefix": "editor."})).unwrap();
+    let keys: Vec<&str> = only_editor["settings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|setting| setting["key"].as_str().unwrap())
+        .collect();
+    assert!(
+        !keys.is_empty() && keys.iter().all(|key| key.starts_with("editor.")),
+        "{keys:?}"
+    );
+    let mut sorted = keys.clone();
+    sorted.sort();
+    assert_eq!(keys, sorted, "by key");
+}
+
+/// AG-3, AG-4: an agent sets and resets a setting of the user: each is one change of exactly the text the store
+/// wrote, the rest of the file as it was, the value in force at once; each rolls back.
+#[gpui_kit::test]
+fn ag3_ag4_a_setting_set_and_reset_is_a_change_each_and_rolls_back(cx: &mut TestAppContext) {
+    let (profile, running) = start(cx, |_| {});
+    let original = std::fs::read_to_string(profile.settings()).unwrap();
+    let set = call(
+        &running,
+        "settings.set",
+        json!({"key": "editor.autosave", "value": true}),
+    )
+    .unwrap();
+    assert_eq!(set["value"], true, "{set}");
+    assert_eq!(set["origin"], "user");
+    let set_change = set["change"].as_str().unwrap().to_owned();
+    let written = std::fs::read_to_string(profile.settings()).unwrap();
+    assert_eq!(written, "# mine\n[editor]\nautosave = true\n");
+    assert_eq!(running.setting("editor.autosave"), true.into());
+    let reset = call(
+        &running,
+        "settings.reset",
+        json!({"key": "editor.autosave"}),
+    )
+    .unwrap();
+    assert_eq!(reset["origin"], "default", "{reset}");
+    let reset_change = reset["change"].as_str().unwrap().to_owned();
+    assert_ne!(reset_change, set_change);
+    assert!(
+        !std::fs::read_to_string(profile.settings())
+            .unwrap()
+            .contains("autosave")
+    );
+    // A setting the file does not have: nothing to do, no change.
+    let again = call(
+        &running,
+        "settings.reset",
+        json!({"key": "editor.autosave"}),
+    )
+    .unwrap();
+    assert!(again.get("change").is_none(), "{again}");
+    let listed = history(&running);
+    assert_eq!(
+        &listed[..2],
+        [
+            "agent test-agent reset editor.autosave",
+            "agent test-agent set editor.autosave to true"
+        ],
+        "{listed:?}"
+    );
+
+    call(
+        &running,
+        "changes.rollback",
+        json!({"change": reset_change}),
+    )
+    .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(profile.settings()).unwrap(),
+        written
+    );
+    call(&running, "changes.rollback", json!({"change": set_change})).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(profile.settings()).unwrap(),
+        original
+    );
+    running.read_files_again();
+    assert_eq!(
+        running.setting("editor.autosave"),
+        false.into(),
+        "in force as before"
+    );
+}
+
+/// AG-5, AG-6: a value is checked before anything is committed — the kind, the choices, the key — and a setting
+/// only a person changes is refused; an integer is taken where a number is expected; nothing is written for a refusal.
+#[gpui_kit::test]
+fn ag5_ag6_a_setting_is_checked_before_anything_is_committed(cx: &mut TestAppContext) {
+    let (profile, running) = start_with_pick(cx);
+    let before = history(&running);
+    let original = std::fs::read_to_string(profile.settings()).unwrap();
+    let refusals = [
+        (
+            json!({"key": "editor.autosave", "value": "yes"}),
+            "settings.wrong-kind",
+        ),
+        (
+            json!({"key": "acme.pick.color", "value": "green"}),
+            "settings.not-a-choice",
+        ),
+        (
+            json!({"key": "no.such-setting", "value": 1}),
+            "settings.unknown",
+        ),
+        (
+            json!({"key": "app.control-api", "value": false}),
+            "control.person-only",
+        ),
+        (
+            json!({"key": "terminal.programs-write-the-clipboard", "value": true}),
+            "control.person-only",
+        ),
+    ];
+    for (params, code) in refusals {
+        let refused = call(&running, "settings.set", params.clone()).unwrap_err();
+        assert_eq!(refused.code, code, "{params}: {refused}");
+        assert!(!refused.expected.is_empty(), "{refused}");
+    }
+    let refused = call(
+        &running,
+        "settings.reset",
+        json!({"key": "app.control-api"}),
+    )
+    .unwrap_err();
+    assert_eq!(refused.code, "control.person-only", "{refused}");
+    let refused = call(
+        &running,
+        "settings.reset",
+        json!({"key": "no.such-setting"}),
+    )
+    .unwrap_err();
+    assert_eq!(refused.code, "settings.unknown", "{refused}");
+    assert_eq!(
+        std::fs::read_to_string(profile.settings()).unwrap(),
+        original
+    );
+    assert_eq!(history(&running), before, "nothing was committed");
+    // A setting of a third-party plugin, one of its choices.
+    let blue = call(
+        &running,
+        "settings.set",
+        json!({"key": "acme.pick.color", "value": "blue"}),
+    )
+    .unwrap();
+    assert_eq!(blue["value"], "blue", "{blue}");
+    // A number given as an integer.
+    let size = call(
+        &running,
+        "settings.set",
+        json!({"key": "terminal.font-size", "value": 15}),
+    )
+    .unwrap();
+    assert_eq!(size["value"], 15.0, "{size}");
+    // A path of a program, the working assumption of question 3 of the report of step 2.
+    let long = "/opt/".to_owned() + &"g".repeat(50_000);
+    let path = call(
+        &running,
+        "settings.set",
+        json!({"key": "git.path", "value": long}),
+    )
+    .unwrap();
+    assert!(path["change"].is_string(), "{}", path["key"]);
+}
+
+/// AG-3: the file of the project is not written (it is in the repository of the project): the user's is, and the
+/// answer says that the value of the project wins in this project.
+#[gpui_kit::test]
+fn ag3_a_value_of_the_project_wins_and_its_file_is_not_written(cx: &mut TestAppContext) {
+    let (profile, running) = start(cx, |_| {});
+    let project_settings = Paths::project_settings(profile.project());
+    write(&project_settings, "[editor]\nautosave = true\n");
+    running.read_files_again();
+    let set = call(
+        &running,
+        "settings.set",
+        json!({"key": "editor.autosave", "value": false}),
+    )
+    .unwrap();
+    assert_eq!(set["origin"], "project", "{set}");
+    assert_eq!(set["value"], true);
+    assert!(
+        set.get("change").is_none(),
+        "the user's file said so already: {set}"
+    );
+    let set = call(
+        &running,
+        "settings.set",
+        json!({"key": "editor.format-on-save", "value": true}),
+    )
+    .unwrap();
+    assert_eq!(set["origin"], "user", "{set}");
+    assert_eq!(
+        std::fs::read_to_string(&project_settings).unwrap(),
+        "[editor]\nautosave = true\n"
+    );
+}
+
+/// The text of the document of [`FILE`].
+fn text_of_file(running: &Running) -> String {
+    let tab = running.tab(FILE).unwrap();
+    running.update(|_, cx| tab.read(cx).editor().read(cx).text().to_string())
+}
+
+/// AG-3, AG-4: an agent binds keys to an action and takes keys of the default keymap away: each is one change of the
+/// keymap file of the user, the rest of the file as it was; the keys work at once, and after the rollback they do what
+/// they did before.
+#[gpui_kit::test]
+fn ag3_ag4_keys_bound_and_taken_away_are_changes_and_roll_back(cx: &mut TestAppContext) {
+    let (profile, running) = start(cx, |config| {
+        write(&config.join("keymap.toml"), "# mine\n");
+    });
+    running.open_file(FILE);
+    let bound = call(
+        &running,
+        "keymap.bind",
+        json!({"command": "editor.duplicate-line", "keys": "ctrl-alt-shift-d", "context": "editor"}),
+    )
+    .unwrap();
+    let change = bound["change"].as_str().unwrap().to_owned();
+    assert_eq!(
+        bound["keys"][0],
+        json!({"keys": "ctrl-alt-shift-d", "context": "editor", "layer": "user", "line": 3}),
+        "{bound}"
+    );
+    assert_eq!(bound["notes"], json!([]), "{bound}");
+    assert_eq!(
+        std::fs::read_to_string(profile.keymap()).unwrap(),
+        "# mine\n\n[[bindings]]\ncommand = \"editor.duplicate-line\"\nkeys = \"ctrl-alt-shift-d\"\n\
+         context = \"editor\"\n"
+    );
+    running.press("ctrl-alt-shift-d");
+    assert_eq!(
+        text_of_file(&running),
+        "let a;\nlet a;\n",
+        "the keys work at once"
+    );
+
+    let taken = call(
+        &running,
+        "keymap.unbind",
+        json!({"command": "editor.duplicate-line", "keys": "cmd-d"}),
+    )
+    .unwrap();
+    let keys: Vec<&str> = taken["keys"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|binding| binding["keys"].as_str().unwrap())
+        .collect();
+    assert_eq!(keys, ["ctrl-alt-shift-d"], "{taken}");
+    assert!(
+        std::fs::read_to_string(profile.keymap())
+            .unwrap()
+            .ends_with("[[unbind]]\ncommand = \"editor.duplicate-line\"\nkeys = \"cmd-d\"\n")
+    );
+    let listed = history(&running);
+    assert_eq!(
+        &listed[..2],
+        [
+            "agent test-agent took cmd-d from editor.duplicate-line",
+            "agent test-agent bound ctrl-alt-shift-d to editor.duplicate-line"
+        ],
+        "{listed:?}"
+    );
+
+    // What came after the binding, then the binding.
+    call(&running, "changes.rollback", json!({"since": change})).unwrap();
+    assert!(
+        !std::fs::read_to_string(profile.keymap())
+            .unwrap()
+            .contains("[[unbind]]")
+    );
+    call(&running, "changes.rollback", json!({"change": change})).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(profile.keymap()).unwrap(),
+        "# mine\n"
+    );
+    running.read_files_again();
+    let shortcuts = running
+        .app
+        .keymap
+        .keymap()
+        .shortcuts("editor.duplicate-line")
+        .to_vec();
+    let shortcuts: Vec<String> = shortcuts.iter().map(ToString::to_string).collect();
+    assert_eq!(shortcuts, ["cmd-d"], "as before");
+    running.press("ctrl-alt-shift-d");
+    assert_eq!(
+        text_of_file(&running),
+        "let a;\nlet a;\n",
+        "the keys do nothing now"
+    );
+}
+
+/// AG-3, AG-6: what the keymap says about new keys is in `notes` — another command the keys run, a shortcut of the
+/// system — and the binding is written; what cannot be a binding is refused before anything is committed.
+#[gpui_kit::test]
+fn ag3_ag6_notes_name_conflicts_and_refusals_say_why(cx: &mut TestAppContext) {
+    let (profile, running) = start(cx, |_| {});
+    let conflict = call(
+        &running,
+        "keymap.bind",
+        json!({"command": "editor.duplicate-line", "keys": "cmd-shift-a"}),
+    )
+    .unwrap();
+    let notes = conflict["notes"].as_array().unwrap();
+    assert!(
+        notes
+            .iter()
+            .any(|note| note.as_str().unwrap().contains("ui.find-action")),
+        "{conflict}"
+    );
+    let system = call(
+        &running,
+        "keymap.bind",
+        json!({"command": "editor.duplicate-line", "keys": "cmd-h"}),
+    )
+    .unwrap();
+    assert!(
+        system["notes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|note| note.as_str().unwrap().contains("HideApplication")),
+        "{system}"
+    );
+    let before = history(&running);
+    let written = std::fs::read_to_string(profile.keymap()).unwrap();
+    let refusals = [
+        (
+            "keymap.bind",
+            json!({"command": "no.such", "keys": "f5"}),
+            "commands.unknown",
+        ),
+        (
+            "keymap.bind",
+            json!({"command": "editor.open-file", "keys": "f5"}),
+            "keymap.not-an-action",
+        ),
+        (
+            "keymap.bind",
+            json!({"command": "editor.duplicate-line", "keys": "cmd-"}),
+            "keymap.invalid-keys",
+        ),
+        (
+            "keymap.bind",
+            json!({"command": "editor.duplicate-line", "keys": "f5", "context": "editor &&"}),
+            "conditions.syntax",
+        ),
+        (
+            "keymap.unbind",
+            json!({"command": "editor.duplicate-line", "keys": "f12"}),
+            "keymap.invalid-keys",
+        ),
+        (
+            "keymap.unbind",
+            json!({"command": "no.such", "keys": "f5"}),
+            "commands.unknown",
+        ),
+    ];
+    for (method, params, code) in refusals {
+        let refused = call(&running, method, params.clone()).unwrap_err();
+        assert_eq!(refused.code, code, "{method} {params}: {refused}");
+    }
+    assert_eq!(std::fs::read_to_string(profile.keymap()).unwrap(), written);
+    assert_eq!(history(&running), before, "nothing was committed");
+    // A file with an error is not changed: its error is the answer.
+    write(&profile.keymap(), "[[bindings]]\ncommand = 5\n");
+    let refused = call(
+        &running,
+        "keymap.bind",
+        json!({"command": "editor.duplicate-line", "keys": "f5"}),
+    )
+    .unwrap_err();
+    assert_eq!(refused.code, "keymap.invalid-file", "{refused}");
+    assert_eq!(
+        std::fs::read_to_string(profile.keymap()).unwrap(),
+        "[[bindings]]\ncommand = 5\n"
+    );
+}
+
+/// AG-5 (docs/decisions/0097, section 5): keys for a command only a person runs are written only when the person would
+/// press them for nothing else — with Cmd or Ctrl, free, not the system's; pressed, the command is the person's own.
+#[gpui_kit::test]
+fn ag5_keys_for_a_closed_command_are_only_keys_pressed_for_nothing_else(cx: &mut TestAppContext) {
+    let (profile, running) = start(cx, |_| {});
+    for keys in ["e", "shift-e", "alt-e", "cmd-shift-a", "cmd-h", "cmd-k"] {
+        let refused = call(
+            &running,
+            "keymap.bind",
+            json!({"command": "app.trust-project", "keys": keys}),
+        )
+        .unwrap_err();
+        assert_eq!(refused.code, "keymap.invalid-keys", "{keys}: {refused}");
+    }
+    assert!(
+        !profile.keymap().exists()
+            || !std::fs::read_to_string(profile.keymap())
+                .unwrap()
+                .contains("trust")
+    );
+    let bound = call(
+        &running,
+        "keymap.bind",
+        json!({"command": "app.trust-project", "keys": "ctrl-alt-shift-9"}),
+    )
+    .unwrap();
+    assert_eq!(bound["keys"][0]["keys"], "ctrl-alt-shift-9", "{bound}");
+    // The agent still may not run it.
+    let refused = call(
+        &running,
+        "commands.execute",
+        json!({"command": "app.trust-project"}),
+    )
+    .unwrap_err();
+    assert_eq!(refused.code, "control.person-only");
+    assert!(running.trust_question().is_none());
 }

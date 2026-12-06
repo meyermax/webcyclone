@@ -447,6 +447,833 @@ Answer:
 }
 ```
 
+### `settings.list`
+
+The settings of a project: kinds, defaults, values in force, choices, who contributes them.
+
+Every setting the core and the plugins of the project contribute, with the value in force and the layer that gives it: the default, `settings.toml` of the user or the file of the project. `settings.set` changes the user's file.
+
+- Kind: reads the registry of the project.
+- Scope: of a project.
+- Limits: request 4 KiB, answer 4 MiB, 2 s.
+- Since: 0.1.0.
+- Errors: only the ones of every method.
+
+Example: `webcyclone ctl settings.list --json '{"prefix":"editor.font"}'` answers
+
+```json
+{
+  "file": "/Users/me/Library/Application Support/webcyclone/settings.toml",
+  "settings": [
+    {
+      "choices": [],
+      "default": 13,
+      "description": "The size of the font of the editor",
+      "key": "editor.font-size",
+      "kind": "integer",
+      "origin": "user",
+      "plugin": "editor",
+      "value": 14
+    }
+  ]
+}
+```
+
+Parameters:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "prefix": {
+      "default": null,
+      "description": "Only the keys that start with it: `editor.`. Without it: every one.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "project": {
+      "description": "The root of an open project, as app.info lists it. Without it: the only open project.",
+      "type": "string"
+    }
+  },
+  "title": "SettingsListInput",
+  "type": "object"
+}
+```
+
+Answer:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The settings.",
+  "properties": {
+    "file": {
+      "description": "`settings.toml` of the user, absolute: what `settings.set` writes.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "settings": {
+      "description": "By key.",
+      "items": {
+        "description": "A setting a plugin or the core contributes.",
+        "properties": {
+          "choices": {
+            "description": "The values it may have; empty: any of its kind.",
+            "items": {
+              "description": "A value a setting may have.",
+              "properties": {
+                "title": {
+                  "description": "In the language of the interface.",
+                  "type": "string"
+                },
+                "value": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "format": "int64",
+                      "type": "integer"
+                    },
+                    {
+                      "format": "double",
+                      "type": "number"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  ],
+                  "description": "The value of a setting or of an argument of a command: a boolean, an integer, a number, a text or a list of\ntexts. A whole number is an integer; where a number is expected, an integer is that number."
+                }
+              },
+              "required": [
+                "value",
+                "title"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "default": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "format": "int64",
+                "type": "integer"
+              },
+              {
+                "format": "double",
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            ],
+            "description": "The value of a setting or of an argument of a command: a boolean, an integer, a number, a text or a list of\ntexts. A whole number is an integer; where a number is expected, an integer is that number."
+          },
+          "description": {
+            "description": "In the language of the interface.",
+            "type": "string"
+          },
+          "key": {
+            "description": "Also the place in the file: `themes.current` is `current` in the table `[themes]`.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "The kind of a value.",
+            "enum": [
+              "boolean",
+              "integer",
+              "number",
+              "text",
+              "texts"
+            ],
+            "type": "string"
+          },
+          "origin": {
+            "description": "Which layer gives `value`.",
+            "oneOf": [
+              {
+                "enum": [
+                  "default"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "user",
+                "description": "`settings.toml` of the user.",
+                "type": "string"
+              },
+              {
+                "const": "project",
+                "description": "`.webcyclone/settings.toml` of the project: stronger than the user's.",
+                "type": "string"
+              }
+            ]
+          },
+          "plugin": {
+            "description": "The plugin that contributes it.",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "format": "int64",
+                "type": "integer"
+              },
+              {
+                "format": "double",
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            ],
+            "description": "In force now."
+          }
+        },
+        "required": [
+          "key",
+          "kind",
+          "default",
+          "value",
+          "origin",
+          "description",
+          "choices",
+          "plugin"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "settings"
+  ],
+  "title": "SettingsListAnswer",
+  "type": "object"
+}
+```
+
+### `settings.set`
+
+Sets a setting in the settings file of the user; the rest of the file stays as it is.
+
+The value is checked first: of the kind of the setting (`settings.wrong-kind`) and one of its choices (`settings.not-a-choice`); an integer is taken where a number is expected. It has an effect at once in every project; a value in the file of a project still wins there (see `origin`). The answer comes when the file is written and committed: `change` rolls it back. Only a person changes `app.control-api` and `terminal.programs-write-the-clipboard` (`control.person-only`).
+
+- Kind: acts: the settings file of the user; refused in `--safe-mode`.
+- Scope: of a project.
+- Limits: request 64 KiB, answer 64 KiB, 15 s.
+- Since: 0.1.0.
+- Errors: `settings.unknown`, `control.person-only`, `settings.wrong-kind`, `settings.not-a-choice`, `settings.no-file`, `settings.unwritable-file`, `settings.invalid-file`, `settings.conflict` and the refusals of the repository.
+
+Example: `webcyclone ctl settings.set --json '{"key":"editor.font-size","value":15}'` answers
+
+```json
+{
+  "change": "9a41be7",
+  "key": "editor.font-size",
+  "origin": "user",
+  "value": 15
+}
+```
+
+Parameters:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "key": {
+      "description": "A key from `settings.list`.",
+      "type": "string"
+    },
+    "project": {
+      "description": "The root of an open project, as app.info lists it. Without it: the only open project.",
+      "type": "string"
+    },
+    "value": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "format": "int64",
+          "type": "integer"
+        },
+        {
+          "format": "double",
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "Of the kind of the setting, one of its choices when it has them."
+    }
+  },
+  "required": [
+    "key",
+    "value"
+  ],
+  "title": "SettingsSetInput",
+  "type": "object"
+}
+```
+
+Answer:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A setting after the change.",
+  "properties": {
+    "change": {
+      "description": "The change of the repository of the configuration: what `changes.rollback` takes. Absent when the file\nalready said so.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "key": {
+      "type": "string"
+    },
+    "origin": {
+      "description": "The layer that gives a value, the weakest first.",
+      "oneOf": [
+        {
+          "enum": [
+            "default"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "user",
+          "description": "`settings.toml` of the user.",
+          "type": "string"
+        },
+        {
+          "const": "project",
+          "description": "`.webcyclone/settings.toml` of the project: stronger than the user's.",
+          "type": "string"
+        }
+      ]
+    },
+    "value": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "format": "int64",
+          "type": "integer"
+        },
+        {
+          "format": "double",
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "In force in the project now: a value of the project's own file wins over the user's."
+    }
+  },
+  "required": [
+    "key",
+    "value",
+    "origin"
+  ],
+  "title": "SettingsChangeAnswer",
+  "type": "object"
+}
+```
+
+### `settings.reset`
+
+Removes a setting from the settings file of the user: the default counts again.
+
+The line goes from `settings.toml` of the user, the rest of the file stays. A setting the file does not have is not an error and changes nothing (no `change`). The answer gives the value in force now.
+
+- Kind: acts: the settings file of the user; refused in `--safe-mode`.
+- Scope: of a project.
+- Limits: request 4 KiB, answer 64 KiB, 15 s.
+- Since: 0.1.0.
+- Errors: `settings.unknown`, `control.person-only`, `settings.no-file`, `settings.unwritable-file`, `settings.invalid-file`, `settings.conflict` and the refusals of the repository.
+
+Example: `webcyclone ctl settings.reset --json '{"key":"editor.font-size"}'` answers
+
+```json
+{
+  "change": "c3d09e2",
+  "key": "editor.font-size",
+  "origin": "default",
+  "value": 13
+}
+```
+
+Parameters:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "key": {
+      "description": "A key from `settings.list`.",
+      "type": "string"
+    },
+    "project": {
+      "description": "The root of an open project, as app.info lists it. Without it: the only open project.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "key"
+  ],
+  "title": "SettingsResetInput",
+  "type": "object"
+}
+```
+
+Answer:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A setting after the change.",
+  "properties": {
+    "change": {
+      "description": "The change of the repository of the configuration: what `changes.rollback` takes. Absent when the file\nalready said so.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "key": {
+      "type": "string"
+    },
+    "origin": {
+      "description": "The layer that gives a value, the weakest first.",
+      "oneOf": [
+        {
+          "enum": [
+            "default"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "user",
+          "description": "`settings.toml` of the user.",
+          "type": "string"
+        },
+        {
+          "const": "project",
+          "description": "`.webcyclone/settings.toml` of the project: stronger than the user's.",
+          "type": "string"
+        }
+      ]
+    },
+    "value": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "format": "int64",
+          "type": "integer"
+        },
+        {
+          "format": "double",
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "In force in the project now: a value of the project's own file wins over the user's."
+    }
+  },
+  "required": [
+    "key",
+    "value",
+    "origin"
+  ],
+  "title": "SettingsChangeAnswer",
+  "type": "object"
+}
+```
+
+### `keymap.bind`
+
+Binds keys to an action in the keymap file of the user.
+
+Adds a binding to `keymap.toml` of the user: the strongest layer, so it wins over the default keymap and the plugins. The keys are checked (`keymap.invalid-keys`), the command must be an action (`keymap.not-an-action`), the context must parse (`conditions.syntax`). `notes` names conflicts and keys the system takes: such a binding is written but may not run. `change` rolls it back.
+
+- Kind: acts: the keymap file of the user; refused in `--safe-mode`.
+- Scope: of a project.
+- Limits: request 4 KiB, answer 64 KiB, 15 s.
+- Since: 0.1.0.
+- Errors: `commands.unknown`, `keymap.not-an-action`, `keymap.invalid-keys`, `conditions.syntax`, `keymap.invalid-file`, `keymap.unreadable-file`, `paths.no-config-directory` and the refusals of the repository.
+
+Example: `webcyclone ctl keymap.bind --json '{"command":"acme.hello.say-hello","keys":"ctrl-alt-h"}'` answers
+
+```json
+{
+  "change": "0b7e113",
+  "command": "acme.hello.say-hello",
+  "keys": [
+    {
+      "keys": "ctrl-alt-h",
+      "layer": "user",
+      "line": 4
+    }
+  ],
+  "notes": []
+}
+```
+
+Parameters:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "command": {
+      "description": "An action: a command of `commands.list` with `action`.",
+      "type": "string"
+    },
+    "context": {
+      "default": null,
+      "description": "When the binding works, in the syntax of conditions: `editor && !read-only`. Without it: everywhere.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "keys": {
+      "description": "`cmd-shift-a`; a sequence is separated by a space, `cmd-k cmd-s`.",
+      "type": "string"
+    },
+    "platforms": {
+      "default": null,
+      "description": "Where it works. Without it: on every platform.",
+      "items": {
+        "enum": [
+          "macos",
+          "linux",
+          "windows"
+        ],
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "project": {
+      "description": "The root of an open project, as app.info lists it. Without it: the only open project.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "command",
+    "keys"
+  ],
+  "title": "KeymapBindInput",
+  "type": "object"
+}
+```
+
+Answer:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A command and its keys after the change.",
+  "properties": {
+    "change": {
+      "description": "The change of the repository of the configuration: what `changes.rollback` takes.",
+      "type": "string"
+    },
+    "command": {
+      "type": "string"
+    },
+    "keys": {
+      "description": "The keys that run it now, the strongest first.",
+      "items": {
+        "description": "Keys bound to a command.",
+        "properties": {
+          "context": {
+            "description": "When the binding works, as it was written; absent: everywhere.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "keys": {
+            "description": "As `keymap.toml` writes them: `cmd-shift-a`, `cmd-k cmd-s`.",
+            "type": "string"
+          },
+          "layer": {
+            "description": "Where a binding is declared, the weakest first.",
+            "oneOf": [
+              {
+                "const": "default",
+                "description": "The default keymap of the platform.",
+                "type": "string"
+              },
+              {
+                "const": "plugin",
+                "description": "A contribution of a plugin.",
+                "type": "string"
+              },
+              {
+                "const": "user",
+                "description": "`keymap.toml` of the user: what `keymap.bind` writes.",
+                "type": "string"
+              }
+            ]
+          },
+          "line": {
+            "description": "For the layer `user`: the line of `keymap.toml`, from one.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "plugin": {
+            "description": "For the layer `plugin`: which.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "keys",
+          "layer"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "notes": {
+      "description": "What the keymap says about the keys now: another command that the same keys run where both work, keys the\nsystem or typing takes. In English.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "command",
+    "keys",
+    "notes",
+    "change"
+  ],
+  "title": "KeymapAnswer",
+  "type": "object"
+}
+```
+
+### `keymap.unbind`
+
+Takes keys away from a command in the keymap file of the user.
+
+A binding of the user is removed from `keymap.toml`; a binding of the default keymap or of a plugin is removed by an `[[unbind]]` entry there. Keys that do not run the command are `keymap.invalid-keys`. `change` rolls it back.
+
+- Kind: acts: the keymap file of the user; refused in `--safe-mode`.
+- Scope: of a project.
+- Limits: request 4 KiB, answer 64 KiB, 15 s.
+- Since: 0.1.0.
+- Errors: `commands.unknown`, `keymap.invalid-keys`, `keymap.invalid-file`, `keymap.unreadable-file`, `paths.no-config-directory` and the refusals of the repository.
+
+Example: `webcyclone ctl keymap.unbind --json '{"command":"project-tree.toggle","keys":"cmd-1"}'` answers
+
+```json
+{
+  "change": "41aa0c2",
+  "command": "project-tree.toggle",
+  "keys": [],
+  "notes": []
+}
+```
+
+Parameters:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "command": {
+      "description": "The command the keys run.",
+      "type": "string"
+    },
+    "keys": {
+      "description": "The keys, as `commands.list` gives them.",
+      "type": "string"
+    },
+    "project": {
+      "description": "The root of an open project, as app.info lists it. Without it: the only open project.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "command",
+    "keys"
+  ],
+  "title": "KeymapUnbindInput",
+  "type": "object"
+}
+```
+
+Answer:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A command and its keys after the change.",
+  "properties": {
+    "change": {
+      "description": "The change of the repository of the configuration: what `changes.rollback` takes.",
+      "type": "string"
+    },
+    "command": {
+      "type": "string"
+    },
+    "keys": {
+      "description": "The keys that run it now, the strongest first.",
+      "items": {
+        "description": "Keys bound to a command.",
+        "properties": {
+          "context": {
+            "description": "When the binding works, as it was written; absent: everywhere.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "keys": {
+            "description": "As `keymap.toml` writes them: `cmd-shift-a`, `cmd-k cmd-s`.",
+            "type": "string"
+          },
+          "layer": {
+            "description": "Where a binding is declared, the weakest first.",
+            "oneOf": [
+              {
+                "const": "default",
+                "description": "The default keymap of the platform.",
+                "type": "string"
+              },
+              {
+                "const": "plugin",
+                "description": "A contribution of a plugin.",
+                "type": "string"
+              },
+              {
+                "const": "user",
+                "description": "`keymap.toml` of the user: what `keymap.bind` writes.",
+                "type": "string"
+              }
+            ]
+          },
+          "line": {
+            "description": "For the layer `user`: the line of `keymap.toml`, from one.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "plugin": {
+            "description": "For the layer `plugin`: which.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "keys",
+          "layer"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "notes": {
+      "description": "What the keymap says about the keys now: another command that the same keys run where both work, keys the\nsystem or typing takes. In English.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "command",
+    "keys",
+    "notes",
+    "change"
+  ],
+  "title": "KeymapAnswer",
+  "type": "object"
+}
+```
+
 ### `changes.list`
 
 The latest changes of the configuration: who, which method, which files, what rolled them back.

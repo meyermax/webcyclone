@@ -36,7 +36,7 @@ impl SyntaxError {
     }
 
     /// The error of the text that is at `place`.
-    pub(crate) fn at(self, place: &str) -> ApiError {
+    pub fn at(self, place: &str) -> ApiError {
         let place = format!("{place}, column {}", self.column);
         self.at_exactly(place)
     }
