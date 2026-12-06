@@ -52,7 +52,6 @@ fn registered(id: &'static str) -> impl Fn(&crate::support::Running) -> bool {
 /// `settings.list`, `settings.set`, `settings.reset` and `changes.list` are built on `editor.font-size`, which no
 /// setting of WebCyclone is: an agent that tries the example of `settings.set` gets `settings.unknown`.
 #[gpui_kit::test]
-#[ignore = "review B: methods.md shows `editor.font-size` in four examples; WebCyclone has no such setting"]
 fn ag2_ag7_the_settings_the_examples_of_methods_name_exist(cx: &mut TestAppContext) {
     let (_profile, running) = start(cx, |_| {});
     let listed = call(&running, "settings.list", json!({})).unwrap();
@@ -145,7 +144,6 @@ fn ag6_a_command_whose_plugin_waits_for_the_window_is_not_refused_as_a_slow_hand
 /// and an agent cannot enable anything. The refusal should say that the plugin waits for permissions and what to tell
 /// the person, as `plugins.list` does.
 #[gpui_kit::test]
-#[ignore = "review B: a command of a plugin that waits for permissions is `commands.unknown` \"no such command\""]
 fn ag6_a_command_of_a_plugin_that_waits_for_permissions_says_so(cx: &mut TestAppContext) {
     let (_profile, running) = start(cx, |config| {
         plugin(
@@ -228,5 +226,137 @@ fn ag4_an_agents_edit_of_its_plugin_before_its_commit_rolls_back_with_the_rest(
         "one rollback does not take back what the agent did: {rolled:?}; the plugin is still there: {}; the \
          agent's own edit was committed as found: {found:?}",
         folder.exists()
+    );
+}
+
+/// The identifiers an example of a method names, by the fields that lead to each (`error.code`), walked through the
+/// whole value.
+fn named_in(value: &Value, fields: &str, found: &mut Vec<(String, String)>) {
+    match value {
+        Value::Object(object) => {
+            for (key, value) in object {
+                let fields = match fields {
+                    "" => key.clone(),
+                    _ => format!("{fields}.{key}"),
+                };
+                named_in(value, &fields, found);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                named_in(item, fields, found);
+            }
+        }
+        Value::String(text) => found.push((fields.to_owned(), text.clone())),
+        _ => {}
+    }
+}
+
+/// AG-2, AG-7 (review B of stage 5, finding B6, its class): every identifier the example of a method names — in the
+/// data of the table of methods, which methods.md, the help of `ctl` and the tools of MCP show — is one an agent
+/// finds in this WebCyclone: a setting and a prefix of settings of `settings.list`, a command of the core or of a
+/// built-in plugin of `commands.list`, a plugin that is not the made-up third-party one of the examples (`acme.…`),
+/// keys that parse, an error code of errors.md, a page of the documentation, a method of the table. An example that
+/// an agent copies does not end in `settings.unknown`.
+#[gpui_kit::test]
+fn ag2_ag7_every_identifier_of_the_examples_of_methods_exists(cx: &mut TestAppContext) {
+    let (_profile, running) = start(cx, |_| {});
+    let listed = call(&running, "settings.list", json!({})).unwrap();
+    let settings: BTreeSet<String> = listed["settings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|setting| setting["key"].as_str().map(str::to_owned))
+        .collect();
+    let commands: BTreeSet<String> = running
+        .app
+        .registry
+        .all::<webcyclone_core::api::commands::Command>()
+        .iter()
+        .map(|entry| entry.value.id.clone())
+        .collect();
+    let codes: BTreeSet<&str> = webcyclone_control_api::codes::every()
+        .iter()
+        .map(|explained| explained.code)
+        .collect();
+    let made_up = |id: &str| id.starts_with("acme.");
+    let mut missing = Vec::new();
+    let mut checked = 0;
+    for method in webcyclone_control_api::table::answering() {
+        let example = &method.example;
+        let mut named = Vec::new();
+        for (part, text) in [
+            ("input", example.input.to_owned()),
+            ("answer", example.answer()),
+        ] {
+            let value: Value = serde_json::from_str(&text).unwrap();
+            let mut here = Vec::new();
+            named_in(&value, "", &mut here);
+            named.extend(here.into_iter().map(|(field, id)| (part, field, id)));
+        }
+        for (part, fields, id) in named {
+            let is_settings = method.name.starts_with("settings.");
+            let (parent, field) = fields.rsplit_once('.').unwrap_or(("", fields.as_str()));
+            let of_an_error = ["error", "last_error", "problems"]
+                .iter()
+                .any(|name| parent == *name || parent.ends_with(&format!(".{name}")));
+            // A word of a line of the history that names a setting: `set ui.double-tap-interval to 400`.
+            let unknown_in_subject = || {
+                id.split_whitespace().find(|word| {
+                    let namespace = word.split_once('.').map(|(namespace, _)| namespace);
+                    namespace.is_some_and(|namespace| {
+                        settings
+                            .iter()
+                            .any(|key| key.starts_with(&format!("{namespace}.")))
+                    }) && !settings.contains(*word)
+                        && !commands.contains(*word)
+                })
+            };
+            let problem = match field {
+                "subject" => unknown_in_subject().map(|_| "a line that names no setting"),
+                "key" if is_settings => (!settings.contains(&id)).then_some("no such setting"),
+                "prefix" if is_settings => (!settings.iter().any(|key| key.starts_with(&id)))
+                    .then_some("no setting starts so"),
+                "command" | "id"
+                    if method.name.starts_with("commands.")
+                        || method.name.starts_with("keymap.") =>
+                {
+                    (!made_up(&id) && !commands.contains(&id)).then_some("no such command")
+                }
+                "plugin" => (!made_up(&id) && running.app.registry.plugin(&id).is_none())
+                    .then_some("no such plugin"),
+                "keys" => webcyclone_core::Keys::parse(&id)
+                    .err()
+                    .map(|_| "keys that do not parse"),
+                "code" if of_an_error => {
+                    (!codes.contains(id.as_str())).then_some("no such error code")
+                }
+                "path" if method.name.starts_with("docs.") => {
+                    webcyclone_control_api::documentation::file(&id)
+                        .is_none()
+                        .then_some("no such page")
+                }
+                "method" => webcyclone_control_api::table::find(&id)
+                    .is_none()
+                    .then_some("no such method"),
+                _ => continue,
+            };
+            checked += 1;
+            if let Some(problem) = problem {
+                missing.push(format!(
+                    "{} {part}: `{fields}` = `{id}`: {problem}",
+                    method.name
+                ));
+            }
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "identifiers of the examples of methods an agent does not find:\n{}",
+        missing.join("\n")
+    );
+    assert!(
+        checked > 30,
+        "the examples name identifiers: {checked} checked"
     );
 }

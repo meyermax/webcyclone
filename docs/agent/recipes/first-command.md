@@ -100,7 +100,7 @@ export default {
 
 ## 3. Commit the files
 
-Your own edits become a change you can roll back only when you commit them:
+Your own edits become a change you can roll back only when you commit them. Commit before you run: after every edit, before you load the plugin, run its command or test it. A committed edit is your change and rolls back with the rest; until then it is not yours, and another change may keep it as an edit found on the disk, which is the person's.
 
 ```sh
 webcyclone ctl changes.commit --json '{"plugin": "acme.greeter", "message": "a command that greets"}'

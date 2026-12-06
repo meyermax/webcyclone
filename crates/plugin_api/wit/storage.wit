@@ -1,4 +1,4 @@
-/// The data of a plugin (PL-13): values by keys that the plugin keeps between the runs of the application,
+/// The data of a plugin: values by keys that the plugin keeps between the runs of the application,
 /// such as the mode of a view or the last query. The core keeps them outside of the folder of the plugin and
 /// of the project: one store of a plugin everywhere and one in each project. A plugin reaches only its own
 /// stores, built-in plugins too; no permission is needed.

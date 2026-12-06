@@ -1,5 +1,5 @@
-/// Extension point "decoration sources": how a plugin marks the text in the editor beyond diagnostics
-/// (PL-8), such as the lines a test covers or a value next to its name. The plugin gives the decorations of a
+/// Extension point "decoration sources": how a plugin marks the text in the editor beyond diagnostics,
+/// such as the lines a test covers or a value next to its name. The plugin gives the decorations of a
 /// file as data; the core draws them, in the colors of the roles of the current theme, so both themes keep
 /// their contrast. Open to third-party plugins.
 interface decorations {

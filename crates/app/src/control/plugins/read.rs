@@ -36,7 +36,18 @@ fn list(cx: &mut App, call: &Call, _: Nothing) -> Result<PluginsListAnswer, ApiE
 fn log(cx: &mut App, call: &Call, input: PluginsLogInput) -> Result<PluginsLogAnswer, ApiError> {
     let count = input.count()?;
     let app = project::of_call(cx, call)?;
-    let entries = app.plugins_service.console(input.plugin.clone(), count)?;
+    let entries = app
+        .plugins_service
+        .console(input.plugin.clone(), count)
+        .map_err(|error| match error.code == "plugin.not-found" {
+            // The words for an agent, with the nearest ids (review B of stage 5); the person's are in the window.
+            true => {
+                let plugins = app.plugins_service.all().unwrap_or_default();
+                let ids = plugins.iter().map(|plugin| plugin.id.as_str());
+                webcyclone_control_api::plugins::acting::not_found(&input.plugin, ids)
+            }
+            false => error,
+        })?;
     let lines: Vec<LogLine> = entries
         .into_iter()
         .map(|entry| LogLine {

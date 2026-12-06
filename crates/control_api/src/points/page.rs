@@ -5,9 +5,12 @@
 
 use std::fmt::Write as _;
 
-use webcyclone_core::api::{
-    VERSION,
-    points::{API_ERROR, BUILT_IN_ONLY, NAMES, POINTS},
+use webcyclone_core::{
+    ErrorCode,
+    api::{
+        VERSION,
+        points::{API_ERROR, BUILT_IN_ONLY, NAMES, POINTS},
+    },
 };
 
 use crate::contract::{Point, PointKind};
@@ -110,14 +113,59 @@ const GENERATED: &str = "Generated from the contract of plugins; do not edit.";
 /// What a person answers and an agent cannot.
 const PERMISSIONS: &str = "A person allows what `[permissions]` asks for, in WebCyclone; an agent cannot. Until a \
      person answers, the plugin is not loaded: `plugins.list` of the control API gives it `\"state\": \
-     \"waits-for-permissions\"` and `\"asking\": true`. A call without the permission ends with \
-     `permissions.not-granted`.";
+     \"waits-for-permissions\"` and `\"asking\": true`. A call without the permission throws \
+     `permissions.not-granted`, except a function that does not throw: it leaves out what the plugin may not read.";
 
 fn kind_name(kind: PointKind) -> &'static str {
     match kind {
         PointKind::Contribution => "contribution",
         PointKind::Handler => "handler",
         PointKind::Service => "service",
+    }
+}
+
+/// For a contribution whose example has code: the handlers that code implements, with their declarations, so that
+/// the page of the contribution stands alone (review B of stage 5): the reader of `[[document-listener]]` sees the
+/// type of the event it gets without the page of `document-handler`.
+fn handlers_of(point: &Point, out: &mut String) {
+    let code: String = point
+        .example
+        .files
+        .iter()
+        .filter(|file| file.path.ends_with(".ts"))
+        .map(|file| file.text.as_str())
+        .collect();
+    let handlers = super::names()
+        .filter_map(|name| super::get(name).ok())
+        .filter(|other| other.kind == PointKind::Handler)
+        // The handler the contribution is for — named in its text or by its name, or the one its example implements
+        // besides the handler of commands, which many examples use to show what they do.
+        .filter(|other| {
+            let script = other.script.as_deref().unwrap_or_default();
+            let implemented = !script.is_empty() && code.contains(&format!("{script}:"));
+            point.text.contains(&format!("`{}", other.name))
+                || other.name == format!("{}-handler", point.name)
+                || (implemented && other.name != "command-handler")
+        });
+    for handler in handlers {
+        let script = handler.script.as_deref().unwrap_or_default();
+        let _ = writeln!(
+            out,
+            "## Its handler: `{script}`\n\nThe code of the plugin implements `{script}` of its default export, the \
+             handler [`{}`]({}.md); these are its functions and types, from `webcyclone.d.ts`.\n",
+            handler.name, handler.name
+        );
+        let _ = writeln!(out, "```ts");
+        for function in &handler.functions {
+            let _ = writeln!(out, "{}\n", function.declaration);
+        }
+        for declared in &handler.types {
+            let _ = writeln!(out, "{}\n", declared.declaration);
+        }
+        while out.ends_with("\n\n") {
+            out.pop();
+        }
+        let _ = writeln!(out, "```\n");
     }
 }
 
@@ -208,13 +256,21 @@ pub fn page(point: &Point) -> String {
                     true => "Throws `ApiError` when it fails.".to_owned(),
                     false => "Does not throw.".to_owned(),
                 });
+                // What does not throw cannot end with `permissions.not-granted` (review B of stage 5).
+                if !function.throws && function.permission.is_some() {
+                    facts.push(
+                        "Without the permission: no error — the files the plugin may not read are left out, as if \
+                         they were not open (`undefined`, an empty list)."
+                            .to_owned(),
+                    );
+                }
             }
-            if !function.errors.is_empty() {
-                let codes: Vec<String> = function
-                    .errors
-                    .iter()
-                    .map(|code| format!("`{code}`"))
-                    .collect();
+            let not_granted = ErrorCode::PermissionsNotGranted.as_str();
+            let errors = function.errors.iter().filter(|code| {
+                point.kind != PointKind::Service || function.throws || code.as_str() != not_granted
+            });
+            let codes: Vec<String> = errors.map(|code| format!("`{code}`")).collect();
+            if !codes.is_empty() {
                 facts.push(format!("Errors: {}.", codes.join(", ")));
             }
             if !facts.is_empty() {
@@ -254,6 +310,10 @@ pub fn page(point: &Point) -> String {
             out.pop();
         }
         let _ = writeln!(out, "```\n");
+    }
+
+    if point.kind == PointKind::Contribution {
+        handlers_of(point, &mut out);
     }
 
     if !point.errors.is_empty() {

@@ -30,7 +30,7 @@ use webcyclone_control_api::{
 use webcyclone_core::{Keymap, Keys, Source, api::errors::ApiError, is_action};
 use webcyclone_ui::commands::{AgentRun, run_for_agent};
 
-use super::acting::{agent_rule, context_of, project_of, unsaved, wait};
+use super::acting::{agent_rule, context_of, project_of, unless_not_registered, unsaved, wait};
 use crate::agent_changes;
 
 /// What a command writes in the configuration, as `table::Effect::Command` says.
@@ -129,9 +129,20 @@ fn execute(
     if let Err(error) = policy::may_execute(&id, facts) {
         return Pending::ready(Err(error));
     }
-    // Unknown or not available here: said before anything is committed.
+    // Unknown or not available here: said before anything is committed, with what the agent can do about it.
     let context = context_of(&app, cx);
     if let Err(error) = app.runner.catalog().check(&id, &context) {
+        let error = match error.code.as_str() {
+            "commands.unknown" => {
+                unless_not_registered(&app, "command", &id, "commands.list", error)
+            }
+            "commands.unavailable" => {
+                let entry = registry.find::<webcyclone_core::api::commands::Command>(&id);
+                let condition = entry.and_then(|entry| entry.value.condition.clone());
+                acting::unavailable(error, condition.as_deref())
+            }
+            _ => error,
+        };
         return Pending::ready(Err(error));
     }
     let kinds = registry.find::<webcyclone_core::api::commands::Command>(&id);

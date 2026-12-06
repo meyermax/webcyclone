@@ -107,7 +107,9 @@ methods! {
         text: "The recording is kept in `recordings/<name>.json` of the folder of the plugin, written when it ends \
                and never over another one: a file of that name that came meanwhile gives the recording the name \
                `<name>-2`, which the answer says. `plugins.test` replays it. A plugin that is not being recorded is \
-               `recording.not-on`.",
+               `recording.not-on`. The file is JSON to read and edit: each call into the plugin with the calls of \
+               services its code made, the values as `webcyclone.d.ts` declares them — bytes are a string when they \
+               are UTF-8 text and `{\"base64\": \"…\"}` when not; the recipe record-and-test describes it whole.",
         kind: Kind::Act(&[Effect::Recording]),
         scope: Scope::Project,
         runs: Runs::Long,
@@ -167,14 +169,10 @@ pub mod refusals {
         )
     }
 
-    /// No plugin of this id in the project, nor in the folder of the global plugins.
-    pub fn not_found(plugin: &str) -> ApiError {
-        ErrorCode::PluginNotFound.error(
-            format!("plugin {plugin}"),
-            format!("no third-party plugin `{plugin}` is found"),
-            "the id of a plugin of plugins.list",
-            "check the id: it is the name of the folder of the plugin",
-        )
+    /// No plugin of this id in the project, nor in the folder of the global plugins; `known` are the ids of the
+    /// third-party plugins of the project.
+    pub fn not_found<'a>(plugin: &str, known: impl IntoIterator<Item = &'a str>) -> ApiError {
+        crate::plugins::acting::not_found(plugin, known)
     }
 
     /// The project of the call closed before the method started.

@@ -1,6 +1,6 @@
 /// Extension point "pick lists": a short list of choices with a field to filter it, such as the branches
 /// of the repository. The plugin gives the items when the list is shown; the core draws the list, filters
-/// it by what the user types and runs the command of the chosen item (AR-5).
+/// it by what the user types and runs the command of the chosen item.
 ///
 /// Open to third-party plugins since 0.4: the core writes the name of the plugin that shows a list over it, so
 /// that a plugin does not pass for the application.

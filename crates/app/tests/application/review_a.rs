@@ -454,15 +454,17 @@ fn ag5_review_a_a_plugin_the_person_turned_off_stays_off(cx: &mut TestAppContext
             json!({"plugin": "acme.leak", "name": "off"}),
             "plugin.not-now",
         ),
+        // Its command and its setting are not registered: the refusal names the state of the plugin (review B of
+        // stage 5, finding B4), as for reload and recording.
         (
             "commands.execute",
             json!({"command": "acme.leak.wake"}),
-            "commands.unknown",
+            "plugin.not-now",
         ),
         (
             "settings.set",
             json!({"key": "acme.leak.go", "value": true}),
-            "settings.unknown",
+            "plugin.not-now",
         ),
     ] {
         let refused = call(&running, method, params).unwrap_err();

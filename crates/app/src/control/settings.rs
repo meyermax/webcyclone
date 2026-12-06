@@ -34,7 +34,7 @@ use webcyclone_core::{
     },
 };
 
-use super::acting::{project_of, wait};
+use super::acting::{project_of, unless_not_registered, wait};
 use crate::agent_changes;
 
 const FILE: &str = "settings.toml";
@@ -103,16 +103,25 @@ fn change(
         let app = project_of(cx, &call)?;
         policy::may_change_setting(&key)?;
         let store = app.settings.clone();
+        // A setting of a plugin that is not registered now says why (review B of stage 5).
+        let unknown = |error: ApiError| match error.code == "settings.unknown" {
+            true => unless_not_registered(&app, "setting", &key, "settings.list", error),
+            false => error,
+        };
         let value = match value {
             Some(value) => {
                 let kind = app
                     .registry
                     .find::<Described>(&key)
                     .map(|entry| entry.value.kind);
-                Some(store.check(&key, core_value(value, kind))?)
+                Some(
+                    store
+                        .check(&key, core_value(value, kind))
+                        .map_err(unknown)?,
+                )
             }
             None => {
-                store.origin(&key)?;
+                store.origin(&key).map_err(unknown)?;
                 None
             }
         };

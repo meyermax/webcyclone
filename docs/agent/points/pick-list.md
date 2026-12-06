@@ -18,6 +18,115 @@ The keys of one entry; a key that is not here is an error (`manifest.unknown-key
 
 The same as the JSON Schema of one entry, which `contract.get` gives as `manifest.schema`, is at the end of this page.
 
+## Its handler: `pickListHandler`
+
+The code of the plugin implements `pickListHandler` of its default export, the handler [`pick-list-handler`](pick-list-handler.md); these are its functions and types, from `webcyclone.d.ts`.
+
+```ts
+items(list: string, context: string | undefined): Promise<PickItem[]> | PickItem[];
+
+/** What a tool window or a button is for. */
+export type ActionIcon = "project" | "structure" | "problems" | "find" | "search" | "settings" | "refresh" | "expand-all" | "collapse-all" | "previous" | "next" | "close" | "run" | "stop" | "branch" | "tag" | "stash" | "package" | "script" | "terminal" | "commit" | "history" | "plugin" | "sleeping" | "disabled" | "locked" | "draft" | "frozen";
+
+export interface Argument {
+  name: string;
+  value: Value;
+}
+
+export interface CommandTarget {
+  /** The id of the command. */
+  command: string;
+  arguments: Argument[];
+}
+
+/** What an icon stands for. Which picture it is, the core decides. */
+export type Icon =
+  /** The type of a file. The payload is its name or its path. */
+  | { tag: "file"; val: string }
+  | { tag: "directory" }
+  | { tag: "symbol"; val: SymbolKind }
+  | { tag: "severity"; val: Severity }
+  | { tag: "action"; val: ActionIcon };
+
+/** What a node of a tree, an item of a list, a cell of a table or a choice says. */
+export type Label =
+  /**
+   * A text of the string resources of the plugin, such as an action or a note: "No package.json in the
+   * project", "Checkout".
+   */
+  | { tag: "message"; val: Message }
+  /**
+   * Data shown as it is, such as the name of a file or of a branch. Of more than 500 UTF-16 code units a
+   * part is shown.
+   */
+  | { tag: "data"; val: string };
+
+/**
+ * A text of the plugin's string resources. `%{name}` in it is replaced with the value of the
+ * argument `name`. The values are data, such as the name of a file or a version: they are shown as
+ * they are.
+ */
+export interface Message {
+  key: string;
+  arguments: MessageArgument[];
+}
+
+export interface MessageArgument {
+  name: string;
+  value: string;
+}
+
+export interface PickItem {
+  /**
+   * What the item says: an action is a text of the string resources, a branch is data. Of more than 500
+   * UTF-16 code units of data a part is shown.
+   */
+  label: Label;
+  /** Shown after the label, such as the upstream of a branch; data, shown as it is. */
+  detail?: string;
+  icon?: Icon;
+  /**
+   * Key of the title of the group of the item in the string resources, such as "Local" and "Remote".
+   * The items of a group are together, the groups in the order of their first items.
+   */
+  groupKey?: string;
+  /** Shown above the others whatever the user types, such as "New Branch…". */
+  pinned: boolean;
+  /**
+   * Run when the user chooses the item; the list is closed then. The command may show another list,
+   * such as the actions of a branch.
+   */
+  command: CommandTarget;
+}
+
+export interface Position {
+  line: number;
+  /** UTF-16 code units from the start of the line. */
+  character: number;
+}
+
+export type Severity = "error" | "warning" | "information" | "hint";
+
+/** A place in a file of a plugin. */
+export interface SourcePlace {
+  /** Relative to the folder of the plugin, `/` between the names: `plugin.toml`, `src/main.ts`. */
+  path: string;
+  /** See `text`: from zero, the column in UTF-16 code units. A person reads one more of each. */
+  position: Position;
+}
+
+/** What a name stands for. It decides the icon. */
+export type SymbolKind = "file" | "directory" | "module" | "class" | "interface" | "type-alias" | "enum" | "enum-member" | "function" | "method" | "constructor" | "property" | "variable" | "constant" | "type-parameter" | "keyword" | "text";
+
+/** The value of a setting or of a command argument. */
+export type Value =
+  | { tag: "boolean"; val: boolean }
+  | { tag: "integer"; val: number }
+  | { tag: "number"; val: number }
+  | { tag: "text"; val: string }
+  | { tag: "texts"; val: string[] };
+```
+
 ## Example
 
 The smallest plugin that uses `pick-list` and does something a person sees: every file of its folder, [`examples/pick-list`](../examples/pick-list/). A plugin is a folder named by its id, here `author.colors`, among the plugins of WebCyclone: `plugins.create` of the control API makes one, or copy these files into it. Its comments say what it does and how to see it.

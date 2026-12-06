@@ -1,7 +1,7 @@
 /// Extension point "editor views": tabs of the editor area that a built-in plugin draws itself, such as
 /// the difference of a file. The plugin gives the core the view for the id of the contribution, in Rust,
 /// not in this contract (`webcyclone-view-api`); the core keeps the tab, its place and its focus.
-/// Built-in plugins only (`contribution.trust`, AR-5). A tool window that a plugin draws is
+/// Built-in plugins only (`contribution.trust`). A tool window that a plugin draws is
 /// `tool-windows.content-kind.native`.
 ///
 /// While the focus is in such a tab, the core sets the context key `view` to the id of the contribution

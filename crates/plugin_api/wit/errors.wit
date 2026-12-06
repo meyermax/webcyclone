@@ -1,11 +1,11 @@
 interface errors {
   use text.{position};
 
-  /// An error that a person or an agent can act on (AG-6). The texts are English diagnostics, not
+  /// An error that a person or an agent can act on. The texts are English diagnostics, not
   /// texts of the interface.
   record api-error {
-    /// Stable identifier of the kind of error, `<area>.<reason>`: `commands.unknown`. The codes of the core
-    /// are listed in the guide.
+    /// Stable identifier of the kind of error, `<area>.<reason>`: `commands.unknown`. Every code of WebCyclone,
+    /// with what to do about it, is on the page `errors.md` of the documentation for agents (`docs.get`).
     code: string,
     /// Where it happened: `plugin themes, command themes.toggle`.
     place: string,

@@ -29,11 +29,97 @@ The keys of one entry; a key that is not here is an error (`manifest.unknown-key
 - `grammar` (table): The colors and the folds of the text. Absent: the text has none, the rest works.
 
   A grammar of tree-sitter and its queries in the folder of the plugin; paths relative to the folder, `/` between the names, without `.` and `..` (`languages.invalid-grammar`). The host runs it in WASM with the limits of a plugin: no code of a plugin runs natively.
-  - `module` (string, required): The module: the runtime of tree-sitter with the grammar, built to WASM (`wasm32-wasip1`) by the SDK.
+  - `module` (string, required): The module: the runtime of tree-sitter with the grammar, built to WASM (`wasm32-wasip1`). Neither WebCyclone nor its control API builds one: it is made from the grammar outside of WebCyclone, with the tools of tree-sitter and a compiler for WASI. Without a grammar the language works, without colors.
   - `highlights` (string, required): The query of the highlights, `.scm`, with the captures of tree-sitter such as `@keyword`, `@string`.
   - `folds` (string): The query of what folds, `.scm`; absent: nothing folds.
 
 The same as the JSON Schema of one entry, which `contract.get` gives as `manifest.schema`, is at the end of this page.
+
+## Its handler: `languageHandler`
+
+The code of the plugin implements `languageHandler` of its default export, the handler [`language-handler`](language-handler.md); these are its functions and types, from `webcyclone.d.ts`.
+
+```ts
+codeActions?(provider: string, document: Document, range: Range, kind: CodeActionKind | undefined): Promise<CodeAction[]> | CodeAction[];
+
+resolveCodeAction?(provider: string, document: Document, data: string): Promise<DocumentEdits[]> | DocumentEdits[];
+
+export interface CodeAction {
+  /** In the language of the provider. */
+  title: string;
+  kind: CodeActionKind;
+  /** The one that is suggested for the problem. */
+  preferred: boolean;
+  /** Of the provider, for `resolve-code-action`. */
+  data: string;
+}
+
+export type CodeActionKind = "quick-fix" | "refactoring" | "organize-imports" | "source";
+
+/** An open file. */
+export interface Document {
+  path: string;
+  language: string;
+  /**
+   * Grows with every change of the text. A path never gets the same version twice while the
+   * application runs, also when the file is closed and opened again.
+   */
+  version: number;
+  /** How the file is indented: what `.editorconfig` and the settings say. */
+  indentation: Indentation;
+}
+
+/**
+ * The edits of one file. All ranges are in the same text, the one before the edits; the edits do not
+ * overlap. Insertions at the same position are made in the order of the list, and before a replacement
+ * that starts there.
+ */
+export interface DocumentEdits {
+  path: string;
+  /**
+   * The version of the open document the ranges belong to: if it is another one by now or the file is
+   * not open any more, the edits are refused (`documents.stale`). Absent when they belong to the text
+   * on the disk: if the file is open and has changes that are not saved, the edits are refused too.
+   */
+  version?: number;
+  edits: TextEdit[];
+}
+
+export interface Indentation {
+  /** Columns. */
+  size: number;
+  tabs: boolean;
+}
+
+export interface Position {
+  line: number;
+  /** UTF-16 code units from the start of the line. */
+  character: number;
+}
+
+/** From `start` up to and not including `end`, which is not before `start`. */
+export interface Range {
+  start: Position;
+  end: Position;
+}
+
+/** A place in a file of a plugin. */
+export interface SourcePlace {
+  /** Relative to the folder of the plugin, `/` between the names: `plugin.toml`, `src/main.ts`. */
+  path: string;
+  /** See `text`: from zero, the column in UTF-16 code units. A person reads one more of each. */
+  position: Position;
+}
+
+/**
+ * A replacement of a range; an empty range is an insertion, an empty text a deletion. Where the core
+ * makes an edit, the line breaks of the new text, whatever they are, become the ones of the file.
+ */
+export interface TextEdit {
+  range: Range;
+  newText: string;
+}
+```
 
 ## Errors
 
@@ -169,7 +255,7 @@ ini = "INI"
       "type": "object",
       "properties": {
         "module": {
-          "description": "The module: the runtime of tree-sitter with the grammar, built to WASM (`wasm32-wasip1`) by the SDK.",
+          "description": "The module: the runtime of tree-sitter with the grammar, built to WASM (`wasm32-wasip1`). Neither WebCyclone nor its control API builds one: it is made from the grammar outside of WebCyclone, with the tools of tree-sitter and a compiler for WASI. Without a grammar the language works, without colors.",
           "type": "string"
         },
         "highlights": {

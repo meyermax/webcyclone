@@ -237,7 +237,7 @@ export default {
 } satisfies Plugin;
 ```
 
-The test replays the edited code — committed or not — and gives each difference: `kind`, `place` (the line of the recording, the call into the plugin `calls[n]` and its call of a service `host[m]`), what the recording `expected`, what the plugin did (`found`) and `fix`.
+The test replays the edited code — committed or not; commit it before you run or record anything else — and gives each difference: `kind`, `place` (the line of the recording, the call into the plugin `calls[n]` and its call of a service `host[m]`), what the recording `expected`, what the plugin did (`found`) and `fix`.
 
 ```sh
 webcyclone ctl plugins.test --json '{"plugin": "acme.tally"}'
@@ -391,6 +391,15 @@ webcyclone ctl plugins.test --json '{"plugin": "acme.tally"}'
   ]
 }
 ```
+
+## The file of a recording
+
+`recordings/<name>.json` is JSON you can read and edit — to check another value, or to take back a difference whose new behaviour is right (the `fix` of the difference says where):
+
+- At the top: `format` (`webcyclone-recording/1`), `api` (the version of the contract), `plugin`, `version` (of the plugin), `name`, `project` (the name of its directory, never a path of this machine), `ended`, `granted` (the permissions the plugin had, which the replay gives it again), `seed` (of its random numbers) and `calls`.
+- `calls`: each call into the plugin in order — `call` (`activate` for the top level of its module, `command-handler.run`, …), `args`, `time` (the clock the code read), `host` (each call of a service its code made, one line each: `fn`, `args`, `answer`) and `answer`.
+- Values are written as `webcyclone.d.ts` declares them: an object has its fields in lowerCamelCase and leaves out a field that is absent (`null` for an absent value elsewhere); a union of cases is `{"tag": "<case>", "val": …}`; a name of a case is a string; an answer or a result is `{"ok": …}` or `{"error": {…}}`; bytes (`Uint8Array`), such as the output of a program, are a string when they are UTF-8 text and `{"base64": "…"}` when they are not.
+- What is kept out of a recording — a secret, the clipboard, text the person typed, a file outside of the project — is a mark in place of the value: replace the mark with a value to check what the plugin makes of it.
 
 ## What a difference can be
 

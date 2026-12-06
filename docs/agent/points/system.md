@@ -4,7 +4,9 @@ A service: the code of the plugin calls it as `system` of the module `webcyclone
 
 ## What it is
 
-The operating system.
+The operating system, and what the sandbox of a third-party plugin has of it.
+
+The code of a third-party plugin runs in a sandbox of JavaScript without a browser and without Node: no `fetch`, no `Intl`, no `TextEncoder` or `TextDecoder`, no `require` or `process`; bytes are `Uint8Array`. `Date` gives the real time in UTC whatever zone the person is in: `getTimezoneOffset()` is `0` and `getHours()` is the hour in UTC. The offset of the person is not given: ask for it in a setting of the plugin, or show UTC and say so.
 
 ## In the code
 
@@ -30,7 +32,7 @@ A third-party plugin needs the permission `network` with the host of the link, s
 - Throws `ApiError` when it fails.
 - Errors: `permissions.not-granted`, `system.cannot-open`, `system.unsupported-url`.
 
-A person allows what `[permissions]` asks for, in WebCyclone; an agent cannot. Until a person answers, the plugin is not loaded: `plugins.list` of the control API gives it `"state": "waits-for-permissions"` and `"asking": true`. A call without the permission ends with `permissions.not-granted`.
+A person allows what `[permissions]` asks for, in WebCyclone; an agent cannot. Until a person answers, the plugin is not loaded: `plugins.list` of the control API gives it `"state": "waits-for-permissions"` and `"asking": true`. A call without the permission throws `permissions.not-granted`, except a function that does not throw: it leaves out what the plugin may not read.
 
 ## Types
 
@@ -52,15 +54,15 @@ export interface SourcePlace {
 }
 
 /**
- * An error that a person or an agent can act on (AG-6). A service throws it; a handler throws it to end
+ * An error that a person or an agent can act on. A service throws it; a handler throws it to end
  * with an error. Anything else a handler throws ends it with the error `plugin.exception` and the place
  * in the source.
  */
 export class ApiError extends Error {
   constructor(error: { code: string; message: string; place?: string; expected?: string; fix?: string; source?: SourcePlace });
   /**
-   * Stable identifier of the kind of error, `<area>.<reason>`: `commands.unknown`. The codes of the core
-   * are listed in the guide.
+   * Stable identifier of the kind of error, `<area>.<reason>`: `commands.unknown`. Every code of WebCyclone,
+   * with what to do about it, is on the page `errors.md` of the documentation for agents (`docs.get`).
    */
   readonly code: string;
   /** Where it happened: `plugin themes, command themes.toggle`. */
@@ -128,5 +130,5 @@ name = "Docs Link"
 open = "Docs: Open"
 ```
 
-A person allows what `[permissions]` asks for, in WebCyclone; an agent cannot. Until a person answers, the plugin is not loaded: `plugins.list` of the control API gives it `"state": "waits-for-permissions"` and `"asking": true`. A call without the permission ends with `permissions.not-granted`.
+A person allows what `[permissions]` asks for, in WebCyclone; an agent cannot. Until a person answers, the plugin is not loaded: `plugins.list` of the control API gives it `"state": "waits-for-permissions"` and `"asking": true`. A call without the permission throws `permissions.not-granted`, except a function that does not throw: it leaves out what the plugin may not read.
 

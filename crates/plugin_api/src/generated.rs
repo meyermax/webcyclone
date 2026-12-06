@@ -117,7 +117,7 @@ pub mod background_handler {
 }
 
 /// Text on the clipboard of the system. A third-party plugin needs the permission `clipboard` with `read` or
-/// `write` (PL-14).
+/// `write`.
 pub mod clipboard {
     pub trait Clipboard: Send + Sync + 'static {
         /// The text on the clipboard; absent when there is none, such as when it holds a picture.
@@ -194,7 +194,7 @@ pub mod commands {
         ///   for the other ones, `end-line` for `end-character`; `character` and `end-character` are 0 when
         ///   absent; without `end-line` nothing is selected.
         ///
-        /// PL-14: a third-party plugin runs its own commands and `editor.open-file` without a permission; a command
+        /// A third-party plugin runs its own commands and `editor.open-file` without a permission; a command
         /// of another plugin or another one of the core needs the permission `commands` with its id
         /// (`permissions.not-granted`): a plugin does not do with the hands of another one what it may not do
         /// itself, such as `git.push`. What only a person does — the questions of the trust and of the
@@ -213,8 +213,8 @@ pub mod commands {
     }
 }
 
-/// Extension point "decoration sources": how a plugin marks the text in the editor beyond diagnostics
-/// (PL-8), such as the lines a test covers or a value next to its name. The plugin gives the decorations of a
+/// Extension point "decoration sources": how a plugin marks the text in the editor beyond diagnostics,
+/// such as the lines a test covers or a value next to its name. The plugin gives the decorations of a
 /// file as data; the core draws them, in the colors of the roles of the current theme, so both themes keep
 /// their contrast. Open to third-party plugins.
 pub mod decorations {
@@ -429,7 +429,7 @@ pub mod document_handler {
 /// `javascriptreact`, `json`, `jsonc`, `css`, `scss`, `html`, `markdown` and `plaintext`, which is
 /// everything else, or the id of a language that a plugin contributes (`languages.language`).
 ///
-/// PL-14: a third-party plugin reads the documents and the texts of the files it may read, and changes the
+/// A third-party plugin reads the documents and the texts of the files it may read, and changes the
 /// ones it may change (`permissions.files`), by their real paths. The list of open documents and the events
 /// of a listener are only about the files it may read.
 pub mod documents {
@@ -570,7 +570,7 @@ pub mod documents {
     }
 }
 
-/// Extension point "downloads": files that the application gets from a pinned place (SEC-3). Built-in
+/// Extension point "downloads": files that the application gets from a pinned place. Built-in
 /// plugins only; the server of a third-party plugin is downloaded as its `language-server` says.
 pub mod downloads {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -618,12 +618,12 @@ pub mod errors {
         pub position: super::text::Position,
     }
 
-    /// An error that a person or an agent can act on (AG-6). The texts are English diagnostics, not
+    /// An error that a person or an agent can act on. The texts are English diagnostics, not
     /// texts of the interface.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct ApiError {
-        /// Stable identifier of the kind of error, `<area>.<reason>`: `commands.unknown`. The codes of the core
-        /// are listed in the guide.
+        /// Stable identifier of the kind of error, `<area>.<reason>`: `commands.unknown`. Every code of WebCyclone,
+        /// with what to do about it, is on the page `errors.md` of the documentation for agents (`docs.get`).
         pub code: String,
         /// Where it happened: `plugin themes, command themes.toggle`.
         pub place: String,
@@ -690,7 +690,7 @@ pub mod icons {
         Frozen,
     }
 
-    /// What an icon stands for. Which picture it is, the core decides (UI-5).
+    /// What an icon stands for. Which picture it is, the core decides.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub enum Icon {
         /// The type of a file. The payload is its name or its path.
@@ -873,17 +873,17 @@ pub mod language_handler {
 }
 
 /// Extension point "language servers": a server of the Language Server Protocol for some languages, which
-/// the built-in client of the core starts, talks to and stops (PL-11). The plugin describes it with data; no
+/// the built-in client of the core starts, talks to and stops. The plugin describes it with data; no
 /// code of the plugin takes part, and the core asks it as a language provider of the same plugin. Open to
 /// third-party plugins: the server is a program of the system with the rights of the user, so it needs the
 /// permission `processes` with its program, and one with a download needs `network` with the host of its
-/// address (PL-14); a server of the project starts only while the project is trusted (SEC-2).
+/// address; a server of the project starts only while the project is trusted.
 pub mod language_servers {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub enum ProgramPlace {
         System,
         Plugin,
-        /// Only while the project is trusted (SEC-2).
+        /// Only while the project is trusted.
         Project,
     }
 
@@ -919,7 +919,7 @@ pub mod language_servers {
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub enum ServerProgram {
         Command(ServerCommand),
-        /// Pinned: the address and the checksum are in the manifest (SEC-3).
+        /// Pinned: the address and the checksum are in the manifest.
         Download(ServerDownload),
     }
 
@@ -952,8 +952,8 @@ pub mod language_servers {
 /// Extension point "language providers": what a plugin knows about the code in some languages. The core
 /// asks, draws the answers and applies the edits. Built-in plugins only, but for a provider whose features
 /// are `code-actions` or none: such a provider is open to third-party plugins, for the diagnostics it
-/// publishes and the quick fixes of them (PL-8). Extension point "languages": a language of documents that
-/// the core does not have (PL-11), open to third-party plugins.
+/// publishes and the quick fixes of them. Extension point "languages": a language of documents that
+/// the core does not have, open to third-party plugins.
 ///
 /// For a document the core asks the providers of its language that have the feature, in the order they
 /// were registered, until one has something to say: an empty list or an absent value means that it has
@@ -976,10 +976,12 @@ pub mod languages {
 
     /// A grammar of tree-sitter and its queries in the folder of the plugin; paths relative to the folder, `/`
     /// between the names, without `.` and `..` (`languages.invalid-grammar`). The host runs it in WASM with the
-    /// limits of a plugin: no code of a plugin runs natively (SEC-1).
+    /// limits of a plugin: no code of a plugin runs natively.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct Grammar {
-        /// The module: the runtime of tree-sitter with the grammar, built to WASM (`wasm32-wasip1`) by the SDK.
+        /// The module: the runtime of tree-sitter with the grammar, built to WASM (`wasm32-wasip1`). Neither
+        /// WebCyclone nor its control API builds one: it is made from the grammar outside of WebCyclone, with the
+        /// tools of tree-sitter and a compiler for WASI. Without a grammar the language works, without colors.
         pub module: String,
         /// The query of the highlights, `.scm`, with the captures of tree-sitter such as `@keyword`, `@string`.
         pub highlights: String,
@@ -987,7 +989,7 @@ pub mod languages {
         pub folds: Option<String>,
     }
 
-    /// A language of documents that the core does not have, such as TOML (PL-11). A file gets it by its name,
+    /// A language of documents that the core does not have, such as TOML. A file gets it by its name,
     /// see `documents.language-of`; the editor colors it with the grammar, the language servers of it and the
     /// listeners to it are told about it.
     #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1195,7 +1197,7 @@ pub mod languages {
         pub data: String,
     }
 
-    /// What a mark before the number of a line says about the declaration whose name is on the line (NAV-8).
+    /// What a mark before the number of a line says about the declaration whose name is on the line.
     /// The ones below lead to `locate` with `implementation` at the name, the ones above to their targets.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub enum LineMarkKind {
@@ -1290,7 +1292,7 @@ pub mod languages {
 
 /// Something of the plugin would be lost if its project closed or the application quit now, such as a
 /// program that runs in the foreground of a terminal. The core asks the user before it closes the project or
-/// quits by its command, with every mark in one question, and calls no plugin then (AR-4). A process that
+/// quits by its command, with every mark in one question, and calls no plugin then. A process that
 /// changes files and must not be cut waits instead: `processes.finish-before-leaving`.
 pub mod leaving {
     pub trait Leaving: Send + Sync + 'static {
@@ -1327,7 +1329,7 @@ pub mod listeners {
     }
 }
 
-/// What the core knows about a plugin before it runs any of its code (PL-2, PL-3). A built-in plugin
+/// What the core knows about a plugin before it runs any of its code. A built-in plugin
 /// fills the record in; for a third-party plugin the host reads it from `plugin.toml` in the folder of the
 /// plugin (the rule of the mapping is in the guide), so this interface is not a part of the world.
 pub mod manifest {
@@ -1422,7 +1424,7 @@ pub mod manifest {
         Write,
     }
 
-    /// What a plugin asks to be allowed (PL-14). Each kind is listed once; what is not listed is not allowed.
+    /// What a plugin asks to be allowed. Each kind is listed once; what is not listed is not allowed.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct Permissions {
         pub files: FilePermissions,
@@ -1434,7 +1436,7 @@ pub mod manifest {
         /// as `process-command.program` names them, compared as written: a name looked for in `PATH` (`eslint`),
         /// a path relative to the root of the project (`node_modules/.bin/eslint`) or an absolute path, without
         /// `.` and `..` (`permissions.invalid-program`). A program of the project runs only while the project is
-        /// trusted (SEC-2).
+        /// trusted.
         pub processes: Vec<String>,
         pub clipboard: Vec<ClipboardAccess>,
         /// The plugin's own secrets in the keychain of the system (`secrets`).
@@ -1469,20 +1471,20 @@ pub mod manifest {
         /// (`manifest.main-without-implementation`, `manifest.missing-main`); `plugin.toml` without it says
         /// `src/main.ts`.
         pub main: Option<String>,
-        /// What wakes the plugin besides its contributions (PL-3), which say most of it: a command is run, a
+        /// What wakes the plugin besides its contributions, which say most of it: a command is run, a
         /// window is shown, a document of a language of a listener opens, a search of a source begins. Nothing of
         /// a third-party plugin runs at the start of the application. Only with `implementation`
         /// (`manifest.activation-without-implementation`).
         pub activation: Vec<ActivationEvent>,
-        /// What the plugin may do beyond its contributions (PL-14); a person confirms it before the plugin is
-        /// loaded, and again when it asks for more (PL-15). Absent: nothing. A plugin without code asks for what
+        /// What the plugin may do beyond its contributions; a person confirms it before the plugin is
+        /// loaded, and again when it asks for more. Absent: nothing. A plugin without code asks for what
         /// its contributions need, such as the program of its language server. What a person allowed is kept by
         /// the core outside of the folder of the plugin: a change of the manifest allows nothing by itself.
         pub permissions: Option<Permissions>,
     }
 }
 
-/// Extension point "menu items": commands in the menus that the right button opens (PL-5).
+/// Extension point "menu items": commands in the menus that the right button opens.
 pub mod menus {
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub enum Menu {
@@ -1517,7 +1519,7 @@ pub mod menus {
 /// Extension point "editor views": tabs of the editor area that a built-in plugin draws itself, such as
 /// the difference of a file. The plugin gives the core the view for the id of the contribution, in Rust,
 /// not in this contract (`webcyclone-view-api`); the core keeps the tab, its place and its focus.
-/// Built-in plugins only (`contribution.trust`, AR-5). A tool window that a plugin draws is
+/// Built-in plugins only (`contribution.trust`). A tool window that a plugin draws is
 /// `tool-windows.content-kind.native`.
 ///
 /// While the focus is in such a tab, the core sets the context key `view` to the id of the contribution
@@ -1546,7 +1548,7 @@ pub mod native_views {
     }
 }
 
-/// Extension point "notifications": messages that the user can act on (PL-9).
+/// Extension point "notifications": messages that the user can act on.
 pub mod notifications {
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct NotificationAction {
@@ -1572,8 +1574,10 @@ pub mod notifications {
     }
 
     pub trait Notifications: Send + Sync + 'static {
-        /// Shows the notification until the user closes it or `hide` is called; if it is shown already, with
-        /// these arguments from now on. The arguments replace `%{name}` in the text. Returns at once.
+        /// Shows the notification until the user closes it or `hide` is called. One that only informs — the
+        /// severity `information` and no buttons — hides by itself 10 s after it was shown, counted while the
+        /// pointer is not over it; every notification stays in the history of the window. If it is shown already,
+        /// with these arguments from now on. The arguments replace `%{name}` in the text. Returns at once.
         fn show(
             &self,
             notification: String,
@@ -1598,7 +1602,7 @@ pub mod pick_list_handler {
 
 /// Extension point "pick lists": a short list of choices with a field to filter it, such as the branches
 /// of the repository. The plugin gives the items when the list is shown; the core draws the list, filters
-/// it by what the user types and runs the command of the chosen item (AR-5).
+/// it by what the user types and runs the command of the chosen item.
 ///
 /// Open to third-party plugins since 0.4: the core writes the name of the plugin that shows a list over it, so
 /// that a plugin does not pass for the application.
@@ -1656,9 +1660,9 @@ pub mod pick_lists {
     }
 }
 
-/// The plugins of the open project as the application sees them (PL-18, PL-19, PL-21): what each one is, where it
+/// The plugins of the open project as the application sees them: what each one is, where it
 /// is in its life, what it may do and what its calls cost, and what a person does to it from the window Plugins.
-/// The data is the one the API of control of stage 5 gives (AG-2).
+/// The data is the one the control API gives.
 ///
 /// Built-in plugins only: a third-party plugin gets `permissions.not-granted` for every function, and the SDK does
 /// not declare the interface. Added in 0.4 with step 11 of stage 4.
@@ -1679,25 +1683,24 @@ pub mod plugins {
     pub enum PluginState {
         /// Its folder is found; its manifest is being read.
         Found,
-        /// Registered: its contributions are there, none of its code has run; the first event that needs it wakes it
-        /// (PL-3).
+        /// Registered: its contributions are there, none of its code has run; the first event that needs it wakes it.
         Sleeping,
         /// Its code is loaded and answers. A built-in plugin is always running.
         Running,
-        /// It asks for permissions and a person has not answered (PL-15): nothing of it is registered or run.
+        /// It asks for permissions and a person has not answered: nothing of it is registered or run.
         WaitsForPermissions,
         /// It cannot be registered, or its code cannot be loaded: the error says why and where. A plugin that was
         /// registered stays so, and its calls end with the error until its files change.
         Failed(super::errors::ApiError),
         /// A person turned it off: nothing of it is registered or run, also after a restart, until they turn it on.
         Disabled,
-        /// The application runs with `--safe-mode` (PL-19): no third-party plugin is read or run.
+        /// The application runs with `--safe-mode`: no third-party plugin is read or run.
         SafeMode,
-        /// A plugin of the project, which is not trusted (SEC-2): nothing of it is read or run until it is.
+        /// A plugin of the project, which is not trusted: nothing of it is read or run until it is.
         UntrustedProject,
     }
 
-    /// What the calls of the handlers of a plugin cost (PL-18), since it was registered in the project.
+    /// What the calls of the handlers of a plugin cost, since it was registered in the project.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct PluginAccount {
         /// The calls that ended.
@@ -1739,7 +1742,7 @@ pub mod plugins {
         pub version: Option<String>,
         pub origin: PluginOrigin,
         pub state: PluginState,
-        /// It runs from the snapshot in `frozen/` of its folder (PL-21).
+        /// It runs from the snapshot in `frozen/` of its folder.
         pub frozen: bool,
         /// Frozen, and its sources were edited since: they are not the snapshot.
         pub draft_differs: bool,
@@ -1756,7 +1759,7 @@ pub mod plugins {
         /// A person is asked about its permissions now.
         pub asking: bool,
         pub account: PluginAccount,
-        /// The name of the recording of its calls being made in this project (AG-9): when it ends it is kept in
+        /// The name of the recording of its calls being made in this project: when it ends it is kept in
         /// `recordings/<name>.json` of the folder of the plugin. Added in 0.4 with step 7 of stage 5.
         pub recording: Option<String>,
     }
@@ -1809,7 +1812,7 @@ pub mod plugins {
             plugin: String,
             enabled: bool,
         ) -> crate::BoxFuture<'_, Result<(), super::errors::ApiError>>;
-        /// Freezes a third-party plugin (PL-21): its draft as its folder has it now, loaded without an error, becomes
+        /// Freezes a third-party plugin: its draft as its folder has it now, loaded without an error, becomes
         /// the snapshot it runs from. A draft with an error is not frozen: the answer is its error with its place.
         fn freeze(
             &self,
@@ -1825,9 +1828,9 @@ pub mod plugins {
             &self,
             plugin: String,
         ) -> crate::BoxFuture<'_, Result<(), super::errors::ApiError>>;
-        /// Starts recording the calls of a third-party plugin in this project, to replay them as its test (AG-9): what it
+        /// Starts recording the calls of a third-party plugin in this project, to replay them as its test: what it
         /// gets, what it answers, and what it asks the services with their answers. Its secrets, the clipboard, what a
-        /// person types into its windows and the content of files outside of the project are kept out (AG-10). The
+        /// person types into its windows and the content of files outside of the project are kept out. The
         /// plugin is loaded again, so that the recording starts with a new instance. The answer is the name of the
         /// recording, made of the time. A plugin that is recorded already: `recording.already-on`. Added in 0.4 with
         /// step 7 of stage 5.
@@ -1845,8 +1848,8 @@ pub mod plugins {
     }
 }
 
-/// Extension point "processes": other programs, such as a linter or a script that a task runs (PL-12). Open to
-/// third-party plugins since 0.4, with two rules (PL-14): the program of `start` is one that the permission
+/// Extension point "processes": other programs, such as a linter or a script that a task runs. Open to
+/// third-party plugins since 0.4, with two rules: the program of `start` is one that the permission
 /// `processes` names, compared as `process-command.program` writes it (`permissions.not-granted`), and the
 /// process gets a clean environment: of the application's variables only `PATH`, `HOME`, `USER`, `LOGNAME`,
 /// `SHELL`, `TMPDIR`, `LANG`, `LC_ALL`, `LC_CTYPE` and `TERM`, with `PATH` the one of the shell of the user (see
@@ -2051,13 +2054,13 @@ pub mod project {
         /// The entries of a directory of the project, without its subdirectories' content, in no particular
         /// order. The root is the empty path. Entries whose names are not Unicode are left out.
         ///
-        /// PL-14: a third-party plugin needs the permission to read the directory (`permissions.files`), by its
+        /// A third-party plugin needs the permission to read the directory (`permissions.files`), by its
         /// real path.
         fn read_directory(
             &self,
             path: String,
         ) -> crate::BoxFuture<'_, Result<Vec<DirectoryEntry>, super::errors::ApiError>>;
-        /// Whether the user said that the project is trusted (SEC-2). A plugin runs nothing that the project
+        /// Whether the user said that the project is trusted. A plugin runs nothing that the project
         /// brings, such as its programs and its scripts, while it is not; a third-party plugin runs no program at
         /// all then. A person trusts the project with the command `app.trust-project`, which no plugin runs.
         fn is_trusted(&self) -> bool;
@@ -2181,8 +2184,8 @@ pub mod search_handler {
 }
 
 /// The plugin's own secrets, such as a token of a service, in the keychain of the system: never in a file of
-/// the plugin, of the settings or of the project, never in a recording of calls (AG-10). A plugin reaches only
-/// its own; a third-party plugin needs the permission `secrets` (PL-14). The system may ask the user, so the
+/// the plugin, of the settings or of the project, never in a recording of calls. A plugin reaches only
+/// its own; a third-party plugin needs the permission `secrets`. The system may ask the user, so the
 /// calls may take seconds.
 pub mod secrets {
     pub trait Secrets: Send + Sync + 'static {
@@ -2231,7 +2234,7 @@ pub mod settings {
     pub trait Settings: Send + Sync + 'static {
         /// The current value of a setting of any plugin or of the core.
         ///
-        /// PL-14: a third-party plugin reads its own settings and the ones of the core; a setting of another plugin
+        /// A third-party plugin reads its own settings and the ones of the core; a setting of another plugin
         /// is refused (`permissions.foreign-setting`).
         fn get(&self, key: String) -> Result<super::values::Value, super::errors::ApiError>;
     }
@@ -2251,7 +2254,7 @@ pub mod settings_handler {
     }
 }
 
-/// Extension point "status items": texts in the status bar (PL-9, UI-7).
+/// Extension point "status items": texts in the status bar.
 pub mod status_bar {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub enum Side {
@@ -2306,7 +2309,7 @@ pub mod status_bar {
     }
 }
 
-/// The data of a plugin (PL-13): values by keys that the plugin keeps between the runs of the application,
+/// The data of a plugin: values by keys that the plugin keeps between the runs of the application,
 /// such as the mode of a view or the last query. The core keeps them outside of the folder of the plugin and
 /// of the project: one store of a plugin everywhere and one in each project. A plugin reaches only its own
 /// stores, built-in plugins too; no permission is needed.
@@ -2346,7 +2349,13 @@ pub mod storage {
     }
 }
 
-/// The operating system.
+/// The operating system, and what the sandbox of a third-party plugin has of it.
+///
+/// The code of a third-party plugin runs in a sandbox of JavaScript without a browser and without Node: no
+/// `fetch`, no `Intl`, no `TextEncoder` or `TextDecoder`, no `require` or `process`; bytes are `Uint8Array`.
+/// `Date` gives the real time in UTC whatever zone the person is in: `getTimezoneOffset()` is `0` and
+/// `getHours()` is the hour in UTC. The offset of the person is not given: ask for it in a setting of the
+/// plugin, or show UTC and say so.
 pub mod system {
     pub trait System: Send + Sync + 'static {
         /// Opens a link with the application the system has for it: the browser, the mail program. Only the
@@ -2354,7 +2363,7 @@ pub mod system {
         /// a file is opened by the editor (`editor.open-file`). Ends when the system has taken the link
         /// (`system.cannot-open`).
         ///
-        /// PL-14: a third-party plugin needs the permission `network` with the host of the link, since what is in
+        /// A third-party plugin needs the permission `network` with the host of the link, since what is in
         /// the link goes out with it; `mailto` is not for third-party plugins.
         fn open_url(
             &self,
@@ -2388,8 +2397,8 @@ pub mod terminal_handler {
 
 /// Extension point "terminal providers": a program in a tab of the terminal, such as a script of
 /// `package.json` that the user watches and answers. One plugin gives the terminal, others run programs in
-/// it through the core: a plugin never calls another one (AR-3), and a build without the terminal works,
-/// with an error for the ones that ask (`terminals.no-provider`, AR-1).
+/// it through the core: a plugin never calls another one, and a build without the terminal works,
+/// with an error for the ones that ask (`terminals.no-provider`).
 ///
 /// The provider is a built-in plugin, one in a registry (`contribution.only-one`). `run`, `wait` and `stop` are
 /// open to third-party plugins since 0.4: the program is one that the permission `processes` names, and its
@@ -2407,7 +2416,7 @@ pub mod terminals {
         /// may start through the shell of the user, so that it finds what the files of the shell put into `PATH`. Its
         /// `terminal` is the size of the tab, whatever `command` says. The tab stays after the end, with the code.
         ///
-        /// While the project is not trusted, nothing is run (`terminals.untrusted`, SEC-2): a plugin runs nothing
+        /// While the project is not trusted, nothing is run (`terminals.untrusted`): a plugin runs nothing
         /// the project brings. What the user types into a shell is not a call. Without a provider:
         /// `terminals.no-provider`. The environment and the directory of a run of a third-party plugin follow the
         /// rules of `processes.start`, and so does its program: the core finds a name in the `PATH` of the shell of the
@@ -2497,7 +2506,7 @@ pub mod texts {
         pub arguments: Vec<MessageArgument>,
     }
 
-    /// What a node of a tree, an item of a list, a cell of a table or a choice says (QA-4).
+    /// What a node of a tree, an item of a list, a cell of a table or a choice says.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub enum Label {
         /// A text of the string resources of the plugin, such as an action or a note: "No package.json in the
@@ -2689,7 +2698,7 @@ pub mod tool_window_handler {
 }
 
 /// Extension point "tool windows": panels around the editor. The plugin describes the content with
-/// data, the core draws it (AR-5): a tree, a list, a text, a table or a form. A built-in plugin may draw a
+/// data, the core draws it: a tree, a list, a text, a table or a form. A built-in plugin may draw a
 /// window itself (`native`).
 ///
 /// The core asks for the content when it has to show it, and for a tree one level at a time, so a
@@ -2790,7 +2799,7 @@ pub mod tool_windows {
     }
 
     /// The columns of a table. The rows come from `tool-window-handler.table-rows` in pages, so a table of
-    /// many thousands of rows costs a frame the rows in sight (AR-4).
+    /// many thousands of rows costs a frame the rows in sight.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct TableContent {
         /// At least one, the ids unique in the table (`tool-windows.invalid-table`).
@@ -2813,7 +2822,7 @@ pub mod tool_windows {
         /// None: a built-in plugin draws the window itself. It gives the core the view of the window with
         /// the id of the contribution outside of this contract; the core shows it where the window is. `refresh` and `select` do not apply to it (`tool-windows.wrong-content`);
         /// `show`, `toggle`, the button and the place are the same as for any window. Built-in plugins only
-        /// (`contribution.trust`, AR-5).
+        /// (`contribution.trust`).
         Native(NativeContent),
     }
 
@@ -2952,7 +2961,7 @@ pub mod tool_windows {
         pub command: String,
     }
 
-    /// Fields that the user fills and a button that runs a command of the plugin with them (PL-9). The core
+    /// Fields that the user fills and a button that runs a command of the plugin with them. The core
     /// checks what is required, the numbers and their limits while the user types, and calls the plugin only
     /// for the button.
     #[derive(Clone, Debug, PartialEq)]
@@ -3038,7 +3047,7 @@ pub mod values {
 /// Extension point "version control": what the core shows of a version control system, such as git. The
 /// colors of the files in the trees and on the tabs, the marks of the changes on the margin of the editor
 /// with the panel of a change and its revert, the annotations of the lines: the core keeps the data, works
-/// out the rest and draws it, so typing never waits for the provider (AR-4). The provider gives the data
+/// out the rest and draws it, so typing never waits for the provider. The provider gives the data
 /// seldom: when a file is opened and when the state of the repository changes.
 ///
 /// Built-in plugins only, and one provider in a registry (`contribution.only-one`): one repository for a

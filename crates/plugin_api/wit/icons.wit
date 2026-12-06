@@ -2,7 +2,7 @@ interface icons {
   use diagnostics.{severity};
   use languages.{symbol-kind};
 
-  /// What an icon stands for. Which picture it is, the core decides (UI-5).
+  /// What an icon stands for. Which picture it is, the core decides.
   variant icon {
     /// The type of a file. The payload is its name or its path.
     file(string),

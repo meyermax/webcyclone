@@ -50,11 +50,11 @@ interface project {
   /// The entries of a directory of the project, without its subdirectories' content, in no particular
   /// order. The root is the empty path. Entries whose names are not Unicode are left out.
   ///
-  /// PL-14: a third-party plugin needs the permission to read the directory (`permissions.files`), by its
+  /// A third-party plugin needs the permission to read the directory (`permissions.files`), by its
   /// real path.
   read-directory: async func(path: string) -> result<list<directory-entry>, api-error>;
 
-  /// Whether the user said that the project is trusted (SEC-2). A plugin runs nothing that the project
+  /// Whether the user said that the project is trusted. A plugin runs nothing that the project
   /// brings, such as its programs and its scripts, while it is not; a third-party plugin runs no program at
   /// all then. A person trusts the project with the command `app.trust-project`, which no plugin runs.
   is-trusted: func() -> bool;

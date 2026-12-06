@@ -1314,7 +1314,6 @@ fn ui1_the_default_keymaps_do_not_clash() {
 /// of `Ctrl+Alt+D` is "write `ctrl+alt+d`", which `keymap.bind` refuses again: an agent that follows the fix of an
 /// error must not end in another one.
 #[test]
-#[ignore = "review B: the fix of `Ctrl+Alt+D` proposes `ctrl+alt+d`, which is refused too; keys join with dashes"]
 fn ag6_the_fix_of_keys_written_as_people_write_them_names_keys() {
     for written in ["Ctrl+Alt+D", "Cmd+Shift+K", "ctrl+alt+d"] {
         let refused = Keys::parse(written).expect_err(written);

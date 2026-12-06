@@ -20,7 +20,6 @@ fn repository() -> PathBuf {
 /// "No parameters." with `additionalProperties: false`, though the server takes `project`: a client of MCP that
 /// checks its arguments against the schema cannot name the project when two are open.
 #[test]
-#[ignore = "review B: documents.list and plugins.list take `project`, their input schemas do not name it"]
 fn ag1_ag2_the_schema_of_every_method_of_a_project_names_project() {
     let missing: Vec<&str> = table::answering()
         .filter(|method| method.is_project())
@@ -71,7 +70,6 @@ fn unseen(line: &str) -> bool {
 /// comment of the template's `plugin.toml` (`plugin-sdk/README.md`, `crates/plugin_api/GUIDE.md`), which is the first
 /// file an agent reads after `plugins.create`.
 #[test]
-#[ignore = "review B: pages name requirement ids and \"the guide\"; the template names paths of the repository"]
 fn ag7_the_documentation_and_the_template_name_nothing_the_reader_cannot_see() {
     let mut found = Vec::new();
     for (path, text) in documentation::files() {
@@ -106,7 +104,6 @@ fn ag7_the_documentation_and_the_template_name_nothing_the_reader_cannot_see() {
 /// with `plugin`" sends a reader of the overview to a refusal (`control.invalid-params: missing field message`); the
 /// readers of the review took `message` from the schema of the tool of MCP instead.
 #[test]
-#[ignore = "review B: the work cycle of README.md says `changes.commit` with `plugin`; `message` is required"]
 fn ag7_the_work_cycle_of_the_overview_names_the_required_parameters() {
     let overview = documentation::files()
         .find(|(path, _)| *path == "README.md")

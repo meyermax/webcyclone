@@ -220,6 +220,15 @@ fn ag6_an_unknown_key_is_a_structured_error() {
     assert!(!error.expected.is_empty() && !error.fix.is_empty());
     let error = f.set(User, "b.unknown", 1).unwrap_err();
     assert_eq!(error.code, "settings.unknown");
+    // AG-6 (review B of stage 5): the keys that were likely meant, not "enable the plugin".
+    let error = f.store.get("a.integr".into()).unwrap_err();
+    assert!(
+        error
+            .fix
+            .starts_with("correct the key; the nearest are `a.integer`, "),
+        "{error}"
+    );
+    assert!(!error.fix.contains("enable"), "{error}");
 }
 
 #[test]

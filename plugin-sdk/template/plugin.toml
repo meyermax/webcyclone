@@ -1,7 +1,8 @@
 # A new plugin of WebCyclone. Give it an id of yours — `<author>.<name>`, the first part not a name of WebCyclone —
-# here, in the ids below and as the name of its folder; then add what it contributes. The guide is
-# plugin-sdk/README.md, the contributions and their keys are in crates/plugin_api/GUIDE.md; through the control API,
-# the documentation for agents (`docs.get`, its page README.md).
+# here, in the ids below and as the name of its folder; then add what it contributes. Every kind of contribution
+# with its keys, and every service of the code, is a page of the documentation of WebCyclone for agents, each with a
+# working plugin: `docs.get` of the control API, the page points/README.md. The code: webcyclone.d.ts next to this
+# file declares what it can call.
 id = "author.my-plugin"
 name-key = "name"
 version = "0.1.0"
